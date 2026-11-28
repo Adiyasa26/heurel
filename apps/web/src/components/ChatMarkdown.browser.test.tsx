@@ -702,6 +702,55 @@ describe("ChatMarkdown workspace file opens", () => {
   });
 });
 
+describe("ChatMarkdown workspace file opens without a thread", () => {
+  const environmentId = EnvironmentId.make("workspace");
+
+  it("hands a basename link to the host after resolving it in the workspace", async () => {
+    setup();
+    workspaceSearch.mockResolvedValue(
+      AsyncResult.success({
+        entries: [{ path: "exercises/type-narrowing.ts", kind: "file" }],
+        truncated: false,
+      }),
+    );
+    const onOpenWorkspaceFile = vi.fn();
+    using openFile = vi.spyOn(useRightPanelStore.getState(), "openFile");
+    await using screen = await renderText("Open [type-narrowing.ts](type-narrowing.ts).", {
+      cwd: "/work",
+      environmentId,
+      onOpenWorkspaceFile,
+    });
+    await act(async () => screen.container.querySelector("a")!.click());
+
+    await vi.waitFor(() =>
+      expect(onOpenWorkspaceFile).toHaveBeenCalledExactlyOnceWith(
+        "exercises/type-narrowing.ts",
+        undefined,
+      ),
+    );
+    expect(openFile).not.toHaveBeenCalled();
+  });
+
+  it("opens folder and absolute links relative to the workspace with their line", async () => {
+    setup();
+    filesystemMetadata.mockResolvedValue(AsyncResult.success({ entries: [{ kind: "file" }] }));
+    const onOpenWorkspaceFile = vi.fn();
+    await using screen = await renderText(
+      "[Notes](notes/a.md:7) and [Exercise](/work/exercises/a.ts:3) and [Outside](/elsewhere/b.ts)",
+      { cwd: "/work", environmentId, onOpenWorkspaceFile },
+    );
+    const [notes, exercise, outside] = screen.container.querySelectorAll("a");
+    await act(async () => notes!.click());
+    await vi.waitFor(() => expect(onOpenWorkspaceFile).toHaveBeenLastCalledWith("notes/a.md", 7));
+    await act(async () => exercise!.click());
+    await vi.waitFor(() =>
+      expect(onOpenWorkspaceFile).toHaveBeenLastCalledWith("exercises/a.ts", 3),
+    );
+    await act(async () => outside!.click());
+    expect(onOpenWorkspaceFile).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("ChatMarkdown skill chips", () => {
   it("shows the skill's details and opens its instructions, closing the details", async () => {
     setup();

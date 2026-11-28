@@ -20,6 +20,7 @@ export class FileSaveCoordinator<A = unknown, E = unknown> {
   private saving = false;
   private disposed = false;
   private flushing = false;
+  private flushWaiters: Array<(saved: boolean) => void> = [];
 
   constructor(private readonly options: FileSaveCoordinatorOptions<A, E>) {}
 
@@ -37,11 +38,16 @@ export class FileSaveCoordinator<A = unknown, E = unknown> {
     return this.latestRevision === this.confirmedRevision ? null : this.latestContents;
   }
 
-  /** Writes the newest draft now instead of after the debounce, then any draft queued behind it. */
-  flush(): void {
+  /**
+   * Writes the newest draft now instead of after the debounce, then any draft queued behind it.
+   * Resolves true once every edit so far is on disk, false when a write failed or was not allowed.
+   */
+  flush(): Promise<boolean> {
     this.clearTimer();
     this.flushing = true;
+    const saved = new Promise<boolean>((resolve) => this.flushWaiters.push(resolve));
     void this.persistLatest();
+    return saved;
   }
 
   dispose(): void {
@@ -102,6 +108,10 @@ export class FileSaveCoordinator<A = unknown, E = unknown> {
 
   private settle(): void {
     this.flushing = false;
+    const saved = this.latestRevision === this.confirmedRevision;
+    const waiters = this.flushWaiters;
+    this.flushWaiters = [];
+    for (const resolve of waiters) resolve(saved);
     this.options.onSettled?.();
   }
 }

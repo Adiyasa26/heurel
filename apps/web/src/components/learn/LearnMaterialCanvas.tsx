@@ -236,6 +236,7 @@ interface LearnMaterialCanvasProps {
     readonly summary: string;
   }) => Promise<boolean>;
   readonly onReanchorPatch: (patchId: string, anchor: LearnSelectionAnchor) => Promise<boolean>;
+  readonly onOpenWorkspaceFile?: ((relativePath: string, line?: number) => void) | undefined;
 }
 
 export function LearnMaterialCanvas({
@@ -250,6 +251,7 @@ export function LearnMaterialCanvas({
   onSelectNode,
   onProposePatch,
   onReanchorPatch,
+  onOpenWorkspaceFile,
 }: LearnMaterialCanvasProps) {
   const gt = useGT();
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
@@ -562,6 +564,7 @@ export function LearnMaterialCanvas({
               text={displayedMarkdown}
               cwd={cwd}
               environmentId={environmentId ?? undefined}
+              onOpenWorkspaceFile={onOpenWorkspaceFile}
               className="text-base leading-relaxed font-medium"
             />
           </div>
@@ -570,6 +573,7 @@ export function LearnMaterialCanvas({
             text={displayedMarkdown}
             cwd={cwd}
             environmentId={environmentId ?? undefined}
+            onOpenWorkspaceFile={onOpenWorkspaceFile}
           />
         )}
       </div>

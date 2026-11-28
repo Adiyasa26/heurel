@@ -258,4 +258,26 @@ describe("file save sessions", () => {
     await vi.runAllTimersAsync();
     expect(h.persist).not.toHaveBeenCalled();
   });
+
+  it("flushes a held file on demand and resolves at once for a file nobody holds", async () => {
+    using h = setup();
+    await expect(h.sessions.flush(target)).resolves.toBe(true);
+    h.sessions.acquire(target, h.onPendingChange);
+    h.sessions.change(target, "draft");
+    const flushed = h.sessions.flush(target);
+    expect(h.writes()).toEqual([[target, "draft"]]);
+    await expect(flushed).resolves.toBe(true);
+    expect(h.onPendingChange).toHaveBeenLastCalledWith("file.txt", false);
+    await expect(h.sessions.flush(target)).resolves.toBe(true);
+    expect(h.persist).toHaveBeenCalledOnce();
+  });
+
+  it("reports a failed on-demand flush and keeps the file pending", async () => {
+    using h = setup();
+    h.persist.mockResolvedValueOnce(AsyncResult.failure(Cause.fail("offline")));
+    h.sessions.acquire(target, h.onPendingChange);
+    h.sessions.change(target, "draft");
+    await expect(h.sessions.flush(target)).resolves.toBe(false);
+    expect(h.onPendingChange).toHaveBeenLastCalledWith("file.txt", true);
+  });
 });

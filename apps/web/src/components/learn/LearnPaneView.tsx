@@ -12,13 +12,16 @@ import {
   AlertCircleIcon,
   BookOpenIcon,
   BookPlusIcon,
+  Code2Icon,
   FileCode2Icon,
   LockIcon,
   Minimize2Icon,
   PanelLeftIcon,
   RefreshCwIcon,
 } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useEffectEvent, useRef, useState } from "react";
+
+import { flushFileSaveSession } from "~/components/files/fileSaveSessions";
 
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
@@ -36,6 +39,7 @@ import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import type { LearnTreeViewState } from "~/learnStudioStore";
+import { cn } from "~/lib/utils";
 import type { LearnHostBridge, LearnHostBridgeState } from "~/lib/learnHostBridge";
 import {
   useLearnPermissions,
@@ -45,15 +49,25 @@ import {
 } from "~/rpc/learn";
 
 import { LearnChallengeBar } from "./LearnChallengeBar";
+import { LearnExerciseEditor } from "./LearnExerciseEditor";
 import { LearnMaterialCanvas } from "./LearnMaterialCanvas";
 import { LearnPatchProposalCard } from "./LearnPatchProposalCard";
+import {
+  LEARN_STUDIO_RATIO_PROPERTY,
+  LearnStudioDivider,
+  learnStudioRatioValue,
+  readLearnStudioRatio,
+} from "./LearnStudioDivider";
 import { LearnTreeSidebar } from "./LearnTreeSidebar";
 import {
   buildLearnBreadcrumb,
   countTreePendingItems,
   isEditableEventTarget,
+  type LearnOpenedFile,
   learnPathBasename,
+  normalizeLearnWorkspaceRelativePath,
   pickInitialLearnNodeSlug,
+  resolveLearnEditorFilePath,
   zoomLevelForShortcutKey,
 } from "./learnPane.logic";
 
@@ -81,6 +95,8 @@ export interface LearnPaneViewProps {
   readonly defaultTreeOpen?: boolean | undefined;
   /** The 1/2/3 zoom keys listen on the window, so a pane beside other content turns them off. */
   readonly zoomShortcutsEnabled?: boolean | undefined;
+  /** Edits the node's exercise beside the lesson; only full-page Learn has the room. */
+  readonly enableExerciseEditor?: boolean | undefined;
 }
 
 const DEFAULT_BRIDGE_STATE: LearnHostBridgeState = {
@@ -111,6 +127,7 @@ export function LearnPaneView({
   onTreeSnapshotChange,
   defaultTreeOpen,
   zoomShortcutsEnabled = true,
+  enableExerciseEditor = false,
 }: LearnPaneViewProps) {
   const gt = useGT();
   const defaultClient = useLearnRpcClient(environmentId);
@@ -145,6 +162,35 @@ export function LearnPaneView({
   const [submittingProposal, setSubmittingProposal] = useState(false);
   const [busyPatchId, setBusyPatchId] = useState<string | null>(null);
   const [reanchoringPatch, setReanchoringPatch] = useState<LearnPatchRecord | null>(null);
+
+  const studioEnabled = enableExerciseEditor && environmentId !== null && workspaceRoot !== null;
+  const [editorDismissed, setEditorDismissed] = useState(false);
+  const [openedFile, setOpenedFile] = useState<LearnOpenedFile | null>(null);
+  const [mobilePane, setMobilePane] = useState<"lesson" | "code">("lesson");
+  const [splitRatio, setSplitRatio] = useState(readLearnStudioRatio);
+  const revealRequestSeq = useRef(0);
+  const shownSlug = nodeDoc?.slug ?? null;
+  // Each node opens on its own exercise, even after the last one's editor was closed.
+  const [editorNodeSlug, setEditorNodeSlug] = useState(shownSlug);
+  if (editorNodeSlug !== shownSlug) {
+    setEditorNodeSlug(shownSlug);
+    setEditorDismissed(false);
+    setOpenedFile(null);
+  }
+  const activeEditorPath =
+    studioEnabled && nodeDoc
+      ? resolveLearnEditorFilePath({
+          editorDismissed,
+          openedFile,
+          activeSlug: nodeDoc.slug,
+          nodeExercisePath: nodeDoc.exercisePath,
+        })
+      : null;
+  const editorVisible = activeEditorPath !== null;
+  const canToggleEditor =
+    studioEnabled &&
+    nodeDoc !== null &&
+    (nodeDoc.exercisePath !== undefined || openedFile?.nodeSlug === nodeDoc.slug);
 
   const treeRequestSeq = useRef(0);
   const nodeRequestSeq = useRef(0);
@@ -504,10 +550,28 @@ export function LearnPaneView({
     await refreshTreeOnly(workspaceRoot, nodeDoc.courseId);
   };
 
+  const flushStudioEdits = async (): Promise<boolean> => {
+    if (!studioEnabled || environmentId === null || workspaceRoot === null) return true;
+    const paths = new Set([activeEditorPath, nodeDoc?.exercisePath]);
+    const results = await Promise.all(
+      [...paths].flatMap((relativePath) =>
+        relativePath
+          ? [flushFileSaveSession({ environmentId, cwd: workspaceRoot, relativePath })]
+          : [],
+      ),
+    );
+    return !results.includes(false);
+  };
+
   const handleRunCheck = async () => {
     if (!workspaceRoot || !nodeDoc || !permissions.canRunCheck || runningCheck) return;
     setRunningCheck(true);
     setActionError(null);
+    if (!(await flushStudioEdits())) {
+      setRunningCheck(false);
+      setActionError(gt("Your edits could not be saved, so the check did not run."));
+      return;
+    }
     const result = await client.runCheck({
       workspaceRoot,
       courseId: nodeDoc.courseId,
@@ -521,6 +585,34 @@ export function LearnPaneView({
     setNodeDoc(result.data);
     await refreshTreeOnly(workspaceRoot, nodeDoc.courseId);
   };
+
+  const showEditor = (visible: boolean) => {
+    setEditorDismissed(!visible);
+    setMobilePane(visible ? "code" : "lesson");
+  };
+
+  const openWorkspaceFile = (filePath: string, line?: number) => {
+    if (!studioEnabled || workspaceRoot === null) {
+      hostBridge?.openFile({ filePath, ...(line === undefined ? {} : { line }) });
+      return;
+    }
+    const relativePath = normalizeLearnWorkspaceRelativePath(filePath, workspaceRoot);
+    if (relativePath === null) return;
+    revealRequestSeq.current += 1;
+    setOpenedFile({
+      nodeSlug: shownSlug,
+      relativePath,
+      ...(line === undefined ? {} : { line }),
+      requestId: revealRequestSeq.current,
+    });
+    showEditor(true);
+  };
+  const handleOpenWorkspaceFile =
+    studioEnabled || (hostBridge !== null && hostBridgeState.connected)
+      ? openWorkspaceFile
+      : undefined;
+  const openedFileForEditor =
+    openedFile !== null && openedFile.relativePath === activeEditorPath ? openedFile : null;
 
   const breadcrumb = tree ? buildLearnBreadcrumb(tree.nodes, activeSlug) : [];
   const pendingCounts = tree
@@ -630,6 +722,23 @@ export function LearnPaneView({
                       {hostDiagnostics.length}
                     </Badge>
                   ) : null}
+                </Button>
+              }
+            />
+          ) : null}
+
+          {canToggleEditor ? (
+            <SharedTooltipTrigger
+              label={editorVisible ? gt("Hide code editor") : gt("Show code editor")}
+              render={
+                <Button
+                  aria-pressed={editorVisible}
+                  size="micro"
+                  variant="outline"
+                  onClick={() => showEditor(!editorVisible)}
+                >
+                  <Code2Icon />
+                  <T context="toggle, shows the exercise code editor">Code</T>
                 </Button>
               }
             />
@@ -785,70 +894,135 @@ export function LearnPaneView({
             </div>
           ) : (
             <>
-              <ScrollArea className="min-h-0 flex-1">
-                <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-4">
-                  {loadingNode && nodeDoc === null ? (
-                    <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
-                      <Spinner size="sm" />
-                      <T>Loading node…</T>
-                    </div>
-                  ) : nodeError ? (
-                    <Alert variant="error">
-                      <AlertCircleIcon />
-                      <AlertTitle>
-                        <T>Unable to read node</T>
-                      </AlertTitle>
-                      <AlertDescription>{nodeError}</AlertDescription>
-                    </Alert>
-                  ) : nodeDoc ? (
-                    <>
-                      {nodeDoc.status === "locked" ? (
-                        <Alert variant="default">
-                          <LockIcon />
-                          <AlertTitle>
-                            <T>This node is locked</T>
-                          </AlertTitle>
-                          <AlertDescription>
-                            <T>
-                              Pass the parent node check to unlock progress for{" "}
-                              <Var>{nodeDoc.title}</Var>.
-                            </T>
-                          </AlertDescription>
-                        </Alert>
-                      ) : null}
-
-                      <LearnMaterialCanvas
-                        node={nodeDoc}
-                        zoomLevel={zoomLevel}
-                        cwd={workspaceRoot}
-                        environmentId={environmentId}
-                        canProposePatch={permissions.canProposePatch}
-                        reanchoringPatch={reanchoringPatch}
-                        submittingProposal={submittingProposal}
-                        onCancelReanchor={() => setReanchoringPatch(null)}
-                        onSelectNode={selectNode}
-                        onProposePatch={handleProposePatch}
-                        onReanchorPatch={handleReanchorPatch}
-                      />
-
-                      <LearnPatchProposalCard
-                        node={nodeDoc}
-                        canResolvePatch={permissions.canResolvePatch}
-                        busyPatchId={busyPatchId}
-                        reanchoringPatchId={reanchoringPatch?.id ?? null}
-                        onResolvePatch={(patchId, action) =>
-                          void handleResolvePatch(patchId, action)
-                        }
-                        onStartReanchor={(patch) => {
-                          setReanchoringPatch(patch);
-                          if (zoomLevel !== "material") setZoom("material");
-                        }}
-                        onCancelReanchor={() => setReanchoringPatch(null)}
-                      />
-                    </>
-                  ) : null}
+              {editorVisible ? (
+                <div className="flex shrink-0 justify-center border-b border-border/70 px-3 py-1.5 lg:hidden">
+                  <ToggleGroup
+                    aria-label={gt("Show the lesson or the code")}
+                    value={[mobilePane]}
+                    onValueChange={(values) => {
+                      const next = values[0];
+                      if (next === "lesson" || next === "code") setMobilePane(next);
+                    }}
+                  >
+                    <ToggleGroupItem value="lesson">
+                      <T>Lesson</T>
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="code">
+                      <T context="toggle, shows the exercise code editor">Code</T>
+                    </ToggleGroupItem>
+                  </ToggleGroup>
                 </div>
-              </ScrollArea>
+              ) : null}
+              <div
+                className="flex min-h-0 flex-1 overflow-hidden"
+                style={
+                  editorVisible
+                    ? ({
+                        [LEARN_STUDIO_RATIO_PROPERTY]: learnStudioRatioValue(splitRatio),
+                      } as CSSProperties)
+                    : undefined
+                }
+              >
+                <div
+                  className={cn(
+                    "flex min-h-0 min-w-0 flex-1 flex-col",
+                    editorVisible && "lg:flex-none lg:basis-(--learn-lesson-ratio)",
+                    editorVisible && mobilePane === "code" && "max-lg:hidden",
+                  )}
+                >
+                  <ScrollArea className="min-h-0 flex-1">
+                    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-4">
+                      {loadingNode && nodeDoc === null ? (
+                        <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+                          <Spinner size="sm" />
+                          <T>Loading node…</T>
+                        </div>
+                      ) : nodeError ? (
+                        <Alert variant="error">
+                          <AlertCircleIcon />
+                          <AlertTitle>
+                            <T>Unable to read node</T>
+                          </AlertTitle>
+                          <AlertDescription>{nodeError}</AlertDescription>
+                        </Alert>
+                      ) : nodeDoc ? (
+                        <>
+                          {nodeDoc.status === "locked" ? (
+                            <Alert variant="default">
+                              <LockIcon />
+                              <AlertTitle>
+                                <T>This node is locked</T>
+                              </AlertTitle>
+                              <AlertDescription>
+                                <T>
+                                  Pass the parent node check to unlock progress for{" "}
+                                  <Var>{nodeDoc.title}</Var>.
+                                </T>
+                              </AlertDescription>
+                            </Alert>
+                          ) : null}
+
+                          <LearnMaterialCanvas
+                            node={nodeDoc}
+                            zoomLevel={zoomLevel}
+                            cwd={workspaceRoot}
+                            environmentId={environmentId}
+                            canProposePatch={permissions.canProposePatch}
+                            reanchoringPatch={reanchoringPatch}
+                            submittingProposal={submittingProposal}
+                            onCancelReanchor={() => setReanchoringPatch(null)}
+                            onSelectNode={selectNode}
+                            onProposePatch={handleProposePatch}
+                            onReanchorPatch={handleReanchorPatch}
+                            onOpenWorkspaceFile={handleOpenWorkspaceFile}
+                          />
+
+                          <LearnPatchProposalCard
+                            node={nodeDoc}
+                            canResolvePatch={permissions.canResolvePatch}
+                            busyPatchId={busyPatchId}
+                            reanchoringPatchId={reanchoringPatch?.id ?? null}
+                            onResolvePatch={(patchId, action) =>
+                              void handleResolvePatch(patchId, action)
+                            }
+                            onStartReanchor={(patch) => {
+                              setReanchoringPatch(patch);
+                              if (zoomLevel !== "material") setZoom("material");
+                            }}
+                            onCancelReanchor={() => setReanchoringPatch(null)}
+                          />
+                        </>
+                      ) : null}
+                    </div>
+                  </ScrollArea>
+                </div>
+                {editorVisible && activeEditorPath !== null && environmentId !== null && nodeDoc ? (
+                  <>
+                    <LearnStudioDivider ratio={splitRatio} onRatioChange={setSplitRatio} />
+                    <div
+                      className={cn(
+                        "flex min-h-0 min-w-0 flex-1 flex-col",
+                        mobilePane === "lesson" && "max-lg:hidden",
+                      )}
+                    >
+                      <LearnExerciseEditor
+                        environmentId={environmentId}
+                        cwd={workspaceRoot}
+                        relativePath={activeEditorPath}
+                        exercisePath={nodeDoc.exercisePath}
+                        revealLine={openedFileForEditor?.line}
+                        revealRequestId={openedFileForEditor?.requestId}
+                        hasCheck={nodeDoc.hasCheck}
+                        canRunCheck={permissions.canRunCheck}
+                        runningCheck={runningCheck}
+                        onSaveAndCheck={() => void handleRunCheck()}
+                        onOpenExerciseFile={() => setOpenedFile(null)}
+                        onClose={() => showEditor(false)}
+                      />
+                    </div>
+                  </>
+                ) : null}
+              </div>
 
               {nodeDoc ? (
                 <LearnChallengeBar

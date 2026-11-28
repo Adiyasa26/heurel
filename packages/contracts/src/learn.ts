@@ -197,6 +197,8 @@ export const LearnNodeDocument = Schema.Struct({
   hints: Schema.Array(LearnHintStep),
   twinRep: Schema.optional(LearnTwinRep),
   lastCheck: Schema.optional(LearnCheckResult),
+  /** Workspace-relative path of the node's exercise file, only when it stays inside the workspace. */
+  exercisePath: Schema.optional(Schema.String.check(Schema.isMaxLength(1_024))),
 });
 export type LearnNodeDocument = typeof LearnNodeDocument.Type;
 

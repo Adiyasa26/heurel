@@ -124,6 +124,9 @@ describe("LearnService", () => {
         ["generic-unwrap", undefined, "active"],
       ]);
       expect(tree.activeNodeSlug).toBe("type-narrowing");
+      expect(
+        (yield* learn.readNode({ workspaceRoot, nodeSlug: "type-narrowing" })).exercisePath,
+      ).toBe("exercises/type-narrowing.ts");
       const course = yield* readCourse(workspaceRoot);
       expect((yield* learn.initStarterCourse({ workspaceRoot }).pipe(Effect.flip))._tag).toBe(
         "LearnCourseExistsError",
@@ -383,4 +386,25 @@ export function label() { return ""; }
       expect(yield* fileSystem.readDirectory(outside)).toEqual([]);
     }).pipe(Effect.provide(layerTest)),
   );
+
+  it("exposes only exercise paths that stay inside the workspace", () => {
+    expect(LearnService.normalizeExercisePath(" ./././exercises\\a.ts ")).toBe("exercises/a.ts");
+    expect(LearnService.normalizeExercisePath("exercises/./nested//b.ts")).toBe(
+      "exercises/nested/b.ts",
+    );
+    for (const raw of [
+      undefined,
+      "",
+      "  ",
+      "./",
+      "../outside.ts",
+      "exercises/../../outside.ts",
+      "/etc/passwd",
+      "\\\\server\\share\\a.ts",
+      "C:\\foo.ts",
+      "c:foo.ts",
+    ]) {
+      expect(LearnService.normalizeExercisePath(raw), String(raw)).toBeUndefined();
+    }
+  });
 });

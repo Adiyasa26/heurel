@@ -6,12 +6,16 @@ import {
   buildLearnBreadcrumb,
   buildLearnSelectionAnchor,
   buildLearnTreeDisplayRows,
+  clampLearnSplitRatio,
   countTreePendingItems,
   isLearnNodeAssistedAwaitingTwinRep,
+  isLearnSaveShortcut,
   learnPathBasename,
   nextLearnHintKindLabel,
+  normalizeLearnWorkspaceRelativePath,
   parseLearnNodeHref,
   pickInitialLearnNodeSlug,
+  resolveLearnEditorFilePath,
   resolveLearnWorkspaceProject,
   selectRecentLearnWorkspaceThreads,
   summarizeLearnTreeProgress,
@@ -266,5 +270,62 @@ describe("learn studio sidebar helpers", () => {
         3,
       ).map((entry) => entry.id),
     ).toEqual(["newest", "recent-message", "recent-update"]);
+  });
+
+  it("keeps the studio split between 30% and 70%, halving it for unreadable ratios", () => {
+    expect(clampLearnSplitRatio(0.42)).toBe(0.42);
+    expect(clampLearnSplitRatio(0.1)).toBe(0.3);
+    expect(clampLearnSplitRatio(0.95)).toBe(0.7);
+    for (const ratio of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      expect(clampLearnSplitRatio(ratio)).toBe(0.5);
+    }
+  });
+
+  it("shows the opened file for its own node and falls back to each node's exercise", () => {
+    const openedFile = { nodeSlug: "type-narrowing", relativePath: "notes.md", requestId: 1 };
+    const base = { editorDismissed: false, openedFile, nodeExercisePath: "exercises/a.ts" };
+    expect(resolveLearnEditorFilePath({ ...base, activeSlug: "type-narrowing" })).toBe("notes.md");
+    expect(resolveLearnEditorFilePath({ ...base, activeSlug: "generic-unwrap" })).toBe(
+      "exercises/a.ts",
+    );
+    expect(
+      resolveLearnEditorFilePath({ ...base, openedFile: null, activeSlug: "type-narrowing" }),
+    ).toBe("exercises/a.ts");
+    expect(
+      resolveLearnEditorFilePath({
+        ...base,
+        openedFile: null,
+        activeSlug: "x",
+        nodeExercisePath: undefined,
+      }),
+    ).toBeNull();
+    expect(
+      resolveLearnEditorFilePath({ ...base, editorDismissed: true, activeSlug: "type-narrowing" }),
+    ).toBeNull();
+  });
+
+  it("normalizes material file links to workspace-relative paths", () => {
+    expect(normalizeLearnWorkspaceRelativePath("./exercises\\a.ts", "/work")).toBe(
+      "exercises/a.ts",
+    );
+    expect(normalizeLearnWorkspaceRelativePath("/work/exercises/a.ts", "/work")).toBe(
+      "exercises/a.ts",
+    );
+    expect(normalizeLearnWorkspaceRelativePath("C:\\Work\\exercises\\a.ts", "c:\\work")).toBe(
+      "exercises/a.ts",
+    );
+    for (const outside of ["/other/a.ts", "/work", "../a.ts", "a/../../b.ts", " "]) {
+      expect(normalizeLearnWorkspaceRelativePath(outside, "/work"), outside).toBeNull();
+    }
+  });
+
+  it("matches Mod+S without Alt, in either case", () => {
+    const key = (init: Partial<Parameters<typeof isLearnSaveShortcut>[0]>) =>
+      isLearnSaveShortcut({ altKey: false, ctrlKey: false, metaKey: false, key: "s", ...init });
+    expect(key({ ctrlKey: true })).toBe(true);
+    expect(key({ metaKey: true, key: "S" })).toBe(true);
+    expect(key({})).toBe(false);
+    expect(key({ ctrlKey: true, altKey: true })).toBe(false);
+    expect(key({ ctrlKey: true, key: "d" })).toBe(false);
   });
 });

@@ -1,17 +1,53 @@
+import { EnvironmentId } from "@t3tools/contracts";
 import type {
   LearnNodeDocument,
   LearnPatchRecord,
   LearnTreeSnapshot,
 } from "@t3tools/contracts/learn";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
+import "../../index.css";
 import { render } from "../../../test/render";
 import type { LearnTreeViewState } from "../../learnStudioStore";
 import { createLearnHostBridge, type LearnHostBridgeWindow } from "../../lib/learnHostBridge";
 import type { LearnPermissions, LearnRpcClient } from "../../rpc/learn";
+import type { FileSaveTarget } from "../files/fileSaveSessions";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
+
+const flushFileSaveSession = vi.hoisted(() =>
+  vi.fn<(target: FileSaveTarget) => Promise<boolean>>(async () => true),
+);
+vi.mock(import("../files/fileSaveSessions"), async (original) => ({
+  ...(await original()),
+  flushFileSaveSession,
+}));
+// The real editor reads and writes over the environment; these tests cover what the pane shows.
+vi.mock(import("./LearnExerciseEditor"), () => ({
+  LearnExerciseEditor: (props) => (
+    <section aria-label="Exercise editor">
+      <output aria-label="Editor file">{props.relativePath}</output>
+      <output aria-label="Reveal line">{props.revealLine ?? ""}</output>
+      {props.exercisePath !== props.relativePath && props.onOpenExerciseFile ? (
+        <button type="button" onClick={props.onOpenExerciseFile}>
+          Back to exercise
+        </button>
+      ) : null}
+      <button type="button" onClick={props.onSaveAndCheck}>
+        Save & Check
+      </button>
+      <button type="button" onClick={props.onClose}>
+        Close editor
+      </button>
+    </section>
+  ),
+}));
+
+import { isEditableEventTarget } from "./learnPane.logic";
 import { LearnPaneView } from "./LearnPaneView";
+
+const STUDIO_ENVIRONMENT = EnvironmentId.make("learn-studio");
+const EXERCISE_PATH = "exercises/type-narrowing.ts";
 
 const FULL_PERMISSIONS: LearnPermissions = {
   canProposePatch: true,
@@ -511,5 +547,190 @@ describe("LearnPaneView", () => {
     );
     await expect.element(screen.getByRole("button", { name: "Run Check" })).toBeDisabled();
     await expect.element(screen.getByRole("button", { name: /Hint \(/ })).toBeDisabled();
+  });
+  it("ignores zoom keys typed into an editor inside an open shadow root", async () => {
+    const client = createFakeClient({
+      tree: makeTree(),
+      nodes: { "type-narrowing": makeNarrowingNode() },
+    });
+    await using screen = await render(
+      <SharedTooltipProvider>
+        <LearnPaneView
+          workspaceRoot="/workspace/ts-starter"
+          client={client}
+          permissions={FULL_PERMISSIONS}
+        />
+      </SharedTooltipProvider>,
+    );
+    await expect
+      .element(screen.getByText("TypeScript narrows via control flow analysis."))
+      .toBeVisible();
+
+    const host = document.createElement("div");
+    const editable = document.createElement("div");
+    editable.contentEditable = "true";
+    host.attachShadow({ mode: "open" }).append(editable);
+    document.body.append(host);
+    using _host = { [Symbol.dispose]: () => host.remove() };
+    editable.focus();
+    expect(isEditableEventTarget(host)).toBe(true);
+    expect(isEditableEventTarget(document.body)).toBe(false);
+
+    await userEvent.keyboard("2");
+    await expect
+      .element(screen.getByRole("button", { name: "Sheet zoom (2)" }))
+      .toHaveAttribute("aria-pressed", "false");
+    await expect
+      .element(screen.getByText("TypeScript narrows via control flow analysis."))
+      .toBeVisible();
+  });
+});
+
+describe("LearnPaneView exercise studio", () => {
+  const studioNode = () =>
+    makeNarrowingNode({
+      exercisePath: EXERCISE_PATH,
+      zoomContent: {
+        material:
+          "# Type Narrowing\n\nTypeScript narrows via control flow analysis.\n\nRead [the notes](exercises/notes.md:4) first.\n\nNext: [Exhaustiveness](#learn/exhaustiveness)\n",
+        sheet: "- Narrow unions.",
+        cue: "Narrow first.",
+      },
+    });
+  const useViewport = async (width: number, height: number) => {
+    const previous = { width: window.innerWidth, height: window.innerHeight };
+    await page.viewport(width, height);
+    return { [Symbol.asyncDispose]: () => page.viewport(previous.width, previous.height) };
+  };
+  const renderStudio = async (client: LearnRpcClient) => {
+    const screen = await render(
+      <SharedTooltipProvider>
+        <LearnPaneView
+          workspaceRoot="/workspace/ts-starter"
+          environmentId={STUDIO_ENVIRONMENT}
+          client={client}
+          permissions={FULL_PERMISSIONS}
+          enableExerciseEditor
+        />
+      </SharedTooltipProvider>,
+    );
+    await expect.element(screen.getByLabelText("Editor file")).toHaveTextContent(EXERCISE_PATH);
+    return screen;
+  };
+  const studioClient = () =>
+    createFakeClient({
+      tree: makeTree(),
+      nodes: { "type-narrowing": studioNode(), exhaustiveness: makeExhaustivenessNode() },
+    });
+
+  it("opens the node's exercise beside the lesson and lets the learner hide and reopen it", async () => {
+    await using _viewport = await useViewport(1280, 800);
+    await using screen = await renderStudio(studioClient());
+
+    await expect
+      .element(screen.getByText("TypeScript narrows via control flow analysis."))
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("separator", { name: "Resize lesson and code" }))
+      .toBeVisible();
+    const codeToggle = screen.getByRole("button", { name: "Code", exact: true });
+    await expect.element(codeToggle).toHaveAttribute("aria-pressed", "true");
+
+    await userEvent.click(codeToggle);
+    await expect.element(screen.getByLabelText("Exercise editor")).not.toBeInTheDocument();
+    await expect.element(codeToggle).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(codeToggle);
+    await expect.element(screen.getByLabelText("Editor file")).toHaveTextContent(EXERCISE_PATH);
+
+    await userEvent.click(screen.getByRole("button", { name: "Close editor" }));
+    await expect.element(screen.getByLabelText("Exercise editor")).not.toBeInTheDocument();
+    await expect.element(codeToggle).toHaveAttribute("aria-pressed", "false");
+
+    // A node without an exercise has no editor to toggle.
+    await userEvent.click(screen.getByRole("link", { name: "Exhaustiveness" }));
+    await expect.element(screen.getByText(/Assign unhandled cases to/)).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Code", exact: true }))
+      .not.toBeInTheDocument();
+  });
+
+  it("saves the exercise before running the check and skips the check when the save fails", async () => {
+    await using _viewport = await useViewport(1280, 800);
+    const client = studioClient();
+    const save = Promise.withResolvers<boolean>();
+    flushFileSaveSession.mockReset().mockReturnValueOnce(save.promise).mockResolvedValue(false);
+    using _flush = {
+      [Symbol.dispose]: () => flushFileSaveSession.mockReset().mockResolvedValue(true),
+    };
+    await using screen = await renderStudio(client);
+
+    await userEvent.click(screen.getByRole("button", { name: "Run Check" }));
+    expect(flushFileSaveSession).toHaveBeenCalledExactlyOnceWith({
+      environmentId: STUDIO_ENVIRONMENT,
+      cwd: "/workspace/ts-starter",
+      relativePath: EXERCISE_PATH,
+    });
+    expect(client.runCheck).not.toHaveBeenCalled();
+    save.resolve(true);
+    await expect
+      .element(screen.getByText("FAIL narrowing.test.ts: expected never check"))
+      .toBeVisible();
+    expect(client.runCheck).toHaveBeenCalledOnce();
+
+    await userEvent.click(screen.getByRole("button", { name: "Save & Check" }));
+    await expect
+      .element(screen.getByText("Your edits could not be saved, so the check did not run."))
+      .toBeVisible();
+    expect(client.runCheck).toHaveBeenCalledOnce();
+  });
+
+  it("opens a file linked from the lesson in the editor at its line, with a way back", async () => {
+    await using _viewport = await useViewport(1280, 800);
+    const client = studioClient();
+    flushFileSaveSession.mockClear();
+    await using screen = await renderStudio(client);
+
+    await userEvent.click(screen.getByRole("link", { name: /notes\.md/ }));
+    await expect
+      .element(screen.getByLabelText("Editor file"))
+      .toHaveTextContent("exercises/notes.md");
+    await expect.element(screen.getByLabelText("Reveal line")).toHaveTextContent("4");
+
+    await userEvent.click(screen.getByRole("button", { name: "Run Check" }));
+    await vi.waitFor(() => expect(client.runCheck).toHaveBeenCalledOnce());
+    expect(flushFileSaveSession.mock.calls.map(([target]) => target.relativePath)).toEqual([
+      "exercises/notes.md",
+      EXERCISE_PATH,
+    ]);
+
+    await userEvent.click(screen.getByRole("button", { name: "Back to exercise" }));
+    await expect.element(screen.getByLabelText("Editor file")).toHaveTextContent(EXERCISE_PATH);
+    await expect.element(screen.getByLabelText("Reveal line")).toHaveTextContent("");
+  });
+
+  it("switches between the lesson and the code on narrow screens", async () => {
+    await using _viewport = await useViewport(600, 800);
+    await using screen = await renderStudio(studioClient());
+    const lesson = screen.getByText("TypeScript narrows via control flow analysis.");
+    const editor = screen.getByLabelText("Exercise editor");
+    const panes = screen.getByRole("group", { name: "Show the lesson or the code" });
+
+    await expect.element(lesson).toBeVisible();
+    await expect.element(editor).not.toBeVisible();
+
+    await userEvent.click(panes.getByRole("button", { name: "Code" }));
+    await expect.element(editor).toBeVisible();
+    await expect.element(lesson).not.toBeVisible();
+
+    await userEvent.click(panes.getByRole("button", { name: "Lesson" }));
+    await expect.element(lesson).toBeVisible();
+    await expect.element(editor).not.toBeVisible();
+
+    // A lesson link brings the code forward on its own.
+    await userEvent.click(screen.getByRole("link", { name: /notes\.md/ }));
+    await expect.element(editor).toBeVisible();
+    await expect
+      .element(screen.getByLabelText("Editor file"))
+      .toHaveTextContent("exercises/notes.md");
   });
 });

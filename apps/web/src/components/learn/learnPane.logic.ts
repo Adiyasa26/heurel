@@ -7,6 +7,9 @@ import {
   type LearnZoomLevel,
 } from "@t3tools/contracts/learn";
 import { resolveLearnSelectionAnchor } from "@t3tools/shared/learnTree";
+import { isAbsolutePath, workspaceRelativeFilePath } from "@t3tools/shared/path";
+
+import { isEditableFocused } from "~/lib/editableFocus";
 
 const LEARN_NODE_HREF_PREFIX = "#learn/";
 
@@ -177,12 +180,62 @@ export function zoomLevelForShortcutKey(key: string): LearnZoomLevel | null {
   }
 }
 
+/** Follows focus into open shadow roots, where an editor's keys arrive targeted at its host. */
 export function isEditableEventTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false;
-  if (target.closest("input, textarea, select, [contenteditable='true'], [contenteditable='']")) {
-    return true;
+  if (isEditableFocused(target)) return true;
+  let element = target instanceof Element ? target : null;
+  while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+  return element instanceof HTMLElement && element.isContentEditable;
+}
+
+export function isLearnSaveShortcut(
+  event: Pick<KeyboardEvent, "altKey" | "ctrlKey" | "key" | "metaKey">,
+): boolean {
+  return (event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "s";
+}
+
+export const LEARN_SPLIT_RATIO_DEFAULT = 0.5;
+const LEARN_SPLIT_RATIO_MIN = 0.3;
+const LEARN_SPLIT_RATIO_MAX = 0.7;
+
+/** The lesson column's share of the studio width. */
+export function clampLearnSplitRatio(ratio: number): number {
+  if (!Number.isFinite(ratio)) return LEARN_SPLIT_RATIO_DEFAULT;
+  return Math.min(LEARN_SPLIT_RATIO_MAX, Math.max(LEARN_SPLIT_RATIO_MIN, ratio));
+}
+
+export interface LearnOpenedFile {
+  readonly nodeSlug: string | null;
+  readonly relativePath: string;
+  readonly line?: number | undefined;
+  readonly requestId: number;
+}
+
+/** The file the studio editor shows: one opened from this node's material, else its exercise. */
+export function resolveLearnEditorFilePath(input: {
+  readonly editorDismissed: boolean;
+  readonly openedFile: LearnOpenedFile | null;
+  readonly activeSlug: string | null;
+  readonly nodeExercisePath: string | undefined;
+}): string | null {
+  if (input.editorDismissed) return null;
+  if (input.openedFile !== null && input.openedFile.nodeSlug === input.activeSlug) {
+    return input.openedFile.relativePath;
   }
-  return target instanceof HTMLElement && target.isContentEditable;
+  return input.nodeExercisePath ?? null;
+}
+
+/** A workspace-relative `/` path, or null for one outside the workspace or naming its root. */
+export function normalizeLearnWorkspaceRelativePath(
+  filePath: string,
+  workspaceRoot: string,
+): string | null {
+  const trimmed = filePath.trim();
+  const relative = isAbsolutePath(trimmed)
+    ? workspaceRelativeFilePath(trimmed, workspaceRoot)
+    : trimmed.replaceAll("\\", "/").replace(/^(?:\.\/)+/, "");
+  if (relative === null || relative === "" || relative === ".") return null;
+  return relative.split("/").includes("..") ? null : relative;
 }
 
 export function isLearnNodeAssistedAwaitingTwinRep(

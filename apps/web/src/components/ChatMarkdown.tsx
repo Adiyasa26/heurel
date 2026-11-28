@@ -15,7 +15,12 @@ import {
   parseMarkdownSandboxFileLink,
 } from "@t3tools/shared/markdownLinks";
 import { taskListMarkerOffset } from "@t3tools/shared/markdownTaskEdits";
-import { isHostPath, resolveWorkspaceFilePath } from "@t3tools/shared/path";
+import {
+  isAbsolutePath,
+  isHostPath,
+  resolveWorkspaceFilePath,
+  workspaceRelativeFilePath,
+} from "@t3tools/shared/path";
 import { usePullRequestLinking } from "~/hooks/usePullRequestLinking";
 import {
   AuthFilesystemReadScope,
@@ -272,6 +277,8 @@ interface ChatMarkdownProps {
   /** The change request's repository, when it can differ from the checkout at `cwd`. */
   sourceControlMediaRepository?: string | undefined;
   headingLevelOffset?: number | undefined;
+  /** Opens workspace file links in the host surface, relative to `cwd`; works without a thread. */
+  readonly onOpenWorkspaceFile?: ((relativePath: string, line?: number) => void) | undefined;
 }
 
 export interface ChatMarkdownContextReference {
@@ -598,6 +605,7 @@ function useChatMarkdownState(
     headingLevelOffset = 0,
     sourceControlMedia = false,
     sourceControlMediaRepository,
+    onOpenWorkspaceFile,
   }: ChatMarkdownProps,
   streamingBlocks: ReadonlyArray<string> | null,
 ) {
@@ -960,7 +968,32 @@ function useChatMarkdownState(
     }
     return findAgentDirectoryMatch(workspaceRelativePath, agentRoots, searchRoot);
   };
+  const openWorkspaceFile = (
+    onOpen: (relativePath: string, line?: number) => void,
+    fileLinkMeta: MarkdownFileLinkMeta,
+    panelPath: string,
+  ) => {
+    const openAt = (path: string) => {
+      const relativePath = isAbsolutePath(path)
+        ? workspaceRelativeFilePath(path, cwd)
+        : path.replaceAll("\\", "/").replace(/^(?:\.\/)+/, "");
+      if (relativePath && relativePath !== ".") onOpen(relativePath, fileLinkMeta.line);
+    };
+    if (
+      fileLinkMeta.workspaceLookupPath === null ||
+      !cwd ||
+      workspaceLinkLookupQuery(panelPath, cwd) === null
+    ) {
+      openAt(panelPath);
+      return;
+    }
+    void findWorkspaceFileMatch(fileLinkMeta).then((match) => openAt(match ?? panelPath));
+  };
   const openFileInPanel = (fileLinkMeta: MarkdownFileLinkMeta, panelPath: string) => {
+    if (onOpenWorkspaceFile) {
+      openWorkspaceFile(onOpenWorkspaceFile, fileLinkMeta, panelPath);
+      return;
+    }
     if (!threadRef) return;
     // The panel reads relative paths from the thread's folder. A pull request body's `cwd` is the
     // checkout of its repository, which can be another folder.
@@ -1054,7 +1087,7 @@ function useChatMarkdownState(
         )}
         copyMarkdown={copyMarkdown}
         theme={resolvedTheme}
-        threadRef={threadRef}
+        opensInPanel={onOpenWorkspaceFile !== undefined || threadRef !== undefined}
         onOpen={
           canOpenApp
             ? async () =>

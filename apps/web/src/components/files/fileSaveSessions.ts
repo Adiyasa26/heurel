@@ -129,6 +129,11 @@ export function createFileSaveSessions(deps: FileSaveSessionDeps) {
       const session = sessions.get(fileSaveKey(target));
       if (session && session.leases > 0) session.coordinator.change(contents);
     },
+    /** Resolves true once the file has no unsaved edits, writing any pending draft now. */
+    flush(target: FileSaveTarget): Promise<boolean> {
+      const session = sessions.get(fileSaveKey(target));
+      return session ? session.coordinator.flush() : Promise.resolve(true);
+    },
   };
 }
 
@@ -175,4 +180,8 @@ export function useFileSaveSession(
 
 export function changeFileSaveSession(target: FileSaveTarget, contents: string): void {
   fileSaveSessions.change(target, contents);
+}
+
+export function flushFileSaveSession(target: FileSaveTarget): Promise<boolean> {
+  return fileSaveSessions.flush(target);
 }

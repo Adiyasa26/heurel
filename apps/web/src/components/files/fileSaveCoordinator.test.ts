@@ -179,4 +179,87 @@ describe("FileSaveCoordinator", () => {
     expect(persist).not.toHaveBeenCalled();
     expect(onPendingChange).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [AsyncResult.success(undefined), true],
+    [AsyncResult.failure(Cause.fail(new Error("write failed"))), false],
+  ] as const)(
+    "flush writes a debounced edit now and reports whether it landed",
+    async (result, saved) => {
+      vi.useFakeTimers();
+      const persist = vi.fn().mockResolvedValue(result);
+      const coordinator = new FileSaveCoordinator({
+        debounceMs: 500,
+        persist,
+        onPendingChange: vi.fn(),
+        onConfirmed: vi.fn(),
+      });
+
+      coordinator.change("latest");
+      const flushed = coordinator.flush();
+      expect(persist).toHaveBeenCalledWith("latest");
+      await expect(flushed).resolves.toBe(saved);
+      await vi.runAllTimersAsync();
+      expect(persist).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("flush waits for an in-flight write and the edit queued behind it", async () => {
+    vi.useFakeTimers();
+    const inFlight = deferred();
+    const persist = vi
+      .fn<(contents: string) => Promise<AtomCommandResult<void, never>>>()
+      .mockReturnValueOnce(inFlight.promise)
+      .mockResolvedValue(AsyncResult.success(undefined));
+    const coordinator = new FileSaveCoordinator({
+      debounceMs: 500,
+      persist,
+      onPendingChange: vi.fn(),
+      onConfirmed: vi.fn(),
+    });
+
+    coordinator.change("first");
+    await vi.advanceTimersByTimeAsync(500);
+    coordinator.change("latest");
+    let settled: boolean | undefined;
+    void coordinator.flush().then((saved) => {
+      settled = saved;
+    });
+    await Promise.resolve();
+    expect(settled).toBeUndefined();
+
+    inFlight.resolve(AsyncResult.success(undefined));
+    await vi.runAllTimersAsync();
+    expect(settled).toBe(true);
+    expect(persist.mock.calls).toEqual([["first"], ["latest"]]);
+  });
+
+  it("flush resolves at once without writing when nothing is unsaved", async () => {
+    const persist = vi.fn();
+    const coordinator = new FileSaveCoordinator({
+      debounceMs: 500,
+      persist,
+      onPendingChange: vi.fn(),
+      onConfirmed: vi.fn(),
+    });
+
+    await expect(coordinator.flush()).resolves.toBe(true);
+    expect(persist).not.toHaveBeenCalled();
+  });
+
+  it("flush reports false while write permission is missing", async () => {
+    const persist = vi.fn();
+    const coordinator = new FileSaveCoordinator({
+      debounceMs: 500,
+      canPersist: () => false,
+      persist,
+      onPendingChange: vi.fn(),
+      onConfirmed: vi.fn(),
+    });
+
+    coordinator.change("unsaved");
+    await expect(coordinator.flush()).resolves.toBe(false);
+    expect(persist).not.toHaveBeenCalled();
+    coordinator.dispose();
+  });
 });

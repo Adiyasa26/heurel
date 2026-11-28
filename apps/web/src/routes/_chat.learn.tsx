@@ -86,6 +86,7 @@ function LearnStudioPage() {
           initialZoomLevel={search.zoom ?? "material"}
           environmentId={environmentId}
           hideTreeSidebar
+          enableExerciseEditor
           externalActiveSlug={search.node ?? null}
           hoistSlug={hoistSlug}
           onHoistChange={(slug) => useLearnStudioStore.getState().setHoistSlug(slug)}

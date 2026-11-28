@@ -205,8 +205,20 @@ const assemble = (
   };
 };
 
+export const normalizeExercisePath = (raw: string | undefined): string | undefined => {
+  const normalized = raw
+    ?.trim()
+    .replaceAll("\\", "/")
+    .replace(/^(?:\.\/)+/, "");
+  if (!normalized || normalized.startsWith("/") || /^[a-zA-Z]:/.test(normalized)) return undefined;
+  const segments = normalized.split("/").filter((segment) => segment !== "" && segment !== ".");
+  if (segments.length === 0 || segments.includes("..")) return undefined;
+  return segments.join("/");
+};
+
 const toDocument = (state: Assembled, node: AssembledNode): LearnNodeDocument => {
   const progress = nodeProgress(state.progress, node.slug);
+  const exercisePath = normalizeExercisePath(node.source.exercise);
   const applied = new Set(node.projection.appliedPatchIds);
   const orphaned = new Set(node.projection.orphanedPatchIds);
   return {
@@ -233,6 +245,7 @@ const toDocument = (state: Assembled, node: AssembledNode): LearnNodeDocument =>
     hints: buildLearnHintLadder(node.source).slice(0, progress.hintLevel),
     ...(progress.twinRep === undefined ? {} : { twinRep: progress.twinRep }),
     ...(progress.lastCheck === undefined ? {} : { lastCheck: progress.lastCheck }),
+    ...(exercisePath === undefined ? {} : { exercisePath }),
   };
 };
 
