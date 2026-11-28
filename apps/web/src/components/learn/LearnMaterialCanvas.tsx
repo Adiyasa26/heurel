@@ -8,7 +8,12 @@ import type {
 } from "@t3tools/contracts/learn";
 import { slugifyLearnName } from "@t3tools/shared/learnTree";
 import { T, useGT, Var } from "gt-react";
-import { CrosshairIcon, MessageSquarePlusIcon, XIcon } from "lucide-react";
+import {
+  CrosshairIcon,
+  MessageCircleQuestionMarkIcon,
+  MessageSquarePlusIcon,
+  XIcon,
+} from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,
@@ -237,6 +242,8 @@ interface LearnMaterialCanvasProps {
   }) => Promise<boolean>;
   readonly onReanchorPatch: (patchId: string, anchor: LearnSelectionAnchor) => Promise<boolean>;
   readonly onOpenWorkspaceFile?: ((relativePath: string, line?: number) => void) | undefined;
+  /** Offers "Ask Tutor" beside "Propose edit" on a selection when a tutor is docked. */
+  readonly onAskTutor?: ((anchor: LearnSelectionAnchor) => void) | undefined;
 }
 
 export function LearnMaterialCanvas({
@@ -252,11 +259,12 @@ export function LearnMaterialCanvas({
   onProposePatch,
   onReanchorPatch,
   onOpenWorkspaceFile,
+  onAskTutor,
 }: LearnMaterialCanvasProps) {
   const gt = useGT();
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
   const sourceRef = useRef<HTMLDivElement>(null);
-  const toolbarRef = useRef<HTMLButtonElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
 
   const [selection, setSelection] = useState<CapturedLearnSelection | null>(null);
@@ -426,6 +434,14 @@ export function LearnMaterialCanvas({
     setActiveDraft(draft);
   };
 
+  const askTutor = () => {
+    if (!selection || !onAskTutor) return;
+    const { anchor } = selection;
+    window.getSelection()?.removeAllRanges();
+    dismissToolbar();
+    onAskTutor(anchor);
+  };
+
   const closeComposer = () => {
     setActiveDraft(null);
     setBodyText("");
@@ -580,21 +596,11 @@ export function LearnMaterialCanvas({
 
       {selection !== null && activeDraft === null
         ? createPortal(
-            <Button
+            <div
               ref={toolbarRef}
-              type="button"
-              size="xs"
-              variant="glass"
-              disabled={!canProposePatch}
-              aria-label={
-                reanchoringPatch !== null
-                  ? gt("Re-anchor patch to selected text")
-                  : gt("Propose inline overlay patch for selected text")
-              }
-              className="fixed z-50 max-w-[calc(100vw-1rem)]"
+              className="fixed z-50 flex max-w-[calc(100vw-1rem)] items-center gap-1"
               style={{ left: selection.position.x, top: selection.position.y }}
               onPointerDown={(event) => event.preventDefault()}
-              onClick={openInlineComposer}
               onKeyDown={(event) => {
                 event.stopPropagation();
                 if (event.key === "Escape" && !event.nativeEvent.isComposing) {
@@ -604,17 +610,45 @@ export function LearnMaterialCanvas({
               }}
             >
               {reanchoringPatch !== null ? (
-                <>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="glass"
+                  disabled={!canProposePatch}
+                  aria-label={gt("Re-anchor patch to selected text")}
+                  onClick={openInlineComposer}
+                >
                   <CrosshairIcon aria-hidden="true" className="size-3.5" />
                   <T>Re-anchor here</T>
-                </>
+                </Button>
               ) : (
                 <>
-                  <MessageSquarePlusIcon aria-hidden="true" className="size-3.5" />
-                  <T>Propose edit</T>
+                  {onAskTutor ? (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="glass"
+                      aria-label={gt("Ask the tutor about the selected text")}
+                      onClick={askTutor}
+                    >
+                      <MessageCircleQuestionMarkIcon aria-hidden="true" className="size-3.5" />
+                      <T>Ask Tutor</T>
+                    </Button>
+                  ) : null}
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="glass"
+                    disabled={!canProposePatch}
+                    aria-label={gt("Propose inline overlay patch for selected text")}
+                    onClick={openInlineComposer}
+                  >
+                    <MessageSquarePlusIcon aria-hidden="true" className="size-3.5" />
+                    <T>Propose edit</T>
+                  </Button>
                 </>
               )}
-            </Button>,
+            </div>,
             document.body,
           )
         : null}

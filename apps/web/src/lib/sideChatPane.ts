@@ -23,15 +23,15 @@ export function isInSideChatPane(target: EventTarget | null): boolean {
 }
 
 /**
- * Opens an embedded side thread's tool diffs in its parent's diff panel and runs its shell commands
- * in the parent's terminal drawer, since the embedded view hides its own. Other panel actions reach
- * the parent through `hostRightPanel`; diff selection and the drawer are not panel state.
+ * Opens an embedded thread's tool diffs and shell commands in its host's diff panel and terminal
+ * drawer, since the embedded view hides its own; other panel actions go through `hostRightPanel`.
+ * A host outside any thread (the Learn tutor) has a null `hostRef`; a missing handler drops it.
  */
 export interface SideChatParentPanel {
-  /** The thread whose panel shows the embedded one. */
-  readonly hostRef: ScopedThreadRef;
-  readonly openToolDiff: (target: ToolCallDiffTarget) => void;
-  readonly runShellCommand: (command: string) => void;
+  /** The thread whose panel shows the embedded one, or null when no thread hosts it. */
+  readonly hostRef: ScopedThreadRef | null;
+  readonly openToolDiff?: ((target: ToolCallDiffTarget) => void) | undefined;
+  readonly runShellCommand?: ((command: string) => void) | undefined;
 }
 
 /**

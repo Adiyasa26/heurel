@@ -45,10 +45,11 @@ export const Route = createFileRoute("/_chat/learn")({
 function LearnStudioPage() {
   const search = useSearch({ from: "/_chat/learn" });
   const navigate = useNavigate();
-  const { environmentId, workspaceRoot } = useLearnWorkspace();
+  const { environmentId, workspaceRoot, selectedProject } = useLearnWorkspace();
   // The app sidebar holds the project picker and the tree; the header offers the picker while it is hidden.
   const sidebarVisible = useSidebarVisibility();
   const hoistSlug = useLearnStudioStore((state) => state.hoistSlug);
+  const generateCourseDialogOpen = useLearnStudioStore((state) => state.generateCourseDialogOpen);
 
   const updateSearch = (patch: Partial<LearnStudioSearch>) =>
     void navigate({
@@ -87,6 +88,12 @@ function LearnStudioPage() {
           environmentId={environmentId}
           hideTreeSidebar
           enableExerciseEditor
+          enableTutor
+          projectId={selectedProject?.id ?? null}
+          generateCourseDialogOpen={generateCourseDialogOpen}
+          onGenerateCourseDialogOpenChange={(open) =>
+            useLearnStudioStore.getState().setGenerateCourseDialogOpen(open)
+          }
           externalActiveSlug={search.node ?? null}
           hoistSlug={hoistSlug}
           onHoistChange={(slug) => useLearnStudioStore.getState().setHoistSlug(slug)}

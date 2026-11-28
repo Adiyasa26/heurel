@@ -6,6 +6,7 @@ import {
   ChevronDownIcon,
   ChevronUpIcon,
   LightbulbIcon,
+  MessageCircleQuestionMarkIcon,
   PlayIcon,
   RepeatIcon,
   XCircleIcon,
@@ -29,6 +30,8 @@ interface LearnChallengeBarProps {
   readonly requestingHint: boolean;
   readonly onRunCheck: () => void;
   readonly onRequestHint: () => void;
+  /** Sends the failed check to the docked tutor; the button shows only when this is set. */
+  readonly onAskTutorAboutFailure?: (() => void) | undefined;
 }
 
 function HintKindBadge({ kind }: { readonly kind: LearnHintStep["kind"] }) {
@@ -69,6 +72,7 @@ export function LearnChallengeBar({
   requestingHint,
   onRunCheck,
   onRequestHint,
+  onAskTutorAboutFailure,
 }: LearnChallengeBarProps) {
   const gt = useGT();
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -165,6 +169,12 @@ export function LearnChallengeBar({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
+          {checkFailed && onAskTutorAboutFailure ? (
+            <Button size="xs" variant="outline" onClick={onAskTutorAboutFailure}>
+              <MessageCircleQuestionMarkIcon />
+              <T>Explain failure</T>
+            </Button>
+          ) : null}
           <SharedTooltipTrigger
             label={hintTooltip}
             render={

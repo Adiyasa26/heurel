@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, type ThreadId } from "@t3tools/contracts";
 import type {
   LearnNodeDocument,
   LearnPatchRecord,
@@ -38,6 +38,50 @@ vi.mock(import("./LearnExerciseEditor"), () => ({
       </button>
       <button type="button" onClick={props.onClose}>
         Close editor
+      </button>
+    </section>
+  ),
+}));
+
+// The tutor drives real threads; these tests cover what the lesson sends it and shows.
+const tutor = vi.hoisted(() => ({
+  sendToTutor: vi.fn<
+    (request: {
+      readonly prompt: string;
+      readonly titleSeed: string;
+      readonly forceNewThread?: boolean;
+    }) => Promise<boolean>
+  >(async () => true),
+  startNewTutorThread: vi.fn(async (): Promise<ThreadId | null> => null),
+  selectTutorThread: vi.fn(),
+}));
+vi.mock(import("./useLearnTutor"), () => ({
+  useLearnTutor: (input) => ({
+    canUseTutor: input.environmentId !== null,
+    activeTutorThreadId: null,
+    recentProjectThreads: [],
+    busy: false,
+    error: null,
+    clearError: () => {},
+    selectTutorThread: tutor.selectTutorThread,
+    startNewTutorThread: tutor.startNewTutorThread,
+    sendToTutor: tutor.sendToTutor,
+  }),
+}));
+vi.mock(import("./LearnTutorPane"), () => ({
+  LearnTutorPane: (props) => (
+    <section aria-label="Tutor pane" data-side-chat-pane="learn-tutor">
+      <button type="button">Tutor composer</button>
+      {props.onGenerateCourse ? (
+        <button type="button" onClick={props.onGenerateCourse}>
+          Generate a course
+        </button>
+      ) : null}
+      <button type="button" onClick={props.onTutorTurnSettled}>
+        Settle tutor turn
+      </button>
+      <button type="button" onClick={props.onClose}>
+        Close tutor
       </button>
     </section>
   ),
@@ -732,5 +776,213 @@ describe("LearnPaneView exercise studio", () => {
     await expect
       .element(screen.getByLabelText("Editor file"))
       .toHaveTextContent("exercises/notes.md");
+  });
+});
+
+describe("LearnPaneView AI tutor", () => {
+  const TUTOR_PROJECT = ProjectId.make("learn-project");
+  const useViewport = async (width: number, height: number) => {
+    const previous = { width: window.innerWidth, height: window.innerHeight };
+    await page.viewport(width, height);
+    return { [Symbol.asyncDispose]: () => page.viewport(previous.width, previous.height) };
+  };
+  const failedNode = () =>
+    makeNarrowingNode({
+      exercisePath: EXERCISE_PATH,
+      lastCheck: {
+        passed: false,
+        exitCode: 1,
+        output: "FAIL describe([1, 2]): expected list(2)",
+        truncated: false,
+        misconceptionTag: "typeof-array",
+        feedback: "Test arrays with Array.isArray first.",
+        usedDirenv: false,
+        ranAt: "2026-11-28T00:00:00.000Z",
+      },
+    });
+  const tutorView = (client: LearnRpcClient, projectId: ProjectId | null = TUTOR_PROJECT) => (
+    <SharedTooltipProvider>
+      <LearnPaneView
+        workspaceRoot="/workspace/ts-starter"
+        environmentId={STUDIO_ENVIRONMENT}
+        projectId={projectId}
+        client={client}
+        permissions={FULL_PERMISSIONS}
+        enableTutor
+      />
+    </SharedTooltipProvider>
+  );
+  const resetTutor = () => {
+    tutor.sendToTutor.mockClear();
+    tutor.startNewTutorThread.mockClear();
+  };
+
+  it("opens and closes the docked tutor from the header, only where a project hosts it", async () => {
+    await using _viewport = await useViewport(1280, 800);
+    const client = createFakeClient({
+      tree: makeTree(),
+      nodes: { "type-narrowing": failedNode() },
+    });
+    await using screen = await render(tutorView(client));
+    const toggle = screen.getByRole("button", { name: "Tutor", exact: true });
+
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(toggle);
+    await expect.element(screen.getByRole("region", { name: "Tutor pane" })).toBeVisible();
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+    // Docked beside the lesson, not over it.
+    await expect
+      .element(screen.getByText("TypeScript narrows via control flow analysis."))
+      .toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: "Close tutor" }));
+    await expect
+      .element(screen.getByRole("region", { name: "Tutor pane" }))
+      .not.toBeInTheDocument();
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+
+    // Without a project there is no thread to tutor in.
+    await screen.rerender(tutorView(client, null));
+    await expect
+      .element(screen.getByRole("button", { name: "Tutor", exact: true }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: "Explain failure" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("offers Ask Tutor beside Propose edit on a selection and sends the quoted passage", async () => {
+    await using _viewport = await useViewport(1280, 800);
+    resetTutor();
+    await using screen = await render(
+      tutorView(
+        createFakeClient({ tree: makeTree(), nodes: { "type-narrowing": makeNarrowingNode() } }),
+      ),
+    );
+    const passage = screen.getByText("TypeScript narrows via control flow analysis.");
+    await expect.element(passage).toBeVisible();
+
+    await userEvent.tripleClick(passage);
+    const ask = page.getByRole("button", { name: "Ask the tutor about the selected text" });
+    await expect.element(ask).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Propose inline overlay patch for selected text" }))
+      .toBeVisible();
+
+    await userEvent.click(ask);
+    await vi.waitFor(() => expect(tutor.sendToTutor).toHaveBeenCalledOnce());
+    const [request] = tutor.sendToTutor.mock.calls[0]!;
+    expect(request.prompt).toContain("> TypeScript narrows via control flow analysis.");
+    expect(request.prompt).toContain("nodeSlug `type-narrowing`");
+    expect(request.forceNewThread).toBeUndefined();
+    await expect.element(screen.getByRole("region", { name: "Tutor pane" })).toBeVisible();
+    await expect.element(ask).not.toBeInTheDocument();
+  });
+
+  it("sends a failed check to the tutor from the challenge bar", async () => {
+    await using _viewport = await useViewport(1280, 800);
+    resetTutor();
+    await using screen = await render(
+      tutorView(createFakeClient({ tree: makeTree(), nodes: { "type-narrowing": failedNode() } })),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Explain failure" }));
+    await vi.waitFor(() => expect(tutor.sendToTutor).toHaveBeenCalledOnce());
+    const [request] = tutor.sendToTutor.mock.calls[0]!;
+    expect(request.prompt).toContain("Exit code: 1");
+    expect(request.prompt).toContain("FAIL describe([1, 2]): expected list(2)");
+    expect(request.prompt).toContain("Detected misconception: `typeof-array`");
+    expect(request.prompt).toContain("Check command: `pnpm test narrowing`");
+    expect(request.prompt).toContain(`Read my current \`${EXERCISE_PATH}\``);
+    await expect.element(screen.getByRole("region", { name: "Tutor pane" })).toBeVisible();
+  });
+
+  it("generates a course from the empty state in a fresh tutor chat", async () => {
+    await using _viewport = await useViewport(1280, 800);
+    resetTutor();
+    await using screen = await render(tutorView(createFakeClient({ tree: null })));
+
+    await expect
+      .element(screen.getByRole("button", { name: "Create TypeScript Starter Course" }))
+      .toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Generate Course" }));
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog).toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "TypeScript from JavaScript" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Generate Course" }));
+
+    await vi.waitFor(() => expect(tutor.sendToTutor).toHaveBeenCalledOnce());
+    const [request] = tutor.sendToTutor.mock.calls[0]!;
+    expect(request.forceNewThread).toBe(true);
+    expect(request.prompt).toContain(
+      "Author a T3 Learn course in `/workspace/ts-starter` on: TypeScript from JavaScript",
+    );
+    await expect.element(dialog).not.toBeInTheDocument();
+    // The docked tutor offers the dialog again while the workspace has no course.
+    await expect.element(screen.getByRole("button", { name: "Generate a course" })).toBeVisible();
+  });
+
+  it("leaves zoom keys alone while focus is inside the tutor", async () => {
+    await using _viewport = await useViewport(1280, 800);
+    await using screen = await render(
+      tutorView(
+        createFakeClient({ tree: makeTree(), nodes: { "type-narrowing": makeNarrowingNode() } }),
+      ),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Tutor", exact: true }));
+    const sheetZoom = screen.getByRole("button", { name: "Sheet zoom (2)" });
+    const composer = screen.getByRole("button", { name: "Tutor composer" });
+    await expect.element(composer).toBeVisible();
+
+    composer.element().focus();
+    await userEvent.keyboard("2");
+    await expect.element(sheetZoom).toHaveAttribute("aria-pressed", "false");
+
+    composer.element().blur();
+    await userEvent.keyboard("2");
+    await expect.element(sheetZoom).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("reads the course again when a tutor run settles", async () => {
+    await using _viewport = await useViewport(1280, 800);
+    const client = createFakeClient({
+      tree: makeTree(),
+      nodes: { "type-narrowing": makeNarrowingNode() },
+    });
+    await using screen = await render(tutorView(client));
+    await expect
+      .element(screen.getByText("TypeScript narrows via control flow analysis."))
+      .toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Tutor", exact: true }));
+    const treeReads = vi.mocked(client.getTree).mock.calls.length;
+    const nodeReads = vi.mocked(client.readNode).mock.calls.length;
+
+    await userEvent.click(screen.getByRole("button", { name: "Settle tutor turn" }));
+    await vi.waitFor(() => expect(client.getTree).toHaveBeenCalledTimes(treeReads + 1));
+    await vi.waitFor(() => expect(client.readNode).toHaveBeenCalledTimes(nodeReads + 1));
+  });
+
+  it("switches between the lesson and the tutor on narrow screens", async () => {
+    await using _viewport = await useViewport(600, 800);
+    await using screen = await render(
+      tutorView(
+        createFakeClient({ tree: makeTree(), nodes: { "type-narrowing": makeNarrowingNode() } }),
+      ),
+    );
+    const lesson = screen.getByText("TypeScript narrows via control flow analysis.");
+    await expect.element(lesson).toBeVisible();
+
+    const toggle = screen.getByRole("button", { name: "Tutor", exact: true });
+    await userEvent.click(toggle);
+    const pane = screen.getByLabelText("Tutor pane");
+    await expect.element(pane).toBeVisible();
+    await expect.element(lesson).not.toBeVisible();
+    // Its tooltip would cover the pane switcher below the header.
+    await userEvent.unhover(toggle);
+
+    const panes = screen.getByRole("group", { name: "Show the lesson, the code, or the tutor" });
+    await userEvent.click(panes.getByRole("button", { name: "Lesson" }));
+    await expect.element(lesson).toBeVisible();
+    await expect.element(pane).not.toBeVisible();
   });
 });

@@ -21,9 +21,12 @@ interface LearnStudioState extends LearnTreeViewState {
   readonly workspaceRoot: string | null;
   readonly courseId: string | undefined;
   readonly hoistSlug: string | null;
+  /** The sidebar opens the page's Generate course dialog through this. */
+  readonly generateCourseDialogOpen: boolean;
   syncCourseSnapshot: (snapshot: LearnCourseSnapshot) => void;
   setActiveSlug: (slug: string | null) => void;
   setHoistSlug: (slug: string | null) => void;
+  setGenerateCourseDialogOpen: (open: boolean) => void;
   reset: () => void;
 }
 
@@ -34,6 +37,7 @@ const INITIAL_STATE = {
   tree: null,
   activeSlug: null,
   hoistSlug: null,
+  generateCourseDialogOpen: false,
   loadingTree: false,
   courseMissing: false,
 } satisfies Partial<LearnStudioState>;
@@ -62,5 +66,11 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
     set((state) => (state.activeSlug === activeSlug ? state : { activeSlug })),
   setHoistSlug: (hoistSlug) =>
     set((state) => (state.hoistSlug === hoistSlug ? state : { hoistSlug })),
+  setGenerateCourseDialogOpen: (generateCourseDialogOpen) =>
+    set((state) =>
+      state.generateCourseDialogOpen === generateCourseDialogOpen
+        ? state
+        : { generateCourseDialogOpen },
+    ),
   reset: () => set(INITIAL_STATE),
 }));

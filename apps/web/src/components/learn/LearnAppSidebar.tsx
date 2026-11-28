@@ -1,7 +1,7 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { MessageSquareIcon, SquarePenIcon } from "lucide-react";
+import { BotIcon, MessageSquareIcon, SquarePenIcon } from "lucide-react";
 
 import {
   SidebarContent,
@@ -92,6 +92,24 @@ export function LearnAppSidebar() {
                     </span>
                   </div>
                 </div>
+              ) : null}
+              {selectedProject ? (
+                <SidebarMenu>
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      size="sm"
+                      onClick={() => {
+                        closeMobileSidebar();
+                        useLearnStudioStore.getState().setGenerateCourseDialogOpen(true);
+                      }}
+                    >
+                      <BotIcon />
+                      <span>
+                        <T>Generate course</T>
+                      </span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                </SidebarMenu>
               ) : null}
             </div>
           </SidebarGroup>
