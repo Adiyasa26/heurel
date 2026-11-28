@@ -1,0 +1,811 @@
+import type { EnvironmentId } from "@t3tools/contracts";
+import type {
+  LearnNodeDocument,
+  LearnPatchOp,
+  LearnPatchRecord,
+  LearnSelectionAnchor,
+  LearnTreeSnapshot,
+  LearnZoomLevel,
+} from "@t3tools/contracts/learn";
+import { T, useGT, Var } from "gt-react";
+import {
+  AlertCircleIcon,
+  BookOpenIcon,
+  BookPlusIcon,
+  FileCode2Icon,
+  LockIcon,
+  Minimize2Icon,
+  PanelLeftIcon,
+  RefreshCwIcon,
+} from "lucide-react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+
+import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
+import { Badge } from "~/components/ui/badge";
+import { Button } from "~/components/ui/button";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "~/components/ui/empty";
+import { ScrollArea } from "~/components/ui/scroll-area";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { Spinner } from "~/components/ui/spinner";
+import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
+import type { LearnHostBridge, LearnHostBridgeState } from "~/lib/learnHostBridge";
+import {
+  useLearnPermissions,
+  useLearnRpcClient,
+  type LearnPermissions,
+  type LearnRpcClient,
+} from "~/rpc/learn";
+
+import { LearnChallengeBar } from "./LearnChallengeBar";
+import { LearnMaterialCanvas } from "./LearnMaterialCanvas";
+import { LearnPatchProposalCard } from "./LearnPatchProposalCard";
+import { LearnTreeSidebar } from "./LearnTreeSidebar";
+import {
+  buildLearnBreadcrumb,
+  countTreePendingItems,
+  isEditableEventTarget,
+  learnPathBasename,
+  pickInitialLearnNodeSlug,
+  zoomLevelForShortcutKey,
+} from "./learnPane.logic";
+
+export interface LearnPaneViewProps {
+  readonly workspaceRoot: string | null;
+  readonly courseId?: string | undefined;
+  readonly initialNodeSlug?: string | undefined;
+  readonly initialZoomLevel?: LearnZoomLevel | undefined;
+  readonly environmentId?: EnvironmentId | null | undefined;
+  readonly hostBridge?: LearnHostBridge | null | undefined;
+  readonly hostBridgeState?: LearnHostBridgeState | undefined;
+  readonly client?: LearnRpcClient | undefined;
+  readonly permissions?: LearnPermissions | undefined;
+  readonly onNodeChange?: ((slug: string) => void) | undefined;
+  readonly onZoomChange?: ((zoom: LearnZoomLevel) => void) | undefined;
+}
+
+const DEFAULT_BRIDGE_STATE: LearnHostBridgeState = {
+  embedded: false,
+  connected: false,
+  hostKind: "standalone",
+  workspaceRoot: undefined,
+  context: null,
+  hasAuthBootstrapToken: false,
+};
+
+export function LearnPaneView({
+  workspaceRoot,
+  courseId,
+  initialNodeSlug,
+  initialZoomLevel = "material",
+  environmentId = null,
+  hostBridge = null,
+  hostBridgeState = DEFAULT_BRIDGE_STATE,
+  client: clientOverride,
+  permissions: permissionsOverride,
+  onNodeChange,
+  onZoomChange,
+}: LearnPaneViewProps) {
+  const gt = useGT();
+  const defaultClient = useLearnRpcClient(environmentId);
+  const defaultPermissions = useLearnPermissions(environmentId);
+  const client = clientOverride ?? defaultClient;
+  const permissions = permissionsOverride ?? defaultPermissions;
+
+  const [tree, setTree] = useState<LearnTreeSnapshot | null>(null);
+  const [courseMissing, setCourseMissing] = useState(false);
+  const [loadingTree, setLoadingTree] = useState(false);
+  const [treeError, setTreeError] = useState<string | null>(null);
+
+  const [activeSlug, setActiveSlug] = useState<string | null>(initialNodeSlug ?? null);
+  const [hoistSlug, setHoistSlug] = useState<string | null>(null);
+  const [zoomLevel, setZoomLevel] = useState<LearnZoomLevel>(initialZoomLevel);
+  const [treeOpen, setTreeOpen] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 768 : true,
+  );
+
+  const [nodeDoc, setNodeDoc] = useState<LearnNodeDocument | null>(null);
+  const [loadingNode, setLoadingNode] = useState(false);
+  const [nodeError, setNodeError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const [initializingCourse, setInitializingCourse] = useState(false);
+  const [runningCheck, setRunningCheck] = useState(false);
+  const [requestingHint, setRequestingHint] = useState(false);
+  const [submittingProposal, setSubmittingProposal] = useState(false);
+  const [busyPatchId, setBusyPatchId] = useState<string | null>(null);
+  const [reanchoringPatch, setReanchoringPatch] = useState<LearnPatchRecord | null>(null);
+
+  const treeRequestSeq = useRef(0);
+  const nodeRequestSeq = useRef(0);
+
+  const effectiveCourseId = courseId ?? tree?.courseId;
+
+  const setZoom = (next: LearnZoomLevel) => {
+    setZoomLevel(next);
+    onZoomChange?.(next);
+  };
+
+  const selectNode = (slug: string) => {
+    setActiveSlug(slug);
+    setReanchoringPatch(null);
+    setActionError(null);
+    onNodeChange?.(slug);
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
+      setTreeOpen(false);
+    }
+  };
+
+  const loadNode = async (targetWorkspace: string, slug: string, targetCourseId?: string) => {
+    const seq = ++nodeRequestSeq.current;
+    setLoadingNode(true);
+    setNodeError(null);
+    const result = await client.readNode({
+      workspaceRoot: targetWorkspace,
+      ...(targetCourseId ? { courseId: targetCourseId } : {}),
+      nodeSlug: slug,
+    });
+    if (nodeRequestSeq.current !== seq) return;
+    setLoadingNode(false);
+    if (!result.ok) {
+      setNodeError(result.message);
+      return;
+    }
+    setNodeDoc(result.data);
+  };
+
+  const loadTree = async (
+    targetWorkspace: string,
+    preferredSlug?: string | null,
+    targetCourseId?: string,
+  ) => {
+    const seq = ++treeRequestSeq.current;
+    setLoadingTree(true);
+    setTreeError(null);
+    setCourseMissing(false);
+    const result = await client.getTree({
+      workspaceRoot: targetWorkspace,
+      ...(targetCourseId ? { courseId: targetCourseId } : {}),
+    });
+    if (treeRequestSeq.current !== seq) return;
+    setLoadingTree(false);
+    if (!result.ok) {
+      if (result.code === "not_found") {
+        setTree(null);
+        setNodeDoc(null);
+        setCourseMissing(true);
+        return;
+      }
+      setTreeError(result.message);
+      return;
+    }
+    setTree(result.data);
+    setCourseMissing(false);
+    const nextSlug = pickInitialLearnNodeSlug(result.data, preferredSlug);
+    if (nextSlug !== null) {
+      setActiveSlug(nextSlug);
+      onNodeChange?.(nextSlug);
+      await loadNode(targetWorkspace, nextSlug, result.data.courseId);
+    } else {
+      setNodeDoc(null);
+    }
+  };
+
+  const refreshTreeOnly = async (targetWorkspace: string, targetCourseId?: string) => {
+    const result = await client.getTree({
+      workspaceRoot: targetWorkspace,
+      ...(targetCourseId ? { courseId: targetCourseId } : {}),
+    });
+    if (result.ok) {
+      setTree(result.data);
+    }
+  };
+
+  const fetchTreeForEffect = useEffectEvent(
+    (targetWorkspace: string, targetCourseId: string | undefined, seq: number) =>
+      client
+        .getTree({
+          workspaceRoot: targetWorkspace,
+          ...(targetCourseId ? { courseId: targetCourseId } : {}),
+        })
+        .then((result) => {
+          if (treeRequestSeq.current !== seq) return;
+          setLoadingTree(false);
+          if (!result.ok) {
+            if (result.code === "not_found") {
+              setTree(null);
+              setNodeDoc(null);
+              setCourseMissing(true);
+              setTreeError(null);
+              return;
+            }
+            setTreeError(result.message);
+            return;
+          }
+          setTree(result.data);
+          setCourseMissing(false);
+          setTreeError(null);
+          const nextSlug = pickInitialLearnNodeSlug(result.data, initialNodeSlug ?? activeSlug);
+          if (nextSlug !== null) {
+            setActiveSlug(nextSlug);
+            onNodeChange?.(nextSlug);
+            void loadNode(targetWorkspace, nextSlug, result.data.courseId);
+          } else {
+            setNodeDoc(null);
+          }
+        }),
+  );
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads course tree from the environment RPC when workspaceRoot or courseId changes
+  useEffect(() => {
+    if (!workspaceRoot) return;
+    const seq = ++treeRequestSeq.current;
+    void fetchTreeForEffect(workspaceRoot, courseId, seq);
+    return () => {
+      if (treeRequestSeq.current === seq) {
+        treeRequestSeq.current += 1;
+      }
+    };
+  }, [workspaceRoot, courseId]);
+
+  const fetchNodeForEffect = useEffectEvent(
+    (targetWorkspace: string, slug: string, targetCourseId: string, seq: number) => {
+      if (nodeDoc?.slug === slug && nodeDoc.courseId === targetCourseId) return;
+      void client
+        .readNode({
+          workspaceRoot: targetWorkspace,
+          courseId: targetCourseId,
+          nodeSlug: slug,
+        })
+        .then((result) => {
+          if (nodeRequestSeq.current !== seq) return;
+          setLoadingNode(false);
+          if (!result.ok) {
+            setNodeError(result.message);
+            return;
+          }
+          setNodeError(null);
+          setNodeDoc(result.data);
+        });
+    },
+  );
+
+  const treeCourseId = tree?.courseId ?? null;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the selected course node document when activeSlug changes
+  useEffect(() => {
+    if (!workspaceRoot || !activeSlug || !treeCourseId) return;
+    const seq = ++nodeRequestSeq.current;
+    fetchNodeForEffect(workspaceRoot, activeSlug, treeCourseId, seq);
+    return () => {
+      if (nodeRequestSeq.current === seq) {
+        nodeRequestSeq.current += 1;
+      }
+    };
+  }, [workspaceRoot, activeSlug, treeCourseId]);
+
+  const handleHostFileSaved = useEffectEvent((filePath: string) => {
+    if (!workspaceRoot || !tree || !permissions.canRunCheck || runningCheck) return;
+    setRunningCheck(true);
+    setActionError(null);
+    void client
+      .runCheck({
+        workspaceRoot,
+        courseId: tree.courseId,
+        filePath,
+      })
+      .then((result) => {
+        setRunningCheck(false);
+        if (!result.ok) {
+          // Ignore not_found when the saved file isn't mapped to an exercise node.
+          if (result.code !== "not_found") {
+            setActionError(result.message);
+          }
+          return;
+        }
+        setNodeDoc(result.data);
+        setActiveSlug(result.data.slug);
+        void refreshTreeOnly(workspaceRoot, tree.courseId);
+      });
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to external host bridge file-save notifications to auto-run exercise checks
+  useEffect(() => {
+    if (!hostBridge) return;
+    return hostBridge.onFileSaved(handleHostFileSaved);
+  }, [hostBridge]);
+
+  const handleZoomKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (isEditableEventTarget(event.target)) return;
+    const nextZoom = zoomLevelForShortcutKey(event.key);
+    if (nextZoom !== null) {
+      event.preventDefault();
+      setZoom(nextZoom);
+    }
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- binds 1/2/3 keyboard shortcuts for zoom switching outside editable inputs
+  useEffect(() => {
+    window.addEventListener("keydown", handleZoomKeyDown);
+    return () => window.removeEventListener("keydown", handleZoomKeyDown);
+  }, []);
+
+  const handleInitStarterCourse = async () => {
+    if (!workspaceRoot || !permissions.canInitStarterCourse || initializingCourse) return;
+    setInitializingCourse(true);
+    setActionError(null);
+    const result = await client.initStarterCourse({ workspaceRoot });
+    setInitializingCourse(false);
+    if (!result.ok) {
+      setActionError(result.message);
+      return;
+    }
+    setTree(result.data);
+    setCourseMissing(false);
+    const firstSlug = pickInitialLearnNodeSlug(result.data);
+    if (firstSlug !== null) {
+      setActiveSlug(firstSlug);
+      onNodeChange?.(firstSlug);
+      await loadNode(workspaceRoot, firstSlug, result.data.courseId);
+    }
+  };
+
+  const handleProposePatch = async (input: {
+    readonly op: LearnPatchOp;
+    readonly anchor: LearnSelectionAnchor;
+    readonly summary: string;
+  }): Promise<boolean> => {
+    if (!workspaceRoot || !nodeDoc || !permissions.canProposePatch) return false;
+    setSubmittingProposal(true);
+    setActionError(null);
+    const result = await client.proposePatch({
+      workspaceRoot,
+      courseId: nodeDoc.courseId,
+      nodeSlug: nodeDoc.slug,
+      op: input.op,
+      anchor: input.anchor,
+      summary: input.summary,
+    });
+    setSubmittingProposal(false);
+    if (!result.ok) {
+      setActionError(result.message);
+      return false;
+    }
+    await loadNode(workspaceRoot, nodeDoc.slug, nodeDoc.courseId);
+    await refreshTreeOnly(workspaceRoot, nodeDoc.courseId);
+    return true;
+  };
+
+  const handleResolvePatch = async (patchId: string, action: "accept" | "discard" | "revert") => {
+    if (!workspaceRoot || !nodeDoc || !permissions.canResolvePatch) return;
+    setBusyPatchId(patchId);
+    setActionError(null);
+    const result = await client.resolvePatch({
+      workspaceRoot,
+      courseId: nodeDoc.courseId,
+      patchId,
+      action,
+    });
+    setBusyPatchId(null);
+    if (!result.ok) {
+      setActionError(result.message);
+      return;
+    }
+    setNodeDoc(result.data);
+    await refreshTreeOnly(workspaceRoot, nodeDoc.courseId);
+  };
+
+  const handleReanchorPatch = async (
+    patchId: string,
+    anchor: LearnSelectionAnchor,
+  ): Promise<boolean> => {
+    if (!workspaceRoot || !nodeDoc || !permissions.canResolvePatch) return false;
+    setBusyPatchId(patchId);
+    setActionError(null);
+    const result = await client.resolvePatch({
+      workspaceRoot,
+      courseId: nodeDoc.courseId,
+      patchId,
+      action: "reanchor",
+      anchor,
+    });
+    setBusyPatchId(null);
+    if (!result.ok) {
+      setActionError(result.message);
+      return false;
+    }
+    setReanchoringPatch(null);
+    setNodeDoc(result.data);
+    await refreshTreeOnly(workspaceRoot, nodeDoc.courseId);
+    return true;
+  };
+
+  const handleRequestHint = async () => {
+    if (!workspaceRoot || !nodeDoc || !permissions.canRequestHint || requestingHint) return;
+    setRequestingHint(true);
+    setActionError(null);
+    const result = await client.requestHint({
+      workspaceRoot,
+      courseId: nodeDoc.courseId,
+      nodeSlug: nodeDoc.slug,
+    });
+    setRequestingHint(false);
+    if (!result.ok) {
+      setActionError(result.message);
+      return;
+    }
+    setNodeDoc(result.data);
+    await refreshTreeOnly(workspaceRoot, nodeDoc.courseId);
+  };
+
+  const handleRunCheck = async () => {
+    if (!workspaceRoot || !nodeDoc || !permissions.canRunCheck || runningCheck) return;
+    setRunningCheck(true);
+    setActionError(null);
+    const result = await client.runCheck({
+      workspaceRoot,
+      courseId: nodeDoc.courseId,
+      nodeSlug: nodeDoc.slug,
+    });
+    setRunningCheck(false);
+    if (!result.ok) {
+      setActionError(result.message);
+      return;
+    }
+    setNodeDoc(result.data);
+    await refreshTreeOnly(workspaceRoot, nodeDoc.courseId);
+  };
+
+  const breadcrumb = tree ? buildLearnBreadcrumb(tree.nodes, activeSlug) : [];
+  const pendingCounts = tree
+    ? countTreePendingItems(tree.nodes)
+    : { pendingProposals: 0, orphanedPatches: 0 };
+  const totalAttention = pendingCounts.pendingProposals + pendingCounts.orphanedPatches;
+  const hostContext = hostBridgeState.context;
+  const hostDiagnostics = hostContext?.diagnostics ?? [];
+  const hostErrorCount = hostDiagnostics.filter((d) => d.severity === "error").length;
+
+  return (
+    <div className="flex h-full min-h-0 w-full flex-col bg-background text-foreground">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 px-3 py-2">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          {tree ? (
+            <SharedTooltipTrigger
+              label={treeOpen ? gt("Hide Living Tree") : gt("Show Living Tree")}
+              render={
+                <Button
+                  aria-label={treeOpen ? gt("Hide Living Tree") : gt("Show Living Tree")}
+                  aria-pressed={treeOpen}
+                  size="icon-xs"
+                  variant="ghost"
+                  onClick={() => setTreeOpen(!treeOpen)}
+                >
+                  <PanelLeftIcon />
+                </Button>
+              }
+            />
+          ) : null}
+
+          <nav
+            aria-label={gt("Course breadcrumb")}
+            className="flex min-w-0 items-center gap-1 overflow-hidden text-xs"
+          >
+            {breadcrumb.length > 0 ? (
+              breadcrumb.map((crumb, index) => {
+                const isLast = index === breadcrumb.length - 1;
+                return (
+                  <span key={crumb.slug} className="flex min-w-0 items-center gap-1">
+                    {index > 0 ? (
+                      <span aria-hidden="true" className="text-muted-foreground/60">
+                        /
+                      </span>
+                    ) : null}
+                    <button
+                      type="button"
+                      className={
+                        isLast
+                          ? "truncate font-semibold text-foreground"
+                          : "hidden truncate text-muted-foreground hover:text-foreground sm:inline"
+                      }
+                      onClick={() => selectNode(crumb.slug)}
+                    >
+                      {crumb.title}
+                    </button>
+                  </span>
+                );
+              })
+            ) : (
+              <span className="truncate font-semibold text-foreground">
+                {tree?.title ?? gt("T3 Learn")}
+              </span>
+            )}
+          </nav>
+
+          {hoistSlug !== null ? (
+            <Button size="micro" variant="outline" onClick={() => setHoistSlug(null)}>
+              <Minimize2Icon />
+              <T>Exit zoom</T>
+            </Button>
+          ) : null}
+
+          {totalAttention > 0 && !treeOpen ? (
+            <Badge size="sm" variant="info">
+              {totalAttention}
+            </Badge>
+          ) : null}
+        </div>
+
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          {hostBridgeState.connected && hostContext?.activeFile ? (
+            <SharedTooltipTrigger
+              label={gt("Open {file} in editor", { file: hostContext.activeFile })}
+              render={
+                <Button
+                  size="micro"
+                  variant="outline"
+                  onClick={() => {
+                    if (hostContext.activeFile) {
+                      hostBridge?.openFile({ filePath: hostContext.activeFile });
+                    }
+                  }}
+                >
+                  <FileCode2Icon />
+                  <span className="max-w-28 truncate">
+                    {learnPathBasename(hostContext.activeFile)}
+                  </span>
+                  {hostContext.dirty ? (
+                    <span
+                      aria-label={gt("Unsaved changes")}
+                      className="size-1.5 rounded-full bg-warning"
+                    />
+                  ) : null}
+                  {hostDiagnostics.length > 0 ? (
+                    <Badge size="sm" variant={hostErrorCount > 0 ? "error" : "warning"}>
+                      {hostDiagnostics.length}
+                    </Badge>
+                  ) : null}
+                </Button>
+              }
+            />
+          ) : null}
+
+          <ToggleGroup
+            aria-label={gt("Zoom level")}
+            value={[zoomLevel]}
+            onValueChange={(values) => {
+              const next = values[0] as LearnZoomLevel | undefined;
+              if (next) setZoom(next);
+            }}
+          >
+            <ToggleGroupItem value="material" aria-label={gt("Material zoom (1)")}>
+              <T>Material</T>
+            </ToggleGroupItem>
+            <ToggleGroupItem value="sheet" aria-label={gt("Sheet zoom (2)")}>
+              <T>Sheet</T>
+            </ToggleGroupItem>
+            <ToggleGroupItem value="cue" aria-label={gt("Cue zoom (3)")}>
+              <T>Cue</T>
+            </ToggleGroupItem>
+          </ToggleGroup>
+
+          {workspaceRoot ? (
+            <SharedTooltipTrigger
+              label={gt("Refresh course")}
+              render={
+                <Button
+                  aria-label={gt("Refresh course")}
+                  disabled={loadingTree || loadingNode}
+                  size="icon-xs"
+                  variant="ghost"
+                  onClick={() => void loadTree(workspaceRoot, activeSlug, effectiveCourseId)}
+                >
+                  <RefreshCwIcon />
+                </Button>
+              }
+            />
+          ) : null}
+        </div>
+      </header>
+
+      {actionError ? (
+        <div className="shrink-0 px-3 pt-2">
+          <Alert variant="error">
+            <AlertCircleIcon />
+            <AlertTitle>
+              <T>Action failed</T>
+            </AlertTitle>
+            <AlertDescription>{actionError}</AlertDescription>
+          </Alert>
+        </div>
+      ) : null}
+
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        {tree ? (
+          <LearnTreeSidebar
+            tree={tree}
+            activeSlug={activeSlug}
+            hoistSlug={hoistSlug}
+            open={treeOpen}
+            onClose={() => setTreeOpen(false)}
+            onSelectNode={selectNode}
+            onHoist={(slug) => {
+              setHoistSlug(slug);
+              selectNode(slug);
+            }}
+            onExitHoist={() => setHoistSlug(null)}
+          />
+        ) : null}
+
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          {!workspaceRoot ? (
+            <Empty size="compact">
+              <EmptyMedia variant="icon">
+                <BookOpenIcon />
+              </EmptyMedia>
+              <EmptyHeader>
+                <EmptyTitle>
+                  <T>Select a workspace</T>
+                </EmptyTitle>
+                <EmptyDescription>
+                  <T>
+                    Open a project folder with a <code>course/</code> directory, or pick a project
+                    to create a starter course.
+                  </T>
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          ) : loadingTree && tree === null ? (
+            <div className="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground">
+              <Spinner size="sm" />
+              <T>Loading course…</T>
+            </div>
+          ) : courseMissing ? (
+            <Empty size="compact">
+              <EmptyMedia variant="icon">
+                <BookPlusIcon />
+              </EmptyMedia>
+              <EmptyHeader>
+                <EmptyTitle>
+                  <T>No course in this workspace yet</T>
+                </EmptyTitle>
+                <EmptyDescription>
+                  <T>
+                    Start with a hands-on TypeScript starter course in <code>course/</code>. You can
+                    adapt every node inline with overlay patches.
+                  </T>
+                </EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>
+                <SharedTooltipTrigger
+                  label={
+                    permissions.canInitStarterCourse
+                      ? gt("Create a TypeScript starter course in course/")
+                      : gt("Your connection does not have filesystem write permission.")
+                  }
+                  render={
+                    <span>
+                      <Button
+                        disabled={!permissions.canInitStarterCourse || initializingCourse}
+                        onClick={() => void handleInitStarterCourse()}
+                      >
+                        {initializingCourse ? <Spinner size="xs" /> : <BookPlusIcon />}
+                        <T>Create TypeScript Starter Course</T>
+                      </Button>
+                    </span>
+                  }
+                />
+              </EmptyContent>
+            </Empty>
+          ) : treeError ? (
+            <div className="p-4">
+              <Alert variant="error">
+                <AlertCircleIcon />
+                <AlertTitle>
+                  <T>Unable to load course</T>
+                </AlertTitle>
+                <AlertDescription>
+                  <p>{treeError}</p>
+                  <div>
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={() => void loadTree(workspaceRoot, activeSlug, effectiveCourseId)}
+                    >
+                      <T>Try again</T>
+                    </Button>
+                  </div>
+                </AlertDescription>
+              </Alert>
+            </div>
+          ) : (
+            <>
+              <ScrollArea className="min-h-0 flex-1">
+                <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-4">
+                  {loadingNode && nodeDoc === null ? (
+                    <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+                      <Spinner size="sm" />
+                      <T>Loading node…</T>
+                    </div>
+                  ) : nodeError ? (
+                    <Alert variant="error">
+                      <AlertCircleIcon />
+                      <AlertTitle>
+                        <T>Unable to read node</T>
+                      </AlertTitle>
+                      <AlertDescription>{nodeError}</AlertDescription>
+                    </Alert>
+                  ) : nodeDoc ? (
+                    <>
+                      {nodeDoc.status === "locked" ? (
+                        <Alert variant="default">
+                          <LockIcon />
+                          <AlertTitle>
+                            <T>This node is locked</T>
+                          </AlertTitle>
+                          <AlertDescription>
+                            <T>
+                              Pass the parent node check to unlock progress for{" "}
+                              <Var>{nodeDoc.title}</Var>.
+                            </T>
+                          </AlertDescription>
+                        </Alert>
+                      ) : null}
+
+                      <LearnMaterialCanvas
+                        node={nodeDoc}
+                        zoomLevel={zoomLevel}
+                        cwd={workspaceRoot}
+                        environmentId={environmentId}
+                        canProposePatch={permissions.canProposePatch}
+                        reanchoringPatch={reanchoringPatch}
+                        submittingProposal={submittingProposal}
+                        onCancelReanchor={() => setReanchoringPatch(null)}
+                        onSelectNode={selectNode}
+                        onProposePatch={handleProposePatch}
+                        onReanchorPatch={handleReanchorPatch}
+                      />
+
+                      <LearnPatchProposalCard
+                        node={nodeDoc}
+                        canResolvePatch={permissions.canResolvePatch}
+                        busyPatchId={busyPatchId}
+                        reanchoringPatchId={reanchoringPatch?.id ?? null}
+                        onResolvePatch={(patchId, action) =>
+                          void handleResolvePatch(patchId, action)
+                        }
+                        onStartReanchor={(patch) => {
+                          setReanchoringPatch(patch);
+                          if (zoomLevel !== "material") setZoom("material");
+                        }}
+                        onCancelReanchor={() => setReanchoringPatch(null)}
+                      />
+                    </>
+                  ) : null}
+                </div>
+              </ScrollArea>
+
+              {nodeDoc ? (
+                <LearnChallengeBar
+                  node={nodeDoc}
+                  canRunCheck={permissions.canRunCheck}
+                  canRequestHint={permissions.canRequestHint}
+                  runningCheck={runningCheck}
+                  requestingHint={requestingHint}
+                  onRunCheck={() => void handleRunCheck()}
+                  onRequestHint={() => void handleRequestHint()}
+                />
+              ) : null}
+            </>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}

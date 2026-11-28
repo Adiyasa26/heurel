@@ -1,0 +1,299 @@
+import type { LearnHintStep, LearnNodeDocument } from "@t3tools/contracts/learn";
+import { T, useGT, Var } from "gt-react";
+import {
+  AlertCircleIcon,
+  CheckCircle2Icon,
+  ChevronDownIcon,
+  ChevronUpIcon,
+  LightbulbIcon,
+  PlayIcon,
+  RepeatIcon,
+  XCircleIcon,
+} from "lucide-react";
+import { useState } from "react";
+
+import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
+import { Badge } from "~/components/ui/badge";
+import { Button } from "~/components/ui/button";
+import { Collapsible, CollapsiblePanel } from "~/components/ui/collapsible";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { Spinner } from "~/components/ui/spinner";
+
+import { isLearnNodeAssistedAwaitingTwinRep, nextLearnHintKindLabel } from "./learnPane.logic";
+
+interface LearnChallengeBarProps {
+  readonly node: LearnNodeDocument;
+  readonly canRunCheck: boolean;
+  readonly canRequestHint: boolean;
+  readonly runningCheck: boolean;
+  readonly requestingHint: boolean;
+  readonly onRunCheck: () => void;
+  readonly onRequestHint: () => void;
+}
+
+function HintKindBadge({ kind }: { readonly kind: LearnHintStep["kind"] }) {
+  const gt = useGT();
+  switch (kind) {
+    case "nudge":
+      return (
+        <Badge size="sm" variant="secondary">
+          {gt("Nudge", { $context: "hint ladder rung 1" })}
+        </Badge>
+      );
+    case "concept":
+      return (
+        <Badge size="sm" variant="info">
+          {gt("Concept", { $context: "hint ladder rung 2" })}
+        </Badge>
+      );
+    case "fragment":
+      return (
+        <Badge size="sm" variant="warning">
+          {gt("Fragment", { $context: "hint ladder rung 3" })}
+        </Badge>
+      );
+    case "reveal":
+      return (
+        <Badge size="sm" variant="warning">
+          {gt("Reveal", { $context: "hint ladder rung 4" })}
+        </Badge>
+      );
+  }
+}
+
+export function LearnChallengeBar({
+  node,
+  canRunCheck,
+  canRequestHint,
+  runningCheck,
+  requestingHint,
+  onRunCheck,
+  onRequestHint,
+}: LearnChallengeBarProps) {
+  const gt = useGT();
+  const [detailsOpen, setDetailsOpen] = useState(false);
+
+  const awaitingTwinRep = isLearnNodeAssistedAwaitingTwinRep(node);
+  const nextKind = nextLearnHintKindLabel(node.hintLevel);
+  const hasDetails = node.lastCheck !== undefined || node.hints.length > 0;
+  const checkFailed = node.lastCheck !== undefined && !node.lastCheck.passed;
+  const expanded = detailsOpen || checkFailed || node.hints.length > 0;
+
+  const hintTooltip = (() => {
+    if (!canRequestHint) return gt("Your connection does not have filesystem write permission.");
+    switch (nextKind) {
+      case "nudge":
+        return gt("Reveal rung 1: Nudge");
+      case "concept":
+        return gt("Reveal rung 2: Concept");
+      case "fragment":
+        return gt("Reveal rung 3: Fragment (marks node Assisted)");
+      case "reveal":
+        return gt("Reveal rung 4: Reveal");
+      case null:
+        return gt("All 4 hints revealed");
+    }
+  })();
+
+  const runCheckTooltip = !node.hasCheck
+    ? gt("This node has no automated check.")
+    : !canRunCheck
+      ? gt("Your connection does not have terminal permission to run checks.")
+      : gt("Run verification check");
+
+  const checkStatusBadge = (() => {
+    if (!node.hasCheck) {
+      return (
+        <Badge size="sm" variant="secondary">
+          <T>No check</T>
+        </Badge>
+      );
+    }
+    if (node.lastCheck === undefined) {
+      return (
+        <Badge size="sm" variant="outline">
+          <T>Not checked</T>
+        </Badge>
+      );
+    }
+    if (node.lastCheck.passed) {
+      return (
+        <Badge size="sm" variant="success">
+          <CheckCircle2Icon />
+          <T>Passed</T>
+        </Badge>
+      );
+    }
+    return (
+      <Badge size="sm" variant="error">
+        <XCircleIcon />
+        <T>Failed</T>
+      </Badge>
+    );
+  })();
+
+  return (
+    <div
+      aria-label={gt("Challenge and verifier bar")}
+      className="flex shrink-0 flex-col border-t border-border/70 bg-background/95 px-3 py-2"
+    >
+      {node.twinRep?.status === "pending" ? (
+        <Alert variant="warning" className="mb-2">
+          <RepeatIcon />
+          <AlertTitle>
+            <T>
+              Twin Rep required (<Var>{node.twinRep.conceptTag}</Var>)
+            </T>
+          </AlertTitle>
+          <AlertDescription>{node.twinRep.prompt}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          {checkStatusBadge}
+          {awaitingTwinRep ? (
+            <Badge size="sm" variant="warning">
+              <T>Assisted · Twin Rep required</T>
+            </Badge>
+          ) : null}
+          {node.checkSpec?.command ? (
+            <code className="hidden max-w-56 truncate rounded bg-muted/70 px-1.5 py-0.5 font-mono text-2xs text-muted-foreground sm:inline">
+              {node.checkSpec.command}
+            </code>
+          ) : null}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <SharedTooltipTrigger
+            label={hintTooltip}
+            render={
+              <span>
+                <Button
+                  disabled={!canRequestHint || requestingHint || node.hintLevel >= 4}
+                  size="xs"
+                  variant="outline"
+                  onClick={() => {
+                    setDetailsOpen(true);
+                    onRequestHint();
+                  }}
+                >
+                  {requestingHint ? <Spinner size="xs" /> : <LightbulbIcon />}
+                  <T>
+                    Hint (<Var>{node.hintLevel}</Var>/4)
+                  </T>
+                </Button>
+              </span>
+            }
+          />
+
+          <SharedTooltipTrigger
+            label={runCheckTooltip}
+            render={
+              <span>
+                <Button
+                  disabled={!node.hasCheck || !canRunCheck || runningCheck}
+                  size="xs"
+                  variant="default"
+                  onClick={() => {
+                    setDetailsOpen(true);
+                    onRunCheck();
+                  }}
+                >
+                  {runningCheck ? <Spinner size="xs" /> : <PlayIcon />}
+                  <T>Run Check</T>
+                </Button>
+              </span>
+            }
+          />
+
+          {hasDetails ? (
+            <Button
+              aria-expanded={expanded}
+              aria-label={expanded ? gt("Hide check details") : gt("Show check details")}
+              size="icon-xs"
+              variant="ghost"
+              onClick={() => setDetailsOpen(!expanded)}
+            >
+              {expanded ? <ChevronDownIcon /> : <ChevronUpIcon />}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+
+      {hasDetails ? (
+        <Collapsible open={expanded} onOpenChange={setDetailsOpen}>
+          <CollapsiblePanel>
+            <div className="mt-2 flex max-h-56 flex-col gap-2 overflow-y-auto border-t border-border/60 pt-2">
+              {node.lastCheck &&
+              !node.lastCheck.passed &&
+              (node.lastCheck.misconceptionTag || node.lastCheck.feedback) ? (
+                <Alert variant="error">
+                  <AlertCircleIcon />
+                  <AlertTitle>
+                    <span className="inline-flex flex-wrap items-center gap-1.5">
+                      <T>Misconception detected</T>
+                      {node.lastCheck.misconceptionTag ? (
+                        <Badge size="sm" variant="error">
+                          {node.lastCheck.misconceptionTag}
+                        </Badge>
+                      ) : null}
+                    </span>
+                  </AlertTitle>
+                  {node.lastCheck.feedback ? (
+                    <AlertDescription>{node.lastCheck.feedback}</AlertDescription>
+                  ) : null}
+                </Alert>
+              ) : null}
+
+              {node.lastCheck && node.lastCheck.output.trim().length > 0 ? (
+                <div className="rounded-md border border-border/70 bg-muted/40">
+                  <div className="flex items-center justify-between border-b border-border/60 px-2.5 py-1 text-2xs text-muted-foreground">
+                    <span>
+                      <T>Check output</T>
+                    </span>
+                    {node.lastCheck.truncated ? (
+                      <span>
+                        <T>Showing tail</T>
+                      </span>
+                    ) : null}
+                  </div>
+                  <pre className="max-h-32 overflow-auto px-2.5 py-2 font-mono text-2xs whitespace-pre-wrap text-foreground/90">
+                    {node.lastCheck.output}
+                  </pre>
+                </div>
+              ) : null}
+
+              {node.hints.length > 0 ? (
+                <div className="flex flex-col gap-1.5">
+                  <div className="text-2xs font-medium text-muted-foreground">
+                    <T>Revealed hints</T>
+                  </div>
+                  {node.hints.map((step) => (
+                    <div
+                      key={step.level}
+                      className="rounded-md border border-border/70 bg-muted/30 px-2.5 py-1.5 text-xs"
+                    >
+                      <div className="mb-1 flex items-center gap-1.5">
+                        <span className="font-mono text-2xs text-muted-foreground">
+                          {step.level}/4
+                        </span>
+                        <HintKindBadge kind={step.kind} />
+                        {step.marksAssisted ? (
+                          <Badge size="sm" variant="warning">
+                            <T>Assisted</T>
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <p className="whitespace-pre-wrap text-foreground/90">{step.text}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          </CollapsiblePanel>
+        </Collapsible>
+      ) : null}
+    </div>
+  );
+}

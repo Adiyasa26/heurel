@@ -1,0 +1,752 @@
+import type { EnvironmentId } from "@t3tools/contracts";
+import type {
+  LearnNodeDocument,
+  LearnPatchOp,
+  LearnPatchRecord,
+  LearnSelectionAnchor,
+  LearnZoomLevel,
+} from "@t3tools/contracts/learn";
+import { slugifyLearnName } from "@t3tools/shared/learnTree";
+import { T, useGT, Var } from "gt-react";
+import { CrosshairIcon, MessageSquarePlusIcon, XIcon } from "lucide-react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
+import { createPortal } from "react-dom";
+
+import ChatMarkdown from "~/components/ChatMarkdown";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "~/components/ui/alert";
+import { Button } from "~/components/ui/button";
+import { Input } from "~/components/ui/input";
+import { Popover, PopoverPopup } from "~/components/ui/popover";
+import { Textarea } from "~/components/ui/textarea";
+import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
+import {
+  createAssistantTextSelector,
+  resolveAssistantCitationRange,
+} from "~/lib/assistantTextSelection";
+import {
+  isSelectionRectVisible,
+  observeSelectionActions,
+  resolveSelectionActionPosition,
+  type SelectionActionPoint,
+} from "~/lib/selectionActions";
+import { mathWrapperOf } from "~/markdown-clipboard";
+
+import { buildLearnSelectionAnchor, parseLearnNodeHref } from "./learnPane.logic";
+
+const LEARN_SOURCE_ATTRIBUTE = "data-learn-material-source";
+const LEARN_SOURCE_SELECTOR = `[${LEARN_SOURCE_ATTRIBUTE}]`;
+const DRAFT_HIGHLIGHT_NAME = "t3-learn-anchor-draft";
+const PENDING_HIGHLIGHT_NAME = "t3-learn-anchor-pending";
+const ACTIVE_HIGHLIGHT_NAME = "t3-learn-anchor-active";
+
+const CONTROL_SELECTOR = "button, input, textarea, select, [role=button], [contenteditable]";
+const EXCLUDED_SELECTOR = `${CONTROL_SELECTOR}, [hidden], [aria-hidden=true], script, style, template, noscript, svg`;
+const BLOCK_SELECTOR =
+  "address, article, aside, blockquote, dd, div, dl, dt, figcaption, figure, footer, h1, h2, h3, h4, h5, h6, header, hr, li, main, nav, ol, p, pre, section, table, td, th, tr, ul";
+
+type TextChunk = { readonly node: Text | Element; readonly start: number; readonly end: number };
+
+interface CapturedLearnSelection {
+  readonly source: HTMLElement;
+  readonly range: Range;
+  readonly anchor: LearnSelectionAnchor;
+  readonly position: SelectionActionPoint;
+}
+
+type ProposalMode = "answer" | "rewrite" | "insert" | "split";
+
+function excludedAncestor(node: Node): Element | null {
+  const element = node.nodeType === 1 ? (node as Element) : node.parentElement;
+  return element?.closest(EXCLUDED_SELECTOR) ?? null;
+}
+
+function isUnselectable(text: Text): boolean {
+  const element = mathWrapperOf(text.parentElement) ?? text.parentElement;
+  const view = element?.ownerDocument?.defaultView;
+  return !!element && !!view && view.getComputedStyle(element).userSelect === "none";
+}
+
+function selectedTextBoundary(range: Range, node: Node, last: boolean): Text | null {
+  if (!range.intersectsNode(node)) return null;
+  if (node.nodeType === 3) {
+    const text = node as Text;
+    const start = node === range.startContainer ? range.startOffset : 0;
+    const end = node === range.endContainer ? range.endOffset : text.length;
+    return start < end && !isUnselectable(text) ? text : null;
+  }
+  for (
+    let child = last ? node.lastChild : node.firstChild;
+    child !== null;
+    child = last ? child.previousSibling : child.nextSibling
+  ) {
+    const boundary = selectedTextBoundary(range, child, last);
+    if (boundary !== null) return boundary;
+  }
+  return null;
+}
+
+function readMaterialSourceText(root: HTMLElement) {
+  const parts: string[] = [];
+  const chunks: TextChunk[] = [];
+  let length = 0;
+  let separator = false;
+
+  const append = (node: Text | Element, text: string) => {
+    if (separator && length > 0) {
+      parts.push("\n");
+      length += 1;
+    }
+    separator = false;
+    chunks.push({ node, start: length, end: length + text.length });
+    parts.push(text);
+    length += text.length;
+  };
+
+  const visit = (node: Node) => {
+    if (node.nodeType === 3) {
+      const text = node as Text;
+      if (text.length > 0) append(text, text.data);
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    const element = node as Element;
+    if (element.matches(EXCLUDED_SELECTOR)) return;
+    const block = element.matches(BLOCK_SELECTOR);
+    if (block || element.tagName === "BR") separator = true;
+    if (element.matches("[data-markdown-math]")) {
+      append(element, element.getAttribute("data-markdown-copy")?.trim() ?? "");
+    } else {
+      for (const child of element.childNodes) visit(child);
+    }
+    if (block) separator = true;
+  };
+
+  visit(root);
+  return { text: parts.join(""), chunks };
+}
+
+function resolveHeadingPath(source: HTMLElement, range: Range): string | undefined {
+  const headings = Array.from(source.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6"));
+  const trail: Array<{ readonly level: number; readonly text: string }> = [];
+  for (const heading of headings) {
+    const pos = heading.compareDocumentPosition(range.startContainer);
+    const isBeforeOrContains =
+      heading === range.startContainer ||
+      (pos & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 ||
+      (pos & Node.DOCUMENT_POSITION_CONTAINED_BY) !== 0;
+    if (!isBeforeOrContains) break;
+    const level = Number.parseInt(heading.tagName.slice(1), 10);
+    const text = heading.textContent?.trim() ?? "";
+    if (!text) continue;
+    while (trail.length > 0 && (trail.at(-1)?.level ?? 0) >= level) trail.pop();
+    trail.push({ level, text });
+  }
+  return trail.length > 0 ? trail.map((item) => item.text).join(" > ") : undefined;
+}
+
+function captureLearnSelection(
+  viewport: HTMLElement,
+  selection: Selection | null,
+  material: string,
+): {
+  readonly source: HTMLElement;
+  readonly range: Range;
+  readonly anchor: LearnSelectionAnchor;
+} | null {
+  if (selection === null || selection.isCollapsed || selection.rangeCount !== 1) return null;
+  const range = selection.getRangeAt(0).cloneRange();
+  const first = selectedTextBoundary(range, range.commonAncestorContainer, false);
+  const last = selectedTextBoundary(range, range.commonAncestorContainer, true);
+  if (first === null || last === null) return null;
+  const source = first.parentElement?.closest<HTMLElement>(LEARN_SOURCE_SELECTOR);
+  if (!source || !viewport.contains(source)) return null;
+
+  const startFormula = mathWrapperOf(first.parentElement);
+  const endFormula = mathWrapperOf(last.parentElement);
+  if (startFormula) range.setStartBefore(startFormula);
+  else range.setStart(first, first === range.startContainer ? range.startOffset : 0);
+  if (endFormula) range.setEndAfter(endFormula);
+  else range.setEnd(last, last === range.endContainer ? range.endOffset : last.length);
+
+  if (
+    range.collapsed ||
+    !source.contains(range.startContainer) ||
+    !source.contains(range.endContainer) ||
+    excludedAncestor(range.startContainer) !== null ||
+    excludedAncestor(range.endContainer) !== null
+  ) {
+    return null;
+  }
+
+  const stream = readMaterialSourceText(source);
+  let rawStart: number | null = null;
+  let rawEnd = 0;
+  for (const chunk of stream.chunks) {
+    if (!range.intersectsNode(chunk.node)) continue;
+    const start = range.startContainer === chunk.node ? range.startOffset : 0;
+    const end = range.endContainer === chunk.node ? range.endOffset : chunk.end - chunk.start;
+    if (start === end) continue;
+    rawStart ??= chunk.start + start;
+    rawEnd = chunk.start + end;
+  }
+  if (rawStart === null) return null;
+
+  const selector = createAssistantTextSelector(stream.text, rawStart, rawEnd);
+  if (selector === null) return null;
+  const headingPath = resolveHeadingPath(source, range);
+  const anchor = buildLearnSelectionAnchor(material, { ...selector, headingPath });
+  return { source, range, anchor };
+}
+
+function setNamedHighlights(name: string, ranges: ReadonlyArray<Range>): () => void {
+  const registry = typeof CSS !== "undefined" ? CSS.highlights : undefined;
+  if (!registry || typeof Highlight === "undefined") return () => undefined;
+  if (ranges.length === 0) {
+    registry.delete(name);
+    return () => undefined;
+  }
+  const highlight = new Highlight(...ranges);
+  registry.set(name, highlight);
+  return () => {
+    if (registry.get(name) === highlight) {
+      registry.delete(name);
+    }
+  };
+}
+
+interface LearnMaterialCanvasProps {
+  readonly node: LearnNodeDocument;
+  readonly zoomLevel: LearnZoomLevel;
+  readonly cwd: string;
+  readonly environmentId: EnvironmentId | null;
+  readonly canProposePatch: boolean;
+  readonly reanchoringPatch: LearnPatchRecord | null;
+  readonly submittingProposal: boolean;
+  readonly onCancelReanchor: () => void;
+  readonly onSelectNode: (slug: string) => void;
+  readonly onProposePatch: (input: {
+    readonly op: LearnPatchOp;
+    readonly anchor: LearnSelectionAnchor;
+    readonly summary: string;
+  }) => Promise<boolean>;
+  readonly onReanchorPatch: (patchId: string, anchor: LearnSelectionAnchor) => Promise<boolean>;
+}
+
+export function LearnMaterialCanvas({
+  node,
+  zoomLevel,
+  cwd,
+  environmentId,
+  canProposePatch,
+  reanchoringPatch,
+  submittingProposal,
+  onCancelReanchor,
+  onSelectNode,
+  onProposePatch,
+  onReanchorPatch,
+}: LearnMaterialCanvasProps) {
+  const gt = useGT();
+  const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+  const sourceRef = useRef<HTMLDivElement>(null);
+  const toolbarRef = useRef<HTMLButtonElement>(null);
+  const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
+
+  const [selection, setSelection] = useState<CapturedLearnSelection | null>(null);
+  const [activeDraft, setActiveDraft] = useState<{
+    readonly source: HTMLElement;
+    readonly range: Range;
+    readonly anchor: LearnSelectionAnchor;
+  } | null>(null);
+
+  const [proposalMode, setProposalMode] = useState<ProposalMode>("answer");
+  const [bodyText, setBodyText] = useState("");
+  const [insertPosition, setInsertPosition] = useState<"before" | "after">("after");
+  const [splitTitle, setSplitTitle] = useState("");
+  const [summaryText, setSummaryText] = useState("");
+
+  const selectionEnabled = zoomLevel === "material";
+  const displayedMarkdown = node.zoomContent[zoomLevel];
+
+  // Clear selection/draft when switching node or zoom level.
+  const scopeKey = `${node.courseId}:${node.slug}:${zoomLevel}`;
+  const [prevScopeKey, setPrevScopeKey] = useState(scopeKey);
+  if (prevScopeKey !== scopeKey) {
+    setPrevScopeKey(scopeKey);
+    setSelection(null);
+    setActiveDraft(null);
+  }
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clamps the floating selection action button within the scroll viewport before paint
+  useLayoutEffect(() => {
+    const toolbar = toolbarRef.current;
+    if (!toolbar || !selection || !viewport) return;
+    const rect = toolbar.getBoundingClientRect();
+    const bounds = viewport.getBoundingClientRect();
+    const minLeft = Math.max(8, bounds.left + 4);
+    const maxLeft = Math.max(
+      minLeft,
+      Math.min(window.innerWidth - rect.width - 8, bounds.right - rect.width - 4),
+    );
+    const minTop = Math.max(8, bounds.top + 4);
+    const maxTop = Math.max(
+      minTop,
+      Math.min(window.innerHeight - rect.height - 8, bounds.bottom - rect.height - 4),
+    );
+    toolbar.style.left = `${Math.max(minLeft, Math.min(selection.position.x, maxLeft))}px`;
+    toolbar.style.top = `${Math.max(minTop, Math.min(selection.position.y, maxTop))}px`;
+  }, [selection, viewport]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to DOM text selection inside the rendered material viewport
+  useEffect(() => {
+    if (!viewport || !selectionEnabled) return;
+    const clear = () => setSelection(null);
+    const update = (pointer: SelectionActionPoint | null) => {
+      const captured = captureLearnSelection(
+        viewport,
+        window.getSelection(),
+        node.zoomContent.material,
+      );
+      if (!captured) {
+        clear();
+        return;
+      }
+      const rect = captured.range.getBoundingClientRect();
+      const viewportRect = viewport.getBoundingClientRect();
+      if (!isSelectionRectVisible(rect, [viewportRect])) {
+        clear();
+        return;
+      }
+      const rects = captured.range.getClientRects();
+      const pointerOnText =
+        pointer !== null &&
+        Array.from(rects).some(
+          (line) =>
+            pointer.x >= line.left - 8 &&
+            pointer.x <= line.right + 8 &&
+            pointer.y >= line.top - 8 &&
+            pointer.y <= line.bottom + 8,
+        );
+      setSelection({
+        source: captured.source,
+        range: captured.range,
+        anchor: captured.anchor,
+        position: resolveSelectionActionPosition({
+          bounds: viewportRect,
+          selectionRect: rects.item(rects.length - 1) ?? rect,
+          pointer: pointerOnText ? pointer : null,
+          viewport: { width: window.innerWidth, height: window.innerHeight },
+        }),
+      });
+    };
+
+    const actions = observeSelectionActions({
+      element: viewport,
+      getActionElement: () => toolbarRef.current,
+      restoreAfterScroll: true,
+      onSelection: update,
+      onDismiss: clear,
+    });
+    actionsRef.current = actions;
+    document.addEventListener("selectionchange", actions.selectionChanged);
+    return () => {
+      document.removeEventListener("selectionchange", actions.selectionChanged);
+      actions.dispose();
+      actionsRef.current = null;
+    };
+  }, [viewport, selectionEnabled, node.zoomContent.material]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers CSS Custom Highlight ranges for anchored overlay patches
+  useEffect(() => {
+    const source = sourceRef.current;
+    if (!source || !selectionEnabled || displayedMarkdown.length === 0) {
+      setNamedHighlights(PENDING_HIGHLIGHT_NAME, []);
+      setNamedHighlights(ACTIVE_HIGHLIGHT_NAME, []);
+      return;
+    }
+    const resolveRanges = (patches: ReadonlyArray<LearnPatchRecord>) =>
+      patches.flatMap((patch) => {
+        if (!patch.anchor) return [];
+        const range = resolveAssistantCitationRange(source, patch.anchor);
+        return range ? [range] : [];
+      });
+    const disposePending = setNamedHighlights(
+      PENDING_HIGHLIGHT_NAME,
+      resolveRanges(node.pendingProposals),
+    );
+    const disposeActive = setNamedHighlights(
+      ACTIVE_HIGHLIGHT_NAME,
+      resolveRanges(node.activePatches),
+    );
+    return () => {
+      disposePending();
+      disposeActive();
+    };
+  }, [selectionEnabled, node.pendingProposals, node.activePatches, displayedMarkdown]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- highlights the active inline composer anchor with CSS.highlights
+  useEffect(() => {
+    if (!activeDraft) return;
+    return setNamedHighlights(DRAFT_HIGHLIGHT_NAME, [activeDraft.range]);
+  }, [activeDraft]);
+
+  const dismissToolbar = () => {
+    actionsRef.current?.cancel();
+    setSelection(null);
+  };
+
+  const openInlineComposer = () => {
+    if (!selection) return;
+    if (reanchoringPatch !== null) {
+      const targetAnchor = selection.anchor;
+      window.getSelection()?.removeAllRanges();
+      dismissToolbar();
+      void onReanchorPatch(reanchoringPatch.id, targetAnchor);
+      return;
+    }
+    const draft = {
+      source: selection.source,
+      range: selection.range,
+      anchor: selection.anchor,
+    };
+    window.getSelection()?.removeAllRanges();
+    dismissToolbar();
+    setProposalMode("answer");
+    setBodyText("");
+    setInsertPosition("after");
+    setSplitTitle("");
+    setSummaryText("");
+    setActiveDraft(draft);
+  };
+
+  const closeComposer = () => {
+    setActiveDraft(null);
+    setBodyText("");
+    setSplitTitle("");
+    setSummaryText("");
+  };
+
+  const handleModeChange = (values: string[]) => {
+    const next = values[0] as ProposalMode | undefined;
+    if (!next || next === proposalMode) return;
+    setProposalMode(next);
+    if (next === "rewrite" && bodyText.trim().length === 0 && activeDraft) {
+      setBodyText(activeDraft.anchor.text);
+    }
+  };
+
+  const derivedSplitSlug = slugifyLearnName(splitTitle || bodyText.slice(0, 48));
+
+  const canSubmit = (() => {
+    if (!activeDraft || !canProposePatch || submittingProposal) return false;
+    const trimmedBody = bodyText.trim();
+    if (trimmedBody.length === 0) return false;
+    if (proposalMode === "split") {
+      return splitTitle.trim().length > 0 && derivedSplitSlug.length > 0;
+    }
+    return true;
+  })();
+
+  const submitProposal = async () => {
+    if (!activeDraft || !canSubmit) return;
+    const trimmedBody = bodyText.trim();
+    let op: LearnPatchOp;
+    let defaultSummary: string;
+    switch (proposalMode) {
+      case "answer":
+        op = { op: "answer", explanation: trimmedBody };
+        defaultSummary = gt("Add note on selected passage");
+        break;
+      case "rewrite":
+        op = { op: "rewrite", replacement: trimmedBody };
+        defaultSummary = gt("Rewrite selected passage");
+        break;
+      case "insert":
+        op = { op: "insert", markdown: trimmedBody, position: insertPosition };
+        defaultSummary =
+          insertPosition === "before"
+            ? gt("Insert note before passage")
+            : gt("Insert note after passage");
+        break;
+      case "split":
+        op = {
+          op: "split",
+          childSlug: derivedSplitSlug,
+          childTitle: splitTitle.trim(),
+          childMaterial: trimmedBody,
+        };
+        defaultSummary = gt("Split into {title}", { title: splitTitle.trim() });
+        break;
+    }
+
+    const ok = await onProposePatch({
+      op,
+      anchor: activeDraft.anchor,
+      summary: summaryText.trim() || defaultSummary,
+    });
+    if (ok) {
+      closeComposer();
+    }
+  };
+
+  const handleLinkClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    const target = event.target instanceof Element ? event.target : null;
+    const anchor = target?.closest<HTMLAnchorElement>("a[href]");
+    const slug = parseLearnNodeHref(anchor?.getAttribute("href"));
+    if (slug !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      onSelectNode(slug);
+    }
+  };
+
+  const popupAnchor = activeDraft
+    ? {
+        contextElement: activeDraft.source,
+        getBoundingClientRect: () => {
+          const rects = activeDraft.range.getClientRects();
+          const rect = rects.item(rects.length - 1) ?? activeDraft.range.getBoundingClientRect();
+          const bounds = activeDraft.source.getBoundingClientRect();
+          const left = Math.min(Math.max(rect.left, bounds.left), bounds.right);
+          const right = Math.max(Math.min(rect.right, bounds.right), left);
+          return new DOMRect(left, rect.top, right - left, rect.height);
+        },
+      }
+    : undefined;
+
+  return (
+    <div
+      ref={setViewport}
+      className="relative flex flex-col gap-3"
+      onClickCapture={handleLinkClickCapture}
+    >
+      {reanchoringPatch !== null ? (
+        <Alert variant="info">
+          <CrosshairIcon />
+          <AlertTitle>
+            <T>
+              Re-anchoring: <Var>{reanchoringPatch.summary}</Var>
+            </T>
+          </AlertTitle>
+          <AlertDescription>
+            {selectionEnabled ? (
+              <T>Highlight the updated passage in Material below to re-attach this patch.</T>
+            ) : (
+              <T>Switch to Material zoom to select a passage for re-anchoring.</T>
+            )}
+          </AlertDescription>
+          <AlertAction>
+            <Button size="xs" variant="outline" onClick={onCancelReanchor}>
+              <XIcon />
+              <T>Cancel</T>
+            </Button>
+          </AlertAction>
+        </Alert>
+      ) : null}
+
+      <div ref={sourceRef} {...{ [LEARN_SOURCE_ATTRIBUTE]: node.slug }} className="min-w-0">
+        {zoomLevel === "cue" ? (
+          <div className="rounded-xl border border-border/80 bg-card/60 p-4">
+            <div className="mb-1.5 text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
+              <T>Cue</T>
+            </div>
+            <ChatMarkdown
+              text={displayedMarkdown}
+              cwd={cwd}
+              environmentId={environmentId ?? undefined}
+              className="text-base leading-relaxed font-medium"
+            />
+          </div>
+        ) : (
+          <ChatMarkdown
+            text={displayedMarkdown}
+            cwd={cwd}
+            environmentId={environmentId ?? undefined}
+          />
+        )}
+      </div>
+
+      {selection !== null && activeDraft === null
+        ? createPortal(
+            <Button
+              ref={toolbarRef}
+              type="button"
+              size="xs"
+              variant="glass"
+              disabled={!canProposePatch}
+              aria-label={
+                reanchoringPatch !== null
+                  ? gt("Re-anchor patch to selected text")
+                  : gt("Propose inline overlay patch for selected text")
+              }
+              className="fixed z-50 max-w-[calc(100vw-1rem)]"
+              style={{ left: selection.position.x, top: selection.position.y }}
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={openInlineComposer}
+              onKeyDown={(event) => {
+                event.stopPropagation();
+                if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  dismissToolbar();
+                }
+              }}
+            >
+              {reanchoringPatch !== null ? (
+                <>
+                  <CrosshairIcon aria-hidden="true" className="size-3.5" />
+                  <T>Re-anchor here</T>
+                </>
+              ) : (
+                <>
+                  <MessageSquarePlusIcon aria-hidden="true" className="size-3.5" />
+                  <T>Propose edit</T>
+                </>
+              )}
+            </Button>,
+            document.body,
+          )
+        : null}
+
+      {activeDraft !== null ? (
+        <Popover
+          open
+          onOpenChange={(open) => {
+            if (!open) closeComposer();
+          }}
+        >
+          <PopoverPopup
+            side="bottom"
+            align="start"
+            anchor={popupAnchor}
+            aria-label={gt("Propose inline overlay patch")}
+            width="lg"
+            padding="compact"
+            onPointerDown={(event) => event.stopPropagation()}
+          >
+            <div
+              className="flex flex-col gap-2.5"
+              onKeyDown={(event) => {
+                event.stopPropagation();
+                if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  closeComposer();
+                }
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <ToggleGroup
+                  value={[proposalMode]}
+                  onValueChange={handleModeChange}
+                  aria-label={gt("Proposal type")}
+                >
+                  <ToggleGroupItem value="answer">
+                    <T>Ask / Note</T>
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="rewrite">
+                    <T>Rewrite</T>
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="insert">
+                    <T>Insert</T>
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="split">
+                    <T>Split</T>
+                  </ToggleGroupItem>
+                </ToggleGroup>
+              </div>
+
+              <blockquote className="line-clamp-2 border-l-2 border-primary/40 pl-2 text-xs text-muted-foreground">
+                “{activeDraft.anchor.text}”
+              </blockquote>
+
+              {proposalMode === "insert" ? (
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground">
+                    <T>Position</T>
+                  </span>
+                  <ToggleGroup
+                    value={[insertPosition]}
+                    onValueChange={(values) => {
+                      const next = values[0];
+                      if (next === "before" || next === "after") setInsertPosition(next);
+                    }}
+                  >
+                    <ToggleGroupItem value="after">
+                      <T>After</T>
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="before">
+                      <T>Before</T>
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+                </div>
+              ) : null}
+
+              {proposalMode === "split" ? (
+                <div className="flex flex-col gap-1">
+                  <Input
+                    size="compact"
+                    aria-label={gt("Child node title")}
+                    placeholder={gt("Child node title (e.g. Exhaustiveness checks)")}
+                    value={splitTitle}
+                    onChange={(event) => setSplitTitle(event.currentTarget.value)}
+                  />
+                  {derivedSplitSlug ? (
+                    <span className="font-mono text-2xs text-muted-foreground">
+                      #learn/{derivedSplitSlug}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <Textarea
+                size="sm"
+                rows={3}
+                aria-label={gt("Proposal content")}
+                placeholder={
+                  proposalMode === "answer"
+                    ? gt("Write an explanation, clarification, or answer for this passage...")
+                    : proposalMode === "rewrite"
+                      ? gt("Write the clearer replacement wording...")
+                      : proposalMode === "insert"
+                        ? gt("Write markdown to insert beside this passage...")
+                        : gt("Write the child node material...")
+                }
+                value={bodyText}
+                onChange={(event) => setBodyText(event.currentTarget.value)}
+              />
+
+              <Input
+                size="compact"
+                aria-label={gt("Proposal summary")}
+                placeholder={gt("Short summary (optional)")}
+                value={summaryText}
+                onChange={(event) => setSummaryText(event.currentTarget.value)}
+              />
+
+              <div className="flex items-center justify-end gap-1.5">
+                <Button size="xs" variant="outline" onClick={closeComposer}>
+                  <T>Cancel</T>
+                </Button>
+                <Button
+                  size="xs"
+                  variant="default"
+                  disabled={!canSubmit}
+                  onClick={() => void submitProposal()}
+                >
+                  <T>Propose</T>
+                </Button>
+              </div>
+            </div>
+          </PopoverPopup>
+        </Popover>
+      ) : null}
+    </div>
+  );
+}

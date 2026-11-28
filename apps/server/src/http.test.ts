@@ -576,6 +576,32 @@ it.layer(
     }),
   );
 
+  it.effect("lets only the Learn pane be framed, by this origin or an editor webview", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const staticDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-static-frame-" });
+      yield* fs.writeFileString(path.join(staticDir, "index.html"), "<html>app</html>");
+      const request = yield* makeStaticRequest(staticDir);
+
+      for (const resource of ["/", "/threads/example", "/learn-panel", "/x/learn-pane"]) {
+        const response = yield* request(resource);
+        expect(response.headers["content-security-policy"], resource).toBe(
+          "frame-ancestors 'none'",
+        );
+        expect(response.headers["x-frame-options"], resource).toBe("DENY");
+      }
+      for (const resource of ["/learn-pane", "/learn-pane/", "/learn-pane/node/type-narrowing"]) {
+        const response = yield* request(resource);
+        expect(yield* response.text).toBe("<html>app</html>");
+        expect(response.headers["content-security-policy"], resource).toBe(
+          "frame-ancestors 'self' vscode-webview:",
+        );
+        expect(response.headers["x-frame-options"], resource).toBeUndefined();
+      }
+    }),
+  );
+
   it.effect("closes static descriptors after GET, HEAD, 304, and request cancellation", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

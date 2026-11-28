@@ -703,6 +703,15 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   ::highlight(t3-assistant-citation-comment) {
     background-color: color-mix(in oklab, var(--primary) 45%, transparent);
   }
+  ::highlight(t3-learn-anchor-draft) {
+    background-color: color-mix(in oklab, var(--primary) 38%, transparent);
+  }
+  ::highlight(t3-learn-anchor-pending) {
+    background-color: color-mix(in oklab, var(--warning) 28%, transparent);
+  }
+  ::highlight(t3-learn-anchor-active) {
+    background-color: color-mix(in oklab, var(--info) 22%, transparent);
+  }
   :root {
     /* Keep the original T3 Code artwork palettes as the defaults. Built-in
        themes override them with their own pigments in the components layer. */

@@ -63,6 +63,7 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
+  BookOpenIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
@@ -1809,6 +1810,17 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:learn",
+    searchTerms: ["learn", "course", "study", "tutorial", "tree", "lesson", "t3 learn"],
+    title: gt("Open T3 Learn"),
+    icon: <BookOpenIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/learn" });
+    },
+  });
 
   actionItems.push({
     kind: "action",

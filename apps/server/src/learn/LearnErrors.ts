@@ -1,0 +1,165 @@
+import { LearnRpcError, type LearnRpcErrorCode } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+
+export class LearnWorkspaceInvalidError extends Schema.TaggedError<LearnWorkspaceInvalidError>()(
+  "LearnWorkspaceInvalidError",
+  {
+    workspaceRoot: Schema.String,
+    reason: Schema.Literals(["not-absolute", "null-byte", "not-found", "not-directory"]),
+  },
+) {
+  override get message(): string {
+    return this.reason === "not-absolute"
+      ? "The workspace root must be an absolute path."
+      : this.reason === "null-byte"
+        ? "The workspace root contains a null byte."
+        : `The workspace root ${this.reason === "not-found" ? "does not exist" : "is not a folder"}: ${this.workspaceRoot}`;
+  }
+}
+
+export class LearnPathEscapeError extends Schema.TaggedError<LearnPathEscapeError>()(
+  "LearnPathEscapeError",
+  {
+    path: Schema.String,
+    boundary: Schema.Literals(["learn-data", "workspace", "course"]),
+  },
+) {
+  override get message(): string {
+    const boundary =
+      this.boundary === "learn-data"
+        ? "the workspace's .t3learn folder"
+        : this.boundary === "course"
+          ? "the course folder"
+          : "the workspace";
+    return `${this.path} resolves outside ${boundary}.`;
+  }
+}
+
+export class LearnCourseNotFoundError extends Schema.TaggedError<LearnCourseNotFoundError>()(
+  "LearnCourseNotFoundError",
+  { courseDir: Schema.String },
+) {
+  override get message(): string {
+    return `No course tree at ${this.courseDir}. Add course/LEARNING_TREE.md or start the starter course.`;
+  }
+}
+
+export class LearnCourseExistsError extends Schema.TaggedError<LearnCourseExistsError>()(
+  "LearnCourseExistsError",
+  { path: Schema.String },
+) {
+  override get message(): string {
+    return `${this.path} already exists, so the starter course was not written.`;
+  }
+}
+
+export class LearnCourseIdMismatchError extends Schema.TaggedError<LearnCourseIdMismatchError>()(
+  "LearnCourseIdMismatchError",
+  { requested: Schema.String, actual: Schema.String },
+) {
+  override get message(): string {
+    return `This workspace holds course ${this.actual}, not ${this.requested}.`;
+  }
+}
+
+export class LearnNodeNotFoundError extends Schema.TaggedError<LearnNodeNotFoundError>()(
+  "LearnNodeNotFoundError",
+  { courseId: Schema.String, nodeSlug: Schema.String },
+) {
+  override get message(): string {
+    return `Course ${this.courseId} has no node ${this.nodeSlug}.`;
+  }
+}
+
+export class LearnPatchNotFoundError extends Schema.TaggedError<LearnPatchNotFoundError>()(
+  "LearnPatchNotFoundError",
+  { courseId: Schema.String, patchId: Schema.String },
+) {
+  override get message(): string {
+    return `Course ${this.courseId} has no patch ${this.patchId}.`;
+  }
+}
+
+export class LearnPatchConflictError extends Schema.TaggedError<LearnPatchConflictError>()(
+  "LearnPatchConflictError",
+  {
+    patchId: Schema.String,
+    status: Schema.String,
+    action: Schema.String,
+  },
+) {
+  override get message(): string {
+    return `Patch ${this.patchId} is ${this.status}, so it cannot be ${this.action === "reanchor" ? "re-anchored" : `${this.action}ed`}.`;
+  }
+}
+
+export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidRequestError>()(
+  "LearnInvalidRequestError",
+  {
+    reason: Schema.Literals([
+      "anchor-required",
+      "anchor-unresolved",
+      "split-slug-taken",
+      "no-node-to-check",
+      "check-cwd-missing",
+    ]),
+    nodeSlug: Schema.optional(Schema.String),
+  },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "anchor-required":
+        return "Re-anchoring a patch needs the new anchor.";
+      case "anchor-unresolved":
+        return "The anchor's text was not found in the node's material.";
+      case "split-slug-taken":
+        return `The course already has a node ${this.nodeSlug ?? ""}.`;
+      case "no-node-to-check":
+        return "Name the node to check: no node matches that file and none is active.";
+      case "check-cwd-missing":
+        return "The check's working folder does not exist.";
+    }
+  }
+}
+
+export class LearnStorageError extends Schema.TaggedError<LearnStorageError>()(
+  "LearnStorageError",
+  {
+    operation: Schema.Literals(["read", "write"]),
+    path: Schema.String,
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    return `Failed to ${this.operation} ${this.path}.`;
+  }
+}
+
+export type LearnError =
+  | LearnWorkspaceInvalidError
+  | LearnPathEscapeError
+  | LearnCourseNotFoundError
+  | LearnCourseExistsError
+  | LearnCourseIdMismatchError
+  | LearnNodeNotFoundError
+  | LearnPatchNotFoundError
+  | LearnPatchConflictError
+  | LearnInvalidRequestError
+  | LearnStorageError;
+
+const RPC_CODES = {
+  LearnWorkspaceInvalidError: "invalid_request",
+  LearnPathEscapeError: "invalid_request",
+  LearnCourseNotFoundError: "not_found",
+  LearnCourseExistsError: "conflict",
+  LearnCourseIdMismatchError: "invalid_request",
+  LearnNodeNotFoundError: "not_found",
+  LearnPatchNotFoundError: "not_found",
+  LearnPatchConflictError: "conflict",
+  LearnInvalidRequestError: "invalid_request",
+  LearnStorageError: "unavailable",
+} as const satisfies Record<LearnError["_tag"], LearnRpcErrorCode>;
+
+/** Messages are built from each error's own attributes, never its cause, so clients may see them. */
+export const toLearnRpcError = (error: LearnError) =>
+  new LearnRpcError({ code: RPC_CODES[error._tag], message: error.message });

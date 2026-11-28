@@ -1,0 +1,17 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        // The extension host is plain Node driven by VS Code callbacks, not an Effect runtime.
+        "diagnosticSeverity": {
+          "nodeBuiltinImport": "off",
+          "globalTimers": "off"
+        }
+      }
+    ]
+  },
+  "include": ["src"]
+}

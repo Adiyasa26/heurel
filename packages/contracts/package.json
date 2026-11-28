@@ -18,6 +18,14 @@
     "./relay": {
       "types": "./src/relay.ts",
       "import": "./src/relay.ts"
+    },
+    "./learn": {
+      "types": "./src/learn.ts",
+      "import": "./src/learn.ts"
+    },
+    "./hostBridge": {
+      "types": "./src/hostBridge.ts",
+      "import": "./src/hostBridge.ts"
     }
   },
   "scripts": {

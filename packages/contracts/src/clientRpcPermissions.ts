@@ -3,6 +3,7 @@ import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./gi
 import {
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
+  AuthFilesystemWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
@@ -53,6 +54,13 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // A tracker credential and a project's binding are settings, saved under the same grant.
   [WS_METHODS.issueTrackersConnect]: AuthSettingsWriteScope,
   [WS_METHODS.issueTrackersBindProject]: AuthSettingsWriteScope,
+  // Learn writes land in the workspace's .t3learn folder; only a starter course creates course/.
+  [WS_METHODS.learnProposePatch]: AuthFilesystemWriteScope,
+  [WS_METHODS.learnResolvePatch]: AuthFilesystemWriteScope,
+  [WS_METHODS.learnRequestHint]: AuthFilesystemWriteScope,
+  [WS_METHODS.learnInitStarterCourse]: AuthFilesystemWriteScope,
+  // A check runs the course's command in the workspace, as a terminal does.
+  [WS_METHODS.learnRunCheck]: AuthTerminalOperateScope,
   // Writing a guide runs a model on this environment's providers, which reading one does not.
   [WS_METHODS.pullRequestsGenerateReviewGuide]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsCreateFromThread]: AuthOrchestrationOperateScope,

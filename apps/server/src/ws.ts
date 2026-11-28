@@ -270,6 +270,8 @@ import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
+import { toLearnRpcError } from "./learn/LearnErrors.ts";
+import * as LearnService from "./learn/LearnService.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
 import * as PullRequestReviewGuideService from "./pullRequest/PullRequestReviewGuideService.ts";
@@ -1522,6 +1524,7 @@ export const layerWsRpc = (
       const issues = yield* IssueService.IssueService;
       const threadIssues = yield* ThreadIssueService.ThreadIssueService;
       const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
+      const learn = yield* LearnService.LearnService;
       const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
       const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
       const deviceService = yield* DeviceService.DeviceService;
@@ -2055,6 +2058,20 @@ export const layerWsRpc = (
         [WS_METHODS.issueTrackersList]: () => issueTrackers.list,
         [WS_METHODS.issueTrackersConnect]: (input) => issueTrackers.connect(input),
         [WS_METHODS.issueTrackersBindProject]: (input) => issueTrackers.bindProject(input),
+        [WS_METHODS.learnGetTree]: (input) =>
+          learn.getTree(input).pipe(Effect.mapError(toLearnRpcError)),
+        [WS_METHODS.learnReadNode]: (input) =>
+          learn.readNode(input).pipe(Effect.mapError(toLearnRpcError)),
+        [WS_METHODS.learnProposePatch]: (input) =>
+          learn.proposePatch(input).pipe(Effect.mapError(toLearnRpcError)),
+        [WS_METHODS.learnResolvePatch]: (input) =>
+          learn.resolvePatch(input).pipe(Effect.mapError(toLearnRpcError)),
+        [WS_METHODS.learnRequestHint]: (input) =>
+          learn.requestHint(input).pipe(Effect.mapError(toLearnRpcError)),
+        [WS_METHODS.learnRunCheck]: (input) =>
+          learn.runCheck(input).pipe(Effect.mapError(toLearnRpcError)),
+        [WS_METHODS.learnInitStarterCourse]: (input) =>
+          learn.initStarterCourse(input).pipe(Effect.mapError(toLearnRpcError)),
         [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command) =>
           Effect.annotateCurrentSpan({
             "orchestration_v2.command_id": command.commandId,
@@ -3829,6 +3846,7 @@ export const layer = Layer.unwrap(
     const issues = yield* IssueService.IssueService;
     const threadIssues = yield* ThreadIssueService.ThreadIssueService;
     const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
+    const learn = yield* LearnService.LearnService;
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
@@ -3931,6 +3949,8 @@ export const layer = Layer.unwrap(
               Layer.provide(
                 Layer.succeed(IssueTrackerConnections.IssueTrackerConnections, issueTrackers),
               ),
+              // Shared with /mcp, so one write lock covers both.
+              Layer.provide(Layer.succeed(LearnService.LearnService, learn)),
               Layer.provide(OtlpEndpointCheck.layer),
               Layer.provide(
                 Layer.succeed(

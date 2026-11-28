@@ -490,6 +490,19 @@ import {
 } from "./sourceControl.ts";
 import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
+import {
+  LearnGetTreeInput,
+  LearnInitStarterCourseInput,
+  LearnNodeDocument,
+  LearnPatchRecord,
+  LearnProposePatchInput,
+  LearnReadNodeInput,
+  LearnRequestHintInput,
+  LearnResolvePatchInput,
+  LearnRpcError,
+  LearnRunCheckInput,
+  LearnTreeSnapshot,
+} from "./learn.ts";
 
 export const WS_METHODS = {
   projectsListEntries: "projects.listEntries",
@@ -721,6 +734,14 @@ export const WS_METHODS = {
   issueTrackersList: "issueTrackers.list",
   issueTrackersConnect: "issueTrackers.connect",
   issueTrackersBindProject: "issueTrackers.bindProject",
+
+  learnGetTree: "learn.getTree",
+  learnReadNode: "learn.readNode",
+  learnProposePatch: "learn.proposePatch",
+  learnResolvePatch: "learn.resolvePatch",
+  learnRequestHint: "learn.requestHint",
+  learnRunCheck: "learn.runCheck",
+  learnInitStarterCourse: "learn.initStarterCourse",
 
   sourceControlLookupRepository: "sourceControl.lookupRepository",
   sourceControlCloneRepository: "sourceControl.cloneRepository",
@@ -1531,6 +1552,50 @@ const WsIssuesReactRpc = Rpc.make(WS_METHODS.issuesReact, {
   payload: IssueReactionInput,
   success: Schema.Void,
   error: IssueRpcError,
+});
+
+const LearnRpcFailure = Schema.Union([LearnRpcError, EnvironmentAuthorizationError]);
+
+const WsLearnGetTreeRpc = Rpc.make(WS_METHODS.learnGetTree, {
+  payload: LearnGetTreeInput,
+  success: LearnTreeSnapshot,
+  error: LearnRpcFailure,
+});
+
+const WsLearnReadNodeRpc = Rpc.make(WS_METHODS.learnReadNode, {
+  payload: LearnReadNodeInput,
+  success: LearnNodeDocument,
+  error: LearnRpcFailure,
+});
+
+const WsLearnProposePatchRpc = Rpc.make(WS_METHODS.learnProposePatch, {
+  payload: LearnProposePatchInput,
+  success: LearnPatchRecord,
+  error: LearnRpcFailure,
+});
+
+const WsLearnResolvePatchRpc = Rpc.make(WS_METHODS.learnResolvePatch, {
+  payload: LearnResolvePatchInput,
+  success: LearnNodeDocument,
+  error: LearnRpcFailure,
+});
+
+const WsLearnRequestHintRpc = Rpc.make(WS_METHODS.learnRequestHint, {
+  payload: LearnRequestHintInput,
+  success: LearnNodeDocument,
+  error: LearnRpcFailure,
+});
+
+const WsLearnRunCheckRpc = Rpc.make(WS_METHODS.learnRunCheck, {
+  payload: LearnRunCheckInput,
+  success: LearnNodeDocument,
+  error: LearnRpcFailure,
+});
+
+const WsLearnInitStarterCourseRpc = Rpc.make(WS_METHODS.learnInitStarterCourse, {
+  payload: LearnInitStarterCourseInput,
+  success: LearnTreeSnapshot,
+  error: LearnRpcFailure,
 });
 
 const IssueTrackerRpcError = Schema.Union([
@@ -2518,6 +2583,13 @@ export const WsRpcGroup = RpcGroup.make(
   WsIssueTrackersListRpc,
   WsIssueTrackersConnectRpc,
   WsIssueTrackersBindProjectRpc,
+  WsLearnGetTreeRpc,
+  WsLearnReadNodeRpc,
+  WsLearnProposePatchRpc,
+  WsLearnResolvePatchRpc,
+  WsLearnRequestHintRpc,
+  WsLearnRunCheckRpc,
+  WsLearnInitStarterCourseRpc,
   WsGuestShareCreateRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,

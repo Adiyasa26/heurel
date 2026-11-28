@@ -1,0 +1,88 @@
+{
+  "name": "@t3tools/vscode-learn",
+  "displayName": "T3 Learn",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Interactive T3 Learn living tree, material, and deterministic checks inside VS Code Secondary Sidebar",
+  "categories": [
+    "Education",
+    "Other",
+    "Programming Languages"
+  ],
+  "license": "MIT",
+  "publisher": "t3tools",
+  "type": "module",
+  "main": "./dist/extension.cjs",
+  "scripts": {
+    "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node18 --external:vscode --outfile=dist/extension.cjs",
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "test": "vp test run --config ../../vite.config.ts --dir ."
+  },
+  "devDependencies": {
+    "@t3tools/contracts": "workspace:*",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "esbuild": "0.28.2",
+    "vite-plus": "catalog:"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "t3Learn.openPane",
+        "title": "T3 Learn: Open Learn Pane"
+      },
+      {
+        "command": "t3Learn.pairServer",
+        "title": "T3 Learn: Set Pairing Token"
+      },
+      {
+        "command": "t3Learn.disconnectServer",
+        "title": "T3 Learn: Clear Pairing Token"
+      },
+      {
+        "command": "t3Learn.runCheck",
+        "title": "T3 Learn: Run Check for Active File"
+      }
+    ],
+    "configuration": {
+      "title": "T3 Learn",
+      "properties": {
+        "t3Learn.serverUrl": {
+          "type": "string",
+          "default": "http://localhost:3773",
+          "description": "Base URL of the T3 Code server that serves the Learn pane."
+        },
+        "t3Learn.autoCheckOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Tell the Learn pane to re-run checks when a workspace file is saved."
+        }
+      }
+    },
+    "views": {
+      "t3-learn": [
+        {
+          "id": "t3Learn.pane",
+          "type": "webview",
+          "name": "Learn"
+        }
+      ]
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "t3-learn",
+          "title": "T3 Learn",
+          "icon": "media/t3-learn.svg"
+        }
+      ]
+    }
+  },
+  "activationEvents": [
+    "onCommand:t3Learn.openPane",
+    "onView:t3Learn.pane"
+  ],
+  "engines": {
+    "vscode": "^1.85.0"
+  }
+}
