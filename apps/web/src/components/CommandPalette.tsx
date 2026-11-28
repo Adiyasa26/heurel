@@ -62,10 +62,12 @@ import {
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { readRouteLearnWorkspace } from "./learn/learnRouteWorkspace";
+import { useLearnStudioStore } from "../learnStudioStore";
 import { useNavigateToLearn, useNavigateToMainApp } from "./sidebar/mainAppLocation";
 import {
   ArrowLeftIcon,
   BookOpenIcon,
+  BotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
@@ -75,6 +77,7 @@ import {
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  GraduationCapIcon,
   MessageSquareDashedIcon,
   LinkIcon,
   MessageSquareIcon,
@@ -454,6 +457,8 @@ function OpenCommandPaletteDialog(props: {
   const navigateToLearn = useNavigateToLearn();
   const navigateToMainApp = useNavigateToMainApp();
   const pathname = useLocation({ select: (location) => location.pathname });
+  const learnTutorOpen = useLearnStudioStore((state) => state.tutorOpen);
+  const learnWorkspaceRoot = useLearnStudioStore((state) => state.workspaceRoot);
   const { openChildSearch, setOpen } = props;
   // Keyed by palette session: the intent and restored search only seed this
   // mount, and closing must not change what the closing palette shows.
@@ -1826,6 +1831,31 @@ function OpenCommandPaletteDialog(props: {
       await navigateToLearn(readRouteLearnWorkspace(router));
     },
   });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:learn-generate-course",
+    searchTerms: ["generate", "course", "learn", "curriculum", "tutorial", "ai tutor"],
+    title: gt("Generate Course in T3 Learn"),
+    icon: <BotIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigateToLearn(readRouteLearnWorkspace(router));
+      useLearnStudioStore.getState().setGenerateCourseDialogOpen(true);
+    },
+  });
+
+  if (pathname === "/learn" && learnWorkspaceRoot !== null) {
+    actionItems.push({
+      kind: "action",
+      value: "action:learn-toggle-tutor",
+      searchTerms: ["tutor", "ai tutor", "toggle tutor", "learn", "help", "explain"],
+      title: learnTutorOpen ? gt("Hide AI Tutor") : gt("Show AI Tutor"),
+      icon: <GraduationCapIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useLearnStudioStore.getState().setTutorOpen(!learnTutorOpen);
+      },
+    });
+  }
 
   if (pathname === "/learn") {
     actionItems.push({

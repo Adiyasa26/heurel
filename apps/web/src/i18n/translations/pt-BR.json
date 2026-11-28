@@ -13361,5 +13361,9 @@
   "fff2176c30964955": "detectado",
   "fff9316cf5e449b4": "Abrir uma issue",
   "fff9b7f838279ee3": "Nenhum crédito de redefinição restante.",
-  "fffd51054a4240ab": "{status, select, inProgress {Lendo um guia de revisão} completed {Leu um guia de revisão} failed {Falha ao ler um guia de revisão} declined {Recusou-se a ler um guia de revisão} stopped {Parou de ler um guia de revisão} other {Lendo um guia de revisão}}"
+  "fffd51054a4240ab": "{status, select, inProgress {Lendo um guia de revisão} completed {Leu um guia de revisão} failed {Falha ao ler um guia de revisão} declined {Recusou-se a ler um guia de revisão} stopped {Parou de ler um guia de revisão} other {Lendo um guia de revisão}}",
+  "5a54e956453ac34e": "Gerar curso no T3 Learn",
+  "42c8ba00fdfc7a55": "Navegação entre lições",
+  "db120456db1b838c": "Anterior",
+  "361bb0ab1961a0c1": "Próxima"
 }

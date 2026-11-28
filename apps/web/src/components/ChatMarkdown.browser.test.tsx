@@ -17,6 +17,7 @@ import {
 import type { MarkdownExtensions } from "../markdown/wordsHast";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import { HostImageUrlContext } from "./chat/hostImageUrl";
+import { WorkspaceFileOpenContext } from "./chat/workspaceFileOpenContext";
 import { getSyntaxHighlighterPromise } from "~/lib/syntaxHighlighting";
 
 const { workspaceSearch, filesystemMetadata } = vi.hoisted(() => ({
@@ -748,6 +749,38 @@ describe("ChatMarkdown workspace file opens without a thread", () => {
     );
     await act(async () => outside!.click());
     expect(onOpenWorkspaceFile).toHaveBeenCalledTimes(2);
+  });
+
+  it("hands links to a host's file opener instead of the thread's right panel", async () => {
+    setup();
+    workspaceSearch.mockResolvedValue(
+      AsyncResult.success({
+        entries: [{ path: "exercises/type-narrowing.ts", kind: "file" }],
+        truncated: false,
+      }),
+    );
+    const openInHost = vi.fn();
+    using openFile = vi.spyOn(useRightPanelStore.getState(), "openFile");
+    const tutorThread = { environmentId, threadId: ThreadId.make("learn-tutor") };
+    await using screen = await render(
+      <WorkspaceFileOpenContext value={openInHost}>
+        <ChatMarkdown
+          cwd="/work"
+          threadRef={tutorThread}
+          text="See [type-narrowing.ts](type-narrowing.ts) and [the notes](/work/notes/a.md:7)."
+        />
+      </WorkspaceFileOpenContext>,
+    );
+    const [basename, absolute] = screen.container.querySelectorAll("a");
+
+    await act(async () => basename!.click());
+    await vi.waitFor(() =>
+      expect(openInHost).toHaveBeenCalledExactlyOnceWith("exercises/type-narrowing.ts", undefined),
+    );
+    filesystemMetadata.mockResolvedValue(AsyncResult.success({ entries: [{ kind: "file" }] }));
+    await act(async () => absolute!.click());
+    await vi.waitFor(() => expect(openInHost).toHaveBeenLastCalledWith("notes/a.md", 7));
+    expect(openFile).not.toHaveBeenCalled();
   });
 });
 

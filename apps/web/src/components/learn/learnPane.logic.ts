@@ -180,6 +180,51 @@ export function zoomLevelForShortcutKey(key: string): LearnZoomLevel | null {
   }
 }
 
+export interface LearnAdjacentNodes {
+  readonly previous: LearnTreeNodeSummary | null;
+  readonly next: LearnTreeNodeSummary | null;
+}
+
+/** The nodes before and after `activeSlug` in the Living Tree's display order. */
+export function findAdjacentLearnNodes(
+  nodes: ReadonlyArray<LearnTreeNodeSummary>,
+  hoistSlug: string | null,
+  activeSlug: string | null,
+): LearnAdjacentNodes {
+  const rows = buildLearnTreeDisplayRows(nodes, hoistSlug);
+  const index = rows.findIndex((row) => row.node.slug === activeSlug);
+  if (index === -1) return { previous: null, next: null };
+  return {
+    previous: rows[index - 1]?.node ?? null,
+    next: rows[index + 1]?.node ?? null,
+  };
+}
+
+/** Maps `[` and `]` to the previous and next node in the Living Tree. */
+export function nodeDirectionForShortcutKey(key: string): "previous" | "next" | null {
+  switch (key) {
+    case "[":
+      return "previous";
+    case "]":
+      return "next";
+    default:
+      return null;
+  }
+}
+
+const DIALOG_SELECTOR = "[role='dialog'], [role='alertdialog']";
+// Popovers are dialogs too, but a lesson's selection toolbar should not swallow page keys.
+const MODAL_DIALOG_SELECTOR =
+  "[role='dialog']:not([data-slot='popover-popup']), [role='alertdialog']";
+
+/** A modal dialog owns the keyboard while it is open, even when focus has left it. */
+export function isLearnDialogOpen(target: EventTarget | null, root: ParentNode): boolean {
+  return (
+    (target instanceof Element && target.closest(DIALOG_SELECTOR) !== null) ||
+    root.querySelector(MODAL_DIALOG_SELECTOR) !== null
+  );
+}
+
 /** Follows focus into open shadow roots, where an editor's keys arrive targeted at its host. */
 export function isEditableEventTarget(target: EventTarget | null): boolean {
   if (isEditableFocused(target)) return true;

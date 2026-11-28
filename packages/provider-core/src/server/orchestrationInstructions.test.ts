@@ -5,6 +5,7 @@ import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
   t3AcpPromptWithInstructions,
+  t3CodeOrchestrationSections,
   t3OrchestrationPrompt,
   t3OrchestrationSystemPrompt,
 } from "./orchestrationInstructions.ts";
@@ -103,5 +104,49 @@ describe("T3 device instructions", () => {
     assert.include(withProxy, "including `delegate_task`");
     assert.include(withProxy, "tool_call({ name, arguments })");
     assert.notInclude(t3AcpPromptWithInstructions({ prompt: "Hi.", state }), "tool_call(");
+  });
+});
+
+describe("T3 orchestration sections", () => {
+  it.each([true, false])(
+    "stay under Codex's 4,000-byte entry cap (native subagents %s)",
+    (native) => {
+      for (const section of t3CodeOrchestrationSections(native)) {
+        assert.isBelow(Buffer.byteLength(section, "utf8"), 4000, section.slice(0, 40));
+      }
+    },
+  );
+
+  it("keep T3 Learn tools to courses and send course edits through patches while tutoring", () => {
+    const learn = t3CodeOrchestrationSections().find((section) =>
+      section.startsWith("### T3 Learn"),
+    );
+    assert.isDefined(learn);
+    for (const intent of [
+      "Ordinary coding tasks need none.",
+      "`learn_read_node`",
+      "`learn_run_check`",
+      "`learn_propose_patch`",
+      "never edit existing `course/` files",
+      "`course/tree.json`",
+      "no numeric prefixes",
+      "`course/nodes/<slug>/material.md`",
+    ]) {
+      assert.include(learn, intent);
+    }
+    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, learn!);
+  });
+
+  it("tell deferred-proxy ACP agents to find learn tools through tool_search", () => {
+    const withProxy = t3AcpPromptWithInstructions({
+      prompt: "Explain this node.",
+      state: {
+        interactionMode: "default",
+        hasT3Mcp: true,
+        hasDeviceTools: false,
+        toolExposure: "deferred-proxy",
+      },
+    });
+    assert.include(withProxy, "`learn_*`");
   });
 });

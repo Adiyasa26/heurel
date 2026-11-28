@@ -4,12 +4,15 @@ import type {
   LearnPatchOp,
   LearnPatchRecord,
   LearnSelectionAnchor,
+  LearnTreeNodeSummary,
   LearnTreeSnapshot,
   LearnZoomLevel,
 } from "@t3tools/contracts/learn";
 import { T, useGT, Var } from "gt-react";
 import {
   AlertCircleIcon,
+  ArrowLeftIcon,
+  ArrowRightIcon,
   BookOpenIcon,
   BookPlusIcon,
   BotIcon,
@@ -74,9 +77,12 @@ import { LearnTreeSidebar } from "./LearnTreeSidebar";
 import {
   buildLearnBreadcrumb,
   countTreePendingItems,
+  findAdjacentLearnNodes,
   isEditableEventTarget,
+  isLearnDialogOpen,
   type LearnOpenedFile,
   learnPathBasename,
+  nodeDirectionForShortcutKey,
   normalizeLearnWorkspaceRelativePath,
   pickInitialLearnNodeSlug,
   resolveLearnEditorFilePath,
@@ -121,7 +127,7 @@ export interface LearnPaneViewProps {
   readonly onTreeSnapshotChange?: ((state: LearnTreeViewState) => void) | undefined;
   /** Whether the in-pane Living Tree starts open; defaults to open on wide viewports. */
   readonly defaultTreeOpen?: boolean | undefined;
-  /** The 1/2/3 zoom keys listen on the window, so a pane beside other content turns them off. */
+  /** The 1/2/3 zoom and [/] node keys listen on the window, so a pane beside other content turns them off. */
   readonly zoomShortcutsEnabled?: boolean | undefined;
   /** Edits the node's exercise beside the lesson; only full-page Learn has the room. */
   readonly enableExerciseEditor?: boolean | undefined;
@@ -132,6 +138,9 @@ export interface LearnPaneViewProps {
   /** Controls the Generate course dialog; uncontrolled when undefined. */
   readonly generateCourseDialogOpen?: boolean | undefined;
   readonly onGenerateCourseDialogOpenChange?: ((open: boolean) => void) | undefined;
+  /** Controls whether the AI Tutor is docked; uncontrolled when undefined. */
+  readonly tutorOpen?: boolean | undefined;
+  readonly onTutorOpenChange?: ((open: boolean) => void) | undefined;
 }
 
 const DEFAULT_BRIDGE_STATE: LearnHostBridgeState = {
@@ -167,6 +176,8 @@ export function LearnPaneView({
   enableTutor = false,
   generateCourseDialogOpen: controlledGenerateOpen,
   onGenerateCourseDialogOpenChange,
+  tutorOpen: controlledTutorOpen,
+  onTutorOpenChange,
 }: LearnPaneViewProps) {
   const gt = useGT();
   const defaultClient = useLearnRpcClient(environmentId);
@@ -238,7 +249,14 @@ export function LearnPaneView({
     projectId: tutorEnabled ? projectId : null,
     workspaceRoot: tutorEnabled ? workspaceRoot : null,
   });
-  const [tutorOpen, setTutorOpen] = useState(false);
+  const [internalTutorOpen, setInternalTutorOpen] = useState(false);
+  const tutorOpen = controlledTutorOpen ?? internalTutorOpen;
+  // The command palette opens the tutor from outside, so it comes forward on narrow screens too.
+  const [seenTutorOpen, setSeenTutorOpen] = useState(tutorOpen);
+  if (seenTutorOpen !== tutorOpen) {
+    setSeenTutorOpen(tutorOpen);
+    if (tutorOpen) setMobilePane("tutor");
+  }
   const tutorShown = tutorEnabled && tutorOpen;
   const shownMobilePane: LearnMobilePane =
     (mobilePane === "code" && !editorVisible) || (mobilePane === "tutor" && !tutorShown)
@@ -482,21 +500,38 @@ export function LearnPaneView({
     return hostBridge.onFileSaved(handleHostFileSaved);
   }, [hostBridge]);
 
-  const handleZoomKeyDown = useEffectEvent((event: KeyboardEvent) => {
+  const adjacentNodes = tree
+    ? findAdjacentLearnNodes(tree.nodes, hoistSlug, activeSlug)
+    : { previous: null, next: null };
+
+  const handleShortcutKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if (isEditableEventTarget(event.target) || isInSideChatPane(event.target)) return;
+    if (
+      isEditableEventTarget(event.target) ||
+      isInSideChatPane(event.target) ||
+      isLearnDialogOpen(event.target, document)
+    ) {
+      return;
+    }
     const nextZoom = zoomLevelForShortcutKey(event.key);
     if (nextZoom !== null) {
       event.preventDefault();
       setZoom(nextZoom);
+      return;
+    }
+    const direction = nodeDirectionForShortcutKey(event.key);
+    const target = direction === null ? null : adjacentNodes[direction];
+    if (target) {
+      event.preventDefault();
+      selectNode(target.slug);
     }
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- binds 1/2/3 keyboard shortcuts for zoom switching outside editable inputs
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- binds 1/2/3 zoom and [/] node keyboard shortcuts outside editable inputs and dialogs
   useEffect(() => {
     if (!zoomShortcutsEnabled) return;
-    window.addEventListener("keydown", handleZoomKeyDown);
-    return () => window.removeEventListener("keydown", handleZoomKeyDown);
+    window.addEventListener("keydown", handleShortcutKeyDown);
+    return () => window.removeEventListener("keydown", handleShortcutKeyDown);
   }, [zoomShortcutsEnabled]);
 
   const handleInitStarterCourse = async () => {
@@ -651,7 +686,8 @@ export function LearnPaneView({
   };
 
   const showTutor = (visible: boolean) => {
-    setTutorOpen(visible);
+    setInternalTutorOpen(visible);
+    onTutorOpenChange?.(visible);
     if (visible) setMobilePane("tutor");
     else if (mobilePane === "tutor") setMobilePane("lesson");
   };
@@ -1188,6 +1224,19 @@ export function LearnPaneView({
                                 }}
                                 onCancelReanchor={() => setReanchoringPatch(null)}
                               />
+
+                              {adjacentNodes.previous || adjacentNodes.next ? (
+                                <LearnNodePager
+                                  previous={adjacentNodes.previous}
+                                  next={adjacentNodes.next}
+                                  nodePassed={
+                                    nodeDoc.lastCheck?.passed === true ||
+                                    nodeDoc.status === "verified" ||
+                                    nodeDoc.status === "owned"
+                                  }
+                                  onSelectNode={selectNode}
+                                />
+                              ) : null}
                             </>
                           ) : null}
                         </div>
@@ -1265,6 +1314,7 @@ export function LearnPaneView({
                     }
                     onGenerateCourse={courseMissing ? () => setGenerateDialogOpen(true) : undefined}
                     onTutorTurnSettled={reloadCourseAfterTutor}
+                    onOpenWorkspaceFile={handleOpenWorkspaceFile}
                     onClose={() => showTutor(false)}
                   />
                 </Suspense>
@@ -1284,5 +1334,55 @@ export function LearnPaneView({
         />
       ) : null}
     </div>
+  );
+}
+
+function LearnNodePager({
+  previous,
+  next,
+  nodePassed,
+  onSelectNode,
+}: {
+  readonly previous: LearnTreeNodeSummary | null;
+  readonly next: LearnTreeNodeSummary | null;
+  /** A passed check makes moving on the suggested step. */
+  readonly nodePassed: boolean;
+  readonly onSelectNode: (slug: string) => void;
+}) {
+  const gt = useGT();
+  return (
+    <nav
+      aria-label={gt("Lesson navigation")}
+      className="flex items-center gap-2 border-t border-border/70 pt-4"
+    >
+      {previous ? (
+        <div className="flex min-w-0 flex-1 justify-start">
+          <Button size="sm" variant="outline" onClick={() => onSelectNode(previous.slug)}>
+            <ArrowLeftIcon />
+            <span className="opacity-70">
+              <T context="button, goes to the previous lesson">Previous</T>
+            </span>
+            <span className="max-w-48 truncate">{previous.title}</span>
+          </Button>
+        </div>
+      ) : (
+        <div className="flex-1" />
+      )}
+      {next ? (
+        <div className="flex min-w-0 flex-1 justify-end">
+          <Button
+            size="sm"
+            variant={nodePassed ? "default" : "outline"}
+            onClick={() => onSelectNode(next.slug)}
+          >
+            <span className="opacity-70">
+              <T context="button, goes to the next lesson">Next</T>
+            </span>
+            <span className="max-w-48 truncate">{next.title}</span>
+            <ArrowRightIcon />
+          </Button>
+        </div>
+      ) : null}
+    </nav>
   );
 }

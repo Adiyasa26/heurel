@@ -16,6 +16,10 @@ import { useEffect, useEffectEvent, useRef } from "react";
 
 import ChatView from "~/components/ChatView";
 import { BackgroundThreadContext } from "~/components/chat/backgroundThread";
+import {
+  WorkspaceFileOpenContext,
+  type WorkspaceFileOpenHandler,
+} from "~/components/chat/workspaceFileOpenContext";
 import { useOpenThreadFamily } from "~/components/ThreadRouteView";
 import { Alert, AlertAction, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
@@ -54,6 +58,8 @@ export interface LearnTutorPaneProps {
   readonly onGenerateCourse?: (() => void) | undefined;
   /** A tutor run ended, so the course it may have changed should be read again. */
   readonly onTutorTurnSettled: () => void;
+  /** Opens file links in the tutor's replies beside the lesson instead of a thread panel. */
+  readonly onOpenWorkspaceFile?: WorkspaceFileOpenHandler | undefined;
   readonly onClose: () => void;
 }
 
@@ -66,6 +72,7 @@ export function LearnTutorPane({
   onExplainFailure,
   onGenerateCourse,
   onTutorTurnSettled,
+  onOpenWorkspaceFile,
   onClose,
 }: LearnTutorPaneProps) {
   const gt = useGT();
@@ -187,6 +194,7 @@ export function LearnTutorPane({
           key={activeTutorThreadId}
           threadRef={threadRef}
           embeddedHost={embeddedHost}
+          onOpenWorkspaceFile={onOpenWorkspaceFile}
           onPickAnother={() => tutor.selectTutorThread(null)}
         />
       ) : (
@@ -205,10 +213,12 @@ export function LearnTutorPane({
 function LearnTutorThread({
   threadRef,
   embeddedHost,
+  onOpenWorkspaceFile,
   onPickAnother,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly embeddedHost: SideChatParentPanel;
+  readonly onOpenWorkspaceFile: WorkspaceFileOpenHandler | undefined;
   readonly onPickAnother: () => void;
 }) {
   const shell = useQuietThreadShell(threadRef);
@@ -252,12 +262,14 @@ function LearnTutorThread({
     <div className="flex min-h-0 flex-1 flex-col">
       <BackgroundThreadContext value>
         <ComposerHandleContext value={null}>
-          <ChatView
-            environmentId={threadRef.environmentId}
-            threadId={threadRef.threadId}
-            routeKind="server"
-            embedded={embeddedHost}
-          />
+          <WorkspaceFileOpenContext value={onOpenWorkspaceFile ?? null}>
+            <ChatView
+              environmentId={threadRef.environmentId}
+              threadId={threadRef.threadId}
+              routeKind="server"
+              embedded={embeddedHost}
+            />
+          </WorkspaceFileOpenContext>
         </ComposerHandleContext>
       </BackgroundThreadContext>
     </div>

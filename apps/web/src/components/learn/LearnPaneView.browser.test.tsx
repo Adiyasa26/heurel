@@ -80,6 +80,11 @@ vi.mock(import("./LearnTutorPane"), () => ({
       <button type="button" onClick={props.onTutorTurnSettled}>
         Settle tutor turn
       </button>
+      {props.onOpenWorkspaceFile ? (
+        <button type="button" onClick={() => props.onOpenWorkspaceFile?.("exercises/notes.md", 4)}>
+          Tutor reply file link
+        </button>
+      ) : null}
       <button type="button" onClick={props.onClose}>
         Close tutor
       </button>
@@ -983,6 +988,138 @@ describe("LearnPaneView AI tutor", () => {
     const panes = screen.getByRole("group", { name: "Show the lesson, the code, or the tutor" });
     await userEvent.click(panes.getByRole("button", { name: "Lesson" }));
     await expect.element(lesson).toBeVisible();
+    await expect.element(pane).not.toBeVisible();
+  });
+});
+
+describe("LearnPaneView node navigation", () => {
+  const pressKey = (target: EventTarget, key: string) =>
+    target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  const navClient = () =>
+    createFakeClient({
+      tree: makeTree(),
+      nodes: { "type-narrowing": makeNarrowingNode(), exhaustiveness: makeExhaustivenessNode() },
+    });
+
+  it("steps to the previous and next node from the lesson footer and the [ and ] keys", async () => {
+    const onNodeChange = vi.fn();
+    await using screen = await render(
+      <SharedTooltipProvider>
+        <LearnPaneView
+          workspaceRoot="/workspace/ts-starter"
+          client={navClient()}
+          permissions={FULL_PERMISSIONS}
+          onNodeChange={onNodeChange}
+        />
+      </SharedTooltipProvider>,
+    );
+    const pager = screen.getByRole("navigation", { name: "Lesson navigation" });
+    await expect
+      .element(pager.getByRole("button", { name: /Next\s*Exhaustiveness/ }))
+      .toBeVisible();
+    await expect.element(pager.getByRole("button", { name: /Previous/ })).not.toBeInTheDocument();
+
+    await userEvent.click(pager.getByRole("button", { name: /Next\s*Exhaustiveness/ }));
+    await expect.element(screen.getByText(/Assign unhandled cases to/)).toBeVisible();
+    expect(onNodeChange).toHaveBeenLastCalledWith("exhaustiveness");
+    await expect
+      .element(pager.getByRole("button", { name: /Previous\s*Type Narrowing/ }))
+      .toBeVisible();
+    await expect.element(pager.getByRole("button", { name: /Next/ })).not.toBeInTheDocument();
+
+    pressKey(document.body, "[");
+    await expect
+      .element(screen.getByText("TypeScript narrows via control flow analysis."))
+      .toBeVisible();
+    expect(onNodeChange).toHaveBeenLastCalledWith("type-narrowing");
+
+    pressKey(document.body, "]");
+    await expect.element(screen.getByText(/Assign unhandled cases to/)).toBeVisible();
+    // Modified keys belong to the browser and the app.
+    onNodeChange.mockClear();
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "[", ctrlKey: true, bubbles: true }),
+    );
+    expect(onNodeChange).not.toHaveBeenCalled();
+  });
+
+  it("leaves node and zoom keys alone while a dialog is open", async () => {
+    const view = (generateCourseDialogOpen: boolean) => (
+      <SharedTooltipProvider>
+        <LearnPaneView
+          workspaceRoot="/workspace/ts-starter"
+          environmentId={STUDIO_ENVIRONMENT}
+          projectId={ProjectId.make("learn-project")}
+          client={navClient()}
+          permissions={FULL_PERMISSIONS}
+          enableTutor
+          generateCourseDialogOpen={generateCourseDialogOpen}
+        />
+      </SharedTooltipProvider>
+    );
+    await using screen = await render(view(true));
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog).toBeVisible();
+    await expect
+      .element(screen.getByText("TypeScript narrows via control flow analysis."))
+      .toBeInTheDocument();
+    const dialogButton = dialog.element().querySelector("button")!;
+    for (const target of [dialogButton, document.body]) {
+      pressKey(target, "]");
+      pressKey(target, "2");
+    }
+
+    await screen.rerender(view(false));
+    await expect.element(dialog).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: "Sheet zoom (2)" }))
+      .toHaveAttribute("aria-pressed", "false");
+    await expect
+      .element(screen.getByText("TypeScript narrows via control flow analysis."))
+      .toBeVisible();
+    pressKey(document.body, "]");
+    await expect.element(screen.getByText(/Assign unhandled cases to/)).toBeVisible();
+  });
+});
+
+describe("LearnPaneView tutor file links", () => {
+  const useViewport = async (width: number, height: number) => {
+    const previous = { width: window.innerWidth, height: window.innerHeight };
+    await page.viewport(width, height);
+    return { [Symbol.asyncDispose]: () => page.viewport(previous.width, previous.height) };
+  };
+
+  it("opens a file the tutor links in the split editor, bringing the code forward on narrow screens", async () => {
+    await using _viewport = await useViewport(600, 800);
+    await using screen = await render(
+      <SharedTooltipProvider>
+        <LearnPaneView
+          workspaceRoot="/workspace/ts-starter"
+          environmentId={STUDIO_ENVIRONMENT}
+          projectId={ProjectId.make("learn-project")}
+          client={createFakeClient({
+            tree: makeTree(),
+            nodes: { "type-narrowing": makeNarrowingNode({ exercisePath: EXERCISE_PATH }) },
+          })}
+          permissions={FULL_PERMISSIONS}
+          enableExerciseEditor
+          enableTutor
+        />
+      </SharedTooltipProvider>,
+    );
+    await expect.element(screen.getByLabelText("Editor file")).toHaveTextContent(EXERCISE_PATH);
+    const toggle = screen.getByRole("button", { name: "Tutor", exact: true });
+    await userEvent.click(toggle);
+    await userEvent.unhover(toggle);
+    const pane = screen.getByLabelText("Tutor pane");
+    await expect.element(pane).toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: "Tutor reply file link" }));
+    await expect
+      .element(screen.getByLabelText("Editor file"))
+      .toHaveTextContent("exercises/notes.md");
+    await expect.element(screen.getByLabelText("Reveal line")).toHaveTextContent("4");
+    await expect.element(screen.getByLabelText("Exercise editor")).toBeVisible();
     await expect.element(pane).not.toBeVisible();
   });
 });

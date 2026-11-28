@@ -23,10 +23,13 @@ interface LearnStudioState extends LearnTreeViewState {
   readonly hoistSlug: string | null;
   /** The sidebar opens the page's Generate course dialog through this. */
   readonly generateCourseDialogOpen: boolean;
+  /** Whether the page docks its AI Tutor; the command palette toggles it too. */
+  readonly tutorOpen: boolean;
   syncCourseSnapshot: (snapshot: LearnCourseSnapshot) => void;
   setActiveSlug: (slug: string | null) => void;
   setHoistSlug: (slug: string | null) => void;
   setGenerateCourseDialogOpen: (open: boolean) => void;
+  setTutorOpen: (open: boolean) => void;
   reset: () => void;
 }
 
@@ -38,6 +41,7 @@ const INITIAL_STATE = {
   activeSlug: null,
   hoistSlug: null,
   generateCourseDialogOpen: false,
+  tutorOpen: false,
   loadingTree: false,
   courseMissing: false,
 } satisfies Partial<LearnStudioState>;
@@ -72,5 +76,7 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
         ? state
         : { generateCourseDialogOpen },
     ),
+  setTutorOpen: (tutorOpen) =>
+    set((state) => (state.tutorOpen === tutorOpen ? state : { tutorOpen })),
   reset: () => set(INITIAL_STATE),
 }));

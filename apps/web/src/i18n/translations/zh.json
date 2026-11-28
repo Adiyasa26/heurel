@@ -13375,5 +13375,9 @@
   "fff2176c30964955": "已检测到",
   "fff9316cf5e449b4": "提交 issue",
   "fff9b7f838279ee3": "没有可用的重置额度。",
-  "fffd51054a4240ab": "{status, select, inProgress {正在读取审查导览} completed {已读取审查导览} failed {读取审查导览失败} declined {已拒绝读取审查导览} stopped {已停止读取审查导览} other {正在读取审查导览}}"
+  "fffd51054a4240ab": "{status, select, inProgress {正在读取审查导览} completed {已读取审查导览} failed {读取审查导览失败} declined {已拒绝读取审查导览} stopped {已停止读取审查导览} other {正在读取审查导览}}",
+  "5a54e956453ac34e": "在 T3 Learn 中生成课程",
+  "42c8ba00fdfc7a55": "课程导航",
+  "db120456db1b838c": "上一课",
+  "361bb0ab1961a0c1": "下一课"
 }

@@ -13368,5 +13368,9 @@
   "fff2176c30964955": "identifierad",
   "fff9316cf5e449b4": "Skapa ett ärende",
   "fff9b7f838279ee3": "Ingen återställningskredit kvar.",
-  "fffd51054a4240ab": "{status, select, inProgress {Läser en granskningsguide} completed {Läste en granskningsguide} failed {Kunde inte läsa en granskningsguide} declined {Avböjde att läsa en granskningsguide} stopped {Slutade läsa en granskningsguide} other {Läser en granskningsguide}}"
+  "fffd51054a4240ab": "{status, select, inProgress {Läser en granskningsguide} completed {Läste en granskningsguide} failed {Kunde inte läsa en granskningsguide} declined {Avböjde att läsa en granskningsguide} stopped {Slutade läsa en granskningsguide} other {Läser en granskningsguide}}",
+  "5a54e956453ac34e": "Generera kurs i T3 Learn",
+  "42c8ba00fdfc7a55": "Lektionsnavigering",
+  "db120456db1b838c": "Föregående",
+  "361bb0ab1961a0c1": "Nästa"
 }

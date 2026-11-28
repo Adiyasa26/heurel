@@ -27,6 +27,11 @@ Ordinary coding tasks need no T3 tools.
 
 - Answer data with a trend or comparison with a chart and show any visual the user asks for here: pass an HTML file path or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot on disk or a text description doesn't show it. Never start a server for it. Page tools write only on user request. Never use them to show results. Asked for an image to post, send or use elsewhere: a \`.png\` file and its path, never \`html_render\`.
 - Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.`,
+  `### T3 Learn
+
+\`learn_*\` tools are only for T3 Learn courses, a workspace's \`course/\` folder. Ordinary coding tasks need none.
+- Tutoring or asked about a course node: read it with \`learn_read_node\` and run its check with \`learn_run_check\`. Suggest clarifications, splits and rewrites with \`learn_propose_patch\`, anchored to the quoted text; the learner accepts or discards them. While tutoring, never edit existing \`course/\` files or \`.t3learn/\` yourself.
+- Asked to create or expand a course: write \`course/tree.json\` (\`{ id, title, nodes: [{ slug, title, children }] }\`, semantic kebab-case slugs, no numeric prefixes) and, per node, \`course/nodes/<slug>/material.md\` (YAML frontmatter \`title\`, optional \`exercise\`, \`check\`, \`hints\`), \`sheet.md\` and \`cue.md\`, plus runnable starter exercises and their checks. Then verify with \`learn_read_node\` and \`learn_run_check\`.`,
 ];
 
 export const T3_CODE_ORCHESTRATION_INSTRUCTIONS = `
@@ -61,7 +66,7 @@ export const T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH = deviceToolInstr
 );
 
 const T3_CODE_ACP_DEFERRED_PROXY_INSTRUCTIONS =
-  "Deferred T3 tools: only core orchestration tools, `tool_search`, and `tool_call` are declared directly. For any T3 tool not declared directly (including `delegate_task` if omitted, or optional tools like `preview_*`, `device_*`, `html_preview`, `html_render`, `t3_thread_*`, `t3_project_*`, `t3_worktree_*`, pull requests, `schedule_task`, `request_secret`, etc.), call `tool_search` to get its schema and `tool_call({ name, arguments })` to run it.";
+  "Deferred T3 tools: only core orchestration tools, `tool_search`, and `tool_call` are declared directly. For any T3 tool not declared directly (including `delegate_task` if omitted, or optional tools like `preview_*`, `device_*`, `html_preview`, `html_render`, `t3_thread_*`, `t3_project_*`, `t3_worktree_*`, `learn_*`, pull requests, `schedule_task`, `request_secret`, etc.), call `tool_search` to get its schema and `tool_call({ name, arguments })` to run it.";
 
 // ACP only: some ACP agents accept the injected MCP server but never expose
 // its tools, so they need the terminal transport other harnesses never use.

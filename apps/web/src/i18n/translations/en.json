@@ -13368,5 +13368,9 @@
   "fff2176c30964955": "detected",
   "fff9316cf5e449b4": "File an issue",
   "fff9b7f838279ee3": "No reset credit left.",
-  "fffd51054a4240ab": "{status, select, inProgress {Reading a review guide} completed {Read a review guide} failed {Failed to read a review guide} declined {Declined to read a review guide} stopped {Stopped reading a review guide} other {Reading a review guide}}"
+  "fffd51054a4240ab": "{status, select, inProgress {Reading a review guide} completed {Read a review guide} failed {Failed to read a review guide} declined {Declined to read a review guide} stopped {Stopped reading a review guide} other {Reading a review guide}}",
+  "5a54e956453ac34e": "Generate Course in T3 Learn",
+  "42c8ba00fdfc7a55": "Lesson navigation",
+  "db120456db1b838c": "Previous",
+  "361bb0ab1961a0c1": "Next"
 }

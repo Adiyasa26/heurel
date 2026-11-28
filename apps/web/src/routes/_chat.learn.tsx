@@ -50,6 +50,7 @@ function LearnStudioPage() {
   const sidebarVisible = useSidebarVisibility();
   const hoistSlug = useLearnStudioStore((state) => state.hoistSlug);
   const generateCourseDialogOpen = useLearnStudioStore((state) => state.generateCourseDialogOpen);
+  const tutorOpen = useLearnStudioStore((state) => state.tutorOpen);
 
   const updateSearch = (patch: Partial<LearnStudioSearch>) =>
     void navigate({
@@ -94,6 +95,8 @@ function LearnStudioPage() {
           onGenerateCourseDialogOpenChange={(open) =>
             useLearnStudioStore.getState().setGenerateCourseDialogOpen(open)
           }
+          tutorOpen={tutorOpen}
+          onTutorOpenChange={(open) => useLearnStudioStore.getState().setTutorOpen(open)}
           externalActiveSlug={search.node ?? null}
           hoistSlug={hoistSlug}
           onHoistChange={(slug) => useLearnStudioStore.getState().setHoistSlug(slug)}

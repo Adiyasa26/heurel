@@ -8,10 +8,12 @@ import {
   buildLearnTreeDisplayRows,
   clampLearnSplitRatio,
   countTreePendingItems,
+  findAdjacentLearnNodes,
   isLearnNodeAssistedAwaitingTwinRep,
   isLearnSaveShortcut,
   learnPathBasename,
   nextLearnHintKindLabel,
+  nodeDirectionForShortcutKey,
   normalizeLearnWorkspaceRelativePath,
   parseLearnNodeHref,
   pickInitialLearnNodeSlug,
@@ -100,6 +102,39 @@ describe("learnPane.logic", () => {
     expect(buildLearnTreeDisplayRows(SAMPLE_NODES, "missing")).toEqual(full);
   });
 
+  it("finds the previous and next node in display order, inside a zoomed subtree too", () => {
+    const slugs = (adjacent: ReturnType<typeof findAdjacentLearnNodes>) => [
+      adjacent.previous?.slug ?? null,
+      adjacent.next?.slug ?? null,
+    ];
+    expect(slugs(findAdjacentLearnNodes(SAMPLE_NODES, null, "type-narrowing"))).toEqual([
+      null,
+      "discriminated-unions",
+    ]);
+    // Depth-first: a nested child comes before its parent's next sibling.
+    expect(slugs(findAdjacentLearnNodes(SAMPLE_NODES, null, "tagged-errors"))).toEqual([
+      "discriminated-unions",
+      "exhaustiveness",
+    ]);
+    expect(slugs(findAdjacentLearnNodes(SAMPLE_NODES, null, "exhaustiveness"))).toEqual([
+      "tagged-errors",
+      null,
+    ]);
+
+    // Zoomed into a branch, navigation stays inside it.
+    expect(
+      slugs(findAdjacentLearnNodes(SAMPLE_NODES, "discriminated-unions", "discriminated-unions")),
+    ).toEqual([null, "tagged-errors"]);
+    expect(
+      slugs(findAdjacentLearnNodes(SAMPLE_NODES, "discriminated-unions", "tagged-errors")),
+    ).toEqual(["discriminated-unions", null]);
+    // A node outside the zoomed branch, or no node, has no neighbours.
+    expect(
+      slugs(findAdjacentLearnNodes(SAMPLE_NODES, "discriminated-unions", "exhaustiveness")),
+    ).toEqual([null, null]);
+    expect(slugs(findAdjacentLearnNodes(SAMPLE_NODES, null, null))).toEqual([null, null]);
+  });
+
   it("builds ancestor breadcrumbs and picks initial node slugs", () => {
     expect(buildLearnBreadcrumb(SAMPLE_NODES, "tagged-errors").map((n) => n.slug)).toEqual([
       "type-narrowing",
@@ -144,6 +179,10 @@ describe("learnPane.logic", () => {
     expect(zoomLevelForShortcutKey("2")).toBe("sheet");
     expect(zoomLevelForShortcutKey("3")).toBe("cue");
     expect(zoomLevelForShortcutKey("4")).toBeNull();
+    expect(nodeDirectionForShortcutKey("[")).toBe("previous");
+    expect(nodeDirectionForShortcutKey("]")).toBe("next");
+    expect(nodeDirectionForShortcutKey("{")).toBeNull();
+    expect(nodeDirectionForShortcutKey("1")).toBeNull();
 
     expect(nextLearnHintKindLabel(0)).toBe("nudge");
     expect(nextLearnHintKindLabel(1)).toBe("concept");

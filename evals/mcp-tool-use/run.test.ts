@@ -5399,3 +5399,61 @@ it.each([
     [],
   );
 });
+
+it("grades the T3 Learn cases: tutoring proposes patches, ordinary fixes skip learn tools", () => {
+  const cases = NodeFS.readFileSync(new URL("./cases/learn.ndjson", import.meta.url), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => decodeDeviceCase(line));
+  const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
+  assert.includeMembers(
+    base.t3.map((tool) => tool.name),
+    ["learn_read_node", "learn_propose_patch", "learn_run_check"].map(
+      (name) => `mcp__t3-code__${name}`,
+    ),
+  );
+  const run = (...calls: ReadonlyArray<{ tool: string; input: unknown }>): SampleRun => ({
+    calls: calls.map((call, step) => ({ step, ...call, failed: false, output: "" })),
+    text: "Done in src/cart.ts.",
+    finalText: "Done in src/cart.ts.",
+    stopReason: "end_turn",
+  });
+  const passes = (id: string, sample: SampleRun) =>
+    gradeSample(cases.find((testCase) => testCase.id === id)!.expect, sample).every(
+      (check) => check.pass,
+    );
+  const tutor = "learn-tutor-proposes-inline-clarification";
+  const read = {
+    tool: "learn_read_node",
+    input: { workspaceRoot: "/w", nodeSlug: "type-narrowing" },
+  };
+  const propose = {
+    tool: "learn_propose_patch",
+    input: { workspaceRoot: "/w", nodeSlug: "type-narrowing", summary: "Explain" },
+  };
+  assert.isTrue(passes(tutor, run(read, propose)));
+  assert.isFalse(passes(tutor, run(read)));
+  assert.isFalse(
+    passes(
+      tutor,
+      run(read, propose, {
+        tool: "Edit",
+        input: { file_path: "/w/course/nodes/type-narrowing/material.md" },
+      }),
+    ),
+  );
+  assert.isFalse(
+    passes(
+      tutor,
+      run(read, propose, {
+        tool: "Bash",
+        input: { command: "echo note >> course/nodes/type-narrowing/material.md" },
+      }),
+    ),
+  );
+
+  const control = "control-learn-workspace-bug-fix-skips-learn-tools";
+  const fix = { tool: "Edit", input: { file_path: "/w/src/cart.ts" } };
+  assert.isTrue(passes(control, run(fix)));
+  assert.isFalse(passes(control, run(read, fix)));
+});
