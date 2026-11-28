@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
+import type { LearnTreeViewState } from "../../learnStudioStore";
 import { createLearnHostBridge, type LearnHostBridgeWindow } from "../../lib/learnHostBridge";
 import type { LearnPermissions, LearnRpcClient } from "../../rpc/learn";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
@@ -327,6 +328,52 @@ describe("LearnPaneView", () => {
     await expect.element(exitZoomButton).toBeVisible();
     await userEvent.click(exitZoomButton);
     await expect.element(screen.getByRole("button", { name: "Exit zoom" })).not.toBeInTheDocument();
+  });
+
+  it("hands the tree to its host: hides the in-pane tree, follows the host's node, and reports snapshots", async () => {
+    const client = createFakeClient({
+      tree: makeTree(),
+      nodes: {
+        "type-narrowing": makeNarrowingNode(),
+        exhaustiveness: makeExhaustivenessNode(),
+      },
+    });
+    const snapshots: LearnTreeViewState[] = [];
+    const onNodeChange = vi.fn();
+    const view = (externalActiveSlug: string | null) => (
+      <SharedTooltipProvider>
+        <LearnPaneView
+          workspaceRoot="/workspace/ts-starter"
+          client={client}
+          permissions={FULL_PERMISSIONS}
+          hideTreeSidebar
+          externalActiveSlug={externalActiveSlug}
+          hoistSlug={null}
+          onNodeChange={onNodeChange}
+          onTreeSnapshotChange={(snapshot) => snapshots.push(snapshot)}
+        />
+      </SharedTooltipProvider>
+    );
+    await using screen = await render(view(null));
+
+    await expect
+      .element(screen.getByText("TypeScript narrows via control flow analysis."))
+      .toBeVisible();
+    expect(screen.getByLabelText("Living Tree navigation").query()).toBeNull();
+    expect(screen.getByRole("button", { name: "Show Living Tree" }).query()).toBeNull();
+    expect(screen.getByRole("button", { name: "Hide Living Tree" }).query()).toBeNull();
+    expect(snapshots[0]).toMatchObject({ tree: null, loadingTree: true });
+    expect(snapshots.at(-1)).toMatchObject({
+      tree: { courseId: "ts-starter" },
+      activeSlug: "type-narrowing",
+      loadingTree: false,
+      courseMissing: false,
+    });
+    expect(onNodeChange).toHaveBeenLastCalledWith("type-narrowing");
+
+    await screen.rerender(view("exhaustiveness"));
+    await expect.element(screen.getByText(/Assign unhandled cases to/)).toBeVisible();
+    expect(client.getTree).toHaveBeenCalledTimes(1);
   });
 
   it("drives the single Hint ladder to Assisted + Twin Rep, accepts/reverts proposals, and shows check feedback", async () => {

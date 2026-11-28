@@ -35,6 +35,7 @@ import { ScrollArea } from "~/components/ui/scroll-area";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
+import type { LearnTreeViewState } from "~/learnStudioStore";
 import type { LearnHostBridge, LearnHostBridgeState } from "~/lib/learnHostBridge";
 import {
   useLearnPermissions,
@@ -68,6 +69,18 @@ export interface LearnPaneViewProps {
   readonly permissions?: LearnPermissions | undefined;
   readonly onNodeChange?: ((slug: string) => void) | undefined;
   readonly onZoomChange?: ((zoom: LearnZoomLevel) => void) | undefined;
+  /** Hides the in-pane Living Tree where the host shows the tree itself. */
+  readonly hideTreeSidebar?: boolean | undefined;
+  /** Controls the zoomed-into subtree; uncontrolled when undefined. */
+  readonly hoistSlug?: string | null | undefined;
+  readonly onHoistChange?: ((slug: string | null) => void) | undefined;
+  /** A node the host selected; switches the shown node without remounting the pane. */
+  readonly externalActiveSlug?: string | null | undefined;
+  readonly onTreeSnapshotChange?: ((state: LearnTreeViewState) => void) | undefined;
+  /** Whether the in-pane Living Tree starts open; defaults to open on wide viewports. */
+  readonly defaultTreeOpen?: boolean | undefined;
+  /** The 1/2/3 zoom keys listen on the window, so a pane beside other content turns them off. */
+  readonly zoomShortcutsEnabled?: boolean | undefined;
 }
 
 const DEFAULT_BRIDGE_STATE: LearnHostBridgeState = {
@@ -91,6 +104,13 @@ export function LearnPaneView({
   permissions: permissionsOverride,
   onNodeChange,
   onZoomChange,
+  hideTreeSidebar = false,
+  hoistSlug: controlledHoistSlug,
+  onHoistChange,
+  externalActiveSlug,
+  onTreeSnapshotChange,
+  defaultTreeOpen,
+  zoomShortcutsEnabled = true,
 }: LearnPaneViewProps) {
   const gt = useGT();
   const defaultClient = useLearnRpcClient(environmentId);
@@ -103,11 +123,15 @@ export function LearnPaneView({
   const [loadingTree, setLoadingTree] = useState(false);
   const [treeError, setTreeError] = useState<string | null>(null);
 
-  const [activeSlug, setActiveSlug] = useState<string | null>(initialNodeSlug ?? null);
-  const [hoistSlug, setHoistSlug] = useState<string | null>(null);
+  const [internalActiveSlug, setInternalActiveSlug] = useState<string | null>(
+    initialNodeSlug ?? null,
+  );
+  const activeSlug = externalActiveSlug ?? internalActiveSlug;
+  const [internalHoistSlug, setInternalHoistSlug] = useState<string | null>(null);
+  const hoistSlug = controlledHoistSlug !== undefined ? controlledHoistSlug : internalHoistSlug;
   const [zoomLevel, setZoomLevel] = useState<LearnZoomLevel>(initialZoomLevel);
-  const [treeOpen, setTreeOpen] = useState(() =>
-    typeof window !== "undefined" ? window.innerWidth >= 768 : true,
+  const [treeOpen, setTreeOpen] = useState(
+    () => defaultTreeOpen ?? (typeof window !== "undefined" ? window.innerWidth >= 768 : true),
   );
 
   const [nodeDoc, setNodeDoc] = useState<LearnNodeDocument | null>(null);
@@ -124,6 +148,31 @@ export function LearnPaneView({
 
   const treeRequestSeq = useRef(0);
   const nodeRequestSeq = useRef(0);
+  const treeViewRef = useRef<LearnTreeViewState>({
+    tree: null,
+    activeSlug: initialNodeSlug ?? null,
+    loadingTree: false,
+    courseMissing: false,
+  });
+
+  const publishTreeView = (patch: Partial<LearnTreeViewState>) => {
+    treeViewRef.current = { ...treeViewRef.current, ...patch };
+    onTreeSnapshotChange?.(treeViewRef.current);
+  };
+
+  // Every tree, selection and loading change goes through here so the host hears each one.
+  const applyTreeView = (patch: Partial<LearnTreeViewState>) => {
+    if (patch.tree !== undefined) setTree(patch.tree);
+    if (patch.loadingTree !== undefined) setLoadingTree(patch.loadingTree);
+    if (patch.courseMissing !== undefined) setCourseMissing(patch.courseMissing);
+    if (patch.activeSlug !== undefined) setInternalActiveSlug(patch.activeSlug);
+    publishTreeView(patch);
+  };
+
+  const changeHoist = (slug: string | null) => {
+    setInternalHoistSlug(slug);
+    onHoistChange?.(slug);
+  };
 
   const effectiveCourseId = courseId ?? tree?.courseId;
 
@@ -133,7 +182,7 @@ export function LearnPaneView({
   };
 
   const selectNode = (slug: string) => {
-    setActiveSlug(slug);
+    applyTreeView({ activeSlug: slug });
     setReanchoringPatch(null);
     setActionError(null);
     onNodeChange?.(slug);
@@ -166,30 +215,31 @@ export function LearnPaneView({
     targetCourseId?: string,
   ) => {
     const seq = ++treeRequestSeq.current;
-    setLoadingTree(true);
     setTreeError(null);
-    setCourseMissing(false);
+    applyTreeView({ loadingTree: true, courseMissing: false });
     const result = await client.getTree({
       workspaceRoot: targetWorkspace,
       ...(targetCourseId ? { courseId: targetCourseId } : {}),
     });
     if (treeRequestSeq.current !== seq) return;
-    setLoadingTree(false);
     if (!result.ok) {
       if (result.code === "not_found") {
-        setTree(null);
         setNodeDoc(null);
-        setCourseMissing(true);
+        applyTreeView({ loadingTree: false, tree: null, courseMissing: true });
         return;
       }
       setTreeError(result.message);
+      applyTreeView({ loadingTree: false });
       return;
     }
-    setTree(result.data);
-    setCourseMissing(false);
     const nextSlug = pickInitialLearnNodeSlug(result.data, preferredSlug);
+    applyTreeView({
+      loadingTree: false,
+      tree: result.data,
+      courseMissing: false,
+      ...(nextSlug !== null ? { activeSlug: nextSlug } : {}),
+    });
     if (nextSlug !== null) {
-      setActiveSlug(nextSlug);
       onNodeChange?.(nextSlug);
       await loadNode(targetWorkspace, nextSlug, result.data.courseId);
     } else {
@@ -203,43 +253,48 @@ export function LearnPaneView({
       ...(targetCourseId ? { courseId: targetCourseId } : {}),
     });
     if (result.ok) {
-      setTree(result.data);
+      applyTreeView({ tree: result.data });
     }
   };
 
   const fetchTreeForEffect = useEffectEvent(
-    (targetWorkspace: string, targetCourseId: string | undefined, seq: number) =>
-      client
+    (targetWorkspace: string, targetCourseId: string | undefined, seq: number) => {
+      // Only the host hears this load start; the pane keeps rendering what it has until it ends.
+      publishTreeView({ loadingTree: true });
+      return client
         .getTree({
           workspaceRoot: targetWorkspace,
           ...(targetCourseId ? { courseId: targetCourseId } : {}),
         })
         .then((result) => {
           if (treeRequestSeq.current !== seq) return;
-          setLoadingTree(false);
           if (!result.ok) {
             if (result.code === "not_found") {
-              setTree(null);
               setNodeDoc(null);
-              setCourseMissing(true);
               setTreeError(null);
+              applyTreeView({ loadingTree: false, tree: null, courseMissing: true });
               return;
             }
             setTreeError(result.message);
+            applyTreeView({ loadingTree: false });
             return;
           }
-          setTree(result.data);
-          setCourseMissing(false);
           setTreeError(null);
           const nextSlug = pickInitialLearnNodeSlug(result.data, initialNodeSlug ?? activeSlug);
+          applyTreeView({
+            loadingTree: false,
+            tree: result.data,
+            courseMissing: false,
+            ...(nextSlug !== null ? { activeSlug: nextSlug } : {}),
+          });
           if (nextSlug !== null) {
-            setActiveSlug(nextSlug);
             onNodeChange?.(nextSlug);
             void loadNode(targetWorkspace, nextSlug, result.data.courseId);
           } else {
             setNodeDoc(null);
           }
-        }),
+        });
+    },
   );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads course tree from the environment RPC when workspaceRoot or courseId changes
@@ -310,7 +365,8 @@ export function LearnPaneView({
           return;
         }
         setNodeDoc(result.data);
-        setActiveSlug(result.data.slug);
+        applyTreeView({ activeSlug: result.data.slug });
+        onNodeChange?.(result.data.slug);
         void refreshTreeOnly(workspaceRoot, tree.courseId);
       });
   });
@@ -333,9 +389,10 @@ export function LearnPaneView({
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- binds 1/2/3 keyboard shortcuts for zoom switching outside editable inputs
   useEffect(() => {
+    if (!zoomShortcutsEnabled) return;
     window.addEventListener("keydown", handleZoomKeyDown);
     return () => window.removeEventListener("keydown", handleZoomKeyDown);
-  }, []);
+  }, [zoomShortcutsEnabled]);
 
   const handleInitStarterCourse = async () => {
     if (!workspaceRoot || !permissions.canInitStarterCourse || initializingCourse) return;
@@ -347,11 +404,13 @@ export function LearnPaneView({
       setActionError(result.message);
       return;
     }
-    setTree(result.data);
-    setCourseMissing(false);
     const firstSlug = pickInitialLearnNodeSlug(result.data);
+    applyTreeView({
+      tree: result.data,
+      courseMissing: false,
+      ...(firstSlug !== null ? { activeSlug: firstSlug } : {}),
+    });
     if (firstSlug !== null) {
-      setActiveSlug(firstSlug);
       onNodeChange?.(firstSlug);
       await loadNode(workspaceRoot, firstSlug, result.data.courseId);
     }
@@ -476,7 +535,7 @@ export function LearnPaneView({
     <div className="flex h-full min-h-0 w-full flex-col bg-background text-foreground">
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 px-3 py-2">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          {tree ? (
+          {tree && !hideTreeSidebar ? (
             <SharedTooltipTrigger
               label={treeOpen ? gt("Hide Living Tree") : gt("Show Living Tree")}
               render={
@@ -529,13 +588,13 @@ export function LearnPaneView({
           </nav>
 
           {hoistSlug !== null ? (
-            <Button size="micro" variant="outline" onClick={() => setHoistSlug(null)}>
+            <Button size="micro" variant="outline" onClick={() => changeHoist(null)}>
               <Minimize2Icon />
               <T>Exit zoom</T>
             </Button>
           ) : null}
 
-          {totalAttention > 0 && !treeOpen ? (
+          {totalAttention > 0 && !treeOpen && !hideTreeSidebar ? (
             <Badge size="sm" variant="info">
               {totalAttention}
             </Badge>
@@ -627,7 +686,7 @@ export function LearnPaneView({
       ) : null}
 
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
-        {tree ? (
+        {tree && !hideTreeSidebar ? (
           <LearnTreeSidebar
             tree={tree}
             activeSlug={activeSlug}
@@ -636,10 +695,10 @@ export function LearnPaneView({
             onClose={() => setTreeOpen(false)}
             onSelectNode={selectNode}
             onHoist={(slug) => {
-              setHoistSlug(slug);
+              changeHoist(slug);
               selectNode(slug);
             }}
-            onExitHoist={() => setHoistSlug(null)}
+            onExitHoist={() => changeHoist(null)}
           />
         ) : null}
 

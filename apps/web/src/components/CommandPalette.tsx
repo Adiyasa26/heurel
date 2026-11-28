@@ -60,7 +60,9 @@ import {
   type ScopedProjectRef,
 } from "@t3tools/contracts";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import { readRouteLearnWorkspace } from "./learn/learnRouteWorkspace";
+import { useNavigateToLearn, useNavigateToMainApp } from "./sidebar/mainAppLocation";
 import {
   ArrowLeftIcon,
   BookOpenIcon,
@@ -448,6 +450,9 @@ function OpenCommandPaletteDialog(props: {
   const gt = useGT();
   const messages = useMessages();
   const navigate = useNavigate();
+  const router = useRouter();
+  const navigateToLearn = useNavigateToLearn();
+  const navigateToMainApp = useNavigateToMainApp();
   const pathname = useLocation({ select: (location) => location.pathname });
   const { openChildSearch, setOpen } = props;
   // Keyed by palette session: the intent and restored search only seed this
@@ -1818,9 +1823,22 @@ function OpenCommandPaletteDialog(props: {
     title: gt("Open T3 Learn"),
     icon: <BookOpenIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
-      await navigate({ to: "/learn" });
+      await navigateToLearn(readRouteLearnWorkspace(router));
     },
   });
+
+  if (pathname === "/learn") {
+    actionItems.push({
+      kind: "action",
+      value: "action:chat-mode",
+      searchTerms: ["chat", "threads", "t3 chat", "switch to chat"],
+      title: gt("Switch to T3 Chat"),
+      icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigateToMainApp();
+      },
+    });
+  }
 
   actionItems.push({
     kind: "action",

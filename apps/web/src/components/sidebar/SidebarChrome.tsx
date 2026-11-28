@@ -1,14 +1,14 @@
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
-  BookOpenIcon,
   ChartNoAxesColumnIcon,
+  ChevronDownIcon,
   SettingsIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 
 import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
@@ -31,6 +31,14 @@ import {
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
+  Menu,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuRadioItemIndicator,
+  MenuTrigger,
+} from "../ui/menu";
+import {
   SidebarFooter,
   SidebarMenu,
   SidebarMenuButton,
@@ -41,7 +49,8 @@ import {
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
-import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
+import { readRouteLearnWorkspace } from "../learn/learnRouteWorkspace";
+import { isSidebarUtilityPage, useNavigateToLearn, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
@@ -83,7 +92,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
       </div>
       <div className="relative z-10 flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden py-0.5">
         <div className="flex shrink-0 items-center gap-1">
-          <SidebarBrand onBackdrop={backdropVariant !== null} />
+          <SidebarModeSwitcher onBackdrop={backdropVariant !== null} />
           {isElectron ? (
             <div className="hidden items-center md:flex">
               <HistoryNavigationButton direction="back" onBackdrop={backdropVariant !== null} />
@@ -123,7 +132,7 @@ export function SidebarBrandWidthProbe({
       ref={observeWidth}
     >
       <div className="ml-[var(--workspace-titlebar-content-left)] flex gap-1">
-        <SidebarBrandMark onBackdrop={false} />
+        <SidebarModeMark mode="learn" onBackdrop={false} />
         {isElectron ? <div className="w-[calc(2*var(--workspace-titlebar-control-size))]" /> : null}
       </div>
     </div>
@@ -174,35 +183,97 @@ function HistoryNavigationButton({
   );
 }
 
-function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
+type WorkspaceMode = "chat" | "learn";
+
+function isWorkspaceMode(value: unknown): value is WorkspaceMode {
+  return value === "chat" || value === "learn";
+}
+
+function SidebarModeSwitcher({ onBackdrop }: { onBackdrop: boolean }) {
   const gt = useGT();
+  const router = useRouter();
+  const mode: WorkspaceMode = useLocation({
+    select: (location) => (location.pathname === "/learn" ? "learn" : "chat"),
+  });
+  const navigateToLearn = useNavigateToLearn();
+  const navigateToMainApp = useNavigateToMainApp();
+  const { isMobile, setOpenMobile } = useSidebar();
+
+  const switchMode = (next: unknown) => {
+    if (!isWorkspaceMode(next) || next === mode) return;
+    if (isMobile) setOpenMobile(false);
+    if (next === "learn") void navigateToLearn(readRouteLearnWorkspace(router));
+    else void navigateToMainApp();
+  };
+
   return (
-    <Link
-      aria-label={gt("T3 Code home")}
-      className={cn(
-        "relative z-10 ml-[var(--workspace-titlebar-content-left)] hidden h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex",
-        onBackdrop ? "text-white" : "text-foreground",
-      )}
-      to="/"
-    >
-      <SidebarBrandMark onBackdrop={onBackdrop} />
-    </Link>
+    <Menu>
+      <MenuTrigger
+        render={
+          <button
+            type="button"
+            aria-label={gt("Switch workspace mode")}
+            className={cn(
+              "relative z-10 flex h-7 w-fit min-w-0 shrink-0 cursor-pointer items-center overflow-hidden rounded-md outline-hidden ring-ring [-webkit-app-region:no-drag] focus-visible:ring-2 focus-visible:ring-inset md:ml-[var(--workspace-titlebar-content-left)]",
+              onBackdrop ? "text-white" : "text-foreground",
+            )}
+          />
+        }
+      >
+        <SidebarModeMark mode={mode} onBackdrop={onBackdrop} />
+      </MenuTrigger>
+      <MenuPopup align="start" side="bottom" sideOffset={6}>
+        <MenuRadioGroup value={mode} onValueChange={switchMode}>
+          <MenuRadioItem value="chat" closeOnClick>
+            <span className="flex items-center gap-3">
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="font-medium text-info">
+                  {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product mode wordmark */}
+                  {"Chat"}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  <T>For coding & threads</T>
+                </span>
+              </span>
+              <MenuRadioItemIndicator />
+            </span>
+          </MenuRadioItem>
+          <MenuRadioItem value="learn" closeOnClick>
+            <span className="flex items-center gap-3">
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="font-medium text-primary">
+                  {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product mode wordmark */}
+                  {"Learn"}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  <T>For interactive courses & mastery</T>
+                </span>
+              </span>
+              <MenuRadioItemIndicator />
+            </span>
+          </MenuRadioItem>
+        </MenuRadioGroup>
+      </MenuPopup>
+    </Menu>
   );
 }
 
-function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
+function SidebarModeMark({ mode, onBackdrop }: { mode: WorkspaceMode; onBackdrop: boolean }) {
   return (
-    <span className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight">
-      <T3Wordmark aria-label="T3" className="h-[1cap] w-auto shrink-0" />
-      <span
-        className={cn(
-          "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1",
-          onBackdrop ? "text-white/70" : "text-muted-foreground",
-        )}
-      >
-        {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
-        {"Code"}
+    <span className="inline-flex min-w-0 items-center gap-1 text-sm font-medium tracking-tight">
+      <span className="inline-flex min-w-0 items-baseline gap-1">
+        <T3Wordmark aria-label="T3" className="h-[1cap] w-auto shrink-0" />
+        <span
+          className={cn(
+            "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1",
+            onBackdrop ? "text-white/80" : mode === "learn" ? "text-primary" : "text-info",
+          )}
+        >
+          {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product mode wordmark */}
+          {mode === "learn" ? "Learn" : "Chat"}
+        </span>
       </span>
+      <ChevronDownIcon aria-hidden="true" className="size-3 shrink-0 opacity-70" />
     </span>
   );
 }
@@ -268,11 +339,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     void navigate({ to: "/usage" });
   };
 
-  const handleLearnClick = () => {
-    closeMobileSidebar();
-    void navigate({ to: "/learn" });
-  };
-
   const handleBackClick = () => {
     closeMobileSidebar();
     void navigateToMainApp();
@@ -310,11 +376,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleIssuesClick}
             />
           ) : null}
-          <SidebarUtilityItem
-            icon={<BookOpenIcon />}
-            label={gt("Learn", { $context: "sidebar link to T3 Learn" })}
-            onClick={handleLearnClick}
-          />
           <SidebarUtilityItem
             icon={<ChartNoAxesColumnIcon />}
             label={gt("Usage")}

@@ -513,6 +513,42 @@ describe("rightPanelStore", () => {
     expect(store.getUserActionRevision(refA)).toBe(revision);
   });
 
+  it("opens one Learn tab per thread, keeps it across reloads, and reopens it only with a workspace", async () => {
+    const store = useRightPanelStore.getState();
+    store.open(refA, "learn");
+    store.open(refA, "learn");
+    store.toggle(refB, "learn");
+    const learnIds = (ref: typeof refA) =>
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, ref)
+        .surfaces.filter((surface) => surface.kind === "learn")
+        .map((surface) => surface.id);
+    expect({
+      a: learnIds(refA),
+      aActive: selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA),
+      b: learnIds(refB),
+    }).toEqual({ a: ["learn"], aActive: "learn", b: ["learn"] });
+
+    await reloadRightPanelStore();
+    expect(learnIds(refA)).toEqual(["learn"]);
+
+    useRightPanelStore.getState().closeSurface(refA, "learn");
+    const closed = useClosedViewStore.getState().entries[0]!;
+    const reopen = (workspaceAvailable: boolean) =>
+      reopenClosedView(closed, {
+        workspaceAvailable,
+        openPreview: () => {
+          throw new Error("A Learn tab must not create a browser session");
+        },
+      });
+    expect(await reopen(false)).toBe(false);
+    expect(learnIds(refA)).toEqual([]);
+    expect(await reopen(true)).toBe(true);
+    expect(learnIds(refA)).toEqual(["learn"]);
+
+    useRightPanelStore.getState().reconcileFileSurfaces(refA, false);
+    expect(learnIds(refA)).toEqual([]);
+  });
+
   it("restores a saved maximized panel during migration", () => {
     const migrated = migratePersistedRightPanelState({
       byThreadKey: {

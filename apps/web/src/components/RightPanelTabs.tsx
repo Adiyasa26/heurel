@@ -46,6 +46,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
+  BookOpenIcon,
   Bot,
   CircleDotIcon,
   Smartphone,
@@ -176,6 +177,8 @@ export interface RightPanelTabsProps {
   onAddDevice: () => void;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
+  /** Absent where T3 Learn is not offered. */
+  onAddLearn?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -183,6 +186,7 @@ export interface RightPanelTabsProps {
   pullRequestAvailable: boolean;
   pullRequestsAvailable: boolean;
   deviceAvailable: boolean;
+  learnAvailable?: boolean;
   sideChatAvailable?: boolean;
   /** Overrides the default reason while side chats are available but cannot start. */
   sideChatDisabledReason?: string | null;
@@ -213,6 +217,7 @@ const SURFACE_DISABLED_REASONS = {
   pullRequests: msg("This thread has no linked items."),
   device: msg("Devices are only available from a thread."),
   sideChat: msg("Side chats start after the first message."),
+  learn: msg("Learn is only available when a project is open."),
 } as const;
 
 // Closed keepMounted popups must stop blocking shortcuts once their exit transition ends.
@@ -238,6 +243,7 @@ const SURFACE_UNAVAILABLE_HINTS = {
   pullRequests: msg("No linked items available."),
   device: msg("Available from a thread."),
   sideChat: msg("Available after the first message."),
+  learn: msg("Available when a project is open."),
 } as const;
 
 type TabContextMenuAction =
@@ -358,6 +364,8 @@ function RightPanelEmptyState(props: {
   onAddDevice: () => void;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
+  /** Absent where T3 Learn is not offered. */
+  onAddLearn?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -365,6 +373,7 @@ function RightPanelEmptyState(props: {
   pullRequestAvailable: boolean;
   pullRequestsAvailable: boolean;
   deviceAvailable: boolean;
+  learnAvailable: boolean;
   sideChatAvailable: boolean;
   sideChatDisabledReason: string | null;
 }) {
@@ -430,6 +439,18 @@ function RightPanelEmptyState(props: {
       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
       onClick: props.onAddDevice,
     },
+    ...(props.onAddLearn
+      ? [
+          {
+            label: msg("Learn", { $context: "right panel surface for T3 Learn courses" }),
+            icon: BookOpenIcon,
+            shortcut: "E",
+            available: props.learnAvailable,
+            disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.learn),
+            onClick: props.onAddLearn,
+          },
+        ]
+      : []),
     ...(props.onAddSideChat
       ? [
           {
@@ -630,6 +651,8 @@ function surfaceTitle(
       return `#${surface.number}`;
     case "pull-requests":
       return resolve(msg("Linked items"));
+    case "learn":
+      return resolve(msg("Learn", { $context: "right panel surface for T3 Learn courses" }));
     case "issue":
       // A git host numbers its issues; a tracker with keys of its own, such as Linear, names them.
       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
@@ -731,6 +754,8 @@ function SurfaceIcon({
       );
     case "pull-requests":
       return <PullRequestGlyph.link className="size-3 shrink-0" />;
+    case "learn":
+      return <BookOpenIcon className="size-3 shrink-0" />;
     case "issue":
       return <IssueSurfaceIcon surface={surface} environmentId={environmentId} />;
     case "thread":
@@ -1324,6 +1349,18 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       disabledReason: messages(SURFACE_DISABLED_REASONS.device),
       onClick: props.onAddDevice,
     },
+    ...(props.onAddLearn
+      ? [
+          {
+            label: msg("Learn", { $context: "right panel surface for T3 Learn courses" }),
+            icon: BookOpenIcon,
+            shortcut: "E",
+            available: props.learnAvailable === true,
+            disabledReason: messages(SURFACE_DISABLED_REASONS.learn),
+            onClick: props.onAddLearn,
+          },
+        ]
+      : []),
     ...(props.onAddSideChat
       ? [
           {
@@ -1830,6 +1867,8 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
             onAddSideChat={props.onAddSideChat}
+            onAddLearn={props.onAddLearn}
+            learnAvailable={props.learnAvailable === true}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}
             diffAvailable={props.diffAvailable}

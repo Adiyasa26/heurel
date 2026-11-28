@@ -220,3 +220,88 @@ export function countTreePendingItems(nodes: ReadonlyArray<LearnTreeNodeSummary>
   }
   return { pendingProposals, orphanedPatches };
 }
+
+export interface LearnTreeProgress {
+  readonly ownedCount: number;
+  readonly verifiedCount: number;
+  readonly totalCheckableCount: number;
+  readonly progressPercent: number;
+}
+
+/** Mastery across nodes that have a check; reading stubs have nothing to own. */
+export function summarizeLearnTreeProgress(
+  nodes: ReadonlyArray<Pick<LearnTreeNodeSummary, "status" | "hasCheck">>,
+): LearnTreeProgress {
+  let ownedCount = 0;
+  let verifiedCount = 0;
+  let totalCheckableCount = 0;
+  for (const node of nodes) {
+    if (!node.hasCheck || node.status === "stub") continue;
+    totalCheckableCount += 1;
+    if (node.status === "owned") ownedCount += 1;
+    else if (node.status === "verified") verifiedCount += 1;
+  }
+  const progressPercent =
+    totalCheckableCount === 0 ? 0 : Math.round((ownedCount / totalCheckableCount) * 100);
+  return { ownedCount, verifiedCount, totalCheckableCount, progressPercent };
+}
+
+export interface LearnWorkspaceSearchParams {
+  readonly env?: string | undefined;
+  readonly workspace?: string | undefined;
+}
+
+/** The project T3 Learn shows: the one named in the URL, else one on the primary environment. */
+export function resolveLearnWorkspaceProject<
+  Project extends { readonly environmentId: string; readonly workspaceRoot: string },
+>(
+  projects: ReadonlyArray<Project>,
+  search: LearnWorkspaceSearchParams,
+  primaryEnvironmentId: string | null,
+): Project | null {
+  return (
+    projects.find(
+      (project) =>
+        project.workspaceRoot === search.workspace &&
+        (search.env === undefined || project.environmentId === search.env),
+    ) ??
+    projects.find((project) => project.environmentId === primaryEnvironmentId) ??
+    projects[0] ??
+    null
+  );
+}
+
+export function learnWorkspaceProjectKey(project: {
+  readonly environmentId: string;
+  readonly workspaceRoot: string;
+}): string {
+  return `${project.environmentId}\u0000${project.workspaceRoot}`;
+}
+
+/** The most recently used top-level threads of a project, newest first. */
+export function selectRecentLearnWorkspaceThreads<
+  Thread extends {
+    readonly environmentId: string;
+    readonly projectId: string;
+    readonly archivedAt: string | null;
+    readonly updatedAt: string;
+    readonly latestUserMessageAt: string | null;
+    readonly lineage: { readonly parentThreadId: string | null };
+  },
+>(
+  threads: ReadonlyArray<Thread>,
+  project: { readonly environmentId: string; readonly id: string },
+  limit: number,
+): ReadonlyArray<Thread> {
+  const recency = (thread: Thread) => thread.latestUserMessageAt ?? thread.updatedAt;
+  return threads
+    .filter(
+      (thread) =>
+        thread.environmentId === project.environmentId &&
+        thread.projectId === project.id &&
+        thread.archivedAt === null &&
+        thread.lineage.parentThreadId === null,
+    )
+    .toSorted((left, right) => recency(right).localeCompare(recency(left)))
+    .slice(0, limit);
+}

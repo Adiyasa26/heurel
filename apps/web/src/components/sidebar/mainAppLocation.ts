@@ -14,8 +14,7 @@ export function isSidebarUtilityPage(pathname: string) {
     pathname.startsWith("/projects/") ||
     pathname === "/pull-requests" ||
     pathname === "/issues" ||
-    pathname === "/workflows" ||
-    pathname === "/learn"
+    pathname === "/workflows"
   );
 }
 
@@ -31,12 +30,29 @@ const SHELL_LESS_PATHS = new Set([
 ]);
 
 let mainAppHref: string | null = null;
+let lastLearnHref: string | null = null;
+let lastLearnSearch: LearnWorkspaceSearch | null = null;
 let appModalReturnHref: string | null = null;
 let appModalReturnHistoryIndex: number | null = null;
 let appModalReturnThreadTarget: ThreadRouteTarget | null = null;
 let initialHistoryIndex = 0;
 
-/** Remembers where Settings, Usage, and the utility pages lead back to. */
+const LEARN_PATH = "/learn";
+
+export interface LearnWorkspaceSearch {
+  readonly env?: string;
+  readonly workspace?: string;
+}
+
+function readLearnWorkspaceSearch(search: unknown): LearnWorkspaceSearch {
+  const record = search && typeof search === "object" ? (search as Record<string, unknown>) : {};
+  return {
+    ...(typeof record.env === "string" ? { env: record.env } : {}),
+    ...(typeof record.workspace === "string" ? { workspace: record.workspace } : {}),
+  };
+}
+
+/** Remembers where Settings, Usage, the utility pages, and T3 Chat / T3 Learn lead back to. */
 export function startMainAppLocationTracking(router: AnyRouter): () => void {
   initialHistoryIndex = router.state.location.state.__TSR_index;
   const record = () => {
@@ -50,7 +66,12 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
     appModalReturnThreadTarget = resolveThreadRouteTarget(
       router.state.matches.at(-1)?.params ?? {},
     );
-    if (!isSidebarUtilityPage(pathname)) mainAppHref = href;
+    if (pathname === LEARN_PATH) {
+      lastLearnHref = href;
+      lastLearnSearch = readLearnWorkspaceSearch(router.state.location.search);
+    } else if (!isSidebarUtilityPage(pathname)) {
+      mainAppHref = href;
+    }
   };
   record();
   return router.subscribe("onResolved", record);
@@ -61,9 +82,27 @@ export function getAppModalReturnThreadTarget() {
   return appModalReturnThreadTarget;
 }
 
+/** Returns to T3 Chat at the last thread or page the user had open there. */
 export function useNavigateToMainApp() {
   const navigate = useNavigate();
   return () => navigate({ href: mainAppHref ?? "/" });
+}
+
+/**
+ * Returns to T3 Learn where the user left it. A workspace from the current thread wins unless the
+ * last Learn page was already on that workspace.
+ */
+export function useNavigateToLearn() {
+  const navigate = useNavigate();
+  return (fallbackSearch?: LearnWorkspaceSearch) => {
+    const resumesWorkspace =
+      fallbackSearch === undefined ||
+      (lastLearnSearch !== null &&
+        lastLearnSearch.env === fallbackSearch.env &&
+        lastLearnSearch.workspace === fallbackSearch.workspace);
+    if (resumesWorkspace) return navigate({ href: lastLearnHref ?? LEARN_PATH });
+    return navigate({ to: LEARN_PATH, search: fallbackSearch });
+  };
 }
 
 /** Leaves Settings or Usage for the page that opened it. */

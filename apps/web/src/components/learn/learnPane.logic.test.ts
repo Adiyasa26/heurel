@@ -12,6 +12,9 @@ import {
   nextLearnHintKindLabel,
   parseLearnNodeHref,
   pickInitialLearnNodeSlug,
+  resolveLearnWorkspaceProject,
+  selectRecentLearnWorkspaceThreads,
+  summarizeLearnTreeProgress,
   zoomLevelForShortcutKey,
 } from "./learnPane.logic";
 
@@ -176,5 +179,92 @@ describe("learnPane.logic", () => {
       pendingProposals: 3,
       orphanedPatches: 1,
     });
+  });
+});
+
+describe("learn studio sidebar helpers", () => {
+  it("counts mastery over checkable nodes only", () => {
+    expect(
+      summarizeLearnTreeProgress([
+        { status: "owned", hasCheck: true },
+        { status: "owned", hasCheck: true },
+        { status: "verified", hasCheck: true },
+        { status: "active", hasCheck: true },
+        { status: "stub", hasCheck: false },
+        { status: "owned", hasCheck: false },
+      ]),
+    ).toEqual({ ownedCount: 2, verifiedCount: 1, totalCheckableCount: 4, progressPercent: 50 });
+    expect(summarizeLearnTreeProgress([{ status: "stub", hasCheck: false }])).toEqual({
+      ownedCount: 0,
+      verifiedCount: 0,
+      totalCheckableCount: 0,
+      progressPercent: 0,
+    });
+  });
+
+  it("picks the URL workspace, then the primary environment, then any project", () => {
+    const projects = [
+      { environmentId: "env-remote", workspaceRoot: "/repo" },
+      { environmentId: "env-local", workspaceRoot: "/repo" },
+      { environmentId: "env-local", workspaceRoot: "/other" },
+    ];
+    expect({
+      exact: resolveLearnWorkspaceProject(projects, { env: "env-local", workspace: "/repo" }, null),
+      anyEnvironment: resolveLearnWorkspaceProject(projects, { workspace: "/other" }, null),
+      primary: resolveLearnWorkspaceProject(projects, {}, "env-local"),
+      first: resolveLearnWorkspaceProject(projects, { workspace: "/missing" }, null),
+      none: resolveLearnWorkspaceProject([], {}, "env-local"),
+    }).toEqual({
+      exact: projects[1],
+      anyEnvironment: projects[2],
+      primary: projects[1],
+      first: projects[0],
+      none: null,
+    });
+  });
+
+  it("lists the newest top-level threads of one project", () => {
+    const thread = (
+      id: string,
+      overrides: {
+        readonly environmentId?: string;
+        readonly projectId?: string;
+        readonly archivedAt?: string;
+        readonly updatedAt?: string;
+        readonly latestUserMessageAt?: string;
+        readonly parentThreadId?: string;
+      } = {},
+    ) => ({
+      id,
+      environmentId: overrides.environmentId ?? "env-1",
+      projectId: overrides.projectId ?? "project-1",
+      archivedAt: overrides.archivedAt ?? null,
+      updatedAt: overrides.updatedAt ?? "2026-11-01T00:00:00.000Z",
+      latestUserMessageAt: overrides.latestUserMessageAt ?? null,
+      lineage: { parentThreadId: overrides.parentThreadId ?? null },
+    });
+    const threads = [
+      thread("old"),
+      thread("recent-message", { latestUserMessageAt: "2026-11-20T00:00:00.000Z" }),
+      thread("recent-update", { updatedAt: "2026-11-10T00:00:00.000Z" }),
+      thread("newest", { updatedAt: "2026-11-25T00:00:00.000Z" }),
+      thread("archived", {
+        archivedAt: "2026-11-26T00:00:00.000Z",
+        updatedAt: "2026-11-26T00:00:00.000Z",
+      }),
+      thread("side-chat", { parentThreadId: "newest", updatedAt: "2026-11-27T00:00:00.000Z" }),
+      thread("other-project", { projectId: "project-2", updatedAt: "2026-11-27T00:00:00.000Z" }),
+      thread("other-environment", {
+        environmentId: "env-2",
+        updatedAt: "2026-11-27T00:00:00.000Z",
+      }),
+    ];
+    expect(
+      selectRecentLearnWorkspaceThreads(
+        threads,
+        { environmentId: "env-1", id: "project-1" },
+        3,
+      ).map((entry) => entry.id),
+    ).toEqual(["newest", "recent-message", "recent-update"]);
   });
 });

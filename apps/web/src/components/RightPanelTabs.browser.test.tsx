@@ -402,3 +402,54 @@ describe("add surface launcher", () => {
     expect(page.getByRole("menu").query()).toBeNull();
   });
 });
+
+describe("learn surface", () => {
+  it("is offered with the E key only while a project is open, and names its tab", async () => {
+    const onAddLearn = vi.fn();
+    const learnSurface: RightPanelSurface = { id: "learn", kind: "learn" };
+    const launcher = (learnAvailable: boolean) => (
+      <RightPanelTabs
+        {...(panel(DIFF_SURFACE).props as RightPanelTabsProps)}
+        surfaces={[]}
+        activeSurfaceId={null}
+        onAddLearn={onAddLearn}
+        learnAvailable={learnAvailable}
+      >
+        {null}
+      </RightPanelTabs>
+    );
+    const pressE = async () => {
+      await act(() => {
+        document.body.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "e", bubbles: true, cancelable: true }),
+        );
+      });
+    };
+    await using screen = await render(launcher(false));
+    const surfaceLauncher = screen.getByLabelText("Open a surface");
+    await expect.element(surfaceLauncher).toBeInTheDocument();
+    expect(surfaceLauncher.element().getAttribute("data-surface-launcher-keys")).not.toContain("E");
+    await pressE();
+    expect(onAddLearn).not.toHaveBeenCalled();
+
+    await screen.rerender(launcher(true));
+    expect(surfaceLauncher.element().getAttribute("data-surface-launcher-keys")).toContain("E");
+    await pressE();
+    expect(onAddLearn).toHaveBeenCalledOnce();
+
+    await screen.rerender(
+      <RightPanelTabs
+        {...(panel(DIFF_SURFACE).props as RightPanelTabsProps)}
+        surfaces={[DIFF_SURFACE, learnSurface]}
+        activeSurfaceId={learnSurface.id}
+        onAddLearn={onAddLearn}
+        learnAvailable
+      >
+        {null}
+      </RightPanelTabs>,
+    );
+    await expect
+      .element(screen.getByRole("button", { name: "Learn", exact: true }))
+      .toBeInTheDocument();
+  });
+});

@@ -9,8 +9,10 @@ import {
   assistantCitationNavigation,
 } from "../../lib/assistantCitationNavigation";
 import {
+  isSidebarUtilityPage,
   startMainAppLocationTracking,
   useCloseAppModal,
+  useNavigateToLearn,
   useNavigateToMainApp,
 } from "./mainAppLocation";
 
@@ -31,6 +33,7 @@ const citation: AssistantCitation = {
 function ReturnControls() {
   const closeAppModal = useCloseAppModal();
   const navigateToMainApp = useNavigateToMainApp();
+  const navigateToLearn = useNavigateToLearn();
   return (
     <>
       <button type="button" onClick={() => void closeAppModal()}>
@@ -38,6 +41,21 @@ function ReturnControls() {
       </button>
       <button type="button" onClick={() => void navigateToMainApp()}>
         Back to app
+      </button>
+      <button type="button" onClick={() => void navigateToLearn()}>
+        To Learn
+      </button>
+      <button
+        type="button"
+        onClick={() => void navigateToLearn({ env: "environment-one", workspace: "/repo" })}
+      >
+        To Learn on repo
+      </button>
+      <button
+        type="button"
+        onClick={() => void navigateToLearn({ env: "environment-one", workspace: "/other" })}
+      >
+        To Learn on other
       </button>
     </>
   );
@@ -107,5 +125,43 @@ describe("main app return location", () => {
     await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherThreadPath));
     router.history.forward();
     await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherThreadPath));
+  });
+
+  it("keeps the T3 Chat and T3 Learn return locations apart", async () => {
+    await using screen = await render(<ReturnControls />, { router: THREAD_PATH });
+    const router = screen.router!;
+    using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
+    const click = async (name: string, pathname: string) => {
+      await userEvent.click(screen.getByRole("button", { name }));
+      await vi.waitFor(() => expect(router.state.location.pathname).toBe(pathname));
+      await settled(router, Promise.resolve());
+      return { pathname, search: router.state.location.search as Record<string, unknown> };
+    };
+
+    const firstLearn = await click("To Learn on repo", "/learn");
+    await settled(
+      router,
+      router.navigate({ to: "/learn", search: { ...firstLearn.search, node: "intro" } }),
+    );
+    const chat = await click("Back to app", THREAD_PATH);
+    const resumedLearn = await click("To Learn", "/learn");
+    await click("Back to app", THREAD_PATH);
+    const sameWorkspace = await click("To Learn on repo", "/learn");
+    await click("Back to app", THREAD_PATH);
+    const otherWorkspace = await click("To Learn on other", "/learn");
+
+    expect({
+      learnIsUtilityPage: isSidebarUtilityPage("/learn"),
+      chat: chat.pathname,
+      resumedLearn: resumedLearn.search,
+      sameWorkspace: sameWorkspace.search,
+      otherWorkspace: otherWorkspace.search,
+    }).toEqual({
+      learnIsUtilityPage: false,
+      chat: THREAD_PATH,
+      resumedLearn: { env: "environment-one", workspace: "/repo", node: "intro" },
+      sameWorkspace: { env: "environment-one", workspace: "/repo", node: "intro" },
+      otherWorkspace: { env: "environment-one", workspace: "/other" },
+    });
   });
 });

@@ -1,24 +1,14 @@
-import { useAtomValue } from "@effect/atom-react";
-import { EnvironmentId } from "@t3tools/contracts";
 import type { LearnZoomLevel } from "@t3tools/contracts/learn";
 import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
-import { T, useGT } from "gt-react";
+import { T } from "gt-react";
 import { BookOpenIcon } from "lucide-react";
 
 import { LearnPaneView } from "../components/learn/LearnPaneView";
+import { LearnProjectSelect, useLearnWorkspace } from "../components/learn/LearnProjectSelect";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "../components/ui/select";
-import { SidebarInset } from "../components/ui/sidebar";
+import { SidebarInset, useSidebarVisibility } from "../components/ui/sidebar";
 import { isElectron } from "../env";
-import { useProjects } from "../state/entities";
-import { usePrimaryEnvironmentId } from "../state/environments";
-import { primaryServerConfigAtom } from "../state/server";
+import { useLearnStudioStore } from "../learnStudioStore";
 
 export interface LearnStudioSearch {
   readonly env?: string;
@@ -53,43 +43,17 @@ export const Route = createFileRoute("/_chat/learn")({
 });
 
 function LearnStudioPage() {
-  const gt = useGT();
   const search = useSearch({ from: "/_chat/learn" });
   const navigate = useNavigate();
-  const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const primaryServerConfig = useAtomValue(primaryServerConfigAtom);
-  const projects = useProjects();
-
-  const selectedProject =
-    projects.find(
-      (project) =>
-        project.workspaceRoot === search.workspace &&
-        (search.env === undefined || project.environmentId === search.env),
-    ) ??
-    projects.find((project) => project.environmentId === primaryEnvironmentId) ??
-    projects[0] ??
-    null;
-
-  const environmentId =
-    selectedProject?.environmentId ??
-    (search.env ? EnvironmentId.make(search.env) : primaryEnvironmentId);
-
-  const workspaceRoot =
-    search.workspace ?? selectedProject?.workspaceRoot ?? primaryServerConfig?.cwd ?? null;
-
-  const selectedProjectKey = selectedProject
-    ? `${selectedProject.environmentId}\u0000${selectedProject.workspaceRoot}`
-    : null;
-
-  const projectItems = projects.map((project) => ({
-    value: `${project.environmentId}\u0000${project.workspaceRoot}`,
-    label: project.title,
-  }));
+  const { environmentId, workspaceRoot } = useLearnWorkspace();
+  // The app sidebar holds the project picker and the tree; the header offers the picker while it is hidden.
+  const sidebarVisible = useSidebarVisibility();
+  const hoistSlug = useLearnStudioStore((state) => state.hoistSlug);
 
   const updateSearch = (patch: Partial<LearnStudioSearch>) =>
     void navigate({
       to: "/learn",
-      search: { ...search, ...patch },
+      search: (prev) => ({ ...prev, ...patch }),
       replace: true,
     });
 
@@ -106,51 +70,37 @@ function LearnStudioPage() {
           </h1>
         </div>
 
-        {projects.length > 0 ? (
+        {sidebarVisible ? null : (
           <div className="w-56 max-w-[50vw] shrink-0 [-webkit-app-region:no-drag]">
-            <Select
-              value={selectedProjectKey}
-              items={projectItems}
-              onValueChange={(nextKey) => {
-                if (!nextKey) return;
-                const match = projects.find(
-                  (project) => `${project.environmentId}\u0000${project.workspaceRoot}` === nextKey,
-                );
-                if (!match) return;
-                void navigate({
-                  to: "/learn",
-                  search: {
-                    env: match.environmentId,
-                    workspace: match.workspaceRoot,
-                    ...(search.zoom ? { zoom: search.zoom } : {}),
-                  },
-                  replace: true,
-                });
-              }}
-            >
-              <SelectTrigger size="compact" aria-label={gt("Select project workspace")}>
-                <SelectValue placeholder={gt("Select project")} />
-              </SelectTrigger>
-              <SelectPopup>
-                {projectItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
+            <LearnProjectSelect />
           </div>
-        ) : null}
+        )}
       </WorkspacePageHeader>
 
       <div className="min-h-0 flex-1 overflow-hidden">
         <LearnPaneView
+          key={`${environmentId ?? ""}\u0000${workspaceRoot ?? ""}`}
           workspaceRoot={workspaceRoot}
           courseId={search.course}
           initialNodeSlug={search.node}
           initialZoomLevel={search.zoom ?? "material"}
           environmentId={environmentId}
-          onNodeChange={(slug) => updateSearch({ node: slug })}
+          hideTreeSidebar
+          externalActiveSlug={search.node ?? null}
+          hoistSlug={hoistSlug}
+          onHoistChange={(slug) => useLearnStudioStore.getState().setHoistSlug(slug)}
+          onTreeSnapshotChange={(state) =>
+            useLearnStudioStore.getState().syncCourseSnapshot({
+              environmentId,
+              workspaceRoot,
+              courseId: search.course,
+              ...state,
+            })
+          }
+          onNodeChange={(slug) => {
+            useLearnStudioStore.getState().setActiveSlug(slug);
+            updateSearch({ node: slug });
+          }}
           onZoomChange={(zoom) => updateSearch({ zoom })}
         />
       </div>

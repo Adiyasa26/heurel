@@ -37,6 +37,9 @@ const DevicePanel = lazy(() =>
   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
 );
 const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
+const LearnPaneView = lazy(() =>
+  import("../learn/LearnPaneView").then((module) => ({ default: module.LearnPaneView })),
+);
 
 type RightPanelTerminalProps = Omit<
   PersistentThreadTerminalPanelProps,
@@ -232,6 +235,19 @@ export function RightPanelSurfaceContent(props: {
       );
     case "pull-requests":
       return <ThreadPullRequestsPanel threadRef={threadRef} />;
+    case "learn":
+      if (!props.files.workspaceRoot) return null;
+      return (
+        <Suspense fallback={null}>
+          <LearnPaneView
+            key={`${props.environmentId}:${props.files.workspaceRoot}`}
+            workspaceRoot={props.files.workspaceRoot}
+            environmentId={props.environmentId}
+            defaultTreeOpen={false}
+            zoomShortcutsEnabled={false}
+          />
+        </Suspense>
+      );
     case "thread":
       // Not lazy: revealing a suspended tiptap editor tears down its view and crashes the composer.
       return (
