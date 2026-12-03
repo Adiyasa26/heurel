@@ -49,6 +49,7 @@ import * as DesktopSnapShot from "../snapShot/DesktopSnapShot.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import * as DesktopApplicationMenu from "../window/DesktopApplicationMenu.ts";
+import * as DesktopLearnOverlay from "../window/DesktopLearnOverlay.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as DesktopWslBackend from "../wsl/DesktopWslBackend.ts";
 
@@ -199,6 +200,10 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
         Effect.provideService(DesktopRendererHistory.DesktopRendererHistory, {
           shutdown: stub.flushRendererHistory ?? Effect.void,
         } as DesktopRendererHistory.DesktopRendererHistory["Service"]),
+        Effect.provideService(DesktopLearnOverlay.DesktopLearnOverlay, {
+          hydratePreferences: stub.record("learn-overlay").pipe(Effect.asVoid),
+          shutdown: Effect.void,
+        } as unknown as DesktopLearnOverlay.DesktopLearnOverlay["Service"]),
       );
     return yield* runApp.pipe(
       Effect.provide(
@@ -309,7 +314,7 @@ it.effect.each([false, true])(
       // The backend spawns before menus, and its token is minted without waiting for the renderer.
       assert.deepEqual(
         events.filter((event) => event !== "token"),
-        ["identity", "ready", "identity", "backend", "menu", "window"],
+        ["learn-overlay", "identity", "ready", "identity", "backend", "menu", "window"],
       );
       assert.isAbove(events.indexOf("token"), events.indexOf("backend"));
       assert.isFalse(yield* Deferred.isDone(registrationStopped));

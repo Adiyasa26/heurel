@@ -221,3 +221,94 @@ export async function activateWindowsForeground(handleBuffer: Buffer): Promise<v
 export async function isWindowsShellHostedForeground(): Promise<boolean> {
   return isWindowsShellHostedForegroundWithApi(await loadWindowsForegroundApi());
 }
+
+/** The `user32` / `dwmapi` calls that walk the desktop's top-level windows. */
+export interface WindowsWindowEnumerationApi {
+  readonly getTopWindow: () => bigint;
+  readonly getNextWindow: (windowHandle: bigint) => bigint;
+  readonly getOwnerWindow: (windowHandle: bigint) => bigint;
+  readonly isWindowVisible: (windowHandle: bigint) => boolean;
+  readonly getExtendedStyle: (windowHandle: bigint) => number;
+  readonly isWindowCloaked: (windowHandle: bigint) => boolean;
+  readonly getWindowText: (windowHandle: bigint) => string;
+  readonly getWindowThreadAndProcessId: WindowsForegroundApi["getWindowThreadAndProcessId"];
+  readonly getWindowRect: WindowsForegroundApi["getWindowRect"];
+  readonly getProcessImagePath: (processId: number) => string;
+}
+
+const GW_HWNDNEXT = 2;
+const GW_OWNER = 4;
+const GWL_EXSTYLE = -20;
+const DWMWA_CLOAKED = 14;
+
+let windowsWindowEnumerationApiPromise: Promise<WindowsWindowEnumerationApi> | undefined;
+
+export function loadWindowsWindowEnumerationApi(): Promise<WindowsWindowEnumerationApi> {
+  windowsWindowEnumerationApiPromise ??= Promise.all([
+    import("ffi-rs"),
+    loadWindowsForegroundApi(),
+  ]).then(([{ DataType, load, open }, foreground]) => {
+    const user32 = "t3-enum-user32";
+    const dwmapi = "t3-enum-dwmapi";
+    open({ library: user32, path: "user32.dll" });
+    open({ library: dwmapi, path: "dwmapi.dll" });
+    const getWindow = (windowHandle: bigint, command: number) =>
+      load({
+        library: user32,
+        funcName: "GetWindow",
+        retType: DataType.BigInt,
+        paramsType: [DataType.BigInt, DataType.U32],
+        paramsValue: [windowHandle, command],
+      }) as bigint;
+
+    return {
+      getTopWindow: () =>
+        load({
+          library: user32,
+          funcName: "GetTopWindow",
+          retType: DataType.BigInt,
+          paramsType: [DataType.BigInt],
+          paramsValue: [0n],
+        }) as bigint,
+      getNextWindow: (windowHandle) => getWindow(windowHandle, GW_HWNDNEXT),
+      getOwnerWindow: (windowHandle) => getWindow(windowHandle, GW_OWNER),
+      isWindowVisible: (windowHandle) =>
+        load({
+          library: user32,
+          funcName: "IsWindowVisible",
+          retType: DataType.Boolean,
+          paramsType: [DataType.BigInt],
+          paramsValue: [windowHandle],
+        }),
+      getExtendedStyle: (windowHandle) =>
+        Number(
+          (load({
+            library: user32,
+            funcName: "GetWindowLongPtrW",
+            retType: DataType.BigInt,
+            paramsType: [DataType.BigInt, DataType.I32],
+            paramsValue: [windowHandle, GWL_EXSTYLE],
+          }) as bigint) & 0xffff_ffffn,
+        ),
+      isWindowCloaked: (windowHandle) => {
+        const cloaked = Buffer.alloc(4);
+        const result = load({
+          library: dwmapi,
+          funcName: "DwmGetWindowAttribute",
+          retType: DataType.I32,
+          paramsType: [DataType.BigInt, DataType.U32, DataType.U8Array, DataType.U32],
+          paramsValue: [windowHandle, DWMWA_CLOAKED, cloaked, cloaked.byteLength],
+        });
+        return result === 0 && cloaked.readUInt32LE(0) !== 0;
+      },
+      getWindowText: foreground.getWindowText,
+      getWindowThreadAndProcessId: foreground.getWindowThreadAndProcessId,
+      getWindowRect: foreground.getWindowRect,
+      getProcessImagePath: foreground.getProcessImagePath,
+    } satisfies WindowsWindowEnumerationApi;
+  });
+  windowsWindowEnumerationApiPromise.catch(() => {
+    windowsWindowEnumerationApiPromise = undefined;
+  });
+  return windowsWindowEnumerationApiPromise;
+}

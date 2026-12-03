@@ -31,7 +31,7 @@ Ordinary coding tasks need no T3 tools.
 
 \`learn_*\` tools are only for T3 Learn courses, a workspace's \`course/\` folder. Ordinary coding tasks need none.
 - Tutoring or asked about a course node: read it with \`learn_read_node\` and run its check with \`learn_run_check\`. Suggest clarifications, splits and rewrites with \`learn_propose_patch\`, anchored to the quoted text; the learner accepts or discards them. While tutoring, never edit existing \`course/\` files or \`.t3learn/\` yourself.
-- Asked to create or expand a course: write \`course/tree.json\` (\`{ id, title, nodes: [{ slug, title, children }] }\`, semantic kebab-case slugs, no numeric prefixes) and, per node, \`course/nodes/<slug>/material.md\` (YAML frontmatter \`title\`, optional \`exercise\`, \`check\`, \`hints\`), \`sheet.md\` and \`cue.md\`, plus runnable starter exercises and their checks. Then verify with \`learn_read_node\` and \`learn_run_check\`.`,
+- Asked to create or expand a course: write \`course/tree.json\` (\`{ id, title, nodes: [{ slug, title, children }] }\`, semantic kebab-case slugs, no numeric prefixes) and, per node, \`course/nodes/<slug>/material.md\` (YAML frontmatter \`title\`, \`targetApp\`, \`verifierKind\`, \`steps\`, optional \`exercise\`, \`check\`, \`hints\`), \`sheet.md\` and \`cue.md\`, plus runnable starter exercises and their checks. Then verify with \`learn_read_node\` and \`learn_run_check\` with \`recordProgress: false\`, so testing leaves the learner's progress untouched.`,
 ];
 
 export const T3_CODE_ORCHESTRATION_INSTRUCTIONS = `

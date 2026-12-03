@@ -6,9 +6,15 @@ import {
   type LearnTreeSnapshot,
   type LearnZoomLevel,
 } from "@t3tools/contracts/learn";
-import { resolveLearnSelectionAnchor } from "@t3tools/shared/learnTree";
+import {
+  learnNodeDirectPrerequisites,
+  resolveLearnNodeRole,
+  resolveLearnSelectionAnchor,
+} from "@t3tools/shared/learnTree";
 import { isAbsolutePath, workspaceRelativeFilePath } from "@t3tools/shared/path";
+import type { ThreadId } from "@t3tools/contracts";
 
+import type { DraftId } from "~/composerDraftStore";
 import { isEditableFocused } from "~/lib/editableFocus";
 
 const LEARN_NODE_HREF_PREFIX = "#learn/";
@@ -23,18 +29,159 @@ export function parseLearnNodeHref(href: string | null | undefined): string | nu
 export interface LearnTreeDisplayRow {
   readonly node: LearnTreeNodeSummary;
   readonly depth: number;
+  readonly routeStep?: number | undefined;
+}
+
+const ROLE_DISPLAY_ORDER = { core: 0, capstone: 1, side: 2 } as const;
+
+function buildDagDisplayRows(
+  nodes: ReadonlyArray<LearnTreeNodeSummary>,
+  bySlug: ReadonlyMap<string, LearnTreeNodeSummary>,
+): ReadonlyArray<LearnTreeDisplayRow> {
+  const indexBySlug = new Map(nodes.map((node, index) => [node.slug, index]));
+  const prereqsBySlug = new Map<string, ReadonlyArray<string>>();
+  for (const node of nodes) {
+    prereqsBySlug.set(node.slug, learnNodeDirectPrerequisites(node, bySlug));
+  }
+
+  const tiers = new Map<string, number>();
+  const visiting = new Set<string>();
+  const resolveTier = (slug: string): number => {
+    const cached = tiers.get(slug);
+    if (cached !== undefined) return cached;
+    const node = bySlug.get(slug);
+    if (!node || visiting.has(slug)) return 0;
+    if (node.tier !== undefined && Number.isInteger(node.tier) && node.tier >= 0) {
+      tiers.set(slug, node.tier);
+      return node.tier;
+    }
+    visiting.add(slug);
+    let tier = 0;
+    for (const prereq of prereqsBySlug.get(slug) ?? []) {
+      if (bySlug.has(prereq) && !visiting.has(prereq)) {
+        tier = Math.max(tier, resolveTier(prereq) + 1);
+      }
+    }
+    visiting.delete(slug);
+    tiers.set(slug, tier);
+    return tier;
+  };
+  for (const node of nodes) resolveTier(node.slug);
+
+  const attachedSideByCore = new Map<string, LearnTreeNodeSummary[]>();
+  const attachedSideSlugs = new Set<string>();
+  for (const node of nodes) {
+    if (resolveLearnNodeRole(node) !== "side") continue;
+    const prereqs = prereqsBySlug.get(node.slug) ?? [];
+    if (prereqs.length !== 1) continue;
+    const anchor = bySlug.get(prereqs[0]!);
+    if (!anchor || resolveLearnNodeRole(anchor) === "side") continue;
+    attachedSideSlugs.add(node.slug);
+    const list = attachedSideByCore.get(anchor.slug);
+    if (list) list.push(node);
+    else attachedSideByCore.set(anchor.slug, [node]);
+  }
+
+  const topLevelNodes = nodes.filter((node) => !attachedSideSlugs.has(node.slug));
+  const topLevelSet = new Set(topLevelNodes.map((node) => node.slug));
+  const inDegree = new Map<string, number>();
+  const dependents = new Map<string, string[]>();
+  for (const node of topLevelNodes) {
+    const deps = (prereqsBySlug.get(node.slug) ?? []).filter((dep) => topLevelSet.has(dep));
+    inDegree.set(node.slug, deps.length);
+    for (const dep of deps) {
+      const list = dependents.get(dep);
+      if (list) list.push(node.slug);
+      else dependents.set(dep, [node.slug]);
+    }
+  }
+
+  const comparePriority = (leftSlug: string, rightSlug: string): number => {
+    const tierDiff = (tiers.get(leftSlug) ?? 0) - (tiers.get(rightSlug) ?? 0);
+    if (tierDiff !== 0) return tierDiff;
+    const leftNode = bySlug.get(leftSlug);
+    const rightNode = bySlug.get(rightSlug);
+    const roleDiff =
+      (leftNode ? ROLE_DISPLAY_ORDER[resolveLearnNodeRole(leftNode)] : 0) -
+      (rightNode ? ROLE_DISPLAY_ORDER[resolveLearnNodeRole(rightNode)] : 0);
+    if (roleDiff !== 0) return roleDiff;
+    return (indexBySlug.get(leftSlug) ?? 0) - (indexBySlug.get(rightSlug) ?? 0);
+  };
+
+  const remaining = new Set(topLevelSet);
+  const rows: LearnTreeDisplayRow[] = [];
+  while (remaining.size > 0) {
+    const ready = [...remaining].filter((slug) => (inDegree.get(slug) ?? 0) === 0);
+    const nextSlug =
+      ready.length > 0
+        ? ready.toSorted(comparePriority)[0]!
+        : [...remaining].toSorted(
+            (left, right) =>
+              (inDegree.get(left) ?? 0) - (inDegree.get(right) ?? 0) ||
+              comparePriority(left, right),
+          )[0]!;
+    remaining.delete(nextSlug);
+    const nextNode = bySlug.get(nextSlug);
+    if (nextNode) {
+      rows.push({ node: nextNode, depth: 0 });
+      const attachedSides = (attachedSideByCore.get(nextSlug) ?? []).toSorted(
+        (left, right) =>
+          (tiers.get(left.slug) ?? 0) - (tiers.get(right.slug) ?? 0) ||
+          (indexBySlug.get(left.slug) ?? 0) - (indexBySlug.get(right.slug) ?? 0),
+      );
+      for (const sideNode of attachedSides) {
+        rows.push({ node: sideNode, depth: 1 });
+      }
+    }
+    for (const dependent of dependents.get(nextSlug) ?? []) {
+      if (remaining.has(dependent)) {
+        inDegree.set(dependent, Math.max(0, (inDegree.get(dependent) ?? 0) - 1));
+      }
+    }
+  }
+  return rows;
 }
 
 /**
- * Builds the flat tree rows in display order, optionally hoisted to a subtree rooted at `hoistSlug`.
- * Falls back to the full tree if `hoistSlug` is no longer present in `nodes`.
+ * Builds the flat tree rows in display order, optionally hoisted to a subtree rooted at `hoistSlug`
+ * or ordered along an active learning route (`options.routeSlugs`). Falls back to the full tree
+ * if `hoistSlug` is no longer present in `nodes`.
  */
 export function buildLearnTreeDisplayRows(
   nodes: ReadonlyArray<LearnTreeNodeSummary>,
   hoistSlug: string | null,
+  options?: { readonly routeSlugs?: ReadonlyArray<string> | undefined },
 ): ReadonlyArray<LearnTreeDisplayRow> {
   const bySlug = new Map(nodes.map((node) => [node.slug, node]));
   const effectiveHoist = hoistSlug !== null && bySlug.has(hoistSlug) ? hoistSlug : null;
+
+  if (effectiveHoist === null && options?.routeSlugs && options.routeSlugs.length > 0) {
+    const seen = new Set<string>();
+    const routeRows: LearnTreeDisplayRow[] = [];
+    for (const slug of options.routeSlugs) {
+      if (seen.has(slug)) continue;
+      const node = bySlug.get(slug);
+      if (!node) continue;
+      seen.add(slug);
+      routeRows.push({ node, depth: 0, routeStep: routeRows.length + 1 });
+    }
+    if (routeRows.length > 0) return routeRows;
+  }
+
+  const hasParentHierarchy = nodes.some(
+    (node) => node.parentSlug !== undefined && bySlug.has(node.parentSlug),
+  );
+  if (effectiveHoist === null && !hasParentHierarchy) {
+    const hasDagMetadata = nodes.some(
+      (node) =>
+        (node.prerequisites !== undefined && node.prerequisites.length > 0) ||
+        node.tier !== undefined ||
+        resolveLearnNodeRole(node) === "side",
+    );
+    return hasDagMetadata
+      ? buildDagDisplayRows(nodes, bySlug)
+      : nodes.map((node) => ({ node, depth: 0 }));
+  }
 
   const childrenByParent = new Map<string | null, LearnTreeNodeSummary[]>();
   for (const node of nodes) {
@@ -337,7 +484,8 @@ export function summarizeLearnTreeProgress(
     if (!node.hasCheck || node.status === "stub") continue;
     totalCheckableCount += 1;
     if (node.status === "owned") ownedCount += 1;
-    else if (node.status === "verified") verifiedCount += 1;
+    // A pass with help is `assisted` until its twin rep; older progress may still say `verified`.
+    else if (node.status === "assisted" || node.status === "verified") verifiedCount += 1;
   }
   const progressPercent =
     totalCheckableCount === 0 ? 0 : Math.round((ownedCount / totalCheckableCount) * 100);
@@ -369,13 +517,6 @@ export function resolveLearnWorkspaceProject<
   );
 }
 
-export function learnWorkspaceProjectKey(project: {
-  readonly environmentId: string;
-  readonly workspaceRoot: string;
-}): string {
-  return `${project.environmentId}\u0000${project.workspaceRoot}`;
-}
-
 /** The most recently used top-level threads of a project, newest first. */
 export function selectRecentLearnWorkspaceThreads<
   Thread extends {
@@ -402,4 +543,71 @@ export function selectRecentLearnWorkspaceThreads<
     )
     .toSorted((left, right) => recency(right).localeCompare(recency(left)))
     .slice(0, limit);
+}
+
+/** A tab in the threads sidebar: a project thread, or an unsent draft that becomes one. */
+export type LearnThreadTab =
+  | { readonly kind: "thread"; readonly threadId: ThreadId }
+  | { readonly kind: "draft"; readonly draftId: DraftId };
+
+export function learnThreadTabKey(tab: LearnThreadTab): string {
+  return tab.kind === "thread" ? tab.threadId : `draft:${tab.draftId}`;
+}
+
+export function sameLearnThreadTab(left: LearnThreadTab | null, right: LearnThreadTab | null) {
+  return left === null || right === null
+    ? left === right
+    : learnThreadTabKey(left) === learnThreadTabKey(right);
+}
+
+/** The threads sidebar's open tabs: dead ones drop, and the chat on screen always has one. */
+export function resolveLearnThreadTabs(
+  stored: ReadonlyArray<LearnThreadTab>,
+  shown: LearnThreadTab | null,
+  isLive: (tab: LearnThreadTab) => boolean,
+): ReadonlyArray<LearnThreadTab> {
+  const live = stored.filter(isLive);
+  return shown === null || live.some((tab) => sameLearnThreadTab(tab, shown))
+    ? live
+    : [...live, shown];
+}
+
+/** A draft tab stays while its draft does and is on screen, sending, or holding unsent work. */
+export function isLiveLearnDraftTab(input: {
+  readonly session: { readonly promotedTo?: unknown } | null;
+  readonly hasUserContent: boolean;
+  readonly hasTerminal: boolean;
+  readonly active: boolean;
+}): boolean {
+  return (
+    input.session !== null &&
+    (input.active || input.session.promotedTo != null || input.hasUserContent || input.hasTerminal)
+  );
+}
+
+/** Closes a tab, naming the neighbor that takes its place if it was on screen. */
+export function closeLearnThreadTab(
+  tabs: ReadonlyArray<LearnThreadTab>,
+  closed: LearnThreadTab,
+): { readonly tabs: ReadonlyArray<LearnThreadTab>; readonly neighbor: LearnThreadTab | null } {
+  const index = tabs.findIndex((tab) => sameLearnThreadTab(tab, closed));
+  if (index === -1) return { tabs, neighbor: null };
+  return {
+    tabs: tabs.filter((_, tabIndex) => tabIndex !== index),
+    neighbor: tabs[index + 1] ?? tabs[index - 1] ?? null,
+  };
+}
+
+/** A sent draft's tab becomes its thread's, keeping one tab if that thread was already open. */
+export function promoteLearnThreadTabs(
+  tabs: ReadonlyArray<LearnThreadTab>,
+  draftId: DraftId,
+  threadId: ThreadId,
+): ReadonlyArray<LearnThreadTab> {
+  const promoted = tabs.map((tab): LearnThreadTab =>
+    tab.kind === "draft" && tab.draftId === draftId ? { kind: "thread", threadId } : tab,
+  );
+  return promoted.filter(
+    (tab, index) => promoted.findIndex((other) => sameLearnThreadTab(other, tab)) === index,
+  );
 }

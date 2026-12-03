@@ -1,0 +1,543 @@
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentId, ProjectId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+import { T, useGT } from "gt-react";
+import {
+  AlertCircleIcon,
+  ChevronRightIcon,
+  MessagesSquare,
+  Plus,
+  SquarePenIcon,
+  XIcon,
+} from "lucide-react";
+import {
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useState,
+} from "react";
+import { useShallow } from "zustand/react/shallow";
+
+import { Alert, AlertAction, AlertDescription } from "~/components/ui/alert";
+import { Button } from "~/components/ui/button";
+import { PanelTabCloseButton } from "~/components/ui/panel-tab-close-button";
+import { ScrollArea } from "~/components/ui/scroll-area";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { Spinner } from "~/components/ui/spinner";
+import {
+  composerDraftHasUserContent,
+  type DraftId,
+  useComposerDraftStore,
+} from "~/composerDraftStore";
+import { isElectron } from "~/env";
+import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
+import { useStableCallback } from "~/hooks/useStableCallback";
+import { type LearnThreadsView, useLearnStudioStore } from "~/learnStudioStore";
+import type { SideChatParentPanel } from "~/lib/sideChatPane";
+import { cn } from "~/lib/utils";
+import { useQuietThreadShell } from "~/state/entities";
+import type { ThreadRouteTarget } from "~/threadRoutes";
+import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
+
+import { FILE_SURFACE_SUBHEADER_CLASS } from "../files/fileSurfaceChrome";
+import { RightPanelTabScrollButtons, useRightPanelTabScroll } from "../RightPanelTabScroll";
+import Sidebar from "../Sidebar";
+import {
+  draftTerminalLabel,
+  useDraftTerminalLabels,
+  useSidebarDraftPreview,
+} from "../sidebar/SidebarDraftBlock";
+import { draftPenClassName } from "../sidebar/SidebarThreadRow";
+import type { SidebarRouteReveal } from "../sidebar/routeReveal";
+import {
+  closeLearnThreadTab,
+  isLiveLearnDraftTab,
+  type LearnThreadTab,
+  learnThreadTabKey,
+  promoteLearnThreadTabs,
+  resolveLearnThreadTabs,
+  sameLearnThreadTab,
+} from "./learnPane.logic";
+import { LearnTutorThread, useLearnTutorTurnSettled } from "./LearnTutorPane";
+import type { LearnTutorController } from "./useLearnTutor";
+
+export interface LearnThreadsSidebarProps {
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+  readonly tutor: LearnTutorController;
+  readonly view: LearnThreadsView;
+  readonly onViewChange: (view: LearnThreadsView) => void;
+  /** A thread's run ended, so the course it may have changed should be read again. */
+  readonly onTutorTurnSettled: () => void;
+  readonly mode: "inline" | "sheet";
+  readonly maximized: boolean;
+  /** The panel toggle, shown in the tab bar when the panel is a sheet. */
+  readonly layoutControls: ReactNode;
+}
+
+/** The chat on screen: a thread, or the unsent draft of one. */
+interface LearnShownChat {
+  readonly tab: LearnThreadTab;
+  readonly threadRef: ScopedThreadRef;
+  readonly draftId: DraftId | null;
+}
+
+function preventMiddleButtonDefault(event: ReactMouseEvent) {
+  if (event.button === 1) event.preventDefault();
+}
+
+/** A draft's title as the app sidebar lists it, or New thread while it is empty. */
+function useLearnDraftTitle(draftId: DraftId | null): string {
+  const gt = useGT();
+  const composer = useComposerDraftStore((store) =>
+    draftId === null ? null : (store.draftsByThreadKey[draftId] ?? null),
+  );
+  const preview = useSidebarDraftPreview(composer, null);
+  return composerDraftHasUserContent(composer) ? preview : gt("New thread");
+}
+
+function LearnThreadTabButton(props: {
+  readonly environmentId: EnvironmentId;
+  readonly tab: LearnThreadTab;
+  readonly active: boolean;
+  readonly ownsDesktopTitleBar: boolean;
+  readonly onActivate: (tab: LearnThreadTab) => void;
+  readonly onClose: (tab: LearnThreadTab) => void;
+}) {
+  const gt = useGT();
+  const { tab, onActivate, onClose } = props;
+  const shell = useQuietThreadShell(
+    tab.kind === "thread" ? scopeThreadRef(props.environmentId, tab.threadId) : null,
+  );
+  const draftTitle = useLearnDraftTitle(tab.kind === "draft" ? tab.draftId : null);
+  const title = tab.kind === "draft" ? draftTitle : (shell?.title ?? gt("New thread"));
+  return (
+    <div
+      data-active-tab={props.active}
+      data-learn-thread-tab={learnThreadTabKey(tab)}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onActivate(tab);
+      }}
+      onMouseDown={preventMiddleButtonDefault}
+      onMouseUp={preventMiddleButtonDefault}
+      onAuxClick={(event) => {
+        if (event.button !== 1) return;
+        event.preventDefault();
+        onClose(tab);
+      }}
+      className={cn(
+        "cursor-pointer group/tab flex h-6 max-w-36 shrink-0 items-center gap-0.5 rounded-md pr-2 pl-1.5 text-xs",
+        props.ownsDesktopTitleBar && "[-webkit-app-region:no-drag]",
+        props.active
+          ? "bg-accent text-foreground"
+          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+      )}
+    >
+      <PanelTabCloseButton label={gt("Close {title}", { title })} onClick={() => onClose(tab)}>
+        {tab.kind === "draft" ? (
+          <SquarePenIcon aria-hidden className={draftPenClassName} />
+        ) : (
+          <MessagesSquare className="size-3 shrink-0" />
+        )}
+      </PanelTabCloseButton>
+      <SharedTooltipTrigger
+        render={
+          <button
+            type="button"
+            className="cursor-pointer flex min-w-0 items-center"
+            aria-pressed={props.active}
+            onClick={() => onActivate(tab)}
+          />
+        }
+        label={title}
+      >
+        <span className="truncate">{title}</span>
+      </SharedTooltipTrigger>
+    </div>
+  );
+}
+
+/** T3 Learn's right sidebar: the project's threads and drafts, and the ones open as tabs as chats. */
+export function LearnThreadsSidebar({
+  environmentId,
+  projectId,
+  tutor,
+  view,
+  onViewChange,
+  onTutorTurnSettled,
+  mode,
+  maximized,
+  layoutControls,
+}: LearnThreadsSidebarProps) {
+  const gt = useGT();
+  const handleNewThread = useNewThreadHandler();
+  const activeDraftId = useLearnStudioStore((state) => state.activeDraftId);
+  const storedTabs = useLearnStudioStore((state) => state.threadTabs);
+  const draftSession = useComposerDraftStore((store) =>
+    activeDraftId === null ? null : store.getDraftSession(activeDraftId),
+  );
+  const draftRedirect = useComposerDraftStore((store) =>
+    activeDraftId === null ? null : store.getPromotedDraftRedirect(activeDraftId),
+  );
+  const threadRef =
+    tutor.activeTutorThreadId === null
+      ? null
+      : scopeThreadRef(environmentId, tutor.activeTutorThreadId);
+  useLearnTutorTurnSettled(activeDraftId === null ? threadRef : draftRedirect, onTutorTurnSettled);
+
+  // A sent draft shows its thread from the moment it finalizes, before the tabs catch up.
+  const chat: LearnShownChat | null =
+    view !== "chat"
+      ? null
+      : activeDraftId !== null
+        ? draftSession !== null
+          ? {
+              tab: { kind: "draft", draftId: activeDraftId },
+              threadRef: scopeThreadRef(draftSession.environmentId, draftSession.threadId),
+              draftId: activeDraftId,
+            }
+          : draftRedirect !== null
+            ? {
+                tab: { kind: "thread", threadId: draftRedirect.threadId },
+                threadRef: draftRedirect,
+                draftId: null,
+              }
+            : null
+        : threadRef !== null
+          ? { tab: { kind: "thread", threadId: threadRef.threadId }, threadRef, draftId: null }
+          : null;
+  const chatShell = useQuietThreadShell(
+    chat !== null && chat.draftId === null ? chat.threadRef : null,
+  );
+  const chatDraftTitle = useLearnDraftTitle(chat?.draftId ?? null);
+  const chatTitle = chat?.draftId != null ? chatDraftTitle : (chatShell?.title ?? gt("New thread"));
+
+  const draftTabIds = [
+    ...new Set([
+      ...storedTabs.flatMap((tab) => (tab.kind === "draft" ? [tab.draftId] : [])),
+      ...(activeDraftId === null ? [] : [activeDraftId]),
+    ]),
+  ];
+  const draftTerminalLabels = useDraftTerminalLabels();
+  const liveDraftTabs = useComposerDraftStore(
+    useShallow((store) =>
+      draftTabIds.map((draftId) => {
+        const session = store.getDraftSession(draftId);
+        return isLiveLearnDraftTab({
+          session,
+          hasUserContent: composerDraftHasUserContent(store.draftsByThreadKey[draftId]),
+          hasTerminal:
+            session !== null && draftTerminalLabel(session, draftTerminalLabels) !== null,
+          active: false,
+        });
+      }),
+    ),
+  );
+  const promotedThreadIds = useComposerDraftStore(
+    useShallow((store) =>
+      draftTabIds.map((draftId) => store.getPromotedDraftRedirect(draftId)?.threadId ?? null),
+    ),
+  );
+  const promoteTabs = (current: ReadonlyArray<LearnThreadTab>) =>
+    draftTabIds.reduce((next, draftId, index) => {
+      const threadId = promotedThreadIds[index];
+      return threadId == null ? next : promoteLearnThreadTabs(next, draftId, threadId);
+    }, current);
+  const isKeptTab = (tab: LearnThreadTab) =>
+    tab.kind === "thread"
+      ? tutor.isLiveThread(tab.threadId)
+      : liveDraftTabs[draftTabIds.indexOf(tab.draftId)] === true;
+  const tabs = resolveLearnThreadTabs(
+    promoteTabs(storedTabs),
+    chat?.tab ?? null,
+    (tab) => isKeptTab(tab) || sameLearnThreadTab(tab, chat?.tab ?? null),
+  );
+  // An empty draft is a tab only while it is on screen.
+  const keptTabs = tabs.filter(isKeptTab);
+
+  const promotionKey = draftTabIds
+    .flatMap((draftId, index) => {
+      const threadId = promotedThreadIds[index];
+      return threadId == null ? [] : [`${draftId}:${threadId}`];
+    })
+    .join("\n");
+  const activeRedirectThreadId =
+    activeDraftId !== null && draftSession === null ? (draftRedirect?.threadId ?? null) : null;
+  const syncPromotedDrafts = useEffectEvent(() => {
+    const studio = useLearnStudioStore.getState();
+    studio.setThreadTabs(promoteTabs(studio.threadTabs));
+    if (activeRedirectThreadId === null) return;
+    tutor.selectTutorThread(activeRedirectThreadId);
+    studio.setActiveDraftId(null);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- promotes finalized embedded draft tabs into server thread tabs and updates the active tutor thread once composerDraftStore records the redirect
+  useEffect(() => {
+    if (promotionKey === "") return;
+    syncPromotedDrafts();
+  }, [promotionKey]);
+
+  // The ChatView that carried a draft keeps its key through the swap to its thread, as on the
+  // draft route, and only until the chat leaves that thread.
+  const [handoffKey, setHandoffKey] = useState<{
+    readonly threadId: ThreadId;
+    readonly key: DraftId;
+  } | null>(null);
+  const nextHandoffKey =
+    activeDraftId !== null && draftSession === null && draftRedirect !== null
+      ? handoffKey?.key === activeDraftId
+        ? handoffKey
+        : { threadId: draftRedirect.threadId, key: activeDraftId }
+      : activeDraftId === null && chat !== null && handoffKey?.threadId === chat.threadRef.threadId
+        ? handoffKey
+        : null;
+  if (nextHandoffKey !== handoffKey) {
+    setHandoffKey(nextHandoffKey);
+  }
+  const chatKey = chat?.draftId ?? nextHandoffKey?.key ?? chat?.threadRef.threadId ?? null;
+
+  const ownsDesktopTitleBar = isElectron && mode === "inline";
+  const { attachTabList, tabScrollState, scrollTabs } = useRightPanelTabScroll(
+    chat ? learnThreadTabKey(chat.tab) : null,
+  );
+  // Outlives the list while the chat room replaces it, as the app sidebar's outlives its remounts.
+  const [listReveal] = useState<SidebarRouteReveal>(() => ({
+    observedKey: null,
+    pendingKey: null,
+  }));
+
+  // The chat on screen is a tab only by implication, so whatever replaces it stores the tabs first.
+  const keepTabs = (next: ReadonlyArray<LearnThreadTab>) =>
+    useLearnStudioStore.getState().setThreadTabs(next);
+  const keepTabsWith = (tab: LearnThreadTab) =>
+    keepTabs(
+      keptTabs.some((kept) => sameLearnThreadTab(kept, tab)) ? keptTabs : [...keptTabs, tab],
+    );
+
+  const openThread = (threadId: ThreadId) => {
+    keepTabsWith({ kind: "thread", threadId });
+    useLearnStudioStore.getState().setActiveDraftId(null);
+    tutor.selectTutorThread(threadId);
+    onViewChange("chat");
+  };
+
+  const openDraft = (draftId: DraftId) => {
+    keepTabsWith({ kind: "draft", draftId });
+    useLearnStudioStore.getState().setActiveDraftId(draftId);
+    onViewChange("chat");
+  };
+
+  const activateTab = (tab: LearnThreadTab) => {
+    if (tab.kind === "thread") openThread(tab.threadId);
+    else openDraft(tab.draftId);
+  };
+
+  // Closing a draft's tab keeps the draft: it stays listed until sent or discarded.
+  const closeTab = (tab: LearnThreadTab) => {
+    const closed = closeLearnThreadTab(tabs, tab);
+    keepTabs(closed.tabs.filter(isKeptTab));
+    if (!sameLearnThreadTab(tab, chat?.tab ?? null)) return;
+    const studio = useLearnStudioStore.getState();
+    if (closed.neighbor === null) {
+      studio.setActiveDraftId(null);
+      onViewChange("list");
+      return;
+    }
+    if (closed.neighbor.kind === "draft") {
+      studio.setActiveDraftId(closed.neighbor.draftId);
+      return;
+    }
+    studio.setActiveDraftId(null);
+    tutor.selectTutorThread(closed.neighbor.threadId);
+  };
+
+  const showList = () => {
+    keepTabs(keptTabs);
+    onViewChange("list");
+  };
+
+  const startThread = () => {
+    const currentTarget: ThreadRouteTarget | null =
+      chat === null
+        ? null
+        : chat.draftId !== null
+          ? { kind: "draft", draftId: chat.draftId }
+          : { kind: "server", threadRef: chat.threadRef };
+    void handleNewThread(scopeProjectRef(environmentId, projectId), {
+      currentTarget,
+      onOpenDraft: ({ draftId }) => openDraft(draftId),
+    });
+  };
+
+  const openDraftFromChat = useStableCallback(openDraft);
+  const openThreadFromChat = useStableCallback(openThread);
+  // T3 Learn keeps its chats here: diffs and shell runs, which need the full thread view, are not
+  // offered, while drafts and threads a chat starts open as tabs beside it.
+  const embeddedHost: SideChatParentPanel = {
+    hostRef: null,
+    onOpenDraft: ({ draftId }) => openDraftFromChat(draftId),
+    onOpenThread: (ref) => openThreadFromChat(ref.threadId),
+  };
+
+  return (
+    <aside
+      aria-label={gt("Threads")}
+      data-side-chat-pane={chat?.threadRef.threadId ?? "learn-threads"}
+      data-testid="learn-threads-sidebar"
+      className="flex h-full min-h-0 flex-col bg-background"
+    >
+      <div
+        className={cn(
+          "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center gap-1 pl-2",
+          mode === "inline" && !layoutControls ? "pr-20" : "pr-3",
+          ownsDesktopTitleBar && "drag-region",
+          ownsDesktopTitleBar && "wco:pr-(--workspace-native-controls-inset)",
+          mode === "inline" && maximized && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
+        )}
+        data-right-panel-tabbar
+      >
+        <ScrollArea
+          radius="none"
+          ref={attachTabList}
+          hideScrollbars
+          scrollFade
+          className={cn(
+            "min-w-0 flex-1",
+            ownsDesktopTitleBar && tabScrollState.hasOverflow && "[-webkit-app-region:no-drag]",
+          )}
+          data-right-panel-tab-list
+        >
+          <div
+            role="group"
+            aria-label={gt("Thread tabs")}
+            className="flex h-full w-max min-w-full items-center gap-1"
+          >
+            {tabs.map((tab) => (
+              <LearnThreadTabButton
+                key={learnThreadTabKey(tab)}
+                environmentId={environmentId}
+                tab={tab}
+                active={sameLearnThreadTab(tab, chat?.tab ?? null)}
+                ownsDesktopTitleBar={ownsDesktopTitleBar}
+                onActivate={activateTab}
+                onClose={closeTab}
+              />
+            ))}
+            {chat !== null ? (
+              <SharedTooltipTrigger
+                label={gt("Thread list")}
+                render={
+                  <Button
+                    aria-label={gt("Thread list")}
+                    className={cn(
+                      "shrink-0",
+                      ownsDesktopTitleBar && "[-webkit-app-region:no-drag]",
+                    )}
+                    size="icon-xs"
+                    variant="ghost-muted"
+                    onClick={showList}
+                  />
+                }
+              >
+                <Plus className="size-3.5" />
+              </SharedTooltipTrigger>
+            ) : null}
+          </div>
+        </ScrollArea>
+        <RightPanelTabScrollButtons state={tabScrollState} onScroll={scrollTabs} />
+        {tutor.busy ? <Spinner size="xs" /> : null}
+        {layoutControls}
+        {ownsDesktopTitleBar && !layoutControls ? (
+          <span aria-hidden className="hidden w-16 shrink-0 wco:block" />
+        ) : null}
+        {ownsDesktopTitleBar ? (
+          <span
+            aria-hidden
+            className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-16 [-webkit-app-region:no-drag]"
+          />
+        ) : null}
+      </div>
+
+      {chat !== null ? (
+        <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader>
+          <nav
+            aria-label={gt("Thread breadcrumb")}
+            className="flex h-full min-w-0 flex-1 items-center text-xs"
+          >
+            <ol className="flex min-w-0 items-center">
+              <li className="flex shrink-0 items-center">
+                <button
+                  type="button"
+                  onClick={showList}
+                  className="relative block cursor-pointer rounded-sm px-0.5 text-left text-muted-foreground outline-none pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-3 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                >
+                  <T>Threads</T>
+                </button>
+                <ChevronRightIcon
+                  aria-hidden
+                  className="mx-1 size-3.5 shrink-0 text-muted-foreground/60"
+                />
+              </li>
+              <li className="flex min-w-0 items-center">
+                <span
+                  aria-current="page"
+                  className="block truncate rounded-sm px-0.5 font-medium text-foreground"
+                >
+                  {chatTitle}
+                </span>
+              </li>
+            </ol>
+          </nav>
+        </div>
+      ) : null}
+
+      {tutor.error ? (
+        <div className="shrink-0 px-3 pt-2">
+          <Alert variant="error">
+            <AlertCircleIcon />
+            <AlertDescription>{tutor.error}</AlertDescription>
+            <AlertAction>
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label={gt("Dismiss tutor error")}
+                onClick={tutor.clearError}
+              >
+                <XIcon />
+              </Button>
+            </AlertAction>
+          </Alert>
+        </div>
+      ) : null}
+
+      {chat !== null ? (
+        <LearnTutorThread
+          key={chatKey}
+          threadRef={chat.threadRef}
+          draftId={chat.draftId}
+          embeddedHost={embeddedHost}
+          onOpenWorkspaceFile={undefined}
+          onPickAnother={showList}
+        />
+      ) : (
+        // The list is the app sidebar's own, so it sits on the sidebar's surface.
+        <div
+          data-app-sidebar=""
+          className="flex min-h-0 flex-1 flex-col bg-sidebar surface-grain text-sidebar-foreground"
+        >
+          <Sidebar
+            routeReveal={listReveal}
+            embedded={{
+              projectRef: scopeProjectRef(environmentId, projectId),
+              activeThreadRef: activeDraftId === null ? threadRef : null,
+              activeDraftId,
+              onSelectThread: (selected) => openThread(selected.threadId),
+              onSelectDraft: openDraft,
+              onNewThread: startThread,
+              newThreadDisabled: !tutor.canUseTutor || tutor.busy,
+            }}
+          />
+        </div>
+      )}
+    </aside>
+  );
+}

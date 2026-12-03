@@ -154,10 +154,12 @@ export function LearnGenerateCourseDialog({
 
             <div className="flex flex-col gap-1.5">
               <Label>
-                <T context="how long and detailed the course is">Depth</T>
+                <T context="how long and detailed the course is">Course length</T>
               </Label>
               <ToggleGroup
-                aria-label={gt("Depth", { $context: "how long and detailed the course is" })}
+                aria-label={gt("Course length", {
+                  $context: "how long and detailed the course is",
+                })}
                 value={[size]}
                 onValueChange={(values) => {
                   const next = values[0];

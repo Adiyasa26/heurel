@@ -1,10 +1,14 @@
 import {
   LearnCheckResult,
   LearnCourseId,
+  LearnFsrsState,
+  LearnMistakeEntry,
   LearnNodeDocument,
   LearnNodeStatus,
   LearnPatchRecord,
   LearnProposePatchInput,
+  LearnRecordExternalCheckInput,
+  LearnRecordMistakeInput,
   LearnRunCheckInput,
   LearnSlug,
   LearnTreeSnapshot,
@@ -60,7 +64,7 @@ const LearnProposePatchTool = Tool.make("learn_propose_patch", {
 const LearnRunCheckTool = Tool.make("learn_run_check", {
   ...shared,
   description:
-    "Run a T3 Learn node's check command in its workspace and record the result. Pick the node by nodeSlug or by its exercise filePath; defaults to the active node. Needs full access.",
+    "Run a T3 Learn node's check command in its workspace and record the result. Pick the node by nodeSlug or by its exercise filePath; defaults to the active node. A locked node's result is not recorded. Pass recordProgress: false to run a check without touching the learner's progress, as when testing a starter stub you authored. Needs full access.",
   parameters: LearnRunCheckInput,
   success: Schema.Struct({
     nodeSlug: LearnSlug,
@@ -70,8 +74,36 @@ const LearnRunCheckTool = Tool.make("learn_run_check", {
   }),
 }).annotate(Tool.Destructive, false);
 
+const LearnRecordExternalCheckTool = Tool.make("learn_record_external_check", {
+  ...shared,
+  description:
+    "Record an external (visual, UIA, file, or rubric) check verdict for a T3 Learn node, updating mastery status, FSRS review scheduling, rubric criteria, and the Mistake Journal.",
+  parameters: LearnRecordExternalCheckInput,
+  success: Schema.Struct({
+    nodeSlug: LearnSlug,
+    status: LearnNodeStatus,
+    check: LearnCheckResult,
+    twinRep: Schema.optionalKey(LearnTwinRep),
+    fsrs: Schema.optionalKey(LearnFsrsState),
+  }),
+}).annotate(Tool.Destructive, false);
+
+const LearnRecordMistakeTool = Tool.make("learn_record_mistake", {
+  ...shared,
+  description:
+    "Record a structured Mistake Journal entry (system, concept, application, or mechanical) on a T3 Learn node so the learner can drill and graduate it across clean unassisted reps.",
+  parameters: LearnRecordMistakeInput,
+  success: Schema.Struct({
+    nodeSlug: LearnSlug,
+    status: LearnNodeStatus,
+    mistakes: Schema.Array(LearnMistakeEntry),
+  }),
+}).annotate(Tool.Destructive, false);
+
 export const LearnToolkit = Toolkit.make(
   LearnReadNodeTool,
   LearnProposePatchTool,
   LearnRunCheckTool,
+  LearnRecordExternalCheckTool,
+  LearnRecordMistakeTool,
 );

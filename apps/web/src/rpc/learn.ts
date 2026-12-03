@@ -7,9 +7,14 @@ import {
   type LearnPatchRecord,
   type LearnProposePatchInput,
   type LearnReadNodeInput,
+  type LearnRecordExternalCheckInput,
+  type LearnRecordMistakeInput,
+  type LearnRecordReviewInput,
   type LearnRequestHintInput,
+  type LearnResolveMistakeInput,
   type LearnResolvePatchInput,
   type LearnRunCheckInput,
+  type LearnSetDepthInput,
   type LearnTreeSnapshot,
   WS_METHODS,
 } from "@t3tools/contracts";
@@ -67,6 +72,26 @@ const learnEnvironment = {
     label: "environment-data:learn:initStarterCourse",
     tag: WS_METHODS.learnInitStarterCourse,
   }),
+  setDepth: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:setDepth",
+    tag: WS_METHODS.learnSetDepth,
+  }),
+  recordReview: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:recordReview",
+    tag: WS_METHODS.learnRecordReview,
+  }),
+  recordMistake: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:recordMistake",
+    tag: WS_METHODS.learnRecordMistake,
+  }),
+  resolveMistake: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:resolveMistake",
+    tag: WS_METHODS.learnResolveMistake,
+  }),
+  recordExternalCheck: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:recordExternalCheck",
+    tag: WS_METHODS.learnRecordExternalCheck,
+  }),
 };
 
 export interface LearnPermissions {
@@ -77,7 +102,16 @@ export interface LearnPermissions {
   readonly canInitStarterCourse: boolean;
 }
 
-export function useLearnPermissions(environmentId: EnvironmentId | null): LearnPermissions {
+/** The pane's permissions plus the progress writes the workspace and hands-on overlay make. */
+export interface LearnStudioPermissions extends LearnPermissions {
+  readonly canSetDepth: boolean;
+  readonly canRecordReview: boolean;
+  readonly canRecordMistake: boolean;
+  readonly canResolveMistake: boolean;
+  readonly canRecordExternalCheck: boolean;
+}
+
+export function useLearnPermissions(environmentId: EnvironmentId | null): LearnStudioPermissions {
   const canProposePatch = useAtomValue(learnEnvironment.proposePatch.permissionAtom(environmentId));
   const canResolvePatch = useAtomValue(learnEnvironment.resolvePatch.permissionAtom(environmentId));
   const canRequestHint = useAtomValue(learnEnvironment.requestHint.permissionAtom(environmentId));
@@ -85,12 +119,28 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnP
   const canInitStarterCourse = useAtomValue(
     learnEnvironment.initStarterCourse.permissionAtom(environmentId),
   );
+  const canSetDepth = useAtomValue(learnEnvironment.setDepth.permissionAtom(environmentId));
+  const canRecordReview = useAtomValue(learnEnvironment.recordReview.permissionAtom(environmentId));
+  const canRecordMistake = useAtomValue(
+    learnEnvironment.recordMistake.permissionAtom(environmentId),
+  );
+  const canResolveMistake = useAtomValue(
+    learnEnvironment.resolveMistake.permissionAtom(environmentId),
+  );
+  const canRecordExternalCheck = useAtomValue(
+    learnEnvironment.recordExternalCheck.permissionAtom(environmentId),
+  );
   return {
     canProposePatch,
     canResolvePatch,
     canRequestHint,
     canRunCheck,
     canInitStarterCourse,
+    canSetDepth,
+    canRecordReview,
+    canRecordMistake,
+    canResolveMistake,
+    canRecordExternalCheck,
   };
 }
 
@@ -140,7 +190,23 @@ export interface LearnRpcClient {
   ) => Promise<LearnCallResult<LearnTreeSnapshot>>;
 }
 
-export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnRpcClient {
+export interface LearnStudioRpcClient extends LearnRpcClient {
+  readonly setDepth: (input: LearnSetDepthInput) => Promise<LearnCallResult<LearnTreeSnapshot>>;
+  readonly recordReview: (
+    input: LearnRecordReviewInput,
+  ) => Promise<LearnCallResult<LearnNodeDocument>>;
+  readonly recordMistake: (
+    input: LearnRecordMistakeInput,
+  ) => Promise<LearnCallResult<LearnNodeDocument>>;
+  readonly resolveMistake: (
+    input: LearnResolveMistakeInput,
+  ) => Promise<LearnCallResult<LearnNodeDocument>>;
+  readonly recordExternalCheck: (
+    input: LearnRecordExternalCheckInput,
+  ) => Promise<LearnCallResult<LearnNodeDocument>>;
+}
+
+export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStudioRpcClient {
   const runGetTree = useAtomCommand(learnEnvironment.getTree, { reportFailure: false });
   const runReadNode = useAtomCommand(learnEnvironment.readNode, { reportFailure: false });
   const runProposePatch = useAtomCommand(learnEnvironment.proposePatch, { reportFailure: false });
@@ -148,6 +214,17 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnRpc
   const runRequestHint = useAtomCommand(learnEnvironment.requestHint, { reportFailure: false });
   const runCheckCommand = useAtomCommand(learnEnvironment.runCheck, { reportFailure: false });
   const runInitStarterCourse = useAtomCommand(learnEnvironment.initStarterCourse, {
+    reportFailure: false,
+  });
+  const runSetDepth = useAtomCommand(learnEnvironment.setDepth, { reportFailure: false });
+  const runRecordReview = useAtomCommand(learnEnvironment.recordReview, { reportFailure: false });
+  const runRecordMistake = useAtomCommand(learnEnvironment.recordMistake, {
+    reportFailure: false,
+  });
+  const runResolveMistake = useAtomCommand(learnEnvironment.resolveMistake, {
+    reportFailure: false,
+  });
+  const runRecordExternalCheck = useAtomCommand(learnEnvironment.recordExternalCheck, {
     reportFailure: false,
   });
 
@@ -205,6 +282,41 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnRpc
       return toLearnCallResult(
         await runInitStarterCourse({ environmentId, input }),
         m(msg("Failed to initialize starter course.")),
+      );
+    },
+    setDepth: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        await runSetDepth({ environmentId, input }),
+        m(msg("Failed to change course depth.")),
+      );
+    },
+    recordReview: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        await runRecordReview({ environmentId, input }),
+        m(msg("Failed to record review.")),
+      );
+    },
+    recordMistake: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        await runRecordMistake({ environmentId, input }),
+        m(msg("Failed to log mistake.")),
+      );
+    },
+    resolveMistake: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        await runResolveMistake({ environmentId, input }),
+        m(msg("Failed to update mistake.")),
+      );
+    },
+    recordExternalCheck: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        await runRecordExternalCheck({ environmentId, input }),
+        m(msg("Failed to record check result.")),
       );
     },
   };

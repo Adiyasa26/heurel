@@ -41,7 +41,7 @@ import {
   writeLearnTutorThreadId,
 } from "./learnTutor.logic";
 
-const RECENT_THREAD_LIMIT = 8;
+const RECENT_THREAD_LIMIT = 30;
 // Untitled, so the server names the thread after its first message like any new chat.
 const UNTITLED_THREAD_TITLE = "New thread";
 
@@ -252,6 +252,14 @@ export function useLearnTutor(input: {
     busy,
     error,
     clearError: () => setError(null),
+    isLiveThread: (threadId: ThreadId) =>
+      enabled &&
+      pickLiveLearnTutorThreadId({
+        storedThreadId: threadId,
+        threads,
+        environmentId,
+        projectId,
+      }) !== null,
     selectTutorThread,
     startNewTutorThread,
     sendToTutor,

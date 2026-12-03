@@ -13,6 +13,7 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopAppSettings from "./DesktopAppSettings.ts";
 
 const DesktopSettingsPatch = Schema.Struct({
+  learnOverlay: Schema.optionalKey(Schema.Unknown),
   linuxPasswordStore: Schema.optionalKey(
     Schema.Literals(["auto", "gnome-libsecret", "kwallet", "kwallet5", "kwallet6"]),
   ),
@@ -223,6 +224,7 @@ describe("DesktopSettings", () => {
         );
 
         assert.deepEqual(yield* settings.load, {
+          learnOverlay: DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS.learnOverlay,
           linuxPasswordStore: "auto",
           localEnvironmentEnabled: true,
           mainWindowBounds: { x: 120, y: 80, width: 1280, height: 900 },
@@ -376,6 +378,7 @@ describe("DesktopSettings", () => {
         });
 
         assert.deepEqual(yield* settings.load, {
+          learnOverlay: DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS.learnOverlay,
           linuxPasswordStore: "auto",
           localEnvironmentEnabled: true,
           mainWindowBounds: null,
@@ -405,6 +408,7 @@ describe("DesktopSettings", () => {
         });
 
         assert.deepEqual(yield* settings.load, {
+          learnOverlay: DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS.learnOverlay,
           linuxPasswordStore: "auto",
           localEnvironmentEnabled: true,
           mainWindowBounds: null,
@@ -494,6 +498,54 @@ describe("DesktopSettings", () => {
         const loaded = yield* settings.load;
         assert.equal(loaded.wslBackendEnabled, true);
         assert.equal(loaded.wslDistro, "Ubuntu-22.04");
+      }),
+    ),
+  );
+
+  it.effect("persists Learn overlay preferences sparsely and clamps what it reads back", () =>
+    withSettings(
+      Effect.gen(function* () {
+        const environment = yield* DesktopEnvironment.DesktopEnvironment;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const settings = yield* DesktopAppSettings.DesktopAppSettings;
+        const defaults = DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS.learnOverlay;
+
+        const unchanged = yield* settings.setLearnOverlayPreferences(defaults);
+        assert.isFalse(unchanged.changed);
+
+        const preferences = {
+          ...defaults,
+          notchTheme: "glass" as const,
+          notchXFraction: 0.25,
+          notchExpandedWidth: 700,
+          notchMotionPreset: "subtle" as const,
+          autoMinimizeOnHandsOn: false,
+        };
+        const change = yield* settings.setLearnOverlayPreferences(preferences);
+        assert.isTrue(change.changed);
+        assert.deepEqual(change.settings.learnOverlay, preferences);
+
+        const persisted = yield* decodeDesktopSettingsPatch(
+          yield* fileSystem.readFileString(environment.desktopSettingsPath),
+        );
+        assert.deepEqual(persisted, { learnOverlay: preferences });
+
+        yield* writeSettingsPatch({
+          learnOverlay: {
+            notchTheme: "neon",
+            notchHoverDelayMs: 5000,
+            notchExpandedWidth: 333,
+            notchGlassOpacity: 0.5,
+            autoMinimizeOnHandsOn: false,
+          },
+        });
+        assert.deepEqual((yield* settings.load).learnOverlay, {
+          ...defaults,
+          notchHoverDelayMs: 2000,
+          notchExpandedWidth: 560,
+          notchGlassOpacity: 0.5,
+          autoMinimizeOnHandsOn: false,
+        });
       }),
     ),
   );

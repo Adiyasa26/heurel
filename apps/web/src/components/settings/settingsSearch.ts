@@ -368,6 +368,16 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("transparent transparency solid menus dialogs composer")],
   },
   {
+    id: "learn-overlay",
+    title: msg("Learn overlay"),
+    to: "/settings/appearance",
+    searchTerms: [
+      msg(
+        "notch tutor orb hands-on hover delay collapse width motion animation tint center minimize",
+      ),
+    ],
+  },
+  {
     id: "diff-color-scheme",
     title: msg("Diff colors"),
     to: "/settings/diffs",

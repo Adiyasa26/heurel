@@ -31,6 +31,8 @@ import {
 } from "./ComposerModelEffort";
 import type { useComposerProviderModel } from "./useComposerProviderModel";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
+import { ComposerModelPickerSheetTrigger } from "./ComposerModelPickerSheet";
+import { useComposerModelPickerPresentation } from "./composerModelPickerPresentation";
 
 /**
  * The composer footer controls: the model picker (which also holds effort, speed and
@@ -146,6 +148,7 @@ export function ComposerControlsBar(props: {
     measuredHiddenBlockCount,
   });
   const controlSize = composerControlsCollapsed ? "xs" : "sm";
+  const presentation = useComposerModelPickerPresentation();
   const gt = useGT();
   const m = useMessages();
   const applyThreadModelPick = useApplyThreadModelPick();
@@ -165,6 +168,47 @@ export function ComposerControlsBar(props: {
     onPromptEdit,
   });
   const effort = describeComposerEffort(traitsInput, props.effortDisplay, controlSize, m);
+  const pickerActiveInstanceId = providerCatalogPending
+    ? (activeThreadModelSelection?.instanceId ?? selectedInstanceId)
+    : selectedInstanceId;
+  const pickerModel = providerCatalogPending
+    ? (activeThreadModelSelection?.model ?? selectedModelForPickerWithCustomFallback)
+    : selectedModelForPickerWithCustomFallback;
+  // The sheet holds the permissions in its options, so the row keeps only its trigger.
+  if (presentation.mode === "sheet" && !showProviderUnavailable) {
+    return (
+      <ComposerModelPickerSheetTrigger
+        environmentId={environmentId}
+        activeInstanceId={pickerActiveInstanceId}
+        model={pickerModel}
+        lockedProvider={lockedProvider}
+        lockedContinuationGroupKey={lockedContinuationGroupKey}
+        instanceEntries={providerInstanceEntries}
+        modelOptionsByInstance={modelOptionsByInstance}
+        getModelDisabledReason={getModelDisabledReason}
+        onSelectModel={(instanceId, model) => {
+          onMultipleModelSelectionsChange(null);
+          onProviderModelSelect(instanceId, model, { focusComposer: false });
+        }}
+        traits={traitsInput}
+        runtimeMode={compatibleRuntimeMode}
+        runtimeModeOptions={compatibleRuntimeModeOptions}
+        onRuntimeModeChange={handleRuntimeModeChange}
+        portalContainer={presentation.portalContainer}
+        open={modelPickerOpen}
+        onOpenChange={onModelPickerOpenChange}
+        disabled={providerCatalogPending || isSendBusy}
+        size={controlSize}
+        className={cn(
+          "group/model-trigger",
+          MODEL_TRIGGER_STATES,
+          composerControlsCollapsed ? "min-w-13 shrink text-xs!" : "min-w-13",
+        )}
+        triggerSuffix={effort.suffix}
+        triggerDetail={effort.detail}
+      />
+    );
+  }
   const restingBlockDefs = showModeBlock
     ? [
         {
@@ -198,16 +242,8 @@ export function ComposerControlsBar(props: {
       onMultipleModelSelectionsChange={onMultipleModelSelectionsChange}
       selectedModelSelection={selectedModelSelection}
       onProviderModelSelect={onProviderModelSelect}
-      activeInstanceId={
-        providerCatalogPending
-          ? (activeThreadModelSelection?.instanceId ?? selectedInstanceId)
-          : selectedInstanceId
-      }
-      model={
-        providerCatalogPending
-          ? (activeThreadModelSelection?.model ?? selectedModelForPickerWithCustomFallback)
-          : selectedModelForPickerWithCustomFallback
-      }
+      activeInstanceId={pickerActiveInstanceId}
+      model={pickerModel}
       lockedProvider={lockedProvider}
       lockedContinuationGroupKey={lockedContinuationGroupKey}
       instanceEntries={providerInstanceEntries}

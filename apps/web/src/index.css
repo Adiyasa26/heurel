@@ -1781,6 +1781,229 @@ body {
   overflow: hidden;
 }
 
+/* T3 Learn's notch and tutor orb windows are transparent so the target app shows around them;
+   the boot script paints the html background inline, hence !important. */
+html[data-learn-overlay="transparent"],
+html[data-learn-overlay="transparent"] body {
+  background: transparent !important;
+}
+
+/* T3 Learn notch and tutor motion. Every transition settles on its end value, so an idle overlay
+   never repaints. `lively` springs with about 2.5% overshoot: the widest notch (700px) plus its
+   20px side shadows stays inside the 760px window the desktop host gives it. */
+.learn-overlay-motion {
+  --learn-spring: linear(
+    0,
+    0.07,
+    0.225,
+    0.406,
+    0.577,
+    0.721,
+    0.833,
+    0.914,
+    0.968,
+    1,
+    1.018,
+    1.024,
+    1.025,
+    1.022,
+    1.018,
+    1.013,
+    1.009,
+    1.006,
+    1.003,
+    1.002,
+    1,
+    1,
+    0.999,
+    0.999,
+    1
+  );
+  --learn-crisp: cubic-bezier(0.32, 0.72, 0, 1);
+  --learn-morph-duration: 440ms;
+  --learn-morph-ease: var(--learn-spring);
+  --learn-shrink-duration: 220ms;
+  --learn-height-lag: 25ms;
+  --learn-content-duration: 320ms;
+  --learn-content-delay: 35ms;
+  --learn-content-ease: var(--learn-spring);
+  --learn-fade-out-duration: 140ms;
+  --learn-tab-duration: 260ms;
+  --learn-press-duration: 150ms;
+  --learn-enter-scale: 0.94;
+  --learn-enter-shift: -6px;
+  --learn-tab-shift: 20px;
+  --glass-opacity: calc(var(--learn-notch-glass-opacity, 0.78) * 100%);
+}
+
+.learn-overlay-motion[data-motion="subtle"] {
+  --learn-morph-duration: 280ms;
+  --learn-morph-ease: cubic-bezier(0.25, 1, 0.5, 1);
+  --learn-shrink-duration: 200ms;
+  --learn-content-duration: 220ms;
+  --learn-content-ease: cubic-bezier(0.25, 1, 0.5, 1);
+  --learn-tab-duration: 200ms;
+}
+
+.learn-overlay-motion[data-motion="off"] {
+  --learn-morph-duration: 0ms;
+  --learn-shrink-duration: 0ms;
+  --learn-height-lag: 0ms;
+  --learn-content-duration: 0ms;
+  --learn-content-delay: 0ms;
+  --learn-fade-out-duration: 0ms;
+  --learn-tab-duration: 0ms;
+  --learn-press-duration: 0ms;
+}
+
+/* The pill theme drops off the top edge instead of jumping down. */
+.learn-notch-root {
+  transition: translate var(--learn-morph-duration) var(--learn-morph-ease);
+}
+
+.learn-notch-root[data-theme="pill"] {
+  translate: 0 8px;
+}
+
+/* One outline morphs between the resting pill and the expanded notch: width leads height on the
+   way out, and both close together, crisply. */
+.learn-notch-shell {
+  width: 320px;
+  height: 38px;
+  transform-origin: top center;
+  transition:
+    width var(--learn-shrink-duration) var(--learn-crisp),
+    height var(--learn-shrink-duration) var(--learn-crisp),
+    border-radius var(--learn-shrink-duration) var(--learn-crisp),
+    scale var(--learn-press-duration) var(--learn-crisp);
+}
+
+.learn-notch-shell[data-expanded="true"] {
+  width: min(var(--learn-notch-expanded-width, 640px), calc(100vw - 40px));
+  height: 344px;
+  transition:
+    width var(--learn-morph-duration) var(--learn-morph-ease),
+    height var(--learn-morph-duration) var(--learn-morph-ease) var(--learn-height-lag),
+    border-radius var(--learn-morph-duration) var(--learn-morph-ease),
+    scale var(--learn-press-duration) var(--learn-crisp);
+}
+
+.learn-notch-shell[data-expanded="false"]:hover {
+  scale: 1.03;
+}
+
+/* Content is laid out at its final size inside the clipping outline, so it never squashes while
+   the outline moves. It fades and drops in after the outline starts and fades out quickly. */
+.learn-notch-layer {
+  transform-origin: top center;
+  transition:
+    opacity var(--learn-fade-out-duration) ease-out,
+    transform var(--learn-fade-out-duration) ease-out;
+}
+
+.learn-notch-layer[data-layer="open"] {
+  transition:
+    opacity var(--learn-content-duration) var(--learn-content-ease) var(--learn-content-delay),
+    transform var(--learn-content-duration) var(--learn-content-ease) var(--learn-content-delay);
+}
+
+.learn-notch-layer[data-layer="closing"] {
+  opacity: 0;
+  transform: translateY(var(--learn-enter-shift)) scale(var(--learn-enter-scale));
+}
+
+/* Laid out at the chosen width from the first frame of the morph. */
+.learn-notch-expanded-panel {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: min(var(--learn-notch-expanded-width, 640px), calc(100vw - 40px));
+  height: 344px;
+  margin-left: calc(min(var(--learn-notch-expanded-width, 640px), calc(100vw - 40px)) / -2);
+}
+
+@starting-style {
+  .learn-notch-layer[data-layer="open"] {
+    opacity: 0;
+    transform: translateY(var(--learn-enter-shift)) scale(var(--learn-enter-scale));
+  }
+}
+
+.learn-notch-tabpanel {
+  transition:
+    opacity var(--learn-tab-duration) var(--learn-content-ease),
+    transform var(--learn-tab-duration) var(--learn-content-ease);
+}
+
+@starting-style {
+  .learn-notch-tabpanel[data-direction="forward"] {
+    opacity: 0;
+    transform: translateX(var(--learn-tab-shift));
+  }
+
+  .learn-notch-tabpanel[data-direction="backward"] {
+    opacity: 0;
+    transform: translateX(calc(var(--learn-tab-shift) * -1));
+  }
+}
+
+.learn-tutor-orb {
+  transition:
+    scale var(--learn-press-duration) var(--learn-crisp),
+    opacity var(--learn-content-duration) var(--learn-content-ease);
+}
+
+.learn-tutor-orb:hover {
+  scale: 1.06;
+}
+
+.learn-tutor-orb:active {
+  scale: 0.94;
+}
+
+.learn-tutor-popup {
+  transform-origin: bottom right;
+  transition:
+    opacity var(--learn-content-duration) var(--learn-content-ease),
+    transform var(--learn-morph-duration) var(--learn-morph-ease);
+}
+
+@starting-style {
+  .learn-tutor-orb {
+    opacity: 0;
+    scale: 0.9;
+  }
+
+  .learn-tutor-popup {
+    opacity: 0;
+    transform: translateY(8px) scale(var(--learn-enter-scale));
+  }
+}
+
+/* A 1ms floor instead of 0ms keeps transitionend firing, which unmounts closing notch content. */
+@media (prefers-reduced-motion: reduce) {
+  .learn-overlay-motion,
+  .learn-overlay-motion[data-motion] {
+    --learn-morph-duration: 1ms;
+    --learn-shrink-duration: 1ms;
+    --learn-height-lag: 0ms;
+    --learn-content-duration: 1ms;
+    --learn-content-delay: 0ms;
+    --learn-fade-out-duration: 1ms;
+    --learn-tab-duration: 1ms;
+    --learn-press-duration: 1ms;
+    --learn-enter-scale: 1;
+    --learn-enter-shift: 0px;
+    --learn-tab-shift: 0px;
+  }
+
+  .learn-notch-shell[data-expanded="false"]:hover,
+  .learn-tutor-orb:hover,
+  .learn-tutor-orb:active {
+    scale: none;
+  }
+}
+
 #root {
   height: 100%;
   width: 100%;

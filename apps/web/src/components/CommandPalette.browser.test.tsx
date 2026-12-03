@@ -8,6 +8,7 @@ import { openCommandPalette } from "../commandPaletteBus";
 import { dispatchCommandPalette, useCommandPaletteStore } from "../commandPaletteStore";
 import { LAST_USED_PROJECT_STORAGE_KEY } from "../hooks/useHandleNewThread";
 import { removeLocalStorageItem } from "../hooks/useLocalStorage";
+import { desktopLearnOverlay, useDesktopLearnOverlayState } from "../lib/desktopLearnOverlay";
 import { makeThreadFixture } from "../test-fixtures";
 import type { Project, Thread } from "../types";
 import { CommandPalette } from "./CommandPalette";
@@ -181,6 +182,42 @@ describe("CommandPalette open intents", () => {
     const input = page.getByPlaceholder("Search commands, projects, and threads...");
     await expect.element(input).toHaveFocus();
     await expect.element(input).toHaveValue("acme");
+  });
+
+  it("offers Stop Hands-On Session from any route while a session runs", async () => {
+    setup();
+    await desktopLearnOverlay.startHandsOn({ workspaceRoot: "/work/blender" });
+    function ActiveFlag() {
+      return (
+        <output aria-label="Hands-On active">{String(useDesktopLearnOverlayState().active)}</output>
+      );
+    }
+    await using _screen = await render(
+      <CommandPalette>
+        <ActiveFlag />
+      </CommandPalette>,
+    );
+
+    openCommandPalette({ query: "stop hands" });
+    await userEvent.click(page.getByText("Stop Hands-On Session"));
+    await expect.element(page.getByLabelText("Hands-On active")).toHaveTextContent("false");
+
+    openCommandPalette({ query: "stop hands" });
+    await expect
+      .element(page.getByPlaceholder("Search commands, projects, and threads..."))
+      .toHaveValue("stop hands");
+    await expect.element(page.getByText("Stop Hands-On Session")).not.toBeInTheDocument();
+  });
+
+  it("does not offer a switch to T3 Chat from T3 Learn", async () => {
+    setup();
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>, {
+      router: "/learn",
+    });
+
+    openCommandPalette();
+    await expect.element(page.getByText("Open usage")).toBeInTheDocument();
+    await expect.element(page.getByText("Switch to T3 Chat")).not.toBeInTheDocument();
   });
 
   it("opens a searched project's latest listed thread, not a newer subagent, delegated task, or parked thread", async () => {

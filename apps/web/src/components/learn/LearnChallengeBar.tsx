@@ -91,9 +91,9 @@ export function LearnChallengeBar({
       case "concept":
         return gt("Reveal rung 2: Concept");
       case "fragment":
-        return gt("Reveal rung 3: Fragment (marks node Assisted)");
+        return gt("Reveal rung 3: Fragment (a pass counts as Assisted)");
       case "reveal":
-        return gt("Reveal rung 4: Reveal");
+        return gt("Reveal rung 4: Reveal (logs a mistake)");
       case null:
         return gt("All 4 hints revealed");
     }

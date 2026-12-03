@@ -1,10 +1,16 @@
 import {
+  LearnCheckCriterion,
   LearnCheckReasonCode,
   LearnCheckResult,
+  LearnCourseDepth,
+  LearnFsrsState,
   LearnHintLevel,
+  LearnMistakeEntry,
   LearnPatchRecord,
+  LearnSessionHandoff,
   LearnSlug,
   LearnTwinRep,
+  TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Context from "effect/Context";
@@ -33,12 +39,18 @@ export const LearnNodeProgress = Schema.Struct({
   twinRep: Schema.optional(LearnTwinRep),
   lastCheck: Schema.optional(LearnCheckResult),
   checkHistory: Schema.Array(LearnCheckHistoryEntry),
+  fsrs: Schema.optional(LearnFsrsState),
+  lastCheckCriteria: Schema.optional(Schema.Array(LearnCheckCriterion)),
+  completedStepIds: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
 });
 export type LearnNodeProgress = typeof LearnNodeProgress.Type;
 
 const LearnProgressFile = Schema.Struct({
   version: Schema.Literal(1),
   activeNodeSlug: Schema.optional(LearnSlug),
+  depth: Schema.optional(LearnCourseDepth),
+  mistakes: Schema.optional(Schema.Array(LearnMistakeEntry)),
+  lastSessionHandoff: Schema.optional(LearnSessionHandoff),
   nodes: Schema.Record(Schema.String, LearnNodeProgress),
 });
 export type LearnProgress = typeof LearnProgressFile.Type;

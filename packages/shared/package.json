@@ -695,6 +695,10 @@
       "types": "./src/assistantInsights.ts",
       "import": "./src/assistantInsights.ts"
     },
+    "./learnFsrs": {
+      "types": "./src/learnFsrs.ts",
+      "import": "./src/learnFsrs.ts"
+    },
     "./learnTree": {
       "types": "./src/learnTree.ts",
       "import": "./src/learnTree.ts"

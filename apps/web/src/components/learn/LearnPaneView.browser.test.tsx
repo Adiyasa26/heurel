@@ -63,6 +63,7 @@ vi.mock(import("./useLearnTutor"), () => ({
     busy: false,
     error: null,
     clearError: () => {},
+    isLiveThread: () => true,
     selectTutorThread: tutor.selectTutorThread,
     startNewTutorThread: tutor.startNewTutorThread,
     sendToTutor: tutor.sendToTutor,

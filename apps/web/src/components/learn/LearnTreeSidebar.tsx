@@ -54,7 +54,7 @@ function NodeStatusIcon({ status }: { readonly status: LearnNodeStatus }) {
 }
 
 /** The Living Tree rows: shared by the in-pane tree and the T3 Learn app sidebar. */
-export function LearnTreeNodeList({
+function LearnTreeNodeList({
   tree,
   activeSlug,
   hoistSlug,

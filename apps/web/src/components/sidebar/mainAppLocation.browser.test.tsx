@@ -9,6 +9,7 @@ import {
   assistantCitationNavigation,
 } from "../../lib/assistantCitationNavigation";
 import {
+  getAppModalReturnPathname,
   isSidebarUtilityPage,
   startMainAppLocationTracking,
   useCloseAppModal,
@@ -163,5 +164,46 @@ describe("main app return location", () => {
       sameWorkspace: { env: "environment-one", workspace: "/repo", node: "intro" },
       otherWorkspace: { env: "environment-one", workspace: "/other" },
     });
+  });
+
+  it("remembers which page Settings and Usage opened over", async () => {
+    await using screen = await render(<ReturnControls />, { router: "/learn" });
+    const router = screen.router!;
+    await settled(router, Promise.resolve());
+    using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
+    const returnPathnameAt = async (href: string) => {
+      await settled(router, router.navigate({ href }));
+      return getAppModalReturnPathname();
+    };
+
+    expect({
+      learn: await returnPathnameAt("/learn"),
+      settingsFromLearn: await returnPathnameAt("/settings/general"),
+      usageFromSettings: await returnPathnameAt("/usage"),
+      t3code: await returnPathnameAt("/t3code"),
+      settingsFromT3Code: await returnPathnameAt("/settings/general"),
+      thread: await returnPathnameAt(THREAD_PATH),
+      usageFromThread: await returnPathnameAt("/usage"),
+    }).toEqual({
+      learn: "/learn",
+      settingsFromLearn: "/learn",
+      usageFromSettings: "/learn",
+      t3code: "/t3code",
+      settingsFromT3Code: "/t3code",
+      thread: THREAD_PATH,
+      usageFromThread: THREAD_PATH,
+    });
+  });
+
+  it("does not treat the landing redirect as a T3 Code page to return to", async () => {
+    await using screen = await render(<ReturnControls />, { router: "/t3code" });
+    const router = screen.router!;
+    await settled(router, Promise.resolve());
+    using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
+
+    await settled(router, router.navigate({ href: "/" }));
+    await settled(router, router.navigate({ href: "/learn" }));
+    await userEvent.click(screen.getByRole("button", { name: "Back to app" }));
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/t3code"));
   });
 });

@@ -33,6 +33,7 @@ let mainAppHref: string | null = null;
 let lastLearnHref: string | null = null;
 let lastLearnSearch: LearnWorkspaceSearch | null = null;
 let appModalReturnHref: string | null = null;
+let appModalReturnPathname: string | null = null;
 let appModalReturnHistoryIndex: number | null = null;
 let appModalReturnThreadTarget: ThreadRouteTarget | null = null;
 let initialHistoryIndex = 0;
@@ -60,16 +61,18 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
     if (isAppModalPage(pathname) || SHELL_LESS_PATHS.has(pathname)) return;
     const href = withoutAssistantCitationHash(router.state.location.href);
     appModalReturnHref = href;
+    appModalReturnPathname = pathname;
     // Only an entry that is exactly the return location can be stepped back to.
     appModalReturnHistoryIndex =
       href === router.state.location.href ? router.state.location.state.__TSR_index : null;
     appModalReturnThreadTarget = resolveThreadRouteTarget(
       router.state.matches.at(-1)?.params ?? {},
     );
+    // "/" only redirects to T3 Learn, so it is never a T3 Code page to return to.
     if (pathname === LEARN_PATH) {
       lastLearnHref = href;
       lastLearnSearch = readLearnWorkspaceSearch(router.state.location.search);
-    } else if (!isSidebarUtilityPage(pathname)) {
+    } else if (pathname !== "/" && !isSidebarUtilityPage(pathname)) {
       mainAppHref = href;
     }
   };
@@ -80,6 +83,25 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
 /** The thread Settings or Usage opened over, for views mounted while the modal is open. */
 export function getAppModalReturnThreadTarget() {
   return appModalReturnThreadTarget;
+}
+
+/** The page Settings or Usage opened over, or null before any page was recorded. */
+export function getAppModalReturnPathname() {
+  return appModalReturnPathname;
+}
+
+/**
+ * T3 Learn owns the landing page and the modals opened over it. Takes the pathname so a
+ * memoized caller re-reads the return page on every navigation.
+ */
+export function isLearnSidebarPage(pathname: string) {
+  if (pathname === "/" || pathname === LEARN_PATH) return true;
+  if (!isAppModalPage(pathname)) return false;
+  return (
+    appModalReturnPathname === null ||
+    appModalReturnPathname === "/" ||
+    appModalReturnPathname === LEARN_PATH
+  );
 }
 
 /** Returns to T3 Chat at the last thread or page the user had open there. */

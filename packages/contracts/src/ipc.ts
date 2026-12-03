@@ -1109,6 +1109,374 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
+export const DesktopLearnPresentationMode = Schema.Literals(["notch", "huddle-rail"]);
+export type DesktopLearnPresentationMode = typeof DesktopLearnPresentationMode.Type;
+
+export const DesktopLearnNotchTheme = Schema.Literals(["black", "glass", "pill"]);
+export type DesktopLearnNotchTheme = typeof DesktopLearnNotchTheme.Type;
+
+export const DesktopLearnNotchTab = Schema.Literals(["step", "check", "hints", "focus"]);
+export type DesktopLearnNotchTab = typeof DesktopLearnNotchTab.Type;
+
+export const DesktopLearnRailTab = Schema.Literals(["step", "check", "hints", "tutor", "focus"]);
+export type DesktopLearnRailTab = typeof DesktopLearnRailTab.Type;
+
+export const DesktopLearnTutorMode = Schema.Literals(["closed", "orb", "popup"]);
+export type DesktopLearnTutorMode = typeof DesktopLearnTutorMode.Type;
+
+export const DesktopLearnNotchMotionPreset = Schema.Literals(["off", "subtle", "lively"]);
+export type DesktopLearnNotchMotionPreset = typeof DesktopLearnNotchMotionPreset.Type;
+
+export const DesktopLearnPoint = Schema.Struct({
+  x: Schema.Number,
+  y: Schema.Number,
+});
+export type DesktopLearnPoint = typeof DesktopLearnPoint.Type;
+
+/** The overlay settings a user adjusts once and keeps across sessions and restarts. */
+export const DesktopLearnOverlayPreferences = Schema.Struct({
+  notchTheme: DesktopLearnNotchTheme,
+  notchXFraction: Schema.NullOr(Schema.Number),
+  tutorOrbPosition: Schema.NullOr(DesktopLearnPoint),
+  notchHoverDelayMs: Schema.Number,
+  notchCollapseDelayMs: Schema.Number,
+  notchExpandedWidth: Schema.Number,
+  notchMotionPreset: DesktopLearnNotchMotionPreset,
+  notchGlassOpacity: Schema.Number,
+  autoMinimizeOnHandsOn: Schema.Boolean,
+});
+export type DesktopLearnOverlayPreferences = typeof DesktopLearnOverlayPreferences.Type;
+
+export const DESKTOP_LEARN_OVERLAY_PREFERENCE_LIMITS = {
+  notchHoverDelayMs: { min: 0, max: 2000 },
+  notchCollapseDelayMs: { min: 0, max: 3000 },
+  notchExpandedWidth: { min: 560, max: 700, step: 20 },
+  notchGlassOpacity: { min: 0.45, max: 0.96 },
+} as const;
+
+export const DEFAULT_DESKTOP_LEARN_OVERLAY_PREFERENCES: DesktopLearnOverlayPreferences = {
+  notchTheme: "black",
+  notchXFraction: null,
+  tutorOrbPosition: null,
+  notchHoverDelayMs: 220,
+  notchCollapseDelayMs: 400,
+  notchExpandedWidth: 640,
+  notchMotionPreset: "lively",
+  notchGlassOpacity: 0.78,
+  autoMinimizeOnHandsOn: true,
+};
+
+const isDesktopLearnNotchTheme = Schema.is(DesktopLearnNotchTheme);
+const isDesktopLearnNotchMotionPreset = Schema.is(DesktopLearnNotchMotionPreset);
+
+function readField(input: unknown, key: string): unknown {
+  return typeof input === "object" && input !== null && key in input
+    ? (input as Record<string, unknown>)[key]
+    : undefined;
+}
+
+function clampFinite(value: unknown, range: { readonly min: number; readonly max: number }) {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.min(Math.max(value, range.min), range.max)
+    : null;
+}
+
+/** Clamps stored or user-sent overlay preferences, replacing anything unreadable with its default. */
+export function sanitizeDesktopLearnOverlayPreferences(
+  input: unknown,
+): DesktopLearnOverlayPreferences {
+  const defaults = DEFAULT_DESKTOP_LEARN_OVERLAY_PREFERENCES;
+  const limits = DESKTOP_LEARN_OVERLAY_PREFERENCE_LIMITS;
+  const theme = readField(input, "notchTheme");
+  const motion = readField(input, "notchMotionPreset");
+  const orb = readField(input, "tutorOrbPosition");
+  const orbX = clampFinite(readField(orb, "x"), { min: -Infinity, max: Infinity });
+  const orbY = clampFinite(readField(orb, "y"), { min: -Infinity, max: Infinity });
+  const hoverDelay = clampFinite(readField(input, "notchHoverDelayMs"), limits.notchHoverDelayMs);
+  const collapseDelay = clampFinite(
+    readField(input, "notchCollapseDelayMs"),
+    limits.notchCollapseDelayMs,
+  );
+  const width = clampFinite(readField(input, "notchExpandedWidth"), limits.notchExpandedWidth);
+  const glass = clampFinite(readField(input, "notchGlassOpacity"), limits.notchGlassOpacity);
+  const autoMinimize = readField(input, "autoMinimizeOnHandsOn");
+  const { min: widthMin, step: widthStep } = limits.notchExpandedWidth;
+  return {
+    notchTheme: isDesktopLearnNotchTheme(theme) ? theme : defaults.notchTheme,
+    notchXFraction: clampFinite(readField(input, "notchXFraction"), { min: 0, max: 1 }),
+    tutorOrbPosition: orbX === null || orbY === null ? null : { x: orbX, y: orbY },
+    notchHoverDelayMs: hoverDelay === null ? defaults.notchHoverDelayMs : Math.round(hoverDelay),
+    notchCollapseDelayMs:
+      collapseDelay === null ? defaults.notchCollapseDelayMs : Math.round(collapseDelay),
+    notchExpandedWidth:
+      width === null
+        ? defaults.notchExpandedWidth
+        : widthMin + Math.round((width - widthMin) / widthStep) * widthStep,
+    notchMotionPreset: isDesktopLearnNotchMotionPreset(motion)
+      ? motion
+      : defaults.notchMotionPreset,
+    notchGlassOpacity: glass === null ? defaults.notchGlassOpacity : Math.round(glass * 100) / 100,
+    autoMinimizeOnHandsOn:
+      typeof autoMinimize === "boolean" ? autoMinimize : defaults.autoMinimizeOnHandsOn,
+  };
+}
+
+export function desktopLearnOverlayPreferencesOf(
+  state: DesktopLearnOverlayPreferences,
+): DesktopLearnOverlayPreferences {
+  return {
+    notchTheme: state.notchTheme,
+    notchXFraction: state.notchXFraction,
+    tutorOrbPosition: state.tutorOrbPosition,
+    notchHoverDelayMs: state.notchHoverDelayMs,
+    notchCollapseDelayMs: state.notchCollapseDelayMs,
+    notchExpandedWidth: state.notchExpandedWidth,
+    notchMotionPreset: state.notchMotionPreset,
+    notchGlassOpacity: state.notchGlassOpacity,
+    autoMinimizeOnHandsOn: state.autoMinimizeOnHandsOn,
+  };
+}
+
+export function desktopLearnOverlayPreferencesEqual(
+  left: DesktopLearnOverlayPreferences,
+  right: DesktopLearnOverlayPreferences,
+): boolean {
+  return (
+    left.notchTheme === right.notchTheme &&
+    left.notchXFraction === right.notchXFraction &&
+    (left.tutorOrbPosition === right.tutorOrbPosition ||
+      (left.tutorOrbPosition !== null &&
+        right.tutorOrbPosition !== null &&
+        left.tutorOrbPosition.x === right.tutorOrbPosition.x &&
+        left.tutorOrbPosition.y === right.tutorOrbPosition.y)) &&
+    left.notchHoverDelayMs === right.notchHoverDelayMs &&
+    left.notchCollapseDelayMs === right.notchCollapseDelayMs &&
+    left.notchExpandedWidth === right.notchExpandedWidth &&
+    left.notchMotionPreset === right.notchMotionPreset &&
+    left.notchGlassOpacity === right.notchGlassOpacity &&
+    left.autoMinimizeOnHandsOn === right.autoMinimizeOnHandsOn
+  );
+}
+
+export const DesktopLearnRect = Schema.Struct({
+  x: Schema.Number,
+  y: Schema.Number,
+  width: Schema.Number,
+  height: Schema.Number,
+});
+export type DesktopLearnRect = typeof DesktopLearnRect.Type;
+
+export const DesktopLearnTargetWindow = Schema.Struct({
+  id: Schema.String,
+  appName: Schema.String,
+  title: Schema.String,
+  processId: Schema.optional(Schema.Number),
+  bounds: Schema.optional(DesktopLearnRect),
+  platform: Schema.Literals(["windows", "macos", "linux"]),
+  iconDataUrl: Schema.optional(Schema.String),
+});
+export type DesktopLearnTargetWindow = typeof DesktopLearnTargetWindow.Type;
+
+export const DesktopLearnTargetLock = Schema.Struct({
+  appName: Schema.String,
+  windowTitleContains: Schema.optional(Schema.String),
+  windowId: Schema.optional(Schema.String),
+  processId: Schema.optional(Schema.Number),
+  connected: Schema.Boolean,
+  lastSeenTitle: Schema.optional(Schema.String),
+  iconDataUrl: Schema.optional(Schema.String),
+});
+export type DesktopLearnTargetLock = typeof DesktopLearnTargetLock.Type;
+
+// Windows reports VS Code's process as `Code`, while courses and macOS name it "Visual Studio Code".
+const LEARN_TARGET_APP_ALIASES: Readonly<Record<string, string>> = {
+  code: "vscode",
+  "vs code": "vscode",
+  "visual studio code": "vscode",
+};
+
+/** Lowercases a target app name and folds its known aliases into one canonical name. */
+export function normalizeLearnTargetAppName(value: string): string {
+  const normalized = value.toLowerCase().replace(/.exe$/, "").trim();
+  return LEARN_TARGET_APP_ALIASES[normalized] ?? normalized;
+}
+
+/** Whether a lock's app name names the same app as a window's, such as "VS Code" and `Code`. */
+export function learnTargetAppNamesMatch(expected: string, actual: string): boolean {
+  const left = normalizeLearnTargetAppName(expected);
+  const right = normalizeLearnTargetAppName(actual);
+  if (left.length === 0 || right.length === 0) return false;
+  if (left === right) return true;
+  if (left === "vscode" || right === "vscode") return false;
+  return right.includes(left) || left.includes(right);
+}
+
+export const DesktopLearnFocusTimerState = Schema.Struct({
+  running: Schema.Boolean,
+  mode: Schema.Literals(["focus", "short", "long"]),
+  durationSec: Schema.Number,
+  remainingSec: Schema.Number,
+  startedAtMs: Schema.NullOr(Schema.Number),
+  sessionsCompleted: Schema.Number,
+  quietFocus: Schema.Boolean,
+});
+export type DesktopLearnFocusTimerState = typeof DesktopLearnFocusTimerState.Type;
+
+export const DesktopLearnOverlayState = Schema.Struct({
+  active: Schema.Boolean,
+  presentationMode: DesktopLearnPresentationMode,
+  environmentId: Schema.NullOr(Schema.String),
+  projectId: Schema.NullOr(Schema.String),
+  workspaceRoot: Schema.NullOr(Schema.String),
+  courseId: Schema.NullOr(Schema.String),
+  activeNodeSlug: Schema.NullOr(Schema.String),
+  notchExpanded: Schema.Boolean,
+  notchPinned: Schema.Boolean,
+  notchTab: DesktopLearnNotchTab,
+  railTab: DesktopLearnRailTab,
+  notchTheme: DesktopLearnNotchTheme,
+  notchXFraction: Schema.NullOr(Schema.Number),
+  notchHoverDelayMs: Schema.Number,
+  notchCollapseDelayMs: Schema.Number,
+  notchExpandedWidth: Schema.Number,
+  notchMotionPreset: DesktopLearnNotchMotionPreset,
+  notchGlassOpacity: Schema.Number,
+  autoMinimizeOnHandsOn: Schema.Boolean,
+  tutorMode: DesktopLearnTutorMode,
+  tutorOrbPosition: Schema.NullOr(DesktopLearnPoint),
+  tutorThreadId: Schema.NullOr(Schema.String),
+  targetLock: Schema.NullOr(DesktopLearnTargetLock),
+  focusTimer: DesktopLearnFocusTimerState,
+  railDocked: Schema.Boolean,
+});
+export type DesktopLearnOverlayState = typeof DesktopLearnOverlayState.Type;
+
+export const DesktopLearnTargetLockInput = Schema.Struct({
+  windowId: Schema.optional(Schema.String),
+  appName: Schema.String,
+  windowTitleContains: Schema.optional(Schema.String),
+  processId: Schema.optional(Schema.Number),
+  iconDataUrl: Schema.optional(Schema.String),
+});
+export type DesktopLearnTargetLockInput = typeof DesktopLearnTargetLockInput.Type;
+
+export const DesktopLearnStartHandsOnInput = Schema.Struct({
+  environmentId: Schema.optional(Schema.NullOr(Schema.String)),
+  projectId: Schema.optional(Schema.NullOr(Schema.String)),
+  workspaceRoot: Schema.String,
+  courseId: Schema.optional(Schema.NullOr(Schema.String)),
+  activeNodeSlug: Schema.optional(Schema.NullOr(Schema.String)),
+  tutorThreadId: Schema.optional(Schema.NullOr(Schema.String)),
+  targetLock: Schema.optional(Schema.NullOr(DesktopLearnTargetLockInput)),
+  presentationMode: Schema.optional(DesktopLearnPresentationMode),
+});
+export type DesktopLearnStartHandsOnInput = typeof DesktopLearnStartHandsOnInput.Type;
+
+export const DesktopLearnNotchUpdateInput = Schema.Struct({
+  expanded: Schema.optional(Schema.Boolean),
+  pinned: Schema.optional(Schema.Boolean),
+  tab: Schema.optional(DesktopLearnNotchTab),
+  railTab: Schema.optional(DesktopLearnRailTab),
+  theme: Schema.optional(DesktopLearnNotchTheme),
+  activeNodeSlug: Schema.optional(Schema.NullOr(Schema.String)),
+  tutorThreadId: Schema.optional(Schema.NullOr(Schema.String)),
+  hoverDelayMs: Schema.optional(Schema.Number),
+  collapseDelayMs: Schema.optional(Schema.Number),
+  expandedWidth: Schema.optional(Schema.Number),
+  motionPreset: Schema.optional(DesktopLearnNotchMotionPreset),
+  glassOpacity: Schema.optional(Schema.Number),
+  autoMinimizeOnHandsOn: Schema.optional(Schema.Boolean),
+  xFraction: Schema.optional(Schema.NullOr(Schema.Number)),
+});
+export type DesktopLearnNotchUpdateInput = typeof DesktopLearnNotchUpdateInput.Type;
+
+export const DesktopLearnNotchPositionInput = Schema.Struct({
+  xFraction: Schema.NullOr(Schema.Number),
+});
+export type DesktopLearnNotchPositionInput = typeof DesktopLearnNotchPositionInput.Type;
+
+export const DesktopLearnNotchInteractiveInput = Schema.Struct({
+  interactive: Schema.Boolean,
+  focusInput: Schema.optional(Schema.Boolean),
+});
+export type DesktopLearnNotchInteractiveInput = typeof DesktopLearnNotchInteractiveInput.Type;
+
+export const DesktopLearnNotchShapeInput = Schema.Struct({
+  rects: Schema.Array(DesktopLearnRect),
+});
+export type DesktopLearnNotchShapeInput = typeof DesktopLearnNotchShapeInput.Type;
+
+export const DesktopLearnTutorModeInput = Schema.Struct({
+  mode: DesktopLearnTutorMode,
+  tutorThreadId: Schema.optional(Schema.NullOr(Schema.String)),
+});
+export type DesktopLearnTutorModeInput = typeof DesktopLearnTutorModeInput.Type;
+
+export const DesktopLearnTutorPositionInput = Schema.Struct({
+  x: Schema.Number,
+  y: Schema.Number,
+});
+export type DesktopLearnTutorPositionInput = typeof DesktopLearnTutorPositionInput.Type;
+
+export const DesktopLearnFocusTimerActionInput = Schema.Struct({
+  action: Schema.Literals(["start", "pause", "reset", "skip", "set-mode", "set-quiet"]),
+  mode: Schema.optional(Schema.Literals(["focus", "short", "long"])),
+  quietFocus: Schema.optional(Schema.Boolean),
+});
+export type DesktopLearnFocusTimerActionInput = typeof DesktopLearnFocusTimerActionInput.Type;
+
+export const DesktopLearnCaptureTargetResult = Schema.Struct({
+  captured: Schema.Boolean,
+  appName: Schema.optional(Schema.String),
+  windowTitle: Schema.optional(Schema.String),
+  dataUrl: Schema.optional(Schema.String),
+  accessibilitySummary: Schema.optional(Schema.String),
+  error: Schema.optional(Schema.String),
+});
+export type DesktopLearnCaptureTargetResult = typeof DesktopLearnCaptureTargetResult.Type;
+
+export const DesktopLearnShortcutAction = Schema.Literals([
+  "toggle-hands-on",
+  "check",
+  "hint",
+  "toggle-tutor",
+]);
+export type DesktopLearnShortcutAction = typeof DesktopLearnShortcutAction.Type;
+
+/**
+ * Hands-On chords, in keybinding syntax: the desktop host registers them
+ * globally and every surface formats its labels from them.
+ */
+export const DESKTOP_LEARN_SHORTCUTS = {
+  "toggle-hands-on": "mod+shift+l",
+  check: "mod+shift+c",
+  hint: "mod+shift+h",
+  "toggle-tutor": "mod+shift+t",
+} as const satisfies Record<DesktopLearnShortcutAction, string>;
+
+export interface DesktopLearnOverlayBridge {
+  getState: () => Promise<DesktopLearnOverlayState>;
+  startHandsOn: (input: DesktopLearnStartHandsOnInput) => Promise<DesktopLearnOverlayState>;
+  endHandsOn: () => Promise<DesktopLearnOverlayState>;
+  returnToApp: () => Promise<void>;
+  updateNotch: (input: DesktopLearnNotchUpdateInput) => Promise<DesktopLearnOverlayState>;
+  setNotchPosition: (input: DesktopLearnNotchPositionInput) => Promise<DesktopLearnOverlayState>;
+  setNotchInteractive: (input: DesktopLearnNotchInteractiveInput) => Promise<void>;
+  setNotchShape: (input: DesktopLearnNotchShapeInput) => Promise<void>;
+  setTutorMode: (input: DesktopLearnTutorModeInput) => Promise<DesktopLearnOverlayState>;
+  setTutorPosition: (input: DesktopLearnTutorPositionInput) => Promise<DesktopLearnOverlayState>;
+  updateFocusTimer: (input: DesktopLearnFocusTimerActionInput) => Promise<DesktopLearnOverlayState>;
+  listTargetWindows: () => Promise<readonly DesktopLearnTargetWindow[]>;
+  setTargetLock: (input: DesktopLearnTargetLockInput | null) => Promise<DesktopLearnOverlayState>;
+  captureTargetContext: () => Promise<DesktopLearnCaptureTargetResult>;
+  dockHuddleRail: (
+    target?: DesktopLearnTargetLockInput | null,
+  ) => Promise<DesktopLearnOverlayState>;
+  restoreHuddleRail: () => Promise<DesktopLearnOverlayState>;
+  onStateChange: (listener: (state: DesktopLearnOverlayState) => void) => () => void;
+  onShortcutAction: (listener: (action: DesktopLearnShortcutAction) => void) => () => void;
+}
+
 export interface DesktopBridge {
   getAppBranding: () => DesktopAppBranding | null;
   getDatabaseMigrationProgress?: () => Promise<DatabaseMigrationProgress | null>;
@@ -1247,6 +1615,7 @@ export interface DesktopBridge {
     onRequest: (listener: (request: DesktopAppActivationRequest) => void) => () => void;
   };
   preview: DesktopPreviewBridge;
+  readonly learnOverlay?: DesktopLearnOverlayBridge;
   /** On-device dictation through macOS 26 SpeechAnalyzer; absent in older desktop builds. */
   appleSpeech?: {
     supportedLocales: () => Promise<readonly string[]>;

@@ -1,3 +1,4 @@
+import type { AnyRouter } from "@tanstack/react-router";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -12,10 +13,41 @@ vi.mock(import("../state/server"), async (original) => {
   ]);
   return { ...actual, primaryServerKeybindingsAtom: Atom.make(keybindings) };
 });
-// The thread list needs live environments; the shortcut lives in the shell around it.
-vi.mock(import("./Sidebar"), () => ({ default: (() => null) as never }));
+// The real sidebars need live environments; these tests cover the shell around them.
+vi.mock(import("./Sidebar"), () => ({
+  default: (() => <div data-testid="thread-sidebar" />) as never,
+}));
+vi.mock(import("./learn/LearnAppSidebar"), () => ({
+  LearnAppSidebar: () => <div data-testid="learn-sidebar" />,
+}));
 
 import { AppSidebarLayout } from "./AppSidebarLayout";
+import { startMainAppLocationTracking } from "./sidebar/mainAppLocation";
+
+// The tracker records on onResolved, which the router emits only once React commits the page.
+async function settled(router: AnyRouter, navigation: Promise<void>) {
+  await navigation;
+  await vi.waitFor(() =>
+    expect(router.state.resolvedLocation?.href).toBe(router.state.location.href),
+  );
+}
+
+async function renderedSidebar(path: string, modalPath?: string) {
+  await page.viewport(1280, 800);
+  await using screen = await render(<AppSidebarLayout>{null}</AppSidebarLayout>, {
+    router: path,
+  });
+  const router = screen.router!;
+  await settled(router, Promise.resolve());
+  using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
+  if (modalPath !== undefined) await settled(router, router.navigate({ href: modalPath }));
+  const sidebar = screen.container.querySelector('[data-app-sidebar=""]');
+  return {
+    label: sidebar?.getAttribute("aria-label") ?? null,
+    learn: screen.container.querySelector('[data-testid="learn-sidebar"]') !== null,
+    threads: screen.container.querySelector('[data-testid="thread-sidebar"]') !== null,
+  };
+}
 
 describe("sidebar toggle shortcut", () => {
   it("leaves the key to a focused terminal when its rule excludes terminalFocus", async () => {
@@ -38,5 +70,32 @@ describe("sidebar toggle shortcut", () => {
     await userEvent.click(screen.getByRole("button", { name: "Outside" }));
     await userEvent.keyboard("{Control>}b{/Control}");
     await vi.waitFor(() => expect(wrapper.getAttribute("data-sidebar-state")).toBe("collapsed"));
+  });
+});
+
+describe("app sidebar mode", () => {
+  it("shows T3 Learn on the landing page and T3 Code only on its own pages", async () => {
+    const learn = { label: "T3 Learn", learn: true, threads: false };
+    const threads = { label: "Threads", learn: false, threads: true };
+
+    expect({
+      index: await renderedSidebar("/"),
+      learn: await renderedSidebar("/learn"),
+      t3code: await renderedSidebar("/t3code"),
+      thread: await renderedSidebar("/environment-one/thread-one"),
+      settingsFromLearn: await renderedSidebar("/learn", "/settings/general"),
+      usageFromIndex: await renderedSidebar("/", "/usage"),
+      settingsFromT3Code: await renderedSidebar("/t3code", "/settings/general"),
+      settingsFromThread: await renderedSidebar("/environment-one/thread-one", "/settings/general"),
+    }).toEqual({
+      index: learn,
+      learn,
+      t3code: threads,
+      thread: threads,
+      settingsFromLearn: learn,
+      usageFromIndex: learn,
+      settingsFromT3Code: threads,
+      settingsFromThread: threads,
+    });
   });
 });

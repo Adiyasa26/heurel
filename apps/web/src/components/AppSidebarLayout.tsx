@@ -44,7 +44,7 @@ import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { LearnAppSidebar } from "./learn/LearnAppSidebar";
 import ThreadSidebar from "./Sidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
-import { isAppModalPage } from "./sidebar/mainAppLocation";
+import { isAppModalPage, isLearnSidebarPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
 import {
@@ -426,7 +426,7 @@ export function AppSidebarLayout({
 }) {
   const gt = useGT();
   const pathname = useLocation({ select: (location) => location.pathname });
-  const isLearnMode = pathname === "/learn";
+  const isLearnMode = isLearnSidebarPage(pathname);
   const sidebarLabel = isLearnMode ? gt("T3 Learn") : gt("Threads");
   const sidebarArea = workspaceAreaProps("sidebar", 0, sidebarLabel);
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({

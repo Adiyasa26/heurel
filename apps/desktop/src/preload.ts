@@ -1,5 +1,7 @@
 import type {
   DesktopBridge,
+  DesktopLearnOverlayState,
+  DesktopLearnShortcutAction,
   DesktopPreviewAnnotationVoiceEvent,
   DesktopPreviewFindResultEvent,
   DesktopPreviewOpenLinkEvent,
@@ -13,6 +15,16 @@ import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 
 import * as IpcChannels from "./ipc/channels.ts";
 import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
+
+const LEARN_SHORTCUT_ACTIONS = new Set<string>([
+  "toggle-hands-on",
+  "check",
+  "hint",
+  "toggle-tutor",
+]);
+function isLearnShortcutAction(value: unknown): value is DesktopLearnShortcutAction {
+  return typeof value === "string" && LEARN_SHORTCUT_ACTIONS.has(value);
+}
 
 const SNAP_SHOT_EVENT_TYPES = new Set([
   "requested",
@@ -570,6 +582,61 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.on(IpcChannels.PREVIEW_FIND_RESULT_CHANNEL, wrappedListener);
       return () =>
         ipcRenderer.removeListener(IpcChannels.PREVIEW_FIND_RESULT_CHANNEL, wrappedListener);
+    },
+  },
+  learnOverlay: {
+    getState: () => ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_GET_STATE_CHANNEL),
+    startHandsOn: (input) =>
+      ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_START_HANDS_ON_CHANNEL, input),
+    endHandsOn: () => ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_END_HANDS_ON_CHANNEL),
+    returnToApp: () => ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_RETURN_TO_APP_CHANNEL),
+    updateNotch: (input) =>
+      ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_UPDATE_NOTCH_CHANNEL, input),
+    setNotchPosition: (input) =>
+      ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_SET_NOTCH_POSITION_CHANNEL, input),
+    setNotchInteractive: (input) =>
+      ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_SET_NOTCH_INTERACTIVE_CHANNEL, input),
+    setNotchShape: (input) =>
+      ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_SET_NOTCH_SHAPE_CHANNEL, input),
+    setTutorMode: (input) =>
+      ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_SET_TUTOR_MODE_CHANNEL, input),
+    setTutorPosition: (input) =>
+      ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_SET_TUTOR_POSITION_CHANNEL, input),
+    updateFocusTimer: (input) =>
+      ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_UPDATE_FOCUS_TIMER_CHANNEL, input),
+    listTargetWindows: () =>
+      ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_LIST_TARGET_WINDOWS_CHANNEL),
+    setTargetLock: (input) =>
+      ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_SET_TARGET_LOCK_CHANNEL, input),
+    captureTargetContext: () =>
+      ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_CAPTURE_TARGET_CONTEXT_CHANNEL),
+    dockHuddleRail: (target) =>
+      ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_DOCK_HUDDLE_RAIL_CHANNEL, target),
+    restoreHuddleRail: () =>
+      ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_RESTORE_HUDDLE_RAIL_CHANNEL),
+    onStateChange: (listener) => {
+      const wrappedListener = (_event: Electron.IpcRendererEvent, state: unknown) => {
+        if (typeof state !== "object" || state === null) return;
+        listener(state as DesktopLearnOverlayState);
+      };
+      ipcRenderer.on(IpcChannels.LEARN_OVERLAY_STATE_CHANGED_CHANNEL, wrappedListener);
+      return () =>
+        ipcRenderer.removeListener(
+          IpcChannels.LEARN_OVERLAY_STATE_CHANGED_CHANNEL,
+          wrappedListener,
+        );
+    },
+    onShortcutAction: (listener) => {
+      const wrappedListener = (_event: Electron.IpcRendererEvent, action: unknown) => {
+        if (!isLearnShortcutAction(action)) return;
+        listener(action);
+      };
+      ipcRenderer.on(IpcChannels.LEARN_OVERLAY_SHORTCUT_ACTION_CHANNEL, wrappedListener);
+      return () =>
+        ipcRenderer.removeListener(
+          IpcChannels.LEARN_OVERLAY_SHORTCUT_ACTION_CHANNEL,
+          wrappedListener,
+        );
     },
   },
 } satisfies DesktopBridge);

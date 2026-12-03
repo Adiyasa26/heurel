@@ -1666,6 +1666,7 @@ function FilePreviewPanelContent({
               enableShortcut={openInShortcutEnabled}
               openInCwd={absolutePath}
               openInCwdIsFile={file.isFile}
+              projectRoot={cwd}
               compact
               fileManagerAction={fileManagerAction}
             />

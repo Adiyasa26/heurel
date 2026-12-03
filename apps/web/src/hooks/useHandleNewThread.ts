@@ -48,7 +48,7 @@ import { peekT3ProjectFile, readT3ProjectFile } from "../lib/t3ProjectFileDefaul
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentSummaries } from "../state/presentation";
 import { environmentServerConfigsAtom } from "../state/server";
-import { resolveThreadRouteTarget } from "../threadRoutes";
+import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../threadRoutes";
 import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
 import { getClientSettings, useClientSettings } from "./useSettings";
 import { getLocalStorageItem, useLocalStorage } from "./useLocalStorage";
@@ -113,6 +113,10 @@ export function createNewThreadHandler(router: AnyRouter) {
       replace?: boolean;
       /** Composer text for the draft, set before it shows. A draft with user text keeps it. */
       prompt?: string;
+      /** Opens the draft in a host that is not the router, such as T3 Learn, instead of navigating. */
+      onOpenDraft?: (opened: { readonly draftId: DraftId; readonly threadId: ThreadId }) => void;
+      /** What the host shows in place of the route, for carrying its model and mode over. */
+      currentTarget?: ThreadRouteTarget | null;
     },
   ): Promise<{ draftId: DraftId; threadId: ThreadId } | null> => {
     const projects = readProjects();
@@ -138,7 +142,8 @@ export function createNewThreadHandler(router: AnyRouter) {
       if (composerDraftHasUserContent(getComposerDraft(draftId))) return;
       setPrompt(draftId, options.prompt);
     };
-    const currentRouteTarget = getCurrentRouteTarget();
+    const currentRouteTarget =
+      options?.currentTarget !== undefined ? options.currentTarget : getCurrentRouteTarget();
     const carrySourceShell =
       currentRouteTarget?.kind === "server" ? readThreadShell(currentRouteTarget.threadRef) : null;
     const carrySourceDraft =
@@ -351,6 +356,10 @@ export function createNewThreadHandler(router: AnyRouter) {
         };
         seedPrompt(emptyStoredDraftThread.draftId);
         applyProjectFile?.(emptyStoredDraftThread.draftId);
+        if (options?.onOpenDraft) {
+          options.onOpenDraft(opened);
+          return opened;
+        }
         const routeTargetAfterWrites = getCurrentRouteTarget();
         if (
           routeTargetAfterWrites?.kind === "draft" &&
@@ -390,10 +399,12 @@ export function createNewThreadHandler(router: AnyRouter) {
         ...pickExplicitWorkspaceOptions(options),
       });
       seedPrompt(currentRouteTarget.draftId);
-      return Promise.resolve({
+      const opened = {
         draftId: currentRouteTarget.draftId,
         threadId: latestActiveDraftThread.threadId,
-      });
+      };
+      options?.onOpenDraft?.(opened);
+      return Promise.resolve(opened);
     }
 
     const draftId = newDraftId();
@@ -422,6 +433,10 @@ export function createNewThreadHandler(router: AnyRouter) {
       }
       seedPrompt(draftId);
       defaultEnvMode?.applyProjectFile(draftId);
+      if (options?.onOpenDraft) {
+        options.onOpenDraft({ draftId, threadId });
+        return { draftId, threadId };
+      }
       await router.navigate({
         to: "/draft/$draftId",
         params: { draftId },

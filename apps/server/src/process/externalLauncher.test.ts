@@ -502,6 +502,90 @@ it.effect("launches an installed editor with platform-safe arguments", () =>
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.effect("opens a file inside its project root as that project's workspace", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const binDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-editors-" });
+    const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-project-" });
+    for (const name of ["code", "zed", "idea"]) {
+      yield* fileSystem.writeFileString(path.join(binDir, `${name}.CMD`), "@echo off\r\n");
+    }
+    const exercise = path.join(root, "exercises", "unwrap.ts");
+    const outside = path.join(path.dirname(root), "elsewhere.ts");
+
+    const spawned: Array<string> = [];
+    yield* Effect.gen(function* () {
+      const launcher = yield* ExternalLauncher.ExternalLauncher;
+      const open = (input: Omit<Parameters<typeof launcher.launchEditor>[0], "projectRoot">) =>
+        launcher.launchEditor({ ...input, projectRoot: root });
+      yield* open({ editor: "vscode", cwd: exercise, position: { line: 12, column: 4 } });
+      yield* open({ editor: "vscode", cwd: exercise, position: {} });
+      yield* open({ editor: "vscode", cwd: root });
+      yield* open({ editor: "vscode", cwd: outside, position: {} });
+      yield* open({ editor: "zed", cwd: exercise, position: { line: 3 } });
+      yield* open({ editor: "idea", cwd: exercise, position: {} });
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          platform: "win32",
+          env: { PATH: binDir, PATHEXT: ".COM;.EXE;.BAT;.CMD" },
+          resolveExecutable: (command) => `C:\\bin\\${command}.CMD`,
+          onSpawn: (command) => spawned.push(command.command),
+        }),
+      ),
+    );
+
+    const quote = (arg: string) => `^"${arg.replaceAll(" ", "^ ")}^"`;
+    const line = (command: string, ...args: ReadonlyArray<string>) =>
+      [`C:\\bin\\${command}.CMD`, ...args].map(quote).join(" ");
+    assert.deepEqual(spawned, [
+      line("code", root, "--goto", `${exercise}:12:4`),
+      line("code", root, exercise),
+      line("code", "--new-window", root),
+      line("code", outside),
+      line("zed", root, `${exercise}:3`),
+      line("idea", root, exercise),
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live.skipIf(!windowsHost)(
+  "opens a native file in its default app unless asked to reveal it",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-native-" });
+      const workbook = path.join(root, "budget.xlsx");
+      yield* fileSystem.writeFileString(workbook, "");
+
+      const sources: Array<string> = [];
+      yield* Effect.gen(function* () {
+        const launcher = yield* ExternalLauncher.ExternalLauncher;
+        yield* launcher.launchEditor({ editor: "file-manager", cwd: workbook });
+        yield* launcher
+          .launchEditor({ editor: "file-manager", cwd: workbook, reveal: true })
+          .pipe(Effect.ignore);
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            platform: "win32",
+            env: { PATH: "C:\\Windows", PATHEXT: ".EXE" },
+            onSpawn: (command) =>
+              sources.push(
+                Buffer.from(String(command.args.at(-1) ?? ""), "base64").toString("utf16le"),
+              ),
+          }),
+        ),
+      );
+
+      assert.equal(sources[0], `Invoke-Item -LiteralPath '${workbook}'`);
+      assert.notInclude(sources[0] ?? "", "/select");
+      assert.include(sources.at(-1) ?? "", "/select");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 const wslpathSpawner = (out: string | undefined) =>
   Layer.succeed(
     ChildProcessSpawner.ChildProcessSpawner,

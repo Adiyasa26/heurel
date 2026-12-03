@@ -30,8 +30,79 @@ export const LearnNodeStatus = Schema.Literals([
 ]);
 export type LearnNodeStatus = typeof LearnNodeStatus.Type;
 
+export const LearnNodeRole = Schema.Literals(["core", "side", "capstone"]);
+export type LearnNodeRole = typeof LearnNodeRole.Type;
+
 export const LearnHintLevel = Schema.Literals([0, 1, 2, 3, 4]);
 export type LearnHintLevel = typeof LearnHintLevel.Type;
+
+export const LearnCourseDepth = Schema.Literals(["guided", "standard", "fast-track"]);
+export type LearnCourseDepth = typeof LearnCourseDepth.Type;
+
+export const LearnVerifierKind = Schema.Literals(["shell", "visual-uia", "file", "hybrid"]);
+export type LearnVerifierKind = typeof LearnVerifierKind.Type;
+
+export const LearnMistakeCategory = Schema.Literals([
+  "system",
+  "concept",
+  "application",
+  "mechanical",
+]);
+export type LearnMistakeCategory = typeof LearnMistakeCategory.Type;
+
+export const LearnMistakeStatus = Schema.Literals(["active", "retrying", "resolved"]);
+export type LearnMistakeStatus = typeof LearnMistakeStatus.Type;
+
+export const LearnFsrsRating = Schema.Literals([1, 2, 3, 4]);
+export type LearnFsrsRating = typeof LearnFsrsRating.Type;
+
+export const LearnFsrsState = Schema.Struct({
+  stability: Schema.Number,
+  difficulty: Schema.Number,
+  retrievability: Schema.Number,
+  dueAt: IsoDateTime,
+  lastReviewedAt: Schema.optional(IsoDateTime),
+  reps: NonNegativeInt,
+  lapses: NonNegativeInt,
+  isDue: Schema.Boolean,
+});
+export type LearnFsrsState = typeof LearnFsrsState.Type;
+
+export const LearnMistakeEntry = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  nodeSlug: LearnSlug,
+  category: LearnMistakeCategory,
+  summary: Schema.String.check(Schema.isMaxLength(500)),
+  detail: Schema.optional(Schema.String.check(Schema.isMaxLength(4_000))),
+  status: LearnMistakeStatus,
+  cleanReps: NonNegativeInt,
+  requiredCleanReps: NonNegativeInt,
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+});
+export type LearnMistakeEntry = typeof LearnMistakeEntry.Type;
+
+export const LearnStepItem = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  detail: Schema.optional(Schema.String.check(Schema.isMaxLength(2_000))),
+  done: Schema.Boolean,
+});
+export type LearnStepItem = typeof LearnStepItem.Type;
+
+export const LearnCheckCriterion = Schema.Struct({
+  label: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  passed: Schema.Boolean,
+  detail: Schema.optional(Schema.String.check(Schema.isMaxLength(1_000))),
+});
+export type LearnCheckCriterion = typeof LearnCheckCriterion.Type;
+
+export const LearnSessionHandoff = Schema.Struct({
+  nodeSlug: LearnSlug,
+  summary: Schema.String.check(Schema.isMaxLength(500)),
+  updatedAt: IsoDateTime,
+});
+export type LearnSessionHandoff = typeof LearnSessionHandoff.Type;
 
 /** W3C-style quote selector plus a position hint, so an anchor survives edits around it. */
 export const LearnSelectionAnchor = Schema.Struct({
@@ -136,7 +207,8 @@ export type LearnCheckResult = typeof LearnCheckResult.Type;
 
 /**
  * A fresh variant of the node's exercise, issued once help reaches the fragment rung. With its
- * own check it passes only on that check; without one, on the next passing node check.
+ * own check it passes only when that check and the node check pass together; without one, on the
+ * next passing node check.
  */
 export const LearnTwinRep = Schema.Struct({
   id: TrimmedNonEmptyString,
@@ -146,6 +218,8 @@ export const LearnTwinRep = Schema.Struct({
   checkSpec: Schema.optional(LearnCheckSpec),
   status: Schema.Literals(["pending", "passed"]),
   createdAt: IsoDateTime,
+  /** The latest run of the twin rep's own check, passing or not. */
+  lastCheck: Schema.optional(LearnCheckResult),
 });
 export type LearnTwinRep = typeof LearnTwinRep.Type;
 
@@ -163,11 +237,20 @@ export const LearnTreeNodeSummary = Schema.Struct({
   parentSlug: Schema.optional(LearnSlug),
   childrenSlugs: Schema.Array(LearnSlug),
   status: LearnNodeStatus,
+  role: Schema.optional(LearnNodeRole),
   hasCheck: Schema.Boolean,
   isOverlaySplit: Schema.Boolean,
   pendingProposalCount: NonNegativeInt,
   orphanedPatchCount: NonNegativeInt,
   hasPendingTwinRep: Schema.Boolean,
+  prerequisites: Schema.optional(Schema.Array(LearnSlug)),
+  tier: Schema.optional(NonNegativeInt),
+  fsrs: Schema.optional(LearnFsrsState),
+  mistakeCount: Schema.optional(NonNegativeInt),
+  verifierKind: Schema.optional(LearnVerifierKind),
+  targetApp: Schema.optional(Schema.String),
+  stepCount: Schema.optional(NonNegativeInt),
+  completedStepCount: Schema.optional(NonNegativeInt),
 });
 export type LearnTreeNodeSummary = typeof LearnTreeNodeSummary.Type;
 
@@ -185,6 +268,7 @@ export const LearnNodeDocument = Schema.Struct({
   parentSlug: Schema.optional(LearnSlug),
   childrenSlugs: Schema.Array(LearnSlug),
   status: LearnNodeStatus,
+  role: Schema.optional(LearnNodeRole),
   hasCheck: Schema.Boolean,
   zoomContent: LearnZoomContent,
   baseMaterial: Schema.String,
@@ -199,6 +283,13 @@ export const LearnNodeDocument = Schema.Struct({
   lastCheck: Schema.optional(LearnCheckResult),
   /** Workspace-relative path of the node's exercise file, only when it stays inside the workspace. */
   exercisePath: Schema.optional(Schema.String.check(Schema.isMaxLength(1_024))),
+  prerequisites: Schema.optional(Schema.Array(LearnSlug)),
+  steps: Schema.optional(Schema.Array(LearnStepItem)),
+  targetApp: Schema.optional(Schema.String),
+  verifierKind: Schema.optional(LearnVerifierKind),
+  fsrs: Schema.optional(LearnFsrsState),
+  mistakes: Schema.optional(Schema.Array(LearnMistakeEntry)),
+  lastCheckCriteria: Schema.optional(Schema.Array(LearnCheckCriterion)),
 });
 export type LearnNodeDocument = typeof LearnNodeDocument.Type;
 
@@ -210,6 +301,14 @@ export const LearnTreeSnapshot = Schema.Struct({
   activeNodeSlug: Schema.optional(LearnSlug),
   nodes: Schema.Array(LearnTreeNodeSummary),
   updatedAt: IsoDateTime,
+  goal: Schema.optional(Schema.String),
+  recommendedGoal: Schema.optional(LearnSlug),
+  targetApp: Schema.optional(Schema.String),
+  depth: Schema.optional(LearnCourseDepth),
+  verifierKind: Schema.optional(LearnVerifierKind),
+  mistakes: Schema.optional(Schema.Array(LearnMistakeEntry)),
+  dueReviewSlugs: Schema.optional(Schema.Array(LearnSlug)),
+  lastSessionHandoff: Schema.optional(LearnSessionHandoff),
 });
 export type LearnTreeSnapshot = typeof LearnTreeSnapshot.Type;
 
@@ -258,6 +357,8 @@ export const LearnRunCheckInput = Schema.Struct({
   /** Picks the node; otherwise the node whose exercise is `filePath`, then the active node. */
   nodeSlug: Schema.optional(LearnSlug),
   filePath: Schema.optional(Schema.String.check(Schema.isMaxLength(4_096))),
+  /** `false` is a dry run: the result comes back and progress stays untouched. */
+  recordProgress: Schema.optional(Schema.Boolean),
 });
 export type LearnRunCheckInput = typeof LearnRunCheckInput.Type;
 
@@ -265,6 +366,48 @@ export const LearnInitStarterCourseInput = Schema.Struct({
   workspaceRoot: LearnWorkspaceFields.workspaceRoot,
 });
 export type LearnInitStarterCourseInput = typeof LearnInitStarterCourseInput.Type;
+
+export const LearnSetDepthInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  depth: LearnCourseDepth,
+});
+export type LearnSetDepthInput = typeof LearnSetDepthInput.Type;
+
+export const LearnRecordReviewInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  nodeSlug: LearnSlug,
+  rating: LearnFsrsRating,
+});
+export type LearnRecordReviewInput = typeof LearnRecordReviewInput.Type;
+
+export const LearnRecordMistakeInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  nodeSlug: LearnSlug,
+  category: LearnMistakeCategory,
+  summary: TrimmedNonEmptyString.check(Schema.isMaxLength(500)),
+  detail: Schema.optional(Schema.String.check(Schema.isMaxLength(4_000))),
+  requiredCleanReps: Schema.optional(NonNegativeInt),
+});
+export type LearnRecordMistakeInput = typeof LearnRecordMistakeInput.Type;
+
+export const LearnResolveMistakeInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  mistakeId: TrimmedNonEmptyString,
+  action: Schema.Literals(["resolve", "reopen"]),
+});
+export type LearnResolveMistakeInput = typeof LearnResolveMistakeInput.Type;
+
+export const LearnRecordExternalCheckInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  nodeSlug: LearnSlug,
+  passed: Schema.Boolean,
+  summary: Schema.String.check(Schema.isMaxLength(16_000)),
+  criteria: Schema.optional(Schema.Array(LearnCheckCriterion)),
+  misconceptionTag: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  mistakeCategory: Schema.optional(LearnMistakeCategory),
+  feedback: Schema.optional(Schema.String.check(Schema.isMaxLength(2_000))),
+});
+export type LearnRecordExternalCheckInput = typeof LearnRecordExternalCheckInput.Type;
 
 export const LearnRpcErrorCode = Schema.Literals([
   "invalid_request",

@@ -59,4 +59,31 @@ export const layer = McpToolAccess.toLayer(LearnToolkit, {
       };
     }),
   ),
+  learn_record_external_check: McpToolAccess.writesWithCapability((input) =>
+    Effect.gen(function* () {
+      yield* refusePlanMode;
+      const learn = yield* LearnService.LearnService;
+      const node = yield* learn.recordExternalCheck(input).pipe(Effect.mapError(toMcpFailure));
+      if (node.lastCheck === undefined) return yield* unavailable();
+      return {
+        nodeSlug: node.slug,
+        status: node.status,
+        check: node.lastCheck,
+        ...(node.twinRep === undefined ? {} : { twinRep: node.twinRep }),
+        ...(node.fsrs === undefined ? {} : { fsrs: node.fsrs }),
+      };
+    }),
+  ),
+  learn_record_mistake: McpToolAccess.writesWithCapability((input) =>
+    Effect.gen(function* () {
+      yield* refusePlanMode;
+      const learn = yield* LearnService.LearnService;
+      const node = yield* learn.recordMistake(input).pipe(Effect.mapError(toMcpFailure));
+      return {
+        nodeSlug: node.slug,
+        status: node.status,
+        mistakes: node.mistakes ?? [],
+      };
+    }),
+  ),
 });

@@ -64,6 +64,33 @@ const proposal = {
   summary: "Explain",
 };
 
+const externalCheck = {
+  workspaceRoot,
+  nodeSlug: "type-narrowing",
+  passed: true,
+  summary: "All visual rubric checks passed.",
+  criteria: [{ label: "Bevel modifier active", passed: true }],
+};
+
+const mistakeInput = {
+  workspaceRoot,
+  nodeSlug: "type-narrowing",
+  category: "concept" as const,
+  summary: "Used typeof on an array",
+};
+
+const mistakeRecord = {
+  id: "mistake-1",
+  nodeSlug: "type-narrowing",
+  category: "concept" as const,
+  summary: "Used typeof on an array",
+  status: "active" as const,
+  cleanReps: 0,
+  requiredCleanReps: 2,
+  createdAt: tree.updatedAt,
+  updatedAt: tree.updatedAt,
+};
+
 type Caller =
   | { readonly client: "read-only" | "full-access" }
   | { readonly runtimeMode: RuntimeMode; readonly interactionMode: ProviderInteractionMode };
@@ -71,6 +98,7 @@ type Caller =
 const callAs = (caller: Caller) =>
   Effect.gen(function* () {
     const calls: string[] = [];
+    const checkInputs: unknown[] = [];
     const scope: McpInvocationContext.McpInvocationScope = {
       environmentId,
       requestNamespace: "provider:learn",
@@ -112,7 +140,11 @@ const callAs = (caller: Caller) =>
               updatedAt: tree.updatedAt,
             };
           }),
-        runCheck: () => Effect.sync(() => (calls.push("runCheck"), node)),
+        runCheck: (input) =>
+          Effect.sync(() => (calls.push("runCheck"), checkInputs.push(input), node)),
+        recordExternalCheck: () => Effect.sync(() => (calls.push("recordExternalCheck"), node)),
+        recordMistake: () =>
+          Effect.sync(() => (calls.push("recordMistake"), { ...node, mistakes: [mistakeRecord] })),
       }),
     );
     return yield* Effect.gen(function* () {
@@ -129,8 +161,15 @@ const callAs = (caller: Caller) =>
       return {
         read: yield* run("learn_read_node", { workspaceRoot, nodeSlug: "type-narrowing" }),
         propose: yield* run("learn_propose_patch", proposal),
-        check: yield* run("learn_run_check", { workspaceRoot, nodeSlug: "type-narrowing" }),
+        check: yield* run("learn_run_check", {
+          workspaceRoot,
+          nodeSlug: "type-narrowing",
+          recordProgress: false,
+        }),
+        externalCheck: yield* run("learn_record_external_check", externalCheck),
+        mistake: yield* run("learn_record_mistake", mistakeInput),
         calls,
+        checkInputs,
       };
     }).pipe(
       Effect.provide(
@@ -145,11 +184,15 @@ it.effect("lets every caller read, but writes and runs checks only within the ca
     expect(readOnly.read).toEqual({ tree, node });
     expect(readOnly.propose).toMatchObject({ code: "capability_denied" });
     expect(readOnly.check).toMatchObject({ code: "capability_denied" });
+    expect(readOnly.externalCheck).toMatchObject({ code: "capability_denied" });
+    expect(readOnly.mistake).toMatchObject({ code: "capability_denied" });
     expect(readOnly.calls).toEqual(["getTree", "readNode"]);
 
     const plan = yield* callAs({ runtimeMode: "full-access", interactionMode: "plan" });
     expect(plan.propose).toMatchObject({ code: "capability_denied" });
     expect(plan.check).toMatchObject({ code: "capability_denied" });
+    expect(plan.externalCheck).toMatchObject({ code: "capability_denied" });
+    expect(plan.mistake).toMatchObject({ code: "capability_denied" });
 
     const sandboxed = yield* callAs({
       runtimeMode: "auto-accept-edits",
@@ -157,7 +200,23 @@ it.effect("lets every caller read, but writes and runs checks only within the ca
     });
     expect(sandboxed.propose).toMatchObject({ id: "patch-1", status: "pending" });
     expect(sandboxed.check).toMatchObject({ code: "capability_denied" });
-    expect(sandboxed.calls).toEqual(["getTree", "readNode", "proposePatch"]);
+    expect(sandboxed.externalCheck).toEqual({
+      nodeSlug: "type-narrowing",
+      status: "owned",
+      check: node.lastCheck,
+    });
+    expect(sandboxed.mistake).toEqual({
+      nodeSlug: "type-narrowing",
+      status: "owned",
+      mistakes: [mistakeRecord],
+    });
+    expect(sandboxed.calls).toEqual([
+      "getTree",
+      "readNode",
+      "proposePatch",
+      "recordExternalCheck",
+      "recordMistake",
+    ]);
 
     const full = yield* callAs({ runtimeMode: "full-access", interactionMode: "default" });
     expect(full.check).toEqual({
@@ -165,9 +224,21 @@ it.effect("lets every caller read, but writes and runs checks only within the ca
       status: "owned",
       check: node.lastCheck,
     });
-    expect(full.calls).toEqual(["getTree", "readNode", "proposePatch", "runCheck"]);
+    expect(full.checkInputs).toEqual([
+      { workspaceRoot, nodeSlug: "type-narrowing", recordProgress: false },
+    ]);
+    expect(full.calls).toEqual([
+      "getTree",
+      "readNode",
+      "proposePatch",
+      "runCheck",
+      "recordExternalCheck",
+      "recordMistake",
+    ]);
 
     const client = yield* callAs({ client: "full-access" });
     expect(client.check).toMatchObject({ status: "owned" });
+    expect(client.externalCheck).toMatchObject({ status: "owned" });
+    expect(client.mistake).toMatchObject({ mistakes: [mistakeRecord] });
   }),
 );

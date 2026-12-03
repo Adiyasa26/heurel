@@ -99,7 +99,11 @@ async function setup() {
   async function renderPicker(
     availableEditors: readonly EditorId[] = editors,
     panel = false,
-    { openInCwd = "/work/project", fileManagerAction = "open" as FileManagerAction } = {},
+    {
+      openInCwd = "/work/project",
+      fileManagerAction = "open" as FileManagerAction,
+      projectRoot = undefined as string | undefined,
+    } = {},
   ) {
     await act(async () => {
       for (const listener of state.listeners) listener();
@@ -110,6 +114,7 @@ async function setup() {
           availableEditors={availableEditors}
           openInCwd={openInCwd}
           fileManagerAction={fileManagerAction}
+          projectRoot={projectRoot}
           displayMode={panel ? "panel" : "toolbar"}
           compact={!panel}
         />
@@ -208,6 +213,32 @@ describe("file manager", () => {
     await renderPicker(["file-manager"], false, { openInCwd, fileManagerAction: "reveal" });
     await click(primaryButton());
     expect(state.run.mock.calls).toEqual([
+      [
+        {
+          environmentId: selected,
+          input: { cwd: openInCwd, editor: "file-manager", reveal: true },
+        },
+      ],
+    ]);
+  });
+
+  it("opens a file with its project root in an editor, never in the file manager", async () => {
+    await using fixture = await setup();
+    const { renderPicker, primaryButton, click } = fixture;
+    state.allowed.add(selected);
+    const openInCwd = "/work/project/src/index.ts";
+    const projectRoot = "/work/project";
+    state.run.mockResolvedValue(AsyncResult.failure(Cause.fail(new Error("Not opened"))));
+    await renderPicker(["vscode"], false, { openInCwd, projectRoot });
+    await click(primaryButton());
+    await renderPicker(["file-manager"], false, {
+      openInCwd,
+      fileManagerAction: "reveal",
+      projectRoot,
+    });
+    await click(primaryButton());
+    expect(state.run.mock.calls).toEqual([
+      [{ environmentId: selected, input: { cwd: openInCwd, editor: "vscode", projectRoot } }],
       [
         {
           environmentId: selected,

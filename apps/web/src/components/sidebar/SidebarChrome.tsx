@@ -1,10 +1,4 @@
-import {
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  ChartNoAxesColumnIcon,
-  ChevronDownIcon,
-  SettingsIcon,
-} from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
@@ -30,14 +24,6 @@ import {
 } from "../SidebarStageBackdrop";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import {
-  Menu,
-  MenuPopup,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuRadioItemIndicator,
-  MenuTrigger,
-} from "../ui/menu";
 import {
   SidebarFooter,
   SidebarMenu,
@@ -92,7 +78,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
       </div>
       <div className="relative z-10 flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden py-0.5">
         <div className="flex shrink-0 items-center gap-1">
-          <SidebarModeSwitcher onBackdrop={backdropVariant !== null} />
+          <SidebarLearnMark onBackdrop={backdropVariant !== null} />
           {isElectron ? (
             <div className="hidden items-center md:flex">
               <HistoryNavigationButton direction="back" onBackdrop={backdropVariant !== null} />
@@ -132,7 +118,9 @@ export function SidebarBrandWidthProbe({
       ref={observeWidth}
     >
       <div className="ml-[var(--workspace-titlebar-content-left)] flex gap-1">
-        <SidebarModeMark mode="learn" onBackdrop={false} />
+        <span className="flex px-1.5">
+          <SidebarModeMark onBackdrop={false} />
+        </span>
         {isElectron ? <div className="w-[calc(2*var(--workspace-titlebar-control-size))]" /> : null}
       </div>
     </div>
@@ -183,97 +171,43 @@ function HistoryNavigationButton({
   );
 }
 
-type WorkspaceMode = "chat" | "learn";
-
-function isWorkspaceMode(value: unknown): value is WorkspaceMode {
-  return value === "chat" || value === "learn";
-}
-
-function SidebarModeSwitcher({ onBackdrop }: { onBackdrop: boolean }) {
+function SidebarLearnMark({ onBackdrop }: { onBackdrop: boolean }) {
   const gt = useGT();
   const router = useRouter();
-  const mode: WorkspaceMode = useLocation({
-    select: (location) => (location.pathname === "/learn" ? "learn" : "chat"),
-  });
   const navigateToLearn = useNavigateToLearn();
-  const navigateToMainApp = useNavigateToMainApp();
   const { isMobile, setOpenMobile } = useSidebar();
 
-  const switchMode = (next: unknown) => {
-    if (!isWorkspaceMode(next) || next === mode) return;
-    if (isMobile) setOpenMobile(false);
-    if (next === "learn") void navigateToLearn(readRouteLearnWorkspace(router));
-    else void navigateToMainApp();
-  };
-
   return (
-    <Menu>
-      <MenuTrigger
-        render={
-          <button
-            type="button"
-            aria-label={gt("Switch workspace mode")}
-            className={cn(
-              "relative z-10 flex h-7 w-fit min-w-0 shrink-0 cursor-pointer items-center overflow-hidden rounded-md outline-hidden ring-ring [-webkit-app-region:no-drag] focus-visible:ring-2 focus-visible:ring-inset md:ml-[var(--workspace-titlebar-content-left)]",
-              onBackdrop ? "text-white" : "text-foreground",
-            )}
-          />
-        }
-      >
-        <SidebarModeMark mode={mode} onBackdrop={onBackdrop} />
-      </MenuTrigger>
-      <MenuPopup align="start" side="bottom" sideOffset={6}>
-        <MenuRadioGroup value={mode} onValueChange={switchMode}>
-          <MenuRadioItem value="chat" closeOnClick>
-            <span className="flex items-center gap-3">
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="font-medium text-info">
-                  {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product mode wordmark */}
-                  {"Chat"}
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  <T>For coding & threads</T>
-                </span>
-              </span>
-              <MenuRadioItemIndicator />
-            </span>
-          </MenuRadioItem>
-          <MenuRadioItem value="learn" closeOnClick>
-            <span className="flex items-center gap-3">
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="font-medium text-primary">
-                  {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product mode wordmark */}
-                  {"Learn"}
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  <T>For interactive courses & mastery</T>
-                </span>
-              </span>
-              <MenuRadioItemIndicator />
-            </span>
-          </MenuRadioItem>
-        </MenuRadioGroup>
-      </MenuPopup>
-    </Menu>
+    <button
+      type="button"
+      aria-label={gt("Open T3 Learn")}
+      onClick={() => {
+        if (isMobile) setOpenMobile(false);
+        void navigateToLearn(readRouteLearnWorkspace(router));
+      }}
+      className={cn(
+        "relative z-10 flex h-7 w-fit min-w-0 shrink-0 cursor-pointer items-center overflow-hidden rounded-md px-1.5 outline-hidden ring-ring transition-colors [-webkit-app-region:no-drag] focus-visible:ring-2 focus-visible:ring-inset md:ml-[var(--workspace-titlebar-content-left)]",
+        onBackdrop ? "text-white hover:bg-white/10" : "text-foreground hover:bg-sidebar-row-hover",
+      )}
+    >
+      <SidebarModeMark onBackdrop={onBackdrop} />
+    </button>
   );
 }
 
-function SidebarModeMark({ mode, onBackdrop }: { mode: WorkspaceMode; onBackdrop: boolean }) {
+function SidebarModeMark({ onBackdrop }: { onBackdrop: boolean }) {
   return (
-    <span className="inline-flex min-w-0 items-center gap-1 text-sm font-medium tracking-tight">
-      <span className="inline-flex min-w-0 items-baseline gap-1">
-        <T3Wordmark aria-label="T3" className="h-[1cap] w-auto shrink-0" />
-        <span
-          className={cn(
-            "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1",
-            onBackdrop ? "text-white/80" : mode === "learn" ? "text-primary" : "text-info",
-          )}
-        >
-          {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product mode wordmark */}
-          {mode === "learn" ? "Learn" : "Chat"}
-        </span>
+    <span className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight">
+      <T3Wordmark aria-label="T3" className="h-[1cap] w-auto shrink-0" />
+      <span
+        className={cn(
+          "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1",
+          onBackdrop ? "text-white/80" : "text-primary",
+        )}
+      >
+        {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
+        {"Learn"}
       </span>
-      <ChevronDownIcon aria-hidden="true" className="size-3 shrink-0 opacity-70" />
     </span>
   );
 }

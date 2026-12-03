@@ -52,6 +52,7 @@ import {
 } from "@t3tools/client-runtime/state/models";
 import {
   parseScopedThreadKey,
+  scopedProjectKey,
   scopeProjectRef,
   scopeThreadRef,
   scopedThreadKey,
@@ -944,7 +945,28 @@ function readRouteThreadKey(router: AnyRouter): string | null {
   return ref === null ? null : scopedThreadKey(ref);
 }
 
-export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
+/** Hosts the thread list inside another surface, such as T3 Learn, instead of the app sidebar. */
+export interface SidebarEmbedding {
+  /** The one project the list shows, without touching the app sidebar's project scope. */
+  readonly projectRef: ScopedProjectRef;
+  /** Highlighted as the open thread in place of the route's. */
+  readonly activeThreadRef: ScopedThreadRef | null;
+  /** Rows open here instead of navigating. */
+  readonly onSelectThread: (threadRef: ScopedThreadRef) => void;
+  readonly onNewThread: () => void;
+  readonly newThreadDisabled: boolean;
+  /** Highlighted as the open draft; drafts list only when `onSelectDraft` opens them here. */
+  readonly activeDraftId?: DraftId | null;
+  readonly onSelectDraft?: (draftId: DraftId) => void;
+}
+
+export default function Sidebar({
+  routeReveal,
+  embedded = null,
+}: {
+  routeReveal: SidebarRouteReveal;
+  embedded?: SidebarEmbedding | null;
+}) {
   const gt = useGT();
   const messages = useMessages();
   const {
@@ -960,7 +982,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   } = useSidebarLookups();
   const delegatedUnderParent = useDelegatedUnderParent();
   const router = useRouter();
-  const { isMobile, setOpenMobile } = useSidebar();
+  const isEmbedded = embedded !== null;
+  const sidebar = useSidebar();
+  // An embedded list lives outside the app sidebar's mobile sheet, so opening a row leaves it alone.
+  const isMobile = !isEmbedded && sidebar.isMobile;
+  const { setOpenMobile } = sidebar;
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
@@ -1037,7 +1063,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const rangeSelectTo = useThreadSelectionStore((s) => s.rangeSelectTo);
   const acknowledgeWoke = useAcknowledgeThreadWoke();
   // A Settings or Usage modal keeps the thread behind it current.
-  const routeTarget = useShownThreadRouteTarget().shownTarget;
+  const shownRouteTarget = useShownThreadRouteTarget().shownTarget;
+  const routeTarget = embedded === null ? shownRouteTarget : null;
   const routeDraftThread = useComposerDraftStore((store) =>
     routeTarget?.kind === "draft" ? store.getDraftSession(routeTarget.draftId) : null,
   );
@@ -1108,11 +1135,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (isMobile) setOpenMobile(false);
     openCommandPalette({ open: "add-project" });
   };
-  const routeThreadRef = resolveActiveThreadRouteRef(
-    routeTarget,
-    routeDraftThread,
-    routeDraftRedirect,
-  );
+  const routeThreadRef =
+    embedded !== null
+      ? embedded.activeThreadRef
+      : resolveActiveThreadRouteRef(routeTarget, routeDraftThread, routeDraftRedirect);
   const routeThreadKey = routeThreadRef ? scopedThreadKey(routeThreadRef) : null;
 
   // A selection made under one scope can hold threads the next scope hides.
@@ -1129,25 +1155,39 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const archivedProjectKeys = new Set(
     projectGroups.filter((project) => project.archived).map((project) => project.projectKey),
   );
-  const chosenProjectScopeKeys = resolveSidebarProjectScopeKeys({
-    groups: projectGroups,
-    keys: persistedProjectScopeKeys,
-    settings: projectGroupingSettings,
-    canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
-  }).filter((key) => !archivedProjectKeys.has(key));
+  const embeddedProjectKey = embedded === null ? null : scopedProjectKey(embedded.projectRef);
+  const chosenProjectScopeKeys =
+    embeddedProjectKey !== null
+      ? scopeGroups.flatMap((project) =>
+          project.memberProjectRefs.some(
+            (projectRef) =>
+              `${projectRef.environmentId}:${projectRef.projectId}` === embeddedProjectKey,
+          )
+            ? [project.projectKey]
+            : [],
+        )
+      : resolveSidebarProjectScopeKeys({
+          groups: projectGroups,
+          keys: persistedProjectScopeKeys,
+          settings: projectGroupingSettings,
+          canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
+        }).filter((key) => !archivedProjectKeys.has(key));
   const chosenProjectGroups = scopeGroups.filter((project) =>
     chosenProjectScopeKeys.includes(project.projectKey),
   );
+  // A project group can span environments; the embedded list keeps to its one project.
   const chosenScopeProjectKeys =
-    chosenProjectGroups.length === 0
-      ? null
-      : new Set(
-          chosenProjectGroups.flatMap((project) =>
-            project.memberProjectRefs.map(
-              (projectRef) => `${projectRef.environmentId}:${projectRef.projectId}`,
+    embeddedProjectKey !== null
+      ? new Set([embeddedProjectKey])
+      : chosenProjectGroups.length === 0
+        ? null
+        : new Set(
+            chosenProjectGroups.flatMap((project) =>
+              project.memberProjectRefs.map(
+                (projectRef) => `${projectRef.environmentId}:${projectRef.projectId}`,
+              ),
             ),
-          ),
-        );
+          );
   const threads = useQuietThreadShells();
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
@@ -1171,7 +1211,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // scrolled away; a remount starts at the top, so each mount scrolls to the open
   // thread once. Render decides the widening, so the first frame of the new route
   // already lists the row; the active row's ref callback scrolls to it.
-  const { widensScope: revealWidensScope } = resolveSidebarRouteReveal({
+  const { widensScope: routeRevealWidensScope } = resolveSidebarRouteReveal({
     reveal: routeReveal,
     routeKey: routeRowThreadKey,
     routeKeyInPlace,
@@ -1180,8 +1220,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     delegatedUnderParent,
     findThread: (key) => threads.find((candidate) => threadShellKey(candidate) === key),
   });
+  const revealWidensScope = embedded === null && routeRevealWidensScope;
   const projectScopeKeys = revealWidensScope ? [] : chosenProjectScopeKeys;
-  const projectScopeKey = projectScopeKeys.length === 0 ? null : projectScopeKeys.join("\n");
+  const projectScopeKey =
+    embeddedProjectKey ?? (projectScopeKeys.length === 0 ? null : projectScopeKeys.join("\n"));
   const toggleProjectScopeKey = (key: string) =>
     setProjectScopeKeys(
       projectScopeKeys.includes(key)
@@ -1234,9 +1276,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? {}
       : { projectIds: scopedProjectRefs.map((projectRef) => projectRef.projectId) },
   );
-  const routeDraftIdForRows = routeTarget?.kind === "draft" ? routeTarget.draftId : null;
+  const embeddedDraftsEnabled = embedded !== null && embedded.onSelectDraft !== undefined;
+  const routeDraftIdForRows =
+    embedded !== null
+      ? embeddedDraftsEnabled
+        ? (embedded.activeDraftId ?? null)
+        : null
+      : routeTarget?.kind === "draft"
+        ? routeTarget.draftId
+        : null;
   const draftTerminalLabels = useDraftTerminalLabels();
   const visibleDraftSessionCount = useComposerDraftStore((store) => {
+    if (embedded !== null && !embeddedDraftsEnabled) return 0;
     let count = 0;
     for (const [draftKey, session] of Object.entries(store.draftThreadsByThreadKey)) {
       if (session.promotedTo != null) {
@@ -1400,12 +1451,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
-    folderGroups: boringSidebarEnabled
-      ? scopedProjectGroups.length === 0
-        ? // An archived project keeps a folder for its active threads, below the rest.
-          [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
-        : scopedProjectGroups
-      : null,
+    folderGroups:
+      boringSidebarEnabled && embedded === null
+        ? scopedProjectGroups.length === 0
+          ? // An archived project keeps a folder for its active threads, below the rest.
+            [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
+          : scopedProjectGroups
+        : null,
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
   });
@@ -1495,8 +1547,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     draftTerminalLabels,
   );
   // Draft rows sit above the threads, so jumps and traversal reach them first.
-  // Search hides them, so they drop out while it is open.
-  const listedDraftIds = isSearchingThreads ? EMPTY_DRAFT_IDS : draftIds;
+  // Search hides them, so they drop out while it is open. Drafts open on their own
+  // route, so an embedded list shows them only when its host can open them in place.
+  const listedDraftIds =
+    isSearchingThreads || (embedded !== null && !embeddedDraftsEnabled)
+      ? EMPTY_DRAFT_IDS
+      : draftIds;
   const draftIdByRowKey = new Map<string, DraftId>(listedDraftIds.map((id) => [`draft:${id}`, id]));
   const orderedRowKeys = [...draftIdByRowKey.keys(), ...orderedThreadKeys];
   const routeDraftRowKey = `draft:${routeDraftIdForRows}`;
@@ -1513,9 +1569,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     return mapping;
   })();
 
-  const navigateToThread = (threadRef: ScopedThreadRef) => {
+  const navigateToThread = async (threadRef: ScopedThreadRef) => {
     if (useThreadSelectionStore.getState().selectedThreadKeys.size > 0) {
       clearSelection();
+    }
+    if (embedded !== null) {
+      embedded.onSelectThread(threadRef);
+      return;
     }
     if (isMobile) {
       setOpenMobile(false);
@@ -1528,6 +1588,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const handleThreadFileDrop = async (threadRef: ScopedThreadRef, files: File[]) => {
     const dropId = queuePendingFileDrop({ threadRef, files });
+    // The embedded chat's composer takes the queued files when the thread opens.
+    if (embedded !== null) {
+      void navigateToThread(threadRef);
+      return;
+    }
     const landedBefore =
       router.buildLocation({
         to: "/$environmentId/$threadId",
@@ -1550,6 +1615,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const navigateToDraft = (draftId: DraftId) => {
     clearSelection();
+    if (embedded !== null) {
+      embedded.onSelectDraft?.(draftId);
+      return;
+    }
     if (isMobile) {
       setOpenMobile(false);
     }
@@ -1664,7 +1733,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     threadKey: string,
     coParkingKeys?: ReadonlySet<string>,
   ): (() => void) | null => {
-    if (readRouteThreadKey(router) !== threadKey) return null;
+    if (embedded !== null || readRouteThreadKey(router) !== threadKey) return null;
     const shell = threadByKeyRef.current.get(threadKey);
     const orderedKeys = orderedThreadKeysRef.current;
     const settledKeys = settledThreadKeysRef.current;
@@ -1725,8 +1794,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }
     })();
   };
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this sidebar's settle handler in the module-level settleAndAdvance registry
-  useEffect(() => registerSettleAndAdvance(attemptSettle), [attemptSettle]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the app sidebar's settle handler in the module-level settleAndAdvance registry
+  useEffect(() => {
+    // Advancing navigates the route, which an embedded list does not own.
+    if (isEmbedded) return;
+    return registerSettleAndAdvance(attemptSettle);
+  }, [attemptSettle, isEmbedded]);
   const settleThreads = (threadKeys: readonly string[]) => {
     const coSettlingKeys = new Set(threadKeys);
     for (const threadKey of threadKeys) {
@@ -2670,7 +2743,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             buildDraftActionMenuItems({
               hasPath: Boolean(workspacePath),
               hasBranch: Boolean(session.branch),
-              hasProject: projectGroup != null,
+              hasProject: !isEmbedded && projectGroup != null,
             }),
             position,
             source,
@@ -2764,7 +2837,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               branch: thread.branch ?? null,
               // An archived project is not a filter choice.
               projectFilter:
-                threadProjectGroup && !threadProjectGroup.archived
+                !isEmbedded && threadProjectGroup && !threadProjectGroup.archived
                   ? {
                       label: threadProjectGroup.displayName,
                       isActive: projectScopeKeys.includes(threadProjectGroup.projectKey),
@@ -3021,6 +3094,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to window keydown for thread navigation shortcuts using the current thread list
   useEffect(() => {
+    // Thread shortcuts walk the app's route, so only the app sidebar binds them.
+    if (isEmbedded) return;
     const onWindowKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || isCommandPaletteOpen() || isModelPickerOpen()) {
         return;
@@ -3060,6 +3135,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     return () => window.removeEventListener("keydown", onWindowKeyDown);
   }, [
     draftIdByRowKey,
+    isEmbedded,
     keybindings,
     navigateToDraft,
     navigateToThread,
@@ -3069,7 +3145,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     threadByKey,
   ]);
 
-  const showJumpHints = useThreadJumpHintsVisible(keybindings, routeThreadRef);
+  const jumpHintsVisible = useThreadJumpHintsVisible(keybindings, routeThreadRef);
+  const showJumpHints = !isEmbedded && jumpHintsVisible;
   const draftJumpLabelById = showJumpHints
     ? new Map(
         listedDraftIds.flatMap((id) => {
@@ -3080,6 +3157,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     : null;
 
   const handleNewThreadClick = (event?: ReactMouseEvent) => {
+    if (embedded !== null) {
+      embedded.onNewThread();
+      return;
+    }
     const scopedProjectRef = resolveScopedNewThreadProjectRef({
       shiftKey: event?.shiftKey ?? false,
       // The folder sidebar's header button always opens the picker.
@@ -3114,22 +3195,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     openCommandPalette({ open: "new-thread-in" });
   };
 
-  const newThreadShortcutLabel =
+  const appNewThreadShortcutLabel =
     shortcutLabelForCommand(keybindings, "chat.new") ??
     (shouldCreateNewThreadInCurrentProject(false, scopeGroups.length, projectGroups.length)
       ? shortcutLabelForCommand(keybindings, "chat.newLocal")
       : undefined);
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
+  // The app's new-thread shortcuts open the route, not the embedded list's project.
+  const newThreadShortcutLabel = isEmbedded ? null : appNewThreadShortcutLabel;
   return (
     <SidebarFolderDrop>
-      <SidebarChromeHeader isElectron={isElectron} />
+      {isEmbedded ? null : <SidebarChromeHeader isElectron={isElectron} />}
       <SidebarContent
         ref={sidebarContentRef}
         className="min-h-full"
         fixedHeader={
           <SidebarGroup className="z-[1]">
             <SidebarThreadHeader
-              hasProjects={projectGroups.length > 0}
+              // The embedded list keeps to its project, so it offers no project picker.
+              hasProjects={!isEmbedded && projectGroups.length > 0}
               projectScope={
                 <Combobox
                   items={projectScopeItems}
@@ -3354,10 +3438,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 </Combobox>
               }
               onNewThread={handleNewThreadClick}
-              newThreadDisabled={projects.length === 0}
+              newThreadDisabled={embedded?.newThreadDisabled ?? projects.length === 0}
               newThreadShortcutLabel={newThreadShortcutLabel}
               newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}
               showNewThreadInProjectHint={
+                !isEmbedded &&
                 !shouldCreateNewThreadInCurrentProject(
                   false,
                   scopeGroups.length,
@@ -3496,13 +3581,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             project: scopedProjectGroups[0]!.displayName,
                           })}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => setProjectScopeKeys([])}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-                  >
-                    <T>Show all projects</T>
-                  </button>
+                  {isEmbedded ? null : (
+                    <button
+                      type="button"
+                      onClick={() => setProjectScopeKeys([])}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+                    >
+                      <T>Show all projects</T>
+                    </button>
+                  )}
                 </>
               ) : (
                 <T>No threads yet</T>
@@ -3648,7 +3735,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     const items: ReactNode[] = [
                       <SidebarDraftBlock
                         key="draft-sessions"
-                        draftIds={draftIds}
+                        draftIds={listedDraftIds}
                         routeDraftComposer={routeDraftComposer}
                         terminalLabels={draftTerminalLabels}
                         jumpLabelByDraftId={draftJumpLabelById}
@@ -3863,7 +3950,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
-      <SidebarChromeFooter />
+      {isEmbedded ? null : <SidebarChromeFooter />}
     </SidebarFolderDrop>
   );
 }

@@ -292,6 +292,11 @@ interface ComposerSendInput {
   /** Refuses `/side` with this reason and keeps the draft. */
   readonly sideChatDisabledReason: string | null;
   readonly handleNewThreadInActiveProject: () => void;
+  /** An embedded chat's host opens the drafts and threads a send leads to instead of the router. */
+  readonly onOpenDraft?:
+    | ((opened: { readonly draftId: DraftId; readonly threadId: ThreadId }) => void)
+    | undefined;
+  readonly onOpenThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
   readonly persistThreadSettingsForNextTurn: (input: {
     threadId: ThreadId;
     createdAt: string;
@@ -384,6 +389,8 @@ export function useComposerSend(input: ComposerSendInput) {
     handleNewThreadInActiveProject,
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
+    onOpenDraft,
+    onOpenThread,
   } = input;
   const linkedEnvironments = useLinkedEnvironments(environmentId);
   const handleNewThread = useNewThreadHandler();
@@ -1613,14 +1620,19 @@ export function useComposerSend(input: ComposerSendInput) {
       if (backgroundThreadRef) {
         try {
           backgroundDraftOpened = Boolean(
-            await handleNewThread(
-              scopeProjectRef(activeProject.environmentId, activeProject.id),
-              resolveBackgroundDraftWorkspaceOptions({
+            await handleNewThread(scopeProjectRef(activeProject.environmentId, activeProject.id), {
+              ...resolveBackgroundDraftWorkspaceOptions({
                 envMode: sendEnvMode,
                 branch: activeThreadBranch,
                 startFromOrigin,
               }),
-            ),
+              ...(onOpenDraft
+                ? {
+                    onOpenDraft,
+                    currentTarget: draftId ? { kind: "draft" as const, draftId } : null,
+                  }
+                : {}),
+            }),
           );
         } catch (error) {
           clearBackgroundDraftSubmissionByRef(backgroundThreadRef);
@@ -1678,6 +1690,10 @@ export function useComposerSend(input: ComposerSendInput) {
               actionProps: {
                 children: m(msg("Open", { $context: "verb, opens the background thread" })),
                 onClick: () => {
+                  if (onOpenThread) {
+                    onOpenThread(backgroundThreadRef);
+                    return;
+                  }
                   void navigate({
                     to: "/$environmentId/$threadId",
                     params: buildThreadRouteParams(backgroundThreadRef),
@@ -1791,6 +1807,10 @@ export function useComposerSend(input: ComposerSendInput) {
               actionProps: {
                 children: m(msg("Open draft")),
                 onClick: () => {
+                  if (onOpenDraft) {
+                    onOpenDraft({ draftId, threadId: threadIdForSend });
+                    return;
+                  }
                   void navigate({ to: "/draft/$draftId", params: { draftId } });
                 },
               },

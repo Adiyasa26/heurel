@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildAskTutorSelectionPrompt,
   buildExplainCheckFailurePrompt,
+  buildExplainNodePrompt,
   buildGenerateCoursePrompt,
   didLearnTutorTurnSettle,
   learnTutorWorkspaceKey,
@@ -70,6 +71,16 @@ describe("buildAskTutorSelectionPrompt", () => {
   });
 });
 
+describe("node context depth", () => {
+  it("tells the Tutor how much to scaffold at the course depth", () => {
+    expect(buildExplainNodePrompt({ ...NODE, depth: "guided" })).toContain("Depth: Guided.");
+    expect(buildExplainNodePrompt({ ...NODE, depth: "fast-track" })).toContain(
+      "Depth: Fast-Track.",
+    );
+    expect(buildExplainNodePrompt(NODE)).not.toContain("Depth:");
+  });
+});
+
 describe("buildExplainCheckFailurePrompt", () => {
   it("includes the check, exit code, and misconception, and asks for a hint, not the answer", () => {
     const prompt = buildExplainCheckFailurePrompt({
@@ -118,43 +129,71 @@ describe("buildGenerateCoursePrompt", () => {
     workspaceRoot: "/work/learn",
   };
 
-  it("describes the layout T3 Learn actually parses", () => {
+  it("describes the DAG layout and inline frontmatter T3 Learn parses", () => {
     const prompt = buildGenerateCoursePrompt(spec);
     expect(prompt).toContain(
       "Author a T3 Learn course in `/work/learn` on: Effect-TS fundamentals",
     );
     expect(prompt).toContain("What they already know: Knows TypeScript");
-    expect(prompt).toContain("3 to 4 nodes");
+    expect(prompt).toContain("4 to 5 nodes: 1 entry node");
     expect(prompt).toContain("`course/nodes/<slug>/material.md`");
-    expect(prompt).toContain("`course/nodes/<slug>/sheet.md`");
-    expect(prompt).toContain("`course/nodes/<slug>/cue.md`");
+    expect(prompt).toContain("inline in `material.md` YAML frontmatter");
+    expect(prompt).toContain("optional overrides and not needed by default");
     expect(prompt).toContain("No numeric prefixes such as `01-`");
     expect(prompt).toContain("`learn_read_node`");
-    expect(prompt).toContain("`learn_run_check`");
+    expect(prompt).toContain("`learn_run_check` with `recordProgress: false`");
     expect(prompt).toContain("Never touch `.t3learn/`");
 
-    // The tree example parses with the server's own parser.
     const treeJson = /```json\n([\s\S]*?)\n```/.exec(prompt)?.[1] ?? "";
     const example = treeJson
       .replace("<kebab-case-course-id>", "effect-basics")
-      .replaceAll("<kebab-slug>", "effects")
-      .replaceAll("<child-slug>", "layers")
+      .replaceAll("<entry-slug>", "effects")
+      .replaceAll("<branch-a>", "errors")
+      .replaceAll("<branch-b>", "layers")
+      .replaceAll("<side-drill>", "debug-traces")
+      .replaceAll("<capstone-slug>", "service-capstone")
       .replace(/<[^>]+>/g, "Title");
-    expect(parseLearnTreeJson(JSON.parse(example))).toEqual({
-      courseId: "effect-basics",
+    const parsedExample: unknown = JSON.parse(example);
+    expect(parsedExample).toEqual({
+      id: "effect-basics",
       title: "Title",
-      entries: [
-        { slug: "effects", title: "Title" },
-        { slug: "layers", title: "Title", parentSlug: "effects" },
+      goal: "Title",
+      recommendedGoal: "service-capstone",
+      nodes: [
+        { slug: "effects", title: "Title", role: "core" },
+        { slug: "errors", title: "Title", role: "core", prerequisites: ["effects"] },
+        { slug: "layers", title: "Title", role: "core", prerequisites: ["effects"] },
+        { slug: "debug-traces", title: "Title", role: "side", prerequisites: ["errors"] },
+        {
+          slug: "service-capstone",
+          title: "Title",
+          role: "capstone",
+          prerequisites: ["errors", "layers"],
+        },
       ],
     });
+    const parsedTree = parseLearnTreeJson(parsedExample);
+    expect(parsedTree).toMatchObject({
+      courseId: "effect-basics",
+      title: "Title",
+      goal: "Title",
+    });
+    expect(parsedTree?.entries).toHaveLength(5);
+    expect(parsedTree?.entries).toMatchObject([
+      { slug: "effects", title: "Title" },
+      { slug: "errors", title: "Title", prerequisites: ["effects"] },
+      { slug: "layers", title: "Title", prerequisites: ["effects"] },
+      { slug: "debug-traces", title: "Title", prerequisites: ["errors"] },
+      { slug: "service-capstone", title: "Title", prerequisites: ["errors", "layers"] },
+    ]);
 
-    // So does the frontmatter example, with a check spec and four hint rungs.
     const material = /```markdown\n([\s\S]*?)\n```/.exec(prompt)?.[1] ?? "";
     const node = parseLearnNodeMarkdown(
       material.replaceAll("<slug>", "effects").replaceAll("<tag>", "sync-run"),
     );
     expect(node.exercise).toBe("exercises/effects.ts");
+    expect(node.cue).toContain("recall sentence");
+    expect(node.sheet).toContain("key rule 1");
     expect(node.checkSpec).toMatchObject({
       command: "node exercises/checks/effects.mjs",
       timeoutMs: 30_000,
@@ -162,6 +201,83 @@ describe("buildGenerateCoursePrompt", () => {
     });
     expect(node.hints).toHaveLength(4);
     expect(node.twinRep?.checkSpec?.command).toBe("node exercises/checks/effects.mjs --twin");
+    expect(node.verifierKind).toBe("shell");
+    expect(node.targetApp).toBeDefined();
+    expect(node.steps).toHaveLength(1);
+    expect(node.steps?.[0]?.detail).toContain("specific guidance");
+  });
+
+  it("encodes DAG size targets, topology invariants, and role pacing", () => {
+    const quickPrompt = buildGenerateCoursePrompt({ ...spec, size: "quick" });
+    const standardPrompt = buildGenerateCoursePrompt({ ...spec, size: "standard" });
+    const deepPrompt = buildGenerateCoursePrompt({ ...spec, size: "deep" });
+
+    expect(quickPrompt).toContain("4 to 5 nodes: 1 entry node, a 3-to-4-tier progression");
+    expect(standardPrompt).toContain(
+      "7 to 10 nodes: 1 entry node (2 max), a 4-to-5-tier main spine with at least 1 branch-and-merge diamond",
+    );
+    expect(deepPrompt).toContain(
+      "12 to 18 nodes: 1 entry node, a 5-to-7-tier DAG with 2 or 3 converging capstones",
+    );
+
+    for (const rule of [
+      "## Tree topology rules",
+      "Single front door",
+      "Never produce 3 to 5 disconnected root pillars",
+      "Direct `prerequisites` DAG",
+      'write `["B"]`, not `["A", "B"]`',
+      'Converging capstones (`role: "capstone"`)',
+      'Non-blocking side missions (`role: "side"`)',
+      "A `side` node must NEVER be listed in any `core` or `capstone` node's `prerequisites`",
+      "## Authoring pacing by role",
+      "5 to 10 minute focused loop",
+      "synthesis project, not a long lecture",
+      "short practical craft or workflow detour",
+      "live Hands-On HUD",
+      "observable `PASS`/`FAIL` check cases",
+      "acyclic DAG",
+      "`recommendedGoal` names a real node",
+      "no `core` or `capstone` node depends on a `side` node",
+    ]) {
+      expect(standardPrompt).toContain(rule);
+    }
+  });
+
+  it("guards starter stubs from misconceptions and sharpens twin-rep verification", () => {
+    const prompt = buildGenerateCoursePrompt(spec);
+    for (const rule of [
+      "WITHOUT printing `misconception:<tag>`",
+      "never pollute the Mistake Journal",
+      "`// Twin rep:`",
+      "near-transfer",
+      "never breaks the main check",
+      "small unassisted feature extension to the capstone",
+      "Dry-run both the main check (`learn_run_check` with `recordProgress: false`) and the `--twin` check",
+      "without crashing or emitting `misconception:<tag>` lines",
+    ]) {
+      expect(prompt).toContain(rule);
+    }
+  });
+
+  it("asks for a real project on the installed toolchain, and native files for app skills", () => {
+    const prompt = buildGenerateCoursePrompt(spec);
+    expect(prompt).toContain("## Toolchain first");
+    expect(prompt).toContain("never install anything globally");
+    for (const setup of [
+      '`"strict": true`',
+      "`tsc --noEmit -p exercises`",
+      "`exercises/go.mod`",
+      "`exercises/Cargo.toml`",
+      "`python -m pytest -q`",
+      "`blender --background <file> --python <check.py>`",
+      "set `targetApp` to the app",
+      "`PASS <case>` or `FAIL <case>: <why>`",
+    ]) {
+      expect(prompt).toContain(setup);
+    }
+    expect(buildGenerateCoursePrompt({ ...spec, includeExercises: false })).not.toContain(
+      "## Toolchain first",
+    );
   });
 
   it("drops exercises and checks when asked for reading material only", () => {
@@ -169,13 +285,24 @@ describe("buildGenerateCoursePrompt", () => {
     expect(prompt).not.toContain("exercises/checks/");
     expect(prompt).not.toContain("learn_run_check");
     expect(prompt).toContain("## No exercises");
+    const material = /```markdown\n([\s\S]*?)\n```/.exec(prompt)?.[1] ?? "";
+    const node = parseLearnNodeMarkdown(material);
+    expect(node).toMatchObject({
+      verifierKind: "shell",
+      steps: [{ done: false, detail: expect.stringContaining("specific guidance") }],
+    });
+    expect(node.cue).toContain("recall sentence");
+    expect(node.sheet).toContain("key rule 1");
+    expect(node.checkSpec).toBeUndefined();
   });
 
-  it("extends an existing course without touching progress", () => {
+  it("extends an existing course by attaching to its DAG without touching progress", () => {
     const prompt = buildGenerateCoursePrompt({ ...spec, mode: "expand" });
     expect(prompt).toContain("Expand the T3 Learn course in `/work/learn`");
     expect(prompt).toContain("Read the existing `course/` folder");
     expect(prompt).toContain("Keep existing nodes, slugs, and the course id");
+    expect(prompt).toContain("attach new nodes to the existing DAG");
+    expect(prompt).toContain("never as detached Tier-0 roots");
     expect(prompt).not.toContain("replace its tree");
   });
 });

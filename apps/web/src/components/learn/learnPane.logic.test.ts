@@ -1,3 +1,4 @@
+import { ThreadId } from "@t3tools/contracts";
 import type { LearnTreeNodeSummary, LearnTreeSnapshot } from "@t3tools/contracts/learn";
 import { resolveLearnSelectionAnchor } from "@t3tools/shared/learnTree";
 import { describe, expect, it } from "vite-plus/test";
@@ -7,22 +8,30 @@ import {
   buildLearnSelectionAnchor,
   buildLearnTreeDisplayRows,
   clampLearnSplitRatio,
+  closeLearnThreadTab,
   countTreePendingItems,
   findAdjacentLearnNodes,
   isLearnNodeAssistedAwaitingTwinRep,
   isLearnSaveShortcut,
+  isLiveLearnDraftTab,
+  type LearnThreadTab,
   learnPathBasename,
+  learnThreadTabKey,
   nextLearnHintKindLabel,
   nodeDirectionForShortcutKey,
   normalizeLearnWorkspaceRelativePath,
   parseLearnNodeHref,
   pickInitialLearnNodeSlug,
+  promoteLearnThreadTabs,
   resolveLearnEditorFilePath,
+  resolveLearnThreadTabs,
   resolveLearnWorkspaceProject,
+  sameLearnThreadTab,
   selectRecentLearnWorkspaceThreads,
   summarizeLearnTreeProgress,
   zoomLevelForShortcutKey,
 } from "./learnPane.logic";
+import { DraftId } from "~/composerDraftStore";
 
 const SAMPLE_NODES: ReadonlyArray<LearnTreeNodeSummary> = [
   {
@@ -100,6 +109,107 @@ describe("learnPane.logic", () => {
 
     // Missing hoist slug falls back to the full tree.
     expect(buildLearnTreeDisplayRows(SAMPLE_NODES, "missing")).toEqual(full);
+  });
+
+  it("orders rows by routeStep in Route Mode and groups flat prerequisites-only DAGs by tier", () => {
+    const dagNodes: ReadonlyArray<LearnTreeNodeSummary> = [
+      {
+        slug: "capstone",
+        title: "Capstone",
+        childrenSlugs: [],
+        prerequisites: ["modeling", "uv"],
+        role: "capstone",
+        status: "locked",
+        hasCheck: true,
+        isOverlaySplit: false,
+        pendingProposalCount: 0,
+        orphanedPatchCount: 0,
+        hasPendingTwinRep: false,
+      },
+      {
+        slug: "shortcuts",
+        title: "Shortcuts Side Quest",
+        childrenSlugs: [],
+        prerequisites: ["basics"],
+        role: "side",
+        status: "active",
+        hasCheck: true,
+        isOverlaySplit: false,
+        pendingProposalCount: 0,
+        orphanedPatchCount: 0,
+        hasPendingTwinRep: false,
+      },
+      {
+        slug: "modeling",
+        title: "Modeling",
+        childrenSlugs: [],
+        prerequisites: ["basics"],
+        role: "core",
+        status: "active",
+        hasCheck: true,
+        isOverlaySplit: false,
+        pendingProposalCount: 0,
+        orphanedPatchCount: 0,
+        hasPendingTwinRep: false,
+      },
+      {
+        slug: "uv",
+        title: "UV Unwrap",
+        childrenSlugs: [],
+        prerequisites: ["basics"],
+        role: "core",
+        status: "active",
+        hasCheck: true,
+        isOverlaySplit: false,
+        pendingProposalCount: 0,
+        orphanedPatchCount: 0,
+        hasPendingTwinRep: false,
+      },
+      {
+        slug: "basics",
+        title: "Basics",
+        childrenSlugs: [],
+        role: "core",
+        status: "owned",
+        hasCheck: true,
+        isOverlaySplit: false,
+        pendingProposalCount: 0,
+        orphanedPatchCount: 0,
+        hasPendingTwinRep: false,
+      },
+      {
+        slug: "bonus-pack",
+        title: "Multi-Prereq Side",
+        childrenSlugs: [],
+        prerequisites: ["modeling", "uv"],
+        role: "side",
+        status: "locked",
+        hasCheck: true,
+        isOverlaySplit: false,
+        pendingProposalCount: 0,
+        orphanedPatchCount: 0,
+        hasPendingTwinRep: false,
+      },
+    ];
+
+    const routeRows = buildLearnTreeDisplayRows(dagNodes, null, {
+      routeSlugs: ["basics", "modeling", "capstone", "missing"],
+    });
+    expect(routeRows.map((row) => [row.node.slug, row.depth, row.routeStep])).toEqual([
+      ["basics", 0, 1],
+      ["modeling", 0, 2],
+      ["capstone", 0, 3],
+    ]);
+
+    const dagRows = buildLearnTreeDisplayRows(dagNodes, null);
+    expect(dagRows.map((row) => [row.node.slug, row.depth])).toEqual([
+      ["basics", 0],
+      ["shortcuts", 1],
+      ["modeling", 0],
+      ["uv", 0],
+      ["capstone", 0],
+      ["bonus-pack", 0],
+    ]);
   });
 
   it("finds the previous and next node in display order, inside a zoomed subtree too", () => {
@@ -232,11 +342,12 @@ describe("learn studio sidebar helpers", () => {
         { status: "owned", hasCheck: true },
         { status: "owned", hasCheck: true },
         { status: "verified", hasCheck: true },
+        { status: "assisted", hasCheck: true },
         { status: "active", hasCheck: true },
         { status: "stub", hasCheck: false },
         { status: "owned", hasCheck: false },
       ]),
-    ).toEqual({ ownedCount: 2, verifiedCount: 1, totalCheckableCount: 4, progressPercent: 50 });
+    ).toEqual({ ownedCount: 2, verifiedCount: 2, totalCheckableCount: 5, progressPercent: 40 });
     expect(summarizeLearnTreeProgress([{ status: "stub", hasCheck: false }])).toEqual({
       ownedCount: 0,
       verifiedCount: 0,
@@ -366,5 +477,105 @@ describe("learn studio sidebar helpers", () => {
     expect(key({})).toBe(false);
     expect(key({ ctrlKey: true, altKey: true })).toBe(false);
     expect(key({ ctrlKey: true, key: "d" })).toBe(false);
+  });
+});
+
+const thread = (id: string): LearnThreadTab => ({ kind: "thread", threadId: ThreadId.make(id) });
+const draft = (id: string): LearnThreadTab => ({ kind: "draft", draftId: DraftId.make(id) });
+
+describe("learnThreadTabKey", () => {
+  it("keeps threads and drafts with the same id apart", () => {
+    expect(learnThreadTabKey(thread("a"))).toBe("a");
+    expect(learnThreadTabKey(draft("a"))).toBe("draft:a");
+    expect(sameLearnThreadTab(thread("a"), draft("a"))).toBe(false);
+    expect(sameLearnThreadTab(draft("a"), draft("a"))).toBe(true);
+    expect(sameLearnThreadTab(null, null)).toBe(true);
+    expect(sameLearnThreadTab(thread("a"), null)).toBe(false);
+  });
+});
+
+describe("resolveLearnThreadTabs", () => {
+  const live = (tab: LearnThreadTab) => learnThreadTabKey(tab) !== "deleted";
+
+  it("adds the chat on screen once and drops dead tabs", () => {
+    expect(resolveLearnThreadTabs([thread("a"), thread("deleted")], thread("b"), live)).toEqual([
+      thread("a"),
+      thread("b"),
+    ]);
+    expect(resolveLearnThreadTabs([thread("a"), thread("b")], thread("a"), live)).toEqual([
+      thread("a"),
+      thread("b"),
+    ]);
+    expect(resolveLearnThreadTabs([thread("a")], null, live)).toEqual([thread("a")]);
+  });
+
+  it("shows a draft on screen beside the stored threads", () => {
+    expect(resolveLearnThreadTabs([thread("a")], draft("d"), live)).toEqual([
+      thread("a"),
+      draft("d"),
+    ]);
+    expect(resolveLearnThreadTabs([draft("d"), thread("a")], draft("d"), live)).toEqual([
+      draft("d"),
+      thread("a"),
+    ]);
+  });
+});
+
+describe("closeLearnThreadTab", () => {
+  it("falls back to the next tab, then the previous one, then none", () => {
+    expect(closeLearnThreadTab([thread("a"), draft("b"), thread("c")], draft("b"))).toEqual({
+      tabs: [thread("a"), thread("c")],
+      neighbor: thread("c"),
+    });
+    expect(closeLearnThreadTab([thread("a"), thread("b")], thread("b"))).toEqual({
+      tabs: [thread("a")],
+      neighbor: thread("a"),
+    });
+    expect(closeLearnThreadTab([draft("a")], draft("a"))).toEqual({ tabs: [], neighbor: null });
+    expect(closeLearnThreadTab([thread("a")], draft("a"))).toEqual({
+      tabs: [thread("a")],
+      neighbor: null,
+    });
+  });
+});
+
+describe("promoteLearnThreadTabs", () => {
+  it("turns a sent draft's tab into its thread's in place", () => {
+    expect(
+      promoteLearnThreadTabs(
+        [thread("a"), draft("d"), thread("b")],
+        DraftId.make("d"),
+        ThreadId.make("t"),
+      ),
+    ).toEqual([thread("a"), thread("t"), thread("b")]);
+  });
+
+  it("keeps one tab when the thread was already open", () => {
+    expect(
+      promoteLearnThreadTabs([thread("t"), draft("d")], DraftId.make("d"), ThreadId.make("t")),
+    ).toEqual([thread("t")]);
+  });
+
+  it("leaves tabs alone when the draft is not open", () => {
+    const tabs = [thread("a")];
+    expect(promoteLearnThreadTabs(tabs, DraftId.make("d"), ThreadId.make("t"))).toEqual(tabs);
+  });
+});
+
+describe("isLiveLearnDraftTab", () => {
+  const input = { session: {}, hasUserContent: false, hasTerminal: false, active: false };
+
+  it("keeps a draft that is on screen, sending, or holding work", () => {
+    expect(isLiveLearnDraftTab(input)).toBe(false);
+    expect(isLiveLearnDraftTab({ ...input, active: true })).toBe(true);
+    expect(isLiveLearnDraftTab({ ...input, hasUserContent: true })).toBe(true);
+    expect(isLiveLearnDraftTab({ ...input, hasTerminal: true })).toBe(true);
+    expect(isLiveLearnDraftTab({ ...input, session: { promotedTo: {} } })).toBe(true);
+  });
+
+  it("drops a draft that was sent or discarded", () => {
+    expect(
+      isLiveLearnDraftTab({ ...input, session: null, active: true, hasUserContent: true }),
+    ).toBe(false);
   });
 });

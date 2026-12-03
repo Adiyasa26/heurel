@@ -80,6 +80,7 @@ import {
   setSnapShotShortcutSuppressed,
 } from "./methods/snapShot.ts";
 import * as PreviewIpc from "./methods/preview.ts";
+import * as LearnOverlayIpc from "./methods/learnOverlay.ts";
 import * as AppActivationIpc from "./methods/appActivation.ts";
 import * as WebLinksIpc from "./methods/webLinks.ts";
 import {
@@ -193,4 +194,21 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   }
   yield* ipc.handle(PreviewIpc.listBrowserImportSources);
   yield* ipc.handle(PreviewIpc.importBrowserCookies);
+
+  yield* ipc.handle(LearnOverlayIpc.getLearnOverlayState);
+  yield* ipc.handle(LearnOverlayIpc.startLearnHandsOn);
+  yield* ipc.handle(LearnOverlayIpc.endLearnHandsOn);
+  yield* ipc.handle(LearnOverlayIpc.returnLearnToApp);
+  yield* ipc.handle(LearnOverlayIpc.updateLearnNotch);
+  yield* ipc.handle(LearnOverlayIpc.setLearnNotchPosition);
+  yield* ipc.handle(LearnOverlayIpc.setLearnNotchInteractive);
+  yield* ipc.handle(LearnOverlayIpc.setLearnNotchShape);
+  yield* ipc.handle(LearnOverlayIpc.setLearnTutorMode);
+  yield* ipc.handle(LearnOverlayIpc.setLearnTutorPosition);
+  yield* ipc.handle(LearnOverlayIpc.updateLearnFocusTimer);
+  yield* ipc.handle(LearnOverlayIpc.listLearnTargetWindows);
+  yield* ipc.handle(LearnOverlayIpc.setLearnTargetLock);
+  yield* ipc.handle(LearnOverlayIpc.captureLearnTargetContext);
+  yield* ipc.handle(LearnOverlayIpc.dockLearnHuddleRail);
+  yield* ipc.handle(LearnOverlayIpc.restoreLearnHuddleRail);
 });

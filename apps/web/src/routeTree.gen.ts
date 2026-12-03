@@ -11,7 +11,10 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as PairRouteImport } from './routes/pair'
+import { Route as LearnTutorOrbRouteImport } from './routes/learn-tutor-orb'
+import { Route as LearnRailRouteImport } from './routes/learn-rail'
 import { Route as LearnPaneRouteImport } from './routes/learn-pane'
+import { Route as LearnNotchRouteImport } from './routes/learn-notch'
 import { Route as GuestRouteImport } from './routes/guest'
 import { Route as ConnectAgentRouteImport } from './routes/connect-agent'
 import { Route as ConnectRouteImport } from './routes/connect'
@@ -21,6 +24,7 @@ import { Route as ChatIndexRouteImport } from './routes/_chat.index'
 import { Route as ProjectsProjectKeyRouteImport } from './routes/projects.$projectKey'
 import { Route as ChatWorkflowsRouteImport } from './routes/_chat.workflows'
 import { Route as ChatUsageRouteImport } from './routes/_chat.usage'
+import { Route as ChatT3codeRouteImport } from './routes/_chat.t3code'
 import { Route as ChatSettingsRouteImport } from './routes/_chat.settings'
 import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-requests'
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
@@ -68,9 +72,24 @@ const PairRoute = PairRouteImport.update({
   path: '/pair',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LearnTutorOrbRoute = LearnTutorOrbRouteImport.update({
+  id: '/learn-tutor-orb',
+  path: '/learn-tutor-orb',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LearnRailRoute = LearnRailRouteImport.update({
+  id: '/learn-rail',
+  path: '/learn-rail',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LearnPaneRoute = LearnPaneRouteImport.update({
   id: '/learn-pane',
   path: '/learn-pane',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LearnNotchRoute = LearnNotchRouteImport.update({
+  id: '/learn-notch',
+  path: '/learn-notch',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GuestRoute = GuestRouteImport.update({
@@ -115,6 +134,11 @@ const ChatWorkflowsRoute = ChatWorkflowsRouteImport.update({
 const ChatUsageRoute = ChatUsageRouteImport.update({
   id: '/usage',
   path: '/usage',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatT3codeRoute = ChatT3codeRouteImport.update({
+  id: '/t3code',
+  path: '/t3code',
   getParentRoute: () => ChatRoute,
 } as any)
 const ChatSettingsRoute = ChatSettingsRouteImport.update({
@@ -313,7 +337,10 @@ export interface FileRoutesByFullPath {
   '/connect': typeof ConnectRoute
   '/connect-agent': typeof ConnectAgentRoute
   '/guest': typeof GuestRoute
+  '/learn-notch': typeof LearnNotchRoute
   '/learn-pane': typeof LearnPaneRoute
+  '/learn-rail': typeof LearnRailRoute
+  '/learn-tutor-orb': typeof LearnTutorOrbRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/issues': typeof ChatIssuesRoute
@@ -321,6 +348,7 @@ export interface FileRoutesByFullPath {
   '/new': typeof ChatNewRoute
   '/pull-requests': typeof ChatPullRequestsRoute
   '/settings': typeof ChatSettingsRouteWithChildren
+  '/t3code': typeof ChatT3codeRoute
   '/usage': typeof ChatUsageRoute
   '/workflows': typeof ChatWorkflowsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
@@ -361,7 +389,10 @@ export interface FileRoutesByTo {
   '/connect': typeof ConnectRoute
   '/connect-agent': typeof ConnectAgentRoute
   '/guest': typeof GuestRoute
+  '/learn-notch': typeof LearnNotchRoute
   '/learn-pane': typeof LearnPaneRoute
+  '/learn-rail': typeof LearnRailRoute
+  '/learn-tutor-orb': typeof LearnTutorOrbRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/issues': typeof ChatIssuesRoute
@@ -369,6 +400,7 @@ export interface FileRoutesByTo {
   '/new': typeof ChatNewRoute
   '/pull-requests': typeof ChatPullRequestsRoute
   '/settings': typeof ChatSettingsRouteWithChildren
+  '/t3code': typeof ChatT3codeRoute
   '/usage': typeof ChatUsageRoute
   '/workflows': typeof ChatWorkflowsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
@@ -412,7 +444,10 @@ export interface FileRoutesById {
   '/connect': typeof ConnectRoute
   '/connect-agent': typeof ConnectAgentRoute
   '/guest': typeof GuestRoute
+  '/learn-notch': typeof LearnNotchRoute
   '/learn-pane': typeof LearnPaneRoute
+  '/learn-rail': typeof LearnRailRoute
+  '/learn-tutor-orb': typeof LearnTutorOrbRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/_chat/issues': typeof ChatIssuesRoute
@@ -420,6 +455,7 @@ export interface FileRoutesById {
   '/_chat/new': typeof ChatNewRoute
   '/_chat/pull-requests': typeof ChatPullRequestsRoute
   '/_chat/settings': typeof ChatSettingsRouteWithChildren
+  '/_chat/t3code': typeof ChatT3codeRoute
   '/_chat/usage': typeof ChatUsageRoute
   '/_chat/workflows': typeof ChatWorkflowsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
@@ -464,7 +500,10 @@ export interface FileRouteTypes {
     | '/connect'
     | '/connect-agent'
     | '/guest'
+    | '/learn-notch'
     | '/learn-pane'
+    | '/learn-rail'
+    | '/learn-tutor-orb'
     | '/pair'
     | '/welcome'
     | '/issues'
@@ -472,6 +511,7 @@ export interface FileRouteTypes {
     | '/new'
     | '/pull-requests'
     | '/settings'
+    | '/t3code'
     | '/usage'
     | '/workflows'
     | '/projects/$projectKey'
@@ -512,7 +552,10 @@ export interface FileRouteTypes {
     | '/connect'
     | '/connect-agent'
     | '/guest'
+    | '/learn-notch'
     | '/learn-pane'
+    | '/learn-rail'
+    | '/learn-tutor-orb'
     | '/pair'
     | '/welcome'
     | '/issues'
@@ -520,6 +563,7 @@ export interface FileRouteTypes {
     | '/new'
     | '/pull-requests'
     | '/settings'
+    | '/t3code'
     | '/usage'
     | '/workflows'
     | '/projects/$projectKey'
@@ -562,7 +606,10 @@ export interface FileRouteTypes {
     | '/connect'
     | '/connect-agent'
     | '/guest'
+    | '/learn-notch'
     | '/learn-pane'
+    | '/learn-rail'
+    | '/learn-tutor-orb'
     | '/pair'
     | '/welcome'
     | '/_chat/issues'
@@ -570,6 +617,7 @@ export interface FileRouteTypes {
     | '/_chat/new'
     | '/_chat/pull-requests'
     | '/_chat/settings'
+    | '/_chat/t3code'
     | '/_chat/usage'
     | '/_chat/workflows'
     | '/projects/$projectKey'
@@ -613,7 +661,10 @@ export interface RootRouteChildren {
   ConnectRoute: typeof ConnectRoute
   ConnectAgentRoute: typeof ConnectAgentRoute
   GuestRoute: typeof GuestRoute
+  LearnNotchRoute: typeof LearnNotchRoute
   LearnPaneRoute: typeof LearnPaneRoute
+  LearnRailRoute: typeof LearnRailRoute
+  LearnTutorOrbRoute: typeof LearnTutorOrbRoute
   PairRoute: typeof PairRoute
   WelcomeRoute: typeof WelcomeRoute
   ProjectsProjectKeyRoute: typeof ProjectsProjectKeyRoute
@@ -636,11 +687,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PairRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/learn-tutor-orb': {
+      id: '/learn-tutor-orb'
+      path: '/learn-tutor-orb'
+      fullPath: '/learn-tutor-orb'
+      preLoaderRoute: typeof LearnTutorOrbRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/learn-rail': {
+      id: '/learn-rail'
+      path: '/learn-rail'
+      fullPath: '/learn-rail'
+      preLoaderRoute: typeof LearnRailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/learn-pane': {
       id: '/learn-pane'
       path: '/learn-pane'
       fullPath: '/learn-pane'
       preLoaderRoute: typeof LearnPaneRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/learn-notch': {
+      id: '/learn-notch'
+      path: '/learn-notch'
+      fullPath: '/learn-notch'
+      preLoaderRoute: typeof LearnNotchRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/guest': {
@@ -704,6 +776,13 @@ declare module '@tanstack/react-router' {
       path: '/usage'
       fullPath: '/usage'
       preLoaderRoute: typeof ChatUsageRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/t3code': {
+      id: '/_chat/t3code'
+      path: '/t3code'
+      fullPath: '/t3code'
+      preLoaderRoute: typeof ChatT3codeRouteImport
       parentRoute: typeof ChatRoute
     }
     '/_chat/settings': {
@@ -1031,6 +1110,7 @@ interface ChatRouteChildren {
   ChatNewRoute: typeof ChatNewRoute
   ChatPullRequestsRoute: typeof ChatPullRequestsRoute
   ChatSettingsRoute: typeof ChatSettingsRouteWithChildren
+  ChatT3codeRoute: typeof ChatT3codeRoute
   ChatUsageRoute: typeof ChatUsageRoute
   ChatWorkflowsRoute: typeof ChatWorkflowsRoute
   ChatIndexRoute: typeof ChatIndexRoute
@@ -1045,6 +1125,7 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatNewRoute: ChatNewRoute,
   ChatPullRequestsRoute: ChatPullRequestsRoute,
   ChatSettingsRoute: ChatSettingsRouteWithChildren,
+  ChatT3codeRoute: ChatT3codeRoute,
   ChatUsageRoute: ChatUsageRoute,
   ChatWorkflowsRoute: ChatWorkflowsRoute,
   ChatIndexRoute: ChatIndexRoute,
@@ -1062,7 +1143,10 @@ const rootRouteChildren: RootRouteChildren = {
   ConnectRoute: ConnectRoute,
   ConnectAgentRoute: ConnectAgentRoute,
   GuestRoute: GuestRoute,
+  LearnNotchRoute: LearnNotchRoute,
   LearnPaneRoute: LearnPaneRoute,
+  LearnRailRoute: LearnRailRoute,
+  LearnTutorOrbRoute: LearnTutorOrbRoute,
   PairRoute: PairRoute,
   WelcomeRoute: WelcomeRoute,
   ProjectsProjectKeyRoute: ProjectsProjectKeyRoute,

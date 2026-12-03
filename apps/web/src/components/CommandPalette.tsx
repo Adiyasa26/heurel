@@ -62,9 +62,13 @@ import {
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { readRouteLearnWorkspace } from "./learn/learnRouteWorkspace";
+import { learnShortcutLabel } from "./learn/learnShortcuts";
 import { useLearnStudioStore } from "../learnStudioStore";
-import { useNavigateToLearn, useNavigateToMainApp } from "./sidebar/mainAppLocation";
+import { useNavigateToLearn } from "./sidebar/mainAppLocation";
+import { Kbd } from "./ui/kbd";
+import { desktopLearnOverlay, useDesktopLearnOverlayState } from "../lib/desktopLearnOverlay";
 import {
+  AlignCenterHorizontalIcon,
   ArrowLeftIcon,
   BookOpenIcon,
   BotIcon,
@@ -72,6 +76,7 @@ import {
   ChartNoAxesColumnIcon,
   CheckIcon,
   ChevronRightIcon,
+  CircleCheckIcon,
   CornerLeftUpIcon,
   FileSearchIcon,
   FolderGit2Icon,
@@ -87,7 +92,9 @@ import {
   MonitorIcon,
   PinIcon,
   PinOffIcon,
+  PlayIcon,
   PlugIcon,
+  SquareIcon,
   SquarePenIcon,
   TextSearchIcon,
   UserPlusIcon,
@@ -455,10 +462,11 @@ function OpenCommandPaletteDialog(props: {
   const navigate = useNavigate();
   const router = useRouter();
   const navigateToLearn = useNavigateToLearn();
-  const navigateToMainApp = useNavigateToMainApp();
   const pathname = useLocation({ select: (location) => location.pathname });
   const learnTutorOpen = useLearnStudioStore((state) => state.tutorOpen);
   const learnWorkspaceRoot = useLearnStudioStore((state) => state.workspaceRoot);
+  const learnWorkspaceActions = useLearnStudioStore((state) => state.workspaceActions);
+  const learnOverlay = useDesktopLearnOverlayState();
   const { openChildSearch, setOpen } = props;
   // Keyed by palette session: the intent and restored search only seed this
   // mount, and closing must not change what the closing palette shows.
@@ -1857,15 +1865,72 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  if (pathname === "/learn") {
+  if (learnOverlay.active) {
     actionItems.push({
       kind: "action",
-      value: "action:chat-mode",
-      searchTerms: ["chat", "threads", "t3 chat", "switch to chat"],
-      title: gt("Switch to T3 Chat"),
-      icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
+      value: "action:learn-stop-hands-on",
+      searchTerms: ["hands-on", "stop", "end", "notch", "practice", "session", "learn", "overlay"],
+      title: gt("Stop Hands-On Session"),
+      icon: <SquareIcon className={ITEM_ICON_CLASS} />,
+      titleTrailingContent: <Kbd>{learnShortcutLabel("toggle-hands-on")}</Kbd>,
       run: async () => {
-        await navigateToMainApp();
+        useLearnStudioStore.getState().setHandsOnPreviewOpen(false);
+        await desktopLearnOverlay.endHandsOn();
+      },
+    });
+  }
+
+  if (pathname === "/learn" && learnWorkspaceActions !== null) {
+    if (!learnOverlay.active) {
+      actionItems.push({
+        kind: "action",
+        value: "action:learn-start-hands-on",
+        searchTerms: ["hands-on", "start", "notch", "practice", "session", "learn", "overlay"],
+        title: gt("Start Hands-On Session"),
+        icon: <PlayIcon className={ITEM_ICON_CLASS} />,
+        titleTrailingContent: <Kbd>{learnShortcutLabel("toggle-hands-on")}</Kbd>,
+        run: async () => {
+          learnWorkspaceActions.startHandsOn();
+        },
+      });
+    }
+    actionItems.push({
+      kind: "action",
+      value: "action:learn-run-check",
+      searchTerms: ["check", "verify", "run check", "learn", "test", "grade"],
+      title: gt("Run Learn Check"),
+      icon: <CircleCheckIcon className={ITEM_ICON_CLASS} />,
+      titleTrailingContent: <Kbd>{learnShortcutLabel("check")}</Kbd>,
+      run: async () => {
+        learnWorkspaceActions.runCheck();
+      },
+    });
+  }
+
+  if (learnOverlay.notchXFraction !== null) {
+    actionItems.push({
+      kind: "action",
+      value: "action:learn-center-notch",
+      searchTerms: ["center", "notch", "move", "position", "reset", "learn", "overlay"],
+      title: gt("Center Learn Notch"),
+      icon: <AlignCenterHorizontalIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await desktopLearnOverlay.setNotchPosition(null);
+      },
+    });
+  }
+
+  if (learnOverlay.active) {
+    actionItems.push({
+      kind: "action",
+      value: "action:learn-toggle-tutor-orb",
+      searchTerms: ["tutor", "orb", "popup", "hands-on", "learn", "toggle tutor"],
+      title: gt("Toggle Tutor Orb"),
+      icon: <GraduationCapIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await desktopLearnOverlay.setTutorMode(
+          learnOverlay.tutorMode === "closed" ? "orb" : "closed",
+        );
       },
     });
   }

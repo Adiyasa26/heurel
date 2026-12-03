@@ -59,6 +59,11 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.learnResolvePatch]: AuthFilesystemWriteScope,
   [WS_METHODS.learnRequestHint]: AuthFilesystemWriteScope,
   [WS_METHODS.learnInitStarterCourse]: AuthFilesystemWriteScope,
+  [WS_METHODS.learnSetDepth]: AuthFilesystemWriteScope,
+  [WS_METHODS.learnRecordReview]: AuthFilesystemWriteScope,
+  [WS_METHODS.learnRecordMistake]: AuthFilesystemWriteScope,
+  [WS_METHODS.learnResolveMistake]: AuthFilesystemWriteScope,
+  [WS_METHODS.learnRecordExternalCheck]: AuthFilesystemWriteScope,
   // A check runs the course's command in the workspace, as a terminal does.
   [WS_METHODS.learnRunCheck]: AuthTerminalOperateScope,
   // Writing a guide runs a model on this environment's providers, which reading one does not.

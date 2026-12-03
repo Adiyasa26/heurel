@@ -137,6 +137,10 @@ function parseTargetPathAndPosition(target: string): Option.Option<TargetPathAnd
   });
 }
 
+/**
+ * `projectRoot` is set only for a file inside it. Opening the root alongside the file gives the
+ * editor that workspace, so its language server finds tsconfig.json, go.mod, or Cargo.toml.
+ */
 function resolveCommandEditorArgs(
   editor: (typeof EDITORS)[number],
   target: string,
@@ -144,6 +148,7 @@ function resolveCommandEditorArgs(
   projectRoot: string | undefined,
   position: LaunchEditorInput["position"],
 ): ReadonlyArray<string> {
+  const root = projectRoot === undefined ? [] : [projectRoot];
   const parsedTarget =
     position === undefined
       ? parseTargetPathAndPosition(target)
@@ -161,7 +166,7 @@ function resolveCommandEditorArgs(
 
   switch (editor.launchStyle) {
     case "direct-path":
-      return [positionedTarget];
+      return [...root, positionedTarget];
     case "goto":
       // An existing folder wins over a position: `build:2026` is a legal folder name.
       // Without a window flag, VS Code's window settings may replace the user's last active window.
@@ -171,14 +176,13 @@ function resolveCommandEditorArgs(
         position !== undefined &&
         target.split(":").some((segment) => !Number.isNaN(Number(segment)))
       )
-        return [target];
-      return Option.isSome(parsedTarget) ? ["--goto", positionedTarget] : [target];
+        return [...root, target];
+      return [...root, ...(Option.isSome(parsedTarget) ? ["--goto", positionedTarget] : [target])];
     case "line-column":
       return Option.match(parsedTarget, {
-        onNone: () => [target],
+        onNone: () => [...root, target],
         onSome: ({ path, line, column }) => [
-          // Only positioned targets get the root: a folder target would open as a second project.
-          ...(projectRoot === undefined ? [] : [projectRoot]),
+          ...root,
           "--line",
           line,
           // JetBrains IDEs count `--column` from 0; targets count columns from 1.
@@ -568,18 +572,30 @@ const resolveEditorLaunch = Effect.fn("resolveEditorLaunch")(function* (
     }
     const { command, baseArgs } = resolved.value;
     const isDirectory =
-      editorDef.launchStyle === "goto" &&
+      (editorDef.launchStyle === "goto" || input.projectRoot !== undefined) &&
       (yield* (yield* FileSystem.FileSystem).stat(target).pipe(
         Effect.map((info) => info.type === "Directory"),
         Effect.orElseSucceed(() => false),
       ));
+    const path = yield* Path.Path;
+    const relativeToRoot =
+      input.projectRoot === undefined ? undefined : path.relative(input.projectRoot, target);
+    // A folder target would open as a second project, and a file outside the root is not its own.
+    const projectRoot =
+      !isDirectory &&
+      relativeToRoot !== undefined &&
+      relativeToRoot !== "" &&
+      relativeToRoot.split(/[\\/]/)[0] !== ".." &&
+      !path.isAbsolute(relativeToRoot)
+        ? input.projectRoot
+        : undefined;
     return {
       editor: editorDef.id,
       target: input.cwd,
       command,
       args: [
         ...baseArgs,
-        ...resolveCommandEditorArgs(editorDef, target, isDirectory, input.projectRoot, position),
+        ...resolveCommandEditorArgs(editorDef, target, isDirectory, projectRoot, position),
       ],
     };
   }

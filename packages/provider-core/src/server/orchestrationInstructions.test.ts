@@ -131,6 +131,7 @@ describe("T3 orchestration sections", () => {
       "`course/tree.json`",
       "no numeric prefixes",
       "`course/nodes/<slug>/material.md`",
+      "`recordProgress: false`",
     ]) {
       assert.include(learn, intent);
     }

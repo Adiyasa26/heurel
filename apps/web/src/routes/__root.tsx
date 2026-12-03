@@ -64,6 +64,24 @@ import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
 
+// Desktop overlay windows for T3 Learn hands-on sessions; each draws only its own surface.
+const LEARN_OVERLAY_PATHS = new Set(["/learn-notch", "/learn-tutor-orb", "/learn-rail"]);
+// The notch and orb windows are transparent so the target app shows around them.
+const TRANSPARENT_LEARN_OVERLAY_PATHS = new Set(["/learn-notch", "/learn-tutor-orb"]);
+
+function LearnOverlayRoot({ transparent }: { readonly transparent: boolean }) {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- marks the document so index.css drops the page background in transparent Electron overlay windows
+  useEffect(() => {
+    if (!transparent) return;
+    const root = document.documentElement;
+    root.dataset.learnOverlay = "transparent";
+    return () => {
+      delete root.dataset.learnOverlay;
+    };
+  }, [transparent]);
+  return <Outlet />;
+}
+
 export const Route = createRootRoute({
   beforeLoad: async ({ location }) => {
     // Guest links open on the owner's tunnel host in a browser with no T3 session, and must
@@ -101,7 +119,8 @@ export const Route = createRootRoute({
       authGateState.status === "authenticated" &&
       getDesktopSnapShotBridge() &&
       shouldResumeSnapShotSetupOnStartup() &&
-      location.pathname !== "/settings/snap-shot"
+      location.pathname !== "/settings/snap-shot" &&
+      !LEARN_OVERLAY_PATHS.has(location.pathname)
     ) {
       throw redirect({ to: "/settings/snap-shot", replace: true });
     }
@@ -168,6 +187,12 @@ function RootRouteBranch() {
   );
 
   if (pathname === GUEST_PAGE_PATH) return <Outlet />;
+
+  if (LEARN_OVERLAY_PATHS.has(pathname)) {
+    return (
+      <LearnOverlayRoot transparent={isElectron && TRANSPARENT_LEARN_OVERLAY_PATHS.has(pathname)} />
+    );
+  }
 
   if (
     pathname === "/pair" ||
@@ -392,7 +417,7 @@ function EventRouter({
         );
       useUiStateStore.getState().setProjectExpanded(bootstrapProjectKey, true);
 
-      if (readPathname() !== "/") {
+      if (readPathname() !== "/t3code") {
         return;
       }
       if (skipInitialBootstrapNavigationRef.current) {

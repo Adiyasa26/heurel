@@ -27,6 +27,7 @@ const testState = vi.hoisted(() => {
     readonly threadId: string;
   } | null = null;
   let openDraftRoute: { readonly kind: "draft"; readonly draftId: string } | null = null;
+  const draftsWithContent = new Set<string>();
   const router = {
     state: {
       location: { href: "/" },
@@ -77,6 +78,7 @@ const testState = vi.hoisted(() => {
       draftSession = { ...draftSession, environmentId: "environment-primary" };
     },
     draftStore,
+    draftsWithContent,
     get projectFileRead() {
       return projectFileRead;
     },
@@ -104,6 +106,7 @@ const testState = vi.hoisted(() => {
     ) {
       storedDraft = nextStoredDraft;
       openDraftRoute = null;
+      draftsWithContent.clear();
       draftSession = {
         environmentId: "environment-ssh",
         projectId: "project-remote",
@@ -210,7 +213,8 @@ vi.mock("../composerDraftStore", () => {
     getState: () => testState.draftStore,
   });
   return {
-    composerDraftHasUserContent: () => false,
+    composerDraftHasUserContent: (draft: { readonly draftId: string } | null) =>
+      draft !== null && testState.draftsWithContent.has(draft.draftId),
     markPromotedDraftThreadByRef: vi.fn(),
     useComposerDraftStore,
   };
@@ -412,6 +416,58 @@ describe("useNewThreadHandler", () => {
 
     expect(opened).toEqual({ draftId: "draft-delayed", threadId: "thread-delayed" });
     expect(testState.router.navigate).toHaveBeenCalledOnce();
+  });
+});
+
+describe("useNewThreadHandler in a host that opens drafts itself", () => {
+  const projectRef = { environmentId: "environment-ssh", projectId: "project-remote" } as never;
+  const storedEmptyDraft = {
+    draftId: "draft-existing",
+    environmentId: "environment-ssh",
+    promotedTo: null,
+    threadId: "thread-existing",
+  };
+
+  it("hands a new client draft to the host without navigating", async () => {
+    testState.reset(null);
+    // The host shows no draft, so the route's open draft is not the one to reuse.
+    testState.openEmptyDraft("draft-open");
+    const onOpenDraft = vi.fn();
+
+    const opened = await useNewThreadHandler()(projectRef, { onOpenDraft, currentTarget: null });
+
+    expect(opened).toEqual({ draftId: "draft-delayed", threadId: "thread-delayed" });
+    expect(onOpenDraft).toHaveBeenCalledExactlyOnceWith(opened);
+    expect(testState.router.navigate).not.toHaveBeenCalled();
+  });
+
+  it("reuses the project's empty draft on every call", async () => {
+    testState.reset(storedEmptyDraft);
+    const onOpenDraft = vi.fn();
+    const handleNewThread = useNewThreadHandler();
+
+    const first = await handleNewThread(projectRef, { onOpenDraft, currentTarget: null });
+    const second = await handleNewThread(projectRef, {
+      onOpenDraft,
+      currentTarget: { kind: "draft", draftId: "draft-existing" } as never,
+    });
+
+    expect(first).toEqual({ draftId: "draft-existing", threadId: "thread-existing" });
+    expect(second).toEqual(first);
+    expect(onOpenDraft.mock.calls).toEqual([[first], [first]]);
+    expect(testState.router.navigate).not.toHaveBeenCalled();
+  });
+
+  it("starts a fresh draft once the project's draft has user content", async () => {
+    testState.reset(storedEmptyDraft);
+    testState.draftsWithContent.add("draft-existing");
+    const onOpenDraft = vi.fn();
+
+    const opened = await useNewThreadHandler()(projectRef, { onOpenDraft, currentTarget: null });
+
+    expect(opened).toEqual({ draftId: "draft-delayed", threadId: "thread-delayed" });
+    expect(onOpenDraft).toHaveBeenCalledExactlyOnceWith(opened);
+    expect(testState.router.navigate).not.toHaveBeenCalled();
   });
 });
 

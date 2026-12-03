@@ -34,6 +34,7 @@ import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
+import { useUiStateStore } from "../uiStateStore";
 import { readLocalApi } from "../localApi";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
@@ -714,5 +715,181 @@ describe("sidebar settled pagination", () => {
     const loadedRows = screen.container.querySelectorAll("[data-thread-item]").length;
     await act(() => moreButton.click());
     expect(screen.container.querySelectorAll("[data-thread-item]")).toHaveLength(loadedRows);
+  });
+});
+
+describe("embedded sidebar", () => {
+  it("lists one project's threads and opens them in place without the route or the scope", async () => {
+    using stack = new DisposableStack();
+    const learnProject = project("learn");
+    const otherProject = project("other");
+    const threads = [
+      threadShell(learnProject.id, 0),
+      threadShell(learnProject.id, 1),
+      threadShell(otherProject.id, 2),
+      makeThreadFixture({
+        environmentId: learnProject.environmentId,
+        projectId: learnProject.id,
+        id: ThreadId.make("settled-0"),
+        title: "Settled thread 0",
+        settledOverride: "settled",
+        settledAt: "2026-01-01T00:00:00.000Z",
+      }),
+    ];
+    const handleNewThread = vi.fn().mockResolvedValue(null);
+    vi.mocked(useProjects).mockReturnValue([learnProject, otherProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: otherProject.environmentId, projectId: otherProject.id },
+      defaultProjectFallbackReady: true,
+      handleNewThread,
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          learnProject.environmentId,
+          {
+            scratchWorkspaceRoot: null,
+            shellThreadFamilies: false,
+          } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    vi.mocked(openCommandPalette).mockClear();
+    const scopeBefore = useUiStateStore.getState().sidebarProjectScopeKeys;
+    const onSelectThread = vi.fn();
+    const onNewThread = vi.fn();
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar
+          routeReveal={{ observedKey: null, pendingKey: null }}
+          embedded={{
+            projectRef: scopeProjectRef(learnProject.environmentId, learnProject.id),
+            activeThreadRef: scopeThreadRef(learnProject.environmentId, threads[1]!.id),
+            onSelectThread,
+            onNewThread,
+            newThreadDisabled: false,
+          }}
+        />
+      </SidebarProvider>,
+      { router: "/learn" },
+    );
+    const navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
+    stack.defer(() => navigate.mockRestore());
+
+    await expect.element(screen.getByText("Thread 0").first()).toBeVisible();
+    await expect.element(screen.getByRole("combobox", { name: "Search threads" })).toBeVisible();
+    await expect.element(screen.getByText("Settled", { exact: true })).toBeVisible();
+    expect(screen.getByText("Thread 2").elements()).toHaveLength(0);
+    expect(screen.getByRole("button", { name: /^Projects/ }).elements()).toHaveLength(0);
+    expect(screen.getByText("Show all projects").elements()).toHaveLength(0);
+
+    await userEvent.click(screen.getByText("Thread 0").first());
+    expect(onSelectThread).toHaveBeenCalledExactlyOnceWith(
+      scopeThreadRef(learnProject.environmentId, threads[0]!.id),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "New thread", exact: true }));
+    expect(onNewThread).toHaveBeenCalledOnce();
+    expect(handleNewThread).not.toHaveBeenCalled();
+    expect(openCommandPalette).not.toHaveBeenCalled();
+
+    const mod = isMacPlatform(navigator.platform) ? "Meta" : "Control";
+    await userEvent.keyboard(`{${mod}>}1{/${mod}}`);
+    expect(onSelectThread).toHaveBeenCalledOnce();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(useUiStateStore.getState().sidebarProjectScopeKeys).toBe(scopeBefore);
+  });
+
+  it("lists its project's unsent drafts and opens them in place when the host opens drafts", async () => {
+    const initial = useComposerDraftStore.getState();
+    using stack = new DisposableStack();
+    stack.defer(() => useComposerDraftStore.setState(initial, true));
+    const learnProject = project("learn");
+    const otherProject = project("other");
+    const learnRef = scopeProjectRef(learnProject.environmentId, learnProject.id);
+    vi.mocked(useProjects).mockReturnValue([learnProject, otherProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([threadShell(learnProject.id, 0)]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: null,
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn(),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    const addDraft = (
+      projectRef: typeof learnRef,
+      id: string,
+      createdAt: string,
+      prompt: string | null,
+    ) => {
+      const draftId = DraftId.make(id);
+      useComposerDraftStore.getState().setProjectDraftThreadId(projectRef, draftId, {
+        threadId: ThreadId.make(`${id}-thread`),
+        createdAt,
+      });
+      if (prompt !== null) useComposerDraftStore.getState().setPrompt(draftId, prompt);
+      return draftId;
+    };
+    const openDraftId = addDraft(learnRef, "learn-open", "2026-01-02T00:00:00.000Z", "Open draft");
+    const otherDraftId = addDraft(
+      learnRef,
+      "learn-other",
+      "2026-01-03T00:00:00.000Z",
+      "Kept draft",
+    );
+    addDraft(learnRef, "learn-empty", "2026-01-04T00:00:00.000Z", null);
+    addDraft(
+      scopeProjectRef(otherProject.environmentId, otherProject.id),
+      "other-project",
+      "2026-01-05T00:00:00.000Z",
+      "Elsewhere",
+    );
+    const onSelectDraft = vi.fn();
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar
+          routeReveal={{ observedKey: null, pendingKey: null }}
+          embedded={{
+            projectRef: learnRef,
+            activeThreadRef: null,
+            activeDraftId: openDraftId,
+            onSelectThread: vi.fn(),
+            onSelectDraft,
+            onNewThread: vi.fn(),
+            newThreadDisabled: false,
+          }}
+        />
+      </SidebarProvider>,
+      { router: "/learn" },
+    );
+    const navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
+    stack.defer(() => navigate.mockRestore());
+
+    const draftRows = screen.getByTestId("sidebar-draft-row");
+    await vi.waitFor(() => expect(draftRows.elements()).toHaveLength(2));
+    const openRow = draftRows.filter({ hasText: "Open draft" });
+    const keptRow = draftRows.filter({ hasText: "Kept draft" });
+    await expect.element(openRow).toHaveAttribute("aria-current", "page");
+    await expect.element(keptRow).not.toHaveAttribute("aria-current");
+    expect(screen.getByText("Elsewhere").elements()).toHaveLength(0);
+
+    await userEvent.click(keptRow);
+    expect(onSelectDraft).toHaveBeenCalledExactlyOnceWith(otherDraftId);
+    expect(navigate).not.toHaveBeenCalled();
+
+    await userEvent.click(keptRow.getByRole("button", { name: "Discard draft" }));
+    await vi.waitFor(() => expect(draftRows.elements()).toHaveLength(1));
+    expect(useComposerDraftStore.getState().getDraftSession(otherDraftId)).toBeNull();
+    expect(onSelectDraft).toHaveBeenCalledOnce();
+    expect(navigate).not.toHaveBeenCalled();
   });
 });

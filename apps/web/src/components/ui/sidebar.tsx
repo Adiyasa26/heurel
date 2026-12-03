@@ -260,6 +260,28 @@ function SidebarProvider({
   );
 }
 
+const noop = () => {};
+const EMBEDDED_SIDEBAR_CONTEXT: SidebarContextProps = {
+  state: "expanded",
+  open: true,
+  setOpen: noop,
+  openMobile: false,
+  mobileSheetMounted: false,
+  setMobileSheetMounted: noop,
+  setOpenMobile: noop,
+  isMobile: false,
+  toggleSidebar: noop,
+  onCollapse: () => noop,
+};
+
+/**
+ * An always-expanded sidebar context for sidebar parts drawn inside another surface, such as a
+ * popup window. Unlike SidebarProvider it adds no wrapper, so it never claims the viewport height.
+ */
+function EmbeddedSidebarProvider({ children }: { children: React.ReactNode }) {
+  return <SidebarContext value={EMBEDDED_SIDEBAR_CONTEXT}>{children}</SidebarContext>;
+}
+
 function resolveSidebarResizable({
   collapsible,
   isMobile,
@@ -1007,6 +1029,7 @@ function SidebarMenuSubButton({
 }
 
 export {
+  EmbeddedSidebarProvider,
   SidebarInput,
   Sidebar,
   SidebarContent,

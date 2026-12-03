@@ -6,19 +6,49 @@ export type LearnStarterCourseFiles = ReadonlyArray<readonly [path: string, cont
 const nodeMaterial = (frontmatter: Record<string, unknown>, body: string) =>
   `---\n${stringifyYaml(frontmatter, { lineWidth: 0 })}---\n\n${body.trim()}\n`;
 
-const LEARNING_TREE = `# TypeScript Foundations
+const LEARNING_TREE = `---
+title: TypeScript Foundations
+goal: Master runtime type narrowing, exhaustive discriminated unions, generic unwrapping, and typed event pipelines.
+recommendedGoal: typed-event-pipeline
+targetApp: VS Code
+verifierKind: shell
+---
 
-Three small exercises about how TypeScript learns what a value is. Each node has a check you run
-from the Learn pane; the code you edit lives in \`exercises/\`.
+# TypeScript Foundations
+
+Four small exercises about how TypeScript learns what a value is and composes those guarantees. Each
+node has a check you run from the Learn pane; the code you edit lives in \`exercises/\`.
 
 - [Type narrowing](nodes/type-narrowing/material.md)
   - [Discriminated unions](nodes/discriminated-unions/material.md)
-- [Generic unwrap](nodes/generic-unwrap/material.md)
+  - [Generic unwrap](nodes/generic-unwrap/material.md)
+- [Typed event pipeline](nodes/typed-event-pipeline/material.md)
 `;
 
 const TYPE_NARROWING = nodeMaterial(
   {
     title: "Type narrowing",
+    role: "core",
+    tier: 0,
+    targetApp: "VS Code",
+    verifierKind: "shell",
+    steps: [
+      {
+        id: "narrow-array",
+        title: "Check arrays first with Array.isArray",
+        detail: "Handle `string[]` before `typeof` checks so arrays are not confused with objects.",
+      },
+      {
+        id: "narrow-string",
+        title: "Narrow strings with typeof",
+        detail: "Return `text(<length>)` when `typeof value === 'string'`.",
+      },
+      {
+        id: "format-number",
+        title: "Format the remaining number branch",
+        detail: "Round to at most 2 decimal places using `Number(value.toFixed(2))`.",
+      },
+    ],
     cue: "A runtime check tells TypeScript which member of a union you hold.",
     sheet: [
       '- `typeof x === "string"` narrows primitives.',
@@ -93,6 +123,28 @@ Run the check when you are done.
 const DISCRIMINATED_UNIONS = nodeMaterial(
   {
     title: "Discriminated unions",
+    role: "core",
+    prerequisites: ["type-narrowing"],
+    tier: 1,
+    targetApp: "VS Code",
+    verifierKind: "shell",
+    steps: [
+      {
+        id: "handle-key",
+        title: "Add the key event branch",
+        detail: "Switch on `event.kind` and return `key:${event.key}` inside `case 'key'`.",
+      },
+      {
+        id: "handle-scroll",
+        title: "Handle positive vs negative scroll deltas",
+        detail: "Return `scroll:down` when `deltaY > 0` and `scroll:up` otherwise.",
+      },
+      {
+        id: "prove-exhaustive",
+        title: "Prove exhaustiveness with never",
+        detail: "Assign the leftover `event` to `const unreachable: never` in `default`.",
+      },
+    ],
     cue: "A shared literal field lets one switch narrow every member.",
     sheet: [
       '- Give each member a literal tag such as `kind: "click"`.',
@@ -165,6 +217,23 @@ Finish \`summarize\` in \`exercises/discriminated-unions.ts\`: \`click@x,y\`, \`
 const GENERIC_UNWRAP = nodeMaterial(
   {
     title: "Generic unwrap",
+    role: "core",
+    prerequisites: ["type-narrowing"],
+    tier: 1,
+    targetApp: "VS Code",
+    verifierKind: "shell",
+    steps: [
+      {
+        id: "check-tag",
+        title: "Branch on maybe.tag instead of truthiness",
+        detail: "Keep falsy values (`0`, `''`, `false`) intact by checking `maybe.tag === 'some'`.",
+      },
+      {
+        id: "return-fallback",
+        title: "Return fallback for none",
+        detail: "Preserve the generic return type `T` across both branches.",
+      },
+    ],
     cue: "A type parameter keeps the caller's type flowing through your function.",
     sheet: [
       "- `function unwrapOr<T>(maybe: Maybe<T>, fallback: T): T` returns the same `T` it was given.",
@@ -225,8 +294,164 @@ Implement \`unwrapOr\` in \`exercises/unwrap.ts\`.
 `,
 );
 
+const TYPED_EVENT_PIPELINE = nodeMaterial(
+  {
+    title: "Typed event pipeline",
+    role: "capstone",
+    prerequisites: ["discriminated-unions", "generic-unwrap"],
+    tier: 2,
+    targetApp: "VS Code",
+    verifierKind: "shell",
+    steps: [
+      {
+        id: "switch-pipeline-event",
+        title: "Exhaustively switch on event.kind",
+        detail:
+          "Handle `metric`, `batch`, and `ignore`, then prove exhaustiveness with `never` in `default`.",
+      },
+      {
+        id: "narrow-metric-and-batch",
+        title: "Narrow metric values and empty batches into Maybe<number>",
+        detail:
+          "Parse finite numeric strings, reject empty/NaN metrics, and return `{ tag: 'none' }` for empty batches.",
+      },
+      {
+        id: "collect-some-scores",
+        title: "Unwrap every some score without dropping 0",
+        detail: "Branch on `result.tag === 'some'` in `collectScores` so `0` stays in the output.",
+      },
+    ],
+    cue: "Compose narrowing, discriminated unions, and generic Maybe<T> into one typed pipeline.",
+    sheet: [
+      "- Switch on `event.kind` with a `never` check in `default`.",
+      "- Narrow `number | string` before parsing; verify `Number.isFinite` and reject blank strings.",
+      '- Keep `{ tag: "some", value: 0 }` by checking `tag`, never truthiness.',
+    ].join("\n"),
+    hints: [
+      "Split the work in two: `extractScore` turns one `PipelineEvent` into `Maybe<number>`, and `collectScores` unwraps the results.",
+      'In `case "metric"`, guard blank strings before `Number(...)` because `Number("")` is `0`; in `case "batch"`, check `items.length === 0` before summing.',
+      'Fragment: `const result = extractScore(event); if (result.tag === "some") scores.push(result.value);`',
+      'Reveal: switch on `event.kind` (`metric` parses finite numbers/non-empty strings, `batch` sums non-empty arrays, `ignore` returns `none`, `default` assigns `never`), then unwrap `tag === "some"` in `collectScores` and `firstScoreOr`.',
+    ],
+    check: {
+      command: "node exercises/checks/event-pipeline.mjs",
+      misconceptionRules: [
+        {
+          pattern: "misconception:empty-batch",
+          tag: "empty-batch",
+          feedback:
+            'An empty batch has no readings yet: return `{ tag: "none" }` instead of `{ tag: "some", value: 0 }`.',
+        },
+        {
+          pattern: "misconception:falsy-score",
+          tag: "falsy-score",
+          feedback:
+            '`0` is a valid score inside `some`. Check `result.tag === "some"` instead of testing truthiness.',
+        },
+      ],
+    },
+    twinRep: {
+      conceptTag: "typed-event-pipeline",
+      prompt:
+        "Implement `firstScoreOr` in exercises/event-pipeline.ts: return the first `some` score from `events` (keeping `0`), or `fallback` when none match.",
+      check: "node exercises/checks/event-pipeline.mjs --twin",
+    },
+    exercise: "exercises/event-pipeline.ts",
+  },
+  `
+# Typed event pipeline
+
+Real TypeScript code rarely uses narrowing, discriminated unions, or generics in isolation. A
+pipeline receives a union of raw events, narrows each payload, wraps optional results in
+\`Maybe<T>\`, and unwraps them cleanly downstream.
+
+\`\`\`ts
+type Maybe<T> = { tag: "some"; value: T } | { tag: "none" };
+
+type PipelineEvent =
+  | { kind: "metric"; value: number | string }
+  | { kind: "batch"; items: ReadonlyArray<number> }
+  | { kind: "ignore"; reason: string };
+\`\`\`
+
+Watch two subtle traps:
+
+- \`Number("   ")\` evaluates to \`0\`, so check that a trimmed string is non-empty before parsing.
+- An empty \`batch\` has no score at all (\`none\`), whereas a metric of \`0\` is a real score
+  (\`some(0)\`).
+
+## Exercise
+
+Open \`exercises/event-pipeline.ts\` and implement \`extractScore\` and \`collectScores\`:
+
+- \`metric\`: return \`some(n)\` for a finite number or trimmed finite numeric string; otherwise \`none\`.
+- \`batch\`: return \`some(sum)\` when \`items\` is non-empty; otherwise \`none\`.
+- \`ignore\`: return \`none\`.
+- \`collectScores\`: return every \`some\` score in order, preserving \`0\`.
+
+Run the check when you are done.
+`,
+);
+
 const HARNESS = `// Shared by the course checks. Prints one line per case and exits 1 when any fails.
-export async function runCases(cases) {
+import { spawnSync } from "node:child_process";
+import { existsSync, realpathSync } from "node:fs";
+import { createRequire } from "node:module";
+import { basename, delimiter, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// The workspace's own TypeScript first, else a global install on PATH.
+function findTsc(fromDir) {
+  try {
+    return createRequire(join(fromDir, "noop.js")).resolve("typescript/bin/tsc");
+  } catch {}
+  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
+    if (!dir) continue;
+    const bundled = join(dir, "node_modules", "typescript", "bin", "tsc");
+    if (existsSync(bundled)) return bundled;
+    const shim = join(dir, "tsc");
+    if (!existsSync(shim)) continue;
+    try {
+      const real = realpathSync(shim);
+      if (/typescript[\\\\/]bin[\\\\/]tsc$/.test(real)) return real;
+    } catch {}
+  }
+  return null;
+}
+
+// tsc --noEmit over the exercises project, failing only on errors in this exercise's file so
+// unfinished work elsewhere never fails this check. Without TypeScript the step is skipped.
+function typecheck(source) {
+  const file = fileURLToPath(source);
+  const dir = dirname(file);
+  const tsc = findTsc(dir);
+  if (tsc === null) {
+    console.log("SKIP tsc --noEmit: TypeScript is not installed.");
+    return true;
+  }
+  const run = spawnSync(
+    process.execPath,
+    [tsc, "--noEmit", "--pretty", "false", "-p", join(dir, "tsconfig.json")],
+    { cwd: dir, encoding: "utf8" },
+  );
+  const lines = \`\${run.stdout ?? ""}\${run.stderr ?? ""}\`.split(/\\r?\\n/).filter((line) => line.trim());
+  const errors = lines.filter((line) => line.replaceAll("\\\\", "/").startsWith(\`\${basename(file)}(\`));
+  if (errors.length > 0) {
+    console.log("FAIL tsc --noEmit");
+    for (const line of errors.slice(0, 10)) console.log(\`  \${line}\`);
+    return false;
+  }
+  // A tsc too old for the config, or one that crashed, is not the learner's mistake.
+  if (run.error || (run.status !== 0 && !lines.some((line) => /\\(\\d+,\\d+\\): error /.test(line)))) {
+    console.log(\`SKIP tsc --noEmit: \${run.error?.message ?? lines[0] ?? "tsc did not run."}\`);
+    return true;
+  }
+  console.log("PASS tsc --noEmit");
+  return true;
+}
+
+export async function runCases(cases, options = {}) {
+  const typed = options.typecheck === undefined || typecheck(options.typecheck);
   let failed = 0;
   for (const { name, run, expected, misconception } of cases) {
     let actual;
@@ -245,10 +470,9 @@ export async function runCases(cases) {
       console.log(\`misconception:\${misconception.tag}\`);
     }
   }
-  if (failed > 0) {
-    console.log(\`\${failed} of \${cases.length} cases failed.\`);
-    process.exit(1);
-  }
+  if (failed > 0) console.log(\`\${failed} of \${cases.length} cases failed.\`);
+  if (!typed) console.log("Fix the type errors above: the check needs tsc --noEmit to pass too.");
+  if (failed > 0 || !typed) process.exit(1);
   console.log(\`All \${cases.length} cases passed.\`);
 }
 `;
@@ -269,7 +493,8 @@ export function label(value: boolean | Date | undefined): string {
 
 const TYPE_NARROWING_CHECK = `import { runCases } from "./harness.mjs";
 
-const { describe, label } = await import("../type-narrowing.ts");
+const source = new URL("../type-narrowing.ts", import.meta.url);
+const { describe, label } = await import(source.href);
 const twin = process.argv.includes("--twin");
 
 const typeofArray = {
@@ -301,6 +526,7 @@ await runCases(
         },
         { name: "describe([])", run: () => describe([]), expected: "list(0)", misconception: typeofArray },
       ],
+  { typecheck: source },
 );
 `;
 
@@ -331,7 +557,8 @@ export function render(result: Result): string {
 
 const DISCRIMINATED_UNIONS_CHECK = `import { runCases } from "./harness.mjs";
 
-const { summarize, render } = await import("../discriminated-unions.ts");
+const source = new URL("../discriminated-unions.ts", import.meta.url);
+const { summarize, render } = await import(source.href);
 const twin = process.argv.includes("--twin");
 
 const scrollSign = {
@@ -366,6 +593,7 @@ await runCases(
           misconception: scrollSign,
         },
       ],
+  { typecheck: source },
 );
 `;
 
@@ -389,7 +617,8 @@ export function unwrapAll<T>(maybes: ReadonlyArray<Maybe<T>>): T[] {
 
 const UNWRAP_CHECK = `import { runCases } from "./harness.mjs";
 
-const { some, none, unwrapOr, unwrapAll } = await import("../unwrap.ts");
+const source = new URL("../unwrap.ts", import.meta.url);
+const { some, none, unwrapOr, unwrapAll } = await import(source.href);
 const twin = process.argv.includes("--twin");
 
 // Only a learner who already unwraps truthy values has the falsy-value misconception.
@@ -424,21 +653,196 @@ await runCases(
           misconception: falsy,
         },
       ],
+  { typecheck: source },
 );
 `;
 
-/** A small TypeScript course whose checks run on Node's built-in type stripping, nothing else. */
+const EVENT_PIPELINE_EXERCISE = `// Compose narrowing, discriminated unions, and Maybe<T>. See course/nodes/typed-event-pipeline.
+
+export type Maybe<T> = { tag: "some"; value: T } | { tag: "none" };
+
+export type PipelineEvent =
+  | { kind: "metric"; value: number | string }
+  | { kind: "batch"; items: ReadonlyArray<number> }
+  | { kind: "ignore"; reason: string };
+
+export function extractScore(event: PipelineEvent): Maybe<number> {
+  // TODO: switch on event.kind, narrow payloads, and prove exhaustiveness with \`never\`.
+  return { tag: "none" };
+}
+
+export function collectScores(events: ReadonlyArray<PipelineEvent>): number[] {
+  // TODO: keep every \`some\` score in order without dropping 0.
+  return [];
+}
+
+// Twin rep: unlocked by the third hint. Return the first \`some\` score, or \`fallback\`.
+export function firstScoreOr(events: ReadonlyArray<PipelineEvent>, fallback: number): number {
+  return fallback;
+}
+`;
+
+const EVENT_PIPELINE_CHECK = `import { runCases } from "./harness.mjs";
+
+const source = new URL("../event-pipeline.ts", import.meta.url);
+const { extractScore, collectScores, firstScoreOr } = await import(source.href);
+const twin = process.argv.includes("--twin");
+
+const emptyBatch = {
+  tag: "empty-batch",
+  when: (actual) => actual?.tag === "some" && actual?.value === 0,
+};
+
+const falsyScore = {
+  tag: "falsy-score",
+  when: (actual) => JSON.stringify(actual) === JSON.stringify([5, 7]),
+};
+
+await runCases(
+  twin
+    ? [
+        {
+          name: "firstScoreOr keeps 0",
+          run: () =>
+            firstScoreOr(
+              [
+                { kind: "ignore", reason: "noise" },
+                { kind: "metric", value: 0 },
+                { kind: "metric", value: 9 },
+              ],
+              42,
+            ),
+          expected: 0,
+        },
+        {
+          name: "firstScoreOr skips empty batch",
+          run: () =>
+            firstScoreOr(
+              [
+                { kind: "batch", items: [] },
+                { kind: "batch", items: [2, 3] },
+              ],
+              99,
+            ),
+          expected: 5,
+        },
+        {
+          name: "firstScoreOr falls back",
+          run: () => firstScoreOr([{ kind: "ignore", reason: "skip" }], 7),
+          expected: 7,
+        },
+        { name: "firstScoreOr empty", run: () => firstScoreOr([], -1), expected: -1 },
+      ]
+    : [
+        {
+          name: "extractScore(metric number)",
+          run: () => extractScore({ kind: "metric", value: 12 }),
+          expected: { tag: "some", value: 12 },
+        },
+        {
+          name: "extractScore(metric string)",
+          run: () => extractScore({ kind: "metric", value: " 4.5 " }),
+          expected: { tag: "some", value: 4.5 },
+        },
+        {
+          name: "extractScore(metric invalid)",
+          run: () => extractScore({ kind: "metric", value: "bad" }),
+          expected: { tag: "none" },
+        },
+        {
+          name: "extractScore(metric blank)",
+          run: () => extractScore({ kind: "metric", value: "   " }),
+          expected: { tag: "none" },
+        },
+        {
+          name: "extractScore(batch)",
+          run: () => extractScore({ kind: "batch", items: [2, 3, 5] }),
+          expected: { tag: "some", value: 10 },
+        },
+        {
+          name: "extractScore(empty batch)",
+          run: () => extractScore({ kind: "batch", items: [] }),
+          expected: { tag: "none" },
+          misconception: emptyBatch,
+        },
+        {
+          name: "extractScore(ignore)",
+          run: () => extractScore({ kind: "ignore", reason: "heartbeat" }),
+          expected: { tag: "none" },
+        },
+        {
+          name: "collectScores mixed",
+          run: () =>
+            collectScores([
+              { kind: "metric", value: 0 },
+              { kind: "ignore", reason: "x" },
+              { kind: "batch", items: [4, 1] },
+              { kind: "metric", value: "7" },
+            ]),
+          expected: [0, 5, 7],
+          misconception: falsyScore,
+        },
+      ],
+  { typecheck: source },
+);
+`;
+
+const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+
+// Strict, and valid for Node's type stripping: the editor's language service and the checks'
+// tsc --noEmit see the same errors.
+const EXERCISES_TSCONFIG = json({
+  compilerOptions: {
+    target: "ES2022",
+    lib: ["ES2022", "DOM"],
+    module: "NodeNext",
+    moduleResolution: "NodeNext",
+    strict: true,
+    noEmit: true,
+    allowImportingTsExtensions: true,
+    isolatedModules: true,
+    skipLibCheck: true,
+    types: [],
+  },
+  include: ["**/*.ts"],
+});
+
+/**
+ * A small TypeScript course whose checks run on Node's built-in type stripping, plus
+ * `tsc --noEmit` when TypeScript is installed.
+ */
 export const learnStarterCourseFiles: LearnStarterCourseFiles = [
   ["course/LEARNING_TREE.md", LEARNING_TREE],
   ["course/nodes/type-narrowing/material.md", TYPE_NARROWING],
   ["course/nodes/discriminated-unions/material.md", DISCRIMINATED_UNIONS],
   ["course/nodes/generic-unwrap/material.md", GENERIC_UNWRAP],
-  ["exercises/package.json", `${JSON.stringify({ private: true, type: "module" }, null, 2)}\n`],
+  ["course/nodes/typed-event-pipeline/material.md", TYPED_EVENT_PIPELINE],
+  ["exercises/package.json", json({ private: true, type: "module" })],
+  ["exercises/tsconfig.json", EXERCISES_TSCONFIG],
   ["exercises/type-narrowing.ts", TYPE_NARROWING_EXERCISE],
   ["exercises/discriminated-unions.ts", DISCRIMINATED_UNIONS_EXERCISE],
   ["exercises/unwrap.ts", UNWRAP_EXERCISE],
+  ["exercises/event-pipeline.ts", EVENT_PIPELINE_EXERCISE],
   ["exercises/checks/harness.mjs", HARNESS],
   ["exercises/checks/type-narrowing.mjs", TYPE_NARROWING_CHECK],
   ["exercises/checks/discriminated-unions.mjs", DISCRIMINATED_UNIONS_CHECK],
   ["exercises/checks/unwrap.mjs", UNWRAP_CHECK],
+  ["exercises/checks/event-pipeline.mjs", EVENT_PIPELINE_CHECK],
+];
+
+/**
+ * Workspace-root configs that let an editor opened at the root, or `tsc --noEmit` run there,
+ * type-check the exercises. Written only where the workspace has none, never over a project's own.
+ */
+export const learnStarterWorkspaceFiles: LearnStarterCourseFiles = [
+  ["tsconfig.json", json({ extends: "./exercises/tsconfig.json" })],
+  [
+    "package.json",
+    json({
+      private: true,
+      type: "module",
+      scripts: { typecheck: "tsc --noEmit" },
+      devDependencies: { typescript: "^6.0.0" },
+    }),
+  ],
 ];

@@ -34,6 +34,7 @@ import {
 } from "~/components/ui/menu";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
+import type { DraftId } from "~/composerDraftStore";
 import { ComposerHandleContext } from "~/composerHandleContext";
 import type { SideChatParentPanel } from "~/lib/sideChatPane";
 import { useQuietThreadShell } from "~/state/entities";
@@ -82,32 +83,13 @@ export function LearnTutorPane({
     activeTutorThreadId === null ? null : scopeThreadRef(environmentId, activeTutorThreadId);
   const shell = useQuietThreadShell(threadRef);
   const title = shell?.title ?? gt("AI Tutor");
-
-  const status = shell?.source.status ?? null;
-  const lastStatusRef = useRef({ threadId: activeTutorThreadId, status });
-  const notifySettled = useEffectEvent(onTutorTurnSettled);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the tutor's agent edits course files outside React, so a finished run tells the page to read the course again
-  useEffect(() => {
-    const previous = lastStatusRef.current;
-    lastStatusRef.current = { threadId: activeTutorThreadId, status };
-    if (
-      previous.threadId === activeTutorThreadId &&
-      didLearnTutorTurnSettle(previous.status, status)
-    ) {
-      notifySettled();
-    }
-  }, [activeTutorThreadId, status]);
+  useLearnTutorTurnSettled(threadRef, onTutorTurnSettled);
 
   const openInChat = () => {
     if (threadRef === null) return;
     void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(threadRef) });
   };
-  // The diff panel and terminal drawer belong to the full thread view, so both lead there.
-  const embeddedHost: SideChatParentPanel = {
-    hostRef: null,
-    openToolDiff: openInChat,
-    runShellCommand: openInChat,
-  };
+  const embeddedHost = learnEmbeddedChatHost(openInChat);
 
   return (
     <div
@@ -210,36 +192,68 @@ export function LearnTutorPane({
   );
 }
 
-function LearnTutorThread({
+/** The tutor's agent edits course files outside React, so a finished run re-reads the course. */
+export function useLearnTutorTurnSettled(
+  threadRef: ScopedThreadRef | null,
+  onSettled: () => void,
+): void {
+  const shell = useQuietThreadShell(threadRef);
+  const threadId = threadRef?.threadId ?? null;
+  const status = shell?.source.status ?? null;
+  const lastStatusRef = useRef({ threadId, status });
+  const notifySettled = useEffectEvent(onSettled);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the tutor's agent edits course files outside React, so a finished run tells the page to read the course again
+  useEffect(() => {
+    const previous = lastStatusRef.current;
+    lastStatusRef.current = { threadId, status };
+    if (previous.threadId === threadId && didLearnTutorTurnSettle(previous.status, status)) {
+      notifySettled();
+    }
+  }, [threadId, status]);
+}
+
+/** The diff panel and terminal drawer belong to the full thread view, so both lead there. */
+function learnEmbeddedChatHost(openInChat: () => void): SideChatParentPanel {
+  return { hostRef: null, openToolDiff: openInChat, runShellCommand: openInChat };
+}
+
+/**
+ * A project thread as an embedded chat: no thread header, details card, or panels of its own.
+ * With `draftId` it is that thread's unsent draft; keyed alike, it stays mounted as the draft sends.
+ */
+export function LearnTutorThread({
   threadRef,
+  draftId = null,
   embeddedHost,
   onOpenWorkspaceFile,
   onPickAnother,
 }: {
   readonly threadRef: ScopedThreadRef;
+  readonly draftId?: DraftId | null;
   readonly embeddedHost: SideChatParentPanel;
   readonly onOpenWorkspaceFile: WorkspaceFileOpenHandler | undefined;
   readonly onPickAnother: () => void;
 }) {
-  const shell = useQuietThreadShell(threadRef);
+  const isDraft = draftId !== null;
+  const shell = useQuietThreadShell(isDraft ? null : threadRef);
   const bootstrapComplete = isThreadRouteSnapshotAuthoritative(
     useEnvironmentShellStatus(threadRef.environmentId),
   );
   // An idle thread can drop out of the shell list, so its own detail says whether it still exists.
   const unlistedDetail = useEnvironmentThread(
-    shell === null ? threadRef.environmentId : null,
-    shell === null ? threadRef.threadId : null,
+    !isDraft && shell === null ? threadRef.environmentId : null,
+    !isDraft && shell === null ? threadRef.threadId : null,
   );
-  useOpenThreadFamily(threadRef, bootstrapComplete && shell === null);
+  useOpenThreadFamily(isDraft ? null : threadRef, !isDraft && bootstrapComplete && shell === null);
   const renderState = resolveThreadRouteRenderState({
     bootstrapComplete,
     serverThreadExists: shell !== null,
     serverThreadDeleted: shell?.deletedAt != null,
     unlistedThreadDetail: unlistedDetail,
-    draftThreadExists: false,
+    draftThreadExists: isDraft,
   });
 
-  if (renderState === "missing") {
+  if (!isDraft && renderState === "missing") {
     return (
       <div className="flex flex-col items-start gap-2 p-3 text-xs text-muted-foreground">
         <p>
@@ -251,7 +265,7 @@ function LearnTutorThread({
       </div>
     );
   }
-  if (renderState === "loading" && shell === null) {
+  if (!isDraft && renderState === "loading" && shell === null) {
     return (
       <div className="flex flex-1 items-center justify-center">
         <Spinner size="sm" />
@@ -263,12 +277,22 @@ function LearnTutorThread({
       <BackgroundThreadContext value>
         <ComposerHandleContext value={null}>
           <WorkspaceFileOpenContext value={onOpenWorkspaceFile ?? null}>
-            <ChatView
-              environmentId={threadRef.environmentId}
-              threadId={threadRef.threadId}
-              routeKind="server"
-              embedded={embeddedHost}
-            />
+            {isDraft ? (
+              <ChatView
+                environmentId={threadRef.environmentId}
+                threadId={threadRef.threadId}
+                routeKind="draft"
+                draftId={draftId}
+                embedded={embeddedHost}
+              />
+            ) : (
+              <ChatView
+                environmentId={threadRef.environmentId}
+                threadId={threadRef.threadId}
+                routeKind="server"
+                embedded={embeddedHost}
+              />
+            )}
           </WorkspaceFileOpenContext>
         </ComposerHandleContext>
       </BackgroundThreadContext>

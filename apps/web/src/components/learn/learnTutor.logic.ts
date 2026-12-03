@@ -1,4 +1,7 @@
 import type { OrchestrationV2ShellThreadStatus, ThreadId } from "@t3tools/contracts";
+import type { LearnCourseDepth } from "@t3tools/contracts/learn";
+
+import { learnDepthTutorGuidance } from "./learnDepth.logic";
 
 export type LearnCourseLevel = "beginner" | "intermediate" | "advanced";
 export type LearnCourseSize = "quick" | "standard" | "deep";
@@ -28,6 +31,7 @@ export interface LearnTutorNodeContext {
   readonly courseId: string;
   readonly nodeSlug: string;
   readonly nodeTitle: string;
+  readonly depth?: LearnCourseDepth | undefined;
 }
 
 /** Locates the node for the Tutor and points it at the T3 Learn tools that read it. */
@@ -38,6 +42,7 @@ function nodeContextLines(
     `Course: ${input.courseTitle} (courseId \`${input.courseId}\`)`,
     `Node: ${input.nodeTitle} (nodeSlug \`${input.nodeSlug}\`)`,
     input.exercisePath ? `Exercise file: \`${input.exercisePath}\`` : null,
+    input.depth ? learnDepthTutorGuidance(input.depth) : null,
   ];
 }
 
@@ -143,9 +148,11 @@ const LEVEL_GUIDANCE: Record<LearnCourseLevel, string> = {
 };
 
 const SIZE_GUIDANCE: Record<LearnCourseSize, string> = {
-  quick: "3 to 4 nodes, flat or one level deep",
-  standard: "5 to 8 nodes, grouped under 2 or 3 parent nodes",
-  deep: "9 to 14 nodes, grouped under 3 to 5 parent nodes",
+  quick:
+    "4 to 5 nodes: 1 entry node, a 3-to-4-tier progression ending in 1 converging capstone (at least 2 prerequisites), and 0 or 1 optional side mission",
+  standard:
+    "7 to 10 nodes: 1 entry node (2 max), a 4-to-5-tier main spine with at least 1 branch-and-merge diamond ending in a converging capstone, plus 1 or 2 optional side missions",
+  deep: "12 to 18 nodes: 1 entry node, a 5-to-7-tier DAG with 2 or 3 converging capstones (intermediate checkpoints plus a final capstone) and 2 to 4 optional side missions",
 };
 
 export function buildGenerateCoursePrompt(
@@ -165,7 +172,7 @@ export function buildGenerateCoursePrompt(
     expand
       ? lines(
           "## Before you write",
-          "Read the existing `course/` folder and call `learn_read_node` with this workspaceRoot to see the current tree. Keep existing nodes, slugs, and the course id; add new nodes and extend the tree around them. Never touch `.t3learn/`: it holds the learner's progress and accepted patches.",
+          "Read the existing `course/` folder and call `learn_read_node` with this workspaceRoot to see the current tree. Keep existing nodes, slugs, and the course id; attach new nodes to the existing DAG (as a `side` branch off an existing node, a continuation after an existing node or capstone, or a new converging `capstone` uniting existing branches), never as detached Tier-0 roots. Never touch `.t3learn/`: it holds the learner's progress and accepted patches.",
           "",
         )
       : lines(
@@ -179,23 +186,37 @@ export function buildGenerateCoursePrompt(
     "{",
     '  "id": "<kebab-case-course-id>",',
     '  "title": "<Course title>",',
+    '  "goal": "<One concrete sentence describing what the learner can build or do at the capstone>",',
+    '  "recommendedGoal": "<capstone-slug>",',
     '  "nodes": [',
-    '    { "slug": "<kebab-slug>", "title": "<Node title>", "children": [',
-    '      { "slug": "<child-slug>", "title": "<Child title>" }',
-    "    ] }",
+    '    { "slug": "<entry-slug>", "title": "<Entry node>", "role": "core" },',
+    '    { "slug": "<branch-a>", "title": "<Branch A>", "role": "core", "prerequisites": ["<entry-slug>"] },',
+    '    { "slug": "<branch-b>", "title": "<Branch B>", "role": "core", "prerequisites": ["<entry-slug>"] },',
+    '    { "slug": "<side-drill>", "title": "<Optional drill>", "role": "side", "prerequisites": ["<branch-a>"] },',
+    '    { "slug": "<capstone-slug>", "title": "<Capstone project>", "role": "capstone", "prerequisites": ["<branch-a>", "<branch-b>"] }',
     "  ]",
     "}",
     "```",
-    "   Slugs are lowercase kebab-case (`[a-z0-9]` words joined by `-`, at most 64 characters) and unique across the course. No numeric prefixes such as `01-`: order comes from the array. Nest children with `children`; a child stays locked until its parent's check passes.",
+    "   Slugs are lowercase kebab-case (`[a-z0-9]` words joined by `-`, at most 64 characters) and unique across the course. No numeric prefixes such as `01-`: order comes from the array. Set `goal` to one concrete outcome sentence and `recommendedGoal` to the final capstone's slug.",
     "2. For every node, `course/nodes/<slug>/material.md`: YAML frontmatter, then the lesson in Markdown starting with `# <Node title>`.",
     "```markdown",
     "---",
     "title: <Node title>",
+    "targetApp: <the app the learner practices in, such as VS Code>",
+    "verifierKind: shell",
+    'cue: "<one recall sentence of about 12 words>"',
+    "sheet: |",
+    "  - <key rule 1 (keep the whole sheet to at most 60 words)>",
+    "  - <key rule 2>",
+    "steps:",
+    "  - id: <kebab-step-id>",
+    "    title: <one concrete action the learner takes>",
+    "    detail: <specific guidance or acceptance criteria for this step>",
     ...(input.includeExercises
       ? [
-          "exercise: exercises/<slug>.ts",
+          "exercise: exercises/<slug>.ts # or .go, .rs, .py, .xlsx, .blend: what the toolchain section picks",
           "check:",
-          "  command: node exercises/checks/<slug>.mjs",
+          "  command: node exercises/checks/<slug>.mjs # or go test, cargo test, pytest, or a file inspector",
           "  timeoutMs: 30000",
           "  misconceptionRules:",
           "    - pattern: 'misconception:<tag>'",
@@ -207,7 +228,7 @@ export function buildGenerateCoursePrompt(
           '  - "<fragment: a partial code snippet>"',
           '  - "<reveal: the full approach>"',
           "twinRep:",
-          "  prompt: <a sibling task that practices the same concept without the hints>",
+          "  prompt: <a sibling near-transfer task that practices the same concept without the hints>",
           "  conceptTag: <slug>",
           "  check: node exercises/checks/<slug>.mjs --twin",
         ]
@@ -217,17 +238,40 @@ export function buildGenerateCoursePrompt(
     "# <Node title>",
     "```",
     "   Quote YAML strings that contain `: ` or start with a backtick. Link other nodes with `[Title](#learn/<slug>)`. Fenced code, tables, and `$$` math render.",
-    "3. Next to it, `course/nodes/<slug>/sheet.md` (the key rules as at most 60 words of bullets) and `course/nodes/<slug>/cue.md` (one recall sentence of about 12 words).",
+    input.includeExercises
+      ? "   Every node names its `targetApp`, its `verifierKind` (`shell` when a check command verifies it; `file`, `visual-uia`, or `hybrid` only when an agent verifies it some other way), and 2 to 5 `steps` (each with `id`, `title`, and `detail`) in the order the learner does them. `steps` drive the live Hands-On HUD and should map cleanly to observable `PASS`/`FAIL` check cases."
+      : "   Every node names its `targetApp`, its `verifierKind` (`shell` when a check command verifies it; `file`, `visual-uia`, or `hybrid` only when an agent verifies it some other way), and 2 to 5 `steps` (each with `id`, `title`, and `detail`) in the order the learner does them. `steps` drive the live Hands-On HUD.",
+    "3. Keep `cue` (~12-word recall sentence) and `sheet` (at most 60 words of bullets) inline in `material.md` YAML frontmatter instead of writing three separate markdown files per node. Sibling `course/nodes/<slug>/sheet.md` and `course/nodes/<slug>/cue.md` files are optional overrides and not needed by default.",
+    "",
+    "## Tree topology rules",
+    "- **Single front door:** Start from 1 entry node with no prerequisites (at most 2 only when two foundations are genuinely independent). Never produce 3 to 5 disconnected root pillars.",
+    '- **Direct `prerequisites` DAG (not nested `children`):** List `nodes` in topological order; every non-entry node names only its *direct* `prerequisites` (1 to 3 max; transitive reduction: if C needs B and B needs A, write `["B"]`, not `["A", "B"]`) with zero cycles and every referenced slug present. A node stays locked until every listed prerequisite is `owned`. Only use `children` if grouping an outline, never as a substitute for a DAG.',
+    '- **Converging capstones (`role: "capstone"`):** Every course ends in at least one capstone (2+ prerequisites) that integrates prior branches into a realistic applied artifact, and always includes a deterministic check when exercises are enabled.',
+    '- **Non-blocking side missions (`role: "side"`):** Use `role: "side"` for practical idioms, debugging, performance drills, or tangential topics off a branch (1 prerequisite). A `side` node must NEVER be listed in any `core` or `capstone` node\'s `prerequisites`.',
+    "",
+    "## Authoring pacing by role",
+    "- `core`: 5 to 10 minute focused loop: start with the concrete problem it solves, 1 concise worked example, 1 common trap, and a tight exercise when exercises are enabled.",
+    "- `capstone`: synthesis project, not a long lecture: keep prose brief (goal, specification, and acceptance criteria) and compose earlier skills or modules in the same workspace project.",
+    "- `side`: short practical craft or workflow detour with a rewarding standalone drill.",
     input.includeExercises
       ? lines(
           "",
+          "## Toolchain first",
+          "Before writing exercises, find out what this machine can run: check versions of the language tools the topic needs (`node`, `tsc` or `npx --no-install tsc`, `go`, `cargo`, `python` with `pytest`, `ruff`, `pyright` or `mypy`) and, for a skill practiced in an app, whether that app or its CLI is installed (`blender --version`, `soffice --version`, Excel). Build on what is installed, never install anything globally, and say in your summary what you found and what the learner should install to get more.",
+          "Set up a real project the learner's editor understands, so completion, hover, and diagnostics work when it opens the workspace:",
+          '- TypeScript: `exercises/package.json` with `{ "private": true, "type": "module" }` and `exercises/tsconfig.json` with `"strict": true`, `"noEmit": true`, `"module": "NodeNext"`, and `"allowImportingTsExtensions": true`, using only syntax Node\'s type stripping supports. When `tsc` is available, the check also runs `tsc --noEmit -p exercises` and fails on errors in this exercise\'s file, beside the runtime cases.',
+          "- Go: `exercises/go.mod`, a package per node, and `go test` (plus `go vet`) as the check.",
+          "- Rust: a crate with `exercises/Cargo.toml`, tests per node, and `cargo test --offline` as the check; build it once while authoring so later checks stay well under the 30-second timeout.",
+          "- Python: `exercises/pyproject.toml`, a module per node with tests under `exercises/tests/`, and `python -m pytest -q` as the check, adding `ruff check` and `pyright` or `mypy` when they are installed.",
+          "- Skills practiced in a native app (spreadsheets, Blender, office documents): create a real starter file in that app's format (`.xlsx`, `.ods`, or `.csv`; `.blend`; `.docx`), point `exercise` at it, and set `targetApp` to the app (such as Microsoft Excel, LibreOffice Calc, or Blender); T3 Learn opens the file in that app. The check is a script that inspects the saved file, such as `openpyxl` for formulas and values or `blender --background <file> --python <check.py>` for the scene.",
+          "",
           "## Exercises and checks",
-          "- Give every node that teaches a skill an exercise: a starter file under `exercises/` with TODO stubs the learner fills in, named in the node's `exercise` frontmatter.",
-          "- Write a deterministic check for each one under `exercises/checks/`, run with `node` (or the project's own toolchain if it already has one). It imports the exercise, runs a few cases, prints one line per case, and exits non-zero on any failure. Keep it fast: no network, no installs, well under the timeout.",
-          "- When a wrong answer reveals a known misconception, print `misconception:<tag>` and add a matching `misconceptionRules` entry; the pattern is matched as a substring of the output.",
-          "- `hints` has exactly four rungs in order: nudge, concept, fragment, reveal. The third rung marks the node Assisted and asks for the `twinRep`, so give `twinRep` its own `--twin` cases in the same check.",
-          '- If exercises are TypeScript run by Node, add `exercises/package.json` with `{ "private": true, "type": "module" }` and stick to syntax Node\'s type stripping supports.',
-          "- Make sure the untouched starter stubs fail their check with a clear message, and that a correct solution passes.",
+          "- Give every node that teaches a skill an exercise: a starter file under `exercises/` with TODO stubs (or an unfinished asset) the learner completes, named in the node's `exercise` frontmatter.",
+          "- Write a deterministic check for each one under `exercises/checks/`, run with the toolchain above. It exercises the work, prints one `PASS <case>` or `FAIL <case>: <why>` line per case (T3 Learn lists these as the check's criteria), and exits non-zero on any failure. Keep it fast: no network, no installs, well under the timeout.",
+          "- When a wrong answer reveals a known misconception, print `misconception:<tag>` and add a matching `misconceptionRules` entry; the pattern is matched as a substring of the output. Guard every `misconception:<tag>` condition so an untouched starter stub fails cleanly WITHOUT printing `misconception:<tag>`; emit it only when the learner's submission exhibits that specific wrong mental model, so initial exploratory runs never pollute the Mistake Journal.",
+          "- `hints` has exactly four rungs in order: nudge, concept, fragment, reveal. The third rung issues the `twinRep`, and a pass after it counts as Assisted until the twin rep passes too. The fourth rung logs a Mistake Journal entry.",
+          "- Place the twin-rep stub in the same exercise file (under a `// Twin rep:` comment) and test it under `--twin` in the same check script. Design `twinRep` for near-transfer (a different scenario or data shape using the same underlying concept, not a trivial rename), ensure solving it never breaks the main check (`LearnService` runs both together and requires both to pass), and on `capstone` nodes keep `twinRep` as a small unassisted feature extension to the capstone rather than rebuilding everything from scratch.",
+          "- Make sure the untouched starter stubs fail both the main check and `--twin` with a clear message (without crashing or emitting false misconceptions), and that a correct solution passes, type check included.",
         )
       : lines(
           "",
@@ -236,9 +280,9 @@ export function buildGenerateCoursePrompt(
         ),
     "",
     "## Verify, then report",
-    `- Call \`learn_read_node\` with workspaceRoot \`${input.workspaceRoot}\` and confirm every node appears in the tree with the right parent.`,
+    `- Call \`learn_read_node\` with workspaceRoot \`${input.workspaceRoot}\` and confirm the graph is an acyclic DAG where every node appears, all \`prerequisites\` slugs exist, \`recommendedGoal\` names a real node, and no \`core\` or \`capstone\` node depends on a \`side\` node.`,
     input.includeExercises
-      ? "- Call `learn_run_check` on each node with a check and confirm it runs and fails on the starter stub. Fix anything that errors instead of failing."
+      ? "- Dry-run both the main check (`learn_run_check` with `recordProgress: false`) and the `--twin` check on each node with a check; confirm both run and fail cleanly on the starter stubs without crashing or emitting `misconception:<tag>` lines, leaving the learner's progress untouched. Fix anything that errors instead of failing."
       : null,
     "- Reply with a short summary: the course title, the node list, and anything I should know. Do not paste file contents.",
   );

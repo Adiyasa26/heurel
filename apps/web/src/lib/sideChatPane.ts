@@ -7,7 +7,10 @@ import type {
   OrchestrationV2ThreadShell,
   ScopedThreadRef,
   SideThreadOpenTarget,
+  ThreadId,
 } from "@t3tools/contracts";
+
+import type { DraftId } from "../composerDraftStore";
 
 import type { ToolCallDiffTarget } from "../diffPanelStore";
 import type { LinkedThreadTarget } from "@t3tools/client-runtime/linked-thread";
@@ -32,6 +35,11 @@ export interface SideChatParentPanel {
   readonly hostRef: ScopedThreadRef | null;
   readonly openToolDiff?: ((target: ToolCallDiffTarget) => void) | undefined;
   readonly runShellCommand?: ((command: string) => void) | undefined;
+  /** Opens a draft or thread the embedded chat starts inside the host instead of on a route. */
+  readonly onOpenDraft?:
+    | ((opened: { readonly draftId: DraftId; readonly threadId: ThreadId }) => void)
+    | undefined;
+  readonly onOpenThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
 }
 
 /**

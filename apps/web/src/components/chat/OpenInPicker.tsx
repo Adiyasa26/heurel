@@ -78,6 +78,7 @@ export const OpenInPicker = memo(function OpenInPicker({
   availableEditors,
   openInCwd,
   openInCwdIsFile = false,
+  projectRoot,
   presentation = "toolbar",
   compact = false,
   enableShortcut = true,
@@ -89,6 +90,8 @@ export const OpenInPicker = memo(function OpenInPicker({
   availableEditors: ReadonlyArray<EditorId>;
   openInCwd: string | null;
   openInCwdIsFile?: boolean;
+  /** The workspace a file belongs to; editors open it as the project, so its language server works. */
+  projectRoot?: string | undefined;
   presentation?: "toolbar" | "menu";
   compact?: boolean;
   enableShortcut?: boolean;
@@ -142,6 +145,7 @@ export const OpenInPicker = memo(function OpenInPicker({
       input: {
         cwd: openInCwd,
         editor,
+        ...(projectRoot && editor !== "file-manager" ? { projectRoot } : {}),
         ...(fileManagerAction === "reveal" && editor === "file-manager" ? { reveal: true } : {}),
       },
     });

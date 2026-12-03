@@ -497,10 +497,15 @@ import {
   LearnPatchRecord,
   LearnProposePatchInput,
   LearnReadNodeInput,
+  LearnRecordExternalCheckInput,
+  LearnRecordMistakeInput,
+  LearnRecordReviewInput,
   LearnRequestHintInput,
+  LearnResolveMistakeInput,
   LearnResolvePatchInput,
   LearnRpcError,
   LearnRunCheckInput,
+  LearnSetDepthInput,
   LearnTreeSnapshot,
 } from "./learn.ts";
 
@@ -742,6 +747,11 @@ export const WS_METHODS = {
   learnRequestHint: "learn.requestHint",
   learnRunCheck: "learn.runCheck",
   learnInitStarterCourse: "learn.initStarterCourse",
+  learnSetDepth: "learn.setDepth",
+  learnRecordReview: "learn.recordReview",
+  learnRecordMistake: "learn.recordMistake",
+  learnResolveMistake: "learn.resolveMistake",
+  learnRecordExternalCheck: "learn.recordExternalCheck",
 
   sourceControlLookupRepository: "sourceControl.lookupRepository",
   sourceControlCloneRepository: "sourceControl.cloneRepository",
@@ -1595,6 +1605,36 @@ const WsLearnRunCheckRpc = Rpc.make(WS_METHODS.learnRunCheck, {
 const WsLearnInitStarterCourseRpc = Rpc.make(WS_METHODS.learnInitStarterCourse, {
   payload: LearnInitStarterCourseInput,
   success: LearnTreeSnapshot,
+  error: LearnRpcFailure,
+});
+
+const WsLearnSetDepthRpc = Rpc.make(WS_METHODS.learnSetDepth, {
+  payload: LearnSetDepthInput,
+  success: LearnTreeSnapshot,
+  error: LearnRpcFailure,
+});
+
+const WsLearnRecordReviewRpc = Rpc.make(WS_METHODS.learnRecordReview, {
+  payload: LearnRecordReviewInput,
+  success: LearnNodeDocument,
+  error: LearnRpcFailure,
+});
+
+const WsLearnRecordMistakeRpc = Rpc.make(WS_METHODS.learnRecordMistake, {
+  payload: LearnRecordMistakeInput,
+  success: LearnNodeDocument,
+  error: LearnRpcFailure,
+});
+
+const WsLearnResolveMistakeRpc = Rpc.make(WS_METHODS.learnResolveMistake, {
+  payload: LearnResolveMistakeInput,
+  success: LearnNodeDocument,
+  error: LearnRpcFailure,
+});
+
+const WsLearnRecordExternalCheckRpc = Rpc.make(WS_METHODS.learnRecordExternalCheck, {
+  payload: LearnRecordExternalCheckInput,
+  success: LearnNodeDocument,
   error: LearnRpcFailure,
 });
 
@@ -2590,6 +2630,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnRequestHintRpc,
   WsLearnRunCheckRpc,
   WsLearnInitStarterCourseRpc,
+  WsLearnSetDepthRpc,
+  WsLearnRecordReviewRpc,
+  WsLearnRecordMistakeRpc,
+  WsLearnResolveMistakeRpc,
+  WsLearnRecordExternalCheckRpc,
   WsGuestShareCreateRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,

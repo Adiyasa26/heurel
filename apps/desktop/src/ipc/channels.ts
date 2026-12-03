@@ -155,3 +155,26 @@ export const COMPLETE_LEGACY_LOCAL_STORAGE_CHANNEL = "desktop:complete-legacy-lo
 export const RESTART_AUDIO_SERVICE_CHANNEL = "desktop:restart-audio-service";
 
 export const START_FILE_DRAG_CHANNEL = "desktop:start-file-drag";
+
+export const LEARN_OVERLAY_GET_STATE_CHANNEL = "desktop:learn-overlay-get-state";
+export const LEARN_OVERLAY_START_HANDS_ON_CHANNEL = "desktop:learn-overlay-start-hands-on";
+export const LEARN_OVERLAY_END_HANDS_ON_CHANNEL = "desktop:learn-overlay-end-hands-on";
+export const LEARN_OVERLAY_RETURN_TO_APP_CHANNEL = "desktop:learn-overlay-return-to-app";
+export const LEARN_OVERLAY_UPDATE_NOTCH_CHANNEL = "desktop:learn-overlay-update-notch";
+export const LEARN_OVERLAY_SET_NOTCH_POSITION_CHANNEL = "desktop:learn-overlay-set-notch-position";
+export const LEARN_OVERLAY_SET_NOTCH_INTERACTIVE_CHANNEL =
+  "desktop:learn-overlay-set-notch-interactive";
+export const LEARN_OVERLAY_SET_NOTCH_SHAPE_CHANNEL = "desktop:learn-overlay-set-notch-shape";
+export const LEARN_OVERLAY_SET_TUTOR_MODE_CHANNEL = "desktop:learn-overlay-set-tutor-mode";
+export const LEARN_OVERLAY_SET_TUTOR_POSITION_CHANNEL = "desktop:learn-overlay-set-tutor-position";
+export const LEARN_OVERLAY_UPDATE_FOCUS_TIMER_CHANNEL = "desktop:learn-overlay-update-focus-timer";
+export const LEARN_OVERLAY_LIST_TARGET_WINDOWS_CHANNEL =
+  "desktop:learn-overlay-list-target-windows";
+export const LEARN_OVERLAY_SET_TARGET_LOCK_CHANNEL = "desktop:learn-overlay-set-target-lock";
+export const LEARN_OVERLAY_CAPTURE_TARGET_CONTEXT_CHANNEL =
+  "desktop:learn-overlay-capture-target-context";
+export const LEARN_OVERLAY_DOCK_HUDDLE_RAIL_CHANNEL = "desktop:learn-overlay-dock-huddle-rail";
+export const LEARN_OVERLAY_RESTORE_HUDDLE_RAIL_CHANNEL =
+  "desktop:learn-overlay-restore-huddle-rail";
+export const LEARN_OVERLAY_STATE_CHANGED_CHANNEL = "desktop:learn-overlay-state-changed";
+export const LEARN_OVERLAY_SHORTCUT_ACTION_CHANNEL = "desktop:learn-overlay-shortcut-action";

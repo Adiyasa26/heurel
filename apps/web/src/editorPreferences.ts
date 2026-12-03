@@ -100,6 +100,8 @@ export function useOpenInPreferredEditor(
 
   return async (
     targetPath: string,
+    /** Opens with this editor, such as the file manager's default app, without changing the preference. */
+    editorOverride?: EditorId,
   ): Promise<
     AtomCommandResult<
       EditorId,
@@ -128,7 +130,12 @@ export function useOpenInPreferredEditor(
         ),
       );
     }
-    const editor = resolveAndPersistPreferredEditor(availableEditors);
+    const editor =
+      editorOverride === undefined
+        ? resolveAndPersistPreferredEditor(availableEditors)
+        : availableEditors.includes(editorOverride)
+          ? editorOverride
+          : null;
     if (!editor) {
       return AsyncResult.failure(
         Cause.fail(

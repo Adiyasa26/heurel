@@ -45,6 +45,17 @@ const EMPTY_COMPOSER_PARTS = {
   reviewComments: [],
 } as const;
 
+type ComposerPreviewParts = Pick<
+  ComposerThreadDraftState,
+  | "prompt"
+  | "images"
+  | "persistedAttachments"
+  | "files"
+  | "terminalContexts"
+  | "previewAnnotations"
+  | "reviewComments"
+>;
+
 /** Terminal labels for draft threads; an unsent draft stays listed while it has a terminal. */
 export function useDraftTerminalLabels(): ReadonlyMap<string, string> {
   const environmentIds = useComposerDraftStore((store) => {
@@ -66,26 +77,14 @@ export function draftTerminalLabel(
   return terminalLabels.get(`${session.environmentId}:${session.threadId}`) ?? null;
 }
 
-const SidebarDraftRow = memo(function SidebarDraftRow(props: {
-  draftId: DraftId;
-  composer: ComposerThreadDraftState | null;
-  terminalLabel: string | null;
-  project: ProjectFaviconProject | null;
-  projectDisplayName: string | null;
-  isActive: boolean;
-  jumpLabel: string | null;
-  onNavigate: (draftId: DraftId) => void;
-  onDiscard: (draftId: DraftId) => void;
-  onContextMenu: (
-    draftId: DraftId,
-    position: { x: number; y: number },
-    source: ContextMenuSource,
-  ) => void;
-}) {
-  const { draftId, onContextMenu, onDiscard, onNavigate } = props;
-  const composer = props.composer ?? EMPTY_COMPOSER_PARTS;
+/** A draft's title wherever it is listed: its prompt's first line, else its terminal or attachments. */
+export function useSidebarDraftPreview(
+  storedComposer: ComposerPreviewParts | null,
+  terminalLabel: string | null,
+): string {
   const gt = useGT();
   const resolve = useMessages();
+  const composer = storedComposer ?? EMPTY_COMPOSER_PARTS;
   const terminalLabels = terminalContextDisplayLabels(composer.terminalContexts, resolve);
   const promptPreview =
     assistantCitationsToPlainText(
@@ -109,14 +108,32 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
     composer.terminalContexts.length +
     composer.previewAnnotations.length +
     composer.reviewComments.length;
-  const preview =
-    promptPreview.length > 0
-      ? promptPreview
-      : attachmentCount === 0 && props.terminalLabel !== null
-        ? props.terminalLabel
-        : gt("{count, plural, one {{count} attachment} other {{count} attachments}}", {
-            count: attachmentCount,
-          });
+  if (promptPreview.length > 0) return promptPreview;
+  if (attachmentCount === 0 && terminalLabel !== null) return terminalLabel;
+  return gt("{count, plural, one {{count} attachment} other {{count} attachments}}", {
+    count: attachmentCount,
+  });
+}
+
+const SidebarDraftRow = memo(function SidebarDraftRow(props: {
+  draftId: DraftId;
+  composer: ComposerThreadDraftState | null;
+  terminalLabel: string | null;
+  project: ProjectFaviconProject | null;
+  projectDisplayName: string | null;
+  isActive: boolean;
+  jumpLabel: string | null;
+  onNavigate: (draftId: DraftId) => void;
+  onDiscard: (draftId: DraftId) => void;
+  onContextMenu: (
+    draftId: DraftId,
+    position: { x: number; y: number },
+    source: ContextMenuSource,
+  ) => void;
+}) {
+  const { draftId, onContextMenu, onDiscard, onNavigate } = props;
+  const gt = useGT();
+  const preview = useSidebarDraftPreview(props.composer, props.terminalLabel);
   const accessibility = resolveSidebarRowAccessibility({
     title: preview,
     statusLabel: gt("Unsent draft"),

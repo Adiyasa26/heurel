@@ -2072,6 +2072,16 @@ export const layerWsRpc = (
           learn.runCheck(input).pipe(Effect.mapError(toLearnRpcError)),
         [WS_METHODS.learnInitStarterCourse]: (input) =>
           learn.initStarterCourse(input).pipe(Effect.mapError(toLearnRpcError)),
+        [WS_METHODS.learnSetDepth]: (input) =>
+          learn.setDepth(input).pipe(Effect.mapError(toLearnRpcError)),
+        [WS_METHODS.learnRecordReview]: (input) =>
+          learn.recordReview(input).pipe(Effect.mapError(toLearnRpcError)),
+        [WS_METHODS.learnRecordMistake]: (input) =>
+          learn.recordMistake(input).pipe(Effect.mapError(toLearnRpcError)),
+        [WS_METHODS.learnResolveMistake]: (input) =>
+          learn.resolveMistake(input).pipe(Effect.mapError(toLearnRpcError)),
+        [WS_METHODS.learnRecordExternalCheck]: (input) =>
+          learn.recordExternalCheck(input).pipe(Effect.mapError(toLearnRpcError)),
         [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command) =>
           Effect.annotateCurrentSpan({
             "orchestration_v2.command_id": command.commandId,

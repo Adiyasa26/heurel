@@ -102,6 +102,8 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
       "split-slug-taken",
       "no-node-to-check",
       "check-cwd-missing",
+      "node-locked",
+      "node-not-owned",
     ]),
     nodeSlug: Schema.optional(Schema.String),
   },
@@ -118,6 +120,10 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
         return "Name the node to check: no node matches that file and none is active.";
       case "check-cwd-missing":
         return "The check's working folder does not exist.";
+      case "node-locked":
+        return `Node ${this.nodeSlug ?? ""} is locked until its prerequisites are owned; pass recordProgress: false to try its check without recording it.`;
+      case "node-not-owned":
+        return `Node ${this.nodeSlug ?? ""} is not owned yet, so it has no spaced review.`;
     }
   }
 }
