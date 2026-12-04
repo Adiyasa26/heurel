@@ -6,15 +6,16 @@ import {
   CheckIcon,
   CircleDotIcon,
   FlagIcon,
-  InfoIcon,
   LockIcon,
   MinusIcon,
   PlusIcon,
   RouteIcon,
+  ScanIcon,
   XIcon,
 } from "lucide-react";
 import {
   type PointerEvent,
+  type ReactElement,
   type ReactNode,
   useEffect,
   useEffectEvent,
@@ -25,7 +26,7 @@ import {
 
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import type { LearnSkillTreeFilter } from "~/learnStudioStore";
 import { observeResize } from "~/lib/observeResize";
@@ -49,7 +50,10 @@ import {
 
 const DRAG_THRESHOLD_PX = 3;
 const ZOOM_STEP = 0.1;
-const NARROW_LEGEND_WIDTH = 760;
+// The rail's distance from the canvas edge, and the room Fit leaves beside it.
+const RAIL_EDGE_OFFSET = 12;
+const RAIL_CLEARANCE = 12;
+const RAIL_FALLBACK_WIDTH = 120;
 
 export interface LearnSkillTreeCanvasProps {
   readonly tree: LearnTreeSnapshot;
@@ -57,6 +61,8 @@ export interface LearnSkillTreeCanvasProps {
   readonly filter: LearnSkillTreeFilter;
   /** Room the floating details card covers on the right, so Fit centers in what stays visible. */
   readonly insetRight: number;
+  /** The details card is open: it owns the route and the strong actions, so the canvas quiets. */
+  readonly detailsShown: boolean;
   readonly onFilterChange: (filter: LearnSkillTreeFilter) => void;
   readonly onSelectNode: (slug: string) => void;
   readonly onOpenNode: (slug: string) => void;
@@ -72,6 +78,7 @@ export function LearnSkillTreeCanvas({
   selectedSlug,
   filter,
   insetRight,
+  detailsShown,
   onFilterChange,
   onSelectNode,
   onOpenNode,
@@ -88,6 +95,7 @@ export function LearnSkillTreeCanvas({
     moved: boolean;
   } | null>(null);
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
+  const [railWidth, setRailWidth] = useState(0);
   const [userView, setUserView] = useState<LearnSkillTreeView | null>(null);
   // A different course, or entering or leaving a route, starts from its own fitted view.
   const [viewKey, setViewKey] = useState({ courseId: tree.courseId, routeGoalSlug });
@@ -109,12 +117,9 @@ export function LearnSkillTreeCanvas({
   const dueSlugs = learnDueSlugSet(tree);
   const bySlug = new Map(tree.nodes.map((node) => [node.slug, node]));
   const titleOf = (slug: string) => bySlug.get(slug)?.title ?? slug;
-  const visibleViewport = {
-    width: Math.max(0, viewport.width - insetRight),
-    height: viewport.height,
-  };
-  const view = userView ?? fitLearnSkillTree(layout, visibleViewport);
-  const narrow = visibleViewport.width > 0 && visibleViewport.width < NARROW_LEGEND_WIDTH;
+  const insetLeft = RAIL_EDGE_OFFSET + (railWidth || RAIL_FALLBACK_WIDTH) + RAIL_CLEARANCE;
+  const view =
+    userView ?? fitLearnSkillTree(layout, viewport, { left: insetLeft, right: insetRight });
   const gatedSources = new Set<string>();
   const gateEdges = layout.edges.filter((edge) => {
     if (!edge.gated || gatedSources.has(edge.from)) return false;
@@ -154,6 +159,14 @@ export function LearnSkillTreeCanvas({
     setUserView({ ...view, x: view.x - event.deltaX, y: view.y - event.deltaY });
   });
 
+  const measureRail = (element: HTMLDivElement | null) => {
+    if (!element) return;
+    return observeResize(element, (entries) => {
+      const entry = entries.at(-1);
+      if (entry) setRailWidth(entry.borderBoxSize[0]?.inlineSize ?? element.offsetWidth);
+    });
+  };
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a non-passive wheel listener, so ctrl+wheel zooms the graph instead of the page
   useEffect(() => {
     const element = viewportRef.current;
@@ -165,8 +178,8 @@ export function LearnSkillTreeCanvas({
   const zoomBy = (delta: number) =>
     setUserView(
       zoomLearnSkillTreeView(view, view.scale + delta, {
-        x: visibleViewport.width / 2,
-        y: visibleViewport.height / 2,
+        x: insetLeft + Math.max(0, viewport.width - insetLeft - insetRight) / 2,
+        y: viewport.height / 2,
       }),
     );
 
@@ -211,41 +224,8 @@ export function LearnSkillTreeCanvas({
         return gt("Mistakes {count}", { count: summary.mistakes });
     }
   };
-
-  const legendDots = (
-    <>
-      <LegendDot className="border-2 border-success">
-        <T>Owned</T>
-      </LegendDot>
-      <LegendDot className="border-2 border-warning">
-        <T>Assisted</T>
-      </LegendDot>
-      <LegendDot className="border-2 border-primary">
-        <T>Active</T>
-      </LegendDot>
-      <LegendDot className="border border-dashed border-muted-foreground">
-        <T>Locked</T>
-      </LegendDot>
-      <LegendDot className="size-2 bg-warning">
-        <T>Due for review</T>
-      </LegendDot>
-    </>
-  );
-
-  const upNextTitle = layout.upNextSlug === null ? null : titleOf(layout.upNextSlug);
-  const upNextButton =
-    layout.upNextSlug !== null && upNextTitle !== null ? (
-      <Button
-        size="xs"
-        variant="ghost"
-        className="min-w-0"
-        onClick={() => {
-          if (layout.upNextSlug !== null) onSelectNode(layout.upNextSlug);
-        }}
-      >
-        <span className="truncate">{gt("Up next: {title}", { title: upNextTitle })}</span>
-      </Button>
-    ) : null;
+  const filterEmpty = (value: LearnSkillTreeFilter) =>
+    (value === "due" && summary.due === 0) || (value === "mistakes" && summary.mistakes === 0);
 
   return (
     <section
@@ -304,6 +284,7 @@ export function LearnSkillTreeCanvas({
                 upNext={node.slug === layout.upNextSlug}
                 due={isLearnNodeDue(node, dueSlugs)}
                 dimmed={!matchesLearnSkillTreeFilter(node, filter, dueSlugs)}
+                quietActions={detailsShown}
                 unmetTitles={unmet.map((prereq) => prereq.title)}
                 onSelect={() => {
                   if (drag.current?.moved) return;
@@ -321,7 +302,7 @@ export function LearnSkillTreeCanvas({
           {gateEdges.map((edge) => (
             <div
               key={`gate:${edge.id}`}
-              className="pointer-events-none absolute flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 rounded-full border border-warning/50 bg-background px-2.5 py-0.5 text-xs whitespace-nowrap text-warning"
+              className="pointer-events-none absolute flex h-5 -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 rounded-full border border-warning/50 bg-background px-2 text-2xs leading-none font-medium whitespace-nowrap text-warning"
               style={{ left: edge.midX, top: edge.midY }}
             >
               <LockIcon aria-hidden="true" className="size-3" />
@@ -330,101 +311,44 @@ export function LearnSkillTreeCanvas({
           ))}
         </div>
 
-        {routeActive ? (
+        {routeActive && !detailsShown ? (
           <div
             data-skill-tree-control
-            data-testid="learn-route-hud"
+            data-testid="learn-route-fallback"
             data-route-goal={routeGoalSlug ?? undefined}
-            className="absolute top-3 left-3 flex cursor-default items-center gap-1 rounded-xl border border-border bg-card py-1 ps-3 pe-1 text-sm"
-            style={{ maxWidth: `calc(100% - ${insetRight + 24}px)` }}
+            className="absolute top-3 z-10 flex h-8 cursor-default items-center gap-1.5 rounded-xl border border-border bg-card/95 ps-2.5 pe-1 text-xs backdrop-blur-md"
+            style={{ left: insetLeft, maxWidth: `calc(100% - ${insetLeft + insetRight + 12}px)` }}
           >
-            <RouteIcon aria-hidden="true" className="size-4 shrink-0 text-primary" />
-            <span className="ms-1 min-w-0 truncate font-medium text-foreground">
-              {gt("Route to {title}", { title: titleOf(routeGoalSlug ?? "") })}
-            </span>
-            <span className="shrink-0 text-muted-foreground tabular-nums">
-              {gt("· {owned} of {total} owned", {
+            <RouteIcon aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
+            <span className="truncate font-medium text-foreground tabular-nums">
+              {gt("Route · {owned}/{total}", {
                 owned: routeOwned,
                 total: layout.routeSlugs.length,
               })}
             </span>
-            {upNextButton}
             {onRouteGoalChange ? (
               <Button
-                size="xs"
+                size="icon-xs"
                 variant="ghost"
                 aria-label={gt("Exit route")}
                 onClick={() => onRouteGoalChange(null)}
               >
                 <XIcon />
-                <T>Exit</T>
               </Button>
             ) : null}
-          </div>
-        ) : (layout.recommendedGoalSlug !== null && onRouteGoalChange) || upNextButton ? (
-          <div
-            data-skill-tree-control
-            data-testid="learn-route-hud"
-            className="absolute top-3 left-3 flex cursor-default items-center gap-1 rounded-xl border border-border bg-card p-1 text-sm"
-            style={{ maxWidth: `calc(100% - ${insetRight + 24}px)` }}
-          >
-            {layout.recommendedGoalSlug !== null && onRouteGoalChange ? (
-              <Button
-                size="xs"
-                variant="ghost"
-                className="shrink-0"
-                onClick={() => {
-                  if (layout.recommendedGoalSlug !== null) {
-                    onRouteGoalChange(layout.recommendedGoalSlug);
-                  }
-                }}
-              >
-                <RouteIcon />
-                <T>Recommended path</T>
-              </Button>
-            ) : null}
-            {upNextButton}
           </div>
         ) : null}
 
         <div
+          ref={measureRail}
           data-skill-tree-control
-          data-testid="learn-skill-tree-legend"
-          className={cn(
-            "absolute bottom-3 left-3 flex cursor-default items-center gap-x-4 gap-y-1 rounded-xl border border-border bg-card px-3 py-1.5 text-sm text-muted-foreground",
-            narrow ? "flex-nowrap gap-x-2" : "flex-wrap",
-          )}
-          style={{ maxWidth: `calc(100% - ${insetRight + 24}px)` }}
+          data-testid="learn-skill-tree-rail"
+          className="absolute top-1/2 left-3 z-10 flex max-h-[calc(100%-1.5rem)] -translate-y-1/2 cursor-default flex-col items-stretch gap-1 overflow-y-auto rounded-xl border border-border bg-card/95 p-1.5 text-sm backdrop-blur-md"
         >
-          {narrow ? (
-            <Popover>
-              <PopoverTrigger render={<Button size="xs" variant="ghost" />}>
-                <InfoIcon />
-                <T>Legend</T>
-              </PopoverTrigger>
-              <PopoverPopup side="top" align="start" padding="compact">
-                <div
-                  data-testid="learn-skill-tree-legend-popover"
-                  className="flex flex-col gap-1.5 text-sm text-muted-foreground"
-                >
-                  {legendDots}
-                </div>
-              </PopoverPopup>
-            </Popover>
-          ) : (
-            legendDots
-          )}
-          {hasSideMissions ? (
-            <span className="shrink-0 whitespace-nowrap tabular-nums">
-              {gt("Side {owned}/{total}", {
-                owned: summary.sideOwned,
-                total: summary.sideTotal,
-              })}
-            </span>
-          ) : null}
-          <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />
           <ToggleGroup
             size="compact"
+            orientation="vertical"
+            className="w-full flex-col items-stretch"
             aria-label={gt("Filter skill tree")}
             value={[filter]}
             onValueChange={(values) => {
@@ -433,33 +357,80 @@ export function LearnSkillTreeCanvas({
             }}
           >
             {filters.map((value) => (
-              <ToggleGroupItem key={value} value={value}>
-                {filterLabel(value)}
+              <ToggleGroupItem
+                key={value}
+                value={value}
+                data-empty={filterEmpty(value) || undefined}
+                className="justify-start"
+              >
+                <span
+                  className={cn(
+                    "px-1 tabular-nums",
+                    filterEmpty(value) && value !== filter && "text-muted-foreground/60",
+                  )}
+                >
+                  {filterLabel(value)}
+                </span>
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
-          <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />
-          <div className="flex shrink-0 items-center gap-1">
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              aria-label={gt("Zoom out")}
-              onClick={() => zoomBy(-ZOOM_STEP)}
-            >
-              <MinusIcon />
-            </Button>
-            <span className="w-11 text-center text-foreground tabular-nums">
-              {`${Math.round(view.scale * 100)}%`}
-            </span>
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              aria-label={gt("Zoom in")}
-              onClick={() => zoomBy(ZOOM_STEP)}
-            >
-              <PlusIcon />
-            </Button>
-            <Button size="xs" variant="ghost" onClick={() => setUserView(null)}>
+          <span aria-hidden="true" className="h-px w-full shrink-0 bg-border" />
+          <div
+            data-testid="learn-skill-tree-legend"
+            className="flex flex-col gap-1.5 px-1.5 py-0.5 text-xs text-muted-foreground"
+          >
+            <LegendDot className="border-2 border-success">
+              <T>Owned</T>
+            </LegendDot>
+            <LegendDot className="border-2 border-warning">
+              <T>Assisted</T>
+            </LegendDot>
+            <LegendDot className="border-2 border-primary">
+              <T>Active</T>
+            </LegendDot>
+            <LegendDot className="border border-dashed border-muted-foreground">
+              <T>Locked</T>
+            </LegendDot>
+            <LegendDot className="mx-0.5 size-2 bg-warning">
+              <T>Due for review</T>
+            </LegendDot>
+            {hasSideMissions ? (
+              <span className="mt-0.5 border-t border-border/65 pt-1.5 whitespace-nowrap tabular-nums">
+                {gt("Side {owned}/{total}", {
+                  owned: summary.sideOwned,
+                  total: summary.sideTotal,
+                })}
+              </span>
+            ) : null}
+          </div>
+          <span aria-hidden="true" className="h-px w-full shrink-0 bg-border" />
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center justify-between gap-0.5">
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label={gt("Zoom out")}
+                onClick={() => zoomBy(-ZOOM_STEP)}
+              >
+                <MinusIcon />
+              </Button>
+              <span
+                data-testid="learn-skill-tree-zoom"
+                className="min-w-9 text-center text-xs text-muted-foreground tabular-nums"
+              >
+                {`${Math.round(view.scale * 100)}%`}
+              </span>
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label={gt("Zoom in")}
+                onClick={() => zoomBy(ZOOM_STEP)}
+              >
+                <PlusIcon />
+              </Button>
+            </div>
+            <Button size="xs" variant="ghost" className="w-full" onClick={() => setUserView(null)}>
+              <ScanIcon />
               <T>Fit</T>
             </Button>
           </div>
@@ -522,7 +493,8 @@ function SkillEdge({
     strokeWidth = 2;
   } else if (edge.isSide) {
     kind = "side";
-    className = "stroke-border opacity-60";
+    // The border token nearly vanishes on dark backgrounds; a muted stroke stays legible.
+    className = "stroke-muted-foreground/55";
     strokeWidth = 1.25;
     strokeDasharray = "3 4";
   } else {
@@ -539,7 +511,7 @@ function SkillEdge({
       strokeWidth={strokeWidth}
       strokeDasharray={strokeDasharray}
       markerEnd={marker}
-      className={cn(className, dimmed && "opacity-25")}
+      className={cn(className, dimmed && (kind === "side" ? "opacity-60" : "opacity-25"))}
     />
   );
 }
@@ -553,7 +525,7 @@ function LegendDot({
 }) {
   return (
     <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
-      <span aria-hidden="true" className={cn("size-3 rounded-full", className)} />
+      <span aria-hidden="true" className={cn("size-3 shrink-0 rounded-full", className)} />
       {children}
     </span>
   );
@@ -565,6 +537,7 @@ function SkillNodeCard({
   upNext,
   due,
   dimmed,
+  quietActions,
   unmetTitles,
   onSelect,
   onOpen,
@@ -575,6 +548,8 @@ function SkillNodeCard({
   readonly upNext: boolean;
   readonly due: boolean;
   readonly dimmed: boolean;
+  /** Outlines the selected card's actions while another surface owns the primary ones. */
+  readonly quietActions: boolean;
   readonly unmetTitles: ReadonlyArray<string>;
   readonly onSelect: () => void;
   readonly onOpen: () => void;
@@ -613,11 +588,9 @@ function SkillNodeCard({
       break;
     case "locked":
       subtitle =
-        unmetTitles.length === 1
-          ? gt("Locked · needs {title}", { title: unmetTitles[0] ?? "" })
-          : unmetTitles.length > 1
-            ? gt("Locked · {count} prereqs", { count: unmetTitles.length })
-            : gt("Locked");
+        unmetTitles.length > 0
+          ? gt("Locked · needs {count}", { count: unmetTitles.length })
+          : gt("Locked");
       break;
   }
 
@@ -629,112 +602,125 @@ function SkillNodeCard({
 
   return (
     <div
-      className="absolute"
+      className={cn("absolute", selected && "z-20")}
       data-testid="learn-skill-node"
       data-role={role}
       style={{ left: x, top: y, width, height }}
     >
-      <button
-        type="button"
-        data-slug={node.slug}
-        data-status={visual}
-        data-role={role}
-        aria-pressed={selected}
-        aria-label={label}
-        onClick={onSelect}
-        onDoubleClick={onOpen}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter") return;
-          event.preventDefault();
-          onOpen();
-        }}
-        className={cn(
-          "relative flex size-full cursor-pointer items-center rounded-xl border text-left outline-none focus-visible:border-primary",
-          side ? "gap-2 px-3" : "gap-3 px-4",
-          visual === "locked" && "border-dashed",
-          side
-            ? "border-border/75 bg-card/60 text-foreground"
-            : capstone
-              ? cn(
-                  "bg-card text-foreground",
-                  visual === "owned" ? "border-success/50" : "border-primary/40",
-                )
-              : visual === "locked"
-                ? "border-border bg-background text-muted-foreground"
-                : "border-border bg-card text-foreground",
-          side && visual === "locked" && "text-muted-foreground",
-          selected && "border-2 border-primary ring-4 ring-primary/16",
-          dimmed && !selected && "opacity-35",
-        )}
+      <SkillNodeTooltip
+        label={
+          unmetTitles.length > 0 ? gt("Needs {titles}", { titles: unmetTitles.join(", ") }) : null
+        }
       >
-        <NodeGlyph visual={visual} compact={side} milestone={capstone} />
-        <span className="flex min-w-0 flex-col gap-1">
-          <span
-            className={cn(
-              "line-clamp-2 font-semibold group-data-[lod=overview]/canvas:text-base",
-              side ? "text-xs" : "text-sm",
-            )}
-          >
-            {node.title}
-          </span>
-          <span
-            className={cn(
-              "flex min-w-0 items-center gap-1.5 text-xs group-data-[lod=overview]/canvas:hidden",
-              visual === "assisted" || (visual === "owned" && due)
-                ? "text-warning"
-                : "text-muted-foreground",
-            )}
-          >
-            {side ? (
-              <span
-                aria-hidden="true"
-                className="shrink-0 rounded-sm border border-border/75 px-1 text-2xs leading-4 text-muted-foreground"
-              >
-                <T>Side</T>
-              </span>
-            ) : null}
-            <span className="truncate">{subtitle}</span>
-          </span>
-        </span>
-        {due ? (
-          <span
-            aria-hidden="true"
-            className="absolute top-2.5 right-2.5 size-2 rounded-full bg-warning"
-          />
-        ) : null}
-      </button>
-      {routeStep !== undefined ? (
-        <span
-          data-testid="learn-route-step"
-          aria-hidden="true"
+        <button
+          type="button"
+          data-slug={node.slug}
+          data-status={visual}
+          data-role={role}
+          aria-pressed={selected}
+          aria-label={label}
+          onClick={onSelect}
+          onDoubleClick={onOpen}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter") return;
+            event.preventDefault();
+            onOpen();
+          }}
           className={cn(
-            "pointer-events-none absolute -top-2.5 -left-2.5 z-10 flex size-5 items-center justify-center rounded-full text-xs font-semibold tabular-nums",
-            visual === "owned"
-              ? "border border-success/50 bg-background text-success"
-              : "bg-primary text-primary-foreground",
-          )}
-        >
-          {routeStep}
-        </span>
-      ) : null}
-      {upNext ? (
-        <span
-          data-testid="learn-up-next"
-          className="pointer-events-none absolute -top-2.5 left-4 z-10 inline-flex rounded-sm bg-background"
-        >
-          <Badge size="sm">
-            <T>Up next</T>
-          </Badge>
-        </span>
-      ) : null}
-      {mistakes > 0 ? (
-        <span
-          className={cn(
-            "pointer-events-none absolute -top-2.5 right-3 z-10 inline-flex rounded-sm bg-background",
+            "relative flex size-full cursor-pointer items-center rounded-xl border text-left outline-none focus-visible:border-primary",
+            side ? "gap-2 px-3" : "gap-3 px-4",
+            visual === "locked" && "border-dashed",
+            side
+              ? "border-border/75 bg-card/60 text-foreground"
+              : capstone
+                ? cn(
+                    "bg-card text-foreground",
+                    visual === "owned" ? "border-success/50" : "border-primary/40",
+                  )
+                : visual === "locked"
+                  ? "border-border bg-background text-muted-foreground"
+                  : "border-border bg-card text-foreground",
+            side && visual === "locked" && "text-muted-foreground",
+            selected && "border-2 border-primary ring-4 ring-primary/16",
             dimmed && !selected && "opacity-35",
           )}
         >
-          <Badge variant="error">
+          <NodeGlyph visual={visual} compact={side} milestone={capstone} />
+          <span className="flex min-w-0 flex-col gap-1">
+            <span
+              className={cn(
+                "line-clamp-2 font-semibold group-data-[lod=overview]/canvas:text-base",
+                side ? "text-xs" : "text-sm",
+              )}
+            >
+              {node.title}
+            </span>
+            <span
+              className={cn(
+                "flex min-w-0 items-center gap-1.5 text-xs group-data-[lod=overview]/canvas:hidden",
+                visual === "assisted" || (visual === "owned" && due)
+                  ? "text-warning"
+                  : "text-muted-foreground",
+              )}
+            >
+              {side ? (
+                <span
+                  aria-hidden="true"
+                  className="shrink-0 rounded-sm border border-border/75 px-1 text-2xs leading-4 text-muted-foreground"
+                >
+                  <T>Side</T>
+                </span>
+              ) : null}
+              <span className="truncate">{subtitle}</span>
+            </span>
+          </span>
+          {due ? (
+            <span
+              aria-hidden="true"
+              className="absolute top-2.5 right-2.5 size-2 rounded-full bg-warning"
+            />
+          ) : null}
+        </button>
+      </SkillNodeTooltip>
+      {routeStep !== undefined || upNext ? (
+        <div
+          className={cn(
+            "pointer-events-none absolute top-0 z-10 flex -translate-y-1/2 items-center gap-1.5",
+            routeStep !== undefined ? "-left-2.5" : "left-3",
+          )}
+        >
+          {routeStep !== undefined ? (
+            <span
+              data-testid="learn-route-step"
+              aria-hidden="true"
+              className={cn(
+                "flex size-5 shrink-0 items-center justify-center rounded-full text-2xs leading-none font-medium tabular-nums",
+                visual === "owned"
+                  ? "border border-success/50 bg-background text-success"
+                  : "bg-primary text-primary-foreground",
+              )}
+            >
+              {routeStep}
+            </span>
+          ) : null}
+          {upNext ? (
+            <span data-testid="learn-up-next" className="inline-flex rounded-sm bg-background">
+              <Badge size="micro">
+                <T>Up next</T>
+              </Badge>
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+      {mistakes > 0 ? (
+        <span
+          data-testid="learn-node-mistakes"
+          className={cn(
+            "pointer-events-none absolute top-0 right-3 z-10 inline-flex -translate-y-1/2 rounded-sm bg-background",
+            dimmed && !selected && "opacity-35",
+          )}
+        >
+          <Badge size="micro" variant="error">
             <T>
               <Var>{mistakes}</Var> mistakes
             </T>
@@ -742,28 +728,33 @@ function SkillNodeCard({
         </span>
       ) : null}
       {selected ? (
-        <div className="absolute right-3 -bottom-3 z-10 flex gap-1.5 group-data-[lod=overview]/canvas:hidden">
+        <div className="absolute right-3 bottom-0 z-20 flex translate-y-1/2 items-center gap-1.5 group-data-[lod=overview]/canvas:hidden">
           {onBuildRoute ? (
+            <span className="inline-flex rounded-sm bg-background">
+              <Button
+                data-skill-tree-control
+                size="micro"
+                variant={quietActions ? "outline" : "default"}
+                aria-label={gt("Build route to {title}", { title: node.title })}
+                onClick={onBuildRoute}
+              >
+                <RouteIcon />
+                {gt("Route", { $context: "verb, shows the path of prerequisites to a module" })}
+              </Button>
+            </span>
+          ) : null}
+          <span className="inline-flex rounded-sm bg-background">
             <Button
               data-skill-tree-control
-              size="xs"
-              aria-label={gt("Build route to {title}", { title: node.title })}
-              onClick={onBuildRoute}
+              size="micro"
+              variant={onBuildRoute || quietActions ? "outline" : "default"}
+              aria-label={gt("Open {title}", { title: node.title })}
+              onClick={onOpen}
             >
-              <RouteIcon />
-              {gt("Route", { $context: "verb, shows the path of prerequisites to a module" })}
+              <BookOpenIcon />
+              {gt("Open", { $context: "verb, opens a skill tree module's lesson" })}
             </Button>
-          ) : null}
-          <Button
-            data-skill-tree-control
-            size="xs"
-            variant={onBuildRoute ? "outline" : "default"}
-            aria-label={gt("Open {title}", { title: node.title })}
-            onClick={onOpen}
-          >
-            <BookOpenIcon />
-            {gt("Open", { $context: "verb, opens a skill tree module's lesson" })}
-          </Button>
+          </span>
         </div>
       ) : null}
     </div>
@@ -829,4 +820,15 @@ function NodeGlyph({
         </span>
       );
   }
+}
+
+/** Names a locked module's missing prerequisites; only locked cards pay for a tooltip. */
+function SkillNodeTooltip({
+  label,
+  children,
+}: {
+  readonly label: string | null;
+  readonly children: ReactElement;
+}) {
+  return label === null ? children : <SharedTooltipTrigger label={label} render={children} />;
 }

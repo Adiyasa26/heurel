@@ -555,6 +555,7 @@ const make = Effect.gen(function* () {
         pendingProposalCount: doc.pendingProposals.length,
         orphanedPatchCount: doc.orphanedPatches.length,
         hasPendingTwinRep: doc.twinRep?.status === "pending",
+        ...(doc.zoomContent.cue ? { cue: doc.zoomContent.cue } : {}),
         ...(node.prerequisites === undefined || node.prerequisites.length === 0
           ? {}
           : { prerequisites: node.prerequisites }),

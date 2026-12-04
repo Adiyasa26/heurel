@@ -9,6 +9,7 @@ import {
   assistantCitationNavigation,
 } from "../../lib/assistantCitationNavigation";
 import {
+  getAppModalReturnLearnSearch,
   getAppModalReturnPathname,
   isSidebarUtilityPage,
   startMainAppLocationTracking,
@@ -192,6 +193,38 @@ describe("main app return location", () => {
       settingsFromT3Code: "/t3code",
       thread: THREAD_PATH,
       usageFromThread: THREAD_PATH,
+    });
+  });
+
+  it("remembers the T3 Learn page Settings and Usage opened over", async () => {
+    await using screen = await render(<ReturnControls />, { router: "/learn" });
+    const router = screen.router!;
+    await settled(router, Promise.resolve());
+    using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
+    const returnSearchAt = async (href: string) => {
+      await settled(router, router.navigate({ href }));
+      return getAppModalReturnLearnSearch();
+    };
+    const learnSearch = { env: "environment-one", workspace: "/repo", node: "intro" };
+
+    expect({
+      learn: await returnSearchAt("/learn?env=environment-one&workspace=%2Frepo&node=intro"),
+      settingsFromLearn: await returnSearchAt("/settings/general"),
+      usageFromSettings: await returnSearchAt("/usage"),
+      t3code: await returnSearchAt("/t3code"),
+      settingsFromT3Code: await returnSearchAt("/settings/general"),
+      learnAgain: await returnSearchAt("/learn?env=environment-one&workspace=%2Frepo&node=intro"),
+      thread: await returnSearchAt(THREAD_PATH),
+      usageFromThread: await returnSearchAt("/usage"),
+    }).toEqual({
+      learn: learnSearch,
+      settingsFromLearn: learnSearch,
+      usageFromSettings: learnSearch,
+      t3code: null,
+      settingsFromT3Code: null,
+      learnAgain: learnSearch,
+      thread: null,
+      usageFromThread: null,
     });
   });
 

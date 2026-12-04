@@ -41,7 +41,6 @@ import {
 } from "../panelAnimations";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
-import { LearnAppSidebar } from "./learn/LearnAppSidebar";
 import ThreadSidebar from "./Sidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage, isLearnSidebarPage } from "./sidebar/mainAppLocation";
@@ -230,13 +229,16 @@ const MODIFIER_KEYS = new Set(["Alt", "Control", "Meta", "Shift"]);
 let heldUndoKey: string | null = null;
 
 // Undoes the thread actions in the sidebar's notice. Settings and Usage own
-// mod+z while open. Captured so mod+z reaches it before the composer's own
-// undo handler consumes the key.
+// mod+z while open, and T3 Learn has no thread sidebar. Captured so mod+z
+// reaches it before the composer's own undo handler consumes the key.
 function registerThreadUndoCommands(
   router: AnyRouter,
   readSidebarVisible: () => boolean,
 ): () => void {
-  const threadSidebarShown = () => !isAppModalPage(router.state.location.pathname);
+  const threadSidebarShown = () => {
+    const { pathname } = router.state.location;
+    return !isAppModalPage(pathname) && !isLearnSidebarPage(pathname);
+  };
   const unregister = registerCommands(
     {},
     {
@@ -426,8 +428,9 @@ export function AppSidebarLayout({
 }) {
   const gt = useGT();
   const pathname = useLocation({ select: (location) => location.pathname });
-  const isLearnMode = isLearnSidebarPage(pathname);
-  const sidebarLabel = isLearnMode ? gt("T3 Learn") : gt("Threads");
+  // T3 Learn's header carries its own chrome, so it and the modals over it go without a sidebar.
+  const effectiveShowSidebar = showSidebar && !isLearnSidebarPage(pathname);
+  const sidebarLabel = gt("Threads");
   const sidebarArea = workspaceAreaProps("sidebar", 0, sidebarLabel);
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
@@ -475,7 +478,7 @@ export function AppSidebarLayout({
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
       >
-        {showSidebar ? (
+        {effectiveShowSidebar ? (
           <>
             <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
             <Sidebar
@@ -497,18 +500,14 @@ export function AppSidebarLayout({
               }}
               style={windowControlsInsetStyle}
             >
-              {isLearnMode ? (
-                <LearnAppSidebar />
-              ) : (
-                <ThreadSidebar routeReveal={sidebarRouteReveal} />
-              )}
+              <ThreadSidebar routeReveal={sidebarRouteReveal} />
               <SidebarRail onDoubleClick={resetSidebarWidth} />
             </Sidebar>
           </>
         ) : null}
         {children}
         <BackgroundThreadAnnouncer />
-        <SidebarControl showSidebar={showSidebar} />
+        <SidebarControl showSidebar={effectiveShowSidebar} />
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>

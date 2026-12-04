@@ -929,6 +929,35 @@ export function unmetLearnPrerequisites<T extends LearnRouteNode>(
 }
 
 /**
+ * Every prerequisite still holding `target` back, however far up the DAG, in learning order: the
+ * ones the learner can start now first, the direct blockers last.
+ */
+export function unmetLearnPrerequisiteChain<T extends LearnRouteNode>(
+  nodes: ReadonlyArray<T>,
+  target: T,
+): ReadonlyArray<T> {
+  const bySlug = new Map(nodes.map((node) => [node.slug, node]));
+  const collected = new Map<string, T>();
+  const stack = [target];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    for (const prereq of unmetLearnPrerequisites(current, bySlug)) {
+      if (prereq.slug === target.slug || collected.has(prereq.slug)) continue;
+      collected.set(prereq.slug, prereq);
+      stack.push(prereq);
+    }
+  }
+  if (collected.size === 0) return [];
+  const ordered = buildLearnRouteSlugs(nodes, target.slug).flatMap((slug) => {
+    const node = collected.get(slug);
+    return node === undefined ? [] : [node];
+  });
+  if (ordered.length === collected.size) return ordered;
+  const orderedSlugs = new Set(ordered.map((node) => node.slug));
+  return [...ordered, ...[...collected.values()].filter((node) => !orderedSlugs.has(node.slug))];
+}
+
+/**
  * Statuses for a tree or DAG. Explicit `prerequisites` unlock once each is `owned` or a reading-only
  * `stub` (keeping Twin-Rep `assisted` nodes gated); otherwise `parentSlug` unlocks on any passing or
  * `stub` status. Non-`side` nodes ignore `side` prerequisites/parents, and split children never lock.

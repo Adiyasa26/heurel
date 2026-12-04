@@ -575,6 +575,18 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
+/* Fades out over the brand's trailing padding, so the art is gone before the
+   breadcrumb, and softens into the canvas below the header. */
+@utility header-stage-backdrop {
+  --header-stage-mask:
+    linear-gradient(to right, black calc(100% - 2rem), transparent 100%),
+    linear-gradient(to bottom, black 70%, transparent 100%);
+  mask-image: var(--header-stage-mask);
+  -webkit-mask-image: var(--header-stage-mask);
+  mask-composite: intersect;
+  -webkit-mask-composite: source-in;
+}
+
 @keyframes live-tool-shine {
   from {
     background-position:

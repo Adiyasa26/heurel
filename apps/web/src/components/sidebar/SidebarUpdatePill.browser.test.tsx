@@ -4,7 +4,9 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, render } from "../../../test/render";
+import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { SidebarUpdatePill } from "./SidebarUpdatePill";
+import { setUpdateEverythingRun } from "./updateEverythingRun";
 import type { UpdateEverythingRow } from "./updateEverything.logic";
 
 const mocks = vi.hoisted(() => {
@@ -166,5 +168,42 @@ describe("SidebarUpdatePill update everything", () => {
     const row = table.getByRole("row", { name: new RegExp(label) });
     await expect.element(row.getByRole("cell", { name: label, exact: true })).toBeVisible();
     await expect.element(row.getByRole("cell", { name: "Claude", exact: true })).toBeVisible();
+  });
+
+  it("sits in a top bar without a sidebar list item and opens its popups below", async () => {
+    setup(nightlyUpdate(RELEASE_NOTES));
+    await using screen = await render(<SidebarUpdatePill placement="topbar" />);
+    expect(screen.container.querySelector("li")).toBeNull();
+    await userEvent.tab();
+    await vi.waitFor(() => expect(releaseNotes()).not.toBeNull());
+    expect(releaseNotes()!.closest("[data-side]")?.getAttribute("data-side")).toBe("bottom");
+  });
+
+  it("opens an active run's capsule below a top bar, on the top bar's surface", async () => {
+    setup(null, { hasUpdates: true });
+    setUpdateEverythingRun(() => ({
+      localVersion: "0.0.50-nightly.2",
+      phase: "servers",
+      restartAt: null,
+      machines: [],
+    }));
+    try {
+      await using screen = await render(
+        <AppAtomRegistryProvider>
+          <SidebarUpdatePill placement="topbar" />
+        </AppAtomRegistryProvider>,
+      );
+      expect(screen.container.querySelector("li")).toBeNull();
+      const capsule = screen.container.querySelector(".bg-accent");
+      expect(capsule).not.toBeNull();
+      expect(screen.container.querySelector(".bg-sidebar-control-surface")).toBeNull();
+
+      await userEvent.click(capsule!.querySelector("button")!);
+      const thisApp = page.getByText("This app");
+      await expect.element(thisApp).toBeVisible();
+      expect(thisApp.element().closest("[data-side]")?.getAttribute("data-side")).toBe("bottom");
+    } finally {
+      setUpdateEverythingRun(() => null);
+    }
   });
 });

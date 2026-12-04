@@ -45,6 +45,7 @@ export interface LearnSkillTreeSummary {
   readonly sideTotal: number;
   readonly sideOwned: number;
   readonly assisted: number;
+  readonly coreAssisted: number;
   readonly due: number;
   readonly mistakes: number;
   readonly progressPercent: number;
@@ -73,6 +74,7 @@ export function summarizeLearnSkillTree(tree: LearnTreeSnapshot): LearnSkillTree
   let sideTotal = 0;
   let sideOwned = 0;
   let assisted = 0;
+  let coreAssisted = 0;
   let due = 0;
   for (const node of tree.nodes) {
     const visual = learnNodeVisual(node.status);
@@ -83,6 +85,7 @@ export function summarizeLearnSkillTree(tree: LearnTreeSnapshot): LearnSkillTree
     } else {
       coreTotal += 1;
       if (visual === "owned") coreOwned += 1;
+      else if (visual === "assisted") coreAssisted += 1;
     }
     if (visual === "owned") owned += 1;
     else if (visual === "assisted") assisted += 1;
@@ -97,6 +100,7 @@ export function summarizeLearnSkillTree(tree: LearnTreeSnapshot): LearnSkillTree
     sideTotal,
     sideOwned,
     assisted,
+    coreAssisted,
     due,
     // Courses without a journal still report per-node counts.
     mistakes: tree.mistakes
@@ -128,16 +132,16 @@ export function matchesLearnSkillTreeFilter(
   }
 }
 
-export const LEARN_SKILL_NODE_WIDTH = 196;
+export const LEARN_SKILL_NODE_WIDTH = 228;
 export const LEARN_SKILL_NODE_HEIGHT = 84;
 export const LEARN_SKILL_TREE_OVERVIEW_SCALE = 0.65;
 
-const SIDE_NODE_WIDTH = 176;
+const SIDE_NODE_WIDTH = 196;
 const SIDE_NODE_HEIGHT = 68;
-const CAPSTONE_NODE_WIDTH = 220;
+const CAPSTONE_NODE_WIDTH = 248;
 const CAPSTONE_NODE_HEIGHT = 92;
 const DUMMY_NODE_WIDTH = 24;
-const SIDE_GUTTER = 84;
+const SIDE_GUTTER = 64;
 const COLUMN_GAP = 48;
 const ROW_GAP = 92;
 const PADDING = 48;
@@ -1204,17 +1208,24 @@ function clampLearnSkillTreeScale(scale: number): number {
   return Math.min(LEARN_SKILL_TREE_MAX_SCALE, Math.max(LEARN_SKILL_TREE_MIN_SCALE, scale));
 }
 
-/** Centers the whole tree in the viewport, never enlarging it past 100%. */
+/**
+ * Centers the whole tree between the controls floating over each side of the viewport, never
+ * enlarging it past 100%.
+ */
 export function fitLearnSkillTree(
   layout: Pick<LearnSkillTreeLayout, "width" | "height">,
   viewport: { readonly width: number; readonly height: number },
+  inset: { readonly left?: number; readonly right?: number } = {},
 ): LearnSkillTreeView {
-  if (viewport.width <= 0 || viewport.height <= 0) return { x: 0, y: 0, scale: 1 };
+  const left = Math.max(0, inset.left ?? 0);
+  const width = viewport.width - left - Math.max(0, inset.right ?? 0);
+  if (width <= 0 || viewport.height <= 0) return { x: left, y: 0, scale: 1 };
   const scale = clampLearnSkillTreeScale(
-    Math.min(1, viewport.width / layout.width, viewport.height / layout.height),
+    Math.min(1, width / layout.width, viewport.height / layout.height),
   );
   return {
-    x: (viewport.width - layout.width * scale) / 2,
+    // A tree wider than the room at minimum zoom starts at its left flank, clear of the rail.
+    x: Math.max(left, left + (width - layout.width * scale) / 2),
     y: Math.max(0, (viewport.height - layout.height * scale) / 2),
     scale,
   };

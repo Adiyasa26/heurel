@@ -17,6 +17,7 @@ import { cn } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 import { T3Wordmark } from "../T3Wordmark";
 import {
+  HeaderStageBackdrop,
   resolveEnvironmentIdentificationPillLabel,
   resolveSidebarStageBackdropVariant,
   SidebarStageBackdrop,
@@ -98,6 +99,57 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   );
 });
 
+/**
+ * T3 Learn's brand for a page header that has no sidebar: the stage art, the mark, and history
+ * navigation. `onActivate` replaces the mark's default trip back to T3 Learn.
+ */
+export function LearnHeaderBrand({
+  isElectron,
+  onActivate,
+}: {
+  isElectron: boolean;
+  onActivate?: (() => void) | undefined;
+}) {
+  const stageLabel = useEnvironmentStageLabel();
+  const environmentIdentificationMode = useEnvironmentIdentificationMode();
+  const router = useRouter();
+  const navigateToLearn = useNavigateToLearn();
+  const backdropVariant = resolveSidebarStageBackdropVariant(
+    stageLabel,
+    environmentIdentificationMode,
+  );
+  const pillLabel =
+    environmentIdentificationMode === "pill"
+      ? resolveEnvironmentIdentificationPillLabel(stageLabel)
+      : null;
+  const onBackdrop = backdropVariant !== null;
+
+  return (
+    <div
+      data-learn-header-brand=""
+      className={cn("relative flex shrink-0 items-center gap-1", onBackdrop && "pr-8")}
+    >
+      {backdropVariant ? <HeaderStageBackdrop variant={backdropVariant} /> : null}
+      <LearnMarkButton
+        onBackdrop={onBackdrop}
+        {...(onBackdrop ? {} : { className: "hover:bg-accent" })}
+        onClick={onActivate ?? (() => void navigateToLearn(readRouteLearnWorkspace(router)))}
+      />
+      {isElectron ? (
+        <div className="relative z-10 flex items-center">
+          <HistoryNavigationButton direction="back" onBackdrop={onBackdrop} />
+          <HistoryNavigationButton direction="forward" onBackdrop={onBackdrop} />
+        </div>
+      ) : null}
+      {pillLabel ? (
+        <Badge data-environment-identification="pill" size="sm" variant="secondary">
+          {pillLabel}
+        </Badge>
+      ) : null}
+    </div>
+  );
+}
+
 export function SidebarBrandWidthProbe({
   isElectron,
   onWidthChange,
@@ -172,22 +224,41 @@ function HistoryNavigationButton({
 }
 
 function SidebarLearnMark({ onBackdrop }: { onBackdrop: boolean }) {
-  const gt = useGT();
   const router = useRouter();
   const navigateToLearn = useNavigateToLearn();
   const { isMobile, setOpenMobile } = useSidebar();
 
   return (
-    <button
-      type="button"
-      aria-label={gt("Open T3 Learn")}
+    <LearnMarkButton
+      onBackdrop={onBackdrop}
+      className="md:ml-[var(--workspace-titlebar-content-left)]"
       onClick={() => {
         if (isMobile) setOpenMobile(false);
         void navigateToLearn(readRouteLearnWorkspace(router));
       }}
+    />
+  );
+}
+
+function LearnMarkButton({
+  onBackdrop,
+  onClick,
+  className,
+}: {
+  onBackdrop: boolean;
+  onClick: () => void;
+  className?: string;
+}) {
+  const gt = useGT();
+  return (
+    <button
+      type="button"
+      aria-label={gt("Open T3 Learn")}
+      onClick={onClick}
       className={cn(
-        "relative z-10 flex h-7 w-fit min-w-0 shrink-0 cursor-pointer items-center overflow-hidden rounded-md px-1.5 outline-hidden ring-ring transition-colors [-webkit-app-region:no-drag] focus-visible:ring-2 focus-visible:ring-inset md:ml-[var(--workspace-titlebar-content-left)]",
+        "relative z-10 flex h-7 w-fit min-w-0 shrink-0 cursor-pointer items-center overflow-hidden rounded-md px-1.5 outline-hidden ring-ring transition-colors [-webkit-app-region:no-drag] focus-visible:ring-2 focus-visible:ring-inset",
         onBackdrop ? "text-white hover:bg-white/10" : "text-foreground hover:bg-sidebar-row-hover",
+        className,
       )}
     >
       <SidebarModeMark onBackdrop={onBackdrop} />

@@ -3,7 +3,7 @@ import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import { type DesktopBridge, type DesktopUpdateState } from "@t3tools/contracts";
 import { TriangleAlertIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { type ComponentProps, useId, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { isElectron } from "../../env";
@@ -197,11 +197,35 @@ export async function installLocalUpdate(
   }
 }
 
-export function SidebarUpdatePill() {
-  return <SidebarUpdateControl />;
+type SidebarUpdatePlacement = "sidebar" | "topbar";
+
+/** The update control, in the sidebar footer or among a page header's buttons. */
+export function SidebarUpdatePill({
+  placement = "sidebar",
+}: {
+  readonly placement?: SidebarUpdatePlacement;
+}) {
+  return <SidebarUpdateControl placement={placement} />;
 }
 
-function SidebarUpdateControl() {
+function UpdateControlItem({
+  placement,
+  className,
+  children,
+}: {
+  readonly placement: SidebarUpdatePlacement;
+  readonly className: string;
+  readonly children: ReactNode;
+}) {
+  // A header is not a menu list, so it gets no list item.
+  if (placement === "topbar") return <div className={className}>{children}</div>;
+  return <SidebarMenuItem className={className}>{children}</SidebarMenuItem>;
+}
+
+function SidebarUpdateControl({ placement }: { readonly placement: SidebarUpdatePlacement }) {
+  const topbar = placement === "topbar";
+  // Below a header the popups open down, into the window.
+  const popupSide = topbar ? "bottom" : "top";
   const state = useDesktopUpdateState();
   const gt = useGT();
   const messages = useMessages();
@@ -418,6 +442,7 @@ function SidebarUpdateControl() {
       downloadPercent={state?.downloadPercent ?? null}
       isCheckAnimating={showCheckIcon && !prefersReducedMotion}
       onCheckAnimationIteration={handleCheckAnimationIteration}
+      placement={placement}
       status={iconStatus}
     />
   );
@@ -442,12 +467,21 @@ function SidebarUpdateControl() {
           ? { status: "downloading", percent: state.downloadPercent }
           : { status: "waiting" };
     return (
-      <SidebarMenuItem className="@container/sidebar-update ml-auto flex min-w-8 flex-1">
+      <UpdateControlItem
+        placement={placement}
+        className={
+          topbar
+            ? "@container/sidebar-update flex w-56 min-w-8 shrink [-webkit-app-region:no-drag]"
+            : "@container/sidebar-update ml-auto flex min-w-8 flex-1"
+        }
+      >
         <SidebarUpdateCapsule
           run={run}
           current={everything.machines}
           local={local}
           icon={statusIcon}
+          placement={placement}
+          popupSide={popupSide}
           {...(run.localVersion === null && action === "install" && window.desktopBridge
             ? {
                 onRestart: async () => {
@@ -466,7 +500,7 @@ function SidebarUpdateControl() {
             : {})}
         />
         {confirmDialog}
-      </SidebarMenuItem>
+      </UpdateControlItem>
     );
   }
 
@@ -480,17 +514,24 @@ function SidebarUpdateControl() {
       }
       aria-disabled={isInteractionDisabled || undefined}
       className={cn(
-        "inline-flex size-8 items-center justify-center rounded-full outline-hidden ring-ring transition-colors focus-visible:ring-2 focus-visible:ring-inset",
+        "inline-flex items-center justify-center outline-hidden ring-ring transition-colors focus-visible:ring-2 focus-visible:ring-inset",
+        topbar ? "size-8 rounded-md sm:size-7" : "size-8 rounded-full",
         isInteractionDisabled ? "cursor-not-allowed" : "cursor-pointer",
-        showUpdateIconState
+        topbar
           ? cn(
-              "bg-sidebar-control-surface text-sidebar-foreground",
-              !isInteractionDisabled && "hover:bg-sidebar-row-hover",
+              showUpdateIconState ? "bg-accent text-foreground" : "text-muted-foreground",
+              !isInteractionDisabled && "hover:bg-accent hover:text-foreground",
             )
-          : cn(
-              "text-(--sidebar-icon-color)",
-              !isInteractionDisabled && "hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
-            ),
+          : showUpdateIconState
+            ? cn(
+                "bg-sidebar-control-surface text-sidebar-foreground",
+                !isInteractionDisabled && "hover:bg-sidebar-row-hover",
+              )
+            : cn(
+                "text-(--sidebar-icon-color)",
+                !isInteractionDisabled &&
+                  "hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
+              ),
         disabled && !showUpdateIconState && "opacity-60",
       )}
       onClick={handleAction}
@@ -522,7 +563,10 @@ function SidebarUpdateControl() {
   );
 
   return (
-    <SidebarMenuItem className="ml-auto shrink-0">
+    <UpdateControlItem
+      placement={placement}
+      className={topbar ? "flex shrink-0 [-webkit-app-region:no-drag]" : "ml-auto shrink-0"}
+    >
       <Popover
         handle={releaseNotesPopoverHandle}
         open={releaseNotesOpen && showReleaseNotesPopover}
@@ -559,7 +603,7 @@ function SidebarUpdateControl() {
           {!showReleaseNotesPopover ? (
             <TooltipPopup
               align="center"
-              side="top"
+              side={popupSide}
               variant={showUpdateDetails ? "glass" : "default"}
             >
               {idleTooltip?.detail ? (
@@ -587,7 +631,7 @@ function SidebarUpdateControl() {
               }
             }}
             ref={releaseNotesPopupRef}
-            side="top"
+            side={popupSide}
             tooltipStyle
           >
             <SidebarUpdateReleaseNotes
@@ -599,6 +643,6 @@ function SidebarUpdateControl() {
         ) : null}
       </Popover>
       {confirmDialog}
-    </SidebarMenuItem>
+    </UpdateControlItem>
   );
 }

@@ -173,6 +173,11 @@ describe("LearnService", () => {
         ["typed-event-pipeline", undefined, "capstone", 2, "locked"],
       ]);
       expect(tree.activeNodeSlug).toBe("type-narrowing");
+      for (const node of (yield* learn.getTree({ workspaceRoot })).nodes) {
+        const { zoomContent } = yield* learn.readNode({ workspaceRoot, nodeSlug: node.slug });
+        expect(zoomContent.cue).not.toBe("");
+        expect(node.cue).toBe(zoomContent.cue);
+      }
       expect(
         (yield* learn.readNode({ workspaceRoot, nodeSlug: "type-narrowing" })).exercisePath,
       ).toBe("exercises/type-narrowing.ts");

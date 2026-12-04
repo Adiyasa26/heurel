@@ -6,7 +6,7 @@ import { create } from "zustand";
 import { type LearnThreadTab, learnThreadTabKey } from "./components/learn/learnPane.logic";
 import type { DraftId } from "./composerDraftStore";
 
-/** What the T3 Learn page has loaded, so the app sidebar shows it without fetching it again. */
+/** What the T3 Learn page has loaded. */
 export interface LearnTreeViewState {
   readonly tree: LearnTreeSnapshot | null;
   readonly activeSlug: string | null;
@@ -54,9 +54,6 @@ interface LearnStudioState extends LearnTreeViewState {
   readonly detailsOpen: boolean;
   /** The center stage reads the selected node's lesson instead of showing the skill tree. */
   readonly lessonOpen: boolean;
-  /** The app a hands-on session locks to, picked before one starts. */
-  readonly targetAppLock: string | null;
-  readonly targetAppIconDataUrl: string | null;
   /** Browsers have no overlay windows, so the page previews the hands-on overlay itself. */
   readonly handsOnPreviewOpen: boolean;
   readonly workspaceActions: LearnWorkspaceActions | null;
@@ -73,7 +70,6 @@ interface LearnStudioState extends LearnTreeViewState {
   setSelectedFilter: (filter: LearnSkillTreeFilter) => void;
   setDetailsOpen: (open: boolean) => void;
   setLessonOpen: (open: boolean) => void;
-  setTargetAppLock: (appName: string | null, iconDataUrl?: string | null) => void;
   setHandsOnPreviewOpen: (open: boolean) => void;
   setWorkspaceActions: (actions: LearnWorkspaceActions | null) => void;
   reset: () => void;
@@ -101,8 +97,6 @@ const INITIAL_STATE = {
   selectedFilter: "all",
   detailsOpen: true,
   lessonOpen: false,
-  targetAppLock: null,
-  targetAppIconDataUrl: null,
   handsOnPreviewOpen: false,
   workspaceActions: null,
 } satisfies Partial<LearnStudioState>;
@@ -143,8 +137,6 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
         activeRouteGoalSlug,
         selectedFilter,
         depth: snapshot.tree?.depth ?? (sameWorkspace ? state.depth : null),
-        targetAppLock: sameWorkspace ? state.targetAppLock : null,
-        targetAppIconDataUrl: sameWorkspace ? state.targetAppIconDataUrl : null,
         activeDraftId: sameWorkspace ? state.activeDraftId : null,
         threadTabs: sameWorkspace ? state.threadTabs : NO_THREAD_TABS,
       };
@@ -186,14 +178,6 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
     set((state) => (state.detailsOpen === detailsOpen ? state : { detailsOpen })),
   setLessonOpen: (lessonOpen) =>
     set((state) => (state.lessonOpen === lessonOpen ? state : { lessonOpen })),
-  setTargetAppLock: (targetAppLock, iconDataUrl) =>
-    set((state) => {
-      const targetAppIconDataUrl = targetAppLock === null ? null : (iconDataUrl ?? null);
-      return state.targetAppLock === targetAppLock &&
-        state.targetAppIconDataUrl === targetAppIconDataUrl
-        ? state
-        : { targetAppLock, targetAppIconDataUrl };
-    }),
   setHandsOnPreviewOpen: (handsOnPreviewOpen) =>
     set((state) =>
       state.handsOnPreviewOpen === handsOnPreviewOpen ? state : { handsOnPreviewOpen },

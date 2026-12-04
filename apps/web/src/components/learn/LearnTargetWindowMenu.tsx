@@ -82,12 +82,10 @@ export interface LearnTargetWindowMenuProps {
   /** The row under the separator that drops the pick, such as "Unlock". */
   readonly reset: { readonly label: ReactNode; readonly onSelect: () => void } | null;
   readonly align?: "start" | "center" | "end";
-  /** Matches the popup to a full-width trigger, like the details panel rows. */
-  readonly fitTrigger?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
 }
 
-/** Picks the app window a Hands-On session follows; shared by the workspace header and overlays. */
+/** Picks the app window a Hands-On session follows; shared by the hands-on overlays. */
 export function LearnTargetWindowMenu({
   trigger,
   children,
@@ -95,7 +93,6 @@ export function LearnTargetWindowMenu({
   onPick,
   reset,
   align = "start",
-  fitTrigger = false,
   onOpenChange,
 }: LearnTargetWindowMenuProps) {
   const { windows, loading, refresh } = useLearnTargetWindows();
@@ -109,10 +106,7 @@ export function LearnTargetWindowMenu({
       }}
     >
       <MenuTrigger render={trigger}>{children}</MenuTrigger>
-      <MenuPopup
-        align={align}
-        className={fitTrigger ? "w-(--anchor-width)" : "w-72 max-w-[calc(100vw-2rem)]"}
-      >
+      <MenuPopup align={align} className="w-72 max-w-[calc(100vw-2rem)]">
         {loading && list.length === 0 ? (
           <div
             role="status"

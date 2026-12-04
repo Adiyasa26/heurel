@@ -21,6 +21,7 @@ import {
   resolveLearnSelectionAnchor,
   settleLearnTwinRep,
   slugifyLearnName,
+  unmetLearnPrerequisiteChain,
   unmetLearnPrerequisites,
 } from "./learnTree.ts";
 
@@ -789,5 +790,102 @@ describe("DAG routing helpers", () => {
     expect(unmet("child-of-assisted")).toEqual([]);
     expect(unmet("child-of-active")).toEqual(["active-prereq"]);
     expect(unmet("split")).toEqual([]);
+  });
+
+  it("lists every unmet prerequisite up the DAG in learning order", () => {
+    const graph = [
+      { slug: "root", status: "owned" as const },
+      { slug: "branch-a", prerequisites: ["root"], status: "active" as const },
+      { slug: "branch-b", prerequisites: ["root"], status: "active" as const },
+      { slug: "side-quest", role: "side" as const, status: "active" as const },
+      { slug: "mid-a", prerequisites: ["branch-a"], status: "locked" as const },
+      {
+        slug: "mid-b",
+        prerequisites: ["branch-b", "branch-a", "side-quest"],
+        status: "locked" as const,
+      },
+      { slug: "elsewhere", prerequisites: ["branch-b"], status: "locked" as const },
+      { slug: "target", prerequisites: ["mid-b", "mid-a"], status: "locked" as const },
+    ];
+    const chain = (slug: string) =>
+      unmetLearnPrerequisiteChain(
+        graph,
+        graph.find((node) => node.slug === slug)!,
+      ).map((node) => node.slug);
+
+    expect(chain("target")).toEqual(["branch-a", "branch-b", "mid-a", "mid-b"]);
+    expect(chain("mid-a")).toEqual(["branch-a"]);
+  });
+
+  it("keeps a Twin-Rep assisted ancestor in the chain of explicit-prerequisite descendants", () => {
+    const graph = [
+      { slug: "basics", status: "owned" as const },
+      { slug: "loops", prerequisites: ["basics"], status: "assisted" as const },
+      { slug: "iterators", prerequisites: ["loops"], status: "locked" as const },
+      {
+        slug: "capstone",
+        role: "capstone" as const,
+        prerequisites: ["iterators"],
+        status: "locked" as const,
+      },
+      { slug: "loop-drill", parentSlug: "loops", status: "active" as const },
+    ];
+    const chain = (slug: string) =>
+      unmetLearnPrerequisiteChain(
+        graph,
+        graph.find((node) => node.slug === slug)!,
+      ).map((node) => node.slug);
+
+    expect(chain("capstone")).toEqual(["loops", "iterators"]);
+    // A parent unlocks its child on any passing status, so nothing blocks the drill.
+    expect(chain("loop-drill")).toEqual([]);
+  });
+
+  it("returns nothing for open nodes, split children, and side-only blockers", () => {
+    const graph = [
+      { slug: "owned", status: "owned" as const },
+      { slug: "active", prerequisites: ["owned"], status: "active" as const },
+      { slug: "gate", prerequisites: ["active"], status: "locked" as const },
+      { slug: "split", parentSlug: "gate", isOverlaySplit: true, status: "active" as const },
+      { slug: "side-gate", role: "side" as const, status: "active" as const },
+      { slug: "core-after-side", prerequisites: ["side-gate"], status: "active" as const },
+      {
+        slug: "capstone",
+        role: "capstone" as const,
+        prerequisites: ["side-gate", "owned"],
+        status: "active" as const,
+      },
+    ];
+    const chain = (slug: string) =>
+      unmetLearnPrerequisiteChain(
+        graph,
+        graph.find((node) => node.slug === slug)!,
+      ).map((node) => node.slug);
+
+    expect({
+      owned: chain("owned"),
+      active: chain("active"),
+      split: chain("split"),
+      coreAfterSide: chain("core-after-side"),
+      capstone: chain("capstone"),
+    }).toEqual({ owned: [], active: [], split: [], coreAfterSide: [], capstone: [] });
+  });
+
+  it("terminates on prerequisite cycles and never lists the target itself", () => {
+    const graph = [
+      { slug: "a", prerequisites: ["c"], status: "locked" as const },
+      { slug: "b", prerequisites: ["a", "b"], status: "locked" as const },
+      { slug: "c", prerequisites: ["b"], status: "locked" as const },
+    ];
+    const chain = (slug: string) =>
+      unmetLearnPrerequisiteChain(
+        graph,
+        graph.find((node) => node.slug === slug)!,
+      )
+        .map((node) => node.slug)
+        .toSorted();
+
+    expect(chain("a")).toEqual(["b", "c"]);
+    expect(chain("b")).toEqual(["a", "c"]);
   });
 });

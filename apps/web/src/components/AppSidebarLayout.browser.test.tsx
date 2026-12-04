@@ -17,9 +17,6 @@ vi.mock(import("../state/server"), async (original) => {
 vi.mock(import("./Sidebar"), () => ({
   default: (() => <div data-testid="thread-sidebar" />) as never,
 }));
-vi.mock(import("./learn/LearnAppSidebar"), () => ({
-  LearnAppSidebar: () => <div data-testid="learn-sidebar" />,
-}));
 
 import { AppSidebarLayout } from "./AppSidebarLayout";
 import { startMainAppLocationTracking } from "./sidebar/mainAppLocation";
@@ -44,8 +41,11 @@ async function renderedSidebar(path: string, modalPath?: string) {
   const sidebar = screen.container.querySelector('[data-app-sidebar=""]');
   return {
     label: sidebar?.getAttribute("aria-label") ?? null,
-    learn: screen.container.querySelector('[data-testid="learn-sidebar"]') !== null,
     threads: screen.container.querySelector('[data-testid="thread-sidebar"]') !== null,
+    toggle:
+      screen.container.querySelector(
+        '[data-sidebar-control=""] [aria-label="Toggle main sidebar"]',
+      ) !== null,
   };
 }
 
@@ -60,6 +60,7 @@ describe("sidebar toggle shortcut", () => {
         </div>
         <button type="button">Outside</button>
       </AppSidebarLayout>,
+      { router: "/t3code" },
     );
     const wrapper = screen.container.querySelector('[data-slot="sidebar-wrapper"]')!;
 
@@ -74,9 +75,9 @@ describe("sidebar toggle shortcut", () => {
 });
 
 describe("app sidebar mode", () => {
-  it("shows T3 Learn on the landing page and T3 Code only on its own pages", async () => {
-    const learn = { label: "T3 Learn", learn: true, threads: false };
-    const threads = { label: "Threads", learn: false, threads: true };
+  it("drops the sidebar and its toggle on T3 Learn and keeps both on T3 Code pages", async () => {
+    const learn = { label: null, threads: false, toggle: false };
+    const threads = { label: "Threads", threads: true, toggle: true };
 
     expect({
       index: await renderedSidebar("/"),
@@ -97,5 +98,23 @@ describe("app sidebar mode", () => {
       settingsFromT3Code: threads,
       settingsFromThread: threads,
     });
+  });
+
+  it("leaves the stored sidebar state alone when its shortcut is pressed on T3 Learn", async () => {
+    await page.viewport(1280, 800);
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    await using screen = await render(
+      <AppSidebarLayout>
+        <button type="button">Learn page</button>
+      </AppSidebarLayout>,
+      { router: "/learn" },
+    );
+    const wrapper = screen.container.querySelector('[data-slot="sidebar-wrapper"]')!;
+    const before = wrapper.getAttribute("data-sidebar-state");
+
+    await userEvent.click(screen.getByRole("button", { name: "Learn page" }));
+    await userEvent.keyboard("{Control>}b{/Control}");
+    expect(wrapper.getAttribute("data-sidebar-state")).toBe(before);
+    expect(screen.container.querySelector('[data-app-sidebar=""]')).toBeNull();
   });
 });

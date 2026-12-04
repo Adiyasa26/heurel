@@ -37,7 +37,6 @@ import type { SideChatParentPanel } from "~/lib/sideChatPane";
 import { cn } from "~/lib/utils";
 import { useQuietThreadShell } from "~/state/entities";
 import type { ThreadRouteTarget } from "~/threadRoutes";
-import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 
 import { FILE_SURFACE_SUBHEADER_CLASS } from "../files/fileSurfaceChrome";
 import { RightPanelTabScrollButtons, useRightPanelTabScroll } from "../RightPanelTabScroll";
@@ -206,6 +205,16 @@ export function LearnThreadsSidebar({
         : threadRef !== null
           ? { tab: { kind: "thread", threadId: threadRef.threadId }, threadRef, draftId: null }
           : null;
+  const chatDraftHasUserContent = useComposerDraftStore((store) =>
+    chat?.draftId == null
+      ? false
+      : composerDraftHasUserContent(store.draftsByThreadKey[chat.draftId]),
+  );
+  const onEmptyNewThread =
+    chat !== null &&
+    chat.draftId !== null &&
+    draftSession?.promotedTo == null &&
+    !chatDraftHasUserContent;
   const chatShell = useQuietThreadShell(
     chat !== null && chat.draftId === null ? chat.threadRef : null,
   );
@@ -391,7 +400,7 @@ export function LearnThreadsSidebar({
           mode === "inline" && !layoutControls ? "pr-20" : "pr-3",
           ownsDesktopTitleBar && "drag-region",
           ownsDesktopTitleBar && "wco:pr-(--workspace-native-controls-inset)",
-          mode === "inline" && maximized && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
+          mode === "inline" && maximized && "pl-(--workspace-controls-left)",
         )}
         data-right-panel-tabbar
       >
@@ -422,25 +431,22 @@ export function LearnThreadsSidebar({
                 onClose={closeTab}
               />
             ))}
-            {chat !== null ? (
-              <SharedTooltipTrigger
-                label={gt("Thread list")}
-                render={
-                  <Button
-                    aria-label={gt("Thread list")}
-                    className={cn(
-                      "shrink-0",
-                      ownsDesktopTitleBar && "[-webkit-app-region:no-drag]",
-                    )}
-                    size="icon-xs"
-                    variant="ghost-muted"
-                    onClick={showList}
-                  />
-                }
-              >
-                <Plus className="size-3.5" />
-              </SharedTooltipTrigger>
-            ) : null}
+            <SharedTooltipTrigger
+              label={gt("New thread")}
+              side="bottom"
+              render={
+                <Button
+                  aria-label={gt("New thread")}
+                  className={cn("shrink-0", ownsDesktopTitleBar && "[-webkit-app-region:no-drag]")}
+                  disabled={!tutor.canUseTutor || tutor.busy || onEmptyNewThread}
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  onClick={startThread}
+                />
+              }
+            >
+              <Plus className="size-3.5" />
+            </SharedTooltipTrigger>
           </div>
         </ScrollArea>
         <RightPanelTabScrollButtons state={tabScrollState} onScroll={scrollTabs} />

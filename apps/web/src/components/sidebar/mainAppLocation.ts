@@ -3,6 +3,7 @@ import { useNavigate, useRouter, type AnyRouter } from "@tanstack/react-router";
 import { GUEST_PAGE_PATH } from "../../guestPage";
 import { withoutAssistantCitationHash } from "../../lib/assistantCitationNavigation";
 import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../../threadRoutes";
+import { parseLearnStudioSearch, type LearnStudioSearch } from "../learn/learnRouteSearch";
 
 /** Settings and Usage open as modals over the last main-app view. */
 export function isAppModalPage(pathname: string) {
@@ -36,6 +37,7 @@ let appModalReturnHref: string | null = null;
 let appModalReturnPathname: string | null = null;
 let appModalReturnHistoryIndex: number | null = null;
 let appModalReturnThreadTarget: ThreadRouteTarget | null = null;
+let appModalReturnLearnSearch: LearnStudioSearch | null = null;
 let initialHistoryIndex = 0;
 
 const LEARN_PATH = "/learn";
@@ -68,6 +70,8 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
     appModalReturnThreadTarget = resolveThreadRouteTarget(
       router.state.matches.at(-1)?.params ?? {},
     );
+    appModalReturnLearnSearch =
+      pathname === LEARN_PATH ? parseLearnStudioSearch(router.state.location.search) : null;
     // "/" only redirects to T3 Learn, so it is never a T3 Code page to return to.
     if (pathname === LEARN_PATH) {
       lastLearnHref = href;
@@ -83,6 +87,11 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
 /** The thread Settings or Usage opened over, for views mounted while the modal is open. */
 export function getAppModalReturnThreadTarget() {
   return appModalReturnThreadTarget;
+}
+
+/** The T3 Learn page Settings or Usage opened over, for views mounted while the modal is open. */
+export function getAppModalReturnLearnSearch() {
+  return appModalReturnLearnSearch;
 }
 
 /** The page Settings or Usage opened over, or null before any page was recorded. */

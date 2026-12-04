@@ -5,25 +5,42 @@ import { EnvironmentId } from "@t3tools/contracts";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { ChevronDownIcon, FolderIcon } from "lucide-react";
+import { createContext, use } from "react";
 
 import { openCommandPalette } from "~/commandPaletteBus";
 import { Button } from "~/components/ui/button";
 import { ComboboxTrigger } from "~/components/ui/combobox";
 import { useClientSettings } from "~/hooks/useSettings";
+import { cn } from "~/lib/utils";
 import { useLearnStudioStore } from "~/learnStudioStore";
 import { useProjects } from "~/state/entities";
 import { getSidebarProjectSettingsKey } from "~/sidebarProjectGrouping";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { primaryServerConfigAtom } from "~/state/server";
 
+import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
+import { THREAD_DETAILS_PANEL_LABEL_CLASS } from "../chat/threadDetailsPanelStyles";
 import { ProjectFavicon } from "../ProjectFavicon";
+import type { LearnWorkspaceSearch } from "../sidebar/mainAppLocation";
 import { ProjectPickerCombobox, useProjectPickerEntries } from "../ProjectPickerCombobox";
-import { SidebarHeaderIconButton } from "../sidebar/SidebarThreadHeader";
 import { resolveLearnWorkspaceProject } from "./learnPane.logic";
 
-/** The project T3 Learn shows, read from the `/learn` URL by the page and the app sidebar alike. */
+/** Pins T3 Learn to the workspace it shows while Settings or Usage, with their own URL, open over it. */
+export const LearnWorkspaceSearchContext = createContext<LearnWorkspaceSearch | null>(null);
+
+/** The project T3 Learn shows, read from the `/learn` URL. */
 export function useLearnWorkspace() {
-  const search = useSearch({ strict: false });
+  // Primitive projections, so other pages' search params (Settings scopes) never re-render this.
+  const routeEnv = useSearch({
+    strict: false,
+    select: (search) => (typeof search.env === "string" ? search.env : undefined),
+  });
+  const routeWorkspace = useSearch({
+    strict: false,
+    select: (search) => (typeof search.workspace === "string" ? search.workspace : undefined),
+  });
+  const contextSearch = use(LearnWorkspaceSearchContext);
+  const search = contextSearch ?? { env: routeEnv, workspace: routeWorkspace };
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const primaryServerConfig = useAtomValue(primaryServerConfigAtom);
   const projects = useProjects();
@@ -45,10 +62,10 @@ export function openLearnAddProject() {
 }
 
 /**
- * Picks the workspace T3 Learn shows: an icon button in the app sidebar, or a
- * labelled button in the page header while the sidebar is hidden.
+ * Picks the workspace T3 Learn shows: a labelled button where no course is open yet, or the
+ * course details card's first row.
  */
-export function LearnProjectPicker({ variant }: { readonly variant: "icon" | "button" }) {
+export function LearnProjectPicker({ variant }: { readonly variant: "row" | "button" }) {
   const gt = useGT();
   const navigate = useNavigate();
   const { projects, selectedProject } = useLearnWorkspace();
@@ -69,7 +86,7 @@ export function LearnProjectPicker({ variant }: { readonly variant: "icon" | "bu
   return (
     <ProjectPickerCombobox
       picker={picker}
-      align={variant === "icon" ? "start" : "end"}
+      align={variant === "row" ? "start" : "center"}
       onAddProject={openLearnAddProject}
       onOpenProjectSettings={(group, projectRef) => {
         void navigate({
@@ -93,18 +110,24 @@ export function LearnProjectPicker({ variant }: { readonly variant: "icon" | "bu
         });
       }}
     >
-      {variant === "icon" ? (
-        <ComboboxTrigger render={<SidebarHeaderIconButton label={label} />}>{icon}</ComboboxTrigger>
-      ) : (
+      {variant === "row" ? (
         <ComboboxTrigger
           render={
-            <Button
-              size="xs"
-              variant="outline"
-              className="min-w-0 max-w-48 [-webkit-app-region:no-drag]"
+            <ThreadDetailsControl
+              part="select"
+              data-testid="learn-project-row"
               aria-label={label}
             />
           }
+        >
+          {icon}
+          <span className={cn("min-w-0 flex-1 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+            {selectedProject?.title ?? gt("Select project")}
+          </span>
+        </ComboboxTrigger>
+      ) : (
+        <ComboboxTrigger
+          render={<Button variant="outline" className="min-w-0 max-w-56" aria-label={label} />}
         >
           {icon}
           <span className="min-w-0 truncate">{selectedProject?.title ?? gt("Select project")}</span>

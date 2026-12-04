@@ -243,6 +243,7 @@ export const LearnTreeNodeSummary = Schema.Struct({
   pendingProposalCount: NonNegativeInt,
   orphanedPatchCount: NonNegativeInt,
   hasPendingTwinRep: Schema.Boolean,
+  cue: Schema.optional(Schema.String),
   prerequisites: Schema.optional(Schema.Array(LearnSlug)),
   tier: Schema.optional(NonNegativeInt),
   fsrs: Schema.optional(LearnFsrsState),

@@ -17,7 +17,13 @@ import { useLearnHandsOnShortcuts } from "./useLearnHandsOnShortcuts";
  * Browsers cannot float windows over other apps, so the page stages the hands-on overlay over
  * itself: the same notch, rail, and tutor the desktop app draws, driven by the same state.
  */
-export function LearnHandsOnPreview({ onClose }: { readonly onClose: () => void }) {
+export function LearnHandsOnPreview({
+  background = false,
+  onClose,
+}: {
+  readonly background?: boolean;
+  readonly onClose: () => void;
+}) {
   const gt = useGT();
   const overlay = useDesktopLearnOverlayState();
   const session = useLearnHandsOnSession({
@@ -34,6 +40,7 @@ export function LearnHandsOnPreview({ onClose }: { readonly onClose: () => void 
   };
 
   const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (background) return;
     if (event.key === "Escape") {
       close();
       return;
@@ -47,9 +54,10 @@ export function LearnHandsOnPreview({ onClose }: { readonly onClose: () => void 
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stands in for the desktop host's global hands-on shortcuts while the preview is open
   useEffect(() => {
+    if (background) return;
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [background]);
 
   const appName = overlay.targetLock?.appName ?? session.node?.targetApp ?? null;
   const rail = overlay.presentationMode === "huddle-rail";

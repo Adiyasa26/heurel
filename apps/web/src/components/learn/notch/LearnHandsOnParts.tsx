@@ -534,7 +534,7 @@ function LessonText({
 }
 
 /** "Open in Blender", or the OS default app when the course names no native app. */
-export function LearnNativeAppOpenLabel({ targetApp }: { readonly targetApp: string | undefined }) {
+function LearnNativeAppOpenLabel({ targetApp }: { readonly targetApp: string | undefined }) {
   const app = learnNativeAppName(targetApp);
   return app ? (
     <T>
@@ -549,7 +549,7 @@ export function LearnNativeAppOpenLabel({ targetApp }: { readonly targetApp: str
  * Opens an exercise file so the work starts in one click: code in the learner's editor with the
  * workspace as its project, a native file such as a spreadsheet in the OS default app.
  */
-export function useOpenLearnExercise(
+function useOpenLearnExercise(
   environmentId: EnvironmentId | null,
   workspaceRoot: string,
   exercisePath: string,

@@ -2,8 +2,13 @@ import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { CheckIcon, CircleArrowUpIcon, DownloadIcon, RotateCwIcon } from "lucide-react";
 import type { AnimationEventHandler } from "react";
 
+import { cn } from "~/lib/utils";
+
 const DOWNLOAD_PROGRESS_RADIUS = 14;
 const DOWNLOAD_PROGRESS_CIRCUMFERENCE = 2 * Math.PI * DOWNLOAD_PROGRESS_RADIUS;
+
+/** Where the icon sits: on the sidebar's control surface, or on a page header's smaller button. */
+export type DesktopUpdateStatusIconPlacement = "sidebar" | "topbar";
 
 export type DesktopUpdateStatusIconState =
   | "idle"
@@ -40,24 +45,44 @@ export function shouldContinueDesktopUpdateCheckAnimation({
   return isChecking && !prefersReducedMotion;
 }
 
-function DesktopUpdateAvailableIcon() {
+function DesktopUpdateAvailableIcon({
+  placement,
+}: {
+  readonly placement: DesktopUpdateStatusIconPlacement;
+}) {
   return (
     <span className="relative grid size-4 place-items-center">
       <DownloadIcon className="size-4" />
       <span
         aria-hidden="true"
-        className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-current ring-2 ring-sidebar-control-surface"
+        className={cn(
+          "absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-current ring-2",
+          placement === "topbar" ? "ring-accent" : "ring-sidebar-control-surface",
+        )}
       />
     </span>
   );
 }
 
-function DesktopUpdateDownloadingIcon({ percent }: { readonly percent: number | null }) {
+function DesktopUpdateDownloadingIcon({
+  percent,
+  placement,
+}: {
+  readonly percent: number | null;
+  readonly placement: DesktopUpdateStatusIconPlacement;
+}) {
   const normalizedPercent = normalizeDesktopUpdateDownloadPercent(percent);
   const progressOffset = DOWNLOAD_PROGRESS_CIRCUMFERENCE * (1 - normalizedPercent / 100);
 
   return (
-    <span className="relative grid size-8 place-items-center">
+    <span
+      data-download-progress=""
+      className={cn(
+        "relative grid place-items-center",
+        // The ring traces the button's edge, so it shrinks with the header's smaller button.
+        placement === "topbar" ? "size-8 sm:size-7" : "size-8",
+      )}
+    >
       <svg
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 size-full -rotate-90"
@@ -104,16 +129,18 @@ export function DesktopUpdateStatusIcon({
   downloadPercent,
   isCheckAnimating,
   onCheckAnimationIteration,
+  placement = "sidebar",
   status,
 }: {
   readonly downloadPercent?: number | null;
   readonly isCheckAnimating?: boolean;
   readonly onCheckAnimationIteration?: AnimationEventHandler<SVGSVGElement>;
+  readonly placement?: DesktopUpdateStatusIconPlacement;
   readonly status: DesktopUpdateStatusIconState;
 }) {
-  if (status === "available") return <DesktopUpdateAvailableIcon />;
+  if (status === "available") return <DesktopUpdateAvailableIcon placement={placement} />;
   if (status === "downloading") {
-    return <DesktopUpdateDownloadingIcon percent={downloadPercent ?? null} />;
+    return <DesktopUpdateDownloadingIcon percent={downloadPercent ?? null} placement={placement} />;
   }
   if (status === "downloaded") return <DesktopUpdateDownloadedIcon />;
   if (status === "everything") return <CircleArrowUpIcon className="size-4" />;

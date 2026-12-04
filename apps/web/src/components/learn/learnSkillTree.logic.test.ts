@@ -150,10 +150,23 @@ describe("summarizeLearnSkillTree and filters", () => {
       sideTotal: 0,
       sideOwned: 0,
       assisted: 1,
+      coreAssisted: 1,
       due: 1,
       mistakes: 1,
       progressPercent: 50,
     });
+  });
+
+  it("keeps assisted side missions out of the core assisted count", () => {
+    const summary = summarizeLearnSkillTree(
+      tree([
+        node("core-1", { status: "owned", role: "core" }),
+        node("core-2", { status: "assisted", role: "core", prerequisites: ["core-1"] }),
+        node("side-1", { status: "assisted", role: "side", prerequisites: ["core-1"] }),
+        node("side-2", { status: "assisted", role: "side", prerequisites: ["core-1"] }),
+      ]),
+    );
+    expect(summary).toMatchObject({ coreTotal: 2, coreAssisted: 1, assisted: 3, sideTotal: 2 });
   });
 
   it("computes core-only progressPercent so optional side and split nodes never dilute completion", () => {
@@ -211,21 +224,44 @@ describe("skill tree view", () => {
     });
     const fitted = fitLearnSkillTree({ width: 1600, height: 600 }, { width: 800, height: 600 });
     expect(fitted.scale).toBe(0.5);
+    // Floating controls on either side narrow the room the tree centers in.
+    expect(
+      fitLearnSkillTree(
+        { width: 400, height: 200 },
+        { width: 800, height: 600 },
+        { left: 84, right: 312 },
+      ),
+    ).toEqual({ x: 86, y: 200, scale: 1 });
+    expect(
+      fitLearnSkillTree({ width: 808, height: 600 }, { width: 900, height: 600 }, { left: 92 })
+        .scale,
+    ).toBe(1);
 
     const zoomed = zoomLearnSkillTreeView({ x: 0, y: 0, scale: 1 }, 2, { x: 100, y: 100 });
     expect(zoomed.scale).toBe(1.6);
     // The point under the cursor stays put.
     expect((100 - zoomed.x) / zoomed.scale).toBeCloseTo(100);
-    expect(LEARN_SKILL_NODE_WIDTH).toBe(196);
+    expect(LEARN_SKILL_NODE_WIDTH).toBe(228);
     expect(LEARN_SKILL_NODE_HEIGHT).toBe(84);
     expect(LEARN_SKILL_TREE_OVERVIEW_SCALE).toBe(0.65);
     expect(LEARN_SKILL_TREE_MIN_SCALE).toBe(0.25);
-    expect(learnSkillNodeSize("core")).toEqual({ width: 196, height: 84 });
-    expect(learnSkillNodeSize("side")).toEqual({ width: 176, height: 68 });
-    expect(learnSkillNodeSize("capstone")).toEqual({ width: 220, height: 92 });
+    expect(learnSkillNodeSize("core")).toEqual({ width: 228, height: 84 });
+    expect(learnSkillNodeSize("side")).toEqual({ width: 196, height: 68 });
+    expect(learnSkillNodeSize("capstone")).toEqual({ width: 248, height: 92 });
     expect(
       fitLearnSkillTree({ width: 4000, height: 2000 }, { width: 800, height: 600 }).scale,
     ).toBe(0.25);
+  });
+
+  it("keeps a tree wider than the room at minimum zoom clear of the left rail", () => {
+    const fitted = fitLearnSkillTree(
+      { width: 6000, height: 400 },
+      { width: 800, height: 600 },
+      { left: 92, right: 312 },
+    );
+    expect(fitted.scale).toBe(0.25);
+    expect(6000 * fitted.scale).toBeGreaterThan(800 - 92 - 312);
+    expect(fitted.x).toBe(92);
   });
 });
 
@@ -303,10 +339,10 @@ describe("Sugiyama-lite DAG layout and Route Mode", () => {
     const coreMaxRight = Math.max(...coreNodes.map((entry) => entry.x + entry.width));
     const bySlug = new Map(layout.nodes.map((entry) => [entry.node.slug, entry]));
 
-    // Every side node sits strictly outside the core band by at least SIDE_GUTTER (84px).
+    // Every side node sits strictly outside the core band by at least SIDE_GUTTER (64px).
     for (const sideEntry of layout.nodes.filter((entry) => entry.role === "side")) {
-      const leftClear = sideEntry.x + sideEntry.width <= coreMinX - 84 + 0.2;
-      const rightClear = sideEntry.x >= coreMaxRight + 84 - 0.2;
+      const leftClear = sideEntry.x + sideEntry.width <= coreMinX - 64 + 0.2;
+      const rightClear = sideEntry.x >= coreMaxRight + 64 - 0.2;
       expect(leftClear || rightClear, `${sideEntry.node.slug} sits inside core gutter`).toBe(true);
     }
 
@@ -315,8 +351,8 @@ describe("Sugiyama-lite DAG layout and Route Mode", () => {
     const rightAnchor = bySlug.get("n3")!;
     const leftSide = bySlug.get(leftAnchor.x < rightAnchor.x ? "s-left" : "s-right")!;
     const rightSide = bySlug.get(leftAnchor.x < rightAnchor.x ? "s-right" : "s-left")!;
-    expect(leftSide.x + leftSide.width).toBeLessThanOrEqual(coreMinX - 84 + 0.2);
-    expect(rightSide.x).toBeGreaterThanOrEqual(coreMaxRight + 84 - 0.2);
+    expect(leftSide.x + leftSide.width).toBeLessThanOrEqual(coreMinX - 64 + 0.2);
+    expect(rightSide.x).toBeGreaterThanOrEqual(coreMaxRight + 64 - 0.2);
   });
 
   it("filters and re-lays out a numbered subgraph in Option A Route Mode", () => {

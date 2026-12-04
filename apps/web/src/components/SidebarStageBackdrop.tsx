@@ -62,6 +62,22 @@ export function SidebarStageBackdrop({ variant }: { variant: SidebarStageBackdro
   );
 }
 
+/**
+ * A slice of the stage art behind a page header's brand. Render it inside the brand: it reaches
+ * back to the window's edge, spans the header's height, and is clear by the brand's right edge.
+ */
+export function HeaderStageBackdrop({ variant }: { variant: SidebarStageBackdropVariant }) {
+  return (
+    <div
+      aria-hidden
+      data-stage-backdrop="header"
+      className="header-stage-backdrop pointer-events-none absolute top-1/2 right-0 left-[calc(-1*var(--workspace-controls-left))] z-0 h-(--workspace-topbar-height) -translate-y-1/2 select-none overflow-hidden"
+    >
+      <StageBackdropArt variant={variant} />
+    </div>
+  );
+}
+
 function StageBackdropArt({ variant }: { variant: SidebarStageBackdropVariant }) {
   return variant === "nightly" ? <NightlySkyArt /> : <DevBlueprintArt />;
 }

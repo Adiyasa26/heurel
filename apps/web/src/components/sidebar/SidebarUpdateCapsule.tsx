@@ -81,6 +81,8 @@ export function SidebarUpdateCapsule({
   local,
   icon,
   onRestart,
+  placement = "sidebar",
+  popupSide = "top",
 }: {
   readonly run: UpdateEverythingRun;
   /** Every server as it is now, to rebuild the retry of a row restored after a relaunch. */
@@ -88,7 +90,11 @@ export function SidebarUpdateCapsule({
   readonly local: UpdateRunLocalState;
   readonly icon: ReactNode;
   readonly onRestart?: () => Promise<void>;
+  /** In a page header the capsule takes the header's button size and surface. */
+  readonly placement?: "sidebar" | "topbar";
+  readonly popupSide?: "top" | "bottom";
 }) {
+  const topbar = placement === "topbar";
   const machines = useUpdateRunMachineViews(run, current);
   const hasActiveMachine = machines.some(
     ({ status }) => status !== "done" && status !== "failed" && status !== "waiting",
@@ -126,7 +132,10 @@ export function SidebarUpdateCapsule({
     <Popover>
       <div
         className={cn(
-          "relative ml-auto flex h-8 w-8 shrink-0 items-center justify-end rounded-full bg-sidebar-control-surface text-sidebar-foreground transition-[width] duration-200 ease-out motion-reduce:transition-none",
+          "relative ml-auto flex h-8 w-8 shrink-0 items-center justify-end rounded-full transition-[width] duration-200 ease-out motion-reduce:transition-none",
+          topbar
+            ? "bg-accent text-foreground sm:h-7"
+            : "bg-sidebar-control-surface text-sidebar-foreground",
           restartSeconds === null
             ? "@min-[5rem]/sidebar-update:w-full"
             : "@min-[12rem]/sidebar-update:w-full",
@@ -141,7 +150,10 @@ export function SidebarUpdateCapsule({
               aria-label={
                 view.slow ? `${view.label} ${view.slow.status} ${view.slow.elapsed}` : view.label
               }
-              className="absolute inset-0 cursor-pointer rounded-full outline-hidden ring-ring hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset"
+              className={cn(
+                "absolute inset-0 cursor-pointer rounded-full outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset",
+                topbar ? "hover:bg-foreground/[0.06]" : "hover:bg-sidebar-row-hover",
+              )}
             />
           }
         />
@@ -171,6 +183,7 @@ export function SidebarUpdateCapsule({
         <span
           className={cn(
             "pointer-events-none relative grid size-8 shrink-0 place-items-center",
+            topbar && "sm:size-7",
             view.action !== null &&
               (restartSeconds === null
                 ? "@min-[5rem]/sidebar-update:hidden"
@@ -182,7 +195,7 @@ export function SidebarUpdateCapsule({
           {restartSeconds !== null ? m(msg("{seconds}s", { seconds: restartSeconds })) : icon}
         </span>
       </div>
-      <PopoverPopup side="top" align="end" padding="compact" width="sm">
+      <PopoverPopup side={popupSide} align="end" padding="compact" width="sm">
         <div className="flex flex-col gap-1 text-xs">
           {run.localVersion !== null ? (
             <div className="flex items-center justify-between gap-3">
