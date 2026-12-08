@@ -5728,5 +5728,11 @@
   "f6cf1627f4acc5ef": "Comment audience",
   "eb1fd384ad5919dd": "Internal note",
   "b45f0b467e9406d0": "Reply to customer",
-  "15e5597f8f93ce12": "{start} to {end}"
+  "15e5597f8f93ce12": "{start} to {end}",
+  "944356cd9d005603": "Where to look: {target}",
+  "3296a6dfb827dc95": "Exact",
+  "21809d157167bc0a": "Approximate",
+  "d251a7807decd86a": "Screenshot with {label} outlined",
+  "ad8a90fa8d2213c7": "This pointer could not be shown.",
+  "58c5648276c8d33c": "The screenshot for this pointer is not available."
 }

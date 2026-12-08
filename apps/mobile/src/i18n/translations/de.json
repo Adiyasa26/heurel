@@ -5726,5 +5726,11 @@
   "f6cf1627f4acc5ef": "Sichtbarkeit des Kommentars",
   "eb1fd384ad5919dd": "Interne Notiz",
   "b45f0b467e9406d0": "Dem Kunden antworten",
-  "15e5597f8f93ce12": "{start} bis {end}"
+  "15e5597f8f93ce12": "{start} bis {end}",
+  "944356cd9d005603": "Hier nachsehen: {target}",
+  "3296a6dfb827dc95": "Exakt",
+  "21809d157167bc0a": "Ungefähr",
+  "d251a7807decd86a": "Screenshot mit umrandetem „{label}“",
+  "ad8a90fa8d2213c7": "Dieser Hinweis konnte nicht angezeigt werden.",
+  "58c5648276c8d33c": "Der Screenshot zu diesem Hinweis ist nicht verfügbar."
 }

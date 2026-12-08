@@ -5720,5 +5720,11 @@
   "f6cf1627f4acc5ef": "Visibilidad del comentario",
   "eb1fd384ad5919dd": "Nota interna",
   "b45f0b467e9406d0": "Responder al cliente",
-  "15e5597f8f93ce12": "{start} a {end}"
+  "15e5597f8f93ce12": "{start} a {end}",
+  "944356cd9d005603": "Dónde mirar: {target}",
+  "3296a6dfb827dc95": "Exacto",
+  "21809d157167bc0a": "Aproximado",
+  "d251a7807decd86a": "Captura de pantalla con «{label}» recuadrado",
+  "ad8a90fa8d2213c7": "No se pudo mostrar este indicador.",
+  "58c5648276c8d33c": "La captura de pantalla de este indicador no está disponible."
 }

@@ -5726,5 +5726,11 @@
   "f6cf1627f4acc5ef": "Kommentarens synlighet",
   "eb1fd384ad5919dd": "Intern anteckning",
   "b45f0b467e9406d0": "Svara kunden",
-  "15e5597f8f93ce12": "{start} till {end}"
+  "15e5597f8f93ce12": "{start} till {end}",
+  "944356cd9d005603": "Var du ska titta: {target}",
+  "3296a6dfb827dc95": "Exakt",
+  "21809d157167bc0a": "Ungefärlig",
+  "d251a7807decd86a": "Skärmbild med ”{label}” inringad",
+  "ad8a90fa8d2213c7": "Den här pekaren kunde inte visas.",
+  "58c5648276c8d33c": "Skärmbilden för den här pekaren är inte tillgänglig."
 }

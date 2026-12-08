@@ -1,4 +1,5 @@
 import { decodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
+import { LEARN_LOOK_FENCE_LANGUAGE } from "@t3tools/shared/learnLook";
 import {
   collectComposerContextReferences,
   formatComposerContextHref,
@@ -26,6 +27,7 @@ import {
 } from "react-native-enriched-markdown";
 import { codeFenceRenderer } from "./codeBlockMarkdown";
 import { HighlightedCodeBlock } from "./HighlightedCodeBlock";
+import { LearnLookCard } from "./LearnLookCard";
 import { MermaidCodeBlock } from "./MermaidCodeBlock";
 import type { SelectableMarkdownTextProps } from "./SelectableMarkdownText.types";
 
@@ -193,6 +195,10 @@ function codeBlockElement(
   accessibilityLabels: AccessibilityLabels,
   selectionMenuConfig: TextSelectionMenuConfig,
 ): ReactElement | undefined {
+  // A pointer still streaming is partial JSON; it stays code until the fence closes.
+  if (block.language === LEARN_LOOK_FENCE_LANGUAGE) {
+    return block.isComplete ? <LearnLookCard code={block.code} textStyle={textStyle} /> : undefined;
+  }
   const renderer = codeFenceRenderer(block.language, mathRenderingEnabled);
   if (renderer.kind === "mermaid") {
     return block.isComplete ? (

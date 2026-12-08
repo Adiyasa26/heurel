@@ -5720,5 +5720,11 @@
   "f6cf1627f4acc5ef": "Visibilité du commentaire",
   "eb1fd384ad5919dd": "Note interne",
   "b45f0b467e9406d0": "Répondre au client",
-  "15e5597f8f93ce12": "{start} à {end}"
+  "15e5597f8f93ce12": "{start} à {end}",
+  "944356cd9d005603": "Où regarder : {target}",
+  "3296a6dfb827dc95": "Exact",
+  "21809d157167bc0a": "Approximatif",
+  "d251a7807decd86a": "Capture d’écran avec « {label} » encadré",
+  "ad8a90fa8d2213c7": "Impossible d’afficher ce repère.",
+  "58c5648276c8d33c": "La capture d’écran de ce repère n’est pas disponible."
 }
