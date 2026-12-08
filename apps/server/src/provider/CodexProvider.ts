@@ -343,8 +343,16 @@ export function mapCodexModelCapabilities(
     });
   }
 
+  const imageInput =
+    model.inputModalities !== undefined &&
+    model.inputModalities.length > 0 &&
+    !model.inputModalities.includes("image")
+      ? false
+      : undefined;
+
   return createModelCapabilities({
     optionDescriptors,
+    ...(imageInput === undefined ? {} : { imageInput }),
   });
 }
 

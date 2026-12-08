@@ -149,17 +149,21 @@ function modelsFromDiscovery(
   discovery:
     | Pick<
         AcpRegistryLiveConfiguration,
-        "models" | "currentModelId" | "configOptions" | "modelOptionIds"
+        "models" | "currentModelId" | "configOptions" | "modelOptionIds" | "imageInput"
       >
     | undefined,
   customModels: ReadonlyArray<CustomModelSetting>,
   previousModels: ReadonlyArray<ServerProviderModel> = [],
 ): ReadonlyArray<ServerProviderModel> {
   const discovered = discovery?.models ?? [];
+  const imageInput = discovery?.imageInput === false ? false : undefined;
   const capabilities =
-    discovery === undefined || discovery.configOptions.length === 0
+    (discovery === undefined || discovery.configOptions.length === 0) && imageInput === undefined
       ? EMPTY_CAPABILITIES
-      : createModelCapabilities({ optionDescriptors: discovery.configOptions });
+      : createModelCapabilities({
+          optionDescriptors: discovery?.configOptions ?? [],
+          ...(imageInput === undefined ? {} : { imageInput }),
+        });
   // Model-specific options describe only the session's current model; other
   // models keep the shared ones plus what an earlier session reported for them.
   const modelOptionIds = new Set(discovery?.modelOptionIds ?? []);
@@ -180,9 +184,12 @@ function modelsFromDiscovery(
           descriptor.role !== "reasoning"),
     );
     const optionDescriptors = [...shared, ...own, ...(reasoningEffort ? [reasoningEffort] : [])];
-    return optionDescriptors.length === 0
+    return optionDescriptors.length === 0 && imageInput === undefined
       ? EMPTY_CAPABILITIES
-      : createModelCapabilities({ optionDescriptors });
+      : createModelCapabilities({
+          optionDescriptors,
+          ...(imageInput === undefined ? {} : { imageInput }),
+        });
   };
   const builtInModels: ReadonlyArray<ServerProviderModel> =
     discovered.length === 0
@@ -366,10 +373,20 @@ export function applyAcpRegistryLiveConfiguration(
     probedModels.some((model) => model.slug === configuration.currentModelId)
       ? configuration.currentModelId
       : (probedModels.find((model) => model.isDefault)?.slug ?? null);
+  const inheritedImageInput =
+    configuration.imageInput === undefined &&
+    probedModels.length > 0 &&
+    probedModels.every((model) => model.capabilities?.imageInput === false)
+      ? false
+      : configuration.imageInput;
+  const baseDiscovery =
+    inheritedImageInput === undefined
+      ? configuration
+      : { ...configuration, imageInput: inheritedImageInput };
   const discovery = useLiveCatalog
-    ? configuration
+    ? baseDiscovery
     : {
-        ...configuration,
+        ...baseDiscovery,
         models: probedModels.map((model) => ({
           id: model.slug,
           name: model.name,

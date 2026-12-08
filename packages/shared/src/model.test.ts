@@ -284,3 +284,19 @@ describe("withImplicitFastModeDefault", () => {
     ]);
   });
 });
+
+describe("ModelCapabilities.imageInput", () => {
+  it("preserves explicit imageInput flags and omits unknown values", () => {
+    expect(createModelCapabilities({ optionDescriptors: [] }).imageInput).toBeUndefined();
+    expect(createModelCapabilities({ optionDescriptors: [], imageInput: false }).imageInput).toBe(
+      false,
+    );
+    expect(createModelCapabilities({ optionDescriptors: [], imageInput: true }).imageInput).toBe(
+      true,
+    );
+    expect(
+      readCustomModelEntries([{ slug: "text-only", capabilities: { imageInput: false } }])[0]
+        ?.capabilities?.imageInput,
+    ).toBe(false);
+  });
+});

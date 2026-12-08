@@ -288,6 +288,7 @@ function openCodeCapabilitiesForModel(input: {
       ? { id: agent.name, label: titleCaseSlug(agent.name), isDefault: true as const }
       : { id: agent.name, label: titleCaseSlug(agent.name) },
   );
+  const imageInput = input.model.capabilities?.input?.image === false ? false : undefined;
   return createModelCapabilities({
     optionDescriptors: [
       ...openCodeVariantDescriptors(input.providerID, variantValues),
@@ -303,6 +304,7 @@ function openCodeCapabilitiesForModel(input: {
           ]
         : []),
     ],
+    ...(imageInput === undefined ? {} : { imageInput }),
   });
 }
 
@@ -531,6 +533,7 @@ export interface OpenCode2Model extends OpenCodeRelease {
   readonly name: string;
   readonly providerName?: string;
   readonly variants: ReadonlyArray<{ readonly id: string }>;
+  readonly imageInput?: boolean;
 }
 
 // Sub-provider names distinguish overlapping catalog entries.
@@ -553,6 +556,7 @@ const catalogFingerprint = (models: ReadonlyArray<OpenCode2Model>) =>
         model.name,
         model.providerName,
         model.variants.map((variant) => variant.id).toSorted(),
+        model.imageInput ?? null,
       ]),
     )
     .toSorted()
@@ -911,6 +915,7 @@ function openCode2ModelCapabilities(model: OpenCode2Model): ModelCapabilities {
       model.providerID,
       model.variants.map((variant) => variant.id),
     ),
+    ...(model.imageInput === undefined ? {} : { imageInput: model.imageInput }),
   });
 }
 

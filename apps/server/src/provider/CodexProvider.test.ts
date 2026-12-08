@@ -340,3 +340,26 @@ it("reports native quota only for an OpenAI login on a native route", () => {
   assert.strictEqual(codexCustomEndpoint({ openai_base_url: "https://chatgpt.com/x" }), undefined);
   assert.strictEqual(codexCustomEndpoint({}), undefined);
 });
+
+it("sets imageInput: false only when Codex reports text-only input modalities", () => {
+  const base = {
+    additionalSpeedTiers: [],
+    defaultReasoningEffort: "medium",
+    description: "Test model",
+    displayName: "GPT Test",
+    hidden: false,
+    id: "gpt-test",
+    isDefault: false,
+    model: "gpt-test",
+    supportedReasoningEfforts: [],
+  };
+  assert.strictEqual(
+    mapCodexModelCapabilities({ ...base, inputModalities: ["text"] }).imageInput,
+    false,
+  );
+  assert.strictEqual(
+    mapCodexModelCapabilities({ ...base, inputModalities: ["text", "image"] }).imageInput,
+    undefined,
+  );
+  assert.strictEqual(mapCodexModelCapabilities(base).imageInput, undefined);
+});

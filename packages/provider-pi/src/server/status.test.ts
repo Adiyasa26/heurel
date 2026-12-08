@@ -509,4 +509,29 @@ describe("PiProvider", () => {
       assert.equal(snapshot.auth.status, "unknown");
     }).pipe(Effect.provide(NodeServices.layer)),
   );
+
+  it.effect("sets capabilities.imageInput false only for models that omit image input", () =>
+    Effect.gen(function* () {
+      const spawner = yield* piDiscoverySpawner({
+        models: [
+          { provider: "openai", id: "o3-text", name: "O3 Text", input: ["text"] },
+          {
+            provider: "anthropic",
+            id: "claude-vision",
+            name: "Claude Vision",
+            input: ["text", "image"],
+          },
+          { provider: "local", id: "unknown-input", name: "Unknown" },
+        ],
+      });
+      const snapshot = yield* checkPiProviderStatus(settings).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
+      const imageInputOf = (slug: string) =>
+        snapshot.models.find((model) => model.slug === slug)?.capabilities?.imageInput;
+      assert.strictEqual(imageInputOf("openai/o3-text"), false);
+      assert.strictEqual(imageInputOf("anthropic/claude-vision"), undefined);
+      assert.strictEqual(imageInputOf("local/unknown-input"), undefined);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });

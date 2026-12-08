@@ -248,6 +248,48 @@ describe("acpRegistrySnapshotReadiness", () => {
     ).toBe("unknown");
   });
 
+  it("propagates imageInput: false from probed text-only ACP agents and preserves it across live updates", () => {
+    const snapshot = buildCheckedAcpRegistrySnapshot({
+      ...identity,
+      settings: decodeSettings({ agentId: "test-agent" }),
+      checkedAt: "2026-08-13T10:00:00.000Z",
+      inspection: {
+        status: "ready",
+        agentId: "test-agent",
+        version: "1.0.0",
+        distribution: "binary",
+      },
+      probe: {
+        probe: {
+          instanceId: identity.instanceId,
+          ready: true,
+          icon: null,
+          authMethods: [],
+          models: [{ id: "text-model", name: "Text Model", description: null }],
+          currentModelId: "text-model",
+          configOptions: [],
+          sessionManagement: noSessionManagement,
+          imageInput: false,
+        },
+        slashCommands: [],
+        skills: [],
+      },
+    });
+    expect(snapshot.models[0]?.capabilities?.imageInput).toBe(false);
+
+    const updated = applyAcpRegistryLiveConfiguration(
+      snapshot,
+      {
+        models: [{ id: "text-model-2", name: "Text Model 2", description: null }],
+        currentModelId: "text-model-2",
+        configOptions: [],
+        modelsFromModelSelect: false,
+      },
+      [],
+    );
+    expect(updated.models[0]?.capabilities?.imageInput).toBe(false);
+  });
+
   it("overlays live configuration without dropping probe-owned session capabilities", () => {
     const provider = buildCheckedAcpRegistrySnapshot({
       ...identity,

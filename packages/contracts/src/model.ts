@@ -103,9 +103,16 @@ function canonicalSelectionsToLegacyObject(
   return out;
 }
 
+/** Declared per-model options and input capabilities reported by a provider adapter. */
 export const ModelCapabilities = Schema.Struct({
   optionDescriptors: Schema.optional(Schema.Array(ProviderOptionDescriptor)),
+  /**
+   * Whether this model accepts image attachments. Set to `false` only when the adapter knows
+   * the model or agent is text-only; `true` or `undefined` means send image attachments.
+   */
+  imageInput: Schema.optional(Schema.Boolean),
 });
+/** A decoded {@link ModelCapabilities}. */
 export type ModelCapabilities = typeof ModelCapabilities.Type;
 
 export const CustomModelEntry = Schema.Struct({

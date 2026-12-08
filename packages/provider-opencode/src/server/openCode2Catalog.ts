@@ -34,12 +34,20 @@ const readCatalog = <E>(
       return models.map((model) => {
         const providerName = providerNames.get(model.providerID);
         const baseCost = model.cost.find((cost) => cost.tier === undefined);
+        const inputModalities = model.capabilities?.input;
+        const imageInput =
+          Array.isArray(inputModalities) &&
+          inputModalities.length > 0 &&
+          !inputModalities.includes("image")
+            ? false
+            : undefined;
         return {
           providerID: model.providerID,
           id: model.id,
           name: model.name,
           ...(providerName ? { providerName } : {}),
           variants: model.variants.map((variant) => ({ id: variant.id })),
+          ...(imageInput === undefined ? {} : { imageInput }),
           family: model.family,
           released: model.time.released,
           deprecated: model.status === "deprecated",

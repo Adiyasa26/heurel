@@ -181,7 +181,12 @@ export function withAcpRegistryLearnedModelOptions(
     changed = true;
     return {
       ...model,
-      capabilities: createModelCapabilities({ optionDescriptors: [...current, ...missing] }),
+      capabilities: createModelCapabilities({
+        optionDescriptors: [...current, ...missing],
+        ...(model.capabilities?.imageInput === undefined
+          ? {}
+          : { imageInput: model.capabilities.imageInput }),
+      }),
     };
   });
   return changed ? { ...provider, models } : provider;

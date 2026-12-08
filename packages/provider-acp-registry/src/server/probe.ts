@@ -216,6 +216,8 @@ export interface AcpRegistryLiveConfiguration {
   // A single model from an explicit select is the agent's deliberate catalog
   // (e.g. an entitlement change), not a cold-start placeholder.
   readonly modelsFromModelSelect?: boolean;
+  /** False only when the ACP agent explicitly advertised `promptCapabilities.image === false`. */
+  readonly imageInput?: boolean;
 }
 
 export function acpRegistryLiveCatalogKey(
@@ -353,6 +355,9 @@ export function acpRegistryProbeResult(
     icon,
     ...(started.initializeResult.agentInfo?.version?.trim()
       ? { agentVersion: boundedText(started.initializeResult.agentInfo.version, MAX_ID_LENGTH) }
+      : {}),
+    ...(started.initializeResult.agentCapabilities?.promptCapabilities?.image === false
+      ? { imageInput: false }
       : {}),
     authMethods: normalizeAcpRegistryAuthMethods(started.initializeResult.authMethods, spawn),
     sessionManagement: {

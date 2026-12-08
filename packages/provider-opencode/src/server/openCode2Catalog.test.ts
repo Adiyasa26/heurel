@@ -141,4 +141,48 @@ describe("loadOpenCode2Catalog", () => {
       assert.deepStrictEqual(yield* Fiber.join(fiber), []);
     }),
   );
+
+  it.effect("marks imageInput false only for text-only OpenCode 2 models", () =>
+    Effect.gen(function* () {
+      const sample = JSON.parse(MODELS_BODY).data[0];
+      const models = yield* readCatalog({
+        "/api/model": JSON.stringify({
+          location: { directory: "/project" },
+          data: [
+            {
+              ...sample,
+              id: "text-only",
+              modelID: "text-only",
+              name: "Text Only",
+              capabilities: { ...sample.capabilities, input: ["text"] },
+            },
+            {
+              ...sample,
+              id: "vision",
+              modelID: "vision",
+              name: "Vision",
+              capabilities: { ...sample.capabilities, input: ["text", "image"] },
+            },
+            {
+              ...sample,
+              id: "empty-input",
+              modelID: "empty-input",
+              name: "Empty Input",
+              capabilities: { ...sample.capabilities, input: [] },
+            },
+          ],
+        }),
+        "/api/provider": PROVIDERS_BODY,
+      });
+
+      assert.deepStrictEqual(
+        models.map((model) => [model.id, model.imageInput]),
+        [
+          ["text-only", false],
+          ["vision", undefined],
+          ["empty-input", undefined],
+        ],
+      );
+    }),
+  );
 });

@@ -31,9 +31,11 @@ export interface SelectableModelOption {
 
 export function createModelCapabilities(input: {
   optionDescriptors: ReadonlyArray<ProviderOptionDescriptor>;
+  imageInput?: boolean | undefined;
 }): ModelCapabilities {
   return {
     optionDescriptors: input.optionDescriptors.map(cloneDescriptor),
+    ...(input.imageInput === undefined ? {} : { imageInput: input.imageInput }),
   };
 }
 
@@ -466,7 +468,12 @@ export function readCustomModelEntries(value: unknown): CustomModelDefinition[] 
       slug,
       name,
       capabilities: capabilities
-        ? createModelCapabilities({ optionDescriptors: capabilities.optionDescriptors ?? [] })
+        ? createModelCapabilities({
+            optionDescriptors: capabilities.optionDescriptors ?? [],
+            ...(capabilities.imageInput === undefined
+              ? {}
+              : { imageInput: capabilities.imageInput }),
+          })
         : null,
     });
   }
@@ -475,13 +482,19 @@ export function readCustomModelEntries(value: unknown): CustomModelDefinition[] 
 
 export function toCustomModelSetting(entry: CustomModelDefinition): CustomModelSetting {
   const descriptors = entry.capabilities?.optionDescriptors ?? [];
+  const imageInput = entry.capabilities?.imageInput;
   const name = entry.name !== entry.slug ? entry.name : undefined;
-  if (!name && descriptors.length === 0) return entry.slug;
+  if (!name && descriptors.length === 0 && imageInput === undefined) return entry.slug;
   return {
     slug: entry.slug,
     ...(name ? { name } : {}),
-    ...(descriptors.length > 0
-      ? { capabilities: createModelCapabilities({ optionDescriptors: descriptors }) }
+    ...(descriptors.length > 0 || imageInput !== undefined
+      ? {
+          capabilities: createModelCapabilities({
+            optionDescriptors: descriptors,
+            ...(imageInput === undefined ? {} : { imageInput }),
+          }),
+        }
       : {}),
   };
 }
