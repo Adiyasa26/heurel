@@ -119,3 +119,71 @@ export function createHighlightCacheKey(
 export function estimateHighlightedSize(html: string, cacheKey: string): number {
   return (cacheKey.length + html.length) * 2;
 }
+
+const INTERACTIVE_HTML_LANGUAGES = new Set(["html-interactive", "interactive-html"]);
+const INTERACTIVE_HTML_META_REGEX = /\b(?:interactive|live)\b/i;
+const QUOTED_META_VALUE_REGEX = /"[^"]*"|'[^']*'/g;
+
+/** A fence that renders as a live widget: ```html-interactive, or ```html with `interactive`/`live` meta. */
+export function isInteractiveHtmlFence(
+  language: string | undefined,
+  meta: string | undefined,
+): boolean {
+  const normalized = language?.trim().toLowerCase();
+  if (!normalized) return false;
+  if (INTERACTIVE_HTML_LANGUAGES.has(normalized)) return true;
+  // A quoted title such as title="live demo" is not a flag.
+  return (
+    normalized === "html" &&
+    meta !== undefined &&
+    INTERACTIVE_HTML_META_REGEX.test(meta.replace(QUOTED_META_VALUE_REGEX, " "))
+  );
+}
+
+const INTERACTIVE_HTML_MIN_HEIGHT = 80;
+const INTERACTIVE_HTML_MAX_HEIGHT = 2000;
+
+const INTERACTIVE_HTML_TITLE_REGEX = /(?:^|\s)title=(?:"([^"]*)"|'([^']*)')/i;
+const INTERACTIVE_HTML_HEIGHT_REGEX = /(?:^|\s)height=(?:"(\d+)"|'(\d+)'|(\d+))(?=\s|$)/i;
+
+export interface InteractiveHtmlFenceMeta {
+  readonly title: string | null;
+  /** The author's height in px, when it is a whole number within the frame's limits. */
+  readonly height: number | null;
+}
+
+export function parseInteractiveHtmlFenceMeta(meta: string | undefined): InteractiveHtmlFenceMeta {
+  if (!meta) return { title: null, height: null };
+  const titleMatch = INTERACTIVE_HTML_TITLE_REGEX.exec(meta);
+  const title = (titleMatch?.[1] ?? titleMatch?.[2] ?? "").trim();
+  const heightMatch = INTERACTIVE_HTML_HEIGHT_REGEX.exec(meta);
+  const heightText = heightMatch?.[1] ?? heightMatch?.[2] ?? heightMatch?.[3];
+  const height = heightText === undefined ? Number.NaN : Number(heightText);
+  return {
+    title: title.length > 0 ? title : null,
+    height:
+      Number.isInteger(height) &&
+      height >= INTERACTIVE_HTML_MIN_HEIGHT &&
+      height <= INTERACTIVE_HTML_MAX_HEIGHT
+        ? height
+        : null,
+  };
+}
+
+/**
+ * Fits a frame between `min` and `max`. An author's height is where the frame starts and the least
+ * it shows; once the page reports its own height, wrapped content taller than that grows it.
+ */
+export function interactiveHtmlFrameHeight(input: {
+  readonly contentHeight: number | undefined;
+  readonly heightHint: number | null;
+  readonly fallback: number;
+  readonly min: number;
+  readonly max: number;
+}): number {
+  const preferred =
+    input.contentHeight === undefined
+      ? (input.heightHint ?? input.fallback)
+      : Math.max(input.heightHint ?? 0, input.contentHeight);
+  return Math.min(input.max, Math.max(input.min, Math.ceil(preferred)));
+}

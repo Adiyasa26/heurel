@@ -2,17 +2,23 @@ import {
   DEFAULT_DESKTOP_LEARN_OVERLAY_PREFERENCES,
   desktopLearnOverlayPreferencesOf,
   sanitizeDesktopLearnOverlayPreferences,
+  showsLearnObservationChrome,
   type DesktopLearnOverlayPreferences,
 } from "@t3tools/contracts";
 import type {
   DesktopLearnFocusTimerActionInput,
   DesktopLearnFocusTimerState,
   DesktopLearnNotchPositionInput,
+  DesktopLearnNotchPresence,
   DesktopLearnNotchUpdateInput,
+  DesktopLearnObservationGrantSummary,
   DesktopLearnOverlayState,
+  DesktopLearnPendingObservationRequest,
   DesktopLearnPoint,
   DesktopLearnPresentationMode,
+  DesktopLearnQuickHelp,
   DesktopLearnRect,
+  DesktopLearnSnapGesture,
   DesktopLearnStartHandsOnInput,
   DesktopLearnTargetLock,
   DesktopLearnTargetLockInput,
@@ -30,13 +36,16 @@ const LEARN_NOTCH_TOP_INSET_PX = 0;
  * Fixed notch canvas on displays at least 1440px wide: the widest expanded notch (700px), its
  * spring overshoot (at most 3%), and 20px of shadow on each side never clip.
  */
-export const LEARN_NOTCH_CANVAS_WIDE_SIZE = { width: 760, height: 440 } as const;
+export const LEARN_NOTCH_CANVAS_WIDE_SIZE = { width: 760, height: 472 } as const;
 /** Fixed notch canvas on narrower displays; wider notches shrink to fit it. */
-export const LEARN_NOTCH_CANVAS_COMPACT_SIZE = { width: 720, height: 400 } as const;
+export const LEARN_NOTCH_CANVAS_COMPACT_SIZE = { width: 720, height: 432 } as const;
 const LEARN_NOTCH_WIDE_DISPLAY_MIN_WIDTH_PX = 1440;
 
-const LEARN_NOTCH_RESTING_SIZE = { width: 320, height: 38 } as const;
-const LEARN_NOTCH_EXPANDED_HEIGHT_PX = 344;
+// Kept in sync with .learn-notch-shell in apps/web/src/index.css.
+const LEARN_NOTCH_RESTING_SIZE = { width: 360, height: 38 } as const;
+const LEARN_NOTCH_EXPANDED_HEIGHT_PX = 388;
+// The resting pill plus the observation consent chip the web view renders right below it.
+const LEARN_NOTCH_CONSENT_PROMPT_SIZE = { width: 420, height: 156 } as const;
 
 const LEARN_NOTCH_SHAPE_PAD_X = 24;
 const LEARN_NOTCH_SHAPE_PAD_BOTTOM = 24;
@@ -95,6 +104,21 @@ function targetLocksEqual(
   );
 }
 
+/** Whether two locks name the same window, ignoring presence fields a probe refreshes. */
+function sameTargetIdentity(
+  left: DesktopLearnTargetLock | null,
+  right: DesktopLearnTargetLock | null,
+): boolean {
+  if (left === right) return true;
+  if (left === null || right === null) return false;
+  return (
+    left.appName === right.appName &&
+    left.windowTitleContains === right.windowTitleContains &&
+    left.windowId === right.windowId &&
+    left.processId === right.processId
+  );
+}
+
 function focusTimersEqual(
   left: DesktopLearnFocusTimerState,
   right: DesktopLearnFocusTimerState,
@@ -108,6 +132,49 @@ function focusTimersEqual(
     left.sessionsCompleted === right.sessionsCompleted &&
     left.quietFocus === right.quietFocus
   );
+}
+
+function quickHelpsEqual(
+  left: DesktopLearnQuickHelp | null,
+  right: DesktopLearnQuickHelp | null,
+): boolean {
+  return (
+    left === right ||
+    (left !== null &&
+      right !== null &&
+      left.courseId === right.courseId &&
+      left.nodeSlug === right.nodeSlug)
+  );
+}
+
+function pendingObservationRequestsEqual(
+  left: DesktopLearnPendingObservationRequest | null | undefined,
+  right: DesktopLearnPendingObservationRequest | null | undefined,
+): boolean {
+  const a = left ?? null;
+  const b = right ?? null;
+  if (a === b) return true;
+  if (a === null || b === null) return false;
+  return (
+    a.requestId === b.requestId &&
+    a.threadId === b.threadId &&
+    a.reason === b.reason &&
+    a.askReason === b.askReason &&
+    a.liveTitle === b.liveTitle &&
+    a.appName === b.appName &&
+    a.canGrantSession === b.canGrantSession
+  );
+}
+
+function observationGrantsEqual(
+  left: DesktopLearnObservationGrantSummary | null | undefined,
+  right: DesktopLearnObservationGrantSummary | null | undefined,
+): boolean {
+  const a = left ?? null;
+  const b = right ?? null;
+  if (a === b) return true;
+  if (a === null || b === null) return false;
+  return a.appName === b.appName && a.title === b.title;
 }
 
 function overlayStatesEqual(
@@ -139,8 +206,78 @@ function overlayStatesEqual(
     left.tutorThreadId === right.tutorThreadId &&
     targetLocksEqual(left.targetLock, right.targetLock) &&
     focusTimersEqual(left.focusTimer, right.focusTimer) &&
-    left.railDocked === right.railDocked
+    left.railDocked === right.railDocked &&
+    left.away === right.away &&
+    left.snapGesture === right.snapGesture &&
+    quickHelpsEqual(left.quickHelp, right.quickHelp) &&
+    (left.notchAside ?? false) === (right.notchAside ?? false) &&
+    (left.notchPresence ?? "shown") === (right.notchPresence ?? "shown") &&
+    pendingObservationRequestsEqual(
+      left.pendingObservationRequest,
+      right.pendingObservationRequest,
+    ) &&
+    observationGrantsEqual(left.observationGrant, right.observationGrant) &&
+    (left.targetSurface ?? null) === (right.targetSurface ?? null)
   );
+}
+
+/**
+ * Whether the SnapShot gesture should snap into the tutor: while a session runs with a window
+ * attached and the learner is at the machine. A snap opens the tutor itself, so a closed tutor
+ * does not hold it back; with no window attached there is nothing to snap.
+ */
+export function wantsLearnSnapGesture(state: DesktopLearnOverlayState): boolean {
+  return state.active && !state.away && showsLearnObservationChrome(state);
+}
+
+/** Locking the screen or sleeping sets `away` and revokes any active observation state. */
+export function setAwayState(
+  state: DesktopLearnOverlayState,
+  away: boolean,
+): DesktopLearnOverlayState {
+  if (away) {
+    const { pendingObservationRequest: _req, observationGrant: _grant, ...rest } = state;
+    const next: DesktopLearnOverlayState = { ...rest, away: true };
+    return overlayStatesEqual(state, next) ? state : next;
+  }
+  return state.away === false ? state : { ...state, away: false };
+}
+
+/** Updates the pending observation consent prompt on overlay state; null clears it. */
+export function setPendingObservationRequestState(
+  state: DesktopLearnOverlayState,
+  request: DesktopLearnPendingObservationRequest | null,
+): DesktopLearnOverlayState {
+  if (pendingObservationRequestsEqual(state.pendingObservationRequest, request)) return state;
+  const { pendingObservationRequest: _previous, ...rest } = state;
+  return request === null ? rest : { ...rest, pendingObservationRequest: request };
+}
+
+/** Updates the UI summary of the active in-memory observation grant; null clears it. */
+export function setObservationGrantState(
+  state: DesktopLearnOverlayState,
+  grant: DesktopLearnObservationGrantSummary | null,
+): DesktopLearnOverlayState {
+  if (observationGrantsEqual(state.observationGrant, grant)) return state;
+  const { observationGrant: _previous, ...rest } = state;
+  return grant === null ? rest : { ...rest, observationGrant: grant };
+}
+
+/** Clears both the active observation grant summary and any pending consent prompt. */
+export function clearObservationState(state: DesktopLearnOverlayState): DesktopLearnOverlayState {
+  if (state.pendingObservationRequest == null && state.observationGrant == null) return state;
+  const { pendingObservationRequest: _req, observationGrant: _grant, ...rest } = state;
+  return rest;
+}
+
+/** Records whether the gesture reaches the tutor; `null` when Learn does not hold it. */
+export function setSnapGestureState(
+  state: DesktopLearnOverlayState,
+  snapGesture: DesktopLearnSnapGesture | null,
+): DesktopLearnOverlayState {
+  if ((state.snapGesture ?? null) === snapGesture) return state;
+  const { snapGesture: _previous, ...rest } = state;
+  return snapGesture === null ? rest : { ...rest, snapGesture };
 }
 
 export function resolvePresentationMode(platform: NodeJS.Platform): DesktopLearnPresentationMode {
@@ -181,6 +318,8 @@ export function createInitialDesktopLearnOverlayState(
     targetLock: null,
     focusTimer: createInitialFocusTimerState(),
     railDocked: false,
+    away: false,
+    quickHelp: null,
   };
 }
 
@@ -307,12 +446,14 @@ function toTargetLock(
   options?: { readonly connected?: boolean; readonly lastSeenTitle?: string },
 ): DesktopLearnTargetLock | null {
   if (input === null) return null;
+  // Locks saved before macOS listed real windows name only the app; they re-resolve by app name.
+  const windowId = input.windowId?.startsWith("macapp:") ? undefined : input.windowId;
   return {
     appName: input.appName,
     ...(input.windowTitleContains !== undefined
       ? { windowTitleContains: input.windowTitleContains }
       : {}),
-    ...(input.windowId !== undefined ? { windowId: input.windowId } : {}),
+    ...(windowId !== undefined ? { windowId } : {}),
     ...(input.processId !== undefined ? { processId: input.processId } : {}),
     connected: options?.connected ?? true,
     ...(options?.lastSeenTitle !== undefined ? { lastSeenTitle: options.lastSeenTitle } : {}),
@@ -320,39 +461,96 @@ function toTargetLock(
   };
 }
 
+function resolveStartTarget(state: DesktopLearnOverlayState, input: DesktopLearnStartHandsOnInput) {
+  const targetSurface =
+    input.targetSurface !== undefined
+      ? input.targetSurface
+      : state.active
+        ? (state.targetSurface ?? null)
+        : null;
+  // A concept session never inherits the last session's window; the learner attaches one.
+  const inheritedLock = !state.active && targetSurface === "concept" ? null : state.targetLock;
+  const targetLock =
+    input.targetLock !== undefined ? toTargetLock(input.targetLock) : inheritedLock;
+  const courseId = input.courseId !== undefined ? input.courseId : state.courseId;
+  return { targetSurface, targetLock, courseId };
+}
+
+/**
+ * Whether a start keeps the running session's observation grant and pending prompt. A grant covers
+ * one window of one course in one workspace and session, so a switch asks again.
+ */
+export function startHandsOnKeepsObservation(
+  state: DesktopLearnOverlayState,
+  input: DesktopLearnStartHandsOnInput,
+): boolean {
+  const { targetSurface, targetLock, courseId } = resolveStartTarget(state, input);
+  return (
+    state.active &&
+    input.workspaceRoot === state.workspaceRoot &&
+    courseId === state.courseId &&
+    targetSurface === (state.targetSurface ?? null) &&
+    sameTargetIdentity(targetLock, state.targetLock)
+  );
+}
+
 export function startHandsOnState(
   state: DesktopLearnOverlayState,
   input: DesktopLearnStartHandsOnInput,
 ): DesktopLearnOverlayState {
   const presentationMode = input.presentationMode ?? state.presentationMode;
+  const { targetSurface, targetLock, courseId } = resolveStartTarget(state, input);
+  const base = startHandsOnKeepsObservation(state, input) ? state : clearObservationState(state);
   const next: DesktopLearnOverlayState = {
-    ...state,
+    ...base,
     active: true,
     presentationMode,
     environmentId: input.environmentId !== undefined ? input.environmentId : state.environmentId,
     projectId: input.projectId !== undefined ? input.projectId : state.projectId,
     workspaceRoot: input.workspaceRoot,
-    courseId: input.courseId !== undefined ? input.courseId : state.courseId,
+    courseId,
     activeNodeSlug:
       input.activeNodeSlug !== undefined ? input.activeNodeSlug : state.activeNodeSlug,
     tutorThreadId: input.tutorThreadId !== undefined ? input.tutorThreadId : state.tutorThreadId,
-    targetLock: input.targetLock !== undefined ? toTargetLock(input.targetLock) : state.targetLock,
+    targetLock,
+    targetSurface,
     notchExpanded: false,
+    notchPinned: false,
     tutorMode: presentationMode === "huddle-rail" ? "closed" : state.tutorMode,
+    // Quick Help is a choice for one step of one session; a new session starts in Mastery.
+    quickHelp: null,
   };
   return overlayStatesEqual(state, next) ? state : next;
 }
 
 export function endHandsOnState(state: DesktopLearnOverlayState): DesktopLearnOverlayState {
+  // Step aside and observation grants belong to one session only.
+  const {
+    notchAside: _aside,
+    notchPresence: _presence,
+    pendingObservationRequest: _req,
+    observationGrant: _grant,
+    ...rest
+  } = state;
   const next: DesktopLearnOverlayState = {
-    ...state,
+    ...rest,
     active: false,
     notchExpanded: false,
     notchPinned: false,
     tutorMode: "closed",
     railDocked: false,
+    quickHelp: null,
   };
   return overlayStatesEqual(state, next) ? state : next;
+}
+
+/** Quick Help for a step of the running session; null returns to Mastery. */
+export function setQuickHelpState(
+  state: DesktopLearnOverlayState,
+  input: DesktopLearnQuickHelp | null,
+): DesktopLearnOverlayState {
+  const quickHelp = state.active && input !== null ? input : null;
+  return quickHelpsEqual(state.quickHelp, quickHelp) ? state : { ...state, quickHelp };
 }
 
 /** Replaces the remembered preferences, clamped, and keeps the session as it is. */
@@ -395,6 +593,10 @@ export function updateNotchState(
     ...(input.railTab !== undefined ? { railTab: input.railTab } : {}),
     ...(input.activeNodeSlug !== undefined ? { activeNodeSlug: input.activeNodeSlug } : {}),
     ...(input.tutorThreadId !== undefined ? { tutorThreadId: input.tutorThreadId } : {}),
+    ...(input.activeNodeSlug !== undefined && input.activeNodeSlug !== state.activeNodeSlug
+      ? { quickHelp: null }
+      : {}),
+    ...(input.aside !== undefined ? { notchAside: input.aside } : {}),
   };
   return overlayStatesEqual(state, next) ? state : next;
 }
@@ -405,13 +607,12 @@ export function setTargetLockState(
   options?: { readonly connected?: boolean; readonly lastSeenTitle?: string },
 ): DesktopLearnOverlayState {
   const targetLock = toTargetLock(input, options);
-  if (targetLocksEqual(state.targetLock, targetLock)) {
-    return state;
-  }
-  return {
-    ...state,
+  const { pendingObservationRequest: _req, observationGrant: _grant, ...rest } = state;
+  const next: DesktopLearnOverlayState = {
+    ...rest,
     targetLock,
   };
+  return overlayStatesEqual(state, next) ? state : next;
 }
 
 export function setRailDockedState(
@@ -617,15 +818,25 @@ export function computeNotchShapeRects(
       ? anchorX
       : canvasWidth / 2;
 
-  const bodyWidth = state.notchExpanded
+  // A pinned notch stays open even when the pointer leaves, so it keeps the expanded hit area.
+  const expanded = state.notchExpanded || state.notchPinned;
+  const prompting = !expanded && state.pendingObservationRequest != null;
+  const bodyWidth = expanded
     ? Math.min(
         canvasWidth - LEARN_NOTCH_SHAPE_SIDE_ROOM * 2,
         sanitizeDesktopLearnOverlayPreferences(state).notchExpandedWidth,
       )
-    : Math.min(canvasWidth, LEARN_NOTCH_RESTING_SIZE.width);
-  const bodyHeight = state.notchExpanded
+    : prompting
+      ? Math.min(
+          canvasWidth - LEARN_NOTCH_SHAPE_SIDE_ROOM * 2,
+          LEARN_NOTCH_CONSENT_PROMPT_SIZE.width,
+        )
+      : Math.min(canvasWidth, LEARN_NOTCH_RESTING_SIZE.width);
+  const bodyHeight = expanded
     ? Math.min(canvasHeight, LEARN_NOTCH_EXPANDED_HEIGHT_PX)
-    : Math.min(canvasHeight, LEARN_NOTCH_RESTING_SIZE.height);
+    : prompting
+      ? Math.min(canvasHeight, LEARN_NOTCH_CONSENT_PROMPT_SIZE.height)
+      : Math.min(canvasHeight, LEARN_NOTCH_RESTING_SIZE.height);
   const top = state.notchTheme === "pill" ? LEARN_NOTCH_SHAPE_PILL_TOP_GAP : 0;
   const cx = fitNotchCentreInCanvas(wantCx, canvasWidth, bodyWidth, LEARN_NOTCH_SHAPE_SIDE_ROOM);
   const shaped = normalizeLearnShapeRects(
@@ -896,4 +1107,119 @@ export function selectLearnWorkArea(input: {
     return input.primaryWorkArea;
   }
   return input.displays[0] ?? FALLBACK_WORK_AREA;
+}
+
+/** Which app, if any, runs full screen: none, the locked target itself, or some other app. */
+export type LearnFullscreenOwner = "none" | "target" | "other";
+
+/** What the notch's presence depends on, read fresh on each evaluation. */
+export interface LearnNotchPresenceInput {
+  readonly away: boolean;
+  readonly fullscreenOwner: LearnFullscreenOwner;
+  /** The target's top edge sits under the notch, so the notch would cover its menus or tabs. */
+  readonly targetHugsTop: boolean;
+  /** Something the learner must see now, such as a notch a shortcut opened or a lost target. */
+  readonly hasUrgentNotice: boolean;
+  /** The pointer rests on the notch or its aside strip. */
+  readonly hovered: boolean;
+  /** The learner chose Step aside. */
+  readonly userAside: boolean;
+}
+
+/**
+ * Resolves where the notch belongs. It hides only while the learner is away or another app runs
+ * full screen; a full-screen target keeps it reachable as an aside strip. Hovering the strip or an
+ * urgent notice shows it again without undoing the learner's Step aside.
+ */
+export function resolveNotchPresence(input: LearnNotchPresenceInput): DesktopLearnNotchPresence {
+  if (input.away || input.fullscreenOwner === "other") return "hidden";
+  if (input.hovered || input.hasUrgentNotice) return "shown";
+  if (input.userAside || input.fullscreenOwner === "target" || input.targetHugsTop) return "aside";
+  return "shown";
+}
+
+/** Records the resolved notch presence; `shown` is stored as absent. */
+export function setNotchPresenceState(
+  state: DesktopLearnOverlayState,
+  presence: DesktopLearnNotchPresence,
+): DesktopLearnOverlayState {
+  if ((state.notchPresence ?? "shown") === presence) return state;
+  const { notchPresence: _previous, ...rest } = state;
+  return presence === "shown" ? rest : { ...rest, notchPresence: presence };
+}
+
+/** Whether a window's top edge sits within the notch's resting band and under the notch. */
+export function learnTargetHugsTop(
+  target: LearnRect,
+  notch: LearnRect,
+  workArea: LearnRect,
+): boolean {
+  const bandBottom = workArea.y + LEARN_NOTCH_RESTING_SIZE.height;
+  const overlapsNotch = target.x < notch.x + notch.width && target.x + target.width > notch.x;
+  return overlapsNotch && target.y <= bandBottom && target.y + target.height > bandBottom;
+}
+
+/** The images and windows the beacon compares may differ by this share of aspect ratio. */
+const LEARN_BEACON_ASPECT_TOLERANCE = 0.01;
+/** Room, in DIPs, between the box and the ring drawn around it. */
+export const LEARN_BEACON_RING_PADDING_DIP = 4;
+
+/** The one `Electron.Screen` call the beacon needs, so tests can stand in a mixed-DPI screen. */
+export interface LearnBeaconScreen {
+  readonly screenToDipRect: (window: null, rect: LearnRect) => LearnRect;
+}
+
+/** Where a `learn-look` box sits on screen right now, measured against the live target window. */
+export interface LearnBeaconRectInput {
+  readonly box: readonly [number, number, number, number];
+  readonly imageSize: { readonly width: number; readonly height: number };
+  /** The target window's visible frame, in physical screen pixels, read at show time. */
+  readonly currentWindowRectPhysical: LearnRect;
+  readonly screen: LearnBeaconScreen;
+  readonly minimized: boolean;
+  /** Another surface cannot draw over exclusive full screen without breaking it. */
+  readonly exclusiveFullscreen: boolean;
+}
+
+/**
+ * Maps a normalized box onto the target window where it is now, in DIPs, padded for the ring.
+ * Null when the window is minimized or exclusive full screen, or when its aspect ratio drifted
+ * more than 1% from the image's, which means the box no longer lines up with the window.
+ */
+export function resolveBeaconRect(input: LearnBeaconRectInput): LearnRect | null {
+  const { box, imageSize, currentWindowRectPhysical: window } = input;
+  if (input.minimized || input.exclusiveFullscreen) return null;
+  if (
+    !(imageSize.width > 0) ||
+    !(imageSize.height > 0) ||
+    !(window.width > 0) ||
+    !(window.height > 0)
+  ) {
+    return null;
+  }
+  const imageAspect = imageSize.width / imageSize.height;
+  const windowAspect = window.width / window.height;
+  if (Math.abs(windowAspect / imageAspect - 1) > LEARN_BEACON_ASPECT_TOLERANCE) return null;
+
+  const x0 = clamp(box[0], 0, 1);
+  const y0 = clamp(box[1], 0, 1);
+  const x1 = clamp(box[2], 0, 1);
+  const y1 = clamp(box[3], 0, 1);
+  if (!(x1 > x0) || !(y1 > y0)) return null;
+  const left = Math.floor(window.x + x0 * window.width);
+  const top = Math.floor(window.y + y0 * window.height);
+  const right = Math.ceil(window.x + x1 * window.width);
+  const bottom = Math.ceil(window.y + y1 * window.height);
+  const dip = input.screen.screenToDipRect(null, {
+    x: left,
+    y: top,
+    width: right - left,
+    height: bottom - top,
+  });
+  return {
+    x: Math.round(dip.x) - LEARN_BEACON_RING_PADDING_DIP,
+    y: Math.round(dip.y) - LEARN_BEACON_RING_PADDING_DIP,
+    width: Math.round(dip.width) + LEARN_BEACON_RING_PADDING_DIP * 2,
+    height: Math.round(dip.height) + LEARN_BEACON_RING_PADDING_DIP * 2,
+  };
 }

@@ -1,12 +1,18 @@
+import { showsLearnObservationChrome } from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react";
 import { AppWindowIcon, XIcon } from "lucide-react";
 import { useEffect, useEffectEvent } from "react";
 
 import { Button } from "~/components/ui/button";
+import { Kbd } from "~/components/ui/kbd";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import { desktopLearnOverlay, useDesktopLearnOverlayState } from "~/lib/desktopLearnOverlay";
 
-import { matchLearnShortcut } from "../learnShortcuts";
+import {
+  learnShortcutLabel,
+  matchLearnShortcut,
+  useLearnShortcutOverrides,
+} from "../learnShortcuts";
 import { useLearnHandsOnSession } from "../useLearnHandsOnSession";
 import { LearnHuddleRailView } from "./LearnHuddleRailView";
 import { LearnNotchView } from "./LearnNotchView";
@@ -20,9 +26,12 @@ import { useLearnHandsOnShortcuts } from "./useLearnHandsOnShortcuts";
 export function LearnHandsOnPreview({
   background = false,
   onClose,
+  onOpenLesson,
 }: {
   readonly background?: boolean;
   readonly onClose: () => void;
+  /** Leaves the preview for the session's module as a lesson; the session keeps running. */
+  readonly onOpenLesson: (nodeSlug: string | null) => void;
 }) {
   const gt = useGT();
   const overlay = useDesktopLearnOverlayState();
@@ -38,6 +47,20 @@ export function LearnHandsOnPreview({
     void desktopLearnOverlay.endHandsOn();
     onClose();
   };
+  // The notch is staged only inside this preview, so a reading pin must not outlive it.
+  const openLesson = () => {
+    if (overlay.notchPinned) void desktopLearnOverlay.updateNotch({ pinned: false });
+    onOpenLesson(overlay.activeNodeSlug);
+  };
+
+  const learnShortcuts = useLearnShortcutOverrides();
+  const checkShortcut = learnShortcutLabel("check", navigator.platform, learnShortcuts);
+  const hintShortcut = learnShortcutLabel("hint", navigator.platform, learnShortcuts);
+  const tutorShortcut = learnShortcutLabel("toggle-tutor", navigator.platform, learnShortcuts);
+  // Snap has nothing to look at until a window is attached.
+  const snapShortcut = showsLearnObservationChrome(overlay)
+    ? learnShortcutLabel("snap", navigator.platform, learnShortcuts)
+    : null;
 
   const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (background) return;
@@ -45,7 +68,7 @@ export function LearnHandsOnPreview({
       close();
       return;
     }
-    const action = matchLearnShortcut(event);
+    const action = matchLearnShortcut(event, navigator.platform, learnShortcuts);
     if (!action) return;
     event.preventDefault();
     if (action === "toggle-hands-on") close();
@@ -75,7 +98,8 @@ export function LearnHandsOnPreview({
           <LearnNotchView
             overlay={overlay}
             session={session}
-            onReturnToApp={close}
+            onReturnToApp={openLesson}
+            onOpenFullLesson={openLesson}
             onEndHandsOn={close}
           />
         )}
@@ -115,13 +139,47 @@ export function LearnHandsOnPreview({
             <T>End session</T>
           </Button>
         </div>
+        <ul
+          aria-label={gt("Hands-On shortcuts")}
+          data-testid="learn-hands-on-preview-shortcuts"
+          className="mb-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground"
+        >
+          {checkShortcut ? (
+            <li className="flex items-center gap-1.5">
+              <Kbd>{checkShortcut}</Kbd>
+              {gt("Check", { $context: "button that runs the lesson check" })}
+            </li>
+          ) : null}
+          {hintShortcut ? (
+            <li className="flex items-center gap-1.5">
+              <Kbd>{hintShortcut}</Kbd>
+              <T>Hint</T>
+            </li>
+          ) : null}
+          {tutorShortcut ? (
+            <li className="flex items-center gap-1.5">
+              <Kbd>{tutorShortcut}</Kbd>
+              <T>Tutor</T>
+            </li>
+          ) : null}
+          {snapShortcut ? (
+            <li className="flex items-center gap-1.5">
+              <Kbd>{snapShortcut}</Kbd>
+              <T>Snap</T>
+            </li>
+          ) : null}
+          <li className="flex items-center gap-1.5">
+            <Kbd>Esc</Kbd>
+            <T>End session</T>
+          </li>
+        </ul>
       </div>
       {rail ? (
         <div className="h-full w-[380px] max-w-full shrink-0 border-l border-border">
           <LearnHuddleRailView
             overlay={overlay}
             session={session}
-            onReturnToApp={close}
+            onReturnToApp={openLesson}
             onEndHandsOn={close}
           />
         </div>

@@ -1,6 +1,12 @@
 import * as Schema from "effect/Schema";
 
-import { IsoDateTime, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  IsoDateTime,
+  NonNegativeInt,
+  TrimmedNonEmptyString,
+  TrimmedString,
+} from "./baseSchemas.ts";
+import { SnapShotAccessibility } from "./chatAttachment.ts";
 
 /** Semantic, order-free node names: `type-narrowing`, never `01-type-narrowing`. */
 export const LEARN_SLUG_PATTERN = /^(?!\d+(?:-|$))[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -33,6 +39,128 @@ export type LearnNodeStatus = typeof LearnNodeStatus.Type;
 export const LearnNodeRole = Schema.Literals(["core", "side", "capstone"]);
 export type LearnNodeRole = typeof LearnNodeRole.Type;
 
+export const LearnNodeKind = Schema.Literals([
+  "hub",
+  "lesson",
+  "quiz",
+  "challenge",
+  "capstone",
+  "playbook",
+]);
+export type LearnNodeKind = typeof LearnNodeKind.Type;
+
+/** Cognitive target of a node, deciding how mastery and cluster test-out gate it. */
+export const LearnCognitiveType = Schema.Literals(["memory", "concept", "procedure", "design"]);
+/** Cognitive target of a node, deciding how mastery and cluster test-out gate it. */
+export type LearnCognitiveType = typeof LearnCognitiveType.Type;
+
+/** Minimum unassisted score (0..1) required for memory mastery and cluster diagnostic test-out. */
+export const LEARN_MASTERY_QUIZ_THRESHOLD = 0.9;
+
+/** Entry categories stored in `.t3learn/journal.md`. */
+export const LearnJournalEntryKind = Schema.Literals(["mission", "handoff", "insight"]);
+/** Entry categories stored in `.t3learn/journal.md`. */
+export type LearnJournalEntryKind = typeof LearnJournalEntryKind.Type;
+
+/** Lifecycle of a journal entry proposed by the tutor before it reaches `.t3learn/journal.md`. */
+export const LearnJournalProposalStatus = Schema.Literals(["pending", "accepted", "discarded"]);
+/** Lifecycle of a journal entry proposed by the tutor before it reaches `.t3learn/journal.md`. */
+export type LearnJournalProposalStatus = typeof LearnJournalProposalStatus.Type;
+
+/** One learner-confirmed entry stored in the course's human-editable `.t3learn/journal.md`. */
+export const LearnJournalEntry = Schema.Struct({
+  id: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  kind: LearnJournalEntryKind,
+  text: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)),
+  nodeSlug: Schema.optional(LearnSlug),
+  createdAt: IsoDateTime,
+});
+/** One learner-confirmed entry stored in the course's human-editable `.t3learn/journal.md`. */
+export type LearnJournalEntry = typeof LearnJournalEntry.Type;
+
+/** A tutor-proposed journal entry awaiting the learner's Accept or Discard. */
+export const LearnJournalProposal = Schema.Struct({
+  id: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  courseId: LearnCourseId,
+  kind: LearnJournalEntryKind,
+  text: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)),
+  summary: Schema.String.check(Schema.isMaxLength(500)),
+  nodeSlug: Schema.optional(LearnSlug),
+  status: LearnJournalProposalStatus,
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+});
+/** A tutor-proposed journal entry awaiting the learner's Accept or Discard. */
+export type LearnJournalProposal = typeof LearnJournalProposal.Type;
+
+export const LearnClusterColor = Schema.Literals([
+  "blue",
+  "amber",
+  "emerald",
+  "violet",
+  "rose",
+  "cyan",
+  "orange",
+  "teal",
+]);
+export type LearnClusterColor = typeof LearnClusterColor.Type;
+
+export const LearnNodeIcon = Schema.Literals([
+  "book",
+  "compass",
+  "help",
+  "flame",
+  "trophy",
+  "wrench",
+  "code",
+  "layers",
+  "terminal",
+  "table",
+  "chart",
+  "pen",
+  "box",
+  "sigma",
+  "git",
+  "bug",
+  "sparkles",
+]);
+export type LearnNodeIcon = typeof LearnNodeIcon.Type;
+
+export const LearnCluster = Schema.Struct({
+  id: LearnSlug,
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
+  color: LearnClusterColor,
+  description: Schema.optional(Schema.String.check(Schema.isMaxLength(300))),
+  icon: Schema.optional(LearnNodeIcon),
+});
+export type LearnCluster = typeof LearnCluster.Type;
+
+export const LearnQuizQuestionKind = Schema.Literals([
+  "single-choice",
+  "multi-choice",
+  "short-answer",
+]);
+export type LearnQuizQuestionKind = typeof LearnQuizQuestionKind.Type;
+
+export const LearnQuizQuestion = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  kind: LearnQuizQuestionKind,
+  prompt: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)),
+  options: Schema.optional(Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(500)))),
+  correctIndices: Schema.optional(Schema.Array(NonNegativeInt)),
+  sampleAnswer: Schema.optional(Schema.String.check(Schema.isMaxLength(2_000))),
+  explanation: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)),
+  misconceptionTag: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(64))),
+});
+export type LearnQuizQuestion = typeof LearnQuizQuestion.Type;
+
+export const LearnQuizSpec = Schema.Struct({
+  /** Fraction of questions to answer correctly, in `(0, 1]`. */
+  passThreshold: Schema.optional(Schema.Number),
+  questions: Schema.Array(LearnQuizQuestion),
+});
+export type LearnQuizSpec = typeof LearnQuizSpec.Type;
+
 export const LearnHintLevel = Schema.Literals([0, 1, 2, 3, 4]);
 export type LearnHintLevel = typeof LearnHintLevel.Type;
 
@@ -41,6 +169,34 @@ export type LearnCourseDepth = typeof LearnCourseDepth.Type;
 
 export const LearnVerifierKind = Schema.Literals(["shell", "visual-uia", "file", "hybrid"]);
 export type LearnVerifierKind = typeof LearnVerifierKind.Type;
+
+/**
+ * How a beginner did on a 60-second starter challenge, used to pace the course generated after it:
+ * `explorer` is new to the idea, `switcher` knows a neighbouring tool, `practitioner` already does it.
+ */
+export const LearnLearnerClass = Schema.Literals(["explorer", "switcher", "practitioner"]);
+/** How a beginner did on a 60-second starter challenge; see {@link LearnLearnerClass}. */
+export type LearnLearnerClass = typeof LearnLearnerClass.Type;
+
+/** Where a course's skill is practiced: a desktop app, a web app, pure concepts, or code. */
+export const LearnTargetSurface = Schema.Literals(["desktop-app", "web-app", "concept", "code"]);
+/** Where a course's skill is practiced; see {@link LearnTargetSurface}. */
+export type LearnTargetSurface = typeof LearnTargetSurface.Type;
+
+/**
+ * What a course is practiced in: the surface, an optional `LEARN_APP_REGISTRY` app id, a display
+ * name, the app versions the material was written for, and whether Tier 0 is practiced in the app
+ * (`false` keeps the first win to widgets and quizzes).
+ */
+export const LearnTarget = Schema.Struct({
+  surface: LearnTargetSurface,
+  appId: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
+  displayName: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(160))),
+  versionRange: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(120))),
+  tier0: Schema.optional(Schema.Boolean),
+});
+/** What a course is practiced in; see {@link LearnTarget}. */
+export type LearnTarget = typeof LearnTarget.Type;
 
 export const LearnMistakeCategory = Schema.Literals([
   "system",
@@ -82,11 +238,45 @@ export const LearnMistakeEntry = Schema.Struct({
 });
 export type LearnMistakeEntry = typeof LearnMistakeEntry.Type;
 
+const LearnStepShortcut = TrimmedNonEmptyString.check(Schema.isMaxLength(120));
+
+/** Per-platform keyboard shortcuts for a step; `default` applies where no platform key is set. */
+export const LearnStepShortcuts = Schema.Struct({
+  win: Schema.optional(LearnStepShortcut),
+  mac: Schema.optional(LearnStepShortcut),
+  linux: Schema.optional(LearnStepShortcut),
+  default: Schema.optional(LearnStepShortcut),
+});
+/** Per-platform keyboard shortcuts for a step; see {@link LearnStepShortcuts}. */
+export type LearnStepShortcuts = typeof LearnStepShortcuts.Type;
+
+const LearnStepLocateText = TrimmedNonEmptyString.check(Schema.isMaxLength(160));
+
+/**
+ * How to find a step's control when its menu path moved: accessible labels to match, optional
+ * accessibility roles, and a coarse screen region such as `"properties panel"`.
+ */
+export const LearnStepLocate = Schema.Struct({
+  labels: Schema.Array(LearnStepLocateText).check(Schema.isMaxLength(16)),
+  roles: Schema.optional(Schema.Array(LearnStepLocateText).check(Schema.isMaxLength(16))),
+  region: Schema.optional(LearnStepLocateText),
+});
+/** How to find a step's control; see {@link LearnStepLocate}. */
+export type LearnStepLocate = typeof LearnStepLocate.Type;
+
 export const LearnStepItem = Schema.Struct({
   id: TrimmedNonEmptyString,
   title: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
   detail: Schema.optional(Schema.String.check(Schema.isMaxLength(2_000))),
   done: Schema.Boolean,
+  /** What the step achieves, independent of where its control sits in any one app version. */
+  intent: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(500))),
+  shortcuts: Schema.optional(LearnStepShortcuts),
+  /** A command-palette or CLI command that does the step, e.g. `"Add Modifier > Bevel"`. */
+  command: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
+  locate: Schema.optional(LearnStepLocate),
+  /** App versions this step's path was written for, overriding the course target's range. */
+  versionRange: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(120))),
 });
 export type LearnStepItem = typeof LearnStepItem.Type;
 
@@ -131,6 +321,114 @@ export const LearnCheckSpec = Schema.Struct({
   misconceptionRules: Schema.optional(Schema.Array(LearnMisconceptionRule)),
 });
 export type LearnCheckSpec = typeof LearnCheckSpec.Type;
+
+/** The largest file a file check reads; bigger files are refused before parsing. */
+export const LEARN_CHECK_MAX_FILE_BYTES = 16 * 1024 * 1024;
+
+const LearnAssertionText = TrimmedNonEmptyString.check(Schema.isMaxLength(500));
+
+/** An A1 cell reference such as `B2` or `$C$10`; `$` anchors are ignored when matching. */
+export const LearnSpreadsheetCellRef = Schema.String.check(
+  Schema.isPattern(/^\$?[A-Za-z]{1,3}\$?[1-9][0-9]{0,6}$/),
+);
+/** An A1 cell reference such as `B2` or `$C$10`; `$` anchors are ignored when matching. */
+export type LearnSpreadsheetCellRef = typeof LearnSpreadsheetCellRef.Type;
+
+/**
+ * One fact a saved Office file must show. Formulas compare without a leading `=`, `_xlfn.`-style
+ * prefixes, whitespace or case (string literals keep theirs), so a typed value never passes a
+ * formula assertion. There is no regex, so authors cannot write a pattern that hangs the grader.
+ */
+export const LearnFileAssertion = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("xlsx-cell"),
+    cell: LearnSpreadsheetCellRef,
+    /** Defaults to the workbook's first sheet; matched case-insensitively. */
+    sheet: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(31))),
+    formulaContains: Schema.optional(LearnAssertionText),
+    formulaEquals: Schema.optional(LearnAssertionText),
+    /** The value the app last calculated and saved for the cell. */
+    valueEquals: Schema.optional(
+      Schema.Union([Schema.String.check(Schema.isMaxLength(500)), Schema.Number, Schema.Boolean]),
+    ),
+    /** Allowed absolute difference for a numeric `valueEquals`. */
+    tolerance: Schema.optional(Schema.Number.check(Schema.isGreaterThanOrEqualTo(0))),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("docx-heading"),
+    level: Schema.Literals([1, 2, 3, 4, 5, 6]),
+    textContains: LearnAssertionText,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("pptx-slide"),
+    /** 1-based, in presentation order. */
+    index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(1_000)),
+    titleContains: Schema.optional(LearnAssertionText),
+    /** Non-empty paragraphs outside the title. */
+    minBullets: Schema.optional(NonNegativeInt),
+  }),
+  Schema.Struct({ kind: Schema.Literal("text-contains"), text: LearnAssertionText }),
+]);
+/** One fact a saved Office file must show; see the schema for how formulas compare. */
+export type LearnFileAssertion = typeof LearnFileAssertion.Type;
+
+/** A node check that grades a saved `.xlsx`, `.xlsm`, `.docx` or `.pptx` file in the workspace. */
+export const LearnFileCheckSpec = Schema.Struct({
+  /** Relative to the workspace root, which it may not leave. */
+  path: TrimmedNonEmptyString.check(Schema.isMaxLength(1_024)),
+  assertions: Schema.Array(LearnFileAssertion).check(Schema.isMinLength(1), Schema.isMaxLength(64)),
+});
+/** A node check that grades a saved `.xlsx`, `.xlsm`, `.docx` or `.pptx` file in the workspace. */
+export type LearnFileCheckSpec = typeof LearnFileCheckSpec.Type;
+
+/** The largest serialized UTF-8 accessibility observation `learn.verifyObservation` accepts. */
+export const LEARN_OBSERVATION_MAX_BYTES = 64 * 1024;
+
+/**
+ * One deterministic fact an accessibility tree or window title must show. Matching uses plain
+ * case-insensitive substring or equality checks (no regex), so authors cannot stall the grader.
+ */
+export const LearnUiPredicate = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("element"),
+    /** Case-insensitive role match (e.g. `button`, `checkbox`, `menuitem`). */
+    role: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(100))),
+    nameContains: LearnAssertionText,
+    /** Expected accessibility state (e.g. `checked`, `unchecked`, `expanded`, `selected`, `focused`, `enabled`, `disabled`). */
+    state: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(64))),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("value"),
+    nameContains: LearnAssertionText,
+    equals: Schema.optional(Schema.String.check(Schema.isMaxLength(500))),
+    contains: Schema.optional(LearnAssertionText),
+  }).check(
+    Schema.makeFilter(
+      (predicate) =>
+        predicate.equals !== undefined ||
+        predicate.contains !== undefined ||
+        "A value predicate must specify equals or contains.",
+    ),
+  ),
+  Schema.Struct({
+    kind: Schema.Literal("title"),
+    contains: LearnAssertionText,
+  }),
+]);
+/** One deterministic fact an accessibility tree or window title must show. */
+export type LearnUiPredicate = typeof LearnUiPredicate.Type;
+
+/**
+ * A node check that grades a captured window against deterministic UIA/AX predicates, falling
+ * back to the tutor with `rubric` when the observation cannot decide them (such as canvas apps).
+ */
+export const LearnVisualCheckSpec = Schema.Struct({
+  predicates: Schema.Array(LearnUiPredicate).check(Schema.isMaxLength(64)),
+  /** Guidance passed to the tutor when predicates are inconclusive or absent. */
+  rubric: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(2_000))),
+});
+/** A node check that grades a captured window against deterministic UIA/AX predicates. */
+export type LearnVisualCheckSpec = typeof LearnVisualCheckSpec.Type;
 
 const LearnMarkdown = Schema.String.check(Schema.isMaxLength(100_000));
 
@@ -188,8 +486,28 @@ export const LearnCheckReasonCode = Schema.Literals([
   "timeout",
   "no_check",
   "spawn_error",
+  /** A file check read the file and at least one assertion failed. */
+  "assertion_failed",
+  /** The file check's file does not exist; nothing is recorded. */
+  "file_missing",
+  /** The file check's file is over `LEARN_CHECK_MAX_FILE_BYTES`; nothing is recorded. */
+  "file_too_large",
+  /** Not a readable Office package (corrupt, encrypted, legacy binary, or a zip bomb); nothing is recorded. */
+  "file_unreadable",
 ]);
 export type LearnCheckReasonCode = typeof LearnCheckReasonCode.Type;
+
+/** Who judged a check. Display only: it never changes how a pass counts toward mastery. */
+export const LearnCheckVerifier = Schema.Literals([
+  "shell",
+  "file",
+  "uia",
+  "agent",
+  "widget",
+  "quiz",
+]);
+/** Who judged a check. Display only: it never changes how a pass counts toward mastery. */
+export type LearnCheckVerifier = typeof LearnCheckVerifier.Type;
 
 export const LearnCheckResult = Schema.Struct({
   passed: Schema.Boolean,
@@ -202,6 +520,11 @@ export const LearnCheckResult = Schema.Struct({
   feedback: Schema.optional(Schema.String),
   usedDirenv: Schema.Boolean,
   ranAt: IsoDateTime,
+  verifier: Schema.optional(LearnCheckVerifier),
+  /** Optional fractional score in `[0, 1]`, reported by quiz checks for mastery gating. */
+  score: Schema.optional(
+    Schema.Number.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
+  ),
 });
 export type LearnCheckResult = typeof LearnCheckResult.Type;
 
@@ -216,10 +539,16 @@ export const LearnTwinRep = Schema.Struct({
   conceptTag: Schema.String,
   prompt: Schema.String,
   checkSpec: Schema.optional(LearnCheckSpec),
+  /** UIA predicates for Rep 2 when the twin rep checks a different window state than Rep 1. */
+  visualCheck: Schema.optional(LearnVisualCheckSpec),
   status: Schema.Literals(["pending", "passed"]),
   createdAt: IsoDateTime,
   /** The latest run of the twin rep's own check, passing or not. */
   lastCheck: Schema.optional(LearnCheckResult),
+  /** Rep 1 passed with help. Set once and never cleared. */
+  assistedPassAt: Schema.optional(IsoDateTime),
+  /** The learner pressed Start Twin Rep; any later hint clears it. Only a check after it is Rep 2. */
+  startedAt: Schema.optional(IsoDateTime),
 });
 export type LearnTwinRep = typeof LearnTwinRep.Type;
 
@@ -243,6 +572,8 @@ export const LearnTreeNodeSummary = Schema.Struct({
   pendingProposalCount: NonNegativeInt,
   orphanedPatchCount: NonNegativeInt,
   hasPendingTwinRep: Schema.Boolean,
+  /** A pending twin rep the learner has started: Rep 2 is in progress. */
+  hasStartedTwinRep: Schema.optional(Schema.Boolean),
   cue: Schema.optional(Schema.String),
   prerequisites: Schema.optional(Schema.Array(LearnSlug)),
   tier: Schema.optional(NonNegativeInt),
@@ -250,8 +581,19 @@ export const LearnTreeNodeSummary = Schema.Struct({
   mistakeCount: Schema.optional(NonNegativeInt),
   verifierKind: Schema.optional(LearnVerifierKind),
   targetApp: Schema.optional(Schema.String),
+  /** Normalized node target, derived from legacy `targetApp` when the node has none. */
+  target: Schema.optional(LearnTarget),
   stepCount: Schema.optional(NonNegativeInt),
   completedStepCount: Schema.optional(NonNegativeInt),
+  kind: Schema.optional(LearnNodeKind),
+  /** Optional cognitive target (`memory` / `concept` / `procedure` / `design`) for mastery gates. */
+  cognitiveType: Schema.optional(LearnCognitiveType),
+  /** True when the node was marked owned via an unassisted cluster diagnostic test-out. */
+  testedOut: Schema.optional(Schema.Boolean),
+  cluster: Schema.optional(LearnSlug),
+  icon: Schema.optional(LearnNodeIcon),
+  hasQuiz: Schema.optional(Schema.Boolean),
+  handsOn: Schema.optional(Schema.Boolean),
 });
 export type LearnTreeNodeSummary = typeof LearnTreeNodeSummary.Type;
 
@@ -261,6 +603,17 @@ export const LearnZoomContent = Schema.Struct({
   cue: Schema.String,
 });
 export type LearnZoomContent = typeof LearnZoomContent.Type;
+
+/** Frontmatter `format`: `beats` steps the material at `+++` beside a sticky stage. */
+export const LearnLessonFormat = Schema.Literals(["beats"]);
+export type LearnLessonFormat = typeof LearnLessonFormat.Type;
+
+/** One `course/glossary.md` definition, shown for an inline `[[term]]` without a model call. */
+export const LearnGlossaryEntry = Schema.Struct({
+  term: Schema.String.check(Schema.isMaxLength(200)),
+  definition: Schema.String.check(Schema.isMaxLength(2_000)),
+});
+export type LearnGlossaryEntry = typeof LearnGlossaryEntry.Type;
 
 export const LearnNodeDocument = Schema.Struct({
   courseId: LearnCourseId,
@@ -277,6 +630,10 @@ export const LearnNodeDocument = Schema.Struct({
   pendingProposals: Schema.Array(LearnPatchRecord),
   orphanedPatches: Schema.Array(LearnPatchRecord),
   checkSpec: Schema.optional(LearnCheckSpec),
+  /** Checked by grading a saved Office file; a node with a `checkSpec` runs that instead. */
+  fileCheck: Schema.optional(LearnFileCheckSpec),
+  /** Checked by evaluating UIA/AX predicates against a captured target window. */
+  visualCheck: Schema.optional(LearnVisualCheckSpec),
   hintLevel: LearnHintLevel,
   /** Only the rungs already revealed. */
   hints: Schema.Array(LearnHintStep),
@@ -287,10 +644,26 @@ export const LearnNodeDocument = Schema.Struct({
   prerequisites: Schema.optional(Schema.Array(LearnSlug)),
   steps: Schema.optional(Schema.Array(LearnStepItem)),
   targetApp: Schema.optional(Schema.String),
+  /** Normalized node target, derived from legacy `targetApp` when the node has none. */
+  target: Schema.optional(LearnTarget),
   verifierKind: Schema.optional(LearnVerifierKind),
   fsrs: Schema.optional(LearnFsrsState),
   mistakes: Schema.optional(Schema.Array(LearnMistakeEntry)),
   lastCheckCriteria: Schema.optional(Schema.Array(LearnCheckCriterion)),
+  kind: Schema.optional(LearnNodeKind),
+  /** Optional cognitive target (`memory` / `concept` / `procedure` / `design`) for mastery gates. */
+  cognitiveType: Schema.optional(LearnCognitiveType),
+  /** True when the node was marked owned via an unassisted cluster diagnostic test-out. */
+  testedOut: Schema.optional(Schema.Boolean),
+  cluster: Schema.optional(LearnSlug),
+  icon: Schema.optional(LearnNodeIcon),
+  quiz: Schema.optional(LearnQuizSpec),
+  /** Whether the author wrote the sheet, rather than it being derived from the material. */
+  hasSheet: Schema.optional(Schema.Boolean),
+  handsOn: Schema.optional(Schema.Boolean),
+  format: Schema.optional(LearnLessonFormat),
+  /** Only the course glossary entries this beat lesson references. */
+  glossary: Schema.optional(Schema.Array(LearnGlossaryEntry)),
 });
 export type LearnNodeDocument = typeof LearnNodeDocument.Type;
 
@@ -305,11 +678,19 @@ export const LearnTreeSnapshot = Schema.Struct({
   goal: Schema.optional(Schema.String),
   recommendedGoal: Schema.optional(LearnSlug),
   targetApp: Schema.optional(Schema.String),
+  /** Normalized course target, derived from legacy `targetApp` when the course has none. */
+  target: Schema.optional(LearnTarget),
   depth: Schema.optional(LearnCourseDepth),
   verifierKind: Schema.optional(LearnVerifierKind),
   mistakes: Schema.optional(Schema.Array(LearnMistakeEntry)),
   dueReviewSlugs: Schema.optional(Schema.Array(LearnSlug)),
   lastSessionHandoff: Schema.optional(LearnSessionHandoff),
+  clusters: Schema.optional(Schema.Array(LearnCluster)),
+  handsOn: Schema.optional(Schema.Boolean),
+  /** Parsed entries from the course's human-editable `.t3learn/journal.md`. */
+  journal: Schema.optional(Schema.Array(LearnJournalEntry)),
+  /** Tutor-proposed journal entries awaiting learner Accept or Discard. */
+  pendingJournalProposals: Schema.optional(Schema.Array(LearnJournalProposal)),
 });
 export type LearnTreeSnapshot = typeof LearnTreeSnapshot.Type;
 
@@ -350,8 +731,22 @@ export type LearnResolvePatchInput = typeof LearnResolvePatchInput.Type;
 export const LearnRequestHintInput = Schema.Struct({
   ...LearnWorkspaceFields,
   nodeSlug: LearnSlug,
+  /**
+   * `quick-help`: the learner chose direct help for this step. Jumps to the fragment rung (never
+   * past it), records no mistake, and leaves the step Assisted until its Twin Rep passes. Refused
+   * on locked and capstone nodes.
+   */
+  mode: Schema.optional(Schema.Literals(["quick-help"])),
 });
 export type LearnRequestHintInput = typeof LearnRequestHintInput.Type;
+
+/** The learner closed the solution and starts Rep 2 from memory, so only a client sends it. */
+export const LearnStartTwinRepInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  nodeSlug: LearnSlug,
+});
+/** The learner closed the solution and starts Rep 2 from memory, so only a client sends it. */
+export type LearnStartTwinRepInput = typeof LearnStartTwinRepInput.Type;
 
 export const LearnRunCheckInput = Schema.Struct({
   ...LearnWorkspaceFields,
@@ -360,6 +755,11 @@ export const LearnRunCheckInput = Schema.Struct({
   filePath: Schema.optional(Schema.String.check(Schema.isMaxLength(4_096))),
   /** `false` is a dry run: the result comes back and progress stays untouched. */
   recordProgress: Schema.optional(Schema.Boolean),
+  /**
+   * Grades this uploaded file instead of the workspace path; only a file check accepts it. A
+   * `learn-check` upload is deleted once graded; a calling agent may also lend its own thread's.
+   */
+  attachmentId: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
 });
 export type LearnRunCheckInput = typeof LearnRunCheckInput.Type;
 
@@ -407,8 +807,116 @@ export const LearnRecordExternalCheckInput = Schema.Struct({
   misconceptionTag: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   mistakeCategory: Schema.optional(LearnMistakeCategory),
   feedback: Schema.optional(Schema.String.check(Schema.isMaxLength(2_000))),
+  /**
+   * Who judged the work, shown beside the result. Defaults to `agent`; `quiz` is the in-lesson
+   * quiz grader. Display only: it never changes how the pass counts.
+   */
+  verifier: Schema.optional(Schema.Literals(["agent", "widget", "uia", "quiz"])),
+  /** Optional fractional quiz score in `[0, 1]`, used by `memory` mastery gates. */
+  score: Schema.optional(
+    Schema.Number.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
+  ),
 });
 export type LearnRecordExternalCheckInput = typeof LearnRecordExternalCheckInput.Type;
+
+const observationByteLength = (observation: SnapShotAccessibility): number =>
+  new TextEncoder().encode(JSON.stringify(observation)).byteLength;
+
+/** The verdict of evaluating deterministic UIA/AX predicates against a window observation. */
+export const LearnObservationVerdict = Schema.Literals(["pass", "fail", "inconclusive"]);
+/** The verdict of evaluating deterministic UIA/AX predicates against a window observation. */
+export type LearnObservationVerdict = typeof LearnObservationVerdict.Type;
+
+/** Input to `learn.verifyObservation`: a captured window's accessibility snapshot for one node. */
+export const LearnVerifyObservationInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  nodeSlug: LearnSlug,
+  observation: SnapShotAccessibility,
+  /** Captured window title, used by `title` predicates when present. */
+  windowTitle: Schema.optional(TrimmedString.check(Schema.isMaxLength(1_000))),
+}).check(
+  Schema.makeFilter(
+    (input) =>
+      observationByteLength(input.observation) <= LEARN_OBSERVATION_MAX_BYTES ||
+      `Observation must not exceed ${LEARN_OBSERVATION_MAX_BYTES} bytes.`,
+  ),
+);
+/** Input to `learn.verifyObservation`: a captured window's accessibility snapshot for one node. */
+export type LearnVerifyObservationInput = typeof LearnVerifyObservationInput.Type;
+
+/** Result of `learn.verifyObservation`; `node` is present only when a verdict was recorded. */
+export const LearnVerifyObservationResult = Schema.Struct({
+  verdict: LearnObservationVerdict,
+  /** Per-predicate outcomes when the observation decided the check (`pass` or `fail`). */
+  criteria: Schema.optional(Schema.Array(LearnCheckCriterion)),
+  /** The updated node document, omitted on `inconclusive` because nothing was recorded. */
+  node: Schema.optional(LearnNodeDocument),
+});
+/** Result of `learn.verifyObservation`; `node` is present only when a verdict was recorded. */
+export type LearnVerifyObservationResult = typeof LearnVerifyObservationResult.Type;
+
+/** Input to MCP `learn_journal_append`: creates a pending proposal without editing `.t3learn/journal.md`. */
+export const LearnProposeJournalInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  kind: LearnJournalEntryKind,
+  text: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)),
+  summary: Schema.optional(TrimmedString.check(Schema.isMaxLength(500))),
+  nodeSlug: Schema.optional(LearnSlug),
+});
+/** Input to MCP `learn_journal_append`: creates a pending proposal without editing `.t3learn/journal.md`. */
+export type LearnProposeJournalInput = typeof LearnProposeJournalInput.Type;
+
+/** Input to `learn.appendJournal`: appends a confirmed entry to `.t3learn/journal.md`, optionally accepting a proposal. */
+export const LearnAppendJournalInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  kind: LearnJournalEntryKind,
+  text: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)),
+  nodeSlug: Schema.optional(LearnSlug),
+  /** When set, marks this pending proposal accepted as the entry is appended. */
+  proposalId: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+});
+/** Input to `learn.appendJournal`: appends a confirmed entry to `.t3learn/journal.md`, optionally accepting a proposal. */
+export type LearnAppendJournalInput = typeof LearnAppendJournalInput.Type;
+
+/** Input to `learn.removeJournalEntry`: removes an entry from `.t3learn/journal.md` or discards a pending journal proposal. */
+export const LearnRemoveJournalEntryInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  entryId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+});
+/** Input to `learn.removeJournalEntry`: removes an entry from `.t3learn/journal.md` or discards a pending journal proposal. */
+export type LearnRemoveJournalEntryInput = typeof LearnRemoveJournalEntryInput.Type;
+
+/** Input to `learn.testOutCluster`: grades an unassisted cluster diagnostic and tests out eligible memory/concept nodes. */
+export const LearnTestOutClusterInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  clusterId: LearnSlug,
+  /** Fractional diagnostic score in `[0, 1]`; must be at least `LEARN_MASTERY_QUIZ_THRESHOLD` (0.9). */
+  score: Schema.Number.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
+  /** Only an unassisted attempt qualifies for cluster test-out. */
+  unassisted: Schema.Boolean,
+  /** Optional summary recorded on each tested-out node's check result. */
+  summary: Schema.optional(TrimmedString.check(Schema.isMaxLength(2_000))),
+});
+/** Input to `learn.testOutCluster`: grades an unassisted cluster diagnostic and tests out eligible memory/concept nodes. */
+export type LearnTestOutClusterInput = typeof LearnTestOutClusterInput.Type;
+
+/** Result of `learn.testOutCluster`: updated tree plus slugs tested out and slugs excluded (such as procedures). */
+export const LearnTestOutClusterResult = Schema.Struct({
+  passed: Schema.Boolean,
+  testedOutSlugs: Schema.Array(LearnSlug),
+  excludedSlugs: Schema.Array(LearnSlug),
+  tree: LearnTreeSnapshot,
+});
+/** Result of `learn.testOutCluster`: updated tree plus slugs tested out and slugs excluded (such as procedures). */
+export type LearnTestOutClusterResult = typeof LearnTestOutClusterResult.Type;
+
+/** Input to `learn.redoCluster`: resets tested-out nodes in a cluster so the learner can practice them from scratch. */
+export const LearnRedoClusterInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  clusterId: LearnSlug,
+});
+/** Input to `learn.redoCluster`: resets tested-out nodes in a cluster so the learner can practice them from scratch. */
+export type LearnRedoClusterInput = typeof LearnRedoClusterInput.Type;
 
 export const LearnRpcErrorCode = Schema.Literals([
   "invalid_request",

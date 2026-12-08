@@ -1,5 +1,13 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, ProjectId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+import type {
+  DesktopLearnCaptureTargetResult,
+  EnvironmentId,
+  LearnContextRecord,
+  ProjectId,
+  ScopedThreadRef,
+  ThreadId,
+} from "@t3tools/contracts";
+import type { LearnSessionHandoff } from "@t3tools/contracts/learn";
 import { T, useGT } from "gt-react";
 import { AlertCircleIcon, ArrowLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
@@ -8,13 +16,16 @@ import { Alert, AlertAction, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { EmbeddedSidebarProvider } from "~/components/ui/sidebar";
 import { Spinner } from "~/components/ui/spinner";
+import { toastManager } from "~/components/ui/toast";
 import {
   composerDraftHasUserContent,
+  type ComposerThreadTarget,
   type DraftId,
   useComposerDraftStore,
 } from "~/composerDraftStore";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { desktopLearnOverlay, subscribeDesktopLearnSnaps } from "~/lib/desktopLearnOverlay";
 import type { SideChatParentPanel } from "~/lib/sideChatPane";
 import { useQuietThreadShell } from "~/state/entities";
 import type { ThreadRouteTarget } from "~/threadRoutes";
@@ -24,7 +35,14 @@ import Sidebar from "../../Sidebar";
 import { useSidebarDraftPreview } from "../../sidebar/SidebarDraftBlock";
 import type { SidebarRouteReveal } from "../../sidebar/routeReveal";
 import { LearnTutorThread, useLearnTutorTurnSettled } from "../LearnTutorPane";
+import {
+  LEARN_SNAP_PROMPTS,
+  learnCaptureToComposerImage,
+  stageLearnCheckPrompt,
+} from "../learnTutor.logic";
+import { consumeBrowserSnapMetaForDataUrl, registerLearnBrowserSnap } from "../learnWindowSnap";
 import type { LearnTutorController } from "../useLearnTutor";
+import { useSyncHandsOnTutorThread } from "../useSyncHandsOnTutorThread";
 
 /** The chat on screen: a thread, or the unsent draft of one. */
 interface OverlayShownChat {
@@ -41,11 +59,16 @@ export function LearnOverlayTutorChats({
   projectId,
   tutor,
   onTutorTurnSettled,
+  readLearnContext,
+  readSessionHandoff,
 }: {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
   readonly tutor: LearnTutorController;
   readonly onTutorTurnSettled: () => void;
+  readonly readLearnContext: (() => LearnContextRecord | null) | undefined;
+  /** Where the last session ended, which seeds a fresh tutor chat. */
+  readonly readSessionHandoff: () => LearnSessionHandoff | null;
 }) {
   const gt = useGT();
   const handleNewThread = useNewThreadHandler();
@@ -81,6 +104,11 @@ export function LearnOverlayTutorChats({
         : threadRef !== null
           ? { threadRef, draftId: null }
           : null;
+  // A fresh draft already owns its thread id, so live observation follows it before turn 1.
+  useSyncHandsOnTutorThread({
+    environmentId,
+    threadId: chat?.threadRef.threadId ?? tutor.activeTutorThreadId ?? null,
+  });
   const chatShell = useQuietThreadShell(
     chat !== null && chat.draftId === null ? chat.threadRef : null,
   );
@@ -156,6 +184,71 @@ export function LearnOverlayTutorChats({
       onOpenDraft: ({ draftId }) => openDraft(draftId),
     });
   };
+
+  const landSnap = useEffectEvent((capture: DesktopLearnCaptureTargetResult) => {
+    if (capture.reason === "cancelled") return;
+    const image = learnCaptureToComposerImage(capture);
+    const checkStep = capture.checkStep === true;
+    if (image === null) {
+      toastManager.add({
+        type: "error",
+        title: gt("Snap failed"),
+        description: capture.error ?? gt("The window could not be captured."),
+      });
+      // A Check still reaches the tutor, which asks for what it cannot see.
+      if (!checkStep) return;
+    }
+    const attach = (target: ComposerThreadTarget) => {
+      const store = useComposerDraftStore.getState();
+      if (image !== null && !store.addImage(target, image)) {
+        toastManager.add({
+          type: "warning",
+          title: gt("Snap not attached"),
+          description: gt("Remove an attachment, then snap again."),
+        });
+        return;
+      }
+      if (image !== null && capture.dataUrl !== undefined) {
+        const browserMeta = consumeBrowserSnapMetaForDataUrl(capture.dataUrl);
+        if (browserMeta !== undefined) {
+          registerLearnBrowserSnap(image.id, browserMeta);
+        }
+      }
+      if (!checkStep) return;
+      const prompt =
+        image === null ? LEARN_SNAP_PROMPTS.checkWithoutSnap : LEARN_SNAP_PROMPTS.check;
+      store.setPrompt(
+        target,
+        stageLearnCheckPrompt(store.getComposerDraft(target)?.prompt ?? "", prompt),
+      );
+    };
+    if (chat !== null) {
+      attach(chat.draftId ?? chat.threadRef);
+      return;
+    }
+    if (threadRef !== null) {
+      openThread(threadRef.threadId);
+      attach(threadRef);
+      return;
+    }
+    void handleNewThread(scopeProjectRef(environmentId, projectId), {
+      currentTarget: null,
+      onOpenDraft: ({ draftId }) => {
+        openDraft(draftId);
+        attach(draftId);
+      },
+    });
+  });
+  // The host holds a snap until a tutor claims it, so one taken before this window mounts still lands.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- claims the snaps the desktop host holds for this tutor window
+  useEffect(() => {
+    const claimSnap = () =>
+      void desktopLearnOverlay.takeSnap().then((capture) => {
+        if (capture !== null) landSnap(capture);
+      });
+    claimSnap();
+    return subscribeDesktopLearnSnaps(claimSnap);
+  }, []);
 
   const openDraftFromChat = useStableCallback(openDraft);
   const openThreadFromChat = useStableCallback(openThread);
@@ -237,6 +330,15 @@ export function LearnOverlayTutorChats({
           embeddedHost={embeddedHost}
           onOpenWorkspaceFile={undefined}
           onPickAnother={showList}
+          readLearnContext={readLearnContext}
+          freshTutorChat={{
+            busy: tutor.busy,
+            start: () =>
+              void tutor.startFreshTutorThread({
+                handoff: readSessionHandoff(),
+                learnContext: readLearnContext?.() ?? null,
+              }),
+          }}
         />
       ) : (
         // The list is the app sidebar's own, so it sits on the sidebar's surface.

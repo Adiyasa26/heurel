@@ -1,10 +1,15 @@
-import { createFileRoute, redirect, useLocation, useNavigate } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Navigate,
+  redirect,
+  useLocation,
+  useNavigate,
+} from "@tanstack/react-router";
 import { useState } from "react";
 import { EnvironmentId } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 
-import { NoProjectsHero } from "../components/NoProjectsHero";
 import { WelcomePage } from "../components/onboarding/WelcomePage";
 import { readProject } from "../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
@@ -41,7 +46,9 @@ function WelcomeRouteView() {
   const isWelcomeRoute = useLocation({ select: (location) => location.pathname === "/welcome" });
   const [dismissed, setDismissed] = useState(false);
   if (waitingForCatalog) return null;
-  if (environmentId === null || !isWelcomeRoute || dismissed) return <NoProjectsHero />;
+  // T3 Learn is the app's only landing page, so setup with no computer to set up goes there.
+  if (!isWelcomeRoute || dismissed) return null;
+  if (environmentId === null) return <Navigate to="/learn" replace />;
   return (
     <WelcomePage
       key={environmentId}

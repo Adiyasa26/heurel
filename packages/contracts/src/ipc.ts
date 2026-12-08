@@ -13,9 +13,16 @@ import type {
 import { AuthAccessTokenResult, AuthSessionState } from "./auth.ts";
 import { AdvertisedEndpoint } from "./remoteAccess.ts";
 import { ExecutionEnvironmentDescriptor } from "./environment.ts";
-import { type ClientSettings, type QuitConfirmationMode, SnapShotShortcut } from "./settings.ts";
+import {
+  type ClientSettings,
+  DESKTOP_LEARN_SHORTCUTS,
+  DesktopLearnShortcutAction,
+  type QuitConfirmationMode,
+  SnapShotShortcut,
+} from "./settings.ts";
 import type { EditorId } from "./editor.ts";
 import { KeybindingShortcut, type PreviewForwardedShortcut } from "./keybindings.ts";
+import { LearnTargetSurface } from "./learn.ts";
 
 import type {
   DesktopAppActivationRequest,
@@ -1311,6 +1318,11 @@ export function learnTargetAppNamesMatch(expected: string, actual: string): bool
   return right.includes(left) || left.includes(right);
 }
 
+/** A Windows HWND or macOS CGWindowNumber, which window capture can address exactly. */
+export function isNumericLearnTargetWindowId(id: string): boolean {
+  return /^(hwnd|cgwin):\d+$/.test(id);
+}
+
 export const DesktopLearnFocusTimerState = Schema.Struct({
   running: Schema.Boolean,
   mode: Schema.Literals(["focus", "short", "long"]),
@@ -1321,6 +1333,70 @@ export const DesktopLearnFocusTimerState = Schema.Struct({
   quietFocus: Schema.Boolean,
 });
 export type DesktopLearnFocusTimerState = typeof DesktopLearnFocusTimerState.Type;
+
+/** Whether the SnapShot gesture reaches the Learn tutor during a session. */
+export const DesktopLearnSnapGesture = Schema.Literals(["active", "unavailable"]);
+/** A decoded {@link DesktopLearnSnapGesture}. */
+export type DesktopLearnSnapGesture = typeof DesktopLearnSnapGesture.Type;
+
+/**
+ * Whether the notch is on screen: `aside` folds it into a thin strip the learner can hover open,
+ * and `hidden` takes it off screen while another app runs full screen or the learner is away.
+ */
+export const DesktopLearnNotchPresence = Schema.Literals(["shown", "aside", "hidden"]);
+/** A decoded {@link DesktopLearnNotchPresence}. */
+export type DesktopLearnNotchPresence = typeof DesktopLearnNotchPresence.Type;
+
+/** The step the learner chose Quick Help on; it lapses on another step or at the session's end. */
+export const DesktopLearnQuickHelp = Schema.Struct({
+  courseId: Schema.String,
+  nodeSlug: Schema.String,
+});
+/** A decoded {@link DesktopLearnQuickHelp}. */
+export type DesktopLearnQuickHelp = typeof DesktopLearnQuickHelp.Type;
+
+/** Why an observation request must ask the learner before capturing. */
+export const DesktopLearnObservationAskReason = Schema.Literals([
+  "no-grant",
+  "document-changed",
+  "window-gone",
+  "not-foreground",
+  "minimized",
+  "foreground-unknown",
+]);
+/** A decoded {@link DesktopLearnObservationAskReason}. */
+export type DesktopLearnObservationAskReason = typeof DesktopLearnObservationAskReason.Type;
+
+/** Learner decision on a pending desktop observation consent prompt. */
+export const DesktopLearnObservationDecision = Schema.Literals([
+  "allow-once",
+  "allow-session",
+  "deny",
+]);
+/** A decoded {@link DesktopLearnObservationDecision}. */
+export type DesktopLearnObservationDecision = typeof DesktopLearnObservationDecision.Type;
+
+/** Active consent prompt shown on the Learn overlay while waiting for the learner's decision. */
+export const DesktopLearnPendingObservationRequest = Schema.Struct({
+  requestId: Schema.String,
+  threadId: Schema.optional(Schema.String),
+  reason: Schema.optional(Schema.String),
+  askReason: DesktopLearnObservationAskReason,
+  liveTitle: Schema.String,
+  appName: Schema.String,
+  canGrantSession: Schema.Boolean,
+});
+/** A decoded {@link DesktopLearnPendingObservationRequest}. */
+export type DesktopLearnPendingObservationRequest =
+  typeof DesktopLearnPendingObservationRequest.Type;
+
+/** Minimal UI summary of an active in-memory session observation grant for the notch share dot. */
+export const DesktopLearnObservationGrantSummary = Schema.Struct({
+  appName: Schema.String,
+  title: Schema.String,
+});
+/** A decoded {@link DesktopLearnObservationGrantSummary}. */
+export type DesktopLearnObservationGrantSummary = typeof DesktopLearnObservationGrantSummary.Type;
 
 export const DesktopLearnOverlayState = Schema.Struct({
   active: Schema.Boolean,
@@ -1348,8 +1424,36 @@ export const DesktopLearnOverlayState = Schema.Struct({
   targetLock: Schema.NullOr(DesktopLearnTargetLock),
   focusTimer: DesktopLearnFocusTimerState,
   railDocked: Schema.Boolean,
+  /** The screen is locked or the machine asleep; every surface stops its clocks and listeners. */
+  away: Schema.Boolean,
+  /**
+   * Whether the SnapShot gesture snaps the target into the tutor: set only while a session has
+   * its tutor open. `unavailable` means the gesture cannot be watched here (Wayland modifier
+   * pairs, missing permission), so the surfaces show a Snap button instead.
+   */
+  snapGesture: Schema.optional(DesktopLearnSnapGesture),
+  /** Quick Help for one step of this session; never persisted, so a restart is back to Mastery. */
+  quickHelp: Schema.NullOr(DesktopLearnQuickHelp),
+  /** The learner chose Step aside; a shortcut brings the notch back, and hovering peeks at it. */
+  notchAside: Schema.optional(Schema.Boolean),
+  /** Where the notch is, as the desktop host resolved it; absent means `shown`. */
+  notchPresence: Schema.optional(DesktopLearnNotchPresence),
+  /** Pending consent request awaiting a learner decision on the overlay. */
+  pendingObservationRequest: Schema.optional(Schema.NullOr(DesktopLearnPendingObservationRequest)),
+  /** UI summary of the active in-memory observation grant; never carries OS or security tokens. */
+  observationGrant: Schema.optional(Schema.NullOr(DesktopLearnObservationGrantSummary)),
+  /** Surface of the session's course; a `concept` session starts with no attached window. */
+  targetSurface: Schema.optional(Schema.NullOr(LearnTargetSurface)),
 });
 export type DesktopLearnOverlayState = typeof DesktopLearnOverlayState.Type;
+
+/**
+ * Whether the overlay shows observation chrome (target pill, Snap, region Snap): only while a
+ * window is attached, so a concept session or a detached one never offers to look at the screen.
+ */
+export const showsLearnObservationChrome = (
+  state: Pick<DesktopLearnOverlayState, "targetLock">,
+): boolean => state.targetLock !== null;
 
 export const DesktopLearnTargetLockInput = Schema.Struct({
   windowId: Schema.optional(Schema.String),
@@ -1369,6 +1473,8 @@ export const DesktopLearnStartHandsOnInput = Schema.Struct({
   tutorThreadId: Schema.optional(Schema.NullOr(Schema.String)),
   targetLock: Schema.optional(Schema.NullOr(DesktopLearnTargetLockInput)),
   presentationMode: Schema.optional(DesktopLearnPresentationMode),
+  /** Surface of the course; `concept` keeps the session from auto-attaching any window. */
+  targetSurface: Schema.optional(Schema.NullOr(LearnTargetSurface)),
 });
 export type DesktopLearnStartHandsOnInput = typeof DesktopLearnStartHandsOnInput.Type;
 
@@ -1387,6 +1493,8 @@ export const DesktopLearnNotchUpdateInput = Schema.Struct({
   glassOpacity: Schema.optional(Schema.Number),
   autoMinimizeOnHandsOn: Schema.optional(Schema.Boolean),
   xFraction: Schema.optional(Schema.NullOr(Schema.Number)),
+  /** Steps the notch aside into a thin strip, or brings it back with false. */
+  aside: Schema.optional(Schema.Boolean),
 });
 export type DesktopLearnNotchUpdateInput = typeof DesktopLearnNotchUpdateInput.Type;
 
@@ -1394,6 +1502,24 @@ export const DesktopLearnNotchPositionInput = Schema.Struct({
   xFraction: Schema.NullOr(Schema.Number),
 });
 export type DesktopLearnNotchPositionInput = typeof DesktopLearnNotchPositionInput.Type;
+
+/** How the overlay hands the learner back to the main T3 Code window. */
+export const DesktopLearnReturnToAppInput = Schema.Struct({
+  /** Also opens the session's current module as a lesson in the main window. */
+  openLesson: Schema.optional(Schema.Boolean),
+});
+/** How the overlay hands the learner back to the main T3 Code window. */
+export type DesktopLearnReturnToAppInput = typeof DesktopLearnReturnToAppInput.Type;
+
+/** The module the main window opens as a lesson, read from the overlay when it was asked. */
+export const DesktopLearnOpenLessonRequest = Schema.Struct({
+  environmentId: Schema.NullOr(Schema.String),
+  workspaceRoot: Schema.String,
+  courseId: Schema.NullOr(Schema.String),
+  nodeSlug: Schema.NullOr(Schema.String),
+});
+/** The module the main window opens as a lesson, read from the overlay when it was asked. */
+export type DesktopLearnOpenLessonRequest = typeof DesktopLearnOpenLessonRequest.Type;
 
 export const DesktopLearnNotchInteractiveInput = Schema.Struct({
   interactive: Schema.Boolean,
@@ -1430,35 +1556,147 @@ export const DesktopLearnCaptureTargetResult = Schema.Struct({
   appName: Schema.optional(Schema.String),
   windowTitle: Schema.optional(Schema.String),
   dataUrl: Schema.optional(Schema.String),
-  accessibilitySummary: Schema.optional(Schema.String),
+  mimeType: Schema.optional(Schema.Literal("image/jpeg")),
+  /** Post-resize pixel dimensions of the encoded capture image. */
+  imageSize: Schema.optional(Schema.Struct({ width: Schema.Number, height: Schema.Number })),
+  source: Schema.optional(SnapShotSource),
+  reason: Schema.optional(
+    Schema.Literals(["no-target", "target-not-found", "capture-failed", "cancelled"]),
+  ),
   error: Schema.optional(Schema.String),
+  /** Set on a snap the learner took with Check: the tutor stages "Check this step" beside it. */
+  checkStep: Schema.optional(Schema.Boolean),
 });
 export type DesktopLearnCaptureTargetResult = typeof DesktopLearnCaptureTargetResult.Type;
 
-export const DesktopLearnShortcutAction = Schema.Literals([
-  "toggle-hands-on",
-  "check",
-  "hint",
-  "toggle-tutor",
-]);
-export type DesktopLearnShortcutAction = typeof DesktopLearnShortcutAction.Type;
+/** Request from the main window's observation host asking desktop main to capture the target. */
+export const DesktopLearnRequestObservationSnapshotInput = Schema.Struct({
+  requestId: Schema.String,
+  threadId: Schema.optional(Schema.String),
+  reason: Schema.optional(Schema.String),
+});
+/** A decoded {@link DesktopLearnRequestObservationSnapshotInput}. */
+export type DesktopLearnRequestObservationSnapshotInput =
+  typeof DesktopLearnRequestObservationSnapshotInput.Type;
+
+/** Result returned by desktop main after evaluating grant/consent and optionally capturing. */
+export const DesktopLearnRequestObservationSnapshotResult = Schema.Struct({
+  status: Schema.Literals(["captured", "denied", "no-target", "unavailable", "expired"]),
+  capture: Schema.optional(DesktopLearnCaptureTargetResult),
+  askReason: Schema.optional(DesktopLearnObservationAskReason),
+  error: Schema.optional(Schema.String),
+});
+/** A decoded {@link DesktopLearnRequestObservationSnapshotResult}. */
+export type DesktopLearnRequestObservationSnapshotResult =
+  typeof DesktopLearnRequestObservationSnapshotResult.Type;
+
+/** Learner's consent response sent from an overlay surface back to desktop main. */
+export const DesktopLearnResolveObservationRequestInput = Schema.Struct({
+  requestId: Schema.String,
+  decision: DesktopLearnObservationDecision,
+});
+/** A decoded {@link DesktopLearnResolveObservationRequestInput}. */
+export type DesktopLearnResolveObservationRequestInput =
+  typeof DesktopLearnResolveObservationRequestInput.Type;
+
+/** A Snap of the target window into the Hands-On tutor. */
+export const DesktopLearnSnapToTutorInput = Schema.Struct({
+  /** The learner pressed Check on a step no command can check, so the tutor grades the snap. */
+  checkStep: Schema.optional(Schema.Boolean),
+});
+/** A Snap of the target window into the Hands-On tutor. */
+export type DesktopLearnSnapToTutorInput = typeof DesktopLearnSnapToTutorInput.Type;
+
+/** A Snap of a desktop region into the Hands-On tutor. */
+export const DesktopLearnSnapRegionInput = Schema.Struct({
+  /** Optional DIP selection rectangle; when omitted, the desktop host opens an interactive picker. */
+  region: Schema.optional(DesktopLearnRect),
+  /** The learner pressed Check on a step no command can check, so the tutor grades the snap. */
+  checkStep: Schema.optional(Schema.Boolean),
+});
+/** A decoded {@link DesktopLearnSnapRegionInput}. */
+export type DesktopLearnSnapRegionInput = typeof DesktopLearnSnapRegionInput.Type;
 
 /**
- * Hands-On chords, in keybinding syntax: the desktop host registers them
- * globally and every surface formats its labels from them.
+ * Sent to the window hosting the tutor. `learn-snap` follows a Snap; the tutor takes the capture
+ * with `takeSnap`, which hands it out once even when the tutor mounts after the event.
  */
-export const DESKTOP_LEARN_SHORTCUTS = {
-  "toggle-hands-on": "mod+shift+l",
-  check: "mod+shift+c",
-  hint: "mod+shift+h",
-  "toggle-tutor": "mod+shift+t",
-} as const satisfies Record<DesktopLearnShortcutAction, string>;
+export const DesktopLearnOverlayEvent = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("learn-snap"), capture: DesktopLearnCaptureTargetResult }),
+]);
+/** A decoded {@link DesktopLearnOverlayEvent}. */
+export type DesktopLearnOverlayEvent = typeof DesktopLearnOverlayEvent.Type;
+
+/** A request to flash a ring on screen around a `learn-look` box in the target window. */
+export const DesktopLearnShowBeaconInput = Schema.Struct({
+  /** The normalized `[x0, y0, x1, y1]` box, each in `0..1` of the image. */
+  box: Schema.Tuple([Schema.Number, Schema.Number, Schema.Number, Schema.Number]),
+  /** The width, in pixels, of the image the box was measured against. */
+  imageWidth: Schema.Number,
+  /** The height, in pixels, of the image the box was measured against. */
+  imageHeight: Schema.Number,
+});
+/** A decoded {@link DesktopLearnShowBeaconInput}. */
+export type DesktopLearnShowBeaconInput = typeof DesktopLearnShowBeaconInput.Type;
+
+/** Whether the beacon showed, and why not when it did not. */
+export const DesktopLearnShowBeaconResult = Schema.Struct({
+  /** The ring is on screen. */
+  shown: Schema.Boolean,
+  /**
+   * Why no ring showed: the host cannot draw one here, no locked window is open, the window is
+   * minimized or runs exclusive full screen, or its shape changed since the image was taken.
+   */
+  reason: Schema.optional(
+    Schema.Literals(["unsupported", "no-target", "minimized", "fullscreen", "aspect-mismatch"]),
+  ),
+});
+/** A decoded {@link DesktopLearnShowBeaconResult}. */
+export type DesktopLearnShowBeaconResult = typeof DesktopLearnShowBeaconResult.Type;
+
+/** One known learnable app found installed or open on this machine. */
+export const LearnDiscoveredApp = Schema.Struct({
+  /** Canonical slug from the shared Learn app registry (for example `"excel"`, `"blender"`). */
+  appId: Schema.String,
+  /** Human-readable application name from the shared Learn app registry. */
+  displayName: Schema.String,
+  /** Surface where the app's skill is practiced. */
+  surface: LearnTargetSurface,
+  /** Whether a matching installation was detected in OS application records. */
+  installed: Schema.Boolean,
+  /** Whether a matching open window or browser tab is currently visible. */
+  open: Schema.Boolean,
+  /** Trimmed version string from the OS registry, `Info.plist`, or window title when available. */
+  version: Schema.optional(Schema.String),
+  /** Identifier of the matched open `DesktopLearnTargetWindow`. */
+  windowId: Schema.optional(Schema.String),
+  /** Window title of the matched open `DesktopLearnTargetWindow`. */
+  windowTitle: Schema.optional(Schema.String),
+  /** Process or application name of the matched open `DesktopLearnTargetWindow`. */
+  appName: Schema.optional(Schema.String),
+  /** Process identifier of the matched open window when known. */
+  processId: Schema.optional(Schema.Number),
+  /** PNG data URL of the matched open window's application icon when available. */
+  iconDataUrl: Schema.optional(Schema.String),
+});
+/** A decoded {@link LearnDiscoveredApp}. */
+export type LearnDiscoveredApp = typeof LearnDiscoveredApp.Type;
+
+/** Options for on-demand desktop discovery of known learnable apps. */
+export const DesktopLearnDiscoverAppsInput = Schema.Struct({
+  /** When true, bypasses the desktop session's cached installed-app scan. */
+  forceRefresh: Schema.optional(Schema.Boolean),
+});
+/** A decoded {@link DesktopLearnDiscoverAppsInput}. */
+export type DesktopLearnDiscoverAppsInput = typeof DesktopLearnDiscoverAppsInput.Type;
+
+export { DESKTOP_LEARN_SHORTCUTS, DesktopLearnShortcutAction };
 
 export interface DesktopLearnOverlayBridge {
   getState: () => Promise<DesktopLearnOverlayState>;
   startHandsOn: (input: DesktopLearnStartHandsOnInput) => Promise<DesktopLearnOverlayState>;
   endHandsOn: () => Promise<DesktopLearnOverlayState>;
-  returnToApp: () => Promise<void>;
+  returnToApp: (input?: DesktopLearnReturnToAppInput) => Promise<void>;
   updateNotch: (input: DesktopLearnNotchUpdateInput) => Promise<DesktopLearnOverlayState>;
   setNotchPosition: (input: DesktopLearnNotchPositionInput) => Promise<DesktopLearnOverlayState>;
   setNotchInteractive: (input: DesktopLearnNotchInteractiveInput) => Promise<void>;
@@ -1467,14 +1705,38 @@ export interface DesktopLearnOverlayBridge {
   setTutorPosition: (input: DesktopLearnTutorPositionInput) => Promise<DesktopLearnOverlayState>;
   updateFocusTimer: (input: DesktopLearnFocusTimerActionInput) => Promise<DesktopLearnOverlayState>;
   listTargetWindows: () => Promise<readonly DesktopLearnTargetWindow[]>;
+  /** Discovers known learnable apps that are installed or currently open on this machine. */
+  discoverApps: (input?: DesktopLearnDiscoverAppsInput) => Promise<readonly LearnDiscoveredApp[]>;
   setTargetLock: (input: DesktopLearnTargetLockInput | null) => Promise<DesktopLearnOverlayState>;
+  /** Turns Quick Help on for a step of the running session, or back to Mastery with null. */
+  setQuickHelp: (input: DesktopLearnQuickHelp | null) => Promise<DesktopLearnOverlayState>;
   captureTargetContext: () => Promise<DesktopLearnCaptureTargetResult>;
+  /** Evaluates the in-memory observation grant (prompting if needed) and captures once. */
+  requestObservationSnapshot: (
+    input: DesktopLearnRequestObservationSnapshotInput,
+  ) => Promise<DesktopLearnRequestObservationSnapshotResult>;
+  /** Settles a pending observation consent prompt with the learner's decision. */
+  resolveObservationRequest: (input: DesktopLearnResolveObservationRequestInput) => Promise<void>;
+  /** Immediately revokes any active in-memory session observation grant and pending prompt. */
+  revokeObservationGrant: () => Promise<DesktopLearnOverlayState>;
+  /** Captures the target, opens the tutor, and hands the capture to it as a `learn-snap`. */
+  snapToTutor: (input?: DesktopLearnSnapToTutorInput) => Promise<DesktopLearnCaptureTargetResult>;
+  /** Captures a selected desktop region while shielding Learn overlays, then routes it as a `learn-snap`. */
+  snapRegion: (input?: DesktopLearnSnapRegionInput) => Promise<DesktopLearnCaptureTargetResult>;
+  /** The latest Snap the tutor has not taken yet, which this call takes; null when none. */
+  takeSnap: () => Promise<DesktopLearnCaptureTargetResult | null>;
+  /** Flashes a ring around a `learn-look` box on the target window where it is right now. */
+  showBeacon: (input: DesktopLearnShowBeaconInput) => Promise<DesktopLearnShowBeaconResult>;
   dockHuddleRail: (
     target?: DesktopLearnTargetLockInput | null,
   ) => Promise<DesktopLearnOverlayState>;
   restoreHuddleRail: () => Promise<DesktopLearnOverlayState>;
   onStateChange: (listener: (state: DesktopLearnOverlayState) => void) => () => void;
   onShortcutAction: (listener: (action: DesktopLearnShortcutAction) => void) => () => void;
+  /** Delivered to the window hosting the tutor only. */
+  onEvent: (listener: (event: DesktopLearnOverlayEvent) => void) => () => void;
+  /** Delivered to the main window only, after an overlay asked it to open the lesson. */
+  onOpenLesson: (listener: (request: DesktopLearnOpenLessonRequest) => void) => () => void;
 }
 
 export interface DesktopBridge {

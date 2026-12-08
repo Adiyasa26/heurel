@@ -1,36 +1,52 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   type EnvironmentId,
+  type LearnAppendJournalInput,
   type LearnGetTreeInput,
   type LearnInitStarterCourseInput,
   type LearnNodeDocument,
+  type LearnObservationRequestEvent,
+  type LearnObservationResponseInput,
   type LearnPatchRecord,
   type LearnProposePatchInput,
   type LearnReadNodeInput,
   type LearnRecordExternalCheckInput,
   type LearnRecordMistakeInput,
   type LearnRecordReviewInput,
+  type LearnRedoClusterInput,
+  type LearnRemoveJournalEntryInput,
   type LearnRequestHintInput,
   type LearnResolveMistakeInput,
   type LearnResolvePatchInput,
   type LearnRunCheckInput,
   type LearnSetDepthInput,
+  type LearnStartTwinRepInput,
+  type LearnTestOutClusterInput,
+  type LearnTestOutClusterResult,
   type LearnTreeSnapshot,
+  type LearnVerifyObservationInput,
+  type LearnVerifyObservationResult,
+  type ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentRpcSubscriptionAtomFamily,
+  runAtomCommand,
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import { AsyncResult } from "effect/reactivity";
 import { LearnRpcError } from "@t3tools/contracts/learn";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { m } from "../i18n/messages";
 import { useAtomCommand } from "../state/use-atom-command";
+import { appAtomRegistry } from "./atomRegistry";
 import { msg } from "gt-react";
 
 const learnEnvironment = {
@@ -64,6 +80,10 @@ const learnEnvironment = {
     label: "environment-data:learn:requestHint",
     tag: WS_METHODS.learnRequestHint,
   }),
+  startTwinRep: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:startTwinRep",
+    tag: WS_METHODS.learnStartTwinRep,
+  }),
   runCheck: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:runCheck",
     tag: WS_METHODS.learnRunCheck,
@@ -92,13 +112,98 @@ const learnEnvironment = {
     label: "environment-data:learn:recordExternalCheck",
     tag: WS_METHODS.learnRecordExternalCheck,
   }),
+  verifyObservation: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:verifyObservation",
+    tag: WS_METHODS.learnVerifyObservation,
+  }),
+  appendJournal: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:appendJournal",
+    tag: WS_METHODS.learnAppendJournal,
+  }),
+  removeJournalEntry: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:removeJournalEntry",
+    tag: WS_METHODS.learnRemoveJournalEntry,
+  }),
+  testOutCluster: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:testOutCluster",
+    tag: WS_METHODS.learnTestOutCluster,
+  }),
+  redoCluster: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:redoCluster",
+    tag: WS_METHODS.learnRedoCluster,
+  }),
+  observationRequests: createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
+    label: "environment-data:learn:observationRequests",
+    tag: WS_METHODS.learnSubscribeObservationRequests,
+    // Dispose immediately when Hands-On ends or switches threads so zero streams stay open at rest.
+    idleTtlMs: 0,
+    // Stream atoms publish only the last value per chunk; every observation request must arrive.
+    transform: (stream) => stream.pipe(Stream.rechunk(1)),
+  }),
+  respondObservationRequest: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:respondObservationRequest",
+    tag: WS_METHODS.learnRespondObservationRequest,
+  }),
 };
+
+/**
+ * Subscribes the desktop Hands-On host to server observation requests for one tutor thread.
+ * Disposes immediately on cleanup (`idleTtlMs: 0`) so nothing stays open at rest.
+ */
+export function subscribeLearnObservationRequests(input: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly onRequest: (event: LearnObservationRequestEvent) => void;
+}): () => void {
+  const atom = learnEnvironment.observationRequests({
+    environmentId: input.environmentId,
+    input: { threadId: input.threadId },
+  });
+  const seenRequestIds = new Set<string>();
+  return appAtomRegistry.subscribe(
+    atom,
+    (result) => {
+      if (!AsyncResult.isSuccess(result)) return;
+      const event = result.value;
+      if (seenRequestIds.has(event.requestId)) return;
+      seenRequestIds.add(event.requestId);
+      input.onRequest(event);
+    },
+    { immediate: true },
+  );
+}
+
+/**
+ * Whether this client may attach a desktop Hands-On observation host for an environment.
+ * Subscribing and responding share the operate scope, so one permission gates both.
+ */
+export function useCanHostLearnObservation(environmentId: EnvironmentId | null): boolean {
+  return useAtomValue(learnEnvironment.respondObservationRequest.permissionAtom(environmentId));
+}
+
+/** Sends a desktop Hands-On observation response back to the server broker. */
+export async function respondLearnObservationRequest(input: {
+  readonly environmentId: EnvironmentId;
+  readonly response: LearnObservationResponseInput;
+}): Promise<void> {
+  await runAtomCommand(
+    appAtomRegistry,
+    learnEnvironment.respondObservationRequest,
+    {
+      environmentId: input.environmentId,
+      input: input.response,
+    },
+    { reportFailure: false },
+  );
+}
 
 export interface LearnPermissions {
   readonly canProposePatch: boolean;
   readonly canResolvePatch: boolean;
   readonly canRequestHint: boolean;
+  readonly canStartTwinRep: boolean;
   readonly canRunCheck: boolean;
+  readonly canVerifyObservation: boolean;
   readonly canInitStarterCourse: boolean;
 }
 
@@ -109,13 +214,21 @@ export interface LearnStudioPermissions extends LearnPermissions {
   readonly canRecordMistake: boolean;
   readonly canResolveMistake: boolean;
   readonly canRecordExternalCheck: boolean;
+  readonly canAppendJournal: boolean;
+  readonly canRemoveJournalEntry: boolean;
+  readonly canTestOutCluster: boolean;
+  readonly canRedoCluster: boolean;
 }
 
 export function useLearnPermissions(environmentId: EnvironmentId | null): LearnStudioPermissions {
   const canProposePatch = useAtomValue(learnEnvironment.proposePatch.permissionAtom(environmentId));
   const canResolvePatch = useAtomValue(learnEnvironment.resolvePatch.permissionAtom(environmentId));
   const canRequestHint = useAtomValue(learnEnvironment.requestHint.permissionAtom(environmentId));
+  const canStartTwinRep = useAtomValue(learnEnvironment.startTwinRep.permissionAtom(environmentId));
   const canRunCheck = useAtomValue(learnEnvironment.runCheck.permissionAtom(environmentId));
+  const canVerifyObservation = useAtomValue(
+    learnEnvironment.verifyObservation.permissionAtom(environmentId),
+  );
   const canInitStarterCourse = useAtomValue(
     learnEnvironment.initStarterCourse.permissionAtom(environmentId),
   );
@@ -130,17 +243,33 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
   const canRecordExternalCheck = useAtomValue(
     learnEnvironment.recordExternalCheck.permissionAtom(environmentId),
   );
+  const canAppendJournal = useAtomValue(
+    learnEnvironment.appendJournal.permissionAtom(environmentId),
+  );
+  const canRemoveJournalEntry = useAtomValue(
+    learnEnvironment.removeJournalEntry.permissionAtom(environmentId),
+  );
+  const canTestOutCluster = useAtomValue(
+    learnEnvironment.testOutCluster.permissionAtom(environmentId),
+  );
+  const canRedoCluster = useAtomValue(learnEnvironment.redoCluster.permissionAtom(environmentId));
   return {
     canProposePatch,
     canResolvePatch,
     canRequestHint,
+    canStartTwinRep,
     canRunCheck,
+    canVerifyObservation,
     canInitStarterCourse,
     canSetDepth,
     canRecordReview,
     canRecordMistake,
     canResolveMistake,
     canRecordExternalCheck,
+    canAppendJournal,
+    canRemoveJournalEntry,
+    canTestOutCluster,
+    canRedoCluster,
   };
 }
 
@@ -184,7 +313,13 @@ export interface LearnRpcClient {
   readonly requestHint: (
     input: LearnRequestHintInput,
   ) => Promise<LearnCallResult<LearnNodeDocument>>;
+  readonly startTwinRep: (
+    input: LearnStartTwinRepInput,
+  ) => Promise<LearnCallResult<LearnNodeDocument>>;
   readonly runCheck: (input: LearnRunCheckInput) => Promise<LearnCallResult<LearnNodeDocument>>;
+  readonly verifyObservation: (
+    input: LearnVerifyObservationInput,
+  ) => Promise<LearnCallResult<LearnVerifyObservationResult>>;
   readonly initStarterCourse: (
     input: LearnInitStarterCourseInput,
   ) => Promise<LearnCallResult<LearnTreeSnapshot>>;
@@ -204,6 +339,18 @@ export interface LearnStudioRpcClient extends LearnRpcClient {
   readonly recordExternalCheck: (
     input: LearnRecordExternalCheckInput,
   ) => Promise<LearnCallResult<LearnNodeDocument>>;
+  readonly appendJournal: (
+    input: LearnAppendJournalInput,
+  ) => Promise<LearnCallResult<LearnTreeSnapshot>>;
+  readonly removeJournalEntry: (
+    input: LearnRemoveJournalEntryInput,
+  ) => Promise<LearnCallResult<LearnTreeSnapshot>>;
+  readonly testOutCluster: (
+    input: LearnTestOutClusterInput,
+  ) => Promise<LearnCallResult<LearnTestOutClusterResult>>;
+  readonly redoCluster: (
+    input: LearnRedoClusterInput,
+  ) => Promise<LearnCallResult<LearnTreeSnapshot>>;
 }
 
 export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStudioRpcClient {
@@ -212,7 +359,11 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
   const runProposePatch = useAtomCommand(learnEnvironment.proposePatch, { reportFailure: false });
   const runResolvePatch = useAtomCommand(learnEnvironment.resolvePatch, { reportFailure: false });
   const runRequestHint = useAtomCommand(learnEnvironment.requestHint, { reportFailure: false });
+  const runStartTwinRep = useAtomCommand(learnEnvironment.startTwinRep, { reportFailure: false });
   const runCheckCommand = useAtomCommand(learnEnvironment.runCheck, { reportFailure: false });
+  const runVerifyObservation = useAtomCommand(learnEnvironment.verifyObservation, {
+    reportFailure: false,
+  });
   const runInitStarterCourse = useAtomCommand(learnEnvironment.initStarterCourse, {
     reportFailure: false,
   });
@@ -225,6 +376,18 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     reportFailure: false,
   });
   const runRecordExternalCheck = useAtomCommand(learnEnvironment.recordExternalCheck, {
+    reportFailure: false,
+  });
+  const runAppendJournal = useAtomCommand(learnEnvironment.appendJournal, {
+    reportFailure: false,
+  });
+  const runRemoveJournalEntry = useAtomCommand(learnEnvironment.removeJournalEntry, {
+    reportFailure: false,
+  });
+  const runTestOutCluster = useAtomCommand(learnEnvironment.testOutCluster, {
+    reportFailure: false,
+  });
+  const runRedoCluster = useAtomCommand(learnEnvironment.redoCluster, {
     reportFailure: false,
   });
 
@@ -270,10 +433,24 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
         m(msg("Failed to reveal hint.")),
       );
     },
+    startTwinRep: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        await runStartTwinRep({ environmentId, input }),
+        m(msg("Failed to start the Twin Rep.")),
+      );
+    },
     runCheck: async (input) => {
       if (environmentId === null) return requireEnvironment();
       return toLearnCallResult(
         await runCheckCommand({ environmentId, input }),
+        m(msg("Failed to run verification check.")),
+      );
+    },
+    verifyObservation: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        await runVerifyObservation({ environmentId, input }),
         m(msg("Failed to run verification check.")),
       );
     },
@@ -317,6 +494,34 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
       return toLearnCallResult(
         await runRecordExternalCheck({ environmentId, input }),
         m(msg("Failed to record check result.")),
+      );
+    },
+    appendJournal: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        await runAppendJournal({ environmentId, input }),
+        m(msg("Failed to save journal entry.")),
+      );
+    },
+    removeJournalEntry: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        await runRemoveJournalEntry({ environmentId, input }),
+        m(msg("Failed to update journal.")),
+      );
+    },
+    testOutCluster: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        await runTestOutCluster({ environmentId, input }),
+        m(msg("Failed to run cluster test-out.")),
+      );
+    },
+    redoCluster: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        await runRedoCluster({ environmentId, input }),
+        m(msg("Failed to reset cluster progress.")),
       );
     },
   };

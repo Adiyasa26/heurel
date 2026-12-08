@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { useParams } from "@tanstack/react-router";
+import { useNavigate, useParams } from "@tanstack/react-router";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   type AtomCommandResult,
@@ -17,8 +17,8 @@ import { useEffect, useRef } from "react";
 import { msg } from "gt-react";
 
 import { m } from "../i18n/messages";
-import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { useRemoveClonedProject } from "../hooks/useRemoveClonedProject";
+import { prepareLearnWorkspaceSwitch, resolveLearnProject } from "./learn/openLearnWorkspace";
 import { useEnvironments } from "../state/environments";
 import {
   isProjectCloneToastSilenced,
@@ -74,7 +74,7 @@ async function runCloneAction(
 function EnvironmentCloneToasts({ environmentId }: { environmentId: EnvironmentId }) {
   const clones = useEnvironmentProjectClones(environmentId);
   const toastHolds = useProjectCloneToastHolds();
-  const handleNewThread = useNewThreadHandler();
+  const navigate = useNavigate();
   const { draftId: routeDraftId } = useParams({ strict: false });
   const cancelClone = useAtomCommand(sourceControlEnvironment.cancelProjectClone, {
     reportFailure: false,
@@ -91,8 +91,19 @@ function EnvironmentCloneToasts({ environmentId }: { environmentId: EnvironmentI
     return draft?.environmentId === environmentId && draft.projectId === projectId;
   };
 
-  const openProject = (projectId: ProjectId) => {
-    void handleNewThread(scopeProjectRef(environmentId, projectId));
+  const openProject = (projectId: ProjectId, destinationPath: string) => {
+    void (async () => {
+      const project = await resolveLearnProject(scopeProjectRef(environmentId, projectId));
+      const target = {
+        environmentId: project?.environmentId ?? environmentId,
+        workspaceRoot: project?.workspaceRoot ?? destinationPath,
+      };
+      prepareLearnWorkspaceSwitch(target);
+      await navigate({
+        to: "/learn",
+        search: { env: target.environmentId, workspace: target.workspaceRoot },
+      });
+    })();
   };
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens, updates and closes imperative toastManager toasts to match the current project clones
@@ -183,7 +194,7 @@ function EnvironmentCloneToasts({ environmentId }: { environmentId: EnvironmentI
             children: m(msg("Open project")),
             onClick: () => {
               closeToast();
-              openProject(clone.projectId);
+              openProject(clone.projectId, clone.destinationPath);
             },
           },
           data: { hideCopyButton: true },

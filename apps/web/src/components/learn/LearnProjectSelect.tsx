@@ -52,8 +52,9 @@ export function useLearnWorkspace() {
   const environmentId =
     selectedProject?.environmentId ??
     (search.env ? EnvironmentId.make(search.env) : primaryEnvironmentId);
+  // A matched project's own root wins over the URL's spelling of it (slash style, drive case).
   const workspaceRoot =
-    search.workspace ?? selectedProject?.workspaceRoot ?? primaryServerConfig?.cwd ?? null;
+    selectedProject?.workspaceRoot ?? search.workspace ?? primaryServerConfig?.cwd ?? null;
   return { projects, selectedProject, environmentId, workspaceRoot };
 }
 

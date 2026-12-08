@@ -9,6 +9,8 @@ import type {
 import { slugifyLearnName } from "@t3tools/shared/learnTree";
 import { T, useGT, Var } from "gt-react";
 import {
+  BookmarkIcon,
+  ChevronRightIcon,
   CrosshairIcon,
   MessageCircleQuestionMarkIcon,
   MessageSquarePlusIcon,
@@ -26,6 +28,7 @@ import { createPortal } from "react-dom";
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { Input } from "~/components/ui/input";
 import { Popover, PopoverPopup } from "~/components/ui/popover";
 import { Textarea } from "~/components/ui/textarea";
@@ -51,7 +54,7 @@ const PENDING_HIGHLIGHT_NAME = "t3-learn-anchor-pending";
 const ACTIVE_HIGHLIGHT_NAME = "t3-learn-anchor-active";
 
 const CONTROL_SELECTOR = "button, input, textarea, select, [role=button], [contenteditable]";
-const EXCLUDED_SELECTOR = `${CONTROL_SELECTOR}, [hidden], [aria-hidden=true], script, style, template, noscript, svg`;
+const EXCLUDED_SELECTOR = `${CONTROL_SELECTOR}, [hidden], [aria-hidden=true], script, style, template, noscript, svg, [data-learn-interactive-html], iframe`;
 const BLOCK_SELECTOR =
   "address, article, aside, blockquote, dd, div, dl, dt, figcaption, figure, footer, h1, h2, h3, h4, h5, h6, header, hr, li, main, nav, ol, p, pre, section, table, td, th, tr, ul";
 
@@ -227,7 +230,9 @@ function setNamedHighlights(name: string, ranges: ReadonlyArray<Range>): () => v
 
 interface LearnMaterialCanvasProps {
   readonly node: LearnNodeDocument;
-  readonly zoomLevel: LearnZoomLevel;
+  readonly zoomLevel?: LearnZoomLevel;
+  /** Whether an author-written sheet starts expanded above the material. */
+  readonly defaultSheetOpen?: boolean;
   readonly cwd: string;
   readonly environmentId: EnvironmentId | null;
   readonly canProposePatch: boolean;
@@ -248,7 +253,8 @@ interface LearnMaterialCanvasProps {
 
 export function LearnMaterialCanvas({
   node,
-  zoomLevel,
+  zoomLevel = "material",
+  defaultSheetOpen = false,
   cwd,
   environmentId,
   canProposePatch,
@@ -282,6 +288,10 @@ export function LearnMaterialCanvas({
 
   const selectionEnabled = zoomLevel === "material";
   const displayedMarkdown = node.zoomContent[zoomLevel];
+  const quickReference =
+    selectionEnabled && (node.hasSheet ?? false) && node.zoomContent.sheet.trim().length > 0
+      ? node.zoomContent.sheet
+      : null;
 
   // Clear selection/draft when switching node or zoom level.
   const scopeKey = `${node.courseId}:${node.slug}:${zoomLevel}`;
@@ -570,6 +580,42 @@ export function LearnMaterialCanvas({
         </Alert>
       ) : null}
 
+      {quickReference !== null ? (
+        <div
+          data-testid="learn-quick-reference"
+          className="rounded-xl border border-border/80 bg-card/60"
+        >
+          <Collapsible
+            // Each module starts at the depth's default, however the last one was left.
+            key={`${node.courseId}:${node.slug}`}
+            defaultOpen={defaultSheetOpen}
+          >
+            <CollapsibleTrigger className="group/quick-ref flex w-full items-center gap-2 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-foreground outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+              <BookmarkIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate">
+                <T>Quick reference</T>
+              </span>
+              <ChevronRightIcon
+                aria-hidden="true"
+                className="size-4 shrink-0 text-muted-foreground transition-transform group-data-panel-open/quick-ref:rotate-90"
+              />
+            </CollapsibleTrigger>
+            <CollapsiblePanel animate={false}>
+              <div className="border-t border-border/70 px-4 pt-3 pb-3.5">
+                <ChatMarkdown
+                  text={quickReference}
+                  cwd={cwd}
+                  environmentId={environmentId ?? undefined}
+                  onOpenWorkspaceFile={onOpenWorkspaceFile}
+                  allowInteractiveHtml
+                  className="learn-lesson-markdown"
+                />
+              </div>
+            </CollapsiblePanel>
+          </Collapsible>
+        </div>
+      ) : null}
+
       <div ref={sourceRef} {...{ [LEARN_SOURCE_ATTRIBUTE]: node.slug }} className="min-w-0">
         {zoomLevel === "cue" ? (
           <div className="rounded-xl border border-border/80 bg-card/60 p-4">
@@ -581,6 +627,7 @@ export function LearnMaterialCanvas({
               cwd={cwd}
               environmentId={environmentId ?? undefined}
               onOpenWorkspaceFile={onOpenWorkspaceFile}
+              allowInteractiveHtml
               className="text-base leading-relaxed font-medium"
             />
           </div>
@@ -590,6 +637,8 @@ export function LearnMaterialCanvas({
             cwd={cwd}
             environmentId={environmentId ?? undefined}
             onOpenWorkspaceFile={onOpenWorkspaceFile}
+            allowInteractiveHtml
+            className="learn-lesson-markdown"
           />
         )}
       </div>

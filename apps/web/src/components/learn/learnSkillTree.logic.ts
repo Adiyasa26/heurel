@@ -1,4 +1,5 @@
 import type {
+  LearnCluster,
   LearnNodeRole,
   LearnTreeNodeSummary,
   LearnTreeSnapshot,
@@ -14,9 +15,9 @@ import {
 
 import type { LearnSkillTreeFilter } from "~/learnStudioStore";
 
-export type LearnNodeVisual = "owned" | "assisted" | "active" | "locked";
+export type LearnNodeVisual = "owned" | "assisted" | "active" | "reading" | "locked";
 
-/** Four looks cover every status: verified reads as owned, stubs as locked reading. */
+/** Verified reads as owned; a stub is open reading with nothing to master, never locked. */
 export function learnNodeVisual(status: LearnTreeNodeSummary["status"]): LearnNodeVisual {
   switch (status) {
     case "owned":
@@ -26,8 +27,9 @@ export function learnNodeVisual(status: LearnTreeNodeSummary["status"]): LearnNo
       return "assisted";
     case "active":
       return "active";
-    case "locked":
     case "stub":
+      return "reading";
+    case "locked":
       return "locked";
   }
 }
@@ -113,6 +115,24 @@ export function summarizeLearnSkillTree(tree: LearnTreeSnapshot): LearnSkillTree
           ? 0
           : Math.round((owned / total) * 100),
   };
+}
+
+export interface LearnClusterSummary {
+  readonly cluster: LearnCluster;
+  readonly total: number;
+  readonly owned: number;
+}
+
+/** Clusters that hold at least one node, so a cluster filter never empties the canvas. */
+export function summarizeLearnClusters(
+  tree: Pick<LearnTreeSnapshot, "clusters" | "nodes">,
+): ReadonlyArray<LearnClusterSummary> {
+  return (tree.clusters ?? []).flatMap((cluster) => {
+    const members = tree.nodes.filter((node) => node.cluster === cluster.id);
+    if (members.length === 0) return [];
+    const owned = members.filter((node) => learnNodeVisual(node.status) === "owned").length;
+    return [{ cluster, total: members.length, owned }];
+  });
 }
 
 export function matchesLearnSkillTreeFilter(

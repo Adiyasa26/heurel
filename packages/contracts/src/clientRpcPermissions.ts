@@ -58,12 +58,21 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.learnProposePatch]: AuthFilesystemWriteScope,
   [WS_METHODS.learnResolvePatch]: AuthFilesystemWriteScope,
   [WS_METHODS.learnRequestHint]: AuthFilesystemWriteScope,
+  [WS_METHODS.learnStartTwinRep]: AuthFilesystemWriteScope,
   [WS_METHODS.learnInitStarterCourse]: AuthFilesystemWriteScope,
   [WS_METHODS.learnSetDepth]: AuthFilesystemWriteScope,
   [WS_METHODS.learnRecordReview]: AuthFilesystemWriteScope,
   [WS_METHODS.learnRecordMistake]: AuthFilesystemWriteScope,
   [WS_METHODS.learnResolveMistake]: AuthFilesystemWriteScope,
   [WS_METHODS.learnRecordExternalCheck]: AuthFilesystemWriteScope,
+  [WS_METHODS.learnVerifyObservation]: AuthFilesystemWriteScope,
+  [WS_METHODS.learnAppendJournal]: AuthFilesystemWriteScope,
+  [WS_METHODS.learnRemoveJournalEntry]: AuthFilesystemWriteScope,
+  [WS_METHODS.learnTestOutCluster]: AuthFilesystemWriteScope,
+  [WS_METHODS.learnRedoCluster]: AuthFilesystemWriteScope,
+  // Supplying a live desktop observation settles a tutor turn's request on the active thread.
+  [WS_METHODS.learnSubscribeObservationRequests]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnRespondObservationRequest]: AuthOrchestrationOperateScope,
   // A check runs the course's command in the workspace, as a terminal does.
   [WS_METHODS.learnRunCheck]: AuthTerminalOperateScope,
   // Writing a guide runs a model on this environment's providers, which reading one does not.

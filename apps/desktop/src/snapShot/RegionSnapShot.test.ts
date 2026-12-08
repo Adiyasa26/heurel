@@ -131,3 +131,54 @@ it("closes the standby and the in-flight child", async () => {
   await expect(pool.capture(region)).rejects.toThrow(/unavailable/);
   assert.lengthOf(processes, 2);
 });
+
+it("flushes DWM inside the warm worker and keeps it alive for the subsequent region capture", async () => {
+  const fake = fakeChild();
+  const proc = startRegionSnapShotProcess("worker.cjs", () => fake.child);
+  fake.emit("ready");
+
+  const flush = proc.flushDwm!({ count: 2, maxWaitMs: 50 });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(fake.send.mock.calls, [[{ type: "dwm-flush", count: 2, maxWaitMs: 50 }]]);
+  fake.emit({ type: "flushed" });
+  await flush;
+  assert.isTrue(proc.alive);
+
+  const capture = proc.capture(region);
+  await Promise.resolve();
+  assert.deepEqual(fake.send.mock.calls[1], [{ region }]);
+  fake.emit({
+    type: "result",
+    width: 2,
+    height: 1,
+    png: Buffer.from([1, 2]).toString("base64"),
+  });
+  const shot = await capture;
+  assert.equal(shot.width, 2);
+  assert.equal(shot.height, 1);
+  assert.deepEqual(shot.png, Buffer.from([1, 2]));
+});
+
+it("caps a stalled flushDwm wait at <= 50 ms without throwing", async () => {
+  vi.useFakeTimers();
+  try {
+    const fake = fakeChild();
+    const proc = startRegionSnapShotProcess("worker.cjs", () => fake.child);
+    fake.emit("ready");
+
+    let settled = false;
+    const flush = proc.flushDwm!({ count: 2, maxWaitMs: 500 }).then(() => {
+      settled = true;
+    });
+    await vi.advanceTimersByTimeAsync(49);
+    assert.isFalse(settled);
+    await vi.advanceTimersByTimeAsync(1);
+    await flush;
+    assert.isTrue(settled);
+    assert.equal(vi.getTimerCount(), 0);
+    proc.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});

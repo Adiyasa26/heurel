@@ -135,6 +135,7 @@ import { ComposerBanner } from "./ComposerBanner";
 import { ComposerSurface } from "./ComposerSurface";
 import { CollapsedComposerPromptPreview } from "./CollapsedComposerPromptPreview";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./ComposerBannerStack";
+import { useComposerAmbientContext } from "./composerAmbientContext";
 import {
   attachmentsToReleaseOnUploadCapabilityLoss,
   composerOtherFilesForPresentation,
@@ -335,6 +336,8 @@ export interface ChatComposerHandle {
     text: string,
     options?: { ensureLeadingBoundary?: boolean; clipboardPaste?: PastedComposerClipboard },
   ) => boolean;
+  /** Sends the draft as Enter would. */
+  submit: () => void;
   pasteTextAtEnd: (
     clipboardData: DataTransfer,
     options: { bypassAutoAttachment: boolean },
@@ -540,6 +543,7 @@ const NO_PROVIDER_SLASH_COMMANDS: ServerProvider["slashCommands"] = [];
 export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps) {
   const gt = useGT();
   const m = useMessages();
+  const ambientContext = useComposerAmbientContext();
   const {
     composerDraftTarget,
     environmentId,
@@ -2814,11 +2818,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         },
       ]
     : [];
+  const hostBannerItems = [...props.bannerItems, ...(ambientContext?.bannerItems ?? [])];
   const bannerItems: readonly ComposerBannerStackItem[] =
     runtimeModeCeilingDenial === undefined || activePendingProgress
-      ? [...props.bannerItems, ...replyBannerItems]
+      ? [...hostBannerItems, ...replyBannerItems]
       : [
-          ...props.bannerItems,
+          ...hostBannerItems,
           ...replyBannerItems,
           {
             id: "managed-runtime-mode",
@@ -3353,6 +3358,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         countPreparingComposerImages(attachmentTargetKey) > 0 ||
         pendingDraftWork.has(attachmentTargetKey),
       insertTextAtEnd: insertComposerTextAtEndStable,
+      submit: () => submitComposerStable(),
       pasteTextAtEnd: (clipboardData, options) => {
         if (!canInsertComposerText) return false;
         const shortcutArmed = consumePasteAsTextShortcut(pasteAsTextShortcutUntilRef);
@@ -3619,6 +3625,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       selectedProvider,
       selectedProviderModels,
       compactThreadContextStable,
+      submitComposerStable,
     ],
   );
 
@@ -3667,7 +3674,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       />
     ) : null;
   const composerAttachButton = showComposerAttachAction ? (
-    <ComposerAttachButton onOpenPicker={() => composerAttachInputRef.current?.click()} />
+    <ComposerAttachButton
+      onOpenPicker={() => composerAttachInputRef.current?.click()}
+      extraItems={ambientContext?.attachMenuItems}
+    />
   ) : null;
   return (
     <form

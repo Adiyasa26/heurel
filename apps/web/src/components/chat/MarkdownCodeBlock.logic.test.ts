@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { markdownTree } from "../../markdown/wordsHast";
-import { isClosedCodeFence } from "./MarkdownCodeBlock.logic";
+import {
+  interactiveHtmlFrameHeight,
+  isClosedCodeFence,
+  isInteractiveHtmlFence,
+  parseInteractiveHtmlFenceMeta,
+} from "./MarkdownCodeBlock.logic";
 
 describe("isClosedCodeFence", () => {
   it.each(["\n", "\r\n", "\r"])("tells closed from unclosed fences with %j line endings", (eol) => {
@@ -15,5 +20,69 @@ describe("isClosedCodeFence", () => {
       }
       expect(isClosedCodeFence(pre, source, content.value)).toBe(closed);
     }
+  });
+});
+
+describe("isInteractiveHtmlFence", () => {
+  it.each([
+    ["html-interactive", undefined, true],
+    ["interactive-html", undefined, true],
+    ["HTML-Interactive", undefined, true],
+    ["html", "interactive", true],
+    ["html", "live title='Demo'", true],
+    ["html", 'title="Live" LIVE', true],
+    ["html", undefined, false],
+    ["html", 'title="live demo"', false],
+    ["html", "liveness", false],
+    ["xml", "interactive", false],
+    [undefined, "interactive", false],
+  ] as const)("%s with meta %j is %s", (language, meta, expected) => {
+    expect(isInteractiveHtmlFence(language, meta)).toBe(expected);
+  });
+});
+
+describe("parseInteractiveHtmlFenceMeta", () => {
+  it("reads quoted titles and in-range whole-number heights", () => {
+    expect(parseInteractiveHtmlFenceMeta('interactive title="Bezier curve" height=420')).toEqual({
+      title: "Bezier curve",
+      height: 420,
+    });
+    expect(parseInteractiveHtmlFenceMeta("title='Slider' height='300'")).toEqual({
+      title: "Slider",
+      height: 300,
+    });
+  });
+
+  it("ignores missing, blank, or out-of-range values", () => {
+    expect(parseInteractiveHtmlFenceMeta(undefined)).toEqual({ title: null, height: null });
+    expect(parseInteractiveHtmlFenceMeta('title="  " height=12')).toEqual({
+      title: null,
+      height: null,
+    });
+    expect(parseInteractiveHtmlFenceMeta("height=99999 title=Bare")).toEqual({
+      title: null,
+      height: null,
+    });
+    expect(parseInteractiveHtmlFenceMeta("height=12.5")).toEqual({ title: null, height: null });
+  });
+});
+
+describe("interactiveHtmlFrameHeight", () => {
+  const limits = { min: 140, max: 680, fallback: 320 };
+  const height = (contentHeight: number | undefined, heightHint: number | null) =>
+    interactiveHtmlFrameHeight({ contentHeight, heightHint, ...limits });
+
+  it("starts at the author's height and grows to wrapped content taller than it", () => {
+    expect(height(undefined, 400)).toBe(400);
+    expect(height(300, 400)).toBe(400);
+    expect(height(500, 400)).toBe(500);
+    expect(height(500, null)).toBe(500);
+  });
+
+  it("clamps to the limits and falls back before the page reports", () => {
+    expect(height(undefined, null)).toBe(320);
+    expect(height(4000, null)).toBe(680);
+    expect(height(4000, 400)).toBe(680);
+    expect(height(10, null)).toBe(140);
   });
 });

@@ -27,8 +27,16 @@ const ATTACHMENT_ID_PATTERN = new RegExp(
 );
 
 export const PENDING_ATTACHMENT_THREAD_SEGMENT = "pending";
+/** Uploads staged for one Learn check; no thread can claim them. */
+export const PENDING_LEARN_ATTACHMENT_THREAD_SEGMENT = "pending_learn";
 const PENDING_ATTACHMENT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+export const PENDING_LEARN_MAX_AGE_MS = 15 * 60 * 1000;
 const PARTIAL_UPLOAD_MAX_AGE_MS = 60 * 60 * 1000;
+
+const PENDING_MAX_AGE_BY_SEGMENT: ReadonlyMap<string, number> = new Map([
+  [PENDING_ATTACHMENT_THREAD_SEGMENT, PENDING_ATTACHMENT_MAX_AGE_MS],
+  [PENDING_LEARN_ATTACHMENT_THREAD_SEGMENT, PENDING_LEARN_MAX_AGE_MS],
+]);
 
 export function toSafeThreadAttachmentSegment(threadId: string): string | null {
   const segment = threadId
@@ -42,7 +50,7 @@ export function toSafeThreadAttachmentSegment(threadId: string): string | null {
   if (segment.length === 0) {
     return null;
   }
-  return segment === PENDING_ATTACHMENT_THREAD_SEGMENT ? "_pending" : segment;
+  return PENDING_MAX_AGE_BY_SEGMENT.has(segment) ? `_${segment}` : segment;
 }
 
 export function attachmentFileExtension(fileName: string): string {
@@ -64,8 +72,13 @@ function attachmentIdExtensionSuffix(extension: string | undefined): string {
     : "-bin";
 }
 
-export function createPendingAttachmentId(extension?: string): string {
-  return `${PENDING_ATTACHMENT_THREAD_SEGMENT}-${NodeCrypto.randomUUID()}${attachmentIdExtensionSuffix(extension)}`;
+export function createPendingAttachmentId(
+  extension?: string,
+  segment:
+    | typeof PENDING_ATTACHMENT_THREAD_SEGMENT
+    | typeof PENDING_LEARN_ATTACHMENT_THREAD_SEGMENT = PENDING_ATTACHMENT_THREAD_SEGMENT,
+): string {
+  return `${segment}-${NodeCrypto.randomUUID()}${attachmentIdExtensionSuffix(extension)}`;
 }
 
 export function parseAttachmentUuid(attachmentId: string): string | null {
@@ -274,16 +287,17 @@ export function sweepStalePendingAttachments(input: {
   let deleted = 0;
   for (const entry of entries) {
     const isPartial = entry.endsWith(".part");
+    let maxAgeMs = PARTIAL_UPLOAD_MAX_AGE_MS;
     if (!isPartial) {
       const attachmentId = parseAttachmentIdFromRelativePath(
         entry.endsWith(".txt") && entry.slice(0, -4).includes(".") ? entry.slice(0, -4) : entry,
       );
-      if (
-        !attachmentId ||
-        parseThreadSegmentFromAttachmentId(attachmentId) !== PENDING_ATTACHMENT_THREAD_SEGMENT
-      ) {
+      const segment = attachmentId ? parseThreadSegmentFromAttachmentId(attachmentId) : null;
+      const pendingMaxAgeMs = segment ? PENDING_MAX_AGE_BY_SEGMENT.get(segment) : undefined;
+      if (pendingMaxAgeMs === undefined) {
         continue;
       }
+      maxAgeMs = pendingMaxAgeMs;
     }
 
     const resolved = resolveAttachmentRelativePath({
@@ -294,7 +308,6 @@ export function sweepStalePendingAttachments(input: {
       continue;
     }
     try {
-      const maxAgeMs = isPartial ? PARTIAL_UPLOAD_MAX_AGE_MS : PENDING_ATTACHMENT_MAX_AGE_MS;
       if (input.nowMs - NodeFS.statSync(resolved).mtimeMs > maxAgeMs) {
         NodeFS.unlinkSync(resolved);
         deleted += 1;

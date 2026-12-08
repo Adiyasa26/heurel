@@ -102,6 +102,8 @@ vi.mock(import("../state/filesystem"), async (original) => {
   };
 });
 const threadWorktrees = vi.hoisted(() => new Map<string, string>());
+// Image attachments a thread's projection holds, keyed by thread id, for `learn-look` cards.
+const threadAttachments = vi.hoisted(() => new Map<string, ReadonlyArray<unknown>>());
 vi.mock(import("../state/entities"), async (original) => {
   const actual = await original();
   return {
@@ -109,6 +111,26 @@ vi.mock(import("../state/entities"), async (original) => {
     readThreadShell: ((ref: { threadId: string }) => {
       const worktreePath = threadWorktrees.get(ref.threadId);
       return worktreePath === undefined ? actual.readThreadShell(ref as never) : { worktreePath };
+    }) as never,
+    useQuietThreadProjection: ((ref: { threadId: string } | null) => {
+      const attachments = ref === null ? undefined : threadAttachments.get(ref.threadId);
+      return attachments === undefined
+        ? actual.useQuietThreadProjection(ref as never)
+        : { projection: { messages: [{ role: "user", attachments }], turnItems: [] } };
+    }) as never,
+  };
+});
+const attachmentUrls = vi.hoisted(() => new Map<string, string>());
+vi.mock(import("../assets/assetUrls"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    useAssetUrlState: ((environmentId: never, resource: never, revision?: never) => {
+      const id = (resource as { _tag?: string; attachmentId?: string } | null)?.attachmentId;
+      const url = id === undefined ? undefined : attachmentUrls.get(id);
+      return url === undefined
+        ? actual.useAssetUrlState(environmentId, resource, revision)
+        : { _tag: "Success", url };
     }) as never,
   };
 });
@@ -194,6 +216,8 @@ function setup() {
   nativeFileDrag.enabled = false;
   renderDiagram.mockReset();
   threadWorktrees.clear();
+  threadAttachments.clear();
+  attachmentUrls.clear();
   workspaceSearch.mockReset().mockResolvedValue(AsyncResult.success({ entries: [] }));
   filesystemMetadata.mockReset().mockResolvedValue(AsyncResult.success({ entries: [null] }));
 }
@@ -1363,6 +1387,46 @@ describe("ChatMarkdown host media", () => {
       expect(screen.container.textContent).toContain(MISSING_FILE_ACCESS_MESSAGE),
     );
     expect(screen.container.textContent).not.toContain("Retry video");
+  });
+});
+
+describe("ChatMarkdown learn-look pointers", () => {
+  const threadRef = { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("tutor") };
+  const fence = (payload: object) => `\`\`\`learn-look\n${JSON.stringify(payload)}\n\`\`\``;
+  const pointer = { attachmentId: "snap-7", box: [0.1, 0.1, 0.3, 0.3], label: "Render", rung: 2 };
+
+  it("renders the card over the thread's attachment", async () => {
+    setup();
+    threadAttachments.set("tutor", [
+      { type: "image", id: "snap-7", name: "snap.jpg", mimeType: "image/jpeg", sizeBytes: 1 },
+    ]);
+    attachmentUrls.set(
+      "snap-7",
+      "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='20' height='10'/>",
+    );
+    await using screen = await renderText(fence(pointer), { threadRef });
+
+    await expect
+      .element(screen.getByRole("img", { name: "Screenshot with Render outlined" }))
+      .toHaveAttribute("src", attachmentUrls.get("snap-7"));
+    await expect.element(screen.getByText("Approximate")).toBeVisible();
+    expect(screen.container.querySelector("pre")).toBeNull();
+  });
+
+  it("keeps a streaming pointer as code until its fence closes", async () => {
+    setup();
+    await using screen = await renderText('```learn-look\n{"attachmentId": "snap-7"', {
+      threadRef,
+      isStreaming: true,
+    });
+    await vi.waitFor(() => expect(screen.container.querySelector("pre")).not.toBeNull());
+    expect(screen.container.querySelector("[data-testid='learn-look-card']")).toBeNull();
+  });
+
+  it("shows a fallback for a pointer that fails validation", async () => {
+    setup();
+    await using screen = await renderText(fence({ ...pointer, rung: 9 }), { threadRef });
+    await expect.element(screen.getByText("This pointer could not be shown.")).toBeVisible();
   });
 });
 

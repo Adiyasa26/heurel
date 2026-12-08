@@ -247,6 +247,8 @@ export interface FakeThread {
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
+  /** Marks the latest run failed with this provider error. */
+  readonly lastError?: string;
 }
 
 /** A thread of `turns` user prompts, each answered in markdown with a list and inline code. */
@@ -348,6 +350,9 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     activeRunId: null,
     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
     status: latest ? "completed" : "idle",
+    ...(thread.lastError === undefined
+      ? {}
+      : { status: "failed" as const, lastError: thread.lastError }),
     pendingRuntimeRequest: null,
     latestVisibleMessage: null,
     latestUserMessageAt: AT,
@@ -429,6 +434,7 @@ let shellSubscriber: Queue.Queue<OrchestrationV2ShellStreamItem> | null = null;
 let threads: ReadonlyArray<FakeThread> = [];
 let dispatched: OrchestrationV2Command[] = [];
 let acceptCommands = false;
+let publishCreatedThreads = false;
 let projects: ReadonlyArray<OrchestrationProjectShell> = [project];
 let holdCommand: (command: OrchestrationV2Command) => boolean = () => false;
 let pendingDispatches: Array<{
@@ -459,15 +465,21 @@ const handlers: Record<string, (input: never) => unknown> = {
     Effect.suspend(() => {
       dispatched.push(command);
       if (acceptCommands && !holdCommand(command)) {
-        if (command.type !== "thread.fork" || !command.sideChat || shellSubscriber === null)
+        const created: FakeThread | null =
+          command.type === "thread.fork" && command.sideChat
+            ? {
+                id: command.targetThreadId,
+                title: command.title ?? "Side chat",
+                sideChatOf: command.sourceThreadId,
+                runs: [],
+                items: [],
+              }
+            : command.type === "thread.create" && publishCreatedThreads
+              ? { id: command.threadId, title: command.title, runs: [], items: [] }
+              : null;
+        if (created === null || shellSubscriber === null)
           return Effect.succeed({ sequence: sequence + 1 });
-        const fork: FakeThread = {
-          id: command.targetThreadId,
-          title: command.title ?? "Side chat",
-          sideChatOf: command.sourceThreadId,
-          runs: [],
-          items: [],
-        };
+        const fork = created;
         threads = [...threads, fork];
         sequence += 1;
         return Queue.offer(shellSubscriber, {
@@ -614,6 +626,8 @@ export function installFakeEnvironment(
     /** Commands left unanswered even when accepting, until `rejectPendingCommand`. */
     readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
     readonly providers?: ReadonlyArray<unknown>;
+    /** Accepted `thread.create` commands add the thread to the shell, as the server would. */
+    readonly publishCreatedThreads?: boolean;
   },
 ): Disposable {
   threads = fixtures;
@@ -626,6 +640,7 @@ export function installFakeEnvironment(
   };
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;
+  publishCreatedThreads = options?.publishCreatedThreads === true;
   projects = [
     project,
     ...(options?.extraProjects ?? []).map((extra) => ({
@@ -659,6 +674,7 @@ export function installFakeEnvironment(
       baseServerConfig = makeServerConfig([CODEX_PROVIDER]);
       dispatched = [];
       acceptCommands = false;
+      publishCreatedThreads = false;
       projects = [project];
       holdCommand = () => false;
       pendingDispatches = [];

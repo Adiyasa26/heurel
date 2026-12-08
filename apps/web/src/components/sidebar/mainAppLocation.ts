@@ -1,6 +1,7 @@
 import { useNavigate, useRouter, type AnyRouter } from "@tanstack/react-router";
 
 import { GUEST_PAGE_PATH } from "../../guestPage";
+import { useLearnStudioStore } from "../../learnStudioStore";
 import { withoutAssistantCitationHash } from "../../lib/assistantCitationNavigation";
 import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../../threadRoutes";
 import { parseLearnStudioSearch, type LearnStudioSearch } from "../learn/learnRouteSearch";
@@ -30,7 +31,6 @@ const SHELL_LESS_PATHS = new Set([
   GUEST_PAGE_PATH,
 ]);
 
-let mainAppHref: string | null = null;
 let lastLearnHref: string | null = null;
 let lastLearnSearch: LearnWorkspaceSearch | null = null;
 let appModalReturnHref: string | null = null;
@@ -55,9 +55,16 @@ function readLearnWorkspaceSearch(search: unknown): LearnWorkspaceSearch {
   };
 }
 
-/** Remembers where Settings, Usage, the utility pages, and T3 Chat / T3 Learn lead back to. */
+/** Remembers where Settings, Usage, and T3 Learn lead back to. */
 export function startMainAppLocationTracking(router: AnyRouter): () => void {
   initialHistoryIndex = router.state.location.state.__TSR_index;
+  lastLearnHref = null;
+  lastLearnSearch = null;
+  appModalReturnHref = null;
+  appModalReturnPathname = null;
+  appModalReturnHistoryIndex = null;
+  appModalReturnThreadTarget = null;
+  appModalReturnLearnSearch = null;
   const record = () => {
     const { pathname } = router.state.location;
     if (isAppModalPage(pathname) || SHELL_LESS_PATHS.has(pathname)) return;
@@ -72,12 +79,9 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
     );
     appModalReturnLearnSearch =
       pathname === LEARN_PATH ? parseLearnStudioSearch(router.state.location.search) : null;
-    // "/" only redirects to T3 Learn, so it is never a T3 Code page to return to.
     if (pathname === LEARN_PATH) {
       lastLearnHref = href;
       lastLearnSearch = readLearnWorkspaceSearch(router.state.location.search);
-    } else if (pathname !== "/" && !isSidebarUtilityPage(pathname)) {
-      mainAppHref = href;
     }
   };
   record();
@@ -99,24 +103,15 @@ export function getAppModalReturnPathname() {
   return appModalReturnPathname;
 }
 
-/**
- * T3 Learn owns the landing page and the modals opened over it. Takes the pathname so a
- * memoized caller re-reads the return page on every navigation.
- */
-export function isLearnSidebarPage(pathname: string) {
-  if (pathname === "/" || pathname === LEARN_PATH) return true;
-  if (!isAppModalPage(pathname)) return false;
-  return (
-    appModalReturnPathname === null ||
-    appModalReturnPathname === "/" ||
-    appModalReturnPathname === LEARN_PATH
-  );
+/** T3 Learn is the sole workspace surface, so the app shell never renders T3 Code's left sidebar. */
+export function isLearnSidebarPage(_pathname: string) {
+  return true;
 }
 
-/** Returns to T3 Chat at the last thread or page the user had open there. */
+/** Returns to T3 Learn at the last workspace the user had open. */
 export function useNavigateToMainApp() {
   const navigate = useNavigate();
-  return () => navigate({ href: mainAppHref ?? "/" });
+  return () => navigate({ href: lastLearnHref ?? LEARN_PATH });
 }
 
 /**
@@ -132,21 +127,25 @@ export function useNavigateToLearn() {
         lastLearnSearch.env === fallbackSearch.env &&
         lastLearnSearch.workspace === fallbackSearch.workspace);
     if (resumesWorkspace) return navigate({ href: lastLearnHref ?? LEARN_PATH });
+    useLearnStudioStore.getState().reset();
     return navigate({ to: LEARN_PATH, search: fallbackSearch });
   };
 }
 
-/** Leaves Settings or Usage for the page that opened it. */
+/** Leaves Settings or Usage for the T3 Learn view that opened it. */
 export function useCloseAppModal() {
   const navigate = useNavigate();
   const router = useRouter();
   return () => {
-    const href = appModalReturnHref ?? mainAppHref ?? "/";
-    const returnIndex = appModalReturnHistoryIndex ?? 0;
+    const learnReturnHref = appModalReturnPathname === LEARN_PATH ? appModalReturnHref : null;
+    const href = learnReturnHref ?? lastLearnHref ?? LEARN_PATH;
+    const returnIndex = learnReturnHref !== null ? (appModalReturnHistoryIndex ?? 0) : 0;
     const steps = router.state.location.state.__TSR_index - returnIndex;
     // Stepping back past this document's first entry reloads the page. Written as a negated
     // comparison so a missing (NaN) history index also falls back to client navigation.
-    if (!(returnIndex > initialHistoryIndex && steps > 0)) return navigate({ href, replace: true });
+    if (!(learnReturnHref !== null && returnIndex > initialHistoryIndex && steps > 0)) {
+      return navigate({ href, replace: true });
+    }
     // Go back to the entry before the return page and push it again: only a push drops the
     // modal's entries from forward history, and reusing the old entry avoids a duplicate stop.
     const unsubscribe = router.history.subscribe(() => {

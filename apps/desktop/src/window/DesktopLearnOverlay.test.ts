@@ -1,7 +1,15 @@
 import { assert, describe, it } from "@effect/vitest";
+import type {
+  ClientSettings,
+  DesktopLearnOverlayState,
+  DesktopLearnTargetLock,
+} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 import type * as Electron from "electron";
@@ -16,7 +24,38 @@ const {
   screenRemoveListenerMock,
   desktopCapturerGetSourcesMock,
   loadEnumerationApiMock,
+  loadForegroundApiMock,
+  loadLearnWindowStateApiMock,
+  activeWindowMock,
+  appListeners,
+  screenToDipRectMock,
+  dipToScreenRectMock,
+  getDisplayMatchingMock,
+  nativeImageCreateFromBufferMock,
+  accessibilityPool,
+  regionSnapShotPool,
 } = vi.hoisted(() => ({
+  loadLearnWindowStateApiMock: vi.fn(),
+  loadForegroundApiMock: vi.fn(),
+  activeWindowMock: vi.fn(),
+  appListeners: new Map<string, () => void>(),
+  screenToDipRectMock: vi.fn(),
+  dipToScreenRectMock: vi.fn(),
+  getDisplayMatchingMock: vi.fn(),
+  nativeImageCreateFromBufferMock: vi.fn(),
+  accessibilityPool: {
+    warm: vi.fn(),
+    cool: vi.fn(),
+    read: vi.fn(),
+    close: vi.fn(),
+  },
+  regionSnapShotPool: {
+    warm: vi.fn(),
+    cool: vi.fn(),
+    capture: vi.fn(),
+    flushDwm: vi.fn(),
+    close: vi.fn(),
+  },
   loadEnumerationApiMock: vi.fn(),
   shortcutRegisterMock: vi.fn(),
   shortcutUnregisterMock: vi.fn(),
@@ -28,6 +67,10 @@ const {
 }));
 
 vi.mock("electron", () => ({
+  app: {
+    on: (event: string, listener: () => void) => void appListeners.set(event, listener),
+    removeListener: (event: string) => void appListeners.delete(event),
+  },
   globalShortcut: {
     register: shortcutRegisterMock,
     unregister: shortcutUnregisterMock,
@@ -37,27 +80,80 @@ vi.mock("electron", () => ({
     getPrimaryDisplay: getPrimaryDisplayMock,
     on: screenOnMock,
     removeListener: screenRemoveListenerMock,
+    screenToDipRect: screenToDipRectMock,
+    dipToScreenRect: dipToScreenRectMock,
+    getDisplayMatching: getDisplayMatchingMock,
   },
   desktopCapturer: {
     getSources: desktopCapturerGetSourcesMock,
   },
+  nativeImage: {
+    createFromBuffer: nativeImageCreateFromBufferMock,
+  },
+}));
+
+vi.mock("../snapShot/SnapShotAccessibilityProcess.ts", () => ({
+  makeSnapShotAccessibilityProcessPool: () => accessibilityPool,
+}));
+
+vi.mock("../snapShot/RegionSnapShot.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../snapShot/RegionSnapShot.ts")>()),
+  makeRegionSnapShotPool: () => regionSnapShotPool,
+}));
+
+vi.mock("../electron/WindowsLearnWindowState.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../electron/WindowsLearnWindowState.ts")>()),
+  loadWindowsLearnWindowStateApi: loadLearnWindowStateApiMock,
+}));
+
+vi.mock("../snapShot/ActiveWindow.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../snapShot/ActiveWindow.ts")>()),
+  activeWindow: activeWindowMock,
 }));
 
 vi.mock("../electron/WindowsForeground.ts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../electron/WindowsForeground.ts")>()),
+  loadWindowsForegroundApi: loadForegroundApiMock,
   loadWindowsWindowEnumerationApi: loadEnumerationApiMock,
 }));
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopState from "../app/DesktopState.ts";
+import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
+import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import {
+  LEARN_OVERLAY_EVENT_CHANNEL,
   LEARN_OVERLAY_SHORTCUT_ACTION_CHANNEL,
   LEARN_OVERLAY_STATE_CHANGED_CHANNEL,
 } from "../ipc/channels.ts";
+import * as DesktopSnapShot from "../snapShot/DesktopSnapShot.ts";
 import * as DesktopLearnOverlay from "./DesktopLearnOverlay.ts";
+
+/**
+ * Stands in for SnapShot's gesture hand-off: `watching` is whether SnapShot's own shortcut runs,
+ * `canWatch` whether a handed-off gesture could start one (false on a Wayland portal session).
+ */
+function makeFakeSnapShot(options: { readonly snapShotEnabled?: boolean; canWatch?: boolean }) {
+  const fake = {
+    handler: null as (() => void) | null,
+    watching: options.snapShotEnabled === true,
+    handOffs: [] as Array<"set" | "clear">,
+  };
+  const service = {
+    setGestureHandler: (handler: (() => void) | null) =>
+      Effect.sync(() => {
+        fake.handOffs.push(handler === null ? "clear" : "set");
+        fake.handler = handler;
+        if (options.snapShotEnabled !== true)
+          fake.watching = handler !== null && options.canWatch !== false;
+        return fake.watching ? ("active" as const) : ("unavailable" as const);
+      }),
+  } as unknown as DesktopSnapShot.DesktopSnapShot["Service"];
+  return { fake, service };
+}
 
 interface FakeWindowRecord {
   readonly options: Electron.BrowserWindowConstructorOptions;
@@ -74,6 +170,8 @@ interface FakeWindowRecord {
   readonly setIgnoreMouseEventsMock: ReturnType<typeof vi.fn>;
   readonly setFocusableMock: ReturnType<typeof vi.fn>;
   readonly setShapeMock: ReturnType<typeof vi.fn>;
+  readonly setContentProtectionMock: ReturnType<typeof vi.fn>;
+  readonly setAlwaysOnTopMock: ReturnType<typeof vi.fn>;
   readonly minimizeMock: ReturnType<typeof vi.fn>;
   readonly emit: (event: string) => void;
   readonly emitWebContents: (event: string, ...args: ReadonlyArray<unknown>) => void;
@@ -123,6 +221,8 @@ function makeFakeWindow(
   const setIgnoreMouseEventsMock = vi.fn();
   const setFocusableMock = vi.fn();
   const setShapeMock = vi.fn();
+  const setContentProtectionMock = vi.fn();
+  const setAlwaysOnTopMock = vi.fn();
   const minimizeMock = vi.fn(() => {
     minimized = true;
   });
@@ -155,6 +255,12 @@ function makeFakeWindow(
     },
     getBounds: () => ({ ...bounds }),
     getNormalBounds: () => ({ ...bounds }),
+    getNativeWindowHandle: () => {
+      const buf = Buffer.alloc(8);
+      buf.writeBigUInt64LE(BigInt(id));
+      return buf;
+    },
+    getMediaSourceId: () => `window:${id}:0`,
     setBounds: setBoundsMock,
     show: showMock,
     showInactive: showInactiveMock,
@@ -164,7 +270,8 @@ function makeFakeWindow(
     unmaximize: vi.fn(),
     destroy: destroyMock,
     moveTop: vi.fn(),
-    setAlwaysOnTop: vi.fn(),
+    setAlwaysOnTop: setAlwaysOnTopMock,
+    setContentProtection: setContentProtectionMock,
     setVisibleOnAllWorkspaces: vi.fn(),
     setIgnoreMouseEvents: setIgnoreMouseEventsMock,
     setFocusable: setFocusableMock,
@@ -196,6 +303,8 @@ function makeFakeWindow(
     setIgnoreMouseEventsMock,
     setFocusableMock,
     setShapeMock,
+    setContentProtectionMock,
+    setAlwaysOnTopMock,
     minimizeMock,
     emit: (event) => {
       for (const cb of listeners.get(event) ?? []) cb();
@@ -213,13 +322,28 @@ function makeTestHarness(
   platform: NodeJS.Platform,
   env: NodeJS.ProcessEnv = {},
   settings: DesktopAppSettings.DesktopSettings = DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+  snapShotOptions: Parameters<typeof makeFakeSnapShot>[0] = {},
+  initialClientSettings: Option.Option<ClientSettings> = Option.none(),
+  overlayOptions?: DesktopLearnOverlay.DesktopLearnOverlayOptions,
 ) {
   const createdWindows: FakeWindowRecord[] = [];
   const mainRecord = makeFakeWindow({ width: 1200, height: 800 });
   const revealMainMock = vi.fn(() => Effect.void);
+  const snapShot = makeFakeSnapShot(snapShotOptions);
+  // Fires the power monitor's lock, unlock, sleep, and wake events as a test asks.
+  const powerListeners = new Map<string, () => void>();
+  const emitPowerEvent = (eventName: "lock-screen" | "unlock-screen" | "suspend" | "resume") =>
+    powerListeners.get(eventName)?.();
+  const power = { onBattery: false };
 
-  const layer = DesktopLearnOverlay.layer.pipe(
+  const overlayLayer =
+    overlayOptions === undefined
+      ? DesktopLearnOverlay.layer
+      : DesktopLearnOverlay.layerWithOptions(overlayOptions);
+
+  const layer = overlayLayer.pipe(
     Layer.provideMerge(DesktopAppSettings.layerTest(settings)),
+    Layer.provideMerge(DesktopClientSettings.layerTest(initialClientSettings)),
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
@@ -252,11 +376,55 @@ function makeTestHarness(
           reveal: revealMainMock,
         } as unknown as ElectronWindow.ElectronWindow["Service"]),
         Layer.succeed(HostProcess.Environment, env),
+        Layer.succeed(DesktopSnapShot.DesktopSnapShot, snapShot.service),
+        Layer.succeed(ElectronPowerMonitor.ElectronPowerMonitor, {
+          isOnBatteryPower: Effect.sync(() => power.onBattery),
+          onSimpleEvent: (eventName: string, listener: () => void) =>
+            Effect.acquireRelease(
+              Effect.sync(() => void powerListeners.set(eventName, listener)),
+              () => Effect.sync(() => void powerListeners.delete(eventName)),
+            ),
+        } as unknown as ElectronPowerMonitor.ElectronPowerMonitor["Service"]),
       ),
     ),
   );
 
-  return { layer, createdWindows, mainRecord, revealMainMock };
+  return {
+    layer,
+    createdWindows,
+    mainRecord,
+    revealMainMock,
+    snapShot: snapShot.fake,
+    emitPowerEvent,
+    power,
+  };
+}
+
+/** The shell and target window the stubbed `WindowsLearnWindowState` reports. */
+const windowState = {
+  notificationState: 5 as number | null,
+  foreground: 1n,
+  foregroundProcessId: 4242,
+  minimized: false,
+  frame: { x: 0, y: 100, width: 800, height: 600 },
+  queries: 0,
+};
+
+/** Resolves with the next state the overlay broadcasts that matches `accept`. */
+function nextBroadcast(
+  record: FakeWindowRecord,
+  accept: (state: DesktopLearnOverlayState) => boolean,
+): Promise<DesktopLearnOverlayState> {
+  return new Promise((resolve) => {
+    record.sendMock.mockImplementation((channel: string, payload: unknown) => {
+      if (
+        channel === LEARN_OVERLAY_STATE_CHANGED_CHANNEL &&
+        accept(payload as DesktopLearnOverlayState)
+      ) {
+        resolve(payload as DesktopLearnOverlayState);
+      }
+    });
+  });
 }
 
 describe("DesktopLearnOverlay", () => {
@@ -277,6 +445,46 @@ describe("DesktopLearnOverlay", () => {
     screenOnMock.mockReset();
     screenRemoveListenerMock.mockReset();
     desktopCapturerGetSourcesMock.mockReset().mockResolvedValue([]);
+    screenToDipRectMock.mockReset().mockImplementation((_window: null, rect: unknown) => rect);
+    getDisplayMatchingMock
+      .mockReset()
+      .mockReturnValue({ id: 7, bounds: { x: 0, y: 0, width: 1920, height: 1080 } });
+    windowState.notificationState = 5;
+    windowState.foreground = 1n;
+    windowState.foregroundProcessId = 4242;
+    windowState.minimized = false;
+    windowState.frame = { x: 0, y: 100, width: 800, height: 600 };
+    windowState.queries = 0;
+    loadLearnWindowStateApiMock.mockReset().mockResolvedValue({
+      queryUserNotificationState: () => {
+        windowState.queries += 1;
+        return windowState.notificationState;
+      },
+      getForegroundWindow: () => windowState.foreground,
+      getWindowThreadAndProcessId: () => ({
+        threadId: 1,
+        processId: windowState.foregroundProcessId,
+      }),
+      getProcessImagePath: () => "C:/Games/game.exe",
+      isWindow: (handle: bigint) => handle === 1n,
+      isWindowMinimized: () => windowState.minimized,
+      getWindowFrameBounds: () => windowState.frame,
+    });
+    accessibilityPool.warm.mockReset();
+    accessibilityPool.cool.mockReset();
+    accessibilityPool.close.mockReset();
+    accessibilityPool.read.mockReset().mockReturnValue({
+      started: Promise.resolve(),
+      result: Promise.resolve({ accessibleText: "Render button" }),
+    });
+    activeWindowMock.mockReset().mockResolvedValue(undefined);
+    loadForegroundApiMock.mockReset().mockResolvedValue({
+      getForegroundWindow: () => 0n,
+      getWindowThreadAndProcessId: () => ({ threadId: 0, processId: 0 }),
+      getWindowRect: () => undefined,
+      getWindowText: () => "",
+      getProcessImagePath: () => "",
+    });
     loadEnumerationApiMock.mockReset().mockResolvedValue({
       getTopWindow: () => 1n,
       getNextWindow: () => 0n,
@@ -301,7 +509,21 @@ describe("DesktopLearnOverlay", () => {
       check: "CommandOrControl+Shift+C",
       hint: "CommandOrControl+Shift+H",
       "toggle-tutor": "CommandOrControl+Shift+T",
+      snap: null,
     });
+    assert.deepEqual(
+      DesktopLearnOverlay.resolveLearnOverlayAccelerators({
+        hint: null,
+        snap: "mod+alt+s",
+      }),
+      {
+        "toggle-hands-on": "CommandOrControl+Shift+L",
+        check: "CommandOrControl+Shift+C",
+        hint: null,
+        "toggle-tutor": "CommandOrControl+Shift+T",
+        snap: "CommandOrControl+Alt+S",
+      },
+    );
   });
 
   it.effect("ends the session from the global Hands-On toggle, like the Stop button", () =>
@@ -309,7 +531,7 @@ describe("DesktopLearnOverlay", () => {
       const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
       yield* overlay.startHandsOn({ workspaceRoot: "D:/workspace" });
       const toggle = registeredCallbacks.get(
-        DesktopLearnOverlay.LEARN_OVERLAY_SHORTCUTS["toggle-hands-on"],
+        DesktopLearnOverlay.LEARN_OVERLAY_SHORTCUTS["toggle-hands-on"]!,
       );
       assert.isDefined(toggle);
       toggle!();
@@ -319,6 +541,253 @@ describe("DesktopLearnOverlay", () => {
       assert.equal(registeredCallbacks.size, 0);
     }).pipe(Effect.provide(makeTestHarness("win32").layer)),
   );
+
+  it.effect("encodes a snap at the battery long edge while on battery power", () => {
+    const harness = makeTestHarness("win32");
+    harness.power.onBattery = true;
+    return Effect.gen(function* () {
+      const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+      const resize = vi.fn((size: Electron.ResizeOptions) => ({
+        getSize: () => ({ width: size.width ?? 0, height: size.height ?? 0 }),
+        toJPEG: () => Buffer.from("jpeg"),
+      }));
+      desktopCapturerGetSourcesMock.mockResolvedValue([
+        {
+          id: "window:1:0",
+          name: "scene.blend - Blender",
+          thumbnail: {
+            isEmpty: () => false,
+            getSize: () => ({ width: 1_600, height: 1_000 }),
+            resize,
+          },
+        },
+      ]);
+
+      const captured = yield* overlay.captureTargetContext;
+      assert.isTrue(captured.captured);
+      assert.deepEqual(resize.mock.calls[0]?.[0], { width: 1_280, height: 800, quality: "best" });
+      assert.deepInclude(accessibilityPool.read.mock.calls.at(-1)?.[0], {
+        imageSize: { width: 1_280, height: 800 },
+      });
+    }).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect("keeps the accessibility reader warm only while Hands-On runs", () =>
+    Effect.gen(function* () {
+      const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+      yield* overlay.startHandsOn({ workspaceRoot: "D:/workspace", targetLock: null });
+      assert.equal(accessibilityPool.warm.mock.calls.length, 1);
+      desktopCapturerGetSourcesMock.mockResolvedValue([
+        {
+          id: "window:1:0",
+          name: "scene.blend - Blender",
+          thumbnail: {
+            isEmpty: () => false,
+            getSize: () => ({ width: 800, height: 600 }),
+            resize: () => {
+              throw new Error("already small enough");
+            },
+            toJPEG: () => Buffer.from("jpeg"),
+          },
+        },
+      ]);
+
+      const captured = yield* overlay.captureTargetContext;
+      assert.isTrue(captured.captured);
+      assert.equal(captured.source?.accessibleText, "Render button");
+      assert.deepInclude(accessibilityPool.read.mock.calls[0]?.[0], {
+        windowLookup: "pid",
+        imageSize: { width: 800, height: 600 },
+      });
+      assert.equal(accessibilityPool.cool.mock.calls.length, 0);
+
+      yield* overlay.endHandsOn;
+      assert.equal(accessibilityPool.cool.mock.calls.length, 1);
+      // A capture outside a session leaves no reader idling behind it.
+      yield* overlay.captureTargetContext;
+      assert.equal(accessibilityPool.cool.mock.calls.length, 2);
+    }).pipe(Effect.provide(makeTestHarness("win32").layer)),
+  );
+
+  it.effect("holds the SnapShot gesture for the whole session, even with SnapShot off", () => {
+    const harness = makeTestHarness("win32");
+    const { snapShot, mainRecord } = harness;
+    return Effect.gen(function* () {
+      const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+      const started = yield* overlay.startHandsOn({
+        workspaceRoot: "D:/workspace",
+        targetLock: null,
+      });
+      // The tutor starts closed, and the gesture already snaps into it.
+      assert.equal(started.tutorMode, "closed");
+      assert.equal(started.snapGesture, "active");
+      assert.isTrue(snapShot.watching);
+
+      const opened = new Promise<DesktopLearnOverlayState>((resolve) => {
+        mainRecord.sendMock.mockImplementation((channel: string, payload: unknown) => {
+          if (
+            channel === LEARN_OVERLAY_STATE_CHANGED_CHANNEL &&
+            (payload as DesktopLearnOverlayState).tutorMode === "popup"
+          ) {
+            resolve(payload as DesktopLearnOverlayState);
+          }
+        });
+      });
+      snapShot.handler!();
+      assert.equal((yield* Effect.promise(() => opened)).tutorMode, "popup");
+      assert.isNotNull(yield* overlay.takeSnap);
+
+      yield* overlay.setTutorMode({ mode: "orb" });
+      assert.equal((yield* overlay.getState).snapGesture, "active");
+      assert.isTrue(snapShot.watching);
+
+      desktopCapturerGetSourcesMock.mockResolvedValue([
+        {
+          id: "window:1:0",
+          name: "scene.blend - Blender",
+          thumbnail: {
+            isEmpty: () => false,
+            getSize: () => ({ width: 800, height: 600 }),
+            resize: () => {
+              throw new Error("already small enough");
+            },
+            toJPEG: () => Buffer.from("jpeg"),
+          },
+        },
+      ]);
+      const tutor = harness.createdWindows.find((record) =>
+        record.loadUrlMock.mock.calls.some(([url]) => String(url).includes("learn-tutor-orb")),
+      )!;
+      tutor.emit("ready-to-show");
+      const delivered = new Promise<unknown>((resolve) => {
+        tutor.sendMock.mockImplementation((channel: string, payload: unknown) => {
+          if (channel === LEARN_OVERLAY_EVENT_CHANNEL) resolve(payload);
+        });
+      });
+      snapShot.handler!();
+      const event = yield* Effect.promise(() => delivered);
+      assert.deepInclude(event, { type: "learn-snap" });
+      assert.equal((yield* overlay.getState).tutorMode, "popup");
+      // The tutor takes the capture once, whether or not it heard the event.
+      const taken = yield* overlay.takeSnap;
+      assert.isTrue(taken?.captured);
+      assert.equal(taken?.source?.kind, "snap-shot");
+      assert.isNull(yield* overlay.takeSnap);
+
+      yield* overlay.setTutorMode({ mode: "closed" });
+      assert.isNotNull(snapShot.handler);
+      assert.isTrue(snapShot.watching);
+      yield* overlay.endHandsOn;
+      assert.isNull(snapShot.handler);
+      assert.isFalse(snapShot.watching);
+      assert.isUndefined((yield* overlay.getState).snapGesture);
+      assert.deepEqual(snapShot.handOffs, ["set", "clear"]);
+    }).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect("reports a gesture it cannot watch so the surfaces show the Snap button", () => {
+    const harness = makeTestHarness("win32", {}, DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS, {
+      canWatch: false,
+    });
+    return Effect.gen(function* () {
+      const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+      yield* overlay.startHandsOn({ workspaceRoot: "D:/workspace", targetLock: null });
+      const state = yield* overlay.setTutorMode({ mode: "popup" });
+      assert.equal(state.snapGesture, "unavailable");
+      // A Snap button still captures and opens the tutor without the gesture.
+      const capture = yield* overlay.snapToTutor();
+      assert.deepEqual(yield* overlay.takeSnap, capture);
+      assert.isUndefined(capture.checkStep);
+      // A Check on a step no command can check marks its snap for the tutor to grade.
+      const checkSnap = yield* overlay.snapToTutor({ checkStep: true });
+      assert.isTrue(checkSnap.checkStep);
+      assert.isTrue((yield* overlay.takeSnap)?.checkStep);
+    }).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect("drops a snap whose capture outlives its session", () =>
+    Effect.gen(function* () {
+      const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+      // Holds the capture at desktopCapturer until the test has ended the session.
+      const slowCapture = () => {
+        let release: (sources: unknown[]) => void = () => {};
+        const reached = new Promise<void>((resolveReached) => {
+          desktopCapturerGetSourcesMock.mockImplementationOnce(() => {
+            resolveReached();
+            return new Promise((resolve) => {
+              release = resolve;
+            });
+          });
+        });
+        return { reached, release: () => release([]) };
+      };
+
+      yield* overlay.startHandsOn({ workspaceRoot: "D:/workspace", targetLock: null });
+      const beforeEnd = slowCapture();
+      const lateSnap = yield* Effect.forkChild(overlay.snapToTutor());
+      yield* Effect.promise(() => beforeEnd.reached);
+      yield* overlay.endHandsOn;
+      beforeEnd.release();
+      yield* Fiber.join(lateSnap);
+      yield* overlay.startHandsOn({ workspaceRoot: "D:/workspace", targetLock: null });
+      assert.isNull(yield* overlay.takeSnap);
+
+      // Even when the next session has already started by the time the capture lands.
+      const acrossSessions = slowCapture();
+      const staleSnap = yield* Effect.forkChild(overlay.snapToTutor());
+      yield* Effect.promise(() => acrossSessions.reached);
+      yield* overlay.endHandsOn;
+      yield* overlay.startHandsOn({ workspaceRoot: "D:/workspace", targetLock: null });
+      acrossSessions.release();
+      yield* Fiber.join(staleSnap);
+      assert.isNull(yield* overlay.takeSnap);
+      assert.equal((yield* overlay.getState).tutorMode, "closed");
+    }).pipe(Effect.provide(makeTestHarness("win32").layer)),
+  );
+
+  it.effect("goes away on lock or sleep, dropping the gesture until the learner returns", () => {
+    const harness = makeTestHarness("win32");
+    const { snapShot, emitPowerEvent, mainRecord } = harness;
+    // The power event forks its update, so the test awaits the state it broadcasts.
+    const emitAndSettle = (
+      eventName: Parameters<typeof emitPowerEvent>[0],
+    ): Effect.Effect<DesktopLearnOverlayState> =>
+      Effect.promise(() => {
+        const broadcast = new Promise<DesktopLearnOverlayState>((resolve) => {
+          mainRecord.sendMock.mockImplementation((channel: string, payload: unknown) => {
+            if (channel === LEARN_OVERLAY_STATE_CHANGED_CHANNEL) {
+              resolve(payload as DesktopLearnOverlayState);
+            }
+          });
+        });
+        emitPowerEvent(eventName);
+        return broadcast;
+      });
+    return Effect.gen(function* () {
+      const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+      assert.isFalse((yield* overlay.getState).away);
+      yield* overlay.startHandsOn({ workspaceRoot: "D:/workspace", targetLock: null });
+      yield* overlay.setTutorMode({ mode: "orb" });
+      assert.isTrue(snapShot.watching);
+
+      for (const [leave, back] of [
+        ["lock-screen", "unlock-screen"],
+        ["suspend", "resume"],
+      ] as const) {
+        const away = yield* emitAndSettle(leave);
+        assert.isTrue(away.away);
+        assert.isUndefined(away.snapGesture);
+        assert.isNull(snapShot.handler);
+        assert.isFalse(snapShot.watching);
+
+        const returned = yield* emitAndSettle(back);
+        assert.isFalse(returned.away);
+        assert.equal(returned.snapGesture, "active");
+        assert.isTrue(snapShot.watching);
+      }
+      assert.deepEqual(snapShot.handOffs, ["set", "clear", "set", "clear", "set"]);
+    }).pipe(Effect.provide(harness.layer));
+  });
 
   it.effect("locks a picked window without rescanning, and verifies a lock by app name", () =>
     Effect.gen(function* () {
@@ -466,23 +935,38 @@ describe("DesktopLearnOverlay", () => {
         assert.equal(createdWindows[1]!.setFocusableMock.mock.calls.at(-1)?.[0], false);
         assert.equal(createdWindows[1]!.setBoundsMock.mock.calls.at(-1)?.[0].width, 64);
 
-        // Trigger global shortcut for Check -> expands notch to "check" tab & broadcasts action
+        // The renderer has shaped the collapsed notch, so expanding must widen that shape.
+        yield* overlay.setNotchShape({ rects: [] });
+        const shapesBeforeCheck = createdWindows[0]!.setShapeMock.mock.calls.length;
+        const focusesBeforeCheck = createdWindows[0]!.focusMock.mock.calls.length;
+
+        // Check only tells the renderer: a snap must find the target app still in front.
         const checkShortcut = registeredCallbacks.get(
-          DesktopLearnOverlay.LEARN_OVERLAY_SHORTCUTS.check,
+          DesktopLearnOverlay.LEARN_OVERLAY_SHORTCUTS.check!,
         );
         assert.isDefined(checkShortcut);
         checkShortcut!();
         // Let the forked shortcut handler complete via a sequenced state read on the same service
         yield* overlay.updateNotch({});
         const afterCheck = yield* overlay.getState;
-        assert.isTrue(afterCheck.notchExpanded);
-        assert.equal(afterCheck.notchTab, "check");
+        assert.isFalse(afterCheck.notchExpanded);
+        assert.equal(afterCheck.notchTab, "step");
+        assert.equal(createdWindows[0]!.setShapeMock.mock.calls.length, shapesBeforeCheck);
+        assert.equal(createdWindows[0]!.focusMock.mock.calls.length, focusesBeforeCheck);
         assert.isTrue(
           mainRecord.sendMock.mock.calls.some(
             ([channel, payload]) =>
               channel === LEARN_OVERLAY_SHORTCUT_ACTION_CHANNEL && payload === "check",
           ),
         );
+
+        // Hint opens its own tab, expanding the notch it has shaped.
+        registeredCallbacks.get(DesktopLearnOverlay.LEARN_OVERLAY_SHORTCUTS.hint!)!();
+        yield* overlay.updateNotch({});
+        const afterHint = yield* overlay.getState;
+        assert.isTrue(afterHint.notchExpanded);
+        assert.equal(afterHint.notchTab, "hints");
+        assert.isAbove(createdWindows[0]!.setShapeMock.mock.calls.length, shapesBeforeCheck);
         assert.isTrue(
           mainRecord.sendMock.mock.calls.some(
             ([channel]) => channel === LEARN_OVERLAY_STATE_CHANGED_CHANNEL,
@@ -662,4 +1146,1105 @@ describe("DesktopLearnOverlay", () => {
       assert.equal(createdWindows.length, 2);
     }).pipe(Effect.provide(layer));
   });
+
+  it.effect("flashes a beacon on the locked window where it is right now", () => {
+    const harness = makeTestHarness("win32");
+    return Effect.gen(function* () {
+      const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+      // The session locks the open Blender window, `hwnd:1`.
+      yield* overlay.startHandsOn({ workspaceRoot: "D:/workspace", targetLock: null });
+      const before = harness.createdWindows.length;
+      const request = { box: [0.5, 0.5, 0.75, 0.75] as const, imageWidth: 1600, imageHeight: 1000 };
+
+      // The window moved since the snap; the ring follows it there.
+      windowState.frame = { x: 400, y: 100, width: 800, height: 500 };
+      assert.deepEqual(yield* overlay.showBeacon(request), { shown: true });
+      const beacon = harness.createdWindows[before]!;
+      assert.deepInclude(beacon.options, {
+        focusable: false,
+        skipTaskbar: true,
+        transparent: true,
+      });
+      assert.deepEqual(beacon.setIgnoreMouseEventsMock.mock.calls, [[true]]);
+      assert.deepEqual(beacon.setContentProtectionMock.mock.calls, [[true]]);
+      assert.deepEqual(beacon.setAlwaysOnTopMock.mock.calls, [[true, "screen-saver"]]);
+      assert.include(
+        decodeURIComponent(String(beacon.loadUrlMock.mock.calls[0]?.[0])),
+        "left:796px;top:346px;width:208px;height:133px",
+      );
+
+      windowState.minimized = true;
+      assert.deepEqual(yield* overlay.showBeacon(request), { shown: false, reason: "minimized" });
+      windowState.minimized = false;
+      windowState.notificationState = 3;
+      assert.deepEqual(yield* overlay.showBeacon(request), { shown: false, reason: "fullscreen" });
+      windowState.notificationState = 5;
+      windowState.frame = { x: 400, y: 100, width: 800, height: 600 };
+      assert.deepEqual(yield* overlay.showBeacon(request), {
+        shown: false,
+        reason: "aspect-mismatch",
+      });
+      yield* overlay.setTargetLock(null);
+      assert.deepEqual(yield* overlay.showBeacon(request), { shown: false, reason: "no-target" });
+      // One beacon window served every ring.
+      assert.equal(harness.createdWindows.length, before + 1);
+    }).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect("says a beacon is unsupported where it cannot measure the window", () =>
+    Effect.gen(function* () {
+      const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+      yield* overlay.setTargetLock({ appName: "Figma", windowId: "cgwin:41" });
+      const result = yield* overlay.showBeacon({
+        box: [0.1, 0.1, 0.2, 0.2],
+        imageWidth: 100,
+        imageHeight: 100,
+      });
+      assert.deepEqual(result, { shown: false, reason: "unsupported" });
+      assert.equal(loadLearnWindowStateApiMock.mock.calls.length, 0);
+    }).pipe(Effect.provide(makeTestHarness("darwin").layer)),
+  );
+
+  it.effect("hides the notch only while another app runs full screen, rechecking on focus", () => {
+    const harness = makeTestHarness("win32");
+    const { mainRecord } = harness;
+    const emitAndSettle = (event: "browser-window-focus" | "browser-window-blur") =>
+      Effect.promise(() => {
+        const broadcast = nextBroadcast(mainRecord, () => true);
+        appListeners.get(event)?.();
+        return broadcast;
+      });
+    return Effect.gen(function* () {
+      const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+      windowState.notificationState = 2;
+      windowState.foreground = 9n;
+      windowState.foregroundProcessId = 777;
+      const started = yield* overlay.startHandsOn({
+        workspaceRoot: "D:/workspace",
+        targetLock: null,
+      });
+      assert.equal(started.notchPresence, "hidden");
+      assert.equal(harness.createdWindows.length, 0);
+
+      // Nothing polls: the shell is asked again only when an event arrives.
+      const queries = windowState.queries;
+      yield* overlay.getState;
+      assert.equal(windowState.queries, queries);
+
+      windowState.notificationState = 5;
+      const back = yield* emitAndSettle("browser-window-focus");
+      assert.isUndefined(back.notchPresence);
+      assert.equal(windowState.queries, queries + 1);
+      const notch = harness.createdWindows.find((record) =>
+        record.loadUrlMock.mock.calls.some(([url]) => String(url).includes("learn-notch")),
+      );
+      assert.isDefined(notch);
+
+      // The target itself going full screen keeps the notch reachable, aside.
+      windowState.notificationState = 2;
+      windowState.foreground = 1n;
+      const targetFullscreen = yield* emitAndSettle("browser-window-blur");
+      assert.equal(targetFullscreen.notchPresence, "aside");
+
+      // A maximized target under the notch also steps it aside.
+      windowState.notificationState = 5;
+      windowState.frame = { x: 0, y: 0, width: 1920, height: 1040 };
+      yield* overlay.endHandsOn;
+      const maximized = yield* overlay.startHandsOn({
+        workspaceRoot: "D:/workspace",
+        targetLock: null,
+      });
+      assert.equal(maximized.notchPresence, "aside");
+
+      yield* overlay.endHandsOn;
+      assert.isUndefined((yield* overlay.getState).notchPresence);
+    }).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect(
+    "steps aside on request and comes back on hover, an urgent notice, or a shortcut",
+    () => {
+      const harness = makeTestHarness("win32");
+      return Effect.gen(function* () {
+        const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+        yield* overlay.startHandsOn({ workspaceRoot: "D:/workspace", targetLock: null });
+
+        const aside = yield* overlay.updateNotch({ aside: true });
+        assert.isTrue(aside.notchAside);
+        assert.equal(aside.notchPresence, "aside");
+
+        yield* overlay.setNotchInteractive({ interactive: true });
+        assert.isUndefined((yield* overlay.getState).notchPresence);
+        yield* overlay.setNotchInteractive({ interactive: false });
+        assert.equal((yield* overlay.getState).notchPresence, "aside");
+
+        const opened = yield* overlay.updateNotch({ expanded: true });
+        assert.isUndefined(opened.notchPresence);
+        assert.isTrue(opened.notchAside);
+        assert.equal((yield* overlay.updateNotch({ expanded: false })).notchPresence, "aside");
+
+        const shortcutState = nextBroadcast(
+          harness.mainRecord,
+          (state) => state.notchAside === false,
+        );
+        registeredCallbacks.get(DesktopLearnOverlay.LEARN_OVERLAY_SHORTCUTS.hint!)!();
+        const afterShortcut = yield* Effect.promise(() => shortcutState);
+        assert.isUndefined(afterShortcut.notchPresence);
+        assert.isTrue(afterShortcut.notchExpanded);
+      }).pipe(Effect.provide(harness.layer));
+    },
+  );
+
+  it.effect(
+    "registers Learn shortcuts only while Hands-On is active and not away, reconciling mid-session rebinds and Wayland snap chords",
+    () => {
+      const harness = makeTestHarness("win32");
+      return Effect.gen(function* () {
+        const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+
+        // Nothing is registered before Hands-On starts, even when custom overrides are configured.
+        assert.equal(registeredCallbacks.size, 0);
+        yield* overlay.configureShortcuts({ hint: null, snap: "mod+alt+s" });
+        assert.equal(registeredCallbacks.size, 0);
+
+        yield* overlay.startHandsOn({ workspaceRoot: "D:/workspace", targetLock: null });
+        assert.deepEqual([...registeredCallbacks.keys()].toSorted(), [
+          "CommandOrControl+Alt+S",
+          "CommandOrControl+Shift+C",
+          "CommandOrControl+Shift+L",
+          "CommandOrControl+Shift+T",
+        ]);
+
+        // Locking the machine immediately unregisters every Learn global accelerator.
+        harness.emitPowerEvent("lock-screen");
+        yield* overlay.updateNotch({});
+        assert.equal(registeredCallbacks.size, 0);
+
+        // Unlocking restores the bound accelerators while Hands-On is still active.
+        harness.emitPowerEvent("unlock-screen");
+        yield* overlay.updateNotch({});
+        assert.isTrue(registeredCallbacks.has("CommandOrControl+Alt+S"));
+        assert.isFalse(registeredCallbacks.has("CommandOrControl+Shift+H"));
+
+        // Mid-session rebind replaces only the changed accelerators cleanly.
+        yield* overlay.configureShortcuts({
+          check: "mod+alt+k",
+          hint: "mod+shift+h",
+          snap: "mod+shift+s",
+        });
+        assert.isFalse(registeredCallbacks.has("CommandOrControl+Alt+S"));
+        assert.isFalse(registeredCallbacks.has("CommandOrControl+Shift+C"));
+        assert.isTrue(registeredCallbacks.has("CommandOrControl+Alt+K"));
+        assert.isTrue(registeredCallbacks.has("CommandOrControl+Shift+H"));
+        assert.isTrue(registeredCallbacks.has("CommandOrControl+Shift+S"));
+
+        // Firing the Wayland snap chord captures the target window and queues the snap for Tutor.
+        desktopCapturerGetSourcesMock.mockResolvedValue([
+          {
+            id: "window:1:0",
+            name: "scene.blend - Blender",
+            thumbnail: {
+              isEmpty: () => false,
+              getSize: () => ({ width: 800, height: 600 }),
+              resize: () => ({
+                getSize: () => ({ width: 800, height: 600 }),
+                toJPEG: () => Buffer.from("jpeg"),
+              }),
+              toJPEG: () => Buffer.from("jpeg"),
+            },
+          },
+        ]);
+        const tutorOpened = nextBroadcast(
+          harness.mainRecord,
+          (state) => state.tutorMode === "popup",
+        );
+        registeredCallbacks.get("CommandOrControl+Shift+S")!();
+        const afterSnap = yield* Effect.promise(() => tutorOpened);
+        assert.equal(afterSnap.tutorMode, "popup");
+        const pendingSnap = yield* overlay.takeSnap;
+        assert.isNotNull(pendingSnap);
+        assert.isTrue(pendingSnap!.captured);
+
+        yield* overlay.endHandsOn;
+        assert.equal(registeredCallbacks.size, 0);
+      }).pipe(Effect.provide(harness.layer));
+    },
+  );
+
+  it.effect(
+    "snapRegion converts DIP rects via dipToScreenRect, shields overlays with DwmFlush before capture, honors AC/battery edge caps, and emits learn-snap",
+    () => {
+      const harness = makeTestHarness("win32");
+      return Effect.gen(function* () {
+        const events: string[] = [];
+        dipToScreenRectMock.mockImplementation((_win, rect: Electron.Rectangle) => ({
+          x: rect.x * 2,
+          y: rect.y * 2,
+          width: rect.width * 2,
+          height: rect.height * 2,
+        }));
+        regionSnapShotPool.flushDwm.mockImplementation(async () => {
+          events.push("flushDwm");
+        });
+        regionSnapShotPool.capture.mockImplementation(async (rect: Electron.Rectangle) => {
+          events.push(`capture:${rect.x},${rect.y},${rect.width}x${rect.height}`);
+          return { width: 2_400, height: 1_200, png: Buffer.from("fake-png") };
+        });
+        nativeImageCreateFromBufferMock.mockImplementation(() => ({
+          isEmpty: () => false,
+          getSize: () => ({ width: 2_400, height: 1_200 }),
+          resize: ({ width, height }: { width: number; height: number }) => ({
+            getSize: () => ({ width, height }),
+            toJPEG: () => Buffer.from("jpeg-bytes"),
+          }),
+          toJPEG: () => Buffer.from("jpeg-bytes"),
+        }));
+
+        const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+        yield* overlay.startHandsOn({
+          workspaceRoot: "D:/workspace",
+          targetLock: { appName: "Blender" },
+        });
+        const notch = harness.createdWindows[0]!;
+        notch.setContentProtectionMock.mockImplementation((enabled: boolean) => {
+          events.push(`notch:cp:${String(enabled)}`);
+        });
+
+        // AC power: 2400x1200 resizes to 1600x800 with honest post-resize imageSize.
+        const result = yield* overlay.snapRegion({
+          region: { x: 100, y: 50, width: 400, height: 200 },
+          checkStep: true,
+        });
+        assert.isTrue(result.captured);
+        assert.equal(result.mimeType, "image/jpeg");
+        assert.deepEqual(result.imageSize, { width: 1_600, height: 800 });
+        assert.equal(result.source?.kind, "snap-shot");
+        assert.equal(result.source?.appName, "Blender");
+        assert.isTrue(result.checkStep);
+        assert.deepEqual(events, [
+          "notch:cp:true",
+          "flushDwm",
+          "capture:200,100,800x400",
+          "notch:cp:false",
+        ]);
+        const pending = yield* overlay.takeSnap;
+        assert.deepEqual(pending?.imageSize, { width: 1_600, height: 800 });
+
+        // Battery power: caps long edge at 1280x640 and emits learn-snap once tutor is ready.
+        const tutor = harness.createdWindows.find((win) =>
+          win.loadUrlMock.mock.calls.some(([url]) => String(url).includes("#/learn-tutor-orb")),
+        )!;
+        tutor.emit("ready-to-show");
+        harness.power.onBattery = true;
+        const batteryResult = yield* overlay.snapRegion({
+          region: { x: 10, y: 20, width: 300, height: 150 },
+        });
+        assert.isTrue(batteryResult.captured);
+        assert.deepEqual(batteryResult.imageSize, { width: 1_280, height: 640 });
+        const snapEvent = tutor.sendMock.mock.calls.find(
+          ([channel]) => channel === LEARN_OVERLAY_EVENT_CHANNEL,
+        );
+        assert.isDefined(snapEvent);
+        assert.equal((snapEvent![1] as { type: string }).type, "learn-snap");
+      }).pipe(Effect.provide(harness.layer));
+    },
+  );
+
+  it.effect(
+    "snapRegion releases the region-capture shield on capture failure and preserves user-hide-from-recordings",
+    () => {
+      const harness = makeTestHarness("win32");
+      return Effect.gen(function* () {
+        dipToScreenRectMock.mockImplementation((_win, rect: Electron.Rectangle) => rect);
+        regionSnapShotPool.flushDwm.mockResolvedValue(undefined);
+        regionSnapShotPool.capture.mockRejectedValue(new Error("worker crashed"));
+
+        const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+        yield* overlay.startHandsOn({ workspaceRoot: "D:/workspace", targetLock: null });
+        const notch = harness.createdWindows[0]!;
+
+        // Failure still releases the shield back to unprotected.
+        const failed = yield* overlay.snapRegion({
+          region: { x: 0, y: 0, width: 100, height: 100 },
+        });
+        assert.isFalse(failed.captured);
+        assert.equal(failed.reason, "capture-failed");
+        assert.deepEqual(notch.setContentProtectionMock.mock.calls, [[true], [false]]);
+
+        // Turning Hide from recordings ON keeps protection active across a failed region snap.
+        notch.setContentProtectionMock.mockClear();
+        yield* overlay.configureHideFromRecordings(true);
+        assert.deepEqual(notch.setContentProtectionMock.mock.calls, [[true]]);
+
+        yield* overlay.snapRegion({ region: { x: 0, y: 0, width: 100, height: 100 } });
+        assert.deepEqual(notch.setContentProtectionMock.mock.calls, [[true]]);
+
+        // Turning Hide from recordings OFF drops ref count to 0 and restores false.
+        yield* overlay.configureHideFromRecordings(false);
+        assert.deepEqual(notch.setContentProtectionMock.mock.calls, [[true], [false]]);
+      }).pipe(Effect.provide(harness.layer));
+    },
+  );
+
+  it.effect(
+    "cancelling the interactive region picker returns cancelled without shielding or opening the tutor",
+    () => {
+      const harness = makeTestHarness("win32");
+      return Effect.gen(function* () {
+        const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+        yield* overlay.startHandsOn({ workspaceRoot: "D:/workspace", targetLock: null });
+        const notch = harness.createdWindows[0]!;
+
+        const snapFiber = yield* Effect.forkChild(overlay.snapRegion());
+        yield* Effect.yieldNow;
+        const picker = harness.createdWindows.find(
+          (win) => win.options.title === "T3 Learn region picker",
+        );
+        assert.isDefined(picker);
+        picker!.emit("closed");
+        const result = yield* Fiber.join(snapFiber);
+        assert.isFalse(result.captured);
+        assert.equal(result.reason, "cancelled");
+        assert.equal(notch.setContentProtectionMock.mock.calls.length, 0);
+        assert.isNull(yield* overlay.takeSnap);
+      }).pipe(Effect.provide(harness.layer));
+    },
+  );
+
+  it.effect("opens one region picker at a time and closes it when Hands-On ends", () => {
+    const harness = makeTestHarness("win32");
+    return Effect.gen(function* () {
+      const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+      yield* overlay.startHandsOn({ workspaceRoot: "D:/workspace", targetLock: null });
+      const pickers = () =>
+        harness.createdWindows.filter((win) => win.options.title === "T3 Learn region picker");
+
+      const first = yield* Effect.forkChild(overlay.snapRegion());
+      yield* Effect.yieldNow;
+      assert.equal(pickers().length, 1);
+
+      const second = yield* overlay.snapRegion();
+      assert.isFalse(second.captured);
+      assert.equal(second.reason, "cancelled");
+      assert.equal(pickers().length, 1);
+
+      yield* overlay.endHandsOn;
+      const result = yield* Fiber.join(first);
+      assert.equal(result.reason, "cancelled");
+      assert.equal(pickers()[0]!.destroyMock.mock.calls.length, 1);
+
+      // The closed picker no longer blocks the next one.
+      const next = yield* Effect.forkChild(overlay.snapRegion());
+      yield* Effect.yieldNow;
+      assert.equal(pickers().length, 2);
+      pickers()[1]!.emit("closed");
+      assert.equal((yield* Fiber.join(next)).reason, "cancelled");
+    }).pipe(Effect.provide(harness.layer));
+  });
+
+  // D1
+  it.effect(
+    "prompts on first observation, binds session grant across AutoSave variants, and re-prompts on document change",
+    () => {
+      const probeState = {
+        liveTarget: {
+          windowId: "hwnd:1",
+          processId: 4242,
+          appName: "Excel",
+          title: "Practice.xlsx - Saved to OneDrive - Excel",
+          hasRealTitle: true,
+        },
+        foregroundWindowId: "hwnd:1" as string | null,
+        minimized: false,
+        foregroundKnown: true,
+      };
+      const harness = makeTestHarness(
+        "win32",
+        {},
+        DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+        {},
+        Option.none(),
+        {
+          probeObservation: () => Effect.sync(() => ({ ...probeState })),
+        },
+      );
+      return Effect.gen(function* () {
+        const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+        desktopCapturerGetSourcesMock.mockResolvedValue([
+          {
+            id: "window:1:0",
+            name: "Practice.xlsx - Saved to OneDrive - Excel",
+            thumbnail: {
+              isEmpty: () => false,
+              getSize: () => ({ width: 800, height: 600 }),
+              resize: () => {
+                throw new Error("no resize needed");
+              },
+              toJPEG: () => Buffer.from("jpeg"),
+            },
+          },
+        ]);
+
+        yield* overlay.startHandsOn({
+          workspaceRoot: "D:/workspace",
+          targetLock: { appName: "Excel", windowId: "hwnd:1", processId: 4242 },
+        });
+        assert.equal(desktopCapturerGetSourcesMock.mock.calls.length, 0);
+
+        const firstFiber = yield* Effect.forkChild(
+          overlay.requestObservationSnapshot({ requestId: "req-1", reason: "Check formula" }),
+        );
+        yield* Effect.yieldNow;
+        const pending1 = (yield* overlay.getState).pendingObservationRequest;
+        assert.isDefined(pending1);
+        assert.equal(pending1?.askReason, "no-grant");
+        assert.equal(pending1?.liveTitle, "Practice.xlsx - Saved to OneDrive - Excel");
+        assert.isTrue(pending1?.canGrantSession);
+        assert.equal(desktopCapturerGetSourcesMock.mock.calls.length, 0);
+
+        yield* overlay.resolveObservationRequest({ requestId: "req-1", decision: "allow-session" });
+        const firstResult = yield* Fiber.join(firstFiber);
+        assert.equal(firstResult.status, "captured");
+        assert.isTrue(firstResult.capture?.captured);
+        assert.equal(desktopCapturerGetSourcesMock.mock.calls.length, 1);
+        assert.deepEqual((yield* overlay.getState).observationGrant, {
+          appName: "Excel",
+          title: "Practice.xlsx - Saved to OneDrive - Excel",
+        });
+
+        // AutoSave title variant captures immediately without prompting.
+        probeState.liveTarget = {
+          ...probeState.liveTarget,
+          title: "Practice.xlsx - Saving... - Excel",
+        };
+        const secondResult = yield* overlay.requestObservationSnapshot({ requestId: "req-2" });
+        assert.equal(secondResult.status, "captured");
+        assert.equal(desktopCapturerGetSourcesMock.mock.calls.length, 2);
+        assert.isUndefined((yield* overlay.getState).pendingObservationRequest);
+
+        // Switching to a different document re-asks with the new liveTitle and does not capture first.
+        probeState.liveTarget = {
+          ...probeState.liveTarget,
+          title: ".env.local - Excel",
+        };
+        const thirdFiber = yield* Effect.forkChild(
+          overlay.requestObservationSnapshot({ requestId: "req-3" }),
+        );
+        yield* Effect.yieldNow;
+        const pending3 = (yield* overlay.getState).pendingObservationRequest;
+        assert.equal(pending3?.askReason, "document-changed");
+        assert.equal(pending3?.liveTitle, ".env.local - Excel");
+        assert.equal(desktopCapturerGetSourcesMock.mock.calls.length, 2);
+
+        yield* overlay.resolveObservationRequest({ requestId: "req-3", decision: "deny" });
+        const thirdResult = yield* Fiber.join(thirdFiber);
+        assert.equal(thirdResult.status, "denied");
+        assert.equal(thirdResult.askReason, "document-changed");
+        assert.equal(desktopCapturerGetSourcesMock.mock.calls.length, 2);
+        // Pause invariant: denied document-change leaves the prior grant intact for when user returns.
+        assert.isDefined((yield* overlay.getState).observationGrant);
+      }).pipe(Effect.provide(harness.layer));
+    },
+  );
+
+  it.effect(
+    "refuses a capture when the target window changes between the consent prompt and the approval",
+    () => {
+      const probeState = {
+        liveTarget: {
+          windowId: "hwnd:1",
+          processId: 4242,
+          appName: "Excel",
+          title: "Practice.xlsx - Excel",
+          hasRealTitle: true,
+        },
+        foregroundWindowId: "hwnd:1" as string | null,
+        minimized: false,
+        foregroundKnown: true,
+      };
+      const probedLocks: DesktopLearnTargetLock[] = [];
+      const harness = makeTestHarness(
+        "win32",
+        {},
+        DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+        {},
+        Option.none(),
+        {
+          probeObservation: (lock) =>
+            Effect.sync(() => {
+              probedLocks.push(lock);
+              return { ...probeState };
+            }),
+        },
+      );
+      return Effect.gen(function* () {
+        const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+        yield* overlay.startHandsOn({
+          workspaceRoot: "D:/workspace",
+          targetLock: { appName: "Excel", windowId: "hwnd:1", processId: 4242 },
+        });
+
+        const fiber = yield* Effect.forkChild(
+          overlay.requestObservationSnapshot({ requestId: "req-toctou" }),
+        );
+        yield* Effect.yieldNow;
+        assert.equal(
+          (yield* overlay.getState).pendingObservationRequest?.liveTitle,
+          "Practice.xlsx - Excel",
+        );
+
+        // The learner switches documents while the prompt still shows the old one, then approves.
+        probeState.liveTarget = { ...probeState.liveTarget, title: ".env.local - Excel" };
+        yield* overlay.resolveObservationRequest({
+          requestId: "req-toctou",
+          decision: "allow-session",
+        });
+        const result = yield* Fiber.join(fiber);
+        assert.deepEqual(result, {
+          status: "denied",
+          askReason: "document-changed",
+          error: "Target window changed before capture was approved.",
+        });
+        assert.equal(desktopCapturerGetSourcesMock.mock.calls.length, 0);
+        const after = yield* overlay.getState;
+        assert.isUndefined(after.observationGrant);
+        assert.isUndefined(after.pendingObservationRequest);
+        // The re-probe asks about the exact window the prompt showed, not a fresh app-name match.
+        assert.deepInclude(probedLocks.at(-1), {
+          appName: "Excel",
+          windowId: "hwnd:1",
+          processId: 4242,
+        });
+      }).pipe(Effect.provide(harness.layer));
+    },
+  );
+
+  it.effect(
+    "revokes an in-memory session grant when a start switches course or the rail docks a new target",
+    () => {
+      const probeState = {
+        liveTarget: {
+          windowId: "hwnd:1",
+          processId: 4242,
+          appName: "Excel",
+          title: "Practice.xlsx - Excel",
+          hasRealTitle: true,
+        },
+        foregroundWindowId: "hwnd:1" as string | null,
+        minimized: false,
+        foregroundKnown: true,
+      };
+      const harness = makeTestHarness(
+        "win32",
+        {},
+        DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+        {},
+        Option.none(),
+        {
+          probeObservation: () => Effect.sync(() => ({ ...probeState })),
+        },
+      );
+      return Effect.gen(function* () {
+        const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+        desktopCapturerGetSourcesMock.mockResolvedValue([
+          {
+            id: "window:1:0",
+            name: "Practice.xlsx - Excel",
+            thumbnail: {
+              isEmpty: () => false,
+              getSize: () => ({ width: 800, height: 600 }),
+              resize: () => {
+                throw new Error("no resize needed");
+              },
+              toJPEG: () => Buffer.from("jpeg"),
+            },
+          },
+        ]);
+        const lock = { appName: "Excel", windowId: "hwnd:1", processId: 4242 };
+        const grantSession = Effect.fnUntraced(function* (requestId: string) {
+          const fiber = yield* Effect.forkChild(overlay.requestObservationSnapshot({ requestId }));
+          yield* Effect.yieldNow;
+          yield* overlay.resolveObservationRequest({ requestId, decision: "allow-session" });
+          assert.equal((yield* Fiber.join(fiber)).status, "captured");
+          assert.isDefined((yield* overlay.getState).observationGrant);
+        });
+        const expectPrompt = Effect.fnUntraced(function* (requestId: string) {
+          const fiber = yield* Effect.forkChild(overlay.requestObservationSnapshot({ requestId }));
+          yield* Effect.yieldNow;
+          assert.equal((yield* overlay.getState).pendingObservationRequest?.requestId, requestId);
+          yield* overlay.resolveObservationRequest({ requestId, decision: "deny" });
+          assert.equal((yield* Fiber.join(fiber)).status, "denied");
+        });
+
+        yield* overlay.startHandsOn({
+          workspaceRoot: "D:/workspace",
+          courseId: "excel-basics",
+          targetLock: lock,
+        });
+        yield* grantSession("req-a");
+        // The grant holds within the same course and window.
+        assert.equal(
+          (yield* overlay.requestObservationSnapshot({ requestId: "req-b" })).status,
+          "captured",
+        );
+
+        yield* overlay.startHandsOn({ workspaceRoot: "D:/workspace", courseId: "excel-charts" });
+        assert.isUndefined((yield* overlay.getState).observationGrant);
+        yield* expectPrompt("req-c");
+
+        yield* grantSession("req-d");
+        yield* overlay.dockHuddleRail(lock);
+        assert.isUndefined((yield* overlay.getState).observationGrant);
+        yield* expectPrompt("req-e");
+      }).pipe(Effect.provide(harness.layer));
+    },
+  );
+
+  it.effect("refuses Snap and leaves the Snap chord unregistered while no window is attached", () =>
+    Effect.gen(function* () {
+      const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+      yield* overlay.configureShortcuts({ snap: "mod+alt+s" });
+      const concept = yield* overlay.startHandsOn({
+        workspaceRoot: "D:/workspace",
+        targetSurface: "concept",
+      });
+      assert.isNull(concept.targetLock);
+      assert.isUndefined(concept.snapGesture);
+      assert.isFalse(registeredCallbacks.has("CommandOrControl+Alt+S"));
+      assert.isTrue(registeredCallbacks.has("CommandOrControl+Shift+L"));
+
+      const refused = yield* overlay.snapToTutor();
+      assert.deepEqual(refused, {
+        captured: false,
+        reason: "no-target",
+        error: "Attach a target window before snapping.",
+      });
+      assert.equal(desktopCapturerGetSourcesMock.mock.calls.length, 0);
+      assert.isNull(yield* overlay.takeSnap);
+
+      // Attaching a window offers the chord; detaching takes it back.
+      yield* overlay.setTargetLock({ appName: "Blender", windowId: "hwnd:1" });
+      assert.isTrue(registeredCallbacks.has("CommandOrControl+Alt+S"));
+      yield* overlay.setTargetLock(null);
+      assert.isFalse(registeredCallbacks.has("CommandOrControl+Alt+S"));
+    }).pipe(Effect.provide(makeTestHarness("win32").layer)),
+  );
+
+  it.effect(
+    "offers a session grant on the desktop shell for code and web-app courses, and finds no target for an unattached concept course",
+    () => {
+      const cases = [
+        {
+          targetSurface: "code" as const,
+          appName: "Code",
+          title: "retry.ts - proj - Visual Studio Code",
+        },
+        {
+          targetSurface: "web-app" as const,
+          appName: "Google Chrome",
+          title: "Onboarding flow – Figma - Google Chrome",
+        },
+      ];
+      const probeState = {
+        liveTarget: {
+          windowId: "hwnd:1",
+          processId: 4242,
+          appName: cases[0]!.appName,
+          title: cases[0]!.title,
+          hasRealTitle: true,
+        },
+        foregroundWindowId: "hwnd:1" as string | null,
+        minimized: false,
+        foregroundKnown: true,
+      };
+      const harness = makeTestHarness(
+        "win32",
+        {},
+        DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+        {},
+        Option.none(),
+        {
+          probeObservation: () => Effect.sync(() => ({ ...probeState })),
+        },
+      );
+      return Effect.gen(function* () {
+        const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+        for (const course of cases) {
+          probeState.liveTarget = {
+            ...probeState.liveTarget,
+            appName: course.appName,
+            title: course.title,
+          };
+          yield* overlay.startHandsOn({
+            workspaceRoot: "D:/workspace",
+            targetSurface: course.targetSurface,
+            targetLock: { appName: course.appName, windowId: "hwnd:1", processId: 4242 },
+          });
+          const fiber = yield* Effect.forkChild(
+            overlay.requestObservationSnapshot({ requestId: `req-${course.targetSurface}` }),
+          );
+          yield* Effect.yieldNow;
+          const pending = (yield* overlay.getState).pendingObservationRequest;
+          assert.equal(pending?.askReason, "no-grant", course.targetSurface);
+          assert.isTrue(pending?.canGrantSession, course.targetSurface);
+          yield* overlay.resolveObservationRequest({
+            requestId: `req-${course.targetSurface}`,
+            decision: "deny",
+          });
+          assert.equal((yield* Fiber.join(fiber)).status, "denied");
+          yield* overlay.endHandsOn;
+        }
+
+        const concept = yield* overlay.startHandsOn({
+          workspaceRoot: "D:/workspace",
+          targetSurface: "concept",
+        });
+        assert.isNull(concept.targetLock);
+        const conceptResult = yield* overlay.requestObservationSnapshot({
+          requestId: "req-concept",
+        });
+        assert.equal(conceptResult.status, "no-target");
+        assert.isUndefined((yield* overlay.getState).pendingObservationRequest);
+      }).pipe(Effect.provide(harness.layer));
+    },
+  );
+
+  it.effect(
+    "grows the resting notch's click-through shape for a consent prompt and shrinks it after",
+    () => {
+      const probeState = {
+        liveTarget: {
+          windowId: "hwnd:1",
+          processId: 4242,
+          appName: "Blender",
+          title: "scene.blend - Blender",
+          hasRealTitle: true,
+        },
+        foregroundWindowId: "hwnd:1" as string | null,
+        minimized: false,
+        foregroundKnown: true,
+      };
+      const harness = makeTestHarness(
+        "win32",
+        {},
+        DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+        {},
+        Option.none(),
+        {
+          probeObservation: () => Effect.sync(() => ({ ...probeState })),
+        },
+      );
+      return Effect.gen(function* () {
+        const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+        yield* overlay.startHandsOn({
+          workspaceRoot: "D:/workspace",
+          targetLock: { appName: "Blender", windowId: "hwnd:1", processId: 4242 },
+        });
+        const notch = harness.createdWindows[0]!;
+        // The renderer shapes the resting pill first.
+        yield* overlay.setNotchShape({ rects: [] });
+        const lastShapeHeight = () => {
+          const rects = notch.setShapeMock.mock.calls.at(-1)?.[0] as
+            | ReadonlyArray<{ readonly height: number }>
+            | undefined;
+          return rects?.[0]?.height;
+        };
+        assert.equal(lastShapeHeight(), 38 + 24);
+
+        const fiber = yield* Effect.forkChild(
+          overlay.requestObservationSnapshot({ requestId: "shape-1" }),
+        );
+        yield* Effect.yieldNow;
+        assert.isDefined((yield* overlay.getState).pendingObservationRequest);
+        assert.equal(lastShapeHeight(), 156 + 24);
+
+        yield* overlay.resolveObservationRequest({ requestId: "shape-1", decision: "deny" });
+        assert.equal((yield* Fiber.join(fiber)).status, "denied");
+        assert.equal(lastShapeHeight(), 38 + 24);
+      }).pipe(Effect.provide(harness.layer));
+    },
+  );
+
+  // D2
+  it.effect(
+    "revokes observation grants and settles pending prompts on lock-screen, endHandsOn, re-lock, detach, and explicit revoke; pauses when main T3 window is foreground",
+    () => {
+      const probeState = {
+        liveTarget: {
+          windowId: "hwnd:1",
+          processId: 4242,
+          appName: "Blender",
+          title: "scene.blend - Blender",
+          hasRealTitle: true,
+        },
+        foregroundWindowId: "hwnd:1" as string | null,
+        minimized: false,
+        foregroundKnown: true,
+      };
+      const harness = makeTestHarness(
+        "win32",
+        {},
+        DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+        {},
+        Option.none(),
+        {
+          probeObservation: () => Effect.sync(() => ({ ...probeState })),
+        },
+      );
+      const grantSession = (
+        overlay: DesktopLearnOverlay.DesktopLearnOverlay["Service"],
+        requestId: string,
+      ) =>
+        Effect.gen(function* () {
+          const fiber = yield* Effect.forkChild(overlay.requestObservationSnapshot({ requestId }));
+          yield* Effect.yieldNow;
+          yield* overlay.resolveObservationRequest({ requestId, decision: "allow-session" });
+          const res = yield* Fiber.join(fiber);
+          assert.equal(res.status, "captured");
+          assert.isDefined((yield* overlay.getState).observationGrant);
+        });
+
+      return Effect.gen(function* () {
+        const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+        desktopCapturerGetSourcesMock.mockResolvedValue([
+          {
+            id: "window:1:0",
+            name: "scene.blend - Blender",
+            thumbnail: {
+              isEmpty: () => false,
+              getSize: () => ({ width: 800, height: 600 }),
+              resize: () => {
+                throw new Error("no resize needed");
+              },
+              toJPEG: () => Buffer.from("jpeg"),
+            },
+          },
+        ]);
+
+        yield* overlay.startHandsOn({
+          workspaceRoot: "D:/workspace",
+          targetLock: { appName: "Blender", windowId: "hwnd:1", processId: 4242 },
+        });
+        yield* grantSession(overlay, "grant-1");
+
+        // Main T3 window in foreground causes not-foreground ask without deleting the grant.
+        const mainHandleId = DesktopLearnOverlay.nativeLearnOverlayWindowId(
+          harness.mainRecord.window,
+          "win32",
+        );
+        assert.isNotNull(mainHandleId);
+        probeState.foregroundWindowId = mainHandleId;
+        const mainFgFiber = yield* Effect.forkChild(
+          overlay.requestObservationSnapshot({ requestId: "fg-main" }),
+        );
+        yield* Effect.yieldNow;
+        assert.equal(
+          (yield* overlay.getState).pendingObservationRequest?.askReason,
+          "not-foreground",
+        );
+        assert.isDefined((yield* overlay.getState).observationGrant);
+        yield* overlay.resolveObservationRequest({ requestId: "fg-main", decision: "deny" });
+        assert.equal((yield* Fiber.join(mainFgFiber)).status, "denied");
+        assert.isDefined((yield* overlay.getState).observationGrant);
+
+        // Restore target foreground, verify revokeObservationGrant clears grant + settles pending.
+        probeState.foregroundWindowId = mainHandleId;
+        const pendingRevoke = yield* Effect.forkChild(
+          overlay.requestObservationSnapshot({ requestId: "pending-revoke" }),
+        );
+        yield* Effect.yieldNow;
+        const afterRevoke = yield* overlay.revokeObservationGrant;
+        assert.isUndefined(afterRevoke.observationGrant);
+        assert.isUndefined(afterRevoke.pendingObservationRequest);
+        assert.equal((yield* Fiber.join(pendingRevoke)).status, "unavailable");
+
+        // Re-grant then lock-screen clears grant + settles pending.
+        probeState.foregroundWindowId = "hwnd:1";
+        yield* grantSession(overlay, "grant-2");
+        probeState.foregroundWindowId = mainHandleId;
+        const pendingAway = yield* Effect.forkChild(
+          overlay.requestObservationSnapshot({ requestId: "pending-away" }),
+        );
+        yield* Effect.yieldNow;
+        const awayDone = nextBroadcast(harness.mainRecord, (state) => state.away === true);
+        harness.emitPowerEvent("lock-screen");
+        const awayState = yield* Effect.promise(() => awayDone);
+        assert.isUndefined(awayState.observationGrant);
+        assert.isUndefined(awayState.pendingObservationRequest);
+        assert.equal((yield* Fiber.join(pendingAway)).status, "unavailable");
+
+        const backDone = nextBroadcast(harness.mainRecord, (state) => state.away === false);
+        harness.emitPowerEvent("unlock-screen");
+        yield* Effect.promise(() => backDone);
+
+        // Re-grant then Detach (setTargetLock(null)) revokes.
+        probeState.foregroundWindowId = "hwnd:1";
+        yield* grantSession(overlay, "grant-3");
+        const detached = yield* overlay.setTargetLock(null);
+        assert.isUndefined(detached.observationGrant);
+        assert.equal(
+          (yield* overlay.requestObservationSnapshot({ requestId: "no-target" })).status,
+          "no-target",
+        );
+
+        // Re-lock -> grant -> re-lock to another window revokes.
+        yield* overlay.setTargetLock({ appName: "Blender", windowId: "hwnd:1", processId: 4242 });
+        yield* grantSession(overlay, "grant-4");
+        const relocked = yield* overlay.setTargetLock({
+          appName: "Blender",
+          windowId: "hwnd:2",
+          processId: 4242,
+        });
+        assert.isUndefined(relocked.observationGrant);
+
+        // Re-lock -> grant -> endHandsOn settles pending and revokes.
+        yield* overlay.setTargetLock({ appName: "Blender", windowId: "hwnd:1", processId: 4242 });
+        yield* grantSession(overlay, "grant-5");
+        probeState.foregroundWindowId = mainHandleId;
+        const pendingEnd = yield* Effect.forkChild(
+          overlay.requestObservationSnapshot({ requestId: "pending-end" }),
+        );
+        yield* Effect.yieldNow;
+        const ended = yield* overlay.endHandsOn;
+        assert.isUndefined(ended.observationGrant);
+        assert.isUndefined(ended.pendingObservationRequest);
+        assert.equal((yield* Fiber.join(pendingEnd)).status, "unavailable");
+      }).pipe(Effect.provide(harness.layer));
+    },
+  );
+
+  // D5
+  it.effect(
+    "makes zero desktopCapturer calls and runs zero idle timers at rest during Hands-On with an active grant",
+    () => {
+      const probeState = {
+        liveTarget: {
+          windowId: "hwnd:1",
+          processId: 4242,
+          appName: "Blender",
+          title: "scene.blend - Blender",
+          hasRealTitle: true,
+        },
+        foregroundWindowId: "hwnd:1",
+        minimized: false,
+        foregroundKnown: true,
+      };
+      const harness = makeTestHarness(
+        "win32",
+        {},
+        DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+        {},
+        Option.none(),
+        {
+          probeObservation: () => Effect.sync(() => ({ ...probeState })),
+        },
+      );
+      return Effect.gen(function* () {
+        const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+        desktopCapturerGetSourcesMock.mockResolvedValue([
+          {
+            id: "window:1:0",
+            name: "scene.blend - Blender",
+            thumbnail: {
+              isEmpty: () => false,
+              getSize: () => ({ width: 800, height: 600 }),
+              resize: () => {
+                throw new Error("no resize needed");
+              },
+              toJPEG: () => Buffer.from("jpeg"),
+            },
+          },
+        ]);
+
+        yield* overlay.startHandsOn({
+          workspaceRoot: "D:/workspace",
+          targetLock: { appName: "Blender", windowId: "hwnd:1", processId: 4242 },
+        });
+        assert.equal(desktopCapturerGetSourcesMock.mock.calls.length, 0);
+
+        const reqFiber = yield* Effect.forkChild(
+          overlay.requestObservationSnapshot({ requestId: "d5-grant" }),
+        );
+        yield* Effect.yieldNow;
+        yield* overlay.resolveObservationRequest({
+          requestId: "d5-grant",
+          decision: "allow-session",
+        });
+        assert.equal((yield* Fiber.join(reqFiber)).status, "captured");
+        assert.equal(desktopCapturerGetSourcesMock.mock.calls.length, 1);
+
+        // Advance TestClock by 5 minutes at rest: zero background captures or timers fire.
+        yield* TestClock.adjust("5 minutes");
+        assert.equal(desktopCapturerGetSourcesMock.mock.calls.length, 1);
+      }).pipe(Effect.provide(harness.layer));
+    },
+  );
+
+  it.effect(
+    "refuses late observation commit and capture when the session ends during the post-approval reprobe",
+    () => {
+      const probeResult = {
+        liveTarget: {
+          windowId: "hwnd:1",
+          processId: 4242,
+          appName: "Blender",
+          title: "scene.blend - Blender",
+          hasRealTitle: true,
+        },
+        foregroundWindowId: "hwnd:1",
+        minimized: false,
+        foregroundKnown: true,
+      };
+      let probeCalls = 0;
+      const reprobeStarted = Deferred.makeUnsafe<void>();
+      const releaseReprobe = Deferred.makeUnsafe<void>();
+      const harness = makeTestHarness(
+        "win32",
+        {},
+        DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+        {},
+        Option.none(),
+        {
+          probeObservation: () =>
+            Effect.gen(function* () {
+              probeCalls += 1;
+              if (probeCalls === 2) {
+                yield* Deferred.succeed(reprobeStarted, undefined);
+                yield* Deferred.await(releaseReprobe);
+              }
+              return probeResult;
+            }),
+        },
+      );
+      return Effect.gen(function* () {
+        const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+        yield* overlay.startHandsOn({
+          workspaceRoot: "D:/workspace",
+          targetLock: { appName: "Blender", windowId: "hwnd:1", processId: 4242 },
+        });
+
+        const fiber = yield* Effect.forkChild(
+          overlay.requestObservationSnapshot({ requestId: "req-reprobe-race" }),
+        );
+        yield* Effect.yieldNow;
+        assert.equal(
+          (yield* overlay.getState).pendingObservationRequest?.requestId,
+          "req-reprobe-race",
+        );
+
+        yield* overlay.resolveObservationRequest({
+          requestId: "req-reprobe-race",
+          decision: "allow-session",
+        });
+        yield* Deferred.await(reprobeStarted);
+        yield* overlay.endHandsOn;
+        yield* Deferred.succeed(releaseReprobe, undefined);
+
+        const result = yield* Fiber.join(fiber);
+        assert.deepEqual(result, { status: "unavailable", askReason: "no-grant" });
+        assert.equal(desktopCapturerGetSourcesMock.mock.calls.length, 0);
+        assert.isUndefined((yield* overlay.getState).observationGrant);
+      }).pipe(Effect.provide(harness.layer));
+    },
+  );
 });

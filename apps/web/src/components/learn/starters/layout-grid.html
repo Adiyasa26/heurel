@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      .goal {
+        color: var(--muted-foreground);
+        font-size: 12px;
+        margin: 0 0 6px;
+      }
+      h1 {
+        font-size: 15px;
+        margin: 0 0 4px;
+      }
+      p {
+        margin: 0 0 10px;
+      }
+      label {
+        display: block;
+        font-family: var(--font-mono);
+        font-size: 13px;
+        margin-bottom: 4px;
+      }
+      input {
+        font: inherit;
+        font-family: var(--font-mono);
+        width: 100%;
+        box-sizing: border-box;
+        border: 1px solid var(--border);
+        border-radius: calc(var(--radius) - 2px);
+        background: var(--background);
+        color: var(--foreground);
+        padding: 4px 6px;
+      }
+      #grid {
+        display: grid;
+        gap: 8px;
+        margin-top: 10px;
+        padding: 8px;
+        border: 1px dashed var(--border);
+        border-radius: var(--radius);
+      }
+      .card {
+        background: var(--chart-1);
+        color: var(--background);
+        border-radius: calc(var(--radius) - 2px);
+        padding: 10px;
+        text-align: center;
+        font-weight: 600;
+        min-width: 0;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        margin-top: 10px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      button {
+        font: inherit;
+        border: 1px solid var(--border);
+        border-radius: calc(var(--radius) - 2px);
+        background: var(--secondary);
+        color: var(--secondary-foreground);
+        padding: 4px 10px;
+        cursor: pointer;
+      }
+      button.primary {
+        background: var(--primary);
+        color: var(--primary-foreground);
+        border-color: transparent;
+      }
+      #feedback {
+        min-height: 1.5em;
+        margin-top: 8px;
+      }
+      .ok {
+        color: var(--success);
+      }
+      .bad {
+        color: var(--destructive);
+      }
+      #hint {
+        color: var(--muted-foreground);
+      }
+    </style>
+  </head>
+  <body>
+    <p class="goal" id="goal" hidden></p>
+    <h1>Layout grid: three equal columns</h1>
+    <p>
+      Six product cards should sit <b>three per row, all the same width</b>. Set the grid's columns.
+    </p>
+    <label for="columns">grid-template-columns:</label>
+    <input id="columns" value="1fr" autocomplete="off" spellcheck="false" />
+    <div id="grid" aria-label="Preview">
+      <div class="card">1</div>
+      <div class="card">2</div>
+      <div class="card">3</div>
+      <div class="card">4</div>
+      <div class="card">5</div>
+      <div class="card">6</div>
+    </div>
+    <div class="row">
+      <button class="primary" id="check" type="button">Check</button>
+      <button id="hintButton" type="button">Hint</button>
+      <span id="hint" hidden
+        ><code>fr</code> is one share of the free space. Three equal shares:
+        <code>1fr 1fr 1fr</code>, or <code>repeat(3, 1fr)</code>.</span
+      >
+    </div>
+    <div id="feedback" role="status"></div>
+    <script>
+      (function () {
+        var input = document.getElementById("columns");
+        var grid = document.getElementById("grid");
+        var feedback = document.getElementById("feedback");
+        var attempts = 0;
+        var hinted = false;
+
+        function apply() {
+          var value = input.value.trim();
+          grid.style.gridTemplateColumns = CSS.supports("grid-template-columns", value)
+            ? value
+            : "";
+        }
+        function columnWidths() {
+          return getComputedStyle(grid)
+            .gridTemplateColumns.split(" ")
+            .filter(Boolean)
+            .map(parseFloat);
+        }
+        function report(passed, summary) {
+          parent.postMessage(
+            {
+              type: "t3-learn:result",
+              passed: passed,
+              summary: summary,
+              criteria: [
+                { label: "Solved it", passed: passed },
+                { label: "First try", passed: passed && attempts === 1 },
+                { label: "No hint needed", passed: passed && !hinted },
+              ],
+            },
+            "*",
+          );
+        }
+
+        input.addEventListener("input", apply);
+        apply();
+        document.getElementById("hintButton").addEventListener("click", function () {
+          hinted = true;
+          document.getElementById("hint").hidden = false;
+        });
+        document.getElementById("check").addEventListener("click", function () {
+          attempts++;
+          apply();
+          if (!CSS.supports("grid-template-columns", input.value.trim())) {
+            feedback.className = "bad";
+            feedback.textContent =
+              "The browser cannot read that value. Try sizes such as 1fr or 120px.";
+            return;
+          }
+          var widths = columnWidths();
+          var equal = widths.every(function (width) {
+            return Math.abs(width - widths[0]) < 1;
+          });
+          if (widths.length === 3 && equal) {
+            feedback.className = "ok";
+            feedback.textContent = "Three equal columns. The cards wrap into two rows of three.";
+            report(true, 'Built three equal grid columns with "' + input.value.trim() + '".');
+            return;
+          }
+          feedback.className = "bad";
+          feedback.textContent =
+            widths.length !== 3
+              ? "That makes " +
+                widths.length +
+                " column" +
+                (widths.length === 1 ? "" : "s") +
+                ". You need 3."
+              : "Three columns, but not the same width. Give each the same share.";
+          report(
+            false,
+            '"' + input.value.trim() + '" made ' + widths.length + " columns, not 3 equal ones.",
+          );
+        });
+        window.addEventListener("message", function (event) {
+          var data = event.data;
+          if (event.source !== parent || !data || data.type !== "t3-learn:seed" || !data.seed)
+            return;
+          if (typeof data.seed.goal === "string" && data.seed.goal.trim()) {
+            var goal = document.getElementById("goal");
+            goal.textContent = data.seed.goal;
+            goal.hidden = false;
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>

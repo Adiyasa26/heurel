@@ -8,12 +8,18 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "../../index.css";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import type { LearnTreeViewState } from "../../learnStudioStore";
+import { desktopLearnOverlay } from "../../lib/desktopLearnOverlay";
 import { createLearnHostBridge, type LearnHostBridgeWindow } from "../../lib/learnHostBridge";
 import type { LearnPermissions, LearnRpcClient } from "../../rpc/learn";
 import type { FileSaveTarget } from "../files/fileSaveSessions";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
+import {
+  clearLearnQuickHelp,
+  readLocalLearnQuickHelp,
+  setLearnQuickHelp,
+} from "./learnQuickHelpStore";
 
 const flushFileSaveSession = vi.hoisted(() =>
   vi.fn<(target: FileSaveTarget) => Promise<boolean>>(async () => true),
@@ -54,6 +60,23 @@ const tutor = vi.hoisted(() => ({
   >(async () => true),
   startNewTutorThread: vi.fn(async (): Promise<ThreadId | null> => null),
   selectTutorThread: vi.fn(),
+  startTutorThreadIn: vi.fn(
+    async (
+      _target: { readonly projectId: ProjectId; readonly workspaceRoot: string },
+      _request: { readonly prompt: string; readonly titleSeed: string },
+    ): Promise<ThreadId | null> => null,
+  ),
+}));
+const courseFolder = vi.hoisted(() => ({
+  open: vi.fn(
+    async (
+      _environmentId: EnvironmentId,
+      _name: string,
+    ): Promise<{ readonly projectId: ProjectId; readonly workspaceRoot: string } | null> => null,
+  ),
+}));
+vi.mock(import("./useLearnCourseFolder"), () => ({
+  useLearnCourseFolder: () => courseFolder.open,
 }));
 vi.mock(import("./useLearnTutor"), () => ({
   useLearnTutor: (input) => ({
@@ -66,8 +89,12 @@ vi.mock(import("./useLearnTutor"), () => ({
     isLiveThread: () => true,
     selectTutorThread: tutor.selectTutorThread,
     startNewTutorThread: tutor.startNewTutorThread,
+    startFreshTutorThread: async () => null,
     sendToTutor: tutor.sendToTutor,
+    canStartTutorElsewhere: input.environmentId !== null,
+    startTutorThreadIn: tutor.startTutorThreadIn,
   }),
+  useLearnTutorRotationReason: () => null,
 }));
 vi.mock(import("./LearnTutorPane"), () => ({
   LearnTutorPane: (props) => (
@@ -103,7 +130,9 @@ const FULL_PERMISSIONS: LearnPermissions = {
   canProposePatch: true,
   canResolvePatch: true,
   canRequestHint: true,
+  canStartTwinRep: true,
   canRunCheck: true,
+  canVerifyObservation: true,
   canInitStarterCourse: true,
 };
 
@@ -330,6 +359,21 @@ function createFakeClient(initial: {
       nodes.set(slug, updated);
       return { ok: true as const, data: updated };
     }),
+    verifyObservation: vi.fn(async () => ({
+      ok: true as const,
+      data: { verdict: "inconclusive" as const },
+    })),
+    startTwinRep: vi.fn(async ({ nodeSlug }) => {
+      const doc = nodes.get(nodeSlug)!;
+      const updated: LearnNodeDocument = {
+        ...doc,
+        ...(doc.twinRep === undefined
+          ? {}
+          : { twinRep: { ...doc.twinRep, startedAt: "2026-11-28T00:10:00.000Z" } }),
+      };
+      nodes.set(nodeSlug, updated);
+      return { ok: true as const, data: updated };
+    }),
     initStarterCourse: vi.fn(async () => {
       currentTree = makeTree();
       nodes.set("type-narrowing", makeNarrowingNode());
@@ -511,6 +555,52 @@ describe("LearnPaneView", () => {
     await expect
       .element(screen.getByText("FAIL narrowing.test.ts: expected never check"))
       .toBeVisible();
+    // Rep 1 has not passed yet, so there is nothing to start.
+    expect(screen.getByRole("button", { name: "Start Twin Rep" }).query()).toBeNull();
+  });
+
+  it("offers Start Twin Rep only after Rep 1 passes, then shows Rep 2 in progress", async () => {
+    const twinRep = {
+      id: "twin-1",
+      nodeSlug: "type-narrowing",
+      conceptTag: "discriminant-check",
+      prompt: "Redo narrowing on a new Result union without hints.",
+      status: "pending" as const,
+      createdAt: "2026-11-28T00:00:00.000Z",
+      assistedPassAt: "2026-11-28T00:05:00.000Z",
+    };
+    const client = createFakeClient({
+      tree: makeTree(),
+      nodes: {
+        "type-narrowing": {
+          ...makeNarrowingNode(),
+          status: "assisted",
+          hintLevel: 3,
+          twinRep,
+        },
+        exhaustiveness: makeExhaustivenessNode(),
+      },
+    });
+    await using screen = await render(
+      <SharedTooltipProvider>
+        <LearnPaneView
+          workspaceRoot="/workspace/ts-starter"
+          client={client}
+          permissions={FULL_PERMISSIONS}
+        />
+      </SharedTooltipProvider>,
+    );
+
+    const start = screen.getByRole("button", { name: "Start Twin Rep" });
+    await expect.element(start).toBeEnabled();
+    await userEvent.click(start);
+    expect(client.startTwinRep).toHaveBeenCalledWith(
+      expect.objectContaining({ courseId: "ts-starter", nodeSlug: "type-narrowing" }),
+    );
+    await expect
+      .element(screen.getByText("Twin Rep in progress · solve from memory, then Check"))
+      .toBeVisible();
+    expect(screen.getByRole("button", { name: "Start Twin Rep" }).query()).toBeNull();
   });
 
   it("auto-runs check on host:fileSaved when bridged and respects narrow permissions", async () => {
@@ -589,7 +679,9 @@ describe("LearnPaneView", () => {
             canProposePatch: false,
             canResolvePatch: false,
             canRequestHint: false,
+            canStartTwinRep: false,
             canRunCheck: false,
+            canVerifyObservation: false,
             canInitStarterCourse: false,
           }}
         />
@@ -598,6 +690,74 @@ describe("LearnPaneView", () => {
     await expect.element(screen.getByRole("button", { name: "Run Check" })).toBeDisabled();
     await expect.element(screen.getByRole("button", { name: /Hint \(/ })).toBeDisabled();
   });
+  it("keeps Check off for a tutor-graded step without a tutor, and stays quiet when a save lands on one", async () => {
+    const listeners = new Set<(event: MessageEvent<unknown>) => void>();
+    const parentWindow = { postMessage: vi.fn() };
+    const fakeWin: LearnHostBridgeWindow = {
+      parent: parentWindow,
+      addEventListener: (_t, fn) => listeners.add(fn),
+      removeEventListener: (_t, fn) => listeners.delete(fn),
+    };
+    const bridge = createLearnHostBridge({
+      targetWindow: fakeWin,
+      referrer: "vscode-webview://panel-1/",
+    });
+    const post = (data: unknown) => {
+      for (const fn of listeners) {
+        fn({
+          origin: "vscode-webview://panel-1",
+          source: parentWindow,
+          data,
+        } as unknown as MessageEvent<unknown>);
+      }
+    };
+    post({
+      type: "host:hello",
+      protocolVersion: 1,
+      hostKind: "vscode",
+      workspaceRoot: "/workspace/ts-starter",
+    });
+    const client = createFakeClient({
+      tree: makeTree(),
+      nodes: {
+        "type-narrowing": makeNarrowingNode({ checkSpec: undefined, verifierKind: "visual-uia" }),
+      },
+    });
+    const observationMessage =
+      "Node type-narrowing is checked by observation, not a command: snap the target window.";
+    vi.mocked(client.runCheck).mockResolvedValue({
+      ok: false,
+      code: "invalid_request",
+      message: observationMessage,
+    });
+    const view = (
+      <SharedTooltipProvider>
+        <LearnPaneView
+          workspaceRoot="/workspace/ts-starter"
+          client={client}
+          permissions={FULL_PERMISSIONS}
+          hostBridge={bridge}
+          hostBridgeState={bridge.getState()}
+        />
+      </SharedTooltipProvider>
+    );
+    await using screen = await render(view);
+    using _dispose = { [Symbol.dispose]: () => bridge.dispose() };
+
+    await expect
+      .element(screen.getByText("TypeScript narrows via control flow analysis."))
+      .toBeVisible();
+    // Only a tutor can grade this step, and none is hosted here.
+    await expect.element(screen.getByRole("button", { name: "Run Check" })).toBeDisabled();
+
+    post({ type: "host:fileSaved", filePath: "exercises/type-narrowing.ts" });
+    await vi.waitFor(() => expect(client.runCheck).toHaveBeenCalledOnce());
+    await vi.mocked(client.runCheck).mock.results[0]!.value;
+    await screen.rerender(view);
+    expect(screen.getByText(observationMessage).elements()).toHaveLength(0);
+    expect(client.runCheck).toHaveBeenCalledOnce();
+  });
+
   it("ignores zoom keys typed into an editor inside an open shadow root", async () => {
     const client = createFakeClient({
       tree: makeTree(),
@@ -885,6 +1045,46 @@ describe("LearnPaneView AI tutor", () => {
     await expect.element(ask).not.toBeInTheDocument();
   });
 
+  it("renders interactive HTML in the material and keeps the selection popover off it", async () => {
+    await using _viewport = await useViewport(1280, 800);
+    resetTutor();
+    const material = [
+      "# Type Narrowing",
+      "",
+      "TypeScript narrows via control flow analysis.",
+      "",
+      '```html-interactive title="Narrowing playground"',
+      "<label>Value <input type='range'></label>",
+      "```",
+      "",
+    ].join("\n");
+    const node = makeNarrowingNode({
+      zoomContent: { ...makeNarrowingNode().zoomContent, material },
+    });
+    await using screen = await render(
+      tutorView(createFakeClient({ tree: makeTree(), nodes: { "type-narrowing": node } })),
+    );
+
+    const title = screen.getByText("Narrowing playground");
+    await expect.element(title).toBeVisible();
+    expect(
+      document.querySelector("[data-learn-interactive-html] iframe")?.getAttribute("sandbox"),
+    ).toBe("allow-scripts allow-forms");
+    const range = document.createRange();
+    range.selectNodeContents(document.querySelector("[data-learn-interactive-html]")!);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+    expect(window.getSelection()?.isCollapsed).toBe(false);
+    expect(
+      page.getByRole("button", { name: "Ask the tutor about the selected text" }).elements(),
+    ).toHaveLength(0);
+
+    await userEvent.tripleClick(screen.getByText("TypeScript narrows via control flow analysis."));
+    await expect
+      .element(page.getByRole("button", { name: "Ask the tutor about the selected text" }))
+      .toBeVisible();
+  });
+
   it("sends a failed check to the tutor from the challenge bar", async () => {
     await using _viewport = await useViewport(1280, 800);
     resetTutor();
@@ -914,7 +1114,11 @@ describe("LearnPaneView AI tutor", () => {
     await userEvent.click(screen.getByRole("button", { name: "Generate Course" }));
     const dialog = page.getByRole("dialog");
     await expect.element(dialog).toBeVisible();
-    await userEvent.click(dialog.getByRole("button", { name: "TypeScript from JavaScript" }));
+    await userEvent.click(dialog.getByRole("button", { name: "I know what I want" }));
+    await userEvent.fill(
+      dialog.getByLabelText("What do you want to learn?"),
+      "TypeScript from JavaScript",
+    );
     await userEvent.click(dialog.getByRole("button", { name: "Generate Course" }));
 
     await vi.waitFor(() => expect(tutor.sendToTutor).toHaveBeenCalledOnce());
@@ -926,6 +1130,49 @@ describe("LearnPaneView AI tutor", () => {
     await expect.element(dialog).not.toBeInTheDocument();
     // The docked tutor offers the dialog again while the workspace has no course.
     await expect.element(screen.getByRole("button", { name: "Generate a course" })).toBeVisible();
+  });
+
+  it("writes a course generated beside an open one into a new folder, never over it", async () => {
+    await using _viewport = await useViewport(1280, 800);
+    resetTutor();
+    tutor.startTutorThreadIn.mockReset();
+    courseFolder.open.mockReset();
+    const folderProject = ProjectId.make("course-project");
+    courseFolder.open.mockResolvedValue({
+      projectId: folderProject,
+      workspaceRoot: "/managed/slope",
+    });
+    await using screen = await render(
+      <SharedTooltipProvider>
+        <LearnPaneView
+          workspaceRoot="/workspace/ts-starter"
+          environmentId={STUDIO_ENVIRONMENT}
+          projectId={TUTOR_PROJECT}
+          client={createFakeClient({
+            tree: makeTree(),
+            nodes: { "type-narrowing": makeNarrowingNode() },
+          })}
+          permissions={FULL_PERMISSIONS}
+          enableTutor
+          generateCourseDialogOpen
+        />
+      </SharedTooltipProvider>,
+    );
+    await expect
+      .element(screen.getByText("TypeScript narrows via control flow analysis."))
+      .toBeInTheDocument();
+    const dialog = page.getByRole("dialog");
+    await userEvent.click(dialog.getByRole("button", { name: "Slope and rates of change" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Skip warm-up" }));
+
+    await vi.waitFor(() => expect(tutor.startTutorThreadIn).toHaveBeenCalledOnce());
+    expect(courseFolder.open).toHaveBeenCalledOnce();
+    expect(courseFolder.open.mock.calls[0]?.[0]).toBe(STUDIO_ENVIRONMENT);
+    const [target, request] = tutor.startTutorThreadIn.mock.calls[0]!;
+    expect(target).toEqual({ projectId: folderProject, workspaceRoot: "/managed/slope" });
+    expect(request.prompt).toContain("Author a T3 Learn course in `/managed/slope`");
+    expect(request.prompt).not.toContain("/workspace/ts-starter");
+    expect(tutor.sendToTutor).not.toHaveBeenCalled();
   });
 
   it("leaves zoom keys alone while focus is inside the tutor", async () => {
@@ -990,6 +1237,147 @@ describe("LearnPaneView AI tutor", () => {
     await userEvent.click(panes.getByRole("button", { name: "Lesson" }));
     await expect.element(lesson).toBeVisible();
     await expect.element(pane).not.toBeVisible();
+  });
+});
+
+describe("LearnPaneView Quick Help", () => {
+  const ON_NARROWING = { courseId: "ts-starter", nodeSlug: "type-narrowing" };
+  const paneView = (
+    client: LearnRpcClient,
+    extra: Partial<Parameters<typeof LearnPaneView>[0]> = {},
+  ) => (
+    <SharedTooltipProvider>
+      <LearnPaneView
+        workspaceRoot="/workspace/ts-starter"
+        client={client}
+        permissions={FULL_PERMISSIONS}
+        {...extra}
+      />
+    </SharedTooltipProvider>
+  );
+  const chip = (screen: { getByTestId: typeof page.getByTestId }) =>
+    screen.getByTestId("learn-quick-help-chip");
+
+  it("shows the amber chip on its step and is gone after a -> b -> a", async () => {
+    await using screen = await render(
+      paneView(
+        createFakeClient({
+          tree: makeTree(),
+          nodes: {
+            "type-narrowing": makeNarrowingNode(),
+            exhaustiveness: makeExhaustivenessNode(),
+          },
+        }),
+      ),
+    );
+    const pager = screen.getByRole("navigation", { name: "Lesson navigation" });
+    const next = pager.getByRole("button", { name: /Next\s*Exhaustiveness/ });
+    await expect.element(next).toBeVisible();
+    setLearnQuickHelp(ON_NARROWING);
+    await expect.element(chip(screen)).toBeVisible();
+
+    await userEvent.click(next);
+    await expect.element(screen.getByText(/Assign unhandled cases to/)).toBeVisible();
+    expect(readLocalLearnQuickHelp()).toBeNull();
+    await userEvent.click(pager.getByRole("button", { name: /Previous\s*Type Narrowing/ }));
+    await expect
+      .element(screen.getByText("TypeScript narrows via control flow analysis."))
+      .toBeVisible();
+    await expect.element(chip(screen)).not.toBeInTheDocument();
+  });
+
+  it("goes back to Mastery from the chip", async () => {
+    await using screen = await render(
+      paneView(
+        createFakeClient({ tree: makeTree(), nodes: { "type-narrowing": makeNarrowingNode() } }),
+      ),
+    );
+    await expect
+      .element(screen.getByText("TypeScript narrows via control flow analysis."))
+      .toBeVisible();
+    setLearnQuickHelp(ON_NARROWING);
+    await userEvent.click(screen.getByRole("button", { name: "Back to Mastery" }));
+    await expect.element(chip(screen)).not.toBeInTheDocument();
+    expect(readLocalLearnQuickHelp()).toBeNull();
+  });
+
+  it("ends Quick Help when the learner starts the Twin Rep", async () => {
+    const client = createFakeClient({
+      tree: makeTree(),
+      nodes: {
+        "type-narrowing": {
+          ...makeNarrowingNode(),
+          status: "assisted",
+          hintLevel: 3,
+          twinRep: {
+            id: "twin-1",
+            nodeSlug: "type-narrowing",
+            conceptTag: "discriminant-check",
+            prompt: "Redo narrowing on a new Result union without hints.",
+            status: "pending",
+            createdAt: "2026-11-28T00:00:00.000Z",
+            assistedPassAt: "2026-11-28T00:05:00.000Z",
+          },
+        },
+      },
+    });
+    await using screen = await render(paneView(client));
+    const start = screen.getByRole("button", { name: "Start Twin Rep" });
+    await expect.element(start).toBeEnabled();
+    setLearnQuickHelp(ON_NARROWING);
+    await expect.element(chip(screen)).toBeVisible();
+
+    await userEvent.click(start);
+    await expect.element(chip(screen)).not.toBeInTheDocument();
+    expect(readLocalLearnQuickHelp()).toBeNull();
+    expect(client.startTwinRep).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends Quick Help when a saved file checks another module and the pane follows it", async () => {
+    const listeners = new Set<(event: MessageEvent<unknown>) => void>();
+    const parentWindow = { postMessage: vi.fn() };
+    const bridge = createLearnHostBridge({
+      targetWindow: {
+        parent: parentWindow,
+        addEventListener: (_t, fn) => listeners.add(fn),
+        removeEventListener: (_t, fn) => listeners.delete(fn),
+      },
+      referrer: "vscode-webview://panel-1/",
+    });
+    const post = (data: unknown) => {
+      for (const fn of listeners) {
+        fn({
+          origin: "vscode-webview://panel-1",
+          source: parentWindow,
+          data,
+        } as unknown as MessageEvent<unknown>);
+      }
+    };
+    post({
+      type: "host:hello",
+      protocolVersion: 1,
+      hostKind: "vscode",
+      workspaceRoot: "/workspace/ts-starter",
+    });
+    const client = createFakeClient({
+      tree: makeTree(),
+      nodes: { "type-narrowing": makeNarrowingNode(), exhaustiveness: makeExhaustivenessNode() },
+    });
+    vi.mocked(client.runCheck).mockResolvedValue({ ok: true, data: makeExhaustivenessNode() });
+    await using screen = await render(
+      paneView(client, { hostBridge: bridge, hostBridgeState: bridge.getState() }),
+    );
+    await expect
+      .element(screen.getByText("TypeScript narrows via control flow analysis."))
+      .toBeVisible();
+    setLearnQuickHelp(ON_NARROWING);
+    await expect.element(chip(screen)).toBeVisible();
+
+    post({ type: "host:fileSaved", filePath: "exercises/exhaustiveness.ts" });
+    await expect.element(screen.getByText(/Assign unhandled cases to/)).toBeVisible();
+    expect(readLocalLearnQuickHelp()).toBeNull();
+    bridge.dispose();
+    clearLearnQuickHelp(ON_NARROWING);
   });
 });
 
@@ -1122,5 +1510,154 @@ describe("LearnPaneView tutor file links", () => {
     await expect.element(screen.getByLabelText("Reveal line")).toHaveTextContent("4");
     await expect.element(screen.getByLabelText("Exercise editor")).toBeVisible();
     await expect.element(pane).not.toBeVisible();
+  });
+});
+
+describe("LearnPaneView lesson surfaces", () => {
+  const TUTOR_PROJECT = ProjectId.make("learn-project");
+  const STUDIO_PERMISSIONS = {
+    ...FULL_PERMISSIONS,
+    canRecordExternalCheck: true,
+    canAppendJournal: true,
+    canRemoveJournalEntry: true,
+  };
+  const studioClient = (client: LearnRpcClient, doc: LearnNodeDocument) => ({
+    ...client,
+    recordExternalCheck: vi.fn(async () => ({ ok: true as const, data: doc })),
+    appendJournal: vi.fn(async () => ({ ok: true as const, data: makeTree() })),
+    removeJournalEntry: vi.fn(async () => ({ ok: true as const, data: makeTree() })),
+  });
+  const paneView = (client: LearnRpcClient) => (
+    <SharedTooltipProvider>
+      <LearnPaneView
+        workspaceRoot="/workspace/ts-starter"
+        environmentId={STUDIO_ENVIRONMENT}
+        projectId={TUTOR_PROJECT}
+        client={client}
+        permissions={STUDIO_PERMISSIONS}
+        enableTutor
+      />
+    </SharedTooltipProvider>
+  );
+
+  it("renders a beats lesson as a Beat Lesson", async () => {
+    const node = makeNarrowingNode({
+      format: "beats",
+      pendingProposals: [],
+      zoomContent: {
+        ...makeNarrowingNode().zoomContent,
+        material: "## Narrow\n\nCheck the tag first.\n+++\nThen read the variant.\n",
+      },
+    });
+    await using screen = await render(
+      paneView(createFakeClient({ tree: makeTree(), nodes: { "type-narrowing": node } })),
+    );
+    await expect.element(screen.getByTestId("learn-beat-lesson")).toBeVisible();
+    await expect.element(screen.getByText("Check the tag first.")).toBeVisible();
+  });
+
+  it("records a confirmed widget result through an injected client", async () => {
+    const material = [
+      "# Type Narrowing",
+      "",
+      '```html-interactive title="Narrowing playground"',
+      "<button>Go</button>",
+      "```",
+      "",
+    ].join("\n");
+    const node = makeNarrowingNode({
+      pendingProposals: [],
+      zoomContent: { ...makeNarrowingNode().zoomContent, material },
+    });
+    const client = studioClient(
+      createFakeClient({ tree: makeTree(), nodes: { "type-narrowing": node } }),
+      node,
+    );
+    await using screen = await render(paneView(client));
+    await expect.element(screen.getByText("Narrowing playground")).toBeVisible();
+    const frame = document.querySelector<HTMLIFrameElement>(
+      "[data-learn-interactive-html] iframe",
+    )!;
+    await userEvent.click(frame);
+    await act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: frame.contentWindow,
+          data: { type: "t3-learn:result", passed: true, summary: "Narrowed every case." },
+        }),
+      );
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Record result" }));
+    await expect.poll(() => client.recordExternalCheck.mock.calls.length).toBe(1);
+    expect(client.recordExternalCheck).toHaveBeenCalledWith(
+      expect.objectContaining({
+        nodeSlug: "type-narrowing",
+        passed: true,
+        summary: "Narrowed every case.",
+        verifier: "widget",
+      }),
+    );
+  });
+
+  it("shows this lesson's journal proposals and accepts one", async () => {
+    const tree: LearnTreeSnapshot = {
+      ...makeTree(),
+      pendingJournalProposals: [
+        {
+          id: "journal-proposal-1",
+          courseId: "ts-starter",
+          kind: "insight",
+          text: "Check the tag before reading a variant.",
+          summary: "Tag first",
+          nodeSlug: "type-narrowing",
+          status: "pending",
+          createdAt: "2026-11-28T00:00:00.000Z",
+          updatedAt: "2026-11-28T00:00:00.000Z",
+        },
+      ],
+    };
+    const node = makeNarrowingNode({ pendingProposals: [] });
+    const client = studioClient(
+      createFakeClient({ tree, nodes: { "type-narrowing": node } }),
+      node,
+    );
+    await using screen = await render(paneView(client));
+    await expect.element(screen.getByText("Journal proposals (1)")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Accept" }));
+    await expect.poll(() => client.appendJournal.mock.calls.length).toBe(1);
+    expect(client.appendJournal).toHaveBeenCalledWith(
+      expect.objectContaining({
+        courseId: "ts-starter",
+        kind: "insight",
+        nodeSlug: "type-narrowing",
+        proposalId: "journal-proposal-1",
+      }),
+    );
+  });
+
+  it("snaps a Hands-On step without UIA predicates instead of asking without a snap", async () => {
+    tutor.sendToTutor.mockClear();
+    const node = makeNarrowingNode({
+      pendingProposals: [],
+      checkSpec: undefined,
+      verifierKind: "visual-uia",
+    });
+    const client = createFakeClient({ tree: makeTree(), nodes: { "type-narrowing": node } });
+    using snap = vi.spyOn(desktopLearnOverlay, "snapToTutor").mockResolvedValue({
+      captured: true,
+      checkStep: true,
+    });
+    using _cleanup = { [Symbol.dispose]: () => void desktopLearnOverlay.endHandsOn() };
+    await desktopLearnOverlay.startHandsOn({
+      workspaceRoot: "/workspace/ts-starter",
+      courseId: "ts-starter",
+      activeNodeSlug: "type-narrowing",
+    });
+    await using screen = await render(paneView(client));
+    await userEvent.click(screen.getByRole("button", { name: "Run Check" }));
+    await expect.poll(() => snap.mock.calls.length).toBe(1);
+    expect(snap).toHaveBeenCalledWith({ checkStep: true });
+    expect(tutor.sendToTutor).not.toHaveBeenCalled();
+    expect(client.runCheck).not.toHaveBeenCalled();
   });
 });

@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      .goal {
+        color: var(--muted-foreground);
+        font-size: 12px;
+        margin: 0 0 6px;
+      }
+      h1 {
+        font-size: 15px;
+        margin: 0 0 4px;
+      }
+      p {
+        margin: 0 0 10px;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-variant-numeric: tabular-nums;
+        font-size: 13px;
+      }
+      th,
+      td {
+        border: 1px solid var(--border);
+        padding: 3px 8px;
+        text-align: left;
+      }
+      th {
+        background: var(--muted);
+        font-weight: 500;
+      }
+      textarea {
+        font: inherit;
+        font-family: var(--font-mono);
+        font-size: 13px;
+        width: 100%;
+        box-sizing: border-box;
+        border: 1px solid var(--border);
+        border-radius: calc(var(--radius) - 2px);
+        resize: vertical;
+        background: var(--background);
+        color: var(--foreground);
+        padding: 6px;
+        margin-top: 10px;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        margin-top: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      button {
+        font: inherit;
+        border: 1px solid var(--border);
+        border-radius: calc(var(--radius) - 2px);
+        background: var(--secondary);
+        color: var(--secondary-foreground);
+        padding: 4px 10px;
+        cursor: pointer;
+      }
+      button.primary {
+        background: var(--primary);
+        color: var(--primary-foreground);
+        border-color: transparent;
+      }
+      #feedback {
+        min-height: 1.5em;
+        margin-top: 8px;
+      }
+      .ok {
+        color: var(--success);
+      }
+      .bad {
+        color: var(--destructive);
+      }
+      #hint {
+        color: var(--muted-foreground);
+      }
+      code {
+        font-family: var(--font-mono);
+      }
+    </style>
+  </head>
+  <body>
+    <p class="goal" id="goal" hidden></p>
+    <h1>SQL basics: ask the table a question</h1>
+    <p>
+      How many <code>orders</code> from <b>Berlin</b> were worth <b>more than 50</b>? Write a query
+      that counts them.
+    </p>
+    <table id="orders"></table>
+    <label for="query" hidden>Query</label>
+    <textarea id="query" rows="3" spellcheck="false">SELECT COUNT(*) FROM orders</textarea>
+    <div class="row">
+      <button class="primary" id="check" type="button">Run and check</button>
+      <button id="hintButton" type="button">Hint</button>
+      <span id="hint" hidden
+        >Filter rows with <code>WHERE city = 'Berlin' AND total &gt; 50</code>.</span
+      >
+    </div>
+    <div id="feedback" role="status"></div>
+    <script>
+      (function () {
+        var rows = [
+          { id: 1, city: "Berlin", total: 72 },
+          { id: 2, city: "Lisbon", total: 64 },
+          { id: 3, city: "Berlin", total: 38 },
+          { id: 4, city: "Berlin", total: 120 },
+          { id: 5, city: "Oslo", total: 55 },
+          { id: 6, city: "Berlin", total: 50 },
+          { id: 7, city: "Lisbon", total: 19 },
+          { id: 8, city: "Berlin", total: 91 },
+        ];
+        var columns = ["id", "city", "total"];
+        var expected = rows.filter(function (r) {
+          return r.city === "Berlin" && r.total > 50;
+        }).length;
+        var feedback = document.getElementById("feedback");
+        var attempts = 0;
+        var hinted = false;
+
+        var table = document.getElementById("orders");
+        var head = document.createElement("tr");
+        columns.forEach(function (c) {
+          var th = document.createElement("th");
+          th.textContent = c;
+          head.appendChild(th);
+        });
+        table.appendChild(head);
+        rows.forEach(function (r) {
+          var tr = document.createElement("tr");
+          columns.forEach(function (c) {
+            var td = document.createElement("td");
+            td.textContent = String(r[c]);
+            tr.appendChild(td);
+          });
+          table.appendChild(tr);
+        });
+
+        // Reads SELECT COUNT(*) | * FROM orders [WHERE cond (AND|OR cond)*]; cond is column op value.
+        function run(sql) {
+          var text = sql.trim().replace(/;\s*$/, "");
+          var m =
+            /^select\s+(count\(\s*\*\s*\)|\*)\s+from\s+orders(?:\s+where\s+([\s\S]+))?$/i.exec(
+              text,
+            );
+          if (!m) throw new Error("Expected SELECT COUNT(*) FROM orders WHERE …");
+          var filters = [];
+          var joins = [];
+          if (m[2]) {
+            var parts = m[2].split(/\s+(and|or)\s+/i);
+            for (var i = 0; i < parts.length; i += 2) {
+              var c =
+                /^(id|city|total)\s*(=|!=|<>|>=|<=|>|<)\s*('([^']*)'|-?[0-9]+(?:\.[0-9]+)?)$/i.exec(
+                  parts[i].trim(),
+                );
+              if (!c) throw new Error('Could not read the condition "' + parts[i].trim() + '"');
+              filters.push({
+                column: c[1].toLowerCase(),
+                op: c[2],
+                value: c[4] !== undefined ? c[4] : Number(c[3]),
+              });
+              if (i + 1 < parts.length) joins.push(parts[i + 1].toLowerCase());
+            }
+          }
+          function test(row, f) {
+            var v = row[f.column];
+            switch (f.op) {
+              case "=":
+                return v === f.value;
+              case "!=":
+              case "<>":
+                return v !== f.value;
+              case ">":
+                return v > f.value;
+              case "<":
+                return v < f.value;
+              case ">=":
+                return v >= f.value;
+              default:
+                return v <= f.value;
+            }
+          }
+          var matched = rows.filter(function (row) {
+            if (filters.length === 0) return true;
+            var keep = test(row, filters[0]);
+            for (var j = 1; j < filters.length; j++) {
+              keep =
+                joins[j - 1] === "and"
+                  ? keep && test(row, filters[j])
+                  : keep || test(row, filters[j]);
+            }
+            return keep;
+          });
+          return {
+            count: /^count/i.test(m[1]) ? matched.length : null,
+            rows: matched,
+            filtered: filters.length > 0,
+          };
+        }
+        function report(passed, summary) {
+          parent.postMessage(
+            {
+              type: "t3-learn:result",
+              passed: passed,
+              summary: summary,
+              criteria: [
+                { label: "Solved it", passed: passed },
+                { label: "First try", passed: passed && attempts === 1 },
+                { label: "No hint needed", passed: passed && !hinted },
+              ],
+            },
+            "*",
+          );
+        }
+
+        document.getElementById("hintButton").addEventListener("click", function () {
+          hinted = true;
+          document.getElementById("hint").hidden = false;
+        });
+        document.getElementById("check").addEventListener("click", function () {
+          attempts++;
+          var result;
+          try {
+            result = run(document.getElementById("query").value);
+          } catch (error) {
+            feedback.className = "bad";
+            feedback.textContent = error.message;
+            return;
+          }
+          if (result.count === null) {
+            feedback.className = "bad";
+            feedback.textContent =
+              result.rows.length + " rows came back. Use COUNT(*) to get one number.";
+            return;
+          }
+          if (result.count === expected && result.filtered) {
+            feedback.className = "ok";
+            feedback.textContent =
+              "Correct: " + expected + " orders. Note that 50 itself is not more than 50.";
+            report(true, "Counted " + expected + " Berlin orders over 50 with a WHERE filter.");
+            return;
+          }
+          feedback.className = "bad";
+          feedback.textContent =
+            "Your query counts " + result.count + ". Filter by both city and total.";
+          report(false, "Query counted " + result.count + " rows instead of " + expected + ".");
+        });
+        window.addEventListener("message", function (event) {
+          var data = event.data;
+          if (event.source !== parent || !data || data.type !== "t3-learn:seed" || !data.seed)
+            return;
+          if (typeof data.seed.goal === "string" && data.seed.goal.trim()) {
+            var goal = document.getElementById("goal");
+            goal.textContent = data.seed.goal;
+            goal.hidden = false;
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>

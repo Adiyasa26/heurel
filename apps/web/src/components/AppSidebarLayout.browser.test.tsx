@@ -49,35 +49,9 @@ async function renderedSidebar(path: string, modalPath?: string) {
   };
 }
 
-describe("sidebar toggle shortcut", () => {
-  it("leaves the key to a focused terminal when its rule excludes terminalFocus", async () => {
-    await page.viewport(1280, 800);
-    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
-    await using screen = await render(
-      <AppSidebarLayout>
-        <div data-terminal-owner="drawer">
-          <textarea aria-label="Terminal input" />
-        </div>
-        <button type="button">Outside</button>
-      </AppSidebarLayout>,
-      { router: "/t3code" },
-    );
-    const wrapper = screen.container.querySelector('[data-slot="sidebar-wrapper"]')!;
-
-    await userEvent.click(screen.getByRole("textbox", { name: "Terminal input" }));
-    await userEvent.keyboard("{Control>}b{/Control}");
-    expect(wrapper.getAttribute("data-sidebar-state")).toBe("expanded");
-
-    await userEvent.click(screen.getByRole("button", { name: "Outside" }));
-    await userEvent.keyboard("{Control>}b{/Control}");
-    await vi.waitFor(() => expect(wrapper.getAttribute("data-sidebar-state")).toBe("collapsed"));
-  });
-});
-
 describe("app sidebar mode", () => {
-  it("drops the sidebar and its toggle on T3 Learn and keeps both on T3 Code pages", async () => {
-    const learn = { label: null, threads: false, toggle: false };
-    const threads = { label: "Threads", threads: true, toggle: true };
+  it("never mounts T3 Code's left sidebar or toggle on Learn or modal routes", async () => {
+    const hidden = { label: null, threads: false, toggle: false };
 
     expect({
       index: await renderedSidebar("/"),
@@ -89,18 +63,18 @@ describe("app sidebar mode", () => {
       settingsFromT3Code: await renderedSidebar("/t3code", "/settings/general"),
       settingsFromThread: await renderedSidebar("/environment-one/thread-one", "/settings/general"),
     }).toEqual({
-      index: learn,
-      learn,
-      t3code: threads,
-      thread: threads,
-      settingsFromLearn: learn,
-      usageFromIndex: learn,
-      settingsFromT3Code: threads,
-      settingsFromThread: threads,
+      index: hidden,
+      learn: hidden,
+      t3code: hidden,
+      thread: hidden,
+      settingsFromLearn: hidden,
+      usageFromIndex: hidden,
+      settingsFromT3Code: hidden,
+      settingsFromThread: hidden,
     });
   });
 
-  it("leaves the stored sidebar state alone when its shortcut is pressed on T3 Learn", async () => {
+  it("leaves the stored sidebar state alone when its shortcut is pressed", async () => {
     await page.viewport(1280, 800);
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
     await using screen = await render(

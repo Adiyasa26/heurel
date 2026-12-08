@@ -11,6 +11,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { Button } from "~/components/ui/button";
 import { Switch } from "~/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
+import { updateClientSettings, useClientSettings } from "~/hooks/useSettings";
 import { desktopLearnOverlay } from "~/lib/desktopLearnOverlay";
 
 const HOVER_DELAYS_MS = [120, 220, 450] as const;
@@ -35,13 +36,16 @@ function Row({ label, children }: { readonly label: ReactNode; readonly children
   );
 }
 
-/** The notch and tutor adjustments, shared by the notch's own popover and Appearance settings. */
+/** The notch and tutor adjustments, shared by the notch's own popover and Learn settings. */
 export function LearnOverlaySettingsControls({
   preferences,
+  showHideFromRecordings = true,
 }: {
   readonly preferences: DesktopLearnOverlayPreferences;
+  readonly showHideFromRecordings?: boolean;
 }) {
   const gt = useGT();
+  const learnHideFromRecordings = useClientSettings((settings) => settings.learnHideFromRecordings);
   const width = preferences.notchExpandedWidth;
   const glassPercent = Math.round(preferences.notchGlassOpacity * 100);
   const glassRatio =
@@ -195,6 +199,17 @@ export function LearnOverlaySettingsControls({
           aria-label={gt("Auto-minimize on Start Hands-On")}
         />
       </Row>
+      {showHideFromRecordings ? (
+        <Row label={<T>Hide from recordings</T>}>
+          <Switch
+            checked={learnHideFromRecordings}
+            onCheckedChange={(checked) =>
+              void updateClientSettings({ learnHideFromRecordings: Boolean(checked) })
+            }
+            aria-label={gt("Hide from recordings")}
+          />
+        </Row>
+      ) : null}
     </div>
   );
 }

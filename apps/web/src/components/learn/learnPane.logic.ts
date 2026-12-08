@@ -11,7 +11,11 @@ import {
   resolveLearnNodeRole,
   resolveLearnSelectionAnchor,
 } from "@t3tools/shared/learnTree";
-import { isAbsolutePath, workspaceRelativeFilePath } from "@t3tools/shared/path";
+import {
+  isAbsolutePath,
+  normalizeProjectPathForComparison,
+  workspaceRelativeFilePath,
+} from "@t3tools/shared/path";
 import type { ThreadId } from "@t3tools/contracts";
 
 import type { DraftId } from "~/composerDraftStore";
@@ -497,7 +501,21 @@ export interface LearnWorkspaceSearchParams {
   readonly workspace?: string | undefined;
 }
 
-/** The project T3 Learn shows: the one named in the URL, else one on the primary environment. */
+/** Whether two workspace roots name the same folder, ignoring Windows slash style and case. */
+export function isSameLearnWorkspaceRoot(
+  left: string | null | undefined,
+  right: string | null | undefined,
+): boolean {
+  if (left === null || left === undefined || right === null || right === undefined) {
+    return left === right;
+  }
+  return normalizeProjectPathForComparison(left) === normalizeProjectPathForComparison(right);
+}
+
+/**
+ * The project T3 Learn shows: the one named in the URL, else one on the URL's or primary
+ * environment. A URL workspace no project matches binds no project rather than an unrelated one.
+ */
 export function resolveLearnWorkspaceProject<
   Project extends { readonly environmentId: string; readonly workspaceRoot: string },
 >(
@@ -505,14 +523,19 @@ export function resolveLearnWorkspaceProject<
   search: LearnWorkspaceSearchParams,
   primaryEnvironmentId: string | null,
 ): Project | null {
+  if (search.workspace !== undefined) {
+    return (
+      projects.find(
+        (project) =>
+          isSameLearnWorkspaceRoot(project.workspaceRoot, search.workspace) &&
+          (search.env === undefined || project.environmentId === search.env),
+      ) ?? null
+    );
+  }
+  const environmentId = search.env ?? primaryEnvironmentId;
   return (
-    projects.find(
-      (project) =>
-        project.workspaceRoot === search.workspace &&
-        (search.env === undefined || project.environmentId === search.env),
-    ) ??
-    projects.find((project) => project.environmentId === primaryEnvironmentId) ??
-    projects[0] ??
+    projects.find((project) => project.environmentId === environmentId) ??
+    (search.env === undefined ? projects[0] : undefined) ??
     null
   );
 }

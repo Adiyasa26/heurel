@@ -1,11 +1,15 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
+import type { LearnObservationResponseInput, LearnRunCheckInput } from "@t3tools/contracts";
+
 import type { LearnError } from "../../../learn/LearnErrors.ts";
 import * as LearnService from "../../../learn/LearnService.ts";
+import * as LearnObservationBroker from "../../LearnObservationBroker.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { loadCaller, unavailable } from "../../threadAccess.ts";
-import { LearnToolkit } from "./tools.ts";
+import { LearnSnapshotToolkit, LearnToolkit, type LearnRequestSnapshotResult } from "./tools.ts";
 
 /** Learn messages are built from their own attributes, never a cause, so agents may see them. */
 const toMcpFailure = (error: LearnError) =>
@@ -27,6 +31,22 @@ const refusePlanMode = loadCaller().pipe(
   ),
 );
 
+const runCheck = Effect.fn("LearnMcp.runCheck")(function* (input: LearnRunCheckInput) {
+  const learn = yield* LearnService.LearnService;
+  // The invocation names the caller; a tool argument never could, so no agent borrows another thread's files.
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  const node = yield* learn
+    .runCheck(input, { callerThreadId: scope.thread?.threadId })
+    .pipe(Effect.mapError(toMcpFailure));
+  if (node.lastCheck === undefined) return yield* unavailable();
+  return {
+    nodeSlug: node.slug,
+    status: node.status,
+    check: node.lastCheck,
+    ...(node.twinRep === undefined ? {} : { twinRep: node.twinRep }),
+  };
+});
+
 export const layer = McpToolAccess.toLayer(LearnToolkit, {
   learn_read_node: McpToolAccess.reads(({ workspaceRoot, courseId, nodeSlug }) =>
     Effect.gen(function* () {
@@ -44,20 +64,15 @@ export const layer = McpToolAccess.toLayer(LearnToolkit, {
       return yield* learn.proposePatch(input).pipe(Effect.mapError(toMcpFailure));
     }),
   ),
-  // The check command comes from the course, so running it is running code there: the bar a
-  // terminal sets, which only a caller with the broadest modes here meets.
-  learn_run_check: McpToolAccess.writesOwnerWork("run a course's check command", (input) =>
-    Effect.gen(function* () {
-      const learn = yield* LearnService.LearnService;
-      const node = yield* learn.runCheck(input).pipe(Effect.mapError(toMcpFailure));
-      if (node.lastCheck === undefined) return yield* unavailable();
-      return {
-        nodeSlug: node.slug,
-        status: node.status,
-        check: node.lastCheck,
-        ...(node.twinRep === undefined ? {} : { twinRep: node.twinRep }),
-      };
-    }),
+  // An uploaded file is only parsed, never executed, so grading it needs write access alone. The
+  // check command comes from the course, so running it is running code there: the bar a terminal
+  // sets, which only a caller with the broadest modes here meets.
+  learn_run_check: McpToolAccess.either(
+    (input) => input.attachmentId !== undefined,
+    McpToolAccess.writesWithCapability((input) =>
+      refusePlanMode.pipe(Effect.andThen(runCheck(input))),
+    ),
+    McpToolAccess.writesOwnerWork("run a course's check command", runCheck),
   ),
   learn_record_external_check: McpToolAccess.writesWithCapability((input) =>
     Effect.gen(function* () {
@@ -84,6 +99,65 @@ export const layer = McpToolAccess.toLayer(LearnToolkit, {
         status: node.status,
         mistakes: node.mistakes ?? [],
       };
+    }),
+  ),
+  learn_journal_append: McpToolAccess.writesWithCapability((input) =>
+    Effect.gen(function* () {
+      yield* refusePlanMode;
+      const learn = yield* LearnService.LearnService;
+      return yield* learn.proposeJournal(input).pipe(Effect.mapError(toMcpFailure));
+    }),
+  ),
+});
+
+function snapshotMessageFor(response: LearnObservationResponseInput): string {
+  if (response.status === "captured") {
+    return "Captured the learner's locked target window.";
+  }
+  if (response.error !== undefined && response.error.trim().length > 0) {
+    return response.error;
+  }
+  switch (response.status) {
+    case "denied":
+      return "The learner declined the snapshot request. Ask them to Snap their window instead and do not describe their screen.";
+    case "no-target":
+      return "No locked target window is open for this Hands-On session. Ask the learner to Snap their window instead.";
+    case "unsupported":
+      return "No active desktop Hands-On session is attached to this thread. Ask the learner to Snap their window.";
+    case "expired":
+      return "The snapshot request expired before the learner responded. Ask them to Snap their window instead.";
+    case "unavailable":
+      return "Snapshot capture is currently unavailable. Ask the learner to Snap their window instead.";
+  }
+}
+
+export const layerSnapshot = McpToolAccess.toLayer(LearnSnapshotToolkit, {
+  learn_request_snapshot: McpToolAccess.reads((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      if (scope.thread === undefined) {
+        return {
+          status: "unsupported",
+          message:
+            "No active desktop Hands-On session is attached to this caller. Ask the learner to Snap their window.",
+        } satisfies LearnRequestSnapshotResult;
+      }
+      const broker = yield* LearnObservationBroker.LearnObservationBroker;
+      const response = yield* broker.requestSnapshot({
+        threadId: scope.thread.threadId,
+        ...(input.reason === undefined ? {} : { reason: input.reason }),
+      });
+      return {
+        status: response.status,
+        message: snapshotMessageFor(response),
+        ...(response.appName === undefined ? {} : { appName: response.appName }),
+        ...(response.windowTitle === undefined ? {} : { windowTitle: response.windowTitle }),
+        ...(response.accessibleText === undefined
+          ? {}
+          : { accessibleText: response.accessibleText }),
+        ...(response.askReason === undefined ? {} : { askReason: response.askReason }),
+        ...(response.screenshot === undefined ? {} : { screenshot: response.screenshot }),
+      } satisfies LearnRequestSnapshotResult;
     }),
   ),
 });

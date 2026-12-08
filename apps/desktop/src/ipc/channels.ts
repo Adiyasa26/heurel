@@ -170,11 +170,25 @@ export const LEARN_OVERLAY_SET_TUTOR_POSITION_CHANNEL = "desktop:learn-overlay-s
 export const LEARN_OVERLAY_UPDATE_FOCUS_TIMER_CHANNEL = "desktop:learn-overlay-update-focus-timer";
 export const LEARN_OVERLAY_LIST_TARGET_WINDOWS_CHANNEL =
   "desktop:learn-overlay-list-target-windows";
+export const LEARN_OVERLAY_DISCOVER_APPS_CHANNEL = "desktop:learn-overlay-discover-apps";
 export const LEARN_OVERLAY_SET_TARGET_LOCK_CHANNEL = "desktop:learn-overlay-set-target-lock";
+export const LEARN_OVERLAY_SET_QUICK_HELP_CHANNEL = "desktop:learn-overlay-set-quick-help";
 export const LEARN_OVERLAY_CAPTURE_TARGET_CONTEXT_CHANNEL =
   "desktop:learn-overlay-capture-target-context";
+export const LEARN_OVERLAY_REQUEST_OBSERVATION_SNAPSHOT_CHANNEL =
+  "desktop:learn-overlay-request-observation-snapshot";
+export const LEARN_OVERLAY_RESOLVE_OBSERVATION_REQUEST_CHANNEL =
+  "desktop:learn-overlay-resolve-observation-request";
+export const LEARN_OVERLAY_REVOKE_OBSERVATION_GRANT_CHANNEL =
+  "desktop:learn-overlay-revoke-observation-grant";
+export const LEARN_OVERLAY_SNAP_TO_TUTOR_CHANNEL = "desktop:learn-overlay-snap-to-tutor";
+export const LEARN_OVERLAY_SNAP_REGION_CHANNEL = "desktop:learn-overlay-snap-region";
+export const LEARN_OVERLAY_TAKE_SNAP_CHANNEL = "desktop:learn-overlay-take-snap";
+export const LEARN_OVERLAY_SHOW_BEACON_CHANNEL = "desktop:learn-overlay-show-beacon";
 export const LEARN_OVERLAY_DOCK_HUDDLE_RAIL_CHANNEL = "desktop:learn-overlay-dock-huddle-rail";
 export const LEARN_OVERLAY_RESTORE_HUDDLE_RAIL_CHANNEL =
   "desktop:learn-overlay-restore-huddle-rail";
 export const LEARN_OVERLAY_STATE_CHANGED_CHANNEL = "desktop:learn-overlay-state-changed";
 export const LEARN_OVERLAY_SHORTCUT_ACTION_CHANNEL = "desktop:learn-overlay-shortcut-action";
+export const LEARN_OVERLAY_OPEN_LESSON_CHANNEL = "desktop:learn-overlay-open-lesson";
+export const LEARN_OVERLAY_EVENT_CHANNEL = "desktop:learn-overlay-event";

@@ -695,6 +695,18 @@
       "types": "./src/assistantInsights.ts",
       "import": "./src/assistantInsights.ts"
     },
+    "./learnAuthoring": {
+      "types": "./src/learnAuthoring.ts",
+      "import": "./src/learnAuthoring.ts"
+    },
+    "./learnContext": {
+      "types": "./src/learnContext.ts",
+      "import": "./src/learnContext.ts"
+    },
+    "./learnLook": {
+      "types": "./src/learnLook.ts",
+      "import": "./src/learnLook.ts"
+    },
     "./learnFsrs": {
       "types": "./src/learnFsrs.ts",
       "import": "./src/learnFsrs.ts"
@@ -702,6 +714,22 @@
     "./learnTree": {
       "types": "./src/learnTree.ts",
       "import": "./src/learnTree.ts"
+    },
+    "./learnBeats": {
+      "types": "./src/learnBeats.ts",
+      "import": "./src/learnBeats.ts"
+    },
+    "./learnJournal": {
+      "types": "./src/learnJournal.ts",
+      "import": "./src/learnJournal.ts"
+    },
+    "./learnApps": {
+      "types": "./src/learnApps.ts",
+      "import": "./src/learnApps.ts"
+    },
+    "./learnVersionDrift": {
+      "types": "./src/learnVersionDrift.ts",
+      "import": "./src/learnVersionDrift.ts"
     }
   },
   "scripts": {

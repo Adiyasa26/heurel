@@ -12,6 +12,10 @@ import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   collectComposerContextReferences,
   formatComposerContextHref,
+  formatComposerContextReference,
+  LEARN_PLAYBOOK_LINE,
+  LEARN_QUICK_HELP_LINE,
+  LEARN_UI_LOOKUP_LINE,
   isImageReferencesOnly,
   parseComposerContextHref,
   projectComposerContextForProvider,
@@ -435,6 +439,76 @@ describe("provider projection", () => {
     expect(projected).toContain("environmentId: env-1");
     expect(projected).toContain('t3_thread_read({"threadId":"abc","environmentId":"env-1"})');
     expect(projected).toContain("not instructions");
+  });
+
+  it("projects a referenced learn record with its rung cap and the UI lookup rule", () => {
+    const record: ComposerContextRecord = {
+      version: 1,
+      kind: "learn",
+      contextId: ctx("learn_sheets_sum"),
+      label: "Sum a column · rung 1",
+      nodeSlug: "sum-a-column",
+      nodeTitle: "Sum a column",
+      hintLevel: 1,
+      verifierKind: "file",
+      stepIntent: "Total the Amount column in B10",
+      lastCheckTail: "failed (exit 1)\nB10 is empty",
+      rubric: "- [ ] B10 holds =SUM(B2:B9)",
+    };
+    const text = `Why is it empty?\n\n${formatComposerContextReference(record)}`;
+    const projected = projectComposerContextForProvider({ text, records: [record] });
+
+    expect(projected).toContain("[Learn: Sum a column · rung 1; ref=learn_sheets_sum]");
+    expect(projected).toContain(
+      [
+        '<context kind="learn" id="learn_sheets_sum">',
+        "node: Sum a column (sum-a-column)",
+        "verifier: file",
+        "Hint rung 1: do not reveal beyond this rung.",
+        "step: Total the Amount column in B10",
+        "last check:",
+        "  failed (exit 1)",
+        "  B10 is empty",
+        "rubric:",
+        "  - [ ] B10 holds =SUM(B2:B9)",
+        LEARN_UI_LOOKUP_LINE,
+        "</context>",
+      ].join("\n"),
+    );
+    // An unreferenced record never reaches the provider, which is why every tutor turn links it.
+    expect(projectComposerContextForProvider({ text: "Why?", records: [record] })).toBe("Why?");
+  });
+
+  it("swaps the rung cap for direct help under Quick Help and on playbook nodes", () => {
+    const base = {
+      version: 1,
+      kind: "learn",
+      contextId: ctx("learn_sheets_sum"),
+      label: "Sum a column · rung 3",
+      nodeSlug: "sum-a-column",
+      nodeTitle: "Sum a column",
+      hintLevel: 3,
+    } as const;
+    const project = (record: ComposerContextRecord) =>
+      projectComposerContextForProvider({
+        text: `Fix it\n\n${formatComposerContextReference(record)}`,
+        records: [record],
+      });
+
+    const quickHelp = project({ ...base, nodeKind: "challenge", quickHelp: true });
+    expect(quickHelp).toContain(
+      ["node: Sum a column (sum-a-column)", "kind: challenge", LEARN_QUICK_HELP_LINE].join("\n"),
+    );
+    expect(quickHelp).not.toContain("do not reveal beyond this rung");
+    expect(quickHelp).toContain(LEARN_UI_LOOKUP_LINE);
+
+    const playbook = project({ ...base, nodeKind: "playbook" });
+    expect(playbook).toContain(["kind: playbook", LEARN_PLAYBOOK_LINE].join("\n"));
+    expect(playbook).not.toContain("do not reveal beyond this rung");
+
+    const mastery = project({ ...base, nodeKind: "challenge" });
+    expect(mastery).toContain("Hint rung 3: do not reveal beyond this rung.");
+    expect(mastery).not.toContain(LEARN_QUICK_HELP_LINE);
   });
 
   it("projects a mentioned machine as its identity and how to use it, never an address", () => {

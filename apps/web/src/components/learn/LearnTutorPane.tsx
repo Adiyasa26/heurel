@@ -1,21 +1,31 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
-import { useNavigate } from "@tanstack/react-router";
+import type { EnvironmentId, LearnContextRecord, ScopedThreadRef } from "@t3tools/contracts";
+import type { LearnSessionHandoff } from "@t3tools/contracts/learn";
 import { T, useGT } from "gt-react";
 import {
   AlertCircleIcon,
-  ArrowUpRightIcon,
+  CameraIcon,
   CheckIcon,
   ChevronDownIcon,
   GraduationCapIcon,
+  LifeBuoyIcon,
   MessageSquareIcon,
+  MonitorIcon,
   PlusIcon,
+  RotateCcwIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useEffectEvent, useRef } from "react";
+import { type RefObject, use, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import ChatView from "~/components/ChatView";
 import { BackgroundThreadContext } from "~/components/chat/backgroundThread";
+import type { ChatComposerHandle } from "~/components/chat/ChatComposer";
+import type { ComposerBannerStackItem } from "~/components/chat/ComposerBannerStack";
+import {
+  ComposerAmbientContext,
+  type ComposerAmbientContextValue,
+  type ComposerAmbientMenuItem,
+} from "~/components/chat/composerAmbientContext";
 import {
   WorkspaceFileOpenContext,
   type WorkspaceFileOpenHandler,
@@ -32,22 +42,34 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "~/components/ui/menu";
-import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
-import type { DraftId } from "~/composerDraftStore";
+import { toastManager } from "~/components/ui/toast";
+import {
+  type ComposerThreadTarget,
+  type DraftId,
+  useComposerDraftStore,
+} from "~/composerDraftStore";
 import { ComposerHandleContext } from "~/composerHandleContext";
+import { canSnapWindow } from "~/lib/browserCapabilities";
 import type { SideChatParentPanel } from "~/lib/sideChatPane";
 import { useQuietThreadShell } from "~/state/entities";
 import { useEnvironmentShellStatus } from "~/state/shell";
 import { useEnvironmentThread } from "~/state/threads";
-import {
-  buildThreadRouteParams,
-  isThreadRouteSnapshotAuthoritative,
-  resolveThreadRouteRenderState,
-} from "~/threadRoutes";
+import { isThreadRouteSnapshotAuthoritative, resolveThreadRouteRenderState } from "~/threadRoutes";
 
-import { didLearnTutorTurnSettle } from "./learnTutor.logic";
-import type { LearnTutorController } from "./useLearnTutor";
+import { LearnLookBeaconActions } from "./LearnLookBeaconActions";
+import { LearnQuickHelpContext, type LearnQuickHelpControl } from "./learnQuickHelpStore";
+import {
+  didLearnTutorTurnSettle,
+  LEARN_SNAP_PROMPTS,
+  type LearnTutorRotationReason,
+} from "./learnTutor.logic";
+import {
+  attachLearnWindowSnapToDraft,
+  snapBrowserWindow,
+  useLearnBrowserSnaps,
+} from "./learnWindowSnap";
+import { type LearnTutorController, useLearnTutorRotationReason } from "./useLearnTutor";
 
 export interface LearnTutorPaneProps {
   readonly environmentId: EnvironmentId;
@@ -61,6 +83,10 @@ export interface LearnTutorPaneProps {
   readonly onTutorTurnSettled: () => void;
   /** Opens file links in the tutor's replies beside the lesson instead of a thread panel. */
   readonly onOpenWorkspaceFile?: WorkspaceFileOpenHandler | undefined;
+  /** The module on screen, attached to every turn the tutor chat sends. */
+  readonly readLearnContext?: (() => LearnContextRecord | null) | undefined;
+  /** Where the last session ended, which seeds a fresh tutor chat. */
+  readonly readSessionHandoff?: (() => LearnSessionHandoff | null) | undefined;
   readonly onClose: () => void;
 }
 
@@ -74,22 +100,17 @@ export function LearnTutorPane({
   onGenerateCourse,
   onTutorTurnSettled,
   onOpenWorkspaceFile,
+  readLearnContext,
+  readSessionHandoff,
   onClose,
 }: LearnTutorPaneProps) {
   const gt = useGT();
-  const navigate = useNavigate();
   const { activeTutorThreadId, recentProjectThreads } = tutor;
   const threadRef =
     activeTutorThreadId === null ? null : scopeThreadRef(environmentId, activeTutorThreadId);
   const shell = useQuietThreadShell(threadRef);
   const title = shell?.title ?? gt("AI Tutor");
   useLearnTutorTurnSettled(threadRef, onTutorTurnSettled);
-
-  const openInChat = () => {
-    if (threadRef === null) return;
-    void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(threadRef) });
-  };
-  const embeddedHost = learnEmbeddedChatHost(openInChat);
 
   return (
     <div
@@ -132,21 +153,6 @@ export function LearnTutorPane({
             ) : null}
           </MenuPopup>
         </Menu>
-        {threadRef !== null ? (
-          <SharedTooltipTrigger
-            label={gt("Open in T3 Chat")}
-            render={
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label={gt("Open in T3 Chat")}
-                onClick={openInChat}
-              >
-                <ArrowUpRightIcon />
-              </Button>
-            }
-          />
-        ) : null}
         <Button size="icon-xs" variant="ghost" aria-label={gt("Close tutor")} onClick={onClose}>
           <XIcon />
         </Button>
@@ -172,13 +178,24 @@ export function LearnTutorPane({
       ) : null}
 
       {threadRef !== null ? (
-        <LearnTutorThread
-          key={activeTutorThreadId}
-          threadRef={threadRef}
-          embeddedHost={embeddedHost}
-          onOpenWorkspaceFile={onOpenWorkspaceFile}
-          onPickAnother={() => tutor.selectTutorThread(null)}
-        />
+        <LearnLookBeaconActions autoFire={false}>
+          <LearnTutorThread
+            key={activeTutorThreadId}
+            threadRef={threadRef}
+            embeddedHost={LEARN_EMBEDDED_CHAT_HOST}
+            onOpenWorkspaceFile={onOpenWorkspaceFile}
+            onPickAnother={() => tutor.selectTutorThread(null)}
+            readLearnContext={readLearnContext}
+            freshTutorChat={{
+              busy: tutor.busy,
+              start: () =>
+                void tutor.startFreshTutorThread({
+                  handoff: readSessionHandoff?.() ?? null,
+                  learnContext: readLearnContext?.() ?? null,
+                }),
+            }}
+          />
+        </LearnLookBeaconActions>
       ) : (
         <LearnTutorStarter
           tutor={tutor}
@@ -212,10 +229,210 @@ export function useLearnTutorTurnSettled(
   }, [threadId, status]);
 }
 
-/** The diff panel and terminal drawer belong to the full thread view, so both lead there. */
-function learnEmbeddedChatHost(openInChat: () => void): SideChatParentPanel {
-  return { hostRef: null, openToolDiff: openInChat, runShellCommand: openInChat };
+/**
+ * The tutor's ambient learn context, plus the Nudge me / Check this step actions while a snap sits
+ * in the draft. A snap never sends itself; Check this step sends only because the learner asked.
+ */
+function useLearnAmbientContext(
+  draftTarget: ComposerThreadTarget,
+  composerRef: RefObject<ChatComposerHandle | null>,
+  readLearnContext: (() => LearnContextRecord | null) | undefined,
+  rotation: ComposerBannerStackItem | null,
+): ComposerAmbientContextValue | null {
+  const gt = useGT();
+  const quickHelp = use(LearnQuickHelpContext);
+  const browserSnaps = useLearnBrowserSnaps();
+  const [snapping, setSnapping] = useState(false);
+  const draftImages = useComposerDraftStore((store) => store.getComposerDraft(draftTarget)?.images);
+  const hasDesktopSnap = draftImages?.some((image) => image.source?.kind === "snap-shot") ?? false;
+  const hasBrowserSnap =
+    draftImages?.some((image) => browserSnaps[image.id] !== undefined) ?? false;
+  const hasSnap = readLearnContext !== undefined && (hasDesktopSnap || hasBrowserSnap);
+  const hasMonitorSnap =
+    draftImages?.some((image) => browserSnaps[image.id]?.isMonitorSurface === true) ?? false;
+  const snapAvailable = canSnapWindow();
+
+  const handleSnapWindow = async () => {
+    if (snapping) return;
+    setSnapping(true);
+    const result = await snapBrowserWindow();
+    setSnapping(false);
+    if (result.kind === "cancelled") return;
+    if (result.kind !== "captured") {
+      toastManager.add({
+        type: "error",
+        title: gt("Snap failed"),
+        description:
+          result.kind === "error"
+            ? result.message
+            : gt("This browser cannot capture a window here."),
+      });
+      return;
+    }
+    if (attachLearnWindowSnapToDraft(draftTarget, result) === null) {
+      toastManager.add({
+        type: "warning",
+        title: gt("Snap not attached"),
+        description: gt("Remove an attachment, then snap again."),
+      });
+    }
+  };
+
+  const attachMenuItems: ReadonlyArray<ComposerAmbientMenuItem> | undefined = snapAvailable
+    ? [
+        {
+          id: "learn-snap-window",
+          label: gt("Snap window"),
+          icon: <CameraIcon />,
+          disabled: snapping,
+          onSelect: () => void handleSnapWindow(),
+        },
+      ]
+    : undefined;
+
+  const bannerItems: ComposerBannerStackItem[] = rotation === null ? [] : [rotation];
+  if (hasMonitorSnap) {
+    bannerItems.push({
+      id: "learn-snap-monitor",
+      variant: "warning",
+      icon: <MonitorIcon />,
+      title: gt(
+        "Full monitor captured. Remove the image before sending if anything private is visible.",
+      ),
+    });
+  }
+
+  if (readLearnContext === undefined) {
+    return {
+      readRecord: () => null,
+      ...(bannerItems.length > 0 ? { bannerItems } : {}),
+      ...(attachMenuItems !== undefined ? { attachMenuItems } : {}),
+      dropImagesWhenUnsupported: true,
+    };
+  }
+  const insert = (prompt: string) =>
+    composerRef.current?.insertTextAtEnd(prompt, { ensureLeadingBoundary: true }) ?? false;
+  if (quickHelp?.active === true) {
+    bannerItems.push({
+      id: "learn-quick-help",
+      variant: "warning",
+      icon: <LifeBuoyIcon />,
+      title: gt("Quick Help · this step is marked Assisted"),
+      actions: (
+        <Button size="xs" variant="ghost" onClick={quickHelp.stop}>
+          <T>Back to Mastery</T>
+        </Button>
+      ),
+    });
+  }
+  if (hasSnap) {
+    bannerItems.push({
+      id: "learn-snap",
+      variant: "info",
+      icon: <CameraIcon />,
+      title: gt("Snap attached"),
+      actions: (
+        <>
+          <Button size="xs" variant="ghost" onClick={() => insert(LEARN_SNAP_PROMPTS.nudge)}>
+            <T>Nudge me</T>
+          </Button>
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() => {
+              // A Check from the session may have staged the request already.
+              const staged = useComposerDraftStore
+                .getState()
+                .getComposerDraft(draftTarget)
+                ?.prompt.includes(LEARN_SNAP_PROMPTS.check);
+              if (staged === true || insert(LEARN_SNAP_PROMPTS.check)) {
+                composerRef.current?.submit();
+              }
+            }}
+          >
+            <T>Check this step</T>
+          </Button>
+        </>
+      ),
+    });
+  }
+  return {
+    readRecord: readLearnContext,
+    menuItems: quickHelp === null ? [] : [quickHelpMenuItem(quickHelp, gt)],
+    ...(attachMenuItems !== undefined ? { attachMenuItems } : {}),
+    bannerItems,
+    dropImagesWhenUnsupported: true,
+  };
 }
+
+function quickHelpMenuItem(
+  quickHelp: LearnQuickHelpControl,
+  gt: ReturnType<typeof useGT>,
+): ComposerAmbientMenuItem {
+  if (quickHelp.active) {
+    return {
+      id: "learn-quick-help",
+      label: gt("Back to Mastery"),
+      icon: <GraduationCapIcon />,
+      onSelect: quickHelp.stop,
+    };
+  }
+  return {
+    id: "learn-quick-help",
+    label:
+      quickHelp.blocked === "capstone"
+        ? gt("Direct help is off on a capstone")
+        : gt("Direct help · marks this step Assisted"),
+    icon: <LifeBuoyIcon />,
+    disabled: quickHelp.blocked !== null || quickHelp.pending,
+    onSelect: () => void quickHelp.start(),
+  };
+}
+
+/** Starts a fresh tutor chat from the session handoff; `busy` while one starts. */
+export interface LearnFreshTutorChat {
+  readonly busy: boolean;
+  readonly start: () => void;
+}
+
+/**
+ * The one-click "Fresh tutor chat, same progress" notice, once the shown chat holds enough snaps
+ * or failed on the context limit. Dismissing it keeps this chat until the chat is shown again.
+ */
+function useLearnTutorRotationBanner(
+  threadRef: ScopedThreadRef | null,
+  freshTutorChat: LearnFreshTutorChat | undefined,
+): ComposerBannerStackItem | null {
+  const gt = useGT();
+  const reason = useLearnTutorRotationReason(freshTutorChat === undefined ? null : threadRef);
+  const [dismissed, setDismissed] = useState<LearnTutorRotationReason | null>(null);
+  if (reason === null || freshTutorChat === undefined || dismissed === reason) return null;
+  return {
+    id: "learn-fresh-tutor-chat",
+    variant: reason === "context-limit" ? "warning" : "info",
+    icon: <RotateCcwIcon />,
+    title:
+      reason === "context-limit"
+        ? gt("This tutor chat is too long for the model")
+        : gt("This tutor chat is getting heavy with snaps"),
+    description: gt("A fresh chat picks up from your saved progress."),
+    actions: (
+      <Button
+        size="xs"
+        variant="ghost"
+        disabled={freshTutorChat.busy}
+        onClick={freshTutorChat.start}
+      >
+        <T>Fresh tutor chat, same progress</T>
+      </Button>
+    ),
+    dismissLabel: gt("Keep this tutor chat"),
+    onDismiss: () => setDismissed(reason),
+  };
+}
+
+/** T3 Learn keeps tutor chats embedded rather than navigating out to standalone thread routes. */
+const LEARN_EMBEDDED_CHAT_HOST: SideChatParentPanel = { hostRef: null };
 
 /**
  * A project thread as an embedded chat: no thread header, details card, or panels of its own.
@@ -227,14 +444,28 @@ export function LearnTutorThread({
   embeddedHost,
   onOpenWorkspaceFile,
   onPickAnother,
+  readLearnContext,
+  freshTutorChat,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly draftId?: DraftId | null;
   readonly embeddedHost: SideChatParentPanel;
   readonly onOpenWorkspaceFile: WorkspaceFileOpenHandler | undefined;
   readonly onPickAnother: () => void;
+  /** The module on screen, attached to every turn this chat sends. */
+  readonly readLearnContext?: (() => LearnContextRecord | null) | undefined;
+  /** Offers a fresh tutor chat once this one is too heavy to continue. */
+  readonly freshTutorChat?: LearnFreshTutorChat | undefined;
 }) {
+  const composerRef = useRef<ChatComposerHandle | null>(null);
   const isDraft = draftId !== null;
+  const rotation = useLearnTutorRotationBanner(isDraft ? null : threadRef, freshTutorChat);
+  const ambientContext = useLearnAmbientContext(
+    draftId ?? threadRef,
+    composerRef,
+    readLearnContext,
+    rotation,
+  );
   const shell = useQuietThreadShell(isDraft ? null : threadRef);
   const bootstrapComplete = isThreadRouteSnapshotAuthoritative(
     useEnvironmentShellStatus(threadRef.environmentId),
@@ -275,25 +506,27 @@ export function LearnTutorThread({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <BackgroundThreadContext value>
-        <ComposerHandleContext value={null}>
-          <WorkspaceFileOpenContext value={onOpenWorkspaceFile ?? null}>
-            {isDraft ? (
-              <ChatView
-                environmentId={threadRef.environmentId}
-                threadId={threadRef.threadId}
-                routeKind="draft"
-                draftId={draftId}
-                embedded={embeddedHost}
-              />
-            ) : (
-              <ChatView
-                environmentId={threadRef.environmentId}
-                threadId={threadRef.threadId}
-                routeKind="server"
-                embedded={embeddedHost}
-              />
-            )}
-          </WorkspaceFileOpenContext>
+        <ComposerHandleContext value={composerRef}>
+          <ComposerAmbientContext value={ambientContext}>
+            <WorkspaceFileOpenContext value={onOpenWorkspaceFile ?? null}>
+              {isDraft ? (
+                <ChatView
+                  environmentId={threadRef.environmentId}
+                  threadId={threadRef.threadId}
+                  routeKind="draft"
+                  draftId={draftId}
+                  embedded={embeddedHost}
+                />
+              ) : (
+                <ChatView
+                  environmentId={threadRef.environmentId}
+                  threadId={threadRef.threadId}
+                  routeKind="server"
+                  embedded={embeddedHost}
+                />
+              )}
+            </WorkspaceFileOpenContext>
+          </ComposerAmbientContext>
         </ComposerHandleContext>
       </BackgroundThreadContext>
     </div>

@@ -1,17 +1,17 @@
-import type { DesktopLearnCaptureTargetResult, DesktopLearnOverlayState } from "@t3tools/contracts";
+import { type DesktopLearnOverlayState, showsLearnObservationChrome } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
-import { CameraIcon, GraduationCapIcon, Minimize2Icon, XIcon } from "lucide-react";
+import { CameraIcon, CropIcon, GraduationCapIcon, Minimize2Icon, XIcon } from "lucide-react";
 import { type CSSProperties, type PointerEvent, useEffect, useRef, useState } from "react";
 
-import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
-import { desktopLearnOverlay } from "~/lib/desktopLearnOverlay";
+import { desktopLearnOverlay, hasDesktopLearnRegionSnap } from "~/lib/desktopLearnOverlay";
 import { cn } from "~/lib/utils";
 
 import { ComposerModelPickerSheetContext } from "../../chat/composerModelPickerPresentation";
 import { learnStepProgress } from "../learnHandsOn.logic";
 import type { LearnHandsOnSessionView } from "./LearnHandsOnParts";
+import { LearnObservationConsentChip, LearnObservationShareDot } from "./LearnObservationConsent";
 import { LearnOverlayTutor } from "./LearnOverlayTutor";
 import { LearnTargetLockPill } from "./LearnHandsOnParts";
 
@@ -176,12 +176,25 @@ function TutorOrb({
       type="button"
       aria-label={gt("Open tutor")}
       className={cn(
-        "learn-tutor-orb flex size-16 touch-none items-center justify-center rounded-full border bg-card text-foreground shadow-2xl outline-none",
+        "learn-tutor-orb relative flex size-16 touch-none items-center justify-center rounded-full border bg-card text-foreground shadow-2xl outline-none",
         overlay.tutorThreadId ? "border-primary ring-4 ring-primary/24" : "border-border",
       )}
       {...dragHandlers}
     >
       <GraduationCapIcon aria-hidden="true" className="size-6" />
+      {overlay.pendingObservationRequest ? (
+        <span
+          aria-hidden="true"
+          data-testid="learn-tutor-orb-consent-indicator"
+          className="absolute top-1 right-1 size-3 rounded-full bg-warning ring-2 ring-card"
+        />
+      ) : overlay.observationGrant ? (
+        <span
+          aria-hidden="true"
+          data-testid="learn-tutor-orb-share-indicator"
+          className="absolute top-1 right-1 size-3 rounded-full bg-success ring-2 ring-card"
+        />
+      ) : null}
     </button>
   );
 }
@@ -197,7 +210,6 @@ function TutorPopup({
 }) {
   const gt = useGT();
   const dragHandlers = useTutorDrag(positionSpace, { skipControls: true });
-  const [capture, setCapture] = useState<DesktopLearnCaptureTargetResult | null>(null);
   // The model picker opens as a sheet over the whole popup; a popover has no room here.
   const [popupElement, setPopupElement] = useState<HTMLElement | null>(null);
   const { node } = session;
@@ -225,19 +237,39 @@ function TutorPopup({
         ) : null}
         <div className="flex-1" />
         <LearnTargetLockPill lock={overlay.targetLock} />
-        <SharedTooltipTrigger
-          label={gt("Snap target window")}
-          render={
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              aria-label={gt("Snap target window")}
-              onClick={() => void desktopLearnOverlay.captureTargetContext().then(setCapture)}
-            />
-          }
-        >
-          <CameraIcon />
-        </SharedTooltipTrigger>
+        {overlay.observationGrant ? (
+          <LearnObservationShareDot grant={overlay.observationGrant} />
+        ) : null}
+        {showsLearnObservationChrome(overlay) ? (
+          <SharedTooltipTrigger
+            label={gt("Snap target window")}
+            render={
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label={gt("Snap target window")}
+                onClick={() => void desktopLearnOverlay.snapToTutor()}
+              />
+            }
+          >
+            <CameraIcon />
+          </SharedTooltipTrigger>
+        ) : null}
+        {hasDesktopLearnRegionSnap() && showsLearnObservationChrome(overlay) ? (
+          <SharedTooltipTrigger
+            label={gt("Snap region")}
+            render={
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label={gt("Snap region")}
+                onClick={() => void desktopLearnOverlay.snapRegion()}
+              />
+            }
+          >
+            <CropIcon />
+          </SharedTooltipTrigger>
+        ) : null}
         <SharedTooltipTrigger
           label={gt("Minimize to orb")}
           render={
@@ -265,36 +297,9 @@ function TutorPopup({
           <XIcon />
         </SharedTooltipTrigger>
       </header>
-      {capture !== null ? (
-        <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1.5">
-          <div
-            data-testid="learn-tutor-capture-preview"
-            className="flex h-8 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-card"
-          >
-            {capture.dataUrl ? (
-              <img
-                src={capture.dataUrl}
-                alt={gt("Captured target window")}
-                className="size-full object-cover"
-              />
-            ) : (
-              <CameraIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
-            )}
-          </div>
-          {capture.captured ? null : (
-            <Badge variant="secondary" size="sm">
-              <T>Not recorded</T>
-            </Badge>
-          )}
-          <div className="flex-1" />
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-label={gt("Dismiss")}
-            onClick={() => setCapture(null)}
-          >
-            <XIcon />
-          </Button>
+      {overlay.pendingObservationRequest ? (
+        <div className="shrink-0 px-3 pt-2">
+          <LearnObservationConsentChip request={overlay.pendingObservationRequest} />
         </div>
       ) : null}
       <div className="flex min-h-0 flex-1 flex-col">

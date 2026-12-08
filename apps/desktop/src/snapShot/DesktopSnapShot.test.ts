@@ -1852,6 +1852,93 @@ it.effect("an unrelated client-setting change keeps the registered shortcut", ()
   ).pipe(Effect.provide(layerTest("win32")));
 });
 
+it.effect("watches a handed-off gesture while SnapShot is off, and only while it is held", () => {
+  registerShortcutMock.mockReset().mockReturnValue(true);
+  unregisterShortcutMock.mockReset();
+  activeWindowMock.mockClear();
+  const shortcut = {
+    key: "k",
+    metaKey: false,
+    ctrlKey: true,
+    shiftKey: false,
+    altKey: true,
+    modKey: false,
+  };
+  const handler = vi.fn();
+
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const service = yield* DesktopSnapShot.make;
+      yield* service.configure({
+        ...DEFAULT_CLIENT_SETTINGS,
+        snapShotEnabled: false,
+        snapShotShortcut: shortcut,
+      });
+      assert.lengthOf(registerShortcutMock.mock.calls, 0);
+
+      assert.equal(yield* service.setGestureHandler(handler), "active");
+      assert.deepEqual(
+        registerShortcutMock.mock.calls.map(([accelerator]) => accelerator),
+        ["Control+Alt+K"],
+      );
+      yield* Effect.promise(() =>
+        (registerShortcutMock.mock.calls.at(-1)![1] as () => Promise<void>)(),
+      );
+      assert.lengthOf(handler.mock.calls, 1);
+      assert.lengthOf(activeWindowMock.mock.calls, 0);
+
+      assert.equal(yield* service.setGestureHandler(null), "unavailable");
+      assert.deepEqual(unregisterShortcutMock.mock.calls, [["Control+Alt+K"]]);
+    }),
+  ).pipe(Effect.provide(layerTest("win32")));
+});
+
+it.effect("routes the running SnapShot shortcut to a handler without re-registering it", () => {
+  registerShortcutMock.mockReset().mockReturnValue(true);
+  unregisterShortcutMock.mockReset();
+  const handler = vi.fn();
+
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const service = yield* DesktopSnapShot.make;
+      yield* service.configure(
+        enabledSettings({
+          snapShotShortcut: {
+            key: "k",
+            metaKey: false,
+            ctrlKey: true,
+            shiftKey: false,
+            altKey: true,
+            modKey: false,
+          },
+        }),
+      );
+      assert.equal(yield* service.setGestureHandler(handler), "active");
+      assert.equal(yield* service.setGestureHandler(null), "active");
+      assert.lengthOf(registerShortcutMock.mock.calls, 1);
+      assert.lengthOf(unregisterShortcutMock.mock.calls, 0);
+    }),
+  ).pipe(Effect.provide(layerTest("win32")));
+});
+
+it.effect("never binds a Wayland portal shortcut for a handed-off gesture", () => {
+  vi.stubEnv("XDG_SESSION_TYPE", "wayland");
+  vi.stubEnv("XDG_CURRENT_DESKTOP", "test-desktop");
+  const instancesBefore = portalShortcutInstances.length;
+
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const service = yield* DesktopSnapShot.make;
+      yield* service.configure({ ...DEFAULT_CLIENT_SETTINGS, snapShotEnabled: false });
+      assert.equal(yield* service.setGestureHandler(() => undefined), "unavailable");
+      assert.lengthOf(portalShortcutInstances, instancesBefore);
+    }),
+  ).pipe(
+    Effect.provide(layerTest("linux")),
+    Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
+  );
+});
+
 it.effect("capture fails closed while snapshots are disabled", () => {
   activeWindowMock.mockClear();
   getSourcesMock.mockClear();

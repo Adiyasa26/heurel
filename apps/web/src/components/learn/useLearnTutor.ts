@@ -8,14 +8,18 @@ import {
 import {
   AuthOrchestrationOperateScope,
   DEFAULT_SERVER_SETTINGS,
+  type ChatAttachment,
   type EnvironmentId,
+  type LearnContextRecord,
   type ProjectId,
+  type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
+import type { LearnSessionHandoff } from "@t3tools/contracts/learn";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { msg } from "gt-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { m } from "~/i18n/messages";
 import { newMessageId, newThreadId } from "~/lib/utils";
@@ -24,6 +28,8 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
   readProjects,
   readThreadShell,
+  useQuietThreadProjection,
+  useQuietThreadShell,
   useQuietThreadShells,
   waitForThreadShell,
 } from "~/state/entities";
@@ -33,17 +39,33 @@ import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { DEFAULT_INTERACTION_MODE } from "~/types";
 
+import { withAmbientContextReference } from "../chat/composerAmbientContext";
+
 import { selectRecentLearnWorkspaceThreads } from "./learnPane.logic";
 import {
+  buildFreshTutorChatPrompt,
+  type LearnTutorRotationReason,
+  learnTutorRotationReason,
+  learnTutorThreadImages,
   learnTutorWorkspaceKey,
   pickLiveLearnTutorThreadId,
+  prepareLearnTutorTurnForModelCapabilities,
   readLearnTutorThreadId,
+  resolveLearnTutorModelImageInput,
+  subscribeLearnTutorThreadSelection,
   writeLearnTutorThreadId,
 } from "./learnTutor.logic";
 
 const RECENT_THREAD_LIMIT = 30;
+
+/** A project other than the workspace's own that a tutor thread can start in. */
+export interface LearnTutorProjectTarget {
+  readonly projectId: ProjectId;
+  readonly workspaceRoot: string;
+}
 // Untitled, so the server names the thread after its first message like any new chat.
 const UNTITLED_THREAD_TITLE = "New thread";
+const FRESH_TUTOR_TITLE_SEED = "Fresh tutor chat";
 
 /** The project's new-thread model and permission mode, read when a tutor thread starts. */
 function readTutorThreadSettings(environmentId: EnvironmentId, projectId: ProjectId) {
@@ -103,6 +125,16 @@ export function useLearnTutor(input: {
     });
   }
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs tutor thread selections written outside this workspace view (command palette or route redirects)
+  useEffect(() => {
+    if (workspaceKey === null) return;
+    return subscribeLearnTutorThreadSelection((changedKey, threadId) => {
+      if (changedKey === workspaceKey) {
+        setStored({ key: workspaceKey, threadId });
+      }
+    });
+  }, [workspaceKey]);
+
   const activeTutorThreadId =
     enabled && stored.key === workspaceKey
       ? pickLiveLearnTutorThreadId({
@@ -134,18 +166,41 @@ export function useLearnTutor(input: {
     setError(thrownErrorMessage(squashAtomCommandFailure(failure), m) ?? fallback);
   };
 
-  const sendTurn = async (threadId: ThreadId, prompt: string, titleSeed: string) => {
+  // The learn record rides on the turn as a referenced context chip, as the embedded composer sends it.
+  const sendTurn = async (
+    threadId: ThreadId,
+    prompt: string,
+    titleSeed: string,
+    learnContext: LearnContextRecord | null = null,
+    attachments: ReadonlyArray<ChatAttachment> = [],
+  ) => {
     if (environmentId === null) return false;
     const shell = readThreadShell(scopeThreadRef(environmentId, threadId));
     if (shell === null) {
       setError(m(msg("The tutor chat is no longer available.")));
       return false;
     }
+    const providers =
+      appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.providers ?? [];
+    const prepared = prepareLearnTutorTurnForModelCapabilities({
+      prompt,
+      attachments,
+      imageInput: resolveLearnTutorModelImageInput({
+        modelSelection: shell.modelSelection,
+        providers,
+      }),
+    });
     const turn = await startThreadTurn({
       environmentId,
       input: {
         threadId,
-        message: { messageId: newMessageId(), role: "user", text: prompt, attachments: [] },
+        message: {
+          messageId: newMessageId(),
+          role: "user",
+          attachments: [...prepared.attachments],
+          text: withAmbientContextReference(prepared.prompt, learnContext),
+          ...(learnContext === null ? {} : { context: { version: 1, records: [learnContext] } }),
+        },
         titleSeed,
         runtimeMode: shell.runtimeMode,
         interactionMode: shell.interactionMode,
@@ -163,9 +218,18 @@ export function useLearnTutor(input: {
     readonly title?: string | undefined;
     readonly prompt?: string | undefined;
     readonly titleSeed?: string | undefined;
+    readonly learnContext?: LearnContextRecord | null | undefined;
+    readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
+    readonly target?: LearnTutorProjectTarget | undefined;
   }): Promise<ThreadId | null> => {
-    if (environmentId === null || projectId === null || workspaceKey === null) return null;
-    const { modelSelection, runtimeMode } = readTutorThreadSettings(environmentId, projectId);
+    if (environmentId === null) return null;
+    const targetProjectId = options.target?.projectId ?? projectId;
+    const targetKey =
+      options.target === undefined
+        ? workspaceKey
+        : learnTutorWorkspaceKey(environmentId, options.target.workspaceRoot);
+    if (targetProjectId === null || targetKey === null) return null;
+    const { modelSelection, runtimeMode } = readTutorThreadSettings(environmentId, targetProjectId);
     if (modelSelection === null) {
       setError(m(msg("No model is available for a tutor chat in this project.")));
       return null;
@@ -175,7 +239,7 @@ export function useLearnTutor(input: {
       environmentId,
       input: {
         threadId,
-        projectId,
+        projectId: targetProjectId,
         title: options.title ?? UNTITLED_THREAD_TITLE,
         modelSelection,
         runtimeMode,
@@ -198,20 +262,30 @@ export function useLearnTutor(input: {
       return null;
     }
     if (options.prompt !== undefined) {
-      const sent = await sendTurn(threadId, options.prompt, options.titleSeed ?? options.prompt);
+      const sent = await sendTurn(
+        threadId,
+        options.prompt,
+        options.titleSeed ?? options.prompt,
+        options.learnContext ?? null,
+        options.attachments ?? [],
+      );
       if (!sent) {
         discard();
         return null;
       }
     }
-    setStored({ key: workspaceKey, threadId });
-    writeLearnTutorThreadId(workspaceKey, threadId);
+    if (targetKey === workspaceKey) setStored({ key: workspaceKey, threadId });
+    writeLearnTutorThreadId(targetKey, threadId);
     return threadId;
   };
 
   // One tutor command at a time: a second click while one starts would fork a second thread.
-  const exclusive = async <A>(fallback: A, run: () => Promise<A>): Promise<A> => {
-    if (!canUseTutor || pendingRef.current) return fallback;
+  const exclusive = async <A>(
+    fallback: A,
+    run: () => Promise<A>,
+    allowed: boolean = canUseTutor,
+  ): Promise<A> => {
+    if (!allowed || pendingRef.current) return fallback;
     pendingRef.current = true;
     setBusy(true);
     setError(null);
@@ -230,23 +304,66 @@ export function useLearnTutor(input: {
     readonly titleSeed?: string;
   }) => exclusive<ThreadId | null>(null, () => createTutorThread(options ?? {}));
 
+  /** "Fresh tutor chat, same progress": a new tutor thread opened from the last session handoff. */
+  const startFreshTutorThread = (seed: {
+    readonly handoff: LearnSessionHandoff | null;
+    readonly learnContext: LearnContextRecord | null;
+  }) =>
+    exclusive<ThreadId | null>(null, () =>
+      createTutorThread({
+        prompt: buildFreshTutorChatPrompt(seed.handoff),
+        titleSeed: seed.handoff?.summary.trim() || FRESH_TUTOR_TITLE_SEED,
+        learnContext: seed.learnContext,
+      }),
+    );
+
   const sendToTutor = (request: {
     readonly prompt: string;
     readonly titleSeed: string;
     readonly forceNewThread?: boolean;
+    readonly learnContext?: LearnContextRecord | null;
+    readonly attachments?: ReadonlyArray<ChatAttachment>;
   }) =>
     exclusive(false, async () => {
       const existing = request.forceNewThread === true ? null : activeTutorThreadId;
-      if (existing !== null) return sendTurn(existing, request.prompt, request.titleSeed);
+      const learnContext = request.learnContext ?? null;
+      const attachments = request.attachments ?? [];
+      if (existing !== null) {
+        return sendTurn(existing, request.prompt, request.titleSeed, learnContext, attachments);
+      }
       const created = await createTutorThread({
         prompt: request.prompt,
         titleSeed: request.titleSeed,
+        learnContext,
+        attachments,
       });
       return created !== null;
     });
 
+  /** Starts a tutor thread in another project of this environment, such as a new course folder. */
+  const startTutorThreadIn = (
+    target: LearnTutorProjectTarget,
+    request: {
+      readonly prompt: string;
+      readonly titleSeed: string;
+      readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
+    },
+  ) =>
+    exclusive<ThreadId | null>(
+      null,
+      () =>
+        createTutorThread({
+          prompt: request.prompt,
+          titleSeed: request.titleSeed,
+          attachments: request.attachments,
+          target,
+        }),
+      environmentId !== null && canOperate,
+    );
+
   return {
     canUseTutor,
+    canStartTutorElsewhere: environmentId !== null && canOperate,
     activeTutorThreadId,
     recentProjectThreads,
     busy,
@@ -262,8 +379,27 @@ export function useLearnTutor(input: {
       }) !== null,
     selectTutorThread,
     startNewTutorThread,
+    startFreshTutorThread,
     sendToTutor,
+    startTutorThreadIn,
   };
 }
 
 export type LearnTutorController = ReturnType<typeof useLearnTutor>;
+
+/**
+ * Why the shown tutor chat should rotate to a fresh one: it holds enough snaps, or its last
+ * turn failed on the context limit. Mount only where the chat itself already streams the thread.
+ */
+export function useLearnTutorRotationReason(
+  threadRef: ScopedThreadRef | null,
+): LearnTutorRotationReason | null {
+  const shell = useQuietThreadShell(threadRef);
+  const projection = useQuietThreadProjection(threadRef);
+  if (threadRef === null) return null;
+  return learnTutorRotationReason({
+    imageCount: projection === null ? 0 : learnTutorThreadImages(projection.projection).size,
+    lastError: shell?.runtime?.lastError,
+    lastErrorCode: shell?.runtime?.lastErrorCode,
+  });
+}

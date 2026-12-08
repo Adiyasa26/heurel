@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { SnapShotSource } from "./chatAttachment.ts";
+import { LearnHintLevel, LearnNodeKind, LearnSlug, LearnVerifierKind } from "./learn.ts";
 
 import { AssistantCitation } from "./assistantCitations.ts";
 import {
@@ -30,6 +31,7 @@ export const COMPOSER_CONTEXT_KINDS = [
   "thread",
   "environment",
   "response",
+  "learn",
 ] as const;
 export type KnownComposerContextKind = (typeof COMPOSER_CONTEXT_KINDS)[number];
 
@@ -254,6 +256,42 @@ export const ResponseContextRecord = Schema.Struct({
 });
 export type ResponseContextRecord = typeof ResponseContextRecord.Type;
 
+/** Caps on the free-text fields of a `learn` record, which keep it near 3 KB. */
+export const LEARN_CONTEXT_LIMITS = {
+  nodeTitle: 200,
+  stepIntent: 300,
+  lastCheckTail: 1_000,
+  rubric: 2_000,
+  deltaPack: 1_500,
+} as const;
+
+/**
+ * The T3 Learn step a tutor turn is about, attached to every turn a Learn tutor sends. The hint
+ * rung caps what the agent may reveal; the other fields ground it in the step the learner is on.
+ */
+export const LearnContextRecord = Schema.Struct({
+  ...recordBase,
+  kind: Schema.Literal("learn"),
+  nodeSlug: LearnSlug,
+  nodeTitle: BoundedString(LEARN_CONTEXT_LIMITS.nodeTitle),
+  hintLevel: LearnHintLevel,
+  /** The node's kind; a `playbook` setup step is helped directly at any rung. */
+  nodeKind: Schema.optionalKey(LearnNodeKind),
+  /** The learner chose Quick Help on this step: answer directly; it is already marked Assisted. */
+  quickHelp: Schema.optionalKey(Schema.Literal(true)),
+  verifierKind: Schema.optionalKey(LearnVerifierKind),
+  /** The step the learner is on, with its detail. */
+  stepIntent: Schema.optionalKey(BoundedString(LEARN_CONTEXT_LIMITS.stepIntent)),
+  /** The end of the last check's output, where a failure shows. */
+  lastCheckTail: Schema.optionalKey(BoundedString(LEARN_CONTEXT_LIMITS.lastCheckTail)),
+  /** What an observation check grades, for steps no command can check. */
+  rubric: Schema.optionalKey(BoundedString(LEARN_CONTEXT_LIMITS.rubric)),
+  /** Notes for the app version the learner runs, when it differs from the course's. */
+  deltaPack: Schema.optionalKey(BoundedString(LEARN_CONTEXT_LIMITS.deltaPack)),
+});
+/** A decoded `learn` context record. */
+export type LearnContextRecord = typeof LearnContextRecord.Type;
+
 const isJson = Schema.is(Schema.Json);
 
 /** Excludes known discriminators so malformed known records fail their own schema. */
@@ -286,6 +324,7 @@ export const KnownComposerContextRecord = Schema.Union([
   ThreadContextRecord,
   EnvironmentContextRecord,
   ResponseContextRecord,
+  LearnContextRecord,
 ]);
 export type KnownComposerContextRecord = typeof KnownComposerContextRecord.Type;
 

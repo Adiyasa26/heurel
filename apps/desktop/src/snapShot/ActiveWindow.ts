@@ -34,6 +34,17 @@ const MAC_SHARING_INDICATOR_TITLE = "Window";
 const MAC_SHARING_INDICATOR_MAX_WIDTH = 100;
 const MAC_SHARING_INDICATOR_MAX_HEIGHT = 28;
 
+export function isMacSharingIndicatorWindow(window: {
+  readonly title: string;
+  readonly bounds: { readonly width: number; readonly height: number };
+}): boolean {
+  return (
+    window.title === MAC_SHARING_INDICATOR_TITLE &&
+    window.bounds.width < MAC_SHARING_INDICATOR_MAX_WIDTH &&
+    window.bounds.height < MAC_SHARING_INDICATOR_MAX_HEIGHT
+  );
+}
+
 const MacActiveWindowLookup = Schema.Struct({
   owner: Schema.Struct({
     name: Schema.String,
@@ -123,13 +134,7 @@ async function macActiveWindow(): Promise<ActiveWindow | undefined> {
   );
   // Helpers belong to the content behind them, which may not be the app's largest window.
   const window = visible.find((candidate, index) => {
-    if (
-      candidate.title === MAC_SHARING_INDICATOR_TITLE &&
-      candidate.bounds.width < MAC_SHARING_INDICATOR_MAX_WIDTH &&
-      candidate.bounds.height < MAC_SHARING_INDICATOR_MAX_HEIGHT
-    ) {
-      return false;
-    }
+    if (isMacSharingIndicatorWindow(candidate)) return false;
     if (candidate.title.trim() !== "") return true;
     const bounds = candidate.bounds;
     return !visible.some((reference, referenceIndex) => {

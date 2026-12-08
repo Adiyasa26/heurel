@@ -58,9 +58,7 @@ function LearnRouteViewContent({
           background={background}
           courseId={search.course}
           nodeSlug={search.node}
-          zoomLevel={search.zoom}
           onNodeChange={(slug) => updateSearch({ node: slug })}
-          onZoomChange={(zoom) => updateSearch({ zoom })}
         />
       </HiddenThreadContext>
     </SidebarInset>

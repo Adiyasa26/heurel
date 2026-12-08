@@ -11,6 +11,7 @@ import {
   LEARN_SKILL_NODE_WIDTH,
   LEARN_SKILL_TREE_MIN_SCALE,
   LEARN_SKILL_TREE_OVERVIEW_SCALE,
+  learnNodeVisual,
   learnRetrievabilityPercent,
   learnSkillNodeSize,
   matchesLearnSkillTreeFilter,
@@ -191,6 +192,12 @@ describe("summarizeLearnSkillTree and filters", () => {
         .filter((entry) => matchesLearnSkillTreeFilter(entry, "core", new Set()))
         .map((entry) => entry.slug),
     ).toEqual(["core-1", "capstone"]);
+  });
+
+  it("reads stubs as unlocked reading, never as locked", () => {
+    expect(learnNodeVisual("stub")).toBe("reading");
+    expect(learnNodeVisual("locked")).toBe("locked");
+    expect(learnNodeVisual("verified")).toBe("owned");
   });
 
   it("shows retention only once a node is owned", () => {
@@ -497,6 +504,58 @@ describe("Sugiyama-lite DAG layout and Route Mode", () => {
     store.setSelectedFilter("due");
     sync([node("a")]);
     expect(useLearnStudioStore.getState().selectedFilter).toBe("due");
+    store.reset();
+  });
+
+  it("drops a selection and view state that belong to another workspace or course", () => {
+    const store = useLearnStudioStore.getState();
+    store.reset();
+    const env = EnvironmentId.make("env-1");
+    const sync = (
+      workspaceRoot: string,
+      snapshot: LearnTreeSnapshot | null,
+      activeSlug: string | null = null,
+    ) =>
+      store.syncCourseSnapshot({
+        environmentId: env,
+        workspaceRoot,
+        tree: snapshot,
+        activeSlug,
+        loadingTree: snapshot === null,
+        courseMissing: false,
+      });
+    const figma = {
+      ...tree([node("tokens-map"), node("tip", { role: "side" })]),
+      courseId: "figma",
+    };
+    const sheets = { ...tree([node("why-formulas-break")]), courseId: "sheets" };
+
+    // A page mounting fresh keeps the view it was opened with.
+    store.setLessonOpen(true);
+    sync("/figma", figma);
+    expect(useLearnStudioStore.getState().lessonOpen).toBe(true);
+
+    store.setActiveSlug("tokens-map");
+    store.setSelectedFilter("core");
+    store.setHandsOnPreviewOpen(true);
+    store.setGenerateCourseDialogOpen(true);
+    sync("/sheets", null);
+    expect(useLearnStudioStore.getState()).toMatchObject({
+      workspaceRoot: "/sheets",
+      activeSlug: null,
+      lessonOpen: false,
+      selectedFilter: "all",
+      handsOnPreviewOpen: false,
+      generateCourseDialogOpen: true,
+    });
+
+    // Another course on the same workspace, and a slug missing from the tree, drop the selection.
+    sync("/sheets", sheets);
+    store.setActiveSlug("why-formulas-break");
+    sync("/sheets", { ...figma, courseId: "other" });
+    expect(useLearnStudioStore.getState().activeSlug).toBeNull();
+    sync("/sheets", sheets, "tokens-map");
+    expect(useLearnStudioStore.getState().activeSlug).toBeNull();
     store.reset();
   });
 });

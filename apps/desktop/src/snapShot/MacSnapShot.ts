@@ -33,6 +33,44 @@ function runMacSnapShot(windowId: number, outputPath: string): Promise<void> {
   });
 }
 
+function runMacRegionSnapShot(region: Electron.Rectangle, outputPath: string): Promise<void> {
+  const rect = `${Math.round(region.x)},${Math.round(region.y)},${Math.max(1, Math.round(region.width))},${Math.max(1, Math.round(region.height))}`;
+  return new Promise((resolve, reject) => {
+    NodeChildProcess.execFile(
+      MAC_SCREEN_CAPTURE_PATH,
+      ["-R", rect, "-x", "-t", "png", outputPath],
+      { timeout: MAC_SCREEN_CAPTURE_TIMEOUT_MS },
+      (error) => {
+        if (error) reject(error);
+        else resolve();
+      },
+    );
+  });
+}
+
+/** Captures a desktop rectangle on macOS into a PNG buffer, removing the temp file afterward. */
+export async function captureMacRegionSnapshot(
+  region: Electron.Rectangle,
+  outputPath: string,
+): Promise<{ readonly width: number; readonly height: number; readonly png: Buffer }> {
+  try {
+    await runMacRegionSnapShot(region, outputPath);
+    const png = await NodeFSP.readFile(outputPath);
+    if (
+      png.length < PNG_SIGNATURE.length ||
+      !png.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)
+    ) {
+      throw new Error("macOS returned an invalid region snapshot.");
+    }
+    const image = Electron.nativeImage.createFromBuffer(png);
+    if (image.isEmpty()) throw new Error("macOS returned an invalid region snapshot.");
+    const { width, height } = image.getSize();
+    return { width, height, png };
+  } finally {
+    await NodeFSP.rm(outputPath, { force: true }).catch(() => undefined);
+  }
+}
+
 export async function captureMacWindowSnapshot(
   active: ActiveWindow,
   outputPath: string,

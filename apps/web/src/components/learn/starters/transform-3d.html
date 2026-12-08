@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      .goal {
+        color: var(--muted-foreground);
+        font-size: 12px;
+        margin: 0 0 6px;
+      }
+      h1 {
+        font-size: 15px;
+        margin: 0 0 4px;
+      }
+      p {
+        margin: 0 0 10px;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 220px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+      }
+      .sliders {
+        display: grid;
+        grid-template-columns: auto 1fr 2.5em;
+        gap: 4px 8px;
+        align-items: center;
+        margin-top: 10px;
+        font-family: var(--font-mono);
+      }
+      output {
+        text-align: right;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        margin-top: 10px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      button {
+        font: inherit;
+        border: 1px solid var(--border);
+        border-radius: calc(var(--radius) - 2px);
+        background: var(--secondary);
+        color: var(--secondary-foreground);
+        padding: 4px 10px;
+        cursor: pointer;
+      }
+      button.primary {
+        background: var(--primary);
+        color: var(--primary-foreground);
+        border-color: transparent;
+      }
+      #feedback {
+        min-height: 1.5em;
+        margin-top: 8px;
+      }
+      .ok {
+        color: var(--success);
+      }
+      .bad {
+        color: var(--destructive);
+      }
+      #hint {
+        color: var(--muted-foreground);
+      }
+    </style>
+  </head>
+  <body>
+    <p class="goal" id="goal" hidden></p>
+    <h1>3D coordinates: land on the target</h1>
+    <p>
+      Move the dot onto the hollow target at <b>x = 2, y = 1, z = −1</b>. Red is X, green is Y, blue
+      is Z (toward you).
+    </p>
+    <canvas
+      id="scene"
+      width="560"
+      height="220"
+      aria-label="3D axes with a dot and a target"
+    ></canvas>
+    <div class="sliders">
+      <label for="x">x</label
+      ><input id="x" type="range" min="-3" max="3" step="1" value="0" /><output id="xv">0</output>
+      <label for="y">y</label
+      ><input id="y" type="range" min="-3" max="3" step="1" value="0" /><output id="yv">0</output>
+      <label for="z">z</label
+      ><input id="z" type="range" min="-3" max="3" step="1" value="0" /><output id="zv">0</output>
+    </div>
+    <div class="row">
+      <button class="primary" id="check" type="button">Check</button>
+      <button id="hintButton" type="button">Hint</button>
+      <span id="hint" hidden
+        >Negative z moves <i>away</i> from you, into the screen. Watch the dot's shadow on the
+        floor.</span
+      >
+    </div>
+    <div id="feedback" role="status"></div>
+    <script>
+      (function () {
+        var target = { x: 2, y: 1, z: -1 };
+        var canvas = document.getElementById("scene");
+        var feedback = document.getElementById("feedback");
+        var attempts = 0;
+        var hinted = false;
+        var frame = 0;
+
+        function color(name, fallback) {
+          var value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+          return value || fallback;
+        }
+        function point() {
+          return {
+            x: Number(document.getElementById("x").value),
+            y: Number(document.getElementById("y").value),
+            z: Number(document.getElementById("z").value),
+          };
+        }
+        // Oblique projection: z is drawn down-left, so depth reads without perspective math.
+        function project(p) {
+          var unit = 26;
+          return {
+            x: canvas.width / 2 + (p.x - p.z * 0.5) * unit,
+            y: canvas.height / 2 - (p.y - p.z * 0.35) * unit,
+          };
+        }
+        function line(ctx, a, b, stroke, width) {
+          var pa = project(a),
+            pb = project(b);
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = width;
+          ctx.beginPath();
+          ctx.moveTo(pa.x, pa.y);
+          ctx.lineTo(pb.x, pb.y);
+          ctx.stroke();
+        }
+        function draw() {
+          frame = 0;
+          var ctx = canvas.getContext("2d");
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          var muted = color("--border", "#8884");
+          for (var g = -3; g <= 3; g++) {
+            line(ctx, { x: g, y: 0, z: -3 }, { x: g, y: 0, z: 3 }, muted, 1);
+            line(ctx, { x: -3, y: 0, z: g }, { x: 3, y: 0, z: g }, muted, 1);
+          }
+          line(ctx, { x: 0, y: 0, z: 0 }, { x: 3.5, y: 0, z: 0 }, color("--chart-1", "#e5484d"), 2);
+          line(ctx, { x: 0, y: 0, z: 0 }, { x: 0, y: 3.5, z: 0 }, color("--chart-2", "#30a46c"), 2);
+          line(ctx, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 3.5 }, color("--chart-3", "#0090ff"), 2);
+          var t = project(target);
+          ctx.strokeStyle = color("--foreground", "#888");
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(t.x, t.y, 9, 0, Math.PI * 2);
+          ctx.stroke();
+          var p = point();
+          line(ctx, { x: p.x, y: 0, z: p.z }, p, muted, 1);
+          var s = project({ x: p.x, y: 0, z: p.z });
+          ctx.fillStyle = muted;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, 3, 0, Math.PI * 2);
+          ctx.fill();
+          var d = project(p);
+          ctx.fillStyle = color("--primary", "#888");
+          ctx.beginPath();
+          ctx.arc(d.x, d.y, 6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        function redraw() {
+          if (frame === 0) frame = requestAnimationFrame(draw);
+        }
+        function report(passed, summary) {
+          parent.postMessage(
+            {
+              type: "t3-learn:result",
+              passed: passed,
+              summary: summary,
+              criteria: [
+                { label: "Solved it", passed: passed },
+                { label: "First try", passed: passed && attempts === 1 },
+                { label: "No hint needed", passed: passed && !hinted },
+              ],
+            },
+            "*",
+          );
+        }
+
+        ["x", "y", "z"].forEach(function (axis) {
+          document.getElementById(axis).addEventListener("input", function (event) {
+            document.getElementById(axis + "v").textContent = event.target.value;
+            redraw();
+          });
+        });
+        document.getElementById("hintButton").addEventListener("click", function () {
+          hinted = true;
+          document.getElementById("hint").hidden = false;
+        });
+        document.getElementById("check").addEventListener("click", function () {
+          attempts++;
+          var p = point();
+          var wrong = ["x", "y", "z"].filter(function (axis) {
+            return p[axis] !== target[axis];
+          });
+          if (wrong.length === 0) {
+            feedback.className = "ok";
+            feedback.textContent = "On target: (2, 1, −1).";
+            report(true, "Placed a point at (2, 1, -1) using the x, y and z axes.");
+            return;
+          }
+          feedback.className = "bad";
+          feedback.textContent = "Not yet: check " + wrong.join(" and ") + ".";
+          report(
+            false,
+            "Point was at (" + p.x + ", " + p.y + ", " + p.z + "); " + wrong.join(", ") + " off.",
+          );
+        });
+        window.addEventListener("message", function (event) {
+          var data = event.data;
+          if (event.source !== parent || !data) return;
+          // The host restyles the page on a theme switch; redraw once with the new colors.
+          if (data.jsonrpc === "2.0") redraw();
+          if (data.type !== "t3-learn:seed" || !data.seed) return;
+          if (typeof data.seed.goal === "string" && data.seed.goal.trim()) {
+            var goal = document.getElementById("goal");
+            goal.textContent = data.seed.goal;
+            goal.hidden = false;
+          }
+        });
+        draw();
+      })();
+    </script>
+  </body>
+</html>

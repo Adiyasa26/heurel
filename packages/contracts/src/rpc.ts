@@ -491,6 +491,7 @@ import {
 import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 import {
+  LearnAppendJournalInput,
   LearnGetTreeInput,
   LearnInitStarterCourseInput,
   LearnNodeDocument,
@@ -500,14 +501,26 @@ import {
   LearnRecordExternalCheckInput,
   LearnRecordMistakeInput,
   LearnRecordReviewInput,
+  LearnRedoClusterInput,
+  LearnRemoveJournalEntryInput,
   LearnRequestHintInput,
   LearnResolveMistakeInput,
   LearnResolvePatchInput,
   LearnRpcError,
   LearnRunCheckInput,
   LearnSetDepthInput,
+  LearnStartTwinRepInput,
+  LearnTestOutClusterInput,
+  LearnTestOutClusterResult,
   LearnTreeSnapshot,
+  LearnVerifyObservationInput,
+  LearnVerifyObservationResult,
 } from "./learn.ts";
+import {
+  LearnObservationRequestEvent,
+  LearnObservationResponseInput,
+  LearnObservationSubscribeInput,
+} from "./learnObservation.ts";
 
 export const WS_METHODS = {
   projectsListEntries: "projects.listEntries",
@@ -745,6 +758,7 @@ export const WS_METHODS = {
   learnProposePatch: "learn.proposePatch",
   learnResolvePatch: "learn.resolvePatch",
   learnRequestHint: "learn.requestHint",
+  learnStartTwinRep: "learn.startTwinRep",
   learnRunCheck: "learn.runCheck",
   learnInitStarterCourse: "learn.initStarterCourse",
   learnSetDepth: "learn.setDepth",
@@ -752,6 +766,13 @@ export const WS_METHODS = {
   learnRecordMistake: "learn.recordMistake",
   learnResolveMistake: "learn.resolveMistake",
   learnRecordExternalCheck: "learn.recordExternalCheck",
+  learnVerifyObservation: "learn.verifyObservation",
+  learnAppendJournal: "learn.appendJournal",
+  learnRemoveJournalEntry: "learn.removeJournalEntry",
+  learnTestOutCluster: "learn.testOutCluster",
+  learnRedoCluster: "learn.redoCluster",
+  learnSubscribeObservationRequests: "learn.subscribeObservationRequests",
+  learnRespondObservationRequest: "learn.respondObservationRequest",
 
   sourceControlLookupRepository: "sourceControl.lookupRepository",
   sourceControlCloneRepository: "sourceControl.cloneRepository",
@@ -1596,6 +1617,12 @@ const WsLearnRequestHintRpc = Rpc.make(WS_METHODS.learnRequestHint, {
   error: LearnRpcFailure,
 });
 
+const WsLearnStartTwinRepRpc = Rpc.make(WS_METHODS.learnStartTwinRep, {
+  payload: LearnStartTwinRepInput,
+  success: LearnNodeDocument,
+  error: LearnRpcFailure,
+});
+
 const WsLearnRunCheckRpc = Rpc.make(WS_METHODS.learnRunCheck, {
   payload: LearnRunCheckInput,
   success: LearnNodeDocument,
@@ -1636,6 +1663,52 @@ const WsLearnRecordExternalCheckRpc = Rpc.make(WS_METHODS.learnRecordExternalChe
   payload: LearnRecordExternalCheckInput,
   success: LearnNodeDocument,
   error: LearnRpcFailure,
+});
+
+const WsLearnVerifyObservationRpc = Rpc.make(WS_METHODS.learnVerifyObservation, {
+  payload: LearnVerifyObservationInput,
+  success: LearnVerifyObservationResult,
+  error: LearnRpcFailure,
+});
+
+const WsLearnAppendJournalRpc = Rpc.make(WS_METHODS.learnAppendJournal, {
+  payload: LearnAppendJournalInput,
+  success: LearnTreeSnapshot,
+  error: LearnRpcFailure,
+});
+
+const WsLearnRemoveJournalEntryRpc = Rpc.make(WS_METHODS.learnRemoveJournalEntry, {
+  payload: LearnRemoveJournalEntryInput,
+  success: LearnTreeSnapshot,
+  error: LearnRpcFailure,
+});
+
+const WsLearnTestOutClusterRpc = Rpc.make(WS_METHODS.learnTestOutCluster, {
+  payload: LearnTestOutClusterInput,
+  success: LearnTestOutClusterResult,
+  error: LearnRpcFailure,
+});
+
+const WsLearnRedoClusterRpc = Rpc.make(WS_METHODS.learnRedoCluster, {
+  payload: LearnRedoClusterInput,
+  success: LearnTreeSnapshot,
+  error: LearnRpcFailure,
+});
+
+const WsLearnSubscribeObservationRequestsRpc = Rpc.make(
+  WS_METHODS.learnSubscribeObservationRequests,
+  {
+    payload: LearnObservationSubscribeInput,
+    success: LearnObservationRequestEvent,
+    error: EnvironmentAuthorizationError,
+    stream: true,
+  },
+);
+
+const WsLearnRespondObservationRequestRpc = Rpc.make(WS_METHODS.learnRespondObservationRequest, {
+  payload: LearnObservationResponseInput,
+  success: Schema.Void,
+  error: EnvironmentAuthorizationError,
 });
 
 const IssueTrackerRpcError = Schema.Union([
@@ -2628,6 +2701,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnProposePatchRpc,
   WsLearnResolvePatchRpc,
   WsLearnRequestHintRpc,
+  WsLearnStartTwinRepRpc,
   WsLearnRunCheckRpc,
   WsLearnInitStarterCourseRpc,
   WsLearnSetDepthRpc,
@@ -2635,6 +2709,13 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnRecordMistakeRpc,
   WsLearnResolveMistakeRpc,
   WsLearnRecordExternalCheckRpc,
+  WsLearnVerifyObservationRpc,
+  WsLearnAppendJournalRpc,
+  WsLearnRemoveJournalEntryRpc,
+  WsLearnTestOutClusterRpc,
+  WsLearnRedoClusterRpc,
+  WsLearnSubscribeObservationRequestsRpc,
+  WsLearnRespondObservationRequestRpc,
   WsGuestShareCreateRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,

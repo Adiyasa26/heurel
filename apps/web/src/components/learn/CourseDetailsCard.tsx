@@ -1,15 +1,18 @@
 import type {
+  LearnCheckVerifier,
+  LearnCognitiveType,
   LearnCourseDepth,
   LearnFsrsRating,
+  LearnJournalEntryKind,
+  LearnJournalProposal,
   LearnMistakeEntry,
   LearnNodeDocument,
   LearnTreeNodeSummary,
   LearnTreeSnapshot,
-  LearnZoomLevel,
 } from "@t3tools/contracts/learn";
 import {
   buildLearnRouteSlugs,
-  nextLearnSlug,
+  resolveLearnNodeKind,
   resolveLearnNodeRole,
   resolveLearnRecommendedGoal,
   unmetLearnPrerequisiteChain,
@@ -17,28 +20,32 @@ import {
 } from "@t3tools/shared/learnTree";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import {
+  AppWindowIcon,
   ArrowLeftIcon,
   BookOpenIcon,
   BotIcon,
   BoxIcon,
+  CheckIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CircleCheckIcon,
   CircleDotIcon,
   CircleIcon,
-  CornerDownRightIcon,
-  FlagIcon,
+  FastForwardIcon,
   GraduationCapIcon,
   HistoryIcon,
   LayersIcon,
   ListChecksIcon,
   LockIcon,
   MoreHorizontalIcon,
+  NotebookPenIcon,
   PlayIcon,
   PlusIcon,
+  RotateCcwIcon,
   RouteIcon,
   SquareIcon,
+  Trash2Icon,
   XCircleIcon,
   XIcon,
 } from "lucide-react";
@@ -72,18 +79,25 @@ import {
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
-import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 
 import { LEARN_DEPTH_LABELS, LEARN_DEPTHS } from "./learnDepth.logic";
 import {
   isLearnCheckPassing,
+  isLearnNodeHandsOnEligible,
   learnCheckCriteria,
   learnTwinRepCheckCriteria,
 } from "./learnHandsOn.logic";
+import {
+  findLearnCluster,
+  LEARN_CLUSTER_TONES,
+  LEARN_NODE_ICONS,
+  LEARN_NODE_KIND_META,
+} from "./learnNodeMeta";
+import { LearnMasteryRule } from "./LearnMasteryRule";
 import { LearnProjectPicker } from "./LearnProjectSelect";
-import { learnShortcutLabel } from "./learnShortcuts";
+import { useLearnShortcutLabel } from "./learnShortcuts";
 import {
   activeLearnMistakes,
   isLearnNodeDue,
@@ -97,8 +111,6 @@ const CHECK_LIST_INITIAL_COUNT = 6;
 const CHECK_LIST_PAGE_COUNT = 12;
 const NEEDS_FIRST_INITIAL_COUNT = 2;
 const NEEDS_FIRST_PAGE_COUNT = 6;
-
-const ZOOM_LEVELS: ReadonlyArray<LearnZoomLevel> = ["material", "sheet", "cue"];
 
 const RATINGS: ReadonlyArray<{ readonly value: LearnFsrsRating; readonly label: string }> = [
   { value: 1, label: msg("Again", { $context: "spaced review rating: forgot" }) },
@@ -114,10 +126,8 @@ export interface CourseDetailsCardProps {
   readonly depth: LearnCourseDepth;
   readonly canSetDepth: boolean;
   readonly onDepthChange: (depth: LearnCourseDepth) => void;
-  /** While the lesson is on screen, the card carries its zoom, step, and back controls. */
+  /** While the lesson is on screen, the card carries its step and back controls. */
   readonly lessonOpen: boolean;
-  readonly zoomLevel: LearnZoomLevel;
-  readonly onZoomChange: (zoom: LearnZoomLevel) => void;
   /** The modules Prev and Next step through: the active route's steps, else the whole course. */
   readonly stepSlugs?: ReadonlyArray<string>;
   readonly onBackToTree?: (() => void) | undefined;
@@ -131,6 +141,14 @@ export interface CourseDetailsCardProps {
   readonly onOpenLesson: (slug: string) => void;
   readonly onRecordReview: (slug: string, rating: LearnFsrsRating) => void;
   readonly onResolveMistake: (mistake: LearnMistakeEntry) => void;
+  /** Soft Learning Journal permissions and actions (`.t3learn/journal.md`). */
+  readonly canWriteJournal?: boolean | undefined;
+  readonly onAcceptJournalProposal?: ((proposal: LearnJournalProposal) => void) | undefined;
+  readonly onDiscardJournalProposal?: ((proposalId: string) => void) | undefined;
+  readonly onRemoveJournalEntry?: ((entryId: string) => void) | undefined;
+  /** Reversible cluster test-out permissions and actions. */
+  readonly canRedoCluster?: boolean | undefined;
+  readonly onRedoCluster?: ((clusterId: string) => void) | undefined;
   /** The goal Route Mode is narrowed to, if any. */
   readonly routeGoalSlug?: string | null;
   /** Enters Route Mode toward a goal, or leaves it with null. Without it the card offers no routes. */
@@ -143,6 +161,8 @@ export interface CourseDetailsCardProps {
         readonly activeNodeTitle: string | null;
         readonly onStart: () => void;
         readonly onStop: () => void;
+        /** Reopens a browser's closed Hands-On preview while its session keeps running. */
+        readonly onShow?: (() => void) | undefined;
       }
     | undefined;
 }
@@ -159,8 +179,6 @@ export function CourseDetailsCard({
   canSetDepth,
   onDepthChange,
   lessonOpen,
-  zoomLevel,
-  onZoomChange,
   stepSlugs = [],
   onBackToTree,
   onAskTutorAboutNode,
@@ -172,6 +190,12 @@ export function CourseDetailsCard({
   onOpenLesson,
   onRecordReview,
   onResolveMistake,
+  canWriteJournal = false,
+  onAcceptJournalProposal,
+  onDiscardJournalProposal,
+  onRemoveJournalEntry,
+  canRedoCluster = false,
+  onRedoCluster,
   routeGoalSlug = null,
   onRouteGoalChange,
   handsOn,
@@ -233,15 +257,15 @@ export function CourseDetailsCard({
             unmet={unmet}
             canBuildRoute={canBuildRoute}
             lessonOpen={lessonOpen}
-            zoomLevel={zoomLevel}
-            onZoomChange={onZoomChange}
-            stepSlugs={stepSlugs}
             onBackToTree={onBackToTree}
             onAskTutorAboutNode={onAskTutorAboutNode}
             onSelectNode={onSelectNode}
             onOpenLesson={onOpenLesson}
             onRouteGoalChange={onRouteGoalChange}
             handsOn={handsOn}
+            canRedoCluster={canRedoCluster}
+            busyId={busyId}
+            onRedoCluster={onRedoCluster}
             expanded={lessonOpen || moduleOpen}
             onToggle={() => setModuleOpen((open) => !open)}
           />
@@ -256,6 +280,30 @@ export function CourseDetailsCard({
             onRecordReview={onRecordReview}
             onResolveMistake={onResolveMistake}
           />
+          <LearningJournalSection
+            tree={tree}
+            canWriteJournal={canWriteJournal}
+            busyId={busyId}
+            onSelectNode={onSelectNode}
+            onAcceptJournalProposal={onAcceptJournalProposal}
+            onDiscardJournalProposal={onDiscardJournalProposal}
+            onRemoveJournalEntry={onRemoveJournalEntry}
+          />
+          {lessonOpen && selected !== null && stepSlugs.includes(selected.slug) ? (
+            <ThreadDetailsSection
+              headingId="learn-details-lesson-steps-heading"
+              title={gt("Lesson steps")}
+              showHeading={false}
+            >
+              <div className="px-1">
+                <LessonStepNav
+                  slug={selected.slug}
+                  stepSlugs={stepSlugs}
+                  onSelectNode={onSelectNode}
+                />
+              </div>
+            </ThreadDetailsSection>
+          ) : null}
         </div>
       </ScrollArea>
     </aside>
@@ -297,12 +345,6 @@ function ProjectSection({
   ).length;
   const recommendedGoal = resolveLearnRecommendedGoal(tree.nodes, tree.recommendedGoal);
   const showRouteOptionsMenu = recommendedGoal !== null && routeGoalSlug !== recommendedGoal;
-  const next = nextLearnSlug(tree.nodes, {
-    routeGoal: routing ? routeGoalSlug : null,
-    recommendedGoal: tree.recommendedGoal,
-  });
-  // A finished route has nothing next on it; the course-wide pick would lead off the route.
-  const upNext = next !== null && (!routing || routeSlugs.includes(next)) ? next : null;
 
   return (
     <ThreadDetailsSection
@@ -457,26 +499,6 @@ function ProjectSection({
                 </span>
               </ThreadDetailsControl>
             ) : null}
-            {upNext !== null ? (
-              <ThreadDetailsControl
-                data-testid="learn-details-up-next"
-                title={titleOf(upNext)}
-                onClick={() => onSelectNode(upNext)}
-              >
-                <CornerDownRightIcon
-                  aria-hidden="true"
-                  className={THREAD_DETAILS_PANEL_ICON_CLASS}
-                />
-                <span
-                  className={cn("shrink-0 text-muted-foreground", THREAD_DETAILS_PANEL_LABEL_CLASS)}
-                >
-                  <T>Up next</T>
-                </span>
-                <span className={cn("min-w-0 flex-1 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-                  {titleOf(upNext)}
-                </span>
-              </ThreadDetailsControl>
-            ) : null}
             <MasteryRow tree={tree} />
           </>
         ) : null}
@@ -542,15 +564,15 @@ function ModuleSection({
   unmet,
   canBuildRoute,
   lessonOpen,
-  zoomLevel,
-  onZoomChange,
-  stepSlugs,
   onBackToTree,
   onAskTutorAboutNode,
   onSelectNode,
   onOpenLesson,
   onRouteGoalChange,
   handsOn,
+  canRedoCluster,
+  busyId,
+  onRedoCluster,
   expanded,
   onToggle,
 }: Pick<
@@ -558,19 +580,19 @@ function ModuleSection({
   | "tree"
   | "selected"
   | "lessonOpen"
-  | "zoomLevel"
-  | "onZoomChange"
   | "onBackToTree"
   | "onAskTutorAboutNode"
   | "onSelectNode"
   | "onOpenLesson"
   | "onRouteGoalChange"
   | "handsOn"
+  | "canRedoCluster"
+  | "busyId"
+  | "onRedoCluster"
 > & {
   readonly doc: LearnNodeDocument | null;
   readonly unmet: ReadonlyArray<LearnTreeNodeSummary>;
   readonly canBuildRoute: boolean;
-  readonly stepSlugs: ReadonlyArray<string>;
   readonly expanded: boolean;
   readonly onToggle: () => void;
 }) {
@@ -613,15 +635,15 @@ function ModuleSection({
               unmet={unmet}
               canBuildRoute={canBuildRoute}
               lessonOpen={lessonOpen}
-              zoomLevel={zoomLevel}
-              onZoomChange={onZoomChange}
-              stepSlugs={stepSlugs}
               onBackToTree={onBackToTree}
               onAskTutorAboutNode={onAskTutorAboutNode}
               onSelectNode={onSelectNode}
               onOpenLesson={onOpenLesson}
               onRouteGoalChange={onRouteGoalChange}
               handsOn={handsOn}
+              canRedoCluster={canRedoCluster}
+              busyId={busyId}
+              onRedoCluster={onRedoCluster}
             />
           ) : (
             <p className="px-2.5 pt-1 pb-1 text-xs text-muted-foreground">
@@ -641,43 +663,50 @@ function ExpandedModuleContent({
   unmet,
   canBuildRoute,
   lessonOpen,
-  zoomLevel,
-  onZoomChange,
-  stepSlugs,
   onBackToTree,
   onAskTutorAboutNode,
   onSelectNode,
   onOpenLesson,
   onRouteGoalChange,
   handsOn,
+  canRedoCluster = false,
+  busyId,
+  onRedoCluster,
 }: Pick<
   CourseDetailsCardProps,
   | "tree"
   | "lessonOpen"
-  | "zoomLevel"
-  | "onZoomChange"
   | "onBackToTree"
   | "onAskTutorAboutNode"
   | "onSelectNode"
   | "onOpenLesson"
   | "onRouteGoalChange"
   | "handsOn"
+  | "canRedoCluster"
+  | "busyId"
+  | "onRedoCluster"
 > & {
   readonly selected: LearnTreeNodeSummary;
   readonly doc: LearnNodeDocument | null;
   readonly unmet: ReadonlyArray<LearnTreeNodeSummary>;
   readonly canBuildRoute: boolean;
-  readonly stepSlugs: ReadonlyArray<string>;
 }) {
+  const m = useMessages();
   const visual = learnNodeVisual(selected.status);
   const locked = selected.status === "locked";
   const role = resolveLearnNodeRole(selected);
   const canOpenLesson = !locked && !lessonOpen;
   const canReadLockedLesson = locked && !lessonOpen;
   const canAskTutor = lessonOpen && onAskTutorAboutNode !== undefined;
-  const showHandsOn = handsOn !== undefined && (lessonOpen || handsOn.active);
+  // Reading, hub, and quiz modules have nothing to practise; a running session can always stop.
+  const handsOnEligible = isLearnNodeHandsOnEligible(tree, selected, doc);
+  const showHandsOn = handsOn !== undefined && (handsOn.active || (lessonOpen && handsOnEligible));
+  const showCheckList = lessonOpen && (selected.hasCheck || doc?.lastCheck !== undefined);
   const hasActions = canOpenLesson || canReadLockedLesson || canAskTutor;
   const cue = doc?.zoomContent.cue ?? selected.cue;
+  const kindMeta = LEARN_NODE_KIND_META[resolveLearnNodeKind(selected)];
+  const KindIcon = LEARN_NODE_ICONS[selected.icon ?? kindMeta.icon];
+  const cluster = findLearnCluster(tree, selected.cluster);
 
   return (
     <>
@@ -692,37 +721,71 @@ function ExpandedModuleContent({
         </div>
       ) : null}
       <div className="flex flex-col gap-1.5 px-2.5 pt-1.5 pb-1">
-        <div className="flex items-start justify-between gap-2">
-          <h3 className="min-w-0 flex-1 text-sm leading-snug font-semibold text-foreground">
-            {selected.title}
-          </h3>
-          {role === "capstone" ? (
-            <Badge variant="outline" size="sm">
-              <FlagIcon />
-              <T>Capstone</T>
+        <h3 className="min-w-0 text-sm leading-snug font-semibold text-foreground">
+          {selected.title}
+        </h3>
+        {cue ? (
+          <p data-testid="learn-details-cue" className="line-clamp-2 text-xs text-muted-foreground">
+            {cue}
+          </p>
+        ) : null}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge variant="outline" size="sm" data-testid="learn-details-kind">
+            <KindIcon />
+            {m(kindMeta.label)}
+          </Badge>
+          {cluster ? (
+            <Badge variant="outline" size="sm" data-testid="learn-details-cluster">
+              <span
+                aria-hidden="true"
+                className={cn("size-2 rounded-full", LEARN_CLUSTER_TONES[cluster.color].accent)}
+              />
+              <span className="max-w-36 truncate">{cluster.title}</span>
             </Badge>
-          ) : role === "side" ? (
+          ) : null}
+          {role === "side" ? (
             <Badge variant="outline" size="sm">
               <T>Side mission</T>
             </Badge>
           ) : null}
+          {selected.cognitiveType ? (
+            <CognitiveTypeBadge cognitiveType={selected.cognitiveType} />
+          ) : null}
+          {selected.testedOut ? (
+            <Badge variant="secondary" size="sm" data-testid="learn-details-tested-out">
+              <FastForwardIcon />
+              <T>Tested out</T>
+            </Badge>
+          ) : null}
         </div>
-        {cue ? <p className="line-clamp-2 text-xs text-muted-foreground">{cue}</p> : null}
+        {selected.cognitiveType ? (
+          <LearnMasteryRule
+            cognitiveType={selected.cognitiveType}
+            status={selected.status}
+            lastCheckPassed={doc?.lastCheck?.passed === true}
+          />
+        ) : null}
       </div>
-      {showHandsOn || lessonOpen ? (
+      {cluster ? (
+        <ClusterMasteryBlock
+          tree={tree}
+          clusterId={cluster.id}
+          clusterTitle={cluster.title}
+          selectedSlug={selected.slug}
+          canRedoCluster={canRedoCluster}
+          busy={busyId === cluster.id}
+          onOpenLesson={onOpenLesson}
+          onRedoCluster={onRedoCluster}
+        />
+      ) : null}
+      {showHandsOn ? (
         <div className="flex flex-col gap-2 px-2.5 pt-1 pb-1">
-          {showHandsOn ? (
-            <HandsOnButton handsOn={handsOn} selectedSlug={selected.slug} locked={locked} />
-          ) : null}
-          {lessonOpen ? (
-            <LessonControls
-              slug={selected.slug}
-              zoomLevel={zoomLevel}
-              onZoomChange={onZoomChange}
-              stepSlugs={stepSlugs}
-              onSelectNode={onSelectNode}
-            />
-          ) : null}
+          <HandsOnButton
+            handsOn={handsOn}
+            selectedSlug={selected.slug}
+            locked={locked}
+            eligible={handsOnEligible}
+          />
         </div>
       ) : null}
       {hasActions ? (
@@ -765,7 +828,7 @@ function ExpandedModuleContent({
           onBuildRoute={canBuildRoute ? () => onRouteGoalChange?.(selected.slug) : undefined}
         />
       ) : null}
-      {lessonOpen ? (
+      {showCheckList ? (
         <CheckListBlock
           // A new module starts collapsed at its first page.
           key={`check:${tree.courseId}:${selected.slug}`}
@@ -786,30 +849,38 @@ function HandsOnButton({
   handsOn,
   selectedSlug,
   locked,
+  eligible,
 }: {
   readonly handsOn: NonNullable<CourseDetailsCardProps["handsOn"]>;
   readonly selectedSlug: string;
   readonly locked: boolean;
+  /** Whether the shown module is practised hands-on, so a session can move to it. */
+  readonly eligible: boolean;
 }) {
   const gt = useGT();
-  const handsOnShortcut = learnShortcutLabel("toggle-hands-on");
-  const handsOnElsewhere =
-    handsOn.activeNodeTitle !== null && handsOn.activeNodeSlug !== selectedSlug;
+  const handsOnShortcut = useLearnShortcutLabel("toggle-hands-on");
+  const stopLabel = handsOnShortcut
+    ? gt("Stop Hands-On ({shortcut})", { shortcut: handsOnShortcut })
+    : gt("Stop Hands-On");
+  const startLabel = handsOnShortcut
+    ? gt("Start Hands-On ({shortcut})", { shortcut: handsOnShortcut })
+    : gt("Start Hands-On");
+  const handsOnElsewhere = handsOn.activeNodeSlug !== selectedSlug;
 
   if (handsOn.active) {
-    return (
+    const stop = (
       <SharedTooltipTrigger
         side="left"
         label={
           handsOn.activeNodeTitle ? (
             <span className="flex flex-col gap-0.5">
-              <span>{gt("Stop Hands-On ({shortcut})", { shortcut: handsOnShortcut })}</span>
+              <span>{stopLabel}</span>
               <span className="text-muted-foreground">
                 {gt("Hands-On: {module}", { module: handsOn.activeNodeTitle })}
               </span>
             </span>
           ) : (
-            gt("Stop Hands-On ({shortcut})", { shortcut: handsOnShortcut })
+            stopLabel
           )
         }
         render={
@@ -822,7 +893,7 @@ function HandsOnButton({
         }
       >
         <SquareIcon />
-        {handsOnElsewhere ? (
+        {handsOnElsewhere && handsOn.activeNodeTitle ? (
           <span className="min-w-0 truncate">
             {gt("Stop Hands-On · {module}", { module: handsOn.activeNodeTitle })}
           </span>
@@ -831,14 +902,44 @@ function HandsOnButton({
         )}
       </SharedTooltipTrigger>
     );
+    const canSwitch = handsOnElsewhere && eligible && !locked;
+    if (!canSwitch && !handsOn.onShow) return stop;
+    return (
+      <div className="flex w-full flex-col gap-1.5">
+        {canSwitch ? (
+          <SharedTooltipTrigger
+            side="left"
+            render={<span className="flex w-full" />}
+            label={
+              handsOn.activeNodeTitle
+                ? gt("Hands-On: {module}", { module: handsOn.activeNodeTitle })
+                : startLabel
+            }
+          >
+            <Button size="sm" className="w-full" onClick={handsOn.onStart}>
+              <PlayIcon />
+              <T>Switch Hands-On here</T>
+            </Button>
+          </SharedTooltipTrigger>
+        ) : null}
+        {handsOn.onShow ? (
+          <Button
+            size="sm"
+            variant={canSwitch ? "outline" : "default"}
+            className="w-full"
+            onClick={handsOn.onShow}
+          >
+            <AppWindowIcon />
+            <T>Show Hands-On</T>
+          </Button>
+        ) : null}
+        {stop}
+      </div>
+    );
   }
 
   return (
-    <SharedTooltipTrigger
-      side="left"
-      render={<span className="flex w-full" />}
-      label={gt("Start Hands-On ({shortcut})", { shortcut: handsOnShortcut })}
-    >
+    <SharedTooltipTrigger side="left" render={<span className="flex w-full" />} label={startLabel}>
       <Button size="sm" className="w-full" disabled={locked} onClick={handsOn.onStart}>
         <PlayIcon />
         <T>Start Hands-On</T>
@@ -847,83 +948,49 @@ function HandsOnButton({
   );
 }
 
-/** The open lesson's zoom and its place among `stepSlugs`. */
-function LessonControls({
+/** The open lesson's place among `stepSlugs`, anchored at the bottom of the details card. */
+function LessonStepNav({
   slug,
-  zoomLevel,
-  onZoomChange,
   stepSlugs,
   onSelectNode,
-}: Pick<CourseDetailsCardProps, "zoomLevel" | "onZoomChange" | "onSelectNode"> & {
+}: Pick<CourseDetailsCardProps, "onSelectNode"> & {
   readonly slug: string;
   readonly stepSlugs: ReadonlyArray<string>;
 }) {
   const gt = useGT();
   const stepIndex = stepSlugs.indexOf(slug);
+  if (stepIndex < 0) return null;
   const previousSlug = stepIndex > 0 ? stepSlugs[stepIndex - 1] : undefined;
-  const nextSlug = stepIndex >= 0 ? stepSlugs[stepIndex + 1] : undefined;
-  const zoomLabel = (zoom: LearnZoomLevel) => {
-    switch (zoom) {
-      case "material":
-        return gt("Material");
-      case "sheet":
-        return gt("Sheet", { $context: "condensed study sheet zoom level" });
-      case "cue":
-        return gt("Cue", { $context: "one-line recall cue zoom level" });
-    }
-  };
+  const nextSlug = stepSlugs[stepIndex + 1];
 
   return (
-    <>
-      <ToggleGroup
-        size="compact"
-        className="w-full"
-        aria-label={gt("Zoom level")}
-        value={[zoomLevel]}
-        onValueChange={(values) => {
-          const next = ZOOM_LEVELS.find((candidate) => candidate === values[0]);
-          if (next) onZoomChange(next);
+    <nav aria-label={gt("Lesson steps")} className="flex items-center justify-between gap-1">
+      <Button
+        size="icon-xs"
+        variant="ghost"
+        aria-label={gt("Previous module")}
+        disabled={previousSlug === undefined}
+        onClick={() => {
+          if (previousSlug !== undefined) onSelectNode(previousSlug);
         }}
       >
-        {ZOOM_LEVELS.map((zoom) => (
-          <ToggleGroupItem key={zoom} value={zoom} className="flex-1">
-            {zoomLabel(zoom)}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
-      {stepIndex >= 0 ? (
-        <nav aria-label={gt("Lesson steps")} className="flex items-center justify-between gap-1">
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-label={gt("Previous module")}
-            disabled={previousSlug === undefined}
-            onClick={() => {
-              if (previousSlug !== undefined) onSelectNode(previousSlug);
-            }}
-          >
-            <ChevronLeftIcon />
-          </Button>
-          <span
-            data-testid="learn-lesson-step"
-            className="text-xs text-muted-foreground tabular-nums"
-          >
-            {gt("{step} of {total}", { step: stepIndex + 1, total: stepSlugs.length })}
-          </span>
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-label={gt("Next module")}
-            disabled={nextSlug === undefined}
-            onClick={() => {
-              if (nextSlug !== undefined) onSelectNode(nextSlug);
-            }}
-          >
-            <ChevronRightIcon />
-          </Button>
-        </nav>
-      ) : null}
-    </>
+        <ChevronLeftIcon />
+      </Button>
+      <span data-testid="learn-lesson-step" className="text-xs text-muted-foreground tabular-nums">
+        {gt("{step} of {total}", { step: stepIndex + 1, total: stepSlugs.length })}
+      </span>
+      <Button
+        size="icon-xs"
+        variant="ghost"
+        aria-label={gt("Next module")}
+        disabled={nextSlug === undefined}
+        onClick={() => {
+          if (nextSlug !== undefined) onSelectNode(nextSlug);
+        }}
+      >
+        <ChevronRightIcon />
+      </Button>
+    </nav>
   );
 }
 
@@ -943,6 +1010,8 @@ function PrerequisiteStatusIcon({ status }: { readonly status: LearnTreeNodeSumm
           className={cn(THREAD_DETAILS_PANEL_ICON_CLASS, "text-warning")}
         />
       );
+    case "reading":
+      return <BookOpenIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />;
     default:
       return <LockIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />;
   }
@@ -1005,16 +1074,31 @@ function NeedsFirstBlock({
             aria-label={gt("Prerequisites")}
             className="m-0 max-h-[9rem] list-none overflow-y-auto p-0 outline-none focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset"
           >
-            {visible.map((prereq) => (
-              <li key={prereq.slug}>
+            {visible.map((prereq) => {
+              const row = (
                 <ThreadDetailsControl onClick={() => onSelectNode(prereq.slug)}>
                   <PrerequisiteStatusIcon status={prereq.status} />
                   <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
                     {prereq.title}
                   </span>
                 </ThreadDetailsControl>
-              </li>
-            ))}
+              );
+              return (
+                <li key={prereq.slug}>
+                  {/* An Assisted pass (Quick Help or the fragment rung) unlocks nothing until Rep 2. */}
+                  {prereq.hasPendingTwinRep ? (
+                    <SharedTooltipTrigger
+                      label={gt("Complete the Twin Rep on {title} to unlock", {
+                        title: prereq.title,
+                      })}
+                      render={row}
+                    />
+                  ) : (
+                    row
+                  )}
+                </li>
+              );
+            })}
           </ul>
           {hiddenCount > 0 ? (
             <button
@@ -1236,6 +1320,9 @@ function CheckListBlock({
               ) : null}
             </ul>
           )}
+          {node?.lastCheck?.verifier ? (
+            <CheckVerifierNote verifier={node.lastCheck.verifier} />
+          ) : null}
           {hiddenCount > 0 ? (
             <button
               type="button"
@@ -1251,6 +1338,31 @@ function CheckListBlock({
         </>
       ) : null}
     </div>
+  );
+}
+
+function CheckVerifierNote({ verifier }: { readonly verifier: LearnCheckVerifier }) {
+  const gt = useGT();
+  const source = (() => {
+    switch (verifier) {
+      case "shell":
+        return gt("shell", { $context: "who checked a Learn step: its check command" });
+      case "file":
+        return gt("file", { $context: "who checked a Learn step: a saved file" });
+      case "uia":
+        return gt("UI", { $context: "who checked a Learn step: the app's accessibility tree" });
+      case "agent":
+        return gt("tutor", { $context: "who checked a Learn step: the AI tutor" });
+      case "widget":
+        return gt("widget", { $context: "who checked a Learn step: an in-lesson widget" });
+      case "quiz":
+        return gt("quiz", { $context: "who checked a Learn step: a quiz" });
+    }
+  })();
+  return (
+    <p data-testid="learn-check-verifier" className="px-2.5 pt-1 text-xs text-muted-foreground">
+      {gt("Checked by: {source}", { source })}
+    </p>
   );
 }
 
@@ -1454,6 +1566,292 @@ function PracticeQueue({
   );
 }
 
+function CognitiveTypeBadge({ cognitiveType }: { readonly cognitiveType: LearnCognitiveType }) {
+  const gt = useGT();
+  const label = (() => {
+    switch (cognitiveType) {
+      case "memory":
+        return gt("Memory", { $context: "learn node cognitive type" });
+      case "concept":
+        return gt("Concept", { $context: "learn node cognitive type" });
+      case "procedure":
+        return gt("Procedure", { $context: "learn node cognitive type" });
+      case "design":
+        return gt("Design", { $context: "learn node cognitive type" });
+    }
+  })();
+  return (
+    <Badge variant="outline" size="sm" data-testid="learn-details-cognitive-type">
+      {label}
+    </Badge>
+  );
+}
+
+function JournalKindBadge({ kind }: { readonly kind: LearnJournalEntryKind }) {
+  const gt = useGT();
+  switch (kind) {
+    case "mission":
+      return (
+        <Badge size="sm" variant="default">
+          {gt("Mission", { $context: "learning journal entry kind" })}
+        </Badge>
+      );
+    case "handoff":
+      return (
+        <Badge size="sm" variant="secondary">
+          {gt("Handoff", { $context: "learning journal entry kind" })}
+        </Badge>
+      );
+    case "insight":
+      return (
+        <Badge size="sm" variant="info">
+          {gt("Insight", { $context: "learning journal entry kind" })}
+        </Badge>
+      );
+  }
+}
+
+function ClusterMasteryBlock({
+  tree,
+  clusterId,
+  clusterTitle,
+  selectedSlug,
+  canRedoCluster,
+  busy,
+  onOpenLesson,
+  onRedoCluster,
+}: {
+  readonly tree: LearnTreeSnapshot;
+  readonly clusterId: string;
+  readonly clusterTitle: string;
+  readonly selectedSlug: string;
+  readonly canRedoCluster: boolean;
+  readonly busy: boolean;
+  readonly onOpenLesson: (slug: string) => void;
+  readonly onRedoCluster: ((clusterId: string) => void) | undefined;
+}) {
+  const gt = useGT();
+  const members = tree.nodes.filter((node) => node.cluster === clusterId);
+  const testedOutCount = members.filter((node) => node.testedOut === true).length;
+  const unownedTestableCount = members.filter(
+    (node) =>
+      node.status !== "owned" &&
+      (node.cognitiveType === "memory" ||
+        node.cognitiveType === "concept" ||
+        (node.cognitiveType === undefined && node.kind === "quiz")),
+  ).length;
+  const unownedProcedureCount = members.filter(
+    (node) => node.status !== "owned" && node.cognitiveType === "procedure",
+  ).length;
+  const diagnosticQuizNode = members.find(
+    (node) =>
+      (node.hasQuiz === true || node.kind === "quiz") &&
+      node.status !== "locked" &&
+      node.slug !== selectedSlug,
+  );
+
+  if (testedOutCount === 0 && (unownedTestableCount === 0 || diagnosticQuizNode === undefined)) {
+    return null;
+  }
+
+  return (
+    <div
+      data-testid="learn-cluster-mastery"
+      data-cluster={clusterId}
+      className="mx-2.5 my-1 flex flex-col gap-1.5 rounded-lg border border-border/70 bg-muted/25 px-2.5 py-2 text-xs"
+    >
+      {testedOutCount > 0 ? (
+        <>
+          <p className="text-foreground">
+            {gt(
+              "{count, plural, one {{count} node in {cluster} was tested out.} other {{count} nodes in {cluster} were tested out.}}",
+              { count: testedOutCount, cluster: clusterTitle },
+            )}
+          </p>
+          {unownedProcedureCount > 0 ? (
+            <p className="text-2xs text-muted-foreground">
+              {gt(
+                "{count, plural, one {{count} procedure still needs a real check.} other {{count} procedures still need a real check.}}",
+                { count: unownedProcedureCount },
+              )}
+            </p>
+          ) : null}
+          {onRedoCluster ? (
+            <Button
+              size="xs"
+              variant="outline"
+              data-testid="learn-redo-cluster"
+              disabled={!canRedoCluster || busy}
+              onClick={() => onRedoCluster(clusterId)}
+            >
+              <RotateCcwIcon />
+              <T>Redo this cluster</T>
+            </Button>
+          ) : null}
+        </>
+      ) : diagnosticQuizNode ? (
+        <>
+          <p className="text-muted-foreground">
+            <T>Score 90% unassisted on the diagnostic to test out memory and concept nodes.</T>
+          </p>
+          <Button
+            size="xs"
+            variant="outline"
+            data-testid="learn-open-cluster-diagnostic"
+            onClick={() => onOpenLesson(diagnosticQuizNode.slug)}
+          >
+            <FastForwardIcon />
+            <T>Take cluster diagnostic</T>
+          </Button>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function LearningJournalSection({
+  tree,
+  canWriteJournal,
+  busyId,
+  onSelectNode,
+  onAcceptJournalProposal,
+  onDiscardJournalProposal,
+  onRemoveJournalEntry,
+}: {
+  readonly tree: LearnTreeSnapshot;
+  readonly canWriteJournal: boolean;
+  readonly busyId: string | null;
+  readonly onSelectNode: (slug: string) => void;
+  readonly onAcceptJournalProposal: ((proposal: LearnJournalProposal) => void) | undefined;
+  readonly onDiscardJournalProposal: ((proposalId: string) => void) | undefined;
+  readonly onRemoveJournalEntry: ((entryId: string) => void) | undefined;
+}) {
+  const gt = useGT();
+  const entries = tree.journal ?? [];
+  const proposals = tree.pendingJournalProposals ?? [];
+  const [expanded, setExpanded] = useState(proposals.length > 0);
+  const [prevProposalCount, setPrevProposalCount] = useState(proposals.length);
+  if (proposals.length !== prevProposalCount) {
+    setPrevProposalCount(proposals.length);
+    if (proposals.length > 0) setExpanded(true);
+  }
+  const totalCount = entries.length + proposals.length;
+  if (totalCount === 0) return null;
+  const titles = new Map(tree.nodes.map((node) => [node.slug, node.title]));
+
+  return (
+    <ThreadDetailsSection
+      headingId="learn-details-journal-heading"
+      title={gt("Learning Journal")}
+      showHeading={false}
+    >
+      <div data-testid="learn-journal-section" className="flex flex-col gap-2">
+        <ThreadDetailsControl
+          aria-expanded={expanded}
+          data-testid="learn-journal-toggle"
+          onClick={() => setExpanded(!expanded)}
+        >
+          <NotebookPenIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+          <span className={cn("min-w-0 flex-1 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+            <T>Learning Journal</T>
+          </span>
+          {proposals.length > 0 ? (
+            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
+          ) : null}
+          <span className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">
+            {totalCount}
+          </span>
+          <ChevronDownIcon
+            aria-hidden="true"
+            className={cn(
+              THREAD_DETAILS_PANEL_CHEVRON_CLASS,
+              "transition-transform",
+              !expanded && "-rotate-90",
+            )}
+          />
+        </ThreadDetailsControl>
+        {expanded ? (
+          <div className="flex flex-col gap-2 px-2.5 pb-1">
+            {proposals.map((proposal) => {
+              const isBusy = busyId === proposal.id;
+              return (
+                <article
+                  key={proposal.id}
+                  data-learn-details-journal-proposal-id={proposal.id}
+                  className="flex flex-col gap-1.5 rounded-lg border border-primary/35 bg-primary/5 px-2.5 py-2 text-xs"
+                >
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <JournalKindBadge kind={proposal.kind} />
+                    <span className="text-2xs font-medium text-primary">
+                      <T>Proposed</T>
+                    </span>
+                  </div>
+                  <p className="whitespace-pre-wrap text-foreground">{proposal.text}</p>
+                  <div className="flex items-center justify-end gap-1">
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={!canWriteJournal || isBusy || !onDiscardJournalProposal}
+                      onClick={() => onDiscardJournalProposal?.(proposal.id)}
+                    >
+                      <Trash2Icon />
+                      <T>Discard</T>
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="default"
+                      disabled={!canWriteJournal || isBusy || !onAcceptJournalProposal}
+                      onClick={() => onAcceptJournalProposal?.(proposal)}
+                    >
+                      <CheckIcon />
+                      <T>Accept</T>
+                    </Button>
+                  </div>
+                </article>
+              );
+            })}
+            {entries.map((entry) => {
+              const isBusy = busyId === entry.id;
+              return (
+                <article
+                  key={entry.id}
+                  data-learn-journal-entry-id={entry.id}
+                  className="flex flex-col gap-1.5 rounded-lg border px-2.5 py-2 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <JournalKindBadge kind={entry.kind} />
+                    {onRemoveJournalEntry ? (
+                      <Button
+                        size="icon-xs"
+                        variant="ghost"
+                        aria-label={gt("Remove journal entry")}
+                        disabled={!canWriteJournal || isBusy}
+                        onClick={() => onRemoveJournalEntry(entry.id)}
+                      >
+                        <Trash2Icon />
+                      </Button>
+                    ) : null}
+                  </div>
+                  <p className="whitespace-pre-wrap text-foreground">{entry.text}</p>
+                  {entry.nodeSlug ? (
+                    <button
+                      type="button"
+                      className="self-start truncate text-2xs text-muted-foreground hover:text-foreground"
+                      onClick={() => onSelectNode(entry.nodeSlug!)}
+                    >
+                      {titles.get(entry.nodeSlug) ?? entry.nodeSlug}
+                    </button>
+                  ) : null}
+                </article>
+              );
+            })}
+          </div>
+        ) : null}
+      </div>
+    </ThreadDetailsSection>
+  );
+}
+
 /** Course mastery as one meter row, like the thread details panel's context window. */
 function MasteryRow({ tree }: { readonly tree: LearnTreeSnapshot }) {
   const gt = useGT();
@@ -1527,9 +1925,10 @@ function MasteryRow({ tree }: { readonly tree: LearnTreeSnapshot }) {
 }
 
 function NodeStatusBadge({ node }: { readonly node: LearnTreeNodeSummary }) {
-  // A reading-only stub is open, not locked; its check list already reads "No check".
-  if (node.status === "stub") return null;
   switch (learnNodeVisual(node.status)) {
+    // A reading-only stub is open, not locked; its check list already reads "No check".
+    case "reading":
+      return null;
     case "owned":
       return (
         <Badge variant="success" size="sm">
@@ -1541,7 +1940,13 @@ function NodeStatusBadge({ node }: { readonly node: LearnTreeNodeSummary }) {
       return (
         <Badge variant="warning" size="sm">
           <CircleDotIcon />
-          {node.hasPendingTwinRep ? <T>Assisted · Rep 1/2</T> : <T>Assisted</T>}
+          {node.hasStartedTwinRep ? (
+            <T>Rep 2 in progress</T>
+          ) : node.hasPendingTwinRep ? (
+            <T>Assisted · Rep 1/2</T>
+          ) : (
+            <T>Assisted</T>
+          )}
         </Badge>
       );
     case "active":

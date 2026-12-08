@@ -272,6 +272,7 @@ import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import { toLearnRpcError } from "./learn/LearnErrors.ts";
 import * as LearnService from "./learn/LearnService.ts";
+import * as LearnObservationBroker from "./mcp/LearnObservationBroker.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
 import * as PullRequestReviewGuideService from "./pullRequest/PullRequestReviewGuideService.ts";
@@ -1525,6 +1526,7 @@ export const layerWsRpc = (
       const threadIssues = yield* ThreadIssueService.ThreadIssueService;
       const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
       const learn = yield* LearnService.LearnService;
+      const learnObservationBroker = yield* LearnObservationBroker.LearnObservationBroker;
       const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
       const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
       const deviceService = yield* DeviceService.DeviceService;
@@ -1536,6 +1538,8 @@ export const layerWsRpc = (
       const terminalViewerPrefix = yield* random.uuidV4();
       const terminalViewerId = (metadata: { readonly client: { readonly id: number } }) =>
         `${terminalViewerPrefix}:${metadata.client.id}`;
+      // Only the socket that attached a Hands-On host may settle the observation requests sent to it.
+      const learnObservationOwner = { connectionId: yield* random.uuidV4() };
       const serverCommandId = (tag: string) =>
         random.uuidV4().pipe(
           Effect.orDie,
@@ -2068,6 +2072,8 @@ export const layerWsRpc = (
           learn.resolvePatch(input).pipe(Effect.mapError(toLearnRpcError)),
         [WS_METHODS.learnRequestHint]: (input) =>
           learn.requestHint(input).pipe(Effect.mapError(toLearnRpcError)),
+        [WS_METHODS.learnStartTwinRep]: (input) =>
+          learn.startTwinRep(input).pipe(Effect.mapError(toLearnRpcError)),
         [WS_METHODS.learnRunCheck]: (input) =>
           learn.runCheck(input).pipe(Effect.mapError(toLearnRpcError)),
         [WS_METHODS.learnInitStarterCourse]: (input) =>
@@ -2082,6 +2088,20 @@ export const layerWsRpc = (
           learn.resolveMistake(input).pipe(Effect.mapError(toLearnRpcError)),
         [WS_METHODS.learnRecordExternalCheck]: (input) =>
           learn.recordExternalCheck(input).pipe(Effect.mapError(toLearnRpcError)),
+        [WS_METHODS.learnVerifyObservation]: (input) =>
+          learn.verifyObservation(input).pipe(Effect.mapError(toLearnRpcError)),
+        [WS_METHODS.learnAppendJournal]: (input) =>
+          learn.appendJournal(input).pipe(Effect.mapError(toLearnRpcError)),
+        [WS_METHODS.learnRemoveJournalEntry]: (input) =>
+          learn.removeJournalEntry(input).pipe(Effect.mapError(toLearnRpcError)),
+        [WS_METHODS.learnTestOutCluster]: (input) =>
+          learn.testOutCluster(input).pipe(Effect.mapError(toLearnRpcError)),
+        [WS_METHODS.learnRedoCluster]: (input) =>
+          learn.redoCluster(input).pipe(Effect.mapError(toLearnRpcError)),
+        [WS_METHODS.learnSubscribeObservationRequests]: (input) =>
+          Stream.unwrap(learnObservationBroker.connect({ ...input, ...learnObservationOwner })),
+        [WS_METHODS.learnRespondObservationRequest]: (input) =>
+          learnObservationBroker.respond(input, learnObservationOwner),
         [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command) =>
           Effect.annotateCurrentSpan({
             "orchestration_v2.command_id": command.commandId,
@@ -3857,6 +3877,7 @@ export const layer = Layer.unwrap(
     const threadIssues = yield* ThreadIssueService.ThreadIssueService;
     const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
     const learn = yield* LearnService.LearnService;
+    const learnObservationBroker = yield* LearnObservationBroker.LearnObservationBroker;
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
@@ -3961,6 +3982,13 @@ export const layer = Layer.unwrap(
               ),
               // Shared with /mcp, so one write lock covers both.
               Layer.provide(Layer.succeed(LearnService.LearnService, learn)),
+              // Shared with /mcp so desktop Hands-On hosts answer learn_request_snapshot calls.
+              Layer.provide(
+                Layer.succeed(
+                  LearnObservationBroker.LearnObservationBroker,
+                  learnObservationBroker,
+                ),
+              ),
               Layer.provide(OtlpEndpointCheck.layer),
               Layer.provide(
                 Layer.succeed(

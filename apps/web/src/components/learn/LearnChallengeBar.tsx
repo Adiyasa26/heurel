@@ -1,10 +1,13 @@
 import type { LearnHintStep, LearnNodeDocument } from "@t3tools/contracts/learn";
+import type { ReactNode } from "react";
 import { T, useGT, Var } from "gt-react";
 import {
   AlertCircleIcon,
+  CameraIcon,
   CheckCircle2Icon,
   ChevronDownIcon,
   ChevronUpIcon,
+  LifeBuoyIcon,
   LightbulbIcon,
   MessageCircleQuestionMarkIcon,
   PlayIcon,
@@ -20,18 +23,29 @@ import { Collapsible, CollapsiblePanel } from "~/components/ui/collapsible";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
 
+import { hasLearnServerCheck, isLearnObservationCheck } from "./learnHandsOn.logic";
+import type { LearnQuickHelpControl } from "./learnQuickHelpStore";
 import { isLearnNodeAssistedAwaitingTwinRep, nextLearnHintKindLabel } from "./learnPane.logic";
 
 interface LearnChallengeBarProps {
   readonly node: LearnNodeDocument;
   readonly canRunCheck: boolean;
   readonly canRequestHint: boolean;
+  readonly canStartTwinRep: boolean;
   readonly runningCheck: boolean;
   readonly requestingHint: boolean;
+  readonly startingTwinRep: boolean;
   readonly onRunCheck: () => void;
   readonly onRequestHint: () => void;
+  readonly onStartTwinRep: () => void;
+  /** The step's Quick Help; its chip and Back to Mastery show while it is on. */
+  readonly quickHelp?: LearnQuickHelpControl | undefined;
   /** Sends the failed check to the docked tutor; the button shows only when this is set. */
   readonly onAskTutorAboutFailure?: (() => void) | undefined;
+  /** Checks an uploaded copy of the node's file, beside Run Check. */
+  readonly fileCheckControl?: ReactNode;
+  /** Captures a browser window into the tutor draft for "Check this step" on observation nodes. */
+  readonly onSnapWindowForCheck?: (() => void) | undefined;
 }
 
 function HintKindBadge({ kind }: { readonly kind: LearnHintStep["kind"] }) {
@@ -68,11 +82,17 @@ export function LearnChallengeBar({
   node,
   canRunCheck,
   canRequestHint,
+  canStartTwinRep,
   runningCheck,
   requestingHint,
+  startingTwinRep,
   onRunCheck,
   onRequestHint,
+  onStartTwinRep,
+  quickHelp,
   onAskTutorAboutFailure,
+  fileCheckControl,
+  onSnapWindowForCheck,
 }: LearnChallengeBarProps) {
   const gt = useGT();
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -101,9 +121,13 @@ export function LearnChallengeBar({
 
   const runCheckTooltip = !node.hasCheck
     ? gt("This node has no automated check.")
-    : !canRunCheck
-      ? gt("Your connection does not have terminal permission to run checks.")
-      : gt("Run verification check");
+    : canRunCheck
+      ? gt("Run verification check")
+      : node.status === "locked"
+        ? gt("Locked: pass parent check to unlock")
+        : !hasLearnServerCheck(node)
+          ? gt("The tutor checks this step, and it is not available here.")
+          : gt("Your connection does not have terminal permission to run checks.");
 
   const checkStatusBadge = (() => {
     if (!node.hasCheck) {
@@ -149,21 +173,60 @@ export function LearnChallengeBar({
               Twin Rep required (<Var>{node.twinRep.conceptTag}</Var>)
             </T>
           </AlertTitle>
-          <AlertDescription>{node.twinRep.prompt}</AlertDescription>
+          <AlertDescription>
+            <p>{node.twinRep.prompt}</p>
+            {node.twinRep.startedAt !== undefined ? (
+              <p className="font-medium" data-testid="learn-twin-rep-in-progress">
+                <T>Twin Rep in progress · solve from memory, then Check</T>
+              </p>
+            ) : node.twinRep.assistedPassAt !== undefined ? (
+              <SharedTooltipTrigger
+                label={
+                  canStartTwinRep
+                    ? gt("Close the solution first; a hint after this restarts the Twin Rep.")
+                    : gt("Your connection does not have filesystem write permission.")
+                }
+                render={
+                  <span className="self-start">
+                    <Button
+                      disabled={!canStartTwinRep || startingTwinRep}
+                      size="xs"
+                      variant="outline"
+                      onClick={onStartTwinRep}
+                    >
+                      {startingTwinRep ? <Spinner size="xs" /> : <RepeatIcon />}
+                      <T>Start Twin Rep</T>
+                    </Button>
+                  </span>
+                }
+              />
+            ) : null}
+          </AlertDescription>
         </Alert>
       ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           {checkStatusBadge}
+          {quickHelp?.active ? (
+            <>
+              <Badge size="sm" variant="warning" data-testid="learn-quick-help-chip">
+                <LifeBuoyIcon />
+                <T>Quick Help</T>
+              </Badge>
+              <Button size="xs" variant="ghost" onClick={quickHelp.stop}>
+                <T>Back to Mastery</T>
+              </Button>
+            </>
+          ) : null}
           {awaitingTwinRep ? (
             <Badge size="sm" variant="warning">
               <T>Assisted · Twin Rep required</T>
             </Badge>
           ) : null}
-          {node.checkSpec?.command ? (
+          {(node.checkSpec?.command ?? node.fileCheck?.path) ? (
             <code className="hidden max-w-56 truncate rounded bg-muted/70 px-1.5 py-0.5 font-mono text-2xs text-muted-foreground sm:inline">
-              {node.checkSpec.command}
+              {node.checkSpec?.command ?? node.fileCheck?.path}
             </code>
           ) : null}
         </div>
@@ -197,6 +260,23 @@ export function LearnChallengeBar({
             }
           />
 
+          {fileCheckControl}
+          {canRunCheck && isLearnObservationCheck(node) && onSnapWindowForCheck ? (
+            <SharedTooltipTrigger
+              label={gt("Snap a window to check this step with the tutor")}
+              render={
+                <Button
+                  disabled={runningCheck}
+                  size="xs"
+                  variant="outline"
+                  onClick={onSnapWindowForCheck}
+                />
+              }
+            >
+              <CameraIcon />
+              <T>Snap window</T>
+            </SharedTooltipTrigger>
+          ) : null}
           <SharedTooltipTrigger
             label={runCheckTooltip}
             render={

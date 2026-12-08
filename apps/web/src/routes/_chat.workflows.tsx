@@ -1,8 +1,8 @@
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 import { readWorkflowPane } from "../components/workflows/workflowPane.logic";
-import { WorkflowsPage, type WorkflowsSearch } from "../components/workflows/WorkflowsPage";
+import { type WorkflowsSearch } from "../components/workflows/WorkflowsPage";
 
 const sliceParam = (value: string) => value.slice(0, splitsSurrogatePair(value, 200) ? 199 : 200);
 
@@ -14,5 +14,8 @@ export const Route = createFileRoute("/_chat/workflows")({
     ...(raw.definitions === true || raw.definitions === "true" ? { definitions: true } : {}),
     ...(typeof raw.file === "string" && raw.file ? { file: sliceParam(raw.file) } : {}),
   }),
-  component: WorkflowsPage,
+  beforeLoad: () => {
+    throw redirect({ to: "/learn", replace: true });
+  },
+  component: () => null,
 });

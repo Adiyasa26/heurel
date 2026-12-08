@@ -77,6 +77,58 @@ const ROLE_TREE: LearnTreeSnapshot = {
   ],
 };
 
+// Two clusters, each opened by a hub, with every node kind the canvas draws.
+const CLUSTER_TREE: LearnTreeSnapshot = {
+  ...TREE,
+  courseId: "clusters",
+  clusters: [
+    { id: "ownership", title: "Ownership", color: "amber" },
+    { id: "traits", title: "Traits", color: "violet" },
+  ],
+  nodes: [
+    node("ownership-map", {
+      title: "Why ownership",
+      status: "owned",
+      kind: "hub",
+      cluster: "ownership",
+    }),
+    node("moves-quiz", {
+      title: "Moves check-in",
+      kind: "quiz",
+      cluster: "ownership",
+      prerequisites: ["ownership-map"],
+    }),
+    node("traits-map", {
+      title: "Why traits",
+      status: "assisted",
+      kind: "hub",
+      cluster: "traits",
+      icon: "code",
+      prerequisites: ["ownership-map"],
+    }),
+    node("display-trait", {
+      title: "Implement Display",
+      status: "locked",
+      kind: "challenge",
+      cluster: "traits",
+      prerequisites: ["traits-map"],
+    }),
+    node("inventory-cli", {
+      title: "Inventory CLI",
+      status: "locked",
+      role: "capstone",
+      kind: "capstone",
+      cluster: "traits",
+      prerequisites: ["moves-quiz", "display-trait"],
+    }),
+  ],
+};
+
+const cardOf = (slug: string) =>
+  document.querySelector<HTMLElement>(
+    `[data-testid="learn-skill-node"]:has([data-slug="${slug}"])`,
+  )!;
+
 function Harness(props: {
   readonly tree?: LearnTreeSnapshot;
   readonly selectedSlug?: string | null;
@@ -136,12 +188,75 @@ describe("LearnSkillTreeCanvas", () => {
     const boolean = page.getByRole("button", { name: "Clean Boolean Cutouts, Locked · needs 1" });
     await expect.element(boolean).toBeVisible();
     await userEvent.hover(boolean);
-    await expect.element(page.getByText("Needs Bevel & Weighted Normals")).toBeVisible();
+    await expect
+      .element(page.getByText("Complete the Twin Rep on Bevel & Weighted Normals to unlock"))
+      .toBeVisible();
     await userEvent.unhover(boolean);
     await expect
       .element(page.getByText("Twin-Rep gate · own Bevel & Weighted Normals to unlock"))
       .toBeVisible();
     await expect.element(page.getByText("2 mistakes")).toBeVisible();
+  });
+
+  it("names the Twin Rep a locked capstone waits on, and every prerequisite otherwise", async () => {
+    await using _viewport = await widenViewport();
+    const capstoneTree = (uvStatus: "assisted" | "active"): LearnTreeSnapshot => ({
+      ...ROLE_TREE,
+      nodes: ROLE_TREE.nodes.map((entry) =>
+        entry.slug === "modeling"
+          ? { ...entry, status: "assisted", hasPendingTwinRep: true }
+          : entry.slug === "uv"
+            ? { ...entry, status: uvStatus, hasPendingTwinRep: uvStatus === "assisted" }
+            : entry,
+      ),
+    });
+    const capstone = page.getByRole("button", { name: /^Portfolio Piece, capstone, Locked/ });
+    {
+      await using _screen = await render(<Harness tree={capstoneTree("assisted")} />);
+      await userEvent.hover(capstone);
+      await expect
+        .element(page.getByText("Complete the Twin Rep on Modeling, UV Unwrapping to unlock"))
+        .toBeVisible();
+      await userEvent.unhover(capstone);
+    }
+    await using _screen = await render(<Harness tree={capstoneTree("active")} />);
+    await userEvent.hover(capstone);
+    await expect.element(page.getByText("Needs Modeling, UV Unwrapping")).toBeVisible();
+  });
+
+  it("draws reading stubs as open modules, without the locked look", async () => {
+    await using _viewport = await widenViewport();
+    const readingTree: LearnTreeSnapshot = {
+      ...TREE,
+      courseId: "reading",
+      nodes: [
+        node("why", { title: "Why formulas break", status: "stub", kind: "hub", hasCheck: false }),
+        node("sandbox", {
+          title: "Compound growth sandbox",
+          status: "stub",
+          kind: "lesson",
+          hasCheck: false,
+          prerequisites: ["why"],
+        }),
+        node("gated", { title: "Gated", status: "locked", prerequisites: ["sandbox"] }),
+      ],
+    };
+    await using _screen = await render(<Harness tree={readingTree} selectedSlug={null} />);
+
+    for (const [slug, title] of [
+      ["why", "Why formulas break"],
+      ["sandbox", "Compound growth sandbox"],
+    ] as const) {
+      const button = page.getByRole("button", { name: `${title}, Reading` });
+      await expect.element(button).toHaveAttribute("data-status", "reading");
+      await expect.element(button).not.toHaveClass("border-dashed");
+      expect(cardOf(slug).querySelector(".lucide-lock")).toBeNull();
+    }
+    // Open reading prerequisites leave nothing unmet, yet the module itself stays locked.
+    const gated = page.getByRole("button", { name: "Gated, Locked" });
+    await expect.element(gated).toHaveAttribute("data-status", "locked");
+    await expect.element(gated).toHaveClass("border-dashed");
+    expect(cardOf("gated").querySelector(".lucide-lock")).not.toBeNull();
   });
 
   it("selects on click, opens on double click, and switches filters", async () => {
@@ -322,18 +437,18 @@ describe("LearnSkillTreeCanvas", () => {
     expect(cardSlugsWith("learn-up-next")).toEqual(["modeling"]);
   });
 
-  it("offers the Core filter and a side counter only when the course has side missions", async () => {
+  it("offers the Core filter only when the course has side missions", async () => {
     const onFilterChange = vi.fn<(filter: LearnSkillTreeFilter) => void>();
     await using _viewport = await widenViewport();
     await using screen = await render(<Harness onFilterChange={onFilterChange} />);
     await expect.element(page.getByRole("button", { name: "All" })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Core" })).not.toBeInTheDocument();
     const legend = page.getByTestId("learn-skill-tree-legend");
-    await expect.element(legend.getByText("Due for review")).toBeVisible();
+    await expect.element(legend.getByText("Due", { exact: true })).toBeVisible();
     await expect.element(legend.getByText("Side 0/1")).not.toBeInTheDocument();
 
     await screen.rerender(<Harness tree={ROLE_TREE} onFilterChange={onFilterChange} />);
-    await expect.element(legend.getByText("Side 0/1")).toBeVisible();
+    await expect.element(legend.getByText("Side 0/1")).not.toBeInTheDocument();
     await userEvent.click(page.getByRole("button", { name: "Core" }));
     expect(onFilterChange).toHaveBeenCalledWith("core");
   });
@@ -491,9 +606,10 @@ describe("LearnSkillTreeCanvas", () => {
     await expect.element(rail.getByRole("button", { name: "Legend" })).not.toBeInTheDocument();
     const legend = rail.getByTestId("learn-skill-tree-legend");
     await expect.element(legend).toBeVisible();
-    for (const label of ["Owned", "Assisted", "Active", "Locked", "Due for review", "Side 0/1"]) {
+    for (const label of ["Owned", "Assisted", "Active", "Locked", "Due"]) {
       await expect.element(legend.getByText(label, { exact: true })).toBeVisible();
     }
+    await expect.element(legend.getByText("Side 0/1")).not.toBeInTheDocument();
   });
 
   it("unifies node floating chips and action buttons to 20px height, 11px medium type, and centered borders", async () => {
@@ -586,5 +702,138 @@ describe("LearnSkillTreeCanvas", () => {
     const openRect = openButton.getBoundingClientRect();
     expect(Math.abs(routeRect.top + routeRect.height / 2 - booleanBox.bottom)).toBeLessThan(0.5);
     expect(Math.abs(openRect.top + openRect.height / 2 - booleanBox.bottom)).toBeLessThan(0.5);
+  });
+  it("draws each node kind with its own icon, shape, and pill, and layers mastery on the glyph", async () => {
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Harness tree={CLUSTER_TREE} selectedSlug={null} />);
+    await expect.element(page.getByRole("button", { name: /^Why ownership, / })).toBeVisible();
+
+    const expectations = [
+      { slug: "ownership-map", kind: "hub", icon: "compass", shape: "rounded-xl", status: "owned" },
+      { slug: "moves-quiz", kind: "quiz", icon: "help", shape: "rounded-full", status: "active" },
+      { slug: "traits-map", kind: "hub", icon: "code", shape: "rounded-xl", status: "assisted" },
+      {
+        slug: "display-trait",
+        kind: "challenge",
+        icon: "flame",
+        shape: "rounded-full",
+        status: "locked",
+      },
+      {
+        slug: "inventory-cli",
+        kind: "capstone",
+        icon: "trophy",
+        shape: "rounded-xl",
+        status: "locked",
+      },
+    ];
+    for (const { slug, kind, icon, shape, status } of expectations) {
+      const card = cardOf(slug);
+      expect(card.dataset.kind, slug).toBe(kind);
+      const button = card.querySelector("button")!;
+      expect(button.dataset.kind, slug).toBe(kind);
+      expect(button.dataset.status, slug).toBe(status);
+      const glyph = card.querySelector<HTMLElement>('[data-testid="learn-node-glyph"]')!;
+      expect(glyph.dataset.icon, slug).toBe(icon);
+      expect(glyph.className, slug).toContain(shape);
+      expect(glyph.querySelector("svg"), slug).not.toBeNull();
+    }
+
+    expect(cardOf("moves-quiz").querySelector('[data-testid="learn-node-kind"]')?.textContent).toBe(
+      "Quiz",
+    );
+    expect(
+      cardOf("display-trait").querySelector('[data-testid="learn-node-kind"]')?.textContent,
+    ).toBe("Challenge");
+    expect(
+      cardOf("inventory-cli").querySelector('[data-testid="learn-node-kind"]')?.textContent,
+    ).toBe("Capstone");
+    // Hubs are the clusters' landmarks: an accent bar and the cluster's name.
+    expect(
+      cardOf("ownership-map").querySelector('[data-testid="learn-node-kind"]')?.textContent,
+    ).toBe("Hub · Ownership");
+    expect(
+      cardOf("ownership-map").querySelector('[data-testid="learn-hub-accent"]')?.className,
+    ).toContain("bg-amber-500");
+    expect(cardOf("moves-quiz").querySelector('[data-testid="learn-hub-accent"]')).toBeNull();
+
+    // Mastery sits on the glyph's rim without replacing the icon.
+    expect(
+      cardOf("ownership-map").querySelector('[data-testid="learn-node-glyph"]')?.className,
+    ).toContain("border-success");
+    expect(
+      cardOf("traits-map").querySelector('[data-testid="learn-node-glyph"]')?.textContent,
+    ).toBe("1/2");
+    expect(
+      cardOf("display-trait").querySelector('[data-testid="learn-node-glyph"]')?.className,
+    ).toContain("border-dashed");
+  });
+
+  it("falls back to a kind from the role for courses authored before kinds", async () => {
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Harness tree={ROLE_TREE} selectedSlug={null} />);
+    await expect.element(page.getByRole("button", { name: /^Viewport Basics, / })).toBeVisible();
+    expect(cardOf("basics").dataset.kind).toBe("lesson");
+    expect(cardOf("tips").dataset.kind).toBe("playbook");
+    expect(cardOf("portfolio").dataset.kind).toBe("capstone");
+    expect(cardOf("basics").dataset.cluster).toBeUndefined();
+    await expect.element(page.getByTestId("learn-skill-tree-clusters")).not.toBeInTheDocument();
+  });
+
+  it("dims the other clusters while a cluster chip is on, and clears it from the chip or All", async () => {
+    const onFilterChange = vi.fn<(filter: LearnSkillTreeFilter) => void>();
+    await using _viewport = await widenViewport();
+    await using _screen = await render(
+      <Harness tree={CLUSTER_TREE} selectedSlug={null} onFilterChange={onFilterChange} />,
+    );
+    const chips = page.getByRole("group", { name: "Filter skill tree by cluster" });
+    const ownership = chips.getByRole("button", { name: "Ownership, 1 of 2 owned" });
+    const traits = chips.getByRole("button", { name: "Traits, 0 of 3 owned" });
+    await expect.element(ownership).toHaveAttribute("aria-pressed", "false");
+    expect(cardOf("display-trait").dataset.cluster).toBe("traits");
+    expect(
+      [...document.querySelectorAll('[data-testid="learn-skill-node"] button')].filter((button) =>
+        button.className.includes("opacity-35"),
+      ),
+    ).toHaveLength(0);
+
+    const dimmedSlugs = () =>
+      [...document.querySelectorAll<HTMLElement>('[data-testid="learn-skill-node"] button')]
+        .filter((button) => button.className.includes("opacity-35"))
+        .map((button) => button.dataset.slug);
+
+    await userEvent.click(traits);
+    await expect.element(traits).toHaveAttribute("aria-pressed", "true");
+    expect(dimmedSlugs()).toEqual(["ownership-map", "moves-quiz"]);
+
+    await userEvent.click(ownership);
+    await expect.element(ownership).toHaveAttribute("aria-pressed", "true");
+    await expect.element(traits).toHaveAttribute("aria-pressed", "false");
+    expect(dimmedSlugs()).toEqual(["traits-map", "display-trait", "inventory-cli"]);
+
+    // Pressing the active chip again shows every cluster.
+    await userEvent.click(ownership);
+    await expect.element(ownership).toHaveAttribute("aria-pressed", "false");
+    expect(dimmedSlugs()).toEqual([]);
+
+    // So does All.
+    await userEvent.click(traits);
+    expect(dimmedSlugs()).toHaveLength(2);
+    await userEvent.click(page.getByRole("button", { name: "All", exact: true }));
+    await expect.element(traits).toHaveAttribute("aria-pressed", "false");
+    expect(dimmedSlugs()).toEqual([]);
+  });
+
+  it("hides the cluster chips for a course with a single cluster", async () => {
+    await using _viewport = await widenViewport();
+    await using _screen = await render(
+      <Harness
+        tree={{ ...CLUSTER_TREE, clusters: CLUSTER_TREE.clusters?.slice(0, 1) }}
+        selectedSlug={null}
+      />,
+    );
+    await expect.element(page.getByRole("button", { name: /^Implement Display, / })).toBeVisible();
+    await expect.element(page.getByTestId("learn-skill-tree-clusters")).not.toBeInTheDocument();
+    expect(cardOf("display-trait").dataset.cluster).toBeUndefined();
   });
 });

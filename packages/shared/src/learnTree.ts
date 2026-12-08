@@ -2,19 +2,35 @@ import {
   LEARN_SLUG_PATTERN,
   type LearnCheckResult,
   LearnCheckSpec,
+  LearnCluster,
+  LearnCognitiveType,
+  LearnFileCheckSpec,
   type LearnHintLevel,
   type LearnHintStep,
+  LearnLessonFormat,
+  LearnNodeIcon,
+  LearnNodeKind,
   LearnNodeRole,
   type LearnNodeStatus,
   type LearnPatchRecord,
+  type LearnQuizQuestion,
+  LearnQuizQuestionKind,
+  LearnQuizSpec,
   type LearnSelectionAnchor,
   type LearnStepItem,
+  type LearnStepLocate,
+  type LearnStepShortcuts,
+  LearnTarget,
+  type LearnTargetSurface,
   type LearnTwinRep,
   LearnVerifierKind,
+  LearnVisualCheckSpec,
 } from "@t3tools/contracts/learn";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { parse as parseYaml } from "yaml";
+
+import { LEARN_APP_REGISTRY, type LearnAppFingerprint } from "./learnApps.ts";
 
 const isLearnSlug = (value: string): boolean =>
   value.length > 0 && value.length <= 64 && LEARN_SLUG_PATTERN.test(value);
@@ -63,7 +79,14 @@ export interface LearnTreeEntry {
   readonly role?: LearnNodeRole | undefined;
   readonly tier?: number | undefined;
   readonly targetApp?: string | undefined;
+  readonly target?: LearnTarget | undefined;
   readonly verifierKind?: LearnVerifierKind | undefined;
+  readonly kind?: LearnNodeKind | undefined;
+  /** Optional cognitive target (`memory` / `concept` / `procedure` / `design`) for mastery gates. */
+  readonly cognitiveType?: LearnCognitiveType | undefined;
+  readonly cluster?: string | undefined;
+  readonly icon?: LearnNodeIcon | undefined;
+  readonly handsOn?: boolean | undefined;
 }
 
 export interface ParsedLearnTree {
@@ -72,14 +95,18 @@ export interface ParsedLearnTree {
   readonly goal?: string | undefined;
   readonly recommendedGoal?: string | undefined;
   readonly targetApp?: string | undefined;
+  readonly target?: LearnTarget | undefined;
   readonly verifierKind?: LearnVerifierKind | undefined;
+  readonly handsOn?: boolean | undefined;
+  readonly clusters?: ReadonlyArray<LearnCluster> | undefined;
   readonly entries: ReadonlyArray<LearnTreeEntry>;
 }
 
 const FRONTMATTER =
   /^﻿?---[ \t]*(?:\r\n|\r|\n)(?:([\s\S]*?)(?:\r\n|\r|\n))??(?:---|\.\.\.)[ \t]*(?=\r\n|\r|\n|$)/;
 
-function splitLearnFrontmatter(markdown: string): {
+/** Splits YAML frontmatter from a course markdown file; malformed YAML reads as no frontmatter. */
+export function splitLearnFrontmatter(markdown: string): {
   readonly data: Record<string, unknown>;
   readonly body: string;
 } {
@@ -132,7 +159,9 @@ export function parseLearningTreeMarkdown(markdown: string): ParsedLearnTree {
   const goal = readString(data.goal);
   const recommendedGoal = readSlug(data.recommendedGoal);
   const targetApp = readString(data.targetApp);
+  const target = readTarget(data.target);
   const verifierKind = readVerifierKind(data.verifierKind);
+  const handsOn = readBoolean(data.handsOn);
   let inFence = false;
 
   for (const line of body.split(/\r\n|\r|\n/)) {
@@ -167,12 +196,14 @@ export function parseLearningTreeMarkdown(markdown: string): ParsedLearnTree {
     ...(goal === undefined ? {} : { goal }),
     ...(recommendedGoal === undefined ? {} : { recommendedGoal }),
     ...(targetApp === undefined ? {} : { targetApp }),
+    ...(target === undefined ? {} : { target }),
     ...(verifierKind === undefined ? {} : { verifierKind }),
+    ...(handsOn === undefined ? {} : { handsOn }),
     entries,
   };
 }
 
-/** `{ id?, title?, goal?, recommendedGoal?, targetApp?, verifierKind?, nodes: [{ slug, title?, prerequisites?, role?, tier?, targetApp?, verifierKind?, children? }] }`; null when it is not that shape. */
+/** `{ id?, title?, goal?, recommendedGoal?, target?, targetApp?, verifierKind?, handsOn?, clusters?, nodes: [{ slug, title?, prerequisites?, role?, kind?, cluster?, icon?, tier?, targetApp?, verifierKind?, handsOn?, children? }] }`; null when it is not that shape. */
 export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
@@ -191,7 +222,13 @@ export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
       const role = readNodeRole(item.role);
       const tier = readNonNegativeInt(item.tier);
       const targetApp = readString(item.targetApp);
+      const target = readTarget(item.target);
       const verifierKind = readVerifierKind(item.verifierKind);
+      const kind = readNodeKind(item.kind);
+      const cognitiveType = readCognitiveType(item.cognitiveType);
+      const cluster = readSlug(item.cluster);
+      const icon = readNodeIcon(item.icon);
+      const handsOn = readBoolean(item.handsOn);
       entries.push({
         slug,
         title,
@@ -200,7 +237,13 @@ export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
         ...(role === undefined ? {} : { role }),
         ...(tier === undefined ? {} : { tier }),
         ...(targetApp === undefined ? {} : { targetApp }),
+        ...(target === undefined ? {} : { target }),
         ...(verifierKind === undefined ? {} : { verifierKind }),
+        ...(kind === undefined ? {} : { kind }),
+        ...(cognitiveType === undefined ? {} : { cognitiveType }),
+        ...(cluster === undefined ? {} : { cluster }),
+        ...(icon === undefined ? {} : { icon }),
+        ...(handsOn === undefined ? {} : { handsOn }),
       });
       if (Array.isArray(item.children)) visit(item.children, slug);
     }
@@ -209,14 +252,20 @@ export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
   const goal = readString(record.goal);
   const recommendedGoal = readSlug(record.recommendedGoal);
   const targetApp = readString(record.targetApp);
+  const target = readTarget(record.target);
   const verifierKind = readVerifierKind(record.verifierKind);
+  const handsOn = readBoolean(record.handsOn);
+  const clusters = readClusters(record.clusters);
   return {
     courseId: typeof record.id === "string" ? record.id : undefined,
     title: typeof record.title === "string" ? record.title : undefined,
     ...(goal === undefined ? {} : { goal }),
     ...(recommendedGoal === undefined ? {} : { recommendedGoal }),
     ...(targetApp === undefined ? {} : { targetApp }),
+    ...(target === undefined ? {} : { target }),
     ...(verifierKind === undefined ? {} : { verifierKind }),
+    ...(handsOn === undefined ? {} : { handsOn }),
+    ...(clusters === undefined ? {} : { clusters }),
     entries,
   };
 }
@@ -228,11 +277,17 @@ export interface LearnNodeSource {
   readonly cue: string;
   readonly hints: ReadonlyArray<string>;
   readonly checkSpec?: LearnCheckSpec | undefined;
+  /** Frontmatter `fileCheck`: grades a saved Office file instead of running a command. */
+  readonly fileCheck?: LearnFileCheckSpec | undefined;
+  /** Frontmatter `visualCheck`: grades a captured window against UIA/AX predicates. */
+  readonly visualCheck?: LearnVisualCheckSpec | undefined;
   readonly twinRep?:
     | {
         readonly prompt: string;
         readonly conceptTag?: string | undefined;
         readonly checkSpec?: LearnCheckSpec | undefined;
+        /** Optional UIA predicates for Rep 2 when it checks a different window state than Rep 1. */
+        readonly visualCheck?: LearnVisualCheckSpec | undefined;
       }
     | undefined;
   /** Workspace-relative path of the file the learner edits for this node. */
@@ -242,12 +297,215 @@ export interface LearnNodeSource {
   readonly tier?: number | undefined;
   readonly steps?: ReadonlyArray<LearnStepItem> | undefined;
   readonly targetApp?: string | undefined;
+  readonly target?: LearnTarget | undefined;
   readonly verifierKind?: LearnVerifierKind | undefined;
+  readonly kind?: LearnNodeKind | undefined;
+  /** Frontmatter `cognitiveType`: `memory`, `concept`, `procedure`, or `design`. */
+  readonly cognitiveType?: LearnCognitiveType | undefined;
+  readonly cluster?: string | undefined;
+  readonly icon?: LearnNodeIcon | undefined;
+  readonly handsOn?: boolean | undefined;
+  /** Whether a sibling `sheet.md` or frontmatter `sheet` was authored, so `sheet` is not derived. */
+  readonly hasExplicitSheet: boolean;
+  readonly quiz?: LearnQuizSpec | undefined;
+  readonly format?: LearnLessonFormat | undefined;
 }
 
 const decodeCheckSpec = Schema.decodeUnknownOption(LearnCheckSpec);
+const decodeFileCheckSpec = Schema.decodeUnknownOption(LearnFileCheckSpec);
+const decodeVisualCheckSpec = Schema.decodeUnknownOption(LearnVisualCheckSpec);
 const decodeNodeRole = Schema.decodeUnknownOption(LearnNodeRole);
 const decodeVerifierKind = Schema.decodeUnknownOption(LearnVerifierKind);
+const decodeNodeKind = Schema.decodeUnknownOption(LearnNodeKind);
+const decodeCognitiveType = Schema.decodeUnknownOption(LearnCognitiveType);
+const decodeNodeIcon = Schema.decodeUnknownOption(LearnNodeIcon);
+const decodeCluster = Schema.decodeUnknownOption(LearnCluster);
+const decodeQuizQuestionKind = Schema.decodeUnknownOption(LearnQuizQuestionKind);
+const decodeQuizSpec = Schema.decodeUnknownOption(LearnQuizSpec);
+const decodeLessonFormat = Schema.decodeUnknownOption(LearnLessonFormat);
+const decodeTarget = Schema.decodeUnknownOption(LearnTarget);
+
+const readTarget = (value: unknown): LearnTarget | undefined =>
+  Option.getOrUndefined(decodeTarget(value));
+
+const normalizeAppName = (value: string) =>
+  value
+    .trim()
+    .toLowerCase()
+    .replace(/\s+v?\d+(?:\.\d+)*(?:\s.*)?$/, "")
+    .replace(/^(?:microsoft|adobe|apple|autodesk|jetbrains|google)\s+/, "")
+    .replace(/\s+/g, " ");
+
+const findLearnApp = (name: string): LearnAppFingerprint | undefined => {
+  const lowered = name.trim().toLowerCase();
+  const normalized = normalizeAppName(name);
+  return LEARN_APP_REGISTRY.find((entry) =>
+    [entry.appId, entry.displayName.toLowerCase(), ...entry.aliases].some(
+      (alias) =>
+        alias === lowered || alias === normalized || normalizeAppName(alias) === normalized,
+    ),
+  );
+};
+
+const CODE_APP_HINT = /\b(?:editor|terminal|cli|shell|bash|zsh|powershell|command line|ide|git)\b/i;
+const WEB_APP_HINT = /\b(?:web|browser|online|docs|sheets|slides)\b|\.(?:com|io|app)\b/i;
+
+const inferTargetSurface = (
+  targetApp: string,
+  verifierKind: LearnVerifierKind | undefined,
+): LearnTargetSurface => {
+  if (verifierKind === "shell" || CODE_APP_HINT.test(targetApp)) return "code";
+  return WEB_APP_HINT.test(targetApp) ? "web-app" : "desktop-app";
+};
+
+/**
+ * The structured target of a course or node: an authored `target` (gaps filled from the app
+ * registry), else one derived from the legacy `targetApp` string, else `concept` for a course
+ * that is explicitly not hands-on.
+ */
+export function normalizeLearnTarget(input: {
+  readonly target?: LearnTarget | undefined;
+  readonly targetApp?: string | undefined;
+  readonly handsOn?: boolean | undefined;
+  readonly verifierKind?: LearnVerifierKind | undefined;
+}): LearnTarget | undefined {
+  const { target, targetApp, handsOn, verifierKind } = input;
+  if (target !== undefined) {
+    const entry =
+      target.appId === undefined
+        ? findLearnApp(target.displayName ?? targetApp ?? "")
+        : LEARN_APP_REGISTRY.find((candidate) => candidate.appId === target.appId);
+    if (entry === undefined || entry.surface !== target.surface) {
+      return target.displayName === undefined && targetApp !== undefined
+        ? { ...target, displayName: targetApp }
+        : target;
+    }
+    return {
+      ...target,
+      appId: target.appId ?? entry.appId,
+      displayName: target.displayName ?? targetApp ?? entry.displayName,
+    };
+  }
+  if (targetApp !== undefined) {
+    const entry = findLearnApp(targetApp);
+    if (entry !== undefined) {
+      return { surface: entry.surface, appId: entry.appId, displayName: targetApp };
+    }
+    return { surface: inferTargetSurface(targetApp, verifierKind), displayName: targetApp };
+  }
+  return handsOn === false ? { surface: "concept" } : undefined;
+}
+
+const readNodeKind = (value: unknown): LearnNodeKind | undefined =>
+  Option.getOrUndefined(decodeNodeKind(value));
+
+const readCognitiveType = (value: unknown): LearnCognitiveType | undefined =>
+  Option.getOrUndefined(decodeCognitiveType(value));
+
+const readNodeIcon = (value: unknown): LearnNodeIcon | undefined =>
+  Option.getOrUndefined(decodeNodeIcon(value));
+
+const readClusters = (value: unknown): ReadonlyArray<LearnCluster> | undefined => {
+  if (!Array.isArray(value)) return undefined;
+  const clusters: LearnCluster[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    const cluster = Option.getOrUndefined(decodeCluster(item));
+    if (cluster === undefined || seen.has(cluster.id)) continue;
+    seen.add(cluster.id);
+    clusters.push(cluster);
+  }
+  return clusters.length > 0 ? clusters : undefined;
+};
+
+/** `0.8` or `80` both mean 80%; anything else is dropped so the client default applies. */
+const readPassThreshold = (value: unknown): number | undefined => {
+  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+  if (value >= 50 && value <= 100) return value / 100;
+  return value >= 0.1 && value <= 1 ? value : undefined;
+};
+
+const readIndices = (item: Record<string, unknown>): ReadonlyArray<unknown> | undefined => {
+  if (Array.isArray(item.correctIndices)) return item.correctIndices;
+  if (typeof item.answer === "number") return [item.answer];
+  if (Array.isArray(item.answers)) return item.answers;
+  return undefined;
+};
+
+const readQuizQuestion = (raw: unknown, fallbackId: string): LearnQuizQuestion | undefined => {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  const item = raw as Record<string, unknown>;
+  const prompt = readString(item.prompt);
+  const explanation = readString(item.explanation);
+  if (prompt === undefined || explanation === undefined) return undefined;
+  const options = Array.isArray(item.options)
+    ? item.options.flatMap((option) => {
+        const text = typeof option === "number" ? String(option) : readString(option);
+        return text === undefined ? [] : [text];
+      })
+    : undefined;
+  const rawIndices = readIndices(item);
+  const authoredKind = Option.getOrUndefined(decodeQuizQuestionKind(item.kind ?? item.type));
+  const kind =
+    authoredKind ??
+    (options === undefined || options.length === 0
+      ? "short-answer"
+      : (rawIndices?.length ?? 0) > 1
+        ? "multi-choice"
+        : "single-choice");
+  const misconceptionTag = readString(item.misconceptionTag);
+  const sampleAnswer =
+    readString(item.sampleAnswer) ??
+    (typeof item.answer === "string" ? readString(item.answer) : undefined);
+  const id = readString(item.id) ?? fallbackId;
+  if (kind === "short-answer") {
+    return {
+      id,
+      kind,
+      prompt,
+      ...(sampleAnswer === undefined ? {} : { sampleAnswer }),
+      explanation,
+      ...(misconceptionTag === undefined ? {} : { misconceptionTag }),
+    };
+  }
+  if (options === undefined || options.length < 2 || rawIndices === undefined) return undefined;
+  const unique = [...new Set(rawIndices)];
+  const correctIndices = unique.filter(
+    (index): index is number =>
+      typeof index === "number" && Number.isInteger(index) && index >= 0 && index < options.length,
+  );
+  if (correctIndices.length === 0 || correctIndices.length !== unique.length) return undefined;
+  if (kind === "single-choice" && correctIndices.length !== 1) return undefined;
+  return {
+    id,
+    kind,
+    prompt,
+    options,
+    correctIndices,
+    explanation,
+    ...(misconceptionTag === undefined ? {} : { misconceptionTag }),
+  };
+};
+
+/** Malformed questions are skipped, not fatal; a quiz with none left is no quiz. */
+const readQuizSpec = (value: unknown): LearnQuizSpec | undefined => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  if (!Array.isArray(record.questions)) return undefined;
+  const usedIds = new Set<string>();
+  const questions = record.questions.flatMap((raw, index) => {
+    const question = readQuizQuestion(raw, `q${index + 1}`);
+    if (question === undefined) return [];
+    const id = usedIds.has(question.id) ? `${question.id}-${index + 1}` : question.id;
+    usedIds.add(id);
+    return [{ ...question, id }];
+  });
+  if (questions.length === 0) return undefined;
+  const passThreshold = readPassThreshold(record.passThreshold);
+  return Option.getOrUndefined(
+    decodeQuizSpec({ ...(passThreshold === undefined ? {} : { passThreshold }), questions }),
+  );
+};
 
 const readCheckSpec = (value: unknown): LearnCheckSpec | undefined =>
   typeof value === "string"
@@ -262,6 +520,9 @@ const readVerifierKind = (value: unknown): LearnVerifierKind | undefined =>
 
 const readNonNegativeInt = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
+
+const readBoolean = (value: unknown): boolean | undefined =>
+  typeof value === "boolean" ? value : undefined;
 
 const readString = (value: unknown): string | undefined =>
   typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
@@ -288,6 +549,48 @@ const readPrerequisites = (
   return result.length > 0 ? result : undefined;
 };
 
+const STEP_SHORTCUT_PLATFORMS = ["win", "mac", "linux", "default"] as const;
+
+const readShortcut = (value: unknown): string | undefined => readString(value)?.slice(0, 120);
+
+const readStepShortcuts = (value: unknown): LearnStepShortcuts | undefined => {
+  if (typeof value === "string") {
+    const shortcut = readShortcut(value);
+    return shortcut === undefined ? undefined : { default: shortcut };
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const shortcuts: { -readonly [Key in keyof LearnStepShortcuts]: string } = {};
+  for (const platform of STEP_SHORTCUT_PLATFORMS) {
+    const shortcut = readShortcut(record[platform]);
+    if (shortcut !== undefined) shortcuts[platform] = shortcut;
+  }
+  return Object.keys(shortcuts).length > 0 ? shortcuts : undefined;
+};
+
+const readLocateList = (value: unknown): ReadonlyArray<string> | undefined => {
+  const raw = typeof value === "string" ? [value] : Array.isArray(value) ? value : [];
+  const list = raw.flatMap((item) => {
+    const text = readString(item)?.slice(0, 160);
+    return text === undefined ? [] : [text];
+  });
+  return list.length > 0 ? list.slice(0, 16) : undefined;
+};
+
+const readStepLocate = (value: unknown): LearnStepLocate | undefined => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const labels = readLocateList(record.labels);
+  if (labels === undefined) return undefined;
+  const roles = readLocateList(record.roles);
+  const region = readString(record.region)?.slice(0, 160);
+  return {
+    labels,
+    ...(roles === undefined ? {} : { roles }),
+    ...(region === undefined ? {} : { region }),
+  };
+};
+
 const readSteps = (value: unknown): ReadonlyArray<LearnStepItem> | undefined => {
   if (!Array.isArray(value)) return undefined;
   const steps: LearnStepItem[] = [];
@@ -303,18 +606,28 @@ const readSteps = (value: unknown): ReadonlyArray<LearnStepItem> | undefined => 
       continue;
     }
     if (typeof raw === "object" && raw !== null) {
-      const item = raw as { id?: unknown; title?: unknown; detail?: unknown; done?: unknown };
+      const item = raw as Record<string, unknown>;
       const title = readString(item.title)?.slice(0, 200);
       if (title === undefined) continue;
       const preferredId = readString(item.id) ?? `step-${index + 1}`;
       const id = usedIds.has(preferredId) ? `${preferredId}-${index + 1}` : preferredId;
       usedIds.add(id);
       const detail = readString(item.detail)?.slice(0, 2_000);
+      const intent = readString(item.intent)?.slice(0, 500);
+      const shortcuts = readStepShortcuts(item.shortcuts ?? item.shortcut);
+      const command = readString(item.command)?.slice(0, 200);
+      const locate = readStepLocate(item.locate);
+      const versionRange = readString(item.versionRange)?.slice(0, 120);
       steps.push({
         id,
         title,
         ...(detail === undefined ? {} : { detail }),
         done: item.done === true,
+        ...(intent === undefined ? {} : { intent }),
+        ...(shortcuts === undefined ? {} : { shortcuts }),
+        ...(command === undefined ? {} : { command }),
+        ...(locate === undefined ? {} : { locate }),
+        ...(versionRange === undefined ? {} : { versionRange }),
       });
     }
   }
@@ -332,6 +645,12 @@ export function parseLearnNodeMarkdown(
   const { data, body } = splitLearnFrontmatter(markdown);
   const title = readString(data.title) ?? firstHeading(body);
   const twin = data.twinRep;
+  const twinVisualCheck =
+    typeof twin === "object" && twin !== null
+      ? Option.getOrUndefined(
+          decodeVisualCheckSpec((twin as { visualCheck?: unknown }).visualCheck),
+        )
+      : undefined;
   const twinRep =
     typeof twin === "string"
       ? readString(twin) === undefined
@@ -344,6 +663,7 @@ export function parseLearnNodeMarkdown(
             prompt: readString((twin as { prompt?: unknown }).prompt) ?? "",
             conceptTag: readString((twin as { conceptTag?: unknown }).conceptTag),
             checkSpec: readCheckSpec((twin as { check?: unknown }).check),
+            ...(twinVisualCheck === undefined ? {} : { visualCheck: twinVisualCheck }),
           }
         : undefined;
   const prerequisites = readPrerequisites(data.prerequisites);
@@ -351,11 +671,23 @@ export function parseLearnNodeMarkdown(
   const tier = readNonNegativeInt(data.tier);
   const steps = readSteps(data.steps);
   const targetApp = readString(data.targetApp);
+  const target = readTarget(data.target);
   const verifierKind = readVerifierKind(data.verifierKind);
+  const kind = readNodeKind(data.kind);
+  const cognitiveType = readCognitiveType(data.cognitiveType);
+  const cluster = readSlug(data.cluster);
+  const icon = readNodeIcon(data.icon);
+  const handsOn = readBoolean(data.handsOn);
+  const quiz = readQuizSpec(data.quiz);
+  const format = Option.getOrUndefined(decodeLessonFormat(data.format));
+  const fileCheck = Option.getOrUndefined(decodeFileCheckSpec(data.fileCheck));
+  const visualCheck = Option.getOrUndefined(decodeVisualCheckSpec(data.visualCheck));
+  const explicitSheet = readString(siblings.sheet) ?? readString(data.sheet);
   return {
     title,
     material: body,
-    sheet: readString(siblings.sheet) ?? readString(data.sheet) ?? deriveLearnSheet(body),
+    sheet: explicitSheet ?? deriveLearnSheet(body),
+    hasExplicitSheet: explicitSheet !== undefined,
     cue: readString(siblings.cue) ?? readString(data.cue) ?? deriveLearnCue(body, title),
     hints: Array.isArray(data.hints)
       ? data.hints.flatMap((hint) => (typeof hint === "string" && hint.trim() ? [hint.trim()] : []))
@@ -368,7 +700,17 @@ export function parseLearnNodeMarkdown(
     ...(tier === undefined ? {} : { tier }),
     ...(steps === undefined ? {} : { steps }),
     ...(targetApp === undefined ? {} : { targetApp }),
+    ...(target === undefined ? {} : { target }),
     ...(verifierKind === undefined ? {} : { verifierKind }),
+    ...(kind === undefined ? {} : { kind }),
+    ...(cognitiveType === undefined ? {} : { cognitiveType }),
+    ...(cluster === undefined ? {} : { cluster }),
+    ...(icon === undefined ? {} : { icon }),
+    ...(handsOn === undefined ? {} : { handsOn }),
+    ...(quiz === undefined ? {} : { quiz }),
+    ...(fileCheck === undefined ? {} : { fileCheck }),
+    ...(visualCheck === undefined ? {} : { visualCheck }),
+    ...(format === undefined ? {} : { format }),
   };
 }
 
@@ -590,23 +932,25 @@ export function projectLearnNodeMaterial(
   return { material, appliedPatchIds, orphanedPatchIds, attachedCheckSpec };
 }
 
-const ASSISTED_HINT_LEVEL = 3;
+/** The fragment rung: from here a pass is `assisted` and issues the node's twin rep. */
+export const ASSISTED_HINT_LEVEL = 3;
 
 /**
  * Hints alone never change a status: a check that passes after the fragment rung, with the twin
- * rep still open, is `assisted` (rep 1 of 2), and only the twin rep makes it `owned`.
+ * rep still open, is `assisted` (rep 1 of 2), and only the twin rep makes it `owned`. Rep 1's pass
+ * stays `assisted` through a failed Rep 2 attempt.
  */
 export function deriveLearnNodeStatus(input: {
   readonly hasCheck: boolean;
   readonly checkPassed: boolean;
   readonly hintLevel: LearnHintLevel;
-  readonly twinRep?: Pick<LearnTwinRep, "status"> | undefined;
+  readonly twinRep?: Pick<LearnTwinRep, "status" | "assistedPassAt"> | undefined;
   readonly locked: boolean;
 }): LearnNodeStatus {
   if (input.locked) return "locked";
   if (!input.hasCheck) return "stub";
   if (input.hintLevel >= ASSISTED_HINT_LEVEL && input.twinRep?.status !== "passed") {
-    return input.checkPassed ? "assisted" : "active";
+    return input.checkPassed || input.twinRep?.assistedPassAt !== undefined ? "assisted" : "active";
   }
   return input.checkPassed ? "owned" : "active";
 }
@@ -616,6 +960,41 @@ export function resolveLearnNodeRole(node: {
   readonly isOverlaySplit?: boolean | undefined;
 }): LearnNodeRole {
   return node.role ?? (node.isOverlaySplit ? "side" : "core");
+}
+
+/** Courses authored before node kinds existed still get one, from their role. */
+export function resolveLearnNodeKind(node: {
+  readonly kind?: LearnNodeKind | undefined;
+  readonly role?: LearnNodeRole | undefined;
+}): LearnNodeKind {
+  if (node.kind !== undefined) return node.kind;
+  if (node.role === "capstone") return "capstone";
+  return node.role === "side" ? "playbook" : "lesson";
+}
+
+export function resolveLearnNodeHandsOn(input: {
+  readonly nodeHandsOn?: boolean | undefined;
+  readonly courseHandsOn?: boolean | undefined;
+  readonly kind?: LearnNodeKind | undefined;
+  readonly hasExercise?: boolean | undefined;
+  readonly hasCommandCheck?: boolean | undefined;
+  readonly verifierKind?: LearnVerifierKind | undefined;
+}): boolean {
+  if (input.nodeHandsOn !== undefined) return input.nodeHandsOn;
+  if (input.courseHandsOn === false) return false;
+  if (input.kind === "quiz") return false;
+  if (input.kind === "challenge" || input.kind === "capstone") return true;
+  if (
+    input.hasExercise === true ||
+    input.hasCommandCheck === true ||
+    input.verifierKind === "shell" ||
+    input.verifierKind === "file" ||
+    input.verifierKind === "visual-uia" ||
+    input.verifierKind === "hybrid"
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export interface LearnDagNode {
@@ -972,7 +1351,7 @@ export function deriveLearnTreeStatuses(
     readonly hasCheck: boolean;
     readonly checkPassed: boolean;
     readonly hintLevel: LearnHintLevel;
-    readonly twinRep?: Pick<LearnTwinRep, "status"> | undefined;
+    readonly twinRep?: Pick<LearnTwinRep, "status" | "assistedPassAt"> | undefined;
   }>,
 ): ReadonlyMap<string, LearnNodeStatus> {
   const bySlug = new Map(nodes.map((node) => [node.slug, node]));
@@ -1021,24 +1400,35 @@ export function deriveLearnTreeStatuses(
 }
 
 /**
- * The twin rep after a check run, keeping its latest own-check result whether or not it passed.
- * With its own check it passes only when that check and the node check pass together; without
- * one, the next passing node check after it was issued redoes the exercise and passes it. Never
- * reopens once passed.
+ * The twin rep after a check run, keeping its latest own-check result. A run passes when the node
+ * check and any twin check pass. The first is Rep 1 (`assistedPassAt`); only a run begun after
+ * Start Twin Rep is Rep 2, so re-checking the same work never owns the node.
  */
 export function settleLearnTwinRep(
   twinRep: LearnTwinRep,
   run: {
     readonly nodeCheckPassed: boolean;
     readonly twinCheck?: LearnCheckResult | undefined;
+    readonly ranAt: string;
+    /** When the check began, if it ran unlocked; a run already in flight at Start is not Rep 2. */
+    readonly checkStartedAt?: string | undefined;
   },
 ): LearnTwinRep {
   if (twinRep.status === "passed") return twinRep;
   const recorded = run.twinCheck === undefined ? twinRep : { ...twinRep, lastCheck: run.twinCheck };
   const passed =
     run.nodeCheckPassed && (twinRep.checkSpec === undefined || run.twinCheck?.passed === true);
-  return passed ? { ...recorded, status: "passed" } : recorded;
+  if (!passed) return recorded;
+  if (twinRep.assistedPassAt === undefined) return { ...recorded, assistedPassAt: run.ranAt };
+  const startedAt = twinRep.startedAt;
+  if (startedAt !== undefined && isLaterIso(run.checkStartedAt ?? run.ranAt, startedAt)) {
+    return { ...recorded, status: "passed" };
+  }
+  return recorded;
 }
+
+const isLaterIso = (candidate: string, reference: string) =>
+  Date.parse(candidate) > Date.parse(reference);
 
 const HINT_KINDS = ["nudge", "concept", "fragment", "reveal"] as const;
 

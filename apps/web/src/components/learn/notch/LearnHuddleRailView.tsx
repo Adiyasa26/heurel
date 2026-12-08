@@ -1,8 +1,15 @@
-import type { DesktopLearnOverlayState, DesktopLearnRailTab } from "@t3tools/contracts";
+import {
+  type DesktopLearnOverlayState,
+  type DesktopLearnRailTab,
+  showsLearnObservationChrome,
+} from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import {
   ArrowUpLeftIcon,
   CircleCheckIcon,
+  CropIcon,
+  EyeIcon,
+  EyeOffIcon,
   FlagIcon,
   LightbulbIcon,
   Maximize2Icon,
@@ -19,13 +26,14 @@ import { T3Wordmark } from "~/components/T3Wordmark";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
-import { desktopLearnOverlay } from "~/lib/desktopLearnOverlay";
+import { updateClientSettings, useClientSettings } from "~/hooks/useSettings";
+import { desktopLearnOverlay, hasDesktopLearnRegionSnap } from "~/lib/desktopLearnOverlay";
 import { cn } from "~/lib/utils";
 
 import { ComposerModelPickerSheetContext } from "../../chat/composerModelPickerPresentation";
 import { learnFocusProgress } from "../learnFocusTimer";
 import { learnStepProgress, learnTwinRepStage } from "../learnHandsOn.logic";
-import { learnShortcutLabel } from "../learnShortcuts";
+import { useLearnShortcutLabel } from "../learnShortcuts";
 import {
   LearnCheckPanel,
   LearnFocusClockLabel,
@@ -36,9 +44,13 @@ import {
   LearnModuleSwitcher,
   LearnStepDots,
   LearnStepPanel,
+  LearnSnapButton,
+  LearnQuickHelpPill,
   LearnTargetLockPill,
   useLearnSecondClock,
+  useLearnStepPanelState,
 } from "./LearnHandsOnParts";
+import { LearnObservationConsentChip, LearnObservationShareDot } from "./LearnObservationConsent";
 import { LearnOverlayTutor } from "./LearnOverlayTutor";
 
 export interface LearnHuddleRailViewProps {
@@ -56,6 +68,8 @@ export function LearnHuddleRailView({
   onEndHandsOn,
 }: LearnHuddleRailViewProps) {
   const gt = useGT();
+  const learnHideFromRecordings = useClientSettings((settings) => settings.learnHideFromRecordings);
+  const toggleHandsOnShortcut = useLearnShortcutLabel("toggle-hands-on");
   const { node, tree } = session;
   const tab = overlay.railTab;
   const failing = node?.lastCheck?.passed === false;
@@ -63,6 +77,12 @@ export function LearnHuddleRailView({
   const appName = overlay.targetLock?.appName ?? node?.targetApp ?? null;
   // A narrow rail has no room for the model popover, so the picker covers the tab instead.
   const [panelElement, setPanelElement] = useState<HTMLElement | null>(null);
+  const [stepState, setStepState] = useLearnStepPanelState({
+    shown: tab === "step",
+    density: "rail",
+    notchPinned: overlay.notchPinned,
+    node,
+  });
 
   const tabs: ReadonlyArray<{
     readonly id: DesktopLearnRailTab;
@@ -99,6 +119,7 @@ export function LearnHuddleRailView({
         </span>
         <span className="min-w-0 truncate text-sm text-muted-foreground">{tree?.title}</span>
         <div className="flex-1" />
+        <LearnQuickHelpPill quickHelp={session.quickHelp} />
         <LearnTargetLockPill
           lock={overlay.targetLock}
           suffix={
@@ -109,6 +130,41 @@ export function LearnHuddleRailView({
             ) : null
           }
         />
+        {overlay.observationGrant ? (
+          <LearnObservationShareDot grant={overlay.observationGrant} />
+        ) : null}
+        <LearnSnapButton overlay={overlay} size="icon-xs" />
+        {hasDesktopLearnRegionSnap() && showsLearnObservationChrome(overlay) ? (
+          <SharedTooltipTrigger
+            label={gt("Snap region")}
+            render={
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label={gt("Snap region")}
+                onClick={() => void desktopLearnOverlay.snapRegion()}
+              />
+            }
+          >
+            <CropIcon />
+          </SharedTooltipTrigger>
+        ) : null}
+        <SharedTooltipTrigger
+          label={learnHideFromRecordings ? gt("Show in recordings") : gt("Hide from recordings")}
+          render={
+            <Button
+              size="icon-xs"
+              variant={learnHideFromRecordings ? "secondary" : "ghost"}
+              aria-label={gt("Hide from recordings")}
+              aria-pressed={learnHideFromRecordings}
+              onClick={() =>
+                void updateClientSettings({ learnHideFromRecordings: !learnHideFromRecordings })
+              }
+            />
+          }
+        >
+          {learnHideFromRecordings ? <EyeOffIcon /> : <EyeIcon />}
+        </SharedTooltipTrigger>
         <SharedTooltipTrigger
           label={overlay.railDocked ? gt("Undock rail") : gt("Dock rail beside target")}
           render={
@@ -140,9 +196,11 @@ export function LearnHuddleRailView({
           <ArrowUpLeftIcon />
         </SharedTooltipTrigger>
         <SharedTooltipTrigger
-          label={gt("End Hands-On ({shortcut})", {
-            shortcut: learnShortcutLabel("toggle-hands-on"),
-          })}
+          label={
+            toggleHandsOnShortcut
+              ? gt("End Hands-On ({shortcut})", { shortcut: toggleHandsOnShortcut })
+              : gt("End Hands-On")
+          }
           render={
             <Button
               size="icon-xs"
@@ -155,6 +213,11 @@ export function LearnHuddleRailView({
           <SquareIcon />
         </SharedTooltipTrigger>
       </header>
+      {overlay.pendingObservationRequest ? (
+        <div className="shrink-0 px-3 pb-2">
+          <LearnObservationConsentChip request={overlay.pendingObservationRequest} />
+        </div>
+      ) : null}
       <div
         role="tablist"
         aria-label={gt("Rail tabs")}
@@ -200,13 +263,21 @@ export function LearnHuddleRailView({
       ) : null}
       <div ref={setPanelElement} role="tabpanel" className="relative flex min-h-0 flex-1 flex-col">
         {tab === "step" ? (
-          <LearnStepPanel session={session} density="rail" overlay={overlay} />
+          <LearnStepPanel
+            session={session}
+            density="rail"
+            overlay={overlay}
+            state={stepState}
+            onStateChange={setStepState}
+          />
         ) : null}
         {tab === "check" ? (
           <LearnCheckPanel
             session={session}
             density="rail"
             verifierLabel={node?.verifierKind ?? null}
+            away={overlay.away}
+            observing={showsLearnObservationChrome(overlay)}
           />
         ) : null}
         {tab === "hints" ? (
@@ -233,13 +304,13 @@ function RailFocusBar({
 }) {
   const gt = useGT();
   const timer = overlay.focusTimer;
-  const nowMs = useLearnSecondClock(timer.running);
+  const nowMs = useLearnSecondClock(timer.running && !overlay.away);
   const stage = session.node ? learnTwinRepStage(session.node) : null;
   return (
     <div className="flex h-12 shrink-0 items-center gap-2.5 border-t border-border px-4">
       <LearnFocusRing progress={learnFocusProgress(timer, nowMs)} size={20} stroke={3} />
       <span className="text-sm font-semibold tabular-nums">
-        <LearnFocusClockLabel timer={timer} />
+        <LearnFocusClockLabel timer={timer} away={overlay.away} />
       </span>
       <span className="text-sm text-muted-foreground">
         <T>Focus</T>

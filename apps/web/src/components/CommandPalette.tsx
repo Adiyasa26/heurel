@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
 import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
@@ -58,32 +58,50 @@ import {
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   resolveEnvironmentMachineKind,
   type ScopedProjectRef,
+  showsLearnObservationChrome,
 } from "@t3tools/contracts";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { readRouteLearnWorkspace } from "./learn/learnRouteWorkspace";
-import { learnShortcutLabel } from "./learn/learnShortcuts";
+import { setLearnSoundsEnabled } from "./learn/learnRewards";
+import { learnShortcutLabel, useLearnShortcutOverrides } from "./learn/learnShortcuts";
+import {
+  openThreadInLearnStudio,
+  prepareLearnWorkspaceSwitch,
+  resolveLearnProject,
+} from "./learn/openLearnWorkspace";
 import { useLearnStudioStore } from "../learnStudioStore";
 import { useNavigateToLearn } from "./sidebar/mainAppLocation";
 import { Kbd } from "./ui/kbd";
-import { desktopLearnOverlay, useDesktopLearnOverlayState } from "../lib/desktopLearnOverlay";
+import {
+  desktopLearnOverlay,
+  hasDesktopLearnOverlay,
+  hasDesktopLearnRegionSnap,
+  useDesktopLearnOverlayState,
+} from "../lib/desktopLearnOverlay";
 import {
   AlignCenterHorizontalIcon,
+  AppWindowIcon,
   ArrowLeftIcon,
   BookOpenIcon,
   BotIcon,
-  BugIcon,
+  CameraIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
+  ChevronDownIcon,
   ChevronRightIcon,
   CircleCheckIcon,
   CornerLeftUpIcon,
+  CropIcon,
+  EyeIcon,
+  EyeOffIcon,
   FileSearchIcon,
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
   GraduationCapIcon,
-  MessageSquareDashedIcon,
+  LifeBuoyIcon,
+  LightbulbIcon,
   LinkIcon,
   MessageSquareIcon,
   PaletteIcon,
@@ -95,10 +113,10 @@ import {
   PlayIcon,
   PlugIcon,
   SquareIcon,
-  SquarePenIcon,
   TextSearchIcon,
   UserPlusIcon,
-  WorkflowIcon,
+  Volume2Icon,
+  VolumeOffIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
@@ -116,12 +134,12 @@ import {
 import type { LegendListRef } from "@legendapp/list/react";
 import { useAtomValue } from "@effect/atom-react";
 
+import { useComposerDraftStore } from "../composerDraftStore";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
-import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useOpenPanelPullRequestUrl } from "../hooks/useOpenPanelPullRequestUrl";
+import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
 import { copyThreadReference } from "../lib/copyThreadReference";
-import { moveDraftToProject } from "../lib/moveDraftToProject";
 import {
   queueWorkspaceFocusFromPalette,
   restoreWorkspaceFocusFromPalette,
@@ -131,7 +149,6 @@ import {
   copyPromptLink,
   promptLinkRepositoryOf,
 } from "./promptLinks/copyPromptLink";
-import { useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
@@ -146,10 +163,6 @@ import { sourceControlEnvironment } from "../state/sourceControl";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
-import { useScratchProject } from "../hooks/useScratchProject";
-import { useWorkflowEnvironmentIds } from "./workflows/useWorkflowEnvironmentIds";
-import { useStartTriage } from "../hooks/useStartTriage";
-import { pickTriageEnvironment } from "../lib/triageTarget";
 import { useNewProject } from "../hooks/useNewProject";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
 import { reportProjectFailure, useProjectPin } from "../hooks/useProjectGroupUpdate";
@@ -159,21 +172,17 @@ import {
   usePrimaryEnvironmentId,
 } from "../state/environments";
 import {
+  readProject,
+  readThreadShell,
   useAnyEnvironmentHiding,
-  useDelegatedUnderParent,
   useHiddenThreadKeys,
   useEnvironmentThreadRefs,
   useProjects,
+  useQuietThreadShell,
   useServerConfigs,
-  useVisibleThreadShells,
-  waitForProject,
 } from "../state/entities";
-import { isShownUnderParent, visibleLinkedThreads } from "@t3tools/client-runtime/state/threads";
-import {
-  resolveThreadActionProjectRef,
-  startNewThreadFromContext,
-  threadHasStarted,
-} from "../lib/chatThreadActions";
+import { visibleLinkedThreads } from "@t3tools/client-runtime/state/threads";
+import { threadHasStarted } from "../lib/chatThreadActions";
 import {
   appendBrowsePathSegment,
   findProjectByPath,
@@ -182,7 +191,6 @@ import {
   inferProjectTitleFromPath,
   isExplicitRelativeProjectPath,
   isFilesystemBrowseQuery,
-  isScratchProject,
   isUnsupportedWindowsProjectPath,
   resolveProjectPathForDispatch,
 } from "@t3tools/client-runtime/state/projects";
@@ -193,13 +201,7 @@ import {
   useCommandPaletteMount,
   useCommandPaletteStore,
 } from "../commandPaletteStore";
-import {
-  PULL_REQUESTS_PANEL_REF,
-  selectActiveRightPanel,
-  useRightPanelStore,
-} from "../rightPanelStore";
-import { getLatestThreadForProject, sortThreads } from "@t3tools/client-runtime/state/thread-sort";
-import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import {
   cn,
   getLocalFileManagerName,
@@ -207,7 +209,6 @@ import {
   isWindowsPlatform,
   newProjectId,
 } from "../lib/utils";
-import { buildThreadRouteParams } from "../threadRoutes";
 import {
   applyWslEnvironmentConfiguration,
   parseWslUncPath,
@@ -222,8 +223,6 @@ import {
   buildRootGroups,
   buildLinkedThreadActionItems,
   buildCommandPaletteRows,
-  enumerateCommandPaletteItems,
-  newThreadNoProjectIndex,
   findHighlightedCommandPaletteItem,
   type CommandPaletteActionItem,
   type CommandPaletteOpenIntent,
@@ -253,15 +252,11 @@ import {
 import { resolveEnvironmentOptionLabel } from "./BranchToolbar.logic";
 import { CommandPaletteContent, type PendingInputSelection } from "./CommandPaletteContent";
 import {
-  selectCommandPaletteClientSettings,
   useEnvironmentLookups,
   useProjectLookups,
   useSortedProjectGroups,
 } from "./CommandPaletteLookups";
-import {
-  buildNewThreadInProjectItems,
-  buildProjectSearchItems,
-} from "./CommandPaletteProjectItems";
+import { buildProjectSearchItems } from "./CommandPaletteProjectItems";
 import {
   CommandPaletteSubmitButton,
   NewProjectPublishHostPicker,
@@ -282,6 +277,10 @@ import {
   useCommandPalettePortForwardItem,
 } from "./CommandPalettePortForwardItems";
 import {
+  LEARN_TARGET_WINDOWS_GROUP,
+  useCommandPaletteLearnTargetItems,
+} from "./CommandPaletteLearnTargetItems";
+import {
   CommandPaletteVirtualizedResults,
   scrollCommandPaletteRowIntoView,
 } from "./CommandPaletteResults";
@@ -294,29 +293,22 @@ import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { openUseInAnotherApp } from "./mcp/UseInAnotherAppDialog";
 import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
 import { primaryServerKeybindingsAtom } from "../state/server";
-import { resolveShortcutCommand, threadJumpIndexFromCommand } from "../keybindings";
+import { resolveShortcutCommand } from "../keybindings";
 import { CommandDialog, CommandDialogPopup, CommandFooterAction } from "./ui/command";
 import { Button } from "./ui/button";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { suggestAppAccessForRemote } from "./sourceControlAppAccessToast";
 import { ComposerHandleContext, useComposerHandleContext } from "../composerHandleContext";
 import type { ChatComposerHandle } from "./chat/ChatComposer";
-import {
-  isPickableProjectMember,
-  pickableProjectGroups,
-} from "@t3tools/client-runtime/state/project-grouping";
+import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import { buildSidebarProjectPickerEntries } from "../sidebarProjectGrouping";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
-import { readPullRequestListPreferences } from "~/components/pullRequest/pullRequestListPreferences";
-import { readIssueListPreferences } from "~/components/issue/issueListPreferences";
-import { IssueGlyph } from "~/components/issue/issuePresentation";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { threadRecentUse } from "@t3tools/shared/paletteSearch";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 const EMPTY_BROWSE_ENTRIES: FilesystemBrowseResult["entries"] = [];
 const ADD_PROJECT_ENTRY_GROUP = "add-project";
-const NEW_THREAD_IN_GROUP = "projects";
 
 /** The submenu an open intent starts in; its groups resolve while rendering. */
 function openIntentView(
@@ -329,23 +321,17 @@ function openIntentView(
         addonIcon: <FolderPlusIcon className={ADDON_ICON_CLASS} />,
         groups: [{ value: ADD_PROJECT_ENTRY_GROUP, label: "", items: [] }],
       };
-    case "new-thread-in":
-      return {
-        addonIcon: <SquarePenIcon className={ADDON_ICON_CLASS} />,
-        groups: [{ value: NEW_THREAD_IN_GROUP, label: resolve(msg("Projects")), items: [] }],
-      };
     case "change-theme":
       return {
         addonIcon: <PaletteIcon className={ADDON_ICON_CLASS} />,
         groups: [{ value: "themes", label: resolve(msg("Change theme")), items: [] }],
       };
+    case "new-thread-in":
     case "search":
     case undefined:
       return null;
   }
 }
-
-const NEW_THREAD_NO_PROJECT_VALUE = "new-thread-in:no-project";
 
 export function CommandPalette({ children }: { children: ReactNode }) {
   useCommandPaletteMount();
@@ -464,9 +450,20 @@ function OpenCommandPaletteDialog(props: {
   const navigateToLearn = useNavigateToLearn();
   const pathname = useLocation({ select: (location) => location.pathname });
   const learnTutorOpen = useLearnStudioStore((state) => state.tutorOpen);
+  const learnEnvironmentId = useLearnStudioStore((state) => state.environmentId);
+  const learnProjectId = useLearnStudioStore((state) => state.projectId);
   const learnWorkspaceRoot = useLearnStudioStore((state) => state.workspaceRoot);
   const learnWorkspaceActions = useLearnStudioStore((state) => state.workspaceActions);
+  const learnHandsOnPreviewOpen = useLearnStudioStore((state) => state.handsOnPreviewOpen);
   const learnOverlay = useDesktopLearnOverlayState();
+  const learnShortcuts = useLearnShortcutOverrides();
+  const learnHideFromRecordings = useClientSettings((settings) => settings.learnHideFromRecordings);
+  const learnSoundsEnabled = useClientSettings((settings) => settings.learnSoundsEnabled);
+  const learnBeatLesson = useLearnStudioStore((state) => state.beatLesson);
+  const learnShortcutKbd = (action: Parameters<typeof learnShortcutLabel>[0]) => {
+    const label = learnShortcutLabel(action, navigator.platform, learnShortcuts);
+    return label ? <Kbd>{label}</Kbd> : undefined;
+  };
   const { openChildSearch, setOpen } = props;
   // Keyed by palette session: the intent and restored search only seed this
   // mount, and closing must not change what the closing palette shows.
@@ -504,15 +501,12 @@ function OpenCommandPaletteDialog(props: {
     highlightClearedRef.current = true;
     setHighlightedItemValue(null);
   }
-  const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
   const createProject = useAtomCommand(projectEnvironment.create, {
     reportFailure: false,
   });
   const updateProject = useOrchestrationCommand(projectEnvironment.update, {
     label: "project unarchive",
   });
-  const { scratchEnvironmentId, scratchWorkspaceRootFor, startScratchThread } = useScratchProject();
-  const startTriage = useStartTriage();
   const lookupRepository = useAtomQueryRunner(sourceControlEnvironment.repository, {
     reportFailure: false,
   });
@@ -533,20 +527,22 @@ function OpenCommandPaletteDialog(props: {
   const desktopLocalBootstraps = useDesktopLocalBootstraps();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const settingsSearchItems = useCommandPaletteSettingsItems(deferredQuery.trim().length > 0);
-  const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
-    useHandleNewThread();
   const paletteRouteTarget = useThreadRouteTarget();
+  const routeThreadRef =
+    paletteRouteTarget?.kind === "server" ? paletteRouteTarget.threadRef : null;
+  const activeThread = useQuietThreadShell(routeThreadRef);
+  const activeDraftThread = useComposerDraftStore((store) =>
+    paletteRouteTarget
+      ? paletteRouteTarget.kind === "server"
+        ? store.getDraftThread(paletteRouteTarget.threadRef)
+        : store.getDraftSession(paletteRouteTarget.draftId)
+      : null,
+  );
   const projects = useProjects();
-  const referenceThreadRef =
-    pathname === "/pull-requests"
-      ? environments.some((environment) => environment.serverConfig !== null)
-        ? PULL_REQUESTS_PANEL_REF
-        : null
-      : activeThread
-        ? scopeThreadRef(activeThread.environmentId, activeThread.id)
-        : null;
+  const referenceThreadRef = activeThread
+    ? scopeThreadRef(activeThread.environmentId, activeThread.id)
+    : null;
   const openPanelPullRequestUrl = useOpenPanelPullRequestUrl(referenceThreadRef);
-  const workflowsReachable = useWorkflowEnvironmentIds().length > 0;
   const activeThreadServerConfig = useServerConfigs().get(
     activeThread?.environmentId ?? ("" as EnvironmentId),
   );
@@ -554,7 +550,7 @@ function OpenCommandPaletteDialog(props: {
     canShareWithGuestAtom(activeThread?.environmentId ?? ("" as EnvironmentId)),
   );
   const activeThreadReferenceCopyTarget =
-    referenceThreadRef === null || (pathname === "/pull-requests" && !openPanelPullRequestUrl)
+    referenceThreadRef === null
       ? null
       : resolveThreadReferenceCopyTarget(
           {
@@ -572,16 +568,6 @@ function OpenCommandPaletteDialog(props: {
     if (activeThreadReferenceCopyTarget === null) return;
     await copyThreadReference(activeThreadReferenceCopyTarget);
   };
-  // Threads the sidebar shows under their parent open there, so opening a project never lands on one.
-  const delegatedUnderParent = useDelegatedUnderParent();
-  const threads = useVisibleThreadShells().filter(
-    (thread) =>
-      !isShownUnderParent(
-        { environmentId: thread.environmentId, threadId: thread.id },
-        thread.lineage,
-        delegatedUnderParent,
-      ),
-  );
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const providersByEnvironment = useEnvironmentProviders();
   const { changeThemeItem, changeAppearanceItem, themeEditorItem } = useCommandPaletteThemeItems();
@@ -590,6 +576,10 @@ function OpenCommandPaletteDialog(props: {
     query: deferredQuery,
   });
   const currentView = viewStack.at(-1)?.view ?? null;
+  const learnTargetItems = useCommandPaletteLearnTargetItems({
+    overlay: learnOverlay,
+    listing: currentView?.groups[0]?.value === LEARN_TARGET_WINDOWS_GROUP,
+  });
   const threadSearchQuery = currentView === null && !isActionsOnly ? deferredQuery : "";
   const [browseGeneration, setBrowseGeneration] = useState(0);
   const [browseNavigation] = useState(createBrowseNavigationCoordinator);
@@ -608,29 +598,34 @@ function OpenCommandPaletteDialog(props: {
   const [isCreatingNewProject, setIsCreatingNewProject] = useState(false);
   // State lags a render behind, so a repeated Enter could start a second create.
   const newProjectSubmittingRef = useRef(false);
-  // "Add project" from a draft's project picker picks the new project for that draft.
-  const [addProjectDraftId] = useState(() =>
-    props.openIntent?.kind === "add-project" ? (props.openIntent.draftId ?? null) : null,
-  );
-  const moveDraftToAddedProject = async (project: EnvironmentProject): Promise<boolean> => {
-    if (addProjectDraftId === null || !moveDraftToProject(addProjectDraftId, project)) {
-      return false;
-    }
-    await navigate({ to: "/draft/$draftId", params: { draftId: addProjectDraftId } });
-    return true;
+  const openProjectInLearn = async (
+    environmentId: EnvironmentId,
+    workspaceRoot: string,
+  ): Promise<void> => {
+    prepareLearnWorkspaceSwitch({ environmentId, workspaceRoot });
+    await navigate({
+      to: "/learn",
+      search: { env: environmentId, workspace: workspaceRoot },
+    });
   };
   const openSyncedProject = async (
     projectRef: ScopedProjectRef,
     project: EnvironmentProject | null,
+    fallbackWorkspaceRoot?: string,
   ): Promise<void> => {
-    if (project !== null && (await moveDraftToAddedProject(project))) return;
-    await handleNewThread(projectRef);
+    const workspaceRoot = project?.workspaceRoot ?? fallbackWorkspaceRoot;
+    if (workspaceRoot) {
+      await openProjectInLearn(project?.environmentId ?? projectRef.environmentId, workspaceRoot);
+      return;
+    }
+    await navigate({ to: "/learn", search: {} });
   };
-  const openAddedProject = async (projectRef: ScopedProjectRef): Promise<void> => {
-    // A moved draft is keyed from the project record, so wait for it to reach this client.
-    const project =
-      addProjectDraftId === null ? null : await waitForProject(projectRef, 3_000).catch(() => null);
-    await openSyncedProject(projectRef, project);
+  const openAddedProject = async (
+    projectRef: ScopedProjectRef,
+    workspaceRoot?: string,
+  ): Promise<void> => {
+    const project = await resolveLearnProject(projectRef);
+    await openSyncedProject(projectRef, project, workspaceRoot);
   };
   const createNewProject = useNewProject(openAddedProject);
   const cloneLookupGeneration = useRef(0);
@@ -638,12 +633,15 @@ function OpenCommandPaletteDialog(props: {
   const [isRemoteProjectCloning, setIsRemoteProjectCloning] = useState(false);
   const { environmentLabelById, projectEnvironmentLocationById } = useEnvironmentLookups();
   const projectGroups = useSortedProjectGroups(environmentLabelById);
-  const contextualProjectRef = resolveThreadActionProjectRef({
-    activeDraftThread,
-    activeThread: activeThread ?? undefined,
-    defaultProjectRef,
-    handleNewThread,
-  });
+  const learnProjectRef =
+    learnEnvironmentId !== null && learnProjectId !== null
+      ? scopeProjectRef(learnEnvironmentId, learnProjectId)
+      : null;
+  const contextualProjectRef = activeThread
+    ? scopeProjectRef(activeThread.environmentId, activeThread.projectId)
+    : activeDraftThread
+      ? scopeProjectRef(activeDraftThread.environmentId, activeDraftThread.projectId)
+      : learnProjectRef;
   const projectPickerEntries = buildSidebarProjectPickerEntries({
     groups: pickableProjectGroups(projectGroups),
     preferredProjectRef: contextualProjectRef,
@@ -789,23 +787,9 @@ function OpenCommandPaletteDialog(props: {
     environments.find((environment) => environment.environmentId === activeThread?.environmentId)
       ?.serverConfig?.threadFind === true;
   const currentProjectEnvironmentId =
-    activeThread?.environmentId ?? activeDraftThread?.environmentId ?? null;
-  const currentProjectId = activeThread?.projectId ?? activeDraftThread?.projectId ?? null;
-  const scratchTargetEnvironmentId = scratchEnvironmentId(currentProjectEnvironmentId);
-  const supportsTriage = (environmentId: EnvironmentId | null) =>
-    environments.find((environment) => environment.environmentId === environmentId)?.serverConfig
-      ?.environment.capabilities.triage === true;
-  const triageEnvironmentId = pickTriageEnvironment({
-    onScreen: currentProjectEnvironmentId,
-    primary: primaryEnvironmentId,
-    connected: environments
-      .filter((environment) => environment.connection.phase === "connected")
-      .map((environment) => environment.environmentId),
-    supportsTriage,
-  });
-  const canTriage =
-    useAtomValue(serverEnvironment.prepareTriage.permissionAtom(triageEnvironmentId)) &&
-    supportsTriage(triageEnvironmentId);
+    activeThread?.environmentId ?? activeDraftThread?.environmentId ?? learnEnvironmentId;
+  const currentProjectId =
+    activeThread?.projectId ?? activeDraftThread?.projectId ?? learnProjectId;
   const currentProject = resolveCommandPaletteProject(
     projectByKey,
     currentProjectEnvironmentId,
@@ -894,41 +878,7 @@ function OpenCommandPaletteDialog(props: {
   );
 
   const openProjectFromSearch = async (project: (typeof projects)[number]) => {
-    const group = projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
-    const groupedProjectKeys = group
-      ? new Set(
-          group.memberProjectRefs.map(
-            (projectRef) => `${projectRef.environmentId}:${projectRef.projectId}`,
-          ),
-        )
-      : null;
-    const now = new Date().toISOString();
-    const openableThreads = threads.filter(
-      (thread) => thread.settledOverride !== "settled" && !effectiveSnoozed(thread, { now }),
-    );
-    const latestThread = groupedProjectKeys
-      ? (sortThreads(
-          openableThreads.filter(
-            (thread) =>
-              thread.archivedAt === null &&
-              groupedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`),
-          ),
-          clientSettings.sidebarThreadSortOrder,
-        )[0] ?? null)
-      : getLatestThreadForProject(
-          openableThreads.filter((thread) => thread.environmentId === project.environmentId),
-          project.id,
-          clientSettings.sidebarThreadSortOrder,
-        );
-    if (latestThread) {
-      await navigate({
-        to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(scopeThreadRef(latestThread.environmentId, latestThread.id)),
-      });
-      return;
-    }
-
-    await handleNewThread(scopeProjectRef(project.environmentId, project.id));
+    await openProjectInLearn(project.environmentId, project.workspaceRoot);
   };
 
   // Pinning from a row keeps rows in place while the palette is open.
@@ -945,78 +895,6 @@ function OpenCommandPaletteDialog(props: {
     ),
     rowOrderKey("project"),
     true,
-  );
-
-  const openingOrderThreadItems = useOrderWhileOpen(
-    (() => {
-      const isScratch = (project: CommandPaletteProject) =>
-        isScratchProject(project, scratchWorkspaceRootFor(project.environmentId));
-      const currentEntry =
-        currentProjectId === null
-          ? undefined
-          : projectPickerEntries.find((entry) => entry.isPreferred);
-      const projectItems = buildNewThreadInProjectItems({
-        projects: pickerProjects.filter((project) => !isScratch(project)),
-        currentProjectKey: currentEntry
-          ? `${currentEntry.targetProject.environmentId}:${currentEntry.targetProject.id}`
-          : null,
-        projectGroupByTargetKey,
-        locationByEnvironmentId: projectEnvironmentLocationById,
-        pin: projectPin,
-        runProject: async (project) => {
-          const group = projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
-          const contextualProjectIsEligible =
-            contextualProjectRef !== null &&
-            group?.memberProjects.some(
-              (member) =>
-                member.environmentId === contextualProjectRef.environmentId &&
-                member.id === contextualProjectRef.projectId &&
-                isPickableProjectMember(member),
-            );
-          await handleNewThread(
-            contextualProjectIsEligible
-              ? contextualProjectRef
-              : scopeProjectRef(project.environmentId, project.id),
-          );
-        },
-      });
-      if (scratchTargetEnvironmentId === null) return projectItems;
-
-      const noProjectIndex = newThreadNoProjectIndex(
-        projectPickerEntries.map(({ group, targetProject, isPreferred }) => ({
-          isScratch: isScratchProject(
-            targetProject,
-            scratchWorkspaceRootFor(targetProject.environmentId),
-          ),
-          pinned: group.pinned,
-          isPreferred,
-        })),
-      );
-      return [
-        ...projectItems.slice(0, noProjectIndex),
-        {
-          kind: "action" as const,
-          value: NEW_THREAD_NO_PROJECT_VALUE,
-          searchTerms: ["no project", "without project", "none"],
-          title: gt("No project"),
-          icon: <MessageSquareDashedIcon className={ITEM_ICON_CLASS} />,
-          shortcutCommand: "chat.newWithoutProject" as const,
-          run: () => startScratchThread(scratchTargetEnvironmentId),
-        },
-        ...projectItems.slice(noProjectIndex),
-      ];
-    })(),
-    rowOrderKey("new-thread-in"),
-    true,
-  );
-  // Root search suggestions copy these numbers; the picker renumbers its shown rows below.
-  const projectJumpItems = new Map(
-    enumerateCommandPaletteItems(
-      openingOrderThreadItems.filter((item) => item.value !== NEW_THREAD_NO_PROJECT_VALUE),
-    ).map((item) => [item.value, item] as const),
-  );
-  const projectThreadItems = openingOrderThreadItems.map(
-    (item) => projectJumpItems.get(item.value) ?? item,
   );
 
   const {
@@ -1402,74 +1280,6 @@ function OpenCommandPaletteDialog(props: {
 
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
 
-  if (projects.length > 0) {
-    const activeProjectTitle =
-      projectPickerEntries.find((entry) => entry.isPreferred)?.group.displayName ??
-      currentProject?.title ??
-      null;
-
-    if (activeProjectTitle) {
-      actionItems.push({
-        kind: "action",
-        value: "action:new-thread",
-        searchTerms: ["new thread", "chat", "create", "draft"],
-        title: (
-          <T>
-            New thread in{" "}
-            <span className="font-semibold">
-              <Var>{activeProjectTitle}</Var>
-            </span>
-          </T>
-        ),
-        searchTitle: gt("New thread in {project}", { project: activeProjectTitle }),
-        icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
-        shortcutCommand: "chat.newLocal",
-        run: async () => {
-          await startNewThreadFromContext({
-            activeDraftThread,
-            activeThread: activeThread ?? undefined,
-            defaultProjectRef,
-            handleNewThread,
-          });
-        },
-      });
-    }
-
-    actionItems.push({
-      kind: "submenu",
-      value: "action:new-thread-in",
-      searchTerms: ["new thread", "project", "pick", "choose", "select"],
-      title: gt("New thread in..."),
-      icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
-      addonIcon: <SquarePenIcon className={ADDON_ICON_CLASS} />,
-      groups: [{ value: NEW_THREAD_IN_GROUP, label: gt("Projects"), items: projectThreadItems }],
-    });
-  }
-
-  if (scratchTargetEnvironmentId !== null) {
-    actionItems.push({
-      kind: "action",
-      value: "action:new-thread-without-project",
-      searchTerms: ["new thread", "no project", "without project", "none", "chat"],
-      title: gt("New thread without a project"),
-      icon: <MessageSquareDashedIcon className={ITEM_ICON_CLASS} />,
-      shortcutCommand: "chat.newWithoutProject",
-      run: () => startScratchThread(scratchTargetEnvironmentId),
-    });
-  }
-
-  if (triageEnvironmentId !== null && canTriage) {
-    actionItems.push({
-      kind: "action",
-      value: "action:triage",
-      searchTerms: ["triage", "bug", "issue", "report", "broken", "debug", "help", "support"],
-      title: gt("Triage an issue"),
-      description: gt("An agent investigates a T3 Code problem and helps file an issue"),
-      icon: <BugIcon className={ITEM_ICON_CLASS} />,
-      run: () => startTriage(triageEnvironmentId),
-    });
-  }
-
   if (activeThreadKey !== null && supportsThreadFind) {
     actionItems.push({
       kind: "action",
@@ -1743,51 +1553,6 @@ function OpenCommandPaletteDialog(props: {
 
   actionItems.push(themeEditorItem);
 
-  if (environments.some((environment) => environment.serverConfig !== null)) {
-    actionItems.push({
-      kind: "action",
-      value: "action:pull-requests",
-      searchTerms: [
-        ...new Set(
-          sourceControlClients.definitions.flatMap((definition) => {
-            const shortLabel = definition.changeRequest.shortLabel.toLowerCase();
-            return [
-              definition.changeRequest.plural,
-              `${shortLabel}s`,
-              shortLabel,
-              ...definition.label.toLowerCase().split(/[^a-z0-9]+/u),
-            ].filter(Boolean);
-          }),
-        ),
-        "review",
-        "merge",
-        "branch",
-      ],
-      title: gt("Open pull requests"),
-      icon: <PullRequestGlyph.pullRequest className={ITEM_ICON_CLASS} />,
-      run: async () => {
-        await navigate({ to: "/pull-requests", search: readPullRequestListPreferences() });
-      },
-    });
-  }
-
-  if (
-    environments.some(
-      (environment) => environment.serverConfig?.environment.capabilities.issues === true,
-    )
-  ) {
-    actionItems.push({
-      kind: "action",
-      value: "action:issues",
-      searchTerms: ["issues", "issue", "bugs", "tracker", "github", "triage"],
-      title: gt("Open issues"),
-      icon: <IssueGlyph.issue className={ITEM_ICON_CLASS} />,
-      run: async () => {
-        await navigate({ to: "/issues", search: readIssueListPreferences() });
-      },
-    });
-  }
-
   actionItems.push({
     kind: "action",
     value: "action:use-in-another-app",
@@ -1816,19 +1581,6 @@ function OpenCommandPaletteDialog(props: {
     },
   });
 
-  if (workflowsReachable) {
-    actionItems.push({
-      kind: "action",
-      value: "action:workflows",
-      searchTerms: ["workflows", "workflow", "runs", "automation", "definitions", "schedule"],
-      title: gt("Open workflows"),
-      icon: <WorkflowIcon className={ITEM_ICON_CLASS} />,
-      run: async () => {
-        await navigate({ to: "/workflows" });
-      },
-    });
-  }
-
   actionItems.push({
     kind: "action",
     value: "action:learn",
@@ -1843,8 +1595,17 @@ function OpenCommandPaletteDialog(props: {
   actionItems.push({
     kind: "action",
     value: "action:learn-generate-course",
-    searchTerms: ["generate", "course", "learn", "curriculum", "tutorial", "ai tutor"],
-    title: gt("Generate Course in T3 Learn"),
+    searchTerms: [
+      "start learning",
+      "generate",
+      "course",
+      "learn",
+      "curriculum",
+      "tutorial",
+      "ai tutor",
+      "onboarding",
+    ],
+    title: gt("Start learning…"),
     icon: <BotIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
       await navigateToLearn(readRouteLearnWorkspace(router));
@@ -1859,8 +1620,61 @@ function OpenCommandPaletteDialog(props: {
       searchTerms: ["tutor", "ai tutor", "toggle tutor", "learn", "help", "explain"],
       title: learnTutorOpen ? gt("Hide AI Tutor") : gt("Show AI Tutor"),
       icon: <GraduationCapIcon className={ITEM_ICON_CLASS} />,
+      ...(learnShortcutKbd("toggle-tutor")
+        ? { titleTrailingContent: learnShortcutKbd("toggle-tutor") }
+        : {}),
       run: async () => {
         useLearnStudioStore.getState().setTutorOpen(!learnTutorOpen);
+      },
+    });
+  }
+
+  // A beat lesson can be open in a thread's Learn pane too, not only on /learn.
+  if (learnBeatLesson !== null) {
+    actionItems.push({
+      kind: "action",
+      value: "action:learn-next-beat",
+      searchTerms: ["next beat", "beat", "step", "lesson", "learn", "continue"],
+      title: gt("Next beat"),
+      icon: <ChevronDownIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        learnBeatLesson.nextBeat();
+      },
+    });
+  }
+  actionItems.push({
+    kind: "action",
+    value: "action:learn-toggle-sounds",
+    searchTerms: ["sounds", "chime", "audio", "mute", "lesson", "beat", "learn"],
+    title: gt("Toggle lesson sounds"),
+    icon: learnSoundsEnabled ? (
+      <Volume2Icon className={ITEM_ICON_CLASS} />
+    ) : (
+      <VolumeOffIcon className={ITEM_ICON_CLASS} />
+    ),
+    run: async () => {
+      await setLearnSoundsEnabled(!learnSoundsEnabled);
+    },
+  });
+
+  // A browser stages the session in a preview over /learn; closing it leaves the session running.
+  const learnHandsOnPreviewHidden =
+    pathname === "/learn" &&
+    learnOverlay.active &&
+    !learnHandsOnPreviewOpen &&
+    !hasDesktopLearnOverlay();
+  if (learnHandsOnPreviewHidden) {
+    actionItems.push({
+      kind: "action",
+      value: "action:learn-show-hands-on",
+      searchTerms: ["hands-on", "show", "resume", "notch", "practice", "session", "learn"],
+      title: gt("Show Hands-On Session"),
+      icon: <AppWindowIcon className={ITEM_ICON_CLASS} />,
+      ...(learnShortcutKbd("toggle-hands-on")
+        ? { titleTrailingContent: learnShortcutKbd("toggle-hands-on") }
+        : {}),
+      run: async () => {
+        useLearnStudioStore.getState().setHandsOnPreviewOpen(true);
       },
     });
   }
@@ -1872,7 +1686,9 @@ function OpenCommandPaletteDialog(props: {
       searchTerms: ["hands-on", "stop", "end", "notch", "practice", "session", "learn", "overlay"],
       title: gt("Stop Hands-On Session"),
       icon: <SquareIcon className={ITEM_ICON_CLASS} />,
-      titleTrailingContent: <Kbd>{learnShortcutLabel("toggle-hands-on")}</Kbd>,
+      ...(!learnHandsOnPreviewHidden && learnShortcutKbd("toggle-hands-on")
+        ? { titleTrailingContent: learnShortcutKbd("toggle-hands-on") }
+        : {}),
       run: async () => {
         useLearnStudioStore.getState().setHandsOnPreviewOpen(false);
         await desktopLearnOverlay.endHandsOn();
@@ -1881,28 +1697,103 @@ function OpenCommandPaletteDialog(props: {
   }
 
   if (pathname === "/learn" && learnWorkspaceActions !== null) {
-    if (!learnOverlay.active) {
+    if (!learnOverlay.active && learnWorkspaceActions.canStartHandsOn) {
       actionItems.push({
         kind: "action",
         value: "action:learn-start-hands-on",
         searchTerms: ["hands-on", "start", "notch", "practice", "session", "learn", "overlay"],
         title: gt("Start Hands-On Session"),
         icon: <PlayIcon className={ITEM_ICON_CLASS} />,
-        titleTrailingContent: <Kbd>{learnShortcutLabel("toggle-hands-on")}</Kbd>,
+        ...(learnShortcutKbd("toggle-hands-on")
+          ? { titleTrailingContent: learnShortcutKbd("toggle-hands-on") }
+          : {}),
         run: async () => {
           learnWorkspaceActions.startHandsOn();
         },
       });
     }
+    if (learnWorkspaceActions.canRunCheck) {
+      actionItems.push({
+        kind: "action",
+        value: "action:learn-run-check",
+        searchTerms: ["check", "verify", "run check", "learn", "test", "grade"],
+        title: gt("Run Learn Check"),
+        icon: <CircleCheckIcon className={ITEM_ICON_CLASS} />,
+        ...(learnShortcutKbd("check") ? { titleTrailingContent: learnShortcutKbd("check") } : {}),
+        run: async () => {
+          learnWorkspaceActions.runCheck();
+        },
+      });
+    }
+    if (learnWorkspaceActions.canRequestHint && learnWorkspaceActions.requestHint) {
+      const requestHint = learnWorkspaceActions.requestHint;
+      actionItems.push({
+        kind: "action",
+        value: "action:learn-request-hint",
+        searchTerms: ["hint", "nudge", "clue", "learn", "help", "hands-on"],
+        title: gt("Request Learn Hint"),
+        icon: <LightbulbIcon className={ITEM_ICON_CLASS} />,
+        ...(learnShortcutKbd("hint") ? { titleTrailingContent: learnShortcutKbd("hint") } : {}),
+        run: async () => {
+          requestHint();
+        },
+      });
+    }
+    if (learnWorkspaceActions.canStartQuickHelp) {
+      actionItems.push({
+        kind: "action",
+        value: "action:learn-quick-help",
+        searchTerms: ["quick help", "direct help", "answer", "stuck", "assisted", "learn", "hint"],
+        title: gt("Quick Help for this step"),
+        icon: <LifeBuoyIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          learnWorkspaceActions.startQuickHelp();
+        },
+      });
+    }
+  } else if (learnOverlay.active) {
     actionItems.push({
       kind: "action",
       value: "action:learn-run-check",
-      searchTerms: ["check", "verify", "run check", "learn", "test", "grade"],
+      searchTerms: ["check", "verify", "run check", "learn", "test", "grade", "hands-on"],
       title: gt("Run Learn Check"),
       icon: <CircleCheckIcon className={ITEM_ICON_CLASS} />,
-      titleTrailingContent: <Kbd>{learnShortcutLabel("check")}</Kbd>,
+      ...(learnShortcutKbd("check") ? { titleTrailingContent: learnShortcutKbd("check") } : {}),
       run: async () => {
-        learnWorkspaceActions.runCheck();
+        desktopLearnOverlay.dispatchShortcut("check");
+      },
+    });
+    actionItems.push({
+      kind: "action",
+      value: "action:learn-request-hint",
+      searchTerms: ["hint", "nudge", "clue", "learn", "help", "hands-on"],
+      title: gt("Request Learn Hint"),
+      icon: <LightbulbIcon className={ITEM_ICON_CLASS} />,
+      ...(learnShortcutKbd("hint") ? { titleTrailingContent: learnShortcutKbd("hint") } : {}),
+      run: async () => {
+        await desktopLearnOverlay.updateNotch(
+          learnOverlay.presentationMode === "notch"
+            ? { expanded: true, tab: "hints" }
+            : { railTab: "hints" },
+        );
+        desktopLearnOverlay.dispatchShortcut("hint");
+      },
+    });
+  }
+
+  const learnQuickHelpActive =
+    (pathname === "/learn" && learnWorkspaceActions?.quickHelpActive === true) ||
+    (learnOverlay.active && learnOverlay.quickHelp !== null);
+  if (learnQuickHelpActive) {
+    actionItems.push({
+      kind: "action",
+      value: "action:learn-back-to-mastery",
+      searchTerms: ["mastery", "quick help", "strict", "back", "learn", "tutor"],
+      title: gt("Back to Mastery"),
+      icon: <GraduationCapIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        if (pathname === "/learn") learnWorkspaceActions?.stopQuickHelp();
+        if (learnOverlay.quickHelp !== null) await desktopLearnOverlay.setQuickHelp(null);
       },
     });
   }
@@ -1920,6 +1811,56 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  if (learnTargetItems.attachItem) actionItems.push(learnTargetItems.attachItem);
+  if (learnTargetItems.detachItem) actionItems.push(learnTargetItems.detachItem);
+
+  // A desktop session with no attached window has nothing to Snap; a browser picks at capture.
+  const learnSnapOffered =
+    learnOverlay.active && (!hasDesktopLearnOverlay() || showsLearnObservationChrome(learnOverlay));
+  if (learnSnapOffered) {
+    actionItems.push({
+      kind: "action",
+      value: "action:learn-snap-to-tutor",
+      searchTerms: [
+        "snap",
+        "capture",
+        "screenshot",
+        "window",
+        "tutor",
+        "learn",
+        "hands-on",
+        "wayland",
+      ],
+      title: gt("Snap Target Window to Tutor"),
+      icon: <CameraIcon className={ITEM_ICON_CLASS} />,
+      ...(learnShortcutKbd("snap") ? { titleTrailingContent: learnShortcutKbd("snap") } : {}),
+      run: async () => {
+        await desktopLearnOverlay.snapToTutor();
+      },
+    });
+    if (hasDesktopLearnRegionSnap()) {
+      actionItems.push({
+        kind: "action",
+        value: "action:learn-snap-region",
+        searchTerms: [
+          "snap",
+          "region",
+          "area",
+          "crop",
+          "capture",
+          "screenshot",
+          "tutor",
+          "learn",
+          "hands-on",
+        ],
+        title: gt("Snap Region to Tutor"),
+        icon: <CropIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          await desktopLearnOverlay.snapRegion();
+        },
+      });
+    }
+  }
   if (learnOverlay.active) {
     actionItems.push({
       kind: "action",
@@ -1927,10 +1868,55 @@ function OpenCommandPaletteDialog(props: {
       searchTerms: ["tutor", "orb", "popup", "hands-on", "learn", "toggle tutor"],
       title: gt("Toggle Tutor Orb"),
       icon: <GraduationCapIcon className={ITEM_ICON_CLASS} />,
+      ...(learnShortcutKbd("toggle-tutor")
+        ? { titleTrailingContent: learnShortcutKbd("toggle-tutor") }
+        : {}),
       run: async () => {
         await desktopLearnOverlay.setTutorMode(
           learnOverlay.tutorMode === "closed" ? "orb" : "closed",
         );
+      },
+    });
+  }
+
+  if (hasDesktopLearnOverlay() && learnOverlay.active && learnOverlay.observationGrant != null) {
+    actionItems.push({
+      kind: "action",
+      value: "action:learn-stop-sharing",
+      searchTerms: ["stop", "sharing", "share", "revoke", "observe", "tutor", "learn", "hands-on"],
+      title: gt("Stop sharing with tutor"),
+      icon: <EyeOffIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await desktopLearnOverlay.revokeObservationGrant();
+      },
+    });
+  }
+
+  // Only desktop overlay windows can be hidden from recordings, with or without a session.
+  if (hasDesktopLearnOverlay()) {
+    actionItems.push({
+      kind: "action",
+      value: "action:learn-toggle-hide-from-recordings",
+      searchTerms: [
+        "hide",
+        "recordings",
+        "screen share",
+        "privacy",
+        "stealth",
+        "overlay",
+        "learn",
+        "hands-on",
+      ],
+      title: learnHideFromRecordings
+        ? gt("Show Learn Overlay in Recordings")
+        : gt("Hide Learn Overlay from Recordings"),
+      icon: learnHideFromRecordings ? (
+        <EyeIcon className={ITEM_ICON_CLASS} />
+      ) : (
+        <EyeOffIcon className={ITEM_ICON_CLASS} />
+      ),
+      run: async () => {
+        await updateClientSettings({ learnHideFromRecordings: !learnHideFromRecordings });
       },
     });
   }
@@ -2043,17 +2029,11 @@ function OpenCommandPaletteDialog(props: {
         )
       : currentView?.groups[0]?.value === ADD_PROJECT_ENTRY_GROUP
         ? addProjectEntryGroups()
-        : currentView?.groups[0]?.value === NEW_THREAD_IN_GROUP
-          ? [
-              {
-                value: NEW_THREAD_IN_GROUP,
-                label: gt("Projects"),
-                // Every project archived and no "No project" home leaves only adding one.
-                items: projectThreadItems.length > 0 ? projectThreadItems : [addProjectAction],
-              },
-            ]
-          : currentView?.groups[0]?.value.startsWith(PORT_FORWARD_GROUP_PREFIX) && portForwardItem
-            ? portForwardItem.groups
+        : currentView?.groups[0]?.value.startsWith(PORT_FORWARD_GROUP_PREFIX) && portForwardItem
+          ? portForwardItem.groups
+          : currentView?.groups[0]?.value === LEARN_TARGET_WINDOWS_GROUP &&
+              learnTargetItems.attachItem
+            ? learnTargetItems.attachItem.groups
             : currentView?.groups[0]?.value === "themes"
               ? changeThemeItem.groups
               : currentView?.groups[0]?.value === "appearance"
@@ -2062,7 +2042,7 @@ function OpenCommandPaletteDialog(props: {
 
   const isLinkedThreadSearch =
     linkedThreadSearch?.linkedThreads !== undefined && deferredQuery === linkedThreadSearch.query;
-  const searchedGroups = filterCommandPaletteGroups(
+  const filteredGroups = filterCommandPaletteGroups(
     {
       activeGroups,
       query: deferredQuery,
@@ -2092,10 +2072,31 @@ function OpenCommandPaletteDialog(props: {
                 query: linkedThreadSearch.query,
                 icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
                 runThread: async (thread) => {
-                  await navigate({
-                    to: "/$environmentId/$threadId",
-                    params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id)),
-                  });
+                  const linked = linkedThreadSearch.linkedThreads?.threads.find(
+                    (candidate) => candidate.id === thread.id,
+                  );
+                  const projectId =
+                    linked?.projectId ??
+                    readThreadShell(scopeThreadRef(thread.environmentId, thread.id))?.projectId;
+                  const project = projectId
+                    ? (projectByKey.get(`${thread.environmentId}:${projectId}`) ??
+                      readProject(scopeProjectRef(thread.environmentId, projectId)))
+                    : null;
+                  if (project) {
+                    openThreadInLearnStudio(
+                      {
+                        environmentId: project.environmentId,
+                        workspaceRoot: project.workspaceRoot,
+                      },
+                      thread.id,
+                    );
+                    await navigate({
+                      to: "/learn",
+                      search: { env: project.environmentId, workspace: project.workspaceRoot },
+                    });
+                    return;
+                  }
+                  await navigate({ to: "/learn", search: {} });
                 },
               },
               messages,
@@ -2106,21 +2107,6 @@ function OpenCommandPaletteDialog(props: {
     },
     messages,
   );
-  // Jump shortcuts number the project rows as shown, so a pin cannot move a number to another row.
-  const filteredGroups = searchedGroups.map((group) => {
-    if (group.value !== NEW_THREAD_IN_GROUP) return group;
-    const jumpItems = new Map(
-      enumerateCommandPaletteItems(
-        group.items.filter(
-          (item): item is CommandPaletteActionItem =>
-            item.kind === "action" &&
-            item.value !== NEW_THREAD_NO_PROJECT_VALUE &&
-            item.value !== addProjectAction.value,
-        ),
-      ).map((item) => [item.value, item] as const),
-    );
-    return { ...group, items: group.items.map((item) => jumpItems.get(item.value) ?? item) };
-  });
 
   function captureProjectViewClose(): () => void {
     const palette = useCommandPaletteStore.getState();
@@ -2195,37 +2181,19 @@ function OpenCommandPaletteDialog(props: {
           input: { projectId: existing.id, archived: false },
         }).then((result) => reportProjectFailure(gt("Failed to unarchive project"), result));
       }
-      if (await moveDraftToAddedProject(existing)) {
-        closeProjectView();
-        return;
-      }
-      const latestThread = getLatestThreadForProject(
-        threads.filter((thread) => thread.environmentId === existing.environmentId),
-        existing.id,
-        clientSettings.sidebarThreadSortOrder,
+      const navigationResult = await settlePromise(() =>
+        openProjectInLearn(existing.environmentId, existing.workspaceRoot),
       );
-      if (latestThread && latestThread.settledOverride !== "settled") {
-        await navigate({
-          to: "/$environmentId/$threadId",
-          params: buildThreadRouteParams(
-            scopeThreadRef(latestThread.environmentId, latestThread.id),
-          ),
-        });
-      } else {
-        const navigationResult = await settlePromise(() =>
-          handleNewThread(scopeProjectRef(existing.environmentId, existing.id)),
+      if (navigationResult._tag === "Failure") {
+        const error = squashAtomCommandFailure(navigationResult);
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: gt("Failed to open project"),
+            description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+          }),
         );
-        if (navigationResult._tag === "Failure") {
-          const error = squashAtomCommandFailure(navigationResult);
-          toastManager.add(
-            stackedThreadToast({
-              type: "error",
-              title: gt("Failed to open project"),
-              description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
-            }),
-          );
-          return;
-        }
+        return;
       }
       closeProjectView();
       return;
@@ -2267,7 +2235,7 @@ function OpenCommandPaletteDialog(props: {
     }
 
     const navigationResult = await settlePromise(() =>
-      openAddedProject(scopeProjectRef(input.environmentId, projectId)),
+      openAddedProject(scopeProjectRef(input.environmentId, projectId), cwd),
     );
     if (navigationResult._tag === "Failure") {
       const error = squashAtomCommandFailure(navigationResult);
@@ -2545,13 +2513,12 @@ function OpenCommandPaletteDialog(props: {
       addProjectCloneFlow.environmentId,
       startResult.value.projectId,
     );
-    const project = await waitForProject(
-      projectRef,
-      addProjectDraftId === null ? 3_000 : 6_000,
-    ).catch(() => null);
+    const project = await resolveLearnProject(projectRef);
     const paletteAfterSync = useCommandPaletteStore.getState();
     if (paletteAfterSync.open || paletteAfterSync.session !== paletteAtStart.session) return;
-    const navigationResult = await settlePromise(() => openSyncedProject(projectRef, project));
+    const navigationResult = await settlePromise(() =>
+      openSyncedProject(projectRef, project, destinationPath),
+    );
     if (navigationResult._tag === "Failure") {
       const error = squashAtomCommandFailure(navigationResult);
       toastManager.add(
@@ -2881,29 +2848,6 @@ function OpenCommandPaletteDialog(props: {
         highlightedItem.pin.toggle();
         return;
       }
-    }
-    // Global new-thread handlers ignore shortcuts while the palette is open.
-    const isJump = threadJumpIndexFromCommand(command ?? "") !== null;
-    const isNewThread =
-      !event.nativeEvent.isComposing &&
-      event.keyCode !== 229 &&
-      (command === "chat.new" ||
-        command === "chat.newLocal" ||
-        command === "chat.newWithoutProject");
-    const matchingItem =
-      isJump || isNewThread
-        ? displayedGroups
-            .flatMap((group) => group.items)
-            .find((item) => item.shortcutCommand === command)
-        : undefined;
-    if (isJump || matchingItem) {
-      (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
-      event.preventDefault();
-      event.stopPropagation();
-      if (matchingItem) {
-        executeItem(matchingItem);
-      }
-      return;
     }
     if (command === "thread.copyReference") {
       event.preventDefault();

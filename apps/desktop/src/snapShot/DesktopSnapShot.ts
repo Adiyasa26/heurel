@@ -186,6 +186,9 @@ function captureFailure(cause: unknown, captureId?: string): DesktopSnapShotErro
   return new DesktopSnapShotError({ operation, captureId, cause });
 }
 
+/** Whether a feature holding the capture gesture will hear it. */
+export type DesktopSnapShotGestureStatus = "active" | "unavailable";
+
 export class DesktopSnapShot extends Context.Service<
   DesktopSnapShot,
   {
@@ -207,6 +210,13 @@ export class DesktopSnapShot extends Context.Service<
       shortcut: SnapShotShortcut,
     ) => Effect.Effect<DesktopSnapShotShortcutAvailability>;
     readonly setShortcutSuppressed: (suppressed: boolean) => Effect.Effect<void>;
+    /**
+     * Hands the capture gesture to another feature until cleared with null, watching for it even
+     * while SnapShot is disabled. Reports whether the gesture can be watched here.
+     */
+    readonly setGestureHandler: (
+      handler: (() => void) | null,
+    ) => Effect.Effect<DesktopSnapShotGestureStatus>;
     readonly capture: Effect.Effect<void, DesktopSnapShotError>;
     readonly listPending: Effect.Effect<
       ReadonlyArray<DesktopPendingSnapShot>,
@@ -834,6 +844,7 @@ export const make = Effect.gen(function* () {
   let shortcutSuppressed = false;
   let lastShortcutAt: bigint | undefined;
   let stopShiftShortcut: (() => void) | undefined;
+  let gestureHandler: (() => void) | undefined;
   const showCaptureWindow =
     environment.platform === "win32" ? showWindowsCaptureOverlay : undefined;
   const flash = new SnapShotFlash(showCaptureWindow);
@@ -1058,6 +1069,10 @@ export const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeNanos;
     if (lastShortcutAt !== undefined && now - lastShortcutAt < SHORTCUT_COOLDOWN_NS) return;
     lastShortcutAt = now;
+    if (gestureHandler !== undefined) {
+      gestureHandler();
+      return;
+    }
     yield* capture;
   }).pipe(Effect.withSpan("desktop.snapShot.shortcutActivated"));
   const onShortcut = () => runPromise(captureFromShortcut).catch(() => undefined);
@@ -1189,7 +1204,11 @@ export const make = Effect.gen(function* () {
       if (generation === shortcutGeneration) return onShortcut();
       return Promise.resolve();
     };
-    if (!settings.snapShotEnabled || mode === "unavailable") {
+    // A handed-off gesture keeps the hook alive while SnapShot is off, but never asks a Wayland
+    // portal to bind a shortcut the user did not turn on.
+    const gestureWatched =
+      settings.snapShotEnabled || (gestureHandler !== undefined && mode !== "portal");
+    if (!gestureWatched || mode === "unavailable") {
       yield* Ref.set(stateRef, {
         mode,
         shortcut,
@@ -1371,6 +1390,23 @@ export const make = Effect.gen(function* () {
   const configure = Effect.fn("desktop.snapShot.configure")(function* (settings: ClientSettings) {
     yield* configurationMutex.withPermits(1)(applySettings(settings, null));
   });
+
+  const setGestureHandler = Effect.fn("desktop.snapShot.setGestureHandler")(function* (
+    handler: (() => void) | null,
+  ) {
+    const wasHanded = gestureHandler !== undefined;
+    gestureHandler = handler ?? undefined;
+    const settings = yield* Ref.get(settingsRef);
+    // With SnapShot on, the hook already runs and only the route changes.
+    if (!settings.snapShotEnabled && wasHanded !== (handler !== null)) {
+      yield* applySettings(settings, null, true);
+    }
+    const watching =
+      registeredAccelerator !== undefined ||
+      stopShiftShortcut !== undefined ||
+      portalShortcut !== undefined;
+    return watching ? ("active" as const) : ("unavailable" as const);
+  }, configurationMutex.withPermits(1));
 
   const requestPermissions = Effect.fn("desktop.snapShot.requestPermissions")(function* (
     includeAccessibility: boolean,
@@ -1724,6 +1760,7 @@ export const make = Effect.gen(function* () {
     ),
     checkShortcut,
     setShortcutSuppressed,
+    setGestureHandler,
     capture,
     listPending: fileSystem.readDirectory(captureDirectory).pipe(
       Effect.catchTags({

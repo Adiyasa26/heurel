@@ -5,6 +5,7 @@ import { type AppModelOption } from "../../modelSelection";
 import { useGT, useMessages } from "gt-react";
 import { CircleAlertIcon } from "lucide-react";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
+import { type ComposerAmbientMenuItem, useComposerAmbientContext } from "./composerAmbientContext";
 import { ComposerControl } from "./ComposerControl";
 import {
   ComposerFooterModeControls,
@@ -41,6 +42,7 @@ import { useComposerModelPickerPresentation } from "./composerModelPickerPresent
  */
 // Model and effort share one trigger; it stays filled while its popup is open.
 const MODEL_TRIGGER_STATES = "data-popup-open:bg-accent data-popup-open:text-foreground";
+const EMPTY_HOST_MENU_ITEMS: ReadonlyArray<ComposerAmbientMenuItem> = [];
 
 export function ComposerControlsBar(props: {
   environmentId: EnvironmentId;
@@ -148,6 +150,9 @@ export function ComposerControlsBar(props: {
     measuredHiddenBlockCount,
   });
   const controlSize = composerControlsCollapsed ? "xs" : "sm";
+  const hostMenuItems = useComposerAmbientContext()?.menuItems ?? EMPTY_HOST_MENU_ITEMS;
+  const overflowPinned = hostMenuItems.length > 0;
+  const overflowHidden = hiddenRestingBlockIds.length === 0 && !overflowPinned;
   const presentation = useComposerModelPickerPresentation();
   const gt = useGT();
   const m = useMessages();
@@ -174,9 +179,10 @@ export function ComposerControlsBar(props: {
   const pickerModel = providerCatalogPending
     ? (activeThreadModelSelection?.model ?? selectedModelForPickerWithCustomFallback)
     : selectedModelForPickerWithCustomFallback;
-  // The sheet holds the permissions in its options, so the row keeps only its trigger.
+  // The sheet holds the permissions in its options, so the row keeps only its trigger and any
+  // host actions the ⋯ menu pins.
   if (presentation.mode === "sheet" && !showProviderUnavailable) {
-    return (
+    const sheetTrigger = (
       <ComposerModelPickerSheetTrigger
         environmentId={environmentId}
         activeInstanceId={pickerActiveInstanceId}
@@ -207,6 +213,23 @@ export function ComposerControlsBar(props: {
         triggerSuffix={effort.suffix}
         triggerDetail={effort.detail}
       />
+    );
+    if (!overflowPinned) return sheetTrigger;
+    return (
+      <>
+        {sheetTrigger}
+        <div data-resting-controls-overflow="pinned" className="min-w-0 shrink-0">
+          <CompactComposerControlsMenu
+            runtimeMode={compatibleRuntimeMode}
+            runtimeModeOptions={compatibleRuntimeModeOptions}
+            size={controlSize}
+            hostItems={hostMenuItems}
+            hidden={composerControlsHidden}
+            showPermissions={false}
+            onRuntimeModeChange={handleRuntimeModeChange}
+          />
+        </div>
+      </>
     );
   }
   const restingBlockDefs = showModeBlock
@@ -327,19 +350,20 @@ export function ComposerControlsBar(props: {
           );
         })}
         <div
-          data-resting-controls-overflow
-          aria-hidden={hiddenRestingBlockIds.length === 0 || undefined}
-          inert={hiddenRestingBlockIds.length === 0 || undefined}
+          data-resting-controls-overflow={overflowPinned ? "pinned" : ""}
+          aria-hidden={overflowHidden || undefined}
+          inert={overflowHidden || undefined}
           className={cn(
             "min-w-0 shrink-0",
-            hiddenRestingBlockIds.length === 0 && "pointer-events-none invisible absolute",
+            overflowHidden && "pointer-events-none invisible absolute",
           )}
         >
           <CompactComposerControlsMenu
             runtimeMode={compatibleRuntimeMode}
             runtimeModeOptions={compatibleRuntimeModeOptions}
             size={controlSize}
-            hidden={composerControlsHidden || hiddenRestingBlockIds.length === 0}
+            hostItems={hostMenuItems}
+            hidden={composerControlsHidden || overflowHidden}
             // Permissions join the overflow only when their normal home is in it.
             showPermissions={overflowShowsPermissions}
             onRuntimeModeChange={handleRuntimeModeChange}

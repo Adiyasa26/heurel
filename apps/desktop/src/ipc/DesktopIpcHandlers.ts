@@ -207,8 +207,17 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(LearnOverlayIpc.setLearnTutorPosition);
   yield* ipc.handle(LearnOverlayIpc.updateLearnFocusTimer);
   yield* ipc.handle(LearnOverlayIpc.listLearnTargetWindows);
+  yield* ipc.handle(LearnOverlayIpc.discoverLearnApps);
   yield* ipc.handle(LearnOverlayIpc.setLearnTargetLock);
+  yield* ipc.handle(LearnOverlayIpc.setLearnQuickHelp);
   yield* ipc.handle(LearnOverlayIpc.captureLearnTargetContext);
+  yield* ipc.handle(LearnOverlayIpc.requestLearnObservationSnapshot);
+  yield* ipc.handle(LearnOverlayIpc.resolveLearnObservationRequest);
+  yield* ipc.handle(LearnOverlayIpc.revokeLearnObservationGrant);
+  yield* ipc.handle(LearnOverlayIpc.snapLearnToTutor);
+  yield* ipc.handle(LearnOverlayIpc.snapLearnRegion);
+  yield* ipc.handle(LearnOverlayIpc.takeLearnSnap);
+  yield* ipc.handle(LearnOverlayIpc.showLearnBeacon);
   yield* ipc.handle(LearnOverlayIpc.dockLearnHuddleRail);
   yield* ipc.handle(LearnOverlayIpc.restoreLearnHuddleRail);
 });

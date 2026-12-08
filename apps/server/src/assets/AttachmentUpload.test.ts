@@ -7,16 +7,24 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { ChatAttachmentId } from "@t3tools/contracts";
+import {
+  AttachmentCreateUploadUrlInput,
+  ChatAttachmentId,
+  LEARN_CHECK_MAX_FILE_BYTES,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
+import { PENDING_LEARN_MAX_AGE_MS } from "../attachmentStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { base64UrlEncode } from "../auth/utils.ts";
 import * as ServerConfig from "../config.ts";
@@ -334,6 +342,91 @@ describe("AttachmentUpload", () => {
 
       expect(NodeFS.existsSync(pendingPath)).toBe(false);
       expect(NodeFS.existsSync(claimedPath)).toBe(true);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  // S6
+  it.effect("stages a learn-check upload without extracting its text", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const bytes = new TextEncoder().encode(
+        JSON.stringify({ cells: [{ cell_type: "markdown", source: ["Violet crates: 19"] }] }),
+      );
+      const issued = yield* issueAttachmentUploadUrl({
+        type: "file",
+        purpose: "learn-check",
+        name: "cargo.ipynb",
+        mimeType: "application/x-ipynb+json",
+        sizeBytes: bytes.length,
+      });
+      expect(issued.attachmentId).toMatch(/^pending_learn-[0-9a-f-]{36}-ipynb$/);
+      const claims = yield* validateAttachmentUploadToken(
+        issued.relativeUrl.slice(`${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/`.length),
+      );
+      expect(claims).toMatchObject({ purpose: "learn-check" });
+      if (!claims) throw new Error("Expected upload claims");
+
+      expect(yield* storeAttachmentUpload(claims, bytes)).toEqual({ ok: true });
+      const path = NodePath.join(config.attachmentsDir, `${issued.attachmentId}.ipynb`);
+      expect(NodeFS.readFileSync(path)).toEqual(Buffer.from(bytes));
+      expect(NodeFS.existsSync(`${path}.txt`)).toBe(false);
+
+      yield* deletePendingAttachment(issued.attachmentId);
+      expect(NodeFS.existsSync(path)).toBe(false);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  // S7′
+  it("refuses to mint a learn-check upload over 16 MiB", () => {
+    const decode = Schema.decodeUnknownExit(AttachmentCreateUploadUrlInput);
+    const learnCheck = {
+      type: "file",
+      purpose: "learn-check",
+      name: "orders.xlsx",
+      mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    };
+    expect(Exit.isSuccess(decode({ ...learnCheck, sizeBytes: LEARN_CHECK_MAX_FILE_BYTES }))).toBe(
+      true,
+    );
+    expect(
+      Exit.isFailure(decode({ ...learnCheck, sizeBytes: LEARN_CHECK_MAX_FILE_BYTES + 1 })),
+    ).toBe(true);
+    const { purpose: _purpose, ...chat } = learnCheck;
+    expect(Exit.isSuccess(decode({ ...chat, sizeBytes: LEARN_CHECK_MAX_FILE_BYTES + 1 }))).toBe(
+      true,
+    );
+  });
+
+  // S13′ (lazy sweep)
+  it.effect("sweeps an abandoned learn-check upload on a later mint, 15 minutes on", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const stage = (purpose: "learn-check" | undefined) =>
+        Effect.gen(function* () {
+          const issued = yield* issueAttachmentUploadUrl({
+            type: "file",
+            name: "orders.xlsx",
+            mimeType: "application/octet-stream",
+            sizeBytes: 3,
+            ...(purpose === undefined ? {} : { purpose }),
+          });
+          const claims = yield* validateAttachmentUploadToken(
+            issued.relativeUrl.slice(`${ATTACHMENT_UPLOAD_ROUTE_PREFIX}/`.length),
+          );
+          if (!claims) throw new Error("Expected upload claims");
+          expect(yield* storeAttachmentUpload(claims, new Uint8Array(3))).toEqual({ ok: true });
+          return NodePath.join(config.attachmentsDir, `${issued.attachmentId}.xlsx`);
+        });
+      const abandoned = yield* stage("learn-check");
+      const chat = yield* stage(undefined);
+
+      // The files carry real mtimes, so the test clock jumps from the wall clock.
+      const wallNow = yield* TestClock.withLive(Clock.currentTimeMillis);
+      yield* TestClock.setTime(wallNow + PENDING_LEARN_MAX_AGE_MS + 1_000);
+      yield* issueAttachmentUploadUrl(uploadInput);
+
+      expect(NodeFS.existsSync(abandoned)).toBe(false);
+      expect(NodeFS.existsSync(chat)).toBe(true);
     }).pipe(Effect.provide(layerTest)),
   );
 });

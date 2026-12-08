@@ -1,4 +1,8 @@
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import { findForMessageMatch, openThreadFindOnQuery } from "./chat/threadFindStore";
 import {
   claimThreadOpen,
@@ -24,7 +28,7 @@ import {
   deriveProviderInstanceEntries,
   type ProviderInstanceEntry,
 } from "../providerInstances";
-import { useDelegatedUnderParent, useVisibleThreadShells } from "../state/entities";
+import { readProject, useDelegatedUnderParent, useVisibleThreadShells } from "../state/entities";
 import {
   useEnvironmentProviders,
   useEnvironments,
@@ -35,7 +39,7 @@ import { primaryServerProvidersAtom } from "../state/server";
 import { threadEnvironment } from "../state/threads";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useAtomCommand } from "../state/use-atom-command";
-import { buildThreadRouteParams } from "../threadRoutes";
+import { openThreadInLearnStudio } from "./learn/openLearnWorkspace";
 import { formatRelativeTimeLabel } from "../timestampFormat";
 import type { SidebarThreadSummary } from "../types";
 import { buildThreadActionItems, ITEM_ICON_CLASS } from "./CommandPalette.logic";
@@ -193,6 +197,7 @@ export function useCommandPaletteThreadItems(input: {
   const { activeThread, threadSearchQuery } = input;
   const messages = useMessages();
   const navigate = useNavigate();
+  const { projectByKey } = useProjectLookups();
   const messageSearch = useConnectedThreadSearch(threadSearchQuery);
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   // Ranking is relative to when the palette opened, so rows do not reorder as time passes.
@@ -224,10 +229,21 @@ export function useCommandPaletteThreadItems(input: {
         },
       });
     }
-    await navigate({
-      to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id)),
-    });
+    const project =
+      projectByKey.get(`${thread.environmentId}:${thread.projectId}`) ??
+      readProject(scopeProjectRef(thread.environmentId, thread.projectId));
+    if (project) {
+      openThreadInLearnStudio(
+        { environmentId: project.environmentId, workspaceRoot: project.workspaceRoot },
+        thread.id,
+      );
+      await navigate({
+        to: "/learn",
+        search: { env: project.environmentId, workspace: project.workspaceRoot },
+      });
+      return;
+    }
+    await navigate({ to: "/learn", search: {} });
   });
   const threadItems = useThreadActionItems({ activeThread, runThread });
 

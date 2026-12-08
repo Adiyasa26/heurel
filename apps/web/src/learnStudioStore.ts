@@ -3,7 +3,11 @@ import type { LearnCourseDepth, LearnTreeSnapshot } from "@t3tools/contracts/lea
 import { resolveLearnNodeRole } from "@t3tools/shared/learnTree";
 import { create } from "zustand";
 
-import { type LearnThreadTab, learnThreadTabKey } from "./components/learn/learnPane.logic";
+import {
+  isSameLearnWorkspaceRoot,
+  type LearnThreadTab,
+  learnThreadTabKey,
+} from "./components/learn/learnPane.logic";
 import type { DraftId } from "./composerDraftStore";
 
 /** What the T3 Learn page has loaded. */
@@ -23,8 +27,25 @@ export interface LearnCourseSnapshot extends LearnTreeViewState {
 
 /** What the open workspace lets the command palette do; it registers these while mounted. */
 export interface LearnWorkspaceActions {
+  /** Whether the selected module is practised hands-on; reading modules have no session. */
+  readonly canStartHandsOn: boolean;
   readonly startHandsOn: () => void;
+  /** Whether the selected module is unlocked and has a command check to run. */
+  readonly canRunCheck: boolean;
   readonly runCheck: () => void;
+  /** Whether the selected module can reveal another hint rung. */
+  readonly canRequestHint?: boolean;
+  readonly requestHint?: () => void;
+  /** Whether the selected module can take Quick Help now: unlocked, not a capstone, not on. */
+  readonly canStartQuickHelp: boolean;
+  readonly startQuickHelp: () => void;
+  readonly quickHelpActive: boolean;
+  readonly stopQuickHelp: () => void;
+}
+
+/** The open Beat Lesson's navigation, registered while it is mounted. */
+export interface LearnBeatLessonActions {
+  readonly nextBeat: () => void;
 }
 
 export type LearnSkillTreeFilter = "all" | "core" | "due" | "mistakes";
@@ -57,6 +78,7 @@ interface LearnStudioState extends LearnTreeViewState {
   /** Browsers have no overlay windows, so the page previews the hands-on overlay itself. */
   readonly handsOnPreviewOpen: boolean;
   readonly workspaceActions: LearnWorkspaceActions | null;
+  readonly beatLesson: LearnBeatLessonActions | null;
   syncCourseSnapshot: (snapshot: LearnCourseSnapshot) => void;
   setActiveSlug: (slug: string | null) => void;
   setHoistSlug: (slug: string | null) => void;
@@ -72,6 +94,7 @@ interface LearnStudioState extends LearnTreeViewState {
   setLessonOpen: (open: boolean) => void;
   setHandsOnPreviewOpen: (open: boolean) => void;
   setWorkspaceActions: (actions: LearnWorkspaceActions | null) => void;
+  setBeatLesson: (actions: LearnBeatLessonActions | null) => void;
   reset: () => void;
 }
 
@@ -99,6 +122,7 @@ const INITIAL_STATE = {
   lessonOpen: false,
   handsOnPreviewOpen: false,
   workspaceActions: null,
+  beatLesson: null,
 } satisfies Partial<LearnStudioState>;
 
 export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
@@ -107,9 +131,19 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
     set((state) => {
       const sameWorkspace =
         state.environmentId === snapshot.environmentId &&
-        state.workspaceRoot === snapshot.workspaceRoot;
+        isSameLearnWorkspaceRoot(state.workspaceRoot, snapshot.workspaceRoot);
       const nextCourseId = snapshot.tree?.courseId ?? snapshot.courseId;
       const sameCourse = sameWorkspace && state.courseId === nextCourseId;
+      // A fresh store keeps the view the page was opened with; leaving a workspace drops it.
+      const switchedWorkspace = state.workspaceRoot !== null && !sameWorkspace;
+      const candidateActiveSlug =
+        sameCourse && state.activeSlug !== null ? state.activeSlug : snapshot.activeSlug;
+      const activeSlug =
+        snapshot.tree !== null &&
+        candidateActiveSlug !== null &&
+        !snapshot.tree.nodes.some((node) => node.slug === candidateActiveSlug)
+          ? null
+          : candidateActiveSlug;
       const activeRouteGoalSlug =
         sameCourse &&
         state.activeRouteGoalSlug !== null &&
@@ -131,11 +165,11 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
         loadingTree: snapshot.loadingTree,
         courseMissing: snapshot.courseMissing,
         // The page reports node changes itself; a snapshot only fills in a missing selection.
-        activeSlug:
-          sameWorkspace && state.activeSlug !== null ? state.activeSlug : snapshot.activeSlug,
+        activeSlug,
         hoistSlug: sameWorkspace ? state.hoistSlug : null,
         activeRouteGoalSlug,
-        selectedFilter,
+        selectedFilter: switchedWorkspace ? "all" : selectedFilter,
+        ...(switchedWorkspace ? { lessonOpen: false, handsOnPreviewOpen: false } : {}),
         depth: snapshot.tree?.depth ?? (sameWorkspace ? state.depth : null),
         activeDraftId: sameWorkspace ? state.activeDraftId : null,
         threadTabs: sameWorkspace ? state.threadTabs : NO_THREAD_TABS,
@@ -183,6 +217,12 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
       state.handsOnPreviewOpen === handsOnPreviewOpen ? state : { handsOnPreviewOpen },
     ),
   setWorkspaceActions: (workspaceActions) => set({ workspaceActions }),
+  setBeatLesson: (beatLesson) => set({ beatLesson }),
   // The workspace's own registration outlives a project switch; it clears it on unmount.
-  reset: () => set((state) => ({ ...INITIAL_STATE, workspaceActions: state.workspaceActions })),
+  reset: () =>
+    set((state) => ({
+      ...INITIAL_STATE,
+      workspaceActions: state.workspaceActions,
+      beatLesson: state.beatLesson,
+    })),
 }));

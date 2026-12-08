@@ -1,11 +1,14 @@
-import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
+import {
+  scopedProjectKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import type {
   LearnCourseDepth,
   LearnNodeDocument,
   LearnPatchRecord,
   LearnTreeSnapshot,
-  LearnZoomLevel,
 } from "@t3tools/contracts/learn";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { useState } from "react";
@@ -13,14 +16,23 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "../../index.css";
+import { installLearnOverlayBridge } from "../../../test/learnOverlayBridge";
 import { act, render } from "../../../test/render";
 import { type DraftId, useComposerDraftStore } from "../../composerDraftStore";
+import {
+  __resetClientSettingsPersistenceForTests,
+  updateClientSettings,
+} from "../../hooks/useSettings";
 import { useLearnStudioStore } from "../../learnStudioStore";
-import { desktopLearnOverlay } from "../../lib/desktopLearnOverlay";
+import { desktopLearnOverlay, readDesktopLearnOverlayState } from "../../lib/desktopLearnOverlay";
 import type { LearnStudioPermissions, LearnStudioRpcClient } from "../../rpc/learn";
+import { HostImageUrlContext } from "../chat/hostImageUrl";
 import type { SidebarEmbedding } from "../Sidebar";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
+import { readLocalLearnQuickHelp, setLearnQuickHelp } from "./learnQuickHelpStore";
 import { learnShortcutLabel } from "./learnShortcuts";
+import { LEARN_SNAP_PROMPTS } from "./learnTutor.logic";
+import { clearLearnBrowserSnaps } from "./learnWindowSnap";
 
 const rpc = vi.hoisted(() => ({
   client: null as LearnStudioRpcClient | null,
@@ -32,13 +44,19 @@ vi.mock(import("../../rpc/learn"), async (original) => ({
     canProposePatch: true,
     canResolvePatch: true,
     canRequestHint: true,
+    canStartTwinRep: true,
     canRunCheck: true,
+    canVerifyObservation: true,
     canInitStarterCourse: true,
     canSetDepth: true,
     canRecordReview: true,
     canRecordMistake: true,
     canResolveMistake: true,
     canRecordExternalCheck: true,
+    canAppendJournal: true,
+    canRemoveJournalEntry: true,
+    canTestOutCluster: true,
+    canRedoCluster: true,
   }),
 }));
 vi.mock(import("../../state/server"), async (original) => {
@@ -60,6 +78,24 @@ const tutor = vi.hoisted(() => ({
   activeTutorThreadId: null as ThreadId | null,
   startNewTutorThread: async (): Promise<ThreadId | null> => null,
   selectTutorThread: (_threadId: ThreadId | null): void => {},
+  sendToTutor: vi.fn(async (_request: unknown) => true),
+  startTutorThreadIn: vi.fn(
+    async (
+      _target: { readonly projectId: ProjectId; readonly workspaceRoot: string },
+      _request: { readonly prompt: string; readonly titleSeed: string },
+    ): Promise<ThreadId | null> => null,
+  ),
+}));
+const courseFolder = vi.hoisted(() => ({
+  open: vi.fn(
+    async (
+      _environmentId: EnvironmentId,
+      _name: string,
+    ): Promise<{ readonly projectId: ProjectId; readonly workspaceRoot: string } | null> => null,
+  ),
+}));
+vi.mock(import("./useLearnCourseFolder"), () => ({
+  useLearnCourseFolder: () => courseFolder.open,
 }));
 // The tutor drives real threads; these tests cover the workspace around it.
 vi.mock(import("./useLearnTutor"), async () => {
@@ -82,9 +118,13 @@ vi.mock(import("./useLearnTutor"), async () => {
           rerender();
         },
         startNewTutorThread: () => tutor.startNewTutorThread(),
-        sendToTutor: async () => true,
+        startFreshTutorThread: async () => null,
+        sendToTutor: (request: unknown) => tutor.sendToTutor(request),
+        canStartTutorElsewhere: tutor.canUseTutor,
+        startTutorThreadIn: tutor.startTutorThreadIn,
       };
     },
+    useLearnTutorRotationReason: () => null,
   };
 });
 const sidebarPicks = vi.hoisted(() => ({
@@ -132,7 +172,22 @@ vi.mock(import("../Sidebar"), () => ({
 const chatRoomMounts = vi.hoisted(() => ({ count: 0 }));
 // The real pane loads the whole chat view, which these tests leave alone.
 vi.mock(import("./LearnTutorPane"), async () => {
-  const { useState } = await import("react");
+  const [{ use, useState }, { LearnLookActionsContext }, { parseLearnLook }] = await Promise.all([
+    import("react"),
+    import("./LearnLookCard"),
+    import("@t3tools/shared/learnLook"),
+  ]);
+  // An exact, live rung-3 pointer: the strongest case for a beacon firing by itself.
+  const look = parseLearnLook(
+    JSON.stringify({ attachmentId: "snap-1", box: [0.1, 0.1, 0.2, 0.2], label: "Render", rung: 3 }),
+  )!;
+  const LookActionsProbe = () =>
+    use(LearnLookActionsContext)?.({
+      look,
+      resolved: { box: look.box, precision: "exact" },
+      imageSize: { width: 200, height: 100 },
+      arrivedLive: true,
+    }) ?? null;
   return {
     LearnTutorThread: ({
       threadRef,
@@ -145,6 +200,7 @@ vi.mock(import("./LearnTutorPane"), async () => {
       return (
         <div data-testid="learn-chat-room" data-draft={draftId ?? ""} data-mount={mount}>
           {threadRef.threadId}
+          <LookActionsProbe />
         </div>
       );
     },
@@ -180,6 +236,7 @@ function makeTree(
         pendingProposalCount: 0,
         orphanedPatchCount: 0,
         hasPendingTwinRep: false,
+        handsOn: true,
       },
     ],
     updatedAt: "2026-11-28T00:00:00.000Z",
@@ -205,6 +262,7 @@ const NODE: LearnNodeDocument = {
     { id: "scale", title: "Apply scale", done: true },
     { id: "bevel", title: "Add a 3-segment Bevel", done: false },
   ],
+  handsOn: true,
 };
 
 function makeRouteTree(): LearnTreeSnapshot {
@@ -251,36 +309,49 @@ function createClient(tree: LearnTreeSnapshot, node: LearnNodeDocument = NODE) {
     getTree: vi.fn(async () => ok(tree)),
     readNode: vi.fn(async () => ok(node)),
     runCheck: vi.fn(async () => ok(NODE)),
+    verifyObservation: vi.fn(async () => ok({ verdict: "inconclusive" as const })),
     setDepth: vi.fn(async ({ depth }: { readonly depth: LearnCourseDepth }) =>
       ok({ ...tree, depth }),
     ),
+    recordExternalCheck: vi.fn(async () => ok(node)),
+    appendJournal: vi.fn(async () => ok(tree)),
+    removeJournalEntry: vi.fn(async () => ok(tree)),
+    testOutCluster: vi.fn(async () =>
+      ok({ passed: true, testedOutSlugs: [], excludedSlugs: [], tree }),
+    ),
+    redoCluster: vi.fn(async () => ok(tree)),
   } as unknown as LearnStudioRpcClient & {
     readonly getTree: ReturnType<typeof vi.fn>;
     readonly readNode: ReturnType<typeof vi.fn>;
     readonly runCheck: ReturnType<typeof vi.fn>;
+    readonly verifyObservation: ReturnType<typeof vi.fn>;
     readonly setDepth: ReturnType<typeof vi.fn>;
+    readonly recordExternalCheck: ReturnType<typeof vi.fn>;
+    readonly appendJournal: ReturnType<typeof vi.fn>;
+    readonly removeJournalEntry: ReturnType<typeof vi.fn>;
+    readonly testOutCluster: ReturnType<typeof vi.fn>;
+    readonly redoCluster: ReturnType<typeof vi.fn>;
   };
 }
 
 function Workspace({
   workspaceRoot = "/workspace/blender",
   projectId = null,
-  zoomLevel,
-  onZoomChange = () => {},
   initialNodeSlug = "bevel",
   followSelection = false,
   background = false,
+  onNodeChange,
 }: {
   readonly workspaceRoot?: string | null;
   readonly projectId?: ProjectId | null;
-  readonly zoomLevel?: LearnZoomLevel | undefined;
-  readonly onZoomChange?: (zoom: LearnZoomLevel) => void;
-  readonly initialNodeSlug?: string;
+  /** Null opens the page with no `node` in the URL. */
+  readonly initialNodeSlug?: string | null;
   /** Moves the URL's node with the selection, as the Learn route does. */
   readonly followSelection?: boolean;
   readonly background?: boolean;
+  readonly onNodeChange?: (slug: string) => void;
 }) {
-  const [nodeSlug, setNodeSlug] = useState(initialNodeSlug);
+  const [nodeSlug, setNodeSlug] = useState(initialNodeSlug ?? undefined);
   return (
     <SharedTooltipProvider>
       <LearnWorkspaceView
@@ -291,11 +362,10 @@ function Workspace({
         background={background}
         courseId={undefined}
         nodeSlug={nodeSlug}
-        zoomLevel={zoomLevel}
         onNodeChange={(slug) => {
+          onNodeChange?.(slug);
           if (followSelection) setNodeSlug(slug);
         }}
-        onZoomChange={onZoomChange}
       />
     </SharedTooltipProvider>
   );
@@ -330,6 +400,9 @@ async function reset(tree = makeTree(), node: LearnNodeDocument = NODE) {
   tutor.activeTutorThreadId = null;
   tutor.startNewTutorThread = async () => null;
   tutor.selectTutorThread = () => {};
+  tutor.sendToTutor.mockClear();
+  tutor.startTutorThreadIn.mockReset();
+  courseFolder.open.mockReset();
   sidebarPicks.threadId = "picked";
   sidebarPicks.draftId = null;
   await desktopLearnOverlay.endHandsOn();
@@ -338,7 +411,116 @@ async function reset(tree = makeTree(), node: LearnNodeDocument = NODE) {
   return client;
 }
 
+function makeSpreadsheetTree(): LearnTreeSnapshot {
+  const [base] = makeTree().nodes;
+  return makeTree("standard", {
+    courseId: "spreadsheet-financial-modeling",
+    title: "Spreadsheet Financial Modeling",
+    workspaceRoot: "/workspace/spreadsheet-modeling",
+    courseDir: "/workspace/spreadsheet-modeling/course",
+    targetApp: "Excel",
+    nodes: [
+      { ...base!, slug: "why-formulas-break", title: "Why Formulas Break" },
+      {
+        ...base!,
+        slug: "absolute-refs",
+        title: "Absolute References",
+        prerequisites: ["why-formulas-break"],
+      },
+    ],
+  });
+}
+
+/** Reads a node of `tree`, failing like the server for a slug the course doesn't have. */
+function readSpreadsheetNode(tree: LearnTreeSnapshot) {
+  return async ({ nodeSlug }: { readonly nodeSlug: string }) => {
+    const summary = tree.nodes.find((node) => node.slug === nodeSlug);
+    if (!summary) {
+      return {
+        ok: false as const,
+        code: "not_found",
+        message: `Course ${tree.courseId} has no node ${nodeSlug}.`,
+      };
+    }
+    return {
+      ok: true as const,
+      data: { ...NODE, courseId: tree.courseId, slug: nodeSlug, title: summary.title },
+    };
+  };
+}
+
+function readNodeSlugs(client: { readonly readNode: ReturnType<typeof vi.fn> }) {
+  return client.readNode.mock.calls.map(
+    ([input]) => (input as { readonly nodeSlug: string }).nodeSlug,
+  );
+}
+
 describe("LearnWorkspaceView", () => {
+  it("never reads the previous project's selected node in another project", async () => {
+    const spreadsheet = makeSpreadsheetTree();
+    const client = await reset(spreadsheet);
+    client.readNode.mockImplementation(readSpreadsheetNode(spreadsheet));
+    const figma = makeTree("standard", {
+      courseId: "figma-ui-systems",
+      workspaceRoot: "/workspace/figma-ui-systems",
+      nodes: [{ ...makeTree().nodes[0]!, slug: "tokens-map", title: "Tokens Map" }],
+    });
+    useLearnStudioStore.getState().syncCourseSnapshot({
+      environmentId: ENVIRONMENT,
+      workspaceRoot: "/workspace/figma-ui-systems",
+      tree: figma,
+      activeSlug: "tokens-map",
+      loadingTree: false,
+      courseMissing: false,
+    });
+    useLearnStudioStore.getState().setLessonOpen(true);
+    await using _viewport = await widenViewport();
+    await using _screen = await render(
+      <Workspace workspaceRoot="/workspace/spreadsheet-modeling" initialNodeSlug={null} />,
+    );
+
+    await expect.poll(() => readNodeSlugs(client)).toContain("why-formulas-break");
+    await expect.poll(() => useLearnStudioStore.getState().activeSlug).toBe("why-formulas-break");
+    expect(readNodeSlugs(client)).not.toContain("tokens-map");
+    expect(page.getByRole("alert").elements()).toHaveLength(0);
+    expect(useLearnStudioStore.getState().lessonOpen).toBe(false);
+  });
+
+  it("falls back from a stale URL node and clears a node error once a read succeeds", async () => {
+    const spreadsheet = makeSpreadsheetTree();
+    const client = await reset(spreadsheet);
+    const read = readSpreadsheetNode(spreadsheet);
+    let failFirstRead = true;
+    client.readNode.mockImplementation(async (input: { readonly nodeSlug: string }) => {
+      if (input.nodeSlug === "why-formulas-break" && failFirstRead) {
+        failFirstRead = false;
+        return { ok: false, code: "internal", message: "Lesson file is unreadable." };
+      }
+      return read(input);
+    });
+    const onNodeChange = vi.fn();
+    useLearnStudioStore.getState().setLessonOpen(true);
+    await using _viewport = await widenViewport();
+    await using _screen = await render(
+      <Workspace
+        workspaceRoot="/workspace/spreadsheet-modeling"
+        initialNodeSlug="tokens-map"
+        followSelection
+        onNodeChange={onNodeChange}
+      />,
+    );
+
+    await expect.poll(() => onNodeChange.mock.calls).toContainEqual(["why-formulas-break"]);
+    await expect.element(page.getByRole("alert")).toHaveTextContent("Lesson file is unreadable.");
+    expect(readNodeSlugs(client)).not.toContain("tokens-map");
+
+    const details = page.getByTestId("learn-course-details");
+    await userEvent.click(details.getByRole("button", { name: "Next module" }));
+    await expect.poll(() => readNodeSlugs(client)).toContain("absolute-refs");
+    await expect.poll(() => page.getByRole("alert").elements()).toHaveLength(0);
+    expect(readNodeSlugs(client)).not.toContain("tokens-map");
+  });
+
   it("flips Start Hands-On to Stop Hands-On and back", async () => {
     await reset();
     useLearnStudioStore.getState().setLessonOpen(true);
@@ -365,6 +547,35 @@ describe("LearnWorkspaceView", () => {
     await expect
       .element(page.getByRole("button", { name: /Start Hands-On/ }).first())
       .toBeVisible();
+  });
+
+  it("names a rebound Hands-On shortcut in course details, and drops an empty () once cleared", async () => {
+    await reset();
+    __resetClientSettingsPersistenceForTests();
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    await updateClientSettings({ learnShortcuts: { "toggle-hands-on": "mod+alt+p" } });
+    try {
+      useLearnStudioStore.getState().setLessonOpen(true);
+      await using _viewport = await widenViewport();
+      await using _screen = await render(<Workspace />);
+
+      const start = page
+        .getByTestId("learn-course-details")
+        .getByRole("button", { name: /Start Hands-On/ });
+      await userEvent.hover(start);
+      await expect.element(page.getByText("Start Hands-On (Ctrl+Alt+P)")).toBeVisible();
+
+      await updateClientSettings({ learnShortcuts: { "toggle-hands-on": null } });
+      await userEvent.unhover(start);
+      await userEvent.hover(start);
+      await expect
+        .poll(() => page.getByText("Start Hands-On", { exact: true }).elements().length)
+        .toBeGreaterThan(1);
+      expect(document.body.textContent).not.toContain("Start Hands-On ()");
+    } finally {
+      await updateClientSettings({ learnShortcuts: {} });
+      __resetClientSettingsPersistenceForTests();
+    }
   });
 
   it("names the session's module on Stop Hands-On only when another module is shown", async () => {
@@ -436,6 +647,481 @@ describe("LearnWorkspaceView", () => {
     await expect.poll(() => startHandsOn.mock.calls.length).toBe(1);
     expect(startHandsOn.mock.calls[0]?.[0]).toMatchObject({ activeNodeSlug: "bevel" });
     useLearnStudioStore.getState().setHandsOnPreviewOpen(false);
+  });
+
+  it.each(["hub", "lesson", "quiz"] as const)(
+    "keeps Hands-On and the check list off a reading %s module",
+    async (kind) => {
+      const [base] = makeTree().nodes;
+      const tree = makeTree("standard", {
+        nodes: [{ ...base!, kind, hasCheck: false, handsOn: undefined }],
+      });
+      const client = await reset(tree, { ...NODE, kind, hasCheck: false, handsOn: undefined });
+      useLearnStudioStore.getState().setLessonOpen(true);
+      await using _viewport = await widenViewport();
+      await using _screen = await render(<Workspace />);
+
+      const details = page.getByTestId("learn-course-details");
+      await expect
+        .element(details.getByRole("heading", { name: "Bevel & Weighted Normals" }))
+        .toBeVisible();
+      await expect.element(page.getByTestId("learn-lesson-reader")).toBeVisible();
+      expect(page.getByRole("button", { name: /Start Hands-On/ }).elements()).toHaveLength(0);
+      expect(page.getByTestId("learn-check-list-summary").elements()).toHaveLength(0);
+      expect(page.getByTestId("learn-hands-on-card").elements()).toHaveLength(0);
+      expect(useLearnStudioStore.getState().workspaceActions?.canStartHandsOn).toBe(false);
+      // No command check: a stray Run Check would record a "no check" failure over the module.
+      expect(useLearnStudioStore.getState().workspaceActions?.canRunCheck).toBe(false);
+
+      using startHandsOn = vi.spyOn(desktopLearnOverlay, "startHandsOn");
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "L", code: "KeyL", shiftKey: true, ...MOD }),
+      );
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "C", code: "KeyC", shiftKey: true, ...MOD }),
+      );
+      useLearnStudioStore.getState().workspaceActions?.startHandsOn();
+      useLearnStudioStore.getState().workspaceActions?.runCheck();
+      await expect.poll(() => page.getByTestId("learn-lesson-reader").elements()).toHaveLength(1);
+      expect(startHandsOn).not.toHaveBeenCalled();
+      expect(client.runCheck).not.toHaveBeenCalled();
+    },
+  );
+
+  it("checks a step no command can check through the tutor, with a snap while a session runs", async () => {
+    const client = await reset(makeTree(), {
+      ...NODE,
+      kind: "challenge",
+      verifierKind: "visual-uia",
+    });
+    useLearnStudioStore.getState().setLessonOpen(true);
+    await using _viewport = await widenViewport();
+    {
+      await using _screen = await render(<Workspace />);
+      await expect.element(page.getByTestId("learn-lesson-reader")).toBeVisible();
+      // Without a tutor nobody could grade it, so Check stays off.
+      expect(useLearnStudioStore.getState().workspaceActions?.canRunCheck).toBe(false);
+    }
+
+    tutor.canUseTutor = true;
+    await using _screen = await render(<Workspace />);
+    await expect
+      .poll(() => useLearnStudioStore.getState().workspaceActions?.canRunCheck)
+      .toBe(true);
+    const card = page.getByTestId("learn-hands-on-card");
+    await userEvent.click(card.getByRole("button", { name: "Check with tutor" }));
+    await expect.poll(() => tutor.sendToTutor.mock.calls.length).toBe(1);
+    expect(tutor.sendToTutor.mock.calls[0]?.[0]).toMatchObject({
+      prompt: LEARN_SNAP_PROMPTS.checkWithoutSnap,
+      learnContext: {
+        kind: "learn",
+        nodeSlug: "bevel",
+        verifierKind: "visual-uia",
+        rubric: expect.stringContaining("Add a 3-segment Bevel"),
+      },
+    });
+
+    using snap = vi.spyOn(desktopLearnOverlay, "snapToTutor").mockResolvedValue({
+      captured: true,
+      checkStep: true,
+    });
+    using _cleanup = { [Symbol.dispose]: () => void desktopLearnOverlay.endHandsOn() };
+    // A session on another course, or another module of this one, has a different target in
+    // front, so this module's Check still goes to the tutor without a snap.
+    for (const [sessionCourseId, sessionNodeSlug] of [
+      ["another-course", "bevel"],
+      ["hard-surface", "edge-flow"],
+    ] as const) {
+      await desktopLearnOverlay.startHandsOn({
+        workspaceRoot: "/workspace/blender",
+        courseId: sessionCourseId,
+        activeNodeSlug: sessionNodeSlug,
+      });
+      const asked = tutor.sendToTutor.mock.calls.length;
+      useLearnStudioStore.getState().workspaceActions?.runCheck();
+      await expect.poll(() => tutor.sendToTutor.mock.calls.length).toBe(asked + 1);
+      expect(tutor.sendToTutor.mock.calls.at(-1)?.[0]).toMatchObject({
+        prompt: LEARN_SNAP_PROMPTS.checkWithoutSnap,
+      });
+    }
+    expect(snap).not.toHaveBeenCalled();
+
+    // A session on this module snaps its target into its own tutor instead.
+    await desktopLearnOverlay.startHandsOn({
+      workspaceRoot: "/workspace/blender",
+      courseId: "hard-surface",
+      activeNodeSlug: "bevel",
+    });
+    useLearnStudioStore.getState().workspaceActions?.runCheck();
+    await expect.poll(() => snap.mock.calls.length).toBe(1);
+    expect(snap).toHaveBeenCalledWith({ checkStep: true });
+    expect(tutor.sendToTutor).toHaveBeenCalledTimes(3);
+    expect(client.runCheck).not.toHaveBeenCalled();
+    useLearnStudioStore.getState().setHandsOnPreviewOpen(false);
+  });
+
+  it("verifies visualCheck predicates in Studio before snapping and falls back on inconclusive", async () => {
+    const predicateNode: LearnNodeDocument = {
+      ...NODE,
+      kind: "challenge",
+      verifierKind: "visual-uia",
+      visualCheck: {
+        predicates: [{ kind: "value", nameContains: "Segments", equals: "3" }],
+        rubric: "Add a 3-segment bevel.",
+      },
+    };
+    const ownedNode: LearnNodeDocument = {
+      ...predicateNode,
+      status: "owned",
+      lastCheck: {
+        passed: true,
+        exitCode: null,
+        output: '✓ "Segments" equals "3"',
+        truncated: false,
+        usedDirenv: false,
+        ranAt: "2026-12-07T00:00:00.000Z",
+        verifier: "uia",
+      },
+      lastCheckCriteria: [{ label: '"Segments" equals "3"', passed: true }],
+    };
+    const accessibility = {
+      format: "element-tree" as const,
+      coordinateSpace: "captured-image" as const,
+      imageSize: { width: 1280, height: 720 },
+      truncated: false,
+      root: {
+        role: "window",
+        name: "Bevel.blend - Blender",
+        bounds: { x: 0, y: 0, width: 1280, height: 720 },
+        children: [
+          {
+            role: "spinbutton",
+            name: "Segments",
+            value: "3",
+            bounds: { x: 10, y: 20, width: 80, height: 24 },
+            children: [],
+          },
+        ],
+      },
+    };
+
+    const client = await reset(makeTree(), predicateNode);
+    tutor.canUseTutor = true;
+    client.verifyObservation
+      .mockResolvedValueOnce({
+        ok: true as const,
+        data: { verdict: "pass" as const, node: ownedNode },
+      })
+      .mockResolvedValueOnce({ ok: true as const, data: { verdict: "inconclusive" as const } });
+
+    using capture = vi.spyOn(desktopLearnOverlay, "captureTargetContext").mockResolvedValue({
+      captured: true,
+      appName: "Blender",
+      windowTitle: "Bevel.blend - Blender",
+      source: {
+        kind: "snap-shot",
+        capturedAt: "2026-12-07T00:00:00.000Z",
+        appName: "Blender",
+        windowTitle: "Bevel.blend - Blender",
+        accessibility,
+      },
+    });
+    using snap = vi.spyOn(desktopLearnOverlay, "snapToTutor").mockResolvedValue({
+      captured: true,
+      checkStep: true,
+    });
+    using _cleanup = { [Symbol.dispose]: () => void desktopLearnOverlay.endHandsOn() };
+
+    await desktopLearnOverlay.startHandsOn({
+      workspaceRoot: "/workspace/blender",
+      courseId: "hard-surface",
+      activeNodeSlug: "bevel",
+    });
+    useLearnStudioStore.getState().setLessonOpen(true);
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace />);
+    await expect
+      .poll(() => useLearnStudioStore.getState().workspaceActions?.canRunCheck)
+      .toBe(true);
+
+    // 1. Deterministic pass updates Studio directly without forcing a tutor snap turn.
+    useLearnStudioStore.getState().workspaceActions?.runCheck();
+    await expect.poll(() => client.verifyObservation.mock.calls.length).toBe(1);
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(snap).not.toHaveBeenCalled();
+    expect(tutor.sendToTutor).not.toHaveBeenCalled();
+    await userEvent.click(page.getByTestId("learn-check-list-toggle"));
+    await expect
+      .element(page.getByTestId("learn-check-verifier"))
+      .toHaveTextContent("Checked by: UI");
+
+    // 2. Inconclusive observation falls back cleanly to Snap -> "Check this step".
+    useLearnStudioStore.getState().workspaceActions?.runCheck();
+    await expect.poll(() => snap.mock.calls.length).toBe(1);
+    expect(snap).toHaveBeenCalledWith({ checkStep: true });
+    expect(client.verifyObservation).toHaveBeenCalledTimes(2);
+    useLearnStudioStore.getState().setHandsOnPreviewOpen(false);
+  });
+
+  it("stages a browser window snap for Check this step on observation nodes on web, and hides it on desktop", async () => {
+    clearLearnBrowserSnaps();
+    using _clearSnaps = { [Symbol.dispose]: () => clearLearnBrowserSnaps() };
+    await reset(makeTree(), {
+      ...NODE,
+      kind: "challenge",
+      verifierKind: "visual-uia",
+    });
+    const tutorThreadId = ThreadId.make("web-snap-check-thread");
+    tutor.canUseTutor = true;
+    tutor.activeTutorThreadId = tutorThreadId;
+    useLearnStudioStore.getState().setLessonOpen(true);
+
+    const canvas = document.createElement("canvas");
+    canvas.width = 640;
+    canvas.height = 360;
+    canvas.getContext("2d")?.fillRect(0, 0, canvas.width, canvas.height);
+    const stream = canvas.captureStream(30);
+    using _media = vi.spyOn(navigator.mediaDevices, "getDisplayMedia").mockResolvedValue(stream);
+
+    await using _viewport = await widenViewport();
+    {
+      await using _screen = await render(<Workspace />);
+      const card = page.getByTestId("learn-hands-on-card");
+      const snapButton = card.getByRole("button", { name: "Snap window" });
+      await expect.element(snapButton).toBeVisible();
+      await userEvent.click(snapButton);
+
+      const target = scopeThreadRef(ENVIRONMENT, tutorThreadId);
+      const draft = () => useComposerDraftStore.getState().getComposerDraft(target);
+      await vi.waitFor(() => expect(draft()?.images).toHaveLength(1));
+      expect(draft()?.images[0]).toMatchObject({
+        name: "window-snap.jpg",
+        mimeType: "image/jpeg",
+      });
+      expect(draft()?.images[0]?.source).toBeUndefined();
+      expect(draft()?.prompt).toBe(LEARN_SNAP_PROMPTS.check);
+      expect(tutor.sendToTutor).not.toHaveBeenCalled();
+      expect(useLearnStudioStore.getState().tutorOpen).toBe(true);
+    }
+
+    // Desktop Electron shell hides the browser-only Snap window button.
+    const originalBridge = Reflect.get(window, "desktopBridge");
+    Reflect.set(window, "desktopBridge", {});
+    try {
+      await using _screen = await render(<Workspace />);
+      const card = page.getByTestId("learn-hands-on-card");
+      await expect.element(card.getByRole("button", { name: "Check with tutor" })).toBeVisible();
+      expect(card.getByRole("button", { name: "Snap window" }).elements()).toHaveLength(0);
+    } finally {
+      if (originalBridge === undefined) Reflect.deleteProperty(window, "desktopBridge");
+      else Reflect.set(window, "desktopBridge", originalBridge);
+    }
+  });
+
+  it("never starts Hands-On or runs a check on a locked challenge module", async () => {
+    const [base] = makeTree().nodes;
+    const client = await reset(
+      makeTree("standard", {
+        nodes: [{ ...base!, kind: "challenge", status: "locked", handsOn: true }],
+      }),
+      {
+        ...NODE,
+        kind: "challenge",
+        status: "locked",
+        exercisePath: "exercises/bevel.blend",
+        checkSpec: { command: "python check_bevel.py" },
+      },
+    );
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace />);
+
+    await expect
+      .element(
+        page
+          .getByTestId("learn-course-details")
+          .getByRole("heading", { name: "Bevel & Weighted Normals" }),
+      )
+      .toBeVisible();
+    await expect
+      .poll(() => useLearnStudioStore.getState().workspaceActions?.canStartHandsOn)
+      .toBe(false);
+    expect(useLearnStudioStore.getState().workspaceActions?.canRunCheck).toBe(false);
+
+    using startHandsOn = vi.spyOn(desktopLearnOverlay, "startHandsOn");
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "L", code: "KeyL", shiftKey: true, ...MOD }),
+    );
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "C", code: "KeyC", shiftKey: true, ...MOD }),
+    );
+    useLearnStudioStore.getState().workspaceActions?.startHandsOn();
+    useLearnStudioStore.getState().workspaceActions?.runCheck();
+    await expect.poll(() => client.readNode.mock.calls.length).toBeGreaterThan(0);
+    expect(startHandsOn).not.toHaveBeenCalled();
+    expect(client.runCheck).not.toHaveBeenCalled();
+    expect(useLearnStudioStore.getState().handsOnPreviewOpen).toBe(false);
+  });
+
+  it.each([
+    ["challenge", { kind: "challenge" }],
+    ["capstone", { kind: "capstone" }],
+    ["explicitly hands-on", { kind: "lesson", handsOn: true }],
+  ] as const)(
+    "offers the Hands-On Practice card and session on a %s module",
+    async (_label, patch) => {
+      const [base] = makeTree().nodes;
+      const node: LearnNodeDocument = {
+        ...NODE,
+        handsOn: undefined,
+        ...patch,
+        exercisePath: "exercises/bevel.blend",
+        checkSpec: { command: "python check_bevel.py" },
+      };
+      const client = await reset(
+        makeTree("standard", { nodes: [{ ...base!, handsOn: undefined, ...patch }] }),
+        node,
+      );
+      useLearnStudioStore.getState().setLessonOpen(true);
+      await using _viewport = await widenViewport();
+      await using _screen = await render(<Workspace />);
+
+      const card = page.getByTestId("learn-hands-on-card");
+      await expect.element(card.getByRole("heading", { name: "Hands-On Practice" })).toBeVisible();
+      await expect
+        .element(card.getByTestId("learn-hands-on-card-app"))
+        .toHaveTextContent("Blender");
+      await expect.element(card.getByText("Add a 3-segment Bevel")).toBeVisible();
+      await expect
+        .element(card.getByTestId("learn-hands-on-card-check").getByText("python check_bevel.py"))
+        .toBeVisible();
+      await expect.element(card.getByRole("button", { name: /Start Hands-On/ })).toBeVisible();
+      await expect
+        .element(
+          page.getByTestId("learn-course-details").getByRole("button", { name: /Start Hands-On/ }),
+        )
+        .toBeVisible();
+      expect(useLearnStudioStore.getState().workspaceActions?.canStartHandsOn).toBe(true);
+      expect(useLearnStudioStore.getState().workspaceActions?.canRunCheck).toBe(true);
+
+      await userEvent.click(card.getByRole("button", { name: /Run Check/ }));
+      await expect.poll(() => client.runCheck.mock.calls.length).toBe(1);
+
+      using startHandsOn = vi.spyOn(desktopLearnOverlay, "startHandsOn");
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "L", code: "KeyL", shiftKey: true, ...MOD }),
+      );
+      await expect.poll(() => startHandsOn.mock.calls.length).toBe(1);
+      useLearnStudioStore.getState().setHandsOnPreviewOpen(false);
+    },
+  );
+
+  it("stops a running session from a reading module, and marks the card Active on its own module", async () => {
+    await reset();
+    useLearnStudioStore.getState().setLessonOpen(true);
+    await using _viewport = await widenViewport();
+    await using screen = await render(<Workspace />);
+
+    const card = page.getByTestId("learn-hands-on-card");
+    await expect.element(card).toBeVisible();
+    await desktopLearnOverlay.startHandsOn({
+      workspaceRoot: "/workspace/blender",
+      courseId: "hard-surface",
+      activeNodeSlug: "bevel",
+    });
+    await expect
+      .element(card.getByTestId("learn-hands-on-card-session"))
+      .toHaveTextContent("Active");
+    await expect.element(card.getByRole("button", { name: /Stop Hands-On/ })).toBeVisible();
+
+    // A reading module still offers Stop while any session runs.
+    const [base] = makeTree().nodes;
+    rpc.client = createClient(
+      makeTree("standard", { nodes: [{ ...base!, kind: "lesson", handsOn: false }] }),
+      { ...NODE, kind: "lesson", handsOn: false },
+    );
+    await screen.unmount();
+    await using _again = await render(<Workspace />);
+    await expect
+      .element(
+        page.getByTestId("learn-course-details").getByRole("button", { name: /Stop Hands-On/ }),
+      )
+      .toBeVisible();
+    expect(page.getByTestId("learn-hands-on-card").elements()).toHaveLength(0);
+    await desktopLearnOverlay.endHandsOn();
+  });
+
+  it("reopens a hidden browser Hands-On preview, and still checks from the page while it is hidden", async () => {
+    const [base] = makeTree().nodes;
+    const client = await reset(
+      makeTree("standard", { nodes: [{ ...base!, kind: "challenge", handsOn: undefined }] }),
+      {
+        ...NODE,
+        kind: "challenge",
+        handsOn: undefined,
+        exercisePath: "exercises/bevel.blend",
+        checkSpec: { command: "python check_bevel.py" },
+      },
+    );
+    useLearnStudioStore.getState().setLessonOpen(true);
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace />);
+    using _cleanup = { [Symbol.dispose]: () => void desktopLearnOverlay.endHandsOn() };
+
+    const card = page.getByTestId("learn-hands-on-card");
+    const details = page.getByTestId("learn-course-details");
+    const preview = page.getByTestId("learn-hands-on-preview");
+    await userEvent.click(card.getByRole("button", { name: /Start Hands-On/ }));
+    await expect.element(preview).toBeInTheDocument();
+
+    // Leaving the preview for the lesson keeps the session running behind it.
+    useLearnStudioStore.getState().setHandsOnPreviewOpen(false);
+    await expect.element(preview).not.toBeInTheDocument();
+    await expect.element(details.getByRole("button", { name: "Show Hands-On" })).toBeVisible();
+    await expect.element(details.getByRole("button", { name: /Stop Hands-On/ })).toBeVisible();
+    await userEvent.click(card.getByRole("button", { name: "Show Hands-On" }));
+    await expect.element(preview).toBeInTheDocument();
+
+    useLearnStudioStore.getState().setHandsOnPreviewOpen(false);
+    await expect.element(preview).not.toBeInTheDocument();
+    using startHandsOn = vi.spyOn(desktopLearnOverlay, "startHandsOn");
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "L", code: "KeyL", shiftKey: true, ...MOD }),
+    );
+    await expect.element(preview).toBeInTheDocument();
+    expect(startHandsOn).not.toHaveBeenCalled();
+
+    useLearnStudioStore.getState().setHandsOnPreviewOpen(false);
+    await expect.element(preview).not.toBeInTheDocument();
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "C", code: "KeyC", shiftKey: true, ...MOD }),
+    );
+    await expect.poll(() => client.runCheck.mock.calls.length).toBe(1);
+  });
+
+  it("never marks this project's same-slug module Active for a session in another project", async () => {
+    await reset();
+    useLearnStudioStore.getState().setLessonOpen(true);
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace />);
+    using _cleanup = { [Symbol.dispose]: () => void desktopLearnOverlay.endHandsOn() };
+
+    const card = page.getByTestId("learn-hands-on-card");
+    await expect.element(card).toBeVisible();
+    await desktopLearnOverlay.startHandsOn({
+      workspaceRoot: "/workspace/other-project",
+      courseId: "hard-surface",
+      activeNodeSlug: "bevel",
+    });
+    await expect.element(card.getByRole("button", { name: /Switch Hands-On here/ })).toBeVisible();
+    await expect.element(card.getByRole("button", { name: /Stop Hands-On/ })).toBeVisible();
+    expect(card.getByTestId("learn-hands-on-card-session").elements()).toHaveLength(0);
+    const details = page.getByTestId("learn-course-details");
+    await expect
+      .element(details.getByRole("button", { name: /Switch Hands-On here/ }))
+      .toBeVisible();
+    const stop = details.getByRole("button", { name: /Stop Hands-On/ });
+    await expect.element(stop).toBeVisible();
+    expect(stop.element().textContent).toBe("Stop Hands-On");
   });
 
   it("ignores Learn shortcuts and keeps the Hands-On preview open while backgrounded", async () => {
@@ -523,6 +1209,151 @@ describe("LearnWorkspaceView", () => {
     await expect.element(status).toMatchTextContent(/second edge/);
   });
 
+  it("marks a started Twin Rep as Rep 2 in progress and names who checked the step", async () => {
+    await using _viewport = await widenViewport();
+    const tree = makeTree();
+    const startedTree = {
+      ...tree,
+      nodes: tree.nodes.map((node) => ({
+        ...node,
+        status: "assisted" as const,
+        hasPendingTwinRep: true,
+        hasStartedTwinRep: true,
+      })),
+    };
+    const startedNode: LearnNodeDocument = {
+      ...NODE,
+      status: "assisted",
+      hintLevel: 3,
+      lastCheck: {
+        passed: true,
+        exitCode: 0,
+        output: "",
+        truncated: false,
+        usedDirenv: false,
+        ranAt: "2026-11-28T00:05:00.000Z",
+        verifier: "uia",
+      },
+      twinRep: {
+        id: "twin-1",
+        nodeSlug: "bevel",
+        conceptTag: "bevel",
+        prompt: "Bevel a second edge",
+        status: "pending",
+        createdAt: "2026-11-28T00:00:00.000Z",
+        assistedPassAt: "2026-11-28T00:05:00.000Z",
+        startedAt: "2026-11-28T00:06:00.000Z",
+      },
+    };
+    {
+      await reset(startedTree, startedNode);
+      await using _screen = await render(<Workspace />);
+      await expect
+        .element(page.getByTestId("learn-details-module-toggle"))
+        .toMatchTextContent(/Rep 2 in progress/);
+    }
+    await reset(startedTree, startedNode);
+    useLearnStudioStore.getState().setLessonOpen(true);
+    await using _screen = await render(<Workspace />);
+    await userEvent.click(page.getByTestId("learn-check-list-toggle"));
+    await expect
+      .element(page.getByTestId("learn-check-verifier"))
+      .toHaveTextContent("Checked by: UI");
+  });
+
+  it("starts the Twin Rep from the lesson on any kind of module, ending Quick Help", async () => {
+    await using _viewport = await widenViewport();
+    const assistedNode: LearnNodeDocument = {
+      ...NODE,
+      status: "assisted",
+      hintLevel: 3,
+      lastCheck: {
+        passed: true,
+        exitCode: 0,
+        output: "",
+        truncated: false,
+        usedDirenv: false,
+        ranAt: "2026-11-28T00:05:00.000Z",
+      },
+      twinRep: {
+        id: "twin-1",
+        nodeSlug: "bevel",
+        conceptTag: "bevel",
+        prompt: "Bevel a second edge",
+        status: "pending",
+        createdAt: "2026-11-28T00:00:00.000Z",
+        assistedPassAt: "2026-11-28T00:05:00.000Z",
+      },
+    };
+    const quizNode: LearnNodeDocument = {
+      ...assistedNode,
+      kind: "quiz",
+      handsOn: false,
+      steps: undefined,
+      quiz: {
+        passThreshold: 1,
+        questions: [
+          {
+            id: "apply-scale",
+            kind: "single-choice",
+            prompt: "What do you apply before beveling?",
+            options: ["Rotation", "Scale"],
+            correctIndices: [1],
+            explanation: "Unapplied scale stretches the bevel unevenly.",
+          },
+        ],
+      },
+    };
+    const assistedTree = (patch: Partial<LearnTreeSnapshot["nodes"][number]>) => {
+      const tree = makeTree();
+      return {
+        ...tree,
+        nodes: tree.nodes.map((node) => ({
+          ...node,
+          status: "assisted" as const,
+          hasPendingTwinRep: true,
+          ...patch,
+        })),
+      };
+    };
+
+    for (const [tree, node, handsOnCard] of [
+      [assistedTree({}), assistedNode, true],
+      [assistedTree({ kind: "quiz", hasQuiz: true, handsOn: false }), quizNode, false],
+    ] as const) {
+      const client = await reset(tree, node);
+      const startTwinRep = vi.fn(async () => ({
+        ok: true as const,
+        data: {
+          ...node,
+          twinRep: { ...node.twinRep!, startedAt: "2026-11-28T00:06:00.000Z" },
+        },
+      }));
+      Object.assign(client, { startTwinRep });
+      setLearnQuickHelp({ courseId: "hard-surface", nodeSlug: "bevel" });
+      useLearnStudioStore.getState().setLessonOpen(true);
+      await using _screen = await render(<Workspace projectId={PROJECT} />);
+      const lesson = page.getByTestId("learn-lesson-reader");
+
+      const prompt = lesson.getByTestId("learn-twin-rep-prompt");
+      await expect.element(prompt).toMatchTextContent(/Bevel a second edge/);
+      expect(lesson.getByTestId("learn-hands-on-card").elements()).toHaveLength(
+        handsOnCard ? 1 : 0,
+      );
+      await userEvent.click(prompt.getByRole("button", { name: "Start Twin Rep" }));
+      expect(startTwinRep).toHaveBeenCalledWith({
+        workspaceRoot: "/workspace/blender",
+        courseId: "hard-surface",
+        nodeSlug: "bevel",
+      });
+      expect(readLocalLearnQuickHelp()).toBeNull();
+      await expect
+        .element(prompt)
+        .toMatchTextContent(/Twin Rep in progress · solve from memory, then Check/);
+      expect(prompt.getByRole("button", { name: "Start Twin Rep" }).elements()).toHaveLength(0);
+    }
+  });
+
   it("separates project selector, collapsible project, and module sections in tree view and focuses on module check in lesson view", async () => {
     await reset();
     tutor.canUseTutor = true;
@@ -608,7 +1439,7 @@ describe("LearnWorkspaceView", () => {
     await expect.element(details.getByTestId("learn-details-mastery")).not.toBeInTheDocument();
     await expect.element(module.getByRole("button", { name: "Back to Skill Tree" })).toBeVisible();
     await expect.element(module.getByRole("button", { name: /Start Hands-On/ })).toBeVisible();
-    await expect.element(module.getByRole("group", { name: "Zoom level" })).toBeVisible();
+    await expect.element(module.getByRole("group", { name: "Zoom level" })).not.toBeInTheDocument();
     await expect.element(module.getByRole("button", { name: "Ask Tutor" })).toBeVisible();
     const checkSection = module.getByTestId("learn-check-list-section");
     await expect.element(checkSection.getByTestId("learn-check-list-toggle")).toBeVisible();
@@ -661,7 +1492,7 @@ describe("LearnWorkspaceView", () => {
     await expect.element(list).not.toBeInTheDocument();
   });
 
-  it("offers the project picker, course options, and Up next in the project section", async () => {
+  it("offers the project picker, course options, and route controls in the project section", async () => {
     await reset(makeRouteTree(), { ...NODE, slug: "basics", title: "Viewport Basics" });
     tutor.canUseTutor = true;
     await using _viewport = await widenViewport();
@@ -686,12 +1517,7 @@ describe("LearnWorkspaceView", () => {
       .toHaveAttribute("aria-checked", "true");
     await userEvent.keyboard("{Escape}");
 
-    const upNext = project.getByTestId("learn-details-up-next");
-    await expect.element(upNext).toHaveTextContent("Up nextBevel & Weighted Normals");
-    await userEvent.click(upNext);
-    await expect
-      .element(page.getByRole("button", { name: /^Bevel & Weighted Normals, / }))
-      .toHaveAttribute("aria-pressed", "true");
+    await expect.element(project.getByTestId("learn-details-up-next")).not.toBeInTheDocument();
 
     await userEvent.click(project.getByRole("button", { name: /Recommended path/ }));
     await expect
@@ -704,13 +1530,10 @@ describe("LearnWorkspaceView", () => {
     expect(useLearnStudioStore.getState().activeRouteGoalSlug).toBeNull();
   });
 
-  it("moves a pinned lesson zoom to the new depth's default and restores it when the change fails", async () => {
+  it("switches the course depth and restores it when the change fails", async () => {
     const client = await reset();
-    const onZoomChange = vi.fn();
     await using _viewport = await widenViewport();
-    await using _screen = await render(
-      <Workspace projectId={PROJECT} zoomLevel="cue" onZoomChange={onZoomChange} />,
-    );
+    await using _screen = await render(<Workspace projectId={PROJECT} />);
     const options = page.getByRole("button", { name: "Course options" });
     const depth = (name: string) =>
       page.getByRole("group", { name: "Course depth" }).getByRole("menuitemradio", { name });
@@ -719,27 +1542,23 @@ describe("LearnWorkspaceView", () => {
 
     await userEvent.click(depth("Guided"));
     await expect.poll(() => client.setDepth.mock.calls.length).toBe(1);
-    expect(onZoomChange.mock.calls).toEqual([["material"]]);
     await userEvent.click(options);
     await expect.element(depth("Guided")).toHaveAttribute("aria-checked", "true");
 
-    onZoomChange.mockClear();
     client.setDepth.mockResolvedValueOnce({ ok: false, message: "Depth is locked" });
     await userEvent.click(depth("Fast-Track"));
-    await expect.poll(() => onZoomChange.mock.calls).toEqual([["cue"], ["cue"]]);
+    await expect.poll(() => client.setDepth.mock.calls.length).toBe(2);
+    await expect.element(page.getByRole("alert")).toHaveTextContent("Depth is locked");
     await userEvent.click(options);
     await expect.element(depth("Guided")).toHaveAttribute("aria-checked", "true");
     await userEvent.keyboard("{Escape}");
   });
 
-  it("opens a lesson on the center stage with zoom, steps, and Ask Tutor in course details", async () => {
+  it("opens a lesson on the center stage with steps and Ask Tutor in course details", async () => {
     await reset(makeTree("guided"));
     tutor.canUseTutor = true;
-    const onZoomChange = vi.fn();
     await using _viewport = await widenViewport();
-    await using _screen = await render(
-      <Workspace projectId={PROJECT} onZoomChange={onZoomChange} />,
-    );
+    await using _screen = await render(<Workspace projectId={PROJECT} />);
     const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
     const details = page.getByTestId("learn-course-details");
     await expect.element(breadcrumb).toHaveTextContent("blender/Hard Surface Modeling");
@@ -778,14 +1597,15 @@ describe("LearnWorkspaceView", () => {
       readerBox.right - detailsBox.left,
     );
 
-    const zoom = details.getByRole("group", { name: "Zoom level" });
-    // Guided opens lessons at full material.
+    // The lesson always reads at full material: no zoom tabs on the card.
+    expect(details.getByRole("group", { name: "Zoom level" }).elements()).toHaveLength(0);
     await expect
-      .element(zoom.getByRole("button", { name: "Material", exact: true }))
-      .toHaveAttribute("aria-pressed", "true");
-    await userEvent.click(zoom.getByRole("button", { name: "Sheet", exact: true }));
-    expect(onZoomChange).toHaveBeenCalledWith("sheet");
-    await expect.element(details.getByTestId("learn-lesson-step")).toBeVisible();
+      .element(details.getByTestId("learn-details-cue"))
+      .toHaveTextContent("Even chamfers.");
+    const step = details.getByTestId("learn-lesson-step");
+    await expect.element(step).toBeVisible();
+    const checkToggle = details.getByTestId("learn-check-list-toggle");
+    await expect.element(checkToggle).toBeVisible();
     const back = details.getByRole("button", { name: "Back to Skill Tree" });
     await expect.element(back).toBeVisible();
     const title = details.getByRole("heading", { name: "Bevel & Weighted Normals" });
@@ -798,7 +1618,10 @@ describe("LearnWorkspaceView", () => {
       handsOn.element().getBoundingClientRect().top,
     );
     expect(handsOn.element().getBoundingClientRect().bottom).toBeLessThan(
-      zoom.element().getBoundingClientRect().top,
+      checkToggle.element().getBoundingClientRect().top,
+    );
+    expect(checkToggle.element().getBoundingClientRect().bottom).toBeLessThan(
+      step.element().getBoundingClientRect().top,
     );
 
     await userEvent.click(page.getByRole("button", { name: "Hard Surface Modeling" }));
@@ -824,6 +1647,342 @@ describe("LearnWorkspaceView", () => {
     await userEvent.click(page.getByRole("button", { name: "Open T3 Learn" }));
     await expect.element(reader).not.toBeInTheDocument();
     await expect.element(page.getByTestId("learn-skill-tree")).toBeVisible();
+  });
+
+  it("renders lesson material as long-form reading with callouts, self-checks, workspace images, and a Quick reference", async () => {
+    await reset(makeTree("guided"), {
+      ...NODE,
+      hasSheet: true,
+      zoomContent: {
+        material: [
+          "# Bevel",
+          "",
+          "> [!WARNING]",
+          "> Apply scale before beveling.",
+          "",
+          "<details><summary>Predict the chamfer</summary>",
+          "",
+          "Even on every edge.",
+          "",
+          "</details>",
+          "",
+          "![Memory diagram](course/nodes/bevel/diagram.png)",
+        ].join("\n"),
+        sheet: "- Apply scale first",
+        cue: "Even chamfers.",
+      },
+    });
+    const pixel =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+    const hostImageUrl = vi.fn((path: string) => `${pixel}#${path}`);
+    await using _viewport = await widenViewport();
+    await using _screen = await render(
+      <HostImageUrlContext value={hostImageUrl}>
+        <Workspace projectId={PROJECT} />
+      </HostImageUrlContext>,
+    );
+
+    await userEvent.click(page.getByRole("button", { name: "Open Bevel & Weighted Normals" }));
+    const reader = page.getByTestId("learn-lesson-reader");
+    await expect.element(reader).toBeVisible();
+    const lessonMarkdown = () => reader.element().querySelector(".chat-markdown");
+    await expect.element(reader.getByText("Apply scale before beveling.")).toBeVisible();
+    expect(lessonMarkdown()?.classList.contains("learn-lesson-markdown")).toBe(true);
+    expect(reader.element().querySelector('[data-markdown-alert="warning"]')).not.toBeNull();
+    expect(reader.element().querySelector("[data-markdown-details]")?.textContent).toContain(
+      "Predict the chamfer",
+    );
+    await expect.element(reader.getByAltText("Memory diagram")).toBeInTheDocument();
+    expect(hostImageUrl).toHaveBeenCalledWith("/workspace/blender/course/nodes/bevel/diagram.png");
+
+    // Guided depth leads with the material, so the author's Quick reference starts collapsed.
+    const quickReference = reader.getByTestId("learn-quick-reference");
+    const toggle = quickReference.getByRole("button", { name: "Quick reference" });
+    await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect.element(reader.getByText("Apply scale first")).not.toBeInTheDocument();
+    await userEvent.click(toggle);
+    await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect.element(reader.getByText("Apply scale first")).toBeVisible();
+    await userEvent.click(toggle);
+    await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect.element(reader.getByText("Apply scale first")).not.toBeInTheDocument();
+  });
+
+  it("opens the Quick reference at Standard depth", async () => {
+    await reset(makeTree("standard"), {
+      ...NODE,
+      hasSheet: true,
+      zoomContent: { ...NODE.zoomContent, sheet: "- Scale first, then bevel" },
+    });
+    useLearnStudioStore.getState().setLessonOpen(true);
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace projectId={PROJECT} />);
+    const reader = page.getByTestId("learn-lesson-reader");
+    await expect
+      .element(reader.getByRole("button", { name: "Quick reference" }))
+      .toHaveAttribute("aria-expanded", "true");
+    await expect.element(reader.getByText("Scale first, then bevel")).toBeVisible();
+  });
+
+  it("leaves out the Quick reference when the sheet is only derived from the material", async () => {
+    await reset(makeTree("standard"), NODE);
+    useLearnStudioStore.getState().setLessonOpen(true);
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace projectId={PROJECT} />);
+    const reader = page.getByTestId("learn-lesson-reader");
+    await expect.element(reader.getByRole("heading", { name: "Bevel" })).toBeVisible();
+    expect(reader.getByTestId("learn-quick-reference").elements()).toHaveLength(0);
+  });
+
+  it("shows the module's cue, kind, and cluster on the details card", async () => {
+    await reset(
+      makeTree("standard", {
+        clusters: [{ id: "edges", title: "Edge Flow", color: "amber" }],
+        nodes: makeTree().nodes.map((node) => ({ ...node, kind: "challenge", cluster: "edges" })),
+      }),
+    );
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace projectId={PROJECT} />);
+    const details = page.getByTestId("learn-course-details");
+    await expect
+      .element(details.getByTestId("learn-details-cue"))
+      .toHaveTextContent("Even chamfers.");
+    await expect.element(details.getByTestId("learn-details-kind")).toHaveTextContent("Challenge");
+    await expect
+      .element(details.getByTestId("learn-details-cluster"))
+      .toHaveTextContent("Edge Flow");
+    expect(details.getByRole("group", { name: "Zoom level" }).elements()).toHaveLength(0);
+  });
+
+  it("explains the cognitiveType mastery rule and why a passed widget check kept a node active", async () => {
+    const conceptNode: LearnNodeDocument = {
+      ...NODE,
+      cognitiveType: "concept",
+      lastCheck: {
+        passed: true,
+        exitCode: 0,
+        output: "Every row balances.",
+        truncated: false,
+        usedDirenv: false,
+        ranAt: "2026-12-07T00:00:00.000Z",
+        verifier: "widget",
+      },
+    };
+    await reset(
+      makeTree("standard", {
+        nodes: makeTree().nodes.map((node) =>
+          node.slug === "bevel" ? { ...node, cognitiveType: "concept" as const } : node,
+        ),
+      }),
+      conceptNode,
+    );
+    useLearnStudioStore.getState().setLessonOpen(true);
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace projectId={PROJECT} />);
+    const details = page.getByTestId("learn-course-details");
+    await expect
+      .element(details.getByTestId("learn-mastery-rule"))
+      .toHaveTextContent("Mastery: explain it back to the tutor.");
+    await expect
+      .element(details.getByTestId("learn-mastery-mismatch"))
+      .toHaveTextContent(
+        "Your last check passed, but it does not meet this rule, so the node stays active.",
+      );
+    // The lesson leaves the rule to the details card beside it.
+    expect(document.querySelectorAll("[data-testid=learn-mastery-rule]")).toHaveLength(1);
+  });
+
+  it("grades a quiz node in the lesson and records a passing attempt as its check", async () => {
+    const quizNode: LearnNodeDocument = {
+      ...NODE,
+      kind: "quiz",
+      quiz: {
+        passThreshold: 0.8,
+        questions: [
+          {
+            id: "apply-scale",
+            kind: "single-choice",
+            prompt: "What do you apply before beveling?",
+            options: ["Rotation", "Scale", "Location"],
+            correctIndices: [1],
+            explanation: "Unapplied scale stretches the bevel unevenly.",
+            misconceptionTag: "scale-ignored",
+          },
+          {
+            id: "clean-tools",
+            kind: "multi-choice",
+            prompt: "Which keep chamfers even?",
+            options: ["Weighted normals", "Subdivide all", "Applied scale"],
+            correctIndices: [0, 2],
+            explanation: "Both keep shading and widths consistent.",
+          },
+          {
+            id: "why-segments",
+            kind: "short-answer",
+            prompt: "Why use more than one bevel segment?",
+            sampleAnswer: "Extra segments round the edge so it catches light.",
+            explanation: "One segment reads as a flat chamfer.",
+          },
+        ],
+      },
+    };
+    const client = await reset(
+      makeTree("standard", {
+        nodes: makeTree().nodes.map((node) => ({ ...node, kind: "quiz", hasQuiz: true })),
+      }),
+      quizNode,
+    );
+    const recordExternalCheck = vi.fn(async () => ({
+      ok: true as const,
+      data: { ...quizNode, status: "owned" as const },
+    }));
+    Object.assign(client, { recordExternalCheck });
+    useLearnStudioStore.getState().setLessonOpen(true);
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace projectId={PROJECT} />);
+
+    const quiz = page.getByTestId("learn-quiz");
+    await expect.element(quiz).toBeVisible();
+    await expect
+      .element(quiz.getByTestId("learn-quiz-progress"))
+      .toHaveTextContent("0 of 3 answered");
+    const check = quiz.getByRole("button", { name: "Check answers" });
+    await expect.element(check).toBeDisabled();
+
+    await userEvent.click(quiz.getByRole("radio", { name: "Scale" }));
+    await userEvent.click(quiz.getByRole("checkbox", { name: "Weighted normals" }));
+    await userEvent.click(quiz.getByRole("checkbox", { name: "Applied scale" }));
+    await userEvent.fill(quiz.getByRole("textbox"), "It rounds the edge.");
+    await userEvent.click(quiz.getByRole("button", { name: "Reveal sample answer" }));
+    await expect
+      .element(quiz.getByText("Extra segments round the edge so it catches light."))
+      .toBeVisible();
+    await userEvent.click(quiz.getByRole("button", { name: "Got it" }));
+    await expect
+      .element(quiz.getByTestId("learn-quiz-progress"))
+      .toHaveTextContent("3 of 3 answered");
+
+    await userEvent.click(check);
+    await expect
+      .element(quiz.getByTestId("learn-quiz-score"))
+      .toHaveTextContent("Passed · 100% (pass mark 80%)");
+    await expect
+      .element(quiz.getByText("Unapplied scale stretches the bevel unevenly."))
+      .toBeVisible();
+    await expect.poll(() => recordExternalCheck.mock.calls.length).toBe(1);
+    expect(recordExternalCheck).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceRoot: "/workspace/blender",
+        courseId: "hard-surface",
+        nodeSlug: "bevel",
+        passed: true,
+        summary: "Quiz: 3/3 correct (100%), pass mark 80%.",
+        criteria: [
+          { label: "What do you apply before beveling?", passed: true },
+          { label: "Which keep chamfers even?", passed: true },
+          { label: "Why use more than one bevel segment?", passed: true },
+        ],
+        verifier: "quiz",
+      }),
+    );
+    await expect.poll(() => client.getTree.mock.calls.length).toBeGreaterThan(1);
+
+    await userEvent.click(quiz.getByRole("button", { name: "Try again" }));
+    await expect
+      .element(quiz.getByTestId("learn-quiz-progress"))
+      .toHaveTextContent("0 of 3 answered");
+    await expect.element(quiz.getByRole("button", { name: "Check answers" })).toBeDisabled();
+  });
+
+  it("records a failed quiz with the missed question's misconception", async () => {
+    const quizNode: LearnNodeDocument = {
+      ...NODE,
+      kind: "quiz",
+      quiz: {
+        questions: [
+          {
+            id: "apply-scale",
+            kind: "single-choice",
+            prompt: "What do you apply before beveling?",
+            options: ["Rotation", "Scale"],
+            correctIndices: [1],
+            explanation: "Unapplied scale stretches the bevel unevenly.",
+            misconceptionTag: "scale-ignored",
+          },
+        ],
+      },
+    };
+    const client = await reset(makeTree(), quizNode);
+    const recordExternalCheck = vi.fn(async () => ({ ok: true as const, data: quizNode }));
+    Object.assign(client, { recordExternalCheck });
+    useLearnStudioStore.getState().setLessonOpen(true);
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace projectId={PROJECT} />);
+
+    const quiz = page.getByTestId("learn-quiz");
+    await userEvent.click(quiz.getByRole("radio", { name: "Rotation" }));
+    await userEvent.click(quiz.getByRole("button", { name: "Check answers" }));
+    await expect
+      .element(quiz.getByTestId("learn-quiz-score"))
+      .toHaveTextContent("Not yet · 0% (pass mark 80%)");
+    await expect.element(quiz.getByText("Misconception: scale-ignored")).toBeVisible();
+    await expect.poll(() => recordExternalCheck.mock.calls.length).toBe(1);
+    expect(recordExternalCheck).toHaveBeenCalledWith(
+      expect.objectContaining({
+        passed: false,
+        misconceptionTag: "scale-ignored",
+        criteria: [
+          {
+            label: "What do you apply before beveling?",
+            passed: false,
+            detail: "Unapplied scale stretches the bevel unevenly.",
+          },
+        ],
+      }),
+    );
+  });
+
+  it("records a lesson widget's result only after the learner confirms it", async () => {
+    const material = ["# Bevel", "", "```html-interactive", "<p>Bevel widget</p>", "```"].join(
+      "\n",
+    );
+    const widgetNode: LearnNodeDocument = {
+      ...NODE,
+      zoomContent: { ...NODE.zoomContent, material },
+      baseMaterial: material,
+    };
+    const client = await reset(makeTree(), widgetNode);
+    const recordExternalCheck = vi.fn(async () => ({ ok: true as const, data: widgetNode }));
+    Object.assign(client, { recordExternalCheck });
+    useLearnStudioStore.getState().setLessonOpen(true);
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace projectId={PROJECT} />);
+
+    const frame = page.getByTestId("learn-interactive-html-frame");
+    await expect.element(frame).toBeInTheDocument();
+    const frameElement = frame.element() as HTMLIFrameElement;
+    await userEvent.click(frameElement);
+    await act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: frameElement.contentWindow,
+          data: { type: "t3-learn:result", passed: true, summary: "Chamfer is even." },
+        }),
+      );
+    });
+    await expect.element(page.getByTestId("learn-widget-result")).toBeVisible();
+    expect(recordExternalCheck).not.toHaveBeenCalled();
+
+    await userEvent.click(page.getByRole("button", { name: "Record result" }));
+    await expect.poll(() => recordExternalCheck.mock.calls.length).toBe(1);
+    expect(recordExternalCheck).toHaveBeenCalledWith({
+      workspaceRoot: "/workspace/blender",
+      courseId: "hard-surface",
+      nodeSlug: "bevel",
+      passed: true,
+      summary: "Chamfer is even.",
+      verifier: "widget",
+    });
   });
 
   it("steps through the course, or the active route, from the details card", async () => {
@@ -934,6 +2093,21 @@ describe("LearnWorkspaceView", () => {
       .poll(() => page.getByTestId("learn-chat-room").query()?.getAttribute("data-draft"))
       .toMatch(/.+/);
     expect(startNewTutorThread).not.toHaveBeenCalled();
+  });
+
+  it("offers Show me where on pointers in the Studio threads panel on Windows, without firing it", async () => {
+    await reset();
+    tutor.canUseTutor = true;
+    useLearnStudioStore.getState().setTutorOpen(true);
+    const showBeacon = vi.fn(async () => ({ shown: true }));
+    using _bridge = installLearnOverlayBridge("win32", { showBeacon });
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace projectId={PROJECT} />);
+
+    await userEvent.click(page.getByRole("button", { name: "Pick thread" }));
+    const room = page.getByTestId("learn-chat-room");
+    await expect.element(room.getByRole("button", { name: "Show me where" })).toBeVisible();
+    expect(showBeacon).not.toHaveBeenCalled();
   });
 
   it("starts a new thread from the tab bar on the thread list and while a chat is open", async () => {
@@ -1565,6 +2739,7 @@ describe("LearnWorkspaceView", () => {
       hasCheck: false,
       prerequisites: ["basics"],
       steps: [],
+      handsOn: false,
     });
     await using _viewport = await widenViewport();
     await using _screen = await render(<Workspace initialNodeSlug="notes" followSelection />);
@@ -1579,9 +2754,11 @@ describe("LearnWorkspaceView", () => {
     expect(details.getByText("Locked", { exact: true }).elements()).toHaveLength(0);
 
     await userEvent.click(module.getByRole("button", { name: "Open lesson" }));
-    await expect
-      .element(page.getByTestId("learn-check-list-summary"))
-      .toHaveTextContent("No check");
+    await expect.element(page.getByTestId("learn-lesson-reader")).toBeVisible();
+    // A reading module with no check offers no check list and no Hands-On session.
+    expect(page.getByTestId("learn-check-list-summary").elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: /Start Hands-On/ }).elements()).toHaveLength(0);
+    expect(page.getByTestId("learn-hands-on-card").elements()).toHaveLength(0);
   });
 
   it("makes the active route stand out in the course section", async () => {
@@ -1777,7 +2954,9 @@ describe("LearnWorkspaceView", () => {
     // While reading, the card keeps Build route beside the reader controls and drops Read lesson.
     const details = page.getByTestId("learn-course-details");
     await expect.element(details.getByRole("button", { name: "Build route here" })).toBeVisible();
-    await expect.element(details.getByRole("group", { name: "Zoom level" })).toBeVisible();
+    await expect
+      .element(details.getByRole("group", { name: "Zoom level" }))
+      .not.toBeInTheDocument();
     await expect.element(details.getByRole("button", { name: "Back to Skill Tree" })).toBeVisible();
     expect(details.getByRole("button", { name: /Read lesson/ }).elements()).toHaveLength(0);
     await expect
@@ -1793,7 +2972,10 @@ describe("LearnWorkspaceView", () => {
   });
 
   it("filters to core modules and drops the Core filter when side missions disappear", async () => {
-    const client = await reset(makeRouteTree());
+    const client = await reset(makeRouteTree(), {
+      ...NODE,
+      checkSpec: { command: "python check_bevel.py" },
+    });
     await using _viewport = await widenViewport();
     await using _screen = await render(<Workspace initialNodeSlug="bevel" />);
 
@@ -1814,5 +2996,370 @@ describe("LearnWorkspaceView", () => {
     );
     await expect.element(page.getByRole("button", { name: "Core" })).not.toBeInTheDocument();
     expect(useLearnStudioStore.getState().selectedFilter).toBe("all");
+  });
+
+  it("lets the learner accept or discard journal proposals and remove saved journal entries", async () => {
+    const proposalAccept = {
+      id: "journal-proposal-1",
+      courseId: "hard-surface",
+      kind: "mission" as const,
+      text: "Build a clean hard-surface sci-fi crate by Friday.",
+      summary: "Hard-surface crate goal",
+      status: "pending" as const,
+      createdAt: "2026-12-07T00:00:00.000Z",
+      updatedAt: "2026-12-07T00:00:00.000Z",
+    };
+    const proposalDiscard = {
+      id: "journal-proposal-2",
+      courseId: "hard-surface",
+      kind: "insight" as const,
+      nodeSlug: "bevel",
+      text: "Apply scale before adding Bevel.",
+      summary: "Apply scale first",
+      status: "pending" as const,
+      createdAt: "2026-12-07T00:01:00.000Z",
+      updatedAt: "2026-12-07T00:01:00.000Z",
+    };
+    const savedEntry = {
+      id: "journal-1",
+      kind: "mission" as const,
+      text: proposalAccept.text,
+      createdAt: "2026-12-07T00:02:00.000Z",
+    };
+
+    const initialTree = makeTree("standard", {
+      pendingJournalProposals: [proposalAccept, proposalDiscard],
+    });
+    const afterAcceptTree = makeTree("standard", {
+      journal: [savedEntry],
+      pendingJournalProposals: [proposalDiscard],
+    });
+    const afterDiscardTree = makeTree("standard", {
+      journal: [savedEntry],
+    });
+    const afterRemoveTree = makeTree("standard");
+
+    const client = await reset(initialTree, NODE);
+    client.appendJournal.mockResolvedValueOnce({ ok: true, data: afterAcceptTree });
+    client.removeJournalEntry
+      .mockResolvedValueOnce({ ok: true, data: afterDiscardTree })
+      .mockResolvedValueOnce({ ok: true, data: afterRemoveTree });
+
+    useLearnStudioStore.getState().setLessonOpen(true);
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace initialNodeSlug="bevel" />);
+
+    // With the details card shown, its Learning Journal is the one place pending proposals render.
+    const detailsProposal = (id: string) =>
+      page.elementLocator(
+        document.querySelector(`[data-learn-details-journal-proposal-id="${id}"]`)!,
+      );
+    await expect.element(detailsProposal("journal-proposal-1")).toBeVisible();
+    expect(document.querySelectorAll("[data-learn-journal-proposal-id]")).toHaveLength(0);
+    await userEvent.click(
+      detailsProposal("journal-proposal-1").getByRole("button", { name: "Accept" }),
+    );
+    expect(client.appendJournal).toHaveBeenCalledWith({
+      workspaceRoot: "/workspace/blender",
+      courseId: "hard-surface",
+      kind: "mission",
+      text: proposalAccept.text,
+      proposalId: proposalAccept.id,
+    });
+
+    await expect.element(detailsProposal("journal-proposal-2")).toBeVisible();
+    await userEvent.click(
+      detailsProposal("journal-proposal-2").getByRole("button", { name: "Discard" }),
+    );
+    expect(client.removeJournalEntry).toHaveBeenNthCalledWith(1, {
+      workspaceRoot: "/workspace/blender",
+      courseId: "hard-surface",
+      entryId: proposalDiscard.id,
+    });
+
+    // Remove the saved journal entry from the Learning Journal section in Course Details.
+    const savedEntryCard = page.elementLocator(
+      document.querySelector('[data-learn-journal-entry-id="journal-1"]')!,
+    );
+    await expect.element(savedEntryCard).toBeVisible();
+    await userEvent.click(savedEntryCard.getByRole("button", { name: "Remove journal entry" }));
+    expect(client.removeJournalEntry).toHaveBeenNthCalledWith(2, {
+      workspaceRoot: "/workspace/blender",
+      courseId: "hard-surface",
+      entryId: savedEntry.id,
+    });
+    await expect.element(page.getByTestId("learn-journal-section")).not.toBeInTheDocument();
+  });
+
+  it("tests out eligible cluster nodes after a >= 90% unassisted quiz and reverses on Redo this cluster", async () => {
+    const baseSummary = {
+      childrenSlugs: [] as string[],
+      hasCheck: true,
+      isOverlaySplit: false,
+      pendingProposalCount: 0,
+      orphanedPatchCount: 0,
+      hasPendingTwinRep: false,
+      cluster: "mesh-basics",
+    };
+    const initialTree = makeTree("standard", {
+      clusters: [{ id: "mesh-basics", title: "Mesh Basics", color: "amber" }],
+      nodes: [
+        {
+          ...baseSummary,
+          slug: "shortcuts-memory",
+          title: "Viewport Shortcuts",
+          status: "active",
+          kind: "quiz",
+          cognitiveType: "memory",
+          hasQuiz: true,
+        },
+        {
+          ...baseSummary,
+          slug: "bevel-procedure",
+          title: "Bevel Edge",
+          status: "active",
+          kind: "challenge",
+          cognitiveType: "procedure",
+        },
+        {
+          ...baseSummary,
+          slug: "topology-design",
+          title: "Topology Critique",
+          status: "active",
+          kind: "challenge",
+          cognitiveType: "design",
+        },
+      ],
+    });
+    const testedOutTree = makeTree("standard", {
+      clusters: [{ id: "mesh-basics", title: "Mesh Basics", color: "amber" }],
+      nodes: [
+        {
+          ...baseSummary,
+          slug: "shortcuts-memory",
+          title: "Viewport Shortcuts",
+          status: "owned",
+          kind: "quiz",
+          cognitiveType: "memory",
+          hasQuiz: true,
+          testedOut: true,
+        },
+        {
+          ...baseSummary,
+          slug: "bevel-procedure",
+          title: "Bevel Edge",
+          status: "active",
+          kind: "challenge",
+          cognitiveType: "procedure",
+        },
+        {
+          ...baseSummary,
+          slug: "topology-design",
+          title: "Topology Critique",
+          status: "active",
+          kind: "challenge",
+          cognitiveType: "design",
+        },
+      ],
+    });
+    const quizNode: LearnNodeDocument = {
+      ...NODE,
+      slug: "shortcuts-memory",
+      title: "Viewport Shortcuts",
+      kind: "quiz",
+      cluster: "mesh-basics",
+      cognitiveType: "memory",
+      handsOn: false,
+      quiz: {
+        questions: [
+          {
+            id: "q1",
+            kind: "single-choice",
+            prompt: "Which key orbits the viewport?",
+            options: ["Middle mouse", "Tab"],
+            correctIndices: [0],
+            explanation: "Middle mouse orbits the 3D viewport.",
+          },
+        ],
+      },
+    };
+
+    const client = await reset(initialTree, quizNode);
+    client.recordExternalCheck.mockResolvedValue({
+      ok: true,
+      data: { ...quizNode, status: "owned" },
+    });
+    client.getTree.mockResolvedValue({ ok: true, data: initialTree });
+    client.testOutCluster.mockResolvedValueOnce({
+      ok: true,
+      data: {
+        passed: true,
+        testedOutSlugs: ["shortcuts-memory"],
+        excludedSlugs: ["bevel-procedure"],
+        tree: testedOutTree,
+      },
+    });
+    client.redoCluster.mockResolvedValueOnce({ ok: true, data: initialTree });
+
+    useLearnStudioStore.getState().setLessonOpen(true);
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace initialNodeSlug="shortcuts-memory" />);
+
+    await expect
+      .element(page.getByTestId("learn-details-cognitive-type"))
+      .toHaveTextContent("Memory");
+
+    // Answer the quiz correctly (100% >= 90% unassisted) and click Test out Mesh Basics.
+    await userEvent.click(page.getByText("Middle mouse"));
+    await userEvent.click(page.getByRole("button", { name: "Check answers" }));
+    const testOutButton = page.getByTestId("learn-quiz-test-out-cluster");
+    await expect.element(testOutButton).toBeVisible();
+    // Procedure and design nodes stay out of a quiz test-out, and the copy says why for each.
+    const excluded = page.getByTestId("learn-quiz-test-out-excluded");
+    for (const line of [
+      "1 memory or concept node can test out.",
+      "1 procedure node still needs a real check.",
+      "1 design node still needs an explain-back.",
+    ]) {
+      await expect.element(excluded.getByText(line)).toBeVisible();
+    }
+    await userEvent.click(testOutButton);
+
+    expect(client.testOutCluster).toHaveBeenCalledWith({
+      workspaceRoot: "/workspace/blender",
+      courseId: "hard-surface",
+      clusterId: "mesh-basics",
+      score: 1,
+      unassisted: true,
+    });
+
+    // Tested-out status and Redo this cluster action appear; clicking Redo reverses test-out.
+    await expect.element(page.getByTestId("learn-details-tested-out")).toBeVisible();
+    const redoButton = page.getByTestId("learn-redo-cluster");
+    await expect.element(redoButton).toBeVisible();
+    await userEvent.click(redoButton);
+
+    expect(client.redoCluster).toHaveBeenCalledWith({
+      workspaceRoot: "/workspace/blender",
+      courseId: "hard-surface",
+      clusterId: "mesh-basics",
+    });
+    await expect.element(page.getByTestId("learn-redo-cluster")).not.toBeInTheDocument();
+  });
+});
+
+describe("LearnWorkspaceView onboarding", () => {
+  it("starts learning without a workspace and writes the course into a managed folder", async () => {
+    await reset();
+    tutor.canUseTutor = true;
+    const projectId = ProjectId.make("course-project");
+    courseFolder.open.mockResolvedValue({ projectId, workspaceRoot: "/managed/slope" });
+    tutor.startTutorThreadIn.mockResolvedValue(ThreadId.make("course-thread"));
+    await using _screen = await render(<Workspace workspaceRoot={null} />);
+
+    await userEvent.click(page.getByRole("button", { name: "Start learning" }));
+    await userEvent.click(page.getByRole("button", { name: "Slope and rates of change" }));
+    await userEvent.click(page.getByRole("button", { name: "Skip warm-up" }));
+
+    await vi.waitFor(() => expect(tutor.startTutorThreadIn).toHaveBeenCalledOnce());
+    expect(courseFolder.open).toHaveBeenCalledExactlyOnceWith(
+      ENVIRONMENT,
+      "Slope, rates of change, and linear functions",
+    );
+    const [target, request] = tutor.startTutorThreadIn.mock.calls[0]!;
+    expect(target).toEqual({ projectId, workspaceRoot: "/managed/slope" });
+    expect(request.prompt).toContain(
+      "Author a T3 Learn course in `/managed/slope` on: Slope, rates of change, and linear functions",
+    );
+    expect(request.prompt).toContain("Their goal: Slope and rates of change");
+    expect(request.prompt).toContain("Practiced in: no particular app");
+    expect(tutor.sendToTutor).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(useLearnStudioStore.getState().tutorOpen).toBe(true));
+  });
+
+  it("onboards into a managed folder when the server has a workspace but no project", async () => {
+    const client = await reset();
+    client.getTree.mockResolvedValue({ ok: false, code: "not_found", message: "No course" });
+    tutor.canUseTutor = true;
+    const projectId = ProjectId.make("course-project");
+    courseFolder.open.mockResolvedValue({ projectId, workspaceRoot: "/managed/slope" });
+    tutor.startTutorThreadIn.mockResolvedValue(ThreadId.make("course-thread"));
+    await using _screen = await render(<Workspace workspaceRoot="/server-cwd" projectId={null} />);
+
+    await expect.element(page.getByText("Select a workspace")).toBeVisible();
+    expect(page.getByRole("button", { name: "Generate Course" }).elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Create Starter Course" }).elements()).toHaveLength(0);
+    await userEvent.click(page.getByRole("button", { name: "Start learning" }));
+    await userEvent.click(page.getByRole("button", { name: "Slope and rates of change" }));
+    await userEvent.click(page.getByRole("button", { name: "Skip warm-up" }));
+
+    await vi.waitFor(() => expect(tutor.startTutorThreadIn).toHaveBeenCalledOnce());
+    expect(courseFolder.open).toHaveBeenCalledOnce();
+    const [target, request] = tutor.startTutorThreadIn.mock.calls[0]!;
+    expect(target).toEqual({ projectId, workspaceRoot: "/managed/slope" });
+    expect(request.prompt).not.toContain("/server-cwd");
+    expect(tutor.sendToTutor).not.toHaveBeenCalled();
+  });
+});
+
+describe("LearnWorkspaceView Hands-On session", () => {
+  it("points the running session at the tutor chat this workspace shows", async () => {
+    await reset();
+    using _cleanup = { [Symbol.dispose]: () => void desktopLearnOverlay.endHandsOn() };
+    await desktopLearnOverlay.startHandsOn({
+      environmentId: ENVIRONMENT,
+      workspaceRoot: "/workspace/blender",
+      courseId: "hard-surface",
+      tutorThreadId: "stale-thread",
+    });
+    tutor.activeTutorThreadId = ThreadId.make("live-thread");
+    await using _screen = await render(<Workspace />);
+
+    await expect.poll(() => readDesktopLearnOverlayState().tutorThreadId).toBe("live-thread");
+  });
+
+  it("leaves another workspace's session on its own tutor chat", async () => {
+    await reset();
+    using _cleanup = { [Symbol.dispose]: () => void desktopLearnOverlay.endHandsOn() };
+    await desktopLearnOverlay.startHandsOn({
+      environmentId: ENVIRONMENT,
+      workspaceRoot: "/workspace/other-project",
+      tutorThreadId: "other-thread",
+    });
+    tutor.activeTutorThreadId = ThreadId.make("live-thread");
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace />);
+
+    await expect.element(page.getByTestId("learn-course-details")).toBeInTheDocument();
+    expect(readDesktopLearnOverlayState().tutorThreadId).toBe("other-thread");
+  });
+
+  it("keeps the window the learner pinned when Hands-On starts on that app", async () => {
+    await reset();
+    useLearnStudioStore.getState().setLessonOpen(true);
+    using _cleanup = {
+      [Symbol.dispose]: () => {
+        void desktopLearnOverlay.endHandsOn();
+        void desktopLearnOverlay.setTargetLock(null);
+      },
+    };
+    await desktopLearnOverlay.setTargetLock({
+      appName: "Blender",
+      windowTitleContains: "scene.blend",
+      windowId: "hwnd:9",
+      processId: 3,
+    });
+    using startHandsOn = vi.spyOn(desktopLearnOverlay, "startHandsOn");
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace />);
+
+    await userEvent.click(page.getByRole("button", { name: /Start Hands-On/ }).first());
+    await expect.poll(() => startHandsOn.mock.calls.length).toBe(1);
+    expect(startHandsOn.mock.calls[0]?.[0].targetLock).toEqual({
+      appName: "Blender",
+      windowTitleContains: "scene.blend",
+      windowId: "hwnd:9",
+      processId: 3,
+    });
   });
 });

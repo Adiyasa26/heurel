@@ -1,7 +1,8 @@
-import type {
-  DesktopLearnNotchTab,
-  DesktopLearnNotchTheme,
-  DesktopLearnOverlayState,
+import {
+  type DesktopLearnNotchTab,
+  type DesktopLearnNotchTheme,
+  type DesktopLearnOverlayState,
+  showsLearnObservationChrome,
 } from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react";
 import {
@@ -12,11 +13,13 @@ import {
   CheckCircle2Icon,
   CircleCheckIcon,
   CircleDotIcon,
+  CropIcon,
   FlagIcon,
   LightbulbIcon,
   LockIcon,
   LockOpenIcon,
   MessageSquareIcon,
+  PanelTopCloseIcon,
   PinIcon,
   PinOffIcon,
   PlayIcon,
@@ -40,7 +43,11 @@ import { Button } from "~/components/ui/button";
 import { Kbd } from "~/components/ui/kbd";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
-import { desktopLearnOverlay, hasDesktopLearnOverlay } from "~/lib/desktopLearnOverlay";
+import {
+  desktopLearnOverlay,
+  hasDesktopLearnOverlay,
+  hasDesktopLearnRegionSnap,
+} from "~/lib/desktopLearnOverlay";
 import { cn } from "~/lib/utils";
 
 import {
@@ -55,7 +62,7 @@ import {
   nextLearnNotchTab,
   tallyLearnCheck,
 } from "../learnHandsOn.logic";
-import { learnShortcutLabel } from "../learnShortcuts";
+import { useLearnShortcutLabel } from "../learnShortcuts";
 import {
   LearnCheckPanel,
   LearnFocusPanel,
@@ -63,10 +70,15 @@ import {
   LearnHintsPanel,
   type LearnHandsOnSessionView,
   LearnModuleSwitcher,
+  LearnQuickHelpPill,
   LearnStepPanel,
+  type LearnStepPanelState,
+  LearnSnapButton,
   LearnTargetLockPill,
   useLearnSecondClock,
+  useLearnStepPanelState,
 } from "./LearnHandsOnParts";
+import { LearnObservationConsentChip, LearnObservationShareDot } from "./LearnObservationConsent";
 import { LearnOverlaySettingsControls } from "./LearnOverlaySettingsControls";
 
 const TAB_ORDER: ReadonlyArray<DesktopLearnNotchTab> = ["step", "check", "hints", "focus"];
@@ -96,6 +108,8 @@ export interface LearnNotchViewProps {
   readonly session: LearnHandsOnSessionView;
   /** The browser preview closes itself; the desktop host raises T3 Code. */
   readonly onReturnToApp: () => void;
+  /** Opens the session's current module as a lesson in T3 Learn; defaults to returning there. */
+  readonly onOpenFullLesson?: (() => void) | undefined;
   readonly onEndHandsOn: () => void;
 }
 
@@ -104,10 +118,14 @@ export function LearnNotchView({
   overlay,
   session,
   onReturnToApp,
+  onOpenFullLesson,
   onEndHandsOn,
 }: LearnNotchViewProps) {
   const theme = overlay.notchTheme;
+  // Black and pill paint a black surface in either app theme, so their tokens stay dark.
+  const darkSurface = theme === "black" || theme === "pill";
   const expanded = overlay.notchExpanded || overlay.notchPinned;
+  const aside = !expanded && overlay.notchPresence === "aside";
   // The expanded content stays mounted while it fades out, then unmounts.
   const [shownExpanded, setShownExpanded] = useState(expanded);
   const [closing, setClosing] = useState(false);
@@ -118,6 +136,12 @@ export function LearnNotchView({
   const [adjusting, setAdjusting] = useState(false);
   const [targetMenuOpen, setTargetMenuOpen] = useState(false);
   const [moduleMenuOpen, setModuleMenuOpen] = useState(false);
+  const [stepState, setStepState] = useLearnStepPanelState({
+    shown: expanded && overlay.notchTab === "step",
+    density: "notch",
+    notchPinned: overlay.notchPinned,
+    node: session.node,
+  });
   const hovered = useRef(false);
   const collapseTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -196,8 +220,11 @@ export function LearnNotchView({
       <div
         data-testid="learn-notch-shell"
         data-expanded={expanded}
+        data-presence={aside ? "aside" : undefined}
+        data-notch-dark={darkSurface ? "true" : undefined}
         className={cn(
           "learn-notch-shell relative max-w-full overflow-hidden",
+          darkSurface && "dark",
           SURFACE_CLASS[theme],
           SHELL_RADIUS_CLASS[theme],
         )}
@@ -207,6 +234,7 @@ export function LearnNotchView({
             overlay={overlay}
             session={session}
             onReturnToApp={onReturnToApp}
+            onOpenFullLesson={onOpenFullLesson ?? onReturnToApp}
             onEndHandsOn={onEndHandsOn}
             layerState={expanded ? "open" : "closing"}
             onClosed={() => setClosing(false)}
@@ -214,10 +242,23 @@ export function LearnNotchView({
             onAdjustingChange={changeAdjusting}
             onTargetMenuOpenChange={changeTargetMenu}
             onModuleMenuOpenChange={changeModuleMenu}
+            stepState={stepState}
+            onStepStateChange={setStepState}
           />
         ) : null}
-        {expanded ? null : <RestingPill overlay={overlay} session={session} />}
+        {expanded ? null : aside ? (
+          <AsideStrip />
+        ) : (
+          <RestingPill overlay={overlay} session={session} />
+        )}
       </div>
+      {/* Below the 38px shell, which clips anything taller than the pill. */}
+      {!expanded && overlay.pendingObservationRequest ? (
+        <LearnObservationConsentChip
+          request={overlay.pendingObservationRequest}
+          className="mt-2 w-[400px] max-w-full"
+        />
+      ) : null}
     </div>
   );
 }
@@ -233,7 +274,7 @@ function RestingPill({
   const { node } = session;
   const lock = overlay.targetLock;
   const timer = overlay.focusTimer;
-  const nowMs = useLearnSecondClock(timer.running);
+  const nowMs = useLearnSecondClock(timer.running && !overlay.away);
   const state = deriveLearnNotchRestingState({
     node,
     targetLock: lock,
@@ -282,6 +323,32 @@ function RestingPill({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears a pending hover-to-open timeout when the pill unmounts
   useEffect(() => () => clearTimeout(hoverTimer.current), []);
 
+  const checkShortcut = useLearnShortcutLabel("check");
+  const quickCheck = session.canRunCheck ? (
+    <SharedTooltipTrigger
+      label={
+        checkShortcut
+          ? gt("Check my work ({shortcut})", { shortcut: checkShortcut })
+          : gt("Check my work")
+      }
+      render={
+        <Button
+          size="xs"
+          variant="ghost"
+          data-testid="learn-notch-pill-check"
+          disabled={session.checking}
+          onClick={(event) => {
+            event.stopPropagation();
+            void session.runCheck();
+          }}
+        />
+      }
+    >
+      <CircleCheckIcon />
+      {gt("Check", { $context: "button that runs the lesson check" })}
+    </SharedTooltipTrigger>
+  ) : null;
+
   let content: ReactNode;
   let action: ReactNode = null;
   switch (state) {
@@ -292,9 +359,10 @@ function RestingPill({
           <span className="min-w-0 truncate font-medium">
             {stepLabel && node ? `${stepLabel} · ${node.title}` : (node?.title ?? gt("T3 Learn"))}
           </span>
-          <Kbd>{learnShortcutLabel("check")}</Kbd>
+          {session.canRunCheck || !checkShortcut ? null : <Kbd>{checkShortcut}</Kbd>}
         </>
       );
+      action = quickCheck;
       break;
     case "target-locked":
       content = (
@@ -307,6 +375,7 @@ function RestingPill({
           <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-success" />
         </>
       );
+      action = quickCheck;
       break;
     case "target-lost":
       content = (
@@ -506,7 +575,53 @@ function RestingPill({
         {content}
       </button>
       {action}
+      {overlay.observationGrant ? (
+        <LearnObservationShareDot grant={overlay.observationGrant} />
+      ) : null}
+      <StepAsideToggle stepped={overlay.notchAside === true} />
     </div>
+  );
+}
+
+/** Folds the resting pill into a strip at the screen edge, or keeps it in view again. */
+function StepAsideToggle({ stepped }: { readonly stepped: boolean }) {
+  const gt = useGT();
+  const label = stepped ? gt("Keep the notch in view") : gt("Step aside");
+  return (
+    <SharedTooltipTrigger
+      label={label}
+      render={
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          data-testid="learn-notch-step-aside"
+          aria-label={label}
+          aria-pressed={stepped}
+          onClick={(event) => {
+            event.stopPropagation();
+            void desktopLearnOverlay.updateNotch({ aside: !stepped });
+          }}
+        />
+      }
+    >
+      <PanelTopCloseIcon />
+    </SharedTooltipTrigger>
+  );
+}
+
+/** The stepped-aside notch: a strip that peeks open on hover and comes back on click. */
+function AsideStrip() {
+  const gt = useGT();
+  return (
+    <button
+      type="button"
+      data-testid="learn-notch-aside"
+      aria-label={gt("Bring the T3 Learn notch back")}
+      className="learn-notch-layer absolute inset-0 flex items-center justify-center outline-none"
+      onClick={() => void desktopLearnOverlay.updateNotch({ aside: false })}
+    >
+      <span aria-hidden="true" className="h-1 w-10 rounded-full bg-muted-foreground/50" />
+    </button>
   );
 }
 
@@ -514,6 +629,7 @@ function ExpandedNotch({
   overlay,
   session,
   onReturnToApp,
+  onOpenFullLesson,
   onEndHandsOn,
   layerState,
   onClosed,
@@ -521,6 +637,8 @@ function ExpandedNotch({
   onAdjustingChange,
   onTargetMenuOpenChange,
   onModuleMenuOpenChange,
+  stepState,
+  onStepStateChange,
 }: LearnNotchViewProps & {
   readonly layerState: ExpandedLayerState;
   readonly onClosed: () => void;
@@ -528,6 +646,8 @@ function ExpandedNotch({
   readonly onAdjustingChange: (open: boolean) => void;
   readonly onTargetMenuOpenChange: (open: boolean) => void;
   readonly onModuleMenuOpenChange: (open: boolean) => void;
+  readonly stepState: LearnStepPanelState;
+  readonly onStepStateChange: (next: LearnStepPanelState) => void;
 }) {
   const gt = useGT();
   const wheelDelta = useRef(0);
@@ -690,6 +810,7 @@ function ExpandedNotch({
   };
 
   const appName = overlay.targetLock?.appName ?? node?.targetApp ?? null;
+  const toggleHandsOnShortcut = useLearnShortcutLabel("toggle-hands-on");
 
   return (
     <div
@@ -702,7 +823,7 @@ function ExpandedNotch({
     >
       <div
         data-testid="learn-notch-header"
-        className="flex h-12 shrink-0 cursor-grab items-center gap-1 border-b border-border px-3 active:cursor-grabbing"
+        className="flex h-11 shrink-0 cursor-grab items-center gap-1 border-b border-border px-3 active:cursor-grabbing"
         onWheel={handleWheel}
         onPointerDown={startDrag}
         onPointerMove={moveDrag}
@@ -737,6 +858,25 @@ function ExpandedNotch({
           })}
         </div>
         <div className="flex-1" />
+        {overlay.observationGrant ? (
+          <LearnObservationShareDot grant={overlay.observationGrant} />
+        ) : null}
+        <LearnSnapButton overlay={overlay} size="icon-sm" />
+        {hasDesktopLearnRegionSnap() && showsLearnObservationChrome(overlay) ? (
+          <SharedTooltipTrigger
+            label={gt("Snap region")}
+            render={
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={gt("Snap region")}
+                onClick={() => void desktopLearnOverlay.snapRegion()}
+              />
+            }
+          >
+            <CropIcon />
+          </SharedTooltipTrigger>
+        ) : null}
         <Button
           size="sm"
           variant={tutorOpen ? "default" : "outline"}
@@ -801,9 +941,11 @@ function ExpandedNotch({
           <ArrowUpLeftIcon />
         </SharedTooltipTrigger>
         <SharedTooltipTrigger
-          label={gt("End Hands-On ({shortcut})", {
-            shortcut: learnShortcutLabel("toggle-hands-on"),
-          })}
+          label={
+            toggleHandsOnShortcut
+              ? gt("End Hands-On ({shortcut})", { shortcut: toggleHandsOnShortcut })
+              : gt("End Hands-On")
+          }
           render={
             <Button
               size="icon-sm"
@@ -818,7 +960,7 @@ function ExpandedNotch({
       </div>
       <div
         data-testid="learn-notch-context"
-        className="flex h-10 shrink-0 items-center gap-2 px-1.5 pt-1.5"
+        className="flex h-8 shrink-0 items-center gap-2 px-1.5 pt-1"
       >
         <div className="flex min-w-0 flex-1">
           <LearnModuleSwitcher
@@ -829,6 +971,7 @@ function ExpandedNotch({
             onMenuOpenChange={onModuleMenuOpenChange}
           />
         </div>
+        <LearnQuickHelpPill quickHelp={session.quickHelp} />
         <div className="flex min-w-0 max-w-44 shrink-0">
           <LearnTargetLockPill
             displayMode="panel"
@@ -837,6 +980,11 @@ function ExpandedNotch({
           />
         </div>
       </div>
+      {layerState === "open" && overlay.pendingObservationRequest ? (
+        <div className="shrink-0 px-3 pt-2">
+          <LearnObservationConsentChip request={overlay.pendingObservationRequest} />
+        </div>
+      ) : null}
       <div
         key={tab}
         role="tabpanel"
@@ -844,13 +992,22 @@ function ExpandedNotch({
         className="learn-notch-tabpanel flex min-h-0 flex-1 flex-col"
       >
         {tab === "step" ? (
-          <LearnStepPanel session={session} density="notch" overlay={overlay} />
+          <LearnStepPanel
+            session={session}
+            density="notch"
+            overlay={overlay}
+            state={stepState}
+            onStateChange={onStepStateChange}
+            onOpenFullLesson={onOpenFullLesson}
+          />
         ) : null}
         {tab === "check" ? (
           <LearnCheckPanel
             session={session}
             density="notch"
             verifierLabel={node?.verifierKind ?? null}
+            away={overlay.away}
+            observing={showsLearnObservationChrome(overlay)}
           />
         ) : null}
         {tab === "hints" ? (

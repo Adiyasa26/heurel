@@ -1,3 +1,4 @@
+import { minuteTick, secondTick, type ClockStore } from "@t3tools/client-runtime/clock";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -114,6 +115,32 @@ export async function render(
 export function fakeTimers(config?: Parameters<typeof vi.useFakeTimers>[0]): Disposable {
   vi.useFakeTimers(config);
   return { [Symbol.dispose]: () => void vi.useRealTimers() };
+}
+
+/**
+ * Counts live subscribers of the shared render clocks for one test. A clock arms one timeout while
+ * it has any, so 0 means no clock timer; a raw timer count also sees the app's background polls.
+ */
+export function watchClockSubscriptions(): Disposable & { readonly count: () => number } {
+  let live = 0;
+  const watch = <A,>(store: ClockStore<A>) => {
+    const subscribe = store.subscribe;
+    return vi.spyOn(store, "subscribe").mockImplementation((listener) => {
+      live += 1;
+      const unsubscribe = subscribe(listener);
+      return () => {
+        live -= 1;
+        unsubscribe();
+      };
+    });
+  };
+  const spies = [watch(secondTick), watch(minuteTick)];
+  return {
+    count: () => live,
+    [Symbol.dispose]: () => {
+      for (const spy of spies) spy.mockRestore();
+    },
+  };
 }
 
 /** Replaces one global for one test and restores exactly that global on dispose. */

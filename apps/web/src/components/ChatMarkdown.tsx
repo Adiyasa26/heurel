@@ -2,6 +2,7 @@ import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+import { LEARN_LOOK_FENCE_LANGUAGE, parseLearnLook } from "@t3tools/shared/learnLook";
 import { clientHostEnvironmentAtom } from "../state/clientHostEnvironment";
 import { buildFileLinkParentSuffixByPath, fileLinkLabel } from "@t3tools/shared/fileLinks";
 import {
@@ -216,6 +217,7 @@ import type { Element as HastElement } from "hast";
 import { matchInlineSkills } from "@t3tools/shared/inlineSkills";
 import { collectComposerModelMentions } from "@t3tools/client-runtime/composer-model-mentions";
 import { splitMarkdownBlocks } from "./chat/markdownStreamBlocks";
+import { MarkdownInteractiveHtmlCodeBlock } from "./chat/MarkdownInteractiveHtmlCodeBlock";
 import { MarkdownMermaidCodeBlock } from "./chat/MarkdownMermaidCodeBlock";
 import { MarkdownTable } from "./chat/MarkdownTable";
 import { MarkdownDetails } from "./chat/MarkdownDetails";
@@ -230,6 +232,7 @@ import {
 } from "./chat/ChatMarkdownMedia";
 import { MarkdownExternalLinkContent } from "./chat/MarkdownExternalLink";
 import { MarkdownFileLink } from "./chat/MarkdownFileLink";
+import { LearnLookCard } from "./learn/LearnLookCard";
 import { canUseMarkdownFileShellActions } from "./chat/MarkdownFileLink.logic";
 import { handleMarkdownFragmentClick } from "./chat/markdownFragments";
 import { hastHasText, hastPlainTextDeep, plainHastText } from "./chat/markdownHast.logic";
@@ -239,7 +242,9 @@ import {
   extractFenceTitle,
   extractPreCodeMeta,
   isClosedCodeFence,
+  isInteractiveHtmlFence,
   nodeToPlainText,
+  parseInteractiveHtmlFenceMeta,
 } from "./chat/MarkdownCodeBlock.logic";
 import { reportMarkdownActionFailure } from "./chat/markdownActionFailure";
 
@@ -280,6 +285,8 @@ interface ChatMarkdownProps {
   headingLevelOffset?: number | undefined;
   /** Opens workspace file links in the host surface, relative to `cwd`; works without a thread. */
   readonly onOpenWorkspaceFile?: ((relativePath: string, line?: number) => void) | undefined;
+  /** Renders ```html-interactive fences as sandboxed live widgets; only for course material. */
+  readonly allowInteractiveHtml?: boolean | undefined;
 }
 
 export interface ChatMarkdownContextReference {
@@ -291,6 +298,9 @@ export interface ChatMarkdownContextReference {
   trailing?: boolean;
 }
 
+// Highlights an interactive widget's source as HTML, whatever its fence language says.
+// oxlint-disable-next-line shadcn/no-unknown-classes -- a fence language marker Shiki reads, not a style
+const INTERACTIVE_HTML_SOURCE_CLASS = "language-html";
 const EMPTY_MARKDOWN_SKILLS: ReadonlyArray<ServerProviderSkill> = [];
 const NO_EXTENSIONS: MarkdownExtensions = {};
 const shownStreamingIds = new Set<string>();
@@ -607,6 +617,7 @@ function useChatMarkdownState(
     sourceControlMedia = false,
     sourceControlMediaRepository,
     onOpenWorkspaceFile: onOpenWorkspaceFileProp,
+    allowInteractiveHtml = false,
   }: ChatMarkdownProps,
   streamingBlocks: ReadonlyArray<string> | null,
 ) {
@@ -1147,6 +1158,7 @@ function useChatMarkdownState(
   };
 
   const componentState = {
+    allowInteractiveHtml,
     canOperateHost,
     canOperatePreview,
     cwd,
@@ -1903,9 +1915,15 @@ const CHAT_MARKDOWN_COMPONENTS = {
   },
   pre: function MarkdownPre({ node, children, ...props }) {
     const gt = useGT();
-    const { resolvedTheme, diffThemeName, expandMedia, isStreaming, onRunShellCommand } = use(
-      ChatMarkdownRendererContext,
-    );
+    const {
+      allowInteractiveHtml,
+      resolvedTheme,
+      diffThemeName,
+      expandMedia,
+      isStreaming,
+      onRunShellCommand,
+      threadRef,
+    } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
     const codeBlock = extractCodeBlock(children);
     if (!codeBlock) {
@@ -1913,7 +1931,58 @@ const CHAT_MARKDOWN_COMPONENTS = {
     }
 
     const language = extractFenceLanguage(codeBlock.className);
-    const fenceTitle = extractFenceTitle(extractPreCodeMeta(node));
+    const fenceMeta = extractPreCodeMeta(node);
+    const fenceTitle = extractFenceTitle(fenceMeta);
+    // A pointer still streaming is partial JSON; it shows as code until its fence closes.
+    if (
+      language === LEARN_LOOK_FENCE_LANGUAGE &&
+      (!isStreaming || isClosedCodeFence(node, text, codeBlock.code))
+    ) {
+      return (
+        <LearnLookCard
+          look={parseLearnLook(codeBlock.code)}
+          threadRef={threadRef}
+          onExpandImage={expandMedia}
+          isStreaming={isStreaming}
+        />
+      );
+    }
+    if (
+      allowInteractiveHtml &&
+      !isStreaming &&
+      isInteractiveHtmlFence(language, fenceMeta) &&
+      codeBlock.code.trim().length > 0
+    ) {
+      const interactiveMeta = parseInteractiveHtmlFenceMeta(fenceMeta);
+      return (
+        <MarkdownInteractiveHtmlCodeBlock
+          code={codeBlock.code}
+          title={interactiveMeta.title}
+          heightHint={interactiveMeta.height}
+          onImageExpand={expandMedia}
+        >
+          <RenderErrorBoundary
+            resetKeys={[codeBlock.code, diffThemeName]}
+            fallback={<pre {...props}>{children}</pre>}
+          >
+            <Suspense
+              fallback={
+                <pre {...props} className="invisible" aria-hidden>
+                  {children}
+                </pre>
+              }
+            >
+              <SuspenseShikiCodeBlock
+                className={INTERACTIVE_HTML_SOURCE_CLASS}
+                code={codeBlock.code}
+                themeName={diffThemeName}
+                isStreaming={false}
+              />
+            </Suspense>
+          </RenderErrorBoundary>
+        </MarkdownInteractiveHtmlCodeBlock>
+      );
+    }
     const highlightedCode = (
       <RenderErrorBoundary
         resetKeys={[codeBlock.code, language, diffThemeName, isStreaming]}

@@ -1,10 +1,17 @@
 import { EnvironmentId } from "@t3tools/contracts";
 import type { LearnNodeDocument, LearnTreeSnapshot } from "@t3tools/contracts/learn";
+import { msg } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { useLearnPermissions, useLearnRpcClient } from "~/rpc/learn";
+import { desktopLearnOverlay } from "~/lib/desktopLearnOverlay";
+import { m } from "~/i18n/messages";
+import { type LearnCallResult, useLearnPermissions, useLearnRpcClient } from "~/rpc/learn";
 import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "~/state/environments";
 
+import { canCheckLearnNode, hasLearnServerCheck, isLearnTwinRepReady } from "./learnHandsOn.logic";
+import { tryLearnObservationVerify } from "./learnObservationCheck";
+import { celebrateLearnNotchCheck, unlockLearnAudioForCheck } from "./learnRewards";
+import { clearLearnQuickHelp, useLearnQuickHelp } from "./learnQuickHelpStore";
 import { pickInitialLearnNodeSlug } from "./learnPane.logic";
 
 export interface LearnHandsOnTarget {
@@ -34,6 +41,7 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [requestingHint, setRequestingHint] = useState(false);
+  const [startingTwinRep, setStartingTwinRep] = useState(false);
   const requestSeq = useRef(0);
 
   const load = async (
@@ -55,7 +63,10 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
       return;
     }
     setTree(treeResult.data);
-    const slug = preferredSlug ?? pickInitialLearnNodeSlug(treeResult.data);
+    const slug =
+      treeResult.data.nodes.length > 0
+        ? pickInitialLearnNodeSlug(treeResult.data, preferredSlug)
+        : (preferredSlug ?? pickInitialLearnNodeSlug(treeResult.data));
     if (slug === null) {
       setLoading(false);
       setError(null);
@@ -105,10 +116,41 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
     if (treeResult.ok) setTree(treeResult.data);
   };
 
+  const canRunCheck = permissions.canRunCheck && node !== null && canCheckLearnNode(node);
+
   const runCheck = async () => {
-    if (workspaceRoot === null || node === null || checking || !permissions.canRunCheck) return;
+    if (workspaceRoot === null || node === null || checking || !canRunCheck) return;
+    unlockLearnAudioForCheck();
     setChecking(true);
     setError(null);
+    if (!hasLearnServerCheck(node)) {
+      const outcome = await tryLearnObservationVerify({
+        verifyObservation: client.verifyObservation,
+        workspaceRoot,
+        node,
+        canVerifyObservation: permissions.canVerifyObservation,
+        captureTargetContext: () => desktopLearnOverlay.captureTargetContext(),
+      });
+      if (outcome.kind === "recorded") {
+        setChecking(false);
+        celebrateLearnNotchCheck(node.status, outcome.node.status);
+        await applyNode(outcome.node);
+        return;
+      }
+      if (outcome.kind === "error") {
+        setChecking(false);
+        setError(outcome.message);
+        return;
+      }
+      if (outcome.kind === "cancelled") {
+        setChecking(false);
+        return;
+      }
+      // Predicates were absent or inconclusive: the tutor grades a snap of the target against its rubric.
+      await desktopLearnOverlay.snapToTutor({ checkStep: true });
+      setChecking(false);
+      return;
+    }
     const result = await client.runCheck({
       workspaceRoot,
       courseId: node.courseId,
@@ -119,7 +161,28 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
       setError(result.message);
       return;
     }
+    celebrateLearnNotchCheck(node.status, result.data.status);
     await applyNode(result.data);
+  };
+
+  const runUploadedFileCheck = async (
+    attachmentId: string,
+  ): Promise<LearnCallResult<LearnNodeDocument>> => {
+    if (workspaceRoot === null || node === null || !canRunCheck) {
+      return { ok: false, code: "unavailable", message: m(msg("No course is open.")) };
+    }
+    setError(null);
+    const result = await client.runCheck({
+      workspaceRoot,
+      courseId: node.courseId,
+      nodeSlug: node.slug,
+      attachmentId,
+    });
+    if (result.ok) {
+      celebrateLearnNotchCheck(node.status, result.data.status);
+      await applyNode(result.data);
+    }
+    return result;
   };
 
   const requestHint = async () => {
@@ -141,6 +204,36 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
     await applyNode(result.data);
   };
 
+  const canStartTwinRep = permissions.canStartTwinRep && isLearnTwinRepReady(node);
+
+  const startTwinRep = async () => {
+    if (workspaceRoot === null || node === null || startingTwinRep || !canStartTwinRep) return;
+    // Starting Rep 2 means the solution is closed, so direct help ends with it.
+    clearLearnQuickHelp({ courseId: node.courseId, nodeSlug: node.slug });
+    setStartingTwinRep(true);
+    setError(null);
+    const result = await client.startTwinRep({
+      workspaceRoot,
+      courseId: node.courseId,
+      nodeSlug: node.slug,
+    });
+    setStartingTwinRep(false);
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    await applyNode(result.data);
+  };
+
+  const quickHelp = useLearnQuickHelp({
+    learnClient: client,
+    canRequestHint: permissions.canRequestHint,
+    workspaceRoot,
+    node,
+    onNode: applyNode,
+    onError: setError,
+  });
+
   return {
     environmentId,
     tree,
@@ -149,11 +242,16 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
     error,
     checking,
     requestingHint,
-    canRunCheck: permissions.canRunCheck && node?.hasCheck === true,
+    canRunCheck,
     canRequestHint: permissions.canRequestHint && node !== null && node.hintLevel < 4,
+    startingTwinRep,
+    canStartTwinRep,
     refresh,
     runCheck,
+    runUploadedFileCheck,
     requestHint,
+    startTwinRep,
+    quickHelp,
   };
 }
 

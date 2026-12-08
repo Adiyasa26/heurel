@@ -8,12 +8,18 @@ import {
   type RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import { McpSchema, McpServer } from "effect/ai";
 
+import { LearnInvalidRequestError } from "../../../learn/LearnErrors.ts";
 import * as LearnService from "../../../learn/LearnService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as LearnObservationBroker from "../../LearnObservationBroker.ts";
+import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { liveThreadShell } from "../../McpToolAccess.testkit.ts";
@@ -79,6 +85,13 @@ const mistakeInput = {
   summary: "Used typeof on an array",
 };
 
+const journalInput = {
+  workspaceRoot,
+  kind: "mission" as const,
+  text: "Master discriminated unions for billing state machines.",
+  summary: "Billing state machine goal",
+};
+
 const mistakeRecord = {
   id: "mistake-1",
   nodeSlug: "type-narrowing",
@@ -95,10 +108,20 @@ type Caller =
   | { readonly client: "read-only" | "full-access" }
   | { readonly runtimeMode: RuntimeMode; readonly interactionMode: ProviderInteractionMode };
 
-const callAs = (caller: Caller) =>
+const callAs = (
+  caller: Caller,
+  options: {
+    readonly observationNode?: boolean;
+    /** Grade an uploaded file instead of running the node's command. */
+    readonly attachmentId?: string;
+    readonly callerDeleted?: boolean;
+  } = {},
+) =>
   Effect.gen(function* () {
     const calls: string[] = [];
     const checkInputs: unknown[] = [];
+    const checkContexts: unknown[] = [];
+    const now = yield* DateTime.now;
     const scope: McpInvocationContext.McpInvocationScope = {
       environmentId,
       requestNamespace: "provider:learn",
@@ -121,7 +144,10 @@ const callAs = (caller: Caller) =>
       Layer.succeed(McpInvocationContext.McpInvocationContext, scope),
       Layer.mock(ThreadManagement.ThreadManagementService)({
         getThreadShell: () =>
-          Effect.succeed(liveThreadShell(threadId, "client" in caller ? {} : caller)),
+          Effect.succeed({
+            ...liveThreadShell(threadId, "client" in caller ? {} : caller),
+            ...(options.callerDeleted === true ? { deletedAt: now } : {}),
+          }),
       }),
       Layer.mock(LearnService.LearnService)({
         getTree: () => Effect.sync(() => (calls.push("getTree"), tree)),
@@ -140,11 +166,37 @@ const callAs = (caller: Caller) =>
               updatedAt: tree.updatedAt,
             };
           }),
-        runCheck: (input) =>
-          Effect.sync(() => (calls.push("runCheck"), checkInputs.push(input), node)),
+        runCheck: (input, context) =>
+          Effect.suspend(() => {
+            calls.push("runCheck");
+            checkInputs.push(input);
+            checkContexts.push(context);
+            return options.observationNode === true
+              ? Effect.fail(
+                  new LearnInvalidRequestError({
+                    reason: "observation-check-required",
+                    nodeSlug: "type-narrowing",
+                  }),
+                )
+              : Effect.succeed(node);
+          }),
         recordExternalCheck: () => Effect.sync(() => (calls.push("recordExternalCheck"), node)),
         recordMistake: () =>
           Effect.sync(() => (calls.push("recordMistake"), { ...node, mistakes: [mistakeRecord] })),
+        proposeJournal: (input) =>
+          Effect.sync(() => {
+            calls.push("proposeJournal");
+            return {
+              id: "journal-proposal-1",
+              courseId: "course",
+              kind: input.kind,
+              text: input.text,
+              summary: input.summary ?? input.text,
+              status: "pending" as const,
+              createdAt: tree.updatedAt,
+              updatedAt: tree.updatedAt,
+            };
+          }),
       }),
     );
     return yield* Effect.gen(function* () {
@@ -165,11 +217,14 @@ const callAs = (caller: Caller) =>
           workspaceRoot,
           nodeSlug: "type-narrowing",
           recordProgress: false,
+          ...(options.attachmentId === undefined ? {} : { attachmentId: options.attachmentId }),
         }),
         externalCheck: yield* run("learn_record_external_check", externalCheck),
         mistake: yield* run("learn_record_mistake", mistakeInput),
+        journalProposal: yield* run("learn_journal_append", journalInput),
         calls,
         checkInputs,
+        checkContexts,
       };
     }).pipe(
       Effect.provide(
@@ -186,6 +241,7 @@ it.effect("lets every caller read, but writes and runs checks only within the ca
     expect(readOnly.check).toMatchObject({ code: "capability_denied" });
     expect(readOnly.externalCheck).toMatchObject({ code: "capability_denied" });
     expect(readOnly.mistake).toMatchObject({ code: "capability_denied" });
+    expect(readOnly.journalProposal).toMatchObject({ code: "capability_denied" });
     expect(readOnly.calls).toEqual(["getTree", "readNode"]);
 
     const plan = yield* callAs({ runtimeMode: "full-access", interactionMode: "plan" });
@@ -193,6 +249,7 @@ it.effect("lets every caller read, but writes and runs checks only within the ca
     expect(plan.check).toMatchObject({ code: "capability_denied" });
     expect(plan.externalCheck).toMatchObject({ code: "capability_denied" });
     expect(plan.mistake).toMatchObject({ code: "capability_denied" });
+    expect(plan.journalProposal).toMatchObject({ code: "capability_denied" });
 
     const sandboxed = yield* callAs({
       runtimeMode: "auto-accept-edits",
@@ -210,12 +267,18 @@ it.effect("lets every caller read, but writes and runs checks only within the ca
       status: "owned",
       mistakes: [mistakeRecord],
     });
+    expect(sandboxed.journalProposal).toMatchObject({
+      id: "journal-proposal-1",
+      kind: "mission",
+      status: "pending",
+    });
     expect(sandboxed.calls).toEqual([
       "getTree",
       "readNode",
       "proposePatch",
       "recordExternalCheck",
       "recordMistake",
+      "proposeJournal",
     ]);
 
     const full = yield* callAs({ runtimeMode: "full-access", interactionMode: "default" });
@@ -234,11 +297,204 @@ it.effect("lets every caller read, but writes and runs checks only within the ca
       "runCheck",
       "recordExternalCheck",
       "recordMistake",
+      "proposeJournal",
     ]);
 
     const client = yield* callAs({ client: "full-access" });
     expect(client.check).toMatchObject({ status: "owned" });
     expect(client.externalCheck).toMatchObject({ status: "owned" });
     expect(client.mistake).toMatchObject({ mistakes: [mistakeRecord] });
+    expect(client.journalProposal).toMatchObject({ status: "pending" });
   }),
+);
+
+it.effect("hands an observation node's refusal to the agent with what to do instead", () =>
+  Effect.gen(function* () {
+    const full = yield* callAs(
+      { runtimeMode: "full-access", interactionMode: "default" },
+      { observationNode: true },
+    );
+    expect(full.check).toMatchObject({
+      code: "invalid_request",
+      message: expect.stringContaining("learn_record_external_check"),
+    });
+    expect(full.calls).toContain("runCheck");
+  }),
+);
+
+// S10, S11, S13
+it.effect(
+  "grades an uploaded file at write access, outside plan mode, as the invoking thread",
+  () =>
+    Effect.gen(function* () {
+      const attachmentId = "pending_learn-00000000-0000-4000-8000-000000000001-xlsx";
+
+      const sandboxed = yield* callAs(
+        { runtimeMode: "auto-accept-edits", interactionMode: "default" },
+        { attachmentId },
+      );
+      expect(sandboxed.check).toMatchObject({ nodeSlug: "type-narrowing", status: "owned" });
+      expect(sandboxed.checkInputs).toEqual([
+        { workspaceRoot, nodeSlug: "type-narrowing", recordProgress: false, attachmentId },
+      ]);
+      expect(sandboxed.checkContexts).toEqual([{ callerThreadId: threadId }]);
+
+      const plan = yield* callAs(
+        { runtimeMode: "full-access", interactionMode: "plan" },
+        { attachmentId },
+      );
+      expect(plan.check).toMatchObject({ code: "capability_denied" });
+      expect(plan.calls).not.toContain("runCheck");
+
+      const readOnly = yield* callAs({ client: "read-only" }, { attachmentId });
+      expect(readOnly.check).toMatchObject({ code: "capability_denied" });
+      expect(readOnly.calls).not.toContain("runCheck");
+
+      // An outside client has no thread, so it can lend none.
+      const client = yield* callAs({ client: "full-access" }, { attachmentId });
+      expect(client.check).toMatchObject({ status: "owned" });
+      expect(client.checkContexts).toEqual([{ callerThreadId: undefined }]);
+    }),
+);
+
+// S12
+it.effect("refuses a deleted calling thread before any check runs", () =>
+  Effect.gen(function* () {
+    const deleted = yield* callAs(
+      { runtimeMode: "full-access", interactionMode: "default" },
+      {
+        attachmentId: "thread_learn-00000000-0000-4000-8000-000000000001-xlsx",
+        callerDeleted: true,
+      },
+    );
+    expect(deleted.check).toMatchObject({ code: "thread_not_found" });
+    expect(deleted.calls).not.toContain("runCheck");
+  }),
+);
+
+// E-U1
+it.effect(
+  "exposes learn_request_snapshot via McpHttpServer with text-only non-error refusals and text+image captures",
+  () =>
+    Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const broker = yield* LearnObservationBroker.LearnObservationBroker;
+      const threadScope: McpInvocationContext.McpInvocationScope = {
+        environmentId,
+        requestNamespace: "provider:learn",
+        thread: {
+          threadId,
+          providerSessionId: "provider:learn",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration" as const]),
+        issuedAt: 0,
+      };
+      const mcpClient = McpSchema.McpServerClient.of({
+        clientId: 1,
+        clientCapabilities: {},
+        clientInfo: { name: "learn-mcp-test", version: "1.0.0" },
+        protocolVersion: "2025-06-18",
+        initializePayload: {
+          protocolVersion: "2025-06-18",
+          capabilities: {},
+          clientInfo: { name: "learn-mcp-test", version: "1.0.0" },
+        },
+        getClient: Effect.die("unused"),
+      });
+      const callSnapshot = (reason?: string) =>
+        server
+          .callTool({
+            name: "learn_request_snapshot",
+            arguments: reason === undefined ? {} : { reason },
+          })
+          .pipe(
+            Effect.provideService(McpInvocationContext.McpInvocationContext, threadScope),
+            Effect.provideService(McpSchema.McpServerClient, mcpClient),
+          );
+
+      // No desktop host connected -> unsupported, text-only, isError: false.
+      const unsupported = yield* callSnapshot("Check formula");
+      expect(unsupported.isError).toBe(false);
+      expect(unsupported.content).toHaveLength(1);
+      expect(unsupported.content[0]?.type).toBe("text");
+      expect(unsupported.structuredContent).toMatchObject({ status: "unsupported" });
+
+      // Connected host replies denied -> text-only, isError: false, carries askReason.
+      const owner = { connectionId: "learn-handlers-socket" };
+      const stream = yield* broker.connect({ threadId, ...owner });
+      let nextDecision: "denied" | "captured" = "denied";
+      const consumer = yield* Stream.runForEach(stream, (event) =>
+        nextDecision === "denied"
+          ? broker.respond(
+              {
+                requestId: event.requestId,
+                status: "denied",
+                askReason: "no-grant",
+              },
+              owner,
+            )
+          : broker.respond(
+              {
+                requestId: event.requestId,
+                status: "captured",
+                appName: "Excel",
+                windowTitle: "Practice.xlsx - Excel",
+                accessibleText: 'C2: =SUMIFS(C2:C50,A2:A50,"East")',
+                screenshot: {
+                  mimeType: "image/jpeg",
+                  dataBase64: Buffer.from("jpeg-bytes").toString("base64"),
+                  width: 800,
+                  height: 600,
+                },
+              },
+              owner,
+            ),
+      ).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+
+      const denied = yield* callSnapshot("Check cell C2");
+      expect(denied.isError).toBe(false);
+      expect(denied.content).toHaveLength(1);
+      expect(denied.content[0]?.type).toBe("text");
+      expect(denied.structuredContent).toMatchObject({
+        status: "denied",
+        askReason: "no-grant",
+      });
+
+      // Connected host replies captured -> text + JPEG image block, isError: false.
+      nextDecision = "captured";
+      const captured = yield* callSnapshot("Check cell C2 again");
+      expect(captured.isError).toBe(false);
+      expect(captured.content).toHaveLength(2);
+      expect(captured.content[0]?.type).toBe("text");
+      expect(captured.content[1]).toMatchObject({
+        type: "image",
+        mimeType: "image/jpeg",
+      });
+      expect(captured.structuredContent).toMatchObject({
+        status: "captured",
+        appName: "Excel",
+        windowTitle: "Practice.xlsx - Excel",
+        screenshot: { mimeType: "image/jpeg", width: 800, height: 600 },
+      });
+
+      yield* Fiber.interrupt(consumer);
+    }).pipe(
+      Effect.provide(
+        McpHttpServer.layerLearnToolkit.pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provideMerge(LearnObservationBroker.layer),
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.mock(LearnService.LearnService)({}),
+              Layer.mock(ThreadManagement.ThreadManagementService)({
+                getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+              }),
+            ),
+          ),
+        ),
+      ),
+    ),
 );

@@ -81,8 +81,14 @@ import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
-import { LearnToolkit } from "./toolkits/learn/tools.ts";
+import {
+  LearnRequestSnapshotTool,
+  LearnSnapshotToolkit,
+  LearnToolkit,
+  type LearnRequestSnapshotResult,
+} from "./toolkits/learn/tools.ts";
 import * as LearnHandlers from "./toolkits/learn/handlers.ts";
+import * as LearnObservationBroker from "./LearnObservationBroker.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as ProjectHandlers from "./toolkits/project/handlers.ts";
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
@@ -1036,6 +1042,88 @@ const registerHtmlPreview = Effect.fn("McpHttpServer.registerHtmlPreview")(funct
   );
 });
 
+const registerLearnRequestSnapshot = Effect.fn("McpHttpServer.registerLearnRequestSnapshot")(
+  function* () {
+    const server = yield* McpServer.McpServer;
+    const broker = yield* LearnObservationBroker.LearnObservationBroker;
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const built = yield* decodeAsAdvertised(LearnSnapshotToolkit);
+    yield* server.addTool({
+      tool: new McpSchema.Tool({
+        name: LearnRequestSnapshotTool.name,
+        description: Tool.getDescription(LearnRequestSnapshotTool),
+        inputSchema: advertisedJsonSchema(LearnRequestSnapshotTool),
+        annotations: {
+          readOnlyHint: Context.get(LearnRequestSnapshotTool.annotations, Tool.Readonly),
+          destructiveHint: Context.get(LearnRequestSnapshotTool.annotations, Tool.Destructive),
+          idempotentHint: Context.get(LearnRequestSnapshotTool.annotations, Tool.Idempotent),
+          openWorldHint: Context.get(LearnRequestSnapshotTool.annotations, Tool.OpenWorld),
+        },
+      }),
+      annotations: LearnRequestSnapshotTool.annotations,
+      handle: (payload) =>
+        Effect.withFiber((fiber) => {
+          const invocation = Context.getUnsafe(
+            fiber.context,
+            McpInvocationContext.McpInvocationContext,
+          );
+          return built.handle("learn_request_snapshot", payload).pipe(
+            Stream.unwrap,
+            Stream.run(Sink.last()),
+            Effect.flatMap(Effect.fromOption),
+            Effect.provideService(LearnObservationBroker.LearnObservationBroker, broker),
+            Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
+            Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
+            Effect.matchCauseEffect({
+              onFailure: imageToolFailure(
+                LearnRequestSnapshotTool.name,
+                "snapshot",
+                (error) => parameterValidationMessage(error) ?? "Learn snapshot request failed.",
+              ),
+              onSuccess: ({ encodedResult }) => {
+                const { screenshot, ...rest } = encodedResult as LearnRequestSnapshotResult;
+                const metadata = {
+                  ...rest,
+                  ...(screenshot === undefined
+                    ? {}
+                    : {
+                        screenshot: {
+                          mimeType: screenshot.mimeType,
+                          width: screenshot.width,
+                          height: screenshot.height,
+                        },
+                      }),
+                };
+                const content: Array<
+                  | { readonly type: "text"; readonly text: string }
+                  | {
+                      readonly type: "image";
+                      readonly data: Uint8Array;
+                      readonly mimeType: "image/jpeg";
+                    }
+                > = [{ type: "text", text: JSON.stringify(metadata) }];
+                if (rest.status === "captured" && screenshot !== undefined) {
+                  content.push({
+                    type: "image",
+                    data: new Uint8Array(Buffer.from(screenshot.dataBase64, "base64")),
+                    mimeType: screenshot.mimeType,
+                  });
+                }
+                return Effect.succeed(
+                  new McpSchema.CallToolResult({
+                    isError: false,
+                    structuredContent: metadata,
+                    content,
+                  }),
+                );
+              },
+            }),
+          );
+        }),
+    });
+  },
+);
+
 /**
  * Tools that hand work to another thread's agent: they create it, message it,
  * steer it, or move context into it. Their events name the receiving agent too.
@@ -1550,7 +1638,10 @@ export const layerPullRequestsToolkit = toolkitRegistration(
 
 const layerIssuesToolkit = toolkitRegistration(IssuesToolkit, IssuesHandlers.layer);
 
-const layerLearnToolkit = toolkitRegistration(LearnToolkit, LearnHandlers.layer);
+export const layerLearnToolkit = Layer.mergeAll(
+  toolkitRegistration(LearnToolkit, LearnHandlers.layer),
+  imageToolRegistration(registerLearnRequestSnapshot(), LearnHandlers.layerSnapshot),
+);
 
 const layerDeviceStandardToolkitRegistration = toolkitRegistration(
   DeviceStandardToolkit,

@@ -15,22 +15,22 @@ describe("resolveLearnDepthPresentation", () => {
     expect(resolveLearnDepthPresentation(undefined).depth).toBe("standard");
   });
 
-  it("gives each depth its own lesson zoom, inspector focus, and step detail", () => {
+  it("gives each depth its own Quick reference default, inspector focus, and step detail", () => {
     expect(
       LEARN_DEPTHS.map((depth) => {
         const presentation = resolveLearnDepthPresentation(depth);
         return [
           depth,
-          presentation.defaultZoom,
+          presentation.defaultSheetOpen,
           presentation.inspectorFocus,
           presentation.stepDetail,
           presentation.hintAsksFirst,
         ];
       }),
     ).toEqual([
-      ["guided", "material", "steps", "all", false],
-      ["standard", "sheet", "balanced", "active", false],
-      ["fast-track", "cue", "verifier", "none", true],
+      ["guided", false, "steps", "all", false],
+      ["standard", true, "balanced", "active", false],
+      ["fast-track", true, "verifier", "none", true],
     ]);
   });
 });

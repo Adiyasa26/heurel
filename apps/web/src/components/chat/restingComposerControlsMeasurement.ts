@@ -86,7 +86,11 @@ export function measureRestingComposerControls(
   const separator = controls.querySelector<HTMLElement>("[data-resting-controls-separator]");
   const separatorWidth = separator ? elementOuterWidth(separator) : 0;
   const overflow = controls.querySelector<HTMLElement>("[data-resting-controls-overflow]");
-  const separatorAndGapWidth = separatorWidth > 0 ? separatorWidth + gap : 0;
+  // A host's own ⋯ actions pin the overflow on screen, so it always takes its room.
+  const pinnedOverflowWidth =
+    overflow?.dataset.restingControlsOverflow === "pinned" ? elementOuterWidth(overflow) + gap : 0;
+  const separatorAndGapWidth =
+    (separatorWidth > 0 ? separatorWidth + gap : 0) + pinnedOverflowWidth;
   const blocks = Array.from(controls.querySelectorAll<HTMLElement>("[data-resting-block]"));
   const widths = blocks.map(controlBlockWidths);
   return {
@@ -99,6 +103,6 @@ export function measureRestingComposerControls(
       separatorAndGapWidth,
     blockWidths: widths.map((width) => width.natural),
     iconOnlyBlockWidths: widths.map((width) => width.iconOnly),
-    overflowWidth: overflow ? elementOuterWidth(overflow) : 0,
+    overflowWidth: overflow && pinnedOverflowWidth === 0 ? elementOuterWidth(overflow) : 0,
   };
 }

@@ -67,28 +67,49 @@ export const liveShellEnvironmentIdsAtom = Atom.make((get) => {
   return next;
 }).pipe(Atom.withLabel("web-live-shell-environment-ids"));
 
+/** The shell has a snapshot, or its connection has given up for now. */
+function environmentShellSettled(get: Atom.AtomContext, environmentId: EnvironmentId): boolean {
+  if (Option.isSome(get(environmentShell.stateValueAtom(environmentId)).snapshot)) return true;
+  const connection = AsyncResult.getOrElse(
+    get(environmentCatalog.stateAtom(environmentId)),
+    () => AVAILABLE_CONNECTION_STATE,
+  );
+  if (connectionProjectionPhase(connection) !== "disconnected") return false;
+  return !(connection.phase === "backoff" && connection.desired && connection.attempt <= 2);
+}
+
 export const allEnvironmentShellsBootstrappedAtom = Atom.make((get) => {
   const catalog = AsyncResult.value(get(environmentCatalog.catalogAtom));
-  if (Option.isNone(catalog)) {
+  // The catalog starts empty and unready; an empty map then proves nothing.
+  if (Option.isNone(catalog) || !catalog.value.isReady) {
     return false;
   }
   for (const environmentId of enabledEnvironmentIds(catalog.value)) {
-    if (Option.isSome(get(environmentShell.stateValueAtom(environmentId)).snapshot)) {
-      continue;
-    }
-    const connection = AsyncResult.getOrElse(
-      get(environmentCatalog.stateAtom(environmentId)),
-      () => AVAILABLE_CONNECTION_STATE,
-    );
-    if (connectionProjectionPhase(connection) !== "disconnected") {
-      return false;
-    }
-    if (connection.phase === "backoff" && connection.desired && connection.attempt <= 2) {
-      return false;
-    }
+    if (!environmentShellSettled(get, environmentId)) return false;
   }
   return true;
 }).pipe(Atom.withLabel("web-all-environment-shells-bootstrapped"));
+
+/** One environment's shell has settled, so an unrelated connecting environment cannot hold it. */
+export const environmentShellBootstrappedAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) => {
+    const catalog = get(environmentCatalog.catalogValueAtom);
+    if (!catalog.isReady) return false;
+    const entry = catalog.entries.get(environmentId);
+    if (entry !== undefined) {
+      return entry.enabled && entry.unsupportedReason === undefined
+        ? environmentShellSettled(get, environmentId)
+        : true;
+    }
+    // The catalog is ready before primary discovery lands; until then it cannot prove absence.
+    return (
+      !expectsPrimaryEnvironment() ||
+      Array.from(catalog.entries.values()).some(
+        (candidate) => candidate.target._tag === "PrimaryConnectionTarget",
+      )
+    );
+  }).pipe(Atom.withLabel(`web-environment-shell-bootstrapped:${environmentId}`)),
+);
 
 // Catalog can precede primary discovery; an empty or incomplete catalog cannot prove absence.
 function catalogIsComplete(

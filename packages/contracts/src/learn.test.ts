@@ -2,6 +2,9 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
+import { AttachmentCreateUploadUrlInput } from "./assets.ts";
+import { ModelCapabilities } from "./model.ts";
+import { ClientSettingsSchema, resolveDesktopLearnShortcuts } from "./settings.ts";
 import { HostToPaneMessage, PaneToHostMessage } from "./hostBridge.ts";
 import {
   DEFAULT_DESKTOP_LEARN_OVERLAY_PREFERENCES,
@@ -15,21 +18,45 @@ import {
   sanitizeDesktopLearnOverlayPreferences,
 } from "./ipc.ts";
 import {
+  LearnAppendJournalInput,
+  LearnCluster,
+  LearnCognitiveType,
+  LearnFileCheckSpec,
   LearnFsrsState,
+  LearnJournalEntry,
+  LearnJournalProposal,
+  LearnLearnerClass,
   LearnMistakeEntry,
   LearnNodeDocument,
+  LearnNodeKind,
   LearnNodeRole,
   LearnPatchOp,
+  LearnProposeJournalInput,
+  LearnQuizSpec,
   LearnProposePatchInput,
   LearnRecordExternalCheckInput,
   LearnRecordMistakeInput,
   LearnRecordReviewInput,
+  LearnRedoClusterInput,
+  LearnRemoveJournalEntryInput,
   LearnResolveMistakeInput,
   LearnRunCheckInput,
   LearnSetDepthInput,
   LearnSlug,
+  LearnStartTwinRepInput,
+  LearnTargetSurface,
+  LearnTestOutClusterInput,
+  LearnTestOutClusterResult,
   LearnTreeNodeSummary,
   LearnTreeSnapshot,
+  LearnTwinRep,
+  LearnUiPredicate,
+  LearnVerifyObservationInput,
+  LearnVerifyObservationResult,
+  LearnVisualCheckSpec,
+  LEARN_CHECK_MAX_FILE_BYTES,
+  LEARN_MASTERY_QUIZ_THRESHOLD,
+  LEARN_OBSERVATION_MAX_BYTES,
 } from "./learn.ts";
 
 const accepts = (decode: (value: unknown) => Exit.Exit<unknown, unknown>, value: unknown) =>
@@ -39,12 +66,32 @@ const patchOp = Schema.decodeUnknownExit(LearnPatchOp);
 const proposal = Schema.decodeUnknownExit(LearnProposePatchInput);
 const hostMessage = Schema.decodeUnknownExit(HostToPaneMessage);
 const paneMessage = Schema.decodeUnknownExit(PaneToHostMessage);
+const fileCheck = Schema.decodeUnknownExit(LearnFileCheckSpec);
+const visualCheck = Schema.decodeUnknownExit(LearnVisualCheckSpec);
+const uiPredicate = Schema.decodeUnknownExit(LearnUiPredicate);
+const verifyObservationInput = Schema.decodeUnknownExit(LearnVerifyObservationInput);
+const verifyObservationResult = Schema.decodeUnknownExit(LearnVerifyObservationResult);
 const decodeFsrsState = Schema.decodeSync(LearnFsrsState);
 const encodeFsrsState = Schema.encodeSync(LearnFsrsState);
 const decodeMistakeEntry = Schema.decodeSync(LearnMistakeEntry);
 const encodeMistakeEntry = Schema.encodeSync(LearnMistakeEntry);
+const decodeClientSettings = Schema.decodeSync(ClientSettingsSchema);
+const decodeModelCapabilities = Schema.decodeUnknownSync(ModelCapabilities);
 
 describe("learn contracts", () => {
+  it("names the starter learner classes and practice surfaces onboarding sends", () => {
+    const learnerClass = Schema.decodeUnknownExit(LearnLearnerClass);
+    const surface = Schema.decodeUnknownExit(LearnTargetSurface);
+    for (const value of ["explorer", "switcher", "practitioner"]) {
+      expect(accepts(learnerClass, value), value).toBe(true);
+    }
+    for (const value of ["desktop-app", "web-app", "concept", "code"]) {
+      expect(accepts(surface, value), value).toBe(true);
+    }
+    expect(accepts(learnerClass, "expert")).toBe(false);
+    expect(accepts(surface, "mobile-app")).toBe(false);
+  });
+
   it("accepts only semantic slugs that cannot name a path", () => {
     for (const value of ["type-narrowing", "a", "2d-geometry", "es2025"]) {
       expect(accepts(slug, value), value).toBe(true);
@@ -52,6 +99,100 @@ describe("learn contracts", () => {
     for (const value of ["01-intro", "42", "../x", "a/b", "A", "a--b", "-a", "a-", "", "a\0"]) {
       expect(accepts(slug, value), value).toBe(false);
     }
+  });
+
+  it("decodes file checks by assertion kind and refuses malformed ones", () => {
+    const check = (assertions: ReadonlyArray<unknown>) =>
+      accepts(fileCheck, { path: "exercises/orders.xlsx", assertions });
+    expect(
+      check([
+        {
+          kind: "xlsx-cell",
+          cell: "$C$5",
+          formulaContains: "SUM(",
+          valueEquals: 29,
+          tolerance: 0.5,
+        },
+        { kind: "xlsx-cell", cell: "xfd1048576", sheet: "Orders", valueEquals: true },
+        { kind: "docx-heading", level: 1, textContains: "Report" },
+        { kind: "pptx-slide", index: 1, titleContains: "Plan", minBullets: 3 },
+        { kind: "text-contains", text: "forecast" },
+      ]),
+    ).toBe(true);
+    for (const bad of [
+      { kind: "xlsx-cell", cell: "C0" },
+      { kind: "xlsx-cell", cell: "Sheet1!C5" },
+      { kind: "xlsx-cell", cell: "C5", tolerance: -1 },
+      { kind: "docx-heading", level: 7, textContains: "x" },
+      { kind: "pptx-slide", index: 0 },
+      { kind: "text-contains", text: " " },
+      { kind: "regex", pattern: ".*" },
+    ]) {
+      expect(check([bad]), JSON.stringify(bad)).toBe(false);
+    }
+    expect(check([])).toBe(false);
+  });
+
+  it("decodes visual checks, UI predicates, and bounded observation inputs", () => {
+    const predicates = [
+      { kind: "element", role: "checkbox", nameContains: "Clamp Overlap", state: "checked" },
+      { kind: "value", nameContains: "Segments", equals: "3", contains: "3" },
+      { kind: "title", contains: "Blender" },
+    ];
+    expect(accepts(visualCheck, { predicates, rubric: "Verify 3 bevel segments." })).toBe(true);
+    // Empty predicates with a rubric is allowed so canvas courses can still carry a rubric.
+    expect(accepts(visualCheck, { predicates: [], rubric: "Inspect viewport bevel." })).toBe(true);
+    expect(accepts(visualCheck, { predicates: [], rubric: "x".repeat(2_001) })).toBe(false);
+    expect(
+      accepts(visualCheck, {
+        predicates: Array.from({ length: 65 }, (_, index) => ({
+          kind: "title",
+          contains: `T${index}`,
+        })),
+      }),
+    ).toBe(false);
+
+    for (const bad of [
+      { kind: "element", nameContains: " " },
+      { kind: "value", nameContains: "Segments" },
+      { kind: "title", contains: "" },
+      { kind: "regex", pattern: ".*" },
+    ]) {
+      expect(accepts(uiPredicate, bad), JSON.stringify(bad)).toBe(false);
+    }
+
+    const baseObservation = {
+      format: "element-tree",
+      coordinateSpace: "captured-image",
+      imageSize: { width: 800, height: 600 },
+      truncated: false,
+      root: {
+        role: "window",
+        name: "Blender",
+        bounds: { x: 0, y: 0, width: 800, height: 600 },
+        children: [],
+      },
+    };
+    expect(
+      accepts(verifyObservationInput, {
+        workspaceRoot: "/work",
+        nodeSlug: "bevel",
+        observation: baseObservation,
+        windowTitle: "Blender",
+      }),
+    ).toBe(true);
+    // 25,000 3-byte UTF-8 chars stay under the 32k char limit but exceed 64 KB serialized UTF-8.
+    const oversizedFlatText = "あ".repeat(Math.ceil(LEARN_OBSERVATION_MAX_BYTES / 3) + 10);
+    expect(
+      accepts(verifyObservationInput, {
+        workspaceRoot: "/work",
+        nodeSlug: "bevel",
+        observation: { format: "flat-text", text: oversizedFlatText, truncated: false },
+      }),
+    ).toBe(false);
+
+    expect(accepts(verifyObservationResult, { verdict: "inconclusive" })).toBe(true);
+    expect(accepts(verifyObservationResult, { verdict: "maybe" })).toBe(false);
   });
 
   it("decodes each patch op by its tag and refuses unknown ones", () => {
@@ -99,6 +240,44 @@ describe("learn contracts", () => {
         recordProgress: "no",
       }),
     ).toBe(false);
+  });
+
+  it("decodes twin reps saved before Start Twin Rep, and keeps check provenance display-only", () => {
+    const legacy = {
+      id: "twin-1",
+      nodeSlug: "type-narrowing",
+      conceptTag: "narrowing",
+      prompt: "Again from memory.",
+      status: "pending",
+      createdAt: "2026-11-28T00:00:00.000Z",
+    };
+    const twinRep = Schema.decodeUnknownSync(LearnTwinRep);
+    expect(twinRep(legacy)).toEqual(legacy);
+    expect(
+      twinRep({
+        ...legacy,
+        assistedPassAt: "2026-11-28T00:05:00.000Z",
+        startedAt: "2026-11-28T00:06:00.000Z",
+      }),
+    ).toMatchObject({ startedAt: "2026-11-28T00:06:00.000Z" });
+    const startTwinRep = Schema.decodeUnknownSync(LearnStartTwinRepInput);
+    expect(
+      startTwinRep({
+        workspaceRoot: "/work",
+        nodeSlug: "type-narrowing",
+      }),
+    ).toEqual({ workspaceRoot: "/work", nodeSlug: "type-narrowing" });
+
+    const external = Schema.decodeUnknownExit(LearnRecordExternalCheckInput);
+    const verdict = {
+      workspaceRoot: "/work",
+      nodeSlug: "type-narrowing",
+      passed: true,
+      summary: "",
+    };
+    expect(accepts(external, { ...verdict, verifier: "widget" })).toBe(true);
+    // Only a server-run command is a shell verdict; an agent cannot claim one.
+    expect(accepts(external, { ...verdict, verifier: "shell" })).toBe(false);
   });
 
   it("pins the host bridge to protocol version 1", () => {
@@ -281,6 +460,8 @@ describe("learn contracts", () => {
           quietFocus: false,
         },
         railDocked: false,
+        away: false,
+        quickHelp: { courseId: "ts", nodeSlug: "type-narrowing" },
       }),
     ).toBe(true);
     expect(
@@ -373,16 +554,173 @@ describe("learn contracts", () => {
       }),
     ).toBe(false);
   });
+
+  it("decodes node kinds, clusters, icons, and quizzes while keeping them optional", () => {
+    const kind = Schema.decodeUnknownExit(LearnNodeKind);
+    for (const value of ["hub", "lesson", "quiz", "challenge", "capstone", "playbook"]) {
+      expect(accepts(kind, value), value).toBe(true);
+    }
+    expect(accepts(kind, "side")).toBe(false);
+
+    const cluster = Schema.decodeUnknownExit(LearnCluster);
+    expect(
+      accepts(cluster, {
+        id: "ownership",
+        title: "Ownership",
+        color: "amber",
+        description: "Moves, borrows, lifetimes.",
+        icon: "layers",
+      }),
+    ).toBe(true);
+    expect(accepts(cluster, { id: "ownership", title: "Ownership", color: "pink" })).toBe(false);
+    expect(accepts(cluster, { id: "01-ownership", title: "Ownership", color: "blue" })).toBe(false);
+    expect(accepts(cluster, { id: "ownership", title: "  ", color: "blue" })).toBe(false);
+    expect(
+      accepts(cluster, { id: "ownership", title: "Ownership", color: "blue", icon: "rocket" }),
+    ).toBe(false);
+
+    const quiz = Schema.decodeUnknownExit(LearnQuizSpec);
+    const question = {
+      id: "q1",
+      kind: "single-choice",
+      prompt: "What does `typeof []` return?",
+      options: ["array", "object"],
+      correctIndices: [1],
+      explanation: "Arrays are objects.",
+      misconceptionTag: "typeof-array",
+    };
+    expect(
+      accepts(quiz, {
+        passThreshold: 0.8,
+        questions: [
+          question,
+          {
+            id: "q2",
+            kind: "short-answer",
+            prompt: "Why narrow?",
+            sampleAnswer: "So the compiler can prove the type.",
+            explanation: "Narrowing is proof.",
+          },
+        ],
+      }),
+    ).toBe(true);
+    expect(accepts(quiz, { questions: [] })).toBe(true);
+    expect(accepts(quiz, { questions: [{ ...question, kind: "true-false" }] })).toBe(false);
+    expect(accepts(quiz, { questions: [{ ...question, correctIndices: [-1] }] })).toBe(false);
+    expect(accepts(quiz, { questions: [{ ...question, explanation: "" }] })).toBe(false);
+
+    const now = "2026-11-28T00:00:00.000Z";
+    const summary = {
+      slug: "borrow-quiz",
+      title: "Borrowing quiz",
+      childrenSlugs: [],
+      status: "active",
+      hasCheck: true,
+      isOverlaySplit: false,
+      pendingProposalCount: 0,
+      orphanedPatchCount: 0,
+      hasPendingTwinRep: false,
+    };
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnTreeNodeSummary), {
+        ...summary,
+        kind: "quiz",
+        cluster: "ownership",
+        icon: "help",
+        hasQuiz: true,
+      }),
+    ).toBe(true);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnTreeNodeSummary), { ...summary, cluster: "Bad Slug" }),
+    ).toBe(false);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnNodeDocument), {
+        courseId: "rust",
+        slug: "borrow-quiz",
+        title: "Borrowing quiz",
+        childrenSlugs: [],
+        status: "active",
+        hasCheck: true,
+        zoomContent: { material: "m", sheet: "", cue: "c" },
+        baseMaterial: "m",
+        activePatches: [],
+        pendingProposals: [],
+        orphanedPatches: [],
+        hintLevel: 0,
+        hints: [],
+        kind: "quiz",
+        cluster: "ownership",
+        icon: "help",
+        quiz: { passThreshold: 0.8, questions: [question] },
+        hasSheet: false,
+      }),
+    ).toBe(true);
+    const snapshot = {
+      courseId: "rust",
+      title: "Rust",
+      workspaceRoot: "/work",
+      courseDir: "/work/course",
+      nodes: [summary],
+      updatedAt: now,
+    };
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnTreeSnapshot), {
+        ...snapshot,
+        clusters: [{ id: "ownership", title: "Ownership", color: "amber" }],
+      }),
+    ).toBe(true);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnTreeSnapshot), {
+        ...snapshot,
+        clusters: [{ id: "ownership", title: "Ownership", color: "gold" }],
+      }),
+    ).toBe(false);
+  });
 });
 
 describe("Learn Hands-On shortcuts", () => {
-  it("defines one platform-neutral mod chord per shortcut action", () => {
+  it("defines defaults for every shortcut action, leaving snap unbound by default", () => {
     expect(Object.keys(DESKTOP_LEARN_SHORTCUTS).toSorted()).toEqual(
       [...DesktopLearnShortcutAction.literals].toSorted(),
     );
-    for (const chord of Object.values(DESKTOP_LEARN_SHORTCUTS)) {
+    expect(DESKTOP_LEARN_SHORTCUTS.snap).toBeNull();
+    for (const [action, chord] of Object.entries(DESKTOP_LEARN_SHORTCUTS)) {
+      if (action === "snap") continue;
       expect(chord).toMatch(/^mod\+shift\+[a-z]$/);
     }
+  });
+
+  it("resolves rebinds, clears, and Wayland snap chords from client settings", () => {
+    expect(resolveDesktopLearnShortcuts(undefined)).toEqual(DESKTOP_LEARN_SHORTCUTS);
+    expect(
+      resolveDesktopLearnShortcuts({
+        hint: null,
+        check: "mod+alt+k",
+        snap: "mod+shift+s",
+      }),
+    ).toEqual({
+      ...DESKTOP_LEARN_SHORTCUTS,
+      hint: null,
+      check: "mod+alt+k",
+      snap: "mod+shift+s",
+    });
+
+    const decoded = decodeClientSettings({
+      learnShortcuts: { hint: null, snap: "mod+alt+s" },
+    });
+    expect(decoded.learnShortcuts).toEqual({ hint: null, snap: "mod+alt+s" });
+    expect(decoded.learnHideFromRecordings).toBe(false);
+    expect(decodeClientSettings({ learnHideFromRecordings: true }).learnHideFromRecordings).toBe(
+      true,
+    );
+  });
+});
+
+describe("ModelCapabilities.imageInput", () => {
+  it("accepts optional imageInput flags while preserving unknown as omitted", () => {
+    expect(decodeModelCapabilities({}).imageInput).toBeUndefined();
+    expect(decodeModelCapabilities({ imageInput: false }).imageInput).toBe(false);
+    expect(decodeModelCapabilities({ imageInput: true }).imageInput).toBe(true);
   });
 });
 
@@ -469,6 +807,190 @@ describe("Learn overlay preferences", () => {
     ).toBe(true);
     expect(
       desktopLearnOverlayPreferencesEqual(left, DEFAULT_DESKTOP_LEARN_OVERLAY_PREFERENCES),
+    ).toBe(false);
+  });
+});
+
+// C1
+const decodeRunCheckWire = Schema.decodeUnknownExit(LearnRunCheckInput);
+const encodeRunCheck = Schema.encodeSync(LearnRunCheckInput);
+const decodeUploadWire = Schema.decodeUnknownExit(AttachmentCreateUploadUrlInput);
+const encodeUpload = Schema.encodeSync(AttachmentCreateUploadUrlInput);
+const decodedValue = <A, E>(exit: Exit.Exit<A, E>) =>
+  Exit.isSuccess(exit) ? exit.value : undefined;
+
+describe("uploaded file checks", () => {
+  it("round-trips a check of an upload and never carries a caller thread from the wire", () => {
+    const input = {
+      workspaceRoot: "/work",
+      nodeSlug: "order-totals",
+      attachmentId: "pending_learn-1",
+    };
+    const wire: unknown = { ...input, callerThreadId: "thread-a" };
+    const decoded = decodedValue(decodeRunCheckWire(wire));
+    expect(decoded).toEqual(input);
+    expect(decoded && encodeRunCheck(decoded)).toEqual(input);
+    const blank: unknown = { ...input, attachmentId: " " };
+    expect(Exit.isFailure(decodeRunCheckWire(blank))).toBe(true);
+  });
+
+  it("caps a learn-check upload at 16 MiB and keeps the purpose through a round trip", () => {
+    const upload = {
+      type: "file",
+      purpose: "learn-check",
+      name: "orders.xlsx",
+      mimeType: "application/octet-stream",
+      sizeBytes: LEARN_CHECK_MAX_FILE_BYTES,
+    } as const;
+    const atCap: unknown = upload;
+    const decoded = decodedValue(decodeUploadWire(atCap));
+    expect(decoded && encodeUpload(decoded)).toEqual(upload);
+    const overCap: unknown = { ...upload, sizeBytes: LEARN_CHECK_MAX_FILE_BYTES + 1 };
+    expect(Exit.isFailure(decodeUploadWire(overCap))).toBe(true);
+    const otherPurpose: unknown = { ...upload, purpose: "chat" };
+    expect(Exit.isFailure(decodeUploadWire(otherPurpose))).toBe(true);
+  });
+});
+
+describe("Soft Learning Journal and cognitive-type cluster test-out contracts", () => {
+  it("decodes journal entries, proposals, and RPC inputs while rejecting invalid kinds or empty text", () => {
+    const now = "2026-12-07T00:00:00.000Z";
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnJournalEntry), {
+        id: "journal-1",
+        kind: "mission",
+        text: "Build a billing state machine.",
+        createdAt: now,
+      }),
+    ).toBe(true);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnJournalEntry), {
+        id: "journal-1",
+        kind: "diary",
+        text: "Invalid kind",
+        createdAt: now,
+      }),
+    ).toBe(false);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnJournalProposal), {
+        id: "journal-proposal-1",
+        courseId: "ts-starter",
+        kind: "insight",
+        text: "Use Array.isArray before typeof.",
+        summary: "Array narrowing",
+        nodeSlug: "type-narrowing",
+        status: "pending",
+        createdAt: now,
+        updatedAt: now,
+      }),
+    ).toBe(true);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnProposeJournalInput), {
+        workspaceRoot: "/work",
+        kind: "handoff",
+        text: "Stopped after Rep 1.",
+      }),
+    ).toBe(true);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnAppendJournalInput), {
+        workspaceRoot: "/work",
+        kind: "mission",
+        text: "Master unions",
+        proposalId: "journal-proposal-1",
+      }),
+    ).toBe(true);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnRemoveJournalEntryInput), {
+        workspaceRoot: "/work",
+        entryId: "journal-1",
+      }),
+    ).toBe(true);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnRemoveJournalEntryInput), {
+        workspaceRoot: "/work",
+        entryId: "   ",
+      }),
+    ).toBe(false);
+  });
+
+  it("decodes cognitiveType, cluster test-out, redo cluster, and bounded quiz scores", () => {
+    const cognitive = Schema.decodeUnknownExit(LearnCognitiveType);
+    for (const value of ["memory", "concept", "procedure", "design"]) {
+      expect(accepts(cognitive, value), value).toBe(true);
+    }
+    expect(accepts(cognitive, "skill")).toBe(false);
+    expect(LEARN_MASTERY_QUIZ_THRESHOLD).toBe(0.9);
+
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnTestOutClusterInput), {
+        workspaceRoot: "/work",
+        clusterId: "fundamentals",
+        score: 0.95,
+        unassisted: true,
+      }),
+    ).toBe(true);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnTestOutClusterInput), {
+        workspaceRoot: "/work",
+        clusterId: "fundamentals",
+        score: 1.5,
+        unassisted: true,
+      }),
+    ).toBe(false);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnRedoClusterInput), {
+        workspaceRoot: "/work",
+        clusterId: "fundamentals",
+      }),
+    ).toBe(true);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnTestOutClusterResult), {
+        passed: true,
+        testedOutSlugs: ["vocab"],
+        excludedSlugs: ["bevel"],
+        tree: {
+          courseId: "blender",
+          title: "Blender",
+          workspaceRoot: "/work",
+          courseDir: "/work/course",
+          nodes: [
+            {
+              slug: "vocab",
+              title: "Vocab",
+              childrenSlugs: [],
+              status: "owned",
+              hasCheck: true,
+              isOverlaySplit: false,
+              pendingProposalCount: 0,
+              orphanedPatchCount: 0,
+              hasPendingTwinRep: false,
+              cognitiveType: "memory",
+              testedOut: true,
+            },
+          ],
+          updatedAt: "2026-12-07T00:00:00.000Z",
+        },
+      }),
+    ).toBe(true);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnRecordExternalCheckInput), {
+        workspaceRoot: "/work",
+        nodeSlug: "vocab",
+        passed: true,
+        summary: "9/10",
+        verifier: "quiz",
+        score: 0.9,
+      }),
+    ).toBe(true);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnRecordExternalCheckInput), {
+        workspaceRoot: "/work",
+        nodeSlug: "vocab",
+        passed: true,
+        summary: "bad",
+        verifier: "quiz",
+        score: -0.1,
+      }),
     ).toBe(false);
   });
 });

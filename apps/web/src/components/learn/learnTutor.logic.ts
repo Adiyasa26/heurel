@@ -1,20 +1,38 @@
-import type { OrchestrationV2ShellThreadStatus, ThreadId } from "@t3tools/contracts";
-import type { LearnCourseDepth } from "@t3tools/contracts/learn";
+import type {
+  DesktopLearnCaptureTargetResult,
+  DesktopLearnOverlayState,
+  DesktopLearnQuickHelp,
+  OrchestrationV2ShellThreadStatus,
+  ThreadId,
+} from "@t3tools/contracts";
+import type {
+  LearnCourseDepth,
+  LearnNodeDocument,
+  LearnSessionHandoff,
+} from "@t3tools/contracts/learn";
+import { resolveLearnNodeKind } from "@t3tools/shared/learnTree";
+
+import {
+  buildLearnCourseAuthoringPrompt,
+  type LearnGenerateCourseSpec as LearnAuthoringSpec,
+} from "@t3tools/shared/learnAuthoring";
+
+import type { ComposerImageAttachment } from "~/composerDraftStore";
+import { randomUUID } from "~/lib/utils";
 
 import { learnDepthTutorGuidance } from "./learnDepth.logic";
 
-export type LearnCourseLevel = "beginner" | "intermediate" | "advanced";
-export type LearnCourseSize = "quick" | "standard" | "deep";
-export type LearnCourseGenerateMode = "create" | "expand";
+export {
+  formatLearnSnapSourceTextFallback,
+  prepareLearnTutorTurnForModelCapabilities,
+  resolveLearnTutorModelImageInput,
+} from "./learnModelCapabilities";
+export { learnTutorThreadImages } from "./learnThreadImages";
 
-export interface LearnGenerateCourseSpec {
-  readonly topic: string;
-  readonly level: LearnCourseLevel;
-  readonly size: LearnCourseSize;
-  readonly background?: string | undefined;
-  readonly includeExercises: boolean;
-  readonly mode: LearnCourseGenerateMode;
-}
+export type LearnCourseLevel = LearnAuthoringSpec["level"];
+export type LearnCourseSize = LearnAuthoringSpec["size"];
+export type LearnCourseGenerateMode = LearnAuthoringSpec["mode"];
+export type LearnGenerateCourseSpec = Omit<LearnAuthoringSpec, "workspaceRoot">;
 
 const quoteBlock = (text: string) =>
   text
@@ -139,154 +157,8 @@ export function buildExplainCheckFailurePrompt(
   );
 }
 
-const LEVEL_GUIDANCE: Record<LearnCourseLevel, string> = {
-  beginner: "a beginner: define every term, go slowly, and favor small concrete examples",
-  intermediate:
-    "an intermediate learner: assume the basics, focus on how and why, and include common pitfalls",
-  advanced:
-    "an advanced learner: be dense and precise, cover edge cases, trade-offs, and internals",
-};
-
-const SIZE_GUIDANCE: Record<LearnCourseSize, string> = {
-  quick:
-    "4 to 5 nodes: 1 entry node, a 3-to-4-tier progression ending in 1 converging capstone (at least 2 prerequisites), and 0 or 1 optional side mission",
-  standard:
-    "7 to 10 nodes: 1 entry node (2 max), a 4-to-5-tier main spine with at least 1 branch-and-merge diamond ending in a converging capstone, plus 1 or 2 optional side missions",
-  deep: "12 to 18 nodes: 1 entry node, a 5-to-7-tier DAG with 2 or 3 converging capstones (intermediate checkpoints plus a final capstone) and 2 to 4 optional side missions",
-};
-
-export function buildGenerateCoursePrompt(
-  input: LearnGenerateCourseSpec & { readonly workspaceRoot: string },
-): string {
-  const background = input.background?.trim();
-  const expand = input.mode === "expand";
-  return lines(
-    expand
-      ? `Expand the T3 Learn course in \`${input.workspaceRoot}\` with new material on: ${input.topic.trim()}`
-      : `Author a T3 Learn course in \`${input.workspaceRoot}\` on: ${input.topic.trim()}`,
-    "",
-    `Learner: ${LEVEL_GUIDANCE[input.level]}.`,
-    background ? `What they already know: ${background}` : null,
-    `Size: ${SIZE_GUIDANCE[input.size]}.`,
-    "",
-    expand
-      ? lines(
-          "## Before you write",
-          "Read the existing `course/` folder and call `learn_read_node` with this workspaceRoot to see the current tree. Keep existing nodes, slugs, and the course id; attach new nodes to the existing DAG (as a `side` branch off an existing node, a continuation after an existing node or capstone, or a new converging `capstone` uniting existing branches), never as detached Tier-0 roots. Never touch `.t3learn/`: it holds the learner's progress and accepted patches.",
-          "",
-        )
-      : lines(
-          "## Before you write",
-          "If `course/` already exists, replace its tree and node files with the new course. Never touch `.t3learn/`: it holds the learner's progress.",
-          "",
-        ),
-    "## File layout T3 Learn reads",
-    "1. `course/tree.json` (it wins over `course/LEARNING_TREE.md`; delete or leave that file, but keep one tree):",
-    "```json",
-    "{",
-    '  "id": "<kebab-case-course-id>",',
-    '  "title": "<Course title>",',
-    '  "goal": "<One concrete sentence describing what the learner can build or do at the capstone>",',
-    '  "recommendedGoal": "<capstone-slug>",',
-    '  "nodes": [',
-    '    { "slug": "<entry-slug>", "title": "<Entry node>", "role": "core" },',
-    '    { "slug": "<branch-a>", "title": "<Branch A>", "role": "core", "prerequisites": ["<entry-slug>"] },',
-    '    { "slug": "<branch-b>", "title": "<Branch B>", "role": "core", "prerequisites": ["<entry-slug>"] },',
-    '    { "slug": "<side-drill>", "title": "<Optional drill>", "role": "side", "prerequisites": ["<branch-a>"] },',
-    '    { "slug": "<capstone-slug>", "title": "<Capstone project>", "role": "capstone", "prerequisites": ["<branch-a>", "<branch-b>"] }',
-    "  ]",
-    "}",
-    "```",
-    "   Slugs are lowercase kebab-case (`[a-z0-9]` words joined by `-`, at most 64 characters) and unique across the course. No numeric prefixes such as `01-`: order comes from the array. Set `goal` to one concrete outcome sentence and `recommendedGoal` to the final capstone's slug.",
-    "2. For every node, `course/nodes/<slug>/material.md`: YAML frontmatter, then the lesson in Markdown starting with `# <Node title>`.",
-    "```markdown",
-    "---",
-    "title: <Node title>",
-    "targetApp: <the app the learner practices in, such as VS Code>",
-    "verifierKind: shell",
-    'cue: "<one recall sentence of about 12 words>"',
-    "sheet: |",
-    "  - <key rule 1 (keep the whole sheet to at most 60 words)>",
-    "  - <key rule 2>",
-    "steps:",
-    "  - id: <kebab-step-id>",
-    "    title: <one concrete action the learner takes>",
-    "    detail: <specific guidance or acceptance criteria for this step>",
-    ...(input.includeExercises
-      ? [
-          "exercise: exercises/<slug>.ts # or .go, .rs, .py, .xlsx, .blend: what the toolchain section picks",
-          "check:",
-          "  command: node exercises/checks/<slug>.mjs # or go test, cargo test, pytest, or a file inspector",
-          "  timeoutMs: 30000",
-          "  misconceptionRules:",
-          "    - pattern: 'misconception:<tag>'",
-          "      tag: <tag>",
-          "      feedback: <one sentence that corrects the misconception>",
-          "hints:",
-          '  - "<nudge: a question pointing the right way>"',
-          '  - "<concept: the rule that applies>"',
-          '  - "<fragment: a partial code snippet>"',
-          '  - "<reveal: the full approach>"',
-          "twinRep:",
-          "  prompt: <a sibling near-transfer task that practices the same concept without the hints>",
-          "  conceptTag: <slug>",
-          "  check: node exercises/checks/<slug>.mjs --twin",
-        ]
-      : []),
-    "---",
-    "",
-    "# <Node title>",
-    "```",
-    "   Quote YAML strings that contain `: ` or start with a backtick. Link other nodes with `[Title](#learn/<slug>)`. Fenced code, tables, and `$$` math render.",
-    input.includeExercises
-      ? "   Every node names its `targetApp`, its `verifierKind` (`shell` when a check command verifies it; `file`, `visual-uia`, or `hybrid` only when an agent verifies it some other way), and 2 to 5 `steps` (each with `id`, `title`, and `detail`) in the order the learner does them. `steps` drive the live Hands-On HUD and should map cleanly to observable `PASS`/`FAIL` check cases."
-      : "   Every node names its `targetApp`, its `verifierKind` (`shell` when a check command verifies it; `file`, `visual-uia`, or `hybrid` only when an agent verifies it some other way), and 2 to 5 `steps` (each with `id`, `title`, and `detail`) in the order the learner does them. `steps` drive the live Hands-On HUD.",
-    "3. Keep `cue` (~12-word recall sentence) and `sheet` (at most 60 words of bullets) inline in `material.md` YAML frontmatter instead of writing three separate markdown files per node. Sibling `course/nodes/<slug>/sheet.md` and `course/nodes/<slug>/cue.md` files are optional overrides and not needed by default.",
-    "",
-    "## Tree topology rules",
-    "- **Single front door:** Start from 1 entry node with no prerequisites (at most 2 only when two foundations are genuinely independent). Never produce 3 to 5 disconnected root pillars.",
-    '- **Direct `prerequisites` DAG (not nested `children`):** List `nodes` in topological order; every non-entry node names only its *direct* `prerequisites` (1 to 3 max; transitive reduction: if C needs B and B needs A, write `["B"]`, not `["A", "B"]`) with zero cycles and every referenced slug present. A node stays locked until every listed prerequisite is `owned`. Only use `children` if grouping an outline, never as a substitute for a DAG.',
-    '- **Converging capstones (`role: "capstone"`):** Every course ends in at least one capstone (2+ prerequisites) that integrates prior branches into a realistic applied artifact, and always includes a deterministic check when exercises are enabled.',
-    '- **Non-blocking side missions (`role: "side"`):** Use `role: "side"` for practical idioms, debugging, performance drills, or tangential topics off a branch (1 prerequisite). A `side` node must NEVER be listed in any `core` or `capstone` node\'s `prerequisites`.',
-    "",
-    "## Authoring pacing by role",
-    "- `core`: 5 to 10 minute focused loop: start with the concrete problem it solves, 1 concise worked example, 1 common trap, and a tight exercise when exercises are enabled.",
-    "- `capstone`: synthesis project, not a long lecture: keep prose brief (goal, specification, and acceptance criteria) and compose earlier skills or modules in the same workspace project.",
-    "- `side`: short practical craft or workflow detour with a rewarding standalone drill.",
-    input.includeExercises
-      ? lines(
-          "",
-          "## Toolchain first",
-          "Before writing exercises, find out what this machine can run: check versions of the language tools the topic needs (`node`, `tsc` or `npx --no-install tsc`, `go`, `cargo`, `python` with `pytest`, `ruff`, `pyright` or `mypy`) and, for a skill practiced in an app, whether that app or its CLI is installed (`blender --version`, `soffice --version`, Excel). Build on what is installed, never install anything globally, and say in your summary what you found and what the learner should install to get more.",
-          "Set up a real project the learner's editor understands, so completion, hover, and diagnostics work when it opens the workspace:",
-          '- TypeScript: `exercises/package.json` with `{ "private": true, "type": "module" }` and `exercises/tsconfig.json` with `"strict": true`, `"noEmit": true`, `"module": "NodeNext"`, and `"allowImportingTsExtensions": true`, using only syntax Node\'s type stripping supports. When `tsc` is available, the check also runs `tsc --noEmit -p exercises` and fails on errors in this exercise\'s file, beside the runtime cases.',
-          "- Go: `exercises/go.mod`, a package per node, and `go test` (plus `go vet`) as the check.",
-          "- Rust: a crate with `exercises/Cargo.toml`, tests per node, and `cargo test --offline` as the check; build it once while authoring so later checks stay well under the 30-second timeout.",
-          "- Python: `exercises/pyproject.toml`, a module per node with tests under `exercises/tests/`, and `python -m pytest -q` as the check, adding `ruff check` and `pyright` or `mypy` when they are installed.",
-          "- Skills practiced in a native app (spreadsheets, Blender, office documents): create a real starter file in that app's format (`.xlsx`, `.ods`, or `.csv`; `.blend`; `.docx`), point `exercise` at it, and set `targetApp` to the app (such as Microsoft Excel, LibreOffice Calc, or Blender); T3 Learn opens the file in that app. The check is a script that inspects the saved file, such as `openpyxl` for formulas and values or `blender --background <file> --python <check.py>` for the scene.",
-          "",
-          "## Exercises and checks",
-          "- Give every node that teaches a skill an exercise: a starter file under `exercises/` with TODO stubs (or an unfinished asset) the learner completes, named in the node's `exercise` frontmatter.",
-          "- Write a deterministic check for each one under `exercises/checks/`, run with the toolchain above. It exercises the work, prints one `PASS <case>` or `FAIL <case>: <why>` line per case (T3 Learn lists these as the check's criteria), and exits non-zero on any failure. Keep it fast: no network, no installs, well under the timeout.",
-          "- When a wrong answer reveals a known misconception, print `misconception:<tag>` and add a matching `misconceptionRules` entry; the pattern is matched as a substring of the output. Guard every `misconception:<tag>` condition so an untouched starter stub fails cleanly WITHOUT printing `misconception:<tag>`; emit it only when the learner's submission exhibits that specific wrong mental model, so initial exploratory runs never pollute the Mistake Journal.",
-          "- `hints` has exactly four rungs in order: nudge, concept, fragment, reveal. The third rung issues the `twinRep`, and a pass after it counts as Assisted until the twin rep passes too. The fourth rung logs a Mistake Journal entry.",
-          "- Place the twin-rep stub in the same exercise file (under a `// Twin rep:` comment) and test it under `--twin` in the same check script. Design `twinRep` for near-transfer (a different scenario or data shape using the same underlying concept, not a trivial rename), ensure solving it never breaks the main check (`LearnService` runs both together and requires both to pass), and on `capstone` nodes keep `twinRep` as a small unassisted feature extension to the capstone rather than rebuilding everything from scratch.",
-          "- Make sure the untouched starter stubs fail both the main check and `--twin` with a clear message (without crashing or emitting false misconceptions), and that a correct solution passes, type check included.",
-        )
-      : lines(
-          "",
-          "## No exercises",
-          "Leave out `exercise`, `check`, `hints`, and `twinRep`; the course is reading material only.",
-        ),
-    "",
-    "## Verify, then report",
-    `- Call \`learn_read_node\` with workspaceRoot \`${input.workspaceRoot}\` and confirm the graph is an acyclic DAG where every node appears, all \`prerequisites\` slugs exist, \`recommendedGoal\` names a real node, and no \`core\` or \`capstone\` node depends on a \`side\` node.`,
-    input.includeExercises
-      ? "- Dry-run both the main check (`learn_run_check` with `recordProgress: false`) and the `--twin` check on each node with a check; confirm both run and fail cleanly on the starter stubs without crashing or emitting `misconception:<tag>` lines, leaving the learner's progress untouched. Fix anything that errors instead of failing."
-      : null,
-    "- Reply with a short summary: the course title, the node list, and anything I should know. Do not paste file contents.",
-  );
-}
+export const buildGenerateCoursePrompt = (input: LearnAuthoringSpec): string =>
+  buildLearnCourseAuthoringPrompt(input);
 
 const TUTOR_THREADS_STORAGE_KEY = "t3code:learn-tutor-threads:v1";
 
@@ -327,19 +199,36 @@ export function readLearnTutorThreadId(
   return readTutorThreadMap(storage)[workspaceKey] ?? null;
 }
 
+const tutorThreadListeners = new Set<(workspaceKey: string, threadId: ThreadId | null) => void>();
+
+/** Subscribes to tutor thread changes written through default browser storage. */
+export function subscribeLearnTutorThreadSelection(
+  listener: (workspaceKey: string, threadId: ThreadId | null) => void,
+): () => void {
+  tutorThreadListeners.add(listener);
+  return () => {
+    tutorThreadListeners.delete(listener);
+  };
+}
+
 /** Remembers (or with null, forgets) the workspace's tutor thread; storage failures are ignored. */
 export function writeLearnTutorThreadId(
   workspaceKey: string,
   threadId: ThreadId | null,
-  storage: Storage | null = browserStorage(),
+  storage?: Storage | null,
 ): void {
-  if (storage === null) return;
-  const { [workspaceKey]: _previous, ...rest } = readTutorThreadMap(storage);
-  const next = threadId === null ? rest : { ...rest, [workspaceKey]: threadId };
-  try {
-    storage.setItem(TUTOR_THREADS_STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    // Private windows and full quotas still get a working tutor; it just is not remembered.
+  const targetStorage = storage === undefined ? browserStorage() : storage;
+  if (targetStorage !== null) {
+    const { [workspaceKey]: _previous, ...rest } = readTutorThreadMap(targetStorage);
+    const next = threadId === null ? rest : { ...rest, [workspaceKey]: threadId };
+    try {
+      targetStorage.setItem(TUTOR_THREADS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Private windows and full quotas still get a working tutor; it just is not remembered.
+    }
+  }
+  if (storage === undefined) {
+    for (const listener of tutorThreadListeners) listener(workspaceKey, threadId);
   }
 }
 
@@ -387,5 +276,128 @@ export function didLearnTutorTurnSettle(
     next !== null &&
     WORKING_STATUSES.has(previous) &&
     !WORKING_STATUSES.has(next)
+  );
+}
+
+/** A snapped window as a composer image, or null when nothing was captured. */
+export function learnCaptureToComposerImage(
+  capture: DesktopLearnCaptureTargetResult,
+  id: string = randomUUID(),
+): ComposerImageAttachment | null {
+  if (!capture.captured || capture.dataUrl === undefined) return null;
+  const comma = capture.dataUrl.indexOf(",");
+  if (comma < 0) return null;
+  const binary = atob(capture.dataUrl.slice(comma + 1));
+  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  const mimeType = capture.mimeType ?? "image/jpeg";
+  const appSlug = (capture.appName ?? "").replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "");
+  const name = `${appSlug || "snap"}.jpg`;
+  const file = new File([bytes], name, { type: mimeType });
+  return {
+    type: "image",
+    id,
+    name,
+    mimeType,
+    sizeBytes: file.size,
+    previewUrl: capture.dataUrl,
+    file,
+    ...(capture.source === undefined ? {} : { source: capture.source }),
+  };
+}
+
+/** What each snap chip puts in the composer; the turn's learn context says where the learner is. */
+export const LEARN_SNAP_PROMPTS = {
+  nudge: "Nudge me toward the next move on this step, going by my snap. Do not give away more.",
+  check: "Check this step against my snap: am I on track, and what is off if not?",
+  checkWithoutSnap:
+    "Check this step against its rubric. No snap of my screen is attached, so ask me for what you need to see before you judge it.",
+} as const;
+
+/** The draft with a Check request staged after what the learner already typed, once. */
+export function stageLearnCheckPrompt(draft: string, prompt: string): string {
+  if (draft.includes(prompt)) return draft;
+  const typed = draft.trimEnd();
+  return typed.length === 0
+    ? prompt
+    : `${typed}
+
+${prompt}`;
+}
+
+/**
+ * Whether Quick Help is on for this step. A Hands-On session on the same course holds it for every
+ * window; otherwise the page's own store does. Either way it names one step of one course.
+ */
+export function isQuickHelpActive(input: {
+  readonly overlay: Pick<DesktopLearnOverlayState, "active" | "courseId" | "quickHelp"> | null;
+  readonly local: DesktopLearnQuickHelp | null;
+  readonly courseId: string | null | undefined;
+  readonly nodeSlug: string | null | undefined;
+}): boolean {
+  const { overlay, courseId, nodeSlug } = input;
+  const quickHelp =
+    overlay !== null && overlay.active && overlay.courseId === courseId
+      ? overlay.quickHelp
+      : input.local;
+  return quickHelp !== null && quickHelp.courseId === courseId && quickHelp.nodeSlug === nodeSlug;
+}
+
+/** Quick Help once the learner picks `nextSlug`: it survives only re-picking the same step. */
+export function quickHelpAfterNodeChange(
+  quickHelp: DesktopLearnQuickHelp | null,
+  nextSlug: string,
+): DesktopLearnQuickHelp | null {
+  return quickHelp !== null && quickHelp.nodeSlug === nextSlug ? quickHelp : null;
+}
+
+/** Why Quick Help is off for a step, or null when the learner may take it. */
+export function learnQuickHelpBlock(
+  node: Pick<LearnNodeDocument, "status" | "kind" | "role">,
+): "locked" | "capstone" | null {
+  if (resolveLearnNodeKind(node) === "capstone") return "capstone";
+  return node.status === "locked" ? "locked" : null;
+}
+
+/**
+ * Snaps a tutor chat holds before it offers a fresh one. CLI and ACP providers keep their own
+ * history, so images cannot be stripped from a long chat; a new chat is the only way to shed them.
+ */
+export const LEARN_TUTOR_ROTATE_IMAGE_COUNT = 8;
+
+const CONTEXT_LIMIT_PATTERN =
+  /context[ _-]?(?:window|length|limit|overflow)|prompt is too long|too many tokens|maximum context|token limit|input is too long|request too large/i;
+
+/** Whether a provider failure says the chat no longer fits the model's context. */
+export function isLearnTutorContextLimitError(input: {
+  readonly lastError: string | null | undefined;
+  readonly lastErrorCode?: string | null | undefined;
+}): boolean {
+  return [input.lastError, input.lastErrorCode].some(
+    (text) => typeof text === "string" && CONTEXT_LIMIT_PATTERN.test(text),
+  );
+}
+
+/** Why a tutor chat should give way to a fresh one. */
+export type LearnTutorRotationReason = "context-limit" | "images";
+
+/** Context-limit failures win: that chat cannot answer at all, whatever its image count. */
+export function learnTutorRotationReason(input: {
+  readonly imageCount: number;
+  readonly lastError: string | null | undefined;
+  readonly lastErrorCode?: string | null | undefined;
+}): LearnTutorRotationReason | null {
+  if (isLearnTutorContextLimitError(input)) return "context-limit";
+  return input.imageCount >= LEARN_TUTOR_ROTATE_IMAGE_COUNT ? "images" : null;
+}
+
+/** The first turn of a fresh tutor chat: progress lives in the course, so only the thread is new. */
+export function buildFreshTutorChatPrompt(
+  handoff: Pick<LearnSessionHandoff, "nodeSlug" | "summary"> | null | undefined,
+): string {
+  const summary = handoff?.summary.trim();
+  return lines(
+    "We are continuing my course in a fresh tutor chat because the previous one grew too long. My progress, mastery, and check history are saved in the course files.",
+    handoff && summary ? `Where the last session ended (${handoff.nodeSlug}): ${summary}` : null,
+    "In two or three sentences, recap where I am and suggest my next step. Do not repeat earlier explanations unless I ask.",
   );
 }

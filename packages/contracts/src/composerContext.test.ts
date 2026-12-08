@@ -139,6 +139,18 @@ const knownRecords: Record<(typeof COMPOSER_CONTEXT_KINDS)[number], Record<strin
       { threadId: "thread-3", title: "review pr 413", environmentId: "environment-2" },
     ],
   },
+  learn: {
+    ...base,
+    kind: "learn",
+    label: "Sum a column · rung 1",
+    nodeSlug: "sum-a-column",
+    nodeTitle: "Sum a column",
+    hintLevel: 1,
+    verifierKind: "file",
+    stepIntent: "Total the Amount column in B10",
+    lastCheckTail: "failed (exit 1)\nB10 is empty",
+    rubric: "- [ ] B10 holds =SUM(B2:B9)",
+  },
 };
 
 describe("ComposerContextRecord", () => {
@@ -156,6 +168,14 @@ describe("ComposerContextRecord", () => {
       label: "Future",
       payload: { anything: [1, 2, 3] },
     });
+  });
+
+  it("decodes a learn record and drops one past its rung or field caps", () => {
+    expect(Option.getOrThrow(decodeRecord(knownRecords.learn))).toEqual(knownRecords.learn);
+    expect(Option.isNone(decodeRecord({ ...knownRecords.learn, hintLevel: 5 }))).toBe(true);
+    expect(
+      Option.isNone(decodeRecord({ ...knownRecords.learn, stepIntent: "x".repeat(301) })),
+    ).toBe(true);
   });
 
   it("does not let a malformed known kind slide through as unknown", () => {

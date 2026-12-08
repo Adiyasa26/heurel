@@ -269,6 +269,76 @@ const DEFAULT_SNAP_SHOT_SHORTCUT: SnapShotShortcut = {
   kind: "both-shift-keys",
 };
 
+/** Global keyboard actions registered while a Hands-On session runs. */
+export const DesktopLearnShortcutAction = Schema.Literals([
+  "toggle-hands-on",
+  "check",
+  "hint",
+  "toggle-tutor",
+  "snap",
+]);
+/** A decoded {@link DesktopLearnShortcutAction}. */
+export type DesktopLearnShortcutAction = typeof DesktopLearnShortcutAction.Type;
+
+/**
+ * Default Hands-On chords in keybinding syntax. The desktop host registers bound chords
+ * globally while a session runs, and every surface formats its labels from them. `snap`
+ * starts unbound (`null`) so non-Wayland hosts keep the SnapShot gesture without claiming a
+ * fixed chord; Wayland users (or anyone preferring a custom chord) can bind it in Settings.
+ */
+export const DESKTOP_LEARN_SHORTCUTS = {
+  "toggle-hands-on": "mod+shift+l",
+  check: "mod+shift+c",
+  hint: "mod+shift+h",
+  "toggle-tutor": "mod+shift+t",
+  snap: null,
+} as const satisfies Record<DesktopLearnShortcutAction, string | null>;
+
+/** A bound keybinding chord for a Learn shortcut action, or `null` when explicitly cleared. */
+export const DesktopLearnShortcutChord = Schema.NullOr(
+  TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+);
+/** A decoded {@link DesktopLearnShortcutChord}. */
+export type DesktopLearnShortcutChord = typeof DesktopLearnShortcutChord.Type;
+
+/**
+ * Sparse per-action overrides for Hands-On global shortcuts. Omitted keys fall back to
+ * {@link DESKTOP_LEARN_SHORTCUTS}; `null` unbinds the action; a keybinding string rebinds it.
+ */
+export const DesktopLearnShortcutOverrides = Schema.Struct({
+  /** Starts or ends the Hands-On session. */
+  "toggle-hands-on": Schema.optionalKey(DesktopLearnShortcutChord),
+  /** Runs the current step's check. */
+  check: Schema.optionalKey(DesktopLearnShortcutChord),
+  /** Requests the next hint rung for the current step. */
+  hint: Schema.optionalKey(DesktopLearnShortcutChord),
+  /** Opens or collapses the Hands-On AI Tutor. */
+  "toggle-tutor": Schema.optionalKey(DesktopLearnShortcutChord),
+  /** Snaps the locked target window into the tutor draft (Wayland / custom chord). */
+  snap: Schema.optionalKey(DesktopLearnShortcutChord),
+});
+/** A decoded {@link DesktopLearnShortcutOverrides}. */
+export type DesktopLearnShortcutOverrides = typeof DesktopLearnShortcutOverrides.Type;
+
+/** Resolves the effective chord for every Learn shortcut action (`null` means unbound). */
+export function resolveDesktopLearnShortcuts(
+  overrides: DesktopLearnShortcutOverrides | null | undefined,
+): Record<DesktopLearnShortcutAction, string | null> {
+  return {
+    "toggle-hands-on":
+      overrides?.["toggle-hands-on"] !== undefined
+        ? overrides["toggle-hands-on"]
+        : DESKTOP_LEARN_SHORTCUTS["toggle-hands-on"],
+    check: overrides?.check !== undefined ? overrides.check : DESKTOP_LEARN_SHORTCUTS.check,
+    hint: overrides?.hint !== undefined ? overrides.hint : DESKTOP_LEARN_SHORTCUTS.hint,
+    "toggle-tutor":
+      overrides?.["toggle-tutor"] !== undefined
+        ? overrides["toggle-tutor"]
+        : DESKTOP_LEARN_SHORTCUTS["toggle-tutor"],
+    snap: overrides?.snap !== undefined ? overrides.snap : DESKTOP_LEARN_SHORTCUTS.snap,
+  };
+}
+
 export const NotificationMode = Schema.Literals([
   "off",
   "notifications",
@@ -613,6 +683,14 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   snapShotFlash: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   snapShotAnimations: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Beat Lesson chimes on section completion and mastery; independent of `notificationMode`. */
+  learnSoundsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Per-action overrides for Hands-On global shortcuts; omitted keys use defaults, `null` clears. */
+  learnShortcuts: DesktopLearnShortcutOverrides.pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+  /** Excludes Learn overlay windows from screen recordings and screen shares when enabled. */
+  learnHideFromRecordings: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   wordWrap: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   // Opt-in TeX typesetting in rendered Markdown. Off keeps math parsing and
   // KaTeX out of the render path entirely.
@@ -2210,6 +2288,11 @@ export const ClientSettingsPatch = Schema.Struct({
   snapShotSound: Schema.optionalKey(SnapShotSound),
   snapShotFlash: Schema.optionalKey(Schema.Boolean),
   snapShotAnimations: Schema.optionalKey(Schema.Boolean),
+  /** Beat Lesson chimes on section completion and mastery; independent of `notificationMode`. */
+  learnSoundsEnabled: Schema.optionalKey(Schema.Boolean),
+  learnShortcuts: Schema.optionalKey(DesktopLearnShortcutOverrides),
+  /** Excludes Learn overlay windows from screen recordings and screen shares when enabled. */
+  learnHideFromRecordings: Schema.optionalKey(Schema.Boolean),
   wordWrap: Schema.optionalKey(Schema.Boolean),
   mathRenderingEnabled: Schema.optionalKey(Schema.Boolean),
 });

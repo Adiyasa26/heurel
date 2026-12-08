@@ -1,5 +1,12 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, ProjectId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  LearnContextRecord,
+  ProjectId,
+  ScopedThreadRef,
+  ThreadId,
+} from "@t3tools/contracts";
+import type { LearnSessionHandoff } from "@t3tools/contracts/learn";
 import { T, useGT } from "gt-react";
 import {
   AlertCircleIcon,
@@ -57,6 +64,7 @@ import {
   resolveLearnThreadTabs,
   sameLearnThreadTab,
 } from "./learnPane.logic";
+import { LearnLookBeaconActions } from "./LearnLookBeaconActions";
 import { LearnTutorThread, useLearnTutorTurnSettled } from "./LearnTutorPane";
 import type { LearnTutorController } from "./useLearnTutor";
 
@@ -68,6 +76,10 @@ export interface LearnThreadsSidebarProps {
   readonly onViewChange: (view: LearnThreadsView) => void;
   /** A thread's run ended, so the course it may have changed should be read again. */
   readonly onTutorTurnSettled: () => void;
+  /** The module on screen, attached to every turn the chat sends. */
+  readonly readLearnContext: (() => LearnContextRecord | null) | undefined;
+  /** Where the last session ended, which seeds a fresh tutor chat. */
+  readonly readSessionHandoff: () => LearnSessionHandoff | null;
   readonly mode: "inline" | "sheet";
   readonly maximized: boolean;
   /** The panel toggle, shown in the tab bar when the panel is a sheet. */
@@ -164,6 +176,8 @@ export function LearnThreadsSidebar({
   view,
   onViewChange,
   onTutorTurnSettled,
+  readLearnContext,
+  readSessionHandoff,
   mode,
   maximized,
   layoutControls,
@@ -516,14 +530,25 @@ export function LearnThreadsSidebar({
       ) : null}
 
       {chat !== null ? (
-        <LearnTutorThread
-          key={chatKey}
-          threadRef={chat.threadRef}
-          draftId={chat.draftId}
-          embeddedHost={embeddedHost}
-          onOpenWorkspaceFile={undefined}
-          onPickAnother={showList}
-        />
+        <LearnLookBeaconActions autoFire={false}>
+          <LearnTutorThread
+            key={chatKey}
+            threadRef={chat.threadRef}
+            draftId={chat.draftId}
+            embeddedHost={embeddedHost}
+            onOpenWorkspaceFile={undefined}
+            onPickAnother={showList}
+            readLearnContext={readLearnContext}
+            freshTutorChat={{
+              busy: tutor.busy,
+              start: () =>
+                void tutor.startFreshTutorThread({
+                  handoff: readSessionHandoff(),
+                  learnContext: readLearnContext?.() ?? null,
+                }),
+            }}
+          />
+        </LearnLookBeaconActions>
       ) : (
         // The list is the app sidebar's own, so it sits on the sidebar's surface.
         <div

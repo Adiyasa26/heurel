@@ -2,11 +2,11 @@ import { useAtomValue } from "@effect/atom-react";
 import { minuteTick, secondTick } from "@t3tools/client-runtime/clock";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type {
-  DesktopLearnCaptureTargetResult,
-  DesktopLearnFocusTimerState,
-  DesktopLearnOverlayState,
-  EnvironmentId,
+import {
+  type DesktopLearnFocusTimerState,
+  type DesktopLearnOverlayState,
+  type EnvironmentId,
+  showsLearnObservationChrome,
 } from "@t3tools/contracts";
 import type {
   LearnNodeDocument,
@@ -15,6 +15,8 @@ import type {
 } from "@t3tools/contracts/learn";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import {
+  AppWindowIcon,
+  ArrowUpRightIcon,
   BookOpenIcon,
   CameraIcon,
   CheckCircle2Icon,
@@ -23,8 +25,11 @@ import {
   ChevronRightIcon,
   CircleDotIcon,
   CircleIcon,
+  CropIcon,
   FileCodeIcon,
+  LifeBuoyIcon,
   LightbulbIcon,
+  ListChecksIcon,
   LockIcon,
   MessageSquareIcon,
   PauseIcon,
@@ -37,7 +42,7 @@ import {
   TerminalIcon,
   XCircleIcon,
 } from "lucide-react";
-import { lazy, type ReactNode, Suspense, useState, useSyncExternalStore } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useState, useSyncExternalStore } from "react";
 
 import { ThreadDetailsControl } from "~/components/chat/ThreadDetailsControl";
 import {
@@ -48,6 +53,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { Kbd } from "~/components/ui/kbd";
 import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
@@ -57,11 +63,12 @@ import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import { openInEditorMenuLabel } from "~/editorLabels";
 import { useOpenInPreferredEditor, usePreferredEditor } from "~/editorPreferences";
 import { useClientSettings } from "~/hooks/useSettings";
-import { desktopLearnOverlay } from "~/lib/desktopLearnOverlay";
+import { desktopLearnOverlay, hasDesktopLearnRegionSnap } from "~/lib/desktopLearnOverlay";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { serverEnvironment } from "~/state/server";
 import { formatRelativeTimeLabel, formatShortTimestamp } from "~/timestampFormat";
+import type { LearnCallResult } from "~/rpc/learn";
 
 import { resolveLearnDepthPresentation, showLearnStepDetail } from "../learnDepth.logic";
 import {
@@ -76,19 +83,21 @@ import {
   buildLearnHintRungs,
   isLearnCheckPassing,
   isLearnNativeAppExercise,
-  isLearnShellCheck,
   joinLearnWorkspacePath,
   type LearnHintRung,
   learnCheckCriteria,
   learnNativeAppName,
   learnStepCue,
   learnStepProgress,
+  learnTargetLockInputFromWindow,
   type LearnTwinRepCheck,
   learnTwinRepCheckCriteria,
   learnTwinRepStage,
   tallyLearnCheck,
 } from "../learnHandsOn.logic";
-import { learnShortcutLabel } from "../learnShortcuts";
+import { LearnFileCheckControl } from "../LearnFileCheckControl";
+import type { LearnQuickHelpControl } from "../learnQuickHelpStore";
+import { useLearnShortcutLabel } from "../learnShortcuts";
 import { LearnTargetWindowMenu, TargetAppIcon } from "../LearnTargetWindowMenu";
 
 // The lesson's Markdown renders only once a learner opens it, so the notch window starts light.
@@ -103,17 +112,53 @@ export interface LearnHandsOnSessionView {
   readonly error: string | null;
   readonly checking: boolean;
   readonly requestingHint: boolean;
+  readonly startingTwinRep: boolean;
   readonly canRunCheck: boolean;
   readonly canRequestHint: boolean;
+  readonly canStartTwinRep: boolean;
   readonly refresh: () => Promise<void>;
   readonly runCheck: () => Promise<void>;
+  /** Grades an uploaded copy of a file-check node's file; absent where uploads are not wired. */
+  readonly runUploadedFileCheck?: (
+    attachmentId: string,
+  ) => Promise<LearnCallResult<LearnNodeDocument>>;
   readonly requestHint: () => Promise<void>;
+  readonly startTwinRep: () => Promise<void>;
+  /** The step's Quick Help; absent where a surface does not offer it. */
+  readonly quickHelp?: LearnQuickHelpControl | undefined;
+}
+
+/** The amber "Quick Help" pill and its way back, shown while direct help is on for the step. */
+export function LearnQuickHelpPill({
+  quickHelp,
+}: {
+  readonly quickHelp: LearnQuickHelpControl | undefined;
+}) {
+  const gt = useGT();
+  if (quickHelp?.active !== true) return null;
+  return (
+    <span className="flex shrink-0 items-center gap-1" data-testid="learn-quick-help-pill">
+      <Badge size="sm" variant="warning">
+        <LifeBuoyIcon />
+        <T>Quick Help</T>
+      </Badge>
+      <SharedTooltipTrigger
+        label={gt("The tutor answers directly; this step stays Assisted until its Twin Rep.")}
+        render={
+          <Button size="xs" variant="ghost" onClick={quickHelp.stop}>
+            <T>Back to Mastery</T>
+          </Button>
+        }
+      />
+    </span>
+  );
 }
 
 export type LearnHandsOnDensity = "notch" | "rail";
 
 const neverSubscribe = () => () => {};
 const frozenClock = () => 0;
+const frozenMinute = () => null;
 
 /** Wall-clock ms, advancing once a second only while `live`, so an idle timer never repaints. */
 export function useLearnSecondClock(live: boolean): number {
@@ -124,11 +169,17 @@ export function useLearnSecondClock(live: boolean): number {
   );
 }
 
-/** Wall-clock ms at the start of the current minute, for "5 minutes ago" labels. */
-function useLearnMinuteClock(): number {
-  return Date.parse(
-    `${useSyncExternalStore(minuteTick.subscribe, minuteTick.getSnapshot)}:00.000Z`,
+/**
+ * Wall-clock ms at the start of the current minute, for "5 minutes ago" labels, advancing only
+ * while `live`.
+ */
+function useLearnMinuteClock(live: boolean): number {
+  const minute = useSyncExternalStore(
+    live ? minuteTick.subscribe : neverSubscribe,
+    live ? minuteTick.getSnapshot : frozenMinute,
+    live ? minuteTick.getSnapshot : frozenMinute,
   );
+  return minute === null ? 0 : Date.parse(`${minute}:00.000Z`);
 }
 
 export function LearnFocusRing({
@@ -196,7 +247,57 @@ export function LearnStepDots({ node }: { readonly node: Pick<LearnNodeDocument,
 /** `header` is a compact pill for toolbars; `panel` is a full-width select row like the branch picker. */
 type LearnSwitcherDisplayMode = "header" | "panel";
 
-/** The window the session follows; picking another re-locks to it. */
+/**
+ * Offers the open windows to attach while the session follows none (a concept course, or after
+ * Detach), so a session never shows observation chrome until the learner picks a window.
+ */
+function LearnAttachWindowButton({
+  onMenuOpenChange,
+  displayMode,
+}: {
+  readonly onMenuOpenChange?: ((open: boolean) => void) | undefined;
+  readonly displayMode: LearnSwitcherDisplayMode;
+}) {
+  const gt = useGT();
+  const label = gt("Attach a window…");
+  return (
+    <LearnTargetWindowMenu
+      align="end"
+      trigger={
+        displayMode === "panel" ? (
+          <ThreadDetailsControl
+            part="select"
+            aria-label={label}
+            className="min-w-0 max-w-full active:scale-100"
+          />
+        ) : (
+          <Button size="xs" variant="ghost" aria-label={label} />
+        )
+      }
+      selected={null}
+      onPick={(window) =>
+        void desktopLearnOverlay.setTargetLock(learnTargetLockInputFromWindow(window))
+      }
+      reset={null}
+      {...(onMenuOpenChange ? { onOpenChange: onMenuOpenChange } : {})}
+    >
+      <AppWindowIcon
+        aria-hidden="true"
+        className={displayMode === "panel" ? THREAD_DETAILS_PANEL_ICON_CLASS : undefined}
+      />
+      <span
+        className={cn(
+          "min-w-0 truncate",
+          displayMode === "panel" ? THREAD_DETAILS_PANEL_LABEL_CLASS : "max-w-28",
+        )}
+      >
+        {label}
+      </span>
+    </LearnTargetWindowMenu>
+  );
+}
+
+/** The window the session follows; picking another re-locks to it, and Detach lets it go. */
 export function LearnTargetLockPill({
   lock,
   suffix,
@@ -210,6 +311,11 @@ export function LearnTargetLockPill({
 }) {
   const gt = useGT();
   const panel = displayMode === "panel";
+  if (lock === null || !showsLearnObservationChrome({ targetLock: lock })) {
+    return (
+      <LearnAttachWindowButton onMenuOpenChange={onMenuOpenChange} displayMode={displayMode} />
+    );
+  }
   return (
     <LearnTargetWindowMenu
       align="end"
@@ -226,24 +332,17 @@ export function LearnTargetLockPill({
       }
       selected={lock}
       onPick={(window) =>
-        void desktopLearnOverlay.setTargetLock({
-          windowId: window.id,
-          appName: window.appName,
-          windowTitleContains: window.title,
-          ...(window.processId === undefined ? {} : { processId: window.processId }),
-          ...(window.iconDataUrl ? { iconDataUrl: window.iconDataUrl } : {}),
-        })
+        void desktopLearnOverlay.setTargetLock(learnTargetLockInputFromWindow(window))
       }
-      reset={
-        lock
-          ? { label: <T>Unlock</T>, onSelect: () => void desktopLearnOverlay.setTargetLock(null) }
-          : null
-      }
+      reset={{
+        label: <T>Detach window</T>,
+        onSelect: () => void desktopLearnOverlay.setTargetLock(null),
+      }}
       {...(onMenuOpenChange ? { onOpenChange: onMenuOpenChange } : {})}
     >
       {panel ? (
         <>
-          {lock?.iconDataUrl ? (
+          {lock.iconDataUrl ? (
             <TargetAppIcon
               iconDataUrl={lock.iconDataUrl}
               className={THREAD_DETAILS_PANEL_ICON_CLASS}
@@ -253,13 +352,12 @@ export function LearnTargetLockPill({
               aria-hidden="true"
               className={cn(
                 THREAD_DETAILS_PANEL_ICON_CLASS,
-                lock?.connected && "text-success",
-                lock && !lock.connected && "text-warning",
+                lock.connected ? "text-success" : "text-warning",
               )}
             />
           )}
           <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-            {lock?.appName ?? gt("No target")}
+            {lock.appName}
           </span>
           {suffix}
         </>
@@ -267,12 +365,9 @@ export function LearnTargetLockPill({
         <>
           <span
             aria-hidden="true"
-            className={cn(
-              "size-1.5 rounded-full",
-              lock === null ? "bg-muted-foreground" : lock.connected ? "bg-success" : "bg-warning",
-            )}
+            className={cn("size-1.5 rounded-full", lock.connected ? "bg-success" : "bg-warning")}
           />
-          <span className="max-w-28 truncate">{lock?.appName ?? gt("No target")}</span>
+          <span className="max-w-28 truncate">{lock.appName}</span>
           {suffix}
           <ChevronDownIcon />
         </>
@@ -425,7 +520,16 @@ function PanelBody({ children }: { readonly children: ReactNode }) {
 }
 
 /** A pending Twin-Rep's task: the step can pass while this second, unassisted rep still waits. */
-function LearnTwinRepPrompt({ node }: { readonly node: Pick<LearnNodeDocument, "twinRep"> }) {
+export function LearnTwinRepPrompt({
+  node,
+  session,
+}: {
+  readonly node: Pick<LearnNodeDocument, "twinRep">;
+  readonly session: Pick<
+    LearnHandsOnSessionView,
+    "canStartTwinRep" | "startingTwinRep" | "startTwinRep"
+  >;
+}) {
   if (node.twinRep?.status !== "pending") return null;
   return (
     <Alert variant="warning" data-testid="learn-twin-rep-prompt">
@@ -433,7 +537,25 @@ function LearnTwinRepPrompt({ node }: { readonly node: Pick<LearnNodeDocument, "
       <AlertTitle>
         <T>Rep 2 · Unassisted Twin-Rep</T>
       </AlertTitle>
-      <AlertDescription>{node.twinRep.prompt}</AlertDescription>
+      <AlertDescription>
+        <p>{node.twinRep.prompt}</p>
+        {node.twinRep.startedAt !== undefined ? (
+          <p className="font-medium">
+            <T>Twin Rep in progress · solve from memory, then Check</T>
+          </p>
+        ) : node.twinRep.assistedPassAt !== undefined ? (
+          <Button
+            className="self-start"
+            disabled={!session.canStartTwinRep || session.startingTwinRep}
+            size="xs"
+            variant="outline"
+            onClick={() => void session.startTwinRep()}
+          >
+            <RepeatIcon />
+            <T>Start Twin Rep</T>
+          </Button>
+        ) : null}
+      </AlertDescription>
     </Alert>
   );
 }
@@ -480,12 +602,16 @@ function CheckButton({
   label,
   icon,
   className,
+  onCheck,
 }: {
   readonly session: LearnHandsOnSessionView;
   readonly label: ReactNode;
   readonly icon?: ReactNode;
   readonly className?: string | undefined;
+  /** Runs instead of the plain check, for a button that also changes tab. */
+  readonly onCheck?: (() => void) | undefined;
 }) {
+  const checkShortcut = useLearnShortcutLabel("check");
   return (
     <SharedTooltipTrigger
       render={
@@ -493,14 +619,27 @@ function CheckButton({
           size="sm"
           className={className}
           disabled={!session.canRunCheck || session.checking}
-          onClick={() => void session.runCheck()}
+          onClick={onCheck ?? (() => void session.runCheck())}
         />
       }
-      label={<ShortcutTooltipLabel label={label} shortcut={learnShortcutLabel("check")} />}
+      label={
+        checkShortcut ? <ShortcutTooltipLabel label={label} shortcut={checkShortcut} /> : label
+      }
     >
       {icon}
       {label}
     </SharedTooltipTrigger>
+  );
+}
+
+/** A failed check, hint, or reload, shown over the module it was for. */
+function SessionErrorAlert({ session }: { readonly session: LearnHandsOnSessionView }) {
+  if (session.error === null) return null;
+  return (
+    <Alert variant="error" data-testid="learn-session-error">
+      <XCircleIcon />
+      <AlertDescription>{session.error}</AlertDescription>
+    </Alert>
   );
 }
 
@@ -590,7 +729,8 @@ function useOpenLearnExercise(
   };
 }
 
-function OpenExerciseButton({
+/** One click to the exercise file, shared by the notch, the rail, and the lesson's Hands-On card. */
+export function LearnOpenExerciseButton({
   environmentId,
   workspaceRoot,
   exercisePath,
@@ -632,28 +772,146 @@ function OpenExerciseButton({
   );
 }
 
+/** The latest check at a glance in the Step tab; it opens the Check tab. */
+function StepCheckStatus({ node }: { readonly node: LearnNodeDocument }) {
+  const gt = useGT();
+  const lastCheck = node.lastCheck;
+  if (!lastCheck) return null;
+  const tally = tallyLearnCheck(node);
+  const passed = isLearnCheckPassing(node);
+  const label = passed ? gt("Check passed") : gt("Check failed");
+  return (
+    <Button
+      size="xs"
+      variant={passed ? "outline" : "destructive-outline"}
+      data-testid="learn-step-check-status"
+      data-state={passed ? "passed" : "failed"}
+      className="self-start"
+      aria-label={gt("{status}, open the Check tab", { status: label })}
+      onClick={() => void desktopLearnOverlay.updateNotch({ tab: "check", railTab: "check" })}
+    >
+      {passed ? <CheckCircle2Icon className="text-success" /> : <XCircleIcon />}
+      <span>{label}</span>
+      {tally ? <span className="tabular-nums">{`${tally.passed}/${tally.total}`}</span> : null}
+      <ChevronRightIcon />
+    </Button>
+  );
+}
+
+interface StepScratch {
+  /** The module the scratch state belongs to; another module starts fresh. */
+  readonly slug: string | null;
+  /** Null keeps the depth's default of which step shows its detail. */
+  readonly focusedStepId: string | null;
+  readonly focusTouched: boolean;
+  readonly checkedStepIds: ReadonlyArray<string>;
+}
+
+const EMPTY_STEP_SCRATCH: Omit<StepScratch, "slug"> = {
+  focusedStepId: null,
+  focusTouched: false,
+  checkedStepIds: [],
+};
+
+/** What the step panel shows; its owner keeps it so a tab switch or collapse never drops it. */
+export interface LearnStepPanelState {
+  readonly scratch: StepScratch;
+  readonly sheetOpen: boolean;
+  readonly lessonOpen: boolean;
+  /** The Quick reference pinned the notch open, so leaving the panel must unpin it. */
+  readonly pinnedForReading: boolean;
+}
+
+const INITIAL_STEP_PANEL_STATE: LearnStepPanelState = {
+  scratch: { slug: null, ...EMPTY_STEP_SCRATCH },
+  sheetOpen: false,
+  lessonOpen: false,
+  pinnedForReading: false,
+};
+
+/** A step-less module's task, and the Quick reference left beside it when the sheet adds more. */
+function learnStepTexts(node: LearnNodeDocument, density: LearnHandsOnDensity) {
+  const material = node.zoomContent.material.trim();
+  const sheet = node.zoomContent.sheet.trim();
+  // Courses without steps, such as generated ones, still show the task instead of a blank panel;
+  // the notch is too short for the whole material, so it shows only the sheet there.
+  const taskText =
+    (node.steps ?? []).length > 0 ? "" : density === "notch" ? sheet : sheet || material;
+  return { material, taskText, quickReference: sheet === taskText ? "" : sheet };
+}
+
+/**
+ * Keeps step ticks and open sections while the step panel is unmounted by a tab switch, and
+ * releases the notch pin the Quick reference took once the panel is no longer shown. Only the
+ * notch pins for reading and closes the sheet on leaving; the rail keeps it across tabs.
+ */
+export function useLearnStepPanelState({
+  shown,
+  density,
+  notchPinned,
+  node,
+}: {
+  readonly shown: boolean;
+  readonly density: LearnHandsOnDensity;
+  readonly notchPinned: boolean;
+  readonly node: LearnNodeDocument | null;
+}) {
+  const [state, setState] = useState(INITIAL_STEP_PANEL_STATE);
+  const [lastNotchPinned, setLastNotchPinned] = useState(notchPinned);
+  // An unpin, by the learner or by the release below, leaves nothing for leaving Step to undo.
+  const unpinned = lastNotchPinned && !notchPinned;
+  if (lastNotchPinned !== notchPinned) setLastNotchPinned(notchPinned);
+  const lostQuickReference = node !== null && learnStepTexts(node, density).quickReference === "";
+  const closeSheet = state.sheetOpen && ((density === "notch" && !shown) || lostQuickReference);
+  const dropPin = state.pinnedForReading && (unpinned || (!shown && !notchPinned));
+  if (closeSheet || dropPin) {
+    setState({
+      ...state,
+      sheetOpen: state.sheetOpen && !closeSheet,
+      pinnedForReading: state.pinnedForReading && !dropPin,
+    });
+  }
+  const releasePin =
+    state.pinnedForReading && notchPinned && (!shown || !state.sheetOpen || lostQuickReference);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- unpins the desktop notch the Quick reference pinned once the step panel is left
+  useEffect(() => {
+    if (releasePin) void desktopLearnOverlay.updateNotch({ pinned: false });
+  }, [releasePin]);
+  return [state, setState] as const;
+}
+
 export function LearnStepPanel({
   session,
   density,
   overlay,
+  state,
+  onStateChange,
+  onOpenFullLesson,
 }: {
   readonly session: LearnHandsOnSessionView;
   readonly density: LearnHandsOnDensity;
   readonly overlay: Pick<DesktopLearnOverlayState, "workspaceRoot" | "notchPinned">;
+  readonly state: LearnStepPanelState;
+  readonly onStateChange: (next: LearnStepPanelState) => void;
+  /** The notch keeps long reading in the main window; this takes the learner there. */
+  readonly onOpenFullLesson?: (() => void) | undefined;
 }) {
-  const [lessonOpen, setLessonOpen] = useState(false);
-  const [pinnedForLesson, setPinnedForLesson] = useState(false);
+  const gt = useGT();
+  const hintShortcut = useLearnShortcutLabel("hint");
+  const { sheetOpen, lessonOpen, pinnedForReading } = state;
   const { node } = session;
   if (!node) return <EmptyNode session={session} />;
+  const scratch =
+    state.scratch.slug === node.slug ? state.scratch : { slug: node.slug, ...EMPTY_STEP_SCRATCH };
+  const setScratch = (next: StepScratch) => onStateChange({ ...state, scratch: next });
   const steps = node.steps ?? [];
   const progress = learnStepProgress(node);
   const cue = learnStepCue(node);
   const presentation = resolveLearnDepthPresentation(session.tree?.depth);
   const activeIndex = progress.current - 1;
-  const material = node.zoomContent.material.trim();
-  // Courses without steps, such as generated ones, still show the task instead of a blank panel.
-  const taskText = steps.length > 0 ? "" : node.zoomContent.sheet.trim() || material;
-  const lessonText = material === taskText ? "" : material;
+  const notch = density === "notch";
+  const { material, taskText, quickReference } = learnStepTexts(node, density);
+  const lessonText = notch || material === taskText ? "" : material;
   const hintLabel = presentation.hintAsksFirst ? (
     <T>Need a hint?</T>
   ) : node.hintLevel > 0 ? (
@@ -662,23 +920,40 @@ export function LearnStepPanel({
     <T>Show a hint</T>
   );
 
-  const toggleLesson = () => {
-    const next = !lessonOpen;
-    setLessonOpen(next);
-    if (density !== "notch") return;
-    // Reading holds the notch open; the pointer drifting off it would otherwise close the lesson.
-    if (next && !overlay.notchPinned) {
-      setPinnedForLesson(true);
+  const toggleStepFocus = (stepId: string, shown: boolean) =>
+    setScratch({ ...scratch, focusedStepId: shown ? null : stepId, focusTouched: true });
+
+  const toggleStepChecked = (stepId: string, checked: boolean) =>
+    setScratch({
+      ...scratch,
+      checkedStepIds: checked
+        ? [...scratch.checkedStepIds, stepId]
+        : scratch.checkedStepIds.filter((id) => id !== stepId),
+    });
+
+  // Reading holds the notch open; the pointer drifting off it would otherwise close the text.
+  const toggleSheet = () => {
+    const next = !sheetOpen;
+    let pinned = pinnedForReading;
+    if (notch && next && !overlay.notchPinned) {
+      pinned = true;
       void desktopLearnOverlay.updateNotch({ pinned: true, expanded: true });
-    } else if (!next && pinnedForLesson) {
-      setPinnedForLesson(false);
+    } else if (notch && !next && pinnedForReading) {
+      pinned = false;
       if (overlay.notchPinned) void desktopLearnOverlay.updateNotch({ pinned: false });
     }
+    onStateChange({ ...state, sheetOpen: next, pinnedForReading: pinned });
+  };
+
+  const checkMyWork = () => {
+    void session.runCheck();
+    void desktopLearnOverlay.updateNotch({ tab: "check", railTab: "check" });
   };
 
   return (
     <>
       <PanelBody>
+        <SessionErrorAlert session={session} />
         {density === "rail" || progress.total > 0 ? (
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             {density === "rail" ? <span className="min-w-0 truncate">{node.title}</span> : null}
@@ -692,38 +967,63 @@ export function LearnStepPanel({
             ) : null}
           </div>
         ) : null}
-        <LearnTwinRepPrompt node={node} />
+        <LearnTwinRepPrompt node={node} session={session} />
+        <StepCheckStatus node={node} />
         <p className="text-sm font-semibold text-foreground">{cue.headline}</p>
         {steps.length > 0 ? (
-          <ol
-            className={cn(
-              "flex flex-col",
-              presentation.stepDetail === "none" ? "gap-1" : "gap-1.5",
-            )}
-          >
-            {steps.map((step, index) => (
-              <li
-                key={step.id}
-                aria-current={index === activeIndex ? "step" : undefined}
-                className="flex items-start gap-2.5 text-sm"
-              >
-                <span
-                  className={cn(
-                    "flex size-5 shrink-0 items-center justify-center rounded-sm text-xs tabular-nums",
-                    step.done ? "bg-success/16 text-success" : "bg-muted text-muted-foreground",
-                  )}
+          <ol data-testid="learn-step-list" className="flex flex-col gap-0.5">
+            {steps.map((step, index) => {
+              const detailShown =
+                step.detail !== undefined &&
+                (scratch.focusTouched
+                  ? scratch.focusedStepId === step.id
+                  : showLearnStepDetail(presentation.stepDetail, index, activeIndex));
+              const scratchChecked = scratch.checkedStepIds.includes(step.id);
+              const crossed = step.done || scratchChecked;
+              return (
+                <li
+                  key={step.id}
+                  aria-current={index === activeIndex ? "step" : undefined}
+                  data-testid="learn-step-item"
+                  data-focused={detailShown || undefined}
+                  className="group/step flex items-start gap-1 rounded-md data-focused:bg-muted/60"
                 >
-                  {step.done ? <CheckCircle2Icon className="size-3" /> : index + 1}
-                </span>
-                <span className={cn("min-w-0", step.done && "text-muted-foreground line-through")}>
-                  {step.title}
-                  {step.detail &&
-                  showLearnStepDetail(presentation.stepDetail, index, activeIndex) ? (
-                    <span className="block text-xs text-muted-foreground">{step.detail}</span>
-                  ) : null}
-                </span>
-              </li>
-            ))}
+                  <button
+                    type="button"
+                    aria-expanded={step.detail === undefined ? undefined : detailShown}
+                    onClick={() => toggleStepFocus(step.id, detailShown)}
+                    className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 rounded-md px-1.5 py-1 text-left text-sm outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                  >
+                    <span
+                      className={cn(
+                        "flex size-5 shrink-0 items-center justify-center rounded-sm text-xs tabular-nums",
+                        step.done ? "bg-success/16 text-success" : "bg-muted text-muted-foreground",
+                      )}
+                    >
+                      {step.done ? <CheckCircle2Icon className="size-3" /> : index + 1}
+                    </span>
+                    <span
+                      className={cn("min-w-0", crossed && "text-muted-foreground line-through")}
+                    >
+                      {step.title}
+                      {detailShown ? (
+                        <span className="block text-xs text-muted-foreground no-underline">
+                          {step.detail}
+                        </span>
+                      ) : null}
+                    </span>
+                  </button>
+                  <span className="flex h-7 shrink-0 items-center pe-1.5">
+                    <Checkbox
+                      aria-label={gt("Mark step {number} done for now", { number: index + 1 })}
+                      checked={crossed}
+                      disabled={step.done}
+                      onCheckedChange={(checked) => toggleStepChecked(step.id, checked === true)}
+                    />
+                  </span>
+                </li>
+              );
+            })}
           </ol>
         ) : null}
         {cue.expected ? (
@@ -746,44 +1046,71 @@ export function LearnStepPanel({
           </div>
         ) : null}
         {node.exercisePath && overlay.workspaceRoot ? (
-          <OpenExerciseButton
+          <LearnOpenExerciseButton
             environmentId={session.environmentId}
             workspaceRoot={overlay.workspaceRoot}
             exercisePath={node.exercisePath}
             targetApp={node.targetApp ?? session.tree?.targetApp}
           />
         ) : null}
-        {lessonText ? (
-          <div className="flex min-w-0 flex-col gap-2">
-            <Button
-              size="xs"
-              variant="ghost"
-              className="self-start"
-              aria-expanded={lessonOpen}
-              onClick={toggleLesson}
-            >
-              <BookOpenIcon />
-              <T>Read lesson</T>
-              <ChevronDownIcon className={cn(lessonOpen && "rotate-180")} />
-            </Button>
-            {lessonOpen ? (
-              <div
-                data-testid="learn-step-lesson"
-                className="min-w-0 rounded-lg border border-border px-3 py-2"
-              >
-                <LessonText
-                  text={lessonText}
-                  workspaceRoot={overlay.workspaceRoot}
-                  environmentId={session.environmentId}
-                />
-              </div>
+        {quickReference || lessonText || (notch && onOpenFullLesson && material) ? (
+          <div className="flex min-w-0 flex-wrap items-center gap-1">
+            {quickReference ? (
+              <Button size="xs" variant="ghost" aria-expanded={sheetOpen} onClick={toggleSheet}>
+                <ListChecksIcon />
+                <T>Quick reference</T>
+                <ChevronDownIcon className={cn(sheetOpen && "rotate-180")} />
+              </Button>
             ) : null}
+            {lessonText ? (
+              <Button
+                size="xs"
+                variant="ghost"
+                aria-expanded={lessonOpen}
+                onClick={() => onStateChange({ ...state, lessonOpen: !lessonOpen })}
+              >
+                <BookOpenIcon />
+                <T>Read lesson</T>
+                <ChevronDownIcon className={cn(lessonOpen && "rotate-180")} />
+              </Button>
+            ) : null}
+            {notch && onOpenFullLesson && material ? (
+              <Button size="xs" variant="ghost" onClick={onOpenFullLesson}>
+                <BookOpenIcon />
+                <T>Open full lesson</T>
+                <ArrowUpRightIcon />
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        {quickReference && sheetOpen ? (
+          <div
+            data-testid="learn-step-quick-reference"
+            className="min-w-0 rounded-lg border border-border px-3 py-2"
+          >
+            <LessonText
+              text={quickReference}
+              workspaceRoot={overlay.workspaceRoot}
+              environmentId={session.environmentId}
+            />
+          </div>
+        ) : null}
+        {lessonText && lessonOpen ? (
+          <div
+            data-testid="learn-step-lesson"
+            className="min-w-0 rounded-lg border border-border px-3 py-2"
+          >
+            <LessonText
+              text={lessonText}
+              workspaceRoot={overlay.workspaceRoot}
+              environmentId={session.environmentId}
+            />
           </div>
         ) : null}
       </PanelBody>
       <PanelFooter density={density}>
         <TwinRepBadge node={node} />
-        {density === "notch" ? <div className="flex-1" /> : null}
+        {notch ? <div className="flex-1" /> : null}
         <SharedTooltipTrigger
           render={
             <Button
@@ -796,12 +1123,18 @@ export function LearnStepPanel({
               }}
             />
           }
-          label={<ShortcutTooltipLabel label={hintLabel} shortcut={learnShortcutLabel("hint")} />}
+          label={
+            hintShortcut ? (
+              <ShortcutTooltipLabel label={hintLabel} shortcut={hintShortcut} />
+            ) : (
+              hintLabel
+            )
+          }
         >
           <LightbulbIcon />
           {hintLabel}
         </SharedTooltipTrigger>
-        <CheckButton session={session} label={<T>Check My Work</T>} />
+        <CheckButton session={session} label={<T>Check My Work</T>} onCheck={checkMyWork} />
       </PanelFooter>
     </>
   );
@@ -925,19 +1258,53 @@ function CheckOutput({
   );
 }
 
+/** Snap as a button, for desktops where the Snap shortcut cannot be watched (Wayland). */
+export function LearnSnapButton({
+  overlay,
+  size,
+}: {
+  readonly overlay: Pick<DesktopLearnOverlayState, "snapGesture" | "targetLock">;
+  readonly size: "icon-sm" | "icon-xs";
+}) {
+  const gt = useGT();
+  const snapShortcut = useLearnShortcutLabel("snap");
+  if (overlay.snapGesture !== "unavailable" || !showsLearnObservationChrome(overlay)) return null;
+  const label = gt("Snap target window");
+  return (
+    <SharedTooltipTrigger
+      label={snapShortcut ? <ShortcutTooltipLabel label={label} shortcut={snapShortcut} /> : label}
+      render={
+        <Button
+          size={size}
+          variant="ghost"
+          aria-label={label}
+          onClick={() => void desktopLearnOverlay.snapToTutor()}
+        />
+      }
+    >
+      <CameraIcon />
+    </SharedTooltipTrigger>
+  );
+}
+
 export function LearnCheckPanel({
   session,
   density,
   verifierLabel,
+  away,
+  observing,
 }: {
   readonly session: LearnHandsOnSessionView;
   readonly density: LearnHandsOnDensity;
   readonly verifierLabel: string | null;
+  readonly away: boolean;
+  /** A window is attached, so the footer may offer to Snap it; see `showsLearnObservationChrome`. */
+  readonly observing: boolean;
 }) {
   const gt = useGT();
   const resolve = useMessages();
-  const nowMs = useLearnMinuteClock();
-  const [capture, setCapture] = useState<DesktopLearnCaptureTargetResult | null>(null);
+  // Only a "checked 5 minutes ago" label reads the clock.
+  const nowMs = useLearnMinuteClock(session.node?.lastCheck !== undefined && !away);
   const { node } = session;
   if (!node) return <EmptyNode session={session} />;
   const tally = tallyLearnCheck(node);
@@ -950,15 +1317,13 @@ export function LearnCheckPanel({
   const rep2Pending = ownPassed && twin?.state === "pending";
   const feedback =
     lastCheck?.feedback || (twin?.state === "failed" ? twin.lastCheck?.feedback : undefined);
-  const showCapture = capture !== null || !isLearnShellCheck(node);
   const twinOutput =
     twin?.state === "failed" && node.twinRep?.checkSpec ? twin.lastCheck?.output : undefined;
-
-  const snap = async () => setCapture(await desktopLearnOverlay.captureTargetContext());
 
   return (
     <>
       <PanelBody>
+        <SessionErrorAlert session={session} />
         {lastCheck && tally ? (
           <div
             data-testid="learn-check-summary"
@@ -999,29 +1364,6 @@ export function LearnCheckPanel({
           </div>
         )}
         <div className="flex gap-3">
-          {showCapture ? (
-            <button
-              type="button"
-              aria-label={gt("Capture target window")}
-              onClick={() => void snap()}
-              className="relative flex h-24 w-32 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-black/[0.035] hover:text-foreground dark:hover:bg-white/[0.08]"
-            >
-              {capture?.dataUrl ? (
-                <img
-                  src={capture.dataUrl}
-                  alt={gt("Captured target window")}
-                  className="size-full object-cover"
-                />
-              ) : (
-                <CameraIcon aria-hidden="true" className="size-5" />
-              )}
-              {capture?.captured ? null : (
-                <Badge variant="secondary" size="sm" className="absolute bottom-1.5 left-1.5">
-                  <T>Not recorded</T>
-                </Badge>
-              )}
-            </button>
-          ) : null}
           <ul className="flex min-w-0 flex-1 flex-col gap-1.5 rounded-lg border border-border px-3 py-2">
             {criteria.length > 0 ? (
               criteria.map((criterion) => (
@@ -1040,15 +1382,23 @@ export function LearnCheckPanel({
               />
             ) : (
               <li className="text-xs text-muted-foreground">
-                {capture?.error ?? <T>Criteria appear after the first check.</T>}
+                <T>Criteria appear after the first check.</T>
               </li>
             )}
             {twin ? <TwinRepCheckItem twin={twin} /> : null}
           </ul>
         </div>
-        {lastCheck && lastCheck.output.trim() && node.checkSpec ? (
+        {session.runUploadedFileCheck ? (
+          <LearnFileCheckControl
+            environmentId={session.environmentId}
+            node={node}
+            disabled={!session.canRunCheck || session.checking}
+            check={session.runUploadedFileCheck}
+          />
+        ) : null}
+        {lastCheck && lastCheck.output.trim() && (node.checkSpec ?? node.fileCheck) ? (
           <CheckOutput
-            command={node.checkSpec.command}
+            command={node.checkSpec?.command ?? node.fileCheck?.path ?? ""}
             output={lastCheck.output}
             passed={ownPassed}
           />
@@ -1069,17 +1419,38 @@ export function LearnCheckPanel({
           className={density === "notch" ? "order-last" : undefined}
         />
         <div className={cn("flex gap-2", density === "notch" ? "flex-1" : "*:flex-1")}>
-          {showCapture ? null : (
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label={gt("Capture target window")}
-              className="flex-none"
-              onClick={() => void snap()}
+          {observing ? (
+            <SharedTooltipTrigger
+              label={gt("Snap target window")}
+              render={
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={gt("Snap target window")}
+                  className="flex-none"
+                  onClick={() => void desktopLearnOverlay.snapToTutor()}
+                />
+              }
             >
               <CameraIcon />
-            </Button>
-          )}
+            </SharedTooltipTrigger>
+          ) : null}
+          {observing && hasDesktopLearnRegionSnap() ? (
+            <SharedTooltipTrigger
+              label={gt("Snap region")}
+              render={
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={gt("Snap region")}
+                  className="flex-none"
+                  onClick={() => void desktopLearnOverlay.snapRegion()}
+                />
+              }
+            >
+              <CropIcon />
+            </SharedTooltipTrigger>
+          ) : null}
           <Button
             size="sm"
             variant="ghost"
@@ -1168,6 +1539,7 @@ export function LearnHintsPanel({
   return (
     <>
       <PanelBody>
+        <SessionErrorAlert session={session} />
         <ol
           className={cn(
             "-mx-2.5 -my-1.5 grid gap-1",
@@ -1353,8 +1725,14 @@ function focusModeLabel(mode: LearnFocusMode, resolve: MessageResolver) {
   }
 }
 
-export function LearnFocusClockLabel({ timer }: { readonly timer: DesktopLearnFocusTimerState }) {
-  const nowMs = useLearnSecondClock(timer.running);
+export function LearnFocusClockLabel({
+  timer,
+  away,
+}: {
+  readonly timer: DesktopLearnFocusTimerState;
+  readonly away: boolean;
+}) {
+  const nowMs = useLearnSecondClock(timer.running && !away);
   return <>{formatLearnFocusClock(learnFocusRemainingSec(timer, nowMs))}</>;
 }
 
@@ -1371,7 +1749,7 @@ export function LearnFocusPanel({
   const resolve = useMessages();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const timer = overlay.focusTimer;
-  const nowMs = useLearnSecondClock(timer.running);
+  const nowMs = useLearnSecondClock(timer.running && !overlay.away);
   const remaining = learnFocusRemainingSec(timer, nowMs);
   const filledSessionDots =
     timer.sessionsCompleted === 0 ? 0 : ((timer.sessionsCompleted - 1) % 4) + 1;

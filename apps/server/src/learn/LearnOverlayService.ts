@@ -5,6 +5,8 @@ import {
   LearnCourseDepth,
   LearnFsrsState,
   LearnHintLevel,
+  type LearnJournalEntry,
+  LearnJournalProposal,
   LearnMistakeEntry,
   LearnPatchRecord,
   LearnSessionHandoff,
@@ -13,6 +15,10 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import {
+  parseLearnJournalMarkdown,
+  updateLearnJournalMarkdown,
+} from "@t3tools/shared/learnJournal";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -42,6 +48,7 @@ export const LearnNodeProgress = Schema.Struct({
   fsrs: Schema.optional(LearnFsrsState),
   lastCheckCriteria: Schema.optional(Schema.Array(LearnCheckCriterion)),
   completedStepIds: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
+  testedOut: Schema.optional(Schema.Boolean),
 });
 export type LearnNodeProgress = typeof LearnNodeProgress.Type;
 
@@ -60,10 +67,21 @@ const LearnPatchesFile = Schema.Struct({
   patches: Schema.Array(LearnPatchRecord),
 });
 
+const LearnJournalProposalsFile = Schema.Struct({
+  version: Schema.Literal(1),
+  proposals: Schema.Array(LearnJournalProposal),
+});
+
 const decodeProgress = Schema.decodeUnknownEffect(Schema.fromJsonString(LearnProgressFile));
 const encodeProgress = Schema.encodeEffect(Schema.fromJsonString(LearnProgressFile));
 const decodePatches = Schema.decodeUnknownEffect(Schema.fromJsonString(LearnPatchesFile));
 const encodePatches = Schema.encodeEffect(Schema.fromJsonString(LearnPatchesFile));
+const decodeJournalProposals = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(LearnJournalProposalsFile),
+);
+const encodeJournalProposals = Schema.encodeEffect(
+  Schema.fromJsonString(LearnJournalProposalsFile),
+);
 
 const EMPTY_LEARN_PROGRESS: LearnProgress = { version: 1, nodes: {} };
 
@@ -105,6 +123,25 @@ export class LearnOverlayService extends Context.Service<
       workspace: LearnWorkspace,
       courseId: string,
       progress: LearnProgress,
+    ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
+    readonly readJournal: (
+      workspace: LearnWorkspace,
+    ) => Effect.Effect<ReadonlyArray<LearnJournalEntry>, LearnStorageError | LearnPathEscapeError>;
+    readonly writeJournal: (
+      workspace: LearnWorkspace,
+      entries: ReadonlyArray<LearnJournalEntry>,
+    ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
+    readonly readJournalProposals: (
+      workspace: LearnWorkspace,
+      courseId: string,
+    ) => Effect.Effect<
+      ReadonlyArray<LearnJournalProposal>,
+      LearnStorageError | LearnPathEscapeError
+    >;
+    readonly writeJournalProposals: (
+      workspace: LearnWorkspace,
+      courseId: string,
+      proposals: ReadonlyArray<LearnJournalProposal>,
     ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
   }
 >()("t3/learn/LearnOverlayService") {}
@@ -235,6 +272,12 @@ const make = Effect.gen(function* () {
   });
 
   const patchesPath = (courseId: string) => ["overlay", courseId, "patches.json"];
+  const journalProposalsPath = (courseId: string) => [
+    "overlay",
+    courseId,
+    "journal-proposals.json",
+  ];
+  const journalPath = () => ["journal.md"];
   const progressPath = (courseId: string) => ["progress", `${courseId}.json`];
 
   const corrupt =
@@ -298,12 +341,57 @@ const make = Effect.gen(function* () {
     yield* writeData(workspace, progressPath(courseId), text);
   });
 
+  const readJournal: LearnOverlayService["Service"]["readJournal"] = Effect.fn(
+    "LearnOverlayService.readJournal",
+  )(function* (workspace) {
+    const text = yield* readData(workspace, journalPath());
+    return text === undefined ? [] : parseLearnJournalMarkdown(text);
+  });
+
+  const writeJournal: LearnOverlayService["Service"]["writeJournal"] = Effect.fn(
+    "LearnOverlayService.writeJournal",
+  )(function* (workspace, entries) {
+    const existing = yield* readData(workspace, journalPath());
+    yield* writeData(workspace, journalPath(), updateLearnJournalMarkdown(existing, entries));
+  });
+
+  const readJournalProposals: LearnOverlayService["Service"]["readJournalProposals"] = Effect.fn(
+    "LearnOverlayService.readJournalProposals",
+  )(function* (workspace, courseId) {
+    const text = yield* readData(workspace, journalProposalsPath(courseId));
+    if (text === undefined) return [];
+    const file = yield* decodeJournalProposals(text).pipe(
+      Effect.mapError(corrupt(workspace, journalProposalsPath(courseId))),
+    );
+    return file.proposals;
+  });
+
+  const writeJournalProposals: LearnOverlayService["Service"]["writeJournalProposals"] = Effect.fn(
+    "LearnOverlayService.writeJournalProposals",
+  )(function* (workspace, courseId, proposals) {
+    const text = yield* encodeJournalProposals({ version: 1, proposals }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new LearnStorageError({
+            operation: "write",
+            path: path.join(workspace.dataDir, ...journalProposalsPath(courseId)),
+            cause,
+          }),
+      ),
+    );
+    yield* writeData(workspace, journalProposalsPath(courseId), text);
+  });
+
   return LearnOverlayService.of({
     resolveWorkspace,
     readPatches,
     writePatches,
     readProgress,
     writeProgress,
+    readJournal,
+    writeJournal,
+    readJournalProposals,
+    writeJournalProposals,
   });
 });
 

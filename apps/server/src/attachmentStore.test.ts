@@ -13,8 +13,11 @@ import {
   parseAttachmentUuid,
   planAttachmentClaim,
   parseThreadSegmentFromAttachmentId,
+  PENDING_LEARN_ATTACHMENT_THREAD_SEGMENT,
+  PENDING_LEARN_MAX_AGE_MS,
   sweepStalePendingAttachments,
   threadHtmlRenderAttachmentIds,
+  toSafeThreadAttachmentSegment,
 } from "./attachmentStore.ts";
 
 describe("attachmentStore", () => {
@@ -147,6 +150,67 @@ describe("attachmentStore", () => {
       expect(NodeFS.existsSync(sidecarPath)).toBe(false);
       expect(NodeFS.existsSync(partialPath)).toBe(false);
       expect(NodeFS.existsSync(threadPath)).toBe(true);
+    } finally {
+      NodeFS.rmSync(attachmentsDir, { recursive: true, force: true });
+    }
+  });
+
+  // S13′
+  it("sweeps learn-check uploads after 15 minutes and keeps chat uploads of the same age", () => {
+    const attachmentsDir = NodeFS.mkdtempSync(
+      NodePath.join(NodeOS.tmpdir(), "t3code-attachment-learn-sweep-"),
+    );
+    try {
+      const now = 1_800_000_000_000;
+      const write = (name: string, ageMs: number) => {
+        const filePath = NodePath.join(attachmentsDir, name);
+        NodeFS.writeFileSync(filePath, Buffer.from("cells"));
+        NodeFS.utimesSync(filePath, (now - ageMs) / 1000, (now - ageMs) / 1000);
+        return filePath;
+      };
+      const expired = write(
+        `${PENDING_LEARN_ATTACHMENT_THREAD_SEGMENT}-00000000-0000-4000-8000-000000000004-xlsx.xlsx`,
+        PENDING_LEARN_MAX_AGE_MS + 1,
+      );
+      const fresh = write(
+        `${PENDING_LEARN_ATTACHMENT_THREAD_SEGMENT}-00000000-0000-4000-8000-000000000005-xlsx.xlsx`,
+        PENDING_LEARN_MAX_AGE_MS - 1_000,
+      );
+      const chat = write(
+        `pending-00000000-0000-4000-8000-000000000006-xlsx.xlsx`,
+        PENDING_LEARN_MAX_AGE_MS + 1,
+      );
+
+      expect(sweepStalePendingAttachments({ attachmentsDir, nowMs: now })).toEqual({ deleted: 1 });
+      expect(NodeFS.existsSync(expired)).toBe(false);
+      expect(NodeFS.existsSync(fresh)).toBe(true);
+      expect(NodeFS.existsSync(chat)).toBe(true);
+    } finally {
+      NodeFS.rmSync(attachmentsDir, { recursive: true, force: true });
+    }
+  });
+
+  // C1
+  it("keeps learn-check uploads out of every thread", () => {
+    const attachmentsDir = NodeFS.mkdtempSync(
+      NodePath.join(NodeOS.tmpdir(), "t3code-attachment-learn-claim-"),
+    );
+    try {
+      const attachmentId = createPendingAttachmentId(
+        ".xlsx",
+        PENDING_LEARN_ATTACHMENT_THREAD_SEGMENT,
+      );
+      expect(parseThreadSegmentFromAttachmentId(attachmentId)).toBe("pending_learn");
+      NodeFS.writeFileSync(NodePath.join(attachmentsDir, `${attachmentId}.xlsx`), "cells");
+
+      expect(planAttachmentClaim({ attachmentsDir, threadId: "thread-1", attachmentId })).toEqual({
+        ok: false,
+        reason: "attachment must be a pending upload",
+      });
+      expect(toSafeThreadAttachmentSegment("pending_learn")).toBe("_pending_learn");
+      expect(
+        parseThreadSegmentFromAttachmentId(createAttachmentId("pending_learn", ".xlsx")!),
+      ).toBe("_pending_learn");
     } finally {
       NodeFS.rmSync(attachmentsDir, { recursive: true, force: true });
     }

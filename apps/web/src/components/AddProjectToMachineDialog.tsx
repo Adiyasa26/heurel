@@ -1,6 +1,6 @@
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { useParams } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   getAddProjectInitialQuery,
@@ -25,10 +25,9 @@ import { useId, useState } from "react";
 import { T, useGT, Var } from "gt-react";
 import { create } from "zustand";
 
-import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { useAddProjectTargets } from "../hooks/useAddProjectTargets";
-import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnvironments";
+import { prepareLearnWorkspaceSwitch, resolveLearnProject } from "./learn/openLearnWorkspace";
 import {
   COPIED_FILES_MAX_COUNT,
   COPYABLE_FILE_MAX_BYTES,
@@ -36,7 +35,6 @@ import {
   isDefaultCopiedFile,
 } from "../lib/addProjectToMachine";
 import { formatBytes } from "../lib/formatBytes";
-import { seedDraftModelSelection } from "../lib/seedDraftModelSelection";
 import { newProjectId } from "../lib/utils";
 import { readProject, subscribeProject, useProject } from "../state/entities";
 import { useEnvironments } from "../state/environments";
@@ -102,8 +100,7 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
   const gt = useGT();
   const id = useId();
   const project = useProject(request.projectRef);
-  const handleNewThread = useNewThreadHandler();
-  const { draftId: routeDraftId } = useParams({ strict: false });
+  const navigate = useNavigate();
   const { environments } = useEnvironments();
   const targets = useAddProjectTargets(project, useLogicalProjectEnvironments(project, false));
   const [targetId, setTargetId] = useState(request.targetEnvironmentId);
@@ -191,29 +188,20 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
     setSelected(next);
   };
 
-  // Lands the user on the new machine right away; its composer shows the clone
-  // and holds sends until it finishes. A draft open on the source project moves
-  // over with whatever was typed in it.
-  const openClonedProject = (targetRef: ScopedProjectRef) => {
-    const drafts = useComposerDraftStore.getState();
-    const draftId = routeDraftId as DraftId | undefined;
-    const draft = draftId ? drafts.getDraftSession(draftId) : null;
-    if (
-      draftId &&
-      draft &&
-      !draft.promotedTo &&
-      draft.environmentId === request.projectRef.environmentId &&
-      draft.projectId === request.projectRef.projectId
-    ) {
-      drafts.setDraftThreadContext(draftId, {
-        projectRef: targetRef,
-        environmentSelection: "manual",
-        loadBalancedEnvironmentId: null,
+  // Lands the user on the cloned workspace in T3 Learn right away.
+  const openClonedProject = (targetRef: ScopedProjectRef, destinationPath: string) => {
+    void (async () => {
+      const resolved = await resolveLearnProject(targetRef);
+      const target = {
+        environmentId: resolved?.environmentId ?? targetRef.environmentId,
+        workspaceRoot: resolved?.workspaceRoot ?? destinationPath,
+      };
+      prepareLearnWorkspaceSwitch(target);
+      await navigate({
+        to: "/learn",
+        search: { env: target.environmentId, workspace: target.workspaceRoot },
       });
-      seedDraftModelSelection(draftId, targetRef);
-      return;
-    }
-    void handleNewThread(targetRef);
+    })();
   };
 
   const submit = async () => {
@@ -247,7 +235,7 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
         const targetRef = scopeProjectRef(target.environmentId, projectId);
         silenceProjectCloneToasts(targetRef);
         close();
-        openClonedProject(targetRef);
+        openClonedProject(targetRef, destinationPath.trim());
       }
     } catch (cause) {
       setError(thrownErrorMessage(cause, m) ?? gt("Could not start the clone."));

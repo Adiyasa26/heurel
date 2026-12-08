@@ -29,7 +29,12 @@ import ChatMarkdown from "../ChatMarkdown";
 import { EnvironmentContextChip } from "../EnvironmentContextChip";
 import { ThreadContextChip } from "../ThreadContextChip";
 import { ResponseReplyCard } from "./AssistantCitationChip";
-import { MessageCircleIcon, MousePointerClickIcon, PaintbrushIcon } from "lucide-react";
+import {
+  GraduationCapIcon,
+  MessageCircleIcon,
+  MousePointerClickIcon,
+  PaintbrushIcon,
+} from "lucide-react";
 import type { ComposerContextId, KnownComposerContextRecord } from "@t3tools/contracts";
 import { buildExpandedImagePreview } from "./ExpandedImagePreview";
 import { WorkspaceEntryIcon, WorkspaceEntryTooltip } from "./WorkspaceEntryIcon";
@@ -69,6 +74,29 @@ import {
 import { TimelineRowCtx } from "./timelineRowContext";
 import { userMessageFileLabel } from "./TimelineUserMessageRow.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+
+/** The T3 Learn module and hint rung a tutor turn was sent with. */
+function UserMessageLearnChip(props: {
+  record: Extract<KnownComposerContextRecord, { kind: "learn" }>;
+  copyMarkdown: string;
+}) {
+  const gt = useGT();
+  const label = gt("Learn · {node} · rung {rung}", {
+    node: props.record.nodeTitle,
+    rung: props.record.hintLevel,
+  });
+  return (
+    <SharedTooltipTrigger
+      render={
+        <ContextChip kind="neutral" tabIndex={0} data-markdown-copy={props.copyMarkdown}>
+          <GraduationCapIcon />
+          <ContextChipLabel>{label}</ContextChipLabel>
+        </ContextChip>
+      }
+      label={props.record.stepIntent ?? gt("T3 Learn context")}
+    />
+  );
+}
 
 function UserMessageMentionChip(props: {
   record: Extract<KnownComposerContextRecord, { kind: "mention" }>;
@@ -361,6 +389,16 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
       render: (record, context) =>
         record.kind === "environment" ? (
           <EnvironmentContextChip record={record} copyMarkdown={context.copyMarkdown} />
+        ) : (
+          <UnavailableUserMessageContextChip {...context} />
+        ),
+    },
+    {
+      kind: "learn",
+      canRender: (record) => record.kind === "learn",
+      render: (record, context) =>
+        record.kind === "learn" ? (
+          <UserMessageLearnChip record={record} copyMarkdown={context.copyMarkdown} />
         ) : (
           <UnavailableUserMessageContextChip {...context} />
         ),

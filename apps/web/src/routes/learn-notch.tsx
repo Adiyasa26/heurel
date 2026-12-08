@@ -32,6 +32,7 @@ function LearnNotchRouteView() {
           overlay={overlay}
           session={session}
           onReturnToApp={() => void desktopLearnOverlay.returnToApp()}
+          onOpenFullLesson={() => void desktopLearnOverlay.returnToApp({ openLesson: true })}
           onEndHandsOn={() => void desktopLearnOverlay.endHandsOn()}
         />
       ) : null}

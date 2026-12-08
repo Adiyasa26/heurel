@@ -1,5 +1,7 @@
 import type {
   DesktopBridge,
+  DesktopLearnOpenLessonRequest,
+  DesktopLearnOverlayEvent,
   DesktopLearnOverlayState,
   DesktopLearnShortcutAction,
   DesktopPreviewAnnotationVoiceEvent,
@@ -21,9 +23,28 @@ const LEARN_SHORTCUT_ACTIONS = new Set<string>([
   "check",
   "hint",
   "toggle-tutor",
+  "snap",
 ]);
 function isLearnShortcutAction(value: unknown): value is DesktopLearnShortcutAction {
   return typeof value === "string" && LEARN_SHORTCUT_ACTIONS.has(value);
+}
+
+const isNullableString = (value: unknown) => value === null || typeof value === "string";
+function isLearnOpenLessonRequest(value: unknown): value is DesktopLearnOpenLessonRequest {
+  if (typeof value !== "object" || value === null) return false;
+  const request = value as Record<string, unknown>;
+  return (
+    typeof request.workspaceRoot === "string" &&
+    isNullableString(request.environmentId) &&
+    isNullableString(request.courseId) &&
+    isNullableString(request.nodeSlug)
+  );
+}
+
+function isLearnOverlayEvent(value: unknown): value is DesktopLearnOverlayEvent {
+  if (typeof value !== "object" || value === null) return false;
+  const event = value as Record<string, unknown>;
+  return event.type === "learn-snap" && typeof event.capture === "object" && event.capture !== null;
 }
 
 const SNAP_SHOT_EVENT_TYPES = new Set([
@@ -589,7 +610,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     startHandsOn: (input) =>
       ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_START_HANDS_ON_CHANNEL, input),
     endHandsOn: () => ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_END_HANDS_ON_CHANNEL),
-    returnToApp: () => ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_RETURN_TO_APP_CHANNEL),
+    returnToApp: (input) =>
+      ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_RETURN_TO_APP_CHANNEL, input),
     updateNotch: (input) =>
       ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_UPDATE_NOTCH_CHANNEL, input),
     setNotchPosition: (input) =>
@@ -606,10 +628,25 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_UPDATE_FOCUS_TIMER_CHANNEL, input),
     listTargetWindows: () =>
       ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_LIST_TARGET_WINDOWS_CHANNEL),
+    discoverApps: (input) =>
+      ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_DISCOVER_APPS_CHANNEL, input),
     setTargetLock: (input) =>
       ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_SET_TARGET_LOCK_CHANNEL, input),
+    setQuickHelp: (input) =>
+      ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_SET_QUICK_HELP_CHANNEL, input),
     captureTargetContext: () =>
       ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_CAPTURE_TARGET_CONTEXT_CHANNEL),
+    requestObservationSnapshot: (input) =>
+      ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_REQUEST_OBSERVATION_SNAPSHOT_CHANNEL, input),
+    resolveObservationRequest: (input) =>
+      ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_RESOLVE_OBSERVATION_REQUEST_CHANNEL, input),
+    revokeObservationGrant: () =>
+      ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_REVOKE_OBSERVATION_GRANT_CHANNEL),
+    snapToTutor: (input) =>
+      ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_SNAP_TO_TUTOR_CHANNEL, input),
+    snapRegion: (input) => ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_SNAP_REGION_CHANNEL, input),
+    takeSnap: () => ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_TAKE_SNAP_CHANNEL),
+    showBeacon: (input) => ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_SHOW_BEACON_CHANNEL, input),
     dockHuddleRail: (target) =>
       ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_DOCK_HUDDLE_RAIL_CHANNEL, target),
     restoreHuddleRail: () =>
@@ -637,6 +674,24 @@ contextBridge.exposeInMainWorld("desktopBridge", {
           IpcChannels.LEARN_OVERLAY_SHORTCUT_ACTION_CHANNEL,
           wrappedListener,
         );
+    },
+    onEvent: (listener) => {
+      const wrappedListener = (_event: Electron.IpcRendererEvent, event: unknown) => {
+        if (!isLearnOverlayEvent(event)) return;
+        listener(event);
+      };
+      ipcRenderer.on(IpcChannels.LEARN_OVERLAY_EVENT_CHANNEL, wrappedListener);
+      return () =>
+        ipcRenderer.removeListener(IpcChannels.LEARN_OVERLAY_EVENT_CHANNEL, wrappedListener);
+    },
+    onOpenLesson: (listener) => {
+      const wrappedListener = (_event: Electron.IpcRendererEvent, request: unknown) => {
+        if (!isLearnOpenLessonRequest(request)) return;
+        listener(request);
+      };
+      ipcRenderer.on(IpcChannels.LEARN_OVERLAY_OPEN_LESSON_CHANNEL, wrappedListener);
+      return () =>
+        ipcRenderer.removeListener(IpcChannels.LEARN_OVERLAY_OPEN_LESSON_CHANNEL, wrappedListener);
     },
   },
 } satisfies DesktopBridge);

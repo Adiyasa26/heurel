@@ -20,7 +20,8 @@ vi.mock("electron", () => ({
   },
 }));
 
-vi.mock("./ActiveWindow.ts", () => ({
+vi.mock("./ActiveWindow.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./ActiveWindow.ts")>()),
   activeWindow: activeWindowMock,
 }));
 
@@ -28,21 +29,65 @@ vi.mock("../electron/WindowsForeground.ts", () => ({
   loadWindowsWindowEnumerationApi: loadEnumerationApiMock,
 }));
 
-import type { DesktopLearnTargetLock, DesktopLearnTargetWindow } from "@t3tools/contracts";
+import type {
+  DesktopLearnTargetLock,
+  DesktopLearnTargetWindow,
+  SnapShotAccessibility,
+} from "@t3tools/contracts";
+import type * as Electron from "electron";
 import type { WindowsWindowEnumerationApi } from "../electron/WindowsForeground.ts";
+import type { SnapShotAccessibilityRequest } from "./SnapShotAccessibility.ts";
 import {
+  CAPTURE_MAX_EDGE,
   captureTargetContext,
   checkTargetLockConnected,
   enumerateWindowsTopLevelWindows,
+  isGrantEligibleTargetWindow,
   listTargetWindows,
+  matchDesktopCapturerSource,
   matchTargetWindow,
   parseHyprlandTargetWindows,
   parseMacTargetWindows,
   parseWindowsTargetWindows,
   pickPreferredTargetWindow,
   resolveStartTargetLock,
-  summarizeAccessibilityContext,
 } from "./learnTargetLock.ts";
+
+function macWindow(overrides: {
+  readonly id: number;
+  readonly ownerPid: number;
+  readonly ownerName: string;
+  readonly title: string;
+  readonly layer?: number;
+  readonly alpha?: number;
+  readonly bounds?: { x: number; y: number; width: number; height: number };
+}) {
+  return {
+    layer: 0,
+    alpha: 1,
+    bounds: { x: 0, y: 25, width: 1_440, height: 875 },
+    appPath: `/Applications/${overrides.ownerName}.app`,
+    ...overrides,
+  };
+}
+
+function fakeThumbnail(size: { readonly width: number; readonly height: number }) {
+  const resized = {
+    getSize: () => ({ width: 1_600, height: 1_000 }),
+    toJPEG: vi.fn(() => Buffer.from("fake")),
+  };
+  return {
+    isEmpty: () => false,
+    getSize: () => size,
+    resize: vi.fn(() => resized),
+    toJPEG: vi.fn(() => Buffer.from("fake")),
+    resized,
+  };
+}
+
+function fakeSource(id: string, name: string, size = { width: 1_200, height: 800 }) {
+  return { id, name, thumbnail: fakeThumbnail(size) } as unknown as Electron.DesktopCapturerSource;
+}
 
 describe("learnTargetLock", () => {
   beforeEach(() => {
@@ -202,6 +247,25 @@ describe("learnTargetLock", () => {
     }),
   );
 
+  it("never auto-picks a window for a concept course, but keeps a lock the learner attached", () => {
+    const windows: DesktopLearnTargetWindow[] = [
+      { id: "hwnd:4", appName: "blender", title: "Blender 4.2", platform: "windows" },
+      { id: "hwnd:5", appName: "Code", title: "a.ts - Visual Studio Code", platform: "windows" },
+    ];
+    assert.isNull(resolveStartTargetLock(null, windows, { targetSurface: "concept" }));
+    assert.equal(
+      resolveStartTargetLock(null, windows, { targetSurface: "desktop-app" })?.windowId,
+      resolveStartTargetLock(null, windows)?.windowId,
+    );
+    assert.isNotNull(resolveStartTargetLock(null, windows, { targetSurface: null }));
+    assert.deepInclude(
+      resolveStartTargetLock({ appName: "blender", connected: false }, windows, {
+        targetSurface: "concept",
+      }),
+      { appName: "blender", connected: true },
+    );
+  });
+
   it("carries the matched window's icon onto a target lock", () => {
     const windows: DesktopLearnTargetWindow[] = [
       {
@@ -325,6 +389,44 @@ describe("learnTargetLock", () => {
     assert.equal(disconnected.lastSeenTitle, "lesson-02.ts — VS Code");
   });
 
+  it("pins an app-name-only lock to the matched window so captures never drift to a sibling", () => {
+    const budget: DesktopLearnTargetWindow = {
+      id: "hwnd:10",
+      appName: "EXCEL",
+      title: "Budget.xlsx - Excel",
+      processId: 700,
+      platform: "windows",
+    };
+    const payroll: DesktopLearnTargetWindow = {
+      id: "hwnd:11",
+      appName: "EXCEL",
+      title: "Payroll_Q3.xlsx - Excel",
+      processId: 701,
+      platform: "windows",
+    };
+
+    const pinned = checkTargetLockConnected({ appName: "Excel", connected: false }, [
+      budget,
+      payroll,
+    ]);
+    assert.equal(pinned.windowId, "hwnd:10");
+    assert.equal(pinned.processId, 700);
+    assert.isTrue(pinned.connected);
+
+    // The pinned lock no longer matches the sibling workbook once the first window closes.
+    const afterClose = checkTargetLockConnected(pinned, [payroll]);
+    assert.isFalse(afterClose.connected);
+    assert.equal(afterClose.windowId, "hwnd:10");
+
+    // An already pinned id and process are kept as they were.
+    const kept = checkTargetLockConnected(
+      { appName: "Excel", windowId: "hwnd:11", processId: 701, connected: false },
+      [budget, payroll],
+    );
+    assert.equal(kept.windowId, "hwnd:11");
+    assert.equal(kept.processId, 701);
+  });
+
   it("parses Hyprland, Windows, and macOS window lists and filters self/hidden entries", () => {
     const hypr = parseHyprlandTargetWindows(
       JSON.stringify([
@@ -397,33 +499,18 @@ describe("learnTargetLock", () => {
     assert.equal(win[0]!.appName, "blender");
 
     const mac = parseMacTargetWindows(
-      "Electron\tT3 Code\t10\nVisual Studio Code\tindex.ts\t200\t/Applications/Visual Studio Code.app/\nSafari\tDocs\t300\n",
+      JSON.stringify([
+        macWindow({ id: 1, ownerPid: 10, ownerName: "Electron", title: "T3 Code" }),
+        macWindow({ id: 2, ownerPid: 200, ownerName: "Visual Studio Code", title: "index.ts" }),
+        macWindow({ id: 3, ownerPid: 300, ownerName: "Safari", title: "Docs" }),
+        macWindow({ id: 4, ownerPid: 300, ownerName: "Safari", title: "Menu", layer: 25 }),
+        macWindow({ id: 5, ownerPid: 300, ownerName: "Safari", title: "Ghost", alpha: 0 }),
+      ]),
       10,
     );
     assert.equal(mac.length, 2);
     assert.equal(mac[0]!.appName, "Visual Studio Code");
     assert.equal(mac[0]!.processId, 200);
-  });
-
-  it("summarizes accessibility context cleanly with length bounds", () => {
-    assert.isUndefined(summarizeAccessibilityContext(undefined));
-    assert.equal(
-      summarizeAccessibilityContext({ accessibleText: "  Run Tests button  " }),
-      "Run Tests button",
-    );
-    assert.equal(
-      summarizeAccessibilityContext(
-        {
-          accessibility: {
-            format: "flat-text",
-            text: "abcdefghij",
-            truncated: false,
-          },
-        },
-        6,
-      ),
-      "abcde…",
-    );
   });
 
   it.effect("returns empty list gracefully on linux without hyprland", () =>
@@ -449,10 +536,7 @@ describe("learnTargetLock", () => {
         {
           id: "window:777:0",
           name: "exercise.ts - Visual Studio Code",
-          thumbnail: {
-            isEmpty: () => false,
-            toDataURL: () => "data:image/png;base64,ZmFrZQ==",
-          },
+          thumbnail: fakeThumbnail({ width: 1_200, height: 800 }),
         },
       ]);
 
@@ -462,7 +546,318 @@ describe("learnTargetLock", () => {
         lock: { appName: "Visual Studio Code", connected: true },
       });
       assert.isTrue(captured.captured);
-      assert.equal(captured.dataUrl, "data:image/png;base64,ZmFrZQ==");
+      assert.equal(captured.dataUrl, "data:image/jpeg;base64,ZmFrZQ==");
+      assert.equal(captured.mimeType, "image/jpeg");
+      assert.equal(captured.source?.kind, "snap-shot");
+    }),
+  );
+
+  it("lists every macOS window by CGWindowNumber with its bounds", () => {
+    const windows = parseMacTargetWindows(
+      JSON.stringify([
+        macWindow({ id: 41, ownerPid: 500, ownerName: "Figma", title: "Wireframes" }),
+        macWindow({
+          id: 42,
+          ownerPid: 500,
+          ownerName: "Figma",
+          title: "Roadmap",
+          bounds: { x: 80, y: 60, width: 1_200, height: 800 },
+        }),
+        macWindow({ id: 42, ownerPid: 500, ownerName: "Figma", title: "Roadmap" }),
+        macWindow({
+          id: 43,
+          ownerPid: 500,
+          ownerName: "Figma",
+          title: "Window",
+          bounds: { x: 0, y: 0, width: 66, height: 20 },
+        }),
+      ]),
+      10,
+    );
+
+    assert.deepEqual(
+      windows.map(({ id, title, bounds, processId }) => ({ id, title, bounds, processId })),
+      [
+        {
+          id: "cgwin:42",
+          title: "Roadmap",
+          bounds: { x: 80, y: 60, width: 1_200, height: 800 },
+          processId: 500,
+        },
+        {
+          id: "cgwin:41",
+          title: "Wireframes",
+          bounds: { x: 0, y: 25, width: 1_440, height: 875 },
+          processId: 500,
+        },
+      ],
+    );
+  });
+
+  it("stands the app name in for a hidden macOS title but never trusts it for a grant", () => {
+    const [untitled, titled] = parseMacTargetWindows(
+      JSON.stringify([
+        macWindow({ id: 7, ownerPid: 500, ownerName: "Figma", title: "" }),
+        macWindow({ id: 8, ownerPid: 600, ownerName: "Pages", title: "Essay" }),
+      ]),
+      10,
+    );
+
+    assert.equal(untitled!.title, "Figma");
+    assert.isFalse(isGrantEligibleTargetWindow(untitled!));
+    assert.equal(titled!.title, "Essay");
+    assert.isTrue(isGrantEligibleTargetWindow(titled!));
+    assert.isFalse(
+      isGrantEligibleTargetWindow({
+        id: "0x3c4d",
+        appName: "kitty",
+        title: "shell",
+        platform: "linux",
+      }),
+    );
+  });
+
+  it("captures a numbered window by its id alone and never guesses a source", () => {
+    const sources = [
+      fakeSource("screen:0:0", "Entire Screen"),
+      fakeSource("window:9:0", "T3 Code"),
+      fakeSource("window:5:0", "Roadmap - Figma"),
+    ];
+    const target: DesktopLearnTargetWindow = {
+      id: "cgwin:42",
+      appName: "Figma",
+      title: "Roadmap",
+      platform: "macos",
+    };
+
+    assert.isUndefined(matchDesktopCapturerSource(sources, target, null));
+    assert.isUndefined(
+      matchDesktopCapturerSource(sources, undefined, {
+        appName: "Figma",
+        windowId: "hwnd:42",
+        connected: true,
+      }),
+    );
+    assert.equal(
+      matchDesktopCapturerSource([...sources, fakeSource("window:42:0", "Untitled")], target, null)
+        ?.id,
+      "window:42:0",
+    );
+    assert.isUndefined(matchDesktopCapturerSource(sources, undefined, null));
+    assert.isUndefined(
+      matchDesktopCapturerSource(sources, undefined, { appName: "Excel", connected: true }),
+    );
+  });
+
+  it.effect("reports a locked window that has no capture source instead of guessing", () =>
+    Effect.gen(function* () {
+      getSourcesMock.mockResolvedValue([fakeSource("window:5:0", "Roadmap - Figma")]);
+
+      const captured = yield* captureTargetContext({
+        platform: "linux",
+        env: {},
+        lock: { appName: "Figma", windowId: "cgwin:42", connected: true },
+      });
+
+      assert.isFalse(captured.captured);
+      assert.equal(captured.reason, "target-not-found");
+      assert.isUndefined(captured.dataUrl);
+      assert.deepEqual(getSourcesMock.mock.calls[0]?.[0]?.types, ["window"]);
+    }),
+  );
+
+  it.effect("captures a legacy app-only macOS lock by its title", () =>
+    Effect.gen(function* () {
+      getSourcesMock.mockResolvedValue([
+        fakeSource("window:41:0", "Wireframes - Figma"),
+        fakeSource("window:42:0", "Roadmap - Figma"),
+      ]);
+
+      const captured = yield* captureTargetContext({
+        platform: "linux",
+        env: {},
+        lock: {
+          appName: "Figma",
+          windowId: "macapp:Figma",
+          windowTitleContains: "Roadmap",
+          connected: true,
+        },
+      });
+
+      assert.isTrue(captured.captured);
+      assert.equal(captured.source?.windowTitle, "Roadmap - Figma");
+    }),
+  );
+
+  it.effect("fails a snap whose window image is missing, even with accessibility text", () =>
+    Effect.gen(function* () {
+      activeWindowMock.mockResolvedValue({
+        platform: "windows",
+        id: 1,
+        title: "Budget.xlsx - Excel",
+        bounds: { x: 0, y: 0, width: 1_500, height: 940 },
+        owner: { name: "EXCEL.EXE", processId: 4242, path: "C:/Office/EXCEL.EXE" },
+      });
+      getSourcesMock.mockResolvedValue([
+        {
+          id: "window:1:0",
+          name: "Budget.xlsx - Excel",
+          thumbnail: { isEmpty: () => true, getSize: () => ({ width: 0, height: 0 }) },
+        },
+      ]);
+      const read = vi.fn((_request: SnapShotAccessibilityRequest) => ({
+        started: Promise.resolve(),
+        result: Promise.resolve({ accessibleText: "B2 =SUM(A1:A9)" }),
+      }));
+
+      const captured = yield* captureTargetContext({
+        platform: "win32",
+        env: {},
+        lock: null,
+        accessibility: { read },
+      });
+
+      assert.isFalse(captured.captured);
+      assert.equal(captured.reason, "capture-failed");
+      assert.isUndefined(captured.dataUrl);
+      assert.isUndefined(captured.source);
+      assert.equal(captured.error, "Could not capture the target window.");
+      assert.equal(read.mock.calls.length, 0);
+    }),
+  );
+
+  it.effect("sizes accessibility boxes to the encoded image, read by pid from the pool", () =>
+    Effect.gen(function* () {
+      loadEnumerationApiMock.mockResolvedValue({
+        getTopWindow: () => 1n,
+        getNextWindow: () => 0n,
+        getOwnerWindow: () => 0n,
+        isWindowVisible: () => true,
+        getExtendedStyle: () => 0,
+        isWindowCloaked: () => false,
+        getWindowText: () => "Budget.xlsx - Excel",
+        getWindowThreadAndProcessId: () => ({ threadId: 1, processId: 4242 }),
+        getWindowRect: () => ({ x: 0, y: 0, width: 1_500, height: 940 }),
+        getProcessImagePath: () => "C:/Office/EXCEL.EXE",
+      });
+      const resize = vi.fn((size: Electron.ResizeOptions) => ({
+        getSize: () => ({ width: size.width ?? 0, height: size.height ?? 0 }),
+        toJPEG: () => Buffer.from("fake"),
+      }));
+      getSourcesMock.mockResolvedValue([
+        {
+          id: "window:1:0",
+          name: "Budget.xlsx - Excel",
+          thumbnail: {
+            isEmpty: () => false,
+            getSize: () => ({ width: 3_000, height: 1_875 }),
+            resize,
+          },
+        },
+      ]);
+      const accessibility: SnapShotAccessibility = {
+        format: "element-tree",
+        coordinateSpace: "captured-image",
+        imageSize: { width: 1_600, height: 1_000 },
+        truncated: false,
+        root: { role: "window", name: "Budget.xlsx - Excel", bounds: null, children: [] },
+      };
+      const read = vi.fn((_request: SnapShotAccessibilityRequest) => ({
+        started: Promise.resolve(),
+        result: Promise.resolve({ accessibleText: "B2 =SUM(A1:A9)", accessibility }),
+      }));
+
+      const captured = yield* captureTargetContext({
+        platform: "win32",
+        env: {},
+        lock: { appName: "excel", windowId: "hwnd:1", processId: 4242, connected: true },
+        accessibility: { read },
+      });
+
+      assert.deepEqual(resize.mock.calls[0]?.[0], { width: 1_600, height: 1_000, quality: "best" });
+      assert.deepInclude(read.mock.calls[0]?.[0], {
+        imageSize: { width: 1_600, height: 1_000 },
+        windowLookup: "pid",
+      });
+      assert.isTrue(captured.captured);
+      assert.equal(captured.mimeType, "image/jpeg");
+      assert.equal(captured.source?.appName, "EXCEL");
+      assert.equal(captured.source?.windowTitle, "Budget.xlsx - Excel");
+      assert.deepEqual(captured.source?.accessibility, accessibility);
+      assert.equal(captured.source?.accessibleText, "B2 =SUM(A1:A9)");
+    }),
+  );
+
+  it.effect("caps the long edge on battery and reports the encoded size to the reader", () =>
+    Effect.gen(function* () {
+      loadEnumerationApiMock.mockResolvedValue({
+        getTopWindow: () => 1n,
+        getNextWindow: () => 0n,
+        getOwnerWindow: () => 0n,
+        isWindowVisible: () => true,
+        getExtendedStyle: () => 0,
+        isWindowCloaked: () => false,
+        getWindowText: () => "Budget.xlsx - Excel",
+        getWindowThreadAndProcessId: () => ({ threadId: 1, processId: 4242 }),
+        getWindowRect: () => ({ x: 0, y: 0, width: 1_500, height: 940 }),
+        getProcessImagePath: () => "C:/Office/EXCEL.EXE",
+      });
+      // The resizer rounds differently than asked, so the reader must get the encoded size.
+      const resize = vi.fn((size: Electron.ResizeOptions) => ({
+        getSize: () => ({ width: (size.width ?? 0) - 1, height: size.height ?? 0 }),
+        toJPEG: () => Buffer.from("fake"),
+      }));
+      getSourcesMock.mockResolvedValue([
+        {
+          id: "window:1:0",
+          name: "Budget.xlsx - Excel",
+          thumbnail: {
+            isEmpty: () => false,
+            getSize: () => ({ width: 1_600, height: 1_000 }),
+            resize,
+          },
+        },
+      ]);
+      const read = vi.fn((_request: SnapShotAccessibilityRequest) => ({
+        started: Promise.resolve(),
+        result: Promise.resolve({ accessibleText: "B2" }),
+      }));
+
+      const captured = yield* captureTargetContext({
+        platform: "win32",
+        env: {},
+        lock: { appName: "excel", windowId: "hwnd:1", processId: 4242, connected: true },
+        accessibility: { read },
+        onBattery: true,
+      });
+
+      assert.equal(CAPTURE_MAX_EDGE.battery, 1_280);
+      assert.deepEqual(resize.mock.calls[0]?.[0], { width: 1_280, height: 800, quality: "best" });
+      assert.deepInclude(read.mock.calls[0]?.[0], { imageSize: { width: 1_279, height: 800 } });
+      assert.isTrue(captured.captured);
+    }),
+  );
+
+  it.effect("leaves an AC snap within the AC cap untouched", () =>
+    Effect.gen(function* () {
+      const source = fakeSource("window:7:0", "Roadmap - Figma", { width: 1_600, height: 1_000 });
+      getSourcesMock.mockResolvedValue([source]);
+
+      const captured = yield* captureTargetContext({
+        platform: "linux",
+        env: {},
+        lock: {
+          appName: "Figma",
+          windowId: "macapp:Figma",
+          windowTitleContains: "Roadmap",
+          connected: true,
+        },
+        onBattery: false,
+      });
+
+      const thumbnail = source.thumbnail as unknown as ReturnType<typeof fakeThumbnail>;
+      assert.equal(thumbnail.resize.mock.calls.length, 0);
+      assert.equal(captured.captured, true);
     }),
   );
 });

@@ -38,6 +38,7 @@ export * from "./pullRequest.ts";
 export * from "./pullRequestReviewGuide.ts";
 export * from "./issue.ts";
 export * from "./learn.ts";
+export * from "./learnObservation.ts";
 export * from "./hostBridge.ts";
 export * from "./orchestrationDispatch.ts";
 export * from "./orchestrationProject.ts";

@@ -1,19 +1,22 @@
+import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import type {
   LearnCourseDepth,
   LearnFsrsRating,
+  LearnJournalProposal,
   LearnMistakeEntry,
   LearnNodeDocument,
   LearnPatchOp,
+  LearnRecordExternalCheckInput,
   LearnSelectionAnchor,
   LearnTreeSnapshot,
-  LearnZoomLevel,
 } from "@t3tools/contracts/learn";
 import {
   buildLearnRouteSlugs,
   nextLearnSlug,
   unmetLearnPrerequisites,
 } from "@t3tools/shared/learnTree";
+import { buildLearnContextRecord } from "@t3tools/shared/learnContext";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import {
@@ -23,6 +26,7 @@ import {
   FolderPlusIcon,
   GraduationCapIcon,
   PanelRightIcon,
+  RocketIcon,
   SettingsIcon,
   SquareMenuIcon,
 } from "lucide-react";
@@ -56,6 +60,7 @@ import {
   useComposerDraftStore,
 } from "~/composerDraftStore";
 import { useLearnStudioStore } from "~/learnStudioStore";
+import { canSnapWindow } from "~/lib/browserCapabilities";
 import {
   desktopLearnOverlay,
   hasDesktopLearnOverlay,
@@ -65,18 +70,43 @@ import { isEditableFocused } from "~/lib/editableFocus";
 import { cn } from "~/lib/utils";
 import { usePanelAnimationSettings, usePanelPresence } from "~/panelAnimations";
 import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "~/rightPanelLayout";
-import { useLearnPermissions, useLearnRpcClient } from "~/rpc/learn";
+import { environmentServerConfigsAtom } from "~/state/server";
+import { type LearnCallResult, useLearnPermissions, useLearnRpcClient } from "~/rpc/learn";
 
 import { CourseDetailsCard } from "./CourseDetailsCard";
-import { LearnGenerateCourseDialog } from "./LearnGenerateCourseDialog";
+import {
+  LearnGenerateCourseDialog,
+  type LearnGenerateCourseOptions,
+} from "./LearnGenerateCourseDialog";
 import { resolveLearnDepthPresentation } from "./learnDepth.logic";
+import { attachLearnCourseTarget, uploadLearnSnapImage } from "./learnSeedSnap.logic";
+import { useSyncHandsOnTutorThread } from "./useSyncHandsOnTutorThread";
+import {
+  canCheckLearnNode,
+  hasLearnServerCheck,
+  hasLearnVisualPredicates,
+  isLearnNodeHandsOnEligible,
+  isLearnTwinRepReady,
+  resolveHandsOnTargetLockInput,
+} from "./learnHandsOn.logic";
+import { tryLearnObservationVerify } from "./learnObservationCheck";
 import { LearnLessonReader } from "./LearnLessonReader";
+import { learnProviderStatus } from "./learnOnboarding.logic";
+import { celebrateLearnCheck } from "./learnRewards";
 import { LearnProjectPicker, openLearnAddProject } from "./LearnProjectSelect";
-import { matchLearnShortcut } from "./learnShortcuts";
+import type { LearnQuizResult } from "./LearnQuizCanvas";
+import {
+  clearLearnQuickHelp,
+  clearQuickHelpOnNodeChange,
+  LearnQuickHelpContext,
+  useLearnQuickHelp,
+} from "./learnQuickHelpStore";
+import { matchLearnShortcut, useLearnShortcutOverrides } from "./learnShortcuts";
 import { LearnSkillTreeCanvas } from "./LearnSkillTreeCanvas";
 import {
   buildLearnTreeDisplayRows,
   isLiveLearnDraftTab,
+  isSameLearnWorkspaceRoot,
   type LearnThreadTab,
   pickInitialLearnNodeSlug,
   resolveLearnThreadTabs,
@@ -85,10 +115,15 @@ import {
   buildAskTutorSelectionPrompt,
   buildExplainNodePrompt,
   buildGenerateCoursePrompt,
+  LEARN_SNAP_PROMPTS,
   type LearnGenerateCourseSpec,
 } from "./learnTutor.logic";
 import { LearnHandsOnPreview } from "./notch/LearnHandsOnPreview";
+import { captureLearnWindowSnapForCheck } from "./learnWindowSnap";
+import { openThreadInLearnStudio } from "./openLearnWorkspace";
+import { useLearnCourseFolder } from "./useLearnCourseFolder";
 import { useLearnTutor } from "./useLearnTutor";
+import { useLearnVersionDriftDeltaPack } from "./useLearnVersionDriftDeltaPack";
 
 // The threads sidebar embeds the full chat, which loads only when the sidebar opens.
 const LearnThreadsSidebar = lazy(() =>
@@ -108,10 +143,7 @@ export interface LearnWorkspaceViewProps {
   readonly projectName: string | null;
   readonly courseId: string | undefined;
   readonly nodeSlug: string | undefined;
-  /** The URL's zoom; without one the lesson opens at the depth's default. */
-  readonly zoomLevel: LearnZoomLevel | undefined;
   readonly onNodeChange: (slug: string) => void;
-  readonly onZoomChange: (zoom: LearnZoomLevel) => void;
   /** Under Settings or Usage: stays mounted, with its shortcuts and palette actions released. */
   readonly background?: boolean;
 }
@@ -124,9 +156,7 @@ export function LearnWorkspaceView({
   projectName,
   courseId,
   nodeSlug,
-  zoomLevel,
   onNodeChange,
-  onZoomChange,
   background = false,
 }: LearnWorkspaceViewProps) {
   const gt = useGT();
@@ -135,6 +165,14 @@ export function LearnWorkspaceView({
   const permissions = useLearnPermissions(environmentId);
   const overlay = useDesktopLearnOverlayState();
   const tutor = useLearnTutor({ environmentId, projectId, workspaceRoot });
+  const learnCourseFolder = useLearnCourseFolder();
+  useSyncHandsOnTutorThread({
+    environmentId,
+    workspaceRoot,
+    threadId: tutor.activeTutorThreadId,
+  });
+  const serverConfigs = useAtomValue(environmentServerConfigsAtom);
+  const serverConfig = environmentId === null ? undefined : serverConfigs.get(environmentId);
 
   const depth = useLearnStudioStore((state) => state.depth);
   const filter = useLearnStudioStore((state) => state.selectedFilter);
@@ -144,7 +182,14 @@ export function LearnWorkspaceView({
   const handsOnPreviewOpen = useLearnStudioStore((state) => state.handsOnPreviewOpen);
   const tutorOpen = useLearnStudioStore((state) => state.tutorOpen);
   const generateDialogOpen = useLearnStudioStore((state) => state.generateCourseDialogOpen);
-  const storeActiveSlug = useLearnStudioStore((state) => state.activeSlug);
+  // The store outlives a project switch, so its selection counts only for this course.
+  const storeActiveSlug = useLearnStudioStore((state) =>
+    state.environmentId === environmentId &&
+    isSameLearnWorkspaceRoot(state.workspaceRoot, workspaceRoot) &&
+    (courseId === undefined || state.courseId === undefined || state.courseId === courseId)
+      ? state.activeSlug
+      : null,
+  );
   const routeGoalSlug = useLearnStudioStore((state) => state.activeRouteGoalSlug);
   const shouldUseRightPanelSheet = useMediaQuery(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY);
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
@@ -163,16 +208,42 @@ export function LearnWorkspaceView({
   const [initializingCourse, setInitializingCourse] = useState(false);
   const [submittingProposal, setSubmittingProposal] = useState(false);
   const [busyPatchId, setBusyPatchId] = useState<string | null>(null);
+  const [startingTwinRep, setStartingTwinRep] = useState(false);
   const treeSeq = useRef(0);
   const nodeSeq = useRef(0);
 
-  const activeSlug = nodeSlug ?? storeActiveSlug ?? (tree ? pickInitialLearnNodeSlug(tree) : null);
+  const preferredSlug = nodeSlug ?? storeActiveSlug;
+  const activeSlug = tree ? pickInitialLearnNodeSlug(tree, preferredSlug) : preferredSlug;
   const selected = tree?.nodes.find((node) => node.slug === activeSlug) ?? null;
+  const selectedSlug = selected?.slug ?? null;
   const shownDepth = depth ?? tree?.depth ?? "standard";
   const depthPresentation = resolveLearnDepthPresentation(shownDepth);
-  const shownZoom = zoomLevel ?? depthPresentation.defaultZoom;
   const tutorEnabled = tutor.canUseTutor;
+  const needsOnboarding = workspaceRoot === null || projectId === null;
   const nodeDoc = activeSlug ? (nodeDocsBySlug[activeSlug] ?? null) : null;
+  const selectedHandsOnEligible = isLearnNodeHandsOnEligible(
+    tree,
+    selected,
+    nodeDoc !== null && nodeDoc.slug === selected?.slug ? nodeDoc : null,
+  );
+  const canStartSelectedHandsOn = selectedHandsOnEligible && selected?.status !== "locked";
+  // A session in another project or course shares no modules with this one, even by slug.
+  const handsOnHere =
+    overlay.active &&
+    tree !== null &&
+    overlay.courseId === tree.courseId &&
+    isSameLearnWorkspaceRoot(overlay.workspaceRoot, workspaceRoot);
+  const handsOnNodeSlug = handsOnHere ? overlay.activeNodeSlug : null;
+  // A step no command checks goes to UIA predicates when locked on this node, else the tutor.
+  const canRunSelectedCheck =
+    permissions.canRunCheck &&
+    nodeDoc !== null &&
+    canCheckLearnNode(nodeDoc) &&
+    (hasLearnServerCheck(nodeDoc) ||
+      tutorEnabled ||
+      (handsOnNodeSlug === nodeDoc.slug &&
+        hasLearnVisualPredicates(nodeDoc) &&
+        permissions.canVerifyObservation));
   const cacheNodeDoc = (doc: LearnNodeDocument) =>
     setNodeDocsBySlug((prev) => ({ ...prev, [doc.slug]: doc }));
   const activeSlugRef = useRef(activeSlug);
@@ -185,6 +256,7 @@ export function LearnWorkspaceView({
     readonly tree: LearnTreeSnapshot | null;
     readonly loadingTree: boolean;
     readonly courseMissing: boolean;
+    readonly activeSlug?: string | null;
   }) =>
     useLearnStudioStore.getState().syncCourseSnapshot({
       environmentId,
@@ -205,7 +277,12 @@ export function LearnWorkspaceView({
     }
     setTree(next);
     setCourseMissing(false);
-    publish({ tree: next, loadingTree: false, courseMissing: false });
+    const resolvedSlug = pickInitialLearnNodeSlug(next, preferredSlug);
+    publish({ tree: next, loadingTree: false, courseMissing: false, activeSlug: resolvedSlug });
+    // A `node` param from another course or a deleted node would otherwise stick in the URL.
+    if (nodeSlug !== undefined && resolvedSlug !== null && nodeSlug !== resolvedSlug) {
+      onNodeChange(resolvedSlug);
+    }
   };
 
   const loadTree = async (seq: number, root: string | null, course: string | undefined) => {
@@ -264,6 +341,7 @@ export function LearnWorkspaceView({
           setError(result.message);
           return;
         }
+        setError(null);
         cacheNodeDoc(result.data);
       });
   });
@@ -271,15 +349,16 @@ export function LearnWorkspaceView({
   const treeCourseId = tree?.courseId ?? null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the selected node's document from the environment RPC when the selection changes
   useEffect(() => {
-    if (!activeSlug || !treeCourseId) return;
+    if (!selectedSlug || !treeCourseId) return;
     const seq = ++nodeSeq.current;
-    loadNodeForEffect(activeSlug, treeCourseId, seq);
+    loadNodeForEffect(selectedSlug, treeCourseId, seq);
     return () => {
       if (nodeSeq.current === seq) nodeSeq.current += 1;
     };
-  }, [activeSlug, treeCourseId]);
+  }, [selectedSlug, treeCourseId]);
 
   const selectNode = (slug: string) => {
+    clearQuickHelpOnNodeChange(slug);
     useLearnStudioStore.getState().setActiveSlug(slug);
     onNodeChange(slug);
   };
@@ -292,7 +371,8 @@ export function LearnWorkspaceView({
   const startHandsOn = async (slug: string | null = activeSlug) => {
     if (!workspaceRoot || !tree) return;
     const node = tree.nodes.find((candidate) => candidate.slug === slug);
-    const app = node?.targetApp ?? tree.targetApp ?? null;
+    const targetSurface = node?.target?.surface ?? tree.target?.surface ?? null;
+    const app = targetSurface === "concept" ? null : (node?.targetApp ?? tree.targetApp ?? null);
     await desktopLearnOverlay.startHandsOn({
       environmentId,
       projectId,
@@ -300,13 +380,45 @@ export function LearnWorkspaceView({
       courseId: tree.courseId,
       activeNodeSlug: slug,
       tutorThreadId: tutor.activeTutorThreadId,
-      targetLock: app ? { appName: app } : null,
+      targetLock: resolveHandsOnTargetLockInput(app || null, overlay.targetLock),
+      targetSurface,
     });
     if (!hasDesktopLearnOverlay()) useLearnStudioStore.getState().setHandsOnPreviewOpen(true);
   };
 
   const runCheck = async () => {
-    if (!workspaceRoot || !nodeDoc || !permissions.canRunCheck) return;
+    if (!workspaceRoot || !nodeDoc || !canRunSelectedCheck) return;
+    if (!hasLearnServerCheck(nodeDoc)) {
+      if (handsOnNodeSlug === nodeDoc.slug) {
+        setBusyId(nodeDoc.slug);
+        const outcome = await tryLearnObservationVerify({
+          verifyObservation: client.verifyObservation,
+          workspaceRoot,
+          node: nodeDoc,
+          canVerifyObservation: permissions.canVerifyObservation,
+          captureTargetContext: () => desktopLearnOverlay.captureTargetContext(),
+        });
+        setBusyId(null);
+        if (outcome.kind === "recorded") {
+          celebrateLearnCheck(nodeDoc.status, outcome.node.status);
+          cacheNodeDoc(outcome.node);
+          await refreshTree(outcome.node.courseId);
+          return;
+        }
+        if (outcome.kind === "error") {
+          setError(outcome.message);
+          return;
+        }
+        if (outcome.kind === "cancelled") return;
+        await desktopLearnOverlay.snapToTutor({ checkStep: true });
+      } else {
+        askTutor({
+          prompt: LEARN_SNAP_PROMPTS.checkWithoutSnap,
+          titleSeed: `Check: ${nodeDoc.title}`,
+        });
+      }
+      return;
+    }
     setBusyId(nodeDoc.slug);
     const result = await client.runCheck({
       workspaceRoot,
@@ -318,6 +430,172 @@ export function LearnWorkspaceView({
       setError(result.message);
       return;
     }
+    celebrateLearnCheck(nodeDoc.status, result.data.status);
+    cacheNodeDoc(result.data);
+    await refreshTree(result.data.courseId);
+  };
+
+  const runUploadedFileCheck = async (
+    attachmentId: string,
+  ): Promise<LearnCallResult<LearnNodeDocument>> => {
+    if (!workspaceRoot || !nodeDoc) {
+      return { ok: false, code: "unavailable", message: gt("No course is open.") };
+    }
+    return client.runCheck({
+      workspaceRoot,
+      courseId: nodeDoc.courseId,
+      nodeSlug: nodeDoc.slug,
+      attachmentId,
+    });
+  };
+
+  const applyCheckedNode = (checked: LearnNodeDocument) => {
+    celebrateLearnCheck(
+      nodeDoc?.slug === checked.slug
+        ? nodeDoc.status
+        : tree?.nodes.find((candidate) => candidate.slug === checked.slug)?.status,
+      checked.status,
+    );
+    cacheNodeDoc(checked);
+    void refreshTree(checked.courseId);
+  };
+
+  const recordLessonCheck = async (
+    check: Omit<LearnRecordExternalCheckInput, "workspaceRoot" | "courseId" | "nodeSlug">,
+  ): Promise<boolean> => {
+    if (!workspaceRoot || !nodeDoc || !permissions.canRecordExternalCheck) return false;
+    setBusyId(nodeDoc.slug);
+    const result = await client.recordExternalCheck({
+      workspaceRoot,
+      courseId: nodeDoc.courseId,
+      nodeSlug: nodeDoc.slug,
+      ...check,
+    });
+    setBusyId(null);
+    if (!result.ok) {
+      setError(result.message);
+      return false;
+    }
+    celebrateLearnCheck(nodeDoc.status, result.data.status);
+    cacheNodeDoc(result.data);
+    await refreshTree(result.data.courseId);
+    return true;
+  };
+
+  const recordQuizResult = (quiz: LearnQuizResult) =>
+    recordLessonCheck({
+      passed: quiz.passed,
+      summary: quiz.summary,
+      criteria: quiz.criteria,
+      verifier: "quiz",
+      score: quiz.score,
+      // A pass with a slip is still a pass; only a failed attempt files a Mistake Journal entry.
+      ...(!quiz.passed && quiz.misconceptionTag !== undefined
+        ? { misconceptionTag: quiz.misconceptionTag }
+        : {}),
+    });
+
+  const acceptJournalProposal = async (proposal: LearnJournalProposal) => {
+    if (!workspaceRoot || !tree || !permissions.canAppendJournal) return;
+    setBusyId(proposal.id);
+    const result = await client.appendJournal({
+      workspaceRoot,
+      courseId: tree.courseId,
+      kind: proposal.kind,
+      text: proposal.text,
+      ...(proposal.nodeSlug === undefined ? {} : { nodeSlug: proposal.nodeSlug }),
+      proposalId: proposal.id,
+    });
+    setBusyId(null);
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    setError(null);
+    applyTree(result.data);
+  };
+
+  const removeJournalEntry = async (entryId: string) => {
+    if (!workspaceRoot || !tree || !permissions.canRemoveJournalEntry) return;
+    setBusyId(entryId);
+    const result = await client.removeJournalEntry({
+      workspaceRoot,
+      courseId: tree.courseId,
+      entryId,
+    });
+    setBusyId(null);
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    setError(null);
+    applyTree(result.data);
+  };
+
+  const refreshActiveNodeAfterClusterChange = async (nextTree: LearnTreeSnapshot) => {
+    if (!workspaceRoot || !activeSlug) return;
+    const reread = await client.readNode({
+      workspaceRoot,
+      courseId: nextTree.courseId,
+      nodeSlug: activeSlug,
+    });
+    if (reread.ok) cacheNodeDoc(reread.data);
+  };
+
+  const testOutCluster = async (clusterId: string, score: number, unassisted: boolean) => {
+    if (!workspaceRoot || !tree || !permissions.canTestOutCluster) return;
+    setBusyId(clusterId);
+    const result = await client.testOutCluster({
+      workspaceRoot,
+      courseId: tree.courseId,
+      clusterId,
+      score,
+      unassisted,
+    });
+    setBusyId(null);
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    setError(null);
+    applyTree(result.data.tree);
+    await refreshActiveNodeAfterClusterChange(result.data.tree);
+  };
+
+  const redoCluster = async (clusterId: string) => {
+    if (!workspaceRoot || !tree || !permissions.canRedoCluster) return;
+    setBusyId(clusterId);
+    const result = await client.redoCluster({
+      workspaceRoot,
+      courseId: tree.courseId,
+      clusterId,
+    });
+    setBusyId(null);
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    setError(null);
+    applyTree(result.data);
+    await refreshActiveNodeAfterClusterChange(result.data);
+  };
+
+  const canStartTwinRep = permissions.canStartTwinRep && isLearnTwinRepReady(nodeDoc);
+  const startTwinRep = async () => {
+    if (!workspaceRoot || !nodeDoc || !canStartTwinRep || startingTwinRep) return;
+    // Starting Rep 2 means the solution is closed, so direct help ends with it.
+    clearLearnQuickHelp({ courseId: nodeDoc.courseId, nodeSlug: nodeDoc.slug });
+    setStartingTwinRep(true);
+    const result = await client.startTwinRep({
+      workspaceRoot,
+      courseId: nodeDoc.courseId,
+      nodeSlug: nodeDoc.slug,
+    });
+    setStartingTwinRep(false);
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
     cacheNodeDoc(result.data);
     await refreshTree(result.data.courseId);
   };
@@ -325,13 +603,10 @@ export function LearnWorkspaceView({
   const changeDepth = async (next: LearnCourseDepth) => {
     if (!workspaceRoot || !tree || next === shownDepth) return;
     const previous = depth;
-    const previousZoom = shownZoom;
     useLearnStudioStore.getState().setDepth(next);
-    onZoomChange(resolveLearnDepthPresentation(next).defaultZoom);
     const result = await client.setDepth({ workspaceRoot, courseId: tree.courseId, depth: next });
     if (!result.ok) {
       useLearnStudioStore.getState().setDepth(previous);
-      onZoomChange(previousZoom);
       setError(result.message);
       return;
     }
@@ -470,10 +745,41 @@ export function LearnWorkspaceView({
     studio.setTutorOpen(true);
   };
 
+  const quickHelp = useLearnQuickHelp({
+    learnClient: client,
+    canRequestHint: permissions.canRequestHint,
+    workspaceRoot,
+    node: nodeDoc,
+    onNode: async (doc) => {
+      cacheNodeDoc(doc);
+      await refreshTree(doc.courseId);
+    },
+    onError: setError,
+  });
+  const deltaPack = useLearnVersionDriftDeltaPack({
+    target: nodeDoc?.target ?? tree?.target,
+    steps: nodeDoc?.steps,
+  });
+  const readLearnContext = nodeDoc
+    ? () => buildLearnContextRecord(nodeDoc, { quickHelp: quickHelp.active, deltaPack })
+    : undefined;
   const askTutor = (request: { readonly prompt: string; readonly titleSeed: string }) => {
     if (!tutorEnabled) return;
     openThreadChat();
-    void tutor.sendToTutor(request);
+    void tutor.sendToTutor({ ...request, learnContext: readLearnContext?.() ?? null });
+  };
+
+  const snapWindowForCheck = async () => {
+    if (!workspaceRoot || !nodeDoc || !canRunSelectedCheck || environmentId === null) return;
+    if (!tutorEnabled || !canSnapWindow()) return;
+    setBusyId(nodeDoc.slug);
+    await captureLearnWindowSnapForCheck({
+      environmentId,
+      ensureTutorThread: async () =>
+        tutor.activeTutorThreadId ?? (await tutor.startNewTutorThread()),
+      onLanded: openThreadChat,
+    });
+    setBusyId(null);
   };
 
   const openLesson = (slug: string) => {
@@ -510,18 +816,78 @@ export function LearnWorkspaceView({
         }
       : null;
 
-  const generateCourse = (spec: LearnGenerateCourseSpec) => {
-    if (!workspaceRoot) return;
-    openThreadChat();
-    void tutor.sendToTutor({
-      prompt: buildGenerateCoursePrompt({ ...spec, workspaceRoot }),
-      titleSeed: `Course: ${spec.topic}`,
-      forceNewThread: true,
+  const generateCourse = async (
+    spec: LearnGenerateCourseSpec,
+    options?: LearnGenerateCourseOptions,
+  ) => {
+    const attachments = await attachLearnCourseTarget({
+      targetLock: options?.targetLock,
+      canCapture: hasDesktopLearnOverlay() && environmentId !== null,
+      attach: (lock) => desktopLearnOverlay.setTargetLock(lock),
+      capture: () => desktopLearnOverlay.captureTargetContext(),
+      upload: (image) =>
+        environmentId === null ? Promise.resolve(null) : uploadLearnSnapImage(environmentId, image),
+    });
+    const titleSeed = `Course: ${spec.topic}`;
+    // Without a project (a fresh local server reports only its cwd), the course gets its own folder.
+    if (workspaceRoot !== null && projectId !== null && options?.newFolder !== true) {
+      openThreadChat();
+      void tutor.sendToTutor({
+        prompt: buildGenerateCoursePrompt({ ...spec, workspaceRoot }),
+        titleSeed,
+        forceNewThread: true,
+        attachments,
+      });
+      return;
+    }
+    if (environmentId === null) return;
+    const folder = await learnCourseFolder(environmentId, spec.topic.slice(0, 80));
+    if (folder === null) return;
+    const threadId = await tutor.startTutorThreadIn(folder, {
+      prompt: buildGenerateCoursePrompt({ ...spec, workspaceRoot: folder.workspaceRoot }),
+      titleSeed,
+      attachments,
+    });
+    if (threadId === null) return;
+    openThreadInLearnStudio({ environmentId, workspaceRoot: folder.workspaceRoot }, threadId);
+    void navigate({
+      to: "/learn",
+      search: { env: environmentId, workspace: folder.workspaceRoot },
     });
   };
 
-  const stableStartHandsOn = useStableCallback(() => void startHandsOn());
+  const learnShortcuts = useLearnShortcutOverrides();
+  const requestHint = async () => {
+    if (!workspaceRoot || !nodeDoc || !permissions.canRequestHint || nodeDoc.status === "locked") {
+      return;
+    }
+    const result = await client.requestHint({
+      workspaceRoot,
+      courseId: nodeDoc.courseId,
+      nodeSlug: nodeDoc.slug,
+    });
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    cacheNodeDoc(result.data);
+    await refreshTree(result.data.courseId);
+  };
+  const canRequestSelectedHint =
+    permissions.canRequestHint &&
+    nodeDoc !== null &&
+    nodeDoc.status !== "locked" &&
+    nodeDoc.hintLevel < 4;
+
+  // Only an unlocked module practised in its target app starts a session; stopping one is always allowed.
+  const stableStartHandsOn = useStableCallback(() => {
+    if (canStartSelectedHandsOn) void startHandsOn();
+  });
   const stableRunCheck = useStableCallback(() => void runCheck());
+  const stableRequestHint = useStableCallback(() => void requestHint());
+  const stableStartQuickHelp = useStableCallback(() => void quickHelp.start());
+  const stableStopQuickHelp = useStableCallback(() => quickHelp.stop());
+  const canStartQuickHelp = nodeDoc !== null && quickHelp.blocked === null && !quickHelp.active;
   const handleRouteKey = (event: KeyboardEvent) => {
     if (!tree || routeGoalSlug === null || (lessonOpen && workspaceRoot !== null)) return;
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -560,12 +926,20 @@ export function LearnWorkspaceView({
       return;
     handleRouteKey(event);
     if (event.defaultPrevented) return;
-    const action = matchLearnShortcut(event);
-    // While a session runs, the desktop host owns these globally and the overlay handles them.
-    if (action === "toggle-hands-on" && !overlay.active) {
+    const action = matchLearnShortcut(event, navigator.platform, learnShortcuts);
+    // While a session runs, the desktop host owns these globally and the overlay handles them;
+    // a browser has no host, so they reopen its closed preview and check from the page.
+    const browserPreview = !hasDesktopLearnOverlay();
+    if (action === "toggle-hands-on" && overlay.active) {
+      if (!browserPreview) return;
+      event.preventDefault();
+      useLearnStudioStore.getState().setHandsOnPreviewOpen(true);
+    } else if (action === "toggle-hands-on") {
+      if (!canStartSelectedHandsOn) return;
       event.preventDefault();
       void startHandsOn();
-    } else if (action === "check" && !overlay.active) {
+    } else if (action === "check" && (browserPreview || !overlay.active)) {
+      if (!canRunSelectedCheck) return;
       event.preventDefault();
       void runCheck();
     }
@@ -574,22 +948,43 @@ export function LearnWorkspaceView({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the workspace's actions with the command palette and binds its keyboard shortcuts
   useEffect(() => {
     if (background) return;
-    useLearnStudioStore
-      .getState()
-      .setWorkspaceActions({ startHandsOn: stableStartHandsOn, runCheck: stableRunCheck });
+    useLearnStudioStore.getState().setWorkspaceActions({
+      canStartHandsOn: canStartSelectedHandsOn,
+      startHandsOn: stableStartHandsOn,
+      canRunCheck: canRunSelectedCheck,
+      runCheck: stableRunCheck,
+      canRequestHint: canRequestSelectedHint,
+      requestHint: stableRequestHint,
+      canStartQuickHelp,
+      startQuickHelp: stableStartQuickHelp,
+      quickHelpActive: quickHelp.active,
+      stopQuickHelp: stableStopQuickHelp,
+    });
     window.addEventListener("keydown", handleKeyDown);
     return () => {
       useLearnStudioStore.getState().setWorkspaceActions(null);
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [background, stableStartHandsOn, stableRunCheck]);
+  }, [
+    background,
+    canStartSelectedHandsOn,
+    canRunSelectedCheck,
+    stableStartHandsOn,
+    stableRunCheck,
+    canRequestSelectedHint,
+    stableRequestHint,
+    canStartQuickHelp,
+    quickHelp.active,
+    stableStartQuickHelp,
+    stableStopQuickHelp,
+  ]);
 
   const reloadAfterHandsOn = useEffectEvent(() => {
     const seq = ++treeSeq.current;
     void loadTree(seq, workspaceRoot, courseId);
-    if (activeSlug && treeCourseId) {
+    if (selectedSlug && treeCourseId) {
       const nodeRequest = ++nodeSeq.current;
-      loadNodeForEffect(activeSlug, treeCourseId, nodeRequest);
+      loadNodeForEffect(selectedSlug, treeCourseId, nodeRequest);
     }
   });
   const wasHandsOnRef = useRef(overlay.active);
@@ -614,6 +1009,44 @@ export function LearnWorkspaceView({
         ? routeSlugs
         : buildLearnTreeDisplayRows(tree.nodes, null).map((row) => row.node.slug)
       : [];
+  const lessonJournalProposals =
+    tree && nodeDoc
+      ? (tree.pendingJournalProposals ?? []).filter(
+          (proposal) => proposal.nodeSlug === undefined || proposal.nodeSlug === nodeDoc.slug,
+        )
+      : [];
+  const lessonClusterTestOut = (() => {
+    if (!tree || !nodeDoc || !nodeDoc.cluster) return undefined;
+    const cluster = tree.clusters?.find((candidate) => candidate.id === nodeDoc.cluster);
+    const members = tree.nodes.filter((candidate) => candidate.cluster === nodeDoc.cluster);
+    const eligibleCount = members.filter(
+      (candidate) =>
+        candidate.status !== "owned" &&
+        (candidate.cognitiveType === "memory" ||
+          candidate.cognitiveType === "concept" ||
+          (candidate.cognitiveType === undefined && candidate.kind === "quiz")),
+    ).length;
+    if (eligibleCount === 0) return undefined;
+    // Only unowned procedure/design nodes "still need" their real check or explain-back.
+    const excludedProcedureCount = members.filter(
+      (candidate) => candidate.status !== "owned" && candidate.cognitiveType === "procedure",
+    ).length;
+    const excludedDesignCount = members.filter(
+      (candidate) => candidate.status !== "owned" && candidate.cognitiveType === "design",
+    ).length;
+    const clusterId = nodeDoc.cluster;
+    return {
+      clusterTitle: cluster?.title ?? clusterId,
+      eligibleCount,
+      excludedProcedureCount,
+      excludedDesignCount,
+      canTestOut: permissions.canTestOutCluster,
+      unassisted: nodeDoc.hintLevel === 0 && !quickHelp.active,
+      busy: busyId === clusterId,
+      onTestOut: (score: number) => void testOutCluster(clusterId, score, true),
+    };
+  })();
+
   const threadsAvailable = tutorEnabled && environmentId !== null && projectId !== null;
   const threadsShown = tutorOpen && threadsAvailable;
   if (maximizeRequested && (!threadsShown || shouldUseRightPanelSheet)) setMaximizeRequested(false);
@@ -629,9 +1062,17 @@ export function LearnWorkspaceView({
   const rightPanelControlsInPanel = shouldUseRightPanelSheet && threadsPresent && threadsShown;
   const rightPanelControlsAtRoot = threadsPresent && !shouldUseRightPanelSheet;
   const inlineRightPanelOwnsTitleBar = threadsShown && !shouldUseRightPanelSheet;
-  const handsOnNodeTitle = overlay.active
-    ? (tree?.nodes.find((node) => node.slug === overlay.activeNodeSlug)?.title ?? null)
-    : null;
+  const handsOnControls = {
+    active: overlay.active,
+    activeNodeSlug: handsOnNodeSlug,
+    activeNodeTitle: tree?.nodes.find((node) => node.slug === handsOnNodeSlug)?.title ?? null,
+    onStart: () => void startHandsOn(),
+    onStop: () => void stopHandsOn(),
+    onShow:
+      overlay.active && !handsOnPreviewOpen && !hasDesktopLearnOverlay()
+        ? () => useLearnStudioStore.getState().setHandsOnPreviewOpen(true)
+        : undefined,
+  };
 
   const threadsToggle = threadsAvailable ? (
     <SharedTooltipTrigger
@@ -665,356 +1106,419 @@ export function LearnWorkspaceView({
   ) : null;
 
   return (
-    <div
-      ref={setWorkspaceLayoutElement}
-      className="relative flex h-dvh min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
-    >
-      {rightPanelControlsAtRoot ? titlebarControls : null}
+    <LearnQuickHelpContext value={quickHelp}>
       <div
-        className={cn(
-          "flex min-h-0 min-w-0 flex-col overflow-x-hidden",
-          rightPanelMaximized ? "w-0 flex-none" : "flex-1",
-        )}
-        inert={rightPanelMaximized}
+        ref={setWorkspaceLayoutElement}
+        className="relative flex h-dvh min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
       >
-        <WorkspacePageHeader
-          electron={isElectron}
-          reserveNativeControls={isElectron && !inlineRightPanelOwnsTitleBar}
-          hasSidebar={false}
-          className="relative justify-between"
+        {rightPanelControlsAtRoot ? titlebarControls : null}
+        <div
+          className={cn(
+            "flex min-h-0 min-w-0 flex-col overflow-x-hidden",
+            rightPanelMaximized ? "w-0 flex-none" : "flex-1",
+          )}
+          inert={rightPanelMaximized}
         >
-          {isElectron && rightPanelControlsAtRoot ? (
-            <span
-              aria-hidden
-              className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-16 [-webkit-app-region:no-drag]"
-            />
-          ) : null}
-          {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? titlebarControls : null}
-          <div className="flex min-w-0 items-center gap-2">
-            <LearnHeaderBrand
-              isElectron={isElectron}
-              onActivate={
-                lessonShown ? () => useLearnStudioStore.getState().setLessonOpen(false) : undefined
-              }
-            />
-            {projectName || tree ? (
-              <span aria-hidden="true" className="relative z-10 h-4 w-px shrink-0 bg-border/65" />
+          <WorkspacePageHeader
+            electron={isElectron}
+            reserveNativeControls={isElectron && !inlineRightPanelOwnsTitleBar}
+            hasSidebar={false}
+            className="relative justify-between"
+          >
+            {isElectron && rightPanelControlsAtRoot ? (
+              <span
+                aria-hidden
+                className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-16 [-webkit-app-region:no-drag]"
+              />
             ) : null}
-            <nav
-              aria-label={gt("Breadcrumb")}
-              className="relative z-10 flex min-w-0 items-center gap-1.5 text-sm"
-            >
-              {projectName ? (
-                <span className="max-w-48 shrink-0 truncate text-muted-foreground">
-                  {projectName}
-                </span>
+            {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? titlebarControls : null}
+            <div className="flex min-w-0 items-center gap-2">
+              <LearnHeaderBrand
+                isElectron={isElectron}
+                onActivate={
+                  lessonShown
+                    ? () => useLearnStudioStore.getState().setLessonOpen(false)
+                    : undefined
+                }
+              />
+              {projectName || tree ? (
+                <span aria-hidden="true" className="relative z-10 h-4 w-px shrink-0 bg-border/65" />
               ) : null}
+              <nav
+                aria-label={gt("Breadcrumb")}
+                className="relative z-10 flex min-w-0 items-center gap-1.5 text-sm"
+              >
+                {projectName ? (
+                  <span className="max-w-48 shrink-0 truncate text-muted-foreground">
+                    {projectName}
+                  </span>
+                ) : null}
+                {tree ? (
+                  <>
+                    {projectName ? <Crumb /> : null}
+                    {lessonShown && selected ? (
+                      <>
+                        <button
+                          type="button"
+                          className="min-w-0 shrink truncate rounded-sm text-muted-foreground outline-none [-webkit-app-region:no-drag] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                          onClick={() => useLearnStudioStore.getState().setLessonOpen(false)}
+                        >
+                          {tree.title}
+                        </button>
+                        <Crumb />
+                        <h1 className="min-w-0 truncate font-medium text-foreground">
+                          {selected.title}
+                        </h1>
+                      </>
+                    ) : (
+                      <h1 className="min-w-0 truncate font-medium text-foreground">{tree.title}</h1>
+                    )}
+                  </>
+                ) : null}
+              </nav>
+            </div>
+            <div
+              className={cn(
+                "relative z-10 flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag]",
+                // Clears the panel toggle that floats over this header at the window's top right.
+                threadsAvailable && !inlineRightPanelOwnsTitleBar && "pr-9",
+              )}
+            >
+              <SharedTooltipTrigger
+                side="bottom"
+                label={gt("Settings")}
+                render={
+                  <Button
+                    size="icon-sm"
+                    variant="ghost-muted"
+                    aria-label={gt("Settings")}
+                    onClick={() => void navigate({ to: "/settings" })}
+                  />
+                }
+              >
+                <SettingsIcon />
+              </SharedTooltipTrigger>
+              <SharedTooltipTrigger
+                side="bottom"
+                label={gt("Usage")}
+                render={
+                  <Button
+                    size="icon-sm"
+                    variant="ghost-muted"
+                    aria-label={gt("Usage")}
+                    onClick={() => void navigate({ to: "/usage" })}
+                  />
+                }
+              >
+                <ChartNoAxesColumnIcon />
+              </SharedTooltipTrigger>
+              <SidebarUpdatePill placement="topbar" />
               {tree ? (
                 <>
-                  {projectName ? <Crumb /> : null}
-                  {lessonShown && selected ? (
-                    <>
-                      <button
-                        type="button"
-                        className="min-w-0 shrink truncate rounded-sm text-muted-foreground outline-none [-webkit-app-region:no-drag] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                        onClick={() => useLearnStudioStore.getState().setLessonOpen(false)}
-                      >
-                        {tree.title}
-                      </button>
-                      <Crumb />
-                      <h1 className="min-w-0 truncate font-medium text-foreground">
-                        {selected.title}
-                      </h1>
-                    </>
-                  ) : (
-                    <h1 className="min-w-0 truncate font-medium text-foreground">{tree.title}</h1>
-                  )}
+                  <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border/65" />
+                  <SharedTooltipTrigger
+                    render={<span className="flex shrink-0" />}
+                    label={detailsOpen ? gt("Hide course details") : gt("Show course details")}
+                    side="bottom"
+                  >
+                    <Toggle
+                      className="relative shrink-0 [-webkit-app-region:no-drag]"
+                      pressed={detailsOpen}
+                      onPressedChange={(pressed) =>
+                        useLearnStudioStore.getState().setDetailsOpen(pressed)
+                      }
+                      aria-label={
+                        detailsOpen ? gt("Hide course details") : gt("Show course details")
+                      }
+                      variant="ghost"
+                      size="sm"
+                    >
+                      <SquareMenuIcon className="size-4" />
+                    </Toggle>
+                  </SharedTooltipTrigger>
                 </>
               ) : null}
-            </nav>
-          </div>
-          <div
-            className={cn(
-              "relative z-10 flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag]",
-              // Clears the panel toggle that floats over this header at the window's top right.
-              threadsAvailable && !inlineRightPanelOwnsTitleBar && "pr-9",
+            </div>
+          </WorkspacePageHeader>
+
+          {error ? (
+            <div role="alert" className="shrink-0 px-5 py-1.5 text-xs text-destructive">
+              {error}
+            </div>
+          ) : null}
+
+          <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+            {lessonShown && workspaceRoot ? (
+              <LearnLessonReader
+                node={nodeDoc}
+                loading={activeSlug !== null && nodeDoc === null && error === null}
+                workspaceRoot={workspaceRoot}
+                environmentId={environmentId}
+                defaultSheetOpen={depthPresentation.defaultSheetOpen}
+                canProposePatch={permissions.canProposePatch}
+                canResolvePatch={permissions.canResolvePatch}
+                submittingProposal={submittingProposal}
+                busyPatchId={busyPatchId}
+                onSelectNode={selectNode}
+                onProposePatch={proposePatch}
+                onResolvePatch={(patchId, action) => void resolvePatch(patchId, action)}
+                onReanchorPatch={(patchId, anchor) => resolvePatch(patchId, "reanchor", anchor)}
+                unmetPrerequisites={lessonUnmet}
+                routeStepCount={
+                  selected && lessonUnmet.length > 0
+                    ? buildLearnRouteSlugs(tree?.nodes ?? [], selected.slug).length
+                    : 0
+                }
+                onBuildRoute={routeGoalSlug === selected?.slug ? undefined : buildRoute}
+                insetRight={detailsShown ? DETAILS_WIDTH + DETAILS_GAP * 2 : 0}
+                showMasteryRule={!detailsShown}
+                onSubmitQuizResult={
+                  permissions.canRecordExternalCheck && nodeDoc?.status !== "locked"
+                    ? (quiz) => void recordQuizResult(quiz)
+                    : undefined
+                }
+                submittingQuiz={nodeDoc !== null && busyId === nodeDoc.slug}
+                clusterTestOut={lessonClusterTestOut}
+                // The details card's Learning Journal lists every pending proposal while it is shown.
+                journalProposals={detailsShown ? [] : lessonJournalProposals}
+                canResolveJournal={
+                  permissions.canAppendJournal && permissions.canRemoveJournalEntry
+                }
+                busyJournalId={busyId}
+                onAcceptJournalProposal={(proposal) => void acceptJournalProposal(proposal)}
+                onDiscardJournalProposal={(proposalId) => void removeJournalEntry(proposalId)}
+                onConfirmWidgetResult={
+                  permissions.canRecordExternalCheck && nodeDoc?.status !== "locked"
+                    ? recordLessonCheck
+                    : undefined
+                }
+                twinRep={{ canStartTwinRep, startingTwinRep, startTwinRep }}
+                handsOnCard={
+                  selectedHandsOnEligible
+                    ? {
+                        courseTargetApp: tree?.targetApp,
+                        depth: shownDepth,
+                        handsOn: handsOnControls,
+                        canRunCheck: canRunSelectedCheck,
+                        checking: nodeDoc !== null && busyId === nodeDoc.slug,
+                        onRunCheck: () => void runCheck(),
+                        onSnapWindowForCheck:
+                          canSnapWindow() && environmentId !== null && tutorEnabled
+                            ? () => void snapWindowForCheck()
+                            : undefined,
+                        fileCheck: { check: runUploadedFileCheck, onChecked: applyCheckedNode },
+                      }
+                    : undefined
+                }
+                onAskTutor={
+                  tutorEnabled && tutorNodeContext
+                    ? (anchor) =>
+                        askTutor({
+                          prompt: buildAskTutorSelectionPrompt({
+                            ...tutorNodeContext,
+                            selectedText: anchor.text,
+                            headingPath: anchor.headingPath,
+                            exercisePath: nodeDoc?.exercisePath,
+                          }),
+                          titleSeed: `Explain: ${anchor.text.trim().slice(0, 80)}`,
+                        })
+                    : undefined
+                }
+              />
+            ) : tree ? (
+              <LearnSkillTreeCanvas
+                tree={tree}
+                selectedSlug={activeSlug}
+                filter={filter}
+                insetRight={detailsShown ? DETAILS_WIDTH + DETAILS_GAP * 2 : 0}
+                detailsShown={detailsShown}
+                onFilterChange={(next) => useLearnStudioStore.getState().setSelectedFilter(next)}
+                onSelectNode={selectNode}
+                onOpenNode={openLesson}
+                routeGoalSlug={routeGoalSlug}
+                onRouteGoalChange={changeRouteGoal}
+              />
+            ) : (
+              <div className="flex flex-1 items-center justify-center p-6">
+                {loadingTree ? (
+                  <Spinner size="sm" />
+                ) : (
+                  <Empty size="compact">
+                    <EmptyMedia variant="icon">
+                      <GraduationCapIcon />
+                    </EmptyMedia>
+                    <EmptyHeader>
+                      <EmptyTitle>
+                        {needsOnboarding ? <T>Select a workspace</T> : <T>No course here yet</T>}
+                      </EmptyTitle>
+                      <EmptyDescription>
+                        {courseMissing && !needsOnboarding ? (
+                          <T>
+                            Generate a course with the AI Tutor, or start from the starter course.
+                          </T>
+                        ) : (
+                          <T>Pick a project to open its course.</T>
+                        )}
+                      </EmptyDescription>
+                    </EmptyHeader>
+                    {needsOnboarding ? (
+                      <EmptyContent>
+                        <div className="flex flex-wrap justify-center gap-2">
+                          <Button
+                            disabled={!tutor.canStartTutorElsewhere}
+                            onClick={() =>
+                              useLearnStudioStore.getState().setGenerateCourseDialogOpen(true)
+                            }
+                          >
+                            <RocketIcon />
+                            <T>Start learning</T>
+                          </Button>
+                          <LearnProjectPicker variant="button" />
+                          <Button variant="outline" onClick={openLearnAddProject}>
+                            <FolderPlusIcon />
+                            <T>Add project</T>
+                          </Button>
+                        </div>
+                      </EmptyContent>
+                    ) : (
+                      <EmptyContent>
+                        <div className="flex flex-wrap justify-center gap-2">
+                          <LearnProjectPicker variant="button" />
+                          <Button
+                            disabled={!tutorEnabled}
+                            onClick={() =>
+                              useLearnStudioStore.getState().setGenerateCourseDialogOpen(true)
+                            }
+                          >
+                            <BotIcon />
+                            <T>Generate Course</T>
+                          </Button>
+                          <Button
+                            variant="outline"
+                            disabled={!permissions.canInitStarterCourse || initializingCourse}
+                            onClick={() => void initStarterCourse()}
+                          >
+                            <BookPlusIcon />
+                            <T>Create Starter Course</T>
+                          </Button>
+                        </div>
+                      </EmptyContent>
+                    )}
+                  </Empty>
+                )}
+              </div>
             )}
-          >
-            <SharedTooltipTrigger
-              side="bottom"
-              label={gt("Settings")}
-              render={
-                <Button
-                  size="icon-sm"
-                  variant="ghost-muted"
-                  aria-label={gt("Settings")}
-                  onClick={() => void navigate({ to: "/settings" })}
-                />
-              }
-            >
-              <SettingsIcon />
-            </SharedTooltipTrigger>
-            <SharedTooltipTrigger
-              side="bottom"
-              label={gt("Usage")}
-              render={
-                <Button
-                  size="icon-sm"
-                  variant="ghost-muted"
-                  aria-label={gt("Usage")}
-                  onClick={() => void navigate({ to: "/usage" })}
-                />
-              }
-            >
-              <ChartNoAxesColumnIcon />
-            </SharedTooltipTrigger>
-            <SidebarUpdatePill placement="topbar" />
-            {tree ? (
-              <>
-                <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border/65" />
-                <SharedTooltipTrigger
-                  render={<span className="flex shrink-0" />}
-                  label={detailsOpen ? gt("Hide course details") : gt("Show course details")}
-                  side="bottom"
-                >
-                  <Toggle
-                    className="relative shrink-0 [-webkit-app-region:no-drag]"
-                    pressed={detailsOpen}
-                    onPressedChange={(pressed) =>
-                      useLearnStudioStore.getState().setDetailsOpen(pressed)
-                    }
-                    aria-label={detailsOpen ? gt("Hide course details") : gt("Show course details")}
-                    variant="ghost"
-                    size="sm"
-                  >
-                    <SquareMenuIcon className="size-4" />
-                  </Toggle>
-                </SharedTooltipTrigger>
-              </>
+            {detailsShown && tree ? (
+              <CourseDetailsCard
+                tree={tree}
+                selected={selected}
+                nodeDoc={nodeDoc}
+                depth={shownDepth}
+                canSetDepth={permissions.canSetDepth}
+                onDepthChange={(next) => void changeDepth(next)}
+                lessonOpen={lessonShown}
+                stepSlugs={lessonStepSlugs}
+                onBackToTree={() => useLearnStudioStore.getState().setLessonOpen(false)}
+                onAskTutorAboutNode={
+                  tutorEnabled && tutorNodeContext
+                    ? () =>
+                        askTutor({
+                          prompt: buildExplainNodePrompt(tutorNodeContext),
+                          titleSeed: `Explain ${tutorNodeContext.nodeTitle}`,
+                        })
+                    : undefined
+                }
+                onGenerateCourse={
+                  tutorEnabled
+                    ? () => useLearnStudioStore.getState().setGenerateCourseDialogOpen(true)
+                    : undefined
+                }
+                canRecordReview={permissions.canRecordReview}
+                canResolveMistake={permissions.canResolveMistake}
+                busyId={busyId}
+                onSelectNode={selectNode}
+                onOpenLesson={openLesson}
+                onRecordReview={(slug, rating) => void recordReview(slug, rating)}
+                onResolveMistake={(mistake) => void resolveMistake(mistake)}
+                canWriteJournal={permissions.canAppendJournal && permissions.canRemoveJournalEntry}
+                onAcceptJournalProposal={(proposal) => void acceptJournalProposal(proposal)}
+                onDiscardJournalProposal={(proposalId) => void removeJournalEntry(proposalId)}
+                onRemoveJournalEntry={(entryId) => void removeJournalEntry(entryId)}
+                canRedoCluster={permissions.canRedoCluster}
+                onRedoCluster={(clusterId) => void redoCluster(clusterId)}
+                routeGoalSlug={routeGoalSlug}
+                onRouteGoalChange={changeRouteGoal}
+                handsOn={handsOnControls}
+              />
             ) : null}
           </div>
-        </WorkspacePageHeader>
+        </div>
 
-        {error ? (
-          <div role="alert" className="shrink-0 px-5 py-1.5 text-xs text-destructive">
-            {error}
-          </div>
+        {threadsPresent && environmentId !== null && threadsPresence.value !== null ? (
+          <LearnThreadsPanel
+            sheet={shouldUseRightPanelSheet}
+            open={threadsShown}
+            maximized={rightPanelMaximized}
+            workspaceLayoutElement={workspaceLayoutElement}
+            sheetAnimationDurationMs={panelAnimationsActive ? panelAnimationDurationMs : 0}
+            onCloseSheet={() => useLearnStudioStore.getState().setTutorOpen(false)}
+          >
+            <Suspense
+              fallback={
+                <div className="flex flex-1 items-center justify-center">
+                  <Spinner size="sm" />
+                </div>
+              }
+            >
+              <LearnThreadsSidebar
+                environmentId={environmentId}
+                projectId={threadsPresence.value}
+                tutor={tutor}
+                view={threadsView}
+                onViewChange={(view) => useLearnStudioStore.getState().setThreadsView(view)}
+                onTutorTurnSettled={() => {
+                  const seq = ++treeSeq.current;
+                  void loadTree(seq, workspaceRoot, courseId);
+                }}
+                readLearnContext={readLearnContext}
+                readSessionHandoff={() => tree?.lastSessionHandoff ?? null}
+                mode={shouldUseRightPanelSheet ? "sheet" : "inline"}
+                maximized={rightPanelMaximized}
+                layoutControls={rightPanelControlsInPanel ? threadsToggle : null}
+              />
+            </Suspense>
+          </LearnThreadsPanel>
         ) : null}
 
-        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-          {lessonShown && workspaceRoot ? (
-            <LearnLessonReader
-              node={nodeDoc}
-              loading={activeSlug !== null && nodeDoc === null && error === null}
-              workspaceRoot={workspaceRoot}
-              environmentId={environmentId}
-              zoomLevel={shownZoom}
-              onZoomChange={onZoomChange}
-              canProposePatch={permissions.canProposePatch}
-              canResolvePatch={permissions.canResolvePatch}
-              submittingProposal={submittingProposal}
-              busyPatchId={busyPatchId}
-              onSelectNode={selectNode}
-              onProposePatch={proposePatch}
-              onResolvePatch={(patchId, action) => void resolvePatch(patchId, action)}
-              onReanchorPatch={(patchId, anchor) => resolvePatch(patchId, "reanchor", anchor)}
-              unmetPrerequisites={lessonUnmet}
-              routeStepCount={
-                selected && lessonUnmet.length > 0
-                  ? buildLearnRouteSlugs(tree?.nodes ?? [], selected.slug).length
-                  : 0
-              }
-              onBuildRoute={routeGoalSlug === selected?.slug ? undefined : buildRoute}
-              insetRight={detailsShown ? DETAILS_WIDTH + DETAILS_GAP * 2 : 0}
-              onAskTutor={
-                tutorEnabled && tutorNodeContext
-                  ? (anchor) =>
-                      askTutor({
-                        prompt: buildAskTutorSelectionPrompt({
-                          ...tutorNodeContext,
-                          selectedText: anchor.text,
-                          headingPath: anchor.headingPath,
-                          exercisePath: nodeDoc?.exercisePath,
-                        }),
-                        titleSeed: `Explain: ${anchor.text.trim().slice(0, 80)}`,
-                      })
-                  : undefined
-              }
-            />
-          ) : tree ? (
-            <LearnSkillTreeCanvas
-              tree={tree}
-              selectedSlug={activeSlug}
-              filter={filter}
-              insetRight={detailsShown ? DETAILS_WIDTH + DETAILS_GAP * 2 : 0}
-              detailsShown={detailsShown}
-              onFilterChange={(next) => useLearnStudioStore.getState().setSelectedFilter(next)}
-              onSelectNode={selectNode}
-              onOpenNode={openLesson}
-              routeGoalSlug={routeGoalSlug}
-              onRouteGoalChange={changeRouteGoal}
-            />
-          ) : (
-            <div className="flex flex-1 items-center justify-center p-6">
-              {loadingTree ? (
-                <Spinner size="sm" />
-              ) : (
-                <Empty size="compact">
-                  <EmptyMedia variant="icon">
-                    <GraduationCapIcon />
-                  </EmptyMedia>
-                  <EmptyHeader>
-                    <EmptyTitle>
-                      {workspaceRoot ? <T>No course here yet</T> : <T>Select a workspace</T>}
-                    </EmptyTitle>
-                    <EmptyDescription>
-                      {courseMissing ? (
-                        <T>
-                          Generate a course with the AI Tutor, or start from the starter course.
-                        </T>
-                      ) : (
-                        <T>Pick a project to open its course.</T>
-                      )}
-                    </EmptyDescription>
-                  </EmptyHeader>
-                  {workspaceRoot ? null : (
-                    <EmptyContent>
-                      <div className="flex flex-wrap justify-center gap-2">
-                        <LearnProjectPicker variant="button" />
-                        <Button onClick={openLearnAddProject}>
-                          <FolderPlusIcon />
-                          <T>Add project</T>
-                        </Button>
-                      </div>
-                    </EmptyContent>
-                  )}
-                  {workspaceRoot ? (
-                    <EmptyContent>
-                      <div className="flex flex-wrap justify-center gap-2">
-                        <LearnProjectPicker variant="button" />
-                        <Button
-                          disabled={!tutorEnabled}
-                          onClick={() =>
-                            useLearnStudioStore.getState().setGenerateCourseDialogOpen(true)
-                          }
-                        >
-                          <BotIcon />
-                          <T>Generate Course</T>
-                        </Button>
-                        <Button
-                          variant="outline"
-                          disabled={!permissions.canInitStarterCourse || initializingCourse}
-                          onClick={() => void initStarterCourse()}
-                        >
-                          <BookPlusIcon />
-                          <T>Create Starter Course</T>
-                        </Button>
-                      </div>
-                    </EmptyContent>
-                  ) : null}
-                </Empty>
-              )}
-            </div>
-          )}
-          {detailsShown && tree ? (
-            <CourseDetailsCard
-              tree={tree}
-              selected={selected}
-              nodeDoc={nodeDoc}
-              depth={shownDepth}
-              canSetDepth={permissions.canSetDepth}
-              onDepthChange={(next) => void changeDepth(next)}
-              lessonOpen={lessonShown}
-              zoomLevel={shownZoom}
-              onZoomChange={onZoomChange}
-              stepSlugs={lessonStepSlugs}
-              onBackToTree={() => useLearnStudioStore.getState().setLessonOpen(false)}
-              onAskTutorAboutNode={
-                tutorEnabled && tutorNodeContext
-                  ? () =>
-                      askTutor({
-                        prompt: buildExplainNodePrompt(tutorNodeContext),
-                        titleSeed: `Explain ${tutorNodeContext.nodeTitle}`,
-                      })
-                  : undefined
-              }
-              onGenerateCourse={
-                tutorEnabled
-                  ? () => useLearnStudioStore.getState().setGenerateCourseDialogOpen(true)
-                  : undefined
-              }
-              canRecordReview={permissions.canRecordReview}
-              canResolveMistake={permissions.canResolveMistake}
-              busyId={busyId}
-              onSelectNode={selectNode}
-              onOpenLesson={openLesson}
-              onRecordReview={(slug, rating) => void recordReview(slug, rating)}
-              onResolveMistake={(mistake) => void resolveMistake(mistake)}
-              routeGoalSlug={routeGoalSlug}
-              onRouteGoalChange={changeRouteGoal}
-              handsOn={{
-                active: overlay.active,
-                activeNodeSlug: overlay.activeNodeSlug,
-                activeNodeTitle: handsOnNodeTitle,
-                onStart: () => void startHandsOn(),
-                onStop: () => void stopHandsOn(),
-              }}
-            />
-          ) : null}
-        </div>
-      </div>
-
-      {threadsPresent && environmentId !== null && threadsPresence.value !== null ? (
-        <LearnThreadsPanel
-          sheet={shouldUseRightPanelSheet}
-          open={threadsShown}
-          maximized={rightPanelMaximized}
-          workspaceLayoutElement={workspaceLayoutElement}
-          sheetAnimationDurationMs={panelAnimationsActive ? panelAnimationDurationMs : 0}
-          onCloseSheet={() => useLearnStudioStore.getState().setTutorOpen(false)}
-        >
-          <Suspense
-            fallback={
-              <div className="flex flex-1 items-center justify-center">
-                <Spinner size="sm" />
-              </div>
+        {tutor.canStartTutorElsewhere ? (
+          <LearnGenerateCourseDialog
+            open={generateDialogOpen}
+            onOpenChange={(open) =>
+              useLearnStudioStore.getState().setGenerateCourseDialogOpen(open)
             }
-          >
-            <LearnThreadsSidebar
-              environmentId={environmentId}
-              projectId={threadsPresence.value}
-              tutor={tutor}
-              view={threadsView}
-              onViewChange={(view) => useLearnStudioStore.getState().setThreadsView(view)}
-              onTutorTurnSettled={() => {
-                const seq = ++treeSeq.current;
-                void loadTree(seq, workspaceRoot, courseId);
-              }}
-              mode={shouldUseRightPanelSheet ? "sheet" : "inline"}
-              maximized={rightPanelMaximized}
-              layoutControls={rightPanelControlsInPanel ? threadsToggle : null}
-            />
-          </Suspense>
-        </LearnThreadsPanel>
-      ) : null}
+            hasExistingCourse={tree !== null}
+            canGenerate={tutor.canStartTutorElsewhere}
+            onGenerate={(spec, options) => void generateCourse(spec, options)}
+            providerStatus={learnProviderStatus(serverConfig?.providers, serverConfig?.settings)}
+            onConnectProvider={() => void navigate({ to: "/settings/providers" })}
+            existingCourse={tree === null ? null : { title: tree.title, targetApp: tree.targetApp }}
+            onResumeCourse={() => useLearnStudioStore.getState().setLessonOpen(selected !== null)}
+          />
+        ) : null}
 
-      {tutorEnabled ? (
-        <LearnGenerateCourseDialog
-          open={generateDialogOpen}
-          onOpenChange={(open) => useLearnStudioStore.getState().setGenerateCourseDialogOpen(open)}
-          hasExistingCourse={tree !== null}
-          canGenerate={tutor.canUseTutor}
-          onGenerate={generateCourse}
-        />
-      ) : null}
-
-      {handsOnPreviewOpen ? (
-        <LearnHandsOnPreview
-          background={background}
-          onClose={() => useLearnStudioStore.getState().setHandsOnPreviewOpen(false)}
-        />
-      ) : null}
-    </div>
+        {handsOnPreviewOpen ? (
+          <LearnHandsOnPreview
+            background={background}
+            onClose={() => useLearnStudioStore.getState().setHandsOnPreviewOpen(false)}
+            onOpenLesson={(slug) => {
+              if (slug !== null) selectNode(slug);
+              useLearnStudioStore.getState().setLessonOpen(true);
+              useLearnStudioStore.getState().setHandsOnPreviewOpen(false);
+            }}
+          />
+        ) : null}
+      </div>
+    </LearnQuickHelpContext>
   );
 }
 

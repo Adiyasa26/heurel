@@ -22,8 +22,6 @@ import { requestConfirmDialog } from "../../confirmDialog";
 import { connectPairing } from "../../connection/onboarding";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { useComposerDraftStore } from "../../composerDraftStore";
-import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
-import { useScratchProject } from "../../hooks/useScratchProject";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useOpenChangeRequestLink } from "../../lib/openPullRequestLink";
 import { selectActiveRightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
@@ -81,14 +79,26 @@ function threadShowingBrowser(
   return surface?.kind === "preview" ? threadRef : null;
 }
 
+/** Keeps T3 Learn and modal links intact; redirects any other prompt links to T3 Learn. */
+function sanitizeDesktopAppPath(appPath: string): string {
+  const pathname = appPath.split(/[?#]/, 1)[0] ?? "";
+  if (
+    pathname === "/learn" ||
+    pathname === "/settings" ||
+    pathname.startsWith("/settings/") ||
+    pathname === "/usage"
+  ) {
+    return appPath;
+  }
+  return "/learn";
+}
+
 export function DesktopWebLinkCoordinator() {
   const router = useRouter();
   const gt = useGT();
   const primaryEnvironment = usePrimaryEnvironment();
   const openPullRequestsInApp = useClientSettings((settings) => settings.pullRequestLinksOpenInApp);
   const openChangeRequest = useOpenChangeRequestLink();
-  const { scratchEnvironmentId, openScratchProject } = useScratchProject();
-  const openThread = useNewThreadHandler();
   const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
   const createAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
     reportFailure: false,
@@ -151,37 +161,18 @@ export function DesktopWebLinkCoordinator() {
     });
   };
 
-  const startThread = async (url: string): Promise<ScopedThreadRef | null> => {
-    const environmentId = scratchEnvironmentId(primaryEnvironment?.environmentId ?? null);
-    if (environmentId === null) {
-      reportFailure(url);
-      return null;
-    }
-    const project = await openScratchProject(environmentId, gt("Could not open the link"));
-    if (!project) return null;
-    const opened = await openThread(scopeProjectRef(project.environmentId, project.id));
-    if (!opened) {
-      reportFailure(url);
-      return null;
-    }
-    const threadRef = scopeThreadRef(project.environmentId, opened.threadId);
-    useRightPanelStore.getState().requestMaximize(threadRef);
-    return threadRef;
-  };
-
   const openInBrowser = useEffectEvent(async (url: string) => {
     const routeParams = router.state.matches.at(-1)?.params ?? {};
     const isFile = url.startsWith("file:");
-    // Only this machine's environment serves files, so fail before starting a thread.
+    // Only this machine's environment serves files.
     if (isFile && httpBaseUrl === null) {
       reportFailure(url);
       return;
     }
-    const threadRef =
-      threadShowingBrowser(
-        routeParams,
-        isFile ? (primaryEnvironment?.environmentId ?? null) : null,
-      ) ?? (await startThread(url));
+    const threadRef = threadShowingBrowser(
+      routeParams,
+      isFile ? (primaryEnvironment?.environmentId ?? null) : null,
+    );
     if (threadRef === null) return;
     const result = isFile
       ? httpBaseUrl === null
@@ -213,7 +204,7 @@ export function DesktopWebLinkCoordinator() {
     }
     const appPath = promptLinkAppPath(url);
     if (appPath !== null) {
-      await router.navigate({ href: appPath });
+      await router.navigate({ href: sanitizeDesktopAppPath(appPath) });
       return;
     }
     const routeParams = router.state.matches.at(-1)?.params ?? {};

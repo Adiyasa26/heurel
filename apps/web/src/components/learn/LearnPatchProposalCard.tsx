@@ -1,4 +1,9 @@
-import type { LearnNodeDocument, LearnPatchRecord } from "@t3tools/contracts/learn";
+import type {
+  LearnJournalEntryKind,
+  LearnJournalProposal,
+  LearnNodeDocument,
+  LearnPatchRecord,
+} from "@t3tools/contracts/learn";
 import { T, useGT, Var } from "gt-react";
 import {
   AlertTriangleIcon,
@@ -27,6 +32,36 @@ interface LearnPatchProposalCardProps {
   readonly onResolvePatch: (patchId: string, action: "accept" | "discard" | "revert") => void;
   readonly onStartReanchor: (patch: LearnPatchRecord) => void;
   readonly onCancelReanchor: () => void;
+  /** Tutor-proposed Soft Learning Journal entries awaiting Accept or Discard. */
+  readonly journalProposals?: ReadonlyArray<LearnJournalProposal>;
+  readonly canResolveJournal?: boolean;
+  readonly busyJournalId?: string | null;
+  readonly onAcceptJournalProposal?: ((proposal: LearnJournalProposal) => void) | undefined;
+  readonly onDiscardJournalProposal?: ((proposalId: string) => void) | undefined;
+}
+
+function JournalKindBadge({ kind }: { readonly kind: LearnJournalEntryKind }) {
+  const gt = useGT();
+  switch (kind) {
+    case "mission":
+      return (
+        <Badge size="sm" variant="default">
+          {gt("Mission", { $context: "learning journal entry kind" })}
+        </Badge>
+      );
+    case "handoff":
+      return (
+        <Badge size="sm" variant="secondary">
+          {gt("Handoff", { $context: "learning journal entry kind" })}
+        </Badge>
+      );
+    case "insight":
+      return (
+        <Badge size="sm" variant="info">
+          {gt("Insight", { $context: "learning journal entry kind" })}
+        </Badge>
+      );
+  }
 }
 
 function PatchOpBadge({ op }: { readonly op: LearnPatchRecord["op"]["op"] }) {
@@ -144,16 +179,22 @@ export function LearnPatchProposalCard({
   onResolvePatch,
   onStartReanchor,
   onCancelReanchor,
+  journalProposals = [],
+  canResolveJournal = false,
+  busyJournalId = null,
+  onAcceptJournalProposal,
+  onDiscardJournalProposal,
 }: LearnPatchProposalCardProps) {
   const gt = useGT();
   const [acceptedOpen, setAcceptedOpen] = useState(false);
   const [orphanedOpen, setOrphanedOpen] = useState(true);
 
   const hasPending = node.pendingProposals.length > 0;
+  const hasJournalProposals = journalProposals.length > 0;
   const hasAccepted = node.activePatches.length > 0;
   const hasOrphaned = node.orphanedPatches.length > 0;
 
-  if (!hasPending && !hasAccepted && !hasOrphaned) {
+  if (!hasPending && !hasJournalProposals && !hasAccepted && !hasOrphaned) {
     return null;
   }
 
@@ -232,6 +273,76 @@ export function LearnPatchProposalCard({
                   </blockquote>
                 ) : null}
                 <PatchBodyPreview patch={patch} />
+              </article>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {hasJournalProposals ? (
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+              <T>
+                Journal proposals (<Var>{journalProposals.length}</Var>)
+              </T>
+            </h2>
+          </div>
+          {journalProposals.map((proposal) => {
+            const isBusy = busyJournalId === proposal.id;
+            const acceptButton = (
+              <Button
+                disabled={!canResolveJournal || isBusy || !onAcceptJournalProposal}
+                size="xs"
+                variant="default"
+                onClick={() => onAcceptJournalProposal?.(proposal)}
+              >
+                <CheckIcon />
+                <T>Accept</T>
+              </Button>
+            );
+            const discardButton = (
+              <Button
+                disabled={!canResolveJournal || isBusy || !onDiscardJournalProposal}
+                size="xs"
+                variant="outline"
+                onClick={() => onDiscardJournalProposal?.(proposal.id)}
+              >
+                <Trash2Icon />
+                <T>Discard</T>
+              </Button>
+            );
+
+            return (
+              <article
+                key={proposal.id}
+                data-learn-journal-proposal-id={proposal.id}
+                className="rounded-lg border border-border/80 bg-card/60 p-3 shadow-xs/5"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                    <JournalKindBadge kind={proposal.kind} />
+                    <span className="min-w-0 text-xs font-medium text-foreground">
+                      {proposal.summary || gt("Proposed journal note")}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {canResolveJournal ? (
+                      <>
+                        {discardButton}
+                        {acceptButton}
+                      </>
+                    ) : (
+                      <SharedTooltipTrigger
+                        label={writeDisabledTooltip}
+                        render={<span>{acceptButton}</span>}
+                      />
+                    )}
+                  </div>
+                </div>
+                <div className="mt-2 rounded-md border border-border/70 bg-muted/40 px-2.5 py-1.5 text-xs whitespace-pre-wrap text-foreground/90">
+                  {proposal.text}
+                </div>
               </article>
             );
           })}

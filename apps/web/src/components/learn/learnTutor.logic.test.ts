@@ -1,4 +1,6 @@
-import { ThreadId } from "@t3tools/contracts";
+import { ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { LearnNodeKind } from "@t3tools/contracts/learn";
+import { buildLearnCourseAuthoringPrompt } from "@t3tools/shared/learnAuthoring";
 import { parseLearnNodeMarkdown, parseLearnTreeJson } from "@t3tools/shared/learnTree";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -8,10 +10,23 @@ import {
   buildExplainNodePrompt,
   buildGenerateCoursePrompt,
   didLearnTutorTurnSettle,
+  formatLearnSnapSourceTextFallback,
+  isQuickHelpActive,
+  learnCaptureToComposerImage,
+  learnQuickHelpBlock,
   learnTutorWorkspaceKey,
   pickLiveLearnTutorThreadId,
+  prepareLearnTutorTurnForModelCapabilities,
+  quickHelpAfterNodeChange,
   readLearnTutorThreadId,
+  resolveLearnTutorModelImageInput,
+  stageLearnCheckPrompt,
   writeLearnTutorThreadId,
+  buildFreshTutorChatPrompt,
+  isLearnTutorContextLimitError,
+  LEARN_TUTOR_ROTATE_IMAGE_COUNT,
+  learnTutorRotationReason,
+  learnTutorThreadImages,
 } from "./learnTutor.logic";
 
 const NODE = {
@@ -129,181 +144,128 @@ describe("buildGenerateCoursePrompt", () => {
     workspaceRoot: "/work/learn",
   };
 
-  it("describes the DAG layout and inline frontmatter T3 Learn parses", () => {
+  const templateOf = (prompt: string, kind: string) => {
+    const open = `<t3-learn-author file="forms/${kind}.md">`;
+    const start = prompt.indexOf(open);
+    const form = prompt.slice(start, prompt.indexOf("</t3-learn-author>", start));
+    return /^## Template\n\n(`{3,4})markdown[^\n]*\n([\s\S]*?)\n\1$/m.exec(form)?.[2] ?? "";
+  };
+
+  it("hands the agent the shared two-phase authoring contract", () => {
     const prompt = buildGenerateCoursePrompt(spec);
-    expect(prompt).toContain(
-      "Author a T3 Learn course in `/work/learn` on: Effect-TS fundamentals",
-    );
+    expect(prompt).toBe(buildLearnCourseAuthoringPrompt(spec));
+    expect(
+      prompt.startsWith("Author a T3 Learn course in `/work/learn` on: Effect-TS fundamentals"),
+    ).toBe(true);
     expect(prompt).toContain("What they already know: Knows TypeScript");
-    expect(prompt).toContain("4 to 5 nodes: 1 entry node");
-    expect(prompt).toContain("`course/nodes/<slug>/material.md`");
-    expect(prompt).toContain("inline in `material.md` YAML frontmatter");
-    expect(prompt).toContain("optional overrides and not needed by default");
-    expect(prompt).toContain("No numeric prefixes such as `01-`");
-    expect(prompt).toContain("`learn_read_node`");
-    expect(prompt).toContain("`learn_run_check` with `recordProgress: false`");
+    expect(prompt).toContain("Learner: a beginner: define every term");
+
+    const taste = prompt.indexOf("## Phase 1: taste");
+    const files = prompt.indexOf("## Phase 2: files T3 Learn reads");
+    const verify = prompt.indexOf("## Phase 3: verify, then report");
+    expect(taste).toBeGreaterThan(-1);
+    expect(files).toBeGreaterThan(taste);
+    expect(verify).toBeGreaterThan(files);
+    expect(prompt).toContain("Write `course/LEARNING_TASTE.md` for this topic");
     expect(prompt).toContain("Never touch `.t3learn/`");
-
-    const treeJson = /```json\n([\s\S]*?)\n```/.exec(prompt)?.[1] ?? "";
-    const example = treeJson
-      .replace("<kebab-case-course-id>", "effect-basics")
-      .replaceAll("<entry-slug>", "effects")
-      .replaceAll("<branch-a>", "errors")
-      .replaceAll("<branch-b>", "layers")
-      .replaceAll("<side-drill>", "debug-traces")
-      .replaceAll("<capstone-slug>", "service-capstone")
-      .replace(/<[^>]+>/g, "Title");
-    const parsedExample: unknown = JSON.parse(example);
-    expect(parsedExample).toEqual({
-      id: "effect-basics",
-      title: "Title",
-      goal: "Title",
-      recommendedGoal: "service-capstone",
-      nodes: [
-        { slug: "effects", title: "Title", role: "core" },
-        { slug: "errors", title: "Title", role: "core", prerequisites: ["effects"] },
-        { slug: "layers", title: "Title", role: "core", prerequisites: ["effects"] },
-        { slug: "debug-traces", title: "Title", role: "side", prerequisites: ["errors"] },
-        {
-          slug: "service-capstone",
-          title: "Title",
-          role: "capstone",
-          prerequisites: ["errors", "layers"],
-        },
-      ],
-    });
-    const parsedTree = parseLearnTreeJson(parsedExample);
-    expect(parsedTree).toMatchObject({
-      courseId: "effect-basics",
-      title: "Title",
-      goal: "Title",
-    });
-    expect(parsedTree?.entries).toHaveLength(5);
-    expect(parsedTree?.entries).toMatchObject([
-      { slug: "effects", title: "Title" },
-      { slug: "errors", title: "Title", prerequisites: ["effects"] },
-      { slug: "layers", title: "Title", prerequisites: ["effects"] },
-      { slug: "debug-traces", title: "Title", prerequisites: ["errors"] },
-      { slug: "service-capstone", title: "Title", prerequisites: ["errors", "layers"] },
-    ]);
-
-    const material = /```markdown\n([\s\S]*?)\n```/.exec(prompt)?.[1] ?? "";
-    const node = parseLearnNodeMarkdown(
-      material.replaceAll("<slug>", "effects").replaceAll("<tag>", "sync-run"),
-    );
-    expect(node.exercise).toBe("exercises/effects.ts");
-    expect(node.cue).toContain("recall sentence");
-    expect(node.sheet).toContain("key rule 1");
-    expect(node.checkSpec).toMatchObject({
-      command: "node exercises/checks/effects.mjs",
-      timeoutMs: 30_000,
-      misconceptionRules: [{ pattern: "misconception:sync-run", tag: "sync-run" }],
-    });
-    expect(node.hints).toHaveLength(4);
-    expect(node.twinRep?.checkSpec?.command).toBe("node exercises/checks/effects.mjs --twin");
-    expect(node.verifierKind).toBe("shell");
-    expect(node.targetApp).toBeDefined();
-    expect(node.steps).toHaveLength(1);
-    expect(node.steps?.[0]?.detail).toContain("specific guidance");
+    expect(prompt).toContain("Never touch `AGENTS.md`");
+    expect(prompt).toContain("workspaceRoot `/work/learn`");
   });
 
-  it("encodes DAG size targets, topology invariants, and role pacing", () => {
-    const quickPrompt = buildGenerateCoursePrompt({ ...spec, size: "quick" });
-    const standardPrompt = buildGenerateCoursePrompt({ ...spec, size: "standard" });
-    const deepPrompt = buildGenerateCoursePrompt({ ...spec, size: "deep" });
-
-    expect(quickPrompt).toContain("4 to 5 nodes: 1 entry node, a 3-to-4-tier progression");
-    expect(standardPrompt).toContain(
-      "7 to 10 nodes: 1 entry node (2 max), a 4-to-5-tier main spine with at least 1 branch-and-merge diamond",
+  it("asks for a clustered DAG that T3 Learn parses with every kind and icon", () => {
+    const prompt = buildGenerateCoursePrompt({ ...spec, size: "standard" });
+    expect(prompt).toContain(
+      "`standard`: 8 to 12 nodes in 2 to 4 clusters, each opened by a `hub`",
     );
-    expect(deepPrompt).toContain(
-      "12 to 18 nodes: 1 entry node, a 5-to-7-tier DAG with 2 or 3 converging capstones",
-    );
+    expect(prompt).toContain("2 to 5 color clusters");
 
-    for (const rule of [
-      "## Tree topology rules",
-      "Single front door",
-      "Never produce 3 to 5 disconnected root pillars",
-      "Direct `prerequisites` DAG",
-      'write `["B"]`, not `["A", "B"]`',
-      'Converging capstones (`role: "capstone"`)',
-      'Non-blocking side missions (`role: "side"`)',
-      "A `side` node must NEVER be listed in any `core` or `capstone` node's `prerequisites`",
-      "## Authoring pacing by role",
-      "5 to 10 minute focused loop",
-      "synthesis project, not a long lecture",
-      "short practical craft or workflow detour",
-      "live Hands-On HUD",
-      "observable `PASS`/`FAIL` check cases",
-      "acyclic DAG",
-      "`recommendedGoal` names a real node",
-      "no `core` or `capstone` node depends on a `side` node",
-    ]) {
-      expect(standardPrompt).toContain(rule);
+    const treeJson = /```json[^\n]*\n([\s\S]*?)\n```/.exec(prompt)?.[1] ?? "";
+    const tree = parseLearnTreeJson(JSON.parse(treeJson));
+    expect(tree?.clusters?.length ?? 0).toBeGreaterThan(1);
+    expect(new Set(tree?.entries.map((entry) => entry.kind))).toEqual(
+      new Set(LearnNodeKind.literals),
+    );
+    for (const entry of tree?.entries ?? []) {
+      expect(entry, entry.slug).toMatchObject({
+        cluster: expect.any(String),
+        icon: expect.any(String),
+      });
     }
   });
 
-  it("guards starter stubs from misconceptions and sharpens twin-rep verification", () => {
+  it("ships a variative form for each of the six node kinds", () => {
+    const prompt = buildGenerateCoursePrompt(spec);
+    expect(LearnNodeKind.literals).toHaveLength(6);
+    for (const kind of LearnNodeKind.literals) {
+      expect(prompt).toContain(`<t3-learn-author file="forms/${kind}.md">`);
+      const node = parseLearnNodeMarkdown(templateOf(prompt, kind));
+      expect(node.kind, kind).toBe(kind);
+      expect(node.cue, kind).not.toBe("");
+    }
+    expect(prompt).toContain("inline in `material.md` YAML frontmatter");
+    expect(prompt).toContain("No numeric prefixes such as `01-`");
+  });
+
+  it("verifies quizzes, which T3 Learn grades itself", () => {
+    const prompt = buildGenerateCoursePrompt(spec);
+    expect(prompt).toContain(
+      "Confirm every `quiz:` block has a `passThreshold` and 3 to 5 questions with in-range `correctIndices`.",
+    );
+    expect(prompt).toContain("`quiz` nodes need no exercise or check");
+    const quiz = parseLearnNodeMarkdown(templateOf(prompt, "quiz"));
+    expect(quiz.quiz?.passThreshold).toBe(0.8);
+    expect(quiz.quiz?.questions.map((question) => question.kind)).toEqual([
+      "single-choice",
+      "multi-choice",
+      "short-answer",
+    ]);
+    expect(quiz.checkSpec).toBeUndefined();
+  });
+
+  it("sizes the course by level and preset", () => {
+    expect(buildGenerateCoursePrompt(spec)).toContain("`quick`: 4 to 6 nodes in 1 or 2 clusters");
+    expect(buildGenerateCoursePrompt({ ...spec, size: "deep" })).toContain(
+      "`deep`: 14 to 20 nodes in 3 to 5 clusters",
+    );
+    expect(buildGenerateCoursePrompt({ ...spec, level: "advanced" })).toContain(
+      "Learner: an advanced learner: be dense and precise",
+    );
+  });
+
+  it("asks for exercises, a real toolchain, and dry-run checks only when exercises are on", () => {
     const prompt = buildGenerateCoursePrompt(spec);
     for (const rule of [
-      "WITHOUT printing `misconception:<tag>`",
-      "never pollute the Mistake Journal",
-      "`// Twin rep:`",
-      "near-transfer",
-      "never breaks the main check",
-      "small unassisted feature extension to the capstone",
-      "Dry-run both the main check (`learn_run_check` with `recordProgress: false`) and the `--twin` check",
-      "without crashing or emitting `misconception:<tag>` lines",
+      "### Toolchain first",
+      "never install anything globally",
+      "`exercises/Cargo.toml`",
+      "`PASS <case>` or `FAIL <case>: <why>`",
+      "Guard every `misconception:<tag>` line",
+      "`learn_run_check` with `recordProgress: false`",
     ]) {
       expect(prompt).toContain(rule);
     }
-  });
+    const challenge = parseLearnNodeMarkdown(templateOf(prompt, "challenge"));
+    expect(challenge.checkSpec).toBeDefined();
+    expect(challenge.hints).toHaveLength(4);
+    expect(challenge.twinRep?.checkSpec).toBeDefined();
 
-  it("asks for a real project on the installed toolchain, and native files for app skills", () => {
-    const prompt = buildGenerateCoursePrompt(spec);
-    expect(prompt).toContain("## Toolchain first");
-    expect(prompt).toContain("never install anything globally");
-    for (const setup of [
-      '`"strict": true`',
-      "`tsc --noEmit -p exercises`",
-      "`exercises/go.mod`",
-      "`exercises/Cargo.toml`",
-      "`python -m pytest -q`",
-      "`blender --background <file> --python <check.py>`",
-      "set `targetApp` to the app",
-      "`PASS <case>` or `FAIL <case>: <why>`",
-    ]) {
-      expect(prompt).toContain(setup);
-    }
-    expect(buildGenerateCoursePrompt({ ...spec, includeExercises: false })).not.toContain(
-      "## Toolchain first",
-    );
-  });
-
-  it("drops exercises and checks when asked for reading material only", () => {
-    const prompt = buildGenerateCoursePrompt({ ...spec, includeExercises: false });
-    expect(prompt).not.toContain("exercises/checks/");
-    expect(prompt).not.toContain("learn_run_check");
-    expect(prompt).toContain("## No exercises");
-    const material = /```markdown\n([\s\S]*?)\n```/.exec(prompt)?.[1] ?? "";
-    const node = parseLearnNodeMarkdown(material);
-    expect(node).toMatchObject({
-      verifierKind: "shell",
-      steps: [{ done: false, detail: expect.stringContaining("specific guidance") }],
-    });
-    expect(node.cue).toContain("recall sentence");
-    expect(node.sheet).toContain("key rule 1");
-    expect(node.checkSpec).toBeUndefined();
+    const readingOnly = buildGenerateCoursePrompt({ ...spec, includeExercises: false });
+    expect(readingOnly).toContain("### No exercises");
+    expect(readingOnly).toContain("Keep `quiz` nodes: T3 Learn grades them itself.");
+    expect(readingOnly).not.toContain("### Toolchain first");
+    expect(readingOnly).not.toContain("`learn_run_check` with `recordProgress: false`");
   });
 
   it("extends an existing course by attaching to its DAG without touching progress", () => {
     const prompt = buildGenerateCoursePrompt({ ...spec, mode: "expand" });
-    expect(prompt).toContain("Expand the T3 Learn course in `/work/learn`");
-    expect(prompt).toContain("Read the existing `course/` folder");
-    expect(prompt).toContain("Keep existing nodes, slugs, and the course id");
-    expect(prompt).toContain("attach new nodes to the existing DAG");
-    expect(prompt).toContain("never as detached Tier-0 roots");
-    expect(prompt).not.toContain("replace its tree");
+    expect(
+      prompt.startsWith("Expand the T3 Learn course in `/work/learn` with new material on:"),
+    ).toBe(true);
+    expect(prompt).toContain("Update `course/LEARNING_TASTE.md`");
+    expect(prompt).toContain("Keep existing nodes, slugs, clusters, and the course id");
+    expect(prompt).toContain("never as detached roots");
+    expect(prompt).toContain("Never touch `.t3learn/`");
+    expect(prompt).not.toContain("replace its tree and node files");
   });
 });
 
@@ -386,5 +348,335 @@ describe("didLearnTutorTurnSettle", () => {
     expect(didLearnTutorTurnSettle("idle", "completed")).toBe(false);
     expect(didLearnTutorTurnSettle(null, "idle")).toBe(false);
     expect(didLearnTutorTurnSettle("running", null)).toBe(false);
+  });
+});
+
+describe("learnCaptureToComposerImage", () => {
+  const source = {
+    kind: "snap-shot" as const,
+    capturedAt: "2026-12-06T00:00:00.000Z",
+    appName: "Visual Studio Code",
+    windowTitle: "main.ts",
+  };
+
+  it("turns a captured window into a composer image that keeps its source", () => {
+    const image = learnCaptureToComposerImage(
+      {
+        captured: true,
+        appName: "Visual Studio Code",
+        dataUrl: "data:image/jpeg;base64,AAEC",
+        mimeType: "image/jpeg",
+        source,
+      },
+      "snap-1",
+    );
+    expect(image).toMatchObject({
+      type: "image",
+      id: "snap-1",
+      name: "Visual-Studio-Code.jpg",
+      mimeType: "image/jpeg",
+      sizeBytes: 3,
+      previewUrl: "data:image/jpeg;base64,AAEC",
+      source,
+    });
+    expect(image?.file.size).toBe(3);
+  });
+
+  it("gives nothing for a capture that failed or carried no picture", () => {
+    expect(learnCaptureToComposerImage({ captured: false, error: "No target." })).toBeNull();
+    expect(learnCaptureToComposerImage({ captured: true, appName: "Excel" })).toBeNull();
+  });
+});
+
+describe("stageLearnCheckPrompt", () => {
+  it("stages the request after what the learner typed, once", () => {
+    expect(stageLearnCheckPrompt("", "Check it.")).toBe("Check it.");
+    const staged = "My edges pinch.\n\nCheck it.";
+    expect(stageLearnCheckPrompt("My edges pinch.  ", "Check it.")).toBe(staged);
+    expect(stageLearnCheckPrompt(staged, "Check it.")).toBe(staged);
+  });
+});
+
+describe("Quick Help", () => {
+  const onA = { courseId: "excel", nodeSlug: "a" };
+  const activeOn = (local: typeof onA | null, nodeSlug: string) =>
+    isQuickHelpActive({ overlay: null, local, courseId: "excel", nodeSlug });
+
+  it("is off again after a -> b -> a", () => {
+    let local: typeof onA | null = onA;
+    const seen = [activeOn(local, "a")];
+    local = quickHelpAfterNodeChange(local, "b");
+    seen.push(activeOn(local, "b"));
+    local = quickHelpAfterNodeChange(local, "a");
+    seen.push(activeOn(local, "a"));
+    expect(seen).toEqual([true, false, false]);
+  });
+
+  it("survives re-picking the step it is on", () => {
+    const local = quickHelpAfterNodeChange(onA, "a");
+    expect(local).toBe(onA);
+    expect(activeOn(local, "a")).toBe(true);
+  });
+
+  it("is inactive on a step it does not name, as after an automatic advance", () => {
+    expect(activeOn(onA, "b")).toBe(false);
+    expect(
+      isQuickHelpActive({ overlay: null, local: onA, courseId: "blender", nodeSlug: "a" }),
+    ).toBe(false);
+  });
+
+  it("reads the Hands-On session's Quick Help for its own course, and the page's otherwise", () => {
+    const overlay = { active: true, courseId: "excel", quickHelp: null };
+    // A session on this course holds it, so the page's copy does not count.
+    expect(isQuickHelpActive({ overlay, local: onA, courseId: "excel", nodeSlug: "a" })).toBe(
+      false,
+    );
+    expect(
+      isQuickHelpActive({
+        overlay: { ...overlay, quickHelp: onA },
+        local: null,
+        courseId: "excel",
+        nodeSlug: "a",
+      }),
+    ).toBe(true);
+    expect(
+      isQuickHelpActive({
+        overlay: { ...overlay, active: false, quickHelp: onA },
+        local: null,
+        courseId: "excel",
+        nodeSlug: "a",
+      }),
+    ).toBe(false);
+    expect(
+      isQuickHelpActive({
+        overlay: { ...overlay, courseId: "blender" },
+        local: onA,
+        courseId: "excel",
+        nodeSlug: "a",
+      }),
+    ).toBe(true);
+  });
+
+  it("is off on capstones and locked steps", () => {
+    expect(learnQuickHelpBlock({ status: "active", kind: "challenge" })).toBeNull();
+    expect(learnQuickHelpBlock({ status: "active", kind: "capstone" })).toBe("capstone");
+    expect(learnQuickHelpBlock({ status: "active", role: "capstone" })).toBe("capstone");
+    expect(learnQuickHelpBlock({ status: "locked", kind: "lesson" })).toBe("locked");
+  });
+});
+
+describe("tutor chat rotation", () => {
+  const image = (id: string) => ({
+    type: "image" as const,
+    id,
+    name: `${id}.jpg`,
+    mimeType: "image/jpeg",
+    sizeBytes: 1,
+  });
+  const userItem = (attachments: ReadonlyArray<ReturnType<typeof image>>) =>
+    ({ type: "user_message", attachments }) as never;
+
+  it("counts each sent image once across turn items and messages", () => {
+    const images = learnTutorThreadImages({
+      turnItems: [userItem([image("a"), image("b")]), { type: "assistant_message" } as never],
+      messages: [
+        { role: "user", attachments: [image("b"), image("c")] },
+        { role: "assistant", attachments: [image("d")] },
+      ] as never,
+    });
+    expect([...images.keys()]).toEqual(["a", "b", "c"]);
+  });
+
+  it("offers a fresh chat from 8 images, or at once on a context-limit failure", () => {
+    expect(LEARN_TUTOR_ROTATE_IMAGE_COUNT).toBe(8);
+    expect(learnTutorRotationReason({ imageCount: 7, lastError: null })).toBeNull();
+    expect(learnTutorRotationReason({ imageCount: 8, lastError: null })).toBe("images");
+    expect(
+      learnTutorRotationReason({
+        imageCount: 1,
+        lastError: "prompt is too long: 210000 tokens > 200000 maximum",
+      }),
+    ).toBe("context-limit");
+    expect(
+      learnTutorRotationReason({
+        imageCount: 9,
+        lastError: "Provider failed",
+        lastErrorCode: "ContextOverflowError",
+      }),
+    ).toBe("context-limit");
+  });
+
+  it("does not mistake other failures for the context limit", () => {
+    expect(isLearnTutorContextLimitError({ lastError: "Rate limit reached" })).toBe(false);
+    expect(isLearnTutorContextLimitError({ lastError: "Usage limit reached until 5pm" })).toBe(
+      false,
+    );
+    expect(
+      isLearnTutorContextLimitError({ lastError: "This model's maximum context length is 128000" }),
+    ).toBe(true);
+  });
+
+  it("seeds a fresh chat with where the last session ended", () => {
+    const prompt = buildFreshTutorChatPrompt({ nodeSlug: "bevel", summary: " Passed step 2. " });
+    expect(prompt).toContain("Where the last session ended (bevel): Passed step 2.");
+    expect(prompt).toContain("progress, mastery, and check history are saved");
+    expect(buildFreshTutorChatPrompt(null)).not.toContain("Where the last session ended");
+  });
+});
+
+describe("ModelCapabilities.imageInput tutor fallback", () => {
+  const providers = [
+    {
+      instanceId: ProviderInstanceId.make("codex"),
+      models: [
+        {
+          slug: "text-only",
+          name: "Text Only",
+          isCustom: false,
+          aliases: ["text-only-alias"],
+          capabilities: { optionDescriptors: [], imageInput: false },
+        },
+        {
+          slug: "vision",
+          name: "Vision",
+          isCustom: false,
+          capabilities: { optionDescriptors: [], imageInput: true },
+        },
+        {
+          slug: "unknown",
+          name: "Unknown",
+          isCustom: false,
+          capabilities: { optionDescriptors: [] },
+        },
+      ],
+    },
+  ];
+
+  it("resolves model imageInput by slug or alias and leaves unknown models undefined", () => {
+    expect(
+      resolveLearnTutorModelImageInput({
+        providers,
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("codex"),
+          model: "text-only",
+        },
+      }),
+    ).toBe(false);
+    expect(
+      resolveLearnTutorModelImageInput({
+        providers,
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("codex"),
+          model: "text-only-alias",
+        },
+      }),
+    ).toBe(false);
+    expect(
+      resolveLearnTutorModelImageInput({
+        providers,
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("codex"),
+          model: "vision",
+        },
+      }),
+    ).toBe(true);
+    expect(
+      resolveLearnTutorModelImageInput({
+        providers,
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("codex"),
+          model: "unknown",
+        },
+      }),
+    ).toBeUndefined();
+    expect(resolveLearnTutorModelImageInput({ providers, modelSelection: null })).toBeUndefined();
+  });
+
+  it("drops image attachments only when imageInput is false while keeping captured window source text", () => {
+    const snapImage = {
+      type: "image" as const,
+      name: "snap.jpg",
+      mimeType: "image/jpeg",
+      sizeBytes: 128,
+      dataUrl: "data:image/jpeg;base64,AAAA",
+      source: {
+        kind: "snap-shot" as const,
+        capturedAt: "2026-04-01T00:00:00.000Z",
+        appName: "Blender",
+        windowTitle: "scene.blend - Blender",
+        accessibleText: "Object Mode > Add Modifier > Bevel",
+      },
+    };
+    const textFile = {
+      type: "file" as const,
+      name: "notes.txt",
+      mimeType: "text/plain",
+      sizeBytes: 24,
+      dataUrl: "data:text/plain;base64,aGVsbG8=",
+    };
+
+    const fallback = prepareLearnTutorTurnForModelCapabilities({
+      prompt: "Check my modifier stack.",
+      attachments: [snapImage, textFile],
+      imageInput: false,
+    });
+    expect(fallback.droppedImages).toBe(1);
+    expect(fallback.attachments).toEqual([textFile]);
+    expect(fallback.prompt).toContain("Check my modifier stack.");
+    expect(fallback.prompt).toContain("does not accept image inputs");
+    expect(fallback.prompt).toContain("App: Blender");
+    expect(fallback.prompt).toContain("Window: scene.blend - Blender");
+    expect(fallback.prompt).toContain("Object Mode > Add Modifier > Bevel");
+
+    // When imageInput is true or undefined ("unknown -> send"), images stay attached unchanged.
+    for (const imageInput of [true, undefined] as const) {
+      const unchanged = prepareLearnTutorTurnForModelCapabilities({
+        prompt: "Check my modifier stack.",
+        attachments: [snapImage],
+        imageInput,
+      });
+      expect(unchanged.droppedImages).toBe(0);
+      expect(unchanged.attachments).toEqual([snapImage]);
+      expect(unchanged.prompt).toBe("Check my modifier stack.");
+    }
+  });
+
+  it("formats element-tree accessibility context when flat text is absent", () => {
+    const summary = formatLearnSnapSourceTextFallback({
+      kind: "snap-shot",
+      capturedAt: "2026-04-01T00:00:00.000Z",
+      appName: "Figma",
+      windowTitle: "Hero.fig",
+      accessibility: {
+        format: "element-tree",
+        coordinateSpace: "captured-image",
+        imageSize: { width: 1440, height: 900 },
+        truncated: false,
+        root: {
+          role: "window",
+          name: "Hero.fig",
+          bounds: { x: 0, y: 0, width: 1440, height: 900 },
+          children: [
+            {
+              role: "button",
+              name: "Export",
+              bounds: { x: 10, y: 10, width: 80, height: 24 },
+              children: [],
+            },
+            {
+              role: "textfield",
+              name: "Width",
+              value: "1440",
+              bounds: { x: 100, y: 10, width: 100, height: 24 },
+              children: [],
+            },
+          ],
+        },
+      },
+    });
+    expect(summary).toContain("App: Figma");
+    expect(summary).toContain("Window: Hero.fig");
+    expect(summary).toContain("button: Export");
+    expect(summary).toContain("textfield: Width | value=1440");
   });
 });

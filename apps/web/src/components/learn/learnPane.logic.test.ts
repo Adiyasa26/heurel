@@ -25,6 +25,7 @@ import {
   promoteLearnThreadTabs,
   resolveLearnEditorFilePath,
   resolveLearnThreadTabs,
+  isSameLearnWorkspaceRoot,
   resolveLearnWorkspaceProject,
   sameLearnThreadTab,
   selectRecentLearnWorkspaceThreads,
@@ -356,7 +357,7 @@ describe("learn studio sidebar helpers", () => {
     });
   });
 
-  it("picks the URL workspace, then the primary environment, then any project", () => {
+  it("picks the URL workspace, then the URL or primary environment, then any project", () => {
     const projects = [
       { environmentId: "env-remote", workspaceRoot: "/repo" },
       { environmentId: "env-local", workspaceRoot: "/repo" },
@@ -366,15 +367,40 @@ describe("learn studio sidebar helpers", () => {
       exact: resolveLearnWorkspaceProject(projects, { env: "env-local", workspace: "/repo" }, null),
       anyEnvironment: resolveLearnWorkspaceProject(projects, { workspace: "/other" }, null),
       primary: resolveLearnWorkspaceProject(projects, {}, "env-local"),
-      first: resolveLearnWorkspaceProject(projects, { workspace: "/missing" }, null),
+      urlEnvironment: resolveLearnWorkspaceProject(projects, { env: "env-remote" }, "env-local"),
+      unknownEnvironment: resolveLearnWorkspaceProject(projects, { env: "env-gone" }, "env-local"),
+      first: resolveLearnWorkspaceProject(projects, {}, null),
+      unmatchedWorkspace: resolveLearnWorkspaceProject(projects, { workspace: "/missing" }, null),
       none: resolveLearnWorkspaceProject([], {}, "env-local"),
     }).toEqual({
       exact: projects[1],
       anyEnvironment: projects[2],
       primary: projects[1],
+      urlEnvironment: projects[0],
+      unknownEnvironment: null,
       first: projects[0],
+      unmatchedWorkspace: null,
       none: null,
     });
+  });
+
+  it("matches a Windows workspace across slash styles and drive-letter case", () => {
+    const projects = [
+      { environmentId: "env-local", workspaceRoot: "D:\\Code\\other" },
+      { environmentId: "env-local", workspaceRoot: "D:\\Code\\Rust-Course" },
+    ];
+    expect(
+      resolveLearnWorkspaceProject(
+        projects,
+        { env: "env-local", workspace: "d:/code/rust-course/" },
+        null,
+      ),
+    ).toBe(projects[1]);
+    expect(isSameLearnWorkspaceRoot("D:\\Code\\Rust-Course", "d:/code/rust-course")).toBe(true);
+    expect(isSameLearnWorkspaceRoot("/home/me/Repo", "/home/me/repo")).toBe(false);
+    expect(isSameLearnWorkspaceRoot("/repo/", "/repo")).toBe(true);
+    expect(isSameLearnWorkspaceRoot(null, "/repo")).toBe(false);
+    expect(isSameLearnWorkspaceRoot(null, null)).toBe(true);
   });
 
   it("lists the newest top-level threads of one project", () => {

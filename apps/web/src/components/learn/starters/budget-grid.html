@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      .goal {
+        color: var(--muted-foreground);
+        font-size: 12px;
+        margin: 0 0 6px;
+      }
+      h1 {
+        font-size: 15px;
+        margin: 0 0 4px;
+      }
+      p {
+        margin: 0 0 10px;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-variant-numeric: tabular-nums;
+      }
+      th,
+      td {
+        border: 1px solid var(--border);
+        padding: 4px 8px;
+        text-align: left;
+      }
+      th {
+        background: var(--muted);
+        font-weight: 500;
+        width: 36px;
+        text-align: center;
+      }
+      td.num {
+        text-align: right;
+      }
+      td.answer {
+        background: var(--accent-surface, var(--accent));
+      }
+      input {
+        font: inherit;
+        font-family: var(--font-mono);
+        width: 100%;
+        box-sizing: border-box;
+        border: 1px solid var(--border);
+        border-radius: calc(var(--radius) - 2px);
+        background: var(--background);
+        color: var(--foreground);
+        padding: 4px 6px;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        margin-top: 10px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      button {
+        font: inherit;
+        border: 1px solid var(--border);
+        border-radius: calc(var(--radius) - 2px);
+        background: var(--secondary);
+        color: var(--secondary-foreground);
+        padding: 4px 10px;
+        cursor: pointer;
+      }
+      button.primary {
+        background: var(--primary);
+        color: var(--primary-foreground);
+        border-color: transparent;
+      }
+      #feedback {
+        min-height: 1.5em;
+        margin-top: 8px;
+      }
+      .ok {
+        color: var(--success);
+      }
+      .bad {
+        color: var(--destructive);
+      }
+      #hint {
+        color: var(--muted-foreground);
+      }
+    </style>
+  </head>
+  <body>
+    <p class="goal" id="goal" hidden></p>
+    <h1>Budget grid: what is left over?</h1>
+    <p>
+      Type a formula in <b>B5</b> that subtracts every expense from the income, so it updates when a
+      number changes.
+    </p>
+    <table>
+      <tr>
+        <th></th>
+        <th>A</th>
+        <th>B</th>
+      </tr>
+      <tr>
+        <th>1</th>
+        <td>Income</td>
+        <td class="num" id="B1">2400</td>
+      </tr>
+      <tr>
+        <th>2</th>
+        <td>Rent</td>
+        <td class="num" id="B2">950</td>
+      </tr>
+      <tr>
+        <th>3</th>
+        <td>Food</td>
+        <td class="num" id="B3">420</td>
+      </tr>
+      <tr>
+        <th>4</th>
+        <td>Transport</td>
+        <td class="num" id="B4">130</td>
+      </tr>
+      <tr>
+        <th>5</th>
+        <td>Left over</td>
+        <td class="answer">
+          <input
+            id="formula"
+            aria-label="Formula for B5"
+            placeholder="="
+            autocomplete="off"
+            spellcheck="false"
+          />
+        </td>
+      </tr>
+    </table>
+    <div class="row">
+      <button class="primary" id="check" type="button">Check</button>
+      <button id="hintButton" type="button">Hint</button>
+      <span id="hint" hidden
+        >Start with <code>=B1-</code>, then subtract B2, B3 and B4, or use
+        <code>SUM(B2:B4)</code>.</span
+      >
+    </div>
+    <div id="feedback" role="status"></div>
+    <script>
+      (function () {
+        var values = { B1: 2400, B2: 950, B3: 420, B4: 130 };
+        var expected = values.B1 - values.B2 - values.B3 - values.B4;
+        var attempts = 0;
+        var hinted = false;
+        var feedback = document.getElementById("feedback");
+
+        // A tiny formula reader: numbers, B1..B4, SUM(Bx:By), + - * / and parentheses. No eval.
+        function evaluate(text) {
+          var src = text.replace(/\s+/g, "").toUpperCase();
+          if (src.charAt(0) !== "=") throw new Error("Formulas start with =");
+          var i = 1;
+          var usedRef = false;
+          function cell(name) {
+            if (!(name in values)) throw new Error(name + " is not a number cell");
+            usedRef = true;
+            return values[name];
+          }
+          function primary() {
+            var m = /^SUM\((B[1-4]):(B[1-4])\)/.exec(src.slice(i));
+            if (m) {
+              i += m[0].length;
+              var from = Number(m[1].slice(1)),
+                to = Number(m[2].slice(1)),
+                total = 0;
+              for (var r = Math.min(from, to); r <= Math.max(from, to); r++) total += cell("B" + r);
+              return total;
+            }
+            m = /^B[0-9]+/.exec(src.slice(i));
+            if (m) {
+              i += m[0].length;
+              return cell(m[0]);
+            }
+            m = /^[0-9]+(\.[0-9]+)?/.exec(src.slice(i));
+            if (m) {
+              i += m[0].length;
+              return Number(m[0]);
+            }
+            if (src.charAt(i) === "(") {
+              i++;
+              var v = sum();
+              if (src.charAt(i) !== ")") throw new Error("Missing )");
+              i++;
+              return v;
+            }
+            if (src.charAt(i) === "-") {
+              i++;
+              return -primary();
+            }
+            throw new Error('Could not read the formula near "' + src.slice(i, i + 6) + '"');
+          }
+          function product() {
+            var v = primary();
+            while (src.charAt(i) === "*" || src.charAt(i) === "/") {
+              var op = src.charAt(i++),
+                rhs = primary();
+              v = op === "*" ? v * rhs : v / rhs;
+            }
+            return v;
+          }
+          function sum() {
+            var v = product();
+            while (src.charAt(i) === "+" || src.charAt(i) === "-") {
+              var op = src.charAt(i++),
+                rhs = product();
+              v = op === "+" ? v + rhs : v - rhs;
+            }
+            return v;
+          }
+          var result = sum();
+          if (i !== src.length)
+            throw new Error('Could not read the formula near "' + src.slice(i, i + 6) + '"');
+          return { value: result, usedRef: usedRef };
+        }
+
+        function report(passed, summary) {
+          parent.postMessage(
+            {
+              type: "t3-learn:result",
+              passed: passed,
+              summary: summary,
+              criteria: [
+                { label: "Solved it", passed: passed },
+                { label: "First try", passed: passed && attempts === 1 },
+                { label: "No hint needed", passed: passed && !hinted },
+              ],
+            },
+            "*",
+          );
+        }
+
+        document.getElementById("hintButton").addEventListener("click", function () {
+          hinted = true;
+          document.getElementById("hint").hidden = false;
+        });
+        document.getElementById("check").addEventListener("click", function () {
+          attempts++;
+          var text = document.getElementById("formula").value;
+          var outcome;
+          try {
+            outcome = evaluate(text);
+          } catch (error) {
+            feedback.className = "bad";
+            feedback.textContent = error.message;
+            return;
+          }
+          if (!Number.isFinite(outcome.value) || Math.abs(outcome.value - expected) > 0.001) {
+            feedback.className = "bad";
+            feedback.textContent =
+              "That gives " + outcome.value + ". Every expense should come out of the income.";
+            report(false, "B5 came to " + outcome.value + " instead of " + expected + ".");
+            return;
+          }
+          if (!outcome.usedRef) {
+            feedback.className = "bad";
+            feedback.textContent =
+              "Right number, but typed by hand. Use cell references so it updates.";
+            report(false, "Typed " + expected + " by hand instead of referencing the cells.");
+            return;
+          }
+          feedback.className = "ok";
+          feedback.textContent =
+            "Yes: " + expected + " left over, and it updates when any cell changes.";
+          report(true, "Wrote a live formula for what is left over (" + expected + ").");
+        });
+        window.addEventListener("message", function (event) {
+          var data = event.data;
+          if (event.source !== parent || !data || data.type !== "t3-learn:seed" || !data.seed)
+            return;
+          if (typeof data.seed.goal === "string" && data.seed.goal.trim()) {
+            var goal = document.getElementById("goal");
+            goal.textContent = data.seed.goal;
+            goal.hidden = false;
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>

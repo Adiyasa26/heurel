@@ -12,10 +12,13 @@ import {
   deriveLearnTreeStatuses,
   learnNodeDirectPrerequisites,
   nextLearnSlug,
+  normalizeLearnTarget,
   parseLearnNodeMarkdown,
   parseLearnTreeJson,
   parseLearningTreeMarkdown,
   projectLearnNodeMaterial,
+  resolveLearnNodeHandsOn,
+  resolveLearnNodeKind,
   resolveLearnNodeRole,
   resolveLearnRecommendedGoal,
   resolveLearnSelectionAnchor,
@@ -170,9 +173,119 @@ describe("parseLearningTreeMarkdown", () => {
       ],
     });
   });
+
+  it("reads clusters and node kinds, clusters, and icons from tree.json, dropping invalid ones", () => {
+    const json = parseLearnTreeJson({
+      id: "rust",
+      clusters: [
+        { id: "ownership", title: "Ownership", color: "amber", icon: "layers" },
+        { id: "ownership", title: "Duplicate", color: "blue" },
+        { id: "traits", title: "Traits", color: "violet", description: "Shared behavior." },
+        { id: "bad-color", title: "Bad", color: "pink" },
+        { id: "01-bad", title: "Bad", color: "blue" },
+        { id: "no-title", color: "blue" },
+        "not-an-object",
+      ],
+      nodes: [
+        { slug: "ownership-map", kind: "hub", cluster: "ownership", icon: "compass" },
+        { slug: "moves", kind: "lesson", cluster: "Ownership", icon: "rocket" },
+        { slug: "borrow-quiz", kind: "exam", cluster: "ownership", icon: "help" },
+      ],
+    });
+    expect(json?.clusters).toEqual([
+      { id: "ownership", title: "Ownership", color: "amber", icon: "layers" },
+      { id: "traits", title: "Traits", color: "violet", description: "Shared behavior." },
+    ]);
+    expect(json?.entries).toEqual([
+      {
+        slug: "ownership-map",
+        title: "ownership-map",
+        kind: "hub",
+        cluster: "ownership",
+        icon: "compass",
+      },
+      { slug: "moves", title: "moves", kind: "lesson" },
+      { slug: "borrow-quiz", title: "borrow-quiz", cluster: "ownership", icon: "help" },
+    ]);
+    expect(parseLearnTreeJson({ nodes: [], clusters: [{ id: "x", color: "red" }] })).toEqual({
+      courseId: undefined,
+      title: undefined,
+      entries: [],
+    });
+  });
 });
 
 describe("parseLearnNodeMarkdown", () => {
+  it("reads a file check and drops one that does not decode", () => {
+    const fileCheck = (lines: ReadonlyArray<string>) =>
+      parseLearnNodeMarkdown(["---", "fileCheck:", ...lines, "---", "# Totals"].join("\n"))
+        .fileCheck;
+    expect(
+      fileCheck([
+        "  path: exercises/orders.xlsx",
+        "  assertions:",
+        "    - { kind: xlsx-cell, cell: $C$5, formulaContains: 'SUM(', valueEquals: 29 }",
+        "    - { kind: docx-heading, level: 2, textContains: Revenue }",
+      ]),
+    ).toEqual({
+      path: "exercises/orders.xlsx",
+      assertions: [
+        { kind: "xlsx-cell", cell: "$C$5", formulaContains: "SUM(", valueEquals: 29 },
+        { kind: "docx-heading", level: 2, textContains: "Revenue" },
+      ],
+    });
+    expect(fileCheck(["  path: orders.xlsx", "  assertions: []"])).toBeUndefined();
+    expect(
+      fileCheck(["  path: orders.xlsx", "  assertions: [{ kind: xlsx-cell, cell: C0 }]"]),
+    ).toBeUndefined();
+    expect(parseLearnNodeMarkdown("# No check").fileCheck).toBeUndefined();
+  });
+
+  it("reads visualCheck predicates and rubric, including on twinRep, and drops malformed ones", () => {
+    const visualCheck = (lines: ReadonlyArray<string>) =>
+      parseLearnNodeMarkdown(["---", "visualCheck:", ...lines, "---", "# Bevel"].join("\n"))
+        .visualCheck;
+    expect(
+      visualCheck([
+        "  rubric: Confirm 3 bevel segments with Clamp Overlap checked.",
+        "  predicates:",
+        '    - { kind: element, role: checkbox, nameContains: "Clamp Overlap", state: checked }',
+        '    - { kind: value, nameContains: Segments, equals: "3" }',
+        "    - { kind: title, contains: Blender }",
+      ]),
+    ).toEqual({
+      rubric: "Confirm 3 bevel segments with Clamp Overlap checked.",
+      predicates: [
+        { kind: "element", role: "checkbox", nameContains: "Clamp Overlap", state: "checked" },
+        { kind: "value", nameContains: "Segments", equals: "3" },
+        { kind: "title", contains: "Blender" },
+      ],
+    });
+    expect(visualCheck(["  predicates: []", "  rubric: Canvas only."])).toEqual({
+      predicates: [],
+      rubric: "Canvas only.",
+    });
+    expect(
+      visualCheck(["  predicates: [{ kind: value, nameContains: Segments }]"]),
+    ).toBeUndefined();
+    expect(parseLearnNodeMarkdown("# No visual check").visualCheck).toBeUndefined();
+
+    const withTwin = parseLearnNodeMarkdown(
+      [
+        "---",
+        "twinRep:",
+        "  prompt: Redo with 4 segments.",
+        "  visualCheck:",
+        '    predicates: [{ kind: value, nameContains: Segments, equals: "4" }]',
+        "---",
+        "# Bevel",
+      ].join("\n"),
+    );
+    expect(withTwin.twinRep?.visualCheck).toEqual({
+      predicates: [{ kind: "value", nameContains: "Segments", equals: "4" }],
+    });
+  });
+
   it("reads frontmatter and derives the zoom levels it leaves out", () => {
     const node = parseLearnNodeMarkdown(
       [
@@ -255,6 +368,362 @@ describe("parseLearnNodeMarkdown", () => {
         done: true,
       },
     ]);
+  });
+
+  it("parses a structured target and version-resilient step metadata", () => {
+    const node = parseLearnNodeMarkdown(
+      [
+        "---",
+        "target: { surface: desktop-app, appId: blender, versionRange: '>=4.0 <4.2' }",
+        "steps:",
+        "  - title: Add a Bevel modifier",
+        "    intent: Round the cube's edges so they catch light.",
+        "    shortcuts: Ctrl+B",
+        "    command: Add Modifier > Bevel",
+        "    locate: { labels: [Add Modifier, Bevel], roles: [button], region: properties panel }",
+        "    versionRange: '>=4.2'",
+        "  - title: Shade smooth",
+        "    shortcuts: { win: Ctrl+Alt+S, mac: Cmd+Opt+S, bogus: X }",
+        "    locate: { roles: [button] }",
+        "---",
+        "# Bevel",
+      ].join("\n"),
+    );
+    expect(node.target).toEqual({
+      surface: "desktop-app",
+      appId: "blender",
+      versionRange: ">=4.0 <4.2",
+    });
+    expect(node.steps).toEqual([
+      {
+        id: "step-1",
+        title: "Add a Bevel modifier",
+        done: false,
+        intent: "Round the cube's edges so they catch light.",
+        shortcuts: { default: "Ctrl+B" },
+        command: "Add Modifier > Bevel",
+        locate: {
+          labels: ["Add Modifier", "Bevel"],
+          roles: ["button"],
+          region: "properties panel",
+        },
+        versionRange: ">=4.2",
+      },
+      {
+        id: "step-2",
+        title: "Shade smooth",
+        done: false,
+        shortcuts: { win: "Ctrl+Alt+S", mac: "Cmd+Opt+S" },
+      },
+    ]);
+    const tree = parseLearnTreeJson({
+      target: { surface: "concept", tier0: true },
+      nodes: [{ slug: "slope", target: { surface: "bogus" } }],
+    });
+    expect(tree?.target).toEqual({ surface: "concept", tier0: true });
+    expect(tree?.entries[0]?.target).toBeUndefined();
+    const markdownTree = parseLearningTreeMarkdown(
+      ["---", "target: { surface: code, appId: vscode }", "---", "- slope: Slope"].join("\n"),
+    );
+    expect(markdownTree.target).toEqual({ surface: "code", appId: "vscode" });
+  });
+
+  it("normalizes a course target from an authored target or a legacy targetApp", () => {
+    expect(normalizeLearnTarget({ target: { surface: "desktop-app", appId: "blender" } })).toEqual({
+      surface: "desktop-app",
+      appId: "blender",
+      displayName: "Blender",
+    });
+    expect(
+      normalizeLearnTarget({ target: { surface: "desktop-app", displayName: "GeoGebra Classic" } }),
+    ).toEqual({ surface: "desktop-app", appId: "geogebra", displayName: "GeoGebra Classic" });
+    expect(normalizeLearnTarget({ targetApp: "Blender 4.3" })).toEqual({
+      surface: "desktop-app",
+      appId: "blender",
+      displayName: "Blender 4.3",
+    });
+    expect(normalizeLearnTarget({ targetApp: "Microsoft Excel" })).toMatchObject({
+      appId: "excel",
+    });
+    expect(normalizeLearnTarget({ targetApp: "VS Code" })).toMatchObject({
+      surface: "code",
+      appId: "vscode",
+    });
+    expect(normalizeLearnTarget({ targetApp: "Bash terminal" })).toEqual({
+      surface: "code",
+      displayName: "Bash terminal",
+    });
+    expect(normalizeLearnTarget({ targetApp: "My tool", verifierKind: "shell" })).toEqual({
+      surface: "code",
+      displayName: "My tool",
+    });
+    expect(normalizeLearnTarget({ targetApp: "Acme web dashboard" })).toEqual({
+      surface: "web-app",
+      displayName: "Acme web dashboard",
+    });
+    expect(normalizeLearnTarget({ targetApp: "Acme Modeler" })).toEqual({
+      surface: "desktop-app",
+      displayName: "Acme Modeler",
+    });
+    expect(normalizeLearnTarget({ handsOn: false })).toEqual({ surface: "concept" });
+    expect(normalizeLearnTarget({})).toBeUndefined();
+  });
+
+  it("parses kind, cluster, and icon, and tells an authored sheet from a derived one", () => {
+    const authored = parseLearnNodeMarkdown(
+      [
+        "---",
+        "kind: hub",
+        "cluster: ownership",
+        "icon: compass",
+        "sheet: Own it, borrow it, or clone it.",
+        "---",
+        "# Ownership map",
+        "",
+        "- Moves transfer ownership.",
+      ].join("\n"),
+    );
+    expect(authored).toMatchObject({
+      kind: "hub",
+      cluster: "ownership",
+      icon: "compass",
+      sheet: "Own it, borrow it, or clone it.",
+      hasExplicitSheet: true,
+    });
+
+    const derived = parseLearnNodeMarkdown(
+      ["---", "kind: tour", "cluster: Not A Slug", "icon: rocket", "---", "- Moves move."].join(
+        "\n",
+      ),
+    );
+    expect(derived.hasExplicitSheet).toBe(false);
+    expect(derived.sheet).toBe("- Moves move.");
+    expect(derived).not.toHaveProperty("kind");
+    expect(derived).not.toHaveProperty("cluster");
+    expect(derived).not.toHaveProperty("icon");
+    expect(parseLearnNodeMarkdown("Body.", { sheet: "From sheet.md" }).hasExplicitSheet).toBe(true);
+    expect(parseLearnNodeMarkdown("Body.", { sheet: "   " }).hasExplicitSheet).toBe(false);
+  });
+
+  it("normalizes quiz frontmatter and skips malformed questions", () => {
+    const node = parseLearnNodeMarkdown(
+      [
+        "---",
+        "kind: quiz",
+        "quiz:",
+        "  passThreshold: 80",
+        "  questions:",
+        "    - id: moved",
+        "      type: single-choice",
+        "      prompt: What happens to `a` after `let b = a;` for a String?",
+        "      options: [It is copied, It is moved, It is borrowed]",
+        "      answer: 1",
+        "      explanation: String is not Copy, so the binding moves.",
+        "      misconceptionTag: move-is-copy",
+        "    - kind: multi-choice",
+        "      prompt: Which types are Copy?",
+        "      options: [i32, String, bool]",
+        "      answers: [0, 2, 2]",
+        "      explanation: Scalars are Copy; heap-owning types are not.",
+        "    - prompt: Why does the borrow checker reject two &mut borrows?",
+        "      sampleAnswer: Aliased mutation could race.",
+        "      explanation: One writer or many readers.",
+        "    - id: moved",
+        "      prompt: Inferred single choice?",
+        "      options: [yes, no]",
+        "      correctIndices: [0]",
+        "      explanation: Options with one answer infer single-choice.",
+        "    - prompt: Out of range",
+        "      kind: single-choice",
+        "      options: [a, b]",
+        "      correctIndices: [2]",
+        "      explanation: Dropped.",
+        "    - prompt: Too few options",
+        "      kind: single-choice",
+        "      options: [a]",
+        "      answer: 0",
+        "      explanation: Dropped.",
+        "    - prompt: Two answers on single choice",
+        "      kind: single-choice",
+        "      options: [a, b]",
+        "      correctIndices: [0, 1]",
+        "      explanation: Dropped.",
+        "    - prompt: Fractional index",
+        "      kind: multi-choice",
+        "      options: [a, b]",
+        "      correctIndices: [0.5]",
+        "      explanation: Dropped.",
+        "    - prompt: No explanation",
+        "      kind: short-answer",
+        "    - not-an-object",
+        "---",
+        "# Ownership quiz",
+      ].join("\n"),
+    );
+    expect(node.kind).toBe("quiz");
+    expect(node.quiz).toEqual({
+      passThreshold: 0.8,
+      questions: [
+        {
+          id: "moved",
+          kind: "single-choice",
+          prompt: "What happens to `a` after `let b = a;` for a String?",
+          options: ["It is copied", "It is moved", "It is borrowed"],
+          correctIndices: [1],
+          explanation: "String is not Copy, so the binding moves.",
+          misconceptionTag: "move-is-copy",
+        },
+        {
+          id: "q2",
+          kind: "multi-choice",
+          prompt: "Which types are Copy?",
+          options: ["i32", "String", "bool"],
+          correctIndices: [0, 2],
+          explanation: "Scalars are Copy; heap-owning types are not.",
+        },
+        {
+          id: "q3",
+          kind: "short-answer",
+          prompt: "Why does the borrow checker reject two &mut borrows?",
+          sampleAnswer: "Aliased mutation could race.",
+          explanation: "One writer or many readers.",
+        },
+        {
+          id: "moved-4",
+          kind: "single-choice",
+          prompt: "Inferred single choice?",
+          options: ["yes", "no"],
+          correctIndices: [0],
+          explanation: "Options with one answer infer single-choice.",
+        },
+      ],
+    });
+
+    const quizOf = (passThreshold: unknown) =>
+      parseLearnNodeMarkdown(
+        [
+          "---",
+          "quiz:",
+          `  passThreshold: ${JSON.stringify(passThreshold)}`,
+          "  questions:",
+          "    - prompt: Q",
+          "      explanation: E",
+          "---",
+        ].join("\n"),
+      ).quiz;
+    expect(quizOf(0.75)?.passThreshold).toBe(0.75);
+    expect(quizOf(100)?.passThreshold).toBe(1);
+    for (const value of [0, 0.05, 7, 120, "80%"]) {
+      expect(quizOf(value), String(value)).toEqual({
+        questions: [{ id: "q1", kind: "short-answer", prompt: "Q", explanation: "E" }],
+      });
+    }
+    expect(parseLearnNodeMarkdown("---\nquiz:\n  questions: []\n---\n").quiz).toBeUndefined();
+    expect(parseLearnNodeMarkdown("---\nquiz: yes\n---\n").quiz).toBeUndefined();
+    expect(parseLearnNodeMarkdown("No frontmatter.")).not.toHaveProperty("quiz");
+  });
+});
+
+describe("resolveLearnNodeKind", () => {
+  it("prefers the authored kind, else derives one from the role", () => {
+    expect(resolveLearnNodeKind({ kind: "quiz", role: "capstone" })).toBe("quiz");
+    expect(resolveLearnNodeKind({ role: "capstone" })).toBe("capstone");
+    expect(resolveLearnNodeKind({ role: "side" })).toBe("playbook");
+    expect(resolveLearnNodeKind({ role: "core" })).toBe("lesson");
+    expect(resolveLearnNodeKind({})).toBe("lesson");
+  });
+});
+
+describe("handsOn parsing and resolution", () => {
+  it("parses boolean handsOn from tree.json, LEARNING_TREE.md, and material.md while ignoring non-booleans", () => {
+    const json = parseLearnTreeJson({
+      id: "linear-algebra",
+      handsOn: false,
+      nodes: [
+        { slug: "vectors-hub", kind: "hub", handsOn: true },
+        { slug: "dot-product", kind: "lesson", handsOn: false },
+        { slug: "bad-flag", kind: "lesson", handsOn: "true" },
+      ],
+    });
+    expect(json?.handsOn).toBe(false);
+    expect(json?.entries).toEqual([
+      { slug: "vectors-hub", title: "vectors-hub", kind: "hub", handsOn: true },
+      { slug: "dot-product", title: "dot-product", kind: "lesson", handsOn: false },
+      { slug: "bad-flag", title: "bad-flag", kind: "lesson" },
+    ]);
+    expect(parseLearnTreeJson({ nodes: [], handsOn: "false" })).not.toHaveProperty("handsOn");
+
+    const mdFalse = parseLearningTreeMarkdown("---\nhandsOn: false\n---\n# Linear Algebra\n- a: A");
+    expect(mdFalse.handsOn).toBe(false);
+    const mdTrue = parseLearningTreeMarkdown("---\nhandsOn: true\n---\n# Linear Algebra\n- a: A");
+    expect(mdTrue.handsOn).toBe(true);
+    const mdInvalid = parseLearningTreeMarkdown(
+      '---\nhandsOn: "false"\n---\n# Linear Algebra\n- a: A',
+    );
+    expect(mdInvalid).not.toHaveProperty("handsOn");
+
+    expect(parseLearnNodeMarkdown("---\nhandsOn: true\n---\n# Node").handsOn).toBe(true);
+    expect(parseLearnNodeMarkdown("---\nhandsOn: false\n---\n# Node").handsOn).toBe(false);
+    expect(parseLearnNodeMarkdown("---\nhandsOn: yes\n---\n# Node")).not.toHaveProperty("handsOn");
+    expect(parseLearnNodeMarkdown("# Plain")).not.toHaveProperty("handsOn");
+  });
+
+  it("applies exact precedence rules in resolveLearnNodeHandsOn", () => {
+    // 1. Explicit per-node flag always wins.
+    expect(resolveLearnNodeHandsOn({ nodeHandsOn: true, courseHandsOn: false, kind: "quiz" })).toBe(
+      true,
+    );
+    expect(
+      resolveLearnNodeHandsOn({
+        nodeHandsOn: false,
+        courseHandsOn: true,
+        kind: "challenge",
+        hasExercise: true,
+        hasCommandCheck: true,
+        verifierKind: "shell",
+      }),
+    ).toBe(false);
+
+    // 2. Course-level opt-out disables hands-on unless a node opts in.
+    expect(
+      resolveLearnNodeHandsOn({
+        courseHandsOn: false,
+        kind: "challenge",
+        hasExercise: true,
+        hasCommandCheck: true,
+        verifierKind: "shell",
+      }),
+    ).toBe(false);
+    expect(resolveLearnNodeHandsOn({ courseHandsOn: false, kind: "capstone" })).toBe(false);
+
+    // 3. Quizzes happen inline.
+    expect(
+      resolveLearnNodeHandsOn({
+        courseHandsOn: true,
+        kind: "quiz",
+        hasExercise: true,
+        hasCommandCheck: true,
+        verifierKind: "hybrid",
+      }),
+    ).toBe(false);
+
+    // 4. Challenges and capstones are hands-on by default.
+    expect(resolveLearnNodeHandsOn({ kind: "challenge" })).toBe(true);
+    expect(resolveLearnNodeHandsOn({ kind: "capstone" })).toBe(true);
+
+    // 5. Exercises, command checks, and verifiers make a node hands-on.
+    expect(resolveLearnNodeHandsOn({ kind: "lesson", hasExercise: true })).toBe(true);
+    expect(resolveLearnNodeHandsOn({ kind: "lesson", hasCommandCheck: true })).toBe(true);
+    for (const verifierKind of ["shell", "file", "visual-uia", "hybrid"] as const) {
+      expect(resolveLearnNodeHandsOn({ kind: "lesson", verifierKind }), verifierKind).toBe(true);
+    }
+
+    // 6. Reading hubs, conceptual lessons, conceptual playbooks, and bare nodes default to false.
+    expect(resolveLearnNodeHandsOn({ kind: "hub" })).toBe(false);
+    expect(resolveLearnNodeHandsOn({ kind: "lesson" })).toBe(false);
+    expect(resolveLearnNodeHandsOn({ kind: "playbook" })).toBe(false);
+    expect(resolveLearnNodeHandsOn({ courseHandsOn: true, kind: "lesson" })).toBe(false);
+    expect(resolveLearnNodeHandsOn({})).toBe(false);
   });
 });
 
@@ -368,7 +837,11 @@ describe("projectLearnNodeMaterial", () => {
 });
 
 describe("statuses", () => {
-  const twin = (status: LearnTwinRep["status"], checkSpec?: LearnTwinRep["checkSpec"]) =>
+  const twin = (
+    status: LearnTwinRep["status"],
+    checkSpec?: LearnTwinRep["checkSpec"],
+    extra: Pick<LearnTwinRep, "assistedPassAt" | "startedAt"> = {},
+  ) =>
     ({
       id: "twin",
       nodeSlug: "a",
@@ -377,7 +850,11 @@ describe("statuses", () => {
       status,
       createdAt: "2026-11-28T00:00:00.000Z",
       ...(checkSpec === undefined ? {} : { checkSpec }),
+      ...extra,
     }) satisfies LearnTwinRep;
+  const REP_1_AT = "2026-11-28T00:01:00.000Z";
+  const START_AT = "2026-11-28T00:02:00.000Z";
+  const AFTER_START = "2026-11-28T00:03:00.000Z";
 
   it("moves a node from active through assisted to owned, never assisted on hints alone", () => {
     const base = { hasCheck: true, checkPassed: false, hintLevel: 0, locked: false } as const;
@@ -399,36 +876,82 @@ describe("statuses", () => {
     ).toBe("owned");
   });
 
-  it("passes a twin rep on its own check when it has one, else on the next passing node check", () => {
+  it("keeps Rep 1's assisted pass through a failed Rep 2 and owns only a passed twin rep", () => {
+    const base = { hasCheck: true, checkPassed: false, hintLevel: 3, locked: false } as const;
+    const rep1 = twin("pending", undefined, { assistedPassAt: REP_1_AT });
+    expect(deriveLearnNodeStatus({ ...base, twinRep: rep1 })).toBe("assisted");
+    expect(deriveLearnNodeStatus({ ...base, checkPassed: true, twinRep: rep1 })).toBe("assisted");
+    expect(
+      deriveLearnNodeStatus({
+        ...base,
+        checkPassed: true,
+        twinRep: twin("pending", undefined, { assistedPassAt: REP_1_AT, startedAt: START_AT }),
+      }),
+    ).toBe("assisted");
+    expect(deriveLearnNodeStatus({ ...base, checkPassed: true, twinRep: twin("passed") })).toBe(
+      "owned",
+    );
+    // Help below the fragment rung never involves a twin rep.
+    expect(deriveLearnNodeStatus({ ...base, hintLevel: 2, checkPassed: true })).toBe("owned");
+  });
+
+  it("settles Rep 1, then passes Rep 2 only on a check that began after Start Twin Rep", () => {
     const run = (passed: boolean) => ({
       passed,
       exitCode: passed ? 0 : 1,
       output: passed ? "PASS twin" : "FAIL twin",
       truncated: false,
       usedDirenv: false,
-      ranAt: "2026-11-28T00:00:00.000Z",
+      ranAt: AFTER_START,
     });
-    expect(settleLearnTwinRep(twin("pending"), { nodeCheckPassed: true }).status).toBe("passed");
-    expect(settleLearnTwinRep(twin("pending"), { nodeCheckPassed: false }).status).toBe("pending");
+    const settle = (
+      twinRep: LearnTwinRep,
+      nodeCheckPassed: boolean,
+      ranAt: string,
+      extra: { twinCheck?: ReturnType<typeof run>; checkStartedAt?: string } = {},
+    ) => settleLearnTwinRep(twinRep, { nodeCheckPassed, ranAt, ...extra });
+
+    const fresh = twin("pending");
+    const rep1 = twin("pending", undefined, { assistedPassAt: REP_1_AT });
+    const started = twin("pending", undefined, { assistedPassAt: REP_1_AT, startedAt: START_AT });
+
+    // Rep 1: the first passing run records assistedPassAt once and stays pending.
+    expect(settle(fresh, true, REP_1_AT)).toEqual(rep1);
+    expect(settle(fresh, false, REP_1_AT)).toEqual(fresh);
+    // Pressing Check again without Start Twin Rep changes nothing.
+    expect(settle(rep1, true, AFTER_START)).toEqual(rep1);
+    // Rep 2 passes only after the start, never on a run at or before it.
+    expect(settle(started, true, AFTER_START)).toEqual({ ...started, status: "passed" });
+    expect(settle(started, true, START_AT)).toEqual(started);
+    expect(settle(started, false, AFTER_START)).toEqual(started);
+    // A run that began before the start and finished after it is not Rep 2.
+    expect(settle(started, true, AFTER_START, { checkStartedAt: REP_1_AT })).toEqual(started);
+
     const own = twin("pending", { command: "node twin.mjs" });
-    expect(settleLearnTwinRep(own, { nodeCheckPassed: true })).toEqual(own);
-    expect(settleLearnTwinRep(own, { nodeCheckPassed: true, twinCheck: run(true) })).toEqual({
-      ...own,
+    const ownRep1 = { ...own, assistedPassAt: REP_1_AT };
+    const ownStarted = { ...ownRep1, startedAt: START_AT };
+    expect(settle(own, true, REP_1_AT)).toEqual(own);
+    expect(settle(own, true, REP_1_AT, { twinCheck: run(true) })).toEqual({
+      ...ownRep1,
+      lastCheck: run(true),
+    });
+    // A failing twin check, or a passing one beside a failing node check, is kept but not settled.
+    expect(settle(ownStarted, true, AFTER_START, { twinCheck: run(false) })).toEqual({
+      ...ownStarted,
+      lastCheck: run(false),
+    });
+    expect(settle(ownStarted, false, AFTER_START, { twinCheck: run(true) })).toEqual({
+      ...ownStarted,
+      lastCheck: run(true),
+    });
+    expect(settle(ownStarted, true, AFTER_START, { twinCheck: run(true) })).toEqual({
+      ...ownStarted,
       status: "passed",
       lastCheck: run(true),
     });
-    // A failing Rep 2, or a passing one beside a failing node check, is kept but stays pending.
-    expect(settleLearnTwinRep(own, { nodeCheckPassed: true, twinCheck: run(false) })).toEqual({
-      ...own,
-      lastCheck: run(false),
-    });
-    expect(settleLearnTwinRep(own, { nodeCheckPassed: false, twinCheck: run(true) })).toEqual({
-      ...own,
-      lastCheck: run(true),
-    });
-    expect(
-      settleLearnTwinRep(twin("passed"), { nodeCheckPassed: false, twinCheck: run(false) }),
-    ).toEqual(twin("passed"));
+    expect(settle(twin("passed"), false, AFTER_START, { twinCheck: run(false) })).toEqual(
+      twin("passed"),
+    );
   });
 
   it("locks upstream children until their parent's check passes, never split children", () => {
@@ -887,5 +1410,32 @@ describe("DAG routing helpers", () => {
 
     expect(chain("a")).toEqual(["b", "c"]);
     expect(chain("b")).toEqual(["a", "c"]);
+  });
+
+  it("parses optional cognitiveType from tree.json and node frontmatter, ignoring unknown values", () => {
+    const parsedTree = parseLearnTreeJson({
+      id: "blender",
+      title: "Blender",
+      nodes: [
+        { slug: "terms", title: "Terms", cognitiveType: "memory" },
+        { slug: "bevel", title: "Bevel", cognitiveType: "procedure" },
+        { slug: "invalid", title: "Invalid", cognitiveType: "muscle" },
+      ],
+    });
+    expect(parsedTree?.entries.map((entry) => [entry.slug, entry.cognitiveType])).toEqual([
+      ["terms", "memory"],
+      ["bevel", "procedure"],
+      ["invalid", undefined],
+    ]);
+
+    const conceptNode = parseLearnNodeMarkdown(
+      ["---", "title: Topology", "cognitiveType: concept", "---", "", "# Topology"].join("\n"),
+    );
+    expect(conceptNode.cognitiveType).toBe("concept");
+
+    const unknownNode = parseLearnNodeMarkdown(
+      ["---", "title: Other", "cognitiveType: magic", "---", "", "# Other"].join("\n"),
+    );
+    expect(unknownNode.cognitiveType).toBeUndefined();
   });
 });

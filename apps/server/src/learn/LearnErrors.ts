@@ -1,4 +1,8 @@
-import { LearnRpcError, type LearnRpcErrorCode } from "@t3tools/contracts";
+import {
+  LEARN_OBSERVATION_MAX_BYTES,
+  LearnRpcError,
+  type LearnRpcErrorCode,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 export class LearnWorkspaceInvalidError extends Schema.TaggedError<LearnWorkspaceInvalidError>()(
@@ -80,6 +84,24 @@ export class LearnPatchNotFoundError extends Schema.TaggedError<LearnPatchNotFou
   }
 }
 
+export class LearnJournalEntryNotFoundError extends Schema.TaggedError<LearnJournalEntryNotFoundError>()(
+  "LearnJournalEntryNotFoundError",
+  { courseId: Schema.String, entryId: Schema.String },
+) {
+  override get message(): string {
+    return `Course ${this.courseId} has no journal entry or proposal ${this.entryId}.`;
+  }
+}
+
+export class LearnClusterNotFoundError extends Schema.TaggedError<LearnClusterNotFoundError>()(
+  "LearnClusterNotFoundError",
+  { courseId: Schema.String, clusterId: Schema.String },
+) {
+  override get message(): string {
+    return `Course ${this.courseId} has no cluster ${this.clusterId}.`;
+  }
+}
+
 export class LearnPatchConflictError extends Schema.TaggedError<LearnPatchConflictError>()(
   "LearnPatchConflictError",
   {
@@ -104,12 +126,22 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
       "check-cwd-missing",
       "node-locked",
       "node-not-owned",
+      "observation-check-required",
+      "observation-too-large",
+      "twin-rep-not-ready",
+      "quick-help-unavailable",
+      "attachment-not-allowed",
+      "attachment-needs-file-check",
     ]),
     nodeSlug: Schema.optional(Schema.String),
   },
 ) {
   override get message(): string {
     switch (this.reason) {
+      case "attachment-not-allowed":
+        return "Only a learn-check upload, or a file attached to the calling thread, can be checked.";
+      case "attachment-needs-file-check":
+        return `Node ${this.nodeSlug ?? ""} is not checked by grading a saved file, so an uploaded file cannot check it.`;
       case "anchor-required":
         return "Re-anchoring a patch needs the new anchor.";
       case "anchor-unresolved":
@@ -124,6 +156,14 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
         return `Node ${this.nodeSlug ?? ""} is locked until its prerequisites are owned; pass recordProgress: false to try its check without recording it.`;
       case "node-not-owned":
         return `Node ${this.nodeSlug ?? ""} is not owned yet, so it has no spaced review.`;
+      case "observation-check-required":
+        return `Node ${this.nodeSlug ?? ""} is checked by observation, not a command: snap the target window, judge it against the node's rubric, and record the verdict with learn_record_external_check.`;
+      case "observation-too-large":
+        return `The accessibility observation exceeds the ${LEARN_OBSERVATION_MAX_BYTES}-byte limit.`;
+      case "twin-rep-not-ready":
+        return `Node ${this.nodeSlug ?? ""} has no twin rep waiting to start: pass the assisted attempt first.`;
+      case "quick-help-unavailable":
+        return `Quick Help is off on node ${this.nodeSlug ?? ""}: it is locked, or a capstone that proves the course without help.`;
     }
   }
 }
@@ -149,6 +189,8 @@ export type LearnError =
   | LearnCourseIdMismatchError
   | LearnNodeNotFoundError
   | LearnPatchNotFoundError
+  | LearnJournalEntryNotFoundError
+  | LearnClusterNotFoundError
   | LearnPatchConflictError
   | LearnInvalidRequestError
   | LearnStorageError;
@@ -161,6 +203,8 @@ const RPC_CODES = {
   LearnCourseIdMismatchError: "invalid_request",
   LearnNodeNotFoundError: "not_found",
   LearnPatchNotFoundError: "not_found",
+  LearnJournalEntryNotFoundError: "not_found",
+  LearnClusterNotFoundError: "not_found",
   LearnPatchConflictError: "conflict",
   LearnInvalidRequestError: "invalid_request",
   LearnStorageError: "unavailable",

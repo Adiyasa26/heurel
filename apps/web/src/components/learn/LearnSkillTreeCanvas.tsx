@@ -1,11 +1,9 @@
-import type { LearnTreeSnapshot } from "@t3tools/contracts/learn";
-import { unmetLearnPrerequisites } from "@t3tools/shared/learnTree";
-import { T, useGT, Var } from "gt-react";
+import type { LearnCluster, LearnNodeIcon, LearnTreeSnapshot } from "@t3tools/contracts/learn";
+import { resolveLearnNodeKind, unmetLearnPrerequisites } from "@t3tools/shared/learnTree";
+import { T, useGT, useMessages, Var } from "gt-react";
 import {
   BookOpenIcon,
   CheckIcon,
-  CircleDotIcon,
-  FlagIcon,
   LockIcon,
   MinusIcon,
   PlusIcon,
@@ -44,9 +42,17 @@ import {
   type LearnSkillTreeLayoutNode,
   type LearnSkillTreeView,
   matchesLearnSkillTreeFilter,
+  summarizeLearnClusters,
   summarizeLearnSkillTree,
   zoomLearnSkillTreeView,
 } from "./learnSkillTree.logic";
+import {
+  findLearnCluster,
+  LEARN_CLUSTER_TONES,
+  LEARN_NODE_ICONS,
+  LEARN_NODE_KIND_META,
+  type LearnClusterTone,
+} from "./learnNodeMeta";
 
 const DRAG_THRESHOLD_PX = 3;
 const ZOOM_STEP = 0.1;
@@ -97,6 +103,7 @@ export function LearnSkillTreeCanvas({
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const [railWidth, setRailWidth] = useState(0);
   const [userView, setUserView] = useState<LearnSkillTreeView | null>(null);
+  const [clusterFilter, setClusterFilter] = useState<string | null>(null);
   // A different course, or entering or leaving a route, starts from its own fitted view.
   const [viewKey, setViewKey] = useState({ courseId: tree.courseId, routeGoalSlug });
   if (viewKey.courseId !== tree.courseId || viewKey.routeGoalSlug !== routeGoalSlug) {
@@ -115,6 +122,10 @@ export function LearnSkillTreeCanvas({
     ? ["all", "core", "due", "mistakes"]
     : ["all", "due", "mistakes"];
   const dueSlugs = learnDueSlugSet(tree);
+  const clusters = summarizeLearnClusters(tree);
+  const activeCluster = clusters.some((entry) => entry.cluster.id === clusterFilter)
+    ? clusterFilter
+    : null;
   const bySlug = new Map(tree.nodes.map((node) => [node.slug, node]));
   const titleOf = (slug: string) => bySlug.get(slug)?.title ?? slug;
   const insetLeft = RAIL_EDGE_OFFSET + (railWidth || RAIL_FALLBACK_WIDTH) + RAIL_CLEARANCE;
@@ -283,9 +294,16 @@ export function LearnSkillTreeCanvas({
                 selected={selected}
                 upNext={node.slug === layout.upNextSlug}
                 due={isLearnNodeDue(node, dueSlugs)}
-                dimmed={!matchesLearnSkillTreeFilter(node, filter, dueSlugs)}
+                cluster={findLearnCluster(tree, node.cluster)}
+                dimmed={
+                  !matchesLearnSkillTreeFilter(node, filter, dueSlugs) ||
+                  (activeCluster !== null && node.cluster !== activeCluster)
+                }
                 quietActions={detailsShown}
                 unmetTitles={unmet.map((prereq) => prereq.title)}
+                twinRepTitles={unmet.flatMap((prereq) =>
+                  prereq.hasPendingTwinRep ? [prereq.title] : [],
+                )}
                 onSelect={() => {
                   if (drag.current?.moved) return;
                   onSelectNode(node.slug);
@@ -353,6 +371,8 @@ export function LearnSkillTreeCanvas({
             value={[filter]}
             onValueChange={(values) => {
               const next = filters.find((candidate) => candidate === values[0]);
+              // Pressing All again, even while it is already on, also drops the cluster filter.
+              if (next === undefined || next === "all") setClusterFilter(null);
               if (next) onFilterChange(next);
             }}
           >
@@ -374,6 +394,46 @@ export function LearnSkillTreeCanvas({
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
+          {clusters.length > 1 ? (
+            <>
+              <span aria-hidden="true" className="h-px w-full shrink-0 bg-border" />
+              <ToggleGroup
+                size="compact"
+                orientation="vertical"
+                data-testid="learn-skill-tree-clusters"
+                className="w-full flex-col items-stretch"
+                aria-label={gt("Filter skill tree by cluster")}
+                value={activeCluster === null ? [] : [activeCluster]}
+                onValueChange={(values) => setClusterFilter(values[0] ?? null)}
+              >
+                {clusters.map(({ cluster, total, owned }) => (
+                  <ToggleGroupItem
+                    key={cluster.id}
+                    value={cluster.id}
+                    data-cluster={cluster.id}
+                    aria-label={gt("{cluster}, {owned} of {total} owned", {
+                      cluster: cluster.title,
+                      owned,
+                      total,
+                    })}
+                    className="justify-start"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "ms-1 size-2 shrink-0 rounded-full",
+                        LEARN_CLUSTER_TONES[cluster.color].accent,
+                      )}
+                    />
+                    <span className="max-w-32 truncate px-0.5">{cluster.title}</span>
+                    <span className="ms-auto ps-1.5 pe-1 text-muted-foreground tabular-nums">
+                      {`${owned}/${total}`}
+                    </span>
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            </>
+          ) : null}
           <span aria-hidden="true" className="h-px w-full shrink-0 bg-border" />
           <div
             data-testid="learn-skill-tree-legend"
@@ -392,16 +452,8 @@ export function LearnSkillTreeCanvas({
               <T>Locked</T>
             </LegendDot>
             <LegendDot className="mx-0.5 size-2 bg-warning">
-              <T>Due for review</T>
+              <T context="spaced review due status">Due</T>
             </LegendDot>
-            {hasSideMissions ? (
-              <span className="mt-0.5 border-t border-border/65 pt-1.5 whitespace-nowrap tabular-nums">
-                {gt("Side {owned}/{total}", {
-                  owned: summary.sideOwned,
-                  total: summary.sideTotal,
-                })}
-              </span>
-            ) : null}
           </div>
           <span aria-hidden="true" className="h-px w-full shrink-0 bg-border" />
           <div className="flex flex-col gap-1">
@@ -536,9 +588,11 @@ function SkillNodeCard({
   selected,
   upNext,
   due,
+  cluster,
   dimmed,
   quietActions,
   unmetTitles,
+  twinRepTitles,
   onSelect,
   onOpen,
   onBuildRoute,
@@ -547,18 +601,26 @@ function SkillNodeCard({
   readonly selected: boolean;
   readonly upNext: boolean;
   readonly due: boolean;
+  readonly cluster: LearnCluster | undefined;
   readonly dimmed: boolean;
   /** Outlines the selected card's actions while another surface owns the primary ones. */
   readonly quietActions: boolean;
   readonly unmetTitles: ReadonlyArray<string>;
+  /** Unmet prerequisites that passed with help and wait only on their Twin Rep. */
+  readonly twinRepTitles: ReadonlyArray<string>;
   readonly onSelect: () => void;
   readonly onOpen: () => void;
   /** Present only on a selected card its prerequisites still block. */
   readonly onBuildRoute: (() => void) | undefined;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { node, role, x, y, width, height, routeStep } = entry;
   const visual = learnNodeVisual(node.status);
+  const kind = resolveLearnNodeKind(node);
+  const kindMeta = LEARN_NODE_KIND_META[kind];
+  const tone = LEARN_CLUSTER_TONES[cluster?.color ?? kindMeta.color];
+  const hub = kind === "hub";
   const retrievability = learnRetrievabilityPercent(node);
   const mistakes = node.mistakeCount ?? 0;
   const side = role === "side";
@@ -575,7 +637,11 @@ function SkillNodeCard({
             : gt("Owned");
       break;
     case "assisted":
-      subtitle = node.hasPendingTwinRep ? gt("Assisted · Rep 1/2") : gt("Assisted");
+      subtitle = node.hasStartedTwinRep
+        ? gt("Rep 2 in progress")
+        : node.hasPendingTwinRep
+          ? gt("Assisted · Rep 1/2")
+          : gt("Assisted");
       break;
     case "active":
       subtitle =
@@ -592,6 +658,9 @@ function SkillNodeCard({
           ? gt("Locked · needs {count}", { count: unmetTitles.length })
           : gt("Locked");
       break;
+    case "reading":
+      subtitle = gt("Reading", { $context: "status of an open module with no check to master" });
+      break;
   }
 
   const label = side
@@ -605,11 +674,19 @@ function SkillNodeCard({
       className={cn("absolute", selected && "z-20")}
       data-testid="learn-skill-node"
       data-role={role}
+      data-kind={kind}
+      data-cluster={cluster?.id}
       style={{ left: x, top: y, width, height }}
     >
       <SkillNodeTooltip
         label={
-          unmetTitles.length > 0 ? gt("Needs {titles}", { titles: unmetTitles.join(", ") }) : null
+          unmetTitles.length === 0
+            ? null
+            : twinRepTitles.length === unmetTitles.length
+              ? gt("Complete the Twin Rep on {title} to unlock", {
+                  title: twinRepTitles.join(", "),
+                })
+              : gt("Needs {titles}", { titles: unmetTitles.join(", ") })
         }
       >
         <button
@@ -617,6 +694,8 @@ function SkillNodeCard({
           data-slug={node.slug}
           data-status={visual}
           data-role={role}
+          data-kind={kind}
+          data-cluster={cluster?.id}
           aria-pressed={selected}
           aria-label={label}
           onClick={onSelect}
@@ -645,7 +724,24 @@ function SkillNodeCard({
             dimmed && !selected && "opacity-35",
           )}
         >
-          <NodeGlyph visual={visual} compact={side} milestone={capstone} />
+          {hub ? (
+            <span
+              aria-hidden="true"
+              data-testid="learn-hub-accent"
+              className={cn(
+                "absolute inset-x-3 top-0 h-0.75 rounded-b-full",
+                tone.accent,
+                visual === "locked" && "opacity-40",
+              )}
+            />
+          ) : null}
+          <NodeGlyph
+            visual={visual}
+            icon={node.icon ?? kindMeta.icon}
+            tone={tone}
+            compact={side}
+            landmark={hub || kind === "capstone"}
+          />
           <span className="flex min-w-0 flex-col gap-1">
             <span
               className={cn(
@@ -663,14 +759,19 @@ function SkillNodeCard({
                   : "text-muted-foreground",
               )}
             >
-              {side ? (
-                <span
-                  aria-hidden="true"
-                  className="shrink-0 rounded-sm border border-border/75 px-1 text-2xs leading-4 text-muted-foreground"
-                >
-                  <T>Side</T>
+              <span
+                data-testid="learn-node-kind"
+                className={cn(
+                  "inline-flex max-w-[55%] shrink-0 items-center gap-1 rounded-sm border px-1 text-2xs leading-4",
+                  visual === "locked" ? "border-border/75 text-muted-foreground" : tone.badge,
+                )}
+              >
+                <span className="truncate">
+                  {hub && cluster
+                    ? gt("{kind} · {cluster}", { kind: m(kindMeta.label), cluster: cluster.title })
+                    : m(kindMeta.label)}
                 </span>
-              ) : null}
+              </span>
               <span className="truncate">{subtitle}</span>
             </span>
           </span>
@@ -761,65 +862,79 @@ function SkillNodeCard({
   );
 }
 
+/** The node's own icon on a kind- or cluster-tinted badge, with mastery layered on its rim. */
 function NodeGlyph({
   visual,
+  icon,
+  tone,
   compact,
-  milestone,
+  landmark,
 }: {
   readonly visual: ReturnType<typeof learnNodeVisual>;
+  readonly icon: LearnNodeIcon;
+  readonly tone: LearnClusterTone;
   readonly compact: boolean;
-  readonly milestone: boolean;
+  readonly landmark: boolean;
 }) {
-  const ring = cn(
-    "flex shrink-0 items-center justify-center rounded-full",
-    compact ? "size-7" : "size-9",
-  );
-  const icon = compact ? "size-3.5" : "size-4";
-  switch (visual) {
-    case "owned":
-      return (
-        <span className={cn(ring, "border-2 border-success text-success")}>
-          <CheckIcon aria-hidden="true" className={icon} />
-        </span>
-      );
-    case "assisted":
-      return (
-        <span
-          className={cn(
-            ring,
-            "border-2 border-warning text-xs font-semibold text-warning tabular-nums",
-          )}
-        >
+  const Icon = LEARN_NODE_ICONS[icon];
+  return (
+    <span
+      data-testid="learn-node-glyph"
+      data-icon={icon}
+      className={cn(
+        "relative flex shrink-0 items-center justify-center border",
+        landmark ? "rounded-xl" : "rounded-full",
+        compact ? "size-7" : "size-9",
+        visual === "owned" && cn(tone.surface, "border-2 border-success"),
+        visual === "assisted" && cn(tone.surface, "border-2 border-warning"),
+        visual === "active" && cn(tone.strong, "border-2"),
+        visual === "reading" && tone.surface,
+        visual === "locked" && "border-dashed border-muted-foreground/60 bg-muted/40",
+      )}
+    >
+      <Icon
+        aria-hidden="true"
+        className={cn(
+          compact ? "size-3.5" : "size-4",
+          visual === "locked" && "text-muted-foreground/70",
+        )}
+      />
+      {visual === "owned" ? (
+        <GlyphBadge className="bg-success text-white">
+          <CheckIcon aria-hidden="true" className="size-2.5" strokeWidth={3} />
+        </GlyphBadge>
+      ) : null}
+      {visual === "locked" ? (
+        <GlyphBadge className="border border-border bg-background text-muted-foreground">
+          <LockIcon aria-hidden="true" className="size-2" strokeWidth={2.5} />
+        </GlyphBadge>
+      ) : null}
+      {visual === "assisted" ? (
+        <span className="absolute -right-2 -bottom-1.5 rounded-full bg-warning px-1 text-3xs leading-3.5 font-semibold text-white tabular-nums">
           {"1/2"}
         </span>
-      );
-    case "active":
-      return (
-        <span className={cn(ring, "border-2 border-primary text-primary")}>
-          {milestone ? (
-            <FlagIcon aria-hidden="true" className={icon} />
-          ) : (
-            <CircleDotIcon aria-hidden="true" className={icon} />
-          )}
-        </span>
-      );
-    case "locked":
-      return (
-        <span
-          className={cn(
-            ring,
-            "border border-dashed",
-            milestone ? "border-primary/50 text-primary/70" : "border-muted-foreground",
-          )}
-        >
-          {milestone ? (
-            <FlagIcon aria-hidden="true" className={icon} />
-          ) : (
-            <LockIcon aria-hidden="true" className={compact ? "size-3" : "size-3.5"} />
-          )}
-        </span>
-      );
-  }
+      ) : null}
+    </span>
+  );
+}
+
+function GlyphBadge({
+  className,
+  children,
+}: {
+  readonly className: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <span
+      className={cn(
+        "absolute -right-1 -bottom-1 flex size-3.5 items-center justify-center rounded-full ring-2 ring-card",
+        className,
+      )}
+    >
+      {children}
+    </span>
+  );
 }
 
 /** Names a locked module's missing prerequisites; only locked cards pay for a tooltip. */

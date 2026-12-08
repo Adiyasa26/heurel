@@ -1,5 +1,9 @@
+import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { parseLearnBeats } from "@t3tools/shared/learnBeats";
+import { buildLearnContextRecord } from "@t3tools/shared/learnContext";
 import type {
+  LearnJournalProposal,
   LearnNodeDocument,
   LearnPatchOp,
   LearnPatchRecord,
@@ -8,6 +12,7 @@ import type {
   LearnTreeSnapshot,
   LearnZoomLevel,
 } from "@t3tools/contracts/learn";
+import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import {
   AlertCircleIcon,
@@ -52,21 +57,43 @@ import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import type { LearnTreeViewState } from "~/learnStudioStore";
+import { canSnapWindow } from "~/lib/browserCapabilities";
+import {
+  desktopLearnOverlay,
+  hasDesktopLearnOverlay,
+  readDesktopLearnOverlayState,
+} from "~/lib/desktopLearnOverlay";
 import { cn } from "~/lib/utils";
 import type { LearnHostBridge, LearnHostBridgeState } from "~/lib/learnHostBridge";
 import { isInSideChatPane } from "~/lib/sideChatPane";
+import { environmentServerConfigsAtom } from "~/state/server";
 import {
   useLearnPermissions,
   useLearnRpcClient,
+  type LearnCallResult,
   type LearnPermissions,
   type LearnRpcClient,
+  type LearnStudioPermissions,
+  type LearnStudioRpcClient,
 } from "~/rpc/learn";
 
 import { LearnChallengeBar } from "./LearnChallengeBar";
+import { LearnFileCheckControl } from "./LearnFileCheckControl";
 import { LearnExerciseEditor } from "./LearnExerciseEditor";
-import { LearnGenerateCourseDialog } from "./LearnGenerateCourseDialog";
+import {
+  LearnGenerateCourseDialog,
+  type LearnGenerateCourseOptions,
+} from "./LearnGenerateCourseDialog";
+import { attachLearnCourseTarget, uploadLearnSnapImage } from "./learnSeedSnap.logic";
+import { openThreadInLearnStudio } from "./openLearnWorkspace";
+import { useLearnCourseFolder } from "./useLearnCourseFolder";
+import { useSyncHandsOnTutorThread } from "./useSyncHandsOnTutorThread";
+import { learnProviderStatus } from "./learnOnboarding.logic";
+import { LearnBeatLesson } from "./LearnBeatLesson";
 import { LearnMaterialCanvas } from "./LearnMaterialCanvas";
+import { celebrateLearnCheck } from "./learnRewards";
 import { LearnPatchProposalCard } from "./LearnPatchProposalCard";
+import { type LearnWidgetCheck, LearnWidgetResultContext } from "./learnWidgetResult";
 import {
   LEARN_STUDIO_RATIO_PROPERTY,
   LearnStudioDivider,
@@ -75,11 +102,18 @@ import {
 } from "./LearnStudioDivider";
 import { LearnTreeSidebar } from "./LearnTreeSidebar";
 import {
+  clearLearnQuickHelp,
+  clearQuickHelpOnNodeChange,
+  LearnQuickHelpContext,
+  useLearnQuickHelp,
+} from "./learnQuickHelpStore";
+import {
   buildLearnBreadcrumb,
   countTreePendingItems,
   findAdjacentLearnNodes,
   isEditableEventTarget,
   isLearnDialogOpen,
+  isSameLearnWorkspaceRoot,
   type LearnOpenedFile,
   learnPathBasename,
   nodeDirectionForShortcutKey,
@@ -89,14 +123,23 @@ import {
   zoomLevelForShortcutKey,
 } from "./learnPane.logic";
 import {
+  canCheckLearnNode,
+  hasLearnServerCheck,
+  isLearnObservationCheck,
+} from "./learnHandsOn.logic";
+import { tryLearnObservationVerify } from "./learnObservationCheck";
+import {
   buildAskTutorSelectionPrompt,
   buildExplainCheckFailurePrompt,
   buildExplainNodePrompt,
   buildGenerateCoursePrompt,
   buildGuideExercisePrompt,
+  LEARN_SNAP_PROMPTS,
   type LearnGenerateCourseSpec,
 } from "./learnTutor.logic";
 import { useLearnTutor } from "./useLearnTutor";
+import { useLearnVersionDriftDeltaPack } from "./useLearnVersionDriftDeltaPack";
+import { captureLearnWindowSnapForCheck } from "./learnWindowSnap";
 
 // The tutor embeds the full chat, which only full-page Learn loads.
 const LearnTutorPane = lazy(() =>
@@ -104,6 +147,19 @@ const LearnTutorPane = lazy(() =>
 );
 
 type LearnMobilePane = "lesson" | "code" | "tutor";
+
+/** An injected client may carry the studio's progress writes; the pane uses whichever it has. */
+type LearnPaneClient = LearnRpcClient &
+  Partial<
+    Pick<LearnStudioRpcClient, "recordExternalCheck" | "appendJournal" | "removeJournalEntry">
+  >;
+type LearnPanePermissions = LearnPermissions &
+  Partial<
+    Pick<
+      LearnStudioPermissions,
+      "canRecordExternalCheck" | "canAppendJournal" | "canRemoveJournalEntry"
+    >
+  >;
 
 export interface LearnPaneViewProps {
   readonly workspaceRoot: string | null;
@@ -113,8 +169,8 @@ export interface LearnPaneViewProps {
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly hostBridge?: LearnHostBridge | null | undefined;
   readonly hostBridgeState?: LearnHostBridgeState | undefined;
-  readonly client?: LearnRpcClient | undefined;
-  readonly permissions?: LearnPermissions | undefined;
+  readonly client?: LearnPaneClient | undefined;
+  readonly permissions?: LearnPanePermissions | undefined;
   readonly onNodeChange?: ((slug: string) => void) | undefined;
   readonly onZoomChange?: ((zoom: LearnZoomLevel) => void) | undefined;
   /** Hides the in-pane Living Tree where the host shows the tree itself. */
@@ -180,10 +236,12 @@ export function LearnPaneView({
   onTutorOpenChange,
 }: LearnPaneViewProps) {
   const gt = useGT();
+  const navigate = useNavigate();
+  const learnCourseFolder = useLearnCourseFolder();
   const defaultClient = useLearnRpcClient(environmentId);
   const defaultPermissions = useLearnPermissions(environmentId);
-  const client = clientOverride ?? defaultClient;
-  const permissions = permissionsOverride ?? defaultPermissions;
+  const client: LearnPaneClient = clientOverride ?? defaultClient;
+  const permissions: LearnPanePermissions = permissionsOverride ?? defaultPermissions;
 
   const [tree, setTree] = useState<LearnTreeSnapshot | null>(null);
   const [courseMissing, setCourseMissing] = useState(false);
@@ -209,6 +267,7 @@ export function LearnPaneView({
   const [initializingCourse, setInitializingCourse] = useState(false);
   const [runningCheck, setRunningCheck] = useState(false);
   const [requestingHint, setRequestingHint] = useState(false);
+  const [startingTwinRep, setStartingTwinRep] = useState(false);
   const [submittingProposal, setSubmittingProposal] = useState(false);
   const [busyPatchId, setBusyPatchId] = useState<string | null>(null);
   const [reanchoringPatch, setReanchoringPatch] = useState<LearnPatchRecord | null>(null);
@@ -244,11 +303,27 @@ export function LearnPaneView({
 
   const tutorEnabled =
     enableTutor && environmentId !== null && projectId !== null && workspaceRoot !== null;
+  // A step no command checks goes to the tutor, so it needs one.
+  const canRunSelectedCheck =
+    permissions.canRunCheck &&
+    nodeDoc !== null &&
+    canCheckLearnNode(nodeDoc) &&
+    (hasLearnServerCheck(nodeDoc) || tutorEnabled);
   const tutor = useLearnTutor({
     environmentId: tutorEnabled ? environmentId : null,
     projectId: tutorEnabled ? projectId : null,
     workspaceRoot: tutorEnabled ? workspaceRoot : null,
   });
+  useSyncHandsOnTutorThread({
+    environmentId: tutorEnabled ? (environmentId ?? null) : null,
+    workspaceRoot,
+    threadId: tutor.activeTutorThreadId,
+  });
+  const serverConfigs = useAtomValue(environmentServerConfigsAtom);
+  const serverConfig =
+    environmentId === null || environmentId === undefined
+      ? undefined
+      : serverConfigs.get(environmentId);
   const [internalTutorOpen, setInternalTutorOpen] = useState(false);
   const tutorOpen = controlledTutorOpen ?? internalTutorOpen;
   // The command palette opens the tutor from outside, so it comes forward on narrow screens too.
@@ -305,6 +380,7 @@ export function LearnPaneView({
   };
 
   const selectNode = (slug: string) => {
+    clearQuickHelpOnNodeChange(slug);
     applyTreeView({ activeSlug: slug });
     setReanchoringPatch(null);
     setActionError(null);
@@ -481,13 +557,20 @@ export function LearnPaneView({
       .then((result) => {
         setRunningCheck(false);
         if (!result.ok) {
-          // Ignore not_found when the saved file isn't mapped to an exercise node.
-          if (result.code !== "not_found") {
+          // A save checks only what a command can: an unmapped file, a locked node, or a step
+          // the tutor grades by observation is not a failure to report.
+          if (result.code !== "not_found" && result.code !== "invalid_request") {
             setActionError(result.message);
           }
           return;
         }
+        celebrateLearnCheck(
+          tree.nodes.find((candidate) => candidate.slug === result.data.slug)?.status,
+          result.data.status,
+        );
         setNodeDoc(result.data);
+        // A save can check another module's file, which moves the pane to that module.
+        clearQuickHelpOnNodeChange(result.data.slug);
         applyTreeView({ activeSlug: result.data.slug });
         onNodeChange?.(result.data.slug);
         void refreshTreeOnly(workspaceRoot, tree.courseId);
@@ -644,6 +727,104 @@ export function LearnPaneView({
     await refreshTreeOnly(workspaceRoot, nodeDoc.courseId);
   };
 
+  const handleStartTwinRep = async () => {
+    if (!workspaceRoot || !nodeDoc || !permissions.canStartTwinRep || startingTwinRep) return;
+    // Starting Rep 2 means the solution is closed, so direct help ends with it.
+    clearLearnQuickHelp({ courseId: nodeDoc.courseId, nodeSlug: nodeDoc.slug });
+    setStartingTwinRep(true);
+    setActionError(null);
+    const result = await client.startTwinRep({
+      workspaceRoot,
+      courseId: nodeDoc.courseId,
+      nodeSlug: nodeDoc.slug,
+    });
+    setStartingTwinRep(false);
+    if (!result.ok) {
+      setActionError(result.message);
+      return;
+    }
+    setNodeDoc(result.data);
+    await refreshTreeOnly(workspaceRoot, nodeDoc.courseId);
+  };
+
+  const recordExternalCheck = client.recordExternalCheck;
+  const recordWidgetResult = async (check: LearnWidgetCheck): Promise<boolean> => {
+    if (!workspaceRoot || !nodeDoc || recordExternalCheck === undefined) return false;
+    setActionError(null);
+    const result = await recordExternalCheck({
+      workspaceRoot,
+      courseId: nodeDoc.courseId,
+      nodeSlug: nodeDoc.slug,
+      ...check,
+    });
+    if (!result.ok) {
+      setActionError(result.message);
+      return false;
+    }
+    celebrateLearnCheck(nodeDoc.status, result.data.status);
+    setNodeDoc(result.data);
+    await refreshTreeOnly(workspaceRoot, nodeDoc.courseId);
+    return true;
+  };
+  const widgetResultHandler =
+    permissions.canRecordExternalCheck === true &&
+    typeof recordExternalCheck === "function" &&
+    nodeDoc?.status !== "locked"
+      ? recordWidgetResult
+      : null;
+
+  const parsedBeats =
+    nodeDoc?.format === "beats" ? parseLearnBeats(nodeDoc.zoomContent.material) : null;
+  const beatLesson = parsedBeats !== null && parsedBeats.beats.length > 0 ? parsedBeats : null;
+
+  const [busyJournalId, setBusyJournalId] = useState<string | null>(null);
+  const appendJournal = client.appendJournal;
+  const removeJournalEntry = client.removeJournalEntry;
+  const canResolveJournal =
+    permissions.canAppendJournal === true &&
+    permissions.canRemoveJournalEntry === true &&
+    typeof appendJournal === "function" &&
+    typeof removeJournalEntry === "function";
+  const lessonJournalProposals =
+    tree && nodeDoc
+      ? (tree.pendingJournalProposals ?? []).filter(
+          (proposal) => proposal.nodeSlug === undefined || proposal.nodeSlug === nodeDoc.slug,
+        )
+      : [];
+  const resolveJournalProposal = async (
+    proposalId: string,
+    write: () => Promise<LearnCallResult<LearnTreeSnapshot>>,
+  ) => {
+    setBusyJournalId(proposalId);
+    setActionError(null);
+    const result = await write();
+    setBusyJournalId(null);
+    if (!result.ok) {
+      setActionError(result.message);
+      return;
+    }
+    applyTreeView({ tree: result.data });
+  };
+  const acceptJournalProposal = (proposal: LearnJournalProposal) => {
+    if (!workspaceRoot || !tree || !canResolveJournal || appendJournal === undefined) return;
+    void resolveJournalProposal(proposal.id, () =>
+      appendJournal({
+        workspaceRoot,
+        courseId: tree.courseId,
+        kind: proposal.kind,
+        text: proposal.text,
+        ...(proposal.nodeSlug === undefined ? {} : { nodeSlug: proposal.nodeSlug }),
+        proposalId: proposal.id,
+      }),
+    );
+  };
+  const discardJournalProposal = (proposalId: string) => {
+    if (!workspaceRoot || !tree || !canResolveJournal || removeJournalEntry === undefined) return;
+    void resolveJournalProposal(proposalId, () =>
+      removeJournalEntry({ workspaceRoot, courseId: tree.courseId, entryId: proposalId }),
+    );
+  };
+
   const flushStudioEdits = async (): Promise<boolean> => {
     if (!studioEnabled || environmentId === null || workspaceRoot === null) return true;
     const paths = new Set([activeEditorPath, nodeDoc?.exercisePath]);
@@ -658,7 +839,46 @@ export function LearnPaneView({
   };
 
   const handleRunCheck = async () => {
-    if (!workspaceRoot || !nodeDoc || !permissions.canRunCheck || runningCheck) return;
+    if (!workspaceRoot || !nodeDoc || !canRunSelectedCheck || runningCheck) return;
+    if (isLearnObservationCheck(nodeDoc)) {
+      const overlay = readDesktopLearnOverlayState();
+      const handsOnHere =
+        overlay.active &&
+        overlay.courseId === nodeDoc.courseId &&
+        overlay.activeNodeSlug === nodeDoc.slug &&
+        isSameLearnWorkspaceRoot(overlay.workspaceRoot, workspaceRoot);
+      // Locked on this node, a step without UIA predicates still snaps the target window.
+      if (handsOnHere) {
+        setRunningCheck(true);
+        setActionError(null);
+        const outcome = await tryLearnObservationVerify({
+          verifyObservation: client.verifyObservation,
+          workspaceRoot,
+          node: nodeDoc,
+          canVerifyObservation: permissions.canVerifyObservation,
+          captureTargetContext: () => desktopLearnOverlay.captureTargetContext(),
+        });
+        setRunningCheck(false);
+        if (outcome.kind === "recorded") {
+          celebrateLearnCheck(nodeDoc.status, outcome.node.status);
+          setNodeDoc(outcome.node);
+          await refreshTreeOnly(workspaceRoot, outcome.node.courseId);
+          return;
+        }
+        if (outcome.kind === "error") {
+          setActionError(outcome.message);
+          return;
+        }
+        if (outcome.kind === "cancelled") return;
+        await desktopLearnOverlay.snapToTutor({ checkStep: true });
+        return;
+      }
+      askTutor({
+        prompt: LEARN_SNAP_PROMPTS.checkWithoutSnap,
+        titleSeed: `Check: ${nodeDoc.title}`,
+      });
+      return;
+    }
     setRunningCheck(true);
     setActionError(null);
     if (!(await flushStudioEdits())) {
@@ -676,6 +896,7 @@ export function LearnPaneView({
       setActionError(result.message);
       return;
     }
+    celebrateLearnCheck(nodeDoc.status, result.data.status);
     setNodeDoc(result.data);
     await refreshTreeOnly(workspaceRoot, nodeDoc.courseId);
   };
@@ -692,6 +913,24 @@ export function LearnPaneView({
     else if (mobilePane === "tutor") setMobilePane("lesson");
   };
 
+  const quickHelp = useLearnQuickHelp({
+    learnClient: client,
+    canRequestHint: permissions.canRequestHint,
+    workspaceRoot,
+    node: nodeDoc,
+    onNode: async (doc) => {
+      setNodeDoc(doc);
+      if (workspaceRoot) await refreshTreeOnly(workspaceRoot, doc.courseId);
+    },
+    onError: setActionError,
+  });
+  const deltaPack = useLearnVersionDriftDeltaPack({
+    target: nodeDoc?.target ?? tree?.target,
+    steps: nodeDoc?.steps,
+  });
+  const readLearnContext = nodeDoc
+    ? () => buildLearnContextRecord(nodeDoc, { quickHelp: quickHelp.active, deltaPack })
+    : undefined;
   const askTutor = (request: {
     readonly prompt: string;
     readonly titleSeed: string;
@@ -699,7 +938,34 @@ export function LearnPaneView({
   }) => {
     if (!tutorEnabled) return;
     showTutor(true);
-    void tutor.sendToTutor(request);
+    void tutor.sendToTutor({
+      ...request,
+      // Only a new course starts a fresh thread, and it is not about the module on screen.
+      learnContext: request.forceNewThread === true ? null : (readLearnContext?.() ?? null),
+    });
+  };
+
+  const handleSnapWindowForCheck = async () => {
+    if (
+      !workspaceRoot ||
+      !nodeDoc ||
+      !canRunSelectedCheck ||
+      runningCheck ||
+      environmentId === null ||
+      !tutorEnabled ||
+      !canSnapWindow()
+    ) {
+      return;
+    }
+    setRunningCheck(true);
+    setActionError(null);
+    await captureLearnWindowSnapForCheck({
+      environmentId,
+      ensureTutorThread: async () =>
+        tutor.activeTutorThreadId ?? (await tutor.startNewTutorThread()),
+      onLanded: () => showTutor(true),
+    });
+    setRunningCheck(false);
   };
 
   const tutorNodeContext = nodeDoc
@@ -758,12 +1024,45 @@ export function LearnPaneView({
     });
   };
 
-  const generateCourse = (spec: LearnGenerateCourseSpec) => {
-    if (workspaceRoot === null) return;
-    askTutor({
-      prompt: buildGenerateCoursePrompt({ ...spec, workspaceRoot }),
-      titleSeed: `Course: ${spec.topic}`,
-      forceNewThread: true,
+  const generateCourse = async (
+    spec: LearnGenerateCourseSpec,
+    options?: LearnGenerateCourseOptions,
+  ) => {
+    const attachments = await attachLearnCourseTarget({
+      targetLock: options?.targetLock,
+      canCapture: hasDesktopLearnOverlay() && environmentId !== null,
+      attach: (lock) => desktopLearnOverlay.setTargetLock(lock),
+      capture: () => desktopLearnOverlay.captureTargetContext(),
+      upload: (image) =>
+        environmentId === null ? Promise.resolve(null) : uploadLearnSnapImage(environmentId, image),
+    });
+    const titleSeed = `Course: ${spec.topic}`;
+    // A new folder keeps the course already in this workspace; writing here would overwrite it.
+    if (workspaceRoot !== null && projectId !== null && options?.newFolder !== true) {
+      if (!tutorEnabled) return;
+      showTutor(true);
+      void tutor.sendToTutor({
+        prompt: buildGenerateCoursePrompt({ ...spec, workspaceRoot }),
+        titleSeed,
+        forceNewThread: true,
+        learnContext: null,
+        attachments,
+      });
+      return;
+    }
+    if (environmentId === null) return;
+    const folder = await learnCourseFolder(environmentId, spec.topic.slice(0, 80));
+    if (folder === null) return;
+    const threadId = await tutor.startTutorThreadIn(folder, {
+      prompt: buildGenerateCoursePrompt({ ...spec, workspaceRoot: folder.workspaceRoot }),
+      titleSeed,
+      attachments,
+    });
+    if (threadId === null) return;
+    openThreadInLearnStudio({ environmentId, workspaceRoot: folder.workspaceRoot }, threadId);
+    void navigate({
+      to: "/learn",
+      search: { env: environmentId, workspace: folder.workspaceRoot },
     });
   };
 
@@ -805,535 +1104,594 @@ export function LearnPaneView({
   const hostErrorCount = hostDiagnostics.filter((d) => d.severity === "error").length;
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col bg-background text-foreground">
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 px-3 py-2">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+    <LearnQuickHelpContext value={quickHelp}>
+      <div className="flex h-full min-h-0 w-full flex-col bg-background text-foreground">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 px-3 py-2">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            {tree && !hideTreeSidebar ? (
+              <SharedTooltipTrigger
+                label={treeOpen ? gt("Hide Living Tree") : gt("Show Living Tree")}
+                render={
+                  <Button
+                    aria-label={treeOpen ? gt("Hide Living Tree") : gt("Show Living Tree")}
+                    aria-pressed={treeOpen}
+                    size="icon-xs"
+                    variant="ghost"
+                    onClick={() => setTreeOpen(!treeOpen)}
+                  >
+                    <PanelLeftIcon />
+                  </Button>
+                }
+              />
+            ) : null}
+
+            <nav
+              aria-label={gt("Course breadcrumb")}
+              className="flex min-w-0 items-center gap-1 overflow-hidden text-xs"
+            >
+              {breadcrumb.length > 0 ? (
+                breadcrumb.map((crumb, index) => {
+                  const isLast = index === breadcrumb.length - 1;
+                  return (
+                    <span key={crumb.slug} className="flex min-w-0 items-center gap-1">
+                      {index > 0 ? (
+                        <span aria-hidden="true" className="text-muted-foreground/60">
+                          /
+                        </span>
+                      ) : null}
+                      <button
+                        type="button"
+                        className={
+                          isLast
+                            ? "truncate font-semibold text-foreground"
+                            : "hidden truncate text-muted-foreground hover:text-foreground sm:inline"
+                        }
+                        onClick={() => selectNode(crumb.slug)}
+                      >
+                        {crumb.title}
+                      </button>
+                    </span>
+                  );
+                })
+              ) : (
+                <span className="truncate font-semibold text-foreground">
+                  {tree?.title ?? gt("T3 Learn")}
+                </span>
+              )}
+            </nav>
+
+            {hoistSlug !== null ? (
+              <Button size="micro" variant="outline" onClick={() => changeHoist(null)}>
+                <Minimize2Icon />
+                <T>Exit zoom</T>
+              </Button>
+            ) : null}
+
+            {totalAttention > 0 && !treeOpen && !hideTreeSidebar ? (
+              <Badge size="sm" variant="info">
+                {totalAttention}
+              </Badge>
+            ) : null}
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+            {hostBridgeState.connected && hostContext?.activeFile ? (
+              <SharedTooltipTrigger
+                label={gt("Open {file} in editor", { file: hostContext.activeFile })}
+                render={
+                  <Button
+                    size="micro"
+                    variant="outline"
+                    onClick={() => {
+                      if (hostContext.activeFile) {
+                        hostBridge?.openFile({ filePath: hostContext.activeFile });
+                      }
+                    }}
+                  >
+                    <FileCode2Icon />
+                    <span className="max-w-28 truncate">
+                      {learnPathBasename(hostContext.activeFile)}
+                    </span>
+                    {hostContext.dirty ? (
+                      <span
+                        aria-label={gt("Unsaved changes")}
+                        className="size-1.5 rounded-full bg-warning"
+                      />
+                    ) : null}
+                    {hostDiagnostics.length > 0 ? (
+                      <Badge size="sm" variant={hostErrorCount > 0 ? "error" : "warning"}>
+                        {hostDiagnostics.length}
+                      </Badge>
+                    ) : null}
+                  </Button>
+                }
+              />
+            ) : null}
+
+            {canToggleEditor ? (
+              <SharedTooltipTrigger
+                label={editorVisible ? gt("Hide code editor") : gt("Show code editor")}
+                render={
+                  <Button
+                    aria-pressed={editorVisible}
+                    size="micro"
+                    variant="outline"
+                    onClick={() => showEditor(!editorVisible)}
+                  >
+                    <Code2Icon />
+                    <T context="toggle, shows the exercise code editor">Code</T>
+                  </Button>
+                }
+              />
+            ) : null}
+
+            {tutorEnabled ? (
+              <SharedTooltipTrigger
+                label={tutorShown ? gt("Hide AI Tutor") : gt("Show AI Tutor")}
+                render={
+                  <Button
+                    aria-pressed={tutorShown}
+                    size="micro"
+                    variant="outline"
+                    onClick={() => showTutor(!tutorShown)}
+                  >
+                    <GraduationCapIcon />
+                    <T context="toggle, shows the AI tutor chat">Tutor</T>
+                  </Button>
+                }
+              />
+            ) : null}
+
+            <ToggleGroup
+              aria-label={gt("Zoom level")}
+              value={[zoomLevel]}
+              onValueChange={(values) => {
+                const next = values[0] as LearnZoomLevel | undefined;
+                if (next) setZoom(next);
+              }}
+            >
+              <ToggleGroupItem value="material" aria-label={gt("Material zoom (1)")}>
+                <T>Material</T>
+              </ToggleGroupItem>
+              <ToggleGroupItem value="sheet" aria-label={gt("Sheet zoom (2)")}>
+                <T>Sheet</T>
+              </ToggleGroupItem>
+              <ToggleGroupItem value="cue" aria-label={gt("Cue zoom (3)")}>
+                <T>Cue</T>
+              </ToggleGroupItem>
+            </ToggleGroup>
+
+            {workspaceRoot ? (
+              <SharedTooltipTrigger
+                label={gt("Refresh course")}
+                render={
+                  <Button
+                    aria-label={gt("Refresh course")}
+                    disabled={loadingTree || loadingNode}
+                    size="icon-xs"
+                    variant="ghost"
+                    onClick={() => void loadTree(workspaceRoot, activeSlug, effectiveCourseId)}
+                  >
+                    <RefreshCwIcon />
+                  </Button>
+                }
+              />
+            ) : null}
+          </div>
+        </header>
+
+        {actionError ? (
+          <div className="shrink-0 px-3 pt-2">
+            <Alert variant="error">
+              <AlertCircleIcon />
+              <AlertTitle>
+                <T>Action failed</T>
+              </AlertTitle>
+              <AlertDescription>{actionError}</AlertDescription>
+            </Alert>
+          </div>
+        ) : null}
+
+        <div className="relative flex min-h-0 flex-1 overflow-hidden">
           {tree && !hideTreeSidebar ? (
-            <SharedTooltipTrigger
-              label={treeOpen ? gt("Hide Living Tree") : gt("Show Living Tree")}
-              render={
-                <Button
-                  aria-label={treeOpen ? gt("Hide Living Tree") : gt("Show Living Tree")}
-                  aria-pressed={treeOpen}
-                  size="icon-xs"
-                  variant="ghost"
-                  onClick={() => setTreeOpen(!treeOpen)}
-                >
-                  <PanelLeftIcon />
-                </Button>
-              }
+            <LearnTreeSidebar
+              tree={tree}
+              activeSlug={activeSlug}
+              hoistSlug={hoistSlug}
+              open={treeOpen}
+              onClose={() => setTreeOpen(false)}
+              onSelectNode={selectNode}
+              onHoist={(slug) => {
+                changeHoist(slug);
+                selectNode(slug);
+              }}
+              onExitHoist={() => changeHoist(null)}
             />
           ) : null}
 
-          <nav
-            aria-label={gt("Course breadcrumb")}
-            className="flex min-w-0 items-center gap-1 overflow-hidden text-xs"
-          >
-            {breadcrumb.length > 0 ? (
-              breadcrumb.map((crumb, index) => {
-                const isLast = index === breadcrumb.length - 1;
-                return (
-                  <span key={crumb.slug} className="flex min-w-0 items-center gap-1">
-                    {index > 0 ? (
-                      <span aria-hidden="true" className="text-muted-foreground/60">
-                        /
-                      </span>
-                    ) : null}
-                    <button
-                      type="button"
-                      className={
-                        isLast
-                          ? "truncate font-semibold text-foreground"
-                          : "hidden truncate text-muted-foreground hover:text-foreground sm:inline"
-                      }
-                      onClick={() => selectNode(crumb.slug)}
-                    >
-                      {crumb.title}
-                    </button>
-                  </span>
-                );
-              })
-            ) : (
-              <span className="truncate font-semibold text-foreground">
-                {tree?.title ?? gt("T3 Learn")}
-              </span>
-            )}
-          </nav>
-
-          {hoistSlug !== null ? (
-            <Button size="micro" variant="outline" onClick={() => changeHoist(null)}>
-              <Minimize2Icon />
-              <T>Exit zoom</T>
-            </Button>
-          ) : null}
-
-          {totalAttention > 0 && !treeOpen && !hideTreeSidebar ? (
-            <Badge size="sm" variant="info">
-              {totalAttention}
-            </Badge>
-          ) : null}
-        </div>
-
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-          {hostBridgeState.connected && hostContext?.activeFile ? (
-            <SharedTooltipTrigger
-              label={gt("Open {file} in editor", { file: hostContext.activeFile })}
-              render={
-                <Button
-                  size="micro"
-                  variant="outline"
-                  onClick={() => {
-                    if (hostContext.activeFile) {
-                      hostBridge?.openFile({ filePath: hostContext.activeFile });
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            {editorVisible || tutorShown ? (
+              <div className="flex shrink-0 justify-center border-b border-border/70 px-3 py-1.5 lg:hidden">
+                <ToggleGroup
+                  aria-label={
+                    tutorShown
+                      ? gt("Show the lesson, the code, or the tutor")
+                      : gt("Show the lesson or the code")
+                  }
+                  value={[shownMobilePane]}
+                  onValueChange={(values) => {
+                    const next = values[0];
+                    if (next === "lesson" || next === "code" || next === "tutor") {
+                      setMobilePane(next);
                     }
                   }}
                 >
-                  <FileCode2Icon />
-                  <span className="max-w-28 truncate">
-                    {learnPathBasename(hostContext.activeFile)}
-                  </span>
-                  {hostContext.dirty ? (
-                    <span
-                      aria-label={gt("Unsaved changes")}
-                      className="size-1.5 rounded-full bg-warning"
-                    />
-                  ) : null}
-                  {hostDiagnostics.length > 0 ? (
-                    <Badge size="sm" variant={hostErrorCount > 0 ? "error" : "warning"}>
-                      {hostDiagnostics.length}
-                    </Badge>
-                  ) : null}
-                </Button>
-              }
-            />
-          ) : null}
-
-          {canToggleEditor ? (
-            <SharedTooltipTrigger
-              label={editorVisible ? gt("Hide code editor") : gt("Show code editor")}
-              render={
-                <Button
-                  aria-pressed={editorVisible}
-                  size="micro"
-                  variant="outline"
-                  onClick={() => showEditor(!editorVisible)}
-                >
-                  <Code2Icon />
-                  <T context="toggle, shows the exercise code editor">Code</T>
-                </Button>
-              }
-            />
-          ) : null}
-
-          {tutorEnabled ? (
-            <SharedTooltipTrigger
-              label={tutorShown ? gt("Hide AI Tutor") : gt("Show AI Tutor")}
-              render={
-                <Button
-                  aria-pressed={tutorShown}
-                  size="micro"
-                  variant="outline"
-                  onClick={() => showTutor(!tutorShown)}
-                >
-                  <GraduationCapIcon />
-                  <T context="toggle, shows the AI tutor chat">Tutor</T>
-                </Button>
-              }
-            />
-          ) : null}
-
-          <ToggleGroup
-            aria-label={gt("Zoom level")}
-            value={[zoomLevel]}
-            onValueChange={(values) => {
-              const next = values[0] as LearnZoomLevel | undefined;
-              if (next) setZoom(next);
-            }}
-          >
-            <ToggleGroupItem value="material" aria-label={gt("Material zoom (1)")}>
-              <T>Material</T>
-            </ToggleGroupItem>
-            <ToggleGroupItem value="sheet" aria-label={gt("Sheet zoom (2)")}>
-              <T>Sheet</T>
-            </ToggleGroupItem>
-            <ToggleGroupItem value="cue" aria-label={gt("Cue zoom (3)")}>
-              <T>Cue</T>
-            </ToggleGroupItem>
-          </ToggleGroup>
-
-          {workspaceRoot ? (
-            <SharedTooltipTrigger
-              label={gt("Refresh course")}
-              render={
-                <Button
-                  aria-label={gt("Refresh course")}
-                  disabled={loadingTree || loadingNode}
-                  size="icon-xs"
-                  variant="ghost"
-                  onClick={() => void loadTree(workspaceRoot, activeSlug, effectiveCourseId)}
-                >
-                  <RefreshCwIcon />
-                </Button>
-              }
-            />
-          ) : null}
-        </div>
-      </header>
-
-      {actionError ? (
-        <div className="shrink-0 px-3 pt-2">
-          <Alert variant="error">
-            <AlertCircleIcon />
-            <AlertTitle>
-              <T>Action failed</T>
-            </AlertTitle>
-            <AlertDescription>{actionError}</AlertDescription>
-          </Alert>
-        </div>
-      ) : null}
-
-      <div className="relative flex min-h-0 flex-1 overflow-hidden">
-        {tree && !hideTreeSidebar ? (
-          <LearnTreeSidebar
-            tree={tree}
-            activeSlug={activeSlug}
-            hoistSlug={hoistSlug}
-            open={treeOpen}
-            onClose={() => setTreeOpen(false)}
-            onSelectNode={selectNode}
-            onHoist={(slug) => {
-              changeHoist(slug);
-              selectNode(slug);
-            }}
-            onExitHoist={() => changeHoist(null)}
-          />
-        ) : null}
-
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          {editorVisible || tutorShown ? (
-            <div className="flex shrink-0 justify-center border-b border-border/70 px-3 py-1.5 lg:hidden">
-              <ToggleGroup
-                aria-label={
-                  tutorShown
-                    ? gt("Show the lesson, the code, or the tutor")
-                    : gt("Show the lesson or the code")
-                }
-                value={[shownMobilePane]}
-                onValueChange={(values) => {
-                  const next = values[0];
-                  if (next === "lesson" || next === "code" || next === "tutor") {
-                    setMobilePane(next);
-                  }
-                }}
-              >
-                <ToggleGroupItem value="lesson">
-                  <T>Lesson</T>
-                </ToggleGroupItem>
-                {editorVisible ? (
-                  <ToggleGroupItem value="code">
-                    <T context="toggle, shows the exercise code editor">Code</T>
+                  <ToggleGroupItem value="lesson">
+                    <T>Lesson</T>
                   </ToggleGroupItem>
-                ) : null}
-                {tutorShown ? (
-                  <ToggleGroupItem value="tutor">
-                    <T context="toggle, shows the AI tutor chat">Tutor</T>
-                  </ToggleGroupItem>
-                ) : null}
-              </ToggleGroup>
-            </div>
-          ) : null}
-          <div className="flex min-h-0 flex-1 overflow-hidden">
-            <main
-              className={cn(
-                "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
-                shownMobilePane === "tutor" && "max-lg:hidden",
-              )}
-            >
-              {!workspaceRoot ? (
-                <Empty size="compact">
-                  <EmptyMedia variant="icon">
-                    <BookOpenIcon />
-                  </EmptyMedia>
-                  <EmptyHeader>
-                    <EmptyTitle>
-                      <T>Select a workspace</T>
-                    </EmptyTitle>
-                    <EmptyDescription>
-                      <T>
-                        Open a project folder with a <code>course/</code> directory, or pick a
-                        project to create a starter course.
-                      </T>
-                    </EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
-              ) : loadingTree && tree === null ? (
-                <div className="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground">
-                  <Spinner size="sm" />
-                  <T>Loading course…</T>
-                </div>
-              ) : courseMissing ? (
-                <Empty size="compact">
-                  <EmptyMedia variant="icon">
-                    <BookPlusIcon />
-                  </EmptyMedia>
-                  <EmptyHeader>
-                    <EmptyTitle>
-                      <T>No course in this workspace yet</T>
-                    </EmptyTitle>
-                    <EmptyDescription>
-                      <T>
-                        Start with a hands-on TypeScript starter course in <code>course/</code>. You
-                        can adapt every node inline with overlay patches.
-                      </T>
-                    </EmptyDescription>
-                  </EmptyHeader>
-                  <EmptyContent>
-                    <div className="flex flex-wrap justify-center gap-2">
-                      {tutorEnabled ? (
-                        <Button
-                          disabled={!tutor.canUseTutor}
-                          onClick={() => setGenerateDialogOpen(true)}
-                        >
-                          <BotIcon />
-                          <T>Generate Course</T>
-                        </Button>
-                      ) : null}
-                      <SharedTooltipTrigger
-                        label={
-                          permissions.canInitStarterCourse
-                            ? gt("Create a TypeScript starter course in course/")
-                            : gt("Your connection does not have filesystem write permission.")
-                        }
-                        render={
-                          <span>
-                            <Button
-                              variant={tutorEnabled ? "outline" : "default"}
-                              disabled={!permissions.canInitStarterCourse || initializingCourse}
-                              onClick={() => void handleInitStarterCourse()}
-                            >
-                              {initializingCourse ? <Spinner size="xs" /> : <BookPlusIcon />}
-                              <T>Create TypeScript Starter Course</T>
-                            </Button>
-                          </span>
-                        }
-                      />
-                    </div>
-                  </EmptyContent>
-                </Empty>
-              ) : treeError ? (
-                <div className="p-4">
-                  <Alert variant="error">
-                    <AlertCircleIcon />
-                    <AlertTitle>
-                      <T>Unable to load course</T>
-                    </AlertTitle>
-                    <AlertDescription>
-                      <p>{treeError}</p>
-                      <div>
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          onClick={() =>
-                            void loadTree(workspaceRoot, activeSlug, effectiveCourseId)
-                          }
-                        >
-                          <T>Try again</T>
-                        </Button>
-                      </div>
-                    </AlertDescription>
-                  </Alert>
-                </div>
-              ) : (
-                <>
-                  <div
-                    className="flex min-h-0 flex-1 overflow-hidden"
-                    style={
-                      editorVisible
-                        ? ({
-                            [LEARN_STUDIO_RATIO_PROPERTY]: learnStudioRatioValue(splitRatio),
-                          } as CSSProperties)
-                        : undefined
-                    }
-                  >
-                    <div
-                      className={cn(
-                        "flex min-h-0 min-w-0 flex-1 flex-col",
-                        editorVisible && "lg:flex-none lg:basis-(--learn-lesson-ratio)",
-                        editorVisible && shownMobilePane === "code" && "max-lg:hidden",
-                      )}
-                    >
-                      <ScrollArea className="min-h-0 flex-1">
-                        <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-4">
-                          {loadingNode && nodeDoc === null ? (
-                            <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
-                              <Spinner size="sm" />
-                              <T>Loading node…</T>
-                            </div>
-                          ) : nodeError ? (
-                            <Alert variant="error">
-                              <AlertCircleIcon />
-                              <AlertTitle>
-                                <T>Unable to read node</T>
-                              </AlertTitle>
-                              <AlertDescription>{nodeError}</AlertDescription>
-                            </Alert>
-                          ) : nodeDoc ? (
-                            <>
-                              {nodeDoc.status === "locked" ? (
-                                <Alert variant="default">
-                                  <LockIcon />
-                                  <AlertTitle>
-                                    <T>This node is locked</T>
-                                  </AlertTitle>
-                                  <AlertDescription>
-                                    <T>
-                                      Pass the parent node check to unlock progress for{" "}
-                                      <Var>{nodeDoc.title}</Var>.
-                                    </T>
-                                  </AlertDescription>
-                                </Alert>
-                              ) : null}
-
-                              <LearnMaterialCanvas
-                                node={nodeDoc}
-                                zoomLevel={zoomLevel}
-                                cwd={workspaceRoot}
-                                environmentId={environmentId}
-                                canProposePatch={permissions.canProposePatch}
-                                reanchoringPatch={reanchoringPatch}
-                                submittingProposal={submittingProposal}
-                                onCancelReanchor={() => setReanchoringPatch(null)}
-                                onSelectNode={selectNode}
-                                onProposePatch={handleProposePatch}
-                                onReanchorPatch={handleReanchorPatch}
-                                onOpenWorkspaceFile={handleOpenWorkspaceFile}
-                                onAskTutor={tutorEnabled ? askTutorAboutSelection : undefined}
-                              />
-
-                              <LearnPatchProposalCard
-                                node={nodeDoc}
-                                canResolvePatch={permissions.canResolvePatch}
-                                busyPatchId={busyPatchId}
-                                reanchoringPatchId={reanchoringPatch?.id ?? null}
-                                onResolvePatch={(patchId, action) =>
-                                  void handleResolvePatch(patchId, action)
-                                }
-                                onStartReanchor={(patch) => {
-                                  setReanchoringPatch(patch);
-                                  if (zoomLevel !== "material") setZoom("material");
-                                }}
-                                onCancelReanchor={() => setReanchoringPatch(null)}
-                              />
-
-                              {adjacentNodes.previous || adjacentNodes.next ? (
-                                <LearnNodePager
-                                  previous={adjacentNodes.previous}
-                                  next={adjacentNodes.next}
-                                  nodePassed={
-                                    nodeDoc.lastCheck?.passed === true ||
-                                    nodeDoc.status === "verified" ||
-                                    nodeDoc.status === "owned"
-                                  }
-                                  onSelectNode={selectNode}
-                                />
-                              ) : null}
-                            </>
-                          ) : null}
-                        </div>
-                      </ScrollArea>
-                    </div>
-                    {editorVisible &&
-                    activeEditorPath !== null &&
-                    environmentId !== null &&
-                    nodeDoc ? (
-                      <>
-                        <LearnStudioDivider ratio={splitRatio} onRatioChange={setSplitRatio} />
-                        <div
-                          className={cn(
-                            "flex min-h-0 min-w-0 flex-1 flex-col",
-                            shownMobilePane === "lesson" && "max-lg:hidden",
-                          )}
-                        >
-                          <LearnExerciseEditor
-                            environmentId={environmentId}
-                            cwd={workspaceRoot}
-                            relativePath={activeEditorPath}
-                            exercisePath={nodeDoc.exercisePath}
-                            revealLine={openedFileForEditor?.line}
-                            revealRequestId={openedFileForEditor?.requestId}
-                            hasCheck={nodeDoc.hasCheck}
-                            canRunCheck={permissions.canRunCheck}
-                            runningCheck={runningCheck}
-                            onSaveAndCheck={() => void handleRunCheck()}
-                            onOpenExerciseFile={() => setOpenedFile(null)}
-                            onClose={() => showEditor(false)}
-                          />
-                        </div>
-                      </>
-                    ) : null}
-                  </div>
-
-                  {nodeDoc ? (
-                    <LearnChallengeBar
-                      node={nodeDoc}
-                      canRunCheck={permissions.canRunCheck}
-                      canRequestHint={permissions.canRequestHint}
-                      runningCheck={runningCheck}
-                      requestingHint={requestingHint}
-                      onRunCheck={() => void handleRunCheck()}
-                      onRequestHint={() => void handleRequestHint()}
-                      onAskTutorAboutFailure={tutorEnabled ? askTutorAboutFailure : undefined}
-                    />
+                  {editorVisible ? (
+                    <ToggleGroupItem value="code">
+                      <T context="toggle, shows the exercise code editor">Code</T>
+                    </ToggleGroupItem>
                   ) : null}
-                </>
-              )}
-            </main>
-            {tutorShown && environmentId !== null ? (
-              <div
-                className={cn(
-                  "flex min-h-0 w-full min-w-0 flex-col lg:w-[380px] lg:shrink-0 lg:border-l lg:border-border/70 xl:w-[420px]",
-                  shownMobilePane !== "tutor" && "max-lg:hidden",
-                )}
-              >
-                <Suspense
-                  fallback={
-                    <div className="flex flex-1 items-center justify-center">
-                      <Spinner size="sm" />
-                    </div>
-                  }
-                >
-                  <LearnTutorPane
-                    environmentId={environmentId}
-                    tutor={tutor}
-                    onExplainConcept={tutorNodeContext ? askTutorToExplainNode : undefined}
-                    onGuideExercise={
-                      tutorNodeContext && exercisePath ? askTutorAboutExercise : undefined
-                    }
-                    onExplainFailure={
-                      tutorNodeContext && failedCheck ? askTutorAboutFailure : undefined
-                    }
-                    onGenerateCourse={courseMissing ? () => setGenerateDialogOpen(true) : undefined}
-                    onTutorTurnSettled={reloadCourseAfterTutor}
-                    onOpenWorkspaceFile={handleOpenWorkspaceFile}
-                    onClose={() => showTutor(false)}
-                  />
-                </Suspense>
+                  {tutorShown ? (
+                    <ToggleGroupItem value="tutor">
+                      <T context="toggle, shows the AI tutor chat">Tutor</T>
+                    </ToggleGroupItem>
+                  ) : null}
+                </ToggleGroup>
               </div>
             ) : null}
+            <div className="flex min-h-0 flex-1 overflow-hidden">
+              <main
+                className={cn(
+                  "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
+                  shownMobilePane === "tutor" && "max-lg:hidden",
+                )}
+              >
+                {!workspaceRoot ? (
+                  <Empty size="compact">
+                    <EmptyMedia variant="icon">
+                      <BookOpenIcon />
+                    </EmptyMedia>
+                    <EmptyHeader>
+                      <EmptyTitle>
+                        <T>Select a workspace</T>
+                      </EmptyTitle>
+                      <EmptyDescription>
+                        <T>
+                          Open a project folder with a <code>course/</code> directory, or pick a
+                          project to create a starter course.
+                        </T>
+                      </EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
+                ) : loadingTree && tree === null ? (
+                  <div className="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground">
+                    <Spinner size="sm" />
+                    <T>Loading course…</T>
+                  </div>
+                ) : courseMissing ? (
+                  <Empty size="compact">
+                    <EmptyMedia variant="icon">
+                      <BookPlusIcon />
+                    </EmptyMedia>
+                    <EmptyHeader>
+                      <EmptyTitle>
+                        <T>No course in this workspace yet</T>
+                      </EmptyTitle>
+                      <EmptyDescription>
+                        <T>
+                          Start with a hands-on TypeScript starter course in <code>course/</code>.
+                          You can adapt every node inline with overlay patches.
+                        </T>
+                      </EmptyDescription>
+                    </EmptyHeader>
+                    <EmptyContent>
+                      <div className="flex flex-wrap justify-center gap-2">
+                        {tutorEnabled ? (
+                          <Button
+                            disabled={!tutor.canUseTutor}
+                            onClick={() => setGenerateDialogOpen(true)}
+                          >
+                            <BotIcon />
+                            <T>Generate Course</T>
+                          </Button>
+                        ) : null}
+                        <SharedTooltipTrigger
+                          label={
+                            permissions.canInitStarterCourse
+                              ? gt("Create a TypeScript starter course in course/")
+                              : gt("Your connection does not have filesystem write permission.")
+                          }
+                          render={
+                            <span>
+                              <Button
+                                variant={tutorEnabled ? "outline" : "default"}
+                                disabled={!permissions.canInitStarterCourse || initializingCourse}
+                                onClick={() => void handleInitStarterCourse()}
+                              >
+                                {initializingCourse ? <Spinner size="xs" /> : <BookPlusIcon />}
+                                <T>Create TypeScript Starter Course</T>
+                              </Button>
+                            </span>
+                          }
+                        />
+                      </div>
+                    </EmptyContent>
+                  </Empty>
+                ) : treeError ? (
+                  <div className="p-4">
+                    <Alert variant="error">
+                      <AlertCircleIcon />
+                      <AlertTitle>
+                        <T>Unable to load course</T>
+                      </AlertTitle>
+                      <AlertDescription>
+                        <p>{treeError}</p>
+                        <div>
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            onClick={() =>
+                              void loadTree(workspaceRoot, activeSlug, effectiveCourseId)
+                            }
+                          >
+                            <T>Try again</T>
+                          </Button>
+                        </div>
+                      </AlertDescription>
+                    </Alert>
+                  </div>
+                ) : (
+                  <>
+                    <div
+                      className="flex min-h-0 flex-1 overflow-hidden"
+                      style={
+                        editorVisible
+                          ? ({
+                              [LEARN_STUDIO_RATIO_PROPERTY]: learnStudioRatioValue(splitRatio),
+                            } as CSSProperties)
+                          : undefined
+                      }
+                    >
+                      <div
+                        className={cn(
+                          "flex min-h-0 min-w-0 flex-1 flex-col",
+                          editorVisible && "lg:flex-none lg:basis-(--learn-lesson-ratio)",
+                          editorVisible && shownMobilePane === "code" && "max-lg:hidden",
+                        )}
+                      >
+                        <ScrollArea className="min-h-0 flex-1">
+                          <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-4">
+                            {loadingNode && nodeDoc === null ? (
+                              <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+                                <Spinner size="sm" />
+                                <T>Loading node…</T>
+                              </div>
+                            ) : nodeError ? (
+                              <Alert variant="error">
+                                <AlertCircleIcon />
+                                <AlertTitle>
+                                  <T>Unable to read node</T>
+                                </AlertTitle>
+                                <AlertDescription>{nodeError}</AlertDescription>
+                              </Alert>
+                            ) : nodeDoc ? (
+                              <>
+                                {nodeDoc.status === "locked" ? (
+                                  <Alert variant="default">
+                                    <LockIcon />
+                                    <AlertTitle>
+                                      <T>This node is locked</T>
+                                    </AlertTitle>
+                                    <AlertDescription>
+                                      <T>
+                                        Pass the parent node check to unlock progress for{" "}
+                                        <Var>{nodeDoc.title}</Var>.
+                                      </T>
+                                    </AlertDescription>
+                                  </Alert>
+                                ) : null}
+
+                                <LearnWidgetResultContext value={widgetResultHandler}>
+                                  {beatLesson !== null ? (
+                                    <LearnBeatLesson
+                                      // Every module starts at its first beat.
+                                      key={`${nodeDoc.courseId}:${nodeDoc.slug}`}
+                                      node={nodeDoc}
+                                      lesson={beatLesson}
+                                      cwd={workspaceRoot}
+                                      environmentId={environmentId}
+                                    />
+                                  ) : (
+                                    <LearnMaterialCanvas
+                                      node={nodeDoc}
+                                      zoomLevel={zoomLevel}
+                                      cwd={workspaceRoot}
+                                      environmentId={environmentId}
+                                      canProposePatch={permissions.canProposePatch}
+                                      reanchoringPatch={reanchoringPatch}
+                                      submittingProposal={submittingProposal}
+                                      onCancelReanchor={() => setReanchoringPatch(null)}
+                                      onSelectNode={selectNode}
+                                      onProposePatch={handleProposePatch}
+                                      onReanchorPatch={handleReanchorPatch}
+                                      onOpenWorkspaceFile={handleOpenWorkspaceFile}
+                                      onAskTutor={tutorEnabled ? askTutorAboutSelection : undefined}
+                                    />
+                                  )}
+                                </LearnWidgetResultContext>
+
+                                <LearnPatchProposalCard
+                                  node={nodeDoc}
+                                  canResolvePatch={permissions.canResolvePatch}
+                                  busyPatchId={busyPatchId}
+                                  reanchoringPatchId={reanchoringPatch?.id ?? null}
+                                  onResolvePatch={(patchId, action) =>
+                                    void handleResolvePatch(patchId, action)
+                                  }
+                                  onStartReanchor={(patch) => {
+                                    setReanchoringPatch(patch);
+                                    if (zoomLevel !== "material") setZoom("material");
+                                  }}
+                                  onCancelReanchor={() => setReanchoringPatch(null)}
+                                  journalProposals={lessonJournalProposals}
+                                  canResolveJournal={canResolveJournal}
+                                  busyJournalId={busyJournalId}
+                                  onAcceptJournalProposal={acceptJournalProposal}
+                                  onDiscardJournalProposal={discardJournalProposal}
+                                />
+
+                                {adjacentNodes.previous || adjacentNodes.next ? (
+                                  <LearnNodePager
+                                    previous={adjacentNodes.previous}
+                                    next={adjacentNodes.next}
+                                    nodePassed={
+                                      nodeDoc.lastCheck?.passed === true ||
+                                      nodeDoc.status === "verified" ||
+                                      nodeDoc.status === "owned"
+                                    }
+                                    onSelectNode={selectNode}
+                                  />
+                                ) : null}
+                              </>
+                            ) : null}
+                          </div>
+                        </ScrollArea>
+                      </div>
+                      {editorVisible &&
+                      activeEditorPath !== null &&
+                      environmentId !== null &&
+                      nodeDoc ? (
+                        <>
+                          <LearnStudioDivider ratio={splitRatio} onRatioChange={setSplitRatio} />
+                          <div
+                            className={cn(
+                              "flex min-h-0 min-w-0 flex-1 flex-col",
+                              shownMobilePane === "lesson" && "max-lg:hidden",
+                            )}
+                          >
+                            <LearnExerciseEditor
+                              environmentId={environmentId}
+                              cwd={workspaceRoot}
+                              relativePath={activeEditorPath}
+                              exercisePath={nodeDoc.exercisePath}
+                              revealLine={openedFileForEditor?.line}
+                              revealRequestId={openedFileForEditor?.requestId}
+                              hasCheck={nodeDoc.hasCheck}
+                              canRunCheck={canRunSelectedCheck}
+                              runningCheck={runningCheck}
+                              onSaveAndCheck={() => void handleRunCheck()}
+                              onOpenExerciseFile={() => setOpenedFile(null)}
+                              onClose={() => showEditor(false)}
+                            />
+                          </div>
+                        </>
+                      ) : null}
+                    </div>
+
+                    {nodeDoc ? (
+                      <LearnChallengeBar
+                        node={nodeDoc}
+                        fileCheckControl={
+                          workspaceRoot === null ? null : (
+                            <LearnFileCheckControl
+                              environmentId={environmentId}
+                              node={nodeDoc}
+                              disabled={!canRunSelectedCheck || runningCheck}
+                              check={(attachmentId) =>
+                                client.runCheck({
+                                  workspaceRoot,
+                                  courseId: nodeDoc.courseId,
+                                  nodeSlug: nodeDoc.slug,
+                                  attachmentId,
+                                })
+                              }
+                              onChecked={(checked) => {
+                                celebrateLearnCheck(nodeDoc.status, checked.status);
+                                setNodeDoc(checked);
+                                void refreshTreeOnly(workspaceRoot, checked.courseId);
+                              }}
+                            />
+                          )
+                        }
+                        canRunCheck={canRunSelectedCheck}
+                        canRequestHint={permissions.canRequestHint}
+                        canStartTwinRep={permissions.canStartTwinRep}
+                        runningCheck={runningCheck}
+                        requestingHint={requestingHint}
+                        startingTwinRep={startingTwinRep}
+                        onRunCheck={() => void handleRunCheck()}
+                        onSnapWindowForCheck={
+                          canSnapWindow() && environmentId !== null && tutorEnabled
+                            ? () => void handleSnapWindowForCheck()
+                            : undefined
+                        }
+                        onRequestHint={() => void handleRequestHint()}
+                        onStartTwinRep={() => void handleStartTwinRep()}
+                        quickHelp={quickHelp}
+                        onAskTutorAboutFailure={tutorEnabled ? askTutorAboutFailure : undefined}
+                      />
+                    ) : null}
+                  </>
+                )}
+              </main>
+              {tutorShown && environmentId !== null ? (
+                <div
+                  className={cn(
+                    "flex min-h-0 w-full min-w-0 flex-col lg:w-[380px] lg:shrink-0 lg:border-l lg:border-border/70 xl:w-[420px]",
+                    shownMobilePane !== "tutor" && "max-lg:hidden",
+                  )}
+                >
+                  <Suspense
+                    fallback={
+                      <div className="flex flex-1 items-center justify-center">
+                        <Spinner size="sm" />
+                      </div>
+                    }
+                  >
+                    <LearnTutorPane
+                      environmentId={environmentId}
+                      tutor={tutor}
+                      onExplainConcept={tutorNodeContext ? askTutorToExplainNode : undefined}
+                      onGuideExercise={
+                        tutorNodeContext && exercisePath ? askTutorAboutExercise : undefined
+                      }
+                      onExplainFailure={
+                        tutorNodeContext && failedCheck ? askTutorAboutFailure : undefined
+                      }
+                      onGenerateCourse={
+                        courseMissing ? () => setGenerateDialogOpen(true) : undefined
+                      }
+                      onTutorTurnSettled={reloadCourseAfterTutor}
+                      onOpenWorkspaceFile={handleOpenWorkspaceFile}
+                      readLearnContext={readLearnContext}
+                      readSessionHandoff={() => tree?.lastSessionHandoff ?? null}
+                      onClose={() => showTutor(false)}
+                    />
+                  </Suspense>
+                </div>
+              ) : null}
+            </div>
           </div>
         </div>
-      </div>
 
-      {tutorEnabled ? (
-        <LearnGenerateCourseDialog
-          open={generateDialogOpen}
-          onOpenChange={setGenerateDialogOpen}
-          hasExistingCourse={tree !== null}
-          canGenerate={tutor.canUseTutor}
-          onGenerate={generateCourse}
-        />
-      ) : null}
-    </div>
+        {tutorEnabled ? (
+          <LearnGenerateCourseDialog
+            open={generateDialogOpen}
+            onOpenChange={setGenerateDialogOpen}
+            hasExistingCourse={tree !== null}
+            canGenerate={tutor.canUseTutor}
+            onGenerate={(spec, options) => void generateCourse(spec, options)}
+            providerStatus={learnProviderStatus(serverConfig?.providers, serverConfig?.settings)}
+            onConnectProvider={() => void navigate({ to: "/settings/providers" })}
+            existingCourse={tree === null ? null : { title: tree.title, targetApp: tree.targetApp }}
+            onResumeCourse={() => setGenerateDialogOpen(false)}
+          />
+        ) : null}
+      </div>
+    </LearnQuickHelpContext>
   );
 }
 

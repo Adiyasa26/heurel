@@ -106,10 +106,38 @@
       // Worktree setup (scripts/setup-worktree.ts) runs this directly, and evidence
       // fixtures run under node.
       "entry": ["src/epubPreviewMain.tsx!", "scripts/warm-dep-cache.ts", "test/fixtures/**/*.mjs"],
+      // Retained upstream route components intentionally bypassed while Heurel defaults to /learn,
+      // keeping upstream/main merges clean without unused-file churn.
+      "ignore": [
+        "src/components/chat/LinkedThreadPage.tsx",
+        "src/components/NoProjectsHero.tsx",
+        "src/components/promptLinks/linkedPrompt.ts",
+        "src/components/promptLinks/NewThreadLinkView.tsx",
+        "src/components/promptLinks/ThreadLinkPrompt.tsx",
+        "src/components/pullRequest/PullRequestListEmptyState.tsx",
+        "src/components/pullRequest/PullRequestListGroups.tsx",
+        "src/components/pullRequest/PullRequestRow.tsx",
+        "src/components/pullRequest/PullRequestsPage.tsx",
+        "src/components/pullRequest/PullRequestStackPopover.tsx",
+      ],
       // UI component modules are copied and adapted as cohesive sets. Keep their
       // named subcomponents even before they have callers; the file audit still
       // reports an entire component module when nothing imports it.
-      "ignoreIssues": { "src/components/ui/*.tsx": ["exports", "nsExports", "duplicates"] },
+      "ignoreIssues": {
+        "src/components/ui/*.tsx": ["exports", "nsExports", "duplicates"],
+        "src/components/CommandPalette.logic.ts": ["exports"],
+        "src/components/CommandPaletteLookups.ts": ["exports"],
+        "src/components/CommandPaletteProjectItems.tsx": ["exports"],
+        "src/components/EnvironmentMachineIcon.tsx": ["exports"],
+        "src/components/pullRequest/PullRequestDetailLayout.tsx": ["exports"],
+        "src/components/pullRequest/pullRequestList.logic.ts": ["exports"],
+        "src/components/pullRequest/PullRequestListFilters.tsx": ["exports"],
+        "src/components/pullRequest/PullRequestSpeedActions.tsx": ["exports"],
+        "src/components/pullRequest/usePullRequestListView.ts": ["exports"],
+        "src/components/ThreadRouteView.tsx": ["exports"],
+        "src/components/workflows/WorkflowsPage.tsx": ["exports"],
+        "src/hooks/useStartTriage.ts": ["exports"],
+      },
     },
     "apps/marketing": {
       // `astro check` runs from the typecheck task in vite.config.ts, which knip does not read.
@@ -160,6 +188,14 @@
     "packages/*": {
       // These workspace packages are private to this monorepo.
       "includeEntryExports": true,
+    },
+    "packages/client-runtime": {
+      "includeEntryExports": true,
+      "ignoreIssues": { "src/state/threadSort.ts": ["exports"] },
+    },
+    "packages/shared": {
+      "includeEntryExports": true,
+      "ignoreIssues": { "src/promptLinks.ts": ["exports"] },
     },
     "packages/effect-acp": {
       "includeEntryExports": true,

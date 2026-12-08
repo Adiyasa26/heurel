@@ -6,15 +6,27 @@ import {
   desktopLearnOverlayPreferencesOf,
   sanitizeDesktopLearnOverlayPreferences,
   type DesktopLearnCaptureTargetResult,
+  type DesktopLearnDiscoverAppsInput,
   type DesktopLearnFocusTimerActionInput,
   type DesktopLearnNotchUpdateInput,
+  type DesktopLearnOpenLessonRequest,
   type DesktopLearnOverlayBridge,
   type DesktopLearnOverlayState,
+  type DesktopLearnQuickHelp,
+  type DesktopLearnRequestObservationSnapshotInput,
+  type DesktopLearnRequestObservationSnapshotResult,
+  type DesktopLearnResolveObservationRequestInput,
+  type DesktopLearnReturnToAppInput,
   type DesktopLearnShortcutAction,
+  type DesktopLearnShowBeaconInput,
+  type DesktopLearnShowBeaconResult,
+  type DesktopLearnSnapRegionInput,
+  type DesktopLearnSnapToTutorInput,
   type DesktopLearnStartHandsOnInput,
   type DesktopLearnTargetLockInput,
   type DesktopLearnTargetWindow,
   type DesktopLearnTutorMode,
+  type LearnDiscoveredApp,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
@@ -26,8 +38,13 @@ import {
   createLearnFocusTimer,
   learnFocusRemainingSec,
 } from "../components/learn/learnFocusTimer";
+import {
+  rememberBrowserSnapMetaForDataUrl,
+  snapBrowserWindow,
+} from "../components/learn/learnWindowSnap";
 import { readLocalStorageValue, writeLocalStorageValue } from "../hooks/useLocalStorage";
 import { m } from "../i18n/messages";
+import { canSnapWindow } from "./browserCapabilities";
 
 /** The browser preview keeps the overlay preferences the desktop app saves in its settings file. */
 const PREFERENCES_STORAGE_KEY = "t3code.learnOverlayPreferences.v1";
@@ -58,6 +75,9 @@ function createInitialOverlayState(): DesktopLearnOverlayState {
     targetLock: null,
     focusTimer: createLearnFocusTimer(),
     railDocked: false,
+    // A browser cannot see the screen lock, so the preview is never away.
+    away: false,
+    quickHelp: null,
   };
 }
 
@@ -77,6 +97,42 @@ function readBridge(): DesktopLearnOverlayBridge | undefined {
 /** Whether a desktop host draws the overlay in its own windows, rather than this page previewing it. */
 export function hasDesktopLearnOverlay(): boolean {
   return readBridge() !== undefined;
+}
+
+/** Whether the desktop host can flash a beacon on the target window; only Windows measures it. */
+export function hasDesktopLearnBeacon(): boolean {
+  return readBridge() !== undefined && window.desktopBridge?.getClientPlatform() === "win32";
+}
+
+/** Whether the desktop host can capture a picked screen region; Linux has no region capture. */
+export function hasDesktopLearnRegionSnap(): boolean {
+  const platform = readBridge() === undefined ? null : window.desktopBridge?.getClientPlatform();
+  return platform === "win32" || platform === "darwin";
+}
+
+/** Whether the desktop host can discover installed and open learnable apps on this machine. */
+export function hasDesktopLearnDiscovery(): boolean {
+  return readBridge() !== undefined;
+}
+
+/** Discovers known learnable apps installed or open on this machine; returns `[]` in a browser. */
+export async function discoverLearnApps(
+  options?: DesktopLearnDiscoverAppsInput,
+): Promise<readonly LearnDiscoveredApp[]> {
+  return (await readBridge()?.discoverApps(options)) ?? [];
+}
+
+// The browser preview resolves Step aside itself: hovering or opening the notch shows it.
+let previewNotchHovered = false;
+function withPreviewPresence(state: DesktopLearnOverlayState): DesktopLearnOverlayState {
+  const { notchPresence: _previous, ...rest } = state;
+  const aside =
+    state.active &&
+    state.notchAside === true &&
+    !previewNotchHovered &&
+    !state.notchExpanded &&
+    !state.notchPinned;
+  return aside ? { ...rest, notchPresence: "aside" } : rest;
 }
 
 function commit(state: DesktopLearnOverlayState) {
@@ -175,6 +231,45 @@ function lockFromInput(input: DesktopLearnTargetLockInput | null | undefined) {
   };
 }
 
+async function captureTargetContext(): Promise<DesktopLearnCaptureTargetResult> {
+  const bridge = readBridge();
+  if (bridge) return bridge.captureTargetContext();
+  if (canSnapWindow()) {
+    const result = await snapBrowserWindow();
+    if (result.kind === "cancelled") {
+      return { captured: false, reason: "cancelled" };
+    }
+    if (result.kind === "captured") {
+      rememberBrowserSnapMetaForDataUrl(result.dataUrl, {
+        displaySurface: result.displaySurface,
+        isMonitorSurface: result.isMonitorSurface,
+      });
+      return {
+        captured: true,
+        dataUrl: result.dataUrl,
+        mimeType: result.mimeType,
+        imageSize: result.imageSize,
+      };
+    }
+    if (result.kind === "error") {
+      return {
+        captured: false,
+        reason: "capture-failed",
+        error: result.message,
+      };
+    }
+  }
+  const lock = useOverlayStore.getState().state.targetLock;
+  return {
+    captured: false,
+    ...(lock ? { appName: lock.appName } : {}),
+    error: m(msg("Screen capture needs the T3 Code desktop app.")),
+  };
+}
+
+let pendingBrowserSnap: DesktopLearnCaptureTargetResult | null = null;
+const snapListeners = new Set<() => void>();
+
 /** Every overlay action, sent to the desktop host when there is one and applied locally otherwise. */
 export const desktopLearnOverlay = {
   startHandsOn: (input: DesktopLearnStartHandsOnInput) =>
@@ -191,20 +286,41 @@ export const desktopLearnOverlay = {
         activeNodeSlug: input.activeNodeSlug ?? null,
         tutorThreadId: input.tutorThreadId ?? state.tutorThreadId,
         targetLock:
-          input.targetLock === undefined ? state.targetLock : lockFromInput(input.targetLock),
+          input.targetLock === undefined
+            ? input.targetSurface === "concept" && !state.active
+              ? null
+              : state.targetLock
+            : lockFromInput(input.targetLock),
+        targetSurface:
+          input.targetSurface !== undefined
+            ? input.targetSurface
+            : state.active
+              ? (state.targetSurface ?? null)
+              : null,
         notchExpanded: false,
+        notchPinned: false,
+        quickHelp: null,
       }),
     ),
   endHandsOn: async () => {
     await viaBridge(
       (bridge) => bridge.endHandsOn(),
-      (state) => ({ ...state, active: false, notchExpanded: false, tutorMode: "closed" }),
+      ({ notchAside: _aside, notchPresence: _presence, ...state }) => ({
+        ...state,
+        active: false,
+        notchExpanded: false,
+        notchPinned: false,
+        railDocked: false,
+        tutorMode: "closed",
+        quickHelp: null,
+      }),
     );
   },
-  returnToApp: async () => {
+  /** Raises the main window; `openLesson` also opens the session's current module there. */
+  returnToApp: async (input?: DesktopLearnReturnToAppInput) => {
     const bridge = readBridge();
     if (bridge) {
-      await bridge.returnToApp();
+      await bridge.returnToApp(input);
       return;
     }
     patch((state) => ({ ...state, notchExpanded: false }));
@@ -212,32 +328,40 @@ export const desktopLearnOverlay = {
   updateNotch: async (input: DesktopLearnNotchUpdateInput) => {
     await viaBridge(
       (bridge) => bridge.updateNotch(input),
-      (state) => ({
-        ...withPreferences(state, {
-          ...(input.theme === undefined ? {} : { notchTheme: input.theme }),
-          ...(input.xFraction === undefined
-            ? {}
-            : { notchXFraction: snapToCenter(input.xFraction) }),
-          ...(input.hoverDelayMs === undefined ? {} : { notchHoverDelayMs: input.hoverDelayMs }),
-          ...(input.collapseDelayMs === undefined
-            ? {}
-            : { notchCollapseDelayMs: input.collapseDelayMs }),
-          ...(input.expandedWidth === undefined ? {} : { notchExpandedWidth: input.expandedWidth }),
-          ...(input.motionPreset === undefined ? {} : { notchMotionPreset: input.motionPreset }),
-          ...(input.glassOpacity === undefined ? {} : { notchGlassOpacity: input.glassOpacity }),
-          ...(input.autoMinimizeOnHandsOn === undefined
-            ? {}
-            : { autoMinimizeOnHandsOn: input.autoMinimizeOnHandsOn }),
+      (state) =>
+        withPreviewPresence({
+          ...withPreferences(state, {
+            ...(input.theme === undefined ? {} : { notchTheme: input.theme }),
+            ...(input.xFraction === undefined
+              ? {}
+              : { notchXFraction: snapToCenter(input.xFraction) }),
+            ...(input.hoverDelayMs === undefined ? {} : { notchHoverDelayMs: input.hoverDelayMs }),
+            ...(input.collapseDelayMs === undefined
+              ? {}
+              : { notchCollapseDelayMs: input.collapseDelayMs }),
+            ...(input.expandedWidth === undefined
+              ? {}
+              : { notchExpandedWidth: input.expandedWidth }),
+            ...(input.motionPreset === undefined ? {} : { notchMotionPreset: input.motionPreset }),
+            ...(input.glassOpacity === undefined ? {} : { notchGlassOpacity: input.glassOpacity }),
+            ...(input.autoMinimizeOnHandsOn === undefined
+              ? {}
+              : { autoMinimizeOnHandsOn: input.autoMinimizeOnHandsOn }),
+          }),
+          notchExpanded: input.expanded ?? state.notchExpanded,
+          notchPinned: input.pinned ?? state.notchPinned,
+          notchTab: input.tab ?? state.notchTab,
+          railTab: input.railTab ?? state.railTab,
+          activeNodeSlug:
+            input.activeNodeSlug === undefined ? state.activeNodeSlug : input.activeNodeSlug,
+          tutorThreadId:
+            input.tutorThreadId === undefined ? state.tutorThreadId : input.tutorThreadId,
+          quickHelp:
+            input.activeNodeSlug === undefined || input.activeNodeSlug === state.activeNodeSlug
+              ? state.quickHelp
+              : null,
+          ...(input.aside === undefined ? {} : { notchAside: input.aside }),
         }),
-        notchExpanded: input.expanded ?? state.notchExpanded,
-        notchPinned: input.pinned ?? state.notchPinned,
-        notchTab: input.tab ?? state.notchTab,
-        railTab: input.railTab ?? state.railTab,
-        activeNodeSlug:
-          input.activeNodeSlug === undefined ? state.activeNodeSlug : input.activeNodeSlug,
-        tutorThreadId:
-          input.tutorThreadId === undefined ? state.tutorThreadId : input.tutorThreadId,
-      }),
     );
     if (!readBridge()) savePreferences();
   },
@@ -254,7 +378,13 @@ export const desktopLearnOverlay = {
   },
   /** Lets clicks reach the notch; the rest of its transparent window passes them through. */
   setNotchInteractive: async (interactive: boolean) => {
-    await readBridge()?.setNotchInteractive({ interactive });
+    const bridge = readBridge();
+    if (bridge) {
+      await bridge.setNotchInteractive({ interactive });
+      return;
+    }
+    previewNotchHovered = interactive;
+    patch(withPreviewPresence);
   },
   setTutorMode: (mode: DesktopLearnTutorMode, tutorThreadId?: string | null) =>
     viaBridge(
@@ -298,21 +428,96 @@ export const desktopLearnOverlay = {
       platform: "windows" as const,
     }));
   },
+  /** Discovers known learnable apps installed or open on this machine; returns `[]` in a browser. */
+  discoverApps: discoverLearnApps,
   setTargetLock: (input: DesktopLearnTargetLockInput | null) =>
     viaBridge(
       (bridge) => bridge.setTargetLock(input),
       (state) => ({ ...state, targetLock: lockFromInput(input) }),
     ),
-  captureTargetContext: async (): Promise<DesktopLearnCaptureTargetResult> => {
+  /** Quick Help for a step of the running session; null returns to Mastery. */
+  setQuickHelp: (input: DesktopLearnQuickHelp | null) =>
+    viaBridge(
+      (bridge) => bridge.setQuickHelp(input),
+      (state) => ({ ...state, quickHelp: state.active ? input : null }),
+    ),
+  captureTargetContext,
+  /** Requests a grant-checked target snapshot from the desktop host; unavailable in a browser. */
+  requestObservationSnapshot: async (
+    input: DesktopLearnRequestObservationSnapshotInput,
+  ): Promise<DesktopLearnRequestObservationSnapshotResult> => {
     const bridge = readBridge();
-    if (bridge) return bridge.captureTargetContext();
+    if (bridge) return bridge.requestObservationSnapshot(input);
+    return { status: "unavailable" };
+  },
+  /** Settles a pending observation consent prompt on the desktop host. */
+  resolveObservationRequest: async (
+    input: DesktopLearnResolveObservationRequestInput,
+  ): Promise<void> => {
+    await readBridge()?.resolveObservationRequest(input);
+  },
+  /** Revokes any active in-memory session observation grant on the desktop host. */
+  revokeObservationGrant: () =>
+    viaBridge(
+      (bridge) => bridge.revokeObservationGrant(),
+      ({ pendingObservationRequest: _req, observationGrant: _grant, ...state }) => state,
+    ),
+  /** Captures the target window, opens the tutor, and hands the capture to its draft. */
+  snapToTutor: async (
+    input?: DesktopLearnSnapToTutorInput,
+  ): Promise<DesktopLearnCaptureTargetResult> => {
+    const bridge = readBridge();
+    if (bridge) return bridge.snapToTutor(input);
+    const captured = await desktopLearnOverlay.captureTargetContext();
+    const capture = input?.checkStep === true ? { ...captured, checkStep: true } : captured;
+    if (capture.reason === "cancelled") return capture;
+    pendingBrowserSnap = capture;
+    patch((state) =>
+      !state.active
+        ? state
+        : state.presentationMode === "huddle-rail"
+          ? { ...state, railTab: "tutor" }
+          : { ...state, tutorMode: "popup" },
+    );
+    for (const listener of snapListeners) listener();
+    return capture;
+  },
+  /** Captures a selected desktop region while shielding Learn overlays, then routes it to the tutor. */
+  snapRegion: async (
+    input?: DesktopLearnSnapRegionInput,
+  ): Promise<DesktopLearnCaptureTargetResult> => {
+    const bridge = readBridge();
+    if (bridge) return bridge.snapRegion(input);
     const lock = useOverlayStore.getState().state.targetLock;
-    return {
+    const capture: DesktopLearnCaptureTargetResult = {
       captured: false,
       ...(lock ? { appName: lock.appName } : {}),
-      error: m(msg("Screen capture needs the T3 Code desktop app.")),
+      reason: "capture-failed",
+      error: m(msg("Region capture needs the T3 Code desktop app.")),
+      ...(input?.checkStep === true ? { checkStep: true } : {}),
     };
+    pendingBrowserSnap = capture;
+    patch((state) =>
+      !state.active
+        ? state
+        : state.presentationMode === "huddle-rail"
+          ? { ...state, railTab: "tutor" }
+          : { ...state, tutorMode: "popup" },
+    );
+    for (const listener of snapListeners) listener();
+    return capture;
   },
+  /** The snap waiting for the tutor, once; later calls return null until the next snap. */
+  takeSnap: async (): Promise<DesktopLearnCaptureTargetResult | null> => {
+    const bridge = readBridge();
+    if (bridge) return bridge.takeSnap();
+    const snap = pendingBrowserSnap;
+    pendingBrowserSnap = null;
+    return snap;
+  },
+  /** Flashes a ring on the target window around a `learn-look` box; only a desktop host can. */
+  showBeacon: async (input: DesktopLearnShowBeaconInput): Promise<DesktopLearnShowBeaconResult> =>
+    (await readBridge()?.showBeacon(input)) ?? { shown: false, reason: "unsupported" },
   dockHuddleRail: (target?: DesktopLearnTargetLockInput | null) =>
     viaBridge(
       (bridge) => bridge.dockHuddleRail(target),
@@ -349,6 +554,25 @@ export function subscribeDesktopLearnShortcuts(
   };
 }
 
+/** Calls `listener` each time a snap waits for the tutor; `takeSnap` claims it. */
+export function subscribeDesktopLearnSnaps(listener: () => void): () => void {
+  snapListeners.add(listener);
+  const unsubscribeBridge = readBridge()?.onEvent((event) => {
+    if (event.type === "learn-snap") listener();
+  });
+  return () => {
+    snapListeners.delete(listener);
+    unsubscribeBridge?.();
+  };
+}
+
+/** The main window's side of an overlay's Open full lesson; only the desktop host sends it. */
+export function subscribeDesktopLearnOpenLesson(
+  listener: (request: DesktopLearnOpenLessonRequest) => void,
+): () => void {
+  return readBridge()?.onOpenLesson(listener) ?? (() => {});
+}
+
 let bridgeSubscribers = 0;
 let unsubscribeBridgeState: (() => void) | undefined;
 
@@ -374,4 +598,9 @@ export function useDesktopLearnOverlayState(): DesktopLearnOverlayState {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the desktop host's overlay state over IPC
   useEffect(() => retainBridgeState(), []);
   return useOverlayStore((store) => store.state);
+}
+
+/** The overlay state as last seen here, for event handlers outside React. */
+export function readDesktopLearnOverlayState(): DesktopLearnOverlayState {
+  return useOverlayStore.getState().state;
 }

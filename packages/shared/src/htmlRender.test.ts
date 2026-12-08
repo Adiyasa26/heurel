@@ -2,10 +2,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   htmlRenderFileName,
+  htmlRenderTheme,
   injectHtmlRenderBootstrap,
+  LEARN_INTERACTIVE_HTML_CSP,
   readHtmlRenderImageRequest,
   readHtmlRenderLinkRequest,
 } from "./htmlRender.ts";
+import { T3_CODE_LIGHT_THEME_COLORS } from "./themePalettes.ts";
 import { htmlRenderFromToolItem } from "./toolOutput.ts";
 
 const reference = { attachmentId: "thread-abc-123.html", title: "Chart", height: 420 };
@@ -103,6 +106,76 @@ describe("injectHtmlRenderBootstrap", () => {
       injected.indexOf("<html><head>"),
     );
     expect(injected).toContain('<meta name="viewport" content="width=device-width');
+  });
+
+  it("blocks base URL rewrites in the Learn CSP", () => {
+    expect(LEARN_INTERACTIVE_HTML_CSP).toContain("base-uri 'none'");
+  });
+
+  it.each([
+    "<div>demo</div><head></head><body><script>fetch('x')</script></body>",
+    "<script>run()</script><html><head></head><body></body></html>",
+    "<p>x</p><html><body></body></html>",
+  ])("prepends the CSP to a real head when body content precedes a late head: %s", (html) => {
+    const injected = injectHtmlRenderBootstrap(html, { csp: LEARN_INTERACTIVE_HTML_CSP });
+    const cspTag = `<meta http-equiv="Content-Security-Policy" content="${LEARN_INTERACTIVE_HTML_CSP}">`;
+    expect(injected.startsWith("<!doctype html><head>")).toBe(true);
+    expect(injected.indexOf(cspTag)).toBeLessThan(injected.indexOf("</head>"));
+    expect(injected.endsWith(html)).toBe(true);
+  });
+
+  it("keeps a head after a BOM, comments, doctype, and html tag as the insertion point", () => {
+    const prefix = '﻿ <!-- a --><!doctype html>\n<!-- b --><html lang="en"> <head>';
+    const html = `${prefix}<title>x</title></head><body></body></html>`;
+    const injected = injectHtmlRenderBootstrap(html, { csp: LEARN_INTERACTIVE_HTML_CSP });
+    expect(injected.startsWith(`${prefix}<meta charset="utf-8"><meta http-equiv=`)).toBe(true);
+  });
+
+  it("adds a thin scrollbar style only when asked", () => {
+    const hidden = injectHtmlRenderBootstrap("<p>hi</p>");
+    expect(hidden).not.toContain("scrollbar-width:thin");
+    expect(hidden).toContain("html::-webkit-scrollbar{display:none}");
+    const thin = injectHtmlRenderBootstrap("<p>hi</p>", { thinScrollbar: true });
+    expect(thin).toContain("<style>html{scrollbar-width:thin;");
+    // Legacy WebKit would otherwise hide the thin scrollbar of a frame capped at its max height.
+    expect(thin).not.toContain("::-webkit-scrollbar");
+  });
+
+  it("supports inline srcDoc theme, containScroll, and escaped CSP options while keeping defaults backwards-compatible", () => {
+    const defaults = injectHtmlRenderBootstrap("<p>hi</p>");
+    expect(defaults).toContain("@media (prefers-color-scheme: light)");
+    expect(defaults).not.toContain("Content-Security-Policy");
+    expect(defaults).toContain('<style id="t3-theme">');
+    expect(defaults).not.toContain('data-contain-scroll="true"');
+
+    const lightTheme = htmlRenderTheme(T3_CODE_LIGHT_THEME_COLORS, "light");
+    const withOptions = injectHtmlRenderBootstrap(
+      "<!doctype html><html><head></head><body>x</body></html>",
+      {
+        theme: lightTheme,
+        containScroll: true,
+        csp: LEARN_INTERACTIVE_HTML_CSP,
+      },
+    );
+    const charsetAt = withOptions.indexOf('<meta charset="utf-8">');
+    const cspTag = `<meta http-equiv="Content-Security-Policy" content="${LEARN_INTERACTIVE_HTML_CSP}">`;
+    const cspAt = withOptions.indexOf(cspTag);
+    const viewportAt = withOptions.indexOf('<meta name="viewport"');
+    const styleAt = withOptions.indexOf('<style id="t3-theme" data-contain-scroll="true">');
+    expect(charsetAt).toBeGreaterThan(withOptions.indexOf("<head>"));
+    expect(cspAt).toBe(charsetAt + '<meta charset="utf-8">'.length);
+    expect(viewportAt).toBeGreaterThan(cspAt);
+    expect(styleAt).toBeGreaterThan(viewportAt);
+    expect(withOptions).toContain(":root{color-scheme:light;");
+    expect(withOptions).toContain(`--background:${T3_CODE_LIGHT_THEME_COLORS.canvas};`);
+    expect(withOptions).not.toContain("@media (prefers-color-scheme: light)");
+    expect(withOptions).toContain('getAttribute("data-contain-scroll")==="true"');
+
+    const customCsp = `default-src 'none'; report-to "a&b" <script>`;
+    const escaped = injectHtmlRenderBootstrap("<p>hi</p>", { csp: customCsp });
+    expect(escaped).toContain(
+      '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; report-to &quot;a&amp;b&quot; &lt;script&gt;">',
+    );
   });
 });
 

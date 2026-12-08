@@ -62,6 +62,7 @@ import * as PullRequestProviderRegistry from "./pullRequest/PullRequestProviderR
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import * as LearnService from "./learn/LearnService.ts";
+import * as LearnObservationBroker from "./mcp/LearnObservationBroker.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
 import * as IssueTrackerBindings from "./persistence/IssueTrackerBindings.ts";
 import * as IssueTrackerRegistry from "./issue/IssueTrackerRegistry.ts";
@@ -956,6 +957,8 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(layerIssueService),
   // One instance serves WebSocket clients and /mcp, so its write lock covers both.
   Layer.provide(LearnService.layer),
+  // Connects desktop Hands-On hosts over WS to MCP learn_request_snapshot calls.
+  Layer.provide(LearnObservationBroker.layer),
   // The same activity instance RunExecutionService reports to, by layer memoization.
   Layer.provide(
     ServerBrowser.layer.pipe(

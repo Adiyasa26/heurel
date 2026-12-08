@@ -27,6 +27,7 @@ export type SettingsPath =
   | "/settings/diffs"
   | "/settings/keybindings"
   | "/settings/snap-shot"
+  | "/settings/learn"
   | "/settings/providers"
   | "/settings/threads"
   | "/settings/browser"
@@ -105,6 +106,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/diffs": msg("Diffs & pull requests"),
   "/settings/keybindings": msg("Keybindings"),
   "/settings/snap-shot": msg("SnapShots"),
+  "/settings/learn": msg("Learn"),
   "/settings/providers": msg("Providers"),
   "/settings/threads": msg("Threads"),
   "/settings/browser": msg("Browser"),
@@ -150,6 +152,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/keybindings",
       "/settings/voice",
       "/settings/snap-shot",
+      "/settings/learn",
     ],
   },
   {
@@ -368,9 +371,31 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("transparent transparency solid menus dialogs composer")],
   },
   {
+    id: "learn-sounds",
+    title: msg("Lesson sounds"),
+    to: "/settings/learn",
+    searchTerms: [msg("learn beat lesson sounds chime audio reward section mastery owned")],
+  },
+  {
+    id: "learn-shortcuts",
+    title: msg("Hands-On shortcuts"),
+    to: "/settings/learn",
+    searchTerms: [
+      msg("learn shortcuts hotkeys global rebind clear check hint tutor snap wayland chord"),
+    ],
+  },
+  {
+    id: "learn-hide-from-recordings",
+    title: msg("Hide from recordings"),
+    to: "/settings/learn",
+    searchTerms: [
+      msg("learn overlay notch tutor rail screen share privacy recordings stealth capture shield"),
+    ],
+  },
+  {
     id: "learn-overlay",
     title: msg("Learn overlay"),
-    to: "/settings/appearance",
+    to: "/settings/learn",
     searchTerms: [
       msg(
         "notch tutor orb hands-on hover delay collapse width motion animation tint center minimize",
@@ -1555,6 +1580,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/chat": null,
   "/settings/diffs": null,
   "/settings/snap-shot": null,
+  "/settings/learn": null,
   "/settings/keybindings": null,
   "/settings/providers": null,
   "/settings/threads": null,

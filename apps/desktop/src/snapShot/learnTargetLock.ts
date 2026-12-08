@@ -3,13 +3,17 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeProcess from "node:process";
 
 import {
+  isNumericLearnTargetWindowId,
   learnTargetAppNamesMatch,
   normalizeLearnTargetAppName,
   type DesktopLearnCaptureTargetResult,
   type DesktopLearnTargetLock,
   type DesktopLearnTargetLockInput,
   type DesktopLearnTargetWindow,
+  type LearnTargetSurface,
+  type SnapShotSource,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -19,14 +23,17 @@ import {
   loadWindowsWindowEnumerationApi,
   type WindowsWindowEnumerationApi,
 } from "../electron/WindowsForeground.ts";
-import { activeWindow, type ActiveWindow } from "./ActiveWindow.ts";
-import { accessibleWindowText } from "./snapShot.ts";
+import { activeWindow, isMacSharingIndicatorWindow, type ActiveWindow } from "./ActiveWindow.ts";
+import { boundedSnapShotString } from "./snapShot.ts";
 import type { CapturedWindowAccessibilityContext } from "./SnapShotAccessibility.ts";
-import { startSnapShotAccessibilityProcess } from "./SnapShotAccessibilityProcess.ts";
+import type { AccessibilityProcessPool } from "./SnapShotAccessibilityProcess.ts";
 
 const HYPRLAND_ADDRESS_PATTERN = /^0x[0-9a-f]+$/i;
-const DEFAULT_ACCESSIBILITY_SUMMARY_MAX_CHARS = 4_000;
 const CAPTURE_THUMBNAIL_SIZE = { width: 1_600, height: 1_000 } as const;
+/** Long-edge caps for a snap: on battery a smaller image costs less to encode and to send. */
+export const CAPTURE_MAX_EDGE = { ac: 1_600, battery: 1_280 } as const;
+const CAPTURE_JPEG_QUALITY = 80;
+const SNAP_SHOT_ICON_DATA_URL_MAX_CHARS = 100_000;
 
 const SELF_WINDOW_TOKENS = ["t3 code", "t3-learn-pane", "t3code"];
 
@@ -64,26 +71,42 @@ const PREFERRED_APP_TOKENS = [
   "safari",
 ];
 
-const MAC_LIST_APPLESCRIPT = [
-  'tell application "System Events"',
-  "  set outLines to {}",
-  "  repeat with p in (every application process whose background only is false and visible is true)",
-  "    set appName to name of p",
-  '    set winTitle to ""',
-  "    set appPid to unix id of p",
-  '    set appPath to ""',
-  "    try",
-  "      set appPath to POSIX path of (application file of p as alias)",
-  "    end try",
-  "    try",
-  "      if (count of windows of p) > 0 then set winTitle to name of front window of p",
-  "    end try",
-  "    set end of outLines to appName & tab & winTitle & tab & (appPid as text) & tab & appPath",
-  "  end repeat",
-  "  set AppleScript's text item delimiters to linefeed",
-  "  return outLines as text",
-  "end tell",
-].join("\n");
+// Lists on-screen app windows by CGWindowNumber, the id desktopCapturer uses for `window:<n>:0`.
+const MAC_LIST_JXA = `
+ObjC.import("CoreGraphics");
+ObjC.import("AppKit");
+function run() {
+  const list = $.CGWindowListCopyWindowInfo(
+    $.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements,
+    $.kCGNullWindowID,
+  );
+  $.CFMakeCollectable(list);
+  const count = $.CFArrayGetCount(list);
+  const appPaths = {};
+  const windows = [];
+  for (let i = 0; i < count; i++) {
+    const w = ObjC.castRefToObject($.CFArrayGetValueAtIndex(list, i));
+    const layer = w.objectForKey("kCGWindowLayer").js;
+    if (layer !== 0) continue;
+    const pid = w.objectForKey("kCGWindowOwnerPID").js;
+    if (!(pid in appPaths)) {
+      const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
+      appPaths[pid] = app.isNil() || app.bundleURL.isNil() ? "" : String(app.bundleURL.path.js || "");
+    }
+    const b = ObjC.deepUnwrap(w.objectForKey("kCGWindowBounds"));
+    windows.push({
+      id: w.objectForKey("kCGWindowNumber").js,
+      ownerPid: pid,
+      ownerName: String(ObjC.unwrap(w.objectForKey("kCGWindowOwnerName")) || ""),
+      title: String(ObjC.unwrap(w.objectForKey("kCGWindowName")) || ""),
+      layer,
+      alpha: w.objectForKey("kCGWindowAlpha").js,
+      bounds: { x: b.X, y: b.Y, width: b.Width, height: b.Height },
+      appPath: appPaths[pid],
+    });
+  }
+  return JSON.stringify(windows);
+}`;
 
 const WIN_LIST_POWERSHELL = `
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -134,6 +157,11 @@ public class T3LearnWinEnum {
 
 /** Each listed window's executable or app bundle, kept beside the window so the IPC shape stays lean. */
 const targetWindowIconPaths = new WeakMap<DesktopLearnTargetWindow, string>();
+/**
+ * Windows whose title is the app name standing in for an unreadable one. macOS hides window
+ * titles until T3 Code holds Screen Recording, and such a title cannot identify a document.
+ */
+const fallbackTitleWindows = new WeakSet<DesktopLearnTargetWindow>();
 const appIconDataUrls = new Map<string, string | null>();
 
 function withIconPath(
@@ -142,6 +170,19 @@ function withIconPath(
 ): DesktopLearnTargetWindow {
   if (iconPath !== undefined && iconPath.length > 0) targetWindowIconPaths.set(window, iconPath);
   return window;
+}
+
+function withFallbackTitle(
+  window: DesktopLearnTargetWindow,
+  fallback: boolean,
+): DesktopLearnTargetWindow {
+  if (fallback) fallbackTitleWindows.add(window);
+  return window;
+}
+
+/** Whether a session may later trust this window's identity without asking the learner again. */
+export function isGrantEligibleTargetWindow(window: DesktopLearnTargetWindow): boolean {
+  return isNumericLearnTargetWindowId(window.id) && !fallbackTitleWindows.has(window);
 }
 
 function rememberAppIcon(iconPath: string, dataUrl: string | null) {
@@ -194,7 +235,8 @@ const withTargetWindowIcons = Effect.fn("learnTargetLock.withTargetWindowIcons")
   return windows.map((window) => {
     const iconPath = targetWindowIconPaths.get(window);
     const iconDataUrl = iconPath === undefined ? undefined : icons.get(iconPath);
-    return iconDataUrl === undefined ? window : { ...window, iconDataUrl };
+    if (iconDataUrl === undefined) return window;
+    return withFallbackTitle({ ...window, iconDataUrl }, fallbackTitleWindows.has(window));
   });
 });
 
@@ -253,6 +295,11 @@ export function matchTargetWindow(
   return true;
 }
 
+/**
+ * Re-checks a lock against the open windows. Once connected, the lock pins that exact window's id
+ * and process, so an app-name-only lock (`{ appName: "Excel" }`) never drifts onto a sibling
+ * workbook on a later capture.
+ */
 export function checkTargetLockConnected(
   lock: DesktopLearnTargetLock,
   windows: readonly DesktopLearnTargetWindow[],
@@ -265,8 +312,11 @@ export function checkTargetLockConnected(
     };
   }
   const iconDataUrl = match.iconDataUrl ?? lock.iconDataUrl;
+  const processId = lock.processId ?? match.processId;
   return {
     ...lock,
+    windowId: lock.windowId ?? match.id,
+    ...(processId === undefined ? {} : { processId }),
     connected: true,
     lastSeenTitle: match.title,
     ...(iconDataUrl !== undefined ? { iconDataUrl } : {}),
@@ -296,8 +346,11 @@ export function pickPreferredTargetWindow(
 export function resolveStartTargetLock(
   lock: DesktopLearnTargetLock | null,
   windows: readonly DesktopLearnTargetWindow[],
+  options?: { readonly targetSurface?: LearnTargetSurface | null | undefined },
 ): DesktopLearnTargetLock | null {
   if (lock !== null) return checkTargetLockConnected(lock, windows);
+  // A concept course has no app to practice in, so any open window would be a guess.
+  if (options?.targetSurface === "concept") return null;
   const preferred = pickPreferredTargetWindow(windows);
   if (preferred === null) return null;
   return {
@@ -509,41 +562,77 @@ const listWindowsTargetWindowsNative = (selfPid: number) =>
     catch: () => null,
   }).pipe(Effect.orElseSucceed(() => null));
 
+/** Parses `MAC_LIST_JXA` output: one target per visible app window, keyed by CGWindowNumber. */
 export function parseMacTargetWindows(
   stdout: string,
   selfPid = NodeProcess.pid,
 ): readonly DesktopLearnTargetWindow[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
   const results: DesktopLearnTargetWindow[] = [];
   const seen = new Set<string>();
-  for (const rawLine of stdout.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (line.length === 0) continue;
-    const parts = line.split("\t");
-    const appName = (parts[0] ?? "").trim();
-    const title = (parts[1] ?? appName).trim();
-    const parsedPid = parts[2] !== undefined ? Number.parseInt(parts[2].trim(), 10) : Number.NaN;
-    const processId = Number.isFinite(parsedPid) && parsedPid > 0 ? parsedPid : undefined;
-    const appPath = parts[3]?.trim();
+  for (const item of parsed) {
+    if (typeof item !== "object" || item === null) continue;
+    const record = item as Record<string, unknown>;
+    const windowNumber = record.id;
+    const processId = record.ownerPid;
+    const appName = typeof record.ownerName === "string" ? record.ownerName.trim() : "";
+    const realTitle = typeof record.title === "string" ? record.title.trim() : "";
+    const appPath = typeof record.appPath === "string" ? record.appPath.trim() : undefined;
+    const rawBounds =
+      typeof record.bounds === "object" && record.bounds !== null
+        ? (record.bounds as Record<string, unknown>)
+        : null;
+    const bounds =
+      rawBounds !== null &&
+      typeof rawBounds.x === "number" &&
+      typeof rawBounds.y === "number" &&
+      typeof rawBounds.width === "number" &&
+      typeof rawBounds.height === "number" &&
+      rawBounds.width > 0 &&
+      rawBounds.height > 0
+        ? { x: rawBounds.x, y: rawBounds.y, width: rawBounds.width, height: rawBounds.height }
+        : undefined;
     if (
+      typeof windowNumber !== "number" ||
+      !Number.isInteger(windowNumber) ||
+      windowNumber <= 0 ||
+      typeof processId !== "number" ||
+      processId <= 0 ||
+      record.layer !== 0 ||
+      typeof record.alpha !== "number" ||
+      record.alpha <= 0 ||
+      bounds === undefined ||
+      isMacSharingIndicatorWindow({ title: realTitle, bounds }) ||
       appName.length === 0 ||
       appName === "Electron" ||
       processId === selfPid ||
-      isSelfWindow(appName, title) ||
-      seen.has(`${appName}\0${title}`)
+      isSelfWindow(appName, realTitle)
     ) {
       continue;
     }
-    seen.add(`${appName}\0${title}`);
+    const id = `cgwin:${windowNumber}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
     results.push(
-      withIconPath(
-        {
-          id: `macapp:${appName}`,
-          appName,
-          title: title || appName,
-          ...(processId !== undefined ? { processId } : {}),
-          platform: "macos",
-        },
-        appPath,
+      withFallbackTitle(
+        withIconPath(
+          {
+            id,
+            appName,
+            title: realTitle || appName,
+            processId,
+            bounds,
+            platform: "macos",
+          },
+          appPath,
+        ),
+        realTitle.length === 0,
       ),
     );
   }
@@ -552,23 +641,6 @@ export function parseMacTargetWindows(
       appPriority(left.appName) - appPriority(right.appName) ||
       left.title.localeCompare(right.title),
   );
-}
-
-export function summarizeAccessibilityContext(
-  context: CapturedWindowAccessibilityContext | undefined,
-  maxChars = DEFAULT_ACCESSIBILITY_SUMMARY_MAX_CHARS,
-): string | undefined {
-  if (context === undefined) return undefined;
-  let text = context.accessibleText?.trim();
-  if (!text && context.accessibility !== undefined) {
-    if (context.accessibility.format === "flat-text") {
-      text = context.accessibility.text.trim();
-    } else if (context.accessibility.format === "element-tree") {
-      text = accessibleWindowText(context.accessibility.root, maxChars).trim();
-    }
-  }
-  if (!text) return undefined;
-  return text.length > maxChars ? `${text.slice(0, Math.max(0, maxChars - 1))}…` : text;
 }
 
 function execFileText(
@@ -603,18 +675,22 @@ function execFileText(
 
 function activeWindowToTarget(active: ActiveWindow): DesktopLearnTargetWindow | null {
   const appName = active.owner.name.replace(/\.exe$/i, "").trim() || active.owner.name;
-  const title = active.title.trim() || appName;
+  const realTitle = active.title.trim();
+  const title = realTitle || appName;
   if (isSelfWindow(appName, title)) return null;
-  return withIconPath(
-    {
-      id: active.platform === "windows" ? `hwnd:${active.id}` : `cgwin:${active.id}`,
-      appName: appName || "Window",
-      title,
-      ...(active.owner.processId > 0 ? { processId: active.owner.processId } : {}),
-      bounds: active.bounds,
-      platform: active.platform,
-    },
-    active.owner.path,
+  return withFallbackTitle(
+    withIconPath(
+      {
+        id: active.platform === "windows" ? `hwnd:${active.id}` : `cgwin:${active.id}`,
+        appName: appName || "Window",
+        title,
+        ...(active.owner.processId > 0 ? { processId: active.owner.processId } : {}),
+        bounds: active.bounds,
+        platform: active.platform,
+      },
+      active.owner.path,
+    ),
+    realTitle.length === 0,
   );
 }
 
@@ -641,9 +717,11 @@ const scanTargetWindows = Effect.fn("learnTargetLock.scanTargetWindows")(functio
   }
 
   if (input.platform === "darwin") {
-    const stdout = yield* execFileText("/usr/bin/osascript", ["-e", MAC_LIST_APPLESCRIPT], {
-      timeoutMs: 2_000,
-    });
+    const stdout = yield* execFileText(
+      "/usr/bin/osascript",
+      ["-l", "JavaScript", "-e", MAC_LIST_JXA],
+      { timeoutMs: 2_000 },
+    );
     if (stdout) {
       const parsed = parseMacTargetWindows(stdout, selfPid);
       if (parsed.length > 0) return parsed;
@@ -688,28 +766,68 @@ export const listTargetWindows = Effect.fn("learnTargetLock.listTargetWindows")(
   return yield* withTargetWindowIcons(yield* scanTargetWindows(input));
 });
 
-function matchDesktopCapturerSource(
+function numericWindowNumber(id: string | undefined): string | undefined {
+  return id !== undefined && isNumericLearnTargetWindowId(id)
+    ? id.slice(id.indexOf(":") + 1)
+    : undefined;
+}
+
+/**
+ * The capture source for the locked window, or none. A window the OS addresses by number is
+ * matched by that number alone; anything else by title, then app name, and never by guess.
+ */
+export function matchDesktopCapturerSource(
   sources: readonly Electron.DesktopCapturerSource[],
   target: DesktopLearnTargetWindow | undefined,
   lock: DesktopLearnTargetLock | null,
 ): Electron.DesktopCapturerSource | undefined {
-  if (sources.length === 0) return undefined;
-  const numericId = target?.id.replace(/^(hwnd:|cgwin:)/, "");
-  if (numericId && /^\d+$/.test(numericId)) {
-    const byId = sources.find((source) => source.id.startsWith(`window:${numericId}:`));
-    if (byId) return byId;
+  const windowNumber = numericWindowNumber(lock?.windowId) ?? numericWindowNumber(target?.id);
+  if (windowNumber !== undefined) {
+    return sources.find((source) => source.id.startsWith(`window:${windowNumber}:`));
   }
+  const candidates = sources.filter(
+    (source) => source.id.startsWith("window:") && !isSelfWindow("", source.name),
+  );
   const titleHint = (target?.title ?? lock?.windowTitleContains ?? "").trim().toLowerCase();
   if (titleHint.length > 0) {
-    const byTitle = sources.find((source) => source.name.toLowerCase().includes(titleHint));
+    const byTitle = candidates.find((source) => source.name.toLowerCase().includes(titleHint));
     if (byTitle) return byTitle;
   }
   const appHint = normalizeAppName(target?.appName ?? lock?.appName ?? "");
-  if (appHint.length > 0) {
-    const byApp = sources.find((source) => normalizeAppName(source.name).includes(appHint));
-    if (byApp) return byApp;
-  }
-  return sources.find((source) => !isSelfWindow("", source.name)) ?? sources[0];
+  if (appHint.length === 0) return undefined;
+  return candidates.find((source) => normalizeAppName(source.name).includes(appHint));
+}
+
+export type EncodedLearnCapture = { readonly dataUrl: string; readonly size: Electron.Size };
+
+/** Resizes a captured image to `maxEdge` (long edge) and encodes JPEG q80 with honest post-resize size. */
+export function encodeLearnCaptureImage(
+  thumbnail: Electron.NativeImage,
+  maxEdge: number,
+): EncodedLearnCapture | undefined {
+  if (thumbnail.isEmpty()) return undefined;
+  const { width, height } = thumbnail.getSize();
+  const scale = Math.min(1, maxEdge / Math.max(1, width, height));
+  const resized =
+    scale < 1
+      ? thumbnail.resize({
+          width: Math.max(1, Math.round(width * scale)),
+          height: Math.max(1, Math.round(height * scale)),
+          quality: "best",
+        })
+      : thumbnail;
+  const jpeg = resized.toJPEG(CAPTURE_JPEG_QUALITY);
+  if (jpeg.length === 0) return undefined;
+  // Accessibility boxes and region snaps depend on the encoded image's exact dimensions.
+  return { dataUrl: `data:image/jpeg;base64,${jpeg.toString("base64")}`, size: resized.getSize() };
+}
+
+function pngIconDataUrl(value: string | undefined): string | undefined {
+  return value !== undefined &&
+    value.length <= SNAP_SHOT_ICON_DATA_URL_MAX_CHARS &&
+    /^data:image\/png;base64,/i.test(value)
+    ? value
+    : undefined;
 }
 
 /**
@@ -721,7 +839,9 @@ export const captureTargetContext = Effect.fn("learnTargetLock.captureTargetCont
     readonly platform: NodeJS.Platform;
     readonly env: NodeJS.ProcessEnv;
     readonly lock: DesktopLearnTargetLock | null;
-    readonly accessibilityWorkerPath?: string;
+    readonly accessibility?: Pick<AccessibilityProcessPool, "read">;
+    /** Caps the snap at the battery long edge instead of the AC one. */
+    readonly onBattery?: boolean;
   }): Effect.fn.Return<DesktopLearnCaptureTargetResult> {
     const candidates = yield* scanTargetWindows({
       platform: input.platform,
@@ -754,66 +874,84 @@ export const captureTargetContext = Effect.fn("learnTargetLock.captureTargetCont
     const sources = yield* Effect.tryPromise({
       try: () =>
         Electron.desktopCapturer.getSources({
-          types: ["window", "screen"],
+          types: ["window"],
           thumbnailSize: CAPTURE_THUMBNAIL_SIZE,
         }),
       catch: () => [] as Electron.DesktopCapturerSource[],
     }).pipe(Effect.orElseSucceed(() => [] as Electron.DesktopCapturerSource[]));
 
     const matchedSource = matchDesktopCapturerSource(sources, target, input.lock);
-    const dataUrl =
-      matchedSource !== undefined && !matchedSource.thumbnail.isEmpty()
-        ? matchedSource.thumbnail.toDataURL()
-        : undefined;
+    const encoded =
+      matchedSource === undefined
+        ? undefined
+        : encodeLearnCaptureImage(
+            matchedSource.thumbnail,
+            input.onBattery === true ? CAPTURE_MAX_EDGE.battery : CAPTURE_MAX_EDGE.ac,
+          );
 
-    let accessibilitySummary: string | undefined;
-    if (
-      input.accessibilityWorkerPath !== undefined &&
-      target?.processId !== undefined &&
-      target.bounds !== undefined
-    ) {
-      const worker = startSnapShotAccessibilityProcess(input.accessibilityWorkerPath);
-      const context = yield* Effect.tryPromise({
-        try: () =>
-          worker.read({
-            active: {
-              title: target.title,
-              bounds: target.bounds!,
-              owner: { processId: target.processId! },
-            },
-            platform: input.platform,
-            sourceTitle: matchedSource?.name ?? target.title,
-            imageSize: {
-              width: Math.max(1, target.bounds!.width),
-              height: Math.max(1, target.bounds!.height),
-            },
-          }).result,
-        catch: () => undefined,
-      }).pipe(
-        Effect.ensuring(Effect.sync(() => worker.close())),
-        Effect.orElseSucceed(() => undefined),
-      );
-      accessibilitySummary = summarizeAccessibilityContext(context);
-    }
-
-    if (dataUrl === undefined && accessibilitySummary === undefined) {
+    // The tutor reads a snap as an image; accessibility text alone is not a snap.
+    if (encoded === undefined) {
+      const reason =
+        matchedSource !== undefined
+          ? ("capture-failed" as const)
+          : input.lock !== null
+            ? ("target-not-found" as const)
+            : target === undefined
+              ? ("no-target" as const)
+              : ("capture-failed" as const);
       return {
         captured: false,
         ...(appName !== undefined ? { appName } : {}),
         ...(windowTitle !== undefined ? { windowTitle } : {}),
+        reason,
         error:
-          input.lock !== null && target === undefined
-            ? `Locked target window "${input.lock.appName}" was not found.`
-            : "No target window image or accessibility context could be captured.",
+          reason === "target-not-found"
+            ? `Locked target window "${input.lock!.appName}" was not found.`
+            : input.platform === "darwin"
+              ? "Could not capture the target window. Check that T3 Code has Screen Recording permission in System Settings > Privacy & Security."
+              : "Could not capture the target window.",
       };
     }
+
+    let context: CapturedWindowAccessibilityContext | undefined;
+    if (input.accessibility !== undefined && target?.processId !== undefined && target.bounds) {
+      const request = {
+        active: {
+          title: target.title,
+          bounds: target.bounds,
+          owner: { processId: target.processId },
+        },
+        platform: input.platform,
+        sourceTitle: matchedSource?.name ?? target.title,
+        imageSize: encoded.size,
+        windowLookup: "pid" as const,
+      };
+      const reader = input.accessibility;
+      context = yield* Effect.tryPromise({
+        try: () => reader.read(request).result,
+        catch: () => undefined,
+      }).pipe(Effect.orElseSucceed(() => undefined));
+    }
+    const capturedAt = yield* DateTime.now.pipe(Effect.map(DateTime.formatIso));
+    const appIconDataUrl = pngIconDataUrl(target?.iconDataUrl ?? input.lock?.iconDataUrl);
+    const source: SnapShotSource = {
+      kind: "snap-shot",
+      capturedAt,
+      appName: boundedSnapShotString(appName, 255) ?? "Window",
+      windowTitle: boundedSnapShotString(windowTitle ?? matchedSource?.name, 1_000) ?? "",
+      ...(context?.accessibleText ? { accessibleText: context.accessibleText } : {}),
+      ...(context?.accessibility ? { accessibility: context.accessibility } : {}),
+      ...(appIconDataUrl !== undefined ? { appIconDataUrl } : {}),
+    };
 
     return {
       captured: true,
       ...(appName !== undefined ? { appName } : {}),
       ...(windowTitle !== undefined ? { windowTitle } : {}),
-      ...(dataUrl !== undefined ? { dataUrl } : {}),
-      ...(accessibilitySummary !== undefined ? { accessibilitySummary } : {}),
+      dataUrl: encoded.dataUrl,
+      mimeType: "image/jpeg" as const,
+      imageSize: encoded.size,
+      source,
     };
   },
 );

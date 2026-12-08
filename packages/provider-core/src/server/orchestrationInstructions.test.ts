@@ -127,11 +127,21 @@ describe("T3 orchestration sections", () => {
       "`learn_read_node`",
       "`learn_run_check`",
       "`learn_propose_patch`",
+      "`learn_journal_append`",
       "never edit existing `course/` files",
       "`course/tree.json`",
       "no numeric prefixes",
       "`course/nodes/<slug>/material.md`",
       "`recordProgress: false`",
+      "hint rung caps what you reveal",
+      "except under Quick Help, on a setup (`playbook`) node",
+      "None of those is a mistake to record.",
+      "Never describe an image you were not shown",
+      "`learn_request_snapshot`",
+      "ask the learner to Snap instead and never describe the screen.",
+      "`learn_record_external_check`",
+      "**Start Twin Rep**",
+      "Only they can start it.",
     ]) {
       assert.include(learn, intent);
     }

@@ -3,7 +3,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { AuthOrchestrationOperateScope, AuthSourceControlWriteScope } from "@t3tools/contracts";
-import { act, render, stubGlobal } from "../../test/render";
+import { act, render, stubGlobal, type Screen } from "../../test/render";
 import { CommandPalette } from "./CommandPalette";
 import { openCommandPalette } from "../commandPaletteBus";
 import { primaryServerKeybindingsAtom } from "../state/server";
@@ -298,7 +298,7 @@ it("tells screen readers whether a new project will be published", async () => {
   await expect.element(option).toHaveAttribute("aria-checked", "true");
 });
 
-async function startLateProjectAdd(source: string, input: string) {
+async function startLateProjectAdd(source: string, input: string, screen: Screen) {
   const finished = Promise.withResolvers<void>();
   const created = Promise.withResolvers<typeof createdProject>();
   scopes.createNewProject.mockReturnValue(created.promise);
@@ -318,7 +318,19 @@ async function startLateProjectAdd(source: string, input: string) {
       finished.resolve();
       await finished.promise;
     });
-    expect(source === "New project" ? scopes.openDraft : scopes.addProject).toHaveBeenCalledOnce();
+    expect(scopes.openDraft).not.toHaveBeenCalled();
+    if (source === "New project") {
+      expect(scopes.createNewProject).toHaveBeenCalledOnce();
+      await vi.waitFor(() => {
+        expect(screen.router?.state.location.pathname).toBe("/learn");
+        expect(screen.router?.state.location.search).toMatchObject({
+          env: "local",
+          workspace: "/workspace/new-project",
+        });
+      });
+    } else {
+      expect(scopes.addProject).toHaveBeenCalledOnce();
+    }
   };
 }
 
@@ -327,8 +339,8 @@ it.each([
   { source: "Local folder", input: "/workspace/existing" },
 ])("keeps a reopened palette open when $source finishes late", async ({ source, input }) => {
   setup();
-  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
-  const finish = await startLateProjectAdd(source, input);
+  await using screen = await render(<CommandPalette>{null}</CommandPalette>);
+  const finish = await startLateProjectAdd(source, input, screen);
   const search = page.getByRole("combobox");
   await userEvent.keyboard("{Escape}");
   await expect.element(search).not.toBeInTheDocument();
@@ -342,8 +354,8 @@ it.each([
 
 it("keeps the view the user went back to when a folder add finishes late", async () => {
   setup();
-  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
-  const finish = await startLateProjectAdd("Local folder", "/workspace/existing");
+  await using screen = await render(<CommandPalette>{null}</CommandPalette>);
+  const finish = await startLateProjectAdd("Local folder", "/workspace/existing", screen);
   await page.getByRole("combobox").fill("");
   await expect.element(page.getByText("Git URL", { exact: true })).toBeVisible();
 

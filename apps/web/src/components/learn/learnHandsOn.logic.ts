@@ -1,7 +1,10 @@
 import {
   EDITORS,
+  learnTargetAppNamesMatch,
   type DesktopLearnNotchTab,
   type DesktopLearnTargetLock,
+  type DesktopLearnTargetLockInput,
+  type DesktopLearnTargetWindow,
 } from "@t3tools/contracts";
 import type {
   LearnCheckCriterion,
@@ -9,8 +12,46 @@ import type {
   LearnHintStep,
   LearnNodeDocument,
   LearnTreeNodeSummary,
+  LearnTreeSnapshot,
 } from "@t3tools/contracts/learn";
-import { nextLearnSlug } from "@t3tools/shared/learnTree";
+import { nextLearnSlug, resolveLearnNodeHandsOn } from "@t3tools/shared/learnTree";
+
+/** The lock a picked open window attaches the session to. */
+export function learnTargetLockInputFromWindow(
+  window: DesktopLearnTargetWindow,
+): DesktopLearnTargetLockInput {
+  return {
+    windowId: window.id,
+    appName: window.appName,
+    windowTitleContains: window.title,
+    ...(window.processId === undefined ? {} : { processId: window.processId }),
+    ...(window.iconDataUrl ? { iconDataUrl: window.iconDataUrl } : {}),
+  };
+}
+
+/**
+ * The lock Start Hands-On sends for a node practiced in `app`. A window already pinned for that
+ * app (by "Coach me on what's open" or an earlier start) is kept, so the session never re-matches
+ * by app name onto a sibling window; otherwise the lock names only the app.
+ */
+export function resolveHandsOnTargetLockInput(
+  app: string | null,
+  current: DesktopLearnTargetLock | null,
+): DesktopLearnTargetLockInput | null {
+  if (app === null) return null;
+  if (current?.windowId === undefined || !learnTargetAppNamesMatch(current.appName, app)) {
+    return { appName: app };
+  }
+  return {
+    appName: current.appName,
+    windowId: current.windowId,
+    ...(current.windowTitleContains === undefined
+      ? {}
+      : { windowTitleContains: current.windowTitleContains }),
+    ...(current.processId === undefined ? {} : { processId: current.processId }),
+    ...(current.iconDataUrl === undefined ? {} : { iconDataUrl: current.iconDataUrl }),
+  };
+}
 
 export type LearnNotchRestingState =
   | "idle"
@@ -95,14 +136,6 @@ export function joinLearnWorkspacePath(root: string, relative: string): string {
   return `${root.replace(/[\\/]+$/, "")}${separator}${relative.replaceAll("/", separator)}`;
 }
 
-/** Checks a command decides, where a picture of the target window shows nothing. */
-export function isLearnShellCheck(node: Pick<LearnNodeDocument, "verifierKind" | "checkSpec">) {
-  return (
-    node.verifierKind === "shell" ||
-    (node.verifierKind === undefined && node.checkSpec !== undefined)
-  );
-}
-
 export interface LearnCheckTally {
   readonly passed: number;
   readonly total: number;
@@ -150,6 +183,16 @@ export interface LearnTwinRepCheck {
   readonly lastCheck: LearnCheckResult | undefined;
 }
 
+/** Rep 1 passed with help and the learner has not yet pressed Start Twin Rep. */
+export function isLearnTwinRepReady(node: Pick<LearnNodeDocument, "twinRep"> | null): boolean {
+  const twinRep = node?.twinRep;
+  return (
+    twinRep?.status === "pending" &&
+    twinRep.assistedPassAt !== undefined &&
+    twinRep.startedAt === undefined
+  );
+}
+
 export function learnTwinRepCheckCriteria(
   node: Pick<LearnNodeDocument, "twinRep">,
 ): LearnTwinRepCheck | null {
@@ -157,12 +200,9 @@ export function learnTwinRepCheckCriteria(
   if (twinRep === undefined) return null;
   const { lastCheck } = twinRep;
   return {
+    // A passing Rep 1 also writes a passing lastCheck while Rep 2 is still pending.
     state:
-      twinRep.status === "passed" || lastCheck?.passed === true
-        ? "passed"
-        : lastCheck?.passed === false
-          ? "failed"
-          : "pending",
+      twinRep.status === "passed" ? "passed" : lastCheck?.passed === false ? "failed" : "pending",
     prompt: twinRep.prompt,
     criteria: lastCheck ? parseLearnCheckOutputCriteria(lastCheck.output) : [],
     lastCheck,
@@ -204,6 +244,46 @@ export function isLearnCheckPassing(
     node.lastCheck?.passed === true &&
     (learnTwinRepCheckCriteria(node)?.state ?? "passed") === "passed"
   );
+}
+
+type LearnCheckNode = Pick<
+  LearnNodeDocument,
+  "hasCheck" | "checkSpec" | "fileCheck" | "status" | "kind" | "quiz"
+>;
+
+/** Whether the server grades the step itself: a command to run, or a saved file to read. */
+export function hasLearnServerCheck(node: Pick<LearnNodeDocument, "checkSpec" | "fileCheck">) {
+  return node.checkSpec !== undefined || node.fileCheck !== undefined;
+}
+
+/** A step graded by reading a saved Office file, so an uploaded copy can check it too. */
+export function hasLearnFileCheck(node: Pick<LearnNodeDocument, "checkSpec" | "fileCheck">) {
+  return node.checkSpec === undefined && node.fileCheck !== undefined;
+}
+
+/** Whether the active check has deterministic UIA/AX predicates to try before asking the tutor. */
+export function hasLearnVisualPredicates(
+  node: Pick<LearnNodeDocument, "visualCheck" | "twinRep">,
+): boolean {
+  const twinPredicates =
+    node.twinRep?.status === "pending" && node.twinRep.startedAt !== undefined
+      ? node.twinRep.visualCheck?.predicates
+      : undefined;
+  const predicates = twinPredicates ?? node.visualCheck?.predicates;
+  return predicates !== undefined && predicates.length > 0;
+}
+
+/** Whether Check has work to do: a command to run, or a snap for the tutor to grade. */
+export function canCheckLearnNode(node: LearnCheckNode): boolean {
+  // A quiz grades itself in the lesson, so Check has nothing to add.
+  return (
+    node.hasCheck && node.status !== "locked" && node.kind !== "quiz" && node.quiz === undefined
+  );
+}
+
+/** A step the server cannot check: Check hands the tutor a snap to grade against the rubric. */
+export function isLearnObservationCheck(node: LearnCheckNode): boolean {
+  return canCheckLearnNode(node) && !hasLearnServerCheck(node);
 }
 
 // Files whose work happens in a native app rather than an editor: spreadsheets, 3D and design
@@ -360,4 +440,30 @@ export function nextLearnNotchTab(
   const index = NOTCH_TABS.indexOf(current);
   const next = Math.min(NOTCH_TABS.length - 1, Math.max(0, index + (deltaY > 0 ? 1 : -1)));
   return NOTCH_TABS[next] ?? current;
+}
+
+/**
+ * Whether a module is practised hands-on in its target app. The server resolves this onto the
+ * document and summary; the fallback covers a payload from an older server.
+ */
+export function isLearnNodeHandsOnEligible(
+  tree: Pick<LearnTreeSnapshot, "handsOn"> | null,
+  selected: Pick<LearnTreeNodeSummary, "handsOn" | "kind" | "verifierKind"> | null,
+  doc: Pick<
+    LearnNodeDocument,
+    "handsOn" | "kind" | "verifierKind" | "exercisePath" | "checkSpec"
+  > | null,
+): boolean {
+  if (selected === null && doc === null) return false;
+  return (
+    doc?.handsOn ??
+    selected?.handsOn ??
+    resolveLearnNodeHandsOn({
+      courseHandsOn: tree?.handsOn,
+      kind: doc?.kind ?? selected?.kind,
+      hasExercise: doc?.exercisePath !== undefined,
+      hasCommandCheck: doc?.checkSpec !== undefined,
+      verifierKind: doc?.verifierKind ?? selected?.verifierKind,
+    })
+  );
 }

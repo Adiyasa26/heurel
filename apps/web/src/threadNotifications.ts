@@ -101,36 +101,52 @@ function loadNotificationBuffer(context: AudioContext, url: string): Promise<Aud
   return buffer;
 }
 
-/** Called from a gesture so browsers allow later background playback. */
-export function unlockNotificationAudio() {
+/** Called from a gesture so browsers allow later background playback; resolves once resumed. */
+export function unlockNotificationAudio(): Promise<void> {
   const firstUnlock = audioContext === undefined;
   audioContext ??= new AudioContext();
-  void audioContext.resume().catch(() => undefined);
-  if (!firstUnlock) return;
-  // Fetch and decode during interaction so the first alert is ready when the thread finishes.
-  for (const url of [completionUrl, inputUrl]) {
-    void loadNotificationBuffer(audioContext, url).catch(() => undefined);
+  const resumed = audioContext.resume().catch(() => undefined);
+  if (firstUnlock) {
+    // Fetch and decode during interaction so the first alert is ready when the thread finishes.
+    for (const url of [completionUrl, inputUrl]) {
+      void loadNotificationBuffer(audioContext, url).catch(() => undefined);
+    }
   }
+  return resumed;
 }
 
-export async function playNotificationSound(
-  kind: "completion" | "input",
-  shouldPlay: () => boolean,
+export function playNotificationSound(kind: "completion" | "input", shouldPlay: () => boolean) {
+  return playUiSound(kind === "completion" ? completionUrl : inputUrl, { shouldPlay });
+}
+
+/**
+ * Plays a short UI sound through the one shared context. Silent until a gesture has called
+ * `unlockNotificationAudio`, so it never creates an `AudioContext` itself.
+ */
+export async function playUiSound(
+  url: string,
+  options: { readonly gain?: number; readonly shouldPlay?: () => boolean } = {},
 ) {
   if (!audioContext || audioContext.state !== "running") return;
   const context = audioContext;
-  const url = kind === "completion" ? completionUrl : inputUrl;
   try {
     const decoded = await loadNotificationBuffer(context, url);
-    if (!shouldPlay() || context.state !== "running") return;
-    // Coalesce same-sound bursts after decode to avoid clipping; input and completion alerts keep separate slots.
+    if (options.shouldPlay?.() === false || context.state !== "running") return;
+    // Coalesce same-sound bursts after decode to avoid clipping; each sound keeps its own slot.
     if (context.currentTime < (playingUntil.get(url) ?? 0)) return;
     const source = context.createBufferSource();
     source.buffer = decoded;
-    source.connect(context.destination);
+    if (options.gain === undefined || options.gain === 1) {
+      source.connect(context.destination);
+    } else {
+      const gain = context.createGain();
+      gain.gain.value = options.gain;
+      source.connect(gain);
+      gain.connect(context.destination);
+    }
     source.start();
     playingUntil.set(url, context.currentTime + decoded.duration);
   } catch {
-    // A failed load is retried on the next alert.
+    // A failed load is retried on the next play.
   }
 }

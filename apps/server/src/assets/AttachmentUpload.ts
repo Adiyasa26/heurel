@@ -23,6 +23,7 @@ import {
   createPendingAttachmentId,
   parseThreadSegmentFromAttachmentId,
   PENDING_ATTACHMENT_THREAD_SEGMENT,
+  PENDING_LEARN_ATTACHMENT_THREAD_SEGMENT,
   resolveAttachmentPathById,
   sweepStalePendingAttachments,
 } from "../attachmentStore.ts";
@@ -49,6 +50,7 @@ const AttachmentUploadClaims = Schema.Struct({
   mimeType: Schema.String,
   sizeBytes: Schema.Number,
   expiresAt: Schema.Number,
+  purpose: Schema.optional(Schema.Literal("learn-check")),
 });
 export type AttachmentUploadClaims = typeof AttachmentUploadClaims.Type;
 
@@ -89,8 +91,10 @@ export const issueAttachmentUploadUrl = Effect.fn("AttachmentUpload.issueUrl")(f
     attachmentType === "file" && isSvgAttachment(input) && !/\.svg$/i.test(input.name)
       ? `${input.name}.svg`
       : input.name;
+  const purpose = input.type === "file" ? input.purpose : undefined;
   const attachmentId = createPendingAttachmentId(
     attachmentType === "file" ? attachmentFileExtension(name) : undefined,
+    purpose === "learn-check" ? PENDING_LEARN_ATTACHMENT_THREAD_SEGMENT : undefined,
   );
   const expiresAt = nowMs + ATTACHMENT_UPLOAD_URL_TTL_MS;
   const encodedPayload = base64UrlEncode(
@@ -103,6 +107,7 @@ export const issueAttachmentUploadUrl = Effect.fn("AttachmentUpload.issueUrl")(f
       mimeType: input.mimeType,
       sizeBytes: input.sizeBytes,
       expiresAt,
+      ...(purpose === undefined ? {} : { purpose }),
     }),
   );
 
@@ -245,8 +250,11 @@ export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(functio
         return { ok: false, status: 409, detail: "Attachment already uploaded." };
       }
     }
-    const documents = yield* DocumentText.DocumentText;
-    yield* documents.ensure(finalPath);
+    // A Learn check grades the file itself; extracted text would outlive its deletion.
+    if (claims.purpose !== "learn-check") {
+      const documents = yield* DocumentText.DocumentText;
+      yield* documents.ensure(finalPath);
+    }
     return { ok: true } satisfies StoreAttachmentUploadResult;
   }).pipe(
     Effect.catch((cause) =>
@@ -270,7 +278,11 @@ export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(functio
 export const deletePendingAttachment = Effect.fn("AttachmentUpload.deletePending")(function* (
   attachmentId: string,
 ) {
-  if (parseThreadSegmentFromAttachmentId(attachmentId) !== PENDING_ATTACHMENT_THREAD_SEGMENT) {
+  const segment = parseThreadSegmentFromAttachmentId(attachmentId);
+  if (
+    segment !== PENDING_ATTACHMENT_THREAD_SEGMENT &&
+    segment !== PENDING_LEARN_ATTACHMENT_THREAD_SEGMENT
+  ) {
     return;
   }
 

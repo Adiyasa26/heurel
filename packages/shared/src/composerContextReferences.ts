@@ -338,6 +338,16 @@ function formatElementDetails(element: ElementContextDetails): string[] {
   return lines;
 }
 
+/** Replaces the rung cap once the learner chose Quick Help on the step. */
+export const LEARN_QUICK_HELP_LINE = "Quick Help: answer directly; this step is marked Assisted.";
+
+/** Replaces the rung cap on a `playbook` setup node. */
+export const LEARN_PLAYBOOK_LINE = "Setup node: help directly; no rung cap.";
+
+/** Rides on every `learn` entry: looking up the UI is never a hint, whatever the rung. */
+export const LEARN_UI_LOOKUP_LINE =
+  "UI locations, shortcuts and version differences: answer directly at any rung; never record them as mistakes.";
+
 function formatComposerContextProviderPayload(record: KnownComposerContextRecord): string {
   switch (record.kind) {
     case "image":
@@ -424,6 +434,24 @@ function formatComposerContextProviderPayload(record: KnownComposerContextRecord
         `environmentId: ${record.environmentId}`,
         "The user means this machine. Not linked here yet: call t3_environment_link with this environmentId. Linked: pass it as environmentId, or target.environmentId for delegate_task.",
       ].join("\n");
+    case "learn": {
+      const lines = [`node: ${record.nodeTitle} (${record.nodeSlug})`];
+      if (record.nodeKind) lines.push(`kind: ${record.nodeKind}`);
+      if (record.verifierKind) lines.push(`verifier: ${record.verifierKind}`);
+      lines.push(
+        record.quickHelp
+          ? LEARN_QUICK_HELP_LINE
+          : record.nodeKind === "playbook"
+            ? LEARN_PLAYBOOK_LINE
+            : `Hint rung ${record.hintLevel}: do not reveal beyond this rung.`,
+      );
+      if (record.stepIntent) lines.push(`step: ${record.stepIntent}`);
+      if (record.lastCheckTail) lines.push("last check:", indent(record.lastCheckTail));
+      if (record.rubric) lines.push("rubric:", indent(record.rubric));
+      if (record.deltaPack) lines.push("version notes:", indent(record.deltaPack));
+      lines.push(LEARN_UI_LOOKUP_LINE);
+      return lines.join("\n");
+    }
   }
 }
 

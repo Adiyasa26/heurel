@@ -16,6 +16,7 @@ import "~/index.css";
 import { render } from "../../../test/render";
 import { DraftId } from "../../composerDraftStore";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
+import { type ComposerAmbientMenuItem, ComposerAmbientContext } from "./composerAmbientContext";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { ComposerModelPickerSheetContext } from "./composerModelPickerPresentation";
 import { resolveRuntimeModeOptions } from "./runtimeModeConfig";
@@ -41,7 +42,10 @@ const SELECTION: ModelSelection = { instanceId: ENTRY.instanceId, model: "fusion
 
 type BarProps = ComponentProps<typeof ComposerControlsBar>;
 
-function Bar(props: { readonly sheet: boolean }) {
+function Bar(props: {
+  readonly sheet: boolean;
+  readonly hostItems?: ReadonlyArray<ComposerAmbientMenuItem>;
+}) {
   const [open, setOpen] = useState(false);
   const [container, setContainer] = useState<HTMLElement | null>(null);
   const barProps: BarProps = {
@@ -102,9 +106,13 @@ function Bar(props: { readonly sheet: boolean }) {
       <ComposerModelPickerSheetContext
         value={props.sheet ? { mode: "sheet", portalContainer: container } : { mode: "popover" }}
       >
-        <div className="flex items-center gap-1">
-          <ComposerControlsBar {...barProps} />
-        </div>
+        <ComposerAmbientContext
+          value={props.hostItems ? { readRecord: () => null, menuItems: props.hostItems } : null}
+        >
+          <div className="flex items-center gap-1">
+            <ComposerControlsBar {...barProps} />
+          </div>
+        </ComposerAmbientContext>
       </ComposerModelPickerSheetContext>
     </div>
   );
@@ -136,4 +144,23 @@ it("drops the Permissions chip and opens the sheet over its host instead", async
   await expect.element(sheet.getByRole("button", { name: /Runtime\s*Full access/ })).toBeVisible();
   await userEvent.click(sheet.getByRole("button", { name: "Done" }));
   await expect.element(sheet).not.toBeInTheDocument();
+});
+
+it("keeps a host's pinned ⋯ actions beside the sheet trigger, without permissions", async () => {
+  const onSelect = vi.fn();
+  await using screen = await render(
+    <Bar sheet hostItems={[{ id: "host-action", label: "Host action", onSelect }]} />,
+  );
+  await expect.element(screen.getByRole("button", { name: "Fusion" })).toBeVisible();
+  expect(screen.container.querySelectorAll("[data-resting-block]")).toHaveLength(0);
+  expect(
+    screen.container.querySelector('[data-resting-controls-overflow="pinned"]'),
+  ).not.toBeNull();
+
+  await userEvent.click(screen.getByRole("button", { name: "More composer controls" }));
+  const item = page.getByRole("menuitem", { name: "Host action" });
+  await expect.element(item).toBeVisible();
+  expect(page.getByRole("menuitemradio").elements()).toHaveLength(0);
+  await userEvent.click(item);
+  expect(onSelect).toHaveBeenCalledOnce();
 });

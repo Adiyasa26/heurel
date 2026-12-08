@@ -1643,7 +1643,8 @@ html[data-theme-id="t3-chat"] [data-app-sidebar] {
 
 /* Recompute contrast wherever a subtree owns its own semantic color palette. */
 :root,
-[data-app-sidebar] {
+[data-app-sidebar],
+.learn-notch-shell[data-notch-dark="true"] {
   --contrast-toolbar-foreground: color-mix(
     in oklab,
     color-mix(
@@ -1877,10 +1878,43 @@ html[data-learn-overlay="transparent"] body {
   translate: 0 8px;
 }
 
+/* The black and pill notch themes paint black in either app theme, so their subtree keeps the
+   dark palette; otherwise light-mode text and borders would vanish on the black surface. */
+.learn-notch-shell[data-notch-dark="true"] {
+  color-scheme: dark;
+  --appearance-contrast-target: white;
+  --background: #000;
+  --foreground: var(--color-neutral-100);
+  --card: color-mix(in srgb, var(--color-neutral-950) 97%, var(--color-white));
+  --card-foreground: var(--color-neutral-100);
+  --muted: --alpha(var(--color-white) / 6%);
+  --muted-foreground: var(--color-neutral-400);
+  --accent: --alpha(var(--color-white) / 8%);
+  --accent-foreground: var(--color-neutral-100);
+  --secondary: --alpha(var(--color-white) / 6%);
+  --secondary-foreground: var(--color-neutral-100);
+  --border: --alpha(var(--color-white) / 10%);
+  --input: --alpha(var(--color-white) / 12%);
+  --popover: color-mix(in srgb, var(--color-neutral-950) 97%, var(--color-white));
+  --popover-foreground: var(--color-neutral-100);
+  --success-foreground: var(--color-emerald-400);
+  --warning-foreground: var(--color-amber-400);
+  --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);
+  --error: color-mix(in srgb, var(--color-red-500) 90%, var(--color-white));
+  --error-foreground: var(--color-red-400);
+  --error-surface: color-mix(in srgb, var(--error) 16%, transparent);
+  --destructive-foreground: var(--error-foreground);
+  --info-foreground: var(--color-blue-400);
+  /* Aliases of muted-foreground resolve where declared, so they are re-pointed here. */
+  --placeholder: var(--muted-foreground);
+  --secondary-label: var(--muted-foreground);
+  --icon-muted: var(--muted-foreground);
+}
+
 /* One outline morphs between the resting pill and the expanded notch: width leads height on the
-   way out, and both close together, crisply. */
+   way out, and both close together, crisply. Sizes match learnOverlayMachine.ts on desktop. */
 .learn-notch-shell {
-  width: 320px;
+  width: 360px;
   height: 38px;
   transform-origin: top center;
   transition:
@@ -1892,7 +1926,7 @@ html[data-learn-overlay="transparent"] body {
 
 .learn-notch-shell[data-expanded="true"] {
   width: min(var(--learn-notch-expanded-width, 640px), calc(100vw - 40px));
-  height: 344px;
+  height: 388px;
   transition:
     width var(--learn-morph-duration) var(--learn-morph-ease),
     height var(--learn-morph-duration) var(--learn-morph-ease) var(--learn-height-lag),
@@ -1902,6 +1936,13 @@ html[data-learn-overlay="transparent"] body {
 
 .learn-notch-shell[data-expanded="false"]:hover {
   scale: 1.03;
+}
+
+/* Stepped aside, the notch folds into a strip the pointer can still find at the screen edge. */
+.learn-notch-shell[data-presence="aside"] {
+  width: 120px;
+  height: 10px;
+  border-radius: 0 0 8px 8px;
 }
 
 /* Content is laid out at its final size inside the clipping outline, so it never squashes while
@@ -1930,7 +1971,7 @@ html[data-learn-overlay="transparent"] body {
   top: 0;
   left: 50%;
   width: min(var(--learn-notch-expanded-width, 640px), calc(100vw - 40px));
-  height: 344px;
+  height: 388px;
   margin-left: calc(min(var(--learn-notch-expanded-width, 640px), calc(100vw - 40px)) / -2);
 }
 
@@ -2630,6 +2671,94 @@ code {
   opacity: 1;
   --app-scrollbar-thumb: color-mix(in srgb, var(--muted-foreground) 60%, transparent);
   --app-scrollbar-thumb-hover: color-mix(in srgb, var(--muted-foreground) 80%, transparent);
+}
+
+/* Learn lessons are long-form reading, not chat replies. */
+.chat-markdown.learn-lesson-markdown {
+  line-height: 1.65;
+}
+
+.chat-markdown.learn-lesson-markdown h1 {
+  margin: 0 0 0.75rem;
+  font-size: 1.625rem;
+  font-weight: 650;
+  line-height: 1.22;
+  letter-spacing: -0.02em;
+}
+
+.chat-markdown.learn-lesson-markdown h2 {
+  margin: 2rem 0 0.65rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--contrast-border) 55%, transparent);
+  font-size: 1.1875rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.chat-markdown.learn-lesson-markdown h3 {
+  margin: 1.5rem 0 0.5rem;
+  font-size: 1.03125rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+/* Only a bare `> pre`: a generic `pre` rule here would re-add margin inside code blocks. */
+.chat-markdown.learn-lesson-markdown p,
+.chat-markdown.learn-lesson-markdown ul,
+.chat-markdown.learn-lesson-markdown ol,
+.chat-markdown.learn-lesson-markdown blockquote,
+.chat-markdown.learn-lesson-markdown > pre,
+.chat-markdown.learn-lesson-markdown .chat-markdown-table-container {
+  margin: 0.85rem 0;
+}
+
+.chat-markdown.learn-lesson-markdown .chat-markdown-codeblock {
+  margin: 1rem 0;
+}
+
+.chat-markdown.learn-lesson-markdown li + li {
+  margin-top: 0.375rem;
+}
+
+.chat-markdown.learn-lesson-markdown [data-markdown-alert] {
+  margin: 1.125rem 0;
+  border-inline-start-width: 3px;
+  border-start-end-radius: 0.5rem;
+  border-end-end-radius: 0.5rem;
+  background: color-mix(in srgb, var(--muted) 55%, transparent);
+  padding: 0.75rem 1rem;
+}
+
+.chat-markdown.learn-lesson-markdown [data-markdown-alert] > [data-markdown-alert-label] {
+  margin: 0 0 0.35rem;
+  font-size: 0.8125rem;
+  letter-spacing: 0.01em;
+}
+
+.chat-markdown.learn-lesson-markdown [data-markdown-alert] > [data-markdown-alert-label] + * {
+  margin-top: 0;
+}
+
+.chat-markdown.learn-lesson-markdown [data-markdown-alert] > :last-child {
+  margin-bottom: 0;
+}
+
+.chat-markdown.learn-lesson-markdown :has(> [data-markdown-details]) {
+  margin: 1.125rem 0;
+  border: 1px solid color-mix(in srgb, var(--contrast-border) 75%, transparent);
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--muted) 35%, transparent);
+  padding-inline: 0.875rem;
+}
+
+/* Last in the section so they win over the equal-specificity block rules above. */
+.chat-markdown.learn-lesson-markdown > :first-child {
+  margin-top: 0;
+}
+
+.chat-markdown.learn-lesson-markdown > :last-child {
+  margin-bottom: 0;
 }
 
 :root {

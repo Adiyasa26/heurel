@@ -2,7 +2,8 @@ import type { RuntimeMode } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { memo, useRef } from "react";
 import { EllipsisIcon } from "lucide-react";
-import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
+import type { ComposerAmbientMenuItem } from "./composerAmbientContext";
 import { ComposerControl, ComposerControlIcon } from "./ComposerControl";
 import { focusRequestedPermission, useComposerMenuProps } from "./composerEventScope";
 import { useComposerMenuState } from "./useComposerMenuState";
@@ -13,6 +14,8 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
   runtimeModeOptions: ReadonlyArray<RuntimeModeOption>;
   showPermissions: boolean;
   size?: "sm" | "xs";
+  /** The host's own actions, after the overflowed controls. */
+  hostItems?: ReadonlyArray<ComposerAmbientMenuItem>;
   /** Close the portaled popup when its trigger hides. */
   hidden?: boolean;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
@@ -49,6 +52,17 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
             runtimeModeOptions={props.runtimeModeOptions}
             onRuntimeModeChange={props.onRuntimeModeChange}
           />
+        ) : null}
+        {props.hostItems && props.hostItems.length > 0 ? (
+          <>
+            {props.showPermissions ? <MenuSeparator /> : null}
+            {props.hostItems.map((item) => (
+              <MenuItem key={item.id} disabled={item.disabled} onClick={item.onSelect}>
+                {item.icon}
+                {item.label}
+              </MenuItem>
+            ))}
+          </>
         ) : null}
       </MenuPopup>
     </Menu>

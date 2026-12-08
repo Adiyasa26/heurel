@@ -21,8 +21,6 @@ import {
   useEnvironmentStageLabel,
 } from "../SidebarStageBackdrop";
 import { useCustomThemes } from "../../hooks/useCustomThemes";
-import { useDesktopLearnOverlayState } from "../../lib/desktopLearnOverlay";
-import { LearnOverlaySettingsControls } from "../learn/notch/LearnOverlaySettingsControls";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { useTheme } from "../../hooks/useTheme";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
@@ -112,7 +110,6 @@ export function AppearanceSettingsPanel() {
   const [isImportThemeOpen, setIsImportThemeOpen] = useState(false);
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
-  const learnOverlay = useDesktopLearnOverlayState();
   const environmentStageLabel = useEnvironmentStageLabel();
   const environmentStageVariant = resolveSidebarStageBackdropVariant(environmentStageLabel);
   const environmentIdentificationOptionList =
@@ -545,18 +542,6 @@ export function AppearanceSettingsPanel() {
             }
           />
         </AdvancedSettings>
-      </SettingsSection>
-
-      <SettingsSection id="appearance-learn-overlay" title={gt("T3 Learn")}>
-        <SettingsRow
-          {...searchableSetting("learn-overlay")}
-          devicePreference
-          description={gt("Adjust how the hands-on notch and tutor look, open, and move.")}
-        >
-          <div className="pb-3">
-            <LearnOverlaySettingsControls preferences={learnOverlay} />
-          </div>
-        </SettingsRow>
       </SettingsSection>
 
       <TypographySection />

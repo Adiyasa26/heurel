@@ -3,10 +3,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildLearnHintRungs,
+  canCheckLearnNode,
   deriveLearnNotchRestingState,
+  hasLearnServerCheck,
+  isLearnObservationCheck,
   isLearnCheckPassing,
   isLearnNativeAppExercise,
-  isLearnShellCheck,
   joinLearnWorkspacePath,
   learnCheckCriteria,
   learnStepCue,
@@ -17,6 +19,7 @@ import {
   learnTwinRepStage,
   nextLearnModuleSlug,
   nextLearnNotchTab,
+  resolveHandsOnTargetLockInput,
   tallyLearnCheck,
 } from "./learnHandsOn.logic";
 
@@ -145,15 +148,6 @@ describe("joinLearnWorkspacePath", () => {
   });
 });
 
-describe("isLearnShellCheck", () => {
-  it("treats shell verifiers, and legacy command checks, as shell checks", () => {
-    expect(isLearnShellCheck({ verifierKind: "shell" })).toBe(true);
-    expect(isLearnShellCheck({ checkSpec: { command: "vp test run" } })).toBe(true);
-    expect(isLearnShellCheck({ verifierKind: "visual-uia" })).toBe(false);
-    expect(isLearnShellCheck({})).toBe(false);
-  });
-});
-
 describe("tallyLearnCheck", () => {
   it("counts criteria, or the check itself when there are none", () => {
     expect(
@@ -237,6 +231,20 @@ describe("learnTwinRepCheckCriteria and isLearnCheckPassing", () => {
         twinRep: { ...pendingTwinRep, status: "passed", lastCheck: check(true) },
       }),
     ).toBe(true);
+  });
+
+  it("keeps Rep 2 pending while only Rep 1's passing check is recorded on it", () => {
+    const assisted = {
+      lastCheck: check(true),
+      twinRep: {
+        ...pendingTwinRep,
+        assistedPassAt: "2026-11-28T00:00:00.000Z",
+        lastCheck: check(true),
+      },
+    };
+    expect(learnTwinRepCheckCriteria(assisted)?.state).toBe("pending");
+    expect(isLearnCheckPassing(assisted)).toBe(false);
+    expect(tallyLearnCheck(assisted)).toEqual({ passed: 1, total: 2 });
   });
 });
 
@@ -366,5 +374,68 @@ describe("learnTwinRepStage and nextLearnNotchTab", () => {
     expect(nextLearnNotchTab("step", -30)).toBe("step");
     expect(nextLearnNotchTab("focus", 30)).toBe("focus");
     expect(nextLearnNotchTab("hints", 0)).toBe("hints");
+  });
+});
+
+describe("canCheckLearnNode", () => {
+  const node = { hasCheck: true, status: "active" } as const;
+  it("checks a command step and a step the tutor grades, never a quiz, reading, or locked step", () => {
+    const shell = { ...node, checkSpec: { command: "node check.js" } };
+    expect(canCheckLearnNode(shell)).toBe(true);
+    expect(isLearnObservationCheck(shell)).toBe(false);
+    const file = {
+      ...node,
+      fileCheck: {
+        path: "exercises/orders.xlsx",
+        assertions: [{ kind: "xlsx-cell" as const, cell: "C5", formulaContains: "SUM(" }],
+      },
+    };
+    expect(canCheckLearnNode(file)).toBe(true);
+    expect(isLearnObservationCheck(file)).toBe(false);
+    expect(hasLearnServerCheck(file)).toBe(true);
+    expect(hasLearnServerCheck({ checkSpec: undefined, fileCheck: undefined })).toBe(false);
+    expect(canCheckLearnNode(node)).toBe(true);
+    expect(isLearnObservationCheck(node)).toBe(true);
+    for (const off of [
+      { ...node, kind: "quiz" as const },
+      { ...node, hasCheck: false },
+      { ...node, status: "locked" as const },
+    ]) {
+      expect(canCheckLearnNode(off)).toBe(false);
+      expect(isLearnObservationCheck(off)).toBe(false);
+    }
+  });
+});
+
+describe("resolveHandsOnTargetLockInput", () => {
+  const pinned = {
+    appName: "Microsoft Excel",
+    windowTitleContains: "Budget.xlsx",
+    windowId: "hwnd:42",
+    processId: 7,
+    connected: true,
+    lastSeenTitle: "Budget.xlsx - Excel",
+  };
+
+  it("keeps the window the learner pinned when it is the course app", () => {
+    expect(resolveHandsOnTargetLockInput("Excel", pinned)).toEqual({
+      appName: "Microsoft Excel",
+      windowTitleContains: "Budget.xlsx",
+      windowId: "hwnd:42",
+      processId: 7,
+    });
+  });
+
+  it("locks the course app by name when nothing, or another app, is pinned", () => {
+    expect(resolveHandsOnTargetLockInput("Excel", null)).toEqual({ appName: "Excel" });
+    expect(resolveHandsOnTargetLockInput("Excel", { ...pinned, appName: "Word" })).toEqual({
+      appName: "Excel",
+    });
+    const { windowId: _windowId, ...unpinned } = pinned;
+    expect(resolveHandsOnTargetLockInput("Excel", unpinned)).toEqual({ appName: "Excel" });
+  });
+
+  it("locks nothing for a course with no app", () => {
+    expect(resolveHandsOnTargetLockInput(null, pinned)).toBeNull();
   });
 });

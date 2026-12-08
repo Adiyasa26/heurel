@@ -1,11 +1,13 @@
 import type { AnyRouter } from "@tanstack/react-router";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
 import { fakeTimers, stubGlobal } from "../../test/render";
+import { useLearnStudioStore } from "../learnStudioStore";
+import { learnTutorWorkspaceKey, writeLearnTutorThreadId } from "./learn/learnTutor.logic";
 import { RELEASED_COMPLETION_GRACE_MS } from "./ThreadNotificationCoordinator.logic";
 
 const state = vi.hoisted(() => ({
@@ -217,8 +219,10 @@ function setup() {
   );
   const routeListeners = new Set<() => void>();
   const route = { params: {} as Record<string, string> };
+  const location = { pathname: "/" };
+  stack.defer(() => useLearnStudioStore.getState().reset());
   const router = {
-    state: { matches: [route] },
+    state: { matches: [route], location },
     navigate: state.navigate,
     subscribe: (_event: string, listener: () => void) => {
       routeListeners.add(listener);
@@ -236,6 +240,19 @@ function setup() {
     },
     changeSettings: () => {
       for (const listener of state.settingsListeners) listener();
+    },
+    /** Shows a thread as T3 Learn's docked chat, whose URL names no thread. */
+    openLearnChat: (environmentId: string, threadId: string) => {
+      location.pathname = "/learn";
+      route.params = {};
+      useLearnStudioStore.setState({
+        environmentId: EnvironmentId.make(environmentId),
+        workspaceRoot: "/w",
+        tutorOpen: true,
+        threadsView: "chat",
+        activeDraftId: null,
+      });
+      writeLearnTutorThreadId(learnTutorWorkspaceKey(environmentId, "/w"), ThreadId.make(threadId));
     },
     [Symbol.asyncDispose]: () => stack.disposeAsync(),
   };
@@ -466,4 +483,19 @@ it("opening a thread or removing its environment closes only its in-app toasts, 
   state.inApp = false;
   app.changeSettings();
   expect(state.closeToast.mock.calls.slice(3)).toEqual([["one-other"]]);
+});
+
+it("shows no completion toast for the thread T3 Learn has open as its chat", async () => {
+  await using app = setup();
+  state.inApp = true;
+  focused = true;
+  app.start();
+  app.openLearnChat("one", "thread");
+  const completed = {
+    latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:01:00Z" },
+  };
+  state.shells.set("one", shell(completed));
+  state.shells.set("two", shell(completed));
+  expect(state.toast).toHaveBeenCalledOnce();
+  expect(TestNotification.sent).toEqual([]);
 });

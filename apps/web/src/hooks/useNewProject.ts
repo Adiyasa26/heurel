@@ -24,7 +24,9 @@ function errorMessage(error: unknown): string {
     : m(msg("An error occurred."));
 }
 
-export function useNewProject(openProject: (projectRef: ScopedProjectRef) => Promise<void>) {
+export function useNewProject(
+  openProject: (projectRef: ScopedProjectRef, workspaceRoot?: string) => Promise<void>,
+) {
   const createNew = useAtomCommand(projectEnvironment.createNew, { reportFailure: false });
   const publishRepository = useAtomCommand(sourceControlEnvironment.publishRepository, {
     reportFailure: false,
@@ -139,7 +141,7 @@ export function useNewProject(openProject: (projectRef: ScopedProjectRef) => Pro
       return null;
     });
     if (project === null) return true;
-    await openProject(projectRef).catch((error: unknown) => {
+    await openProject(projectRef, workspaceRoot).catch((error: unknown) => {
       toastManager.add(
         stackedThreadToast({
           type: "error",

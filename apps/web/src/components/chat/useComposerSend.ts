@@ -112,6 +112,15 @@ import {
   referencedThreadContexts,
 } from "./composerSend.logic";
 import { useMultipleModelSend } from "./useMultipleModelSend";
+import {
+  useComposerAmbientContext,
+  withAmbientContextReference,
+  withAmbientRecord,
+} from "./composerAmbientContext";
+import {
+  prepareLearnTutorTurnForModelCapabilities,
+  resolveModelImageInput,
+} from "../learn/learnModelCapabilities";
 import type { SideChatMessage } from "./useSideChat";
 import { type ComposerDispatchMode } from "@t3tools/client-runtime/state/composer-dispatch";
 import {
@@ -315,6 +324,7 @@ interface ComposerSendInput {
  * when it fails.
  */
 export function useComposerSend(input: ComposerSendInput) {
+  const ambientContext = useComposerAmbientContext();
   const {
     environmentId,
     routeThreadKey,
@@ -999,7 +1009,7 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     const threadIdForSend = activeThread.id;
-    const sendSnapshot = snapshotComposerSend({
+    const draftSnapshot = snapshotComposerSend({
       prompt: promptForSend,
       images: composerImages,
       files: composerFiles,
@@ -1011,6 +1021,30 @@ export function useComposerSend(input: ComposerSendInput) {
       environmentContexts: composerEnvironmentContexts,
       replyTo,
     });
+    // Approval feedback carries no context, so the host's context waits for the next turn.
+    const ambientRecord =
+      approvalFeedbackTarget === undefined ? (ambientContext?.readRecord() ?? null) : null;
+    const selectedModelImageInput = resolveModelImageInput(
+      ctxSelectedProviderModels,
+      ctxSelectedModel,
+    );
+    const preparedForModel =
+      ambientContext?.dropImagesWhenUnsupported === true
+        ? prepareLearnTutorTurnForModelCapabilities({
+            prompt: draftSnapshot.messageText,
+            attachments: draftSnapshot.attachments,
+            imageInput: selectedModelImageInput,
+          })
+        : {
+            prompt: draftSnapshot.messageText,
+            attachments: draftSnapshot.attachments,
+            droppedImages: 0,
+          };
+    const sendSnapshot = {
+      ...draftSnapshot,
+      attachments: [...preparedForModel.attachments],
+      messageText: withAmbientContextReference(preparedForModel.prompt, ambientRecord),
+    };
     const {
       files: composerFilesSnapshot,
       attachments: composerAttachmentsSnapshot,
@@ -1100,18 +1134,21 @@ export function useComposerSend(input: ComposerSendInput) {
     // row, the upload id (or local id on the data-URL path) on the wire; the server
     // rebinds them to the persisted id.
     const buildOutgoingMessageContext = (attachmentIds: ReadonlyArray<string>) =>
-      buildMessageContext({
-        terminalContexts: composerTerminalContextsSnapshot,
-        reviewComments: composerReviewCommentsSnapshot,
-        previewAnnotations: composerPreviewAnnotationsSnapshot,
-        threadContexts: composerThreadContextsSnapshot,
-        environmentContexts: composerEnvironmentContextsSnapshot,
-        replyTo,
-        attachments: composerAttachmentsSnapshot.map((attachment, index) => ({
-          attachment,
-          attachmentId: attachmentIds[index] ?? attachment.id,
-        })),
-      });
+      withAmbientRecord(
+        buildMessageContext({
+          terminalContexts: composerTerminalContextsSnapshot,
+          reviewComments: composerReviewCommentsSnapshot,
+          previewAnnotations: composerPreviewAnnotationsSnapshot,
+          threadContexts: composerThreadContextsSnapshot,
+          environmentContexts: composerEnvironmentContextsSnapshot,
+          replyTo,
+          attachments: composerAttachmentsSnapshot.map((attachment, index) => ({
+            attachment,
+            attachmentId: attachmentIds[index] ?? attachment.id,
+          })),
+        }),
+        ambientRecord,
+      );
     const outgoingMessageContext = buildOutgoingMessageContext(
       composerAttachmentsSnapshot.map((attachment) => attachment.id),
     );

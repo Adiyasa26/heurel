@@ -35,6 +35,11 @@ export type SnapShotAccessibilityRequest = {
   readonly platform: NodeJS.Platform;
   readonly sourceTitle: string;
   readonly imageSize: Electron.Size;
+  /**
+   * SnapShot reads the foreground window so a focus change mid-capture cannot swap windows.
+   * Learn reads a locked window that is usually behind T3 Code's overlay, so it looks it up by pid.
+   */
+  readonly windowLookup?: "foreground" | "pid";
 };
 
 type AccessibilityApp = (typeof import("@crowecawcaw/xa11y"))["App"];
@@ -122,7 +127,10 @@ async function readCapturedWindowAccessibility(
   onStarted: () => void,
 ): Promise<CapturedWindowAccessibilityContext | undefined> {
   const { active, platform, sourceTitle, imageSize } = request;
-  const foreground = platform === "win32" ? await App.foreground({ timeout: 0 }) : undefined;
+  const foreground =
+    platform === "win32" && request.windowLookup !== "pid"
+      ? await App.foreground({ timeout: 0 })
+      : undefined;
   const pidWindows =
     foreground !== undefined
       ? foreground.pid === active.owner.processId

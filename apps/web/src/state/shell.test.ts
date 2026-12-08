@@ -11,7 +11,9 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  allEnvironmentShellsBootstrappedAtom,
   createAllEnvironmentProjectSnapshotsReadyAtom,
+  environmentShellBootstrappedAtom,
   expectsPrimaryEnvironment,
   environmentShell,
 } from "./shell";
@@ -142,6 +144,58 @@ describe("project snapshot readiness", () => {
     expect(registry.get(ready)).toBe(true);
     registry.dispose();
   });
+});
+
+it("never reports shells bootstrapped from the unready, empty starting catalog", () => {
+  const UNKNOWN = EnvironmentId.make("unknown");
+  const bootstrapped = (catalog: EnvironmentCatalogState) => {
+    const registry = AtomRegistry.make({
+      initialValues: [
+        [environmentCatalog.catalogAtom, AsyncResult.success(catalog)],
+        [environmentCatalog.catalogValueAtom, catalog],
+        [environmentShell.stateValueAtom(LOCAL), shellState("live")],
+        [environmentShell.stateValueAtom(REMOTE), shellState("empty")],
+        [
+          environmentCatalog.stateAtom(REMOTE),
+          AsyncResult.success({
+            ...AVAILABLE_CONNECTION_STATE,
+            desired: true,
+            phase: "connecting",
+          }),
+        ],
+      ],
+    });
+    try {
+      return {
+        all: registry.get(allEnvironmentShellsBootstrappedAtom),
+        local: registry.get(environmentShellBootstrappedAtom(LOCAL)),
+        remote: registry.get(environmentShellBootstrappedAtom(REMOTE)),
+        unknown: registry.get(environmentShellBootstrappedAtom(UNKNOWN)),
+      };
+    } finally {
+      registry.dispose();
+    }
+  };
+  vi.stubGlobal("window", { desktopBridge: { getLocalEnvironmentEnabled: () => true } });
+  try {
+    expect(bootstrapped({ isReady: false, entries: new Map() })).toEqual({
+      all: false,
+      local: false,
+      remote: false,
+      unknown: false,
+    });
+    // A connecting remote holds the all-environments gate, but not a link into the local one.
+    expect(bootstrapped(catalogState([LOCAL, REMOTE]))).toEqual({
+      all: false,
+      local: true,
+      remote: false,
+      unknown: true,
+    });
+    // Before primary discovery, a missing environment may still be the local one.
+    expect(bootstrapped(catalogState([REMOTE])).unknown).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it("calls an environment unreachable only once primary discovery can prove it absent", () => {

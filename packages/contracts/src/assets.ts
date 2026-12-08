@@ -6,6 +6,7 @@ import {
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
 } from "./chatAttachment.ts";
+import { LEARN_CHECK_MAX_FILE_BYTES } from "./learn.ts";
 import { ProjectFaviconPath } from "./project.ts";
 import { ToolActivityNativeAppReference } from "./providerRuntime.ts";
 import { EnvironmentThemeId } from "./server.ts";
@@ -125,7 +126,17 @@ const FileAttachmentCreateUploadUrlInput = Schema.Struct({
     Schema.isGreaterThanOrEqualTo(1),
     Schema.isLessThanOrEqualTo(PROVIDER_SEND_TURN_MAX_FILE_BYTES),
   ),
-});
+  /**
+   * `learn-check` stages a file for one Learn check: capped at `LEARN_CHECK_MAX_FILE_BYTES`, never
+   * extracted to text or claimable by a thread, and deleted once graded or 15 minutes old.
+   */
+  purpose: Schema.optionalKey(Schema.Literal("learn-check")),
+}).check(
+  Schema.makeFilter(
+    (input) => input.purpose !== "learn-check" || input.sizeBytes <= LEARN_CHECK_MAX_FILE_BYTES,
+    { expected: "a learn-check upload of at most 16 MiB" },
+  ),
+);
 
 export const AttachmentCreateUploadUrlInput = Schema.Union([
   ImageAttachmentCreateUploadUrlInput,

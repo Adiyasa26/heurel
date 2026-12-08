@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      .goal {
+        color: var(--muted-foreground);
+        font-size: 12px;
+        margin: 0 0 6px;
+      }
+      h1 {
+        font-size: 15px;
+        margin: 0 0 4px;
+      }
+      p {
+        margin: 0 0 10px;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 220px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+      }
+      .sliders {
+        display: grid;
+        grid-template-columns: auto 1fr 2.5em;
+        gap: 4px 8px;
+        align-items: center;
+        margin-top: 10px;
+        font-family: var(--font-mono);
+      }
+      output {
+        text-align: right;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        margin-top: 10px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      button {
+        font: inherit;
+        border: 1px solid var(--border);
+        border-radius: calc(var(--radius) - 2px);
+        background: var(--secondary);
+        color: var(--secondary-foreground);
+        padding: 4px 10px;
+        cursor: pointer;
+      }
+      button.primary {
+        background: var(--primary);
+        color: var(--primary-foreground);
+        border-color: transparent;
+      }
+      #feedback {
+        min-height: 1.5em;
+        margin-top: 8px;
+      }
+      .ok {
+        color: var(--success);
+      }
+      .bad {
+        color: var(--destructive);
+      }
+      #hint {
+        color: var(--muted-foreground);
+      }
+    </style>
+  </head>
+  <body>
+    <p class="goal" id="goal" hidden></p>
+    <h1>Slope: hit both dots</h1>
+    <p>
+      A taxi charges a pickup fee plus a price per km. Rides of 1 km cost 3 and 3 km cost 7. Set
+      <b>y = m·x + b</b> so the line passes through both dots.
+    </p>
+    <canvas
+      id="plot"
+      width="560"
+      height="220"
+      aria-label="A line and two points on a grid"
+    ></canvas>
+    <div class="sliders">
+      <label for="m">m</label
+      ><input id="m" type="range" min="-4" max="4" step="0.5" value="1" /><output id="mv">1</output>
+      <label for="b">b</label
+      ><input id="b" type="range" min="-4" max="6" step="0.5" value="0" /><output id="bv">0</output>
+    </div>
+    <div class="row">
+      <button class="primary" id="check" type="button">Check</button>
+      <button id="hintButton" type="button">Hint</button>
+      <span id="hint" hidden
+        >Slope is rise over run: (7 − 3) ÷ (3 − 1). Then slide b until the line meets the
+        dots.</span
+      >
+    </div>
+    <div id="feedback" role="status"></div>
+    <script>
+      (function () {
+        var points = [
+          { x: 1, y: 3 },
+          { x: 3, y: 7 },
+        ];
+        var canvas = document.getElementById("plot");
+        var feedback = document.getElementById("feedback");
+        var attempts = 0;
+        var hinted = false;
+        var frame = 0;
+        var view = { minX: -1, maxX: 6, minY: -1, maxY: 9 };
+
+        function color(name, fallback) {
+          var value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+          return value || fallback;
+        }
+        function values() {
+          return {
+            m: Number(document.getElementById("m").value),
+            b: Number(document.getElementById("b").value),
+          };
+        }
+        function sx(x) {
+          return ((x - view.minX) / (view.maxX - view.minX)) * canvas.width;
+        }
+        function sy(y) {
+          return canvas.height - ((y - view.minY) / (view.maxY - view.minY)) * canvas.height;
+        }
+        function draw() {
+          frame = 0;
+          var ctx = canvas.getContext("2d");
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.strokeStyle = color("--border", "#8884");
+          ctx.lineWidth = 1;
+          for (var gx = view.minX; gx <= view.maxX; gx++) {
+            ctx.beginPath();
+            ctx.moveTo(sx(gx), 0);
+            ctx.lineTo(sx(gx), canvas.height);
+            ctx.stroke();
+          }
+          for (var gy = view.minY; gy <= view.maxY; gy++) {
+            ctx.beginPath();
+            ctx.moveTo(0, sy(gy));
+            ctx.lineTo(canvas.width, sy(gy));
+            ctx.stroke();
+          }
+          ctx.strokeStyle = color("--muted-foreground", "#888");
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(sx(0), 0);
+          ctx.lineTo(sx(0), canvas.height);
+          ctx.moveTo(0, sy(0));
+          ctx.lineTo(canvas.width, sy(0));
+          ctx.stroke();
+          var v = values();
+          ctx.strokeStyle = color("--primary", "#888");
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(sx(view.minX), sy(v.m * view.minX + v.b));
+          ctx.lineTo(sx(view.maxX), sy(v.m * view.maxX + v.b));
+          ctx.stroke();
+          ctx.fillStyle = color("--chart-1", "#e5484d");
+          points.forEach(function (p) {
+            ctx.beginPath();
+            ctx.arc(sx(p.x), sy(p.y), 6, 0, Math.PI * 2);
+            ctx.fill();
+          });
+        }
+        function redraw() {
+          if (frame === 0) frame = requestAnimationFrame(draw);
+        }
+        function report(passed, summary) {
+          parent.postMessage(
+            {
+              type: "t3-learn:result",
+              passed: passed,
+              summary: summary,
+              criteria: [
+                { label: "Solved it", passed: passed },
+                { label: "First try", passed: passed && attempts === 1 },
+                { label: "No hint needed", passed: passed && !hinted },
+              ],
+            },
+            "*",
+          );
+        }
+
+        ["m", "b"].forEach(function (name) {
+          document.getElementById(name).addEventListener("input", function (event) {
+            document.getElementById(name + "v").textContent = event.target.value;
+            redraw();
+          });
+        });
+        document.getElementById("hintButton").addEventListener("click", function () {
+          hinted = true;
+          document.getElementById("hint").hidden = false;
+        });
+        document.getElementById("check").addEventListener("click", function () {
+          attempts++;
+          var v = values();
+          var hits = points.filter(function (p) {
+            return Math.abs(v.m * p.x + v.b - p.y) < 0.001;
+          }).length;
+          if (hits === 2) {
+            feedback.className = "ok";
+            feedback.textContent = "Both dots: 2 per km plus a pickup fee of 1.";
+            report(true, "Found slope 2 and intercept 1 from two points.");
+            return;
+          }
+          feedback.className = "bad";
+          feedback.textContent =
+            hits === 1
+              ? "One dot hit. Now tilt the line (m) to reach the other."
+              : "The line misses both dots.";
+          report(false, "Line y = " + v.m + "x + " + v.b + " hit " + hits + " of 2 points.");
+        });
+        window.addEventListener("message", function (event) {
+          var data = event.data;
+          if (event.source !== parent || !data) return;
+          // The host restyles the page on a theme switch; redraw once with the new colors.
+          if (data.jsonrpc === "2.0") redraw();
+          if (data.type !== "t3-learn:seed" || !data.seed) return;
+          if (typeof data.seed.goal === "string" && data.seed.goal.trim()) {
+            var goal = document.getElementById("goal");
+            goal.textContent = data.seed.goal;
+            goal.hidden = false;
+          }
+        });
+        draw();
+      })();
+    </script>
+  </body>
+</html>

@@ -36,8 +36,10 @@ import { AttachmentFilePreview } from "../files/AttachmentFilePreview";
 import { AttachmentImage } from "../media/AttachmentImage";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import type { ComposerAmbientMenuItem } from "./composerAmbientContext";
 import { ComposerImageThumbnail } from "./ComposerImageThumbnail";
-import { composerFloatingLayerProps } from "./composerEventScope";
+import { composerFloatingLayerProps, useComposerMenuProps } from "./composerEventScope";
 import type { PreparingComposerImage } from "./preparingComposerImages";
 import {
   attachVideoThumbnail,
@@ -750,28 +752,75 @@ export function ComposerAttachInput({
   );
 }
 
-export function ComposerAttachButton({ onOpenPicker }: { readonly onOpenPicker: () => void }) {
+export function ComposerAttachButton({
+  onOpenPicker,
+  extraItems,
+}: {
+  readonly onOpenPicker: () => void;
+  readonly extraItems?: ReadonlyArray<ComposerAmbientMenuItem> | undefined;
+}) {
   const gt = useGT();
+  const composerFloatingLayerProps = useComposerMenuProps();
+  if (!extraItems || extraItems.length === 0) {
+    return (
+      <SharedTooltipTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={onOpenPicker}
+            aria-label={gt("Attach files")}
+          />
+        }
+        label={
+          <>
+            <T>Attach files</T>
+          </>
+        }
+      >
+        {/* The clip's weight sits in its upper loop; 1px down reads as centered on the row. */}
+        <PaperclipIcon className="translate-y-px" />
+      </SharedTooltipTrigger>
+    );
+  }
   return (
-    <SharedTooltipTrigger
-      render={
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          onPointerDown={(event) => event.preventDefault()}
-          onClick={onOpenPicker}
-          aria-label={gt("Attach files")}
-        />
-      }
-      label={
-        <>
+    <Menu>
+      <SharedTooltipTrigger
+        render={
+          <MenuTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={gt("Attach files")}
+              />
+            }
+          />
+        }
+        label={
+          <>
+            <T>Attach files</T>
+          </>
+        }
+      >
+        {/* The clip's weight sits in its upper loop; 1px down reads as centered on the row. */}
+        <PaperclipIcon className="translate-y-px" />
+      </SharedTooltipTrigger>
+      <MenuPopup align="start" side="top" {...composerFloatingLayerProps}>
+        <MenuItem onClick={onOpenPicker}>
+          <PaperclipIcon />
           <T>Attach files</T>
-        </>
-      }
-    >
-      {/* The clip's weight sits in its upper loop; 1px down reads as centered on the row. */}
-      <PaperclipIcon className="translate-y-px" />
-    </SharedTooltipTrigger>
+        </MenuItem>
+        {extraItems.map((item) => (
+          <MenuItem key={item.id} disabled={item.disabled} onClick={item.onSelect}>
+            {item.icon}
+            {item.label}
+          </MenuItem>
+        ))}
+      </MenuPopup>
+    </Menu>
   );
 }

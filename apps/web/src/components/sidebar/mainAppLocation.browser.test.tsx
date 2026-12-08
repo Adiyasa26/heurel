@@ -1,16 +1,14 @@
-import { EnvironmentId, MessageId, ThreadId, type AssistantCitation } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
-import {
-  assistantCitationFromLocation,
-  assistantCitationNavigation,
-} from "../../lib/assistantCitationNavigation";
+import { useLearnStudioStore } from "../../learnStudioStore";
 import {
   getAppModalReturnLearnSearch,
   getAppModalReturnPathname,
+  isLearnSidebarPage,
   isSidebarUtilityPage,
   startMainAppLocationTracking,
   useCloseAppModal,
@@ -18,19 +16,8 @@ import {
   useNavigateToMainApp,
 } from "./mainAppLocation";
 
-const THREAD_PATH = "/environment-one/thread-one";
-
-const citation: AssistantCitation = {
-  version: 1,
-  environmentId: EnvironmentId.make("environment-one"),
-  threadId: ThreadId.make("thread-one"),
-  messageId: MessageId.make("assistant-one"),
-  text: "quoted reply",
-  start: 0,
-  end: 12,
-  prefix: "",
-  suffix: "",
-};
+const LEARN_REPO_HREF = "/learn?env=environment-one&workspace=%2Frepo&node=intro";
+const LEARN_OTHER_HREF = "/learn?env=environment-one&workspace=%2Fother";
 
 function ReturnControls() {
   const closeAppModal = useCloseAppModal();
@@ -72,65 +59,73 @@ async function settled(router: AnyRouter, navigation: Promise<void>) {
 }
 
 describe("main app return location", () => {
-  it("closes Usage without leaving the current document when the app started with history", async () => {
+  it("always hides T3 Code's left sidebar across routes", () => {
+    expect({
+      root: isLearnSidebarPage("/"),
+      learn: isLearnSidebarPage("/learn"),
+      t3code: isLearnSidebarPage("/t3code"),
+      thread: isLearnSidebarPage("/environment-one/thread-one"),
+      settings: isLearnSidebarPage("/settings/general"),
+      usage: isLearnSidebarPage("/usage"),
+    }).toEqual({
+      root: true,
+      learn: true,
+      t3code: true,
+      thread: true,
+      settings: true,
+      usage: true,
+    });
+  });
+
+  it("closes Usage back to T3 Learn without leaving the current document when the app started with history", async () => {
     await using screen = await render(<ReturnControls />, { router: "/" });
     const router = screen.router!;
-    await settled(router, router.navigate({ href: THREAD_PATH }));
+    await settled(router, router.navigate({ href: LEARN_REPO_HREF }));
     using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
     using go = vi.spyOn(router.history, "go");
 
     await settled(router, router.navigate({ href: "/usage" }));
     await userEvent.click(screen.getByRole("button", { name: "Close modal" }));
-    await vi.waitFor(() => expect(router.state.location.pathname).toBe(THREAD_PATH));
+    await vi.waitFor(() => expect(router.state.location.href).toBe(LEARN_REPO_HREF));
     expect(go).not.toHaveBeenCalled();
   });
 
-  it("returns to the thread without re-opening the quote source it was opened at", async () => {
-    await using screen = await render(<ReturnControls />, { router: THREAD_PATH });
+  it("falls back to T3 Learn when closing a modal or returning to main app without a prior Learn page", async () => {
+    await using screen = await render(<ReturnControls />, { router: "/settings/general" });
     const router = screen.router!;
+    await settled(router, Promise.resolve());
     using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
 
-    const returnLocation = async (from: string, control: string) => {
-      await settled(router, router.navigate(assistantCitationNavigation(citation, null)));
-      expect(assistantCitationFromLocation(router.state.location.href)).toEqual(citation);
-      await settled(router, router.navigate({ href: from }));
-      await userEvent.click(screen.getByRole("button", { name: control }));
-      await vi.waitFor(() => expect(router.state.location.pathname).toBe(THREAD_PATH));
-      return router.state.location.href;
-    };
+    await userEvent.click(screen.getByRole("button", { name: "Close modal" }));
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/learn"));
 
-    const closingUsage = await returnLocation("/usage", "Close modal");
-    const sidebarBack = await returnLocation("/pull-requests", "Back to app");
-
-    expect({ closingUsage, sidebarBack }).toEqual({
-      closingUsage: THREAD_PATH,
-      sidebarBack: THREAD_PATH,
-    });
+    await settled(router, router.navigate({ href: "/usage" }));
+    await userEvent.click(screen.getByRole("button", { name: "Back to app" }));
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/learn"));
   });
 
   it("leaves no stop on Settings for history back after it closes", async () => {
-    const otherThreadPath = "/environment-one/thread-two";
-    await using screen = await render(<ReturnControls />, { router: THREAD_PATH });
+    await using screen = await render(<ReturnControls />, { router: LEARN_REPO_HREF });
     const router = screen.router!;
     using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
 
-    await settled(router, router.navigate({ href: otherThreadPath }));
+    await settled(router, router.navigate({ href: LEARN_OTHER_HREF }));
     await settled(router, router.navigate({ href: "/settings/general" }));
     await userEvent.click(screen.getByRole("button", { name: "Close modal" }));
-    await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherThreadPath));
+    await vi.waitFor(() => expect(router.state.location.href).toBe(LEARN_OTHER_HREF));
 
     router.history.forward();
-    await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherThreadPath));
+    await vi.waitFor(() => expect(router.state.location.href).toBe(LEARN_OTHER_HREF));
     router.history.back();
-    await vi.waitFor(() => expect(router.state.location.pathname).toBe(THREAD_PATH));
+    await vi.waitFor(() => expect(router.state.location.href).toBe(LEARN_REPO_HREF));
     router.history.forward();
-    await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherThreadPath));
+    await vi.waitFor(() => expect(router.state.location.href).toBe(LEARN_OTHER_HREF));
     router.history.forward();
-    await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherThreadPath));
+    await vi.waitFor(() => expect(router.state.location.href).toBe(LEARN_OTHER_HREF));
   });
 
-  it("keeps the T3 Chat and T3 Learn return locations apart", async () => {
-    await using screen = await render(<ReturnControls />, { router: THREAD_PATH });
+  it("returns to the last T3 Learn workspace from Settings and Usage", async () => {
+    await using screen = await render(<ReturnControls />, { router: "/learn" });
     const router = screen.router!;
     using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
     const click = async (name: string, pathname: string) => {
@@ -145,98 +140,88 @@ describe("main app return location", () => {
       router,
       router.navigate({ to: "/learn", search: { ...firstLearn.search, node: "intro" } }),
     );
-    const chat = await click("Back to app", THREAD_PATH);
+    await settled(router, router.navigate({ href: "/settings/general" }));
+    const backFromSettings = await click("Back to app", "/learn");
+    await settled(router, router.navigate({ href: "/usage" }));
     const resumedLearn = await click("To Learn", "/learn");
-    await click("Back to app", THREAD_PATH);
+    await settled(router, router.navigate({ href: "/usage" }));
     const sameWorkspace = await click("To Learn on repo", "/learn");
-    await click("Back to app", THREAD_PATH);
     const otherWorkspace = await click("To Learn on other", "/learn");
 
     expect({
       learnIsUtilityPage: isSidebarUtilityPage("/learn"),
-      chat: chat.pathname,
+      backFromSettings: backFromSettings.search,
       resumedLearn: resumedLearn.search,
       sameWorkspace: sameWorkspace.search,
       otherWorkspace: otherWorkspace.search,
     }).toEqual({
       learnIsUtilityPage: false,
-      chat: THREAD_PATH,
+      backFromSettings: { env: "environment-one", workspace: "/repo", node: "intro" },
       resumedLearn: { env: "environment-one", workspace: "/repo", node: "intro" },
       sameWorkspace: { env: "environment-one", workspace: "/repo", node: "intro" },
       otherWorkspace: { env: "environment-one", workspace: "/other" },
     });
   });
 
-  it("remembers which page Settings and Usage opened over", async () => {
+  it("drops the last workspace's Learn selection only when opening another workspace", async () => {
     await using screen = await render(<ReturnControls />, { router: "/learn" });
     const router = screen.router!;
-    await settled(router, Promise.resolve());
     using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
-    const returnPathnameAt = async (href: string) => {
-      await settled(router, router.navigate({ href }));
-      return getAppModalReturnPathname();
+    using _store = { [Symbol.dispose]: () => useLearnStudioStore.getState().reset() };
+    const click = async (name: string, pathname: string) => {
+      await userEvent.click(screen.getByRole("button", { name }));
+      await vi.waitFor(() => expect(router.state.location.pathname).toBe(pathname));
+      await settled(router, Promise.resolve());
+    };
+    const learnView = () => {
+      const { workspaceRoot, activeSlug, lessonOpen } = useLearnStudioStore.getState();
+      return { workspaceRoot, activeSlug, lessonOpen };
     };
 
-    expect({
-      learn: await returnPathnameAt("/learn"),
-      settingsFromLearn: await returnPathnameAt("/settings/general"),
-      usageFromSettings: await returnPathnameAt("/usage"),
-      t3code: await returnPathnameAt("/t3code"),
-      settingsFromT3Code: await returnPathnameAt("/settings/general"),
-      thread: await returnPathnameAt(THREAD_PATH),
-      usageFromThread: await returnPathnameAt("/usage"),
-    }).toEqual({
-      learn: "/learn",
-      settingsFromLearn: "/learn",
-      usageFromSettings: "/learn",
-      t3code: "/t3code",
-      settingsFromT3Code: "/t3code",
-      thread: THREAD_PATH,
-      usageFromThread: THREAD_PATH,
+    await click("To Learn on repo", "/learn");
+    const studio = useLearnStudioStore.getState();
+    studio.syncCourseSnapshot({
+      environmentId: EnvironmentId.make("environment-one"),
+      workspaceRoot: "/repo",
+      tree: null,
+      activeSlug: "intro",
+      loadingTree: false,
+      courseMissing: false,
+    });
+    studio.setLessonOpen(true);
+    await settled(router, router.navigate({ href: "/settings/general" }));
+    await click("To Learn on repo", "/learn");
+    const resumed = learnView();
+    await click("To Learn on other", "/learn");
+
+    expect({ resumed, other: learnView() }).toEqual({
+      resumed: { workspaceRoot: "/repo", activeSlug: "intro", lessonOpen: true },
+      other: { workspaceRoot: null, activeSlug: null, lessonOpen: false },
     });
   });
 
-  it("remembers the T3 Learn page Settings and Usage opened over", async () => {
+  it("remembers which T3 Learn page Settings and Usage opened over", async () => {
     await using screen = await render(<ReturnControls />, { router: "/learn" });
     const router = screen.router!;
     await settled(router, Promise.resolve());
     using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
-    const returnSearchAt = async (href: string) => {
+    const returnStateAt = async (href: string) => {
       await settled(router, router.navigate({ href }));
-      return getAppModalReturnLearnSearch();
+      return {
+        pathname: getAppModalReturnPathname(),
+        search: getAppModalReturnLearnSearch(),
+      };
     };
     const learnSearch = { env: "environment-one", workspace: "/repo", node: "intro" };
 
     expect({
-      learn: await returnSearchAt("/learn?env=environment-one&workspace=%2Frepo&node=intro"),
-      settingsFromLearn: await returnSearchAt("/settings/general"),
-      usageFromSettings: await returnSearchAt("/usage"),
-      t3code: await returnSearchAt("/t3code"),
-      settingsFromT3Code: await returnSearchAt("/settings/general"),
-      learnAgain: await returnSearchAt("/learn?env=environment-one&workspace=%2Frepo&node=intro"),
-      thread: await returnSearchAt(THREAD_PATH),
-      usageFromThread: await returnSearchAt("/usage"),
+      learn: await returnStateAt(LEARN_REPO_HREF),
+      settingsFromLearn: await returnStateAt("/settings/general"),
+      usageFromSettings: await returnStateAt("/usage"),
     }).toEqual({
-      learn: learnSearch,
-      settingsFromLearn: learnSearch,
-      usageFromSettings: learnSearch,
-      t3code: null,
-      settingsFromT3Code: null,
-      learnAgain: learnSearch,
-      thread: null,
-      usageFromThread: null,
+      learn: { pathname: "/learn", search: learnSearch },
+      settingsFromLearn: { pathname: "/learn", search: learnSearch },
+      usageFromSettings: { pathname: "/learn", search: learnSearch },
     });
-  });
-
-  it("does not treat the landing redirect as a T3 Code page to return to", async () => {
-    await using screen = await render(<ReturnControls />, { router: "/t3code" });
-    const router = screen.router!;
-    await settled(router, Promise.resolve());
-    using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
-
-    await settled(router, router.navigate({ href: "/" }));
-    await settled(router, router.navigate({ href: "/learn" }));
-    await userEvent.click(screen.getByRole("button", { name: "Back to app" }));
-    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/t3code"));
   });
 });

@@ -1,4 +1,4 @@
-import type { LearnCourseDepth, LearnZoomLevel } from "@t3tools/contracts/learn";
+import type { LearnCourseDepth } from "@t3tools/contracts/learn";
 import { msg } from "gt-react";
 
 export const LEARN_DEPTHS: ReadonlyArray<LearnCourseDepth> = ["guided", "standard", "fast-track"];
@@ -19,8 +19,8 @@ export type LearnDepthHintEmphasis = "outline" | "ghost";
 
 export interface LearnDepthPresentation {
   readonly depth: LearnCourseDepth;
-  /** The lesson sheet's zoom when the URL does not choose one. */
-  readonly defaultZoom: LearnZoomLevel;
+  /** Whether a lesson's Quick reference starts expanded; Guided leads with the full material. */
+  readonly defaultSheetOpen: boolean;
   readonly inspectorFocus: LearnDepthInspectorFocus;
   readonly stepDetail: LearnDepthStepDetail;
   readonly hintEmphasis: LearnDepthHintEmphasis;
@@ -31,7 +31,7 @@ export interface LearnDepthPresentation {
 const PRESENTATIONS: Record<LearnCourseDepth, LearnDepthPresentation> = {
   guided: {
     depth: "guided",
-    defaultZoom: "material",
+    defaultSheetOpen: false,
     inspectorFocus: "steps",
     stepDetail: "all",
     hintEmphasis: "outline",
@@ -39,7 +39,7 @@ const PRESENTATIONS: Record<LearnCourseDepth, LearnDepthPresentation> = {
   },
   standard: {
     depth: "standard",
-    defaultZoom: "sheet",
+    defaultSheetOpen: true,
     inspectorFocus: "balanced",
     stepDetail: "active",
     hintEmphasis: "outline",
@@ -47,7 +47,7 @@ const PRESENTATIONS: Record<LearnCourseDepth, LearnDepthPresentation> = {
   },
   "fast-track": {
     depth: "fast-track",
-    defaultZoom: "cue",
+    defaultSheetOpen: true,
     inspectorFocus: "verifier",
     stepDetail: "none",
     hintEmphasis: "ghost",

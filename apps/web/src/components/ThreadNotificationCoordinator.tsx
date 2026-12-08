@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 
 import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
+import { useLearnStudioStore } from "../learnStudioStore";
 import { isWindowsPlatform } from "../lib/utils";
 import { environmentSummaries } from "../state/presentation";
 import { environmentShell } from "../state/shell";
@@ -34,6 +35,7 @@ import {
   unlockNotificationAudio,
 } from "../threadNotifications";
 import { resolveBackgroundThreadRequest } from "./backgroundThreadAnnouncement";
+import { learnTutorWorkspaceKey, readLearnTutorThreadId } from "./learn/learnTutor.logic";
 import { resolveSidebarThreadStatus, type SidebarThreadStatus } from "./Sidebar.logic";
 import {
   createThreadNotificationGate,
@@ -101,6 +103,20 @@ export function startThreadNotifications(
       environmentId?: EnvironmentId;
       threadId?: ThreadId;
     };
+  // T3 Learn shows a thread as a chat in its docked sidebar, at a URL that names no thread.
+  const isLearnChatThread = (environmentId: EnvironmentId, threadId: ThreadId) => {
+    if (router.state.location.pathname !== "/learn") return false;
+    const studio = useLearnStudioStore.getState();
+    return (
+      studio.tutorOpen &&
+      studio.threadsView === "chat" &&
+      studio.activeDraftId === null &&
+      studio.environmentId === environmentId &&
+      studio.workspaceRoot !== null &&
+      readLearnTutorThreadId(learnTutorWorkspaceKey(environmentId, studio.workspaceRoot)) ===
+        threadId
+    );
+  };
   const closeOpenedThreadToasts = () => {
     const { environmentId, threadId } = activeThread();
     if (environmentId === undefined || threadId === undefined) return;
@@ -165,7 +181,8 @@ export function startThreadNotifications(
       inAppNotificationsEnabled &&
       document.visibilityState === "visible" &&
       document.hasFocus() &&
-      (active.environmentId !== environmentId || active.threadId !== thread.id)
+      (active.environmentId !== environmentId || active.threadId !== thread.id) &&
+      !isLearnChatThread(environmentId, thread.id)
     ) {
       const toastKey = threadKey({ environmentId, threadId: thread.id });
       const toastId: ToastId = toastManager.add({

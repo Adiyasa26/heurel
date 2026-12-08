@@ -1,0 +1,63 @@
+import { LearnCheckCriterion, type LearnRecordExternalCheckInput } from "@t3tools/contracts/learn";
+import { Option, Schema } from "effect";
+import { createContext } from "react";
+
+const LEARN_WIDGET_RESULT_TYPE = "t3-learn:result";
+const LEARN_WIDGET_SEED_TYPE = "t3-learn:seed";
+export const LEARN_WIDGET_RESULT_MAX_BYTES = 2_048;
+
+const LearnWidgetResultMessage = Schema.Struct({
+  type: Schema.Literal(LEARN_WIDGET_RESULT_TYPE),
+  passed: Schema.Boolean,
+  summary: Schema.String.check(Schema.isMaxLength(500)),
+  criteria: Schema.optional(Schema.Array(LearnCheckCriterion)),
+});
+
+const decodeLearnWidgetResult = Schema.decodeUnknownOption(
+  Schema.fromJsonString(LearnWidgetResultMessage),
+);
+
+/** A widget's self-graded result, shaped for `recordExternalCheck` with widget provenance. */
+export type LearnWidgetCheck = Pick<
+  LearnRecordExternalCheckInput,
+  "passed" | "summary" | "criteria"
+> & { readonly verifier: "widget" };
+
+/**
+ * Reads a `t3-learn:result` a widget posted. The widget is untrusted, so anything but a small,
+ * well-formed JSON result is dropped, and the learner still confirms it before it is recorded.
+ */
+export function readLearnWidgetResult(data: unknown): LearnWidgetCheck | undefined {
+  if (typeof data !== "object" || data === null) return undefined;
+  if ((data as { readonly type?: unknown }).type !== LEARN_WIDGET_RESULT_TYPE) return undefined;
+  let json: string;
+  try {
+    json = JSON.stringify(data);
+  } catch {
+    return undefined;
+  }
+  if (new TextEncoder().encode(json).length > LEARN_WIDGET_RESULT_MAX_BYTES) return undefined;
+  const decoded = Option.getOrUndefined(decodeLearnWidgetResult(json));
+  if (decoded === undefined || decoded.summary.trim().length === 0) return undefined;
+  return {
+    passed: decoded.passed,
+    summary: decoded.summary.trim(),
+    ...(decoded.criteria !== undefined && decoded.criteria.length > 0
+      ? { criteria: decoded.criteria }
+      : {}),
+    verifier: "widget",
+  };
+}
+
+/** Exercise parameters posted down to a widget after it loads. */
+export type LearnWidgetSeed = { readonly [key: string]: unknown };
+
+export function learnWidgetSeedMessage(seed: LearnWidgetSeed) {
+  return { type: LEARN_WIDGET_SEED_TYPE, seed };
+}
+
+/** Records a confirmed widget result; resolves false when it was not recorded. */
+export type LearnWidgetResultHandler = (check: LearnWidgetCheck) => Promise<boolean>;
+
+/** Set by Learn surfaces that can record checks; without it widgets never stage a result. */
+export const LearnWidgetResultContext = createContext<LearnWidgetResultHandler | null>(null);

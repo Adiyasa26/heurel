@@ -132,7 +132,8 @@ function stampDraftFileUpload(job: DraftFileOwner, attachmentId: string): void {
     .setFileUpload(draftTarget, job.image.id, job.environmentId, attachmentId);
 }
 
-function deletePendingUpload(environmentId: EnvironmentId, attachmentId: string): void {
+/** Best-effort release of an upload no message will claim. */
+export function deletePendingUpload(environmentId: EnvironmentId, attachmentId: string): void {
   if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
   deletePendingAttachmentUpload({
     registry: appAtomRegistry,
@@ -142,12 +143,13 @@ function deletePendingUpload(environmentId: EnvironmentId, attachmentId: string)
   });
 }
 
-function uploadBytes(input: {
+/** Sends `file` to a minted upload URL; aborting `signal` cancels the transfer. */
+export function uploadBytes(input: {
   readonly url: string;
   readonly file: File;
   readonly mimeType: string;
   readonly signal: AbortSignal;
-  readonly onProgress: (progress: number) => void;
+  readonly onProgress?: (progress: number) => void;
 }): Promise<void> {
   const xhr = new XMLHttpRequest();
   return new Promise<void>((resolve, reject) => {
@@ -156,7 +158,7 @@ function uploadBytes(input: {
     xhr.setRequestHeader("Content-Type", input.mimeType);
     xhr.upload.addEventListener("progress", (event) => {
       if (event.lengthComputable && event.total > 0) {
-        input.onProgress(event.loaded / event.total);
+        input.onProgress?.(event.loaded / event.total);
       }
     });
     xhr.addEventListener("load", () => {
@@ -174,7 +176,8 @@ function uploadBytes(input: {
   });
 }
 
-const canOperate = (environmentId: EnvironmentId) =>
+/** Whether this connection may upload attachments to the environment. */
+export const canOperate = (environmentId: EnvironmentId) =>
   readEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
 
 const uploadFailureReason = (reasonMessage: string) => ({
