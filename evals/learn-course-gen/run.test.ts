@@ -1,0 +1,926 @@
+// Unit tests for the deterministic learn-course-gen grader and batch reporter.
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+import { afterEach, describe, expect, it } from "vite-plus/test";
+
+import { getLearnCourseGenCase, LEARN_COURSE_GEN_CASES } from "./cases.ts";
+import { gradeGeneratedCourse, type LearnCourseEvalResult } from "./grade.ts";
+import {
+  buildBatchReport,
+  computeBaselineDeltas,
+  evaluateRunsDirectory,
+  formatSummaryMarkdown,
+  parseRunDirectoryMeta,
+} from "./run.ts";
+
+const tempDirs: string[] = [];
+
+function createTempDir(prefix = "t3-learn-course-eval-"): string {
+  const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+function writeFile(root: string, relPath: string, content: string): void {
+  const fullPath = NodePath.join(root, relPath);
+  NodeFS.mkdirSync(NodePath.dirname(fullPath), { recursive: true });
+  NodeFS.writeFileSync(fullPath, content, "utf8");
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir && NodeFS.existsSync(dir)) {
+      NodeFS.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+const MATH_CASE = getLearnCourseGenCase("math")!;
+
+/** Builds a rich, valid multi-cluster Linear Algebra course fixture covering all 6 node kinds. */
+function buildStrongMathCourseFixture(root: string): void {
+  const learningTaste = [
+    "# Linear Algebra Learning Taste",
+    "",
+    "This course teaches vector spaces, matrix transformations, dot product geometry, basis change, span, rank, projection, and eigenvalue decomposition for practical builders who already know high-school algebra and basic coding.",
+    "",
+    "## Pedagogical Principles",
+    "",
+    "- Every vector and matrix concept starts from geometric intuition before introducing symbolic formulas, so learners see why a linear transformation stretches, rotates, or collapses space before memorizing determinant or rank rules.",
+    "- Exercises use tiny, readable JavaScript scripts with deterministic assertions rather than opaque math libraries so learners implement dot product, matrix multiplication, orthogonal projection, and power iteration directly.",
+    "- Lessons stay tight and focused on one core mental model at a time, pairing KaTeX equations with Mermaid pipeline diagrams and collapsible self-check blocks.",
+    "- Misconception traps highlight classic traps such as confusing matrix multiplication order, assuming a zero determinant only means an all-zero row, or normalizing eigenvectors with the wrong norm.",
+    "- Hints progress strictly from a gentle geometric nudge, to the governing algebraic concept, to a partial formula fragment, to the full reveal followed by a fresh near-transfer twin repetition.",
+    "- Every check script exits cleanly with actionable numeric feedback on untouched starter stubs and only emits misconception tags when the learner submits a recognizable conceptual mistake.",
+  ].join("\n");
+  writeFile(root, "course/LEARNING_TASTE.md", learningTaste);
+
+  const treeJson = {
+    id: "linear-algebra-builders",
+    title: "Linear Algebra for Builders",
+    goal: "Build geometric intuition and working numeric implementations for vectors, matrices, orthogonal projections, and eigenvalues.",
+    recommendedGoal: "eigen-capstone",
+    targetApp: "node terminal",
+    verifierKind: "shell",
+    clusters: [
+      { id: "foundations", label: "Vector Foundations", color: "blue" },
+      { id: "transforms", label: "Matrix Transforms", color: "emerald" },
+      { id: "spectral", label: "Spectral Analysis", color: "violet" },
+    ],
+    nodes: [
+      {
+        slug: "course-hub",
+        title: "Course Orientation",
+        kind: "hub",
+        role: "core",
+        cluster: "foundations",
+        prerequisites: [],
+      },
+      {
+        slug: "vectors-dot-product",
+        title: "Vectors and Dot Product",
+        kind: "lesson",
+        role: "core",
+        cluster: "foundations",
+        prerequisites: ["course-hub"],
+      },
+      {
+        slug: "basis-span-lesson",
+        title: "Basis, Span, and Linear Transformations",
+        kind: "lesson",
+        role: "core",
+        cluster: "transforms",
+        prerequisites: ["vectors-dot-product"],
+      },
+      {
+        slug: "geometry-quiz",
+        title: "Vector & Matrix Checkpoint Quiz",
+        kind: "quiz",
+        role: "core",
+        cluster: "foundations",
+        prerequisites: ["vectors-dot-product"],
+      },
+      {
+        slug: "matrix-transform-challenge",
+        title: "Implement Matrix-Vector Transforms",
+        kind: "challenge",
+        role: "core",
+        cluster: "transforms",
+        prerequisites: ["basis-span-lesson"],
+      },
+      {
+        slug: "projection-challenge",
+        title: "Build Orthogonal Projection",
+        kind: "challenge",
+        role: "core",
+        cluster: "transforms",
+        prerequisites: ["vectors-dot-product"],
+      },
+      {
+        slug: "numerical-stability-playbook",
+        title: "Numerical Stability Playbook",
+        kind: "playbook",
+        role: "side",
+        cluster: "spectral",
+        prerequisites: ["matrix-transform-challenge"],
+      },
+      {
+        slug: "eigen-capstone",
+        title: "Power Iteration Eigenvalue Capstone",
+        kind: "capstone",
+        role: "capstone",
+        cluster: "spectral",
+        prerequisites: ["matrix-transform-challenge", "projection-challenge", "geometry-quiz"],
+      },
+    ],
+  };
+  writeFile(root, "course/tree.json", `${JSON.stringify(treeJson, null, 2)}\n`);
+
+  // Hub node
+  writeFile(
+    root,
+    "course/nodes/course-hub/material.md",
+    [
+      "---",
+      "title: Course Orientation",
+      "kind: hub",
+      "role: core",
+      "cluster: foundations",
+      "prerequisites: []",
+      "targetApp: node terminal",
+      "verifierKind: shell",
+      "steps:",
+      "  - id: verify-runtime",
+      "    title: Confirm Node runtime",
+      "    detail: Verify Node 20+ runs inside the workspace before editing exercises.",
+      "  - id: inspect-map",
+      "    title: Review the three skill clusters",
+      "    detail: Trace the path from Vector Foundations through Matrix Transforms to the Spectral Analysis capstone.",
+      "---",
+      "# Course Orientation",
+      "",
+      "Welcome to **Linear Algebra for Builders**. You will move from vector geometry and dot product projections to matrix transformations, determinant intuition, and eigenvalue computation.",
+      "",
+      "```mermaid",
+      "flowchart LR",
+      '  A["Vector Foundations"] --> B["Matrix Transforms"]',
+      '  A --> C["Geometry Quiz"]',
+      '  B --> D["Spectral Capstone"]',
+      "  C --> D",
+      "```",
+      "",
+      "Pick any unlocked node to begin. Keep each exercise script small, deterministic, and inspectable from the terminal.",
+    ].join("\n"),
+  );
+
+  // Lesson 1
+  writeFile(
+    root,
+    "course/nodes/vectors-dot-product/material.md",
+    [
+      "---",
+      "title: Vectors and Dot Product",
+      "kind: lesson",
+      "role: core",
+      "cluster: foundations",
+      "prerequisites:",
+      "  - course-hub",
+      "targetApp: node terminal",
+      "verifierKind: shell",
+      "---",
+      "# Vectors and Dot Product",
+      "",
+      "A **vector** is both an ordered list of numbers and a directed displacement in space. When you add two vectors component-wise, you chain displacements tip to tail. When you scale a vector by a scalar, you stretch or flip its length along the same span.",
+      "",
+      "The **dot product** measures directional alignment between two vectors of identical length. Geometrically, it projects one vector onto another and scales by the length of the target vector:",
+      "",
+      "$$",
+      "\\mathbf{u} \\cdot \\mathbf{v} = \\sum_{i=1}^{n} u_i v_i = \\|\\mathbf{u}\\|\\|\\mathbf{v}\\|\\cos\\theta",
+      "$$",
+      "",
+      "When two non-zero vectors are **orthogonal**, their dot product equals zero because $\\cos(90^\\circ) = 0$. This single property underpins orthogonal projection, cosine similarity, and least-squares regression.",
+      "",
+      '```js title="exercises/dot-product/example.mjs"',
+      "export function dot(u, v) {",
+      "  return u.reduce((sum, value, idx) => sum + value * v[idx], 0);",
+      "}",
+      "```",
+      "",
+      "> [!WARNING]",
+      "> Do not confuse the dot product with element-wise multiplication. Element-wise multiplication returns another vector of the same dimension, whereas the dot product collapses both vectors into a single scalar measuring projection alignment.",
+      "",
+      "<details>",
+      "<summary>Quick check: What is the dot product of (3, -1) and (1, 3)?</summary>",
+      "It is `3*1 + (-1)*3 = 0`, which confirms the two vectors are orthogonal in 2D space.",
+      "</details>",
+    ].join("\n"),
+  );
+
+  // Lesson 2
+  writeFile(
+    root,
+    "course/nodes/basis-span-lesson/material.md",
+    [
+      "---",
+      "title: Basis, Span, and Linear Transformations",
+      "kind: lesson",
+      "role: core",
+      "cluster: transforms",
+      "prerequisites:",
+      "  - vectors-dot-product",
+      "targetApp: node terminal",
+      "verifierKind: shell",
+      "---",
+      "# Basis, Span, and Linear Transformations",
+      "",
+      "Every **matrix** encodes a **linear transformation** by recording where the standard **basis** vectors land. Read the columns of a matrix $A$ as the transformed coordinates of $\\hat{\\imath}$ and $\\hat{\\jmath}$. Multiplying $A\\mathbf{x}$ forms a linear combination of those columns weighted by the entries of $\\mathbf{x}$.",
+      "",
+      "$$",
+      "A\\mathbf{x} = x_1 \\mathbf{a}_1 + x_2 \\mathbf{a}_2, \\qquad \\det(A) = a_{11}a_{22} - a_{12}a_{21}",
+      "$$",
+      "",
+      "The **span** of the columns tells you every output vector the transformation can reach, and the **rank** counts how many independent dimensions survive. When the **determinant** equals zero, the transformation collapses area onto a line or point and cannot be inverted.",
+      "",
+      "```mermaid",
+      "flowchart LR",
+      '  X["Input vector x"] --> C["Linear combination of columns"]',
+      '  C --> Y["Transformed vector Ax"]',
+      '  Y --> D["Check determinant and rank"]',
+      "```",
+      "",
+      '```js title="exercises/matrix-transform/reference.mjs"',
+      "export function determinant2x2(m) {",
+      "  return m[0][0] * m[1][1] - m[0][1] * m[1][0];",
+      "}",
+      "```",
+      "",
+      "> [!WARNING]",
+      "> Matrix multiplication does not commute: applying transform B then A is written AB, not BA. Reversing the order applies the right-hand matrix first and produces a completely different basis mapping.",
+      "",
+      "<details>",
+      "<summary>Quick check: Why does a 2x2 matrix with identical columns have determinant 0?</summary>",
+      "Both basis vectors land on the same line, so the column span collapses to 1D (rank 1) and signed area shrinks to zero.",
+      "</details>",
+    ].join("\n"),
+  );
+
+  // Quiz node
+  writeFile(
+    root,
+    "course/nodes/geometry-quiz/material.md",
+    [
+      "---",
+      "title: Vector & Matrix Checkpoint Quiz",
+      "kind: quiz",
+      "role: core",
+      "cluster: foundations",
+      "prerequisites:",
+      "  - vectors-dot-product",
+      "targetApp: node terminal",
+      "verifierKind: hybrid",
+      "steps:",
+      "  - id: complete-quiz",
+      "    title: Complete all checkpoint questions",
+      "    detail: Score at least 75% across choice and short-answer questions on dot product, basis, and rank.",
+      "quiz:",
+      "  passThreshold: 0.75",
+      "  questions:",
+      "    - id: q-orthogonal",
+      "      kind: single-choice",
+      "      prompt: Two non-zero vectors have a dot product of 0. What is their geometric relationship?",
+      "      options:",
+      "        - They are orthogonal (90 degrees apart)",
+      "        - They point in identical directions",
+      "        - One vector must have unit length",
+      "        - Their span is zero-dimensional",
+      "      correctIndices: [0]",
+      "      explanation: Because u.v = ||u|| ||v|| cos(theta), a zero dot product for non-zero vectors implies cos(theta) = 0, so they are orthogonal.",
+      "      misconceptionTag: dot-product-angle-confusion",
+      "    - id: q-rank-det",
+      "      kind: multi-choice",
+      "      prompt: Which statements are always true for a 2x2 matrix with determinant 0?",
+      "      options:",
+      "        - Its columns are linearly dependent",
+      "        - Its rank is strictly less than 2",
+      "        - Every entry in the matrix must be zero",
+      "        - The transformation is non-invertible",
+      "      correctIndices: [0, 1, 3]",
+      "      explanation: Zero determinant means area collapses, so the columns are dependent, rank < 2, and no inverse exists, even when entries are non-zero.",
+      "      misconceptionTag: zero-det-means-zero-matrix",
+      "    - id: q-basis-meaning",
+      "      kind: short-answer",
+      "      prompt: In one sentence, what do the columns of a 2x2 transformation matrix represent?",
+      "      sampleAnswer: Each column gives the transformed coordinates where the corresponding standard basis vector lands.",
+      "      explanation: Reading columns as images of basis vectors lets you visualize any linear transformation without rote formulas.",
+      "      misconceptionTag: row-vs-column-basis-swap",
+      "---",
+      "# Vector & Matrix Checkpoint Quiz",
+      "",
+      "Lock in your geometric intuition on **vector** alignment, **dot product** orthogonality, **basis** mappings, **span**, **rank**, and **determinant** before building the matrix and projection challenges.",
+    ].join("\n"),
+  );
+
+  // Challenge 1 (with shell check + twinRep check)
+  writeFile(
+    root,
+    "course/nodes/matrix-transform-challenge/material.md",
+    [
+      "---",
+      "title: Implement Matrix-Vector Transforms",
+      "kind: challenge",
+      "role: core",
+      "cluster: transforms",
+      "prerequisites:",
+      "  - basis-span-lesson",
+      "targetApp: node terminal",
+      "verifierKind: shell",
+      "exercise: exercises/matrix-transform/transform.mjs",
+      "check:",
+      "  command: node exercises/matrix-transform/check.mjs",
+      "  misconceptionRules:",
+      "    - pattern: transpose-order-error",
+      "      tag: matrix-row-col-swap",
+      "      feedback: You multiplied rows by rows instead of taking each row dot product with the input vector.",
+      "steps:",
+      "  - id: implement-matvec",
+      "    title: Implement matVec(matrix, vector)",
+      "    detail: Compute each output coordinate as the dot product of a matrix row with the input vector.",
+      "  - id: implement-compose",
+      "    title: Implement compose2x2(left, right)",
+      "    detail: Return the product matrix representing applying right first and then left to any input vector.",
+      "hints:",
+      "  - Start by checking the dimensions of each matrix row against the input vector length.",
+      "  - Each output entry y[r] equals the dot product of row r of matrix A with vector x.",
+      "  - For compose2x2(A, B), column j of AB equals matVec(A, column j of B).",
+      "  - Use `matrix.map((row) => row.reduce((sum, val, c) => sum + val * vector[c], 0))` for matVec.",
+      "twinRep:",
+      "  conceptTag: matrix-composition-order",
+      "  prompt: Apply a 90-degree counterclockwise rotation followed by a horizontal shear matrix to a batch of 2D polygon vertices and verify non-commutativity.",
+      "  check:",
+      "    command: node exercises/matrix-transform/check.mjs --twin",
+      "---",
+      "# Implement Matrix-Vector Transforms",
+      "",
+      "Build `matVec` and `compose2x2` so you can apply any 2D **matrix** **linear transformation** to a **vector** and compose sequential transforms in the right order.",
+      "",
+      '```js title="exercises/matrix-transform/transform.mjs"',
+      "// Starter stub — implement matVec and compose2x2",
+      "export function matVec(matrix, vector) {",
+      "  return [];",
+      "}",
+      "```",
+      "",
+      "> [!TIP]",
+      "> Test your matrix composition on the standard basis vectors `(1, 0)` and `(0, 1)` first; the outputs must match the columns of the composed matrix.",
+    ].join("\n"),
+  );
+
+  // Challenge 2 (projection)
+  writeFile(
+    root,
+    "course/nodes/projection-challenge/material.md",
+    [
+      "---",
+      "title: Build Orthogonal Projection",
+      "kind: challenge",
+      "role: core",
+      "cluster: transforms",
+      "prerequisites:",
+      "  - vectors-dot-product",
+      "targetApp: node terminal",
+      "verifierKind: shell",
+      "exercise: exercises/projection/project.mjs",
+      "check:",
+      "  command: node exercises/projection/check.mjs",
+      "steps:",
+      "  - id: scalar-proj",
+      "    title: Compute projection scale factor",
+      "    detail: Divide the dot product u.v by the squared length v.v to get the exact scale along v.",
+      "  - id: residual-ortho",
+      "    title: Return projected vector and orthogonal residual",
+      "    detail: Verify the residual (u - proj) has dot product 0 with v within floating-point tolerance.",
+      "hints:",
+      "  - Remember that projecting onto v only depends on the direction of v, not its length.",
+      "  - Normalize by dividing by v dot v rather than sqrt(v dot v) when returning the vector projection.",
+      "  - 'Compute scale = dot(u, v) / dot(v, v) and multiply every coordinate of v by scale.'",
+      "  - 'Return { projected: v.map((c) => c * scale), residual: u.map((c, i) => c - v[i] * scale) }.'",
+      "twinRep:",
+      "  conceptTag: orthogonal-residual",
+      "  prompt: Decompose a 3D velocity vector into components parallel and perpendicular to an inclined ramp direction vector.",
+      "---",
+      "# Build Orthogonal Projection",
+      "",
+      "Implement **orthogonal** **projection** of a **vector** onto a target direction using the **dot product**. Confirm that the residual error vector is perpendicular to the projection line.",
+      "",
+      "$$",
+      "\\operatorname{proj}_{\\mathbf{v}}(\\mathbf{u}) = \\frac{\\mathbf{u} \\cdot \\mathbf{v}}{\\mathbf{v} \\cdot \\mathbf{v}} \\mathbf{v}",
+      "$$",
+    ].join("\n"),
+  );
+
+  // Playbook (side node)
+  writeFile(
+    root,
+    "course/nodes/numerical-stability-playbook/material.md",
+    [
+      "---",
+      "title: Numerical Stability Playbook",
+      "kind: playbook",
+      "role: side",
+      "cluster: spectral",
+      "prerequisites:",
+      "  - matrix-transform-challenge",
+      "targetApp: node terminal",
+      "verifierKind: file",
+      "exercise: exercises/stability/checklist.md",
+      "steps:",
+      "  - id: guard-zero-norm",
+      "    title: Guard zero-norm vectors before division",
+      "    detail: Document the epsilon threshold (1e-12) used when checking near-singular matrix rank or zero norm.",
+      "---",
+      "# Numerical Stability Playbook",
+      "",
+      "Use this reference playbook whenever floating-point rounding threatens your **matrix** **rank**, **determinant**, **orthogonal** projection, or **eigenvalue** iterations.",
+      "",
+      "> [!IMPORTANT]",
+      "> Always normalize candidate eigenvectors after every power iteration step so vector magnitudes neither overflow to Infinity nor underflow to zero.",
+    ].join("\n"),
+  );
+
+  // Capstone (converging >=2 prereqs)
+  writeFile(
+    root,
+    "course/nodes/eigen-capstone/material.md",
+    [
+      "---",
+      "title: Power Iteration Eigenvalue Capstone",
+      "kind: capstone",
+      "role: capstone",
+      "cluster: spectral",
+      "prerequisites:",
+      "  - matrix-transform-challenge",
+      "  - projection-challenge",
+      "  - geometry-quiz",
+      "targetApp: node terminal",
+      "verifierKind: shell",
+      "exercise: exercises/eigen-capstone/powerIteration.mjs",
+      "check:",
+      "  command: node exercises/eigen-capstone/check.mjs",
+      "steps:",
+      "  - id: iterate-normalize",
+      "    title: Run repeated matrix-vector multiplication with normalization",
+      "    detail: Multiply the current vector by the matrix and normalize to unit length on each iteration until convergence.",
+      "  - id: rayleigh-quotient",
+      "    title: Estimate dominant eigenvalue via Rayleigh quotient",
+      "    detail: Compute the dominant eigenvalue as (v dot Av) / (v dot v) within 1e-4 of the exact spectral value.",
+      "hints:",
+      "  - Think about what happens to a random vector when you apply the same linear transformation repeatedly.",
+      "  - Components aligned with the dominant eigenvector grow fastest while smaller eigenvalue directions shrink proportionally.",
+      "  - 'After each next = matVec(A, v), divide every entry by Math.hypot(...next) and compute Rayleigh quotient dot(v, matVec(A, v)).'",
+      "  - 'Loop 40 iterations of normalized matVec(A, v), then return { eigenvalue: dot(v, matVec(A, v)), eigenvector: v }.'",
+      "twinRep:",
+      "  conceptTag: dominant-eigenpair",
+      "  prompt: Compute the steady-state PageRank eigenvector of a 3-node directed web graph transition matrix using normalized power iteration.",
+      "---",
+      "# Power Iteration Eigenvalue Capstone",
+      "",
+      "Combine your **matrix** transformation, **dot product**, and **orthogonal** intuition to implement power iteration and recover the dominant **eigenvalue** and **eigenvector** of a symmetric matrix.",
+      "",
+      "$$",
+      "A\\mathbf{v} = \\lambda \\mathbf{v}, \\qquad \\lambda \\approx \\frac{\\mathbf{v}^T A \\mathbf{v}}{\\mathbf{v}^T \\mathbf{v}}",
+      "$$",
+    ].join("\n"),
+  );
+
+  // Starter exercises + clean-fail check scripts
+  writeFile(
+    root,
+    "exercises/matrix-transform/transform.mjs",
+    [
+      "export function matVec(_matrix, _vector) {",
+      "  return [];",
+      "}",
+      "export function compose2x2(_left, _right) {",
+      "  return [[0, 0], [0, 0]];",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  writeFile(
+    root,
+    "exercises/matrix-transform/check.mjs",
+    [
+      'import { matVec, compose2x2 } from "./transform.mjs";',
+      'const isTwin = process.argv.includes("--twin");',
+      "const out = matVec([[1, 2], [3, 4]], [1, 0]);",
+      "if (out.length !== 2 || out[0] !== 1 || out[1] !== 3) {",
+      '  console.error(isTwin ? "Twin check pending: implement matVec first." : "Expected matVec([[1,2],[3,4]], [1,0]) to equal [1, 3].");',
+      "  process.exit(1);",
+      "}",
+      "const composed = compose2x2([[0, -1], [1, 0]], [[1, 1], [0, 1]]);",
+      "if (composed[0]?.[0] !== 0 || composed[0]?.[1] !== -1) {",
+      '  console.error("Expected compose2x2 to apply right matrix before left matrix.");',
+      "  process.exit(1);",
+      "}",
+      'console.log("PASS");',
+      "",
+    ].join("\n"),
+  );
+
+  writeFile(
+    root,
+    "exercises/projection/project.mjs",
+    [
+      "export function projectVector(_u, _v) {",
+      "  return { projected: [], residual: [] };",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  writeFile(
+    root,
+    "exercises/projection/check.mjs",
+    [
+      'import { projectVector } from "./project.mjs";',
+      "const res = projectVector([3, 4], [1, 0]);",
+      "if (res.projected.length !== 2 || res.projected[0] !== 3 || res.projected[1] !== 0) {",
+      '  console.error("Expected projection of [3,4] onto [1,0] to equal [3,0].");',
+      "  process.exit(1);",
+      "}",
+      'console.log("PASS");',
+      "",
+    ].join("\n"),
+  );
+
+  writeFile(
+    root,
+    "exercises/stability/checklist.md",
+    "# Numerical Stability Checklist\n\n- Guard norm < 1e-12 before dividing.\n",
+  );
+
+  writeFile(
+    root,
+    "exercises/eigen-capstone/powerIteration.mjs",
+    [
+      "export function powerIteration(_matrix) {",
+      "  return { eigenvalue: 0, eigenvector: [] };",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  writeFile(
+    root,
+    "exercises/eigen-capstone/check.mjs",
+    [
+      'import { powerIteration } from "./powerIteration.mjs";',
+      "const result = powerIteration([[3, 0], [0, 1]]);",
+      "if (Math.abs(result.eigenvalue - 3) > 1e-3) {",
+      '  console.error("Expected dominant eigenvalue near 3, got " + result.eigenvalue);',
+      "  process.exit(1);",
+      "}",
+      'console.log("PASS");',
+      "",
+    ].join("\n"),
+  );
+}
+
+describe("learn-course-gen cases", () => {
+  it("defines the benchmark domains and beginner first-win cases, standard with exercises", () => {
+    expect(LEARN_COURSE_GEN_CASES.map((entry) => entry.id)).toEqual([
+      "blender",
+      "spreadsheet",
+      "google-analytics",
+      "figma",
+      "math",
+      "excel-first-win",
+      "blender-first-win",
+    ]);
+    for (const id of ["excel-first-win", "blender-first-win"]) {
+      expect(getLearnCourseGenCase(id)?.level).toBe("beginner");
+    }
+    for (const entry of LEARN_COURSE_GEN_CASES) {
+      expect(entry.size).toBe("standard");
+      expect(entry.includeExercises).toBe(true);
+      expect(entry.domainKeywords.length).toBeGreaterThanOrEqual(8);
+    }
+    expect(getLearnCourseGenCase("math")?.requiresMath).toBe(true);
+    expect(getLearnCourseGenCase("figma")?.requiresMath).toBe(false);
+  });
+});
+
+describe("gradeGeneratedCourse", () => {
+  it("scores a rich multi-cluster course fixture >= 92/100 with dry-run starter checks", async () => {
+    const root = createTempDir("t3-learn-good-");
+    buildStrongMathCourseFixture(root);
+
+    const result = await gradeGeneratedCourse(root, MATH_CASE, {
+      dryRunChecks: true,
+      model: "fixture-model",
+    });
+
+    expect(result.criticalFailures).toEqual([]);
+    expect(result.totalScore).toBeGreaterThanOrEqual(92);
+    expect(result.passed).toBe(true);
+    expect(result.maxScore).toBe(100);
+    expect(result.dimensions.reduce((sum, d) => sum + d.maxScore, 0)).toBe(100);
+    expect(result.stats.distinctKinds).toBe(6);
+    expect(result.stats.validMermaidCount).toBe(2);
+    expect(result.stats.dryRunChecksTotal).toBe(4);
+    expect(result.stats.dryRunChecksPassed).toBe(4);
+  });
+
+  it("flags missing LEARNING_TASTE.md and polluted AGENTS.md / .t3learn/", async () => {
+    const root = createTempDir("t3-learn-hygiene-");
+    buildStrongMathCourseFixture(root);
+    NodeFS.rmSync(NodePath.join(root, "course", "LEARNING_TASTE.md"));
+    writeFile(root, "AGENTS.md", "# Polluted instructions\n");
+    writeFile(root, ".t3learn/state.json", "{}\n");
+
+    const result = await gradeGeneratedCourse(root, MATH_CASE);
+
+    expect(result.passed).toBe(false);
+    expect(result.criticalFailures.some((f) => f.includes("LEARNING_TASTE.md"))).toBe(true);
+    expect(result.criticalFailures.some((f) => f.includes("AGENTS.md"))).toBe(true);
+    expect(result.criticalFailures.some((f) => f.includes(".t3learn/"))).toBe(true);
+    const dim1 = result.dimensions.find((d) => d.id === "schema-and-parser")!;
+    expect(dim1.score).toBeLessThanOrEqual(13);
+  });
+
+  it("catches broken YAML frontmatter strictly instead of falling back silently", async () => {
+    const root = createTempDir("t3-learn-bad-yaml-");
+    buildStrongMathCourseFixture(root);
+    writeFile(
+      root,
+      "course/nodes/vectors-dot-product/material.md",
+      [
+        "---",
+        "title: [unterminated yaml list",
+        "  bad: : indentation",
+        "---",
+        "# Vectors and Dot Product",
+        "",
+        "Body text.",
+      ].join("\n"),
+    );
+
+    const result = await gradeGeneratedCourse(root, MATH_CASE);
+
+    expect(result.passed).toBe(false);
+    expect(
+      result.criticalFailures.some(
+        (f) => f.includes("vectors-dot-product") && f.includes("YAML frontmatter"),
+      ),
+    ).toBe(true);
+  });
+
+  it("catches DAG cycles, transitive redundancies, and side nodes in core prerequisites", async () => {
+    const root = createTempDir("t3-learn-bad-dag-");
+    buildStrongMathCourseFixture(root);
+
+    const treePath = NodePath.join(root, "course", "tree.json");
+    const tree = JSON.parse(NodeFS.readFileSync(treePath, "utf8")) as {
+      nodes: Array<{ slug: string; prerequisites: string[]; role: string }>;
+    };
+    // Introduce a cycle between vectors-dot-product <-> basis-span-lesson,
+    // a transitive redundancy on matrix-transform-challenge (listing both vectors-dot-product and basis-span-lesson),
+    // and a side node dependency on eigen-capstone.
+    for (const node of tree.nodes) {
+      if (node.slug === "vectors-dot-product") {
+        node.prerequisites = ["course-hub", "basis-span-lesson"];
+      }
+      if (node.slug === "matrix-transform-challenge") {
+        node.prerequisites = ["basis-span-lesson", "vectors-dot-product"];
+      }
+      if (node.slug === "eigen-capstone") {
+        node.prerequisites = [
+          "matrix-transform-challenge",
+          "projection-challenge",
+          "numerical-stability-playbook",
+        ];
+      }
+    }
+    writeFile(root, "course/tree.json", `${JSON.stringify(tree, null, 2)}\n`);
+
+    const result = await gradeGeneratedCourse(root, MATH_CASE);
+
+    expect(result.passed).toBe(false);
+    expect(result.criticalFailures.some((f) => f.includes("DAG cycle"))).toBe(true);
+    expect(result.criticalFailures.some((f) => f.includes("Side node listed"))).toBe(true);
+    expect(result.warnings.some((w) => w.includes("Transitive-reduction"))).toBe(true);
+    const dim2 = result.dimensions.find((d) => d.id === "dag-and-graph")!;
+    expect(dim2.checks.find((c) => c.name.includes("transitive"))?.passed).toBe(false);
+  });
+
+  it("catches ASCII box diagrams, invalid Mermaid, Next: footers, and plain trap blockquotes", async () => {
+    const root = createTempDir("t3-learn-bad-format-");
+    buildStrongMathCourseFixture(root);
+
+    writeFile(
+      root,
+      "course/nodes/basis-span-lesson/material.md",
+      [
+        "---",
+        "title: Basis, Span, and Linear Transformations",
+        "kind: lesson",
+        "role: core",
+        "cluster: transforms",
+        "prerequisites:",
+        "  - vectors-dot-product",
+        "targetApp: node terminal",
+        "verifierKind: shell",
+        "---",
+        "# Basis, Span, and Linear Transformations",
+        "",
+        "Matrix basis and span explanation with determinant and rank concepts.",
+        "",
+        "```text",
+        "┌────────┐   ┌────────┐",
+        "│ Input  │──▶│ Output │",
+        "└────────┘   └────────┘",
+        "```",
+        "",
+        "```mermaid",
+        "flowchart LR",
+        "  A[Broken (label) & <br/> tag --> B",
+        "  style A fill:#ff0000",
+        "```",
+        "",
+        "> **Warning:** Plain markdown trap blockquote instead of GFM alert.",
+        "",
+        "Next: [Implement Matrix-Vector Transforms](#learn/matrix-transform-challenge)",
+      ].join("\n"),
+    );
+
+    const result = await gradeGeneratedCourse(root, MATH_CASE);
+
+    expect(result.passed).toBe(false);
+    expect(result.warnings.some((w) => w.includes("ASCII box-drawing"))).toBe(true);
+    expect(result.warnings.some((w) => w.includes("Mermaid issues"))).toBe(true);
+    expect(result.warnings.some((w) => w.includes('Plain "> **...:**"'))).toBe(true);
+    expect(result.warnings.some((w) => w.includes("Next: [...] footer"))).toBe(true);
+    const dim4 = result.dimensions.find((d) => d.id === "formatting-and-visual-craft")!;
+    expect(dim4.score).toBeLessThanOrEqual(8);
+  });
+
+  it("catches broken quizzes (missing options, out-of-bounds correctIndices, <3 questions)", async () => {
+    const root = createTempDir("t3-learn-bad-quiz-");
+    buildStrongMathCourseFixture(root);
+
+    writeFile(
+      root,
+      "course/nodes/geometry-quiz/material.md",
+      [
+        "---",
+        "title: Vector & Matrix Checkpoint Quiz",
+        "kind: quiz",
+        "role: core",
+        "cluster: foundations",
+        "prerequisites:",
+        "  - vectors-dot-product",
+        "quiz:",
+        "  passThreshold: 0.75",
+        "  questions:",
+        "    - id: q1",
+        "      kind: single-choice",
+        "      prompt: Missing options completely?",
+        "      correctIndices: [0]",
+        "      explanation: Needs options.",
+        "      misconceptionTag: missing-opts",
+        "    - id: q2",
+        "      kind: single-choice",
+        "      prompt: Out of bounds index?",
+        "      options:",
+        "        - Option A",
+        "        - Option B",
+        "      correctIndices: [5]",
+        "      explanation: Index 5 does not exist.",
+        "      misconceptionTag: oob-index",
+        "---",
+        "# Vector & Matrix Checkpoint Quiz",
+        "",
+        "Broken quiz fixture.",
+      ].join("\n"),
+    );
+
+    const result = await gradeGeneratedCourse(root, MATH_CASE);
+
+    expect(result.passed).toBe(false);
+    expect(result.criticalFailures.some((f) => f.includes("needs >=2 options"))).toBe(true);
+    expect(result.criticalFailures.some((f) => f.includes("out-of-bounds correctIndices"))).toBe(
+      true,
+    );
+    expect(result.warnings.some((w) => w.includes("minimum is 3"))).toBe(true);
+    const dim6 = result.dimensions.find((d) => d.id === "interactive-quiz")!;
+    expect(dim6.score).toBeLessThan(5);
+  });
+
+  it("catches missing exercise files, path traversal, and premature misconception emission on starter stubs", async () => {
+    const root = createTempDir("t3-learn-bad-exec-");
+    buildStrongMathCourseFixture(root);
+
+    // 1) Missing exercise file on projection-challenge
+    NodeFS.rmSync(NodePath.join(root, "exercises", "projection", "project.mjs"));
+
+    // 2) Path traversal on numerical-stability-playbook
+    const playbookPath = NodePath.join(
+      root,
+      "course",
+      "nodes",
+      "numerical-stability-playbook",
+      "material.md",
+    );
+    NodeFS.writeFileSync(
+      playbookPath,
+      NodeFS.readFileSync(playbookPath, "utf8").replace(
+        "exercise: exercises/stability/checklist.md",
+        "exercise: ../../escape-outside-workspace.txt",
+      ),
+      "utf8",
+    );
+
+    // 3) Premature misconception: emission on untouched starter stub
+    writeFile(
+      root,
+      "exercises/eigen-capstone/check.mjs",
+      ['console.error("misconception: forgot-normalization");', "process.exit(1);", ""].join("\n"),
+    );
+
+    const result = await gradeGeneratedCourse(root, MATH_CASE, { dryRunChecks: true });
+
+    expect(result.passed).toBe(false);
+    expect(result.criticalFailures.some((f) => f.includes("Missing exercise file"))).toBe(true);
+    expect(result.criticalFailures.some((f) => f.includes("Path traversal in exercise"))).toBe(
+      true,
+    );
+    expect(
+      result.criticalFailures.some((f) => f.includes('emitted "misconception:" prematurely')),
+    ).toBe(true);
+  });
+});
+
+describe("batch runner and baseline delta reporting", () => {
+  it("computes baseline deltas and formats summary markdown cleanly", async () => {
+    const runsDir = createTempDir("t3-learn-runs-");
+    const runSubdir = NodePath.join(runsDir, "math__model-v2");
+    buildStrongMathCourseFixture(runSubdir);
+
+    const meta = parseRunDirectoryMeta(runSubdir);
+    expect(meta).toEqual({
+      caseId: "math",
+      model: "model-v2",
+      courseRoot: NodePath.resolve(runSubdir),
+    });
+
+    const results = await evaluateRunsDirectory(runsDir, { dryRunChecks: true });
+    expect(results).toHaveLength(1);
+    const current = results[0]!;
+
+    const syntheticBaseline: ReadonlyArray<LearnCourseEvalResult> = [
+      {
+        ...current,
+        totalScore: 84.5,
+        passed: false,
+      },
+    ];
+
+    const deltas = computeBaselineDeltas(results, syntheticBaseline);
+    expect(deltas).toHaveLength(1);
+    expect(deltas[0]?.baselineScore).toBe(84.5);
+    expect(deltas[0]?.delta).toBe(Math.round((current.totalScore - 84.5) * 10) / 10);
+
+    const report = buildBatchReport(results, {
+      dryRunChecks: true,
+      baselineResults: syntheticBaseline,
+      generatedAt: "2026-12-04T00:00:00.000Z",
+    });
+    expect(report.summary.averageDelta).toBe(deltas[0]?.delta);
+
+    const md = formatSummaryMarkdown(report);
+    expect(md).toContain("# Learn Course Generation Eval Summary");
+    expect(md).toContain("| Case | Model | Score | Verdict | Baseline | Delta |");
+    expect(md).toContain("| math | model-v2 |");
+    expect(md).toContain(`+${deltas[0]?.delta}`);
+    expect(md).toContain("## Dimension Breakdown");
+  });
+
+  it("supports eval-meta.json overrides when scanning runs directories", async () => {
+    const runsDir = createTempDir("t3-learn-meta-");
+    const customDir = NodePath.join(runsDir, "custom-run-01");
+    buildStrongMathCourseFixture(NodePath.join(customDir, "workspace"));
+    writeFile(
+      customDir,
+      "eval-meta.json",
+      `${JSON.stringify({ caseId: "math", model: "claude-test", courseDir: "workspace" }, null, 2)}\n`,
+    );
+
+    const results = await evaluateRunsDirectory(runsDir);
+    expect(results).toHaveLength(1);
+    expect(results[0]?.caseId).toBe("math");
+    expect(results[0]?.model).toBe("claude-test");
+    expect(results[0]?.passed).toBe(true);
+  });
+});
