@@ -4,12 +4,17 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import { characterEntities } from "character-entities";
 import { SaxesParser } from "saxes";
-import * as Yauzl from "yauzl";
+import {
+  archive,
+  childNamed,
+  children,
+  packagePartLookup,
+  PackageLimitError as Truncation,
+} from "./ooxmlPackage.ts";
 import { notebookOutputGroups } from "@t3tools/shared/notebookOutput";
 import { terminalOutputCollapseRedraws } from "@t3tools/shared/terminalOutput";
 
 const MAX_INPUT = 16 * 1024 * 1024;
-const MAX_EXPANDED = 32 * 1024 * 1024;
 const MAX_OUTPUT = 1_000_000;
 const CELL_START = Symbol("cell-start");
 const CELL_END = Symbol("cell-end");
@@ -84,9 +89,6 @@ const HIDDEN = new Set([
   "alphabetical-index-source",
   "bibliography-source",
 ]);
-
-// @effect-diagnostics-next-line extendsNativeError:off - this worker loads no Effect runtime; Truncation is a local throw sentinel.
-class Truncation extends Error {}
 
 interface XmlNode {
   name: string;
@@ -557,15 +559,6 @@ function xml(
   return root;
 }
 
-const children = (node: XmlNode | undefined) =>
-  node?.children.filter((child): child is XmlNode => typeof child !== "string") ?? [];
-
-function childNamed(node: XmlNode | undefined, name: string) {
-  return node?.children.find(
-    (child): child is XmlNode => typeof child !== "string" && child.name === name,
-  );
-}
-
 function slideRelationshipId(slide: XmlNode, inheritedAttributes: XmlNode["attrs"]) {
   for (const [name, value] of Object.entries(slide.attrs)) {
     if (!name.endsWith(":id")) continue;
@@ -1033,85 +1026,6 @@ function* table(node: XmlNode): Generator<TextPart, void> {
     }
   }
 }
-
-async function archive(path: string): Promise<Map<string, string>> {
-  const zip = await new Promise<Yauzl.ZipFile>((resolve, reject) =>
-    Yauzl.open(
-      path,
-      { lazyEntries: true, validateEntrySizes: true, strictFileNames: true },
-      (error, result) => (error || !result ? reject(error) : resolve(result)),
-    ),
-  );
-  const files = new Map<string, string>();
-  let expanded = 0;
-  let count = 0;
-  try {
-    await new Promise<void>((resolve, reject) => {
-      zip.on("error", reject);
-      zip.on("end", resolve);
-      zip.on("entry", (entry: Yauzl.Entry) => {
-        if (++count > 2048 || zip.entryCount > 2048) {
-          reject(new Truncation("Archive limit"));
-          return;
-        }
-        if (entry.generalPurposeBitFlag & 1) {
-          reject(new Error("Encrypted archive"));
-          return;
-        }
-        if (!/\.(xml|rels|xhtml|html|htm|opf|svg)$/i.test(entry.fileName)) {
-          zip.readEntry();
-          return;
-        }
-        if (
-          entry.uncompressedSize > MAX_EXPANDED ||
-          entry.uncompressedSize > Math.max(1024, entry.compressedSize * 200)
-        ) {
-          reject(new Truncation("Archive limit"));
-          return;
-        }
-        expanded += entry.uncompressedSize;
-        if (expanded > MAX_EXPANDED) {
-          reject(new Truncation("Expanded byte limit"));
-          return;
-        }
-        zip.openReadStream(entry, (error, stream) => {
-          if (error || !stream) {
-            reject(error);
-            return;
-          }
-          const buffers: Buffer[] = [];
-          let size = 0;
-          stream.on("error", reject);
-          stream.on("data", (chunk: Buffer) => {
-            size += chunk.length;
-            if (size > entry.uncompressedSize || size > MAX_EXPANDED) {
-              stream.destroy(new Truncation("Entry byte limit"));
-              return;
-            }
-            buffers.push(chunk);
-          });
-          stream.on("end", () => {
-            const data = Buffer.concat(buffers);
-            // XML's BOM and initial '<' bytes distinguish both UTF-16 byte orders.
-            const encoding =
-              (data[0] === 0xff && data[1] === 0xfe) || (data[0] === 0x3c && data[1] === 0)
-                ? "utf-16le"
-                : (data[0] === 0xfe && data[1] === 0xff) || (data[0] === 0 && data[1] === 0x3c)
-                  ? "utf-16be"
-                  : "utf-8";
-            files.set(entry.fileName, new TextDecoder(encoding).decode(data));
-            zip.readEntry();
-          });
-        });
-      });
-      zip.readEntry();
-    });
-  } finally {
-    zip.close();
-  }
-  return files;
-}
-
 const NOTEBOOK_CELL_TYPES = ["code", "markdown", "raw"];
 
 function* notebook(source: string): Generator<TextPart, void> {
@@ -1502,12 +1416,7 @@ async function* document(path: string, extension: string): AsyncGenerator<TextPa
   else if (extension === ".rtf") yield* rtf((await NodeFSP.readFile(path)).toString("latin1"));
   else {
     const files = await archive(path);
-    // OPC part names compare case-insensitively for ASCII letters; exact names win.
-    const foldAscii = (name: string) => name.replaceAll(/[A-Z]/gu, (char) => char.toLowerCase());
-    const folded = new Map<string, string>();
-    for (const name of files.keys())
-      if (!folded.has(foldAscii(name))) folded.set(foldAscii(name), name);
-    const part = (name: string) => (files.has(name) ? name : (folded.get(foldAscii(name)) ?? name));
+    const part = packagePartLookup(files);
     const has = (name: string) => files.has(part(name));
     const notes: string[] = [];
     const skip = (name: string) =>
