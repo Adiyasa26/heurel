@@ -452,6 +452,8 @@ function formatComposerContextProviderPayload(record: KnownComposerContextRecord
       lines.push(LEARN_UI_LOOKUP_LINE);
       return lines.join("\n");
     }
+    case "learn-brief":
+      return ["The full instructions for this request; follow them.", record.brief].join("\n");
   }
 }
 

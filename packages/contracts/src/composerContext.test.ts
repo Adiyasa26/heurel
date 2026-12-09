@@ -151,6 +151,13 @@ const knownRecords: Record<(typeof COMPOSER_CONTEXT_KINDS)[number], Record<strin
     lastCheckTail: "failed (exit 1)\nB10 is empty",
     rubric: "- [ ] B10 holds =SUM(B2:B9)",
   },
+  "learn-brief": {
+    ...base,
+    kind: "learn-brief",
+    label: "Excel budgets",
+    topic: "Excel budgets",
+    brief: "Author a T3 Learn course on: Excel budgets",
+  },
 };
 
 describe("ComposerContextRecord", () => {

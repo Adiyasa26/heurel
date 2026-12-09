@@ -3,7 +3,13 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ProjectId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type KnownComposerContextRecord,
+  ProjectId,
+  ThreadId,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import type {
   LearnCourseDepth,
   LearnNodeDocument,
@@ -82,7 +88,11 @@ const tutor = vi.hoisted(() => ({
   startTutorThreadIn: vi.fn(
     async (
       _target: { readonly projectId: ProjectId; readonly workspaceRoot: string },
-      _request: { readonly prompt: string; readonly titleSeed: string },
+      _request: {
+        readonly prompt: string;
+        readonly titleSeed: string;
+        readonly learnContext?: KnownComposerContextRecord | null | undefined;
+      },
     ): Promise<ThreadId | null> => null,
   ),
 }));
@@ -3279,11 +3289,15 @@ describe("LearnWorkspaceView onboarding", () => {
     );
     const [target, request] = tutor.startTutorThreadIn.mock.calls[0]!;
     expect(target).toEqual({ projectId, workspaceRoot: "/managed/slope" });
-    expect(request.prompt).toContain(
+    expect(request.prompt).toBe(
+      "Create a T3 Learn course on: Slope, rates of change, and linear functions",
+    );
+    const brief = request.learnContext?.kind === "learn-brief" ? request.learnContext.brief : "";
+    expect(brief).toContain(
       "Author a T3 Learn course in `/managed/slope` on: Slope, rates of change, and linear functions",
     );
-    expect(request.prompt).toContain("Their goal: Slope and rates of change");
-    expect(request.prompt).toContain("Practiced in: no particular app");
+    expect(brief).toContain("Their goal: Slope and rates of change");
+    expect(brief).toContain("Practiced in: no particular app");
     expect(tutor.sendToTutor).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(useLearnStudioStore.getState().tutorOpen).toBe(true));
   });

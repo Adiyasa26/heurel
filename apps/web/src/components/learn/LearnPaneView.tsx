@@ -132,7 +132,7 @@ import {
   buildAskTutorSelectionPrompt,
   buildExplainCheckFailurePrompt,
   buildExplainNodePrompt,
-  buildGenerateCoursePrompt,
+  buildGenerateCourseTurn,
   buildGuideExercisePrompt,
   LEARN_SNAP_PROMPTS,
   type LearnGenerateCourseSpec,
@@ -1041,11 +1041,12 @@ export function LearnPaneView({
     if (workspaceRoot !== null && projectId !== null && options?.newFolder !== true) {
       if (!tutorEnabled) return;
       showTutor(true);
+      const turn = buildGenerateCourseTurn({ ...spec, workspaceRoot });
       void tutor.sendToTutor({
-        prompt: buildGenerateCoursePrompt({ ...spec, workspaceRoot }),
+        prompt: turn.prompt,
         titleSeed,
         forceNewThread: true,
-        learnContext: null,
+        learnContext: turn.brief,
         attachments,
       });
       return;
@@ -1053,9 +1054,11 @@ export function LearnPaneView({
     if (environmentId === null) return;
     const folder = await learnCourseFolder(environmentId, spec.topic.slice(0, 80));
     if (folder === null) return;
+    const turn = buildGenerateCourseTurn({ ...spec, workspaceRoot: folder.workspaceRoot });
     const threadId = await tutor.startTutorThreadIn(folder, {
-      prompt: buildGenerateCoursePrompt({ ...spec, workspaceRoot: folder.workspaceRoot }),
+      prompt: turn.prompt,
       titleSeed,
+      learnContext: turn.brief,
       attachments,
     });
     if (threadId === null) return;

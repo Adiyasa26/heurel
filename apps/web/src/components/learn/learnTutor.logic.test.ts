@@ -1,14 +1,16 @@
-import { ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { LearnBriefContextRecord, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import { LearnNodeKind } from "@t3tools/contracts/learn";
 import { buildLearnCourseAuthoringPrompt } from "@t3tools/shared/learnAuthoring";
 import { parseLearnNodeMarkdown, parseLearnTreeJson } from "@t3tools/shared/learnTree";
 import { describe, expect, it } from "vite-plus/test";
+import * as Schema from "effect/Schema";
 
 import {
   buildAskTutorSelectionPrompt,
   buildExplainCheckFailurePrompt,
   buildExplainNodePrompt,
   buildGenerateCoursePrompt,
+  buildGenerateCourseTurn,
   didLearnTutorTurnSettle,
   formatLearnSnapSourceTextFallback,
   isQuickHelpActive,
@@ -133,6 +135,8 @@ describe("buildExplainCheckFailurePrompt", () => {
   });
 });
 
+const isLearnBriefRecord = Schema.is(LearnBriefContextRecord);
+
 describe("buildGenerateCoursePrompt", () => {
   const spec = {
     topic: "  Effect-TS fundamentals ",
@@ -150,6 +154,22 @@ describe("buildGenerateCoursePrompt", () => {
     const form = prompt.slice(start, prompt.indexOf("</t3-learn-author>", start));
     return /^## Template\n\n(`{3,4})markdown[^\n]*\n([\s\S]*?)\n\1$/m.exec(form)?.[2] ?? "";
   };
+
+  it("shows one line in the chat and carries the full brief as a learn-brief record", () => {
+    const turn = buildGenerateCourseTurn(spec);
+    expect(turn.prompt).toBe("Create a T3 Learn course on: Effect-TS fundamentals");
+    expect(turn.brief).toMatchObject({
+      kind: "learn-brief",
+      topic: "Effect-TS fundamentals",
+      label: "Effect-TS fundamentals",
+      brief: buildLearnCourseAuthoringPrompt(spec),
+    });
+    expect(turn.brief.contextId.startsWith("learn-brief_")).toBe(true);
+    expect(isLearnBriefRecord(turn.brief)).toBe(true);
+    expect(buildGenerateCourseTurn({ ...spec, mode: "expand" }).prompt).toBe(
+      "Expand this T3 Learn course with: Effect-TS fundamentals",
+    );
+  });
 
   it("hands the agent the shared two-phase authoring contract", () => {
     const prompt = buildGenerateCoursePrompt(spec);

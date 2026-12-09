@@ -13932,5 +13932,8 @@
   "7f066f50b4339c3d": "Owned: mastered independently",
   "0d8b7c59c2cfdfd2": "Verified: passed with assistance",
   "3f280e598f37d6ad": "Assisted: complete Twin Rep to own",
-  "d699e6bfd97096c7": "Noch nicht gemeistert"
+  "d699e6bfd97096c7": "Noch nicht gemeistert",
+  "3cf0e1d7497b5f39": "Kurs-Briefing",
+  "99eda93ff67fb36e": "Kurs-Briefing für {topic}",
+  "601da2271d45aa28": "Die Anweisungen, die T3 Learn mit dieser Anfrage an den Agenten gesendet hat."
 }

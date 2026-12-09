@@ -114,7 +114,7 @@ import {
 import {
   buildAskTutorSelectionPrompt,
   buildExplainNodePrompt,
-  buildGenerateCoursePrompt,
+  buildGenerateCourseTurn,
   LEARN_SNAP_PROMPTS,
   type LearnGenerateCourseSpec,
 } from "./learnTutor.logic";
@@ -832,10 +832,12 @@ export function LearnWorkspaceView({
     // Without a project (a fresh local server reports only its cwd), the course gets its own folder.
     if (workspaceRoot !== null && projectId !== null && options?.newFolder !== true) {
       openThreadChat();
+      const turn = buildGenerateCourseTurn({ ...spec, workspaceRoot });
       void tutor.sendToTutor({
-        prompt: buildGenerateCoursePrompt({ ...spec, workspaceRoot }),
+        prompt: turn.prompt,
         titleSeed,
         forceNewThread: true,
+        learnContext: turn.brief,
         attachments,
       });
       return;
@@ -843,9 +845,11 @@ export function LearnWorkspaceView({
     if (environmentId === null) return;
     const folder = await learnCourseFolder(environmentId, spec.topic.slice(0, 80));
     if (folder === null) return;
+    const turn = buildGenerateCourseTurn({ ...spec, workspaceRoot: folder.workspaceRoot });
     const threadId = await tutor.startTutorThreadIn(folder, {
-      prompt: buildGenerateCoursePrompt({ ...spec, workspaceRoot: folder.workspaceRoot }),
+      prompt: turn.prompt,
       titleSeed,
+      learnContext: turn.brief,
       attachments,
     });
     if (threadId === null) return;

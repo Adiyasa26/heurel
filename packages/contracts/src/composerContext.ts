@@ -32,6 +32,7 @@ export const COMPOSER_CONTEXT_KINDS = [
   "environment",
   "response",
   "learn",
+  "learn-brief",
 ] as const;
 export type KnownComposerContextKind = (typeof COMPOSER_CONTEXT_KINDS)[number];
 
@@ -292,6 +293,21 @@ export const LearnContextRecord = Schema.Struct({
 /** A decoded `learn` context record. */
 export type LearnContextRecord = typeof LearnContextRecord.Type;
 
+/** Room for the course-authoring brief, which embeds the whole `t3-learn-author` pack. */
+const LEARN_BRIEF_MAX_CHARS = 200_000;
+
+/**
+ * The instructions behind a T3 Learn request such as "create a course". The chat shows a short
+ * line and this chip; the agent reads the full brief from the envelope.
+ */
+export const LearnBriefContextRecord = Schema.Struct({
+  ...recordBase,
+  kind: Schema.Literal("learn-brief"),
+  topic: BoundedString(COMPOSER_CONTEXT_LABEL_MAX_CHARS),
+  brief: BoundedString(LEARN_BRIEF_MAX_CHARS),
+});
+export type LearnBriefContextRecord = typeof LearnBriefContextRecord.Type;
+
 const isJson = Schema.is(Schema.Json);
 
 /** Excludes known discriminators so malformed known records fail their own schema. */
@@ -325,6 +341,7 @@ export const KnownComposerContextRecord = Schema.Union([
   EnvironmentContextRecord,
   ResponseContextRecord,
   LearnContextRecord,
+  LearnBriefContextRecord,
 ]);
 export type KnownComposerContextRecord = typeof KnownComposerContextRecord.Type;
 

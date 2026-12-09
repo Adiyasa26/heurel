@@ -2,6 +2,7 @@ import type {
   DesktopLearnCaptureTargetResult,
   DesktopLearnOverlayState,
   DesktopLearnQuickHelp,
+  LearnBriefContextRecord,
   OrchestrationV2ShellThreadStatus,
   ThreadId,
 } from "@t3tools/contracts";
@@ -10,6 +11,10 @@ import type {
   LearnNodeDocument,
   LearnSessionHandoff,
 } from "@t3tools/contracts/learn";
+import {
+  sanitizeComposerContextLabel,
+  toKindScopedComposerContextId,
+} from "@t3tools/shared/composerContextReferences";
 import { resolveLearnNodeKind } from "@t3tools/shared/learnTree";
 
 import {
@@ -159,6 +164,31 @@ export function buildExplainCheckFailurePrompt(
 
 export const buildGenerateCoursePrompt = (input: LearnAuthoringSpec): string =>
   buildLearnCourseAuthoringPrompt(input);
+
+/**
+ * A course request as the chat shows it: one short line, with the full authoring brief riding as
+ * a collapsed `learn-brief` chip the agent still reads in full.
+ */
+export function buildGenerateCourseTurn(input: LearnAuthoringSpec): {
+  readonly prompt: string;
+  readonly brief: LearnBriefContextRecord;
+} {
+  const topic = input.topic.trim();
+  return {
+    prompt:
+      input.mode === "expand"
+        ? `Expand this T3 Learn course with: ${topic}`
+        : `Create a T3 Learn course on: ${topic}`,
+    brief: {
+      version: 1,
+      kind: "learn-brief",
+      contextId: toKindScopedComposerContextId("learn-brief", randomUUID()),
+      label: sanitizeComposerContextLabel(topic, "learn-brief"),
+      topic: topic.slice(0, 200),
+      brief: buildLearnCourseAuthoringPrompt(input),
+    },
+  };
+}
 
 const TUTOR_THREADS_STORAGE_KEY = "t3code:learn-tutor-threads:v1";
 

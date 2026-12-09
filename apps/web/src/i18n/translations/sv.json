@@ -13939,5 +13939,8 @@
   "7f066f50b4339c3d": "Owned: mastered independently",
   "0d8b7c59c2cfdfd2": "Verified: passed with assistance",
   "3f280e598f37d6ad": "Assisted: complete Twin Rep to own",
-  "d699e6bfd97096c7": "Inte bemästrad än"
+  "d699e6bfd97096c7": "Inte bemästrad än",
+  "3cf0e1d7497b5f39": "Kursinstruktioner",
+  "99eda93ff67fb36e": "Kursinstruktioner för {topic}",
+  "601da2271d45aa28": "Instruktionerna som T3 Learn skickade till agenten med den här begäran."
 }
