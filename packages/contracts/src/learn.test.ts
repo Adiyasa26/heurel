@@ -557,10 +557,11 @@ describe("learn contracts", () => {
 
   it("decodes node kinds, clusters, icons, and quizzes while keeping them optional", () => {
     const kind = Schema.decodeUnknownExit(LearnNodeKind);
-    for (const value of ["hub", "lesson", "quiz", "challenge", "capstone", "playbook"]) {
+    for (const value of ["article", "quiz", "hands-on"]) {
       expect(accepts(kind, value), value).toBe(true);
     }
     expect(accepts(kind, "side")).toBe(false);
+    expect(accepts(kind, "lesson")).toBe(false);
 
     const cluster = Schema.decodeUnknownExit(LearnCluster);
     expect(

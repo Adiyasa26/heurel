@@ -77,7 +77,7 @@ const ROLE_TREE: LearnTreeSnapshot = {
   ],
 };
 
-// Two clusters, each opened by a hub, with every node kind the canvas draws.
+// Two clusters, each opened by a landmark, with every node kind the canvas draws.
 const CLUSTER_TREE: LearnTreeSnapshot = {
   ...TREE,
   courseId: "clusters",
@@ -89,7 +89,8 @@ const CLUSTER_TREE: LearnTreeSnapshot = {
     node("ownership-map", {
       title: "Why ownership",
       status: "owned",
-      kind: "hub",
+      kind: "article",
+      landmark: true,
       cluster: "ownership",
     }),
     node("moves-quiz", {
@@ -101,7 +102,8 @@ const CLUSTER_TREE: LearnTreeSnapshot = {
     node("traits-map", {
       title: "Why traits",
       status: "assisted",
-      kind: "hub",
+      kind: "article",
+      landmark: true,
       cluster: "traits",
       icon: "code",
       prerequisites: ["ownership-map"],
@@ -109,7 +111,7 @@ const CLUSTER_TREE: LearnTreeSnapshot = {
     node("display-trait", {
       title: "Implement Display",
       status: "locked",
-      kind: "challenge",
+      kind: "hands-on",
       cluster: "traits",
       prerequisites: ["traits-map"],
     }),
@@ -117,7 +119,7 @@ const CLUSTER_TREE: LearnTreeSnapshot = {
       title: "Inventory CLI",
       status: "locked",
       role: "capstone",
-      kind: "capstone",
+      kind: "hands-on",
       cluster: "traits",
       prerequisites: ["moves-quiz", "display-trait"],
     }),
@@ -219,11 +221,17 @@ describe("LearnSkillTreeCanvas", () => {
       ...TREE,
       courseId: "reading",
       nodes: [
-        node("why", { title: "Why formulas break", status: "stub", kind: "hub", hasCheck: false }),
+        node("why", {
+          title: "Why formulas break",
+          status: "stub",
+          kind: "article",
+          landmark: true,
+          hasCheck: false,
+        }),
         node("sandbox", {
           title: "Compound growth sandbox",
           status: "stub",
-          kind: "lesson",
+          kind: "article",
           hasCheck: false,
           prerequisites: ["why"],
         }),
@@ -739,19 +747,31 @@ describe("LearnSkillTreeCanvas", () => {
     await expect.element(page.getByRole("button", { name: /^Why ownership, / })).toBeVisible();
 
     const expectations = [
-      { slug: "ownership-map", kind: "hub", icon: "compass", shape: "rounded-xl", status: "owned" },
+      {
+        slug: "ownership-map",
+        kind: "article",
+        icon: "book",
+        shape: "rounded-xl",
+        status: "owned",
+      },
       { slug: "moves-quiz", kind: "quiz", icon: "help", shape: "rounded-full", status: "active" },
-      { slug: "traits-map", kind: "hub", icon: "code", shape: "rounded-xl", status: "assisted" },
+      {
+        slug: "traits-map",
+        kind: "article",
+        icon: "code",
+        shape: "rounded-xl",
+        status: "assisted",
+      },
       {
         slug: "display-trait",
-        kind: "challenge",
+        kind: "hands-on",
         icon: "flame",
         shape: "rounded-full",
         status: "locked",
       },
       {
         slug: "inventory-cli",
-        kind: "capstone",
+        kind: "hands-on",
         icon: "trophy",
         shape: "rounded-xl",
         status: "locked",
@@ -774,14 +794,14 @@ describe("LearnSkillTreeCanvas", () => {
     );
     expect(
       cardOf("display-trait").querySelector('[data-testid="learn-node-kind"]')?.textContent,
-    ).toBe("Challenge");
+    ).toBe("Hands-on");
     expect(
       cardOf("inventory-cli").querySelector('[data-testid="learn-node-kind"]')?.textContent,
     ).toBe("Capstone");
-    // Hubs are the clusters' landmarks: an accent bar and the cluster's name.
+    // Landmarks open their clusters: an accent bar and the cluster's name.
     expect(
       cardOf("ownership-map").querySelector('[data-testid="learn-node-kind"]')?.textContent,
-    ).toBe("Hub · Ownership");
+    ).toBe("Article · Ownership");
     expect(
       cardOf("ownership-map").querySelector('[data-testid="learn-hub-accent"]')?.className,
     ).toContain("bg-amber-500");
@@ -803,9 +823,9 @@ describe("LearnSkillTreeCanvas", () => {
     await using _viewport = await widenViewport();
     await using _screen = await render(<Harness tree={ROLE_TREE} selectedSlug={null} />);
     await expect.element(page.getByRole("button", { name: /^Viewport Basics, / })).toBeVisible();
-    expect(cardOf("basics").dataset.kind).toBe("lesson");
-    expect(cardOf("tips").dataset.kind).toBe("playbook");
-    expect(cardOf("portfolio").dataset.kind).toBe("capstone");
+    expect(cardOf("basics").dataset.kind).toBe("article");
+    expect(cardOf("tips").dataset.kind).toBe("article");
+    expect(cardOf("portfolio").dataset.kind).toBe("hands-on");
     expect(cardOf("basics").dataset.cluster).toBeUndefined();
     await expect.element(page.getByTestId("learn-skill-tree-clusters")).not.toBeInTheDocument();
   });

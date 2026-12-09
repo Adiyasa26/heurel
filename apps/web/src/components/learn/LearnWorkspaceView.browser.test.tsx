@@ -659,7 +659,7 @@ describe("LearnWorkspaceView", () => {
     useLearnStudioStore.getState().setHandsOnPreviewOpen(false);
   });
 
-  it.each(["hub", "lesson", "quiz"] as const)(
+  it.each(["article", "quiz"] as const)(
     "keeps Hands-On and the check list off a reading %s module",
     async (kind) => {
       const [base] = makeTree().nodes;
@@ -701,7 +701,7 @@ describe("LearnWorkspaceView", () => {
   it("checks a step no command can check through the tutor, with a snap while a session runs", async () => {
     const client = await reset(makeTree(), {
       ...NODE,
-      kind: "challenge",
+      kind: "hands-on",
       verifierKind: "visual-uia",
     });
     useLearnStudioStore.getState().setLessonOpen(true);
@@ -773,7 +773,7 @@ describe("LearnWorkspaceView", () => {
   it("verifies visualCheck predicates in Studio before snapping and falls back on inconclusive", async () => {
     const predicateNode: LearnNodeDocument = {
       ...NODE,
-      kind: "challenge",
+      kind: "hands-on",
       verifierKind: "visual-uia",
       visualCheck: {
         predicates: [{ kind: "value", nameContains: "Segments", equals: "3" }],
@@ -878,7 +878,7 @@ describe("LearnWorkspaceView", () => {
     using _clearSnaps = { [Symbol.dispose]: () => clearLearnBrowserSnaps() };
     await reset(makeTree(), {
       ...NODE,
-      kind: "challenge",
+      kind: "hands-on",
       verifierKind: "visual-uia",
     });
     const tutorThreadId = ThreadId.make("web-snap-check-thread");
@@ -928,15 +928,15 @@ describe("LearnWorkspaceView", () => {
     }
   });
 
-  it("never starts Hands-On or runs a check on a locked challenge module", async () => {
+  it("never starts Hands-On or runs a check on a locked hands-on module", async () => {
     const [base] = makeTree().nodes;
     const client = await reset(
       makeTree("standard", {
-        nodes: [{ ...base!, kind: "challenge", status: "locked", handsOn: true }],
+        nodes: [{ ...base!, kind: "hands-on", status: "locked", handsOn: true }],
       }),
       {
         ...NODE,
-        kind: "challenge",
+        kind: "hands-on",
         status: "locked",
         exercisePath: "exercises/bevel.blend",
         checkSpec: { command: "python check_bevel.py" },
@@ -973,9 +973,9 @@ describe("LearnWorkspaceView", () => {
   });
 
   it.each([
-    ["challenge", { kind: "challenge" }],
-    ["capstone", { kind: "capstone" }],
-    ["explicitly hands-on", { kind: "lesson", handsOn: true }],
+    ["hands-on", { kind: "hands-on" }],
+    ["capstone", { kind: "hands-on", role: "capstone" }],
+    ["kind-less but hands-on", { handsOn: true }],
   ] as const)(
     "offers the Hands-On Practice card and session on a %s module",
     async (_label, patch) => {
@@ -1046,8 +1046,8 @@ describe("LearnWorkspaceView", () => {
     // A reading module still offers Stop while any session runs.
     const [base] = makeTree().nodes;
     rpc.client = createClient(
-      makeTree("standard", { nodes: [{ ...base!, kind: "lesson", handsOn: false }] }),
-      { ...NODE, kind: "lesson", handsOn: false },
+      makeTree("standard", { nodes: [{ ...base!, kind: "article", handsOn: false }] }),
+      { ...NODE, kind: "article", handsOn: false },
     );
     await screen.unmount();
     await using _again = await render(<Workspace />);
@@ -1063,10 +1063,10 @@ describe("LearnWorkspaceView", () => {
   it("reopens a hidden browser Hands-On preview, and still checks from the page while it is hidden", async () => {
     const [base] = makeTree().nodes;
     const client = await reset(
-      makeTree("standard", { nodes: [{ ...base!, kind: "challenge", handsOn: undefined }] }),
+      makeTree("standard", { nodes: [{ ...base!, kind: "hands-on", handsOn: undefined }] }),
       {
         ...NODE,
-        kind: "challenge",
+        kind: "hands-on",
         handsOn: undefined,
         exercisePath: "exercises/bevel.blend",
         checkSpec: { command: "python check_bevel.py" },
@@ -1748,7 +1748,7 @@ describe("LearnWorkspaceView", () => {
     await reset(
       makeTree("standard", {
         clusters: [{ id: "edges", title: "Edge Flow", color: "amber" }],
-        nodes: makeTree().nodes.map((node) => ({ ...node, kind: "challenge", cluster: "edges" })),
+        nodes: makeTree().nodes.map((node) => ({ ...node, kind: "hands-on", cluster: "edges" })),
       }),
     );
     await using _viewport = await widenViewport();
@@ -1757,7 +1757,7 @@ describe("LearnWorkspaceView", () => {
     await expect
       .element(details.getByTestId("learn-details-cue"))
       .toHaveTextContent("Even chamfers.");
-    await expect.element(details.getByTestId("learn-details-kind")).toHaveTextContent("Challenge");
+    await expect.element(details.getByTestId("learn-details-kind")).toHaveTextContent("Hands-on");
     await expect
       .element(details.getByTestId("learn-details-cluster"))
       .toHaveTextContent("Edge Flow");
@@ -3139,7 +3139,7 @@ describe("LearnWorkspaceView", () => {
           slug: "bevel-procedure",
           title: "Bevel Edge",
           status: "active",
-          kind: "challenge",
+          kind: "hands-on",
           cognitiveType: "procedure",
         },
         {
@@ -3147,7 +3147,7 @@ describe("LearnWorkspaceView", () => {
           slug: "topology-design",
           title: "Topology Critique",
           status: "active",
-          kind: "challenge",
+          kind: "hands-on",
           cognitiveType: "design",
         },
       ],
@@ -3170,7 +3170,7 @@ describe("LearnWorkspaceView", () => {
           slug: "bevel-procedure",
           title: "Bevel Edge",
           status: "active",
-          kind: "challenge",
+          kind: "hands-on",
           cognitiveType: "procedure",
         },
         {
@@ -3178,7 +3178,7 @@ describe("LearnWorkspaceView", () => {
           slug: "topology-design",
           title: "Topology Critique",
           status: "active",
-          kind: "challenge",
+          kind: "hands-on",
           cognitiveType: "design",
         },
       ],

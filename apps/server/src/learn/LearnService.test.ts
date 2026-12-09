@@ -1311,6 +1311,57 @@ process.exit(failed ? 2 : 0);
       }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("reads legacy kinds as article, quiz, or hands-on without losing their practice", () =>
+    Effect.gen(function* () {
+      const learn = yield* LearnService.LearnService;
+      const workspaceRoot = yield* makeWorkspace;
+      yield* writeWorkspaceFile(
+        workspaceRoot,
+        "course/tree.json",
+        JSON.stringify({
+          id: "legacy",
+          nodes: [
+            { slug: "intro", kind: "lesson" },
+            { slug: "drill", kind: "lesson", prerequisites: ["intro"] },
+            { slug: "recipe", kind: "playbook", prerequisites: ["intro"] },
+            { slug: "finale", kind: "capstone", prerequisites: ["drill"] },
+            {
+              slug: "practice",
+              kind: "hands-on",
+              companionOf: "intro",
+              prerequisites: ["intro"],
+            },
+          ],
+        }),
+      );
+      yield* writeWorkspaceFile(
+        workspaceRoot,
+        "course/nodes/intro/material.md",
+        "---\nsummary: One owner per value.\n---\n# Intro\n\nEvery value has one owner.\n",
+      );
+      yield* writeWorkspaceFile(
+        workspaceRoot,
+        "course/nodes/drill/material.md",
+        '---\ncheck: node -e "process.exit(0)"\n---\n# Drill\n',
+      );
+
+      const tree = yield* learn.getTree({ workspaceRoot });
+      expect(tree.nodes.map((node) => [node.slug, node.kind, node.role, node.handsOn])).toEqual([
+        ["intro", "article", undefined, false],
+        // An older lesson that carried a check keeps it as its own hands-on node.
+        ["drill", "hands-on", undefined, true],
+        ["recipe", "article", "side", false],
+        ["finale", "hands-on", "capstone", true],
+        ["practice", "hands-on", undefined, true],
+      ]);
+      expect(tree.nodes[0]?.summary).toBe("One owner per value.");
+      expect(tree.nodes[4]?.companionOf).toBe("intro");
+      const intro = yield* learn.readNode({ workspaceRoot, nodeSlug: "intro" });
+      expect(intro).toMatchObject({ kind: "article", summary: "One owner per value." });
+      expect(tree.recommendedGoal).toBe("finale");
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect(
     "carries clusters, node kinds, icons, sheets, and quizzes, and completes a quiz through an external check",
     () =>
@@ -1395,11 +1446,13 @@ process.exit(failed ? 2 : 0);
             node.status,
           ]),
         ).toEqual([
-          ["ownership-map", "hub", "ownership", "compass", false, undefined, "stub"],
+          // A legacy hub reads as a landmark article.
+          ["ownership-map", "article", "ownership", "compass", false, undefined, "stub"],
           // Frontmatter overrides tree.json, and a quiz is checkable without a shell command.
           ["move-quiz", "quiz", "ownership", "help", true, true, "active"],
-          ["ownership-capstone", undefined, "practice", undefined, true, undefined, "locked"],
+          ["ownership-capstone", "hands-on", "practice", undefined, true, undefined, "locked"],
         ]);
+        expect(tree.nodes.map((node) => node.landmark)).toEqual([true, undefined, undefined]);
         expect(tree.activeNodeSlug).toBe("move-quiz");
 
         const hub = yield* learn.readNode({ workspaceRoot, nodeSlug: "ownership-map" });

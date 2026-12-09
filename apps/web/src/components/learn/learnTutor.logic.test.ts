@@ -192,11 +192,12 @@ describe("buildGenerateCoursePrompt", () => {
     expect(prompt).toContain("workspaceRoot `/work/learn`");
   });
 
-  it("asks for a clustered DAG that T3 Learn parses with every kind and icon", () => {
+  it("asks for a deep, branching DAG that T3 Learn parses with every kind", () => {
     const prompt = buildGenerateCoursePrompt({ ...spec, size: "standard" });
     expect(prompt).toContain(
-      "`standard`: 8 to 12 nodes in 2 to 4 clusters, each opened by a `hub`",
+      "`standard`: 18 to 32 nodes, at least 7 deep, with at least 4 fan-outs and 3 merges",
     );
+    expect(prompt).toContain("each opened by a `landmark` article");
     expect(prompt).toContain("2 to 5 color clusters");
 
     const treeJson = /```json[^\n]*\n([\s\S]*?)\n```/.exec(prompt)?.[1] ?? "";
@@ -206,16 +207,13 @@ describe("buildGenerateCoursePrompt", () => {
       new Set(LearnNodeKind.literals),
     );
     for (const entry of tree?.entries ?? []) {
-      expect(entry, entry.slug).toMatchObject({
-        cluster: expect.any(String),
-        icon: expect.any(String),
-      });
+      expect(entry, entry.slug).toMatchObject({ cluster: expect.any(String) });
     }
   });
 
-  it("ships a variative form for each of the six node kinds", () => {
+  it("ships a form for each of the three node kinds", () => {
     const prompt = buildGenerateCoursePrompt(spec);
-    expect(LearnNodeKind.literals).toHaveLength(6);
+    expect(LearnNodeKind.literals).toHaveLength(3);
     for (const kind of LearnNodeKind.literals) {
       expect(prompt).toContain(`<t3-learn-author file="forms/${kind}.md">`);
       const node = parseLearnNodeMarkdown(templateOf(prompt, kind));
@@ -229,7 +227,7 @@ describe("buildGenerateCoursePrompt", () => {
   it("verifies quizzes, which T3 Learn grades itself", () => {
     const prompt = buildGenerateCoursePrompt(spec);
     expect(prompt).toContain(
-      "Confirm every `quiz:` block has a `passThreshold` and 3 to 5 questions with in-range `correctIndices`.",
+      "Confirm every `quiz:` block has a `passThreshold` and 3 or 4 questions with in-range `correctIndices`",
     );
     expect(prompt).toContain("`quiz` nodes need no exercise or check");
     const quiz = parseLearnNodeMarkdown(templateOf(prompt, "quiz"));
@@ -243,9 +241,9 @@ describe("buildGenerateCoursePrompt", () => {
   });
 
   it("sizes the course by level and preset", () => {
-    expect(buildGenerateCoursePrompt(spec)).toContain("`quick`: 4 to 6 nodes in 1 or 2 clusters");
+    expect(buildGenerateCoursePrompt(spec)).toContain("`quick`: 8 to 14 nodes, at least 4 deep");
     expect(buildGenerateCoursePrompt({ ...spec, size: "deep" })).toContain(
-      "`deep`: 14 to 20 nodes in 3 to 5 clusters",
+      "`deep`: 32 to 48 nodes, at least 9 deep",
     );
     expect(buildGenerateCoursePrompt({ ...spec, level: "advanced" })).toContain(
       "Learner: an advanced learner: be dense and precise",
@@ -264,10 +262,11 @@ describe("buildGenerateCoursePrompt", () => {
     ]) {
       expect(prompt).toContain(rule);
     }
-    const challenge = parseLearnNodeMarkdown(templateOf(prompt, "challenge"));
-    expect(challenge.checkSpec).toBeDefined();
-    expect(challenge.hints).toHaveLength(4);
-    expect(challenge.twinRep?.checkSpec).toBeDefined();
+    const handsOn = parseLearnNodeMarkdown(templateOf(prompt, "hands-on"));
+    expect(handsOn.kind).toBe("hands-on");
+    expect(handsOn.checkSpec).toBeDefined();
+    expect(handsOn.hints).toHaveLength(4);
+    expect(handsOn.twinRep?.checkSpec).toBeDefined();
 
     const readingOnly = buildGenerateCoursePrompt({ ...spec, includeExercises: false });
     expect(readingOnly).toContain("### No exercises");
@@ -478,10 +477,9 @@ describe("Quick Help", () => {
   });
 
   it("is off on capstones and locked steps", () => {
-    expect(learnQuickHelpBlock({ status: "active", kind: "challenge" })).toBeNull();
-    expect(learnQuickHelpBlock({ status: "active", kind: "capstone" })).toBe("capstone");
+    expect(learnQuickHelpBlock({ status: "active", role: "core" })).toBeNull();
     expect(learnQuickHelpBlock({ status: "active", role: "capstone" })).toBe("capstone");
-    expect(learnQuickHelpBlock({ status: "locked", kind: "lesson" })).toBe("locked");
+    expect(learnQuickHelpBlock({ status: "locked" })).toBe("locked");
   });
 });
 

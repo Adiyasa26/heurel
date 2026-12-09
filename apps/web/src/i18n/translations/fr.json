@@ -13692,12 +13692,8 @@
   "ad8a90fa8d2213c7": "Impossible d’afficher ce repère.",
   "58c5648276c8d33c": "La capture d’écran de ce repère n’est pas disponible.",
   "915f84e427b15dd7": "Aide-mémoire",
-  "6adb841d11afed1d": "Carrefour",
-  "98969cbf2f98fa75": "Leçon",
   "7c942e9c38143038": "Quiz",
-  "62f9cbf3a97b7fdd": "Défi",
   "9d4dfadf7926d846": "Projet final",
-  "26a0400f8ada5051": "Guide pratique",
   "f7a081afb498ddb9": "Note de journal proposée",
   "44e5013d24f6d4e1": [
     "Propositions de journal (",
@@ -13935,5 +13931,7 @@
   "d699e6bfd97096c7": "Pas encore maîtrisé",
   "3cf0e1d7497b5f39": "Consignes du cours",
   "99eda93ff67fb36e": "Consignes du cours pour {topic}",
-  "601da2271d45aa28": "Les instructions que T3 Learn a envoyées à l’agent avec cette demande."
+  "601da2271d45aa28": "Les instructions que T3 Learn a envoyées à l’agent avec cette demande.",
+  "c06a8173700fb2f9": "Article",
+  "c2954cb537b827e7": "Pratique"
 }

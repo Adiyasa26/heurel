@@ -1,7 +1,14 @@
 import * as Schema from "effect/Schema";
 
 import { SnapShotSource } from "./chatAttachment.ts";
-import { LearnHintLevel, LearnNodeKind, LearnSlug, LearnVerifierKind } from "./learn.ts";
+import {
+  LearnHintLevel,
+  LearnLegacyNodeKind,
+  LearnNodeKind,
+  LearnNodeRole,
+  LearnSlug,
+  LearnVerifierKind,
+} from "./learn.ts";
 
 import { AssistantCitation } from "./assistantCitations.ts";
 import {
@@ -276,8 +283,10 @@ export const LearnContextRecord = Schema.Struct({
   nodeSlug: LearnSlug,
   nodeTitle: BoundedString(LEARN_CONTEXT_LIMITS.nodeTitle),
   hintLevel: LearnHintLevel,
-  /** The node's kind; a `playbook` setup step is helped directly at any rung. */
-  nodeKind: Schema.optionalKey(LearnNodeKind),
+  /** Legacy kinds stay accepted so turns sent before node kinds were renamed still decode. */
+  nodeKind: Schema.optionalKey(Schema.Union([LearnNodeKind, LearnLegacyNodeKind])),
+  /** A `side` setup node is helped directly at any rung. */
+  nodeRole: Schema.optionalKey(LearnNodeRole),
   /** The learner chose Quick Help on this step: answer directly; it is already marked Assisted. */
   quickHelp: Schema.optionalKey(Schema.Literal(true)),
   verifierKind: Schema.optionalKey(LearnVerifierKind),

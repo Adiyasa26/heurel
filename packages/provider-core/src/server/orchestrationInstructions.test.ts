@@ -136,7 +136,7 @@ describe("T3 orchestration sections", () => {
       "`course/glossary.md`",
       "`recordProgress: false`",
       "hint rung caps what you reveal",
-      "except under Quick Help, on a setup (`playbook`) node",
+      "except under Quick Help, on a setup (`side`) node",
       "None of those is a mistake to record.",
       "Never describe an image you were not shown",
       "`learn_request_snapshot`",

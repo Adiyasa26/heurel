@@ -121,14 +121,22 @@ describe("buildLearnContextRecord", () => {
     expect(record.deltaPack?.endsWith("…")).toBe(true);
   });
 
-  it("carries the node kind always and Quick Help only when the learner chose it", () => {
-    expect(buildLearnContextRecord(node)).toMatchObject({ nodeKind: "lesson" });
+  it("carries the node kind and role always and Quick Help only when the learner chose it", () => {
+    expect(buildLearnContextRecord(node)).toMatchObject({ nodeKind: "article", nodeRole: "core" });
     expect(buildLearnContextRecord(node).quickHelp).toBeUndefined();
     expect(buildLearnContextRecord(node, { quickHelp: false }).quickHelp).toBeUndefined();
-    expect(buildLearnContextRecord({ ...node, role: "capstone" }).nodeKind).toBe("capstone");
-    const helped = buildLearnContextRecord({ ...node, kind: "playbook" }, { quickHelp: true });
+    expect(buildLearnContextRecord({ ...node, role: "capstone" })).toMatchObject({
+      nodeKind: "hands-on",
+      nodeRole: "capstone",
+    });
+    const helped = buildLearnContextRecord({ ...node, role: "side" }, { quickHelp: true });
     expect(decode(helped)).toEqual(helped);
-    expect(helped).toMatchObject({ nodeKind: "playbook", quickHelp: true });
+    expect(helped).toMatchObject({ nodeKind: "article", nodeRole: "side", quickHelp: true });
+  });
+
+  it("still decodes a turn recorded with a legacy node kind", () => {
+    const legacy = { ...buildLearnContextRecord(node), nodeKind: "playbook" };
+    expect(decode(legacy)).toEqual(legacy);
   });
 
   it("prefers a step's intent and names its command and shortcuts", () => {
@@ -163,7 +171,7 @@ describe("buildLearnContextRecord", () => {
     const record = buildLearnContextRecord(
       {
         ...node,
-        kind: "challenge",
+        kind: "hands-on",
         title: "T".repeat(500),
         steps: [{ id: "s", title: "S", detail: "d".repeat(5_000), done: false }],
         lastCheck: { ...node.lastCheck!, output: "x".repeat(5_000) },
@@ -171,6 +179,6 @@ describe("buildLearnContextRecord", () => {
       { deltaPack: "v".repeat(5_000), quickHelp: true },
     );
     expect(utf8Bytes(record)).toBeLessThanOrEqual(LEARN_CONTEXT_MAX_BYTES);
-    expect(record).toMatchObject({ nodeKind: "challenge", quickHelp: true, hintLevel: 1 });
+    expect(record).toMatchObject({ nodeKind: "hands-on", quickHelp: true, hintLevel: 1 });
   });
 });

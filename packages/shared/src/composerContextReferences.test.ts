@@ -503,7 +503,7 @@ describe("provider projection", () => {
     );
   });
 
-  it("swaps the rung cap for direct help under Quick Help and on playbook nodes", () => {
+  it("swaps the rung cap for direct help under Quick Help and on side setup nodes", () => {
     const base = {
       version: 1,
       kind: "learn",
@@ -519,18 +519,22 @@ describe("provider projection", () => {
         records: [record],
       });
 
-    const quickHelp = project({ ...base, nodeKind: "challenge", quickHelp: true });
+    const quickHelp = project({ ...base, nodeKind: "hands-on", nodeRole: "core", quickHelp: true });
     expect(quickHelp).toContain(
-      ["node: Sum a column (sum-a-column)", "kind: challenge", LEARN_QUICK_HELP_LINE].join("\n"),
+      ["node: Sum a column (sum-a-column)", "kind: hands-on", LEARN_QUICK_HELP_LINE].join("\n"),
     );
     expect(quickHelp).not.toContain("do not reveal beyond this rung");
     expect(quickHelp).toContain(LEARN_UI_LOOKUP_LINE);
 
-    const playbook = project({ ...base, nodeKind: "playbook" });
-    expect(playbook).toContain(["kind: playbook", LEARN_PLAYBOOK_LINE].join("\n"));
-    expect(playbook).not.toContain("do not reveal beyond this rung");
+    const side = project({ ...base, nodeKind: "article", nodeRole: "side" });
+    expect(side).toContain(["kind: article", "role: side", LEARN_PLAYBOOK_LINE].join("\n"));
+    expect(side).not.toContain("do not reveal beyond this rung");
 
-    const mastery = project({ ...base, nodeKind: "challenge" });
+    const legacy = project({ ...base, nodeKind: "playbook" });
+    expect(legacy).toContain(["kind: playbook", LEARN_PLAYBOOK_LINE].join("\n"));
+
+    const mastery = project({ ...base, nodeKind: "hands-on", nodeRole: "capstone" });
+    expect(mastery).toContain("role: capstone");
     expect(mastery).toContain("Hint rung 3: do not reveal beyond this rung.");
     expect(mastery).not.toContain(LEARN_QUICK_HELP_LINE);
   });

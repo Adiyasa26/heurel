@@ -39,15 +39,19 @@ export type LearnNodeStatus = typeof LearnNodeStatus.Type;
 export const LearnNodeRole = Schema.Literals(["core", "side", "capstone"]);
 export type LearnNodeRole = typeof LearnNodeRole.Type;
 
-export const LearnNodeKind = Schema.Literals([
+/** What a node asks of the learner: read an `article`, take a `quiz`, or do `hands-on` work. */
+export const LearnNodeKind = Schema.Literals(["article", "quiz", "hands-on"]);
+export type LearnNodeKind = typeof LearnNodeKind.Type;
+
+/** Kinds older courses wrote. They still load, each read as a {@link LearnNodeKind}. */
+export const LearnLegacyNodeKind = Schema.Literals([
   "hub",
   "lesson",
-  "quiz",
   "challenge",
   "capstone",
   "playbook",
 ]);
-export type LearnNodeKind = typeof LearnNodeKind.Type;
+export type LearnLegacyNodeKind = typeof LearnLegacyNodeKind.Type;
 
 /** Cognitive target of a node, deciding how mastery and cluster test-out gate it. */
 export const LearnCognitiveType = Schema.Literals(["memory", "concept", "procedure", "design"]);
@@ -574,6 +578,15 @@ export const LearnHintStep = Schema.Struct({
 });
 export type LearnHintStep = typeof LearnHintStep.Type;
 
+const LearnNodeShapeFields = {
+  /** A cluster's entry point, drawn larger on the map. */
+  landmark: Schema.optional(Schema.Boolean),
+  /** A one-line lede shown under the title. */
+  summary: Schema.optional(Schema.String.check(Schema.isMaxLength(500))),
+  /** The article a `hands-on` node practices. */
+  companionOf: Schema.optional(LearnSlug),
+};
+
 export const LearnTreeNodeSummary = Schema.Struct({
   slug: LearnSlug,
   title: Schema.String,
@@ -609,6 +622,7 @@ export const LearnTreeNodeSummary = Schema.Struct({
   hasQuiz: Schema.optional(Schema.Boolean),
   handsOn: Schema.optional(Schema.Boolean),
   analogies: Schema.optional(LearnNodeAnalogies),
+  ...LearnNodeShapeFields,
 });
 export type LearnTreeNodeSummary = typeof LearnTreeNodeSummary.Type;
 
@@ -679,6 +693,7 @@ export const LearnNodeDocument = Schema.Struct({
   format: Schema.optional(LearnLessonFormat),
   /** Only the course glossary entries this beat lesson references. */
   glossary: Schema.optional(Schema.Array(LearnGlossaryEntry)),
+  ...LearnNodeShapeFields,
 });
 export type LearnNodeDocument = typeof LearnNodeDocument.Type;
 

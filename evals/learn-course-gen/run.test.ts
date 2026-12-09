@@ -41,7 +41,183 @@ afterEach(() => {
 
 const MATH_CASE = getLearnCourseGenCase("math")!;
 
-/** Builds a rich, valid multi-cluster Linear Algebra course fixture covering all 6 node kinds. */
+interface MicroArticle {
+  readonly slug: string;
+  readonly title: string;
+  readonly cluster: string;
+  readonly prerequisites: ReadonlyArray<string>;
+  readonly landmark?: boolean;
+  readonly problem: string;
+  readonly rule: string;
+  readonly trap: string;
+  readonly question: string;
+  readonly answer: string;
+}
+
+/** Small single-idea articles that give the fixture a standard-size, branching tree. */
+const MICRO_ARTICLES: ReadonlyArray<MicroArticle> = [
+  {
+    slug: "vector-addition",
+    title: "Vector Addition",
+    cluster: "foundations",
+    prerequisites: ["course-hub"],
+    problem:
+      "A robot moves three steps east and then two steps north. You want one vector that describes the whole trip, so you can reason about the final position without replaying every move.",
+    rule: "Add vectors component by component: each coordinate of the sum is the sum of matching coordinates. Geometrically, place each vector tip to tail and the sum runs from the first tail to the last tip.",
+    trap: "Adding a vector to a scalar is not defined. Scaling stretches a vector along its span, while addition combines two displacements of the same dimension.",
+    question: "What is (3, 0) plus (0, 2)?",
+    answer: "The vector (3, 2): one displacement that reaches the same point as both moves.",
+  },
+  {
+    slug: "vector-length",
+    title: "Vector Length",
+    cluster: "foundations",
+    prerequisites: ["vector-addition"],
+    problem:
+      "Two displacements can point the same way and still differ in size. Before you compare directions with a dot product, you need a number for how long a vector is.",
+    rule: "The length, or norm, of a vector is the square root of its dot product with itself. Dividing a vector by its norm gives a unit vector with the same direction and length one.",
+    trap: "The norm of (3, 4) is 5, not 7. Summing absolute components gives a different distance that ignores the orthogonal geometry of the axes.",
+    question: "What is the length of (6, 8)?",
+    answer: "Ten, since the square root of 36 plus 64 is 10.",
+  },
+  {
+    slug: "transforms-map",
+    title: "Matrix Transforms",
+    cluster: "transforms",
+    prerequisites: ["vectors-dot-product"],
+    landmark: true,
+    problem:
+      "Games, plots, and solvers all move many vectors at once. A matrix stores one linear transformation so you can rotate, shear, or squash a whole shape with a single rule.",
+    rule: "This cluster reads a matrix as the place where each basis vector lands, measures how it scales area with the determinant, and finds what it collapses with rank. Afterward you can build and compose transforms in code.",
+    trap: "A matrix is not just a grid of numbers to memorize. Every column has a geometric meaning, and losing it makes every later rule feel arbitrary.",
+    question: "What does a matrix do to a vector?",
+    answer:
+      "It sends the vector to a new vector by a linear transformation, keeping lines straight and the origin fixed.",
+  },
+  {
+    slug: "determinant-area",
+    title: "Determinant as Area",
+    cluster: "transforms",
+    prerequisites: ["transforms-map"],
+    problem:
+      "Some transforms stretch space and some flatten it completely. You need one number that says how much a matrix scales area and whether it flips orientation.",
+    rule: "The determinant of a 2x2 matrix is ad minus bc. Its absolute value is the factor by which the transformation scales area, and a negative sign means the basis vectors swapped orientation.",
+    trap: "A zero determinant does not require a zero matrix. Two parallel columns already squash the unit square onto a line with zero area.",
+    question: "What is the determinant of [[2, 0], [0, 3]]?",
+    answer: "Six: the transform scales every area by a factor of six.",
+  },
+  {
+    slug: "rank-collapse",
+    title: "Rank Collapse",
+    cluster: "transforms",
+    prerequisites: ["basis-span-lesson", "determinant-area"],
+    problem:
+      "When the determinant is zero, information is lost. You want to know how many dimensions survive so you can tell whether a transformation can be undone.",
+    rule: "The rank of a matrix is the dimension of the span of its columns. Full rank means every output direction is reachable; lower rank means the transform collapses space onto a smaller subspace and has no inverse.",
+    trap: "Rank counts independent columns, not non-zero columns. Two non-zero columns that are multiples of each other still give rank one.",
+    question: "What is the rank of [[1, 2], [2, 4]]?",
+    answer: "One, because the second column is twice the first, so the span is a line.",
+  },
+  {
+    slug: "composition-order",
+    title: "Composition Order",
+    cluster: "transforms",
+    prerequisites: ["matrix-transform-challenge"],
+    problem:
+      "You rotate a sprite and then shear it, but the result looks wrong. Applying two matrix transforms in sequence depends on which one acts on the vector first.",
+    rule: "The product AB applies B first and then A, because (AB)x equals A(Bx). Matrix multiplication composes linear transformations right to left, and swapping the order usually changes the result.",
+    trap: "Matrix products do not commute. Rotate-then-shear and shear-then-rotate send the same basis vector to different places.",
+    question: "Which matrix acts first in the product RS applied to x?",
+    answer: "S acts first, then R, since RSx equals R(Sx).",
+  },
+  {
+    slug: "spectral-map",
+    title: "Spectral Map",
+    cluster: "spectral",
+    prerequisites: ["composition-order", "rank-collapse"],
+    landmark: true,
+    problem:
+      "Repeating a transform many times, as in page ranking or physics steps, needs directions that the matrix only stretches. Those directions explain long-run behavior.",
+    rule: "This cluster finds each eigenvector a matrix only scales, estimates its eigenvalue, and computes the dominant pair with power iteration. Afterward you can predict what repeated transforms converge to.",
+    trap: "Not every matrix has real eigenvectors. A pure rotation turns every non-zero vector, so no real direction is merely stretched.",
+    question: "What does an eigenvector keep when the matrix acts on it?",
+    answer: "Its direction: the matrix only scales it by the eigenvalue.",
+  },
+  {
+    slug: "eigen-intuition",
+    title: "Eigenvector Intuition",
+    cluster: "spectral",
+    prerequisites: ["spectral-map"],
+    problem:
+      "Most vectors change direction under a linear transformation. A few special vectors stay on their own span, and finding them simplifies everything the matrix does.",
+    rule: "A non-zero vector v is an eigenvector of A when Av equals lambda times v. The scalar lambda is its eigenvalue and says how much the matrix stretches, shrinks, or flips that direction.",
+    trap: "The zero vector satisfies Av = lambda v for every lambda, so it never counts as an eigenvector.",
+    question: "If Av = 3v, what is the eigenvalue for v?",
+    answer: "Three: the matrix triples the vector along its own direction.",
+  },
+  {
+    slug: "power-iteration",
+    title: "Power Iteration",
+    cluster: "spectral",
+    prerequisites: ["eigen-intuition"],
+    problem:
+      "Solving for every eigenvalue symbolically is slow for big matrices. Often you only need the dominant eigenvector, the direction that wins under repetition.",
+    rule: "Start with any vector, multiply it by the matrix, and normalize to unit length. Repeat: components along the dominant eigenvector grow fastest, so the vector converges toward it.",
+    trap: "Skipping normalization lets the vector overflow or underflow. Rescale by the norm after every matrix multiplication.",
+    question: "Why normalize after each step?",
+    answer:
+      "To keep the vector length near one so the numbers stay finite while the direction converges.",
+  },
+  {
+    slug: "rayleigh-quotient",
+    title: "The Rayleigh Quotient",
+    cluster: "spectral",
+    prerequisites: ["eigen-intuition", "projection-challenge"],
+    problem:
+      "Power iteration gives an approximate eigenvector, but you also need its eigenvalue. Reading it from one coordinate is fragile when that coordinate is near zero.",
+    rule: "The Rayleigh quotient v dot Av over v dot v estimates the eigenvalue. It is the scalar projection of Av onto v, scaled by the length of v.",
+    trap: "Dividing by the norm instead of the squared norm gives the wrong eigenvalue for vectors that are not unit length.",
+    question: "For a unit eigenvector v with Av = 2v, what is the quotient?",
+    answer: "Two, because v dot 2v over v dot v equals 2.",
+  },
+];
+
+function writeMicroArticle(root: string, article: MicroArticle): void {
+  writeFile(
+    root,
+    `course/nodes/${article.slug}/material.md`,
+    [
+      "---",
+      `title: ${article.title}`,
+      "kind: article",
+      ...(article.landmark ? ["landmark: true", "icon: compass"] : []),
+      `cluster: ${article.cluster}`,
+      "prerequisites:",
+      ...article.prerequisites.map((prerequisite) => `  - ${prerequisite}`),
+      "targetApp: node terminal",
+      "---",
+      `# ${article.title}`,
+      "",
+      article.problem,
+      "",
+      article.rule,
+      "",
+      "Try the rule on a tiny example in the node terminal before moving on, then restate it in your own words.",
+      "",
+      "> [!WARNING]",
+      `> ${article.trap}`,
+      "",
+      "<details>",
+      `<summary>Quick check: ${article.question}</summary>`,
+      "",
+      article.answer,
+      "",
+      "</details>",
+    ].join("\n"),
+  );
+}
+
+/** Builds a rich, valid standard-size Linear Algebra course across all three node kinds. */
 function buildStrongMathCourseFixture(root: string): void {
   const learningTaste = [
     "# Linear Algebra Learning Taste",
@@ -75,66 +251,69 @@ function buildStrongMathCourseFixture(root: string): void {
       {
         slug: "course-hub",
         title: "Course Orientation",
-        kind: "hub",
-        role: "core",
+        kind: "article",
+        landmark: true,
         cluster: "foundations",
         prerequisites: [],
       },
       {
         slug: "vectors-dot-product",
-        title: "Vectors and Dot Product",
-        kind: "lesson",
-        role: "core",
+        title: "The Dot Product",
+        kind: "article",
         cluster: "foundations",
         prerequisites: ["course-hub"],
       },
-      {
-        slug: "basis-span-lesson",
-        title: "Basis, Span, and Linear Transformations",
-        kind: "lesson",
-        role: "core",
-        cluster: "transforms",
-        prerequisites: ["vectors-dot-product"],
-      },
+      ...MICRO_ARTICLES.map(({ slug, title, cluster, prerequisites, landmark }) => ({
+        slug,
+        title,
+        kind: "article",
+        cluster,
+        prerequisites,
+        ...(landmark ? { landmark } : {}),
+      })),
       {
         slug: "geometry-quiz",
-        title: "Vector & Matrix Checkpoint Quiz",
+        title: "Geometry Checkpoint",
         kind: "quiz",
-        role: "core",
         cluster: "foundations",
-        prerequisites: ["vectors-dot-product"],
-      },
-      {
-        slug: "matrix-transform-challenge",
-        title: "Implement Matrix-Vector Transforms",
-        kind: "challenge",
-        role: "core",
-        cluster: "transforms",
-        prerequisites: ["basis-span-lesson"],
+        prerequisites: ["vectors-dot-product", "vector-length"],
       },
       {
         slug: "projection-challenge",
         title: "Build Orthogonal Projection",
-        kind: "challenge",
-        role: "core",
+        kind: "hands-on",
         cluster: "transforms",
         prerequisites: ["vectors-dot-product"],
       },
       {
+        slug: "basis-span-lesson",
+        title: "Columns as Transforms",
+        kind: "article",
+        cluster: "transforms",
+        prerequisites: ["transforms-map"],
+      },
+      {
+        slug: "matrix-transform-challenge",
+        title: "Matrix-Vector Transforms",
+        kind: "hands-on",
+        cluster: "transforms",
+        prerequisites: ["basis-span-lesson"],
+      },
+      {
         slug: "numerical-stability-playbook",
-        title: "Numerical Stability Playbook",
-        kind: "playbook",
+        title: "Numerical Stability Drill",
+        kind: "hands-on",
         role: "side",
         cluster: "spectral",
-        prerequisites: ["matrix-transform-challenge"],
+        prerequisites: ["spectral-map"],
       },
       {
         slug: "eigen-capstone",
-        title: "Power Iteration Eigenvalue Capstone",
-        kind: "capstone",
+        title: "Eigenvalue Capstone",
+        kind: "hands-on",
         role: "capstone",
         cluster: "spectral",
-        prerequisites: ["matrix-transform-challenge", "projection-challenge", "geometry-quiz"],
+        prerequisites: ["power-iteration", "rayleigh-quotient", "geometry-quiz"],
       },
     ],
   };
@@ -155,26 +334,20 @@ function buildStrongMathCourseFixture(root: string): void {
     ].join("\n"),
   );
 
-  // Hub node
+  for (const article of MICRO_ARTICLES) writeMicroArticle(root, article);
+
+  // Landmark article
   writeFile(
     root,
     "course/nodes/course-hub/material.md",
     [
       "---",
       "title: Course Orientation",
-      "kind: hub",
-      "role: core",
+      "kind: article",
+      "landmark: true",
       "cluster: foundations",
       "prerequisites: []",
       "targetApp: node terminal",
-      "verifierKind: shell",
-      "steps:",
-      "  - id: verify-runtime",
-      "    title: Confirm Node runtime",
-      "    detail: Verify Node 20+ runs inside the workspace before editing exercises.",
-      "  - id: inspect-map",
-      "    title: Review the three skill clusters",
-      "    detail: Trace the path from Vector Foundations through Matrix Transforms to the Spectral Analysis capstone.",
       "---",
       "# Course Orientation",
       "",
@@ -192,22 +365,19 @@ function buildStrongMathCourseFixture(root: string): void {
     ].join("\n"),
   );
 
-  // Lesson 1
   writeFile(
     root,
     "course/nodes/vectors-dot-product/material.md",
     [
       "---",
-      "title: Vectors and Dot Product",
-      "kind: lesson",
-      "role: core",
+      "title: The Dot Product",
+      "kind: article",
       "cluster: foundations",
       "prerequisites:",
       "  - course-hub",
       "targetApp: node terminal",
-      "verifierKind: shell",
       "---",
-      "# Vectors and Dot Product",
+      "# The Dot Product",
       "",
       "A **vector** is both an ordered list of numbers and a directed displacement in space. When you add two vectors component-wise, you chain displacements tip to tail. When you scale a vector by a scalar, you stretch or flip its length along the same span.",
       "",
@@ -237,22 +407,19 @@ function buildStrongMathCourseFixture(root: string): void {
     ].join("\n"),
   );
 
-  // Lesson 2
   writeFile(
     root,
     "course/nodes/basis-span-lesson/material.md",
     [
       "---",
-      "title: Basis, Span, and Linear Transformations",
-      "kind: lesson",
-      "role: core",
+      "title: Columns as Transforms",
+      "kind: article",
       "cluster: transforms",
       "prerequisites:",
-      "  - vectors-dot-product",
+      "  - transforms-map",
       "targetApp: node terminal",
-      "verifierKind: shell",
       "---",
-      "# Basis, Span, and Linear Transformations",
+      "# Columns as Transforms",
       "",
       "Every **matrix** encodes a **linear transformation** by recording where the standard **basis** vectors land. Read the columns of a matrix $A$ as the transformed coordinates of $\\hat{\\imath}$ and $\\hat{\\jmath}$. Multiplying $A\\mathbf{x}$ forms a linear combination of those columns weighted by the entries of $\\mathbf{x}$.",
       "",
@@ -291,18 +458,13 @@ function buildStrongMathCourseFixture(root: string): void {
     "course/nodes/geometry-quiz/material.md",
     [
       "---",
-      "title: Vector & Matrix Checkpoint Quiz",
+      "title: Geometry Checkpoint",
       "kind: quiz",
-      "role: core",
       "cluster: foundations",
       "prerequisites:",
       "  - vectors-dot-product",
+      "  - vector-length",
       "targetApp: node terminal",
-      "verifierKind: hybrid",
-      "steps:",
-      "  - id: complete-quiz",
-      "    title: Complete all checkpoint questions",
-      "    detail: Score at least 75% across choice and short-answer questions on dot product, basis, and rank.",
       "quiz:",
       "  passThreshold: 0.75",
       "  questions:",
@@ -335,21 +497,21 @@ function buildStrongMathCourseFixture(root: string): void {
       "      explanation: Reading columns as images of basis vectors lets you visualize any linear transformation without rote formulas.",
       "      misconceptionTag: row-vs-column-basis-swap",
       "---",
-      "# Vector & Matrix Checkpoint Quiz",
+      "# Geometry Checkpoint",
       "",
       "Lock in your geometric intuition on **vector** alignment, **dot product** orthogonality, **basis** mappings, **span**, **rank**, and **determinant** before building the matrix and projection challenges.",
     ].join("\n"),
   );
 
-  // Challenge 1 (with shell check + twinRep check)
+  // Hands-on node with a shell check and a twinRep check
   writeFile(
     root,
     "course/nodes/matrix-transform-challenge/material.md",
     [
       "---",
-      "title: Implement Matrix-Vector Transforms",
-      "kind: challenge",
-      "role: core",
+      "title: Matrix-Vector Transforms",
+      "kind: hands-on",
+      "companionOf: basis-span-lesson",
       "cluster: transforms",
       "prerequisites:",
       "  - basis-span-lesson",
@@ -380,7 +542,7 @@ function buildStrongMathCourseFixture(root: string): void {
       "  check:",
       "    command: node exercises/matrix-transform/check.mjs --twin",
       "---",
-      "# Implement Matrix-Vector Transforms",
+      "# Matrix-Vector Transforms",
       "",
       "Build `matVec` and `compose2x2` so you can apply any 2D **matrix** **linear transformation** to a **vector** and compose sequential transforms in the right order.",
       "",
@@ -396,15 +558,14 @@ function buildStrongMathCourseFixture(root: string): void {
     ].join("\n"),
   );
 
-  // Challenge 2 (projection)
   writeFile(
     root,
     "course/nodes/projection-challenge/material.md",
     [
       "---",
       "title: Build Orthogonal Projection",
-      "kind: challenge",
-      "role: core",
+      "kind: hands-on",
+      "companionOf: vectors-dot-product",
       "cluster: transforms",
       "prerequisites:",
       "  - vectors-dot-product",
@@ -431,7 +592,7 @@ function buildStrongMathCourseFixture(root: string): void {
       "---",
       "# Build Orthogonal Projection",
       "",
-      "Implement **orthogonal** **projection** of a **vector** onto a target direction using the **dot product**. Confirm that the residual error vector is perpendicular to the projection line.",
+      "Implement **orthogonal** **projection** of a **vector** onto a target direction using the **dot product**. Confirm that the residual error vector is perpendicular to the projection line, because that residual is exactly what least-squares fitting minimizes later.",
       "",
       "$$",
       "\\operatorname{proj}_{\\mathbf{v}}(\\mathbf{u}) = \\frac{\\mathbf{u} \\cdot \\mathbf{v}}{\\mathbf{v} \\cdot \\mathbf{v}} \\mathbf{v}",
@@ -439,29 +600,40 @@ function buildStrongMathCourseFixture(root: string): void {
     ].join("\n"),
   );
 
-  // Playbook (side node)
+  // Side drill, verified by its rubric steps
   writeFile(
     root,
     "course/nodes/numerical-stability-playbook/material.md",
     [
       "---",
-      "title: Numerical Stability Playbook",
-      "kind: playbook",
+      "title: Numerical Stability Drill",
+      "kind: hands-on",
       "role: side",
       "cluster: spectral",
       "prerequisites:",
-      "  - matrix-transform-challenge",
+      "  - spectral-map",
       "targetApp: node terminal",
-      "verifierKind: file",
+      "verifierKind: hybrid",
       "exercise: exercises/stability/checklist.md",
       "steps:",
       "  - id: guard-zero-norm",
       "    title: Guard zero-norm vectors before division",
       "    detail: Document the epsilon threshold (1e-12) used when checking near-singular matrix rank or zero norm.",
+      "  - id: renormalize",
+      "    title: Renormalize every iteration",
+      "    detail: The checklist names the step that rescales each power iteration vector to unit length.",
+      "hints:",
+      "  - Think about which divisions in your code could see a denominator near zero.",
+      "  - A norm below a small epsilon means the vector carries no usable direction.",
+      "  - 'Compare Math.hypot(...v) against 1e-12 before dividing by it.'",
+      "  - 'Write: if (Math.hypot(...v) < 1e-12) throw, else divide each entry by the norm.'",
+      "twinRep:",
+      "  conceptTag: guarded-normalization",
+      "  prompt: Add the same epsilon guard to a cosine similarity function that compares two document embedding vectors.",
       "---",
-      "# Numerical Stability Playbook",
+      "# Numerical Stability Drill",
       "",
-      "Use this reference playbook whenever floating-point rounding threatens your **matrix** **rank**, **determinant**, **orthogonal** projection, or **eigenvalue** iterations.",
+      "Write a short checklist you can reuse whenever floating-point rounding threatens your **matrix** **rank**, **determinant**, **orthogonal** projection, or **eigenvalue** iterations. Each item should name the guard and the threshold it uses.",
       "",
       "> [!IMPORTANT]",
       "> Always normalize candidate eigenvectors after every power iteration step so vector magnitudes neither overflow to Infinity nor underflow to zero.",
@@ -474,13 +646,13 @@ function buildStrongMathCourseFixture(root: string): void {
     "course/nodes/eigen-capstone/material.md",
     [
       "---",
-      "title: Power Iteration Eigenvalue Capstone",
-      "kind: capstone",
+      "title: Eigenvalue Capstone",
+      "kind: hands-on",
       "role: capstone",
       "cluster: spectral",
       "prerequisites:",
-      "  - matrix-transform-challenge",
-      "  - projection-challenge",
+      "  - power-iteration",
+      "  - rayleigh-quotient",
       "  - geometry-quiz",
       "targetApp: node terminal",
       "verifierKind: shell",
@@ -503,9 +675,9 @@ function buildStrongMathCourseFixture(root: string): void {
       "  conceptTag: dominant-eigenpair",
       "  prompt: Compute the steady-state PageRank eigenvector of a 3-node directed web graph transition matrix using normalized power iteration.",
       "---",
-      "# Power Iteration Eigenvalue Capstone",
+      "# Eigenvalue Capstone",
       "",
-      "Combine your **matrix** transformation, **dot product**, and **orthogonal** intuition to implement power iteration and recover the dominant **eigenvalue** and **eigenvector** of a symmetric matrix.",
+      "Combine your **matrix** transformation, **dot product**, and **orthogonal** intuition to implement power iteration and recover the dominant **eigenvalue** and **eigenvector** of a symmetric matrix. Your function should work for any small symmetric input, not only the example the check uses.",
       "",
       "$$",
       "A\\mathbf{v} = \\lambda \\mathbf{v}, \\qquad \\lambda \\approx \\frac{\\mathbf{v}^T A \\mathbf{v}}{\\mathbf{v}^T \\mathbf{v}}",
@@ -631,7 +803,7 @@ describe("learn-course-gen cases", () => {
 });
 
 describe("gradeGeneratedCourse", () => {
-  it("scores a rich multi-cluster course fixture >= 92/100 with dry-run starter checks", async () => {
+  it("scores a rich standard-size course fixture >= 92/100 with dry-run starter checks", async () => {
     const root = createTempDir("t3-learn-good-");
     buildStrongMathCourseFixture(root);
 
@@ -644,12 +816,51 @@ describe("gradeGeneratedCourse", () => {
     expect(result.totalScore).toBeGreaterThanOrEqual(92);
     expect(result.passed).toBe(true);
     expect(result.maxScore).toBe(100);
-    expect(result.dimensions.reduce((sum, d) => sum + d.maxScore, 0)).toBe(104);
+    expect(result.dimensions.reduce((sum, d) => sum + d.maxScore, 0)).toBe(112);
     expect(result.dimensions.find((d) => d.id === "learn-v3-mechanics")?.score).toBe(4);
-    expect(result.stats.distinctKinds).toBe(6);
+    for (const id of ["dag-and-graph", "node-variety-and-pacing"] as const) {
+      const dimension = result.dimensions.find((d) => d.id === id)!;
+      expect(dimension.checks.filter((check) => !check.passed)).toEqual([]);
+    }
+    expect(result.stats.distinctKinds).toBe(3);
     expect(result.stats.validMermaidCount).toBe(2);
     expect(result.stats.dryRunChecksTotal).toBe(4);
     expect(result.stats.dryRunChecksPassed).toBe(4);
+  });
+
+  it("grades tree quotas, legacy kinds, and practice mixed into articles", async () => {
+    const root = createTempDir("t3-learn-shape-");
+    buildStrongMathCourseFixture(root);
+    const lengthPath = NodePath.join(root, "course/nodes/vector-length/material.md");
+    NodeFS.writeFileSync(
+      lengthPath,
+      NodeFS.readFileSync(lengthPath, "utf8").replace("kind: article\n", "kind: lesson\n"),
+    );
+    const addPath = NodePath.join(root, "course/nodes/vector-addition/material.md");
+    NodeFS.writeFileSync(
+      addPath,
+      NodeFS.readFileSync(addPath, "utf8").replace(
+        "kind: article\n",
+        "kind: article\nsteps:\n  - id: add\n    title: Add two vectors\n",
+      ),
+    );
+
+    const result = await gradeGeneratedCourse(root, { ...MATH_CASE, size: "deep" });
+    const check = (dimensionId: string, name: string) =>
+      result.dimensions
+        .find((dimension) => dimension.id === dimensionId)
+        ?.checks.find((entry) => entry.name.startsWith(name));
+
+    // An older lesson still reads as an article, but the grader asks for the new kind.
+    expect(result.stats.kindCounts).toEqual({ article: 13, quiz: 1, "hands-on": 4 });
+    expect(result.warnings.some((w) => w.includes('legacy kind "lesson"'))).toBe(true);
+    const purity = check("node-variety-and-pacing", "Type purity");
+    expect(purity?.passed).toBe(false);
+    expect(purity?.detail).toContain("vector-addition(steps)");
+    expect(purity?.detail).toContain("vector-length(kind=lesson)");
+    const quotas = check("dag-and-graph", "Tree meets the deep shape quotas");
+    expect(quotas?.passed).toBe(false);
+    expect(result.warnings.some((w) => w.includes("18 nodes (want 32-48)"))).toBe(true);
   });
 
   it("flags missing LEARNING_TASTE.md and polluted AGENTS.md / .t3learn/", async () => {
@@ -743,16 +954,14 @@ describe("gradeGeneratedCourse", () => {
       "course/nodes/basis-span-lesson/material.md",
       [
         "---",
-        "title: Basis, Span, and Linear Transformations",
-        "kind: lesson",
-        "role: core",
+        "title: Columns as Transforms",
+        "kind: article",
         "cluster: transforms",
         "prerequisites:",
-        "  - vectors-dot-product",
+        "  - transforms-map",
         "targetApp: node terminal",
-        "verifierKind: shell",
         "---",
-        "# Basis, Span, and Linear Transformations",
+        "# Columns as Transforms",
         "",
         "Matrix basis and span explanation with determinant and rank concepts.",
         "",
@@ -794,12 +1003,12 @@ describe("gradeGeneratedCourse", () => {
       "course/nodes/geometry-quiz/material.md",
       [
         "---",
-        "title: Vector & Matrix Checkpoint Quiz",
+        "title: Geometry Checkpoint",
         "kind: quiz",
-        "role: core",
         "cluster: foundations",
         "prerequisites:",
         "  - vectors-dot-product",
+        "  - vector-length",
         "quiz:",
         "  passThreshold: 0.75",
         "  questions:",
@@ -819,7 +1028,7 @@ describe("gradeGeneratedCourse", () => {
         "      explanation: Index 5 does not exist.",
         "      misconceptionTag: oob-index",
         "---",
-        "# Vector & Matrix Checkpoint Quiz",
+        "# Geometry Checkpoint",
         "",
         "Broken quiz fixture.",
       ].join("\n"),
@@ -931,8 +1140,8 @@ describe("Learn v3 mechanics", () => {
       NodeFS.writeFileSync(
         path,
         markdown.replace(
-          "kind: lesson\n",
-          'kind: lesson\nanalogies:\n  typescript: "Like reducing an array to one number."\n',
+          "kind: article\n",
+          'kind: article\nanalogies:\n  typescript: "Like reducing an array to one number."\n',
         ),
       );
     }

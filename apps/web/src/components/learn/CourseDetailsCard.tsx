@@ -12,7 +12,6 @@ import type {
 } from "@t3tools/contracts/learn";
 import {
   buildLearnRouteSlugs,
-  resolveLearnNodeKind,
   resolveLearnNodeRole,
   resolveLearnRecommendedGoal,
   unmetLearnPrerequisiteChain,
@@ -93,7 +92,7 @@ import {
   findLearnCluster,
   LEARN_CLUSTER_TONES,
   LEARN_NODE_ICONS,
-  LEARN_NODE_KIND_META,
+  learnNodeKindMeta,
 } from "./learnNodeMeta";
 import { LearnMasteryRule } from "./LearnMasteryRule";
 import { LearnProjectPicker } from "./LearnProjectSelect";
@@ -698,13 +697,13 @@ function ExpandedModuleContent({
   const canOpenLesson = !locked && !lessonOpen;
   const canReadLockedLesson = locked && !lessonOpen;
   const canAskTutor = lessonOpen && onAskTutorAboutNode !== undefined;
-  // Reading, hub, and quiz modules have nothing to practise; a running session can always stop.
+  // Article and quiz modules have nothing to practise; a running session can always stop.
   const handsOnEligible = isLearnNodeHandsOnEligible(tree, selected, doc);
   const showHandsOn = handsOn !== undefined && (handsOn.active || (lessonOpen && handsOnEligible));
   const showCheckList = lessonOpen && (selected.hasCheck || doc?.lastCheck !== undefined);
   const hasActions = canOpenLesson || canReadLockedLesson || canAskTutor;
   const cue = doc?.zoomContent.cue ?? selected.cue;
-  const kindMeta = LEARN_NODE_KIND_META[resolveLearnNodeKind(selected)];
+  const kindMeta = learnNodeKindMeta(selected);
   const KindIcon = LEARN_NODE_ICONS[selected.icon ?? kindMeta.icon];
   const cluster = findLearnCluster(tree, selected.cluster);
 

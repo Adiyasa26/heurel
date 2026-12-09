@@ -6,12 +6,22 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
-import { LEARN_SLUG_PATTERN } from "@t3tools/contracts/learn";
+import {
+  LEARN_SLUG_PATTERN,
+  LearnLegacyNodeKind,
+  LearnNodeKind,
+  LearnNodeRole,
+} from "@t3tools/contracts/learn";
 import {
   collectLearnGlossaryTerms,
   parseLearnGlossary,
   resolveLearnGlossaryTerm,
 } from "@t3tools/shared/learnBeats";
+import {
+  LEARN_TREE_QUOTAS,
+  measureLearnTreeShape,
+  normalizeLearnNodeKind,
+} from "@t3tools/shared/learnTree";
 import { fromYaml } from "@t3tools/shared/schemaYaml";
 import * as Schema from "effect/Schema";
 
@@ -48,7 +58,7 @@ export interface LearnCourseEvalStats {
   readonly clusterCount: number;
   readonly kindCounts: Readonly<Record<string, number>>;
   readonly distinctKinds: number;
-  readonly lessonMedianWords: number;
+  readonly articleMedianWords: number;
   readonly mermaidDiagramCount: number;
   readonly validMermaidCount: number;
   readonly peleAvailable: boolean;
@@ -93,9 +103,13 @@ const ALLOWED_CLUSTER_COLORS = new Set([
   "teal",
 ]);
 
-const ALLOWED_NODE_KINDS = new Set(["hub", "lesson", "quiz", "challenge", "capstone", "playbook"]);
-
-const ALLOWED_NODE_ROLES = new Set(["core", "side", "capstone"]);
+const isCanonicalNodeKind = Schema.is(LearnNodeKind);
+const isLegacyNodeKind = Schema.is(LearnLegacyNodeKind);
+const isNodeRole = Schema.is(LearnNodeRole);
+const CANONICAL_NODE_KINDS: ReadonlyArray<LearnNodeKind> = ["article", "quiz", "hands-on"];
+const ARTICLE_MAX_WORDS = 420;
+const NODE_TITLE_MAX_CHARS = 32;
+const COMPOUND_TITLE_REGEX = /\band\b|&/i;
 const ALLOWED_VERIFIER_KINDS = new Set(["shell", "visual-uia", "file", "hybrid"]);
 const ALLOWED_QUIZ_QUESTION_KINDS = new Set(["single-choice", "multi-choice", "short-answer"]);
 
@@ -173,6 +187,7 @@ interface ParsedTreeNode {
   readonly prerequisites?: ReadonlyArray<string> | undefined;
   readonly role?: string | undefined;
   readonly kind?: string | undefined;
+  readonly landmark: boolean;
   readonly cluster?: string | undefined;
   readonly targetApp?: string | undefined;
   readonly verifierKind?: string | undefined;
@@ -208,8 +223,13 @@ interface ParsedMaterialNode {
   readonly body: string;
   readonly hasH1: boolean;
   readonly title: string;
-  readonly kind?: string | undefined;
+  /** The kind as written; legacy kinds read through `normalizeLearnNodeKind`. */
+  readonly authoredKind?: string | undefined;
+  readonly kind: LearnNodeKind;
   readonly role: string;
+  readonly landmark: boolean;
+  readonly hasCheck: boolean;
+  readonly h2Count: number;
   readonly cluster?: string | undefined;
   readonly prerequisites: ReadonlyArray<string>;
   readonly steps: ReadonlyArray<ParsedStep>;
@@ -227,6 +247,10 @@ interface CodeFence {
   readonly lang: string;
   readonly info: string;
   readonly content: string;
+}
+
+function readAuthoredKind(value: string | undefined) {
+  return isCanonicalNodeKind(value) || isLegacyNodeKind(value) ? value : undefined;
 }
 
 function roundScore(value: number): number {
@@ -933,6 +957,7 @@ export async function gradeGeneratedCourse(
         prerequisites,
         role: asNonEmptyString(rawNode.role),
         kind: asNonEmptyString(rawNode.kind),
+        landmark: rawNode.landmark === true,
         cluster: asNonEmptyString(rawNode.cluster),
         targetApp: asNonEmptyString(rawNode.targetApp),
         verifierKind: asNonEmptyString(rawNode.verifierKind),
@@ -976,8 +1001,16 @@ export async function gradeGeneratedCourse(
         body: "",
         hasH1: false,
         title: treeNode.title ?? treeNode.slug,
-        kind: treeNode.kind,
+        authoredKind: treeNode.kind,
+        kind: normalizeLearnNodeKind({
+          kind: readAuthoredKind(treeNode.kind),
+          hasPractice: false,
+          hasQuiz: false,
+        }).kind,
         role: treeNode.role ?? "core",
+        landmark: treeNode.landmark,
+        hasCheck: false,
+        h2Count: 0,
         cluster: treeNode.cluster,
         prerequisites: treeNode.prerequisites ?? [],
         steps: [],
@@ -1002,15 +1035,22 @@ export async function gradeGeneratedCourse(
     const hasH1 = outsideLines.some((line) => /^#\s+\S/.test(line.trim()));
 
     const fmKind = asNonEmptyString(fm.kind);
-    const kind = fmKind ?? treeNode.kind;
+    const authoredKind = fmKind ?? treeNode.kind;
     if (fmKind !== undefined && treeNode.kind !== undefined && fmKind !== treeNode.kind) {
       warnings.push(
         `Node "${treeNode.slug}" kind mismatch: tree.json="${treeNode.kind}" vs frontmatter="${fmKind}".`,
       );
     }
+    const knownKind = readAuthoredKind(authoredKind);
+    if (authoredKind !== undefined && knownKind === undefined) {
+      warnings.push(`Node "${treeNode.slug}" has unknown kind "${authoredKind}".`);
+    } else if (knownKind !== undefined && isLegacyNodeKind(knownKind)) {
+      warnings.push(
+        `Node "${treeNode.slug}" uses legacy kind "${knownKind}"; write article, quiz, or hands-on.`,
+      );
+    }
 
-    const fmRole = asNonEmptyString(fm.role);
-    const role = fmRole ?? treeNode.role ?? (kind === "capstone" ? "capstone" : "core");
+    const fmRole = asNonEmptyString(fm.role) ?? treeNode.role;
     const fmCluster = asNonEmptyString(fm.cluster);
     const cluster = treeNode.cluster ?? fmCluster;
 
@@ -1025,6 +1065,16 @@ export async function gradeGeneratedCourse(
     const targetApp = asNonEmptyString(fm.targetApp) ?? treeNode.targetApp;
     const verifierKind = asNonEmptyString(fm.verifierKind) ?? treeNode.verifierKind;
     const quiz = isRecord(fm.quiz) ? fm.quiz : undefined;
+    const hasCheck =
+      check !== undefined || fm.fileCheck !== undefined || fm.visualCheck !== undefined;
+    const normalized = normalizeLearnNodeKind({
+      kind: knownKind,
+      role: isNodeRole(fmRole) ? fmRole : undefined,
+      landmark: fm.landmark === true || treeNode.landmark === true ? true : undefined,
+      hasPractice: hasCheck || exercise !== undefined || fm.handsOn === true,
+      hasQuiz: quiz !== undefined,
+    });
+    const role = normalized.role ?? fmRole ?? "core";
 
     nodes.push({
       slug: treeNode.slug,
@@ -1037,8 +1087,12 @@ export async function gradeGeneratedCourse(
       body: split.body,
       hasH1,
       title: asNonEmptyString(fm.title) ?? treeNode.title ?? treeNode.slug,
-      kind,
+      authoredKind,
+      kind: normalized.kind,
       role,
+      landmark: normalized.landmark === true,
+      hasCheck,
+      h2Count: outsideLines.filter((line) => /^##\s+\S/.test(line.trim())).length,
       cluster,
       prerequisites,
       steps,
@@ -1248,7 +1302,7 @@ export async function gradeGeneratedCourse(
   // 2d. No side nodes in core/capstone prerequisites (2 pts)
   const sideInCoreViolations: string[] = [];
   for (const node of nodes) {
-    const resolvedRole = ALLOWED_NODE_ROLES.has(node.role) ? node.role : "core";
+    const resolvedRole = isNodeRole(node.role) ? node.role : "core";
     if (resolvedRole !== "core" && resolvedRole !== "capstone") continue;
     for (const prereq of node.prerequisites) {
       const target = nodeBySlug.get(prereq);
@@ -1313,8 +1367,7 @@ export async function gradeGeneratedCourse(
   }
   const hasBranching = [...dependentCount.values()].some((count) => count >= 2);
   const convergingCapstones = nodes.filter(
-    (node) =>
-      (node.role === "capstone" || node.kind === "capstone") && node.prerequisites.length >= 2,
+    (node) => node.role === "capstone" && node.prerequisites.length >= 2,
   );
   const hasConvergingCapstone = convergingCapstones.length >= 1;
   const topologyPoints = (hasBranching ? 1 : 0) + (hasConvergingCapstone ? 1 : 0);
@@ -1326,152 +1379,209 @@ export async function gradeGeneratedCourse(
     detail: `branching=${hasBranching}, convergingCapstones=${convergingCapstones.length}`,
   });
 
-  const dim2 = makeDimension("dag-and-graph", "DAG & NixMap Graph Quality", 15, dim2Checks);
+  // 2g. Micro, deep, branching shape inside the size quotas (5 pts)
+  const quota = LEARN_TREE_QUOTAS[evalCase.size];
+  const shape = measureLearnTreeShape(nodes);
+  const quotaMisses = [
+    shape.nodeCount < quota.minNodes || shape.nodeCount > quota.maxNodes
+      ? `${shape.nodeCount} nodes (want ${quota.minNodes}-${quota.maxNodes})`
+      : null,
+    shape.depth < quota.minDepth ? `depth ${shape.depth} (want >= ${quota.minDepth})` : null,
+    shape.fanOuts < quota.minFanOuts
+      ? `${shape.fanOuts} fan-outs (want >= ${quota.minFanOuts})`
+      : null,
+    shape.merges < quota.minMerges ? `${shape.merges} merges (want >= ${quota.minMerges})` : null,
+    shape.longestChain > quota.maxChain
+      ? `single-file run of ${shape.longestChain} (want <= ${quota.maxChain})`
+      : null,
+  ].filter((miss) => miss !== null);
+  if (quotaMisses.length > 0) {
+    warnings.push(`Tree misses the ${evalCase.size} quotas: ${quotaMisses.join(", ")}.`);
+  }
+  dim2Checks.push({
+    name: `Tree meets the ${evalCase.size} shape quotas (size, depth, fan-outs, merges, runs)`,
+    passed: quotaMisses.length === 0,
+    points: 5 - quotaMisses.length,
+    maxPoints: 5,
+    detail: `${shape.nodeCount} nodes, depth ${shape.depth}, ${shape.fanOuts} fan-outs, ${shape.merges} merges, longest run ${shape.longestChain}`,
+  });
+
+  const dim2 = makeDimension("dag-and-graph", "DAG & NixMap Graph Quality", 20, dim2Checks);
 
   const dim3Checks: LearnCourseEvalCheck[] = [];
   const kindCounts: Record<string, number> = {};
-  const invalidKinds: string[] = [];
   for (const node of nodes) {
-    if (node.kind === undefined) continue;
-    if (ALLOWED_NODE_KINDS.has(node.kind)) {
-      kindCounts[node.kind] = (kindCounts[node.kind] ?? 0) + 1;
-    } else {
-      invalidKinds.push(`${node.slug}:${node.kind}`);
-    }
+    kindCounts[node.kind] = (kindCounts[node.kind] ?? 0) + 1;
   }
-  if (invalidKinds.length > 0) {
-    warnings.push(`Unknown node kinds: ${invalidKinds.join(", ")}`);
-  }
-  const distinctKinds = Object.keys(kindCounts).length;
-
-  // 3a. >=4 distinct explicit kinds (4 pts)
-  const varietyPoints =
-    distinctKinds >= 4 ? 4 : distinctKinds === 3 ? 2.5 : distinctKinds === 2 ? 1 : 0;
-  dim3Checks.push({
-    name: ">=4 distinct explicit node kinds",
-    passed: distinctKinds >= 4,
-    points: varietyPoints,
-    maxPoints: 4,
-    detail: `${distinctKinds} kind(s): ${Object.keys(kindCounts).join(", ") || "none"}`,
-  });
-
-  // 3b. Hub node compliance (2 pts)
-  const hubNodes = nodes.filter((node) => node.kind === "hub");
-  const compliantHubs = hubNodes.filter(
-    (node) =>
-      node.steps.length >= 1 &&
-      node.steps.length <= 2 &&
-      node.wordCount >= 30 &&
-      node.wordCount <= 450,
-  );
-  const hubPoints =
-    hubNodes.length === 0
-      ? 0
-      : compliantHubs.length === hubNodes.length
-        ? 2
-        : compliantHubs.length > 0
-          ? 1
-          : 0.5;
-  dim3Checks.push({
-    name: "Hub orientation landmarks (1-2 steps, concise body)",
-    passed: hubNodes.length > 0 && compliantHubs.length === hubNodes.length,
-    points: hubPoints,
-    maxPoints: 2,
-    detail: `${compliantHubs.length}/${hubNodes.length} compliant hub node(s)`,
-  });
-
-  // 3c. Quiz node frontmatter presence (2 pts)
+  const distinctKinds = CANONICAL_NODE_KINDS.filter(
+    (kind) => kindCounts[kind] !== undefined,
+  ).length;
+  const articleNodes = nodes.filter((node) => node.kind === "article");
   const quizNodes = nodes.filter((node) => node.kind === "quiz");
-  const quizNodesWithSpec = quizNodes.filter((node) => node.quiz !== undefined);
-  const quizPresencePassed = quizNodes.length > 0 && quizNodesWithSpec.length === quizNodes.length;
+  const handsOnNodes = nodes.filter((node) => node.kind === "hands-on");
+
+  // 3a. All three canonical kinds (3 pts)
   dim3Checks.push({
-    name: "Quiz nodes declare valid quiz YAML spec",
-    passed: quizPresencePassed,
-    points:
-      quizNodes.length === 0 ? 0 : roundScore(2 * (quizNodesWithSpec.length / quizNodes.length)),
-    maxPoints: 2,
-    detail: `${quizNodesWithSpec.length}/${quizNodes.length} quiz node(s) have quiz spec`,
+    name: "Uses all three kinds (article, quiz, hands-on)",
+    passed: distinctKinds === 3,
+    points: distinctKinds === 3 ? 3 : distinctKinds === 2 ? 1.5 : 0,
+    maxPoints: 3,
+    detail: CANONICAL_NODE_KINDS.map((kind) => `${kind}=${kindCounts[kind] ?? 0}`).join(", "),
   });
 
-  // 3d. Challenge & capstone compliance (4 pts)
-  const challengeAndCapstoneNodes = nodes.filter(
-    (node) => node.kind === "challenge" || node.kind === "capstone",
-  );
-  let challengeComplianceSum = 0;
-  const challengeIssues: string[] = [];
-  for (const node of challengeAndCapstoneNodes) {
+  // 3b. Type purity: reading, recall, and doing stay in separate nodes (4 pts)
+  const impureNodes = nodes.flatMap((node) => {
+    if (!node.exists) return [];
+    const issues: string[] = [];
+    if (node.authoredKind === undefined || !isCanonicalNodeKind(node.authoredKind)) {
+      issues.push(`kind=${node.authoredKind ?? "none"}`);
+    }
+    if (node.kind === "article" || node.kind === "quiz") {
+      if (node.steps.length > 0) issues.push("steps");
+      if (node.hasCheck) issues.push("check");
+      if (node.exercise !== undefined) issues.push("exercise");
+    }
+    if (node.kind === "article" && node.quiz !== undefined) issues.push("quiz");
+    if (node.kind === "hands-on") {
+      if (node.steps.length < 2 || node.steps.length > 4) issues.push(`steps=${node.steps.length}`);
+      // Courses without exercises verify hands-on work through hybrid rubric steps.
+      if (!node.hasCheck && node.verifierKind !== "hybrid") issues.push("no check");
+    }
+    return issues.length === 0 ? [] : [`${node.slug}(${issues.join(",")})`];
+  });
+  if (impureNodes.length > 0) {
+    warnings.push(`Nodes mixing reading and practice: ${impureNodes.join("; ")}`);
+  }
+  const existingNodeCount = nodes.filter((node) => node.exists).length;
+  dim3Checks.push({
+    name: "Type purity (articles and quizzes carry no practice; hands-on has 2-4 steps and a check)",
+    passed: existingNodeCount > 0 && impureNodes.length === 0,
+    points:
+      existingNodeCount === 0
+        ? 0
+        : roundScore(4 * ((existingNodeCount - impureNodes.length) / existingNodeCount)),
+    maxPoints: 4,
+    detail:
+      impureNodes.length === 0
+        ? `${existingNodeCount} pure node(s)`
+        : `Issues: ${impureNodes.slice(0, 4).join("; ")}`,
+  });
+
+  // 3c. Quiz nodes carry a 3-4 question spec (2 pts)
+  const fitQuizNodes = quizNodes.filter((node) => {
+    const questions = node.quiz?.questions;
+    return Array.isArray(questions) && questions.length >= 3 && questions.length <= 4;
+  });
+  dim3Checks.push({
+    name: "Quiz nodes declare a 3-4 question quiz spec",
+    passed: quizNodes.length > 0 && fitQuizNodes.length === quizNodes.length,
+    points: quizNodes.length === 0 ? 0 : roundScore(2 * (fitQuizNodes.length / quizNodes.length)),
+    maxPoints: 2,
+    detail: `${fitQuizNodes.length}/${quizNodes.length} quiz node(s) have 3-4 questions`,
+  });
+
+  // 3d. Hands-on compliance: detailed steps, 4 hints, twinRep, short brief (4 pts)
+  let handsOnComplianceSum = 0;
+  const handsOnIssues: string[] = [];
+  for (const node of handsOnNodes) {
     const stepsOk =
       node.steps.length >= 2 &&
-      node.steps.length <= 5 &&
+      node.steps.length <= 4 &&
       node.steps.every((step) => step.detail !== undefined && step.detail.length > 0);
     const hintsOk = node.hints.length === 4;
     const twinOk = node.twinRep !== undefined && node.twinRep.prompt.length > 0;
-    challengeComplianceSum += ((stepsOk ? 1 : 0) + (hintsOk ? 1 : 0) + (twinOk ? 1 : 0)) / 3;
-    if (!stepsOk || !hintsOk || !twinOk) {
-      challengeIssues.push(
-        `${node.slug}(${[!stepsOk ? "steps" : null, !hintsOk ? `hints=${node.hints.length}` : null, !twinOk ? "twinRep" : null].filter(Boolean).join(",")})`,
-      );
-    }
+    const briefOk = node.wordCount >= 40 && node.wordCount <= 250;
+    handsOnComplianceSum +=
+      ((stepsOk ? 1 : 0) + (hintsOk ? 1 : 0) + (twinOk ? 1 : 0) + (briefOk ? 1 : 0)) / 4;
+    const issues = [
+      stepsOk ? null : "steps",
+      hintsOk ? null : `hints=${node.hints.length}`,
+      twinOk ? null : "twinRep",
+      briefOk ? null : `brief=${node.wordCount}w`,
+    ].filter((issue) => issue !== null);
+    if (issues.length > 0) handsOnIssues.push(`${node.slug}(${issues.join(",")})`);
   }
-  const challengePoints =
-    challengeAndCapstoneNodes.length > 0
-      ? roundScore(4 * (challengeComplianceSum / challengeAndCapstoneNodes.length))
-      : 0;
   dim3Checks.push({
-    name: "Challenge/capstone nodes have steps (2-5 with detail), 4 hints, and twinRep",
-    passed: challengeAndCapstoneNodes.length > 0 && challengeIssues.length === 0,
-    points: challengePoints,
+    name: "Hands-on nodes have 2-4 detailed steps, 4 hints, a twinRep, and a 40-250 word brief",
+    passed: handsOnNodes.length > 0 && handsOnIssues.length === 0,
+    points:
+      handsOnNodes.length > 0 ? roundScore(4 * (handsOnComplianceSum / handsOnNodes.length)) : 0,
     maxPoints: 4,
     detail:
-      challengeAndCapstoneNodes.length === 0
-        ? "No challenge or capstone nodes"
-        : challengeIssues.length === 0
-          ? `${challengeAndCapstoneNodes.length} compliant`
-          : `Issues: ${challengeIssues.join("; ")}`,
+      handsOnNodes.length === 0
+        ? "No hands-on nodes"
+        : handsOnIssues.length === 0
+          ? `${handsOnNodes.length} compliant`
+          : `Issues: ${handsOnIssues.join("; ")}`,
   });
 
-  // 3e. Micro-node pacing on lessons (3 pts)
-  const lessonNodes = nodes.filter((node) => node.kind === "lesson");
-  const lessonWordCounts = lessonNodes.map((node) => node.wordCount);
-  const lessonMedianWords = roundScore(median(lessonWordCounts));
-  const stubLessons = lessonNodes.filter((node) => node.wordCount < 60);
-  const wallLessons = lessonNodes.filter((node) => node.wordCount > 1400);
+  // 3e. Article micro-node pacing (3 pts)
+  const articleMedianWords = roundScore(median(articleNodes.map((node) => node.wordCount)));
+  const stubArticles = articleNodes.filter((node) => node.exists && node.wordCount < 60);
+  const longArticles = articleNodes.filter((node) => node.wordCount > ARTICLE_MAX_WORDS);
   let pacingPoints = 0;
-  if (lessonNodes.length > 0) {
-    if (lessonMedianWords >= 120 && lessonMedianWords <= 750) {
+  if (articleNodes.length > 0) {
+    if (articleMedianWords >= 120 && articleMedianWords <= 320) {
       pacingPoints += 2;
-    } else if (lessonMedianWords >= 90 && lessonMedianWords <= 1000) {
+    } else if (articleMedianWords >= 90 && articleMedianWords <= ARTICLE_MAX_WORDS) {
       pacingPoints += 1;
     }
-    const outlierPenalty = (stubLessons.length + wallLessons.length) * 0.5;
-    pacingPoints += Math.max(0, 1 - outlierPenalty);
+    pacingPoints += Math.max(0, 1 - (stubArticles.length + longArticles.length) * 0.5);
   }
-  if (stubLessons.length > 0) {
-    warnings.push(`Stub lessons (<60 words): ${stubLessons.map((n) => n.slug).join(", ")}`);
+  if (stubArticles.length > 0) {
+    warnings.push(`Stub articles (<60 words): ${stubArticles.map((n) => n.slug).join(", ")}`);
   }
-  if (wallLessons.length > 0) {
-    warnings.push(`Monolithic lessons (>1400 words): ${wallLessons.map((n) => n.slug).join(", ")}`);
+  if (longArticles.length > 0) {
+    warnings.push(
+      `Articles over ${ARTICLE_MAX_WORDS} words: ${longArticles.map((n) => `${n.slug}(${n.wordCount})`).join(", ")}`,
+    );
   }
   dim3Checks.push({
-    name: "Lesson micro-node pacing (median 120-750 words, no stubs/walls)",
+    name: `Article pacing (median 120-320 words, none over ${ARTICLE_MAX_WORDS})`,
     passed:
-      lessonNodes.length > 0 &&
-      lessonMedianWords >= 120 &&
-      lessonMedianWords <= 750 &&
-      stubLessons.length === 0 &&
-      wallLessons.length === 0,
+      articleNodes.length > 0 &&
+      articleMedianWords >= 120 &&
+      articleMedianWords <= 320 &&
+      stubArticles.length === 0 &&
+      longArticles.length === 0,
     points: roundScore(pacingPoints),
     maxPoints: 3,
     detail:
-      lessonNodes.length === 0
-        ? "No lesson nodes"
-        : `median=${lessonMedianWords} words across ${lessonNodes.length} lessons (stubs=${stubLessons.length}, walls=${wallLessons.length})`,
+      articleNodes.length === 0
+        ? "No article nodes"
+        : `median=${articleMedianWords} words across ${articleNodes.length} articles (stubs=${stubArticles.length}, over=${longArticles.length})`,
+  });
+
+  // 3f. One idea per node: short single-idea titles, at most 2 sections per article (2 pts)
+  const unfocusedNodes = nodes.flatMap((node) => {
+    const issues = [
+      node.title.length > NODE_TITLE_MAX_CHARS ? `title ${node.title.length} chars` : null,
+      COMPOUND_TITLE_REGEX.test(node.title) ? "compound title" : null,
+      node.kind === "article" && node.h2Count > 2 ? `${node.h2Count} sections` : null,
+    ].filter((issue) => issue !== null);
+    return issues.length === 0 ? [] : [`${node.slug}(${issues.join(",")})`];
+  });
+  if (unfocusedNodes.length > 0) {
+    warnings.push(`Nodes covering more than one idea: ${unfocusedNodes.join("; ")}`);
+  }
+  dim3Checks.push({
+    name: `One idea per node (titles <= ${NODE_TITLE_MAX_CHARS} chars without "and", <= 2 article sections)`,
+    passed: nodes.length > 0 && unfocusedNodes.length === 0,
+    points:
+      nodes.length === 0
+        ? 0
+        : roundScore(2 * ((nodes.length - unfocusedNodes.length) / nodes.length)),
+    maxPoints: 2,
+    detail:
+      unfocusedNodes.length === 0
+        ? `${nodes.length} focused node(s)`
+        : `Issues: ${unfocusedNodes.slice(0, 4).join("; ")}`,
   });
 
   const dim3 = makeDimension(
     "node-variety-and-pacing",
     "Node Kind Variety & Pacing",
-    15,
+    18,
     dim3Checks,
   );
 
@@ -1493,7 +1603,7 @@ export async function gradeGeneratedCourse(
   let titledFenceCount = 0;
 
   let totalDetailsBlocks = 0;
-  let lessonsWithDetails = 0;
+  let articlesWithDetails = 0;
   const unbalancedDetailsNodes: string[] = [];
 
   let mathBlockNodes = 0;
@@ -1578,8 +1688,8 @@ export async function gradeGeneratedCourse(
     if (!details.balanced) {
       unbalancedDetailsNodes.push(node.slug);
     }
-    if (node.kind === "lesson" && details.balanced && details.count > 0) {
-      lessonsWithDetails += 1;
+    if (node.kind === "article" && details.balanced && details.count > 0) {
+      articlesWithDetails += 1;
     }
 
     // Math blocks
@@ -1673,28 +1783,28 @@ export async function gradeGeneratedCourse(
     detail: `${titledFenceCount}/${nonMermaidFenceCount} non-Mermaid code fences titled`,
   });
 
-  // 4e. Collapsible <details><summary> blocks on lessons (2 pts)
+  // 4e. Collapsible <details><summary> blocks on articles (2 pts)
   if (unbalancedDetailsNodes.length > 0) {
     warnings.push(`Unbalanced <details>/<summary> tags in: ${unbalancedDetailsNodes.join(", ")}`);
   }
-  const lessonDetailsTarget = Math.max(1, Math.ceil(lessonNodes.length * 0.5));
+  const articleDetailsTarget = Math.max(1, Math.ceil(articleNodes.length * 0.5));
   const detailsPoints =
     unbalancedDetailsNodes.length > 0
       ? 0
-      : lessonsWithDetails >= lessonDetailsTarget && totalDetailsBlocks >= 1
+      : articlesWithDetails >= articleDetailsTarget && totalDetailsBlocks >= 1
         ? 2
-        : lessonsWithDetails >= 1 || totalDetailsBlocks >= 1
+        : articlesWithDetails >= 1 || totalDetailsBlocks >= 1
           ? 1
           : 0;
   dim4Checks.push({
-    name: "Balanced <details><summary> quick-check blocks on lessons",
+    name: "Balanced <details><summary> quick-check blocks on articles",
     passed:
       unbalancedDetailsNodes.length === 0 &&
-      lessonNodes.length > 0 &&
-      lessonsWithDetails >= lessonDetailsTarget,
+      articleNodes.length > 0 &&
+      articlesWithDetails >= articleDetailsTarget,
     points: detailsPoints,
     maxPoints: 2,
-    detail: `${lessonsWithDetails}/${lessonNodes.length} lessons have <details> (${totalDetailsBlocks} total, unbalanced=${unbalancedDetailsNodes.length})`,
+    detail: `${articlesWithDetails}/${articleNodes.length} articles have <details> (${totalDetailsBlocks} total, unbalanced=${unbalancedDetailsNodes.length})`,
   });
 
   // 4f. KaTeX math rendering when requiresMath is true (1 pt)
@@ -2240,13 +2350,10 @@ export async function gradeGeneratedCourse(
       node.verifierKind === "file" ||
       node.verifierKind === "visual-uia" ||
       node.verifierKind === "hybrid" ||
-      ((node.kind === "challenge" || node.kind === "capstone" || node.kind === "playbook") &&
-        node.check === undefined),
+      (node.kind === "hands-on" && node.check === undefined),
   );
   const criteriaTargetNodes =
-    nonShellPracticalNodes.length > 0
-      ? nonShellPracticalNodes
-      : nodes.filter((node) => node.kind === "challenge" || node.kind === "capstone");
+    nonShellPracticalNodes.length > 0 ? nonShellPracticalNodes : handsOnNodes;
   const concreteCriteriaNodes = criteriaTargetNodes.filter(
     (node) =>
       node.steps.length > 0 &&
@@ -2384,7 +2491,7 @@ export async function gradeGeneratedCourse(
       clusterCount: clusters.length,
       kindCounts,
       distinctKinds,
-      lessonMedianWords,
+      articleMedianWords,
       mermaidDiagramCount,
       validMermaidCount,
       peleAvailable: pele !== null,

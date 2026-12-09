@@ -11,7 +11,12 @@ import {
   LEARN_AUTHORING_PACK,
   type LearnGenerateCourseSpec,
 } from "./learnAuthoring.ts";
-import { parseLearnNodeMarkdown, parseLearnTreeJson } from "./learnTree.ts";
+import {
+  LEARN_TREE_QUOTAS,
+  measureLearnTreeShape,
+  parseLearnNodeMarkdown,
+  parseLearnTreeJson,
+} from "./learnTree.ts";
 
 const SKILL_DIR = NodeURL.fileURLToPath(
   new URL("../../../skills/t3-learn-author/", import.meta.url),
@@ -52,7 +57,7 @@ describe("LEARN_AUTHORING_PACK", () => {
     }
   });
 
-  it("ships a tree example that parses with every kind, cluster, and icon intact", () => {
+  it("ships a tree example that parses with every kind and cluster intact", () => {
     const json = /```json[^\n]*\n([\s\S]*?)\n```/.exec(pack["forms/tree.md"] ?? "")?.[1] ?? "";
     const raw: unknown = JSON.parse(json);
     const tree = parseLearnTreeJson(raw);
@@ -65,9 +70,28 @@ describe("LEARN_AUTHORING_PACK", () => {
       expect(entry, entry.slug).toMatchObject({
         kind: expect.any(String),
         cluster: expect.any(String),
-        icon: expect.any(String),
       });
+      expect(entry.title.length, entry.slug).toBeLessThanOrEqual(32);
+      expect(entry.title, entry.slug).not.toMatch(/\b(?:and)\b|&/i);
+      if (entry.kind === "hands-on" && entry.role !== "capstone") {
+        expect(entry.prerequisites, entry.slug).toContain(entry.companionOf);
+      }
     }
+  });
+
+  it("ships a tree example that meets the standard shape quotas it teaches", () => {
+    const json = /```json[^\n]*\n([\s\S]*?)\n```/.exec(pack["forms/tree.md"] ?? "")?.[1] ?? "";
+    const shape = measureLearnTreeShape(parseLearnTreeJson(JSON.parse(json))?.entries ?? []);
+    const quota = LEARN_TREE_QUOTAS.standard;
+    expect(shape.nodeCount).toBeGreaterThanOrEqual(quota.minNodes);
+    expect(shape.nodeCount).toBeLessThanOrEqual(quota.maxNodes);
+    expect(shape.depth).toBeGreaterThanOrEqual(quota.minDepth);
+    expect(shape.fanOuts).toBeGreaterThanOrEqual(quota.minFanOuts);
+    expect(shape.merges).toBeGreaterThanOrEqual(quota.minMerges);
+    expect(shape.longestChain).toBeLessThanOrEqual(quota.maxChain);
+    expect(pack["forms/tree.md"]).toContain(
+      `${shape.nodeCount} nodes, ${shape.depth} deep, ${shape.fanOuts} fan-outs, ${shape.merges} merges, and no single-file run longer than ${shape.longestChain}`,
+    );
   });
 
   it("ships a node template per kind whose frontmatter T3 Learn parses", () => {
@@ -77,8 +101,14 @@ describe("LEARN_AUTHORING_PACK", () => {
       expect(node.cluster, kind).toBeDefined();
       expect(node.icon, kind).toBeDefined();
       expect(node.cue, kind).not.toBe("");
-      expect(node.steps?.length ?? 0, kind).toBeGreaterThan(0);
     }
+    const article = parseLearnNodeMarkdown(templateOf("forms/article.md"));
+    expect(article.steps).toBeUndefined();
+    expect(article.checkSpec).toBeUndefined();
+    expect(article.exercise).toBeUndefined();
+    const words = article.material.split(/\s+/).filter(Boolean).length;
+    expect(words).toBeGreaterThanOrEqual(60);
+    expect(words).toBeLessThanOrEqual(320);
     const quiz = parseLearnNodeMarkdown(templateOf("forms/quiz.md"));
     expect(quiz.quiz?.passThreshold).toBe(0.8);
     expect(quiz.quiz?.questions.map((question) => question.kind)).toEqual([
@@ -87,12 +117,13 @@ describe("LEARN_AUTHORING_PACK", () => {
       "short-answer",
     ]);
     expect(quiz.checkSpec).toBeUndefined();
-    for (const kind of ["challenge", "capstone"]) {
-      const node = parseLearnNodeMarkdown(templateOf(`forms/${kind}.md`));
-      expect(node.checkSpec, kind).toBeDefined();
-      expect(node.hints, kind).toHaveLength(4);
-      expect(node.twinRep?.checkSpec, kind).toBeDefined();
-    }
+    const handsOn = parseLearnNodeMarkdown(templateOf("forms/hands-on.md"));
+    expect(handsOn.checkSpec).toBeDefined();
+    expect(handsOn.steps?.length).toBeGreaterThanOrEqual(2);
+    expect(handsOn.steps?.length).toBeLessThanOrEqual(4);
+    expect(handsOn.hints).toHaveLength(4);
+    expect(handsOn.twinRep?.checkSpec).toBeDefined();
+    expect(handsOn.companionOf).toBe("display-trait");
   });
 });
 
@@ -174,13 +205,13 @@ describe("buildLearnCourseAuthoringPrompt", () => {
 
   it("sizes the course by its preset", () => {
     expect(buildLearnCourseAuthoringPrompt({ ...baseSpec, size: "quick" })).toContain(
-      "`quick`: 4 to 6 nodes in 1 or 2 clusters",
+      "`quick`: 8 to 14 nodes, at least 4 deep",
     );
     expect(buildLearnCourseAuthoringPrompt(baseSpec)).toContain(
-      "`standard`: 8 to 12 nodes in 2 to 4 clusters",
+      "`standard`: 18 to 32 nodes, at least 7 deep, with at least 4 fan-outs and 3 merges and no run longer than 3, in 2 to 4 clusters",
     );
     expect(buildLearnCourseAuthoringPrompt({ ...baseSpec, size: "deep" })).toContain(
-      "`deep`: 14 to 20 nodes in 3 to 5 clusters",
+      "`deep`: 32 to 48 nodes, at least 9 deep",
     );
   });
 
