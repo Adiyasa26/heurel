@@ -257,7 +257,7 @@ describe("learnMasteryGate", () => {
     expect(canTestOutNodeByQuiz({ cognitiveType: "procedure" })).toBe(false);
     expect(canTestOutNodeByQuiz({ cognitiveType: "design" })).toBe(false);
     expect(canTestOutNodeByQuiz({ kind: "quiz" })).toBe(true);
-    expect(canTestOutNodeByQuiz({ kind: "challenge" })).toBe(false);
+    expect(canTestOutNodeByQuiz({ kind: "hands-on" })).toBe(false);
 
     const nodes = [
       { slug: "vocab", cognitiveType: "memory" as const },

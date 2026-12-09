@@ -1,7 +1,7 @@
 import { LEARN_CONTEXT_LIMITS, type LearnContextRecord } from "@t3tools/contracts";
 import type { LearnNodeDocument } from "@t3tools/contracts/learn";
 
-import { resolveLearnNodeKind } from "./learnTree.ts";
+import { resolveLearnNodeKind, resolveLearnNodeRole } from "./learnTree.ts";
 
 import {
   sanitizeComposerContextLabel,
@@ -130,6 +130,7 @@ export function buildLearnContextRecord(
     nodeTitle,
     hintLevel: node.hintLevel,
     nodeKind: resolveLearnNodeKind(node),
+    nodeRole: resolveLearnNodeRole(node),
     ...(session.quickHelp === true ? { quickHelp: true } : {}),
     ...(node.verifierKind !== undefined ? { verifierKind: node.verifierKind } : {}),
   };

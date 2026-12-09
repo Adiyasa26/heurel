@@ -13692,12 +13692,8 @@
   "ad8a90fa8d2213c7": "Não foi possível mostrar este indicador.",
   "58c5648276c8d33c": "A captura de tela deste indicador não está disponível.",
   "915f84e427b15dd7": "Referência rápida",
-  "6adb841d11afed1d": "Núcleo",
-  "98969cbf2f98fa75": "Lição",
   "7c942e9c38143038": "Quiz",
-  "62f9cbf3a97b7fdd": "Desafio",
   "9d4dfadf7926d846": "Projeto final",
-  "26a0400f8ada5051": "Guia prático",
   "f7a081afb498ddb9": "Nota de diário proposta",
   "44e5013d24f6d4e1": [
     "Propostas de diário (",
@@ -13935,5 +13931,7 @@
   "d699e6bfd97096c7": "Ainda não dominado",
   "3cf0e1d7497b5f39": "Instruções do curso",
   "99eda93ff67fb36e": "Instruções do curso para {topic}",
-  "601da2271d45aa28": "As instruções que o T3 Learn enviou ao agente com este pedido."
+  "601da2271d45aa28": "As instruções que o T3 Learn enviou ao agente com este pedido.",
+  "c06a8173700fb2f9": "Artigo",
+  "c2954cb537b827e7": "Prática"
 }

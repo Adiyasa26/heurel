@@ -10,8 +10,11 @@ import {
   deriveLearnNodeStatus,
   deriveLearnSheet,
   deriveLearnTreeStatuses,
+  LEARN_TREE_QUOTAS,
   learnNodeDirectPrerequisites,
+  measureLearnTreeShape,
   nextLearnSlug,
+  normalizeLearnNodeKind,
   normalizeLearnTarget,
   parseLearnNodeMarkdown,
   parseLearnTreeJson,
@@ -509,6 +512,48 @@ describe("parseLearnNodeMarkdown", () => {
     expect(normalizeLearnTarget({})).toBeUndefined();
   });
 
+  it("reads landmark, summary, and companionOf, keeping legacy kinds as written", () => {
+    expect(
+      parseLearnNodeMarkdown(
+        [
+          "---",
+          "kind: hands-on",
+          "landmark: true",
+          "summary: Make the compiler stop the move.",
+          "companionOf: moves",
+          "---",
+          "# Fix a move",
+        ].join("\n"),
+      ),
+    ).toMatchObject({
+      kind: "hands-on",
+      landmark: true,
+      summary: "Make the compiler stop the move.",
+      companionOf: "moves",
+    });
+    const loose = parseLearnNodeMarkdown(
+      ["---", "kind: playbook", "landmark: yes", "companionOf: Not A Slug", "---", "# P"].join(
+        "\n",
+      ),
+    );
+    expect(loose.kind).toBe("playbook");
+    expect(loose).not.toHaveProperty("landmark");
+    expect(loose).not.toHaveProperty("companionOf");
+    expect(
+      parseLearnTreeJson({
+        nodes: [
+          { slug: "moves", kind: "article", landmark: true },
+          { slug: "fix-move", kind: "hands-on", companionOf: "moves" },
+          { slug: "self", companionOf: "self" },
+        ],
+      })?.entries,
+    ).toEqual([
+      { slug: "moves", title: "moves", kind: "article", landmark: true },
+      { slug: "fix-move", title: "fix-move", kind: "hands-on", companionOf: "moves" },
+      { slug: "self", title: "self" },
+    ]);
+  });
+
   it("parses kind, cluster, and icon, and tells an authored sheet from a derived one", () => {
     const authored = parseLearnNodeMarkdown(
       [
@@ -665,12 +710,99 @@ describe("parseLearnNodeMarkdown", () => {
 });
 
 describe("resolveLearnNodeKind", () => {
-  it("prefers the authored kind, else derives one from the role", () => {
+  it("prefers the sent kind, else derives one from the role", () => {
     expect(resolveLearnNodeKind({ kind: "quiz", role: "capstone" })).toBe("quiz");
-    expect(resolveLearnNodeKind({ role: "capstone" })).toBe("capstone");
-    expect(resolveLearnNodeKind({ role: "side" })).toBe("playbook");
-    expect(resolveLearnNodeKind({ role: "core" })).toBe("lesson");
-    expect(resolveLearnNodeKind({})).toBe("lesson");
+    expect(resolveLearnNodeKind({ role: "capstone" })).toBe("hands-on");
+    expect(resolveLearnNodeKind({ role: "side" })).toBe("article");
+    expect(resolveLearnNodeKind({})).toBe("article");
+    expect(resolveLearnNodeKind({ handsOn: true, hasQuiz: true })).toBe("hands-on");
+    expect(resolveLearnNodeKind({ hasQuiz: true })).toBe("quiz");
+    expect(resolveLearnNodeKind({ kind: "article", handsOn: true })).toBe("article");
+  });
+});
+
+describe("normalizeLearnNodeKind", () => {
+  const plain = { hasPractice: false, hasQuiz: false };
+
+  it("reads each legacy kind as a canonical kind with the role or landmark it implied", () => {
+    expect(normalizeLearnNodeKind({ ...plain, kind: "hub" })).toEqual({
+      kind: "article",
+      role: undefined,
+      landmark: true,
+    });
+    expect(normalizeLearnNodeKind({ ...plain, kind: "lesson" }).kind).toBe("article");
+    expect(normalizeLearnNodeKind({ ...plain, kind: "playbook" })).toMatchObject({
+      kind: "article",
+      role: "side",
+    });
+    expect(normalizeLearnNodeKind({ ...plain, kind: "hands-on" }).kind).toBe("hands-on");
+    expect(normalizeLearnNodeKind({ ...plain, kind: "capstone" })).toMatchObject({
+      kind: "hands-on",
+      role: "capstone",
+    });
+    expect(
+      normalizeLearnNodeKind({ ...plain, kind: "hub", role: "side", landmark: false }),
+    ).toEqual({ kind: "article", role: "side", landmark: false });
+  });
+
+  it("keeps an older lesson's exercise or quiz by typing it from its content", () => {
+    expect(normalizeLearnNodeKind({ kind: "lesson", hasPractice: true, hasQuiz: false }).kind).toBe(
+      "hands-on",
+    );
+    expect(normalizeLearnNodeKind({ kind: "hub", hasPractice: false, hasQuiz: true }).kind).toBe(
+      "quiz",
+    );
+    expect(normalizeLearnNodeKind({ hasPractice: true, hasQuiz: true }).kind).toBe("hands-on");
+    expect(normalizeLearnNodeKind({ ...plain, role: "capstone" }).kind).toBe("hands-on");
+    expect(normalizeLearnNodeKind(plain).kind).toBe("article");
+  });
+
+  it("trusts a canonical kind over the node's content", () => {
+    expect(normalizeLearnNodeKind({ kind: "article", hasPractice: true, hasQuiz: true }).kind).toBe(
+      "article",
+    );
+    expect(
+      normalizeLearnNodeKind({ ...plain, kind: "hands-on", role: "capstone", landmark: true }),
+    ).toEqual({ kind: "hands-on", role: "capstone", landmark: true });
+  });
+});
+
+describe("measureLearnTreeShape", () => {
+  const node = (slug: string, ...prerequisites: string[]) => ({ slug, prerequisites });
+
+  it("measures depth, fan-outs, merges, and the longest single-file run", () => {
+    expect(
+      measureLearnTreeShape([
+        node("a"),
+        node("b", "a"),
+        node("c", "a"),
+        node("d", "b", "c"),
+        node("e", "d"),
+        node("f", "e"),
+        node("g", "f"),
+      ]),
+    ).toEqual({ nodeCount: 7, depth: 6, fanOuts: 1, merges: 1, longestChain: 4 });
+  });
+
+  it("ignores unknown prerequisites and survives a cycle", () => {
+    expect(measureLearnTreeShape([node("a", "ghost"), node("b", "a")])).toMatchObject({
+      depth: 2,
+      merges: 0,
+      longestChain: 2,
+    });
+    expect(measureLearnTreeShape([node("a", "b"), node("b", "a")]).depth).toBe(2);
+    expect(measureLearnTreeShape([])).toMatchObject({ nodeCount: 0, depth: 0 });
+  });
+
+  it("asks a standard course for a deep, branching tree with short runs", () => {
+    expect(LEARN_TREE_QUOTAS.standard).toEqual({
+      minNodes: 18,
+      maxNodes: 32,
+      minDepth: 7,
+      minFanOuts: 4,
+      minMerges: 3,
+      maxChain: 3,
+    });
   });
 });
 
@@ -717,7 +849,7 @@ describe("handsOn parsing and resolution", () => {
       resolveLearnNodeHandsOn({
         nodeHandsOn: false,
         courseHandsOn: true,
-        kind: "challenge",
+        kind: "hands-on",
         hasExercise: true,
         hasCommandCheck: true,
         verifierKind: "shell",
@@ -728,13 +860,13 @@ describe("handsOn parsing and resolution", () => {
     expect(
       resolveLearnNodeHandsOn({
         courseHandsOn: false,
-        kind: "challenge",
+        kind: "hands-on",
         hasExercise: true,
         hasCommandCheck: true,
         verifierKind: "shell",
       }),
     ).toBe(false);
-    expect(resolveLearnNodeHandsOn({ courseHandsOn: false, kind: "capstone" })).toBe(false);
+    expect(resolveLearnNodeHandsOn({ courseHandsOn: false, kind: "hands-on" })).toBe(false);
 
     // 3. Quizzes happen inline.
     expect(
@@ -747,22 +879,19 @@ describe("handsOn parsing and resolution", () => {
       }),
     ).toBe(false);
 
-    // 4. Challenges and capstones are hands-on by default.
-    expect(resolveLearnNodeHandsOn({ kind: "challenge" })).toBe(true);
-    expect(resolveLearnNodeHandsOn({ kind: "capstone" })).toBe(true);
+    // 4. Hands-on nodes are hands-on by default.
+    expect(resolveLearnNodeHandsOn({ kind: "hands-on" })).toBe(true);
 
     // 5. Exercises, command checks, and verifiers make a node hands-on.
-    expect(resolveLearnNodeHandsOn({ kind: "lesson", hasExercise: true })).toBe(true);
-    expect(resolveLearnNodeHandsOn({ kind: "lesson", hasCommandCheck: true })).toBe(true);
+    expect(resolveLearnNodeHandsOn({ kind: "article", hasExercise: true })).toBe(true);
+    expect(resolveLearnNodeHandsOn({ kind: "article", hasCommandCheck: true })).toBe(true);
     for (const verifierKind of ["shell", "file", "visual-uia", "hybrid"] as const) {
-      expect(resolveLearnNodeHandsOn({ kind: "lesson", verifierKind }), verifierKind).toBe(true);
+      expect(resolveLearnNodeHandsOn({ kind: "article", verifierKind }), verifierKind).toBe(true);
     }
 
-    // 6. Reading hubs, conceptual lessons, conceptual playbooks, and bare nodes default to false.
-    expect(resolveLearnNodeHandsOn({ kind: "hub" })).toBe(false);
-    expect(resolveLearnNodeHandsOn({ kind: "lesson" })).toBe(false);
-    expect(resolveLearnNodeHandsOn({ kind: "playbook" })).toBe(false);
-    expect(resolveLearnNodeHandsOn({ courseHandsOn: true, kind: "lesson" })).toBe(false);
+    // 6. Reading articles and bare nodes default to false.
+    expect(resolveLearnNodeHandsOn({ kind: "article" })).toBe(false);
+    expect(resolveLearnNodeHandsOn({ courseHandsOn: true, kind: "article" })).toBe(false);
     expect(resolveLearnNodeHandsOn({})).toBe(false);
   });
 });

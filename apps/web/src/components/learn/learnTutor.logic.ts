@@ -15,7 +15,7 @@ import {
   sanitizeComposerContextLabel,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
-import { resolveLearnNodeKind } from "@t3tools/shared/learnTree";
+import { resolveLearnNodeRole } from "@t3tools/shared/learnTree";
 
 import {
   buildLearnCourseAuthoringPrompt,
@@ -382,9 +382,9 @@ export function quickHelpAfterNodeChange(
 
 /** Why Quick Help is off for a step, or null when the learner may take it. */
 export function learnQuickHelpBlock(
-  node: Pick<LearnNodeDocument, "status" | "kind" | "role">,
+  node: Pick<LearnNodeDocument, "status" | "role">,
 ): "locked" | "capstone" | null {
-  if (resolveLearnNodeKind(node) === "capstone") return "capstone";
+  if (resolveLearnNodeRole(node) === "capstone") return "capstone";
   return node.status === "locked" ? "locked" : null;
 }
 

@@ -9,6 +9,7 @@ import {
   type LearnTreeNodeSummary,
 } from "@t3tools/contracts/learn";
 import { parseLearnBeats } from "@t3tools/shared/learnBeats";
+import { resolveLearnNodeKind } from "@t3tools/shared/learnTree";
 import { T, useGT } from "gt-react";
 import { LockIcon, RouteIcon } from "lucide-react";
 import { useState, type CSSProperties } from "react";
@@ -84,7 +85,10 @@ export interface LearnLessonReaderProps {
     | undefined;
 }
 
-/** The selected node's lesson on the center stage; the exercise itself happens in the target app. */
+/**
+ * The selected node on the center stage, by kind: an article is reading only, a quiz adds its
+ * quiz, and a hands-on node adds its practice card. The exercise itself happens in the target app.
+ */
 export function LearnLessonReader({
   node,
   loading,
@@ -127,11 +131,13 @@ export function LearnLessonReader({
       : null;
   const blocked = node?.status === "locked" && unmetPrerequisites.length > 0;
   const beatLesson = node?.format === "beats" ? parseLearnBeats(node.zoomContent.material) : null;
+  const kind = node === null ? null : resolveLearnNodeKind(node);
 
   return (
     <section
       aria-label={node?.title ?? gt("Lesson")}
       data-testid="learn-lesson-reader"
+      data-kind={kind ?? undefined}
       className="flex min-h-0 flex-1 flex-col bg-background"
     >
       <LearnWidgetResultContext value={onConfirmWidgetResult ?? null}>
@@ -234,10 +240,10 @@ export function LearnLessonReader({
                       className="rounded-lg border border-border/70 bg-card/60 px-3 py-2"
                     />
                   ) : null}
-                  {twinRep && node.twinRep?.assistedPassAt !== undefined ? (
+                  {kind !== "article" && twinRep && node.twinRep?.assistedPassAt !== undefined ? (
                     <LearnTwinRepPrompt node={node} session={twinRep} />
                   ) : null}
-                  {handsOnCard ? (
+                  {kind === "hands-on" && handsOnCard ? (
                     <LearnHandsOnCard
                       node={node}
                       workspaceRoot={workspaceRoot}
@@ -245,7 +251,7 @@ export function LearnLessonReader({
                       {...handsOnCard}
                     />
                   ) : null}
-                  {node.quiz && node.quiz.questions.length > 0 ? (
+                  {kind !== "article" && node.quiz && node.quiz.questions.length > 0 ? (
                     <LearnQuizCanvas
                       // A fresh attempt for every module.
                       key={`${node.courseId}:${node.slug}`}

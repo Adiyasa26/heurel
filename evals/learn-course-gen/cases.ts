@@ -1,5 +1,5 @@
 export type LearnCourseLevel = "beginner" | "intermediate" | "advanced";
-export type LearnCourseSize = "compact" | "standard" | "comprehensive";
+export type LearnCourseSize = "quick" | "standard" | "deep";
 export type LearnExpectedVerifierKind = "shell" | "visual-uia" | "file" | "hybrid";
 export type LearnCourseSurface = "code" | "desktop-app" | "web-app" | "concept";
 export type LearnAnalogyLens = "typescript" | "python" | "excel";

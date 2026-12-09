@@ -7,6 +7,7 @@ import {
   LearnFileCheckSpec,
   type LearnHintLevel,
   type LearnHintStep,
+  LearnLegacyNodeKind,
   LearnLessonFormat,
   LearnNodeAnalogies,
   LearnNodeIcon,
@@ -82,12 +83,14 @@ export interface LearnTreeEntry {
   readonly targetApp?: string | undefined;
   readonly target?: LearnTarget | undefined;
   readonly verifierKind?: LearnVerifierKind | undefined;
-  readonly kind?: LearnNodeKind | undefined;
+  readonly kind?: LearnAuthoredNodeKind | undefined;
   /** Optional cognitive target (`memory` / `concept` / `procedure` / `design`) for mastery gates. */
   readonly cognitiveType?: LearnCognitiveType | undefined;
   readonly cluster?: string | undefined;
   readonly icon?: LearnNodeIcon | undefined;
   readonly handsOn?: boolean | undefined;
+  readonly landmark?: boolean | undefined;
+  readonly companionOf?: string | undefined;
 }
 
 export interface ParsedLearnTree {
@@ -206,7 +209,7 @@ export function parseLearningTreeMarkdown(markdown: string): ParsedLearnTree {
   };
 }
 
-/** `{ id?, title?, goal?, recommendedGoal?, target?, targetApp?, verifierKind?, handsOn?, clusters?, nodes: [{ slug, title?, prerequisites?, role?, kind?, cluster?, icon?, tier?, targetApp?, verifierKind?, handsOn?, children? }] }`; null when it is not that shape. */
+/** `{ id?, title?, goal?, recommendedGoal?, target?, targetApp?, verifierKind?, handsOn?, clusters?, nodes: [{ slug, title?, prerequisites?, role?, kind?, landmark?, companionOf?, cluster?, icon?, tier?, targetApp?, verifierKind?, handsOn?, children? }] }`; null when it is not that shape. */
 export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
@@ -232,6 +235,8 @@ export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
       const cluster = readSlug(item.cluster);
       const icon = readNodeIcon(item.icon);
       const handsOn = readBoolean(item.handsOn);
+      const landmark = readBoolean(item.landmark);
+      const companionOf = readSlug(item.companionOf);
       entries.push({
         slug,
         title,
@@ -247,6 +252,8 @@ export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
         ...(cluster === undefined ? {} : { cluster }),
         ...(icon === undefined ? {} : { icon }),
         ...(handsOn === undefined ? {} : { handsOn }),
+        ...(landmark === undefined ? {} : { landmark }),
+        ...(companionOf === undefined || companionOf === slug ? {} : { companionOf }),
       });
       if (Array.isArray(item.children)) visit(item.children, slug);
     }
@@ -302,7 +309,7 @@ export interface LearnNodeSource {
   readonly targetApp?: string | undefined;
   readonly target?: LearnTarget | undefined;
   readonly verifierKind?: LearnVerifierKind | undefined;
-  readonly kind?: LearnNodeKind | undefined;
+  readonly kind?: LearnAuthoredNodeKind | undefined;
   /** Frontmatter `cognitiveType`: `memory`, `concept`, `procedure`, or `design`. */
   readonly cognitiveType?: LearnCognitiveType | undefined;
   readonly cluster?: string | undefined;
@@ -313,6 +320,9 @@ export interface LearnNodeSource {
   readonly quiz?: LearnQuizSpec | undefined;
   readonly format?: LearnLessonFormat | undefined;
   readonly analogies?: LearnNodeAnalogies | undefined;
+  readonly landmark?: boolean | undefined;
+  readonly summary?: string | undefined;
+  readonly companionOf?: string | undefined;
 }
 
 const decodeCheckSpec = Schema.decodeUnknownOption(LearnCheckSpec);
@@ -320,7 +330,9 @@ const decodeFileCheckSpec = Schema.decodeUnknownOption(LearnFileCheckSpec);
 const decodeVisualCheckSpec = Schema.decodeUnknownOption(LearnVisualCheckSpec);
 const decodeNodeRole = Schema.decodeUnknownOption(LearnNodeRole);
 const decodeVerifierKind = Schema.decodeUnknownOption(LearnVerifierKind);
-const decodeNodeKind = Schema.decodeUnknownOption(LearnNodeKind);
+const decodeNodeKind = Schema.decodeUnknownOption(
+  Schema.Union([LearnNodeKind, LearnLegacyNodeKind]),
+);
 const decodeCognitiveType = Schema.decodeUnknownOption(LearnCognitiveType);
 const decodeNodeIcon = Schema.decodeUnknownOption(LearnNodeIcon);
 const decodeCluster = Schema.decodeUnknownOption(LearnCluster);
@@ -401,7 +413,7 @@ export function normalizeLearnTarget(input: {
   return handsOn === false ? { surface: "concept" } : undefined;
 }
 
-const readNodeKind = (value: unknown): LearnNodeKind | undefined =>
+const readNodeKind = (value: unknown): LearnAuthoredNodeKind | undefined =>
   Option.getOrUndefined(decodeNodeKind(value));
 
 const readCognitiveType = (value: unknown): LearnCognitiveType | undefined =>
@@ -688,6 +700,9 @@ export function parseLearnNodeMarkdown(
   const fileCheck = Option.getOrUndefined(decodeFileCheckSpec(data.fileCheck));
   const visualCheck = Option.getOrUndefined(decodeVisualCheckSpec(data.visualCheck));
   const analogies = Option.getOrUndefined(decodeAnalogies(data.analogies));
+  const landmark = readBoolean(data.landmark);
+  const summary = readString(data.summary)?.slice(0, 500);
+  const companionOf = readSlug(data.companionOf);
   const explicitSheet = readString(siblings.sheet) ?? readString(data.sheet);
   return {
     title,
@@ -718,6 +733,9 @@ export function parseLearnNodeMarkdown(
     ...(visualCheck === undefined ? {} : { visualCheck }),
     ...(format === undefined ? {} : { format }),
     ...(analogies === undefined || Object.keys(analogies).length === 0 ? {} : { analogies }),
+    ...(landmark === undefined ? {} : { landmark }),
+    ...(summary === undefined ? {} : { summary }),
+    ...(companionOf === undefined ? {} : { companionOf }),
   };
 }
 
@@ -969,14 +987,71 @@ export function resolveLearnNodeRole(node: {
   return node.role ?? (node.isOverlaySplit ? "side" : "core");
 }
 
-/** Courses authored before node kinds existed still get one, from their role. */
+/** A `kind` as a course file may spell it: canonical, or a legacy kind older courses wrote. */
+export type LearnAuthoredNodeKind = LearnNodeKind | LearnLegacyNodeKind;
+
+const LEGACY_NODE_KINDS = {
+  hub: { kind: "article", landmark: true },
+  lesson: { kind: "article" },
+  playbook: { kind: "article", role: "side" },
+  challenge: { kind: "hands-on" },
+  capstone: { kind: "hands-on", role: "capstone" },
+} as const satisfies Record<
+  LearnLegacyNodeKind,
+  { kind: LearnNodeKind; role?: LearnNodeRole; landmark?: boolean }
+>;
+
+const isCanonicalNodeKind = (kind: LearnAuthoredNodeKind): kind is LearnNodeKind =>
+  kind === "article" || kind === "quiz" || kind === "hands-on";
+
+/**
+ * A node's canonical kind plus the role and landmark its legacy kind implied; authored `role` and
+ * `landmark` win. Without a canonical kind, an older lesson that carried practice (an exercise, a
+ * check, or `handsOn: true`) reads as `hands-on`, and one carrying only a quiz as `quiz`, so its
+ * exercise or quiz keeps rendering.
+ */
+export function normalizeLearnNodeKind(node: {
+  readonly kind?: LearnAuthoredNodeKind | undefined;
+  readonly role?: LearnNodeRole | undefined;
+  readonly landmark?: boolean | undefined;
+  readonly hasPractice: boolean;
+  readonly hasQuiz: boolean;
+}): {
+  readonly kind: LearnNodeKind;
+  readonly role?: LearnNodeRole | undefined;
+  readonly landmark?: boolean | undefined;
+} {
+  if (node.kind !== undefined && isCanonicalNodeKind(node.kind)) {
+    return { kind: node.kind, role: node.role, landmark: node.landmark };
+  }
+  const legacy: { kind: LearnNodeKind; role?: LearnNodeRole; landmark?: boolean } | undefined =
+    node.kind === undefined ? undefined : LEGACY_NODE_KINDS[node.kind];
+  const role = node.role ?? legacy?.role;
+  const kind =
+    legacy?.kind === "hands-on" || role === "capstone" || node.hasPractice
+      ? "hands-on"
+      : node.hasQuiz
+        ? "quiz"
+        : "article";
+  return { kind, role, landmark: node.landmark ?? legacy?.landmark };
+}
+
+/** The kind a client shows. Servers send one; without it, the node's content decides. */
 export function resolveLearnNodeKind(node: {
   readonly kind?: LearnNodeKind | undefined;
   readonly role?: LearnNodeRole | undefined;
+  readonly handsOn?: boolean | undefined;
+  readonly hasQuiz?: boolean | undefined;
+  readonly quiz?: LearnQuizSpec | undefined;
 }): LearnNodeKind {
-  if (node.kind !== undefined) return node.kind;
-  if (node.role === "capstone") return "capstone";
-  return node.role === "side" ? "playbook" : "lesson";
+  return (
+    node.kind ??
+    normalizeLearnNodeKind({
+      role: node.role,
+      hasPractice: node.handsOn === true,
+      hasQuiz: node.hasQuiz === true || node.quiz !== undefined,
+    }).kind
+  );
 }
 
 export function resolveLearnNodeHandsOn(input: {
@@ -990,7 +1065,7 @@ export function resolveLearnNodeHandsOn(input: {
   if (input.nodeHandsOn !== undefined) return input.nodeHandsOn;
   if (input.courseHandsOn === false) return false;
   if (input.kind === "quiz") return false;
-  if (input.kind === "challenge" || input.kind === "capstone") return true;
+  if (input.kind === "hands-on") return true;
   if (
     input.hasExercise === true ||
     input.hasCommandCheck === true ||
@@ -1002,6 +1077,72 @@ export function resolveLearnNodeHandsOn(input: {
     return true;
   }
   return false;
+}
+
+/**
+ * The graph a generated course of each size should reach: deep, branching, and converging, with
+ * no long single-file runs. Authoring and the course eval grade against it; loading never does.
+ */
+export const LEARN_TREE_QUOTAS = {
+  quick: { minNodes: 8, maxNodes: 14, minDepth: 4, minFanOuts: 2, minMerges: 1, maxChain: 3 },
+  standard: { minNodes: 18, maxNodes: 32, minDepth: 7, minFanOuts: 4, minMerges: 3, maxChain: 3 },
+  deep: { minNodes: 32, maxNodes: 48, minDepth: 9, minFanOuts: 6, minMerges: 5, maxChain: 3 },
+} as const;
+
+export interface LearnTreeShape {
+  readonly nodeCount: number;
+  /** Nodes on the longest prerequisite path. */
+  readonly depth: number;
+  /** Nodes that two or more nodes list as a prerequisite. */
+  readonly fanOuts: number;
+  /** Nodes with two or more prerequisites. */
+  readonly merges: number;
+  /** Nodes on the longest run where each link is its node's only way in and out. */
+  readonly longestChain: number;
+}
+
+/** Measures a prerequisite DAG; unknown prerequisites are ignored and a cycle ends a path. */
+export function measureLearnTreeShape(
+  nodes: ReadonlyArray<{
+    readonly slug: string;
+    readonly prerequisites?: ReadonlyArray<string> | undefined;
+  }>,
+): LearnTreeShape {
+  const slugs = new Set(nodes.map((node) => node.slug));
+  const prereqs = new Map(
+    nodes.map((node) => [
+      node.slug,
+      [...new Set(node.prerequisites ?? [])].filter((p) => slugs.has(p) && p !== node.slug),
+    ]),
+  );
+  const dependents = new Map<string, number>();
+  for (const list of prereqs.values()) {
+    for (const prereq of list) dependents.set(prereq, (dependents.get(prereq) ?? 0) + 1);
+  }
+  const longest = (step: (prereqs: ReadonlyArray<string>) => ReadonlyArray<string>) => {
+    const memo = new Map<string, number>();
+    const visit = (slug: string, open: Set<string>): number => {
+      const known = memo.get(slug);
+      if (known !== undefined) return known;
+      if (open.has(slug)) return 0;
+      open.add(slug);
+      const below = step(prereqs.get(slug) ?? []).map((prev) => visit(prev, open));
+      open.delete(slug);
+      const length = 1 + Math.max(0, ...below);
+      memo.set(slug, length);
+      return length;
+    };
+    return Math.max(0, ...nodes.map((node) => visit(node.slug, new Set())));
+  };
+  return {
+    nodeCount: slugs.size,
+    depth: longest((list) => list),
+    fanOuts: [...dependents.values()].filter((count) => count >= 2).length,
+    merges: [...prereqs.values()].filter((list) => list.length >= 2).length,
+    longestChain: longest((list) =>
+      list.length === 1 && dependents.get(list[0] ?? "") === 1 ? list : [],
+    ),
+  };
 }
 
 export interface LearnDagNode {

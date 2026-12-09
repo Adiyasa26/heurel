@@ -341,7 +341,7 @@ function formatElementDetails(element: ElementContextDetails): string[] {
 /** Replaces the rung cap once the learner chose Quick Help on the step. */
 export const LEARN_QUICK_HELP_LINE = "Quick Help: answer directly; this step is marked Assisted.";
 
-/** Replaces the rung cap on a `playbook` setup node. */
+/** Replaces the rung cap on a `side` setup node. */
 export const LEARN_PLAYBOOK_LINE = "Setup node: help directly; no rung cap.";
 
 /** Rides on every `learn` entry: looking up the UI is never a hint, whatever the rung. */
@@ -437,11 +437,12 @@ function formatComposerContextProviderPayload(record: KnownComposerContextRecord
     case "learn": {
       const lines = [`node: ${record.nodeTitle} (${record.nodeSlug})`];
       if (record.nodeKind) lines.push(`kind: ${record.nodeKind}`);
+      if (record.nodeRole && record.nodeRole !== "core") lines.push(`role: ${record.nodeRole}`);
       if (record.verifierKind) lines.push(`verifier: ${record.verifierKind}`);
       lines.push(
         record.quickHelp
           ? LEARN_QUICK_HELP_LINE
-          : record.nodeKind === "playbook"
+          : record.nodeRole === "side" || record.nodeKind === "playbook"
             ? LEARN_PLAYBOOK_LINE
             : `Hint rung ${record.hintLevel}: do not reveal beyond this rung.`,
       );

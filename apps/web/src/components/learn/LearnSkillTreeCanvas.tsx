@@ -60,7 +60,7 @@ import {
   findLearnCluster,
   LEARN_CLUSTER_TONES,
   LEARN_NODE_ICONS,
-  LEARN_NODE_KIND_META,
+  learnNodeKindMeta,
   type LearnClusterTone,
 } from "./learnNodeMeta";
 
@@ -799,9 +799,9 @@ function SkillNodeCard({
   const { node, role, x, y, width, height, routeStep } = entry;
   const visual = learnNodeVisual(node.status);
   const kind = resolveLearnNodeKind(node);
-  const kindMeta = LEARN_NODE_KIND_META[kind];
+  const kindMeta = learnNodeKindMeta(node);
+  const landmark = node.landmark === true;
   const tone = LEARN_CLUSTER_TONES[cluster?.color ?? kindMeta.color];
-  const hub = kind === "hub";
   const retrievability = learnRetrievabilityPercent(node);
   const mistakes = node.mistakeCount ?? 0;
   const side = role === "side";
@@ -904,7 +904,7 @@ function SkillNodeCard({
             dimmed && !selected && "opacity-35",
           )}
         >
-          {hub ? (
+          {landmark ? (
             <span
               aria-hidden="true"
               data-testid="learn-hub-accent"
@@ -920,7 +920,7 @@ function SkillNodeCard({
             icon={node.icon ?? kindMeta.icon}
             tone={tone}
             compact={side}
-            landmark={hub || kind === "capstone"}
+            landmark={landmark || capstone}
           />
           <span className="flex min-w-0 flex-col gap-1">
             <span
@@ -947,7 +947,7 @@ function SkillNodeCard({
                 )}
               >
                 <span className="truncate">
-                  {hub && cluster
+                  {landmark && cluster
                     ? gt("{kind} · {cluster}", { kind: m(kindMeta.label), cluster: cluster.title })
                     : m(kindMeta.label)}
                 </span>

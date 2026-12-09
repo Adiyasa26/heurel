@@ -13699,12 +13699,8 @@
   "ad8a90fa8d2213c7": "This pointer could not be shown.",
   "58c5648276c8d33c": "The screenshot for this pointer is not available.",
   "915f84e427b15dd7": "Quick reference",
-  "6adb841d11afed1d": "Hub",
-  "98969cbf2f98fa75": "Lesson",
   "7c942e9c38143038": "Quiz",
-  "62f9cbf3a97b7fdd": "Challenge",
   "9d4dfadf7926d846": "Capstone",
-  "26a0400f8ada5051": "Playbook",
   "f7a081afb498ddb9": "Proposed journal note",
   "44e5013d24f6d4e1": [
     "Journal proposals (",
@@ -13942,5 +13938,7 @@
   "d699e6bfd97096c7": "Not mastered yet",
   "3cf0e1d7497b5f39": "Course brief",
   "99eda93ff67fb36e": "Course brief for {topic}",
-  "601da2271d45aa28": "The instructions T3 Learn sent to the agent with this request."
+  "601da2271d45aa28": "The instructions T3 Learn sent to the agent with this request.",
+  "c06a8173700fb2f9": "Article",
+  "c2954cb537b827e7": "Hands-on"
 }

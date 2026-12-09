@@ -60,6 +60,7 @@ import {
   deriveLearnCue,
   deriveLearnSheet,
   deriveLearnTreeStatuses,
+  type LearnAuthoredNodeKind,
   learnHintCreatesTwinRep,
   type LearnNodeSource,
   type LearnProjection,
@@ -69,9 +70,10 @@ import {
   parseLearnNodeMarkdown,
   parseLearnTreeJson,
   parseLearningTreeMarkdown,
+  normalizeLearnNodeKind,
   projectLearnNodeMaterial,
   resolveLearnNodeHandsOn,
-  resolveLearnNodeKind,
+  resolveLearnNodeRole,
   resolveLearnRecommendedGoal,
   settleLearnTwinRep,
 } from "@t3tools/shared/learnTree";
@@ -210,11 +212,13 @@ interface CourseNode {
   readonly targetApp?: string | undefined;
   readonly target?: LearnTarget | undefined;
   readonly verifierKind?: LearnVerifierKind | undefined;
-  readonly kind?: LearnNodeKind | undefined;
+  readonly kind?: LearnAuthoredNodeKind | undefined;
   readonly cognitiveType?: LearnCognitiveType | undefined;
   readonly cluster?: string | undefined;
   readonly icon?: LearnNodeIcon | undefined;
   readonly explicitHandsOn?: boolean | undefined;
+  readonly landmark?: boolean | undefined;
+  readonly companionOf?: string | undefined;
   readonly isOverlaySplit: boolean;
   readonly source: LearnNodeSource;
 }
@@ -234,7 +238,8 @@ interface Course {
   readonly nodes: ReadonlyArray<CourseNode>;
 }
 
-interface AssembledNode extends CourseNode {
+interface AssembledNode extends Omit<CourseNode, "kind"> {
+  readonly kind: LearnNodeKind;
   readonly childrenSlugs: ReadonlyArray<string>;
   readonly projection: LearnProjection;
   readonly checkSpec?: LearnCheckSpec | undefined;
@@ -397,15 +402,21 @@ const assemble = (
     const checkSpec = projection.attachedCheckSpec ?? node.source.checkSpec;
     const fileCheck = node.source.fileCheck;
     const visualCheck = node.source.visualCheck;
-    // Only practice nodes inherit the course's default verifier; reading hubs/lessons stay unchecked.
-    const inheritsCourseVerifier =
-      node.kind === "challenge" ||
-      node.kind === "capstone" ||
+    const hasPractice =
       checkSpec !== undefined ||
       fileCheck !== undefined ||
       visualCheck !== undefined ||
       node.source.exercise !== undefined ||
       node.explicitHandsOn === true;
+    const { kind, role, landmark } = normalizeLearnNodeKind({
+      kind: node.kind,
+      role: node.role,
+      landmark: node.landmark,
+      hasPractice,
+      hasQuiz: node.source.quiz !== undefined,
+    });
+    // Only practice nodes inherit the course's default verifier; reading articles stay unchecked.
+    const inheritsCourseVerifier = kind === "hands-on" || hasPractice;
     const verifierKind =
       node.verifierKind ??
       (inheritsCourseVerifier ? course.verifierKind : undefined) ??
@@ -424,19 +435,22 @@ const assemble = (
       verifierKind === "visual-uia" ||
       verifierKind === "file" ||
       verifierKind === "hybrid" ||
-      node.kind === "quiz" ||
+      kind === "quiz" ||
       node.source.quiz !== undefined ||
       node.cognitiveType !== undefined;
     const handsOn = resolveLearnNodeHandsOn({
       nodeHandsOn: node.explicitHandsOn,
       courseHandsOn: course.handsOn,
-      kind: node.kind,
+      kind,
       hasExercise: node.source.exercise !== undefined,
       hasCommandCheck: checkSpec !== undefined,
       verifierKind,
     });
     return {
       ...node,
+      kind,
+      role,
+      landmark,
       verifierKind,
       childrenSlugs: childrenOf.get(node.slug) ?? [],
       projection,
@@ -569,7 +583,7 @@ const toDocument = (state: Assembled, node: AssembledNode, nowIso: string): Lear
     ...(progress.lastCheckCriteria === undefined
       ? {}
       : { lastCheckCriteria: progress.lastCheckCriteria }),
-    ...(node.kind === undefined ? {} : { kind: node.kind }),
+    kind: node.kind,
     ...(node.cognitiveType === undefined ? {} : { cognitiveType: node.cognitiveType }),
     ...(progress.testedOut === true ? { testedOut: true } : {}),
     ...(node.cluster === undefined ? {} : { cluster: node.cluster }),
@@ -577,6 +591,7 @@ const toDocument = (state: Assembled, node: AssembledNode, nowIso: string): Lear
     ...(node.source.quiz === undefined ? {} : { quiz: node.source.quiz }),
     hasSheet: node.source.hasExplicitSheet,
     handsOn: node.handsOn,
+    ...learnNodeShape(node),
     ...(node.source.format === undefined
       ? {}
       : {
@@ -585,6 +600,12 @@ const toDocument = (state: Assembled, node: AssembledNode, nowIso: string): Lear
         }),
   };
 };
+
+const learnNodeShape = (node: AssembledNode) => ({
+  ...(node.landmark === true ? { landmark: true } : {}),
+  ...(node.source.summary === undefined ? {} : { summary: node.source.summary }),
+  ...(node.companionOf === undefined ? {} : { companionOf: node.companionOf }),
+});
 
 /** Only the entries a lesson references travel with it, never the whole glossary. */
 const referencedGlossary = (
@@ -704,6 +725,8 @@ const make = Effect.gen(function* () {
         const cluster = source.cluster ?? entry.cluster;
         const icon = source.icon ?? entry.icon;
         const explicitHandsOn = source.handsOn ?? entry.handsOn;
+        const landmark = source.landmark ?? entry.landmark;
+        const companionOf = source.companionOf ?? entry.companionOf;
         const ownTarget = source.target ?? entry.target;
         const ownTargetApp = source.targetApp ?? entry.targetApp;
         const target =
@@ -732,6 +755,8 @@ const make = Effect.gen(function* () {
           ...(cluster === undefined ? {} : { cluster }),
           ...(icon === undefined ? {} : { icon }),
           ...(explicitHandsOn === undefined ? {} : { explicitHandsOn }),
+          ...(landmark === undefined ? {} : { landmark }),
+          ...(companionOf === undefined || companionOf === entry.slug ? {} : { companionOf }),
           isOverlaySplit: false,
           source,
         } satisfies CourseNode;
@@ -825,7 +850,7 @@ const make = Effect.gen(function* () {
               stepCount: doc.steps.length,
               completedStepCount: doc.steps.filter((step) => step.done).length,
             }),
-        ...(doc.kind === undefined ? {} : { kind: doc.kind }),
+        kind: node.kind,
         ...(doc.cognitiveType === undefined ? {} : { cognitiveType: doc.cognitiveType }),
         ...(doc.testedOut === true ? { testedOut: true } : {}),
         ...(doc.cluster === undefined ? {} : { cluster: doc.cluster }),
@@ -833,6 +858,7 @@ const make = Effect.gen(function* () {
         ...(doc.quiz === undefined ? {} : { hasQuiz: true }),
         handsOn: node.handsOn,
         ...(node.source.analogies === undefined ? {} : { analogies: node.source.analogies }),
+        ...learnNodeShape(node),
       })),
       updatedAt,
       ...(state.course.goal === undefined ? {} : { goal: state.course.goal }),
@@ -1019,7 +1045,7 @@ const make = Effect.gen(function* () {
       const node = yield* requireNode(state, input.nodeSlug);
       const quickHelp = input.mode === "quick-help";
       // A capstone proves the course without help, and a locked node isn't open to work on yet.
-      if (quickHelp && (node.status === "locked" || resolveLearnNodeKind(node) === "capstone")) {
+      if (quickHelp && (node.status === "locked" || resolveLearnNodeRole(node) === "capstone")) {
         return yield* new LearnInvalidRequestError({
           reason: "quick-help-unavailable",
           nodeSlug: node.slug,

@@ -1,17 +1,16 @@
 # Form: `quiz`
 
-A diagnostic checkpoint. T3 Learn renders the `quiz:` block as an interactive quiz, grades it in the client, and records the result as the node's check, so a quiz needs no `exercise` and no shell `check`.
+A diagnostic checkpoint where branches meet. T3 Learn renders the `quiz:` block as an interactive quiz, grades it in the client, and records the result as the node's check, so a quiz needs no `exercise`, no shell `check`, and no `steps`.
 
 ## Contract
 
-- `kind: quiz`, `role: core`, `icon: help`, `verifierKind: hybrid`.
+- `kind: quiz`, `icon: help`, `verifierKind: hybrid`.
 - `quiz.passThreshold: 0.8` (a fraction; `80` also means 80%).
-- 3 to 5 `questions` mixing `single-choice`, `multi-choice`, and `short-answer`. Each has a stable `id`, a `prompt`, and an `explanation` saying why the answer is right and what the wrong options reveal.
+- 3 or 4 `questions`, each aimed at one named misconception from the articles before it, mixing `single-choice`, `multi-choice`, and `short-answer`. Each has a stable `id`, a `prompt`, and an `explanation` saying why the answer is right and which wrong model each distractor reveals.
 - Choice questions: 2 to 5 `options` and `correctIndices` (zero-based; `answer: 1` and `answers: [0, 2]` are accepted shorthands). `single-choice` has exactly one correct index.
-- Every distractor is a real misconception. Tag the question with `misconceptionTag` (kebab-case) so a miss lands in the Mistake Journal.
+- Every distractor is what someone holding a specific wrong model would pick. Tag the question with `misconceptionTag` (kebab-case) so a miss lands in the Mistake Journal.
 - `short-answer` questions carry a `sampleAnswer` the tutor compares against.
-- `steps` follow the quiz itself (each with `id`, `title`, and concrete `detail`): take it, then review the explanations of anything missed.
-- Body: 2 or 3 sentences of framing. No new teaching, no `sheet`.
+- Body: 1 or 2 sentences of framing. No new teaching, no `sheet`.
 
 ## Template
 
@@ -23,13 +22,6 @@ cluster: ownership
 icon: help
 verifierKind: hybrid
 cue: "Moves, borrows, and Copy: can you predict what compiles?"
-steps:
-  - id: take-quiz
-    title: Answer every question without running code
-    detail: Complete all choice and short-answer items and submit to score at least 80%.
-  - id: review
-    title: Read the explanation of each question you missed
-    detail: Re-read any linked misconception note in `material.md` before unlocking the capstone.
 quiz:
   passThreshold: 0.8
   questions:
