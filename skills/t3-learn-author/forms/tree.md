@@ -184,6 +184,18 @@ Write `course/tree.json` first and check it against the quotas and rules below b
 
 Give each cluster a distinct color. Icons default by kind (`article` `book`, `quiz` `help`, `hands-on` `flame`); set `compass` on landmarks, `trophy` on the capstone, and a domain icon (`terminal`, `table`, `sigma`, `git`) when it says more.
 
+## Names the map shows
+
+- Titles appear under 44px tokens, at most two lines of about 22 characters. Aim for 24 characters or fewer.
+- Articles are noun phrases ("Moves").
+- Hands-on nodes are a verb plus the article's noun ("Fix a move").
+- Quizzes are "<Cluster> check-in".
+- Capstones are the thing built ("Inventory CLI").
+- Every hands-on sets `companionOf`. Each article has at most one core companion; extra drills are `role: side`.
+- `recommendedGoal` names the capstone. Its title completes "The way to …".
+- `goal` is one learner-facing outcome sentence of at most 80 characters.
+- A route to the capstone should alternate kinds: never more than 3 articles in a row without a quiz or hands-on.
+
 ## Shape quotas
 
 | Size       | Nodes    | Depth | Fan-outs | Merges | Longest run |

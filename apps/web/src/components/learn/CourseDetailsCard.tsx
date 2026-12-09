@@ -12,6 +12,7 @@ import type {
 } from "@t3tools/contracts/learn";
 import {
   buildLearnRouteSlugs,
+  isLearnNodeDone,
   resolveLearnNodeRole,
   resolveLearnRecommendedGoal,
   unmetLearnPrerequisiteChain,
@@ -339,8 +340,8 @@ function ProjectSection({
   const titleOf = (slug: string) => tree.nodes.find((node) => node.slug === slug)?.title ?? slug;
   const routeSlugs = routeGoalSlug === null ? [] : buildLearnRouteSlugs(tree.nodes, routeGoalSlug);
   const routing = routeGoalSlug !== null && routeSlugs.length > 0;
-  const routeOwned = routeSlugs.filter((slug) =>
-    tree.nodes.some((node) => node.slug === slug && learnNodeVisual(node.status) === "owned"),
+  const routeDone = routeSlugs.filter((slug) =>
+    tree.nodes.some((node) => node.slug === slug && isLearnNodeDone(node)),
   ).length;
   const recommendedGoal = resolveLearnRecommendedGoal(tree.nodes, tree.recommendedGoal);
   const showRouteOptionsMenu = recommendedGoal !== null && routeGoalSlug !== recommendedGoal;
@@ -365,7 +366,7 @@ function ProjectSection({
             <>
               <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
               <span className="shrink-0 text-xs font-normal text-primary tabular-nums">
-                {`${routeOwned} / ${routeSlugs.length}`}
+                {`${routeDone} / ${routeSlugs.length}`}
               </span>
             </>
           ) : null}
@@ -416,8 +417,8 @@ function ProjectSection({
                       {gt("Route to {title}", { title: titleOf(routeGoalSlug) })}
                     </span>
                     <span className="text-xs font-medium text-primary/90 tabular-nums">
-                      {gt("{owned} of {total} owned", {
-                        owned: routeOwned,
+                      {gt("{done} of {total} done", {
+                        done: routeDone,
                         total: routeSlugs.length,
                       })}
                     </span>
@@ -757,7 +758,7 @@ function ExpandedModuleContent({
             </Badge>
           ) : null}
         </div>
-        {selected.cognitiveType ? (
+        {selected.cognitiveType && selected.hasCheck ? (
           <LearnMasteryRule
             cognitiveType={selected.cognitiveType}
             status={selected.status}

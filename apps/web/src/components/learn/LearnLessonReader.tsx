@@ -4,19 +4,21 @@ import {
   type LearnCluster,
   type LearnJournalProposal,
   type LearnNodeDocument,
+  type LearnNodeKind,
   type LearnPatchOp,
   type LearnPatchRecord,
   type LearnSelectionAnchor,
   type LearnTreeNodeSummary,
 } from "@t3tools/contracts/learn";
 import { parseLearnBeats } from "@t3tools/shared/learnBeats";
-import { resolveLearnNodeKind } from "@t3tools/shared/learnTree";
+import { isLearnNodeDone, resolveLearnNodeKind } from "@t3tools/shared/learnTree";
 import { T, useGT, useMessages } from "gt-react";
-import { ArrowRightIcon, LockIcon, RouteIcon } from "lucide-react";
+import { ArrowRightIcon, BookOpenIcon, LockIcon, RouteIcon } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { Button } from "~/components/ui/button";
+import { Kbd } from "~/components/ui/kbd";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { Spinner } from "~/components/ui/spinner";
 import { observeResize } from "~/lib/observeResize";
@@ -34,6 +36,7 @@ import {
   type LearnQuizMiss,
   type LearnQuizResult,
 } from "./LearnQuizCanvas";
+import { LearnUnlockedChips } from "./LearnUnlockedChips";
 import { LearnWidgetResultContext, type LearnWidgetResultHandler } from "./learnWidgetResult";
 import { type LearnHandsOnSessionView, LearnTwinRepPrompt } from "./notch/LearnHandsOnParts";
 
@@ -62,11 +65,26 @@ export interface LearnLessonReaderProps {
   readonly onAskTutorAboutQuiz?: ((miss: LearnQuizMiss) => void) | undefined;
   /** The node's cluster, named in the article's eyebrow. */
   readonly cluster?: LearnCluster | undefined;
-  /** The hands-on node that practices this article, offered first in its pager. */
-  readonly practiceNode?: Pick<LearnTreeNodeSummary, "slug" | "title"> | undefined;
-  /** The step after this one (past its practice node) on the route, or in tree order without one. */
-  readonly nextNode?: Pick<LearnTreeNodeSummary, "slug" | "title"> | undefined;
+  /** The hands-on node that practices this article; it leads the pager when core or on the route. */
+  readonly practice?:
+    | (Pick<LearnTreeNodeSummary, "slug" | "title"> & { readonly leads: boolean })
+    | undefined;
+  /** The article a hands-on node practices, offered for a reread. */
+  readonly companion?: Pick<LearnTreeNodeSummary, "slug" | "title"> | undefined;
+  /** Continue: the one next step, the same one the map and route name. */
+  readonly next?:
+    | (Pick<LearnTreeNodeSummary, "slug" | "title"> & { readonly kind: LearnNodeKind })
+    | undefined;
   readonly routeActive?: boolean;
+  /** This node's place on the active route. */
+  readonly routeStep?: { readonly current: number; readonly total: number } | undefined;
+  /** Runs before any pager move; leaving an article this way marks it read. */
+  readonly onMoveOn?: (() => void) | undefined;
+  readonly onBackToMap?: (() => void) | undefined;
+  /** Nodes the latest pass on this node opened. */
+  readonly unlocked?: ReadonlyArray<Pick<LearnTreeNodeSummary, "slug" | "title">>;
+  /** What a locked quiz waits on; its attempts are practice runs until then. */
+  readonly practiceRunAfter?: string | undefined;
   /** What still blocks this lesson's check; reading it stays open. */
   readonly unmetPrerequisites?: ReadonlyArray<LearnTreeNodeSummary>;
   /** Steps on the route to this lesson, counting the lesson itself. */
@@ -120,9 +138,15 @@ export function LearnLessonReader({
   onAskTutor,
   onAskTutorAboutQuiz,
   cluster,
-  practiceNode,
-  nextNode,
+  practice,
+  companion,
+  next,
   routeActive = false,
+  routeStep,
+  onMoveOn,
+  onBackToMap,
+  unlocked = [],
+  practiceRunAfter,
   unmetPrerequisites = [],
   routeStepCount = 0,
   onBuildRoute,
@@ -181,6 +205,7 @@ export function LearnLessonReader({
     };
   }, []);
 
+  const minutes = node === null ? 0 : learnReadingMinutes(node.zoomContent.material);
   const eyebrow =
     node === null || kind === null
       ? []
@@ -189,17 +214,28 @@ export function LearnLessonReader({
             ? gt("Overview", { $context: "a cluster's opening article" })
             : null,
           cluster?.title ?? null,
-          kind === "article"
-            ? gt("{minutes} min read", {
-                minutes: learnReadingMinutes(node.zoomContent.material),
+          routeStep
+            ? gt("Step {current} of {total}", {
+                current: routeStep.current,
+                total: routeStep.total,
               })
-            : kind === "quiz" && node.quiz
-              ? gt("{count, plural, one {{count} question} other {{count} questions}}", {
-                  count: node.quiz.questions.length,
-                })
-              : m(learnNodeKindMeta(node).label),
+            : m(learnNodeKindMeta(node).label),
+          // One minute is every micro article, so it says nothing.
+          kind === "article" && minutes >= 2 ? gt("{minutes} min read", { minutes }) : null,
+          kind === "quiz" && node.quiz
+            ? gt("{count, plural, one {{count} question} other {{count} questions}}", {
+                count: node.quiz.questions.length,
+              })
+            : null,
         ].filter((part) => part !== null);
-  const lede = node?.summary?.trim() || node?.zoomContent.cue.trim() || "";
+  const summary = node?.summary?.trim() ?? "";
+  const cue = node?.zoomContent.cue.trim() ?? "";
+  const lede = summary || cue;
+  const done = node !== null && isLearnNodeDone(node);
+  const moveOn = (slug: string) => {
+    onMoveOn?.();
+    onSelectNode(slug);
+  };
 
   return (
     <section
@@ -233,8 +269,8 @@ export function LearnLessonReader({
             <div
               className={cn(
                 "mx-auto flex w-full flex-col gap-4 px-6 pt-5 pb-8",
-                // Prose keeps a ~64ch measure at its 16.5px body; figures break out to the full column.
-                beats ? "max-w-6xl" : "max-w-212 [--learn-measure:40rem]",
+                // Prose keeps a ~68-character measure at its 16.5px body; figures break out to the full column.
+                beats ? "max-w-6xl" : "max-w-212 [--learn-measure:36rem]",
               )}
               style={
                 beats
@@ -246,53 +282,11 @@ export function LearnLessonReader({
             >
               {node ? (
                 <>
-                  {blocked ? (
-                    <div
-                      role="note"
-                      data-testid="learn-locked-lesson-banner"
-                      className="mx-auto flex w-full max-w-(--learn-measure) flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm"
-                    >
-                      <div className="flex items-start gap-2">
-                        <LockIcon
-                          aria-hidden="true"
-                          className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                        />
-                        <p className="min-w-0 text-foreground">
-                          <T>
-                            Read freely. The check unlocks once you own what this lesson builds on:
-                          </T>
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5 ps-6">
-                        {unmetPrerequisites.map((prereq) => (
-                          <Button
-                            key={prereq.slug}
-                            size="xs"
-                            variant="outline"
-                            onClick={() => onSelectNode(prereq.slug)}
-                          >
-                            {prereq.title}
-                          </Button>
-                        ))}
-                        {onBuildRoute ? (
-                          // The details card, when shown, carries the primary Build route action.
-                          <Button
-                            size="xs"
-                            variant={insetRight > 0 ? "outline" : "default"}
-                            onClick={() => onBuildRoute(node.slug)}
-                          >
-                            <RouteIcon />
-                            {gt("Build route ({count} steps)", { count: routeStepCount })}
-                          </Button>
-                        ) : null}
-                      </div>
-                    </div>
-                  ) : null}
                   {beats ? null : (
                     <header
                       data-testid="learn-article-header"
                       data-landmark={node.landmark === true || undefined}
-                      className="mx-auto flex w-full max-w-(--learn-measure) flex-col pt-6 pb-2"
+                      className="mx-auto flex w-full max-w-(--learn-measure) flex-col pt-6 pb-8"
                     >
                       {eyebrow.length > 0 ? (
                         <p
@@ -311,7 +305,7 @@ export function LearnLessonReader({
                           {eyebrow.join(" · ")}
                         </p>
                       ) : null}
-                      <h1 className="mt-2.5 text-3xl leading-tight font-bold tracking-tight text-balance text-foreground">
+                      <h1 className="learn-article-title mt-2.5 font-semibold text-balance text-foreground">
                         {node.title}
                       </h1>
                       {lede ? (
@@ -320,11 +314,54 @@ export function LearnLessonReader({
                           text={lede}
                           cwd={workspaceRoot}
                           environmentId={environmentId ?? undefined}
-                          className="mt-3 block text-lg leading-normal text-pretty text-muted-foreground"
+                          className="learn-article-lede mt-3 block leading-relaxed text-pretty text-muted-foreground"
                         />
                       ) : null}
                     </header>
                   )}
+                  {blocked ? (
+                    <div
+                      role="note"
+                      data-testid="learn-locked-lesson-banner"
+                      className="mx-auto flex w-full max-w-(--learn-measure) flex-wrap items-center gap-1.5 rounded-xl border border-border bg-card px-4 py-2.5 text-sm"
+                    >
+                      {kind === "article" ? (
+                        <BookOpenIcon
+                          aria-hidden="true"
+                          className="size-4 shrink-0 text-muted-foreground"
+                        />
+                      ) : (
+                        <LockIcon
+                          aria-hidden="true"
+                          className="size-4 shrink-0 text-muted-foreground"
+                        />
+                      )}
+                      <span className="me-0.5 text-foreground">
+                        {kind === "article" ? <T>Best read after:</T> : <T>Opens after:</T>}
+                      </span>
+                      {unmetPrerequisites.map((prereq) => (
+                        <Button
+                          key={prereq.slug}
+                          size="xs"
+                          variant="outline"
+                          onClick={() => onSelectNode(prereq.slug)}
+                        >
+                          {prereq.title}
+                        </Button>
+                      ))}
+                      {onBuildRoute ? (
+                        // The details card, when shown, carries the primary Build route action.
+                        <Button
+                          size="xs"
+                          variant={insetRight > 0 ? "outline" : "default"}
+                          onClick={() => onBuildRoute(node.slug)}
+                        >
+                          <RouteIcon />
+                          {gt("Build route ({count} steps)", { count: routeStepCount })}
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : null}
                   {beats && beatLesson !== null ? (
                     <LearnBeatLesson
                       // Every module starts at its first beat.
@@ -357,7 +394,15 @@ export function LearnLessonReader({
                   )}
                   {/* Everything after the material keeps to the prose measure; empty, it takes no gap. */}
                   <div className="mx-auto flex w-full max-w-(--learn-measure) flex-col gap-4 empty:hidden">
-                    {showMasteryRule && node.cognitiveType ? (
+                    {kind === "article" && summary && cue ? (
+                      <p data-testid="learn-article-keep" className="text-sm text-muted-foreground">
+                        {gt("Keep this · {cue}", { cue })}
+                      </p>
+                    ) : null}
+                    {showMasteryRule &&
+                    node.hasCheck &&
+                    node.cognitiveType &&
+                    kind !== "hands-on" ? (
                       <LearnMasteryRule
                         cognitiveType={node.cognitiveType}
                         status={node.status}
@@ -376,6 +421,22 @@ export function LearnLessonReader({
                         {...handsOnCard}
                       />
                     ) : null}
+                    {kind === "hands-on" && done ? (
+                      <LearnUnlockedChips nodes={unlocked} onOpenNode={onSelectNode} />
+                    ) : null}
+                    {/* A practice node earns its rule once there is a pass to measure against. */}
+                    {showMasteryRule &&
+                    node.hasCheck &&
+                    node.cognitiveType &&
+                    kind === "hands-on" &&
+                    (done || node.lastCheck?.passed === true) ? (
+                      <LearnMasteryRule
+                        cognitiveType={node.cognitiveType}
+                        status={node.status}
+                        lastCheckPassed={node.lastCheck?.passed === true}
+                        className="rounded-lg border border-border/70 bg-card/60 px-3 py-2"
+                      />
+                    ) : null}
                     {kind !== "article" && node.quiz && node.quiz.questions.length > 0 ? (
                       <LearnQuizCanvas
                         // A fresh attempt for every module.
@@ -390,37 +451,77 @@ export function LearnLessonReader({
                         clusterTestOut={clusterTestOut}
                         onSubmitQuizResult={onSubmitQuizResult}
                         onAskTutor={onAskTutorAboutQuiz}
+                        autoFocus={kind === "quiz"}
+                        status={node.status}
+                        practiceRunAfter={practiceRunAfter}
+                        unlocked={unlocked}
+                        onOpenNode={onSelectNode}
                         continueTo={
-                          nextNode
-                            ? {
-                                title: nextNode.title,
-                                onContinue: () => onSelectNode(nextNode.slug),
-                              }
+                          next
+                            ? { title: next.title, onContinue: () => moveOn(next.slug) }
                             : undefined
                         }
                       />
                     ) : null}
-                    {kind === "article" && (practiceNode || nextNode) ? (
+                    {practice || companion || next || onBackToMap ? (
                       <nav
                         aria-label={gt("Up next")}
-                        data-testid="learn-article-pager"
-                        className="mt-6 flex flex-col gap-2.5 border-t border-border/60 pt-6 sm:flex-row"
+                        data-testid="learn-lesson-pager"
+                        className="mt-6 flex flex-col gap-3 border-t border-border/60 pt-6"
                       >
-                        {practiceNode ? (
-                          <PagerLink
-                            primary
-                            label={gt("Practice this")}
-                            title={practiceNode.title}
-                            onClick={() => onSelectNode(practiceNode.slug)}
-                          />
+                        {practice || companion || next ? (
+                          <div className="flex flex-col gap-2.5 sm:flex-row">
+                            {practice ? (
+                              <PagerLink
+                                primary={practice.leads}
+                                label={practice.leads ? gt("Your turn") : gt("Optional practice")}
+                                title={practice.title}
+                                onClick={() => moveOn(practice.slug)}
+                              />
+                            ) : null}
+                            {companion ? (
+                              <PagerLink
+                                label={gt("Reread", {
+                                  $context: "go back to the article a practice step drills",
+                                })}
+                                title={companion.title}
+                                onClick={() => moveOn(companion.slug)}
+                              />
+                            ) : null}
+                            {next ? (
+                              <PagerLink
+                                primary={kind === "article" ? !practice?.leads : done}
+                                label={
+                                  next.kind === "quiz"
+                                    ? gt("Check-in", {
+                                        $context: "a short quiz on the learning route",
+                                      })
+                                    : next.kind === "hands-on"
+                                      ? gt("Your turn")
+                                      : routeActive
+                                        ? gt("Continue route")
+                                        : gt("Up next")
+                                }
+                                title={next.title}
+                                onClick={() => moveOn(next.slug)}
+                              />
+                            ) : null}
+                          </div>
                         ) : null}
-                        {nextNode ? (
-                          <PagerLink
-                            primary={!practiceNode}
-                            label={routeActive ? gt("Continue route") : gt("Up next")}
-                            title={nextNode.title}
-                            onClick={() => onSelectNode(nextNode.slug)}
-                          />
+                        {onBackToMap ? (
+                          <Button
+                            size="sm"
+                            variant="ghost-muted"
+                            className="self-start"
+                            data-testid="learn-back-to-map"
+                            onClick={() => {
+                              onMoveOn?.();
+                              onBackToMap();
+                            }}
+                          >
+                            <T>Back to map</T>
+                            <Kbd aria-hidden="true">Esc</Kbd>
+                          </Button>
                         ) : null}
                       </nav>
                     ) : null}

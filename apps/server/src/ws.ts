@@ -2080,6 +2080,8 @@ export const layerWsRpc = (
           learn.initStarterCourse(input).pipe(Effect.mapError(toLearnRpcError)),
         [WS_METHODS.learnSetDepth]: (input) =>
           learn.setDepth(input).pipe(Effect.mapError(toLearnRpcError)),
+        [WS_METHODS.learnMarkRead]: (input) =>
+          learn.markRead(input).pipe(Effect.mapError(toLearnRpcError)),
         [WS_METHODS.learnRecordReview]: (input) =>
           learn.recordReview(input).pipe(Effect.mapError(toLearnRpcError)),
         [WS_METHODS.learnRecordMistake]: (input) =>

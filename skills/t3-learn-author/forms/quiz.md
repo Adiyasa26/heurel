@@ -5,8 +5,9 @@ A diagnostic checkpoint where branches meet. T3 Learn renders the `quiz:` block 
 ## Contract
 
 - `kind: quiz`, `icon: help`, `verifierKind: hybrid`.
-- `quiz.passThreshold: 0.8` (a fraction; `80` also means 80%).
-- 3 or 4 `questions`, each aimed at one named misconception from the articles before it, mixing `single-choice`, `multi-choice`, and `short-answer`. Each has a stable `id`, a `prompt`, and an `explanation` saying why the answer is right and which wrong model each distractor reveals.
+- `quiz.passThreshold`: `0.75` for 4 questions and `0.66` for 3, so one miss still passes. Memory nodes stay at `0.9`. A fraction; `75` also means 75%.
+- 3 or 4 `questions`, each aimed at one named misconception from the articles before it, mixing `single-choice`, `multi-choice`, and `short-answer`. Each has a stable `id`, a `prompt`, and an `explanation`.
+- `explanation`: start with why the right answer holds, then one sentence per distractor: "If you picked X, you were treating Y as Z." The UI shows one explanation for every pick.
 - Choice questions: 2 to 5 `options` and `correctIndices` (zero-based; `answer: 1` and `answers: [0, 2]` are accepted shorthands). `single-choice` has exactly one correct index.
 - Every distractor is what someone holding a specific wrong model would pick. Tag the question with `misconceptionTag` (kebab-case) so a miss lands in the Mistake Journal.
 - `short-answer` questions carry a `sampleAnswer` the tutor compares against.
@@ -23,7 +24,7 @@ icon: help
 verifierKind: hybrid
 cue: "Moves, borrows, and Copy: can you predict what compiles?"
 quiz:
-  passThreshold: 0.8
+  passThreshold: 0.66
   questions:
     - id: string-move
       kind: single-choice
@@ -33,14 +34,14 @@ quiz:
         - Moved and unusable
         - A borrowed reference to `b`
       correctIndices: [1]
-      explanation: "`String` is not `Copy`, so assignment moves it. Picking a copy means treating every type like an integer."
+      explanation: "`String` is not `Copy`, so assignment moves it. If you picked a deep copy, you were treating every type like an integer. If you picked a reference, you were treating assignment as a borrow."
       misconceptionTag: move-is-copy
     - id: copy-types
       kind: multi-choice
       prompt: Which of these types are `Copy`?
       options: ["i32", "String", "bool", "Vec<u8>"]
       correctIndices: [0, 2]
-      explanation: Scalars are `Copy`. Types that own heap memory are not, whatever they contain.
+      explanation: "Scalars are `Copy`; types that own heap memory are not, whatever they contain. If you picked `Vec<u8>`, you were treating a container as `Copy` because its elements are."
       misconceptionTag: copy-by-contents
     - id: two-mut
       kind: short-answer

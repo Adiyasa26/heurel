@@ -32,7 +32,7 @@ Write `course/tree.json` by `forms/tree.md`, then check it before writing any no
 - **Analogies:** when the learner's stated background maps cleanly onto a supported lens (a TypeScript developer learning Go, a Python or Excel user), add frontmatter `analogies: { typescript?, python?, excel? }` to articles whose idea has a true counterpart there: one line each, at most 240 characters, such as `typescript: "Like a discriminated union narrowed by a switch."`. Leave out lenses that would mislead.
 - **Localized and Office apps:** menu labels differ by language and version, so grade the saved file with `fileCheck` rather than the UI. Use `visualCheck` (`predicates` plus a tutor `rubric`) only for state no saved file shows.
 - Use ` ```html-interactive title="Widget Title" ` blocks for self-contained manipulatives (sliders, formula or matrix sandboxes, steppers) when direct manipulation clarifies a concept better than a static diagram.
-- Set `cognitiveType` (`memory`, `concept`, `procedure`, or `design`) on nodes whose mastery is not a command check.
+- Set `cognitiveType` (`memory`, `concept`, `procedure`, or `design`) on quiz and hands-on nodes whose mastery is not a command check.
 - When exercises are enabled, write hands-on nodes with a toolchain or inspectable asset format that fits the authentic domain, without installing anything globally.
 
 ## 4. Verify

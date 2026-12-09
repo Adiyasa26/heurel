@@ -42,7 +42,7 @@ Write \`course/tree.json\` by \`forms/tree.md\`, then check it before writing an
 - **Analogies:** when the learner's stated background maps cleanly onto a supported lens (a TypeScript developer learning Go, a Python or Excel user), add frontmatter \`analogies: { typescript?, python?, excel? }\` to articles whose idea has a true counterpart there: one line each, at most 240 characters, such as \`typescript: "Like a discriminated union narrowed by a switch."\`. Leave out lenses that would mislead.
 - **Localized and Office apps:** menu labels differ by language and version, so grade the saved file with \`fileCheck\` rather than the UI. Use \`visualCheck\` (\`predicates\` plus a tutor \`rubric\`) only for state no saved file shows.
 - Use \` \`\`\`html-interactive title="Widget Title" \` blocks for self-contained manipulatives (sliders, formula or matrix sandboxes, steppers) when direct manipulation clarifies a concept better than a static diagram.
-- Set \`cognitiveType\` (\`memory\`, \`concept\`, \`procedure\`, or \`design\`) on nodes whose mastery is not a command check.
+- Set \`cognitiveType\` (\`memory\`, \`concept\`, \`procedure\`, or \`design\`) on quiz and hands-on nodes whose mastery is not a command check.
 - When exercises are enabled, write hands-on nodes with a toolchain or inspectable asset format that fits the authentic domain, without installing anything globally.
 
 ## 4. Verify
@@ -80,7 +80,7 @@ Every concept passes through this loop, spread across nodes rather than crammed 
 5. **Error diagnosis:** a check that recognizes a specific wrong mental model prints \`misconception:<tag>\` and corrects it in one sentence.
 6. **Review:** T3 Learn schedules owned nodes for spaced review. Write cues and sheets that make a 30-second review possible.
 
-Tag each node's dominant cognitive type in \`course/LEARNING_TASTE.md\`, set it as \`cognitiveType\` in the node's frontmatter, and match the form to it:
+Tag each node's dominant cognitive type in \`course/LEARNING_TASTE.md\`, set it as \`cognitiveType\` in the frontmatter of the quiz or hands-on node that checks it (never on an article), and match the form to it:
 
 | Type        | The learner must               | Best forms                                                  |
 | ----------- | ------------------------------ | ----------------------------------------------------------- |
@@ -311,6 +311,18 @@ Write \`course/tree.json\` first and check it against the quotas and rules below
 
 Give each cluster a distinct color. Icons default by kind (\`article\` \`book\`, \`quiz\` \`help\`, \`hands-on\` \`flame\`); set \`compass\` on landmarks, \`trophy\` on the capstone, and a domain icon (\`terminal\`, \`table\`, \`sigma\`, \`git\`) when it says more.
 
+## Names the map shows
+
+- Titles appear under 44px tokens, at most two lines of about 22 characters. Aim for 24 characters or fewer.
+- Articles are noun phrases ("Moves").
+- Hands-on nodes are a verb plus the article's noun ("Fix a move").
+- Quizzes are "<Cluster> check-in".
+- Capstones are the thing built ("Inventory CLI").
+- Every hands-on sets \`companionOf\`. Each article has at most one core companion; extra drills are \`role: side\`.
+- \`recommendedGoal\` names the capstone. Its title completes "The way to …".
+- \`goal\` is one learner-facing outcome sentence of at most 80 characters.
+- A route to the capstone should alternate kinds: never more than 3 articles in a row without a quiz or hands-on.
+
 ## Shape quotas
 
 | Size       | Nodes    | Depth | Fan-outs | Merges | Longest run |
@@ -344,14 +356,16 @@ One idea, read in 1 to 3 minutes as continuous prose.
 - **Title:** at most 32 characters, 2 to 4 words, never two ideas joined by "and" or "&".
 - Body in this order: the concrete problem, the rule that solves it, one worked example (titled fences, a \`mermaid\` diagram, a \`$$\` formula, or an \` \`\`\`html-interactive title="Widget Title" \` manipulative such as a slider or formula sandbox), one \`> [!WARNING]\` trap, and one \`<details><summary>\` self-check.
 - **No practice here:** no \`steps\`, \`check\`, \`fileCheck\`, \`visualCheck\`, \`exercise\`, \`hints\`, \`twinRep\`, or \`quiz\`. Practice goes in a \`hands-on\` node that lists this article in \`prerequisites\` and \`companionOf\`; a check-in goes in a \`quiz\` node.
-- \`summary\`: optional one-line lede shown under the title. \`cue\`: about 12 words for 30-second review. \`sheet\`: optional, at most 80 words, only when it beats the derived one.
+- \`summary\` (required): one sentence, at most 110 characters, naming what the learner can do or predict after reading. Write "Predict when assignment moves a value", not "This article covers moves". It is the lede under the title.
+- \`cue\` (required): a different sentence from \`summary\`, about 12 words. It is the rule itself, shown at the end of the article as "Keep this".
+- \`sheet\`: optional, at most 80 words, only when it beats the derived one.
 - \`analogies\`: optional \`{ typescript?, python?, excel? }\`, one line each (at most 240 characters). Fill the lens that matches the learner's stated background when the idea has a true counterpart there, as for a TypeScript developer learning Go; leave out any lens that would mislead.
-- \`cognitiveType\`: optional \`memory\` or \`concept\`, matching the table in \`LEARNING_TASTE.md\`.
+- Never set \`cognitiveType\` on an article. Put it on the quiz or hands-on node that checks the idea. An article with a cognitive type locks everything after it.
 - Any \`html-interactive\` block is self-contained inline HTML/CSS/JS with zero external network or CDN URLs (CSP blocks network), styled with T3 theme CSS variables (\`--background\`, \`--foreground\`, \`--card\`, \`--muted\`, \`--muted-foreground\`, \`--border\`, \`--primary\`, \`--primary-foreground\`, \`--accent\`, \`--success\`, \`--warning\`, \`--destructive\`, \`--chart-1\`..\`--chart-6\`, \`--radius\`, \`--font-sans\`, \`--font-mono\`), fluid width, no \`100vh\` or \`height: 100%\`, and a compact vertical footprint (~220–440px). A self-grading widget posts \`window.parent.postMessage({ type: "t3-learn:result", passed, summary, criteria? }, "*")\`: \`passed\` is a boolean, \`summary\` one sentence of at most 500 characters, \`criteria\` optional \`{ label, passed, detail? }\` rows, and the whole message under 2 KB. The learner confirms it before it is recorded.
 
 ## Landmark and side articles
 
-- \`landmark: true\` marks the article that opens a cluster: why the sub-domain matters, a \`mermaid\` map of the cluster's nodes, and what the learner can do after it. Use \`icon: compass\`.
+- \`landmark: true\` marks the article that opens a cluster: why the sub-domain matters, then three bullets starting "After this cluster you can…". The map already shows the nodes; do not draw them again. Use \`icon: compass\`.
 - \`role: side\` marks an optional recipe off the main path: a debugging workflow, a toolchain idiom, or a lookup table (symptom, cause, fix). It has exactly 1 prerequisite and no core node depends on it.
 
 ## Beat lessons
@@ -372,7 +386,7 @@ title: Moves
 kind: article
 cluster: ownership
 icon: book
-summary: "Assignment hands a value to a new owner, and the old name goes dark."
+summary: "Predict when assignment moves a value."
 cue: "Assigning a non-Copy value moves it; the old binding becomes unusable."
 ---
 
@@ -415,8 +429,9 @@ A diagnostic checkpoint where branches meet. T3 Learn renders the \`quiz:\` bloc
 ## Contract
 
 - \`kind: quiz\`, \`icon: help\`, \`verifierKind: hybrid\`.
-- \`quiz.passThreshold: 0.8\` (a fraction; \`80\` also means 80%).
-- 3 or 4 \`questions\`, each aimed at one named misconception from the articles before it, mixing \`single-choice\`, \`multi-choice\`, and \`short-answer\`. Each has a stable \`id\`, a \`prompt\`, and an \`explanation\` saying why the answer is right and which wrong model each distractor reveals.
+- \`quiz.passThreshold\`: \`0.75\` for 4 questions and \`0.66\` for 3, so one miss still passes. Memory nodes stay at \`0.9\`. A fraction; \`75\` also means 75%.
+- 3 or 4 \`questions\`, each aimed at one named misconception from the articles before it, mixing \`single-choice\`, \`multi-choice\`, and \`short-answer\`. Each has a stable \`id\`, a \`prompt\`, and an \`explanation\`.
+- \`explanation\`: start with why the right answer holds, then one sentence per distractor: "If you picked X, you were treating Y as Z." The UI shows one explanation for every pick.
 - Choice questions: 2 to 5 \`options\` and \`correctIndices\` (zero-based; \`answer: 1\` and \`answers: [0, 2]\` are accepted shorthands). \`single-choice\` has exactly one correct index.
 - Every distractor is what someone holding a specific wrong model would pick. Tag the question with \`misconceptionTag\` (kebab-case) so a miss lands in the Mistake Journal.
 - \`short-answer\` questions carry a \`sampleAnswer\` the tutor compares against.
@@ -433,7 +448,7 @@ icon: help
 verifierKind: hybrid
 cue: "Moves, borrows, and Copy: can you predict what compiles?"
 quiz:
-  passThreshold: 0.8
+  passThreshold: 0.66
   questions:
     - id: string-move
       kind: single-choice
@@ -443,14 +458,14 @@ quiz:
         - Moved and unusable
         - A borrowed reference to \`b\`
       correctIndices: [1]
-      explanation: "\`String\` is not \`Copy\`, so assignment moves it. Picking a copy means treating every type like an integer."
+      explanation: "\`String\` is not \`Copy\`, so assignment moves it. If you picked a deep copy, you were treating every type like an integer. If you picked a reference, you were treating assignment as a borrow."
       misconceptionTag: move-is-copy
     - id: copy-types
       kind: multi-choice
       prompt: Which of these types are \`Copy\`?
       options: ["i32", "String", "bool", "Vec<u8>"]
       correctIndices: [0, 2]
-      explanation: Scalars are \`Copy\`. Types that own heap memory are not, whatever they contain.
+      explanation: "Scalars are \`Copy\`; types that own heap memory are not, whatever they contain. If you picked \`Vec<u8>\`, you were treating a container as \`Copy\` because its elements are."
       misconceptionTag: copy-by-contents
     - id: two-mut
       kind: short-answer

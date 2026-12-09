@@ -2761,6 +2761,18 @@ code {
   margin-bottom: 0;
 }
 
+/* The article header steps up from the 16.5px body without shouting. */
+.learn-article-title {
+  font-size: 2rem;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.learn-article-lede,
+.chat-markdown.learn-article-lede {
+  font-size: 1.0625rem;
+}
+
 /* Learn articles read as editorial prose: blocks keep the reader's measure (about 64ch at the
    16.5px body) and code, diagrams, tables, and widgets break out to the full column. Block flow
    with auto margins rather than a grid, so vertical margins still collapse. The reader renders

@@ -5,6 +5,7 @@ import {
   LearnCourseDepth,
   LearnFsrsState,
   LearnHintLevel,
+  IsoDateTime,
   type LearnJournalEntry,
   LearnJournalProposal,
   LearnMistakeEntry,
@@ -49,6 +50,8 @@ export const LearnNodeProgress = Schema.Struct({
   lastCheckCriteria: Schema.optional(Schema.Array(LearnCheckCriterion)),
   completedStepIds: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   testedOut: Schema.optional(Schema.Boolean),
+  /** First time the learner moved on from this article. */
+  readAt: Schema.optional(IsoDateTime),
 });
 export type LearnNodeProgress = typeof LearnNodeProgress.Type;
 

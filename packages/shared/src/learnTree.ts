@@ -963,11 +963,13 @@ export const ASSISTED_HINT_LEVEL = 3;
 /**
  * Hints alone never change a status: a check that passes after the fragment rung, with the twin
  * rep still open, is `assisted` (rep 1 of 2), and only the twin rep makes it `owned`. Rep 1's pass
- * stays `assisted` through a failed Rep 2 attempt.
+ * stays `assisted` through a failed Rep 2 attempt. A pass made after the answers were shown (a quiz
+ * retry) is `assisted` too: Silver, until a cold pass replaces it.
  */
 export function deriveLearnNodeStatus(input: {
   readonly hasCheck: boolean;
   readonly checkPassed: boolean;
+  readonly assistedPass?: boolean | undefined;
   readonly hintLevel: LearnHintLevel;
   readonly twinRep?: Pick<LearnTwinRep, "status" | "assistedPassAt"> | undefined;
   readonly locked: boolean;
@@ -977,6 +979,7 @@ export function deriveLearnNodeStatus(input: {
   if (input.hintLevel >= ASSISTED_HINT_LEVEL && input.twinRep?.status !== "passed") {
     return input.checkPassed || input.twinRep?.assistedPassAt !== undefined ? "assisted" : "active";
   }
+  if (input.checkPassed && input.assistedPass === true) return "assisted";
   return input.checkPassed ? "owned" : "active";
 }
 
@@ -1370,62 +1373,73 @@ export function buildLearnRouteSlugs(
   return result;
 }
 
-export function nextLearnSlug(
-  nodes: ReadonlyArray<LearnRouteNode>,
+const PASSED_STATUSES: ReadonlySet<LearnNodeStatus> = new Set(["owned", "assisted", "verified"]);
+
+/**
+ * Done, for routes and Continue: a checked node once it passes at Silver or Gold, an unchecked one
+ * (an article) once read. Mastery counts checks only and never reads this.
+ */
+export function isLearnNodeDone(node: {
+  readonly status: LearnNodeStatus;
+  readonly hasCheck?: boolean | undefined;
+  readonly readAt?: string | undefined;
+}): boolean {
+  return PASSED_STATUSES.has(node.status) || (node.hasCheck !== true && node.readAt !== undefined);
+}
+
+export interface LearnContinueNode extends LearnRouteNode {
+  readonly hasCheck?: boolean | undefined;
+  readonly readAt?: string | undefined;
+}
+
+/**
+ * The one next step everywhere (pager, quiz receipt, map, route): the first open node that is not
+ * done, in the active route's order, else the recommended route's, then the dependents of `from`,
+ * then core and side nodes in course order. A finished route has no next step. `from` (the node
+ * being left) and `skip` count as done.
+ */
+export function learnContinueSlug(
+  tree: {
+    readonly nodes: ReadonlyArray<LearnContinueNode>;
+    readonly recommendedGoal?: string | null | undefined;
+  },
   options: {
     readonly routeGoal?: string | null | undefined;
-    readonly completedSlug?: string | null | undefined;
-    readonly recommendedGoal?: string | null | undefined;
+    readonly from?: string | null | undefined;
+    readonly skip?: ReadonlyArray<string> | undefined;
   } = {},
 ): string | null {
-  if (nodes.length === 0) return null;
+  const { nodes } = tree;
   const bySlug = new Map(nodes.map((node) => [node.slug, node]));
-  const routeGoal = options.routeGoal ?? undefined;
-  const completedSlug = options.completedSlug ?? undefined;
-  const recommendedGoal = resolveLearnRecommendedGoal(nodes, options.recommendedGoal ?? undefined);
-
-  const routeSlugs = routeGoal === undefined ? [] : buildLearnRouteSlugs(nodes, routeGoal);
-  const recommendedSlugs =
-    recommendedGoal === null ? [] : buildLearnRouteSlugs(nodes, recommendedGoal);
-  const directDependents =
-    completedSlug === undefined
-      ? []
-      : nodes.filter((node) => learnNodeDirectPrerequisites(node, bySlug).includes(completedSlug));
-  const nonSideDependents = directDependents.filter(
-    (node) => resolveLearnNodeRole(node) !== "side",
-  );
-  const sideDependents = directDependents.filter((node) => resolveLearnNodeRole(node) === "side");
-  const nonSideNodes = nodes.filter((node) => resolveLearnNodeRole(node) !== "side");
-  const sideNodes = nodes.filter((node) => resolveLearnNodeRole(node) === "side");
-
-  const pick = (predicate: (node: LearnRouteNode) => boolean): string | null => {
-    for (const slug of routeSlugs) {
+  const isOpen = (node: LearnContinueNode) =>
+    node.status !== "locked" &&
+    node.slug !== options.from &&
+    options.skip?.includes(node.slug) !== true &&
+    !isLearnNodeDone(node);
+  const firstOpen = (slugs: Iterable<string>) => {
+    for (const slug of slugs) {
       const node = bySlug.get(slug);
-      if (node !== undefined && predicate(node)) return slug;
-    }
-    for (const slug of recommendedSlugs) {
-      const node = bySlug.get(slug);
-      if (node !== undefined && predicate(node)) return slug;
-    }
-    for (const node of nonSideDependents) {
-      if (predicate(node)) return node.slug;
-    }
-    for (const node of sideDependents) {
-      if (predicate(node)) return node.slug;
-    }
-    for (const node of nonSideNodes) {
-      if (predicate(node)) return node.slug;
-    }
-    for (const node of sideNodes) {
-      if (predicate(node)) return node.slug;
+      if (node !== undefined && isOpen(node)) return slug;
     }
     return null;
   };
-
-  return (
-    pick((node) => node.status !== "owned" && node.status !== "locked" && node.status !== "stub") ??
-    pick((node) => node.status === "stub")
-  );
+  if (options.routeGoal) {
+    const route = buildLearnRouteSlugs(nodes, options.routeGoal);
+    if (route.length > 0) return firstOpen(route);
+  }
+  const goal = resolveLearnRecommendedGoal(nodes, tree.recommendedGoal ?? undefined);
+  const from = options.from;
+  const dependents = from
+    ? nodes.filter((node) => learnNodeDirectPrerequisites(node, bySlug).includes(from))
+    : [];
+  const isSide = (node: LearnDagNode) => resolveLearnNodeRole(node) === "side";
+  return firstOpen([
+    ...(goal === null ? [] : buildLearnRouteSlugs(nodes, goal)),
+    ...dependents.filter((node) => !isSide(node)).map((node) => node.slug),
+    ...dependents.filter(isSide).map((node) => node.slug),
+    ...nodes.filter((node) => !isSide(node)).map((node) => node.slug),
+    ...nodes.filter(isSide).map((node) => node.slug),
+  ]);
 }
 
 const UNLOCKING_STATUSES: ReadonlySet<LearnNodeStatus> = new Set([
@@ -1494,6 +1508,7 @@ export function deriveLearnTreeStatuses(
     readonly isOverlaySplit: boolean;
     readonly hasCheck: boolean;
     readonly checkPassed: boolean;
+    readonly assistedPass?: boolean | undefined;
     readonly hintLevel: LearnHintLevel;
     readonly twinRep?: Pick<LearnTwinRep, "status" | "assistedPassAt"> | undefined;
   }>,

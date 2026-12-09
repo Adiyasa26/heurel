@@ -16,7 +16,7 @@ import type {
   LearnTreeSnapshot,
 } from "@t3tools/contracts/learn";
 import { isLearnAppBrowserTab } from "@t3tools/shared/learnApps";
-import { nextLearnSlug, resolveLearnNodeHandsOn } from "@t3tools/shared/learnTree";
+import { learnContinueSlug, resolveLearnNodeHandsOn } from "@t3tools/shared/learnTree";
 
 import { isMacPlatform, isWindowsPlatform } from "~/lib/utils";
 
@@ -99,7 +99,10 @@ export function deriveLearnNotchRestingState(input: {
 
 type NextLearnModuleNode = Pick<LearnTreeNodeSummary, "slug" | "status"> &
   Partial<
-    Pick<LearnTreeNodeSummary, "parentSlug" | "prerequisites" | "role" | "isOverlaySplit" | "tier">
+    Pick<
+      LearnTreeNodeSummary,
+      "parentSlug" | "prerequisites" | "role" | "isOverlaySplit" | "tier" | "hasCheck" | "readAt"
+    >
   >;
 
 /**
@@ -124,17 +127,10 @@ export function nextLearnModuleSlug(
       node.isOverlaySplit === true,
   );
   if (hasRouteOrGoal || hasDagStructure) {
-    const dagNodes =
-      currentSlug === null
-        ? nodes
-        : nodes.map((node) =>
-            node.slug === currentSlug ? { ...node, status: "owned" as const } : node,
-          );
-    return nextLearnSlug(dagNodes, {
-      routeGoal: options?.routeGoal,
-      completedSlug: currentSlug,
-      recommendedGoal: options?.recommendedGoal,
-    });
+    return learnContinueSlug(
+      { nodes, recommendedGoal: options?.recommendedGoal },
+      { routeGoal: options?.routeGoal, from: currentSlug },
+    );
   }
   const index = nodes.findIndex((node) => node.slug === currentSlug);
   const ordered = index === -1 ? nodes : [...nodes.slice(index + 1), ...nodes.slice(0, index)];

@@ -55,6 +55,7 @@ vi.mock(import("../../rpc/learn"), async (original) => ({
     canVerifyObservation: true,
     canInitStarterCourse: true,
     canSetDepth: true,
+    canMarkRead: true,
     canRecordReview: true,
     canRecordMistake: true,
     canResolveMistake: true,
@@ -324,6 +325,14 @@ function createClient(tree: LearnTreeSnapshot, node: LearnNodeDocument = NODE) {
       ok({ ...tree, depth }),
     ),
     recordExternalCheck: vi.fn(async () => ok(node)),
+    markRead: vi.fn(async ({ nodeSlug }: { readonly nodeSlug: string }) =>
+      ok({
+        ...tree,
+        nodes: tree.nodes.map((entry) =>
+          entry.slug === nodeSlug ? { ...entry, readAt: "2026-11-28T00:00:00.000Z" } : entry,
+        ),
+      }),
+    ),
     appendJournal: vi.fn(async () => ok(tree)),
     removeJournalEntry: vi.fn(async () => ok(tree)),
     testOutCluster: vi.fn(async () =>
@@ -337,6 +346,7 @@ function createClient(tree: LearnTreeSnapshot, node: LearnNodeDocument = NODE) {
     readonly verifyObservation: ReturnType<typeof vi.fn>;
     readonly setDepth: ReturnType<typeof vi.fn>;
     readonly recordExternalCheck: ReturnType<typeof vi.fn>;
+    readonly markRead: ReturnType<typeof vi.fn>;
     readonly appendJournal: ReturnType<typeof vi.fn>;
     readonly removeJournalEntry: ReturnType<typeof vi.fn>;
     readonly testOutCluster: ReturnType<typeof vi.fn>;
@@ -996,7 +1006,7 @@ describe("LearnWorkspaceView", () => {
       await using _screen = await render(<Workspace />);
 
       const card = page.getByTestId("learn-hands-on-card");
-      await expect.element(card.getByRole("heading", { name: "Hands-On Practice" })).toBeVisible();
+      await expect.element(card.getByRole("heading", { name: "Your turn" })).toBeVisible();
       await expect
         .element(card.getByTestId("learn-hands-on-card-app"))
         .toHaveTextContent("Blender");
@@ -1534,7 +1544,7 @@ describe("LearnWorkspaceView", () => {
       .element(project.getByTestId("learn-route-hud"))
       .toHaveAttribute("data-route-goal", "boolean");
     await expect.element(project.getByText("Route to Clean Boolean Cutouts")).toBeVisible();
-    await expect.element(project.getByText("1 of 3 owned")).toBeVisible();
+    await expect.element(project.getByText("1 of 3 done")).toBeVisible();
     await expect.element(page.getByTestId("learn-route-fallback")).not.toBeInTheDocument();
     await userEvent.click(project.getByRole("button", { name: "Exit route" }));
     expect(useLearnStudioStore.getState().activeRouteGoalSlug).toBeNull();
@@ -1718,7 +1728,7 @@ describe("LearnWorkspaceView", () => {
     await expect.element(reader.getByText("Apply scale first")).not.toBeInTheDocument();
   });
 
-  it("opens the Quick reference at Standard depth", async () => {
+  it("keeps the Quick reference collapsed after the article body at Standard depth", async () => {
     await reset(makeTree("standard"), {
       ...NODE,
       hasSheet: true,
@@ -1730,8 +1740,10 @@ describe("LearnWorkspaceView", () => {
     const reader = page.getByTestId("learn-lesson-reader");
     await expect
       .element(reader.getByRole("button", { name: "Quick reference" }))
-      .toHaveAttribute("aria-expanded", "true");
-    await expect.element(reader.getByText("Scale first, then bevel")).toBeVisible();
+      .toHaveAttribute("aria-expanded", "false");
+    const body = reader.element().querySelector(".learn-lesson-markdown")!;
+    const card = reader.getByTestId("learn-quick-reference").element();
+    expect(body.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("leaves out the Quick reference when the sheet is only derived from the material", async () => {
@@ -1748,7 +1760,13 @@ describe("LearnWorkspaceView", () => {
 
   it("heads an article with its cluster and reading time, then offers its practice and the next step", async () => {
     const [base] = makeTree().nodes;
-    const article = { ...base!, kind: "article" as const, handsOn: false, cluster: "edges" };
+    const article = {
+      ...base!,
+      kind: "article" as const,
+      handsOn: false,
+      hasCheck: false,
+      cluster: "edges",
+    };
     const tree = makeTree("standard", {
       clusters: [{ id: "edges", title: "Edge Flow", color: "amber" }],
       nodes: [
@@ -1768,6 +1786,7 @@ describe("LearnWorkspaceView", () => {
       ...NODE,
       kind: "article",
       handsOn: false,
+      hasCheck: false,
       steps: undefined,
       cluster: "edges",
       summary: "Even chamfers come from applied scale.",
@@ -1784,7 +1803,7 @@ describe("LearnWorkspaceView", () => {
     const header = reader.getByTestId("learn-article-header");
     await expect
       .element(header.getByTestId("learn-article-eyebrow"))
-      .toHaveTextContent("Edge Flow · 2 min read");
+      .toHaveTextContent("Edge Flow · Article · 2 min read");
     await expect
       .element(header.getByRole("heading", { level: 1, name: "Bevel & Weighted Normals" }))
       .toBeVisible();
@@ -1794,12 +1813,75 @@ describe("LearnWorkspaceView", () => {
       .element(reader.getByRole("heading", { name: "Bevel", exact: true }))
       .not.toBeInTheDocument();
 
-    const pager = reader.getByTestId("learn-article-pager");
+    const pager = reader.getByTestId("learn-lesson-pager");
     await expect
-      .element(pager.getByRole("button", { name: "Practice this Bevel Lab" }))
+      .element(pager.getByRole("button", { name: "Your turn Bevel Lab" }))
       .toHaveAttribute("data-primary", "true");
+    await expect
+      .element(reader.getByTestId("learn-article-keep"))
+      .toHaveTextContent("Keep this · Even chamfers.");
+
+    const viewport = () =>
+      reader.element().querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+    viewport().scrollTop = viewport().scrollHeight;
+    await expect.poll(() => viewport().scrollTop).toBeGreaterThan(0);
     await userEvent.click(pager.getByRole("button", { name: "Up next Clean Boolean Cutouts" }));
     await expect.poll(() => readNodeSlugs(client).at(-1)).toBe("boolean");
+    expect(client.markRead).toHaveBeenCalledWith(expect.objectContaining({ nodeSlug: "bevel" }));
+    // The next article opens at its top, not where the last one was left.
+    await expect.poll(() => viewport().scrollTop).toBe(0);
+  });
+
+  it("goes back to the map from a lesson with Esc", async () => {
+    await reset();
+    useLearnStudioStore.getState().setLessonOpen(true);
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace projectId={PROJECT} />);
+    const reader = page.getByTestId("learn-lesson-reader");
+    await expect.element(reader).toBeVisible();
+    await expect.element(reader.getByRole("button", { name: "Back to map" })).toBeVisible();
+
+    (document.activeElement as HTMLElement | null)?.blur();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(reader).not.toBeInTheDocument();
+    expect(useLearnStudioStore.getState().lessonOpen).toBe(false);
+  });
+
+  it("pages a hands-on node back to its article and on to the next step", async () => {
+    const [base] = makeTree().nodes;
+    const tree = makeTree("standard", {
+      nodes: [
+        {
+          ...base!,
+          slug: "intro",
+          title: "Why Bevels",
+          kind: "article",
+          hasCheck: false,
+          handsOn: false,
+        },
+        { ...base!, kind: "hands-on", companionOf: "intro", prerequisites: ["intro"] },
+        {
+          ...base!,
+          slug: "boolean",
+          title: "Clean Boolean Cutouts",
+          kind: "article",
+          hasCheck: false,
+          handsOn: false,
+          prerequisites: ["bevel"],
+        },
+      ],
+    });
+    await reset(tree, { ...NODE, kind: "hands-on", companionOf: "intro" });
+    useLearnStudioStore.getState().setLessonOpen(true);
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace projectId={PROJECT} />);
+
+    const pager = page.getByTestId("learn-lesson-reader").getByTestId("learn-lesson-pager");
+    await expect.element(pager.getByRole("button", { name: "Reread Why Bevels" })).toBeVisible();
+    await expect
+      .element(pager.getByRole("button", { name: "Up next Clean Boolean Cutouts" }))
+      .not.toHaveAttribute("data-primary");
+    await expect.element(pager.getByTestId("learn-back-to-map")).toBeVisible();
   });
 
   it("shows the module's cue, kind, and cluster on the details card", async () => {
@@ -1938,7 +2020,7 @@ describe("LearnWorkspaceView", () => {
     await userEvent.click(quiz.getByRole("button", { name: "See results" }));
     await expect
       .element(quiz.getByTestId("learn-quiz-score"))
-      .toHaveTextContent("Passed · 100% (pass mark 80%)");
+      .toHaveTextContent("Gold · first try");
     await expect.poll(() => recordExternalCheck.mock.calls.length).toBe(1);
     expect(recordExternalCheck).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1957,11 +2039,80 @@ describe("LearnWorkspaceView", () => {
     );
     await expect.poll(() => client.getTree.mock.calls.length).toBeGreaterThan(1);
 
-    await userEvent.click(quiz.getByRole("button", { name: "Try again" }));
+    await userEvent.click(quiz.getByRole("button", { name: "Start over" }));
     await expect
       .element(quiz.getByTestId("learn-quiz-progress"))
       .toHaveTextContent("Question 1 of 3");
     await expect.element(quiz.getByRole("button", { name: "Check answer" })).toBeDisabled();
+  });
+
+  it("opens a quiz node focused, then names what it unlocked and continues to it", async () => {
+    const [base] = makeTree().nodes;
+    const quizNode: LearnNodeDocument = {
+      ...NODE,
+      kind: "quiz",
+      handsOn: false,
+      steps: undefined,
+      quiz: {
+        questions: [
+          {
+            id: "apply-scale",
+            kind: "single-choice",
+            prompt: "What do you apply before beveling?",
+            options: ["Scale", "Rotation"],
+            correctIndices: [0],
+            explanation: "Unapplied scale stretches the bevel unevenly.",
+          },
+        ],
+      },
+    };
+    const before = makeTree("standard", {
+      nodes: [
+        { ...base!, kind: "quiz", hasQuiz: true, handsOn: false },
+        {
+          ...base!,
+          slug: "boolean",
+          title: "Clean Boolean Cutouts",
+          kind: "article",
+          hasCheck: false,
+          handsOn: false,
+          status: "locked",
+          prerequisites: ["bevel"],
+        },
+      ],
+    });
+    const after = {
+      ...before,
+      nodes: before.nodes.map((node) =>
+        node.slug === "bevel"
+          ? { ...node, status: "owned" as const }
+          : { ...node, status: "active" as const },
+      ),
+    };
+    const client = await reset(before, quizNode);
+    client.recordExternalCheck.mockImplementation(async () => {
+      client.getTree.mockResolvedValue({ ok: true, data: after });
+      return { ok: true, data: { ...quizNode, status: "owned" } };
+    });
+    useLearnStudioStore.getState().setLessonOpen(true);
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace projectId={PROJECT} followSelection />);
+
+    const quiz = page.getByTestId("learn-quiz");
+    await expect.element(quiz).toBeVisible();
+    // The quiz takes keys as soon as it opens.
+    await userEvent.keyboard("1");
+    await expect.element(quiz.getByRole("radio", { name: "Scale" })).toBeChecked();
+    await userEvent.keyboard("{Enter}");
+    await userEvent.keyboard("{Enter}");
+
+    const unlocked = quiz.getByTestId("learn-unlocked");
+    await expect.element(unlocked.getByText("Unlocked:")).toBeVisible();
+    await expect
+      .element(unlocked.getByRole("button", { name: "Clean Boolean Cutouts" }))
+      .toBeVisible();
+    await userEvent.click(quiz.getByRole("button", { name: "Continue: Clean Boolean Cutouts" }));
+    await expect.poll(() => readNodeSlugs(client).at(-1)).toBe("boolean");
   });
 
   it("records a failed quiz with the missed question's misconception", async () => {
@@ -1996,7 +2147,7 @@ describe("LearnWorkspaceView", () => {
     await userEvent.click(quiz.getByRole("button", { name: "See results" }));
     await expect
       .element(quiz.getByTestId("learn-quiz-score"))
-      .toHaveTextContent("Not yet · 0% (pass mark 80%)");
+      .toHaveTextContent("One idea to revisit");
     await expect.poll(() => recordExternalCheck.mock.calls.length).toBe(1);
     expect(recordExternalCheck).toHaveBeenCalledWith(
       expect.objectContaining({

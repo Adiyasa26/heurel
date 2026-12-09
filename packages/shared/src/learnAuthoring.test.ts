@@ -110,7 +110,7 @@ describe("LEARN_AUTHORING_PACK", () => {
     expect(words).toBeGreaterThanOrEqual(60);
     expect(words).toBeLessThanOrEqual(320);
     const quiz = parseLearnNodeMarkdown(templateOf("forms/quiz.md"));
-    expect(quiz.quiz?.passThreshold).toBe(0.8);
+    expect(quiz.quiz?.passThreshold).toBe(0.66);
     expect(quiz.quiz?.questions.map((question) => question.kind)).toEqual([
       "single-choice",
       "multi-choice",

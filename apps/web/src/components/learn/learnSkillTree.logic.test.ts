@@ -4,7 +4,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { useLearnStudioStore } from "~/learnStudioStore";
 
+import { learnContinueSlug } from "@t3tools/shared/learnTree";
+
 import {
+  diffLearnUnlocks,
   fitLearnSkillTree,
   layoutLearnSkillTree,
   LEARN_SKILL_NODE_HEIGHT,
@@ -415,6 +418,53 @@ describe("constellation layout and Route Mode", () => {
     expect(idleLayout.edges.find((edge) => edge.id === "b->side")?.highlightKind).toBe("none");
     expect(idleLayout.recommendedGoalSlug).toBe("d");
     expect(idleLayout.upNextSlug).toBe("c");
+  });
+
+  it("names the same next step on the map as the pager names on the way out", () => {
+    const read = "2026-01-01T00:00:00Z";
+    const course = [
+      node("moves", { kind: "article", hasCheck: false, status: "stub" }),
+      node("fix-a-move", {
+        kind: "hands-on",
+        companionOf: "moves",
+        prerequisites: ["moves"],
+      }),
+      node("drill", { kind: "hands-on", role: "side", prerequisites: ["moves"] }),
+      node("borrows", {
+        kind: "article",
+        hasCheck: false,
+        status: "stub",
+        prerequisites: ["fix-a-move"],
+      }),
+      node("check-in", { kind: "quiz", status: "locked", prerequisites: ["borrows"] }),
+      node("cli", { role: "capstone", status: "locked", prerequisites: ["check-in"] }),
+    ];
+    const leave = (nodes: ReadonlyArray<LearnTreeNodeSummary>, slug: string) =>
+      nodes.map((entry) =>
+        entry.slug !== slug
+          ? entry
+          : entry.hasCheck
+            ? { ...entry, status: "owned" as const }
+            : { ...entry, readAt: read },
+      );
+    for (const routeGoal of [null, "cli"]) {
+      let nodes: ReadonlyArray<LearnTreeNodeSummary> = course;
+      for (const from of ["moves", "fix-a-move", "borrows"]) {
+        // The pager names its Continue before the learner leaves; the map shows it after.
+        const pager = learnContinueSlug({ nodes }, { routeGoal, from });
+        nodes = leave(nodes, from);
+        const map = layoutLearnSkillTree(nodes, null, { routeGoalSlug: routeGoal }).upNextSlug;
+        expect(map, `leaving ${from} on route ${routeGoal}`).toBe(pager);
+      }
+    }
+    expect(layoutLearnSkillTree(course, null).upNextSlug).toBe("moves");
+  });
+
+  it("finds the nodes a pass just opened", () => {
+    const before = [node("a", { status: "active" }), node("b", { status: "locked" })];
+    const after = [node("a", { status: "owned" }), node("b", { status: "active" })];
+    expect(diffLearnUnlocks(before, after)).toEqual(["b"]);
+    expect(diffLearnUnlocks(after, after)).toEqual([]);
   });
 
   it("tracks and clears activeRouteGoalSlug across course/workspace syncs in learnStudioStore", () => {
