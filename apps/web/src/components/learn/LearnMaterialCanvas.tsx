@@ -554,6 +554,44 @@ export function LearnMaterialCanvas({
       }
     : undefined;
 
+  const quickReferenceCard =
+    quickReference === null ? null : (
+      <div
+        data-testid="learn-quick-reference"
+        className="mx-auto w-full max-w-(--learn-measure) rounded-xl border border-border/80 bg-card/60"
+      >
+        <Collapsible
+          // Each module starts at the depth's default, however the last one was left.
+          key={`${node.courseId}:${node.slug}`}
+          // An article's cheat sheet follows its explanation, folded away.
+          defaultOpen={defaultSheetOpen && !editorial}
+        >
+          <CollapsibleTrigger className="group/quick-ref flex w-full items-center gap-2 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-foreground outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+            <BookmarkIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1 truncate">
+              <T>Quick reference</T>
+            </span>
+            <ChevronRightIcon
+              aria-hidden="true"
+              className="size-4 shrink-0 text-muted-foreground transition-transform group-data-panel-open/quick-ref:rotate-90"
+            />
+          </CollapsibleTrigger>
+          <CollapsiblePanel animate={false}>
+            <div className="border-t border-border/70 px-4 pt-3 pb-3.5">
+              <ChatMarkdown
+                text={quickReference}
+                cwd={cwd}
+                environmentId={environmentId ?? undefined}
+                onOpenWorkspaceFile={onOpenWorkspaceFile}
+                allowInteractiveHtml
+                className="learn-lesson-markdown"
+              />
+            </div>
+          </CollapsiblePanel>
+        </Collapsible>
+      </div>
+    );
+
   return (
     <div
       ref={setViewport}
@@ -584,41 +622,7 @@ export function LearnMaterialCanvas({
         </Alert>
       ) : null}
 
-      {quickReference !== null ? (
-        <div
-          data-testid="learn-quick-reference"
-          className="mx-auto w-full max-w-(--learn-measure) rounded-xl border border-border/80 bg-card/60"
-        >
-          <Collapsible
-            // Each module starts at the depth's default, however the last one was left.
-            key={`${node.courseId}:${node.slug}`}
-            defaultOpen={defaultSheetOpen}
-          >
-            <CollapsibleTrigger className="group/quick-ref flex w-full items-center gap-2 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-foreground outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
-              <BookmarkIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 flex-1 truncate">
-                <T>Quick reference</T>
-              </span>
-              <ChevronRightIcon
-                aria-hidden="true"
-                className="size-4 shrink-0 text-muted-foreground transition-transform group-data-panel-open/quick-ref:rotate-90"
-              />
-            </CollapsibleTrigger>
-            <CollapsiblePanel animate={false}>
-              <div className="border-t border-border/70 px-4 pt-3 pb-3.5">
-                <ChatMarkdown
-                  text={quickReference}
-                  cwd={cwd}
-                  environmentId={environmentId ?? undefined}
-                  onOpenWorkspaceFile={onOpenWorkspaceFile}
-                  allowInteractiveHtml
-                  className="learn-lesson-markdown"
-                />
-              </div>
-            </CollapsiblePanel>
-          </Collapsible>
-        </div>
-      ) : null}
+      {editorial ? null : quickReferenceCard}
 
       <div ref={sourceRef} {...{ [LEARN_SOURCE_ATTRIBUTE]: node.slug }} className="min-w-0">
         {zoomLevel === "cue" ? (
@@ -646,6 +650,8 @@ export function LearnMaterialCanvas({
           />
         )}
       </div>
+
+      {editorial ? quickReferenceCard : null}
 
       {selection !== null && activeDraft === null
         ? createPortal(

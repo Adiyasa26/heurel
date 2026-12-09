@@ -25,6 +25,8 @@ export interface LearnMasteryEvidence {
   readonly hasCheck: boolean;
   readonly locked: boolean;
   readonly checkPassed: boolean;
+  /** The pass came after the answers were shown (a quiz retry): Silver at best. */
+  readonly assistedPass?: boolean | undefined;
   readonly verifier?: LearnCheckVerifier | undefined;
   readonly hintLevel: LearnHintLevel;
   readonly twinRep?: Pick<LearnTwinRep, "status" | "assistedPassAt"> | undefined;
@@ -125,6 +127,7 @@ export function evaluateLearnMasteryGate(evidence: LearnMasteryEvidence): LearnM
   const baseStatus = deriveLearnNodeStatus({
     hasCheck: evidence.hasCheck,
     checkPassed: evidence.checkPassed && cognitiveReason === undefined,
+    assistedPass: evidence.assistedPass,
     hintLevel: evidence.hintLevel,
     twinRep: evidence.twinRep,
     locked: false,

@@ -187,6 +187,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.learnRunCheck]: "learn",
   [WS_METHODS.learnInitStarterCourse]: "learn",
   [WS_METHODS.learnSetDepth]: "learn",
+  [WS_METHODS.learnMarkRead]: "learn",
   [WS_METHODS.learnRecordReview]: "learn",
   [WS_METHODS.learnRecordMistake]: "learn",
   [WS_METHODS.learnResolveMistake]: "learn",

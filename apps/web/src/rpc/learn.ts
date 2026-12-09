@@ -4,6 +4,7 @@ import {
   type LearnAppendJournalInput,
   type LearnGetTreeInput,
   type LearnInitStarterCourseInput,
+  type LearnMarkReadInput,
   type LearnNodeDocument,
   type LearnObservationRequestEvent,
   type LearnObservationResponseInput,
@@ -95,6 +96,10 @@ const learnEnvironment = {
   setDepth: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:setDepth",
     tag: WS_METHODS.learnSetDepth,
+  }),
+  markRead: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:markRead",
+    tag: WS_METHODS.learnMarkRead,
   }),
   recordReview: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:recordReview",
@@ -210,6 +215,7 @@ export interface LearnPermissions {
 /** The pane's permissions plus the progress writes the workspace and hands-on overlay make. */
 export interface LearnStudioPermissions extends LearnPermissions {
   readonly canSetDepth: boolean;
+  readonly canMarkRead: boolean;
   readonly canRecordReview: boolean;
   readonly canRecordMistake: boolean;
   readonly canResolveMistake: boolean;
@@ -233,6 +239,7 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
     learnEnvironment.initStarterCourse.permissionAtom(environmentId),
   );
   const canSetDepth = useAtomValue(learnEnvironment.setDepth.permissionAtom(environmentId));
+  const canMarkRead = useAtomValue(learnEnvironment.markRead.permissionAtom(environmentId));
   const canRecordReview = useAtomValue(learnEnvironment.recordReview.permissionAtom(environmentId));
   const canRecordMistake = useAtomValue(
     learnEnvironment.recordMistake.permissionAtom(environmentId),
@@ -262,6 +269,7 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
     canVerifyObservation,
     canInitStarterCourse,
     canSetDepth,
+    canMarkRead,
     canRecordReview,
     canRecordMistake,
     canResolveMistake,
@@ -327,6 +335,7 @@ export interface LearnRpcClient {
 
 export interface LearnStudioRpcClient extends LearnRpcClient {
   readonly setDepth: (input: LearnSetDepthInput) => Promise<LearnCallResult<LearnTreeSnapshot>>;
+  readonly markRead: (input: LearnMarkReadInput) => Promise<LearnCallResult<LearnTreeSnapshot>>;
   readonly recordReview: (
     input: LearnRecordReviewInput,
   ) => Promise<LearnCallResult<LearnNodeDocument>>;
@@ -368,6 +377,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     reportFailure: false,
   });
   const runSetDepth = useAtomCommand(learnEnvironment.setDepth, { reportFailure: false });
+  const runMarkRead = useAtomCommand(learnEnvironment.markRead, { reportFailure: false });
   const runRecordReview = useAtomCommand(learnEnvironment.recordReview, { reportFailure: false });
   const runRecordMistake = useAtomCommand(learnEnvironment.recordMistake, {
     reportFailure: false,
@@ -466,6 +476,13 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
       return toLearnCallResult(
         await runSetDepth({ environmentId, input }),
         m(msg("Failed to change course depth.")),
+      );
+    },
+    markRead: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        await runMarkRead({ environmentId, input }),
+        m(msg("Failed to save reading progress.")),
       );
     },
     recordReview: async (input) => {

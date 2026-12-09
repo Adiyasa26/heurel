@@ -240,6 +240,9 @@ interface ParsedMaterialNode {
   readonly targetApp?: string | undefined;
   readonly verifierKind?: string | undefined;
   readonly quiz?: Record<string, unknown> | undefined;
+  readonly cognitiveType?: string | undefined;
+  readonly summary?: string | undefined;
+  readonly cue?: string | undefined;
   readonly wordCount: number;
 }
 
@@ -1103,6 +1106,9 @@ export async function gradeGeneratedCourse(
       targetApp,
       verifierKind,
       quiz,
+      cognitiveType: asNonEmptyString(fm.cognitiveType),
+      summary: asNonEmptyString(fm.summary),
+      cue: asNonEmptyString(fm.cue),
       wordCount: countWords(split.body),
     });
   }
@@ -1441,7 +1447,13 @@ export async function gradeGeneratedCourse(
       if (node.hasCheck) issues.push("check");
       if (node.exercise !== undefined) issues.push("exercise");
     }
-    if (node.kind === "article" && node.quiz !== undefined) issues.push("quiz");
+    if (node.kind === "article") {
+      if (node.quiz !== undefined) issues.push("quiz");
+      // An article's cognitiveType would gate the nodes after it with nothing to pass.
+      if (node.cognitiveType !== undefined) issues.push("cognitiveType");
+      if (node.summary === undefined) issues.push("no summary");
+      else if (node.summary.trim() === node.cue?.trim()) issues.push("summary=cue");
+    }
     if (node.kind === "hands-on") {
       if (node.steps.length < 2 || node.steps.length > 4) issues.push(`steps=${node.steps.length}`);
       // Courses without exercises verify hands-on work through hybrid rubric steps.
@@ -1454,7 +1466,7 @@ export async function gradeGeneratedCourse(
   }
   const existingNodeCount = nodes.filter((node) => node.exists).length;
   dim3Checks.push({
-    name: "Type purity (articles and quizzes carry no practice; hands-on has 2-4 steps and a check)",
+    name: "Type purity (articles carry a summary distinct from the cue and no practice or cognitiveType; quizzes carry no practice; hands-on has 2-4 steps and a check)",
     passed: existingNodeCount > 0 && impureNodes.length === 0,
     points:
       existingNodeCount === 0

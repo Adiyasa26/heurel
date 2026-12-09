@@ -1362,6 +1362,94 @@ process.exit(failed ? 2 : 0);
     }).pipe(Effect.provide(layerTest)),
   );
 
+  const writeReadingCourse = Effect.fn("test.writeReadingCourse")(function* (
+    workspaceRoot: string,
+  ) {
+    yield* writeWorkspaceFile(
+      workspaceRoot,
+      "course/tree.json",
+      JSON.stringify({
+        id: "reading",
+        recommendedGoal: "check-in",
+        nodes: [
+          { slug: "moves", kind: "article", cognitiveType: "concept" },
+          { slug: "borrows", kind: "article", prerequisites: ["moves"] },
+          { slug: "check-in", kind: "quiz", prerequisites: ["borrows"] },
+        ],
+      }),
+    );
+    yield* writeWorkspaceFile(
+      workspaceRoot,
+      "course/nodes/check-in/material.md",
+      "---\nquiz:\n  questions:\n    - prompt: Who owns it?\n      options: [One, Two]\n      correct: 0\n      explanation: One owner.\n---\n# Check-in\n",
+    );
+  });
+
+  it.effect("never lets an article's cognitiveType turn it into a gate", () =>
+    Effect.gen(function* () {
+      const learn = yield* LearnService.LearnService;
+      const workspaceRoot = yield* makeWorkspace;
+      yield* writeReadingCourse(workspaceRoot);
+      const tree = yield* learn.getTree({ workspaceRoot });
+      expect(tree.nodes.map((node) => [node.slug, node.hasCheck, node.status])).toEqual([
+        ["moves", false, "stub"],
+        ["borrows", false, "stub"],
+        ["check-in", true, "active"],
+      ]);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("records reading once, on every client's tree, and moves Continue past it", () =>
+    Effect.gen(function* () {
+      const learn = yield* LearnService.LearnService;
+      const workspaceRoot = yield* makeWorkspace;
+      yield* writeReadingCourse(workspaceRoot);
+      expect((yield* learn.getTree({ workspaceRoot })).activeNodeSlug).toBe("moves");
+
+      const read = yield* learn.markRead({ workspaceRoot, nodeSlug: "moves" });
+      const readAt = read.nodes.find((node) => node.slug === "moves")?.readAt;
+      expect(readAt).toBeDefined();
+      expect(read.activeNodeSlug).toBe("borrows");
+      expect((yield* learn.readNode({ workspaceRoot, nodeSlug: "moves" })).readAt).toBe(readAt);
+
+      // Reading again keeps the first read time.
+      const again = yield* learn.markRead({ workspaceRoot, nodeSlug: "moves" });
+      expect(again.nodes.find((node) => node.slug === "moves")?.readAt).toBe(readAt);
+      // Reading never counts as a check.
+      expect(again.nodes.find((node) => node.slug === "moves")?.status).toBe("stub");
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("records a quiz passed on a retry as Silver, and never takes back a cold Gold", () =>
+    Effect.gen(function* () {
+      const learn = yield* LearnService.LearnService;
+      const workspaceRoot = yield* makeWorkspace;
+      yield* writeReadingCourse(workspaceRoot);
+      const quiz = { workspaceRoot, nodeSlug: "check-in", verifier: "quiz" as const, score: 1 };
+
+      const retry = yield* learn.recordExternalCheck({
+        ...quiz,
+        passed: true,
+        summary: "Quiz: 1/1 on a retry.",
+        assisted: true,
+      });
+      expect(retry).toMatchObject({ status: "assisted", lastCheck: { assisted: true } });
+      expect(retry.fsrs).toBeUndefined();
+
+      const cold = yield* learn.recordExternalCheck({ ...quiz, passed: true, summary: "1/1" });
+      expect(cold.status).toBe("owned");
+
+      const practice = yield* learn.recordExternalCheck({
+        ...quiz,
+        passed: true,
+        summary: "Quiz: 1/1 on a retry.",
+        assisted: true,
+      });
+      expect(practice.status).toBe("owned");
+      expect(practice.lastCheck?.assisted).toBeUndefined();
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect(
     "carries clusters, node kinds, icons, sheets, and quizzes, and completes a quiz through an external check",
     () =>
@@ -1453,7 +1541,8 @@ process.exit(failed ? 2 : 0);
           ["ownership-capstone", "hands-on", "practice", undefined, true, undefined, "locked"],
         ]);
         expect(tree.nodes.map((node) => node.landmark)).toEqual([true, undefined, undefined]);
-        expect(tree.activeNodeSlug).toBe("move-quiz");
+        // The unread overview comes before the quiz that checks it.
+        expect(tree.activeNodeSlug).toBe("ownership-map");
 
         const hub = yield* learn.readNode({ workspaceRoot, nodeSlug: "ownership-map" });
         expect(hub).toMatchObject({

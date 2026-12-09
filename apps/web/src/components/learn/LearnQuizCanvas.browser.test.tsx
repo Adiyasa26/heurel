@@ -46,7 +46,10 @@ describe("LearnQuizCanvas", () => {
 
     const score = page.getByTestId("learn-quiz-score");
     await expect.element(score).toHaveAttribute("data-passed", "false");
-    await expect.element(score).toHaveTextContent("Not yet · 80% (pass mark 90%)");
+    await expect.element(score).toHaveTextContent("One idea to revisit");
+    await expect
+      .element(page.getByTestId("learn-quiz-pass-mark"))
+      .toHaveTextContent("Pass mark: 5 of 5");
     expect(onSubmitQuizResult).toHaveBeenCalledWith(
       expect.objectContaining({ passed: false, score: 0.8 }),
     );
@@ -57,9 +60,45 @@ describe("LearnQuizCanvas", () => {
       <LearnQuizCanvas quiz={quiz} cwd="/workspace" environmentId={null} />,
     );
     await answerFourOfFive();
+    await expect.element(page.getByTestId("learn-quiz-score")).toHaveTextContent("Passed");
+    await expect
+      .element(page.getByTestId("learn-quiz-pass-mark"))
+      .toHaveTextContent("Pass mark: 4 of 5");
+  });
+
+  it("names Gold only when the recorded status is owned on a first try", async () => {
+    await using _screen = await render(
+      <LearnQuizCanvas quiz={quiz} cwd="/workspace" environmentId={null} status="owned" />,
+    );
+    await answerFourOfFive();
     await expect
       .element(page.getByTestId("learn-quiz-score"))
-      .toHaveTextContent("Passed · 80% (pass mark 80%)");
+      .toHaveTextContent("Gold · first try");
+  });
+
+  it("calls a locked quiz a practice run", async () => {
+    await using _screen = await render(
+      <LearnQuizCanvas
+        quiz={quiz}
+        cwd="/workspace"
+        environmentId={null}
+        status="owned"
+        practiceRunAfter="Moves"
+      />,
+    );
+    await answerFourOfFive();
+    await expect.element(page.getByTestId("learn-quiz-score")).toHaveTextContent("Passed");
+    await expect
+      .element(page.getByTestId("learn-quiz-practice-run"))
+      .toHaveTextContent("Practice run. It counts once Moves is done.");
+  });
+
+  it("takes keys straight away when it opens focused", async () => {
+    await using _screen = await render(
+      <LearnQuizCanvas quiz={quiz} cwd="/workspace" environmentId={null} autoFocus />,
+    );
+    await userEvent.keyboard("1");
+    await expect.element(page.getByRole("radio", { name: "Right 1" })).toBeChecked();
   });
 
   it("picks with number keys and checks and continues with Enter", async () => {
@@ -130,14 +169,32 @@ describe("LearnQuizCanvas", () => {
       .element(page.getByTestId("learn-quiz-progress"))
       .toHaveTextContent("Question 1 of 2");
     await expect.element(page.getByText("Question 2", { exact: true })).toBeVisible();
-    await answer(["Right 2", "Right 4"]);
-
+    // The answers were just shown, so the retry reorders the options.
     await expect
-      .element(page.getByTestId("learn-quiz-score"))
-      .toHaveTextContent("Passed · 100% (pass mark 80%)");
+      .poll(() =>
+        page
+          .getByTestId("learn-quiz-question")
+          .getByText(/^(Right|Wrong) 2$/)
+          .elements()
+          .map((option) => option.textContent),
+      )
+      .toEqual(["Wrong 2", "Right 2"]);
+    await userEvent.keyboard("2");
+    await expect.element(page.getByRole("radio", { name: "Right 2" })).toBeChecked();
+    await userEvent.keyboard("{Enter}");
+    await userEvent.keyboard("{Enter}");
+    await answer(["Right 4"]);
+
+    const score = page.getByTestId("learn-quiz-score");
+    await expect.element(score).toHaveTextContent("Silver · with a retry");
+    await expect.element(page.getByText("Retake it cold tomorrow for Gold.")).toBeVisible();
     expect(onSubmitQuizResult).toHaveBeenCalledTimes(2);
+    expect(onSubmitQuizResult).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ passed: false, assisted: false }),
+    );
     expect(onSubmitQuizResult).toHaveBeenLastCalledWith(
-      expect.objectContaining({ passed: true, score: 1, total: 5 }),
+      expect.objectContaining({ passed: true, score: 1, total: 5, assisted: true }),
     );
   });
 
@@ -164,7 +221,8 @@ describe("LearnQuizCanvas", () => {
     await userEvent.fill(page.getByRole("textbox"), "So the owner keeps it.");
     await userEvent.click(compare);
     await expect.element(page.getByText("To read without taking ownership.")).toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: "Not yet" }));
+    // Compare hands focus to the quiz, so the self-grade keys work without another click.
+    await userEvent.keyboard("2");
     await expect
       .element(page.getByTestId("learn-quiz-feedback"))
       .toHaveAttribute("data-correct", "false");

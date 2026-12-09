@@ -7,7 +7,6 @@ import {
   CheckCircle2Icon,
   CircleCheckIcon,
   CircleDotIcon,
-  HandIcon,
   PlayIcon,
   SquareIcon,
   TerminalIcon,
@@ -29,6 +28,7 @@ import {
   learnStepProgress,
 } from "./learnHandsOn.logic";
 import { LearnFileCheckControl, type LearnFileCheckControlProps } from "./LearnFileCheckControl";
+import { LEARN_NODE_ICONS, learnNodeKindMeta } from "./learnNodeMeta";
 import { useLearnShortcutLabel } from "./learnShortcuts";
 import { LearnOpenExerciseButton } from "./notch/LearnHandsOnParts";
 
@@ -88,6 +88,7 @@ export function LearnHandsOnCard({
   const checkedByTutor = isLearnObservationCheck(node);
   const handsOnShortcut = useLearnShortcutLabel("toggle-hands-on");
   const checkShortcut = useLearnShortcutLabel("check");
+  const KindIcon = LEARN_NODE_ICONS[node.icon ?? learnNodeKindMeta(node).icon];
 
   const checkStatus = checking ? (
     <Badge
@@ -107,7 +108,15 @@ export function LearnHandsOnCard({
       data-state={passing ? "passed" : "failed"}
     >
       {passing ? <CheckCircle2Icon /> : <XCircleIcon />}
-      {passing ? <T>Passed</T> : <T>Failed</T>}
+      {!passing ? (
+        <T>Failed</T>
+      ) : node.status === "owned" ? (
+        gt("Passed · Gold")
+      ) : node.status === "assisted" || node.status === "verified" ? (
+        gt("Passed · Silver")
+      ) : (
+        <T>Passed</T>
+      )}
     </Badge>
   ) : null;
 
@@ -115,12 +124,12 @@ export function LearnHandsOnCard({
     <section
       aria-label={gt("Hands-On Practice")}
       data-testid="learn-hands-on-card"
-      className="flex flex-col gap-3 rounded-xl border border-border/80 bg-card/60 p-4"
+      className="flex flex-col gap-4 rounded-2xl border border-border/80 bg-card/60 p-5 sm:p-6"
     >
       <header className="flex flex-wrap items-center gap-2">
-        <HandIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-        <h2 className="min-w-0 flex-1 text-sm font-semibold text-foreground">
-          <T>Hands-On Practice</T>
+        <KindIcon aria-hidden="true" className="size-4.5 shrink-0 text-muted-foreground" />
+        <h2 className="min-w-0 flex-1 text-base font-semibold text-foreground">
+          <T>Your turn</T>
         </h2>
         {targetApp ? (
           <Badge variant="outline" size="sm" data-testid="learn-hands-on-card-app">

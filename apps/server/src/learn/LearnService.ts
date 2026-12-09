@@ -12,6 +12,7 @@ import {
   type LearnInitStarterCourseInput,
   type LearnJournalEntry,
   type LearnJournalProposal,
+  type LearnMarkReadInput,
   type LearnMistakeCategory,
   type LearnMistakeEntry,
   type LearnNodeDocument,
@@ -64,8 +65,8 @@ import {
   learnHintCreatesTwinRep,
   type LearnNodeSource,
   type LearnProjection,
+  learnContinueSlug,
   nextLearnHintLevel,
-  nextLearnSlug,
   normalizeLearnTarget,
   parseLearnNodeMarkdown,
   parseLearnTreeJson,
@@ -163,6 +164,8 @@ export class LearnService extends Context.Service<
       input: LearnInitStarterCourseInput,
     ) => Effect.Effect<LearnTreeSnapshot, LearnError>;
     readonly setDepth: (input: LearnSetDepthInput) => Effect.Effect<LearnTreeSnapshot, LearnError>;
+    /** The learner moved on from an article; reading counts toward routes, never mastery. */
+    readonly markRead: (input: LearnMarkReadInput) => Effect.Effect<LearnTreeSnapshot, LearnError>;
     readonly recordReview: (
       input: LearnRecordReviewInput,
     ) => Effect.Effect<LearnNodeDocument, LearnError>;
@@ -427,7 +430,9 @@ const assemble = (
           : visualCheck !== undefined
             ? ("visual-uia" as const)
             : undefined);
-    // A quiz or node with an explicit cognitiveType is graded externally/by quiz, so it needs no command.
+    // A quiz or node with an explicit cognitiveType is graded externally/by quiz, so it needs no
+    // command. An authored article shows no quiz or explain-back, so neither makes it a gate.
+    const authoredArticle = node.kind !== undefined && kind === "article";
     const hasCheck =
       checkSpec !== undefined ||
       fileCheck !== undefined ||
@@ -436,8 +441,7 @@ const assemble = (
       verifierKind === "file" ||
       verifierKind === "hybrid" ||
       kind === "quiz" ||
-      node.source.quiz !== undefined ||
-      node.cognitiveType !== undefined;
+      (!authoredArticle && (node.source.quiz !== undefined || node.cognitiveType !== undefined));
     const handsOn = resolveLearnNodeHandsOn({
       nodeHandsOn: node.explicitHandsOn,
       courseHandsOn: course.handsOn,
@@ -470,6 +474,7 @@ const assemble = (
         hasCheck: node.hasCheck,
         locked: false,
         checkPassed: state.lastCheck?.passed === true,
+        assistedPass: state.lastCheck?.assisted,
         verifier: state.lastCheck?.verifier,
         hintLevel: state.hintLevel,
         twinRep: state.twinRep,
@@ -485,6 +490,7 @@ const assemble = (
         hasCheck: node.hasCheck,
         checkPassed:
           gate.satisfiesGate || (state.lastCheck?.passed === true && gate.status === "assisted"),
+        assistedPass: state.lastCheck?.assisted,
         hintLevel: state.hintLevel,
         twinRep: state.twinRep,
       };
@@ -586,6 +592,7 @@ const toDocument = (state: Assembled, node: AssembledNode, nowIso: string): Lear
     kind: node.kind,
     ...(node.cognitiveType === undefined ? {} : { cognitiveType: node.cognitiveType }),
     ...(progress.testedOut === true ? { testedOut: true } : {}),
+    ...(progress.readAt === undefined ? {} : { readAt: progress.readAt }),
     ...(node.cluster === undefined ? {} : { cluster: node.cluster }),
     ...(node.icon === undefined ? {} : { icon: node.icon }),
     ...(node.source.quiz === undefined ? {} : { quiz: node.source.quiz }),
@@ -624,7 +631,13 @@ const referencedGlossary = (
 const defaultActiveSlug = (state: Assembled) =>
   state.progress.activeNodeSlug !== undefined && state.bySlug.has(state.progress.activeNodeSlug)
     ? state.progress.activeNodeSlug
-    : (nextLearnSlug(state.nodes, { recommendedGoal: state.course.recommendedGoal }) ?? undefined);
+    : (learnContinueSlug({
+        nodes: state.nodes.map((node) => ({
+          ...node,
+          readAt: nodeProgress(state.progress, node.slug).readAt,
+        })),
+        recommendedGoal: state.course.recommendedGoal,
+      }) ?? undefined);
 
 /** Accepted patches whose anchor no longer resolves become orphaned, so they stay visible. */
 const markOrphans = (state: Assembled): ReadonlyArray<LearnPatchRecord> => {
@@ -853,6 +866,7 @@ const make = Effect.gen(function* () {
         kind: node.kind,
         ...(doc.cognitiveType === undefined ? {} : { cognitiveType: doc.cognitiveType }),
         ...(doc.testedOut === true ? { testedOut: true } : {}),
+        ...(doc.readAt === undefined ? {} : { readAt: doc.readAt }),
         ...(doc.cluster === undefined ? {} : { cluster: doc.cluster }),
         ...(doc.icon === undefined ? {} : { icon: doc.icon }),
         ...(doc.quiz === undefined ? {} : { hasQuiz: true }),
@@ -1410,6 +1424,31 @@ const make = Effect.gen(function* () {
     locked,
   );
 
+  const markRead: LearnService["Service"]["markRead"] = Effect.fn("LearnService.markRead")(
+    function* (input) {
+      const state = yield* load(input);
+      const node = yield* requireNode(state, input.nodeSlug);
+      const current = nodeProgress(state.progress, node.slug);
+      if (current.readAt !== undefined) return yield* snapshot(state);
+      const progress: LearnOverlayService.LearnProgress = {
+        ...state.progress,
+        nodes: { ...state.progress.nodes, [node.slug]: { ...current, readAt: yield* now } },
+      };
+      yield* overlay.writeProgress(state.workspace, state.course.id, progress);
+      return yield* snapshot(
+        assemble(
+          state.course,
+          state.workspace,
+          state.patches,
+          progress,
+          state.journal,
+          state.journalProposals,
+        ),
+      );
+    },
+    locked,
+  );
+
   const recordReview: LearnService["Service"]["recordReview"] = Effect.fn(
     "LearnService.recordReview",
   )(function* (input) {
@@ -1515,6 +1554,7 @@ const make = Effect.gen(function* () {
       ranAt,
       verifier: input.verifier ?? "agent",
       ...(input.score === undefined ? {} : { score: input.score }),
+      ...(input.assisted === true ? { assisted: true } : {}),
     };
     return yield* writeNodeProgress(state, node.slug, ranAt, (current) => {
       const settled =
@@ -1524,6 +1564,7 @@ const make = Effect.gen(function* () {
             settleLearnTwinRep(current.twinRep, {
               nodeCheckPassed:
                 input.passed &&
+                input.assisted !== true &&
                 evidenceSatisfiesCognitiveType({
                   cognitiveType: node.cognitiveType,
                   verifier: result.verifier,
@@ -1537,6 +1578,7 @@ const make = Effect.gen(function* () {
         hasCheck: node.hasCheck,
         locked: false,
         checkPassed: input.passed,
+        assistedPass: input.assisted,
         verifier: result.verifier,
         hintLevel: current.hintLevel,
         twinRep: settled,
@@ -1580,25 +1622,30 @@ const make = Effect.gen(function* () {
         (input.passed
           ? `Passed external check on ${node.title}.`
           : `External check failed on ${node.title}.`);
-      return {
-        node: {
-          ...withoutTestedOut(withoutCheckCriteria(current)),
-          lastCheck: result,
-          ...(fsrs === undefined ? {} : { fsrs }),
-          ...(input.criteria === undefined ? {} : { lastCheckCriteria: input.criteria }),
-          checkHistory: [
-            ...current.checkHistory,
-            {
-              ranAt,
-              passed: input.passed,
-              ...(result.reasonCode === undefined ? {} : { reasonCode: result.reasonCode }),
-              ...(result.misconceptionTag === undefined
-                ? {}
-                : { misconceptionTag: result.misconceptionTag }),
-            },
-          ].slice(-CHECK_HISTORY_LIMIT),
-          ...(settled === undefined ? {} : { twinRep: settled }),
+      const checkHistory = [
+        ...current.checkHistory,
+        {
+          ranAt,
+          passed: input.passed,
+          ...(result.reasonCode === undefined ? {} : { reasonCode: result.reasonCode }),
+          ...(result.misconceptionTag === undefined
+            ? {}
+            : { misconceptionTag: result.misconceptionTag }),
         },
+      ].slice(-CHECK_HISTORY_LIMIT);
+      // A retry with the answers already shown never costs a Gold earned cold.
+      const keepsGold = input.assisted === true && input.passed && node.status === "owned";
+      return {
+        node: keepsGold
+          ? { ...current, checkHistory }
+          : {
+              ...withoutTestedOut(withoutCheckCriteria(current)),
+              lastCheck: result,
+              ...(fsrs === undefined ? {} : { fsrs }),
+              ...(input.criteria === undefined ? {} : { lastCheckCriteria: input.criteria }),
+              checkHistory,
+              ...(settled === undefined ? {} : { twinRep: settled }),
+            },
         mistakes,
         lastSessionHandoff: {
           nodeSlug: node.slug,
@@ -2101,6 +2148,7 @@ const make = Effect.gen(function* () {
     runCheck,
     initStarterCourse,
     setDepth,
+    markRead,
     recordReview,
     recordMistake,
     resolveMistake,

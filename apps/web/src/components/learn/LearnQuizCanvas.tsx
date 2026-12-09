@@ -2,8 +2,10 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import {
   LEARN_MASTERY_QUIZ_THRESHOLD,
   type LearnCheckCriterion,
+  type LearnNodeStatus,
   type LearnQuizQuestion,
   type LearnQuizSpec,
+  type LearnTreeNodeSummary,
 } from "@t3tools/contracts/learn";
 import { T, useGT, Var } from "gt-react";
 import {
@@ -14,7 +16,7 @@ import {
   MessageCircleQuestionMarkIcon,
   RotateCcwIcon,
 } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { Badge } from "~/components/ui/badge";
@@ -25,6 +27,8 @@ import { Radio, RadioGroup } from "~/components/ui/radio-group";
 import { Textarea } from "~/components/ui/textarea";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { cn } from "~/lib/utils";
+
+import { LearnUnlockedChips } from "./LearnUnlockedChips";
 
 const DEFAULT_PASS_THRESHOLD = 0.8;
 const CRITERION_LABEL_LIMIT = 200;
@@ -39,6 +43,8 @@ export interface LearnQuizResult {
   readonly criteria: ReadonlyArray<LearnCheckCriterion>;
   readonly misconceptionTag: string | undefined;
   readonly summary: string;
+  /** Taken after the answers were shown (any attempt after the first): Silver at best. */
+  readonly assisted: boolean;
 }
 
 /** A missed question, handed to the Tutor with what the learner answered. */
@@ -84,10 +90,37 @@ function resolvePassThreshold(quiz: LearnQuizSpec, minThreshold = 0): number {
   return Math.max(authored, minThreshold);
 }
 
+/** The pass mark as a question count, so "3 of 4" reads at a glance. */
+function passMarkCount(total: number, threshold: number): number {
+  return Math.ceil(total * threshold - 1e-9);
+}
+
+/**
+ * A retry's option order, the same for the same seed: an order the learner already saw would let
+ * position stand in for the answer. Never the authored order when there is a choice to make.
+ */
+function shuffledOrder(count: number, seed: string): ReadonlyArray<number> {
+  let state = 2166136261;
+  for (const char of seed) state = Math.imul(state ^ char.charCodeAt(0), 16777619);
+  const random = () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+  const order = Array.from({ length: count }, (_, index) => index);
+  for (let index = count - 1; index > 0; index -= 1) {
+    const swap = Math.floor(random() * (index + 1));
+    [order[index], order[swap]] = [order[swap]!, order[index]!];
+  }
+  return order.every((value, index) => value === index) ? [...order.slice(1), 0] : order;
+}
+
 function gradeLearnQuiz(
   quiz: LearnQuizSpec,
   responses: Readonly<Record<string, QuizResponse>>,
-  minThreshold = 0,
+  minThreshold: number,
+  assisted: boolean,
 ): LearnQuizResult {
   const graded = quiz.questions.map((question) => ({
     question,
@@ -109,7 +142,8 @@ function gradeLearnQuiz(
     })),
     misconceptionTag: graded.find((entry) => !entry.correct)?.question.misconceptionTag,
     // oxlint-disable-next-line t3code/no-untranslated-copy -- recorded as the node's check output, which the Tutor reads in English
-    summary: `Quiz: ${correctCount}/${total} correct (${Math.round(score * 100)}%), pass mark ${Math.round(threshold * 100)}%.`,
+    summary: `Quiz: ${correctCount}/${total} correct (${Math.round(score * 100)}%), pass mark ${Math.round(threshold * 100)}%.${assisted ? " Retried after the answers were shown." : ""}`,
+    assisted,
   };
 }
 
@@ -146,6 +180,15 @@ export interface LearnQuizCanvasProps {
   readonly onAskTutor?: ((miss: LearnQuizMiss) => void) | undefined;
   /** Where the receipt's Continue leads. */
   readonly continueTo?: { readonly title: string; readonly onContinue: () => void } | undefined;
+  /** Takes keyboard focus on arrival, so number keys work before any click. */
+  readonly autoFocus?: boolean;
+  /** The node's recorded status; only a recorded Gold reads as Gold on the receipt. */
+  readonly status?: LearnNodeStatus | undefined;
+  /** What still blocks a locked quiz; its attempt is a practice run until then. */
+  readonly practiceRunAfter?: string | undefined;
+  /** Nodes this pass opened, offered on the receipt. */
+  readonly unlocked?: ReadonlyArray<Pick<LearnTreeNodeSummary, "slug" | "title">>;
+  readonly onOpenNode?: ((slug: string) => void) | undefined;
 }
 
 /**
@@ -163,16 +206,27 @@ export function LearnQuizCanvas({
   onSubmitQuizResult,
   onAskTutor,
   continueTo,
+  autoFocus = false,
+  status,
+  practiceRunAfter,
+  unlocked = [],
+  onOpenNode,
 }: LearnQuizCanvasProps) {
   const gt = useGT();
   const stageRef = useRef<HTMLElement>(null);
+  // Every round after the first follows a reveal, so it can earn Silver but never Gold.
+  const [attempt, setAttempt] = useState(0);
   const [responses, setResponses] = useState<Readonly<Record<string, QuizResponse>>>({});
   const [checked, setChecked] = useState<ReadonlySet<string>>(() => new Set());
   // The question ids in play: every question, or only the missed ones on a retry.
   const [round, setRound] = useState<ReadonlyArray<string> | null>(null);
   const [positionState, setPosition] = useState(0);
-  const [retried, setRetried] = useState(false);
   const [result, setResult] = useState<LearnQuizResult | null>(null);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves DOM focus into the quiz on arrival so its number keys work without a click
+  useEffect(() => {
+    if (autoFocus) stageRef.current?.focus({ preventScroll: true });
+  }, [autoFocus]);
 
   // An edited quiz can drop questions mid-attempt, so fall back to every question still there.
   const retryQuestions =
@@ -188,6 +242,12 @@ export function LearnQuizCanvas({
     }));
   const isChecked = (id: string) => checked.has(id);
   const focusStage = () => stageRef.current?.focus({ preventScroll: true });
+  const optionOrder = (question: LearnQuizQuestion): ReadonlyArray<number> => {
+    const count = question.options?.length ?? 0;
+    return attempt === 0
+      ? Array.from({ length: count }, (_, index) => index)
+      : shuffledOrder(count, `${question.id}:${attempt}`);
+  };
 
   const pick = (question: LearnQuizQuestion, index: number) => {
     if (isChecked(question.id) || index >= (question.options?.length ?? 0)) return;
@@ -222,6 +282,8 @@ export function LearnQuizCanvas({
   const compare = (question: LearnQuizQuestion) => {
     if (responseOf(question.id).text.trim().length === 0) return;
     update(question.id, { revealed: true });
+    // Compare unmounts itself and the textarea locks, so the 1/2 self-grade keys need a home.
+    focusStage();
   };
 
   const advance = () => {
@@ -229,7 +291,7 @@ export function LearnQuizCanvas({
     if (position + 1 < roundQuestions.length) {
       setPosition(position + 1);
     } else {
-      const next = gradeLearnQuiz(quiz, responses, minPassThreshold);
+      const next = gradeLearnQuiz(quiz, responses, minPassThreshold, attempt > 0);
       setResult(next);
       onSubmitQuizResult?.(next);
     }
@@ -247,7 +309,7 @@ export function LearnQuizCanvas({
     setChecked((previous) => new Set([...previous].filter((id) => !missed.includes(id))));
     setRound(missed);
     setPosition(0);
-    setRetried(true);
+    setAttempt(attempt + 1);
     setResult(null);
     focusStage();
   };
@@ -257,7 +319,7 @@ export function LearnQuizCanvas({
     setChecked(new Set());
     setRound(null);
     setPosition(0);
-    setRetried(false);
+    setAttempt(attempt + 1);
     setResult(null);
     focusStage();
   };
@@ -286,15 +348,16 @@ export function LearnQuizCanvas({
       selfGrade(current, index === 0);
       return;
     }
-    if (index >= KEYCAP_LIMIT) return;
+    const option = optionOrder(current)[index];
+    if (index >= KEYCAP_LIMIT || option === undefined) return;
     event.preventDefault();
-    pick(current, index);
+    pick(current, option);
   };
 
   const missedCount = result === null ? 0 : result.criteria.filter((entry) => !entry.passed).length;
   const qualifiesForClusterTestOut =
     result !== null &&
-    !retried &&
+    !result.assisted &&
     clusterTestOut !== undefined &&
     clusterTestOut.unassisted &&
     clusterTestOut.eligibleCount > 0 &&
@@ -323,7 +386,7 @@ export function LearnQuizCanvas({
                   total: roundQuestions.length,
                 })}
               </span>
-              {retried ? (
+              {round !== null ? (
                 <Badge size="sm" variant="outline">
                   <T>Missed questions</T>
                 </Badge>
@@ -371,6 +434,7 @@ export function LearnQuizCanvas({
             key={current.id}
             question={current}
             response={responseOf(current.id)}
+            order={optionOrder(current)}
             graded={isChecked(current.id)}
             cwd={cwd}
             environmentId={environmentId}
@@ -429,24 +493,42 @@ export function LearnQuizCanvas({
           <span className="text-4xl font-semibold tracking-tight text-foreground tabular-nums">
             {`${result.total - missedCount}/${result.total}`}
           </span>
-          <p
-            data-testid="learn-quiz-score"
-            data-passed={result.passed}
-            className={cn(
-              "text-sm font-medium",
-              result.passed ? "text-success-foreground" : "text-destructive",
-            )}
-          >
-            {result.passed
-              ? gt("Passed · {percent}% (pass mark {threshold}%)", {
-                  percent: Math.round(result.score * 100),
-                  threshold: Math.round(resolvePassThreshold(quiz, minPassThreshold) * 100),
-                })
-              : gt("Not yet · {percent}% (pass mark {threshold}%)", {
-                  percent: Math.round(result.score * 100),
-                  threshold: Math.round(resolvePassThreshold(quiz, minPassThreshold) * 100),
+          <div className="flex flex-col gap-0.5">
+            <p
+              data-testid="learn-quiz-score"
+              data-passed={result.passed}
+              data-assisted={result.assisted || undefined}
+              className="text-sm font-medium text-foreground"
+            >
+              {!result.passed
+                ? gt("{count, plural, =1 {One idea to revisit} other {{count} ideas to revisit}}", {
+                    count: missedCount,
+                  })
+                : result.assisted
+                  ? gt("Silver · with a retry")
+                  : status === "owned" && practiceRunAfter === undefined
+                    ? gt("Gold · first try")
+                    : gt("Passed", { $context: "quiz result" })}
+            </p>
+            {result.passed && result.assisted ? (
+              <p className="text-xs text-muted-foreground">
+                <T>Retake it cold tomorrow for Gold.</T>
+              </p>
+            ) : null}
+            <p data-testid="learn-quiz-pass-mark" className="text-xs text-muted-foreground">
+              {gt("Pass mark: {required} of {total}", {
+                required: passMarkCount(result.total, resolvePassThreshold(quiz, minPassThreshold)),
+                total: result.total,
+              })}
+            </p>
+            {practiceRunAfter !== undefined ? (
+              <p data-testid="learn-quiz-practice-run" className="text-xs text-muted-foreground">
+                {gt("Practice run. It counts once {prereq} is done.", {
+                  prereq: practiceRunAfter,
                 })}
-          </p>
+              </p>
+            ) : null}
+          </div>
           <ol aria-label={gt("Questions")} className="flex flex-wrap justify-center gap-1.5">
             {result.criteria.map((criterion, index) => (
               <li
@@ -461,15 +543,47 @@ export function LearnQuizCanvas({
                 }
                 className={cn(
                   "size-2.5 rounded-full",
-                  criterion.passed ? "bg-success" : "bg-destructive",
+                  criterion.passed ? "bg-success" : "bg-muted-foreground/30",
                 )}
               />
             ))}
           </ol>
+          {result.passed && onOpenNode ? (
+            <LearnUnlockedChips nodes={unlocked} onOpenNode={onOpenNode} />
+          ) : null}
           <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+            {result.passed ? (
+              <>
+                {continueTo ? (
+                  <Button size="sm" disabled={submitting} onClick={continueTo.onContinue}>
+                    {gt("Continue: {title}", { title: continueTo.title })}
+                    <ArrowRightIcon className="rtl:rotate-180" />
+                  </Button>
+                ) : null}
+                {missedCount > 0 ? (
+                  <Button size="sm" variant="outline" disabled={submitting} onClick={retryMissed}>
+                    <RotateCcwIcon />
+                    <T>Retry missed</T>
+                  </Button>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <Button size="sm" disabled={submitting} onClick={retryMissed}>
+                  <RotateCcwIcon />
+                  <T>Retry missed questions</T>
+                </Button>
+                {continueTo ? (
+                  <Button size="sm" variant="ghost" onClick={continueTo.onContinue}>
+                    <T>Skip for now</T>
+                  </Button>
+                ) : null}
+              </>
+            )}
             {qualifiesForClusterTestOut && clusterTestOut ? (
               <Button
                 size="sm"
+                variant="outline"
                 data-testid="learn-quiz-test-out-cluster"
                 disabled={!clusterTestOut.canTestOut || clusterTestOut.busy || submitting}
                 onClick={() => clusterTestOut.onTestOut(result.score)}
@@ -478,31 +592,10 @@ export function LearnQuizCanvas({
                 {gt("Test out {cluster}", { cluster: clusterTestOut.clusterTitle })}
               </Button>
             ) : null}
-            {missedCount > 0 ? (
-              <Button
-                size="sm"
-                variant={result.passed ? "outline" : "default"}
-                disabled={submitting}
-                onClick={retryMissed}
-              >
-                <RotateCcwIcon />
-                <T>Retry missed questions</T>
-              </Button>
-            ) : null}
-            <Button size="sm" variant="outline" disabled={submitting} onClick={reset}>
-              <T>Try again</T>
-            </Button>
-            {continueTo ? (
-              <Button
-                size="sm"
-                variant={result.passed || missedCount === 0 ? "default" : "outline"}
-                onClick={continueTo.onContinue}
-              >
-                {gt("Continue to {title}", { title: continueTo.title })}
-                <ArrowRightIcon />
-              </Button>
-            ) : null}
           </div>
+          <Button size="xs" variant="ghost-muted" disabled={submitting} onClick={reset}>
+            <T>Start over</T>
+          </Button>
           {qualifiesForClusterTestOut &&
           clusterTestOut &&
           clusterTestOut.excludedProcedureCount + clusterTestOut.excludedDesignCount > 0 ? (
@@ -543,6 +636,7 @@ export function LearnQuizCanvas({
 function QuizQuestion({
   question,
   response,
+  order,
   graded,
   cwd,
   environmentId,
@@ -554,6 +648,8 @@ function QuizQuestion({
 }: {
   readonly question: LearnQuizQuestion;
   readonly response: QuizResponse;
+  /** Authored option indices in display order. */
+  readonly order: ReadonlyArray<number>;
   readonly graded: boolean;
   readonly cwd: string;
   readonly environmentId: EnvironmentId | null;
@@ -568,10 +664,10 @@ function QuizQuestion({
   const options = question.options ?? [];
   const correct = graded ? isCorrect(question, response) : null;
   const expected = new Set(question.correctIndices ?? []);
-  const optionRow = (option: string, index: number, control: ReactNode) => (
+  const optionRow = (option: string, index: number, position: number, control: ReactNode) => (
     <OptionRow
       key={index}
-      keycap={index < KEYCAP_LIMIT ? index + 1 : null}
+      keycap={position < KEYCAP_LIMIT ? position + 1 : null}
       graded={graded}
       picked={response.picked.includes(index)}
       expected={expected.has(index)}
@@ -610,8 +706,8 @@ function QuizQuestion({
           value={response.picked[0] === undefined ? "" : String(response.picked[0])}
           onValueChange={(value) => onPick(Number(value))}
         >
-          {options.map((option, index) =>
-            optionRow(option, index, <Radio value={String(index)} />),
+          {order.map((index, position) =>
+            optionRow(options[index] ?? "", index, position, <Radio value={String(index)} />),
           )}
         </RadioGroup>
       ) : null}
@@ -621,10 +717,11 @@ function QuizQuestion({
           <span className="text-xs text-muted-foreground">
             <T>Pick every answer that applies.</T>
           </span>
-          {options.map((option, index) =>
+          {order.map((index, position) =>
             optionRow(
-              option,
+              options[index] ?? "",
               index,
+              position,
               <Checkbox
                 checked={response.picked.includes(index)}
                 disabled={graded}
@@ -685,6 +782,7 @@ function QuizQuestion({
 
       {correct === true ? (
         <div
+          role="status"
           data-testid="learn-quiz-feedback"
           data-correct="true"
           className="flex flex-col gap-1 rounded-xl border border-success/40 bg-success/6 px-4 py-3 text-sm"
@@ -704,6 +802,7 @@ function QuizQuestion({
 
       {correct === false ? (
         <div
+          role="status"
           data-testid="learn-quiz-feedback"
           data-correct="false"
           className="flex flex-col gap-2 rounded-xl border border-destructive/40 bg-destructive/6 px-4 py-3 text-sm"

@@ -9,14 +9,16 @@ One idea, read in 1 to 3 minutes as continuous prose.
 - **Title:** at most 32 characters, 2 to 4 words, never two ideas joined by "and" or "&".
 - Body in this order: the concrete problem, the rule that solves it, one worked example (titled fences, a `mermaid` diagram, a `$$` formula, or an ` ```html-interactive title="Widget Title" ` manipulative such as a slider or formula sandbox), one `> [!WARNING]` trap, and one `<details><summary>` self-check.
 - **No practice here:** no `steps`, `check`, `fileCheck`, `visualCheck`, `exercise`, `hints`, `twinRep`, or `quiz`. Practice goes in a `hands-on` node that lists this article in `prerequisites` and `companionOf`; a check-in goes in a `quiz` node.
-- `summary`: optional one-line lede shown under the title. `cue`: about 12 words for 30-second review. `sheet`: optional, at most 80 words, only when it beats the derived one.
+- `summary` (required): one sentence, at most 110 characters, naming what the learner can do or predict after reading. Write "Predict when assignment moves a value", not "This article covers moves". It is the lede under the title.
+- `cue` (required): a different sentence from `summary`, about 12 words. It is the rule itself, shown at the end of the article as "Keep this".
+- `sheet`: optional, at most 80 words, only when it beats the derived one.
 - `analogies`: optional `{ typescript?, python?, excel? }`, one line each (at most 240 characters). Fill the lens that matches the learner's stated background when the idea has a true counterpart there, as for a TypeScript developer learning Go; leave out any lens that would mislead.
-- `cognitiveType`: optional `memory` or `concept`, matching the table in `LEARNING_TASTE.md`.
+- Never set `cognitiveType` on an article. Put it on the quiz or hands-on node that checks the idea. An article with a cognitive type locks everything after it.
 - Any `html-interactive` block is self-contained inline HTML/CSS/JS with zero external network or CDN URLs (CSP blocks network), styled with T3 theme CSS variables (`--background`, `--foreground`, `--card`, `--muted`, `--muted-foreground`, `--border`, `--primary`, `--primary-foreground`, `--accent`, `--success`, `--warning`, `--destructive`, `--chart-1`..`--chart-6`, `--radius`, `--font-sans`, `--font-mono`), fluid width, no `100vh` or `height: 100%`, and a compact vertical footprint (~220–440px). A self-grading widget posts `window.parent.postMessage({ type: "t3-learn:result", passed, summary, criteria? }, "*")`: `passed` is a boolean, `summary` one sentence of at most 500 characters, `criteria` optional `{ label, passed, detail? }` rows, and the whole message under 2 KB. The learner confirms it before it is recorded.
 
 ## Landmark and side articles
 
-- `landmark: true` marks the article that opens a cluster: why the sub-domain matters, a `mermaid` map of the cluster's nodes, and what the learner can do after it. Use `icon: compass`.
+- `landmark: true` marks the article that opens a cluster: why the sub-domain matters, then three bullets starting "After this cluster you can…". The map already shows the nodes; do not draw them again. Use `icon: compass`.
 - `role: side` marks an optional recipe off the main path: a debugging workflow, a toolchain idiom, or a lookup table (symptom, cause, fix). It has exactly 1 prerequisite and no core node depends on it.
 
 ## Beat lessons
@@ -37,7 +39,7 @@ title: Moves
 kind: article
 cluster: ownership
 icon: book
-summary: "Assignment hands a value to a new owner, and the old name goes dark."
+summary: "Predict when assignment moves a value."
 cue: "Assigning a non-Copy value moves it; the old binding becomes unusable."
 ---
 

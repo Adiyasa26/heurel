@@ -8,7 +8,7 @@ import {
   buildLearnRouteSlugs,
   collectLearnTransitivePrerequisites,
   learnNodeDirectPrerequisites,
-  nextLearnSlug,
+  learnContinueSlug,
   resolveLearnNodeRole,
   resolveLearnRecommendedGoal,
 } from "@t3tools/shared/learnTree";
@@ -32,6 +32,19 @@ export function learnNodeVisual(status: LearnTreeNodeSummary["status"]): LearnNo
     case "locked":
       return "locked";
   }
+}
+
+/** Nodes that were locked in `before` and are open in `after`: what a pass just opened. */
+export function diffLearnUnlocks(
+  before: ReadonlyArray<Pick<LearnTreeNodeSummary, "slug" | "status">>,
+  after: ReadonlyArray<Pick<LearnTreeNodeSummary, "slug" | "status">>,
+): ReadonlyArray<string> {
+  const wasLocked = new Set(
+    before.filter((node) => node.status === "locked").map((node) => node.slug),
+  );
+  return after
+    .filter((node) => node.status !== "locked" && wasLocked.has(node.slug))
+    .map((node) => node.slug);
 }
 
 /** Retention only means something once a node is owned; anything else reads as no review yet. */
@@ -421,13 +434,11 @@ export function layoutLearnSkillTree(
     selectedSlug !== null && bySlug.has(selectedSlug)
       ? collectLearnTransitivePrerequisites(nodes, selectedSlug)
       : new Set();
-  const nextSlug = nextLearnSlug(nodes, {
-    routeGoal: inRouteMode ? options?.routeGoalSlug : null,
-    recommendedGoal: options?.recommendedGoal,
-  });
-  // A finished route has nothing next on it; the course-wide pick would sit off its path.
-  const upNextSlug =
-    nextSlug !== null && (!inRouteMode || routeStepBySlug.has(nextSlug)) ? nextSlug : null;
+  // The same Continue as the reader's pager; a finished route has nothing next on it.
+  const upNextSlug = learnContinueSlug(
+    { nodes, recommendedGoal: options?.recommendedGoal },
+    { routeGoal: inRouteMode ? options?.routeGoalSlug : null },
+  );
   const base = {
     routeSlugs,
     ancestorSlugs,

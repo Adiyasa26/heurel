@@ -4,7 +4,11 @@ import type {
   LearnNodeIcon,
   LearnTreeSnapshot,
 } from "@t3tools/contracts/learn";
-import { resolveLearnNodeKind, unmetLearnPrerequisites } from "@t3tools/shared/learnTree";
+import {
+  isLearnNodeDone,
+  resolveLearnNodeKind,
+  unmetLearnPrerequisites,
+} from "@t3tools/shared/learnTree";
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
   BookOpenIcon,
@@ -164,8 +168,9 @@ export function LearnSkillTreeCanvas({
       learnSkillTreeRouteRegion(layout),
     );
   const dimUnrelatedEdges = selectedSlug !== null && !routeActive;
-  const routeOwned = layout.nodes.filter(
-    (entry) => entry.inRoute && learnNodeVisual(entry.node.status) === "owned",
+  // Reading counts here, so a route can reach N/N; mastery stays checks-only elsewhere.
+  const routeDone = layout.nodes.filter(
+    (entry) => entry.inRoute && isLearnNodeDone(entry.node),
   ).length;
   const lod = learnSkillTreeLod(view.scale);
   const hasAnalogies = tree.nodes.some((node) => node.analogies !== undefined);
@@ -453,8 +458,8 @@ export function LearnSkillTreeCanvas({
           >
             <RouteIcon aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
             <span className="truncate font-medium text-foreground tabular-nums">
-              {gt("Route · {owned}/{total}", {
-                owned: routeOwned,
+              {gt("Route · {done}/{total}", {
+                done: routeDone,
                 total: layout.routeSlugs.length,
               })}
             </span>

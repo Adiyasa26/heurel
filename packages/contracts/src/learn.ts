@@ -543,6 +543,8 @@ export const LearnCheckResult = Schema.Struct({
   score: Schema.optional(
     Schema.Number.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
   ),
+  /** Passed after the answers were shown (a quiz retry): Silver at best, never Gold. */
+  assisted: Schema.optional(Schema.Boolean),
 });
 export type LearnCheckResult = typeof LearnCheckResult.Type;
 
@@ -585,6 +587,8 @@ const LearnNodeShapeFields = {
   summary: Schema.optional(Schema.String.check(Schema.isMaxLength(500))),
   /** The article a `hands-on` node practices. */
   companionOf: Schema.optional(LearnSlug),
+  /** When the learner first moved on from this article; reading progress, never mastery. */
+  readAt: Schema.optional(IsoDateTime),
 };
 
 export const LearnTreeNodeSummary = Schema.Struct({
@@ -804,6 +808,13 @@ export const LearnSetDepthInput = Schema.Struct({
 });
 export type LearnSetDepthInput = typeof LearnSetDepthInput.Type;
 
+/** The learner moved on from an article. Idempotent: the first read time stays. */
+export const LearnMarkReadInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  nodeSlug: LearnSlug,
+});
+export type LearnMarkReadInput = typeof LearnMarkReadInput.Type;
+
 export const LearnRecordReviewInput = Schema.Struct({
   ...LearnWorkspaceFields,
   nodeSlug: LearnSlug,
@@ -846,6 +857,8 @@ export const LearnRecordExternalCheckInput = Schema.Struct({
   score: Schema.optional(
     Schema.Number.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
   ),
+  /** A pass made after the answers were shown, such as a quiz retry, counts as Silver, never Gold. */
+  assisted: Schema.optional(Schema.Boolean),
 });
 export type LearnRecordExternalCheckInput = typeof LearnRecordExternalCheckInput.Type;
 

@@ -10,10 +10,11 @@ import {
   deriveLearnNodeStatus,
   deriveLearnSheet,
   deriveLearnTreeStatuses,
+  isLearnNodeDone,
   LEARN_TREE_QUOTAS,
+  learnContinueSlug,
   learnNodeDirectPrerequisites,
   measureLearnTreeShape,
-  nextLearnSlug,
   normalizeLearnNodeKind,
   normalizeLearnTarget,
   parseLearnNodeMarkdown,
@@ -1064,6 +1065,35 @@ describe("statuses", () => {
     expect(deriveLearnNodeStatus({ ...base, hintLevel: 2, checkPassed: true })).toBe("owned");
   });
 
+  it("counts a pass made after the answers were shown as Silver, never Gold", () => {
+    const base = { hasCheck: true, hintLevel: 0 as const, locked: false };
+    expect(deriveLearnNodeStatus({ ...base, checkPassed: true, assistedPass: true })).toBe(
+      "assisted",
+    );
+    expect(deriveLearnNodeStatus({ ...base, checkPassed: false, assistedPass: true })).toBe(
+      "active",
+    );
+    expect(deriveLearnNodeStatus({ ...base, checkPassed: true, assistedPass: false })).toBe(
+      "owned",
+    );
+  });
+
+  it("calls an article done once read and a checked node once it passes", () => {
+    expect(isLearnNodeDone({ status: "stub", hasCheck: false })).toBe(false);
+    expect(
+      isLearnNodeDone({ status: "stub", hasCheck: false, readAt: "2026-01-01T00:00:00Z" }),
+    ).toBe(true);
+    // A read article still waiting on its prerequisites was read all the same.
+    expect(
+      isLearnNodeDone({ status: "locked", hasCheck: false, readAt: "2026-01-01T00:00:00Z" }),
+    ).toBe(true);
+    expect(
+      isLearnNodeDone({ status: "active", hasCheck: true, readAt: "2026-01-01T00:00:00Z" }),
+    ).toBe(false);
+    expect(isLearnNodeDone({ status: "assisted", hasCheck: true })).toBe(true);
+    expect(isLearnNodeDone({ status: "owned", hasCheck: true })).toBe(true);
+  });
+
   it("settles Rep 1, then passes Rep 2 only on a check that began after Start Twin Rep", () => {
     const run = (passed: boolean) => ({
       passed,
@@ -1371,78 +1401,92 @@ describe("DAG routing helpers", () => {
     expect(buildLearnRouteSlugs(cyclic, "c1")).toEqual(["c2", "c1"]);
   });
 
-  it("selects the next actionable slug following route, recommended goal, dependent, and role priority", () => {
-    const dag = [
-      { slug: "side-first", role: "side" as const, status: "active" as const },
-      { slug: "root", status: "active" as const },
-      { slug: "branch-a", prerequisites: ["root"], status: "locked" as const },
-      { slug: "branch-b", prerequisites: ["root"], status: "locked" as const },
-      {
-        slug: "capstone",
-        role: "capstone" as const,
-        prerequisites: ["branch-a", "branch-b"],
-        status: "locked" as const,
-      },
-    ];
-    // Prefers recommended path entry over an earlier side mission.
-    expect(nextLearnSlug(dag)).toBe("root");
+  describe("learnContinueSlug", () => {
+    const read = "2026-01-01T00:00:00Z";
+    // An article, its practice, a quiz, and the capstone, plus an optional side drill.
+    const course = (overrides: Readonly<Record<string, object>> = {}) => ({
+      recommendedGoal: "capstone",
+      nodes: [
+        { slug: "intro", status: "stub" as const, hasCheck: false },
+        {
+          slug: "drill",
+          role: "side" as const,
+          prerequisites: ["intro"],
+          status: "active" as const,
+          hasCheck: true,
+        },
+        { slug: "practice", prerequisites: ["intro"], status: "active" as const, hasCheck: true },
+        {
+          slug: "check-in",
+          prerequisites: ["practice"],
+          status: "locked" as const,
+          hasCheck: true,
+        },
+        {
+          slug: "capstone",
+          role: "capstone" as const,
+          prerequisites: ["check-in"],
+          status: "locked" as const,
+          hasCheck: true,
+        },
+      ].map((node) => ({ ...node, ...overrides[node.slug] })),
+    });
 
-    const afterRoot = [
-      { slug: "side-first", role: "side" as const, status: "active" as const },
-      { slug: "root", status: "owned" as const },
-      { slug: "branch-a", prerequisites: ["root"], status: "active" as const },
-      { slug: "branch-b", prerequisites: ["root"], status: "active" as const },
-      {
-        slug: "capstone",
-        role: "capstone" as const,
-        prerequisites: ["branch-a", "branch-b"],
-        status: "locked" as const,
-      },
-    ];
-    expect(nextLearnSlug(afterRoot, { routeGoal: "branch-b" })).toBe("branch-b");
-    expect(nextLearnSlug(afterRoot)).toBe("branch-a");
+    it("starts with the reading, never skipping an unread article", () => {
+      expect(learnContinueSlug(course())).toBe("intro");
+    });
 
-    // Once the recommended route is done, advances to direct dependents of completedSlug (non-side before side), then remaining side nodes.
-    const afterCore = [
-      { slug: "side-unlinked", role: "side" as const, status: "active" as const },
-      { slug: "root", status: "owned" as const },
-      {
-        slug: "capstone",
-        role: "capstone" as const,
-        prerequisites: ["root"],
-        status: "owned" as const,
-      },
-      {
-        slug: "side-after-cap",
-        role: "side" as const,
-        prerequisites: ["capstone"],
-        status: "active" as const,
-      },
-      { slug: "core-after-cap", prerequisites: ["capstone"], status: "active" as const },
-    ];
-    expect(nextLearnSlug(afterCore, { completedSlug: "capstone" })).toBe("core-after-cap");
+    it("moves past an article once read, or once the learner leaves it", () => {
+      expect(learnContinueSlug(course({ intro: { readAt: read } }))).toBe("practice");
+      expect(learnContinueSlug(course(), { from: "intro" })).toBe("practice");
+      expect(learnContinueSlug(course(), { from: "intro", skip: ["practice"] })).toBe("drill");
+    });
 
-    const onlySideDepLeft = afterCore.map((item) =>
-      item.slug === "core-after-cap" ? { ...item, status: "owned" as const } : item,
-    );
-    expect(nextLearnSlug(onlySideDepLeft, { completedSlug: "capstone" })).toBe("side-after-cap");
+    it("counts Silver as done and steps over locked nodes", () => {
+      const tree = course({
+        intro: { readAt: read },
+        practice: { status: "assisted" },
+        "check-in": { status: "active" },
+      });
+      expect(learnContinueSlug(tree)).toBe("check-in");
+    });
 
-    const allOwned = onlySideDepLeft.map((item) => ({ ...item, status: "owned" as const }));
-    expect(nextLearnSlug(allOwned)).toBeNull();
+    it("follows an active route and ends with it", () => {
+      expect(learnContinueSlug(course(), { routeGoal: "drill" })).toBe("intro");
+      expect(learnContinueSlug(course({ intro: { readAt: read } }), { routeGoal: "drill" })).toBe(
+        "drill",
+      );
+      const finished = course({ intro: { readAt: read }, drill: { status: "owned" } });
+      expect(learnContinueSlug(finished, { routeGoal: "drill" })).toBeNull();
+    });
 
-    // Mixed stub + checked route advances through checked exercises; pure reading courses still resolve.
-    const mixedStub = [
-      { slug: "intro", status: "stub" as const },
-      { slug: "ex1", prerequisites: ["intro"], status: "owned" as const },
-      { slug: "ex2", prerequisites: ["ex1"], status: "active" as const },
-    ];
-    expect(nextLearnSlug(mixedStub, { completedSlug: "ex1" })).toBe("ex2");
-
-    const readingOnly = [
-      { slug: "intro", status: "stub" as const },
-      { slug: "chapter-two", prerequisites: ["intro"], status: "stub" as const },
-    ];
-    expect(nextLearnSlug(readingOnly)).toBe("intro");
+    it("prefers the node just finished's dependents once the recommended route is done", () => {
+      const tree = {
+        nodes: [
+          { slug: "side-unlinked", role: "side" as const, status: "active" as const },
+          { slug: "root", status: "owned" as const },
+          {
+            slug: "capstone",
+            role: "capstone" as const,
+            prerequisites: ["root"],
+            status: "owned" as const,
+          },
+          {
+            slug: "side-after-cap",
+            role: "side" as const,
+            prerequisites: ["capstone"],
+            status: "active" as const,
+          },
+          { slug: "core-after-cap", prerequisites: ["capstone"], status: "active" as const },
+        ],
+      };
+      expect(learnContinueSlug(tree, { from: "capstone" })).toBe("core-after-cap");
+      expect(learnContinueSlug(tree, { from: "capstone", skip: ["core-after-cap"] })).toBe(
+        "side-after-cap",
+      );
+      const allDone = tree.nodes.map((node) => ({ ...node, status: "owned" as const }));
+      expect(learnContinueSlug({ nodes: allDone })).toBeNull();
+    });
   });
 
   it("lists only the prerequisites still blocking a node, never one already met", () => {

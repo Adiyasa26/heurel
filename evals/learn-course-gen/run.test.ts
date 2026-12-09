@@ -190,6 +190,8 @@ function writeMicroArticle(root: string, article: MicroArticle): void {
       "---",
       `title: ${article.title}`,
       "kind: article",
+      `summary: ${JSON.stringify(`Use ${article.title.toLowerCase()} on a small example.`)}`,
+      `cue: ${JSON.stringify(article.rule)}`,
       ...(article.landmark ? ["landmark: true", "icon: compass"] : []),
       `cluster: ${article.cluster}`,
       "prerequisites:",
@@ -344,6 +346,8 @@ function buildStrongMathCourseFixture(root: string): void {
       "---",
       "title: Course Orientation",
       "kind: article",
+      'summary: "Know where vectors, matrices, and eigenvalues lead."',
+      'cue: "Geometry first, then transforms, then spectra."',
       "landmark: true",
       "cluster: foundations",
       "prerequisites: []",
@@ -372,6 +376,8 @@ function buildStrongMathCourseFixture(root: string): void {
       "---",
       "title: The Dot Product",
       "kind: article",
+      'summary: "Predict whether two vectors are orthogonal from their dot product."',
+      'cue: "Zero dot product means orthogonal vectors."',
       "cluster: foundations",
       "prerequisites:",
       "  - course-hub",
@@ -414,6 +420,8 @@ function buildStrongMathCourseFixture(root: string): void {
       "---",
       "title: Columns as Transforms",
       "kind: article",
+      'summary: "Read where a matrix sends each basis vector."',
+      'cue: "Columns are where the basis vectors land."',
       "cluster: transforms",
       "prerequisites:",
       "  - transforms-map",
@@ -861,6 +869,32 @@ describe("gradeGeneratedCourse", () => {
     const quotas = check("dag-and-graph", "Tree meets the deep shape quotas");
     expect(quotas?.passed).toBe(false);
     expect(result.warnings.some((w) => w.includes("18 nodes (want 32-48)"))).toBe(true);
+  });
+
+  it("flags an article with a cognitiveType, no summary, or a summary that repeats its cue", async () => {
+    const root = createTempDir("t3-learn-article-lede-");
+    buildStrongMathCourseFixture(root);
+    const edit = (slug: string, from: RegExp, to: string) => {
+      const path = NodePath.join(root, `course/nodes/${slug}/material.md`);
+      NodeFS.writeFileSync(path, NodeFS.readFileSync(path, "utf8").replace(from, to));
+    };
+    edit("vectors-dot-product", /kind: article\n/, "kind: article\ncognitiveType: concept\n");
+    edit("course-hub", /summary: .*\n/, "");
+    edit(
+      "basis-span-lesson",
+      /summary: .*\n/,
+      'summary: "Columns are where the basis vectors land."\n',
+    );
+
+    const result = await gradeGeneratedCourse(root, MATH_CASE);
+    const purity = result.dimensions
+      .find((dimension) => dimension.id === "node-variety-and-pacing")
+      ?.checks.find((entry) => entry.name.startsWith("Type purity"));
+    expect(purity?.passed).toBe(false);
+    const issues = result.warnings.find((warning) => warning.startsWith("Nodes mixing")) ?? "";
+    expect(issues).toContain("vectors-dot-product(cognitiveType)");
+    expect(issues).toContain("course-hub(no summary)");
+    expect(issues).toContain("basis-span-lesson(summary=cue)");
   });
 
   it("flags missing LEARNING_TASTE.md and polluted AGENTS.md / .t3learn/", async () => {

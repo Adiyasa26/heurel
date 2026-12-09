@@ -20,7 +20,7 @@ Every concept passes through this loop, spread across nodes rather than crammed 
 5. **Error diagnosis:** a check that recognizes a specific wrong mental model prints `misconception:<tag>` and corrects it in one sentence.
 6. **Review:** T3 Learn schedules owned nodes for spaced review. Write cues and sheets that make a 30-second review possible.
 
-Tag each node's dominant cognitive type in `course/LEARNING_TASTE.md`, set it as `cognitiveType` in the node's frontmatter, and match the form to it:
+Tag each node's dominant cognitive type in `course/LEARNING_TASTE.md`, set it as `cognitiveType` in the frontmatter of the quiz or hands-on node that checks it (never on an article), and match the form to it:
 
 | Type        | The learner must               | Best forms                                                  |
 | ----------- | ------------------------------ | ----------------------------------------------------------- |

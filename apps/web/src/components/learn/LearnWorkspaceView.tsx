@@ -13,8 +13,10 @@ import type {
 } from "@t3tools/contracts/learn";
 import {
   buildLearnRouteSlugs,
-  nextLearnSlug,
+  isLearnNodeDone,
+  learnContinueSlug,
   resolveLearnNodeKind,
+  resolveLearnNodeRole,
   unmetLearnPrerequisites,
 } from "@t3tools/shared/learnTree";
 import { buildLearnContextRecord } from "@t3tools/shared/learnContext";
@@ -105,6 +107,7 @@ import {
 } from "./learnQuickHelpStore";
 import { matchLearnShortcut, useLearnShortcutOverrides } from "./learnShortcuts";
 import { LearnSkillTreeCanvas } from "./LearnSkillTreeCanvas";
+import { diffLearnUnlocks } from "./learnSkillTree.logic";
 import {
   buildLearnTreeDisplayRows,
   isLiveLearnDraftTab,
@@ -212,6 +215,12 @@ export function LearnWorkspaceView({
   const [submittingProposal, setSubmittingProposal] = useState(false);
   const [busyPatchId, setBusyPatchId] = useState<string | null>(null);
   const [startingTwinRep, setStartingTwinRep] = useState(false);
+  // What the latest pass opened, and from which node; the map can read it to mark the change.
+  const [lastUnlock, setLastUnlock] = useState<{
+    readonly courseId: string;
+    readonly fromSlug: string;
+    readonly slugs: ReadonlyArray<string>;
+  } | null>(null);
   const treeSeq = useRef(0);
   const nodeSeq = useRef(0);
 
@@ -270,7 +279,12 @@ export function LearnWorkspaceView({
       ...next,
     });
 
-  const applyTree = (next: LearnTreeSnapshot) => {
+  /** `unlockFrom` names the node whose check just ran, so what it opened can be shown. */
+  const applyTree = (next: LearnTreeSnapshot, unlockFrom?: string) => {
+    if (unlockFrom !== undefined && tree !== null && tree.courseId === next.courseId) {
+      const slugs = diffLearnUnlocks(tree.nodes, next.nodes);
+      if (slugs.length > 0) setLastUnlock({ courseId: next.courseId, fromSlug: unlockFrom, slugs });
+    }
     if (tree !== null && tree.courseId !== next.courseId) {
       setNodeDocsBySlug({});
     } else if (tree !== null && tree.updatedAt !== next.updatedAt) {
@@ -288,7 +302,12 @@ export function LearnWorkspaceView({
     }
   };
 
-  const loadTree = async (seq: number, root: string | null, course: string | undefined) => {
+  const loadTree = async (
+    seq: number,
+    root: string | null,
+    course: string | undefined,
+    unlockFrom?: string,
+  ) => {
     if (!root) return;
     setLoadingTree(true);
     publish({ tree, loadingTree: true, courseMissing });
@@ -311,13 +330,13 @@ export function LearnWorkspaceView({
       return;
     }
     setError(null);
-    applyTree(result.data);
+    applyTree(result.data, unlockFrom);
   };
 
-  const refreshTree = async (targetCourseId: string) => {
+  const refreshTree = async (targetCourseId: string, unlockFrom?: string) => {
     if (!workspaceRoot) return;
     const result = await client.getTree({ workspaceRoot, courseId: targetCourseId });
-    if (result.ok) applyTree(result.data);
+    if (result.ok) applyTree(result.data, unlockFrom);
   };
 
   const loadTreeForEffect = useEffectEvent(
@@ -405,7 +424,7 @@ export function LearnWorkspaceView({
         if (outcome.kind === "recorded") {
           celebrateLearnCheck(nodeDoc.status, outcome.node.status);
           cacheNodeDoc(outcome.node);
-          await refreshTree(outcome.node.courseId);
+          await refreshTree(outcome.node.courseId, outcome.node.slug);
           return;
         }
         if (outcome.kind === "error") {
@@ -435,7 +454,7 @@ export function LearnWorkspaceView({
     }
     celebrateLearnCheck(nodeDoc.status, result.data.status);
     cacheNodeDoc(result.data);
-    await refreshTree(result.data.courseId);
+    await refreshTree(result.data.courseId, result.data.slug);
   };
 
   const runUploadedFileCheck = async (
@@ -460,7 +479,7 @@ export function LearnWorkspaceView({
       checked.status,
     );
     cacheNodeDoc(checked);
-    void refreshTree(checked.courseId);
+    void refreshTree(checked.courseId, checked.slug);
   };
 
   const recordLessonCheck = async (
@@ -481,7 +500,7 @@ export function LearnWorkspaceView({
     }
     celebrateLearnCheck(nodeDoc.status, result.data.status);
     cacheNodeDoc(result.data);
-    await refreshTree(result.data.courseId);
+    await refreshTree(result.data.courseId, result.data.slug);
     return true;
   };
 
@@ -492,6 +511,7 @@ export function LearnWorkspaceView({
       criteria: quiz.criteria,
       verifier: "quiz",
       score: quiz.score,
+      ...(quiz.assisted ? { assisted: true } : {}),
       // A pass with a slip is still a pass; only a failed attempt files a Mistake Journal entry.
       ...(!quiz.passed && quiz.misconceptionTag !== undefined
         ? { misconceptionTag: quiz.misconceptionTag }
@@ -785,6 +805,25 @@ export function LearnWorkspaceView({
     setBusyId(null);
   };
 
+  // Leaving an unchecked node (an article) through its pager is what marks it read.
+  const markRead = async (slug: string) => {
+    const node = tree?.nodes.find((candidate) => candidate.slug === slug);
+    if (!workspaceRoot || !tree || !node || node.hasCheck || node.readAt !== undefined) return;
+    if (!permissions.canMarkRead) return;
+    const result = await client.markRead({
+      workspaceRoot,
+      courseId: tree.courseId,
+      nodeSlug: slug,
+    });
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    applyTree(result.data);
+  };
+
+  const backToMap = () => useLearnStudioStore.getState().setLessonOpen(false);
+
   const openLesson = (slug: string) => {
     selectNode(slug);
     useLearnStudioStore.getState().setLessonOpen(true);
@@ -795,12 +834,7 @@ export function LearnWorkspaceView({
     const studio = useLearnStudioStore.getState();
     studio.setActiveRouteGoalSlug(slug);
     studio.setLessonOpen(false);
-    const routeSlugs = buildLearnRouteSlugs(tree.nodes, slug);
-    const next = nextLearnSlug(tree.nodes, {
-      routeGoal: slug,
-      recommendedGoal: tree.recommendedGoal,
-    });
-    selectNode(next !== null && routeSlugs.includes(next) ? next : slug);
+    selectNode(learnContinueSlug(tree, { routeGoal: slug }) ?? slug);
   };
 
   const changeRouteGoal = (slug: string | null) => {
@@ -895,6 +929,21 @@ export function LearnWorkspaceView({
   const stableStartQuickHelp = useStableCallback(() => void quickHelp.start());
   const stableStopQuickHelp = useStableCallback(() => quickHelp.stop());
   const canStartQuickHelp = nodeDoc !== null && quickHelp.blocked === null && !quickHelp.active;
+  const handleReaderKey = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || !lessonOpen || !tree || workspaceRoot === null) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    // Only from the page itself: a selection, dialog, menu, or the threads panel keeps its Esc.
+    const target = event.target instanceof Element ? event.target : null;
+    const onPage =
+      target === null ||
+      target === document.body ||
+      target.closest('[data-testid="learn-lesson-reader"]') !== null;
+    if (!onPage || target?.closest('[role="dialog"],[role="alertdialog"],[role="menu"]')) return;
+    if (window.getSelection()?.isCollapsed === false) return;
+    event.preventDefault();
+    backToMap();
+  };
+
   const handleRouteKey = (event: KeyboardEvent) => {
     if (!tree || routeGoalSlug === null || (lessonOpen && workspaceRoot !== null)) return;
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -931,6 +980,7 @@ export function LearnWorkspaceView({
       isEditableFocused(event.target)
     )
       return;
+    handleReaderKey(event);
     handleRouteKey(event);
     if (event.defaultPrevented) return;
     const action = matchLearnShortcut(event, navigator.platform, learnShortcuts);
@@ -988,7 +1038,7 @@ export function LearnWorkspaceView({
 
   const reloadAfterHandsOn = useEffectEvent(() => {
     const seq = ++treeSeq.current;
-    void loadTree(seq, workspaceRoot, courseId);
+    void loadTree(seq, workspaceRoot, courseId, selectedSlug ?? undefined);
     if (selectedSlug && treeCourseId) {
       const nodeRequest = ++nodeSeq.current;
       loadNodeForEffect(selectedSlug, treeCourseId, nodeRequest);
@@ -1016,16 +1066,35 @@ export function LearnWorkspaceView({
         ? routeSlugs
         : buildLearnTreeDisplayRows(tree.nodes, null).map((row) => row.node.slug)
       : [];
+  const selectedKind = selected ? resolveLearnNodeKind(selected) : null;
   const lessonPractice =
-    tree && lessonShown && selected && resolveLearnNodeKind(selected) === "article"
+    tree && lessonShown && selected && selectedKind === "article"
       ? findLearnPracticeNode(tree.nodes, selected.slug)
       : undefined;
-  const lessonStepIndex = selected ? lessonStepSlugs.indexOf(selected.slug) : -1;
+  const lessonCompanion =
+    tree && lessonShown && selected && selectedKind === "hands-on" && selected.companionOf
+      ? tree.nodes.find((node) => node.slug === selected.companionOf)
+      : undefined;
   const lessonNextSlug =
-    lessonStepIndex < 0
-      ? undefined
-      : lessonStepSlugs.slice(lessonStepIndex + 1).find((slug) => slug !== lessonPractice?.slug);
+    tree && lessonShown && selected
+      ? learnContinueSlug(tree, {
+          routeGoal: routeGoalSlug,
+          from: selected.slug,
+          // The practice and Reread cards already offer these.
+          skip: [lessonPractice?.slug, lessonCompanion?.slug].filter(
+            (slug): slug is string => slug !== undefined,
+          ),
+        })
+      : null;
   const lessonNext = tree?.nodes.find((node) => node.slug === lessonNextSlug);
+  const lessonRouteIndex = selected ? routeSlugs.indexOf(selected.slug) : -1;
+  const lessonUnlocked =
+    tree &&
+    selected &&
+    lastUnlock?.courseId === tree.courseId &&
+    lastUnlock.fromSlug === selected.slug
+      ? tree.nodes.filter((node) => lastUnlock.slugs.includes(node.slug))
+      : [];
   const lessonJournalProposals =
     tree && nodeDoc
       ? (tree.pendingJournalProposals ?? []).filter(
@@ -1039,6 +1108,7 @@ export function LearnWorkspaceView({
     const eligibleCount = members.filter(
       (candidate) =>
         candidate.status !== "owned" &&
+        candidate.hasCheck &&
         (candidate.cognitiveType === "memory" ||
           candidate.cognitiveType === "concept" ||
           (candidate.cognitiveType === undefined && candidate.kind === "quiz")),
@@ -1267,6 +1337,8 @@ export function LearnWorkspaceView({
           <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
             {lessonShown && workspaceRoot ? (
               <LearnLessonReader
+                // A fresh reader per node: the scroll position and quiz attempt start over.
+                key={selected?.slug}
                 node={nodeDoc}
                 loading={activeSlug !== null && nodeDoc === null && error === null}
                 workspaceRoot={workspaceRoot}
@@ -1328,9 +1400,43 @@ export function LearnWorkspaceView({
                     : undefined
                 }
                 cluster={tree && nodeDoc ? findLearnCluster(tree, nodeDoc.cluster) : undefined}
-                practiceNode={lessonPractice}
-                nextNode={lessonNext}
+                practice={
+                  lessonPractice
+                    ? {
+                        slug: lessonPractice.slug,
+                        title: lessonPractice.title,
+                        // An optional drill, or one already passed, never outranks the main path.
+                        leads:
+                          !isLearnNodeDone(lessonPractice) &&
+                          (resolveLearnNodeRole(lessonPractice) !== "side" ||
+                            routeSlugs.includes(lessonPractice.slug)),
+                      }
+                    : undefined
+                }
+                companion={lessonCompanion}
+                next={
+                  lessonNext
+                    ? {
+                        slug: lessonNext.slug,
+                        title: lessonNext.title,
+                        kind: resolveLearnNodeKind(lessonNext),
+                      }
+                    : undefined
+                }
                 routeActive={routeSlugs.length > 0}
+                routeStep={
+                  lessonRouteIndex < 0
+                    ? undefined
+                    : { current: lessonRouteIndex + 1, total: routeSlugs.length }
+                }
+                onMoveOn={selected ? () => void markRead(selected.slug) : undefined}
+                onBackToMap={backToMap}
+                unlocked={lessonUnlocked}
+                practiceRunAfter={
+                  nodeDoc?.status === "locked" && lessonUnmet.length > 0
+                    ? lessonUnmet.map((prereq) => prereq.title).join(", ")
+                    : undefined
+                }
                 onAskTutorAboutQuiz={
                   tutorEnabled && tutorNodeContext
                     ? ({ question, answer }) =>
