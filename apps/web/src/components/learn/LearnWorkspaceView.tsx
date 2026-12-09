@@ -14,6 +14,7 @@ import type {
 import {
   buildLearnRouteSlugs,
   nextLearnSlug,
+  resolveLearnNodeKind,
   unmetLearnPrerequisites,
 } from "@t3tools/shared/learnTree";
 import { buildLearnContextRecord } from "@t3tools/shared/learnContext";
@@ -89,6 +90,7 @@ import {
   isLearnTwinRepReady,
   resolveHandsOnTargetLockInput,
 } from "./learnHandsOn.logic";
+import { findLearnCluster, findLearnPracticeNode } from "./learnNodeMeta";
 import { tryLearnObservationVerify } from "./learnObservationCheck";
 import { LearnLessonReader } from "./LearnLessonReader";
 import { learnProviderStatus } from "./learnOnboarding.logic";
@@ -112,6 +114,7 @@ import {
   resolveLearnThreadTabs,
 } from "./learnPane.logic";
 import {
+  buildAskTutorQuizMissPrompt,
   buildAskTutorSelectionPrompt,
   buildExplainNodePrompt,
   buildGenerateCourseTurn,
@@ -1013,6 +1016,16 @@ export function LearnWorkspaceView({
         ? routeSlugs
         : buildLearnTreeDisplayRows(tree.nodes, null).map((row) => row.node.slug)
       : [];
+  const lessonPractice =
+    tree && lessonShown && selected && resolveLearnNodeKind(selected) === "article"
+      ? findLearnPracticeNode(tree.nodes, selected.slug)
+      : undefined;
+  const lessonStepIndex = selected ? lessonStepSlugs.indexOf(selected.slug) : -1;
+  const lessonNextSlug =
+    lessonStepIndex < 0
+      ? undefined
+      : lessonStepSlugs.slice(lessonStepIndex + 1).find((slug) => slug !== lessonPractice?.slug);
+  const lessonNext = tree?.nodes.find((node) => node.slug === lessonNextSlug);
   const lessonJournalProposals =
     tree && nodeDoc
       ? (tree.pendingJournalProposals ?? []).filter(
@@ -1312,6 +1325,25 @@ export function LearnWorkspaceView({
                             : undefined,
                         fileCheck: { check: runUploadedFileCheck, onChecked: applyCheckedNode },
                       }
+                    : undefined
+                }
+                cluster={tree && nodeDoc ? findLearnCluster(tree, nodeDoc.cluster) : undefined}
+                practiceNode={lessonPractice}
+                nextNode={lessonNext}
+                routeActive={routeSlugs.length > 0}
+                onAskTutorAboutQuiz={
+                  tutorEnabled && tutorNodeContext
+                    ? ({ question, answer }) =>
+                        askTutor({
+                          prompt: buildAskTutorQuizMissPrompt({
+                            ...tutorNodeContext,
+                            question: question.prompt,
+                            answer,
+                            explanation: question.explanation,
+                            misconceptionTag: question.misconceptionTag,
+                          }),
+                          titleSeed: `Quiz: ${question.prompt.trim().slice(0, 80)}`,
+                        })
                     : undefined
                 }
                 onAskTutor={

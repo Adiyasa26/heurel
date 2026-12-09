@@ -7,26 +7,30 @@ import {
 } from "@t3tools/contracts/learn";
 import { T, useGT, Var } from "gt-react";
 import {
+  ArrowRightIcon,
   CircleCheckIcon,
-  CircleHelpIcon,
   CircleXIcon,
-  EyeIcon,
   FastForwardIcon,
+  MessageCircleQuestionMarkIcon,
   RotateCcwIcon,
 } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
+import { Kbd } from "~/components/ui/kbd";
 import { Radio, RadioGroup } from "~/components/ui/radio-group";
 import { Textarea } from "~/components/ui/textarea";
+import { isEditableFocused } from "~/lib/editableFocus";
 import { cn } from "~/lib/utils";
 
 const DEFAULT_PASS_THRESHOLD = 0.8;
 const CRITERION_LABEL_LIMIT = 200;
 const CRITERION_DETAIL_LIMIT = 1_000;
+/** Number keys pick options; past five, options take a click. */
+const KEYCAP_LIMIT = 5;
 
 export interface LearnQuizResult {
   readonly passed: boolean;
@@ -35,6 +39,13 @@ export interface LearnQuizResult {
   readonly criteria: ReadonlyArray<LearnCheckCriterion>;
   readonly misconceptionTag: string | undefined;
   readonly summary: string;
+}
+
+/** A missed question, handed to the Tutor with what the learner answered. */
+export interface LearnQuizMiss {
+  readonly question: LearnQuizQuestion;
+  /** The picked options, or the learner's own words for a short answer. */
+  readonly answer: string;
 }
 
 interface QuizResponse {
@@ -102,6 +113,12 @@ function gradeLearnQuiz(
   };
 }
 
+function answerText(question: LearnQuizQuestion, response: QuizResponse): string {
+  if (question.kind === "short-answer") return response.text;
+  const options = question.options ?? [];
+  return response.picked.map((index) => options[index] ?? `#${index + 1}`).join("; ");
+}
+
 export interface LearnQuizClusterTestOut {
   readonly clusterTitle: string;
   readonly eligibleCount: number;
@@ -125,9 +142,17 @@ export interface LearnQuizCanvasProps {
   readonly clusterTestOut?: LearnQuizClusterTestOut | undefined;
   /** Records the graded attempt as the node's check; without it the quiz is practice only. */
   readonly onSubmitQuizResult?: ((result: LearnQuizResult) => void) | undefined;
+  /** Offers "Ask Tutor why" on a missed question when a tutor is docked. */
+  readonly onAskTutor?: ((miss: LearnQuizMiss) => void) | undefined;
+  /** Where the receipt's Continue leads. */
+  readonly continueTo?: { readonly title: string; readonly onContinue: () => void } | undefined;
 }
 
-/** Grades a node's `quiz:` block in the client and reports the attempt as its check. */
+/**
+ * Grades a node's `quiz:` block one question at a time in the client, then reports the whole
+ * attempt as its check. Number keys pick options and Enter checks or continues while focus is in
+ * the quiz and not in a text field.
+ */
 export function LearnQuizCanvas({
   quiz,
   cwd,
@@ -136,36 +161,140 @@ export function LearnQuizCanvas({
   minPassThreshold = 0,
   clusterTestOut,
   onSubmitQuizResult,
+  onAskTutor,
+  continueTo,
 }: LearnQuizCanvasProps) {
   const gt = useGT();
+  const stageRef = useRef<HTMLElement>(null);
   const [responses, setResponses] = useState<Readonly<Record<string, QuizResponse>>>({});
+  const [checked, setChecked] = useState<ReadonlySet<string>>(() => new Set());
+  // The question ids in play: every question, or only the missed ones on a retry.
+  const [round, setRound] = useState<ReadonlyArray<string> | null>(null);
+  const [positionState, setPosition] = useState(0);
+  const [retried, setRetried] = useState(false);
   const [result, setResult] = useState<LearnQuizResult | null>(null);
 
+  // An edited quiz can drop questions mid-attempt, so fall back to every question still there.
+  const retryQuestions =
+    round === null ? [] : quiz.questions.filter((question) => round.includes(question.id));
+  const roundQuestions = retryQuestions.length > 0 ? retryQuestions : quiz.questions;
+  const position = Math.min(positionState, Math.max(0, roundQuestions.length - 1));
+  const current = result === null ? roundQuestions[position] : undefined;
   const responseOf = (id: string) => responses[id] ?? EMPTY_RESPONSE;
   const update = (id: string, patch: Partial<QuizResponse>) =>
-    setResponses((current) => ({
-      ...current,
-      [id]: { ...(current[id] ?? EMPTY_RESPONSE), ...patch },
+    setResponses((previous) => ({
+      ...previous,
+      [id]: { ...(previous[id] ?? EMPTY_RESPONSE), ...patch },
     }));
-  const answeredCount = quiz.questions.filter((question) =>
-    isAnswered(question, responseOf(question.id)),
-  ).length;
-  const total = quiz.questions.length;
-  const graded = result !== null;
+  const isChecked = (id: string) => checked.has(id);
+  const focusStage = () => stageRef.current?.focus({ preventScroll: true });
 
-  const checkAnswers = () => {
-    const next = gradeLearnQuiz(quiz, responses, minPassThreshold);
-    setResult(next);
-    onSubmitQuizResult?.(next);
+  const pick = (question: LearnQuizQuestion, index: number) => {
+    if (isChecked(question.id) || index >= (question.options?.length ?? 0)) return;
+    const picked = responseOf(question.id).picked;
+    update(question.id, {
+      picked:
+        question.kind === "multi-choice"
+          ? picked.includes(index)
+            ? picked.filter((entry) => entry !== index)
+            : [...picked, index].toSorted((a, b) => a - b)
+          : [index],
+    });
+  };
+
+  const markChecked = (id: string) => {
+    setChecked((previous) => new Set([...previous, id]));
+    focusStage();
+  };
+
+  const check = () => {
+    if (current === undefined || isChecked(current.id)) return;
+    if (!isAnswered(current, responseOf(current.id))) return;
+    markChecked(current.id);
+  };
+
+  const selfGrade = (question: LearnQuizQuestion, gotIt: boolean) => {
+    if (isChecked(question.id) || !responseOf(question.id).revealed) return;
+    update(question.id, { selfGrade: gotIt });
+    markChecked(question.id);
+  };
+
+  const compare = (question: LearnQuizQuestion) => {
+    if (responseOf(question.id).text.trim().length === 0) return;
+    update(question.id, { revealed: true });
+  };
+
+  const advance = () => {
+    if (current === undefined || !isChecked(current.id)) return;
+    if (position + 1 < roundQuestions.length) {
+      setPosition(position + 1);
+    } else {
+      const next = gradeLearnQuiz(quiz, responses, minPassThreshold);
+      setResult(next);
+      onSubmitQuizResult?.(next);
+    }
+    focusStage();
+  };
+
+  const retryMissed = () => {
+    const missed = quiz.questions
+      .filter((question) => !isCorrect(question, responseOf(question.id)))
+      .map((question) => question.id);
+    if (missed.length === 0) return;
+    setResponses((previous) =>
+      Object.fromEntries(Object.entries(previous).filter(([id]) => !missed.includes(id))),
+    );
+    setChecked((previous) => new Set([...previous].filter((id) => !missed.includes(id))));
+    setRound(missed);
+    setPosition(0);
+    setRetried(true);
+    setResult(null);
+    focusStage();
   };
 
   const reset = () => {
     setResponses({});
+    setChecked(new Set());
+    setRound(null);
+    setPosition(0);
+    setRetried(false);
     setResult(null);
+    focusStage();
   };
 
+  const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+    if (current === undefined || isEditableFocused(event.target)) return;
+    const target = event.target instanceof Element ? event.target : null;
+    // Option controls hand their keys to the quiz (a radio swallows Enter itself); any other
+    // button keeps its own Enter.
+    const onOption = target?.closest("[role=radio], [role=checkbox]") != null;
+    if (!onOption && (event.defaultPrevented || target?.closest("button, a, [role=button]"))) {
+      return;
+    }
+    if (event.key === "Enter") {
+      event.preventDefault();
+      if (isChecked(current.id)) advance();
+      else check();
+      return;
+    }
+    if (!/^[1-9]$/.test(event.key)) return;
+    const index = Number(event.key) - 1;
+    if (current.kind === "short-answer") {
+      if (index > 1) return;
+      event.preventDefault();
+      selfGrade(current, index === 0);
+      return;
+    }
+    if (index >= KEYCAP_LIMIT) return;
+    event.preventDefault();
+    pick(current, index);
+  };
+
+  const missedCount = result === null ? 0 : result.criteria.filter((entry) => !entry.passed).length;
   const qualifiesForClusterTestOut =
     result !== null &&
+    !retried &&
     clusterTestOut !== undefined &&
     clusterTestOut.unassisted &&
     clusterTestOut.eligibleCount > 0 &&
@@ -173,67 +302,174 @@ export function LearnQuizCanvas({
 
   return (
     <section
+      ref={stageRef}
       aria-label={gt("Quiz")}
       data-testid="learn-quiz"
-      className="flex flex-col gap-3 rounded-xl border border-border/80 bg-card/60 p-4"
+      // Focusable so number keys and Enter keep working after a question swaps out.
+      tabIndex={-1}
+      onKeyDown={handleKeyDown}
+      className="flex flex-col gap-5 rounded-2xl border border-border/80 bg-card/60 p-5 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset sm:p-6"
     >
-      <header className="flex items-center gap-2">
-        <CircleHelpIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-        <h2 className="min-w-0 flex-1 text-sm font-semibold text-foreground">
-          <T>Check your understanding</T>
-        </h2>
-        <span
-          data-testid="learn-quiz-progress"
-          className="text-xs text-muted-foreground tabular-nums"
-        >
-          {gt("{answered} of {total} answered", { answered: answeredCount, total })}
-        </span>
-      </header>
+      {current !== undefined ? (
+        <>
+          <header className="flex flex-col gap-2.5">
+            <div className="flex items-center gap-2">
+              <span
+                data-testid="learn-quiz-progress"
+                className="text-xs font-medium text-muted-foreground tabular-nums"
+              >
+                {gt("Question {current} of {total}", {
+                  current: position + 1,
+                  total: roundQuestions.length,
+                })}
+              </span>
+              {retried ? (
+                <Badge size="sm" variant="outline">
+                  <T>Missed questions</T>
+                </Badge>
+              ) : null}
+              {current.kind === "short-answer" ? null : (
+                <span className="ms-auto flex items-center gap-1 text-xs text-muted-foreground max-sm:hidden">
+                  <T>
+                    <Kbd variant="outline">1</Kbd>–
+                    <Kbd variant="outline">
+                      <Var>{Math.min(current.options?.length ?? 1, KEYCAP_LIMIT)}</Var>
+                    </Kbd>{" "}
+                    to choose, <Kbd variant="outline">Enter</Kbd> to check
+                  </T>
+                </span>
+              )}
+            </div>
+            <ol aria-hidden="true" className="flex gap-1">
+              {roundQuestions.map((question, index) => {
+                const state = isChecked(question.id)
+                  ? isCorrect(question, responseOf(question.id))
+                    ? "correct"
+                    : "missed"
+                  : index === position
+                    ? "current"
+                    : "upcoming";
+                return (
+                  <li
+                    key={question.id}
+                    data-testid="learn-quiz-pill"
+                    data-state={state}
+                    className={cn(
+                      "h-1.5 flex-1 rounded-full",
+                      state === "correct" && "bg-success",
+                      state === "missed" && "bg-destructive",
+                      state === "current" && "bg-primary",
+                      state === "upcoming" && "bg-muted-foreground/20",
+                    )}
+                  />
+                );
+              })}
+            </ol>
+          </header>
 
-      <ol className="flex flex-col gap-4">
-        {quiz.questions.map((question, index) => (
           <QuizQuestion
-            key={question.id}
-            question={question}
-            number={index + 1}
-            response={responseOf(question.id)}
-            graded={graded}
+            key={current.id}
+            question={current}
+            response={responseOf(current.id)}
+            graded={isChecked(current.id)}
             cwd={cwd}
             environmentId={environmentId}
-            onChange={(patch) => update(question.id, patch)}
+            onPick={(index) => pick(current, index)}
+            onText={(text) => update(current.id, { text })}
+            onCompare={() => compare(current)}
+            onSelfGrade={(gotIt) => selfGrade(current, gotIt)}
+            onAskTutor={
+              onAskTutor
+                ? () =>
+                    onAskTutor({
+                      question: current,
+                      answer: answerText(current, responseOf(current.id)),
+                    })
+                : undefined
+            }
           />
-        ))}
-      </ol>
 
-      <footer className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-3">
-        {result === null ? (
-          <Button size="sm" disabled={answeredCount < total || submitting} onClick={checkAnswers}>
-            <T>Check answers</T>
-          </Button>
-        ) : (
-          <>
-            <p
-              data-testid="learn-quiz-score"
-              data-passed={result.passed}
-              className={cn(
-                "min-w-0 flex-1 text-sm font-medium",
-                result.passed ? "text-success-foreground" : "text-destructive",
-              )}
-            >
-              {result.passed
-                ? gt("Passed · {percent}% (pass mark {threshold}%)", {
-                    percent: Math.round(result.score * 100),
-                    threshold: Math.round(resolvePassThreshold(quiz, minPassThreshold) * 100),
-                  })
-                : gt("Not yet · {percent}% (pass mark {threshold}%)", {
-                    percent: Math.round(result.score * 100),
-                    threshold: Math.round(resolvePassThreshold(quiz, minPassThreshold) * 100),
-                  })}
-            </p>
+          <footer className="flex items-center justify-end gap-2">
+            {isChecked(current.id) ? (
+              <Button size="sm" disabled={submitting} onClick={advance}>
+                {position + 1 < roundQuestions.length ? <T>Continue</T> : <T>See results</T>}
+                <ArrowRightIcon />
+              </Button>
+            ) : current.kind === "short-answer" ? (
+              responseOf(current.id).revealed ? null : (
+                <Button
+                  size="sm"
+                  disabled={responseOf(current.id).text.trim().length === 0}
+                  onClick={() => compare(current)}
+                >
+                  <T>Compare</T>
+                </Button>
+              )
+            ) : (
+              <Button
+                size="sm"
+                disabled={!isAnswered(current, responseOf(current.id))}
+                onClick={check}
+              >
+                <T>Check answer</T>
+              </Button>
+            )}
+          </footer>
+        </>
+      ) : null}
+
+      {result !== null ? (
+        <div
+          data-testid="learn-quiz-receipt"
+          className="flex flex-col items-center gap-3 text-center"
+        >
+          <span className="text-2xs font-semibold tracking-wider text-muted-foreground uppercase">
+            <T>Quiz complete</T>
+          </span>
+          <span className="text-4xl font-semibold tracking-tight text-foreground tabular-nums">
+            {`${result.total - missedCount}/${result.total}`}
+          </span>
+          <p
+            data-testid="learn-quiz-score"
+            data-passed={result.passed}
+            className={cn(
+              "text-sm font-medium",
+              result.passed ? "text-success-foreground" : "text-destructive",
+            )}
+          >
+            {result.passed
+              ? gt("Passed · {percent}% (pass mark {threshold}%)", {
+                  percent: Math.round(result.score * 100),
+                  threshold: Math.round(resolvePassThreshold(quiz, minPassThreshold) * 100),
+                })
+              : gt("Not yet · {percent}% (pass mark {threshold}%)", {
+                  percent: Math.round(result.score * 100),
+                  threshold: Math.round(resolvePassThreshold(quiz, minPassThreshold) * 100),
+                })}
+          </p>
+          <ol aria-label={gt("Questions")} className="flex flex-wrap justify-center gap-1.5">
+            {result.criteria.map((criterion, index) => (
+              <li
+                // oxlint-disable-next-line react/no-array-index-key -- criteria follow the quiz's question order
+                key={index}
+                data-testid="learn-quiz-receipt-dot"
+                data-correct={criterion.passed}
+                aria-label={
+                  criterion.passed
+                    ? gt("Question {number}: correct", { number: index + 1 })
+                    : gt("Question {number}: missed", { number: index + 1 })
+                }
+                className={cn(
+                  "size-2.5 rounded-full",
+                  criterion.passed ? "bg-success" : "bg-destructive",
+                )}
+              />
+            ))}
+          </ol>
+          <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
             {qualifiesForClusterTestOut && clusterTestOut ? (
               <Button
                 size="sm"
-                variant="default"
                 data-testid="learn-quiz-test-out-cluster"
                 disabled={!clusterTestOut.canTestOut || clusterTestOut.busy || submitting}
                 onClick={() => clusterTestOut.onTestOut(result.score)}
@@ -242,41 +478,61 @@ export function LearnQuizCanvas({
                 {gt("Test out {cluster}", { cluster: clusterTestOut.clusterTitle })}
               </Button>
             ) : null}
+            {missedCount > 0 ? (
+              <Button
+                size="sm"
+                variant={result.passed ? "outline" : "default"}
+                disabled={submitting}
+                onClick={retryMissed}
+              >
+                <RotateCcwIcon />
+                <T>Retry missed questions</T>
+              </Button>
+            ) : null}
             <Button size="sm" variant="outline" disabled={submitting} onClick={reset}>
-              <RotateCcwIcon />
               <T>Try again</T>
             </Button>
-          </>
-        )}
-      </footer>
-      {qualifiesForClusterTestOut &&
-      clusterTestOut &&
-      clusterTestOut.excludedProcedureCount + clusterTestOut.excludedDesignCount > 0 ? (
-        <div
-          data-testid="learn-quiz-test-out-excluded"
-          className="flex flex-col gap-0.5 text-xs text-muted-foreground"
-        >
-          <p>
-            {gt(
-              "{eligible, plural, one {{eligible} memory or concept node can test out.} other {{eligible} memory or concept nodes can test out.}}",
-              { eligible: clusterTestOut.eligibleCount },
-            )}
-          </p>
-          {clusterTestOut.excludedProcedureCount > 0 ? (
-            <p>
-              {gt(
-                "{procedures, plural, one {{procedures} procedure node still needs a real check.} other {{procedures} procedure nodes still need a real check.}}",
-                { procedures: clusterTestOut.excludedProcedureCount },
-              )}
-            </p>
-          ) : null}
-          {clusterTestOut.excludedDesignCount > 0 ? (
-            <p>
-              {gt(
-                "{designs, plural, one {{designs} design node still needs an explain-back.} other {{designs} design nodes still need an explain-back.}}",
-                { designs: clusterTestOut.excludedDesignCount },
-              )}
-            </p>
+            {continueTo ? (
+              <Button
+                size="sm"
+                variant={result.passed || missedCount === 0 ? "default" : "outline"}
+                onClick={continueTo.onContinue}
+              >
+                {gt("Continue to {title}", { title: continueTo.title })}
+                <ArrowRightIcon />
+              </Button>
+            ) : null}
+          </div>
+          {qualifiesForClusterTestOut &&
+          clusterTestOut &&
+          clusterTestOut.excludedProcedureCount + clusterTestOut.excludedDesignCount > 0 ? (
+            <div
+              data-testid="learn-quiz-test-out-excluded"
+              className="flex flex-col gap-0.5 text-xs text-muted-foreground"
+            >
+              <p>
+                {gt(
+                  "{eligible, plural, one {{eligible} memory or concept node can test out.} other {{eligible} memory or concept nodes can test out.}}",
+                  { eligible: clusterTestOut.eligibleCount },
+                )}
+              </p>
+              {clusterTestOut.excludedProcedureCount > 0 ? (
+                <p>
+                  {gt(
+                    "{procedures, plural, one {{procedures} procedure node still needs a real check.} other {{procedures} procedure nodes still need a real check.}}",
+                    { procedures: clusterTestOut.excludedProcedureCount },
+                  )}
+                </p>
+              ) : null}
+              {clusterTestOut.excludedDesignCount > 0 ? (
+                <p>
+                  {gt(
+                    "{designs, plural, one {{designs} design node still needs an explain-back.} other {{designs} design nodes still need an explain-back.}}",
+                    { designs: clusterTestOut.excludedDesignCount },
+                  )}
+                </p>
+              ) : null}
+            </div>
           ) : null}
         </div>
       ) : null}
@@ -286,36 +542,59 @@ export function LearnQuizCanvas({
 
 function QuizQuestion({
   question,
-  number,
   response,
   graded,
   cwd,
   environmentId,
-  onChange,
+  onPick,
+  onText,
+  onCompare,
+  onSelfGrade,
+  onAskTutor,
 }: {
   readonly question: LearnQuizQuestion;
-  readonly number: number;
   readonly response: QuizResponse;
   readonly graded: boolean;
   readonly cwd: string;
   readonly environmentId: EnvironmentId | null;
-  readonly onChange: (patch: Partial<QuizResponse>) => void;
+  readonly onPick: (index: number) => void;
+  readonly onText: (text: string) => void;
+  readonly onCompare: () => void;
+  readonly onSelfGrade: (gotIt: boolean) => void;
+  readonly onAskTutor: (() => void) | undefined;
 }) {
   const gt = useGT();
   const promptId = useId();
   const options = question.options ?? [];
   const correct = graded ? isCorrect(question, response) : null;
   const expected = new Set(question.correctIndices ?? []);
+  const optionRow = (option: string, index: number, control: ReactNode) => (
+    <OptionRow
+      key={index}
+      keycap={index < KEYCAP_LIMIT ? index + 1 : null}
+      graded={graded}
+      picked={response.picked.includes(index)}
+      expected={expected.has(index)}
+    >
+      <ChatMarkdown
+        inline
+        text={option}
+        cwd={cwd}
+        environmentId={environmentId ?? undefined}
+        className="min-w-0 flex-1"
+      />
+      {control}
+    </OptionRow>
+  );
 
   return (
-    <li
+    <div
       data-testid="learn-quiz-question"
       data-question={question.id}
       data-correct={correct ?? undefined}
-      className="flex flex-col gap-2"
+      className="flex flex-col gap-3.5"
     >
-      <div id={promptId} className="flex items-start gap-2 text-sm font-medium text-foreground">
-        <span className="shrink-0 text-muted-foreground tabular-nums">{`${number}.`}</span>
+      <div id={promptId} className="text-base leading-snug font-medium text-foreground">
         <ChatMarkdown
           inline
           text={question.prompt}
@@ -329,72 +608,54 @@ function QuizQuestion({
           aria-labelledby={promptId}
           disabled={graded}
           value={response.picked[0] === undefined ? "" : String(response.picked[0])}
-          onValueChange={(value) => onChange({ picked: [Number(value)] })}
+          onValueChange={(value) => onPick(Number(value))}
         >
-          {options.map((option, index) => (
-            <OptionRow
-              // oxlint-disable-next-line react/no-array-index-key -- options are positional: the answer key names them by index
-              key={index}
-              graded={graded}
-              picked={response.picked.includes(index)}
-              expected={expected.has(index)}
-            >
-              <Radio value={String(index)} />
-              <ChatMarkdown
-                inline
-                text={option}
-                cwd={cwd}
-                environmentId={environmentId ?? undefined}
-              />
-            </OptionRow>
-          ))}
+          {options.map((option, index) =>
+            optionRow(option, index, <Radio value={String(index)} />),
+          )}
         </RadioGroup>
       ) : null}
 
       {question.kind === "multi-choice" ? (
-        <div role="group" aria-labelledby={promptId} className="flex flex-col gap-1.5">
-          {options.map((option, index) => (
-            <OptionRow
-              // oxlint-disable-next-line react/no-array-index-key -- options are positional: the answer key names them by index
-              key={index}
-              graded={graded}
-              picked={response.picked.includes(index)}
-              expected={expected.has(index)}
-            >
+        <div role="group" aria-labelledby={promptId} className="flex flex-col gap-2">
+          <span className="text-xs text-muted-foreground">
+            <T>Pick every answer that applies.</T>
+          </span>
+          {options.map((option, index) =>
+            optionRow(
+              option,
+              index,
               <Checkbox
                 checked={response.picked.includes(index)}
                 disabled={graded}
-                onCheckedChange={(checked) =>
-                  onChange({
-                    picked: checked
-                      ? [...response.picked, index].toSorted((a, b) => a - b)
-                      : response.picked.filter((entry) => entry !== index),
-                  })
-                }
-              />
-              <ChatMarkdown
-                inline
-                text={option}
-                cwd={cwd}
-                environmentId={environmentId ?? undefined}
-              />
-            </OptionRow>
-          ))}
+                onCheckedChange={() => onPick(index)}
+              />,
+            ),
+          )}
         </div>
       ) : null}
 
       {question.kind === "short-answer" ? (
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-3">
           <Textarea
             aria-labelledby={promptId}
-            placeholder={gt("Write your answer, then compare it with the sample.")}
+            placeholder={gt("Answer in your own words, then compare it with the sample.")}
             value={response.text}
-            disabled={graded}
-            onChange={(event) => onChange({ text: event.target.value })}
+            disabled={response.revealed}
+            onChange={(event) => onText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                event.preventDefault();
+                onCompare();
+              }
+            }}
           />
           {response.revealed ? (
-            <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-background/60 px-3 py-2 text-sm">
-              <span className="text-xs font-medium text-muted-foreground">
+            <div
+              data-testid="learn-quiz-sample"
+              className="flex flex-col gap-1.5 rounded-xl border border-border/70 bg-background/60 px-4 py-3 text-sm"
+            >
+              <span className="text-2xs font-semibold tracking-wider text-muted-foreground uppercase">
                 <T>Sample answer</T>
               </span>
               <ChatMarkdown
@@ -402,66 +663,57 @@ function QuizQuestion({
                 cwd={cwd}
                 environmentId={environmentId ?? undefined}
               />
-              {graded ? null : (
-                <div className="flex flex-wrap gap-1.5">
-                  <Button
-                    size="xs"
-                    variant={response.selfGrade === true ? "default" : "outline"}
-                    aria-pressed={response.selfGrade === true}
-                    onClick={() => onChange({ selfGrade: true })}
-                  >
-                    <T>Got it</T>
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant={response.selfGrade === false ? "default" : "outline"}
-                    aria-pressed={response.selfGrade === false}
-                    onClick={() => onChange({ selfGrade: false })}
-                  >
-                    <T>Need review</T>
-                  </Button>
-                </div>
-              )}
             </div>
-          ) : (
-            <Button
-              size="xs"
-              variant="outline"
-              className="self-start"
-              onClick={() => onChange({ revealed: true })}
-            >
-              <EyeIcon />
-              <T>Reveal sample answer</T>
-            </Button>
-          )}
+          ) : null}
+          {response.revealed && !graded ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm text-muted-foreground">
+                <T>Did your answer cover it?</T>
+              </span>
+              <Button size="sm" variant="outline" onClick={() => onSelfGrade(true)}>
+                <Kbd aria-hidden="true">1</Kbd>
+                <T>Got it</T>
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => onSelfGrade(false)}>
+                <Kbd aria-hidden="true">2</Kbd>
+                <T>Not yet</T>
+              </Button>
+            </div>
+          ) : null}
         </div>
       ) : null}
 
-      {correct !== null ? (
+      {correct === true ? (
         <div
           data-testid="learn-quiz-feedback"
-          className={cn(
-            "flex flex-col gap-1.5 rounded-lg border px-3 py-2 text-sm",
-            correct ? "border-success/40 bg-success/6" : "border-destructive/40 bg-destructive/6",
-          )}
+          data-correct="true"
+          className="flex flex-col gap-1 rounded-xl border border-success/40 bg-success/6 px-4 py-3 text-sm"
+        >
+          <span className="flex items-center gap-1.5 font-medium text-success-foreground">
+            <CircleCheckIcon aria-hidden="true" className="size-4 text-success" />
+            <T>Correct</T>
+          </span>
+          <ChatMarkdown
+            text={question.explanation}
+            cwd={cwd}
+            environmentId={environmentId ?? undefined}
+            className="text-muted-foreground"
+          />
+        </div>
+      ) : null}
+
+      {correct === false ? (
+        <div
+          data-testid="learn-quiz-feedback"
+          data-correct="false"
+          className="flex flex-col gap-2 rounded-xl border border-destructive/40 bg-destructive/6 px-4 py-3 text-sm"
         >
           <div className="flex flex-wrap items-center gap-1.5 font-medium">
-            {correct ? (
-              <>
-                <CircleCheckIcon aria-hidden="true" className="size-4 text-success" />
-                <span className="text-success-foreground">
-                  <T>Correct</T>
-                </span>
-              </>
-            ) : (
-              <>
-                <CircleXIcon aria-hidden="true" className="size-4 text-destructive" />
-                <span className="text-destructive">
-                  <T>Not quite</T>
-                </span>
-              </>
-            )}
-            {!correct && question.misconceptionTag ? (
+            <CircleXIcon aria-hidden="true" className="size-4 text-destructive" />
+            <span className="text-destructive">
+              <T>Not quite</T>
+            </span>
+            {question.misconceptionTag ? (
               <Badge size="sm" variant="outline">
                 <T>
                   Misconception: <Var>{question.misconceptionTag}</Var>
@@ -473,20 +725,28 @@ function QuizQuestion({
             text={question.explanation}
             cwd={cwd}
             environmentId={environmentId ?? undefined}
-            className="text-muted-foreground"
+            className="text-foreground"
           />
+          {onAskTutor ? (
+            <Button size="xs" variant="outline" className="self-start" onClick={onAskTutor}>
+              <MessageCircleQuestionMarkIcon />
+              <T>Ask Tutor why</T>
+            </Button>
+          ) : null}
         </div>
       ) : null}
-    </li>
+    </div>
   );
 }
 
 function OptionRow({
+  keycap,
   graded,
   picked,
   expected,
   children,
 }: {
+  readonly keycap: number | null;
   readonly graded: boolean;
   readonly picked: boolean;
   readonly expected: boolean;
@@ -497,13 +757,21 @@ function OptionRow({
       data-picked={picked || undefined}
       data-expected={graded && expected ? true : undefined}
       className={cn(
-        "flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm has-data-disabled:cursor-default",
-        !graded && (picked ? "border-primary/50 bg-primary/6" : "border-border hover:bg-accent/40"),
-        graded && expected && "border-success/50 bg-success/6",
-        graded && picked && !expected && "border-destructive/50 bg-destructive/6",
-        graded && !picked && !expected && "border-border opacity-70",
+        "flex cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-3 text-sm has-data-disabled:cursor-default",
+        !graded &&
+          (picked
+            ? "border-primary/60 bg-primary/8"
+            : "border-border bg-background/40 hover:border-foreground/20 hover:bg-accent/40"),
+        graded && expected && "border-success/60 bg-success/8",
+        graded && picked && !expected && "border-destructive/60 bg-destructive/8",
+        graded && !picked && !expected && "border-border opacity-60",
       )}
     >
+      {keycap === null ? null : (
+        <Kbd variant="outline" aria-hidden="true">
+          {keycap}
+        </Kbd>
+      )}
       {children}
     </label>
   );

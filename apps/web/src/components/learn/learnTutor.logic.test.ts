@@ -6,6 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
 import {
+  buildAskTutorQuizMissPrompt,
   buildAskTutorSelectionPrompt,
   buildExplainCheckFailurePrompt,
   buildExplainNodePrompt,
@@ -85,6 +86,26 @@ describe("buildAskTutorSelectionPrompt", () => {
     expect(prompt).not.toContain("Section:");
     expect(prompt).not.toContain("Exercise file:");
     expect(prompt).not.toContain("full solution");
+  });
+});
+
+describe("buildAskTutorQuizMissPrompt", () => {
+  it("quotes the question, the learner's answer, and the quiz's explanation", () => {
+    const prompt = buildAskTutorQuizMissPrompt({
+      ...NODE,
+      question: "What does typeof [] return?",
+      answer: '"array"',
+      explanation: "Arrays are objects.",
+      misconceptionTag: "typeof-array",
+    });
+    expect(prompt).toContain("Question:\n> What does typeof [] return?");
+    expect(prompt).toContain('My answer:\n> "array"');
+    expect(prompt).toContain("The quiz says:\n> Arrays are objects.");
+    expect(prompt).toContain("Misconception: `typeof-array`");
+    expect(prompt).toContain("nodeSlug `type-narrowing`");
+    expect(
+      buildAskTutorQuizMissPrompt({ ...NODE, question: "Why?", answer: " ", explanation: "So." }),
+    ).toContain("My answer:\n> (no answer)");
   });
 });
 
