@@ -11,10 +11,14 @@ import type {
   LearnCheckResult,
   LearnHintStep,
   LearnNodeDocument,
+  LearnStepItem,
   LearnTreeNodeSummary,
   LearnTreeSnapshot,
 } from "@t3tools/contracts/learn";
+import { isLearnAppBrowserTab } from "@t3tools/shared/learnApps";
 import { nextLearnSlug, resolveLearnNodeHandsOn } from "@t3tools/shared/learnTree";
+
+import { isMacPlatform, isWindowsPlatform } from "~/lib/utils";
 
 /** The lock a picked open window attaches the session to. */
 export function learnTargetLockInputFromWindow(
@@ -39,7 +43,14 @@ export function resolveHandsOnTargetLockInput(
   current: DesktopLearnTargetLock | null,
 ): DesktopLearnTargetLockInput | null {
   if (app === null) return null;
-  if (current?.windowId === undefined || !learnTargetAppNamesMatch(current.appName, app)) {
+  if (
+    current?.windowId === undefined ||
+    !(
+      learnTargetAppNamesMatch(current.appName, app) ||
+      (current.lastSeenTitle !== undefined &&
+        isLearnAppBrowserTab(app, { appName: current.appName, title: current.lastSeenTitle }))
+    )
+  ) {
     return { appName: app };
   }
   return {
@@ -466,4 +477,40 @@ export function isLearnNodeHandsOnEligible(
       verifierKind: doc?.verifierKind ?? selected?.verifierKind,
     })
   );
+}
+
+/** The step the learner is on now, if the node has steps. */
+export function learnActiveStep(node: Pick<LearnNodeDocument, "steps">): LearnStepItem | null {
+  return node.steps?.[learnStepProgress(node).current - 1] ?? null;
+}
+
+/**
+ * The step the learner is working on in the panel: the one they opened, else the first that is
+ * neither done nor ticked for now, so ticking step 1 moves help on to step 2 before any check.
+ */
+export function learnStepInPlay(
+  node: Pick<LearnNodeDocument, "steps">,
+  scratch: {
+    readonly focusedStepId: string | null;
+    readonly checkedStepIds: ReadonlyArray<string>;
+  },
+): LearnStepItem | null {
+  const steps = node.steps ?? [];
+  return (
+    steps.find((step) => step.id === scratch.focusedStepId) ??
+    steps.find((step) => !step.done && !scratch.checkedStepIds.includes(step.id)) ??
+    learnActiveStep(node)
+  );
+}
+
+/** A step's keyboard shortcut for this platform, else its platform-neutral one. */
+export function learnStepShortcut(step: Pick<LearnStepItem, "shortcuts">, platform: string) {
+  const shortcuts = step.shortcuts;
+  if (shortcuts === undefined) return null;
+  const own = isMacPlatform(platform)
+    ? shortcuts.mac
+    : isWindowsPlatform(platform)
+      ? shortcuts.win
+      : shortcuts.linux;
+  return own ?? shortcuts.default ?? null;
 }

@@ -1083,21 +1083,7 @@ function NeedsFirstBlock({
                   </span>
                 </ThreadDetailsControl>
               );
-              return (
-                <li key={prereq.slug}>
-                  {/* An Assisted pass (Quick Help or the fragment rung) unlocks nothing until Rep 2. */}
-                  {prereq.hasPendingTwinRep ? (
-                    <SharedTooltipTrigger
-                      label={gt("Complete the Twin Rep on {title} to unlock", {
-                        title: prereq.title,
-                      })}
-                      render={row}
-                    />
-                  ) : (
-                    row
-                  )}
-                </li>
-              );
+              return <li key={prereq.slug}>{row}</li>;
             })}
           </ul>
           {hiddenCount > 0 ? (
@@ -1198,7 +1184,7 @@ function CheckListBlock({
   const [visibleCount, setVisibleCount] = useState(CHECK_LIST_INITIAL_COUNT);
   const listRef = useRef<HTMLUListElement>(null);
   const { items, reported } = node
-    ? resolveCheckItems(node, gt("Rep 2 · Unassisted Twin-Rep"))
+    ? resolveCheckItems(node, gt("Solo lap for Gold"))
     : { items: [], reported: false };
   const visibleItems = items.slice(0, visibleCount);
   const hiddenCount = items.length - visibleItems.length;
@@ -1220,7 +1206,7 @@ function CheckListBlock({
         ? selected.status === "owned"
           ? gt("Passed")
           : selected.hasPendingTwinRep
-            ? gt("Rep 2 pending")
+            ? gt("Solo lap for Gold")
             : ""
         : node.lastCheck === undefined
           ? gt("Not checked")
@@ -1229,7 +1215,7 @@ function CheckListBlock({
               ? gt("{passed}/{total} passed", { passed: passedCount, total: counted.length })
               : gt("Passed")
             : twinPending
-              ? gt("Rep 2 pending")
+              ? gt("Solo lap for Gold")
               : failedCount > 0
                 ? gt("{failed}/{total} failed", { failed: failedCount, total: counted.length })
                 : gt("Failed");
@@ -1868,7 +1854,7 @@ function MasteryRow({ tree }: { readonly tree: LearnTreeSnapshot }) {
   const detail =
     hasCore && summary.sideTotal > 0
       ? gt(
-          "{owned} / {total} Owned · {assisted} Assisted · {percent}% · {sideOwned}/{sideTotal} Side",
+          "{owned} / {total} Gold · {assisted} Silver · {percent}% · {sideOwned}/{sideTotal} Side",
           {
             owned,
             total: denominator,
@@ -1878,7 +1864,7 @@ function MasteryRow({ tree }: { readonly tree: LearnTreeSnapshot }) {
             sideTotal: summary.sideTotal,
           },
         )
-      : gt("{owned} / {total} Owned · {assisted} Assisted · {percent}%", {
+      : gt("{owned} / {total} Gold · {assisted} Silver · {percent}%", {
           owned,
           total: denominator,
           assisted,
@@ -1941,11 +1927,11 @@ function NodeStatusBadge({ node }: { readonly node: LearnTreeNodeSummary }) {
         <Badge variant="warning" size="sm">
           <CircleDotIcon />
           {node.hasStartedTwinRep ? (
-            <T>Rep 2 in progress</T>
+            <T>Solo lap running</T>
           ) : node.hasPendingTwinRep ? (
-            <T>Assisted · Rep 1/2</T>
+            <T>Silver · solo lap for Gold</T>
           ) : (
-            <T>Assisted</T>
+            <T>Silver</T>
           )}
         </Badge>
       );

@@ -10,10 +10,13 @@ import {
   isLearnCheckPassing,
   isLearnNativeAppExercise,
   joinLearnWorkspacePath,
+  learnActiveStep,
+  learnStepInPlay,
   learnCheckCriteria,
   learnStepCue,
   learnNativeAppName,
   learnStepProgress,
+  learnStepShortcut,
   parseLearnCheckOutputCriteria,
   learnTwinRepCheckCriteria,
   learnTwinRepStage,
@@ -435,7 +438,64 @@ describe("resolveHandsOnTargetLockInput", () => {
     expect(resolveHandsOnTargetLockInput("Excel", unpinned)).toEqual({ appName: "Excel" });
   });
 
+  it("keeps a pinned browser window whose tab runs the course's web app", () => {
+    const chrome = {
+      appName: "chrome",
+      windowId: "hwnd:51",
+      processId: 9,
+      connected: true,
+      lastSeenTitle: "Untitled – Figma - Google Chrome",
+    };
+    expect(resolveHandsOnTargetLockInput("Figma", chrome)).toEqual({
+      appName: "chrome",
+      windowId: "hwnd:51",
+      processId: 9,
+    });
+    expect(
+      resolveHandsOnTargetLockInput("Figma", { ...chrome, lastSeenTitle: "Inbox - Google Chrome" }),
+    ).toEqual({ appName: "Figma" });
+  });
+
   it("locks nothing for a course with no app", () => {
     expect(resolveHandsOnTargetLockInput(null, pinned)).toBeNull();
+  });
+});
+
+describe("learnActiveStep and learnStepShortcut", () => {
+  it("points at the first open step and its shortcut for this platform", () => {
+    const steps = [
+      { id: "open", title: "Open the panel", done: true },
+      {
+        id: "bevel",
+        title: "Add a bevel",
+        done: false,
+        shortcuts: { mac: "Cmd+B", default: "Ctrl+B" },
+      },
+    ];
+    const step = learnActiveStep({ steps });
+    expect(step?.id).toBe("bevel");
+    expect(learnStepShortcut(step!, "MacIntel")).toBe("Cmd+B");
+    expect(learnStepShortcut(step!, "Win32")).toBe("Ctrl+B");
+    expect(learnStepShortcut(steps[0]!, "Linux x86_64")).toBeNull();
+    expect(learnActiveStep({})).toBeNull();
+  });
+});
+
+describe("learnStepInPlay", () => {
+  const steps = [
+    { id: "frame", title: "Draw a frame", done: false },
+    { id: "fill", title: "Set its fill", done: false },
+    { id: "export", title: "Export it", done: false },
+  ];
+
+  it("follows the learner's ticks and focus, not only the server's done steps", () => {
+    const none = { focusedStepId: null, checkedStepIds: [] };
+    expect(learnStepInPlay({ steps }, none)?.id).toBe("frame");
+    expect(learnStepInPlay({ steps }, { ...none, checkedStepIds: ["frame"] })?.id).toBe("fill");
+    expect(learnStepInPlay({ steps }, { ...none, focusedStepId: "export" })?.id).toBe("export");
+    expect(
+      learnStepInPlay({ steps }, { ...none, checkedStepIds: ["frame", "fill", "export"] })?.id,
+    ).toBe("frame");
+    expect(learnStepInPlay({}, none)).toBeNull();
   });
 });

@@ -1,4 +1,9 @@
-import type { LearnCluster, LearnNodeIcon, LearnTreeSnapshot } from "@t3tools/contracts/learn";
+import type {
+  LearnAnalogyLens,
+  LearnCluster,
+  LearnNodeIcon,
+  LearnTreeSnapshot,
+} from "@t3tools/contracts/learn";
 import { resolveLearnNodeKind, unmetLearnPrerequisites } from "@t3tools/shared/learnTree";
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
@@ -12,6 +17,7 @@ import {
   XIcon,
 } from "lucide-react";
 import {
+  type KeyboardEvent,
   type PointerEvent,
   type ReactElement,
   type ReactNode,
@@ -24,6 +30,7 @@ import {
 
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { Input } from "~/components/ui/input";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import type { LearnSkillTreeFilter } from "~/learnStudioStore";
@@ -32,16 +39,19 @@ import { cn } from "~/lib/utils";
 
 import {
   fitLearnSkillTree,
+  learnSkillTreeRouteRegion,
   isLearnNodeDue,
-  LEARN_SKILL_TREE_OVERVIEW_SCALE,
   layoutLearnSkillTree,
+  learnSkillTreeLod,
   learnDueSlugSet,
   learnNodeVisual,
   learnRetrievabilityPercent,
   type LearnSkillTreeLayoutEdge,
   type LearnSkillTreeLayoutNode,
+  type LearnSkillTreeLod,
   type LearnSkillTreeView,
   matchesLearnSkillTreeFilter,
+  nearestLearnSkillNode,
   summarizeLearnClusters,
   summarizeLearnSkillTree,
   zoomLearnSkillTreeView,
@@ -60,6 +70,17 @@ const ZOOM_STEP = 0.1;
 const RAIL_EDGE_OFFSET = 12;
 const RAIL_CLEARANCE = 12;
 const RAIL_FALLBACK_WIDTH = 120;
+const ANALOGY_LENSES: ReadonlyArray<LearnAnalogyLens> = ["fresh", "typescript", "python", "excel"];
+const VIM_DIRECTIONS: Readonly<Record<string, "left" | "right" | "up" | "down">> = {
+  h: "left",
+  j: "down",
+  k: "up",
+  l: "right",
+  ArrowLeft: "left",
+  ArrowDown: "down",
+  ArrowUp: "up",
+  ArrowRight: "right",
+};
 
 export interface LearnSkillTreeCanvasProps {
   readonly tree: LearnTreeSnapshot;
@@ -78,7 +99,10 @@ export interface LearnSkillTreeCanvasProps {
   readonly onRouteGoalChange?: ((slug: string | null) => void) | undefined;
 }
 
-/** The course as a pannable, zoomable prerequisite graph, one tier per row. */
+/**
+ * The course as a pannable, zoomable constellation: clusters are islands, prerequisites are the
+ * lines between stars. Arrows or hjkl travel, / finds, r routes, f fits, Enter opens.
+ */
 export function LearnSkillTreeCanvas({
   tree,
   selectedSlug,
@@ -104,6 +128,9 @@ export function LearnSkillTreeCanvas({
   const [railWidth, setRailWidth] = useState(0);
   const [userView, setUserView] = useState<LearnSkillTreeView | null>(null);
   const [clusterFilter, setClusterFilter] = useState<string | null>(null);
+  const [lens, setLens] = useState<LearnAnalogyLens>("fresh");
+  const [query, setQuery] = useState("");
+  const findRef = useRef<HTMLInputElement>(null);
   // A different course, or entering or leaving a route, starts from its own fitted view.
   const [viewKey, setViewKey] = useState({ courseId: tree.courseId, routeGoalSlug });
   if (viewKey.courseId !== tree.courseId || viewKey.routeGoalSlug !== routeGoalSlug) {
@@ -127,20 +154,88 @@ export function LearnSkillTreeCanvas({
     ? clusterFilter
     : null;
   const bySlug = new Map(tree.nodes.map((node) => [node.slug, node]));
-  const titleOf = (slug: string) => bySlug.get(slug)?.title ?? slug;
   const insetLeft = RAIL_EDGE_OFFSET + (railWidth || RAIL_FALLBACK_WIDTH) + RAIL_CLEARANCE;
   const view =
-    userView ?? fitLearnSkillTree(layout, viewport, { left: insetLeft, right: insetRight });
-  const gatedSources = new Set<string>();
-  const gateEdges = layout.edges.filter((edge) => {
-    if (!edge.gated || gatedSources.has(edge.from)) return false;
-    gatedSources.add(edge.from);
-    return true;
-  });
+    userView ??
+    fitLearnSkillTree(
+      layout,
+      viewport,
+      { left: insetLeft, right: insetRight },
+      learnSkillTreeRouteRegion(layout),
+    );
   const dimUnrelatedEdges = selectedSlug !== null && !routeActive;
   const routeOwned = layout.nodes.filter(
-    (entry) => learnNodeVisual(entry.node.status) === "owned",
+    (entry) => entry.inRoute && learnNodeVisual(entry.node.status) === "owned",
   ).length;
+  const lod = learnSkillTreeLod(view.scale);
+  const hasAnalogies = tree.nodes.some((node) => node.analogies !== undefined);
+  const needle = query.trim().toLowerCase();
+  const matchesQuery = (title: string) => needle === "" || title.toLowerCase().includes(needle);
+
+  // Keeps a star the keyboard reached on screen without moving a view that already shows it.
+  const bringIntoView = (slug: string) => {
+    const entry = layout.nodes.find((candidate) => candidate.node.slug === slug);
+    if (!entry || viewport.width === 0) return;
+    const left = view.x + entry.x * view.scale;
+    const top = view.y + entry.y * view.scale;
+    const right = left + entry.width * view.scale;
+    const bottom = top + entry.height * view.scale;
+    if (
+      left >= insetLeft &&
+      right <= viewport.width - insetRight &&
+      top >= 0 &&
+      bottom <= viewport.height
+    ) {
+      return;
+    }
+    const centerX = insetLeft + Math.max(0, viewport.width - insetLeft - insetRight) / 2;
+    setUserView({
+      ...view,
+      x: centerX - (entry.x + entry.width / 2) * view.scale,
+      y: viewport.height / 2 - (entry.y + entry.height / 2) * view.scale,
+    });
+  };
+  const travelTo = (slug: string | null) => {
+    if (slug === null) return;
+    onSelectNode(slug);
+    bringIntoView(slug);
+  };
+
+  const handleCanvasKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.target instanceof HTMLInputElement) return;
+    const direction = VIM_DIRECTIONS[event.key];
+    if (direction !== undefined) {
+      event.preventDefault();
+      travelTo(nearestLearnSkillNode(layout.nodes, selectedSlug, direction));
+      return;
+    }
+    switch (event.key) {
+      case "/":
+        event.preventDefault();
+        findRef.current?.focus();
+        return;
+      case "f":
+        event.preventDefault();
+        setUserView(null);
+        return;
+      case "r":
+        if (!onRouteGoalChange || selectedSlug === null) return;
+        event.preventDefault();
+        onRouteGoalChange(routeGoalSlug === selectedSlug ? null : selectedSlug);
+        return;
+      case "Escape":
+        if (!routeActive || !onRouteGoalChange) return;
+        event.preventDefault();
+        onRouteGoalChange(null);
+        return;
+      case "Enter":
+        if (selectedSlug === null) return;
+        event.preventDefault();
+        onOpenNode(selectedSlug);
+        return;
+    }
+  };
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the canvas viewport so Fit and the initial view center the graph
   useEffect(() => {
@@ -247,7 +342,12 @@ export function LearnSkillTreeCanvas({
       <div
         ref={viewportRef}
         data-testid="learn-skill-tree-viewport"
-        className="relative min-h-0 flex-1 cursor-grab touch-none overflow-hidden select-none active:cursor-grabbing"
+        tabIndex={0}
+        aria-label={gt(
+          "Skill tree map. Arrows or h j k l move, / finds, r routes, f fits, Enter opens.",
+        )}
+        className="relative min-h-0 flex-1 cursor-grab touch-none overflow-hidden outline-none select-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset active:cursor-grabbing"
+        onKeyDown={handleCanvasKey}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={endDrag}
@@ -255,7 +355,7 @@ export function LearnSkillTreeCanvas({
       >
         <div
           data-testid="learn-skill-tree-canvas"
-          data-lod={view.scale < LEARN_SKILL_TREE_OVERVIEW_SCALE ? "overview" : "detail"}
+          data-lod={lod}
           data-route-mode={routeActive ? "route" : "full"}
           className="group/canvas absolute top-0 left-0 origin-top-left"
           style={{
@@ -264,6 +364,28 @@ export function LearnSkillTreeCanvas({
             transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
           }}
         >
+          {layout.hulls.map((hull) => {
+            const cluster = findLearnCluster(tree, hull.clusterId);
+            if (cluster === undefined) return null;
+            return (
+              <div
+                key={hull.clusterId}
+                aria-hidden="true"
+                data-testid="learn-cluster-hull"
+                data-cluster={hull.clusterId}
+                className={cn(
+                  "pointer-events-none absolute rounded-4xl border border-dashed opacity-60",
+                  LEARN_CLUSTER_TONES[cluster.color].surface,
+                  activeCluster !== null && activeCluster !== hull.clusterId && "opacity-20",
+                )}
+                style={{ left: hull.x, top: hull.y, width: hull.width, height: hull.height }}
+              >
+                <span className="absolute top-2.5 left-6 max-w-[80%] truncate text-xs font-medium group-data-[lod=overview]/canvas:text-base">
+                  {cluster.title}
+                </span>
+              </div>
+            );
+          })}
           <svg
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 overflow-visible"
@@ -279,7 +401,8 @@ export function LearnSkillTreeCanvas({
                 key={edge.id}
                 edge={edge}
                 markerId={markerId}
-                dimmed={dimUnrelatedEdges && edge.highlightKind === "none" && !edge.gated}
+                dimmed={dimUnrelatedEdges && edge.highlightKind === "none"}
+                offRoute={routeActive && !edge.inRoute}
               />
             ))}
           </svg>
@@ -297,13 +420,14 @@ export function LearnSkillTreeCanvas({
                 cluster={findLearnCluster(tree, node.cluster)}
                 dimmed={
                   !matchesLearnSkillTreeFilter(node, filter, dueSlugs) ||
-                  (activeCluster !== null && node.cluster !== activeCluster)
+                  (activeCluster !== null && node.cluster !== activeCluster) ||
+                  !matchesQuery(node.title)
                 }
+                offRoute={routeActive && !entry.inRoute}
+                lod={lod}
+                analogy={lens === "fresh" ? undefined : node.analogies?.[lens]}
                 quietActions={detailsShown}
                 unmetTitles={unmet.map((prereq) => prereq.title)}
-                twinRepTitles={unmet.flatMap((prereq) =>
-                  prereq.hasPendingTwinRep ? [prereq.title] : [],
-                )}
                 onSelect={() => {
                   if (drag.current?.moved) return;
                   onSelectNode(node.slug);
@@ -317,16 +441,6 @@ export function LearnSkillTreeCanvas({
               />
             );
           })}
-          {gateEdges.map((edge) => (
-            <div
-              key={`gate:${edge.id}`}
-              className="pointer-events-none absolute flex h-5 -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 rounded-full border border-warning/50 bg-background px-2 text-2xs leading-none font-medium whitespace-nowrap text-warning"
-              style={{ left: edge.midX, top: edge.midY }}
-            >
-              <LockIcon aria-hidden="true" className="size-3" />
-              {gt("Twin-Rep gate · own {title} to unlock", { title: titleOf(edge.from) })}
-            </div>
-          ))}
         </div>
 
         {routeActive && !detailsShown ? (
@@ -363,6 +477,30 @@ export function LearnSkillTreeCanvas({
           data-testid="learn-skill-tree-rail"
           className="absolute top-1/2 left-3 z-10 flex max-h-[calc(100%-1.5rem)] -translate-y-1/2 cursor-default flex-col items-stretch gap-1 overflow-y-auto rounded-xl border border-border bg-card/95 p-1.5 text-sm backdrop-blur-md"
         >
+          <Input
+            ref={findRef}
+            size="sm"
+            type="search"
+            data-testid="learn-skill-tree-find"
+            aria-label={gt("Find a module")}
+            placeholder={gt("Find…")}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                const match = layout.nodes.find(
+                  (entry) => needle !== "" && matchesQuery(entry.node.title),
+                );
+                if (match) travelTo(match.node.slug);
+                viewportRef.current?.focus();
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                setQuery("");
+                viewportRef.current?.focus();
+              }
+            }}
+          />
           <ToggleGroup
             size="compact"
             orientation="vertical"
@@ -434,16 +572,39 @@ export function LearnSkillTreeCanvas({
               </ToggleGroup>
             </>
           ) : null}
+          {hasAnalogies ? (
+            <>
+              <span aria-hidden="true" className="h-px w-full shrink-0 bg-border" />
+              <ToggleGroup
+                size="compact"
+                orientation="vertical"
+                data-testid="learn-skill-tree-lens"
+                className="w-full flex-col items-stretch"
+                aria-label={gt("Analogy lens")}
+                value={[lens]}
+                onValueChange={(values) => {
+                  const next = ANALOGY_LENSES.find((candidate) => candidate === values[0]);
+                  setLens(next ?? "fresh");
+                }}
+              >
+                {ANALOGY_LENSES.map((value) => (
+                  <ToggleGroupItem key={value} value={value} className="justify-start">
+                    <span className="px-1">{lensLabel(value, gt)}</span>
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            </>
+          ) : null}
           <span aria-hidden="true" className="h-px w-full shrink-0 bg-border" />
           <div
             data-testid="learn-skill-tree-legend"
             className="flex flex-col gap-1.5 px-1.5 py-0.5 text-xs text-muted-foreground"
           >
             <LegendDot className="border-2 border-success">
-              <T>Owned</T>
+              <T context="mastery medal for a module passed solo">Gold</T>
             </LegendDot>
             <LegendDot className="border-2 border-warning">
-              <T>Assisted</T>
+              <T context="mastery medal for a module passed with help">Silver</T>
             </LegendDot>
             <LegendDot className="border-2 border-primary">
               <T>Active</T>
@@ -492,6 +653,20 @@ export function LearnSkillTreeCanvas({
   );
 }
 
+function lensLabel(lens: LearnAnalogyLens, gt: ReturnType<typeof useGT>): string {
+  switch (lens) {
+    case "fresh":
+      return gt("Fresh", { $context: "analogy lens that shows no analogy" });
+    case "typescript":
+      return "TypeScript";
+    case "python":
+      return "Python";
+    case "excel":
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- a product name, which stays English
+      return "Excel";
+  }
+}
+
 function ArrowMarker({ id, className }: { readonly id: string; readonly className: string }) {
   return (
     <marker
@@ -509,27 +684,25 @@ function ArrowMarker({ id, className }: { readonly id: string; readonly classNam
   );
 }
 
-/** One look per edge, in priority order: a Twin-Rep gate outranks the selection's highlights. */
+/** One look per edge, in priority order: the selection's highlights, the spine, then the rest. */
 function SkillEdge({
   edge,
   markerId,
   dimmed,
+  offRoute,
 }: {
   readonly edge: LearnSkillTreeLayoutEdge;
   readonly markerId: string;
   readonly dimmed: boolean;
+  /** Outside the active route: kept visible but faint, so the archipelago stays readable. */
+  readonly offRoute: boolean;
 }) {
   let className: string;
   let strokeWidth: number;
   let strokeDasharray: string | undefined;
   let marker: string | undefined;
   let kind: string;
-  if (edge.gated) {
-    kind = "gated";
-    className = "stroke-warning";
-    strokeWidth = 1.75;
-    strokeDasharray = "6 4";
-  } else if (edge.highlightKind === "prereq") {
+  if (edge.highlightKind === "prereq") {
     kind = "prereq";
     className = "stroke-primary";
     strokeWidth = 2.25;
@@ -563,7 +736,10 @@ function SkillEdge({
       strokeWidth={strokeWidth}
       strokeDasharray={strokeDasharray}
       markerEnd={marker}
-      className={cn(className, dimmed && (kind === "side" ? "opacity-60" : "opacity-25"))}
+      className={cn(
+        className,
+        offRoute ? "opacity-20" : dimmed && (kind === "side" ? "opacity-60" : "opacity-25"),
+      )}
     />
   );
 }
@@ -590,9 +766,11 @@ function SkillNodeCard({
   due,
   cluster,
   dimmed,
+  offRoute,
+  lod,
+  analogy,
   quietActions,
   unmetTitles,
-  twinRepTitles,
   onSelect,
   onOpen,
   onBuildRoute,
@@ -603,11 +781,14 @@ function SkillNodeCard({
   readonly due: boolean;
   readonly cluster: LearnCluster | undefined;
   readonly dimmed: boolean;
+  /** Off the active route: kept on the map at a fifth of its strength. */
+  readonly offRoute: boolean;
+  readonly lod: LearnSkillTreeLod;
+  /** The chosen analogy lens's bridge for this module, if it has one. */
+  readonly analogy: string | undefined;
   /** Outlines the selected card's actions while another surface owns the primary ones. */
   readonly quietActions: boolean;
   readonly unmetTitles: ReadonlyArray<string>;
-  /** Unmet prerequisites that passed with help and wait only on their Twin Rep. */
-  readonly twinRepTitles: ReadonlyArray<string>;
   readonly onSelect: () => void;
   readonly onOpen: () => void;
   /** Present only on a selected card its prerequisites still block. */
@@ -633,15 +814,15 @@ function SkillNodeCard({
         due && retrievability !== null
           ? gt("R {percent}% · due for review", { percent: retrievability })
           : retrievability !== null
-            ? gt("Owned · R {percent}%", { percent: retrievability })
-            : gt("Owned");
+            ? gt("Gold · R {percent}%", { percent: retrievability })
+            : gt("Gold", { $context: "mastery medal for a module passed solo" });
       break;
     case "assisted":
       subtitle = node.hasStartedTwinRep
-        ? gt("Rep 2 in progress")
+        ? gt("Solo lap running")
         : node.hasPendingTwinRep
-          ? gt("Assisted · Rep 1/2")
-          : gt("Assisted");
+          ? gt("Silver · solo lap for Gold")
+          : gt("Silver", { $context: "mastery medal for a module passed with help" });
       break;
     case "active":
       subtitle =
@@ -671,8 +852,13 @@ function SkillNodeCard({
 
   return (
     <div
-      className={cn("absolute", selected && "z-20")}
+      className={cn(
+        "absolute transition-opacity duration-200 motion-reduce:transition-none",
+        selected && "z-20",
+        offRoute && !selected && "opacity-20",
+      )}
       data-testid="learn-skill-node"
+      data-in-route={entry.inRoute}
       data-role={role}
       data-kind={kind}
       data-cluster={cluster?.id}
@@ -680,13 +866,7 @@ function SkillNodeCard({
     >
       <SkillNodeTooltip
         label={
-          unmetTitles.length === 0
-            ? null
-            : twinRepTitles.length === unmetTitles.length
-              ? gt("Complete the Twin Rep on {title} to unlock", {
-                  title: twinRepTitles.join(", "),
-                })
-              : gt("Needs {titles}", { titles: unmetTitles.join(", ") })
+          unmetTitles.length === 0 ? null : gt("Needs {titles}", { titles: unmetTitles.join(", ") })
         }
       >
         <button
@@ -809,6 +989,19 @@ function SkillNodeCard({
               <Badge size="micro">
                 <T>Up next</T>
               </Badge>
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+      {lod === "cue" && (node.cue || analogy) ? (
+        <div
+          data-testid="learn-node-cue"
+          className="pointer-events-none absolute inset-x-1 top-full mt-1.5 flex flex-col gap-0.5 text-2xs leading-snug text-muted-foreground"
+        >
+          {node.cue ? <span className="line-clamp-1">{node.cue}</span> : null}
+          {analogy ? (
+            <span data-testid="learn-node-analogy" className="line-clamp-1 text-foreground">
+              {analogy}
             </span>
           ) : null}
         </div>

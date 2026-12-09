@@ -215,6 +215,46 @@ describe("parseLearningTreeMarkdown", () => {
   });
 });
 
+describe("constellation frontmatter", () => {
+  it("reads clusters from LEARNING_TREE.md and analogies from node frontmatter", () => {
+    const tree = parseLearningTreeMarkdown(
+      [
+        "---",
+        "title: TS",
+        "clusters:",
+        "  - id: narrowing",
+        "    title: Narrowing",
+        "    color: blue",
+        "  - id: bad",
+        "    title: Bad",
+        "    color: pink",
+        "---",
+        "# TS",
+      ].join("\n"),
+    );
+    expect(tree?.clusters).toEqual([{ id: "narrowing", title: "Narrowing", color: "blue" }]);
+
+    const node = parseLearnNodeMarkdown(
+      [
+        "---",
+        "analogies:",
+        "  python: Like isinstance before len.",
+        "  excel: Like IF(ISNUMBER(A1)).",
+        "---",
+        "# Narrowing",
+      ].join("\n"),
+    );
+    expect(node.analogies).toEqual({
+      python: "Like isinstance before len.",
+      excel: "Like IF(ISNUMBER(A1)).",
+    });
+    expect(parseLearnNodeMarkdown("---\nanalogies: {}\n---\n# Empty\n").analogies).toBeUndefined();
+    expect(
+      parseLearnNodeMarkdown("---\nanalogies:\n  cobol: nope\n---\n# Unknown\n").analogies,
+    ).toBeUndefined();
+  });
+});
+
 describe("parseLearnNodeMarkdown", () => {
   it("reads a file check and drops one that does not decode", () => {
     const fileCheck = (lines: ReadonlyArray<string>) =>
@@ -981,7 +1021,7 @@ describe("statuses", () => {
     expect(deriveLearnTreeStatuses(tree).get("child")).toBe("active");
   });
 
-  it("gates multi-prerequisite DAG nodes until every valid prerequisite is owned and handles cycles safely", () => {
+  it("gates multi-prerequisite DAG nodes until every valid prerequisite passes and handles cycles safely", () => {
     const node = (slug: string, extra: object = {}) => ({
       slug,
       isOverlaySplit: false,
@@ -993,23 +1033,23 @@ describe("statuses", () => {
 
     const dag = [
       node("capstone", { prerequisites: ["a", "b", "missing-node", "capstone"] }),
-      node("a", { checkPassed: true, hintLevel: 3, twinRep: twin("pending") }),
+      node("a", { checkPassed: false }),
       node("b", { checkPassed: true }),
       node("cycle-a", { prerequisites: ["cycle-b"] }),
       node("cycle-b", { prerequisites: ["cycle-a"] }),
     ];
     const before = deriveLearnTreeStatuses(dag);
-    // `a` is only `assisted` (not `owned`), so `capstone` stays locked.
-    expect(before.get("a")).toBe("assisted");
+    expect(before.get("a")).toBe("active");
     expect(before.get("b")).toBe("owned");
     expect(before.get("capstone")).toBe("locked");
     // Cycles do not throw or lock both nodes forever.
     expect(before.get("cycle-b")).toBe("active");
     expect(before.get("cycle-a")).toBe("locked");
 
-    dag[1] = node("a", { checkPassed: true, hintLevel: 3, twinRep: twin("passed") });
+    // Silver (an assisted pass) unlocks downstream nodes; Gold is not required.
+    dag[1] = node("a", { checkPassed: true, hintLevel: 3, twinRep: twin("pending") });
     const after = deriveLearnTreeStatuses(dag);
-    expect(after.get("a")).toBe("owned");
+    expect(after.get("a")).toBe("assisted");
     expect(after.get("capstone")).toBe("active");
   });
 
@@ -1073,7 +1113,7 @@ describe("statuses", () => {
     expect(resolveLearnNodeRole({ role: "capstone", isOverlaySplit: true })).toBe("capstone");
   });
 
-  it("unlocks reading-only stub prerequisites, preserves Twin-Rep gating, and keeps side missions non-blocking", () => {
+  it("unlocks reading-only stub and Silver prerequisites and keeps side missions non-blocking", () => {
     const node = (slug: string, extra: object = {}) => ({
       slug,
       isOverlaySplit: false,
@@ -1103,7 +1143,7 @@ describe("statuses", () => {
     expect(statuses.get("reading-intro")).toBe("stub");
     expect(statuses.get("after-reading")).toBe("active");
     expect(statuses.get("assisted-core")).toBe("assisted");
-    expect(statuses.get("after-assisted")).toBe("locked");
+    expect(statuses.get("after-assisted")).toBe("active");
     expect(statuses.get("side-detour")).toBe("active");
     expect(statuses.get("core-after-side-prereq")).toBe("active");
     expect(statuses.get("core-under-side-parent")).toBe("active");
@@ -1307,8 +1347,8 @@ describe("DAG routing helpers", () => {
     const unmet = (slug: string) =>
       unmetLearnPrerequisites(bySlug.get(slug)!, bySlug).map((node) => node.slug);
 
-    // Explicit prerequisites need owned (or reading-only); side missions never block core.
-    expect(unmet("target")).toEqual(["assisted-prereq", "active-prereq"]);
+    // Any passing status (Silver included) meets a prerequisite; side missions never block core.
+    expect(unmet("target")).toEqual(["active-prereq"]);
     // A parent unlocks its child on any passing status.
     expect(unmet("child-of-assisted")).toEqual([]);
     expect(unmet("child-of-active")).toEqual(["active-prereq"]);
@@ -1340,7 +1380,7 @@ describe("DAG routing helpers", () => {
     expect(chain("mid-a")).toEqual(["branch-a"]);
   });
 
-  it("keeps a Twin-Rep assisted ancestor in the chain of explicit-prerequisite descendants", () => {
+  it("lets a Silver ancestor unlock explicit-prerequisite descendants", () => {
     const graph = [
       { slug: "basics", status: "owned" as const },
       { slug: "loops", prerequisites: ["basics"], status: "assisted" as const },
@@ -1359,7 +1399,7 @@ describe("DAG routing helpers", () => {
         graph.find((node) => node.slug === slug)!,
       ).map((node) => node.slug);
 
-    expect(chain("capstone")).toEqual(["loops", "iterators"]);
+    expect(chain("capstone")).toEqual(["iterators"]);
     // A parent unlocks its child on any passing status, so nothing blocks the drill.
     expect(chain("loop-drill")).toEqual([]);
   });

@@ -7,7 +7,7 @@ A cluster's landmark. It answers "why does this sub-domain matter, and what is i
 - `kind: hub`, `role: core`, `icon: compass` (or a domain icon).
 - Body: the problem this sub-domain solves, a `mermaid` map of the cluster's nodes, and what the learner can do after finishing it.
 - 1 or 2 lightweight `steps` (open the workspace, skim a file, run one command). No heavy exercise and no `check`; a hub without a check is a reading node, never blocks its dependents, and defaults to non-hands-on (`handsOn: false` unless explicitly opted in with `handsOn: true` or given an exercise/check/verifier).
-- `cue` required. `sheet` optional: a 3 to 5 item glossary of the cluster's terms.
+- `cue` required. `sheet` optional: a 3 to 5 item quick reference of the cluster's terms. Define those terms in `course/glossary.md` too; the sheet never replaces it.
 
 ## Template
 

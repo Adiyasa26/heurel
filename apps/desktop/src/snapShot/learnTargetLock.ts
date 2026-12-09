@@ -13,6 +13,7 @@ import {
   type LearnTargetSurface,
   type SnapShotSource,
 } from "@t3tools/contracts";
+import { isLearnAppBrowserTab } from "@t3tools/shared/learnApps";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -306,6 +307,18 @@ export function checkTargetLockConnected(
 ): DesktopLearnTargetLock {
   const match = windows.find((candidate) => matchTargetWindow(lock, candidate));
   if (match === undefined) {
+    // A web-app course names the app ("Figma"), but its window is the browser showing that tab.
+    const tab =
+      lock.windowId === undefined && lock.processId === undefined
+        ? windows.find(
+            (candidate) =>
+              isLearnAppBrowserTab(lock.appName, candidate) &&
+              matchTargetWindow({ ...lock, appName: candidate.appName }, candidate),
+          )
+        : undefined;
+    if (tab !== undefined) {
+      return checkTargetLockConnected({ ...lock, appName: tab.appName, windowId: tab.id }, windows);
+    }
     return {
       ...lock,
       connected: false,

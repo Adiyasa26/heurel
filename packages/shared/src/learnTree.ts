@@ -8,6 +8,7 @@ import {
   type LearnHintLevel,
   type LearnHintStep,
   LearnLessonFormat,
+  LearnNodeAnalogies,
   LearnNodeIcon,
   LearnNodeKind,
   LearnNodeRole,
@@ -162,6 +163,7 @@ export function parseLearningTreeMarkdown(markdown: string): ParsedLearnTree {
   const target = readTarget(data.target);
   const verifierKind = readVerifierKind(data.verifierKind);
   const handsOn = readBoolean(data.handsOn);
+  const clusters = readClusters(data.clusters);
   let inFence = false;
 
   for (const line of body.split(/\r\n|\r|\n/)) {
@@ -199,6 +201,7 @@ export function parseLearningTreeMarkdown(markdown: string): ParsedLearnTree {
     ...(target === undefined ? {} : { target }),
     ...(verifierKind === undefined ? {} : { verifierKind }),
     ...(handsOn === undefined ? {} : { handsOn }),
+    ...(clusters === undefined ? {} : { clusters }),
     entries,
   };
 }
@@ -309,6 +312,7 @@ export interface LearnNodeSource {
   readonly hasExplicitSheet: boolean;
   readonly quiz?: LearnQuizSpec | undefined;
   readonly format?: LearnLessonFormat | undefined;
+  readonly analogies?: LearnNodeAnalogies | undefined;
 }
 
 const decodeCheckSpec = Schema.decodeUnknownOption(LearnCheckSpec);
@@ -324,6 +328,7 @@ const decodeQuizQuestionKind = Schema.decodeUnknownOption(LearnQuizQuestionKind)
 const decodeQuizSpec = Schema.decodeUnknownOption(LearnQuizSpec);
 const decodeLessonFormat = Schema.decodeUnknownOption(LearnLessonFormat);
 const decodeTarget = Schema.decodeUnknownOption(LearnTarget);
+const decodeAnalogies = Schema.decodeUnknownOption(LearnNodeAnalogies);
 
 const readTarget = (value: unknown): LearnTarget | undefined =>
   Option.getOrUndefined(decodeTarget(value));
@@ -682,6 +687,7 @@ export function parseLearnNodeMarkdown(
   const format = Option.getOrUndefined(decodeLessonFormat(data.format));
   const fileCheck = Option.getOrUndefined(decodeFileCheckSpec(data.fileCheck));
   const visualCheck = Option.getOrUndefined(decodeVisualCheckSpec(data.visualCheck));
+  const analogies = Option.getOrUndefined(decodeAnalogies(data.analogies));
   const explicitSheet = readString(siblings.sheet) ?? readString(data.sheet);
   return {
     title,
@@ -711,6 +717,7 @@ export function parseLearnNodeMarkdown(
     ...(fileCheck === undefined ? {} : { fileCheck }),
     ...(visualCheck === undefined ? {} : { visualCheck }),
     ...(format === undefined ? {} : { format }),
+    ...(analogies === undefined || Object.keys(analogies).length === 0 ? {} : { analogies }),
   };
 }
 
@@ -1287,8 +1294,6 @@ const UNLOCKING_STATUSES: ReadonlySet<LearnNodeStatus> = new Set([
   "stub",
 ]);
 
-const EXPLICIT_PREREQ_UNLOCKING_STATUSES: ReadonlySet<LearnNodeStatus> = new Set(["owned", "stub"]);
-
 /**
  * The direct prerequisites still holding `node` back, by the same rules `deriveLearnTreeStatuses`
  * locks with. Split children never lock, so nothing blocks them.
@@ -1298,12 +1303,9 @@ export function unmetLearnPrerequisites<T extends LearnRouteNode>(
   bySlug: ReadonlyMap<string, T>,
 ): ReadonlyArray<T> {
   if (node.isOverlaySplit) return [];
-  const direct = learnNodeDirectPrerequisites(node, bySlug);
-  const explicit = direct.some((slug) => node.prerequisites?.includes(slug) === true);
-  const unlocking = explicit ? EXPLICIT_PREREQ_UNLOCKING_STATUSES : UNLOCKING_STATUSES;
-  return direct.flatMap((slug) => {
+  return learnNodeDirectPrerequisites(node, bySlug).flatMap((slug) => {
     const prereq = bySlug.get(slug);
-    return prereq !== undefined && !unlocking.has(prereq.status) ? [prereq] : [];
+    return prereq !== undefined && !UNLOCKING_STATUSES.has(prereq.status) ? [prereq] : [];
   });
 }
 
@@ -1337,9 +1339,10 @@ export function unmetLearnPrerequisiteChain<T extends LearnRouteNode>(
 }
 
 /**
- * Statuses for a tree or DAG. Explicit `prerequisites` unlock once each is `owned` or a reading-only
- * `stub` (keeping Twin-Rep `assisted` nodes gated); otherwise `parentSlug` unlocks on any passing or
- * `stub` status. Non-`side` nodes ignore `side` prerequisites/parents, and split children never lock.
+ * Statuses for a tree or DAG. A prerequisite (explicit, else `parentSlug`) unlocks once it passes at
+ * all: Silver (`assisted`/`verified`, passed with help) unlocks as much as Gold (`owned`), so the
+ * Twin Rep upgrades a medal instead of blocking momentum. Non-`side` nodes ignore `side`
+ * prerequisites/parents, and split children never lock.
  */
 export function deriveLearnTreeStatuses(
   nodes: ReadonlyArray<{
@@ -1374,9 +1377,7 @@ export function deriveLearnTreeStatuses(
           isAllowedPrerequisite(nodeRole, prereq, bySlug),
       );
       if (validPrereqs.length > 0) {
-        locked = validPrereqs.some(
-          (prereq) => !EXPLICIT_PREREQ_UNLOCKING_STATUSES.has(resolve(prereq)),
-        );
+        locked = validPrereqs.some((prereq) => !UNLOCKING_STATUSES.has(resolve(prereq)));
       } else if (
         node.parentSlug !== undefined &&
         node.parentSlug !== slug &&

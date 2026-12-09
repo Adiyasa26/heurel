@@ -132,6 +132,8 @@ describe("T3 orchestration sections", () => {
       "`course/tree.json`",
       "no numeric prefixes",
       "`course/nodes/<slug>/material.md`",
+      "`t3-learn-author`",
+      "`course/glossary.md`",
       "`recordProgress: false`",
       "hint rung caps what you reveal",
       "except under Quick Help, on a setup (`playbook`) node",

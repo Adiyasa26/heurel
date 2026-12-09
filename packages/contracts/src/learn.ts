@@ -135,6 +135,20 @@ export const LearnCluster = Schema.Struct({
 });
 export type LearnCluster = typeof LearnCluster.Type;
 
+/** A familiar world a learner can view the skill tree through; `fresh` shows no analogy. */
+export const LearnAnalogyLens = Schema.Literals(["fresh", "typescript", "python", "excel"]);
+export type LearnAnalogyLens = typeof LearnAnalogyLens.Type;
+
+const LearnAnalogyText = TrimmedNonEmptyString.check(Schema.isMaxLength(240));
+
+/** Frontmatter `analogies`: an optional one-line bridge per lens, e.g. `excel: "Like a VLOOKUP…"`. */
+export const LearnNodeAnalogies = Schema.Struct({
+  typescript: Schema.optional(LearnAnalogyText),
+  python: Schema.optional(LearnAnalogyText),
+  excel: Schema.optional(LearnAnalogyText),
+});
+export type LearnNodeAnalogies = typeof LearnNodeAnalogies.Type;
+
 export const LearnQuizQuestionKind = Schema.Literals([
   "single-choice",
   "multi-choice",
@@ -594,6 +608,7 @@ export const LearnTreeNodeSummary = Schema.Struct({
   icon: Schema.optional(LearnNodeIcon),
   hasQuiz: Schema.optional(Schema.Boolean),
   handsOn: Schema.optional(Schema.Boolean),
+  analogies: Schema.optional(LearnNodeAnalogies),
 });
 export type LearnTreeNodeSummary = typeof LearnTreeNodeSummary.Type;
 

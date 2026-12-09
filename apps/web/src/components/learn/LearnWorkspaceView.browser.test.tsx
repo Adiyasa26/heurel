@@ -1188,10 +1188,10 @@ describe("LearnWorkspaceView", () => {
       await reset(makeTree(), { ...NODE, lastCheck: passed, twinRep });
       useLearnStudioStore.getState().setLessonOpen(true);
       await using _screen = await render(<Workspace />);
-      await expect.element(summary).toHaveTextContent("Rep 2 pending");
+      await expect.element(summary).toHaveTextContent("Solo lap for Gold");
       await userEvent.click(page.getByTestId("learn-check-list-toggle"));
       await expect.element(twin).toHaveAttribute("data-state", "pending");
-      await expect.element(twin).toMatchTextContent(/Rep 2 · Unassisted Twin-Rep/);
+      await expect.element(twin).toMatchTextContent(/Solo lap for Gold/);
     }
     await reset(makeTree(), {
       ...NODE,
@@ -1250,7 +1250,7 @@ describe("LearnWorkspaceView", () => {
       await using _screen = await render(<Workspace />);
       await expect
         .element(page.getByTestId("learn-details-module-toggle"))
-        .toMatchTextContent(/Rep 2 in progress/);
+        .toMatchTextContent(/Solo lap running/);
     }
     await reset(startedTree, startedNode);
     useLearnStudioStore.getState().setLessonOpen(true);
@@ -1340,7 +1340,7 @@ describe("LearnWorkspaceView", () => {
       expect(lesson.getByTestId("learn-hands-on-card").elements()).toHaveLength(
         handsOnCard ? 1 : 0,
       );
-      await userEvent.click(prompt.getByRole("button", { name: "Start Twin Rep" }));
+      await userEvent.click(prompt.getByRole("button", { name: "Start solo lap" }));
       expect(startTwinRep).toHaveBeenCalledWith({
         workspaceRoot: "/workspace/blender",
         courseId: "hard-surface",
@@ -1349,8 +1349,8 @@ describe("LearnWorkspaceView", () => {
       expect(readLocalLearnQuickHelp()).toBeNull();
       await expect
         .element(prompt)
-        .toMatchTextContent(/Twin Rep in progress · solve from memory, then Check/);
-      expect(prompt.getByRole("button", { name: "Start Twin Rep" }).elements()).toHaveLength(0);
+        .toMatchTextContent(/Solo lap running · redo it from memory, then Check/);
+      expect(prompt.getByRole("button", { name: "Start solo lap" }).elements()).toHaveLength(0);
     }
   });
 
@@ -1782,11 +1782,11 @@ describe("LearnWorkspaceView", () => {
     const details = page.getByTestId("learn-course-details");
     await expect
       .element(details.getByTestId("learn-mastery-rule"))
-      .toHaveTextContent("Mastery: explain it back to the tutor.");
+      .toHaveTextContent("Gold: explain it back to the tutor in your own words.");
     await expect
       .element(details.getByTestId("learn-mastery-mismatch"))
       .toHaveTextContent(
-        "Your last check passed, but it does not meet this rule, so the node stays active.",
+        "Nice, that passed! Gold here comes from the step above, so give that a go next.",
       );
     // The lesson leaves the rule to the details card beside it.
     expect(document.querySelectorAll("[data-testid=learn-mastery-rule]")).toHaveLength(1);
@@ -2697,9 +2697,14 @@ describe("LearnWorkspaceView", () => {
     await expect
       .element(page.getByRole("button", { name: /^Bevel & Weighted Normals, / }))
       .toHaveAttribute("aria-pressed", "true");
+    // Off-route modules stay on the map, faded.
     await expect
-      .element(page.getByRole("button", { name: /^Quick Tips, / }))
-      .not.toBeInTheDocument();
+      .element(
+        page
+          .getByTestId("learn-skill-node")
+          .filter({ has: page.getByRole("button", { name: /^Quick Tips, / }) }),
+      )
+      .toHaveAttribute("data-in-route", "false");
 
     await userEvent.keyboard("]");
     await expect
@@ -2713,7 +2718,13 @@ describe("LearnWorkspaceView", () => {
     await userEvent.keyboard("{Escape}");
     await expect.poll(() => useLearnStudioStore.getState().activeRouteGoalSlug).toBeNull();
     expect(hud.query()?.getAttribute("data-route-goal") ?? null).toBeNull();
-    await expect.element(page.getByRole("button", { name: /^Quick Tips, / })).toBeVisible();
+    await expect
+      .element(
+        page
+          .getByTestId("learn-skill-node")
+          .filter({ has: page.getByRole("button", { name: /^Quick Tips, / }) }),
+      )
+      .toHaveAttribute("data-in-route", "true");
   });
 
   it("opens an unlocked reading-only stub module instead of treating it as locked", async () => {

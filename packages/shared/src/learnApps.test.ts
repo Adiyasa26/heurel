@@ -3,6 +3,7 @@ import type { DesktopLearnTargetWindow } from "@t3tools/contracts";
 
 import {
   getLearnAppFingerprint,
+  isLearnAppBrowserTab,
   LEARN_APP_REGISTRY,
   matchInstalledAppFingerprint,
   matchInstalledAppFingerprints,
@@ -295,6 +296,21 @@ describe("matchOpenWindowFingerprint", () => {
     expect(
       matchOpenWindowFingerprint(makeWindow({ appName: "Photo", title: "Family Vacation.jpg" })),
     ).toBeUndefined();
+  });
+});
+
+describe("isLearnAppBrowserTab", () => {
+  it("matches a browser tab running the course app, and only browser tabs", () => {
+    const tab = { appName: "chrome", title: "Untitled – Figma - Google Chrome" };
+    expect(isLearnAppBrowserTab("Figma", tab)).toBe(true);
+    expect(isLearnAppBrowserTab("figma", { ...tab, appName: "msedge" })).toBe(true);
+    expect(isLearnAppBrowserTab("Blender", tab)).toBe(false);
+    expect(
+      isLearnAppBrowserTab("Figma", { appName: "chrome", title: "Inbox - Google Chrome" }),
+    ).toBe(false);
+    expect(isLearnAppBrowserTab("Figma", { appName: "Figma", title: "Untitled – Figma" })).toBe(
+      false,
+    );
   });
 });
 

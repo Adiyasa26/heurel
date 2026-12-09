@@ -267,7 +267,7 @@ describe("LearnNotchView", () => {
 
     const pill = page.getByTestId("learn-notch-pill");
     await expect.element(pill).toHaveAttribute("data-state", "passing");
-    await expect.poll(() => pill.element().textContent).toContain("Passed · Owned");
+    await expect.poll(() => pill.element().textContent).toContain("Passed · Gold");
     await userEvent.click(page.getByRole("button", { name: /Next module/ }));
     await expect.element(page.getByLabelText("Active module")).toHaveTextContent("edge-flow");
 
@@ -284,8 +284,8 @@ describe("LearnNotchView", () => {
       },
     };
     await screen.rerender(<Harness view={session({ node: twinRep, tree: TREE })} />);
-    await expect.poll(() => pill.element().textContent).toContain("Passed · Rep 1/2");
-    await expect.element(page.getByRole("button", { name: /Twin-Rep/ })).toBeVisible();
+    await expect.poll(() => pill.element().textContent).toContain("Passed · Silver");
+    await expect.element(page.getByRole("button", { name: /Solo lap/ })).toBeVisible();
   });
 
   it("switches modules from the main section and stays open while the menu is open", async () => {
@@ -446,6 +446,25 @@ describe("LearnNotchView", () => {
     await expect.element(page.getByText("Three segments")).toBeVisible();
   });
 
+  it("moves the step in play on to the next step once one is ticked", async () => {
+    await resetOverlay();
+    await using _viewport = await widenViewport();
+    await desktopLearnOverlay.updateNotch({ expanded: true, pinned: true, tab: "step" });
+    const node: LearnNodeDocument = {
+      ...NODE,
+      steps: [
+        { id: "frame", title: "Draw a frame", done: false },
+        { id: "fill", title: "Set its fill", done: false },
+      ],
+    };
+    await using _screen = await render(<Harness view={session({ node })} />);
+
+    await expect.element(page.getByText(/Step\s+1\s+of\s+2/)).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: /Draw a frame/ }));
+    await userEvent.click(page.getByRole("checkbox", { name: "Mark step 1 done for now" }));
+    await expect.element(page.getByText(/Step\s+2\s+of\s+2/)).toBeVisible();
+  });
+
   it("keeps ticked steps through Check My Work and a collapse, and unpins the Quick reference on leaving", async () => {
     await resetOverlay();
     await using _viewport = await widenViewport();
@@ -603,7 +622,7 @@ describe("LearnNotchView", () => {
     await expect.element(page.getByTestId("learn-notch-pill-check")).not.toBeInTheDocument();
   });
 
-  it("keeps one fixed size across all four tabs and has no text inputs", async () => {
+  it("keeps one fixed size across its tabs, tucks Focus away while idle, and has no text inputs", async () => {
     await resetOverlay();
     await using _viewport = await widenViewport();
     await desktopLearnOverlay.updateNotch({ expanded: true, pinned: true });
@@ -612,7 +631,9 @@ describe("LearnNotchView", () => {
     const expanded = page.getByTestId("learn-notch-expanded");
     await expect.element(expanded).toBeVisible();
     const sizes: string[] = [];
-    for (const name of ["Step", "Check", "Hints", "Focus"]) {
+    // The Focus tab only joins the row while a timer runs; Adjust opens it otherwise.
+    await expect.element(page.getByRole("tab", { name: "Focus" })).not.toBeInTheDocument();
+    for (const name of ["Step", "Check", "Hints"]) {
       await userEvent.click(page.getByRole("tab", { name }));
       await expect
         .element(page.getByRole("tab", { name }))
@@ -682,9 +703,10 @@ describe("LearnNotchView", () => {
     const shell = page.getByTestId("learn-notch-shell");
     await expect.element(shell).toHaveAttribute("data-expanded", "true");
     expect((shell.element() as HTMLElement).offsetWidth).toBe(560);
-    // The footer badge names the rep; the panel above it spells out its task.
+    // The footer badge names the medal; the panel above it spells out the solo lap.
     await expect.element(page.getByTestId("learn-twin-rep-prompt")).toBeInTheDocument();
-    expect(page.getByText("Rep 2 · Unassisted Twin-Rep").elements()).toHaveLength(2);
+    expect(page.getByText("Silver · solo lap for Gold").elements()).toHaveLength(1);
+    expect(page.getByText("Solo lap for Gold · about 30 seconds").elements()).toHaveLength(1);
     const check = page.getByRole("button", { name: "Check My Work" });
     await expect.element(check).toBeVisible();
     const shellRect = shell.element().getBoundingClientRect();
@@ -730,7 +752,7 @@ describe("LearnNotchView", () => {
 
     const prompt = page.getByTestId("learn-twin-rep-prompt");
     await expect.element(prompt).toBeVisible();
-    await expect.element(prompt.getByText("Rep 2 · Unassisted Twin-Rep")).toBeVisible();
+    await expect.element(prompt.getByText("Solo lap for Gold · about 30 seconds")).toBeVisible();
     await expect
       .element(prompt)
       .toMatchTextContent(/Implement parseFlag without looking at the hints/);

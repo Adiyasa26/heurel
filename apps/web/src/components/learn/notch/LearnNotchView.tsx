@@ -437,9 +437,9 @@ function RestingPill({
           ) : null}
           <span className="min-w-0 truncate text-success">
             {twinRepPending
-              ? gt("Passed · Rep 1/2")
+              ? gt("Passed · Silver")
               : node?.status === "owned"
-                ? gt("Passed · Owned")
+                ? gt("Passed · Gold")
                 : gt("Passed")}
           </span>
         </>
@@ -454,7 +454,7 @@ function RestingPill({
               open("step");
             }}
           >
-            <T>Twin-Rep</T>
+            <T>Solo lap</T>
             <ArrowRightIcon />
           </Button>
         );
@@ -778,7 +778,9 @@ function ExpandedNotch({
     onClosed();
   };
 
-  const tabs: ReadonlyArray<{
+  // The focus timer stays out of the way until it runs or the learner opens it from Adjust.
+  const showsFocusTab = overlay.focusTimer.running || tab === "focus";
+  const allTabs: ReadonlyArray<{
     readonly id: DesktopLearnNotchTab;
     readonly label: string;
     readonly icon: ReactNode;
@@ -799,6 +801,7 @@ function ExpandedNotch({
       dot: overlay.focusTimer.running ? "bg-warning" : null,
     },
   ];
+  const tabs = showsFocusTab ? allTabs : allTabs.filter((entry) => entry.id !== "focus");
 
   const handleWheel = (event: WheelEvent<HTMLDivElement>) => {
     if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
@@ -906,6 +909,20 @@ function ExpandedNotch({
           </SharedTooltipTrigger>
           <PopoverPopup align="end" padding="compact">
             <LearnOverlaySettingsControls preferences={overlay} />
+            {showsFocusTab ? null : (
+              <Button
+                size="xs"
+                variant="ghost"
+                className="mt-1 w-full justify-start"
+                onClick={() => {
+                  onAdjustingChange(false);
+                  void desktopLearnOverlay.updateNotch({ tab: "focus" });
+                }}
+              >
+                <TimerIcon />
+                <T>Focus timer</T>
+              </Button>
+            )}
           </PopoverPopup>
         </Popover>
         <SharedTooltipTrigger

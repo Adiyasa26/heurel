@@ -266,7 +266,7 @@ it("a snap waits in the draft until Check this step sends it with the learn reco
   expect(text).toContain(LEARN_HREF);
 });
 
-it("Direct help from the composer menu marks the step Assisted once, and Back to Mastery ends it", async () => {
+it("Direct help from the composer menu keeps the step at Silver once, and Back to Mastery ends it", async () => {
   await page.viewport(1400, 900);
   const thread = QUICK_HELP_THREAD;
   requestHint.mockClear();
@@ -275,9 +275,9 @@ it("Direct help from the composer menu marks the step Assisted once, and Back to
 
   await userEvent.click(page.getByRole("button", { name: "More composer controls" }));
   await userEvent.click(
-    page.getByRole("menuitem", { name: "Direct help · marks this step Assisted" }),
+    page.getByRole("menuitem", { name: "Direct help · this step still earns Silver" }),
   );
-  const banner = page.getByText("Quick Help · this step is marked Assisted");
+  const banner = page.getByText("Quick Help · this step still earns Silver");
   await expect.element(banner).toBeVisible();
   expect(requestHint).toHaveBeenCalledTimes(1);
   expect(requestHint).toHaveBeenCalledWith(

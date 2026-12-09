@@ -12,6 +12,22 @@ goal: Master runtime type narrowing, exhaustive discriminated unions, generic un
 recommendedGoal: typed-event-pipeline
 targetApp: VS Code
 verifierKind: shell
+clusters:
+  - id: narrowing
+    title: Narrowing
+    color: blue
+    icon: compass
+    description: Runtime checks that teach TypeScript which member of a union you hold.
+  - id: generics
+    title: Generics
+    color: violet
+    icon: layers
+    description: Type parameters that keep the caller's type through a helper.
+  - id: pipelines
+    title: Pipelines
+    color: emerald
+    icon: sparkles
+    description: Composing the pieces into one typed flow.
 ---
 
 # TypeScript Foundations
@@ -30,6 +46,16 @@ const TYPE_NARROWING = nodeMaterial(
     title: "Type narrowing",
     role: "core",
     tier: 0,
+    format: "beats",
+    cluster: "narrowing",
+    icon: "compass",
+    analogies: {
+      typescript:
+        "You already narrow in your head when you read `if (x)`; the compiler just writes it down.",
+      python:
+        "Like `isinstance(value, list)` before calling `len`, except the editor tracks it for you.",
+      excel: "Like `IF(ISNUMBER(A1), …)`: test the cell's kind first, then use it safely.",
+    },
     targetApp: "VS Code",
     verifierKind: "shell",
     steps: [
@@ -81,13 +107,13 @@ const TYPE_NARROWING = nodeMaterial(
     exercise: "exercises/type-narrowing.ts",
   },
   `
-# Type narrowing
+## Why narrowing matters
 
-A union type like \`string | number | string[]\` says a value is *one of* several things. TypeScript
-only lets you use what every member shares until a runtime check proves which member you hold. That
+A [[union type]] like \`string | number | string[]\` says a value is *one of* several things.
+TypeScript only lets you use what every member shares, until a runtime check proves which one you hold. That
 proof is called **narrowing**.
 
-\`\`\`ts
+\`\`\`stage code ts
 function size(value: string | string[]): number {
   if (Array.isArray(value)) {
     return value.length; // value: string[]
@@ -95,18 +121,58 @@ function size(value: string | string[]): number {
   return value.length; // value: string
 }
 \`\`\`
++++
+Start at the signature: the value could be a string, or an
+array of strings.
++++
+\`Array.isArray\` is a [[type guard]]. Inside
+its branch, TypeScript knows the value is \`string[]\`.
++++
+That branch returns, so the only member left below it is
+\`string\`. The union got smaller.
++++
+## The typeof trap
 
-The checks TypeScript understands include:
+\`typeof\` separates strings from numbers. One trap: \`typeof []\` and \`typeof null\` are both
+\`"object"\`. Pick a value and compare what each check tells you.
 
-- \`typeof value === "string"\` (also \`"number"\`, \`"boolean"\`, \`"undefined"\`, \`"function"\`)
-- \`Array.isArray(value)\` for arrays
-- \`value instanceof Date\` for class instances
-- \`"key" in value\` for objects with a property
-
-One trap: \`typeof []\` and \`typeof null\` are both \`"object"\`, so \`typeof\` alone cannot tell an array
-from other objects.
-
-## Exercise
+\`\`\`stage html-interactive
+<div id="lab" style="font-family:var(--font-sans);color:var(--foreground);display:flex;flex-direction:column;gap:10px">
+  <div style="display:flex;flex-wrap:wrap;gap:6px" id="picks"></div>
+  <div style="display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-family:var(--font-mono);font-size:13px">
+    <span style="color:var(--muted-foreground)">typeof</span><span id="typeof">-</span>
+    <span style="color:var(--muted-foreground)">Array.isArray</span><span id="isArray">-</span>
+    <span style="color:var(--muted-foreground)">narrowed to</span><span id="member">-</span>
+  </div>
+  <p id="note" style="margin:0;font-size:13px;color:var(--muted-foreground)">Pick a value.</p>
+</div>
+<script>
+  const values = [['"hi"', "hi"], ["42", 42], ['["a", "b"]', ["a", "b"]], ["null", null]];
+  const seen = new Set();
+  const picks = document.getElementById("picks");
+  for (const [label, value] of values) {
+    const button = document.createElement("button");
+    button.textContent = label;
+    button.style.cssText = "font:inherit;font-family:var(--font-mono);padding:4px 10px;border-radius:var(--radius);border:1px solid var(--border);background:var(--secondary);color:var(--secondary-foreground);cursor:pointer";
+    button.onclick = () => {
+      seen.add(label);
+      document.getElementById("typeof").textContent = JSON.stringify(typeof value);
+      document.getElementById("isArray").textContent = String(Array.isArray(value));
+      document.getElementById("member").textContent = Array.isArray(value) ? "string[]" : typeof value === "string" ? "string" : typeof value === "number" ? "number" : "not in the union";
+      document.getElementById("note").textContent = Array.isArray(value) ? "typeof says object; only Array.isArray tells you it is a list." : "typeof is enough here.";
+      if (seen.size === values.length) {
+        parent.postMessage({ type: "t3-learn:result", passed: true, summary: "Compared typeof and Array.isArray on every value." }, "*");
+      }
+    };
+    picks.appendChild(button);
+  }
+</script>
+\`\`\`
++++
+Try the array and \`null\`: both report \`"object"\`. That is why arrays need
+\`Array.isArray\` before any \`typeof\` branch.
++++
+## Your turn
 
 Open \`exercises/type-narrowing.ts\` and implement \`describe\`:
 
@@ -116,7 +182,8 @@ Open \`exercises/type-narrowing.ts\` and implement \`describe\`:
 | \`number\`   | \`number(<rounded to 2 places>)\` |
 | \`string[]\` | \`list(<count>)\`                 |
 
-Run the check when you are done.
+Run the check when you are done. Passing with hints earns Silver and opens the next modules; a
+quick solo lap earns Gold.
 `,
 );
 
@@ -124,6 +191,7 @@ const DISCRIMINATED_UNIONS = nodeMaterial(
   {
     title: "Discriminated unions",
     role: "core",
+    cluster: "narrowing",
     prerequisites: ["type-narrowing"],
     tier: 1,
     targetApp: "VS Code",
@@ -218,6 +286,7 @@ const GENERIC_UNWRAP = nodeMaterial(
   {
     title: "Generic unwrap",
     role: "core",
+    cluster: "generics",
     prerequisites: ["type-narrowing"],
     tier: 1,
     targetApp: "VS Code",
@@ -298,6 +367,7 @@ const TYPED_EVENT_PIPELINE = nodeMaterial(
   {
     title: "Typed event pipeline",
     role: "capstone",
+    cluster: "pipelines",
     prerequisites: ["discriminated-unions", "generic-unwrap"],
     tier: 2,
     targetApp: "VS Code",
@@ -787,6 +857,19 @@ await runCases(
 );
 `;
 
+const GLOSSARY = `# Glossary
+
+## Union type
+
+A type that is one of several members, written \`A | B\`. Only what every member shares is usable
+until a check narrows it.
+
+## Type guard
+
+A runtime check, such as \`typeof\`, \`Array.isArray\`, \`instanceof\`, or \`"key" in value\`, that
+TypeScript reads to narrow a union inside the branch it guards.
+`;
+
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
 // Strict, and valid for Node's type stripping: the editor's language service and the checks'
@@ -813,6 +896,7 @@ const EXERCISES_TSCONFIG = json({
  */
 export const learnStarterCourseFiles: LearnStarterCourseFiles = [
   ["course/LEARNING_TREE.md", LEARNING_TREE],
+  ["course/glossary.md", GLOSSARY],
   ["course/nodes/type-narrowing/material.md", TYPE_NARROWING],
   ["course/nodes/discriminated-unions/material.md", DISCRIMINATED_UNIONS],
   ["course/nodes/generic-unwrap/material.md", GENERIC_UNWRAP],

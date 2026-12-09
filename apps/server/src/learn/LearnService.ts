@@ -832,6 +832,7 @@ const make = Effect.gen(function* () {
         ...(doc.icon === undefined ? {} : { icon: doc.icon }),
         ...(doc.quiz === undefined ? {} : { hasQuiz: true }),
         handsOn: node.handsOn,
+        ...(node.source.analogies === undefined ? {} : { analogies: node.source.analogies }),
       })),
       updatedAt,
       ...(state.course.goal === undefined ? {} : { goal: state.course.goal }),

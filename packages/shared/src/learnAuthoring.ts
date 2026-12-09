@@ -28,6 +28,8 @@ Read \`LEARNING_TASTE.md\` in this pack, then study how practitioners of the top
 - Write \`course/nodes/<slug>/material.md\` for every node by the form matching its \`kind\`: \`forms/hub.md\`, \`forms/lesson.md\`, \`forms/quiz.md\`, \`forms/challenge.md\`, \`forms/capstone.md\`, or \`forms/playbook.md\`. Include \`id\`, \`title\`, and concrete \`detail\` acceptance criteria on every step in \`steps:\`. Use optional \`handsOn: true | false\` in frontmatter only when overriding default eligibility.
 - **First win in Tier 0:** for a \`beginner\` course or an \`explorer\` learner, the first Tier 0 node ends in a concrete thing the learner made (a formula that totals a column, a beveled cube, a passing test) within about 10 minutes, before any heavy reference material. Glossaries, history, and option tours come after that win.
 - **Version-resilient steps:** steps done in an app carry \`intent\` (what the step achieves, whatever the menu looks like) plus whichever of \`shortcuts\`, \`command\`, \`locate\`, and \`versionRange\` apply (see \`forms/challenge.md\`), so the tutor can translate a control that moved or was renamed instead of leaving the learner stuck.
+- **Glossary:** write \`course/glossary.md\`, one \`## Term\` section (or \`- **Term**: definition\` bullet) per term the course introduces. Lessons link terms with \`[[term]]\`; a hub \`sheet\` is only a quick reference and never replaces the glossary.
+- **Analogies:** when the learner's stated background maps cleanly onto a supported lens (a TypeScript developer learning Go, a Python or Excel user), add frontmatter \`analogies: { typescript?, python?, excel? }\` to lessons whose idea has a true counterpart there: one line each, at most 240 characters, such as \`typescript: "Like a discriminated union narrowed by a switch."\`. Leave out lenses that would mislead.
 - **Localized and Office apps:** menu labels differ by language and version, so grade the saved file with \`fileCheck\` (\`xlsx-cell\`, \`docx-heading\`, \`pptx-slide\`, \`text-contains\`) rather than the UI. Use \`visualCheck\` (\`predicates\` plus a tutor \`rubric\`) only for state no saved file shows.
 - Use \` \`\`\`html-interactive title="Widget Title" \` fenced blocks for self-contained intuition-building manipulatives (sliders, formula/matrix sandboxes, interactive steppers) when direct manipulation clarifies a concept better than a static diagram. A widget may grade itself with the \`t3-learn:result\` message in \`forms/lesson.md\`.
 - Write a step-by-step explanation as a beat lesson (\`format: beats\` in \`forms/lesson.md\`) when a code listing, formula, or diagram should stay on screen while the prose walks through it. Set \`cognitiveType\` (\`memory\`, \`concept\`, \`procedure\`, or \`design\`) on nodes whose mastery is not a command check.
@@ -37,6 +39,7 @@ Read \`LEARNING_TASTE.md\` in this pack, then study how practitioners of the top
 
 - **Topology & domain fit:** every \`prerequisites\` slug exists, there are no cycles, no \`core\` or \`capstone\` node depends on a \`side\` node, \`recommendedGoal\` names the final capstone, \`target.surface\` and \`targetApp\` name the authentic domain tool (or \`concept\` with no app), and every \`step\` has a concrete \`detail\`. Call \`learn_read_node\` to see the tree as T3 Learn parsed it.
 - **Frontmatter:** each \`material.md\` opens with YAML that parses. Quote strings containing \`: \` or starting with a backtick.
+- **Glossary:** \`course/glossary.md\` exists and defines every \`[[term]]\` a lesson links.
 - **Diagrams:** each \`mermaid\` block parses: quoted labels wherever they contain \`&\`, \`()\`, \`[]\`, or \`:\`, and no hardcoded fills or theme colors.
 - **Interactive widgets:** every \` \`\`\`html-interactive title="..." \` block is self-contained inline HTML/CSS/JS with zero external network or CDN URLs (CSP blocks network), uses T3 theme CSS variables, fluid width, no \`100vh\` or \`height: 100%\`, and a compact vertical footprint (~220–440px).
 - **Quizzes:** each \`quiz:\` block has \`passThreshold\` and 3 to 5 questions; every choice question has 2 or more \`options\` and in-range \`correctIndices\`; every question has an \`explanation\`.
@@ -95,7 +98,8 @@ Lessons render with T3 Code's chat Markdown.
 - **Active recall:** \`<details><summary>Question</summary>Answer</details>\`, with blank lines around the Markdown inside.
 - **References:** workspace files in inline code (\`exercises/<slug>.ts\`); images beside \`material.md\`, embedded by workspace path (\`course/nodes/<slug>/diagram.png\`); other nodes as \`[Title](#learn/<slug>)\`; external docs as \`[Label](https://...)\`, never bare URLs.
 - **No duplicated chrome:** frontmatter \`steps\` render as the checklist and the stepper handles navigation. Never repeat steps under \`## Your task\` and never end with \`Next:\` links.
-- **Zoom layers:** \`cue\` is one recall sentence of about 12 words. \`sheet\` is optional: at most 80 words of scannable reference, written only when it beats the derived one, and usually left out of quizzes and challenges.
+- **Zoom layers:** \`cue\` is one recall sentence of about 12 words. \`sheet\` is optional: at most 80 words of scannable reference, written only when it beats the derived one, and usually left out of quizzes and challenges. Terms live in \`course/glossary.md\`.
+- **Meet the learner where they are:** when their stated background maps onto a supported lens, a lesson's \`analogies\` frontmatter bridges each idea in one line (\`typescript\`, \`python\`, or \`excel\`).
 
 ## Domain Adaptation Matrix
 
@@ -245,7 +249,7 @@ A cluster's landmark. It answers "why does this sub-domain matter, and what is i
 - \`kind: hub\`, \`role: core\`, \`icon: compass\` (or a domain icon).
 - Body: the problem this sub-domain solves, a \`mermaid\` map of the cluster's nodes, and what the learner can do after finishing it.
 - 1 or 2 lightweight \`steps\` (open the workspace, skim a file, run one command). No heavy exercise and no \`check\`; a hub without a check is a reading node, never blocks its dependents, and defaults to non-hands-on (\`handsOn: false\` unless explicitly opted in with \`handsOn: true\` or given an exercise/check/verifier).
-- \`cue\` required. \`sheet\` optional: a 3 to 5 item glossary of the cluster's terms.
+- \`cue\` required. \`sheet\` optional: a 3 to 5 item quick reference of the cluster's terms. Define those terms in \`course/glossary.md\` too; the sheet never replaces it.
 
 ## Template
 
@@ -289,6 +293,7 @@ One micro-concept, read and practiced in 3 to 7 minutes.
 - Body in this order: the concrete problem, a visual (\`mermaid\` diagram, \`$$\` formula, or an inline \` \`\`\`html-interactive title="Widget Title" \` manipulative such as a slider, formula/matrix sandbox, or interactive stepper), one worked example in titled fences, one \`> [!WARNING]\` trap, and one \`<details><summary>\` active-recall check.
 - Any \`html-interactive\` block must be self-contained inline HTML/CSS/JS with zero external network or CDN URLs (CSP blocks network), styled with T3 theme CSS variables (\`--background\`, \`--foreground\`, \`--card\`, \`--muted\`, \`--muted-foreground\`, \`--border\`, \`--primary\`, \`--primary-foreground\`, \`--accent\`, \`--success\`, \`--warning\`, \`--destructive\`, \`--chart-1\`..\`--chart-6\`, \`--radius\`, \`--font-sans\`, \`--font-mono\`), fluid width, no \`100vh\` or \`height: 100%\`, and a compact vertical footprint (~220–440px).
 - \`cue\`: about 12 words. \`sheet\`: optional, at most 80 words, only when it beats the derived one.
+- \`analogies\`: optional \`{ typescript?, python?, excel? }\`, one line each (at most 240 characters). Fill the lens that matches the learner's stated background when the idea has a true counterpart there, as for a TypeScript developer learning Go; leave out any lens that would mislead.
 - 1 to 3 \`steps\`. Conceptual lessons without an \`exercise\`, \`check\`, or \`verifierKind\` default to non-hands-on; with exercises enabled, a lesson may carry a small \`exercise\` and \`check\` (which makes it hands-on by default); anything larger is a \`challenge\`. Use optional \`handsOn: true | false\` in frontmatter to override.
 - \`cognitiveType\`: optional \`memory\`, \`concept\`, \`procedure\`, or \`design\`, matching the table in \`LEARNING_TASTE.md\`. A node with one is graded by its quiz or an external check, so it needs no command.
 - A self-grading widget posts \`window.parent.postMessage({ type: "t3-learn:result", passed, summary, criteria? }, "*")\`: \`passed\` is a boolean, \`summary\` one sentence of at most 500 characters, \`criteria\` optional \`{ label, passed, detail? }\` rows, and the whole message under 2 KB. The learner confirms it before it is recorded. A host with exercise parameters posts \`{ type: "t3-learn:seed", seed }\` to the widget after it loads; a widget listens for it but works without it.
@@ -716,6 +721,7 @@ export function buildLearnCourseAuthoringPrompt(spec: LearnGenerateCourseSpec): 
     "## Phase 2: files T3 Learn reads",
     "- `course/tree.json` by `forms/tree.md`. It wins over `course/LEARNING_TREE.md`; keep one tree. Set top-level `targetApp` to the real tool practitioners use. Slugs are lowercase kebab-case and unique. No numeric prefixes such as `01-`: order comes from the array.",
     "- For every node, `course/nodes/<slug>/material.md`: YAML frontmatter, then the lesson starting with `# <Node title>`, matching the form for its `kind`. Repeat `kind`, `cluster`, and `icon` in the frontmatter; it overrides `tree.json`. Give every item in `steps:` an `id`, `title`, and concrete `detail` acceptance criteria.",
+    "- `course/glossary.md` defining every term the course introduces, as `## Term` sections.",
     "- Keep `cue` and the optional `sheet` inline in `material.md` YAML frontmatter. Sibling `course/nodes/<slug>/sheet.md` and `course/nodes/<slug>/cue.md` files are optional overrides and not needed by default.",
     spec.includeExercises
       ? lines(

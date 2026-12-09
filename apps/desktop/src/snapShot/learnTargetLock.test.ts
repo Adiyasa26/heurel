@@ -389,6 +389,48 @@ describe("learnTargetLock", () => {
     assert.equal(disconnected.lastSeenTitle, "lesson-02.ts — VS Code");
   });
 
+  it("locks a web-app course onto the browser window showing its tab, preferring the desktop app", () => {
+    const inbox: DesktopLearnTargetWindow = {
+      id: "hwnd:20",
+      appName: "chrome",
+      title: "Inbox - Google Chrome",
+      processId: 800,
+      platform: "windows",
+    };
+    const figmaTab: DesktopLearnTargetWindow = {
+      id: "hwnd:21",
+      appName: "chrome",
+      title: "Untitled – Figma - Google Chrome",
+      processId: 800,
+      platform: "windows",
+    };
+    const figmaApp: DesktopLearnTargetWindow = {
+      id: "hwnd:22",
+      appName: "Figma",
+      title: "Untitled – Figma",
+      processId: 900,
+      platform: "windows",
+    };
+
+    assert.deepInclude(
+      checkTargetLockConnected({ appName: "Figma", connected: false }, [inbox, figmaTab]),
+      {
+        appName: "chrome",
+        windowId: "hwnd:21",
+        processId: 800,
+        connected: true,
+        lastSeenTitle: "Untitled – Figma - Google Chrome",
+      },
+    );
+    assert.deepInclude(
+      checkTargetLockConnected({ appName: "Figma", connected: false }, [figmaTab, figmaApp]),
+      { appName: "Figma", windowId: "hwnd:22", connected: true },
+    );
+    assert.isFalse(
+      checkTargetLockConnected({ appName: "Figma", connected: false }, [inbox]).connected,
+    );
+  });
+
   it("pins an app-name-only lock to the matched window so captures never drift to a sibling", () => {
     const budget: DesktopLearnTargetWindow = {
       id: "hwnd:10",

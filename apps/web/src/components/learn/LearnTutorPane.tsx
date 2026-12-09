@@ -317,7 +317,7 @@ function useLearnAmbientContext(
       id: "learn-quick-help",
       variant: "warning",
       icon: <LifeBuoyIcon />,
-      title: gt("Quick Help · this step is marked Assisted"),
+      title: gt("Quick Help · this step still earns Silver"),
       actions: (
         <Button size="xs" variant="ghost" onClick={quickHelp.stop}>
           <T>Back to Mastery</T>
@@ -382,7 +382,7 @@ function quickHelpMenuItem(
     label:
       quickHelp.blocked === "capstone"
         ? gt("Direct help is off on a capstone")
-        : gt("Direct help · marks this step Assisted"),
+        : gt("Direct help · this step still earns Silver"),
     icon: <LifeBuoyIcon />,
     disabled: quickHelp.blocked !== null || quickHelp.pending,
     onSelect: () => void quickHelp.start(),

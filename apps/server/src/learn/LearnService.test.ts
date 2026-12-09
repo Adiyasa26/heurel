@@ -201,9 +201,19 @@ describe("LearnService", () => {
         expect(zoomContent.cue).not.toBe("");
         expect(node.cue).toBe(zoomContent.cue);
       }
-      expect(
-        (yield* learn.readNode({ workspaceRoot, nodeSlug: "type-narrowing" })).exercisePath,
-      ).toBe("exercises/type-narrowing.ts");
+      const flagship = yield* learn.readNode({ workspaceRoot, nodeSlug: "type-narrowing" });
+      expect(flagship.exercisePath).toBe("exercises/type-narrowing.ts");
+      expect(flagship).toMatchObject({ format: "beats", cluster: "narrowing" });
+      expect(flagship.glossary?.map((entry) => entry.term).toSorted()).toEqual([
+        "Type guard",
+        "Union type",
+      ]);
+      expect(tree.clusters?.map((cluster) => cluster.id)).toEqual([
+        "narrowing",
+        "generics",
+        "pipelines",
+      ]);
+      expect(tree.nodes[0]?.analogies?.python).toContain("isinstance");
       const course = yield* readCourse(workspaceRoot);
       expect((yield* learn.initStarterCourse({ workspaceRoot }).pipe(Effect.flip))._tag).toBe(
         "LearnCourseExistsError",
@@ -482,12 +492,12 @@ process.exit(failed ? 2 : 0);
           twinRep: { status: "pending", lastCheck: { passed: false, reasonCode: "exit_nonzero" } },
         });
         expect(repOne.fsrs).toBeUndefined();
-        // Twin-Rep gating keeps the converging capstone locked while generic-unwrap is only assisted.
+        // Silver unlocks: an assisted generic-unwrap already opens the converging capstone.
         expect(
           (yield* learn.getTree({ workspaceRoot })).nodes.find(
             (node) => node.slug === "typed-event-pipeline",
           )?.status,
-        ).toBe("locked");
+        ).toBe("active");
 
         yield* writeWorkspaceFile(
           workspaceRoot,
