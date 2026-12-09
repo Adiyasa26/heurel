@@ -547,7 +547,7 @@ export function LearnLessonReader({
                 </div>
               ) : (
                 <p className="py-10 text-center text-sm text-muted-foreground">
-                  <T>Select a node on the skill tree to read its lesson.</T>
+                  <T>Select a step on the map to read it.</T>
                 </p>
               )}
             </div>

@@ -2773,6 +2773,32 @@ code {
   font-size: 1.0625rem;
 }
 
+/* A token a pass just opened eases out of the locked look once, on the way back to the map. */
+/* Keeps map labels legible where they cross an edge. */
+.learn-node-label {
+  text-shadow:
+    0 0 4px var(--background),
+    0 0 8px var(--background);
+}
+
+@keyframes learn-token-unlock {
+  from {
+    border-color: var(--border);
+    background-color: var(--background);
+    color: var(--muted-foreground);
+  }
+}
+
+.learn-token-unlocked {
+  animation: learn-token-unlock 400ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .learn-token-unlocked {
+    animation: none;
+  }
+}
+
 /* Learn articles read as editorial prose: blocks keep the reader's measure (about 64ch at the
    16.5px body) and code, diagrams, tables, and widgets break out to the full column. Block flow
    with auto margins rather than a grid, so vertical margins still collapse. The reader renders

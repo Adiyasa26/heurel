@@ -292,7 +292,7 @@ export function CourseDetailsCard({
           {lessonOpen && selected !== null && stepSlugs.includes(selected.slug) ? (
             <ThreadDetailsSection
               headingId="learn-details-lesson-steps-heading"
-              title={gt("Lesson steps")}
+              title={gt("Steps", { $context: "the steps of the open route or course" })}
               showHeading={false}
             >
               <div className="px-1">
@@ -601,7 +601,7 @@ function ModuleSection({
   return (
     <ThreadDetailsSection
       headingId="learn-details-module-heading"
-      title={gt("Module")}
+      title={gt("Step", { $context: "a step on the course map" })}
       showHeading={false}
     >
       <div className="flex flex-col">
@@ -613,7 +613,7 @@ function ModuleSection({
           >
             <BoxIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
             <span className={cn("min-w-0 flex-1 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-              <T>Module</T>
+              <T context="a step on the course map">Step</T>
             </span>
             {selected ? <NodeStatusBadge node={selected} /> : null}
             <ChevronDownIcon
@@ -647,7 +647,7 @@ function ModuleSection({
             />
           ) : (
             <p className="px-2.5 pt-1 pb-1 text-xs text-muted-foreground">
-              <T>Select a module on the skill tree.</T>
+              <T>Select a step on the map.</T>
             </p>
           )
         ) : null}
@@ -715,7 +715,7 @@ function ExpandedModuleContent({
           <ThreadDetailsControl onClick={onBackToTree}>
             <ArrowLeftIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
             <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-              <T>Back to Skill Tree</T>
+              <T>Back to map</T>
             </span>
           </ThreadDetailsControl>
         </div>
@@ -794,7 +794,7 @@ function ExpandedModuleContent({
             <ThreadDetailsControl onClick={() => onOpenLesson(selected.slug)}>
               <BookOpenIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
               <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-                {visual === "owned" ? <T>Review lesson</T> : <T>Open lesson</T>}
+                {visual === "owned" ? <T>Review step</T> : <T>Open step</T>}
               </span>
             </ThreadDetailsControl>
           ) : null}
@@ -802,7 +802,7 @@ function ExpandedModuleContent({
             <ThreadDetailsControl onClick={() => onOpenLesson(selected.slug)}>
               <BookOpenIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
               <span className={cn("min-w-0 flex-1 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-                <T>Read lesson</T>
+                <T>Open step</T>
               </span>
               <span className="shrink-0 text-xs text-muted-foreground">
                 <T>check locked</T>
@@ -964,11 +964,14 @@ function LessonStepNav({
   const nextSlug = stepSlugs[stepIndex + 1];
 
   return (
-    <nav aria-label={gt("Lesson steps")} className="flex items-center justify-between gap-1">
+    <nav
+      aria-label={gt("Steps", { $context: "the steps of the open route or course" })}
+      className="flex items-center justify-between gap-1"
+    >
       <Button
         size="icon-xs"
         variant="ghost"
-        aria-label={gt("Previous module")}
+        aria-label={gt("Previous step")}
         disabled={previousSlug === undefined}
         onClick={() => {
           if (previousSlug !== undefined) onSelectNode(previousSlug);
@@ -982,7 +985,7 @@ function LessonStepNav({
       <Button
         size="icon-xs"
         variant="ghost"
-        aria-label={gt("Next module")}
+        aria-label={gt("Next step")}
         disabled={nextSlug === undefined}
         onClick={() => {
           if (nextSlug !== undefined) onSelectNode(nextSlug);
@@ -1278,7 +1281,7 @@ function CheckListBlock({
                 className="mt-0.5 size-3 shrink-0 text-muted-foreground"
               />
               <span className="min-w-0">
-                <T>Read freely. The check unlocks once you own what this lesson builds on:</T>{" "}
+                <T>Read freely. The check unlocks once you own what this step builds on:</T>{" "}
                 {unmetTitles.join(", ")}
               </span>
             </p>
@@ -1301,7 +1304,7 @@ function CheckListBlock({
               ))}
               {items.length === 0 ? (
                 <li className="px-2.5 text-xs text-muted-foreground">
-                  {node.hasCheck ? <T>Not checked yet</T> : <T>No check for this module</T>}
+                  {node.hasCheck ? <T>Not checked yet</T> : <T>No check for this step</T>}
                 </li>
               ) : null}
             </ul>

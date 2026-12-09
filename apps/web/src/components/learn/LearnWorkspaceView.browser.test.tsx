@@ -535,7 +535,7 @@ describe("LearnWorkspaceView", () => {
     expect(readNodeSlugs(client)).not.toContain("tokens-map");
 
     const details = page.getByTestId("learn-course-details");
-    await userEvent.click(details.getByRole("button", { name: "Next module" }));
+    await userEvent.click(details.getByRole("button", { name: "Next step" }));
     await expect.poll(() => readNodeSlugs(client)).toContain("absolute-refs");
     await expect.poll(() => page.getByRole("alert").elements()).toHaveLength(0);
     expect(readNodeSlugs(client)).not.toContain("tokens-map");
@@ -1382,7 +1382,7 @@ describe("LearnWorkspaceView", () => {
     const details = page.getByTestId("learn-course-details");
     const pickerSection = details.getByRole("region", { name: "Select project" });
     const project = details.getByRole("region", { name: "Project" });
-    const module = details.getByRole("region", { name: "Module" });
+    const module = details.getByRole("region", { name: "Step" });
     const projectToggle = project.getByTestId("learn-details-project-toggle");
     const moduleToggle = module.getByTestId("learn-details-module-toggle");
     const sections = [pickerSection, project, module].map((section) => section.element());
@@ -1411,7 +1411,7 @@ describe("LearnWorkspaceView", () => {
     expect(project.element().querySelector("section")).toBeNull();
     expect(getComputedStyle(mastery.element()).borderTopWidth).toBe("0px");
 
-    await expect.element(module.getByRole("button", { name: "Open lesson" })).toBeVisible();
+    await expect.element(module.getByRole("button", { name: "Open step" })).toBeVisible();
     await expect
       .element(module.getByRole("button", { name: /Start Hands-On/ }))
       .not.toBeInTheDocument();
@@ -1432,7 +1432,7 @@ describe("LearnWorkspaceView", () => {
     await userEvent.click(projectToggle);
     await expect.element(projectToggle).toHaveAttribute("aria-expanded", "false");
     await expect.element(moduleToggle).toHaveAttribute("aria-expanded", "true");
-    await expect.element(module.getByRole("button", { name: "Open lesson" })).toBeVisible();
+    await expect.element(module.getByRole("button", { name: "Open step" })).toBeVisible();
 
     await userEvent.click(moduleToggle);
     await expect.element(projectToggle).toHaveAttribute("aria-expanded", "false");
@@ -1447,7 +1447,7 @@ describe("LearnWorkspaceView", () => {
     await expect.element(moduleToggle).toHaveAttribute("aria-expanded", "true");
 
     // Opening a module hides Project + Mastery + the Module toggle and shows Ask Tutor + Check list.
-    await userEvent.click(module.getByRole("button", { name: "Open lesson" }));
+    await userEvent.click(module.getByRole("button", { name: "Open step" }));
     await expect.element(pickerSection.getByTestId("learn-project-row")).toBeVisible();
     await expect.element(details.getByRole("region", { name: "Project" })).not.toBeInTheDocument();
     await expect
@@ -1457,7 +1457,7 @@ describe("LearnWorkspaceView", () => {
       .element(details.getByTestId("learn-details-module-toggle"))
       .not.toBeInTheDocument();
     await expect.element(details.getByTestId("learn-details-mastery")).not.toBeInTheDocument();
-    await expect.element(module.getByRole("button", { name: "Back to Skill Tree" })).toBeVisible();
+    await expect.element(module.getByRole("button", { name: "Back to map" })).toBeVisible();
     await expect.element(module.getByRole("button", { name: /Start Hands-On/ })).toBeVisible();
     await expect.element(module.getByRole("group", { name: "Zoom level" })).not.toBeInTheDocument();
     await expect.element(module.getByRole("button", { name: "Ask Tutor" })).toBeVisible();
@@ -1465,7 +1465,7 @@ describe("LearnWorkspaceView", () => {
     await expect.element(checkSection.getByTestId("learn-check-list-toggle")).toBeVisible();
     expect(getComputedStyle(checkSection.element()).borderTopWidth).toBe("0px");
 
-    await userEvent.click(module.getByRole("button", { name: "Back to Skill Tree" }));
+    await userEvent.click(module.getByRole("button", { name: "Back to map" }));
     await expect
       .element(details.getByTestId("learn-details-project-toggle"))
       .toHaveAttribute("aria-expanded", "true");
@@ -1545,7 +1545,9 @@ describe("LearnWorkspaceView", () => {
       .toHaveAttribute("data-route-goal", "boolean");
     await expect.element(project.getByText("Route to Clean Boolean Cutouts")).toBeVisible();
     await expect.element(project.getByText("1 of 3 done")).toBeVisible();
-    await expect.element(page.getByTestId("learn-route-fallback")).not.toBeInTheDocument();
+    await expect
+      .element(page.getByTestId("learn-route-card"))
+      .toHaveAttribute("data-route-goal", "boolean");
     await userEvent.click(project.getByRole("button", { name: "Exit route" }));
     expect(useLearnStudioStore.getState().activeRouteGoalSlug).toBeNull();
   });
@@ -1583,7 +1585,7 @@ describe("LearnWorkspaceView", () => {
     const details = page.getByTestId("learn-course-details");
     await expect.element(breadcrumb).toHaveTextContent("blender/Hard Surface Modeling");
     expect(breadcrumb.element().textContent).not.toContain("Learn");
-    const openLesson = details.getByRole("button", { name: "Open lesson" });
+    const openLesson = details.getByRole("button", { name: "Open step" });
     await expect.element(openLesson).toBeVisible();
     await expect
       .element(details.getByRole("button", { name: "Ask Tutor" }))
@@ -1626,7 +1628,7 @@ describe("LearnWorkspaceView", () => {
     await expect.element(step).toBeVisible();
     const checkToggle = details.getByTestId("learn-check-list-toggle");
     await expect.element(checkToggle).toBeVisible();
-    const back = details.getByRole("button", { name: "Back to Skill Tree" });
+    const back = details.getByRole("button", { name: "Back to map" });
     await expect.element(back).toBeVisible();
     const title = details.getByRole("heading", { name: "Bevel & Weighted Normals" });
     const handsOn = details.getByRole("button", { name: /Start Hands-On/ });
@@ -1652,7 +1654,7 @@ describe("LearnWorkspaceView", () => {
     await userEvent.click(openLesson);
     await expect.element(reader).toBeVisible();
     await expect.element(openLesson).not.toBeInTheDocument();
-    await userEvent.click(details.getByRole("button", { name: "Back to Skill Tree" }));
+    await userEvent.click(details.getByRole("button", { name: "Back to map" }));
     await expect.element(page.getByTestId("learn-skill-tree")).toBeVisible();
     await expect
       .element(details.getByRole("group", { name: "Zoom level" }))
@@ -1897,7 +1899,7 @@ describe("LearnWorkspaceView", () => {
     await expect
       .element(details.getByTestId("learn-details-cue"))
       .toHaveTextContent("Even chamfers.");
-    await expect.element(details.getByTestId("learn-details-kind")).toHaveTextContent("Hands-on");
+    await expect.element(details.getByTestId("learn-details-kind")).toHaveTextContent("Practice");
     await expect
       .element(details.getByTestId("learn-details-cluster"))
       .toHaveTextContent("Edge Flow");
@@ -2214,10 +2216,10 @@ describe("LearnWorkspaceView", () => {
     await using _screen = await render(<Workspace initialNodeSlug="basics" followSelection />);
     const steps = page
       .getByTestId("learn-course-details")
-      .getByRole("navigation", { name: "Lesson steps" });
+      .getByRole("navigation", { name: "Steps" });
     const step = steps.getByTestId("learn-lesson-step");
-    const previous = steps.getByRole("button", { name: "Previous module" });
-    const next = steps.getByRole("button", { name: "Next module" });
+    const previous = steps.getByRole("button", { name: "Previous step" });
+    const next = steps.getByRole("button", { name: "Next step" });
     await expect.element(step).toHaveTextContent("1 of 4");
     await expect.element(previous).toBeDisabled();
     await userEvent.click(next);
@@ -2439,7 +2441,7 @@ describe("LearnWorkspaceView", () => {
     await userEvent.click(page.getByRole("button", { name: "Show 2 more" }));
     await expect.poll(() => list.element().querySelectorAll("li").length).toBe(8);
 
-    await userEvent.click(page.getByRole("button", { name: "Next module" }));
+    await userEvent.click(page.getByRole("button", { name: "Next step" }));
     await expect.element(page.getByTestId("learn-lesson-step")).toHaveTextContent("2 of 4");
     await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
     await expect.element(list).not.toBeInTheDocument();
@@ -2469,11 +2471,11 @@ describe("LearnWorkspaceView", () => {
     await using _viewport = await widenViewport();
     await using _screen = await render(<Workspace projectId={PROJECT} followSelection />);
     const details = page.getByTestId("learn-course-details");
-    const module = details.getByRole("region", { name: "Module" });
+    const module = details.getByRole("region", { name: "Step" });
     const check = module.getByTestId("learn-check-list-section");
     await expect.element(module.getByText("Even chamfers.")).toBeVisible();
 
-    await userEvent.click(details.getByRole("button", { name: "Previous module" }));
+    await userEvent.click(details.getByRole("button", { name: "Previous step" }));
     await expect.element(module.getByRole("heading", { name: "Quick Tips" })).toBeVisible();
     await expect.element(module.getByText("Small habits, big wins.")).toBeVisible();
     await expect.element(module.getByRole("button", { name: "Ask Tutor" })).toBeVisible();
@@ -2500,7 +2502,7 @@ describe("LearnWorkspaceView", () => {
     expect(check.element()).toBe(loadingCheck);
 
     pendingRead = new Promise(() => {});
-    await userEvent.click(details.getByRole("button", { name: "Next module" }));
+    await userEvent.click(details.getByRole("button", { name: "Next step" }));
     await expect
       .element(module.getByRole("heading", { name: "Bevel & Weighted Normals" }))
       .toBeVisible();
@@ -2547,7 +2549,7 @@ describe("LearnWorkspaceView", () => {
     const reanchoring = page.getByText(/Re-anchoring:/);
     await expect.element(reanchoring).toBeVisible();
 
-    await userEvent.click(page.getByRole("button", { name: "Next module" }));
+    await userEvent.click(page.getByRole("button", { name: "Next step" }));
     await expect.element(page.getByTestId("learn-lesson-step")).toHaveTextContent("2 of 4");
     await expect.element(page.getByTestId("learn-lesson-reader")).toHaveAccessibleName("tips");
     expect(reanchoring.elements()).toHaveLength(0);
@@ -2562,7 +2564,7 @@ describe("LearnWorkspaceView", () => {
     const details = page.getByTestId("learn-course-details");
     expect(header.getByRole("button", { name: /Start Hands-On/ }).elements()).toHaveLength(0);
     expect(details.getByRole("button", { name: /Start Hands-On/ }).elements()).toHaveLength(0);
-    await userEvent.click(details.getByRole("button", { name: "Open lesson" }));
+    await userEvent.click(details.getByRole("button", { name: "Open step" }));
     await expect.element(details.getByRole("button", { name: /Start Hands-On/ })).toBeVisible();
     expect(header.getByRole("button", { name: /Start Hands-On/ }).elements()).toHaveLength(0);
 
@@ -2855,19 +2857,16 @@ describe("LearnWorkspaceView", () => {
     expect(page.getByTestId("learn-course-details").elements()).toHaveLength(0);
   });
 
-  it("offers the project picker, Generate Course, and the starter course when the course is missing", async () => {
+  it("offers the project picker, Start a course, and the starter course when the course is missing", async () => {
     const client = await reset();
     client.getTree.mockResolvedValue({ ok: false, code: "not_found", message: "No course" });
     tutor.canUseTutor = true;
     await using _viewport = await widenViewport();
     await using _screen = await render(<Workspace projectId={PROJECT} />);
-    await expect
-      .element(
-        page.getByText("Generate a course with the AI Tutor, or start from the starter course."),
-      )
-      .toBeVisible();
+    await expect.element(page.getByText("Tell the tutor what you want to learn.")).toBeVisible();
+    await expect.element(page.getByText("No course yet")).toBeVisible();
     const picker = page.getByLabelText("Select project");
-    const generate = page.getByRole("button", { name: "Generate Course" });
+    const generate = page.getByRole("button", { name: "Start a course" });
     await expect.element(picker).toBeVisible();
     await expect.element(generate).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Create Starter Course" })).toBeVisible();
@@ -2883,7 +2882,7 @@ describe("LearnWorkspaceView", () => {
     await using _screen = await render(<Workspace initialNodeSlug="boolean" followSelection />);
 
     const details = page.getByTestId("learn-course-details");
-    const module = details.getByRole("region", { name: "Module" });
+    const module = details.getByRole("region", { name: "Step" });
     const prerequisitesSection = module.getByTestId("learn-details-prerequisites");
     await expect.element(prerequisitesSection).toBeVisible();
     expect(getComputedStyle(prerequisitesSection.element()).borderTopWidth).toBe("0px");
@@ -2919,14 +2918,15 @@ describe("LearnWorkspaceView", () => {
     await expect
       .element(page.getByRole("button", { name: /^Bevel & Weighted Normals, / }))
       .toHaveAttribute("aria-pressed", "true");
-    // Off-route modules stay on the map, faded.
+    // Off-route steps leave the map until the route ends.
     await expect
-      .element(
-        page
-          .getByTestId("learn-skill-node")
-          .filter({ has: page.getByRole("button", { name: /^Quick Tips, / }) }),
+      .poll(
+        () =>
+          document
+            .querySelector('[data-slug="tips"]')
+            ?.closest<HTMLElement>('[data-testid="learn-skill-node"]')?.dataset.inRoute,
       )
-      .toHaveAttribute("data-in-route", "false");
+      .toBe("false");
 
     await userEvent.keyboard("]");
     await expect
@@ -2941,12 +2941,13 @@ describe("LearnWorkspaceView", () => {
     await expect.poll(() => useLearnStudioStore.getState().activeRouteGoalSlug).toBeNull();
     expect(hud.query()?.getAttribute("data-route-goal") ?? null).toBeNull();
     await expect
-      .element(
-        page
-          .getByTestId("learn-skill-node")
-          .filter({ has: page.getByRole("button", { name: /^Quick Tips, / }) }),
+      .poll(
+        () =>
+          document
+            .querySelector('[data-slug="tips"]')
+            ?.closest<HTMLElement>('[data-testid="learn-skill-node"]')?.dataset.inRoute,
       )
-      .toHaveAttribute("data-in-route", "true");
+      .toBe("true");
   });
 
   it("opens an unlocked reading-only stub module instead of treating it as locked", async () => {
@@ -2978,15 +2979,15 @@ describe("LearnWorkspaceView", () => {
     await using _screen = await render(<Workspace initialNodeSlug="notes" followSelection />);
 
     const details = page.getByTestId("learn-course-details");
-    const module = details.getByRole("region", { name: "Module" });
+    const module = details.getByRole("region", { name: "Step" });
     await expect.element(module.getByRole("heading", { name: "Reading Notes" })).toBeVisible();
-    await expect.element(module.getByRole("button", { name: "Open lesson" })).toBeVisible();
+    await expect.element(module.getByRole("button", { name: "Open step" })).toBeVisible();
     await expect.element(page.getByTestId("learn-check-list-summary")).not.toBeInTheDocument();
     expect(details.getByRole("button", { name: "Build route here" }).elements()).toHaveLength(0);
-    expect(details.getByRole("button", { name: /Read lesson/ }).elements()).toHaveLength(0);
+    expect(details.getByRole("button", { name: /check locked/ }).elements()).toHaveLength(0);
     expect(details.getByText("Locked", { exact: true }).elements()).toHaveLength(0);
 
-    await userEvent.click(module.getByRole("button", { name: "Open lesson" }));
+    await userEvent.click(module.getByRole("button", { name: "Open step" }));
     await expect.element(page.getByTestId("learn-lesson-reader")).toBeVisible();
     // A reading module with no check offers no check list and no Hands-On session.
     expect(page.getByTestId("learn-check-list-summary").elements()).toHaveLength(0);
@@ -3184,14 +3185,14 @@ describe("LearnWorkspaceView", () => {
 
     const banner = page.getByTestId("learn-locked-lesson-banner");
     await expect.element(banner).toBeVisible();
-    // While reading, the card keeps Build route beside the reader controls and drops Read lesson.
+    // While reading, the card keeps Build route beside the reader controls and drops the locked Open.
     const details = page.getByTestId("learn-course-details");
     await expect.element(details.getByRole("button", { name: "Build route here" })).toBeVisible();
     await expect
       .element(details.getByRole("group", { name: "Zoom level" }))
       .not.toBeInTheDocument();
-    await expect.element(details.getByRole("button", { name: "Back to Skill Tree" })).toBeVisible();
-    expect(details.getByRole("button", { name: /Read lesson/ }).elements()).toHaveLength(0);
+    await expect.element(details.getByRole("button", { name: "Back to map" })).toBeVisible();
+    expect(details.getByRole("button", { name: /check locked/ }).elements()).toHaveLength(0);
     await expect
       .element(banner.getByRole("button", { name: "Bevel & Weighted Normals" }))
       .toBeVisible();
@@ -3525,7 +3526,7 @@ describe("LearnWorkspaceView onboarding", () => {
     await using _screen = await render(<Workspace workspaceRoot="/server-cwd" projectId={null} />);
 
     await expect.element(page.getByText("Select a workspace")).toBeVisible();
-    expect(page.getByRole("button", { name: "Generate Course" }).elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Start a course" }).elements()).toHaveLength(0);
     expect(page.getByRole("button", { name: "Create Starter Course" }).elements()).toHaveLength(0);
     await userEvent.click(page.getByRole("button", { name: "Start learning" }));
     await userEvent.click(page.getByRole("button", { name: "Slope and rates of change" }));
