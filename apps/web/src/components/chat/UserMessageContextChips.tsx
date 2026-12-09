@@ -98,6 +98,34 @@ function UserMessageLearnChip(props: {
   );
 }
 
+/** The brief behind a T3 Learn request: collapsed in the chat, readable on demand. */
+function UserMessageLearnBriefChip(props: {
+  record: Extract<KnownComposerContextRecord, { kind: "learn-brief" }>;
+  copyMarkdown: string;
+}) {
+  const gt = useGT();
+  const label = gt("Course brief");
+  return (
+    <UserMessageContextPopover
+      kind="neutral"
+      icon={<GraduationCapIcon />}
+      label={label}
+      accessibleLabel={gt("Course brief for {topic}", { topic: props.record.topic })}
+      copyMarkdown={props.copyMarkdown}
+    >
+      <div className="space-y-2 p-2 text-sm">
+        <p className="font-medium">{props.record.topic}</p>
+        <p className="text-muted-foreground">
+          <T>The instructions T3 Learn sent to the agent with this request.</T>
+        </p>
+        <pre className="max-h-80 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap">
+          {props.record.brief}
+        </pre>
+      </div>
+    </UserMessageContextPopover>
+  );
+}
+
 function UserMessageMentionChip(props: {
   record: Extract<KnownComposerContextRecord, { kind: "mention" }>;
   copyMarkdown: string;
@@ -399,6 +427,16 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
       render: (record, context) =>
         record.kind === "learn" ? (
           <UserMessageLearnChip record={record} copyMarkdown={context.copyMarkdown} />
+        ) : (
+          <UnavailableUserMessageContextChip {...context} />
+        ),
+    },
+    {
+      kind: "learn-brief",
+      canRender: (record) => record.kind === "learn-brief",
+      render: (record, context) =>
+        record.kind === "learn-brief" ? (
+          <UserMessageLearnBriefChip record={record} copyMarkdown={context.copyMarkdown} />
         ) : (
           <UnavailableUserMessageContextChip {...context} />
         ),

@@ -479,6 +479,30 @@ describe("provider projection", () => {
     expect(projectComposerContextForProvider({ text: "Why?", records: [record] })).toBe("Why?");
   });
 
+  it("projects a learn-brief in full while the visible text stays one line", () => {
+    const record: ComposerContextRecord = {
+      version: 1,
+      kind: "learn-brief",
+      contextId: ctx("learn-brief_go"),
+      label: "Go",
+      topic: "Go",
+      brief: "Author a T3 Learn course on: Go\n\n## Phase 1: taste",
+    };
+    const text = `Create a T3 Learn course on: Go\n\n${formatComposerContextReference(record)}`;
+    const projected = projectComposerContextForProvider({ text, records: [record] });
+
+    expect(projected).toContain("[Learn brief: Go; ref=learn-brief_go]");
+    expect(projected).toContain(
+      [
+        '<context kind="learn-brief" id="learn-brief_go">',
+        "The full instructions for this request; follow them.",
+        "Author a T3 Learn course on: Go",
+        "",
+        "## Phase 1: taste",
+      ].join("\n"),
+    );
+  });
+
   it("swaps the rung cap for direct help under Quick Help and on playbook nodes", () => {
     const base = {
       version: 1,

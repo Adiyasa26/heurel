@@ -13869,5 +13869,8 @@
   "7f066f50b4339c3d": "Owned: mastered independently",
   "0d8b7c59c2cfdfd2": "Verified: passed with assistance",
   "3f280e598f37d6ad": "Assisted: complete Twin Rep to own",
-  "d699e6bfd97096c7": "まだ習得していません"
+  "d699e6bfd97096c7": "まだ習得していません",
+  "3cf0e1d7497b5f39": "コースの指示",
+  "99eda93ff67fb36e": "{topic} のコースの指示",
+  "601da2271d45aa28": "このリクエストとともに T3 Learn がエージェントに送った指示です。"
 }

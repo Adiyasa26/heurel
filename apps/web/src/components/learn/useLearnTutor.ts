@@ -10,6 +10,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   type ChatAttachment,
   type EnvironmentId,
+  type LearnBriefContextRecord,
   type LearnContextRecord,
   type ProjectId,
   type ScopedThreadRef,
@@ -171,7 +172,7 @@ export function useLearnTutor(input: {
     threadId: ThreadId,
     prompt: string,
     titleSeed: string,
-    learnContext: LearnContextRecord | null = null,
+    learnContext: LearnTurnContext | null = null,
     attachments: ReadonlyArray<ChatAttachment> = [],
   ) => {
     if (environmentId === null) return false;
@@ -218,7 +219,7 @@ export function useLearnTutor(input: {
     readonly title?: string | undefined;
     readonly prompt?: string | undefined;
     readonly titleSeed?: string | undefined;
-    readonly learnContext?: LearnContextRecord | null | undefined;
+    readonly learnContext?: LearnTurnContext | null | undefined;
     readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
     readonly target?: LearnTutorProjectTarget | undefined;
   }): Promise<ThreadId | null> => {
@@ -321,7 +322,7 @@ export function useLearnTutor(input: {
     readonly prompt: string;
     readonly titleSeed: string;
     readonly forceNewThread?: boolean;
-    readonly learnContext?: LearnContextRecord | null;
+    readonly learnContext?: LearnTurnContext | null;
     readonly attachments?: ReadonlyArray<ChatAttachment>;
   }) =>
     exclusive(false, async () => {
@@ -346,6 +347,7 @@ export function useLearnTutor(input: {
     request: {
       readonly prompt: string;
       readonly titleSeed: string;
+      readonly learnContext?: LearnTurnContext | null | undefined;
       readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
     },
   ) =>
@@ -355,6 +357,7 @@ export function useLearnTutor(input: {
         createTutorThread({
           prompt: request.prompt,
           titleSeed: request.titleSeed,
+          learnContext: request.learnContext,
           attachments: request.attachments,
           target,
         }),
@@ -384,6 +387,9 @@ export function useLearnTutor(input: {
     startTutorThreadIn,
   };
 }
+
+/** A record a tutor turn carries: the step it is about, or the brief behind a course request. */
+type LearnTurnContext = LearnContextRecord | LearnBriefContextRecord;
 
 export type LearnTutorController = ReturnType<typeof useLearnTutor>;
 

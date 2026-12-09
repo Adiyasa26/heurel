@@ -1,4 +1,9 @@
-import { EnvironmentId, ProjectId, type ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type KnownComposerContextRecord,
+  ProjectId,
+  type ThreadId,
+} from "@t3tools/contracts";
 import type {
   LearnNodeDocument,
   LearnPatchRecord,
@@ -56,6 +61,7 @@ const tutor = vi.hoisted(() => ({
       readonly prompt: string;
       readonly titleSeed: string;
       readonly forceNewThread?: boolean;
+      readonly learnContext?: KnownComposerContextRecord | null;
     }) => Promise<boolean>
   >(async () => true),
   startNewTutorThread: vi.fn(async (): Promise<ThreadId | null> => null),
@@ -63,7 +69,11 @@ const tutor = vi.hoisted(() => ({
   startTutorThreadIn: vi.fn(
     async (
       _target: { readonly projectId: ProjectId; readonly workspaceRoot: string },
-      _request: { readonly prompt: string; readonly titleSeed: string },
+      _request: {
+        readonly prompt: string;
+        readonly titleSeed: string;
+        readonly learnContext?: KnownComposerContextRecord | null | undefined;
+      },
     ): Promise<ThreadId | null> => null,
   ),
 }));
@@ -1124,7 +1134,10 @@ describe("LearnPaneView AI tutor", () => {
     await vi.waitFor(() => expect(tutor.sendToTutor).toHaveBeenCalledOnce());
     const [request] = tutor.sendToTutor.mock.calls[0]!;
     expect(request.forceNewThread).toBe(true);
-    expect(request.prompt).toContain(
+    // The chat shows one line; the authoring brief rides as a collapsed learn-brief chip.
+    expect(request.prompt).toBe("Create a T3 Learn course on: TypeScript from JavaScript");
+    expect(request.learnContext).toMatchObject({ kind: "learn-brief" });
+    expect(request.learnContext?.kind === "learn-brief" && request.learnContext.brief).toContain(
       "Author a T3 Learn course in `/workspace/ts-starter` on: TypeScript from JavaScript",
     );
     await expect.element(dialog).not.toBeInTheDocument();
@@ -1170,8 +1183,9 @@ describe("LearnPaneView AI tutor", () => {
     expect(courseFolder.open.mock.calls[0]?.[0]).toBe(STUDIO_ENVIRONMENT);
     const [target, request] = tutor.startTutorThreadIn.mock.calls[0]!;
     expect(target).toEqual({ projectId: folderProject, workspaceRoot: "/managed/slope" });
-    expect(request.prompt).toContain("Author a T3 Learn course in `/managed/slope`");
-    expect(request.prompt).not.toContain("/workspace/ts-starter");
+    const brief = request.learnContext?.kind === "learn-brief" ? request.learnContext.brief : "";
+    expect(brief).toContain("Author a T3 Learn course in `/managed/slope`");
+    expect(brief).not.toContain("/workspace/ts-starter");
     expect(tutor.sendToTutor).not.toHaveBeenCalled();
   });
 
