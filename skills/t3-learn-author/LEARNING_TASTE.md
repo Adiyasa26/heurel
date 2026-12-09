@@ -49,7 +49,8 @@ Lessons render with T3 Code's chat Markdown.
 - **Active recall:** `<details><summary>Question</summary>Answer</details>`, with blank lines around the Markdown inside.
 - **References:** workspace files in inline code (`exercises/<slug>.ts`); images beside `material.md`, embedded by workspace path (`course/nodes/<slug>/diagram.png`); other nodes as `[Title](#learn/<slug>)`; external docs as `[Label](https://...)`, never bare URLs.
 - **No duplicated chrome:** frontmatter `steps` render as the checklist and the stepper handles navigation. Never repeat steps under `## Your task` and never end with `Next:` links.
-- **Zoom layers:** `cue` is one recall sentence of about 12 words. `sheet` is optional: at most 80 words of scannable reference, written only when it beats the derived one, and usually left out of quizzes and challenges.
+- **Zoom layers:** `cue` is one recall sentence of about 12 words. `sheet` is optional: at most 80 words of scannable reference, written only when it beats the derived one, and usually left out of quizzes and challenges. Terms live in `course/glossary.md`.
+- **Meet the learner where they are:** when their stated background maps onto a supported lens, a lesson's `analogies` frontmatter bridges each idea in one line (`typescript`, `python`, or `excel`).
 
 ## Domain Adaptation Matrix
 

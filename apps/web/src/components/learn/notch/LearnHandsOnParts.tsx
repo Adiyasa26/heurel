@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts";
 import type {
   LearnNodeDocument,
+  LearnStepItem,
   LearnTreeNodeSummary,
   LearnTreeSnapshot,
 } from "@t3tools/contracts/learn";
@@ -24,9 +25,11 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CircleDotIcon,
+  CircleHelpIcon,
   CircleIcon,
   CropIcon,
   FileCodeIcon,
+  KeyboardIcon,
   LifeBuoyIcon,
   LightbulbIcon,
   ListChecksIcon,
@@ -88,7 +91,9 @@ import {
   learnCheckCriteria,
   learnNativeAppName,
   learnStepCue,
+  learnStepInPlay,
   learnStepProgress,
+  learnStepShortcut,
   learnTargetLockInputFromWindow,
   type LearnTwinRepCheck,
   learnTwinRepCheckCriteria,
@@ -143,7 +148,9 @@ export function LearnQuickHelpPill({
         <T>Quick Help</T>
       </Badge>
       <SharedTooltipTrigger
-        label={gt("The tutor answers directly; this step stays Assisted until its Twin Rep.")}
+        label={gt(
+          "The tutor answers directly; this step earns Silver, and a solo lap makes it Gold.",
+        )}
         render={
           <Button size="xs" variant="ghost" onClick={quickHelp.stop}>
             <T>Back to Mastery</T>
@@ -535,13 +542,13 @@ export function LearnTwinRepPrompt({
     <Alert variant="warning" data-testid="learn-twin-rep-prompt">
       <RepeatIcon />
       <AlertTitle>
-        <T>Rep 2 · Unassisted Twin-Rep</T>
+        <T>Solo lap for Gold · about 30 seconds</T>
       </AlertTitle>
       <AlertDescription>
         <p>{node.twinRep.prompt}</p>
         {node.twinRep.startedAt !== undefined ? (
           <p className="font-medium">
-            <T>Twin Rep in progress · solve from memory, then Check</T>
+            <T>Solo lap running · redo it from memory, then Check</T>
           </p>
         ) : node.twinRep.assistedPassAt !== undefined ? (
           <Button
@@ -552,7 +559,7 @@ export function LearnTwinRepPrompt({
             onClick={() => void session.startTwinRep()}
           >
             <RepeatIcon />
-            <T>Start Twin Rep</T>
+            <T>Start solo lap</T>
           </Button>
         ) : null}
       </AlertDescription>
@@ -576,7 +583,7 @@ function TwinRepBadge({ node }: { readonly node: LearnNodeDocument }) {
     <Badge variant="warning" size="lg" className="min-w-0 shrink">
       <CircleDotIcon />
       <span className="truncate">
-        {stage === "rep-2" ? <T>Rep 2 · Unassisted Twin-Rep</T> : <T>Rep 1 · First attempt</T>}
+        {stage === "rep-2" ? <T>Silver · solo lap for Gold</T> : <T>First attempt</T>}
       </span>
     </Badge>
   );
@@ -880,6 +887,54 @@ export function useLearnStepPanelState({
   return [state, setState] as const;
 }
 
+/** One-tap help for the step in play: show its shortcut, or open why the last check failed. */
+function LearnRescueChips({
+  node,
+  step,
+}: {
+  readonly node: LearnNodeDocument;
+  readonly step: LearnStepItem | null;
+}) {
+  const [shortcutFor, setShortcutFor] = useState<string | null>(null);
+  if (step === null) return null;
+  const shortcut =
+    typeof navigator === "undefined" ? null : learnStepShortcut(step, navigator.platform);
+  const keys = shortcut ?? step.command ?? null;
+  const failed = node.lastCheck?.passed === false;
+  if (keys === null && !failed) return null;
+
+  return (
+    <div data-testid="learn-rescue-chips" className="flex min-w-0 flex-wrap items-center gap-1">
+      {keys !== null ? (
+        <Button
+          size="xs"
+          variant="outline"
+          aria-expanded={shortcutFor === step.id}
+          onClick={() => setShortcutFor(shortcutFor === step.id ? null : step.id)}
+        >
+          <KeyboardIcon />
+          <T>Show shortcut</T>
+        </Button>
+      ) : null}
+      {failed ? (
+        <Button
+          size="xs"
+          variant="outline"
+          onClick={() => void desktopLearnOverlay.updateNotch({ tab: "check", railTab: "check" })}
+        >
+          <CircleHelpIcon />
+          <T>Why did this fail?</T>
+        </Button>
+      ) : null}
+      {keys !== null && shortcutFor === step.id ? (
+        <span data-testid="learn-step-shortcut" className="flex items-center gap-1 text-xs">
+          <Kbd>{keys}</Kbd>
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 export function LearnStepPanel({
   session,
   density,
@@ -903,12 +958,16 @@ export function LearnStepPanel({
   if (!node) return <EmptyNode session={session} />;
   const scratch =
     state.scratch.slug === node.slug ? state.scratch : { slug: node.slug, ...EMPTY_STEP_SCRATCH };
+  const stepInPlay = learnStepInPlay(node, scratch);
   const setScratch = (next: StepScratch) => onStateChange({ ...state, scratch: next });
   const steps = node.steps ?? [];
   const progress = learnStepProgress(node);
   const cue = learnStepCue(node);
   const presentation = resolveLearnDepthPresentation(session.tree?.depth);
-  const activeIndex = progress.current - 1;
+  const firstUnticked = steps.findIndex(
+    (step) => !step.done && !scratch.checkedStepIds.includes(step.id),
+  );
+  const activeIndex = firstUnticked === -1 ? progress.current - 1 : firstUnticked;
   const notch = density === "notch";
   const { material, taskText, quickReference } = learnStepTexts(node, density);
   const lessonText = notch || material === taskText ? "" : material;
@@ -923,13 +982,17 @@ export function LearnStepPanel({
   const toggleStepFocus = (stepId: string, shown: boolean) =>
     setScratch({ ...scratch, focusedStepId: shown ? null : stepId, focusTouched: true });
 
-  const toggleStepChecked = (stepId: string, checked: boolean) =>
-    setScratch({
-      ...scratch,
-      checkedStepIds: checked
-        ? [...scratch.checkedStepIds, stepId]
-        : scratch.checkedStepIds.filter((id) => id !== stepId),
-    });
+  const toggleStepChecked = (stepId: string, checked: boolean) => {
+    const checkedStepIds = checked
+      ? [...scratch.checkedStepIds, stepId]
+      : scratch.checkedStepIds.filter((id) => id !== stepId);
+    // Ticking the step in focus hands focus to the next open one, so help follows the learner.
+    const focusedStepId =
+      checked && scratch.focusedStepId === stepId
+        ? (steps.find((step) => !step.done && !checkedStepIds.includes(step.id))?.id ?? null)
+        : scratch.focusedStepId;
+    setScratch({ ...scratch, checkedStepIds, focusedStepId });
+  };
 
   // Reading holds the notch open; the pointer drifting off it would otherwise close the text.
   const toggleSheet = () => {
@@ -961,7 +1024,7 @@ export function LearnStepPanel({
             {progress.total > 0 ? (
               <span className="shrink-0 tabular-nums">
                 <T>
-                  Step <Var>{progress.current}</Var> of <Var>{progress.total}</Var>
+                  Step <Var>{activeIndex + 1}</Var> of <Var>{progress.total}</Var>
                 </T>
               </span>
             ) : null}
@@ -1026,6 +1089,7 @@ export function LearnStepPanel({
             })}
           </ol>
         ) : null}
+        <LearnRescueChips node={node} step={stepInPlay} />
         {cue.expected ? (
           <div className="flex items-start gap-2 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
             <CircleIcon aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
@@ -1200,12 +1264,12 @@ function TwinRepCheckItem({ twin }: { readonly twin: LearnTwinRepCheck }) {
         )}
         <span className="min-w-0">
           <span className="font-medium">
-            <T>Rep 2 · Unassisted Twin-Rep</T>
+            <T>Solo lap for Gold</T>
           </span>
           <span className="block text-xs text-muted-foreground">{twin.prompt}</span>
           {twin.state === "pending" ? (
             <span className="block text-xs text-warning">
-              <T>Not checked yet: the step is owned once Rep 2 passes too.</T>
+              <T>Not checked yet: a solo lap turns this Silver into Gold.</T>
             </span>
           ) : null}
           {failure && (failure.misconceptionTag || failure.feedback) ? (
@@ -1492,7 +1556,9 @@ function rungLabel(kind: LearnHintRung["kind"], resolve: MessageResolver) {
 
 function rungCost(level: LearnHintRung["level"], resolve: MessageResolver) {
   if (level <= 2) return resolve(msg("Free · no penalty"));
-  return level === 3 ? resolve(msg("Pass counts as Assisted")) : resolve(msg("Logs mistake"));
+  return level === 3
+    ? resolve(msg("Still earns Silver and opens what is next"))
+    : resolve(msg("Shows the answer · we will revisit it later"));
 }
 
 function isUnlockedRung(rung: LearnHintRung): boolean {
@@ -1646,11 +1712,11 @@ export function LearnHintsPanel({
             <p className="text-sm text-foreground">{viewed.text}</p>
             {viewed.level <= 2 ? (
               <Badge variant="success" className="self-start">
-                <T>Twin-Rep intact · 0 penalty through Rung 2</T>
+                <T>Hints 1 and 2 are free, so take them</T>
               </Badge>
             ) : (
               <Badge variant="warning" className="self-start">
-                <T>Twin-Rep required to own this step</T>
+                <T>Silver earned so far · a solo lap makes it Gold</T>
               </Badge>
             )}
           </div>
@@ -1672,7 +1738,7 @@ export function LearnHintsPanel({
             </span>
             {next.marksAssisted ? (
               <span className="shrink-0 text-warning">
-                <T>marks step Assisted</T>
+                <T>still earns Silver</T>
               </span>
             ) : null}
           </div>
@@ -1692,7 +1758,7 @@ export function LearnHintsPanel({
         {density === "notch" ? <div className="flex-1" /> : null}
         {next?.marksAssisted ? (
           <span className="text-xs text-muted-foreground">
-            <T>Triggers Twin-Rep</T>
+            <T>Adds a quick solo lap</T>
           </span>
         ) : null}
         {next ? (
@@ -1852,18 +1918,18 @@ export function LearnFocusPanel({
           <div className="flex flex-col gap-2 rounded-lg border border-border px-3 py-2.5">
             <div className="text-sm font-medium">
               <T>
-                <Var>{node.title}</Var> · Twin-Rep gate
+                <Var>{node.title}</Var> · Silver to Gold
               </T>
             </div>
             <ol className="flex flex-wrap items-center gap-1.5 text-xs">
               <TwinRepStep state={stage === "rep-1" ? "current" : "done"}>
-                <T>Rep 1 · Assisted</T>
+                <T>Silver · passed with help</T>
               </TwinRepStep>
               <ChevronRightIcon aria-hidden="true" className="size-3 text-muted-foreground" />
               <TwinRepStep
                 state={stage === "rep-2" ? "current" : stage === "owned" ? "done" : "todo"}
               >
-                <T>Rep 2 · Unassisted</T>
+                <T>Gold · solo lap</T>
               </TwinRepStep>
               <ChevronRightIcon aria-hidden="true" className="size-3 text-muted-foreground" />
               <TwinRepStep state={stage === "owned" ? "done" : "todo"}>

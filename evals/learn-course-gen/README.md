@@ -1,20 +1,21 @@
 # Learn Course Generation Eval
 
-Deterministically grades generated T3 Learn Mode course workspaces on a **100-point** rubric across 7 quality dimensions. A run passes when `totalScore >= 90` and `criticalFailures.length === 0`.
+Deterministically grades generated T3 Learn Mode course workspaces on a **100-point** rubric across 8 quality dimensions (104 raw points, scaled to 100). A run passes when `totalScore >= 90` and `criticalFailures.length === 0`.
 
 ## Benchmark Domains
 
-`cases.ts` defines 7 `standard` courses (`includeExercises: true`). The two `*-first-win` cases are absolute beginners, whose first Tier 0 node should end in something they made before any heavy reference material:
+`cases.ts` defines 8 `standard` courses (`includeExercises: true`). The two `*-first-win` cases are absolute beginners, whose first Tier 0 node should end in something they made before any heavy reference material:
 
-| Case ID             | Topic                                                                    | Level        | Requires Math | Min Exercises |
-| ------------------- | ------------------------------------------------------------------------ | ------------ | ------------- | ------------: |
-| `blender`           | Blender Hard-Surface Modeling & Procedural Shading                       | beginner     | no            |             3 |
-| `spreadsheet`       | Spreadsheet Financial Modeling & Formula Mastery (Excel & Google Sheets) | intermediate | no            |             4 |
-| `google-analytics`  | Google Analytics 4 (GA4): Event Tracking, Funnels & Attribution          | intermediate | no            |             3 |
-| `figma`             | Figma UI Systems: Auto Layout, Components & Design Tokens                | intermediate | no            |             3 |
-| `math`              | Linear Algebra for Builders: Vectors, Matrices & Eigenvalues             | beginner     | yes           |             4 |
-| `excel-first-win`   | Excel from Zero: Your First Monthly Budget                               | beginner     | no            |             3 |
-| `blender-first-win` | Blender from Zero: Your First Rendered Scene                             | beginner     | no            |             3 |
+| Case ID             | Topic                                                                          | Level        | Requires Math | Min Exercises |
+| ------------------- | ------------------------------------------------------------------------------ | ------------ | ------------- | ------------: |
+| `blender`           | Blender Hard-Surface Modeling & Procedural Shading                             | beginner     | no            |             3 |
+| `spreadsheet`       | Spreadsheet Financial Modeling & Formula Mastery (Excel & Google Sheets)       | intermediate | no            |             4 |
+| `google-analytics`  | Google Analytics 4 (GA4): Event Tracking, Funnels & Attribution                | intermediate | no            |             3 |
+| `figma`             | Figma UI Systems: Auto Layout, Components & Design Tokens                      | intermediate | no            |             3 |
+| `math`              | Linear Algebra for Builders: Vectors, Matrices & Eigenvalues                   | beginner     | yes           |             4 |
+| `excel-first-win`   | Excel from Zero: Your First Monthly Budget                                     | beginner     | no            |             3 |
+| `blender-first-win` | Blender from Zero: Your First Rendered Scene                                   | beginner     | no            |             3 |
+| `go-for-typescript` | I want to learn Go (a TypeScript developer, graded for `typescript` analogies) | intermediate | no            |             3 |
 
 ## 100-Point Rubric
 
@@ -25,6 +26,7 @@ Deterministically grades generated T3 Learn Mode course workspaces on a **100-po
 5. **Pedagogical Depth & Domain Fidelity (15 pts)** — domain-authentic `targetApp` and `verifierKind`, deep domain keyword coverage, misconception-specific `[!WARNING]` traps and diagnostic tags/rules, progressive 4-rung hints, and distinct near-transfer `twinRep` prompts.
 6. **Interactive Quiz Quality (10 pts)** — at least 1 `quiz` node with `>= 3` schema-valid questions (`id`, `kind|type`, `prompt`, valid `options` + in-bounds answer indices or `sampleAnswer`, `explanation`, `misconceptionTag`), valid `passThreshold`, and question kind variety.
 7. **Verifier & Execution Hygiene (10 pts)** — declared `exercise` paths exist inside `courseRoot` without traversal, shell check commands reference existing files (and with `--dry-run-checks`, starter stubs fail cleanly within a bounded timeout without crashes or premature `misconception:` output), and non-shell practical nodes define concrete step acceptance criteria.
+8. **Learn v3 Mechanics (4 pts)** — `course/glossary.md` with >= 3 terms defining every `[[term]]` link, and `analogies` on >= 2 nodes for a case with an `analogyLens`.
 
 ## Run
 

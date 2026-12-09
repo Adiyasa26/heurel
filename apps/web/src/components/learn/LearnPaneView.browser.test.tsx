@@ -541,7 +541,7 @@ describe("LearnPaneView", () => {
     await expect.element(screen.getByText("Hint text for rung 1")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Hint (1/4)" }));
     await userEvent.click(screen.getByRole("button", { name: "Hint (2/4)" }));
-    await expect.element(screen.getByText("Assisted · Twin Rep required")).toBeVisible();
+    await expect.element(screen.getByText("Silver · a solo lap makes it Gold")).toBeVisible();
     await expect
       .element(screen.getByText("Redo narrowing on a new Result union without hints."))
       .toBeVisible();
@@ -556,7 +556,7 @@ describe("LearnPaneView", () => {
       .element(screen.getByText("FAIL narrowing.test.ts: expected never check"))
       .toBeVisible();
     // Rep 1 has not passed yet, so there is nothing to start.
-    expect(screen.getByRole("button", { name: "Start Twin Rep" }).query()).toBeNull();
+    expect(screen.getByRole("button", { name: "Start solo lap" }).query()).toBeNull();
   });
 
   it("offers Start Twin Rep only after Rep 1 passes, then shows Rep 2 in progress", async () => {
@@ -591,16 +591,16 @@ describe("LearnPaneView", () => {
       </SharedTooltipProvider>,
     );
 
-    const start = screen.getByRole("button", { name: "Start Twin Rep" });
+    const start = screen.getByRole("button", { name: "Start solo lap" });
     await expect.element(start).toBeEnabled();
     await userEvent.click(start);
     expect(client.startTwinRep).toHaveBeenCalledWith(
       expect.objectContaining({ courseId: "ts-starter", nodeSlug: "type-narrowing" }),
     );
     await expect
-      .element(screen.getByText("Twin Rep in progress · solve from memory, then Check"))
+      .element(screen.getByText("Solo lap running · redo it from memory, then Check"))
       .toBeVisible();
-    expect(screen.getByRole("button", { name: "Start Twin Rep" }).query()).toBeNull();
+    expect(screen.getByRole("button", { name: "Start solo lap" }).query()).toBeNull();
   });
 
   it("auto-runs check on host:fileSaved when bridged and respects narrow permissions", async () => {
@@ -1322,7 +1322,7 @@ describe("LearnPaneView Quick Help", () => {
       },
     });
     await using screen = await render(paneView(client));
-    const start = screen.getByRole("button", { name: "Start Twin Rep" });
+    const start = screen.getByRole("button", { name: "Start solo lap" });
     await expect.element(start).toBeEnabled();
     setLearnQuickHelp(ON_NARROWING);
     await expect.element(chip(screen)).toBeVisible();

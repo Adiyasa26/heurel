@@ -1118,6 +1118,8 @@ export interface LearnNotchPresenceInput {
   readonly fullscreenOwner: LearnFullscreenOwner;
   /** The target's top edge sits under the notch, so the notch would cover its menus or tabs. */
   readonly targetHugsTop: boolean;
+  /** A Hands-On step is in play, so the pill carries the cue the learner is working from. */
+  readonly hasActiveStep: boolean;
   /** Something the learner must see now, such as a notch a shortcut opened or a lost target. */
   readonly hasUrgentNotice: boolean;
   /** The pointer rests on the notch or its aside strip. */
@@ -1128,13 +1130,15 @@ export interface LearnNotchPresenceInput {
 
 /**
  * Resolves where the notch belongs. It hides only while the learner is away or another app runs
- * full screen; a full-screen target keeps it reachable as an aside strip. Hovering the strip or an
- * urgent notice shows it again without undoing the learner's Step aside.
+ * full screen; a full-screen target keeps it reachable as an aside strip. A maximized target steps
+ * it aside only while resting, never over an active step's cue. Hovering the strip or an urgent
+ * notice shows it again without undoing the learner's Step aside.
  */
 export function resolveNotchPresence(input: LearnNotchPresenceInput): DesktopLearnNotchPresence {
   if (input.away || input.fullscreenOwner === "other") return "hidden";
   if (input.hovered || input.hasUrgentNotice) return "shown";
-  if (input.userAside || input.fullscreenOwner === "target" || input.targetHugsTop) return "aside";
+  if (input.userAside || input.fullscreenOwner === "target") return "aside";
+  if (input.targetHugsTop && !input.hasActiveStep) return "aside";
   return "shown";
 }
 

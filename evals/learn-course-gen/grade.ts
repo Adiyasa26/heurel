@@ -7,6 +7,11 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
 import { LEARN_SLUG_PATTERN } from "@t3tools/contracts/learn";
+import {
+  collectLearnGlossaryTerms,
+  parseLearnGlossary,
+  resolveLearnGlossaryTerm,
+} from "@t3tools/shared/learnBeats";
 import { fromYaml } from "@t3tools/shared/schemaYaml";
 import * as Schema from "effect/Schema";
 
@@ -19,7 +24,8 @@ export type LearnCourseDimensionId =
   | "formatting-and-visual-craft"
   | "pedagogy-and-domain"
   | "interactive-quiz"
-  | "verifier-and-hygiene";
+  | "verifier-and-hygiene"
+  | "learn-v3-mechanics";
 
 export interface LearnCourseEvalCheck {
   readonly name: string;
@@ -1534,7 +1540,11 @@ export async function gradeGeneratedCourse(
 
     // Fences: Mermaid, ASCII box diagrams, titled code fences
     for (const fence of fences) {
-      if (fence.lang === "mermaid") {
+      const stageKind = fence.lang === "stage" ? /^\s*stage\s+(\S+)/.exec(fence.info)?.[1] : "";
+      if (fence.lang === "stage" && (stageKind !== "mermaid" || fence.content.trim() === "")) {
+        continue;
+      }
+      if (fence.lang === "mermaid" || stageKind === "mermaid") {
         mermaidDiagramCount += 1;
         const result = validateMermaidDiagram(fence.content, pele);
         if (result.valid) {
@@ -2290,6 +2300,58 @@ export async function gradeGeneratedCourse(
     dim7Checks,
   );
 
+  const dim8Checks: LearnCourseEvalCheck[] = [];
+
+  // 8a. course/glossary.md defines its terms and every [[term]] a lesson links (3 pts)
+  const glossaryPath = NodePath.join(resolvedRoot, "course", "glossary.md");
+  const glossary = NodeFS.existsSync(glossaryPath)
+    ? parseLearnGlossary(NodeFS.readFileSync(glossaryPath, "utf8"))
+    : [];
+  const linkedTerms = [
+    ...new Set(nodes.flatMap((node) => (node.exists ? collectLearnGlossaryTerms(node.body) : []))),
+  ];
+  const unresolvedTerms = linkedTerms.filter(
+    (term) => resolveLearnGlossaryTerm(glossary, term) === undefined,
+  );
+  const glossaryOk = glossary.length >= 3 && unresolvedTerms.length === 0;
+  if (glossary.length === 0) warnings.push("Missing or empty course/glossary.md.");
+  if (unresolvedTerms.length > 0) {
+    warnings.push(`[[term]] links missing from course/glossary.md: ${unresolvedTerms.join(", ")}`);
+  }
+  dim8Checks.push({
+    name: "course/glossary.md defines >= 3 terms and every [[term]] link",
+    passed: glossaryOk,
+    points: glossaryOk ? 3 : glossary.length >= 3 ? 1.5 : 0,
+    maxPoints: 3,
+    detail: `${glossary.length} term(s), ${unresolvedTerms.length} unresolved link(s)`,
+  });
+
+  // 8b. Lessons bridge from the learner's background with analogies (1 pt)
+  const lens = evalCase.analogyLens;
+  const analogyNodes =
+    lens === undefined
+      ? []
+      : nodes.filter((node) => {
+          const analogies = node.frontmatter?.analogies;
+          return isRecord(analogies) && asNonEmptyString(analogies[lens]) !== undefined;
+        });
+  const analogiesOk = lens === undefined || analogyNodes.length >= 2;
+  if (!analogiesOk) {
+    warnings.push(`Fewer than 2 lessons carry analogies.${lens} for this learner's background.`);
+  }
+  dim8Checks.push({
+    name: "Lessons carry analogies for the learner's background lens",
+    passed: analogiesOk,
+    points: analogiesOk ? 1 : 0,
+    maxPoints: 1,
+    detail:
+      lens === undefined
+        ? "No background lens for this case"
+        : `${analogyNodes.length} node(s) with analogies.${lens}`,
+  });
+
+  const dim8 = makeDimension("learn-v3-mechanics", "Learn v3 Mechanics", 4, dim8Checks);
+
   const dimensions: ReadonlyArray<LearnCourseEvalDimension> = [
     dim1,
     dim2,
@@ -2298,13 +2360,12 @@ export async function gradeGeneratedCourse(
     dim5,
     dim6,
     dim7,
+    dim8,
   ];
+  const rawMaxScore = dimensions.reduce((sum, dim) => sum + dim.maxScore, 0);
+  // The rubric reports out of 100 however many points its dimensions hold.
   const totalScore = roundScore(
-    clamp(
-      dimensions.reduce((sum, dim) => sum + dim.score, 0),
-      0,
-      100,
-    ),
+    clamp((dimensions.reduce((sum, dim) => sum + dim.score, 0) * 100) / rawMaxScore, 0, 100),
   );
   const passed = totalScore >= 90 && criticalFailures.length === 0;
 

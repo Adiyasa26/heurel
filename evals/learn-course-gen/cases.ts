@@ -1,6 +1,8 @@
 export type LearnCourseLevel = "beginner" | "intermediate" | "advanced";
 export type LearnCourseSize = "compact" | "standard" | "comprehensive";
 export type LearnExpectedVerifierKind = "shell" | "visual-uia" | "file" | "hybrid";
+export type LearnCourseSurface = "code" | "desktop-app" | "web-app" | "concept";
+export type LearnAnalogyLens = "typescript" | "python" | "excel";
 
 export interface LearnCourseGenCase {
   readonly id: string;
@@ -15,6 +17,10 @@ export interface LearnCourseGenCase {
   readonly expectedVerifierKinds: ReadonlyArray<LearnExpectedVerifierKind>;
   readonly requiresMath: boolean;
   readonly minExercises: number;
+  /** Where the skill is practiced; GUI surfaces need `locate` on their app steps. */
+  readonly surface: LearnCourseSurface;
+  /** A lens the learner's background maps onto, so lessons should carry `analogies` for it. */
+  readonly analogyLens?: LearnAnalogyLens;
 }
 
 export const LEARN_COURSE_GEN_CASES: ReadonlyArray<LearnCourseGenCase> = [
@@ -45,6 +51,7 @@ export const LEARN_COURSE_GEN_CASES: ReadonlyArray<LearnCourseGenCase> = [
     expectedVerifierKinds: ["visual-uia", "file", "hybrid"],
     requiresMath: false,
     minExercises: 3,
+    surface: "desktop-app",
   },
   {
     id: "spreadsheet",
@@ -81,6 +88,7 @@ export const LEARN_COURSE_GEN_CASES: ReadonlyArray<LearnCourseGenCase> = [
     expectedVerifierKinds: ["file", "hybrid", "shell", "visual-uia"],
     requiresMath: false,
     minExercises: 4,
+    surface: "desktop-app",
   },
   {
     id: "google-analytics",
@@ -117,6 +125,7 @@ export const LEARN_COURSE_GEN_CASES: ReadonlyArray<LearnCourseGenCase> = [
     expectedVerifierKinds: ["hybrid", "visual-uia", "file", "shell"],
     requiresMath: false,
     minExercises: 3,
+    surface: "web-app",
   },
   {
     id: "figma",
@@ -145,6 +154,7 @@ export const LEARN_COURSE_GEN_CASES: ReadonlyArray<LearnCourseGenCase> = [
     expectedVerifierKinds: ["visual-uia", "hybrid", "file"],
     requiresMath: false,
     minExercises: 3,
+    surface: "desktop-app",
   },
   {
     id: "math",
@@ -184,6 +194,7 @@ export const LEARN_COURSE_GEN_CASES: ReadonlyArray<LearnCourseGenCase> = [
     expectedVerifierKinds: ["shell", "hybrid", "file"],
     requiresMath: true,
     minExercises: 4,
+    surface: "concept",
   },
   {
     id: "excel-first-win",
@@ -210,6 +221,7 @@ export const LEARN_COURSE_GEN_CASES: ReadonlyArray<LearnCourseGenCase> = [
     expectedVerifierKinds: ["file", "hybrid"],
     requiresMath: false,
     minExercises: 3,
+    surface: "desktop-app",
   },
   {
     id: "blender-first-win",
@@ -236,6 +248,34 @@ export const LEARN_COURSE_GEN_CASES: ReadonlyArray<LearnCourseGenCase> = [
     expectedVerifierKinds: ["visual-uia", "file", "hybrid"],
     requiresMath: false,
     minExercises: 3,
+    surface: "desktop-app",
+  },
+  {
+    id: "go-for-typescript",
+    source: "T3 Learn v3: a TypeScript developer's Go course had no analogies or beat walkthroughs",
+    topic: "I want to learn Go",
+    level: "intermediate",
+    background: "Writes TypeScript and Node.js every day; new to Go",
+    size: "standard",
+    includeExercises: true,
+    domainKeywords: [
+      "go",
+      "goroutine",
+      "channel",
+      "interface",
+      "struct",
+      "slice",
+      "error",
+      "package",
+      "pointer",
+      "module",
+    ],
+    expectedTargetAppPatterns: ["vs code", "visual studio code", "go", "terminal", "editor"],
+    expectedVerifierKinds: ["shell"],
+    requiresMath: false,
+    minExercises: 3,
+    surface: "code",
+    analogyLens: "typescript",
   },
 ];
 

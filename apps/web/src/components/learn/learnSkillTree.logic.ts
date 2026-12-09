@@ -154,17 +154,36 @@ export function matchesLearnSkillTreeFilter(
 
 export const LEARN_SKILL_NODE_WIDTH = 228;
 export const LEARN_SKILL_NODE_HEIGHT = 84;
+/** Below this zoom, cards drop their subtitles and the canvas reads as an overview. */
 export const LEARN_SKILL_TREE_OVERVIEW_SCALE = 0.65;
+/** At or above this zoom, cards also show their cue and the chosen analogy lens. */
+export const LEARN_SKILL_TREE_CUE_SCALE = 1.15;
 
 const SIDE_NODE_WIDTH = 196;
 const SIDE_NODE_HEIGHT = 68;
 const CAPSTONE_NODE_WIDTH = 248;
 const CAPSTONE_NODE_HEIGHT = 92;
-const DUMMY_NODE_WIDTH = 24;
-const SIDE_GUTTER = 64;
-const COLUMN_GAP = 48;
-const ROW_GAP = 92;
 const PADDING = 48;
+/** Room between depth columns and stacked stars inside one cluster island. */
+const COLUMN_GAP = 64;
+const STACK_GAP = 40;
+/** Seeded wobble, kept under half of each gap so stars never collide. */
+const JITTER_X = 18;
+const JITTER_Y = 14;
+const ISLAND_GAP = 120;
+const ISLAND_WAVE = 72;
+const MAX_ROW_WIDTH = 2_600;
+const HULL_PADDING = 28;
+const HULL_LABEL_ROOM = 22;
+const LOOSE_GROUP = "";
+
+/** Semantic zoom tier: overview (titles only), detail (status), cue (cue and analogy). */
+export type LearnSkillTreeLod = "overview" | "detail" | "cue";
+
+export function learnSkillTreeLod(scale: number): LearnSkillTreeLod {
+  if (scale < LEARN_SKILL_TREE_OVERVIEW_SCALE) return "overview";
+  return scale >= LEARN_SKILL_TREE_CUE_SCALE ? "cue" : "detail";
+}
 
 export function learnSkillNodeSize(role: LearnNodeRole): {
   readonly width: number;
@@ -192,6 +211,8 @@ export interface LearnSkillTreeLayoutNode {
   readonly role: LearnNodeRole;
   readonly onSpine: boolean;
   readonly inSelectedRoute: boolean;
+  /** On the active Route Mode path; every node is when no route is active. */
+  readonly inRoute: boolean;
   readonly routeStep?: number | undefined;
 }
 
@@ -203,16 +224,26 @@ export interface LearnSkillTreeLayoutEdge {
   /** Touches the selected node or sits on its transitive prerequisite path. */
   readonly highlighted: boolean;
   readonly highlightKind: LearnSkillTreeEdgeHighlight;
-  /** A locked node waits on an assisted prerequisite's Twin-Rep. */
-  readonly gated: boolean;
   readonly isSide: boolean;
+  /** Both ends sit on the active route; every edge does when no route is active. */
+  readonly inRoute: boolean;
   readonly midX: number;
   readonly midY: number;
+}
+
+/** The translucent island drawn behind one cluster's stars. */
+export interface LearnSkillTreeHull {
+  readonly clusterId: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
 }
 
 export interface LearnSkillTreeLayout {
   readonly nodes: ReadonlyArray<LearnSkillTreeLayoutNode>;
   readonly edges: ReadonlyArray<LearnSkillTreeLayoutEdge>;
+  readonly hulls: ReadonlyArray<LearnSkillTreeHull>;
   readonly width: number;
   readonly height: number;
   readonly routeSlugs: ReadonlyArray<string>;
@@ -222,44 +253,29 @@ export interface LearnSkillTreeLayout {
   readonly upNextSlug: string | null;
 }
 
-type LayoutBand = "left" | "core" | "right";
-
-interface LayoutItem {
-  readonly id: string;
-  readonly isDummy: boolean;
-  readonly node?: LearnTreeNodeSummary | undefined;
-  readonly role: LearnNodeRole;
-  readonly tier: number;
-  readonly width: number;
-  readonly height: number;
-  readonly onSpine: boolean;
-  readonly originalIndex: number;
-  band: LayoutBand;
-  centerX: number;
-}
-
-interface RawLayoutEdge {
-  readonly id: string;
-  readonly from: string;
-  readonly to: string;
-  readonly dummyIds: ReadonlyArray<string>;
-  readonly isSide: boolean;
-}
-
 const isValidPinnedTier = (tier: number | undefined): tier is number =>
   tier !== undefined && Number.isInteger(tier) && tier >= 0;
 
 const roundCoord = (value: number): number => Math.round(value * 10) / 10;
 
-function computeLayeredTiers(
+/** A stable `[-1, 1)` wobble from a slug, so the same course always draws the same sky. */
+function seededUnit(seed: string, salt: number): number {
+  let hash = 2_166_136_261 ^ salt;
+  for (let index = 0; index < seed.length; index += 1) {
+    hash ^= seed.charCodeAt(index);
+    hash = Math.imul(hash, 16_777_619);
+  }
+  return ((hash >>> 0) % 2_000) / 1_000 - 1;
+}
+
+/** Depth below the deepest prerequisite, honoring authored tiers and surviving cycles. */
+function computeTiers(
   nodes: ReadonlyArray<LearnTreeNodeSummary>,
   bySlug: ReadonlyMap<string, LearnTreeNodeSummary>,
   prereqsBySlug: ReadonlyMap<string, ReadonlyArray<string>>,
-  spineSlugs: ReadonlySet<string>,
 ): Map<string, number> {
   const tiers = new Map<string, number>();
   const visiting = new Set<string>();
-
   const tierOf = (slug: string): number => {
     const known = tiers.get(slug);
     if (known !== undefined) return known;
@@ -280,396 +296,106 @@ function computeLayeredTiers(
     tiers.set(slug, tier);
     return tier;
   };
-
   for (const node of nodes) tierOf(node.slug);
-
-  const dependentsBySlug = new Map<string, string[]>();
-  for (const node of nodes) {
-    for (const prereq of prereqsBySlug.get(node.slug) ?? []) {
-      const list = dependentsBySlug.get(prereq);
-      if (list) list.push(node.slug);
-      else dependentsBySlug.set(prereq, [node.slug]);
-    }
-  }
-
-  // Pull non-root, non-spine nodes closer to their earliest child to avoid long hanging upper edges.
-  const descending = [...nodes].toSorted(
-    (left, right) => (tiers.get(right.slug) ?? 0) - (tiers.get(left.slug) ?? 0),
-  );
-  for (const node of descending) {
-    if (isValidPinnedTier(node.tier)) continue;
-    if (spineSlugs.has(node.slug)) continue;
-    if ((prereqsBySlug.get(node.slug)?.length ?? 0) === 0) continue;
-    const dependents = dependentsBySlug.get(node.slug);
-    if (!dependents || dependents.length === 0) continue;
-    const currentTier = tiers.get(node.slug) ?? 0;
-    const childTiers = dependents.map((child) => tiers.get(child) ?? 0);
-    if (childTiers.some((childTier) => childTier <= currentTier)) continue;
-    const minChildTier = Math.min(...childTiers);
-    if (minChildTier - 1 > currentTier) {
-      tiers.set(node.slug, minChildTier - 1);
-    }
-  }
-
   return tiers;
 }
 
-function addAdjacency(map: Map<string, string[]>, key: string, value: string): void {
-  const list = map.get(key);
-  if (list) list.push(value);
-  else map.set(key, [value]);
+interface Star {
+  readonly node: LearnTreeNodeSummary;
+  readonly role: LearnNodeRole;
+  readonly tier: number;
+  readonly width: number;
+  readonly height: number;
+  /** Center, relative to its island's top-left until islands are placed. */
+  cx: number;
+  cy: number;
 }
 
-function orderBySpineCentering(
-  items: ReadonlyArray<LayoutItem>,
-  groupBarycenter: number,
-  neighborMid: number,
-  slotKey: (item: LayoutItem) => number,
-): LayoutItem[] {
-  const spine = items
-    .filter((item) => item.onSpine)
-    .toSorted(
-      (left, right) => slotKey(left) - slotKey(right) || left.originalIndex - right.originalIndex,
-    );
-  const nonSpine = items
-    .filter((item) => !item.onSpine)
-    .toSorted(
-      (left, right) => slotKey(left) - slotKey(right) || left.originalIndex - right.originalIndex,
-    );
-  if (spine.length === 0) return nonSpine;
-  if (nonSpine.length === 0) return spine;
-  const leftCount =
-    groupBarycenter < neighborMid - 1e-6
-      ? Math.ceil(nonSpine.length / 2)
-      : Math.floor(nonSpine.length / 2);
-  return [...nonSpine.slice(0, leftCount), ...spine, ...nonSpine.slice(leftCount)];
+interface Island {
+  readonly clusterId: string;
+  readonly stars: Star[];
+  width: number;
+  height: number;
+  x: number;
+  y: number;
 }
 
-function sortRowByBarycenter(
-  row: ReadonlyArray<LayoutItem>,
-  neighborSlots: ReadonlyMap<string, number>,
-  neighborCount: number,
-  neighborsOf: (id: string) => ReadonlyArray<string>,
-  useOriginalTieBreak: boolean,
-): LayoutItem[] {
-  if (row.length <= 1) return [...row];
-  const neighborMid = Math.max(0, neighborCount - 1) / 2;
-  const entries = row.map((item, currentSlot) => {
-    const slots: number[] = [];
-    for (const neighborId of neighborsOf(item.id)) {
-      const slot = neighborSlots.get(neighborId);
-      if (slot !== undefined) slots.push(slot);
-    }
-    const fallbackSlot =
-      row.length > 1 && neighborCount > 1
-        ? (currentSlot / (row.length - 1)) * (neighborCount - 1)
-        : currentSlot;
-    const barycenter =
-      slots.length > 0 ? slots.reduce((sum, value) => sum + value, 0) / slots.length : fallbackSlot;
-    return { item, currentSlot, barycenter };
-  });
-
-  entries.sort(
-    (left, right) =>
-      left.barycenter - right.barycenter ||
-      (useOriginalTieBreak
-        ? left.item.originalIndex - right.item.originalIndex
-        : left.currentSlot - right.currentSlot),
+/** Lays one cluster's stars out left to right by depth, stacked and gently wobbled per column. */
+function layoutIsland(clusterId: string, stars: Star[]): Island {
+  const minTier = Math.min(...stars.map((star) => star.tier));
+  const columns = new Map<number, Star[]>();
+  for (const star of stars) {
+    const column = star.tier - minTier;
+    const list = columns.get(column);
+    if (list) list.push(star);
+    else columns.set(column, [star]);
+  }
+  const ordered = [...columns.entries()].toSorted(([left], [right]) => left - right);
+  const columnHeights = ordered.map(
+    ([, column]) =>
+      column.reduce((sum, star) => sum + star.height, 0) + (column.length - 1) * STACK_GAP,
   );
-
-  const ordered: LayoutItem[] = [];
-  let index = 0;
-  while (index < entries.length) {
-    let end = index + 1;
-    const anchor = entries[index]!.barycenter;
-    while (end < entries.length && Math.abs(entries[end]!.barycenter - anchor) < 1e-6) {
-      end += 1;
+  const tallest = Math.max(...columnHeights);
+  let cursorX = 0;
+  ordered.forEach(([, column], index) => {
+    const columnWidth = Math.max(...column.map((star) => star.width));
+    let cursorY = (tallest - (columnHeights[index] ?? 0)) / 2;
+    for (const star of column) {
+      star.cx = cursorX + columnWidth / 2 + seededUnit(star.node.slug, 1) * JITTER_X;
+      star.cy = cursorY + star.height / 2 + seededUnit(star.node.slug, 2) * JITTER_Y;
+      cursorY += star.height + STACK_GAP;
     }
-    const group = entries.slice(index, end);
-    if (group.length === 1) {
-      ordered.push(group[0]!.item);
-    } else {
-      const slotMap = new Map(group.map((entry) => [entry.item.id, entry.currentSlot]));
-      ordered.push(
-        ...orderBySpineCentering(
-          group.map((entry) => entry.item),
-          anchor,
-          neighborMid,
-          (item) => (useOriginalTieBreak ? item.originalIndex : (slotMap.get(item.id) ?? 0)),
-        ),
-      );
-    }
-    index = end;
+    cursorX += columnWidth + COLUMN_GAP;
+  });
+  const left = Math.min(...stars.map((star) => star.cx - star.width / 2));
+  const top = Math.min(...stars.map((star) => star.cy - star.height / 2));
+  for (const star of stars) {
+    star.cx -= left;
+    star.cy -= top;
   }
-  return ordered;
-}
-
-function countRowCrossings(
-  rowsByTier: ReadonlyMap<number, ReadonlyArray<LayoutItem>>,
-  sortedTiers: ReadonlyArray<number>,
-  lowerNeighbors: ReadonlyMap<string, ReadonlyArray<string>>,
-): number {
-  let crossings = 0;
-  for (let tierIndex = 0; tierIndex < sortedTiers.length - 1; tierIndex += 1) {
-    const topTier = sortedTiers[tierIndex]!;
-    const bottomTier = sortedTiers[tierIndex + 1]!;
-    if (bottomTier !== topTier + 1) continue;
-    const topRow = rowsByTier.get(topTier) ?? [];
-    const bottomRow = rowsByTier.get(bottomTier) ?? [];
-    if (topRow.length <= 1 || bottomRow.length <= 1) continue;
-    const bottomIndex = new Map(bottomRow.map((item, idx) => [item.id, idx]));
-    const pairs: Array<readonly [number, number]> = [];
-    for (let topIdx = 0; topIdx < topRow.length; topIdx += 1) {
-      for (const childId of lowerNeighbors.get(topRow[topIdx]!.id) ?? []) {
-        const botIdx = bottomIndex.get(childId);
-        if (botIdx !== undefined) pairs.push([topIdx, botIdx]);
-      }
-    }
-    for (let left = 0; left < pairs.length; left += 1) {
-      const [u1, v1] = pairs[left]!;
-      for (let right = left + 1; right < pairs.length; right += 1) {
-        const [u2, v2] = pairs[right]!;
-        if ((u1 < u2 && v1 > v2) || (u1 > u2 && v1 < v2)) crossings += 1;
-      }
-    }
-  }
-  return crossings;
-}
-
-function runBarycenterSweeps(
-  initialRows: Map<number, LayoutItem[]>,
-  sortedTiers: ReadonlyArray<number>,
-  upperNeighbors: ReadonlyMap<string, ReadonlyArray<string>>,
-  lowerNeighbors: ReadonlyMap<string, ReadonlyArray<string>>,
-  globalSlotsForTier?: (
-    tier: number,
-    workingRows: ReadonlyMap<number, LayoutItem[]>,
-  ) => ReadonlyMap<string, number>,
-): Map<number, LayoutItem[]> {
-  const cloneRows = (source: ReadonlyMap<number, ReadonlyArray<LayoutItem>>) =>
-    new Map([...source.entries()].map(([tier, row]) => [tier, [...row]]));
-
-  const slotsFor = (tier: number, working: ReadonlyMap<number, LayoutItem[]>) => {
-    if (globalSlotsForTier) return globalSlotsForTier(tier, working);
-    const row = working.get(tier) ?? [];
-    return new Map(row.map((item, idx) => [item.id, idx]));
+  return {
+    clusterId,
+    stars,
+    width: Math.max(...stars.map((star) => star.cx + star.width / 2)),
+    height: Math.max(...stars.map((star) => star.cy + star.height / 2)),
+    x: 0,
+    y: 0,
   };
-
-  let working = cloneRows(initialRows);
-  const firstTier = sortedTiers[0];
-  if (firstTier !== undefined) {
-    const firstRow = working.get(firstTier) ?? [];
-    if (firstRow.length > 1) {
-      working.set(
-        firstTier,
-        orderBySpineCentering(
-          firstRow,
-          (firstRow.length - 1) / 2,
-          (firstRow.length - 1) / 2,
-          (item) => item.originalIndex,
-        ),
-      );
-    }
-  }
-
-  let bestRows = cloneRows(working);
-  let bestCrossings = countRowCrossings(bestRows, sortedTiers, lowerNeighbors);
-
-  for (let sweep = 0; sweep < 4; sweep += 1) {
-    const topDown = sweep % 2 === 0;
-    const useOriginalTieBreak = sweep === 0;
-    if (topDown) {
-      for (let index = 1; index < sortedTiers.length; index += 1) {
-        const tier = sortedTiers[index]!;
-        const prevTier = sortedTiers[index - 1]!;
-        if (tier !== prevTier + 1) continue;
-        const row = working.get(tier) ?? [];
-        const prevSlots = slotsFor(prevTier, working);
-        working.set(
-          tier,
-          sortRowByBarycenter(
-            row,
-            prevSlots,
-            prevSlots.size,
-            (id) => upperNeighbors.get(id) ?? [],
-            useOriginalTieBreak,
-          ),
-        );
-      }
-    } else {
-      for (let index = sortedTiers.length - 2; index >= 0; index -= 1) {
-        const tier = sortedTiers[index]!;
-        const nextTier = sortedTiers[index + 1]!;
-        if (nextTier !== tier + 1) continue;
-        const row = working.get(tier) ?? [];
-        const nextSlots = slotsFor(nextTier, working);
-        working.set(
-          tier,
-          sortRowByBarycenter(
-            row,
-            nextSlots,
-            nextSlots.size,
-            (id) => lowerNeighbors.get(id) ?? [],
-            useOriginalTieBreak,
-          ),
-        );
-      }
-    }
-    const crossings = countRowCrossings(working, sortedTiers, lowerNeighbors);
-    if (crossings < bestCrossings) {
-      bestCrossings = crossings;
-      bestRows = cloneRows(working);
-    }
-  }
-
-  return bestRows;
 }
 
-function enforceMinGaps(
-  row: ReadonlyArray<LayoutItem>,
-  desired: ReadonlyArray<number>,
-  bounds?: { readonly minLeft?: number; readonly maxRight?: number },
-): number[] {
-  const count = row.length;
-  if (count === 0) return [];
-  const posL = new Array<number>(count);
-  posL[0] = desired[0]!;
-  if (bounds?.minLeft !== undefined) {
-    posL[0] = Math.max(posL[0], bounds.minLeft + row[0]!.width / 2);
-  }
-  for (let index = 1; index < count; index += 1) {
-    const minCenter =
-      posL[index - 1]! + row[index - 1]!.width / 2 + COLUMN_GAP + row[index]!.width / 2;
-    posL[index] = Math.max(desired[index]!, minCenter);
-  }
-
-  const posR = new Array<number>(count);
-  const lastDesired = desired[count - 1]!;
-  posR[count - 1] =
-    bounds?.maxRight !== undefined
-      ? Math.min(lastDesired, bounds.maxRight - row[count - 1]!.width / 2)
-      : lastDesired;
-  for (let index = count - 2; index >= 0; index -= 1) {
-    const maxCenter =
-      posR[index + 1]! - row[index + 1]!.width / 2 - COLUMN_GAP - row[index]!.width / 2;
-    posR[index] = Math.min(desired[index]!, maxCenter);
-  }
-
-  const merged = posL.map((left, index) => (left + posR[index]!) / 2);
-  if (bounds?.minLeft !== undefined) {
-    merged[0] = Math.max(merged[0]!, bounds.minLeft + row[0]!.width / 2);
-    for (let index = 1; index < count; index += 1) {
-      const minCenter =
-        merged[index - 1]! + row[index - 1]!.width / 2 + COLUMN_GAP + row[index]!.width / 2;
-      if (merged[index]! < minCenter) merged[index] = minCenter;
-    }
-  }
-  if (bounds?.maxRight !== undefined) {
-    merged[count - 1] = Math.min(merged[count - 1]!, bounds.maxRight - row[count - 1]!.width / 2);
-    for (let index = count - 2; index >= 0; index -= 1) {
-      const maxCenter =
-        merged[index + 1]! - row[index + 1]!.width / 2 - COLUMN_GAP - row[index]!.width / 2;
-      if (merged[index]! > maxCenter) merged[index] = maxCenter;
-    }
-  }
-  return merged;
-}
-
-function weightedNeighborCenter(
-  neighborIds: ReadonlyArray<string>,
-  itemsById: ReadonlyMap<string, LayoutItem>,
-  allowedBand?: LayoutBand,
-): number | null {
-  let weightedSum = 0;
-  let totalWeight = 0;
-  for (const id of neighborIds) {
-    const neighbor = itemsById.get(id);
-    if (!neighbor) continue;
-    if (allowedBand !== undefined && neighbor.band !== allowedBand) continue;
-    const weight = neighbor.onSpine ? 2 : 1;
-    weightedSum += neighbor.centerX * weight;
-    totalWeight += weight;
-  }
-  return totalWeight > 0 ? weightedSum / totalWeight : null;
-}
-
-function relaxBandPositions(
-  bandRows: ReadonlyMap<number, ReadonlyArray<LayoutItem>>,
-  sortedTiers: ReadonlyArray<number>,
-  itemsById: ReadonlyMap<string, LayoutItem>,
-  upperNeighbors: ReadonlyMap<string, ReadonlyArray<string>>,
-  lowerNeighbors: ReadonlyMap<string, ReadonlyArray<string>>,
-  options: {
-    readonly allowedNeighborBand?: LayoutBand;
-    readonly bounds?: { readonly minLeft?: number; readonly maxRight?: number };
-  },
-): void {
-  const applyRow = (tier: number, desired: ReadonlyArray<number>) => {
-    const row = bandRows.get(tier);
-    if (!row || row.length === 0) return;
-    const placed = enforceMinGaps(row, desired, options.bounds);
-    for (let index = 0; index < row.length; index += 1) {
-      row[index]!.centerX = placed[index]!;
-    }
+/** A curve leaving and entering through the card sides that face each other. */
+function edgePath(
+  source: LearnSkillTreeLayoutNode,
+  target: LearnSkillTreeLayoutNode,
+): { readonly path: string; readonly midX: number; readonly midY: number } {
+  const sx = source.x + source.width / 2;
+  const sy = source.y + source.height / 2;
+  const tx = target.x + target.width / 2;
+  const ty = target.y + target.height / 2;
+  const horizontal = Math.abs(tx - sx) >= Math.abs(ty - sy);
+  const direction = horizontal ? Math.sign(tx - sx) || 1 : Math.sign(ty - sy) || 1;
+  const x1 = roundCoord(horizontal ? sx + (direction * source.width) / 2 : sx);
+  const y1 = roundCoord(horizontal ? sy : sy + (direction * source.height) / 2);
+  const x2 = roundCoord(horizontal ? tx - (direction * target.width) / 2 : tx);
+  const y2 = roundCoord(horizontal ? ty : ty - (direction * target.height) / 2);
+  const bend = roundCoord(
+    Math.max(28, (horizontal ? Math.abs(x2 - x1) : Math.abs(y2 - y1)) / 2) * direction,
+  );
+  const c1 = horizontal ? `${roundCoord(x1 + bend)} ${y1}` : `${x1} ${roundCoord(y1 + bend)}`;
+  const c2 = horizontal ? `${roundCoord(x2 - bend)} ${y2}` : `${x2} ${roundCoord(y2 - bend)}`;
+  return {
+    path: `M ${x1} ${y1} C ${c1}, ${c2}, ${x2} ${y2}`,
+    midX: roundCoord((x1 + x2) / 2),
+    midY: roundCoord((y1 + y2) / 2),
   };
-
-  for (let sweep = 0; sweep < 2; sweep += 1) {
-    for (const tier of sortedTiers) {
-      const row = bandRows.get(tier);
-      if (!row || row.length === 0) continue;
-      const desired = row.map((item) => {
-        const parentAvg = weightedNeighborCenter(
-          upperNeighbors.get(item.id) ?? [],
-          itemsById,
-          options.allowedNeighborBand,
-        );
-        return parentAvg ?? item.centerX;
-      });
-      applyRow(tier, desired);
-    }
-
-    for (let index = sortedTiers.length - 1; index >= 0; index -= 1) {
-      const tier = sortedTiers[index]!;
-      const row = bandRows.get(tier);
-      if (!row || row.length === 0) continue;
-      const desired = row.map((item) => {
-        const parentAvg = weightedNeighborCenter(
-          upperNeighbors.get(item.id) ?? [],
-          itemsById,
-          options.allowedNeighborBand,
-        );
-        if (item.role === "capstone" && parentAvg !== null) return parentAvg;
-        const childAvg = weightedNeighborCenter(
-          lowerNeighbors.get(item.id) ?? [],
-          itemsById,
-          options.allowedNeighborBand,
-        );
-        if (childAvg === null) return item.centerX;
-        if (parentAvg === null) return childAvg;
-        const spineWeight = item.onSpine ? 2 : 1;
-        return (parentAvg * spineWeight + childAvg) / (spineWeight + 1);
-      });
-      applyRow(tier, desired);
-    }
-  }
-
-  // Final pass centers capstones beneath their converging parents after bottom-up adjustments.
-  for (const tier of sortedTiers) {
-    const row = bandRows.get(tier);
-    if (!row || !row.some((item) => item.role === "capstone")) continue;
-    const desired = row.map((item) => {
-      if (item.role !== "capstone") return item.centerX;
-      const parentAvg = weightedNeighborCenter(
-        upperNeighbors.get(item.id) ?? [],
-        itemsById,
-        options.allowedNeighborBand,
-      );
-      return parentAvg ?? item.centerX;
-    });
-    applyRow(tier, desired);
-  }
 }
 
+/**
+ * The course as a constellation: each cluster is an island of stars flowing left to right by
+ * prerequisite depth, islands follow learning order along a gentle wave, and every position comes
+ * from the slugs alone so the sky never reshuffles. Route Mode keeps the whole archipelago and
+ * marks the route; the canvas dims the rest.
+ */
 export function layoutLearnSkillTree(
   nodes: ReadonlyArray<LearnTreeNodeSummary>,
   selectedSlug: string | null,
@@ -678,7 +404,7 @@ export function layoutLearnSkillTree(
     readonly recommendedGoal?: string | null | undefined;
   },
 ): LearnSkillTreeLayout {
-  const allBySlug = new Map(nodes.map((node) => [node.slug, node]));
+  const bySlug = new Map(nodes.map((node) => [node.slug, node]));
   const recommendedGoalSlug = resolveLearnRecommendedGoal(
     nodes,
     options?.recommendedGoal ?? undefined,
@@ -686,533 +412,211 @@ export function layoutLearnSkillTree(
   const spineSlugs: ReadonlySet<string> = new Set(
     recommendedGoalSlug !== null ? buildLearnRouteSlugs(nodes, recommendedGoalSlug) : [],
   );
-
-  const rawRouteSlugs = options?.routeGoalSlug
+  const routeSlugs: ReadonlyArray<string> = options?.routeGoalSlug
     ? buildLearnRouteSlugs(nodes, options.routeGoalSlug)
     : [];
-  const inRouteMode = rawRouteSlugs.length > 0;
-  const routeSlugs: ReadonlyArray<string> = inRouteMode ? rawRouteSlugs : [];
+  const inRouteMode = routeSlugs.length > 0;
   const routeStepBySlug = new Map(routeSlugs.map((slug, index) => [slug, index + 1]));
-
-  const activeNodes = inRouteMode
-    ? routeSlugs.flatMap((slug) => {
-        const found = allBySlug.get(slug);
-        return found ? [found] : [];
-      })
-    : nodes;
-  const activeBySlug = new Map(activeNodes.map((node) => [node.slug, node]));
-
   const ancestorSlugs: ReadonlySet<string> =
-    selectedSlug !== null && activeBySlug.has(selectedSlug)
-      ? collectLearnTransitivePrerequisites(activeNodes, selectedSlug)
+    selectedSlug !== null && bySlug.has(selectedSlug)
+      ? collectLearnTransitivePrerequisites(nodes, selectedSlug)
       : new Set();
   const nextSlug = nextLearnSlug(nodes, {
     routeGoal: inRouteMode ? options?.routeGoalSlug : null,
     recommendedGoal: options?.recommendedGoal,
   });
-  // A finished route has nothing next on it; the course-wide pick would sit off the canvas.
+  // A finished route has nothing next on it; the course-wide pick would sit off its path.
   const upNextSlug =
     nextSlug !== null && (!inRouteMode || routeStepBySlug.has(nextSlug)) ? nextSlug : null;
-
-  if (activeNodes.length === 0) {
-    return {
-      nodes: [],
-      edges: [],
-      width: PADDING * 2,
-      height: PADDING * 2,
-      routeSlugs,
-      ancestorSlugs,
-      spineSlugs,
-      recommendedGoalSlug,
-      upNextSlug,
-    };
-  }
-
-  const prereqsBySlug = new Map<string, ReadonlyArray<string>>();
-  for (const node of activeNodes) {
-    prereqsBySlug.set(node.slug, learnNodeDirectPrerequisites(node, activeBySlug));
-  }
-
-  const tiers = computeLayeredTiers(activeNodes, activeBySlug, prereqsBySlug, spineSlugs);
-  const itemsById = new Map<string, LayoutItem>();
-  const realItems: LayoutItem[] = [];
-
-  activeNodes.forEach((node, originalIndex) => {
-    const role = resolveLearnNodeRole(node);
-    const { width, height } = learnSkillNodeSize(role);
-    const item: LayoutItem = {
-      id: node.slug,
-      isDummy: false,
-      node,
-      role,
-      tier: tiers.get(node.slug) ?? 0,
-      width,
-      height,
-      onSpine: spineSlugs.has(node.slug),
-      originalIndex,
-      band: inRouteMode || role !== "side" ? "core" : "right",
-      centerX: 0,
-    };
-    itemsById.set(item.id, item);
-    realItems.push(item);
-  });
-
-  const rawEdges: RawLayoutEdge[] = [];
-  const upperNeighbors = new Map<string, string[]>();
-  const lowerNeighbors = new Map<string, string[]>();
-  let dummyOrderCounter = activeNodes.length;
-
-  for (const target of activeNodes) {
-    const targetItem = itemsById.get(target.slug)!;
-    for (const prerequisite of prereqsBySlug.get(target.slug) ?? []) {
-      const sourceItem = itemsById.get(prerequisite);
-      if (!sourceItem) continue;
-      const edgeId = `${prerequisite}->${target.slug}`;
-      const isSide = sourceItem.role === "side" || targetItem.role === "side";
-      const span = targetItem.tier - sourceItem.tier;
-      const dummyIds: string[] = [];
-
-      if (span > 1) {
-        let prevId = sourceItem.id;
-        for (let stepTier = sourceItem.tier + 1; stepTier < targetItem.tier; stepTier += 1) {
-          const dummyId = `__dummy__:${edgeId}@${stepTier}`;
-          const dummyItem: LayoutItem = {
-            id: dummyId,
-            isDummy: true,
-            role: isSide ? "side" : "core",
-            tier: stepTier,
-            width: DUMMY_NODE_WIDTH,
-            height: 0,
-            onSpine: sourceItem.onSpine && targetItem.onSpine,
-            originalIndex: dummyOrderCounter,
-            band: inRouteMode || !isSide ? "core" : "right",
-            centerX: 0,
-          };
-          dummyOrderCounter += 1;
-          itemsById.set(dummyId, dummyItem);
-          dummyIds.push(dummyId);
-          addAdjacency(lowerNeighbors, prevId, dummyId);
-          addAdjacency(upperNeighbors, dummyId, prevId);
-          prevId = dummyId;
-        }
-        addAdjacency(lowerNeighbors, prevId, targetItem.id);
-        addAdjacency(upperNeighbors, targetItem.id, prevId);
-      } else if (span === 1) {
-        addAdjacency(lowerNeighbors, sourceItem.id, targetItem.id);
-        addAdjacency(upperNeighbors, targetItem.id, sourceItem.id);
-      }
-
-      rawEdges.push({
-        id: edgeId,
-        from: prerequisite,
-        to: target.slug,
-        dummyIds,
-        isSide,
-      });
-    }
-  }
-
-  const allTiers = [...new Set([...itemsById.values()].map((item) => item.tier))].toSorted(
-    (left, right) => left - right,
-  );
-
-  // Stage 1: Order Core & Capstone Band with 4 alternating barycenter sweeps.
-  const initialCoreRows = new Map<number, LayoutItem[]>();
-  for (const tier of allTiers) initialCoreRows.set(tier, []);
-  for (const item of itemsById.values()) {
-    if (item.band === "core") initialCoreRows.get(item.tier)!.push(item);
-  }
-  const coreRows = runBarycenterSweeps(initialCoreRows, allTiers, upperNeighbors, lowerNeighbors);
-
-  // Stage 2: In Full-Tree Mode, assign side nodes to Right Flank (default) or Left Flank by anchor side.
-  const leftRows = new Map<number, LayoutItem[]>();
-  const rightRows = new Map<number, LayoutItem[]>();
-  for (const tier of allTiers) {
-    leftRows.set(tier, []);
-    rightRows.set(tier, []);
-  }
-
-  if (!inRouteMode) {
-    const coreSlotNorm = new Map<string, number>();
-    for (const tier of allTiers) {
-      const row = (coreRows.get(tier) ?? []).filter((item) => !item.isDummy);
-      const count = row.length;
-      row.forEach((item, index) => {
-        coreSlotNorm.set(item.id, count <= 1 ? 0.5 : index / (count - 1));
-      });
-    }
-
-    const sideRealItems = realItems
-      .filter((item) => item.role === "side")
-      .toSorted(
-        (left, right) => left.tier - right.tier || left.originalIndex - right.originalIndex,
-      );
-    const sideBandBySlug = new Map<string, "left" | "right">();
-    const leftCountByTier = new Map<number, number>();
-    const rightCountByTier = new Map<number, number>();
-
-    for (const item of sideRealItems) {
-      const prereqs = prereqsBySlug.get(item.id) ?? [];
-      const inheritedSide = prereqs
-        .map((slug) => sideBandBySlug.get(slug))
-        .find((band) => band !== undefined);
-      let chosen: "left" | "right";
-      if (inheritedSide !== undefined) {
-        chosen = inheritedSide;
-      } else {
-        const anchorNorms = prereqs
-          .map((slug) => coreSlotNorm.get(slug))
-          .filter((value): value is number => value !== undefined);
-        const avgNorm =
-          anchorNorms.length > 0
-            ? anchorNorms.reduce((sum, value) => sum + value, 0) / anchorNorms.length
-            : 0.5;
-        if (avgNorm < 0.49) {
-          chosen = "left";
-        } else if (avgNorm > 0.51) {
-          chosen = "right";
-        } else {
-          const leftCount = leftCountByTier.get(item.tier) ?? 0;
-          const rightCount = rightCountByTier.get(item.tier) ?? 0;
-          chosen = rightCount > leftCount ? "left" : "right";
-        }
-      }
-      item.band = chosen;
-      sideBandBySlug.set(item.id, chosen);
-      if (chosen === "left") {
-        leftCountByTier.set(item.tier, (leftCountByTier.get(item.tier) ?? 0) + 1);
-      } else {
-        rightCountByTier.set(item.tier, (rightCountByTier.get(item.tier) ?? 0) + 1);
-      }
-    }
-
-    for (const edge of rawEdges) {
-      if (!edge.isSide || edge.dummyIds.length === 0) continue;
-      const flank = sideBandBySlug.get(edge.to) ?? sideBandBySlug.get(edge.from) ?? "right";
-      for (const dummyId of edge.dummyIds) {
-        const dummy = itemsById.get(dummyId);
-        if (dummy) dummy.band = flank;
-      }
-    }
-
-    for (const item of itemsById.values()) {
-      if (item.band === "left") leftRows.get(item.tier)!.push(item);
-      else if (item.band === "right") rightRows.get(item.tier)!.push(item);
-    }
-
-    const globalSlotsWithWorking = (
-      band: "left" | "right",
-      tier: number,
-      workingFlank: ReadonlyMap<number, LayoutItem[]>,
-    ) => {
-      const left = band === "left" ? (workingFlank.get(tier) ?? []) : (leftRows.get(tier) ?? []);
-      const core = coreRows.get(tier) ?? [];
-      const right = band === "right" ? (workingFlank.get(tier) ?? []) : (rightRows.get(tier) ?? []);
-      const combined = [...left, ...core, ...right];
-      return new Map(combined.map((item, idx) => [item.id, idx]));
-    };
-
-    const sweptLeft = runBarycenterSweeps(
-      leftRows,
-      allTiers,
-      upperNeighbors,
-      lowerNeighbors,
-      (tier, working) => globalSlotsWithWorking("left", tier, working),
-    );
-    const sweptRight = runBarycenterSweeps(
-      rightRows,
-      allTiers,
-      upperNeighbors,
-      lowerNeighbors,
-      (tier, working) => globalSlotsWithWorking("right", tier, working),
-    );
-    for (const tier of allTiers) {
-      leftRows.set(tier, sweptLeft.get(tier) ?? []);
-      rightRows.set(tier, sweptRight.get(tier) ?? []);
-    }
-  }
-
-  // Stage 3: Pack initial X and relax Core Band, then place Left & Right Side Flanks with SIDE_GUTTER.
-  for (const tier of allTiers) {
-    const row = coreRows.get(tier) ?? [];
-    if (row.length === 0) continue;
-    const bandWidth =
-      row.reduce((sum, item) => sum + item.width, 0) + Math.max(0, row.length - 1) * COLUMN_GAP;
-    let cursor = -bandWidth / 2;
-    for (const item of row) {
-      item.centerX = cursor + item.width / 2;
-      cursor += item.width + COLUMN_GAP;
-    }
-  }
-
-  relaxBandPositions(coreRows, allTiers, itemsById, upperNeighbors, lowerNeighbors, {
-    allowedNeighborBand: "core",
-  });
-
-  const allCoreItems = [...coreRows.values()].flat();
-  const coreMinLeft =
-    allCoreItems.length > 0
-      ? Math.min(...allCoreItems.map((item) => item.centerX - item.width / 2))
-      : 0;
-  const coreMaxRight =
-    allCoreItems.length > 0
-      ? Math.max(...allCoreItems.map((item) => item.centerX + item.width / 2))
-      : 0;
-
-  if (!inRouteMode) {
-    const leftBound = allCoreItems.length > 0 ? coreMinLeft - SIDE_GUTTER : -SIDE_GUTTER / 2;
-    for (const tier of allTiers) {
-      const row = leftRows.get(tier) ?? [];
-      let cursor = leftBound;
-      for (let index = row.length - 1; index >= 0; index -= 1) {
-        const item = row[index]!;
-        item.centerX = cursor - item.width / 2;
-        cursor -= item.width + COLUMN_GAP;
-      }
-    }
-    relaxBandPositions(leftRows, allTiers, itemsById, upperNeighbors, lowerNeighbors, {
-      bounds: { maxRight: leftBound },
-    });
-
-    const rightBound = allCoreItems.length > 0 ? coreMaxRight + SIDE_GUTTER : SIDE_GUTTER / 2;
-    for (const tier of allTiers) {
-      const row = rightRows.get(tier) ?? [];
-      let cursor = rightBound;
-      for (const item of row) {
-        item.centerX = cursor + item.width / 2;
-        cursor += item.width + COLUMN_GAP;
-      }
-    }
-    relaxBandPositions(rightRows, allTiers, itemsById, upperNeighbors, lowerNeighbors, {
-      bounds: { minLeft: rightBound },
-    });
-  }
-
-  // Stage 4: Compute per-tier row heights & vertical positions, then normalize minX/minY to PADDING.
-  const minTier = allTiers[0]!;
-  const maxTier = allTiers.at(-1)!;
-  const rowHeightByTier = new Map<number, number>();
-  const rowTopByTier = new Map<number, number>();
-  let cursorY = PADDING;
-  for (let tier = minTier; tier <= maxTier; tier += 1) {
-    const tierRealItems = realItems.filter((item) => item.tier === tier);
-    const rowHeight =
-      tierRealItems.length > 0
-        ? Math.max(...tierRealItems.map((item) => item.height))
-        : LEARN_SKILL_NODE_HEIGHT;
-    rowHeightByTier.set(tier, rowHeight);
-    rowTopByTier.set(tier, cursorY);
-    cursorY += rowHeight + ROW_GAP;
-  }
-
-  const allItems = [...itemsById.values()];
-  const rawMinLeft = Math.min(...allItems.map((item) => item.centerX - item.width / 2));
-  const shiftX = PADDING - rawMinLeft;
-  const rawMinTop = Math.min(
-    ...realItems.map((item) => {
-      const top = rowTopByTier.get(item.tier) ?? PADDING;
-      const rowHeight = rowHeightByTier.get(item.tier) ?? item.height;
-      return top + (rowHeight - item.height) / 2;
-    }),
-  );
-  const shiftY = PADDING - rawMinTop;
-
-  const placed: LearnSkillTreeLayoutNode[] = [];
-  const placedBySlug = new Map<string, LearnSkillTreeLayoutNode>();
-
-  for (const tier of allTiers) {
-    const orderedTierItems = [
-      ...(leftRows.get(tier) ?? []),
-      ...(coreRows.get(tier) ?? []),
-      ...(rightRows.get(tier) ?? []),
-    ];
-    const rowTop = (rowTopByTier.get(tier) ?? PADDING) + shiftY;
-    const rowHeight = rowHeightByTier.get(tier) ?? LEARN_SKILL_NODE_HEIGHT;
-    for (const item of orderedTierItems) {
-      if (item.isDummy || !item.node) continue;
-      const routeStep = routeStepBySlug.get(item.node.slug);
-      const entry: LearnSkillTreeLayoutNode = {
-        node: item.node,
-        tier: item.tier,
-        x: roundCoord(item.centerX - item.width / 2 + shiftX),
-        y: roundCoord(rowTop + (rowHeight - item.height) / 2),
-        width: item.width,
-        height: item.height,
-        role: item.role,
-        onSpine: item.onSpine,
-        inSelectedRoute:
-          selectedSlug !== null &&
-          (item.node.slug === selectedSlug || ancestorSlugs.has(item.node.slug)),
-        ...(routeStep === undefined ? {} : { routeStep }),
-      };
-      placed.push(entry);
-      placedBySlug.set(item.node.slug, entry);
-    }
-  }
-
-  // Stage 5: Distribute multi-edge ports & generate cubic/spline paths.
-  const outgoingEdgesBySlug = new Map<string, RawLayoutEdge[]>();
-  const incomingEdgesBySlug = new Map<string, RawLayoutEdge[]>();
-  for (const edge of rawEdges) {
-    const outList = outgoingEdgesBySlug.get(edge.from);
-    if (outList) outList.push(edge);
-    else outgoingEdgesBySlug.set(edge.from, [edge]);
-    const inList = incomingEdgesBySlug.get(edge.to);
-    if (inList) inList.push(edge);
-    else incomingEdgesBySlug.set(edge.to, [edge]);
-  }
-
-  const sourcePortOffset = new Map<string, number>();
-  for (const [slug, edges] of outgoingEdgesBySlug) {
-    const sourceNode = placedBySlug.get(slug);
-    if (!sourceNode || edges.length <= 1) continue;
-    const maxSpread = Math.min(28, sourceNode.width * 0.22);
-    const sorted = [...edges].toSorted((left, right) => {
-      const leftPeer =
-        left.dummyIds.length > 0
-          ? (itemsById.get(left.dummyIds[0]!)?.centerX ?? 0)
-          : (itemsById.get(left.to)?.centerX ?? 0);
-      const rightPeer =
-        right.dummyIds.length > 0
-          ? (itemsById.get(right.dummyIds[0]!)?.centerX ?? 0)
-          : (itemsById.get(right.to)?.centerX ?? 0);
-      return leftPeer - rightPeer || left.to.localeCompare(right.to);
-    });
-    sorted.forEach((edge, index) => {
-      sourcePortOffset.set(edge.id, -maxSpread + (2 * maxSpread * index) / (sorted.length - 1));
-    });
-  }
-
-  const targetPortOffset = new Map<string, number>();
-  for (const [slug, edges] of incomingEdgesBySlug) {
-    const targetNode = placedBySlug.get(slug);
-    if (!targetNode || edges.length <= 1) continue;
-    const maxSpread = Math.min(28, targetNode.width * 0.22);
-    const sorted = [...edges].toSorted((left, right) => {
-      const leftPeer =
-        left.dummyIds.length > 0
-          ? (itemsById.get(left.dummyIds.at(-1)!)?.centerX ?? 0)
-          : (itemsById.get(left.from)?.centerX ?? 0);
-      const rightPeer =
-        right.dummyIds.length > 0
-          ? (itemsById.get(right.dummyIds.at(-1)!)?.centerX ?? 0)
-          : (itemsById.get(right.from)?.centerX ?? 0);
-      return leftPeer - rightPeer || left.from.localeCompare(right.from);
-    });
-    sorted.forEach((edge, index) => {
-      targetPortOffset.set(edge.id, -maxSpread + (2 * maxSpread * index) / (sorted.length - 1));
-    });
-  }
-
-  const edges: LearnSkillTreeLayoutEdge[] = [];
-  for (const edge of rawEdges) {
-    const source = placedBySlug.get(edge.from);
-    const target = placedBySlug.get(edge.to);
-    if (!source || !target) continue;
-
-    const x1 = roundCoord(source.x + source.width / 2 + (sourcePortOffset.get(edge.id) ?? 0));
-    const y1 = roundCoord(source.y + source.height);
-    const x2 = roundCoord(target.x + target.width / 2 + (targetPortOffset.get(edge.id) ?? 0));
-    const y2 = roundCoord(target.y);
-
-    let path: string;
-    let midX: number;
-    let midY: number;
-
-    if (edge.dummyIds.length > 0) {
-      const waypoints: Array<{ readonly x: number; readonly y: number }> = [{ x: x1, y: y1 }];
-      for (const dummyId of edge.dummyIds) {
-        const dummy = itemsById.get(dummyId);
-        if (!dummy) continue;
-        const dummyLeft = dummy.centerX - dummy.width / 2 + shiftX;
-        const dummyRowTop = (rowTopByTier.get(dummy.tier) ?? PADDING) + shiftY;
-        const dummyRowHeight = rowHeightByTier.get(dummy.tier) ?? LEARN_SKILL_NODE_HEIGHT;
-        waypoints.push({
-          x: roundCoord(dummyLeft + DUMMY_NODE_WIDTH / 2),
-          y: roundCoord(dummyRowTop + dummyRowHeight / 2),
-        });
-      }
-      waypoints.push({ x: x2, y: y2 });
-
-      const segments: string[] = [`M ${x1} ${y1}`];
-      for (let index = 0; index < waypoints.length - 1; index += 1) {
-        const start = waypoints[index]!;
-        const end = waypoints[index + 1]!;
-        const bend = roundCoord(Math.max(20, Math.abs(end.y - start.y) / 2));
-        segments.push(
-          `C ${start.x} ${roundCoord(start.y + bend)}, ${end.x} ${roundCoord(end.y - bend)}, ${end.x} ${end.y}`,
-        );
-      }
-      path = segments.join(" ");
-
-      if (waypoints.length % 2 === 1) {
-        const center = waypoints[(waypoints.length - 1) / 2]!;
-        midX = center.x;
-        midY = center.y;
-      } else {
-        const leftMid = waypoints[waypoints.length / 2 - 1]!;
-        const rightMid = waypoints[waypoints.length / 2]!;
-        midX = roundCoord((leftMid.x + rightMid.x) / 2);
-        midY = roundCoord((leftMid.y + rightMid.y) / 2);
-      }
-    } else {
-      const bend = roundCoord(Math.max(24, Math.abs(y2 - y1) / 2));
-      path = `M ${x1} ${y1} C ${x1} ${roundCoord(y1 + bend)}, ${x2} ${roundCoord(y2 - bend)}, ${x2} ${y2}`;
-      midX = roundCoord((x1 + x2) / 2);
-      midY = roundCoord((y1 + y2) / 2);
-    }
-
-    const isSelectedPrereq =
-      selectedSlug !== null &&
-      (edge.to === selectedSlug || ancestorSlugs.has(edge.to)) &&
-      ancestorSlugs.has(edge.from);
-    const isSelectedUnlocks = selectedSlug !== null && edge.from === selectedSlug;
-    let highlightKind: LearnSkillTreeEdgeHighlight;
-    if (isSelectedPrereq) {
-      highlightKind = "prereq";
-    } else if (isSelectedUnlocks) {
-      highlightKind = "unlocks";
-    } else if (inRouteMode) {
-      highlightKind = "prereq";
-    } else if (spineSlugs.has(edge.from) && spineSlugs.has(edge.to)) {
-      highlightKind = "spine";
-    } else {
-      highlightKind = "none";
-    }
-
-    edges.push({
-      id: edge.id,
-      from: edge.from,
-      to: edge.to,
-      path,
-      highlightKind,
-      highlighted: highlightKind === "prereq" || highlightKind === "unlocks",
-      gated:
-        target.node.status === "locked" &&
-        (source.node.status === "assisted" || source.node.hasPendingTwinRep),
-      isSide: edge.isSide,
-      midX,
-      midY,
-    });
-  }
-
-  const maxRight = Math.max(
-    ...allItems.map((item) => item.centerX + item.width / 2 + shiftX),
-    ...placed.map((entry) => entry.x + entry.width),
-  );
-  const maxBottom = Math.max(...placed.map((entry) => entry.y + entry.height));
-
-  return {
-    nodes: placed,
-    edges,
-    width: roundCoord(maxRight + PADDING),
-    height: roundCoord(maxBottom + PADDING),
+  const base = {
     routeSlugs,
     ancestorSlugs,
     spineSlugs,
     recommendedGoalSlug,
     upNextSlug,
   };
+  if (nodes.length === 0) {
+    return { ...base, nodes: [], edges: [], hulls: [], width: PADDING * 2, height: PADDING * 2 };
+  }
+
+  const prereqsBySlug = new Map<string, ReadonlyArray<string>>();
+  for (const node of nodes) {
+    prereqsBySlug.set(node.slug, learnNodeDirectPrerequisites(node, bySlug));
+  }
+  const tiers = computeTiers(nodes, bySlug, prereqsBySlug);
+
+  const groups = new Map<string, Star[]>();
+  for (const node of nodes) {
+    const role = resolveLearnNodeRole(node);
+    const { width, height } = learnSkillNodeSize(role);
+    const star: Star = { node, role, tier: tiers.get(node.slug) ?? 0, width, height, cx: 0, cy: 0 };
+    const key = node.cluster ?? LOOSE_GROUP;
+    const list = groups.get(key);
+    if (list) list.push(star);
+    else groups.set(key, [star]);
+  }
+  // Islands follow learning order: the one whose first star comes earliest leads.
+  const islands = [...groups.entries()]
+    .map(([clusterId, stars]) =>
+      layoutIsland(
+        clusterId,
+        stars.toSorted((left, right) => left.tier - right.tier),
+      ),
+    )
+    .toSorted(
+      (left, right) =>
+        Math.min(...left.stars.map((star) => star.tier)) -
+          Math.min(...right.stars.map((star) => star.tier)) ||
+        nodes.indexOf(left.stars[0]!.node) - nodes.indexOf(right.stars[0]!.node),
+    );
+
+  let cursorX = 0;
+  let rowTop = 0;
+  let rowHeight = 0;
+  islands.forEach((island, index) => {
+    const framedWidth = island.width + HULL_PADDING * 2;
+    if (cursorX > 0 && cursorX + framedWidth > MAX_ROW_WIDTH) {
+      cursorX = 0;
+      rowTop += rowHeight + ISLAND_GAP;
+      rowHeight = 0;
+    }
+    const wave = Math.sin(index * 1.3) * ISLAND_WAVE;
+    island.x = cursorX + HULL_PADDING;
+    island.y = rowTop + ISLAND_WAVE + wave + HULL_PADDING + HULL_LABEL_ROOM;
+    cursorX += framedWidth + ISLAND_GAP;
+    rowHeight = Math.max(
+      rowHeight,
+      island.height + ISLAND_WAVE * 2 + HULL_PADDING * 2 + HULL_LABEL_ROOM,
+    );
+  });
+
+  const allStars = islands.flatMap((island) =>
+    island.stars.map((star) => ({
+      star,
+      left: island.x + star.cx - star.width / 2,
+      top: island.y + star.cy - star.height / 2,
+    })),
+  );
+  const shiftX = PADDING - Math.min(...islands.map((island) => island.x - HULL_PADDING));
+  const shiftY =
+    PADDING - Math.min(...islands.map((island) => island.y - HULL_PADDING - HULL_LABEL_ROOM));
+
+  const placedBySlug = new Map<string, LearnSkillTreeLayoutNode>();
+  const unordered = allStars.map(({ star, left, top }) => {
+    const routeStep = routeStepBySlug.get(star.node.slug);
+    const entry: LearnSkillTreeLayoutNode = {
+      node: star.node,
+      tier: star.tier,
+      x: roundCoord(left + shiftX),
+      y: roundCoord(top + shiftY),
+      width: star.width,
+      height: star.height,
+      role: star.role,
+      onSpine: spineSlugs.has(star.node.slug),
+      inSelectedRoute:
+        selectedSlug !== null &&
+        (star.node.slug === selectedSlug || ancestorSlugs.has(star.node.slug)),
+      inRoute: !inRouteMode || routeStep !== undefined,
+      ...(routeStep === undefined ? {} : { routeStep }),
+    };
+    placedBySlug.set(star.node.slug, entry);
+    return entry;
+  });
+  // Authored order keeps DOM order, and so tab order, stable across layouts.
+  const placed = unordered.toSorted(
+    (left, right) => nodes.indexOf(left.node) - nodes.indexOf(right.node),
+  );
+
+  const hulls: LearnSkillTreeHull[] = islands.flatMap((island) =>
+    island.clusterId === LOOSE_GROUP
+      ? []
+      : [
+          {
+            clusterId: island.clusterId,
+            x: roundCoord(island.x - HULL_PADDING + shiftX),
+            y: roundCoord(island.y - HULL_PADDING - HULL_LABEL_ROOM + shiftY),
+            width: roundCoord(island.width + HULL_PADDING * 2),
+            height: roundCoord(island.height + HULL_PADDING * 2 + HULL_LABEL_ROOM),
+          },
+        ],
+  );
+
+  const edges: LearnSkillTreeLayoutEdge[] = [];
+  for (const node of nodes) {
+    const target = placedBySlug.get(node.slug);
+    if (!target) continue;
+    for (const prerequisite of prereqsBySlug.get(node.slug) ?? []) {
+      const source = placedBySlug.get(prerequisite);
+      if (!source) continue;
+      const isSelectedPrereq =
+        selectedSlug !== null &&
+        (node.slug === selectedSlug || ancestorSlugs.has(node.slug)) &&
+        ancestorSlugs.has(prerequisite);
+      const inRoute = source.inRoute && target.inRoute;
+      const highlightKind: LearnSkillTreeEdgeHighlight = isSelectedPrereq
+        ? "prereq"
+        : selectedSlug !== null && prerequisite === selectedSlug
+          ? "unlocks"
+          : inRouteMode && inRoute
+            ? "prereq"
+            : spineSlugs.has(prerequisite) && spineSlugs.has(node.slug)
+              ? "spine"
+              : "none";
+      edges.push({
+        id: `${prerequisite}->${node.slug}`,
+        from: prerequisite,
+        to: node.slug,
+        ...edgePath(source, target),
+        highlightKind,
+        highlighted: highlightKind === "prereq" || highlightKind === "unlocks",
+        isSide: source.role === "side" || target.role === "side",
+        inRoute,
+      });
+    }
+  }
+
+  const right = Math.max(
+    ...placed.map((entry) => entry.x + entry.width),
+    ...hulls.map((hull) => hull.x + hull.width),
+  );
+  const bottom = Math.max(
+    ...placed.map((entry) => entry.y + entry.height),
+    ...hulls.map((hull) => hull.y + hull.height),
+  );
+  return {
+    ...base,
+    nodes: placed,
+    edges,
+    hulls,
+    width: roundCoord(right + PADDING),
+    height: roundCoord(bottom + PADDING),
+  };
+}
+
+/** Keyboard travel between stars: the nearest one whose center lies in that direction. */
+export function nearestLearnSkillNode(
+  nodes: ReadonlyArray<Pick<LearnSkillTreeLayoutNode, "node" | "x" | "y" | "width" | "height">>,
+  fromSlug: string | null,
+  direction: "left" | "right" | "up" | "down",
+): string | null {
+  const from = nodes.find((entry) => entry.node.slug === fromSlug);
+  if (from === undefined) return nodes[0]?.node.slug ?? null;
+  const fx = from.x + from.width / 2;
+  const fy = from.y + from.height / 2;
+  let best: { readonly slug: string; readonly cost: number } | null = null;
+  for (const entry of nodes) {
+    if (entry === from) continue;
+    const dx = entry.x + entry.width / 2 - fx;
+    const dy = entry.y + entry.height / 2 - fy;
+    const along =
+      direction === "left" ? -dx : direction === "right" ? dx : direction === "up" ? -dy : dy;
+    const across = direction === "left" || direction === "right" ? Math.abs(dy) : Math.abs(dx);
+    if (along <= 0) continue;
+    // Straight ahead beats diagonal: sideways drift costs double.
+    const cost = along + across * 2;
+    if (best === null || cost < best.cost) best = { slug: entry.node.slug, cost };
+  }
+  return best?.slug ?? null;
 }
 
 export interface LearnSkillTreeView {
@@ -1228,26 +632,51 @@ function clampLearnSkillTreeScale(scale: number): number {
   return Math.min(LEARN_SKILL_TREE_MAX_SCALE, Math.max(LEARN_SKILL_TREE_MIN_SCALE, scale));
 }
 
+export interface LearnSkillTreeRegion {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 /**
- * Centers the whole tree between the controls floating over each side of the viewport, never
- * enlarging it past 100%.
+ * Centers the whole tree, or one region of it, between the controls floating over each side of
+ * the viewport, never enlarging it past 100%.
  */
 export function fitLearnSkillTree(
   layout: Pick<LearnSkillTreeLayout, "width" | "height">,
   viewport: { readonly width: number; readonly height: number },
   inset: { readonly left?: number; readonly right?: number } = {},
+  region: LearnSkillTreeRegion = { x: 0, y: 0, width: layout.width, height: layout.height },
 ): LearnSkillTreeView {
   const left = Math.max(0, inset.left ?? 0);
   const width = viewport.width - left - Math.max(0, inset.right ?? 0);
   if (width <= 0 || viewport.height <= 0) return { x: left, y: 0, scale: 1 };
   const scale = clampLearnSkillTreeScale(
-    Math.min(1, width / layout.width, viewport.height / layout.height),
+    Math.min(1, width / region.width, viewport.height / region.height),
   );
   return {
     // A tree wider than the room at minimum zoom starts at its left flank, clear of the rail.
-    x: Math.max(left, left + (width - layout.width * scale) / 2),
-    y: Math.max(0, (viewport.height - layout.height * scale) / 2),
+    x: Math.max(left, left + (width - region.width * scale) / 2) - region.x * scale,
+    y: Math.max(0, (viewport.height - region.height * scale) / 2) - region.y * scale,
     scale,
+  };
+}
+
+/** The padded box around the active route's stars, so entering Route Mode frames just the path. */
+export function learnSkillTreeRouteRegion(
+  layout: Pick<LearnSkillTreeLayout, "nodes" | "routeSlugs">,
+): LearnSkillTreeRegion | undefined {
+  if (layout.routeSlugs.length === 0) return undefined;
+  const route = layout.nodes.filter((entry) => entry.inRoute);
+  if (route.length === 0) return undefined;
+  const left = Math.min(...route.map((entry) => entry.x)) - PADDING;
+  const top = Math.min(...route.map((entry) => entry.y)) - PADDING;
+  return {
+    x: left,
+    y: top,
+    width: Math.max(...route.map((entry) => entry.x + entry.width)) + PADDING - left,
+    height: Math.max(...route.map((entry) => entry.y + entry.height)) + PADDING - top,
   };
 }
 

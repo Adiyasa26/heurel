@@ -111,7 +111,7 @@ export function LearnChallengeBar({
       case "concept":
         return gt("Reveal rung 2: Concept");
       case "fragment":
-        return gt("Reveal rung 3: Fragment (a pass counts as Assisted)");
+        return gt("Reveal rung 3: Fragment (a pass still earns Silver)");
       case "reveal":
         return gt("Reveal rung 4: Reveal (logs a mistake)");
       case null:
@@ -170,20 +170,20 @@ export function LearnChallengeBar({
           <RepeatIcon />
           <AlertTitle>
             <T>
-              Twin Rep required (<Var>{node.twinRep.conceptTag}</Var>)
+              Solo lap for Gold (<Var>{node.twinRep.conceptTag}</Var>)
             </T>
           </AlertTitle>
           <AlertDescription>
             <p>{node.twinRep.prompt}</p>
             {node.twinRep.startedAt !== undefined ? (
               <p className="font-medium" data-testid="learn-twin-rep-in-progress">
-                <T>Twin Rep in progress · solve from memory, then Check</T>
+                <T>Solo lap running · redo it from memory, then Check</T>
               </p>
             ) : node.twinRep.assistedPassAt !== undefined ? (
               <SharedTooltipTrigger
                 label={
                   canStartTwinRep
-                    ? gt("Close the solution first; a hint after this restarts the Twin Rep.")
+                    ? gt("Close the solution first; a hint after this restarts the solo lap.")
                     : gt("Your connection does not have filesystem write permission.")
                 }
                 render={
@@ -195,7 +195,7 @@ export function LearnChallengeBar({
                       onClick={onStartTwinRep}
                     >
                       {startingTwinRep ? <Spinner size="xs" /> : <RepeatIcon />}
-                      <T>Start Twin Rep</T>
+                      <T>Start solo lap</T>
                     </Button>
                   </span>
                 }
@@ -221,7 +221,7 @@ export function LearnChallengeBar({
           ) : null}
           {awaitingTwinRep ? (
             <Badge size="sm" variant="warning">
-              <T>Assisted · Twin Rep required</T>
+              <T>Silver · a solo lap makes it Gold</T>
             </Badge>
           ) : null}
           {(node.checkSpec?.command ?? node.fileCheck?.path) ? (

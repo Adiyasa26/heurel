@@ -70,13 +70,13 @@ function LearnTreeNodeList({
   const statusTooltip = (status: LearnNodeStatus) => {
     switch (status) {
       case "owned":
-        return gt("Owned: mastered independently");
+        return gt("Gold: mastered solo");
       case "verified":
-        return gt("Verified: passed with assistance");
+        return gt("Silver: passed with help, and the next module is open");
       case "active":
         return gt("Active: ready to practice");
       case "assisted":
-        return gt("Assisted: complete Twin Rep to own");
+        return gt("Silver: passed with help, and a solo lap makes it Gold");
       case "stub":
         return gt("Reading node: no check required");
       case "locked":
@@ -136,7 +136,7 @@ function LearnTreeNodeList({
               <div className="flex shrink-0 items-center gap-1">
                 {node.hasPendingTwinRep ? (
                   <Badge size="sm" variant="warning">
-                    <T>Twin Rep</T>
+                    <T>Solo lap</T>
                   </Badge>
                 ) : null}
                 {node.status === "stub" ? (

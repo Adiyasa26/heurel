@@ -139,6 +139,21 @@ function buildStrongMathCourseFixture(root: string): void {
     ],
   };
   writeFile(root, "course/tree.json", `${JSON.stringify(treeJson, null, 2)}\n`);
+  writeFile(
+    root,
+    "course/glossary.md",
+    [
+      "## Vector",
+      "An ordered list of numbers read as a displacement in space.",
+      "",
+      "## Dot product",
+      "The sum of matching components: one scalar measuring alignment.",
+      "",
+      "## Orthogonal",
+      "Two vectors whose dot product is zero.",
+      "",
+    ].join("\n"),
+  );
 
   // Hub node
   writeFile(
@@ -195,6 +210,8 @@ function buildStrongMathCourseFixture(root: string): void {
       "# Vectors and Dot Product",
       "",
       "A **vector** is both an ordered list of numbers and a directed displacement in space. When you add two vectors component-wise, you chain displacements tip to tail. When you scale a vector by a scalar, you stretch or flip its length along the same span.",
+      "",
+      "Each [[vector]] pairs with another to form one [[dot product]].",
       "",
       "The **dot product** measures directional alignment between two vectors of identical length. Geometrically, it projects one vector onto another and scales by the length of the target vector:",
       "",
@@ -598,6 +615,7 @@ describe("learn-course-gen cases", () => {
       "math",
       "excel-first-win",
       "blender-first-win",
+      "go-for-typescript",
     ]);
     for (const id of ["excel-first-win", "blender-first-win"]) {
       expect(getLearnCourseGenCase(id)?.level).toBe("beginner");
@@ -626,7 +644,8 @@ describe("gradeGeneratedCourse", () => {
     expect(result.totalScore).toBeGreaterThanOrEqual(92);
     expect(result.passed).toBe(true);
     expect(result.maxScore).toBe(100);
-    expect(result.dimensions.reduce((sum, d) => sum + d.maxScore, 0)).toBe(100);
+    expect(result.dimensions.reduce((sum, d) => sum + d.maxScore, 0)).toBe(104);
+    expect(result.dimensions.find((d) => d.id === "learn-v3-mechanics")?.score).toBe(4);
     expect(result.stats.distinctKinds).toBe(6);
     expect(result.stats.validMermaidCount).toBe(2);
     expect(result.stats.dryRunChecksTotal).toBe(4);
@@ -858,6 +877,67 @@ describe("gradeGeneratedCourse", () => {
     );
     expect(
       result.criticalFailures.some((f) => f.includes('emitted "misconception:" prematurely')),
+    ).toBe(true);
+  });
+});
+
+describe("Learn v3 mechanics", () => {
+  const v3Check = (result: LearnCourseEvalResult, name: string) =>
+    result.dimensions
+      .find((dimension) => dimension.id === "learn-v3-mechanics")
+      ?.checks.find((check) => check.name.startsWith(name));
+
+  it("fails a course without a glossary, and passes once it has one", async () => {
+    const root = createTempDir("t3-learn-v3-");
+    buildStrongMathCourseFixture(root);
+    NodeFS.rmSync(NodePath.join(root, "course/glossary.md"));
+
+    const before = await gradeGeneratedCourse(root, MATH_CASE);
+    expect(v3Check(before, "course/glossary.md")?.passed).toBe(false);
+
+    buildStrongMathCourseFixture(root);
+    const after = await gradeGeneratedCourse(root, MATH_CASE);
+    expect(v3Check(after, "course/glossary.md")?.passed).toBe(true);
+    expect(after.totalScore).toBeGreaterThan(before.totalScore);
+  });
+
+  it("flags [[term]] links the glossary does not define", async () => {
+    const root = createTempDir("t3-learn-v3-");
+    buildStrongMathCourseFixture(root);
+    writeFile(
+      root,
+      "course/glossary.md",
+      "## Vector\nA displacement.\n\n## Basis\nAxes.\n\n## Span\nReach.\n",
+    );
+    const result = await gradeGeneratedCourse(root, MATH_CASE);
+    expect(v3Check(result, "course/glossary.md")?.passed).toBe(false);
+    expect(result.warnings.some((w) => w.includes("dot product"))).toBe(true);
+  });
+
+  it("asks for analogies only when the learner's background maps onto a lens", async () => {
+    const root = createTempDir("t3-learn-v3-");
+    buildStrongMathCourseFixture(root);
+    const tsCase = { ...MATH_CASE, id: "ts", analogyLens: "typescript" as const };
+    expect(
+      v3Check(await gradeGeneratedCourse(root, MATH_CASE), "Lessons carry analogies")?.passed,
+    ).toBe(true);
+    expect(
+      v3Check(await gradeGeneratedCourse(root, tsCase), "Lessons carry analogies")?.passed,
+    ).toBe(false);
+
+    for (const slug of ["vectors-dot-product", "basis-span-lesson"]) {
+      const path = NodePath.join(root, "course/nodes", slug, "material.md");
+      const markdown = NodeFS.readFileSync(path, "utf8");
+      NodeFS.writeFileSync(
+        path,
+        markdown.replace(
+          "kind: lesson\n",
+          'kind: lesson\nanalogies:\n  typescript: "Like reducing an array to one number."\n',
+        ),
+      );
+    }
+    expect(
+      v3Check(await gradeGeneratedCourse(root, tsCase), "Lessons carry analogies")?.passed,
     ).toBe(true);
   });
 });

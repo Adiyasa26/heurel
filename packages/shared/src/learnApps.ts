@@ -1279,6 +1279,23 @@ export function matchOpenWindowFingerprint(
   return undefined;
 }
 
+/**
+ * Whether `window` is a browser tab running the app a course names, such as a Chrome tab titled
+ * "Untitled – Figma" for `"Figma"`. A course names the app, but on the web the window is the browser.
+ */
+export function isLearnAppBrowserTab(
+  app: string,
+  window: Pick<DesktopLearnTargetWindow, "appName" | "title">,
+): boolean {
+  if (!isBrowserWindow(window.appName)) return false;
+  const tab = matchWebTitle(stripBrowserTitleSuffix(window.title));
+  if (tab === undefined) return false;
+  const wanted =
+    REGISTRY_BY_ID.get(normalizeExecutableName(app)) ??
+    matchOpenWindowFingerprint({ appName: app, title: "" });
+  return wanted?.appId === tab.appId;
+}
+
 interface MergedEntry {
   readonly fingerprint: LearnAppFingerprint;
   installed: boolean;

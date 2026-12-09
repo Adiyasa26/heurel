@@ -793,6 +793,7 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
         : resolveNotchPresence({
             away: state.away,
             ...presenceEnvironment,
+            hasActiveStep: state.activeNodeSlug !== null,
             // An open notch, a lost target, or a consent prompt must be seen even when aside.
             hasUrgentNotice:
               state.notchExpanded ||

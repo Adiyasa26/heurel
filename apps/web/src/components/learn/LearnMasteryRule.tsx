@@ -4,8 +4,8 @@ import { useGT } from "gt-react";
 import { cn } from "~/lib/utils";
 
 /**
- * What owns a node of this `cognitiveType`, and why a passed check left it `active` when the
- * check's verifier or score does not meet that rule.
+ * How a node of this `cognitiveType` earns Gold, and a friendly note when a passed check counted
+ * toward progress but was not the kind of evidence Gold asks for.
  */
 export function LearnMasteryRule({
   cognitiveType,
@@ -22,14 +22,12 @@ export function LearnMasteryRule({
   const rule = (() => {
     switch (cognitiveType) {
       case "memory":
-        return gt("Mastery: score at least 90% on its quiz.");
+        return gt("Gold: score 90% or more on its quiz, on your own.");
       case "procedure":
-        return gt(
-          "Mastery: pass a real check, not a quiz, before the third hint or in its Twin Rep.",
-        );
+        return gt("Gold: pass the real check solo, or nail a quick 30-second solo lap.");
       case "concept":
       case "design":
-        return gt("Mastery: explain it back to the tutor.");
+        return gt("Gold: explain it back to the tutor in your own words.");
     }
   })();
   return (
@@ -37,7 +35,7 @@ export function LearnMasteryRule({
       <p data-testid="learn-mastery-rule">{rule}</p>
       {lastCheckPassed && status === "active" ? (
         <p role="note" data-testid="learn-mastery-mismatch" className="text-warning-foreground">
-          {gt("Your last check passed, but it does not meet this rule, so the node stays active.")}
+          {gt("Nice, that passed! Gold here comes from the step above, so give that a go next.")}
         </p>
       ) : null}
     </div>

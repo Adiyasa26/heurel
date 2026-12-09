@@ -9,12 +9,15 @@ import {
   layoutLearnSkillTree,
   LEARN_SKILL_NODE_HEIGHT,
   LEARN_SKILL_NODE_WIDTH,
+  LEARN_SKILL_TREE_CUE_SCALE,
   LEARN_SKILL_TREE_MIN_SCALE,
   LEARN_SKILL_TREE_OVERVIEW_SCALE,
   learnNodeVisual,
   learnRetrievabilityPercent,
   learnSkillNodeSize,
+  learnSkillTreeLod,
   matchesLearnSkillTreeFilter,
+  nearestLearnSkillNode,
   summarizeLearnSkillTree,
   zoomLearnSkillTreeView,
 } from "./learnSkillTree.logic";
@@ -90,7 +93,7 @@ describe("layoutLearnSkillTree", () => {
     expect(layout.nodes.find((entry) => entry.node.slug === "c")?.tier).toBe(3);
   });
 
-  it("highlights edges touching the selection and dashes Twin-Rep gates", () => {
+  it("highlights edges touching the selection", () => {
     const layout = layoutLearnSkillTree(
       [
         node("bevel", { status: "assisted", hasPendingTwinRep: true }),
@@ -100,8 +103,8 @@ describe("layoutLearnSkillTree", () => {
       "uv",
     );
     const edge = (to: string) => layout.edges.find((candidate) => candidate.to === to)!;
-    expect(edge("boolean")).toMatchObject({ gated: true, highlighted: false });
-    expect(edge("uv")).toMatchObject({ gated: false, highlighted: true });
+    expect(edge("boolean")).toMatchObject({ highlighted: false });
+    expect(edge("uv")).toMatchObject({ highlighted: true });
     expect(edge("uv").path.startsWith("M ")).toBe(true);
   });
 });
@@ -272,97 +275,58 @@ describe("skill tree view", () => {
   });
 });
 
-describe("Sugiyama-lite DAG layout and Route Mode", () => {
-  it("untangles crossed diamond DAGs via barycenter crossing reduction", () => {
-    const layout = layoutLearnSkillTree(
-      [
-        node("root", { role: "core" }),
-        node("left", { role: "core", prerequisites: ["root"] }),
-        node("right", { role: "core", prerequisites: ["root"] }),
-        // Deliberately reversed order relative to parents to force a crossing if unsorted.
-        node("right-child", { role: "core", prerequisites: ["right"] }),
-        node("left-child", { role: "core", prerequisites: ["left"] }),
-        node("capstone", { role: "capstone", prerequisites: ["right-child", "left-child"] }),
-      ],
-      null,
+describe("constellation layout and Route Mode", () => {
+  const constellation = [
+    node("n1", { cluster: "basics", status: "owned" }),
+    node("n2", { cluster: "basics", status: "owned", prerequisites: ["n1"] }),
+    node("n3", { cluster: "basics", status: "active", prerequisites: ["n1"] }),
+    node("n4", { cluster: "shapes", status: "locked", prerequisites: ["n2"] }),
+    node("n5", { cluster: "shapes", status: "locked", prerequisites: ["n2", "n3"] }),
+    node("n6", { cluster: "shapes", status: "locked", prerequisites: ["n3"] }),
+    node("n7", { cluster: "finish", status: "locked", prerequisites: ["n4", "n5"] }),
+    node("n8", { cluster: "finish", role: "capstone", prerequisites: ["n5", "n6", "n7"] }),
+    node("s-left", { role: "side", prerequisites: ["n2"] }),
+    node("s-right", { role: "side", cluster: "shapes", prerequisites: ["n3"] }),
+  ];
+
+  it("draws one hull per cluster around its stars with no overlapping cards", () => {
+    const layout = layoutLearnSkillTree(constellation, null);
+    expect(layout.nodes.map((entry) => entry.node.slug)).toEqual(
+      constellation.map((entry) => entry.slug),
     );
-    const bySlug = new Map(layout.nodes.map((entry) => [entry.node.slug, entry]));
-    const left = bySlug.get("left")!;
-    const right = bySlug.get("right")!;
-    const leftChild = bySlug.get("left-child")!;
-    const rightChild = bySlug.get("right-child")!;
-    expect(Math.sign(left.x - right.x)).toBe(Math.sign(leftChild.x - rightChild.x));
-    expect(left.x).not.toBe(right.x);
-  });
+    expect(layout.hulls.map((hull) => hull.clusterId)).toEqual(["basics", "shapes", "finish"]);
 
-  it("routes multi-tier edges through dummy waypoints clear of intermediate cards", () => {
-    const layout = layoutLearnSkillTree(
-      [
-        node("root", { role: "core" }),
-        node("mid", { role: "core", prerequisites: ["root"] }),
-        node("goal", { role: "capstone", prerequisites: ["root", "mid"] }),
-      ],
-      null,
-    );
-    const mid = layout.nodes.find((entry) => entry.node.slug === "mid")!;
-    const longEdge = layout.edges.find((edge) => edge.id === "root->goal")!;
-    // Two cubic segments indicate an intermediate dummy waypoint at tier 1.
-    expect(longEdge.path.match(/ C /g)?.length).toBe(2);
-    // The waypoint midpoint detours horizontally outside the middle card's bounding box.
-    expect(longEdge.midX < mid.x || longEdge.midX > mid.x + mid.width).toBe(true);
-  });
-
-  it("separates left/right side flanks from the core band with zero overlaps on a 12-node DAG", () => {
-    const dag = [
-      node("n1", { role: "core", status: "owned" }),
-      node("n2", { role: "core", status: "owned", prerequisites: ["n1"] }),
-      node("n3", { role: "core", status: "active", prerequisites: ["n1"] }),
-      node("n4", { role: "core", status: "locked", prerequisites: ["n2"] }),
-      node("n5", { role: "core", status: "locked", prerequisites: ["n2", "n3"] }),
-      node("n6", { role: "core", status: "locked", prerequisites: ["n3"] }),
-      node("n7", { role: "core", status: "locked", prerequisites: ["n4", "n5"] }),
-      node("n8", { role: "capstone", status: "locked", prerequisites: ["n5", "n6", "n7"] }),
-      node("s-left", { role: "side", status: "active", prerequisites: ["n2"] }),
-      node("s-right", { role: "side", status: "active", prerequisites: ["n3"] }),
-      node("s-deep-left", { role: "side", status: "locked", prerequisites: ["n4"] }),
-      node("s-default", { role: "side", status: "active", prerequisites: ["n1"] }),
-    ];
-    const layout = layoutLearnSkillTree(dag, null);
-    expect(layout.nodes).toHaveLength(12);
-
-    // Every pair of placed nodes must have non-overlapping bounding boxes.
-    for (let leftIdx = 0; leftIdx < layout.nodes.length; leftIdx += 1) {
-      const a = layout.nodes[leftIdx]!;
-      for (let rightIdx = leftIdx + 1; rightIdx < layout.nodes.length; rightIdx += 1) {
-        const b = layout.nodes[rightIdx]!;
+    for (const [index, a] of layout.nodes.entries()) {
+      for (const b of layout.nodes.slice(index + 1)) {
         const overlapsX = a.x < b.x + b.width && a.x + a.width > b.x;
         const overlapsY = a.y < b.y + b.height && a.y + a.height > b.y;
         expect(overlapsX && overlapsY, `${a.node.slug} overlaps ${b.node.slug}`).toBe(false);
       }
     }
-
-    const coreNodes = layout.nodes.filter((entry) => entry.role !== "side");
-    const coreMinX = Math.min(...coreNodes.map((entry) => entry.x));
-    const coreMaxRight = Math.max(...coreNodes.map((entry) => entry.x + entry.width));
-    const bySlug = new Map(layout.nodes.map((entry) => [entry.node.slug, entry]));
-
-    // Every side node sits strictly outside the core band by at least SIDE_GUTTER (64px).
-    for (const sideEntry of layout.nodes.filter((entry) => entry.role === "side")) {
-      const leftClear = sideEntry.x + sideEntry.width <= coreMinX - 64 + 0.2;
-      const rightClear = sideEntry.x >= coreMaxRight + 64 - 0.2;
-      expect(leftClear || rightClear, `${sideEntry.node.slug} sits inside core gutter`).toBe(true);
+    for (const entry of layout.nodes) {
+      const hull = layout.hulls.find((candidate) => candidate.clusterId === entry.node.cluster);
+      if (hull === undefined) continue;
+      expect(entry.x).toBeGreaterThanOrEqual(hull.x);
+      expect(entry.y).toBeGreaterThanOrEqual(hull.y);
+      expect(entry.x + entry.width).toBeLessThanOrEqual(hull.x + hull.width);
+      expect(entry.y + entry.height).toBeLessThanOrEqual(hull.y + hull.height);
     }
-
-    // Left-anchored side mission sits in left flank; right-anchored sits in right flank.
-    const leftAnchor = bySlug.get("n2")!;
-    const rightAnchor = bySlug.get("n3")!;
-    const leftSide = bySlug.get(leftAnchor.x < rightAnchor.x ? "s-left" : "s-right")!;
-    const rightSide = bySlug.get(leftAnchor.x < rightAnchor.x ? "s-right" : "s-left")!;
-    expect(leftSide.x + leftSide.width).toBeLessThanOrEqual(coreMinX - 64 + 0.2);
-    expect(rightSide.x).toBeGreaterThanOrEqual(coreMaxRight + 64 - 0.2);
+    for (const hull of layout.hulls) {
+      expect(hull.x + hull.width).toBeLessThanOrEqual(layout.width);
+      expect(hull.y + hull.height).toBeLessThanOrEqual(layout.height);
+    }
   });
 
-  it("filters and re-lays out a numbered subgraph in Option A Route Mode", () => {
+  it("flows each island left to right by depth and draws the same sky every time", () => {
+    const layout = layoutLearnSkillTree(constellation, null);
+    const bySlug = new Map(layout.nodes.map((entry) => [entry.node.slug, entry]));
+    expect(bySlug.get("n2")!.x).toBeGreaterThan(bySlug.get("n1")!.x);
+    expect(bySlug.get("n8")!.x).toBeGreaterThan(bySlug.get("n7")!.x);
+    expect(layoutLearnSkillTree(constellation, null)).toEqual(layout);
+    for (const edge of layout.edges) expect(edge.path).toMatch(/^M [\d.-]+ [\d.-]+ C /);
+  });
+
+  it("keeps the whole tree in Route Mode and marks the route for dimming", () => {
     const dag = [
       node("a", { role: "core", status: "owned" }),
       node("b", { role: "core", status: "active", prerequisites: ["a"] }),
@@ -372,15 +336,20 @@ describe("Sugiyama-lite DAG layout and Route Mode", () => {
     ];
     const routeLayout = layoutLearnSkillTree(dag, null, { routeGoalSlug: "side-goal" });
     expect(routeLayout.routeSlugs).toEqual(["a", "b", "side-goal"]);
-    expect(routeLayout.nodes.map((entry) => [entry.node.slug, entry.routeStep])).toEqual([
-      ["a", 1],
-      ["b", 2],
-      ["side-goal", 3],
+    expect(
+      routeLayout.nodes.map((entry) => [entry.node.slug, entry.inRoute, entry.routeStep]),
+    ).toEqual([
+      ["a", true, 1],
+      ["b", true, 2],
+      ["c", false, undefined],
+      ["side-goal", true, 3],
+      ["cap", false, undefined],
     ]);
-    expect(routeLayout.edges.every((edge) => edge.highlightKind === "prereq")).toBe(true);
+    const edge = (id: string) => routeLayout.edges.find((candidate) => candidate.id === id)!;
+    expect(edge("a->b")).toMatchObject({ inRoute: true, highlightKind: "prereq" });
+    expect(edge("b->cap")).toMatchObject({ inRoute: false });
     expect(routeLayout.upNextSlug).toBe("b");
 
-    // A finished route has nothing up next, even while the rest of the course does.
     const finishedRoute = layoutLearnSkillTree(
       dag.map((entry) => (entry.slug === "b" ? { ...entry, status: "owned" as const } : entry)),
       null,
@@ -389,10 +358,35 @@ describe("Sugiyama-lite DAG layout and Route Mode", () => {
     expect(finishedRoute.routeSlugs).toEqual(["a", "b"]);
     expect(finishedRoute.upNextSlug).toBeNull();
 
-    // Unknown route goal gracefully falls back to full tree with empty routeSlugs.
     const fallbackLayout = layoutLearnSkillTree(dag, null, { routeGoalSlug: "missing" });
     expect(fallbackLayout.routeSlugs).toEqual([]);
-    expect(fallbackLayout.nodes).toHaveLength(5);
+    expect(fallbackLayout.nodes.every((entry) => entry.inRoute)).toBe(true);
+  });
+
+  it("picks a semantic zoom tier from the scale", () => {
+    expect(learnSkillTreeLod(LEARN_SKILL_TREE_OVERVIEW_SCALE - 0.01)).toBe("overview");
+    expect(learnSkillTreeLod(1)).toBe("detail");
+    expect(learnSkillTreeLod(LEARN_SKILL_TREE_CUE_SCALE)).toBe("cue");
+  });
+
+  it("steps to the nearest star in a direction, preferring straight ahead", () => {
+    const at = (slug: string, x: number, y: number) => ({
+      node: node(slug),
+      x,
+      y,
+      width: 100,
+      height: 50,
+    });
+    const stars = [
+      at("center", 300, 300),
+      at("ahead", 500, 310),
+      at("diagonal", 420, 480),
+      at("up", 300, 100),
+    ];
+    expect(nearestLearnSkillNode(stars, "center", "right")).toBe("ahead");
+    expect(nearestLearnSkillNode(stars, "center", "up")).toBe("up");
+    expect(nearestLearnSkillNode(stars, "center", "left")).toBeNull();
+    expect(nearestLearnSkillNode(stars, null, "down")).toBe("center");
   });
 
   it("highlights transitive prerequisite paths, direct unlocks, and idle spine edges", () => {

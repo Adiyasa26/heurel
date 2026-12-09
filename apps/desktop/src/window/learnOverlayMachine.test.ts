@@ -627,36 +627,31 @@ describe("learnOverlayMachine", () => {
       for (const away of flags) {
         for (const fullscreenOwner of owners) {
           for (const targetHugsTop of flags) {
-            for (const hasUrgentNotice of flags) {
-              for (const hovered of flags) {
-                for (const userAside of flags) {
-                  const expected =
-                    away || fullscreenOwner === "other"
-                      ? "hidden"
-                      : hovered || hasUrgentNotice
-                        ? "shown"
-                        : userAside || fullscreenOwner === "target" || targetHugsTop
-                          ? "aside"
-                          : "shown";
-                  assert.equal(
-                    resolveNotchPresence({
+            for (const hasActiveStep of flags) {
+              for (const hasUrgentNotice of flags) {
+                for (const hovered of flags) {
+                  for (const userAside of flags) {
+                    const expected =
+                      away || fullscreenOwner === "other"
+                        ? "hidden"
+                        : hovered || hasUrgentNotice
+                          ? "shown"
+                          : userAside ||
+                              fullscreenOwner === "target" ||
+                              (targetHugsTop && !hasActiveStep)
+                            ? "aside"
+                            : "shown";
+                    const input = {
                       away,
                       fullscreenOwner,
                       targetHugsTop,
+                      hasActiveStep,
                       hasUrgentNotice,
                       hovered,
                       userAside,
-                    }),
-                    expected,
-                    JSON.stringify({
-                      away,
-                      fullscreenOwner,
-                      targetHugsTop,
-                      hasUrgentNotice,
-                      hovered,
-                      userAside,
-                    }),
-                  );
+                    };
+                    assert.equal(resolveNotchPresence(input), expected, JSON.stringify(input));
+                  }
                 }
               }
             }
@@ -669,6 +664,7 @@ describe("learnOverlayMachine", () => {
       const calm = {
         away: false,
         targetHugsTop: false,
+        hasActiveStep: false,
         hasUrgentNotice: false,
         hovered: false,
         userAside: false,
@@ -681,6 +677,28 @@ describe("learnOverlayMachine", () => {
       assert.equal(resolveNotchPresence(aside), "aside");
       assert.equal(resolveNotchPresence({ ...aside, hovered: true }), "shown");
       assert.equal(resolveNotchPresence({ ...aside, hasUrgentNotice: true }), "shown");
+    });
+
+    it("keeps an active step's cue in view over a maximized target, and rests aside otherwise", () => {
+      const maximized = {
+        away: false,
+        fullscreenOwner: "none" as const,
+        targetHugsTop: true,
+        hasUrgentNotice: false,
+        hovered: false,
+        userAside: false,
+      };
+      assert.equal(resolveNotchPresence({ ...maximized, hasActiveStep: true }), "shown");
+      assert.equal(resolveNotchPresence({ ...maximized, hasActiveStep: false }), "aside");
+      // Exclusive-style full screen and the learner's own Step aside still win.
+      assert.equal(
+        resolveNotchPresence({ ...maximized, hasActiveStep: true, fullscreenOwner: "target" }),
+        "aside",
+      );
+      assert.equal(
+        resolveNotchPresence({ ...maximized, hasActiveStep: true, userAside: true }),
+        "aside",
+      );
     });
 
     it("records Step aside on the session and drops it when the session ends", () => {

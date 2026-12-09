@@ -317,7 +317,7 @@ function RailFocusBar({
       </span>
       {stage && stage !== "owned" ? (
         <Badge variant="warning">
-          {stage === "rep-2" ? <T>Twin-Rep 2/2</T> : <T>Twin-Rep 1/2</T>}
+          {stage === "rep-2" ? <T>Solo lap for Gold</T> : <T>Silver</T>}
         </Badge>
       ) : null}
       <div className="flex-1" />
