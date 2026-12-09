@@ -43,6 +43,7 @@ import {
   resolveSelectionActionPosition,
   type SelectionActionPoint,
 } from "~/lib/selectionActions";
+import { cn } from "~/lib/utils";
 import { mathWrapperOf } from "~/markdown-clipboard";
 
 import { buildLearnSelectionAnchor, parseLearnNodeHref } from "./learnPane.logic";
@@ -249,6 +250,8 @@ interface LearnMaterialCanvasProps {
   readonly onOpenWorkspaceFile?: ((relativePath: string, line?: number) => void) | undefined;
   /** Offers "Ask Tutor" beside "Propose edit" on a selection when a tutor is docked. */
   readonly onAskTutor?: ((anchor: LearnSelectionAnchor) => void) | undefined;
+  /** Sets the material as an editorial article: a reading measure with breakout figures. */
+  readonly editorial?: boolean;
 }
 
 export function LearnMaterialCanvas({
@@ -266,6 +269,7 @@ export function LearnMaterialCanvas({
   onReanchorPatch,
   onOpenWorkspaceFile,
   onAskTutor,
+  editorial = false,
 }: LearnMaterialCanvasProps) {
   const gt = useGT();
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
@@ -557,7 +561,7 @@ export function LearnMaterialCanvas({
       onClickCapture={handleLinkClickCapture}
     >
       {reanchoringPatch !== null ? (
-        <Alert variant="info">
+        <Alert variant="info" className="mx-auto w-full max-w-(--learn-measure)">
           <CrosshairIcon />
           <AlertTitle>
             <T>
@@ -583,7 +587,7 @@ export function LearnMaterialCanvas({
       {quickReference !== null ? (
         <div
           data-testid="learn-quick-reference"
-          className="rounded-xl border border-border/80 bg-card/60"
+          className="mx-auto w-full max-w-(--learn-measure) rounded-xl border border-border/80 bg-card/60"
         >
           <Collapsible
             // Each module starts at the depth's default, however the last one was left.
@@ -638,7 +642,7 @@ export function LearnMaterialCanvas({
             environmentId={environmentId ?? undefined}
             onOpenWorkspaceFile={onOpenWorkspaceFile}
             allowInteractiveHtml
-            className="learn-lesson-markdown"
+            className={cn("learn-lesson-markdown", editorial && "learn-article-markdown")}
           />
         )}
       </div>

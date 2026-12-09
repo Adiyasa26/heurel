@@ -2761,6 +2761,100 @@ code {
   margin-bottom: 0;
 }
 
+/* Learn articles read as editorial prose: blocks keep the reader's measure (about 64ch at the
+   16.5px body) and code, diagrams, tables, and widgets break out to the full column. Block flow
+   with auto margins rather than a grid, so vertical margins still collapse. The reader renders
+   the title, so the material's own leading H1 stays in the DOM (for patch anchors) but hidden. */
+.chat-markdown.learn-lesson-markdown.learn-article-markdown {
+  font-size: 1.03125rem;
+  line-height: 1.72;
+  color: color-mix(in oklab, var(--foreground) 92%, var(--background));
+}
+
+.chat-markdown.learn-lesson-markdown.learn-article-markdown > * {
+  max-width: var(--learn-measure, none);
+  margin-inline: auto;
+}
+
+.chat-markdown.learn-lesson-markdown.learn-article-markdown
+  > :is(.chat-markdown-codeblock, .chat-markdown-table-container, [data-learn-interactive-html]) {
+  max-width: none;
+  margin-block: 1.75rem;
+}
+
+.chat-markdown.learn-lesson-markdown.learn-article-markdown > h1:first-child {
+  display: none;
+}
+
+.chat-markdown.learn-lesson-markdown.learn-article-markdown > h1:first-child + * {
+  margin-top: 0;
+}
+
+.chat-markdown.learn-lesson-markdown.learn-article-markdown > :is(p, ul, ol) {
+  margin-block: 1.2em;
+}
+
+.chat-markdown.learn-lesson-markdown.learn-article-markdown h2 {
+  margin-block: 2.5rem 0.875rem;
+  padding-bottom: 0;
+  border-bottom: 0;
+  font-size: 1.3125rem;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+}
+
+.chat-markdown.learn-lesson-markdown.learn-article-markdown h3 {
+  margin-block: 1.75rem 0.5rem;
+  font-size: 1.09375rem;
+}
+
+.chat-markdown.learn-lesson-markdown.learn-article-markdown [data-markdown-alert] {
+  margin-block: 1.5rem;
+  border-width: 1px;
+  border-inline-start-width: 3px;
+  border-block-color: color-mix(in srgb, var(--contrast-border) 70%, transparent);
+  border-inline-end-color: color-mix(in srgb, var(--contrast-border) 70%, transparent);
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--card) 70%, transparent);
+  padding: 0.875rem 1rem;
+}
+
+.chat-markdown.learn-lesson-markdown.learn-article-markdown
+  [data-markdown-alert]
+  > [data-markdown-alert-label] {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* The article's `<details>` self-check, labelled from the reader's translated copy. */
+.chat-markdown.learn-lesson-markdown.learn-article-markdown :has(> [data-markdown-details]) {
+  margin-block: 1.5rem;
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--card) 70%, transparent);
+  padding: 0.75rem 1rem 0.25rem;
+}
+
+.chat-markdown.learn-lesson-markdown.learn-article-markdown
+  :has(> [data-markdown-details])::before {
+  content: var(--learn-quick-check-label, none);
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.chat-markdown.learn-lesson-markdown.learn-article-markdown > :first-child {
+  margin-top: 0;
+}
+
+.chat-markdown.learn-lesson-markdown.learn-article-markdown > :last-child {
+  margin-bottom: 0;
+}
+
 :root {
   --diff-addition: var(--success);
   --diff-deletion: var(--destructive);

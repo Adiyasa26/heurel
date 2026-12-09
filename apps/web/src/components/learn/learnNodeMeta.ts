@@ -61,6 +61,28 @@ export function learnNodeKindMeta(
     : LEARN_NODE_KIND_META[resolveLearnNodeKind(node)];
 }
 
+/** Minutes to read `markdown` at about 220 words a minute, never under one. */
+export function learnReadingMinutes(markdown: string): number {
+  const words = markdown.match(/\S+/g)?.length ?? 0;
+  return Math.max(1, Math.round(words / 220));
+}
+
+/** The hands-on node that practices article `slug`: its declared companion, else one building on it. */
+export function findLearnPracticeNode<
+  Node extends Pick<
+    LearnTreeNodeSummary,
+    "slug" | "kind" | "role" | "handsOn" | "hasQuiz" | "companionOf" | "prerequisites"
+  >,
+>(nodes: ReadonlyArray<Node>, slug: string): Node | undefined {
+  const practice = nodes.filter(
+    (node) => node.slug !== slug && resolveLearnNodeKind(node) === "hands-on",
+  );
+  return (
+    practice.find((node) => node.companionOf === slug) ??
+    practice.find((node) => node.prerequisites?.includes(slug) === true)
+  );
+}
+
 export const LEARN_NODE_ICONS = {
   book: BookOpenIcon,
   compass: CompassIcon,

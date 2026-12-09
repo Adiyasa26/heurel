@@ -102,6 +102,34 @@ export function buildExplainNodePrompt(input: LearnTutorNodeContext): string {
   );
 }
 
+export function buildAskTutorQuizMissPrompt(
+  input: LearnTutorNodeContext & {
+    readonly question: string;
+    /** The options the learner picked, or their own words for a short answer. */
+    readonly answer: string;
+    readonly explanation: string;
+    readonly misconceptionTag?: string | undefined;
+  },
+): string {
+  return lines(
+    "I missed this quiz question in a T3 Learn lesson. Help me see why.",
+    "",
+    ...nodeContextLines(input),
+    "",
+    "Question:",
+    quoteBlock(input.question),
+    "",
+    "My answer:",
+    quoteBlock(input.answer.trim().length > 0 ? input.answer : "(no answer)"),
+    "",
+    "The quiz says:",
+    quoteBlock(input.explanation),
+    input.misconceptionTag ? `Misconception: \`${input.misconceptionTag}\`` : null,
+    "",
+    "Read the node with `learn_read_node` first. Name the mental model that led me to my answer, show where it breaks with one small example, then ask me one question to check the corrected idea.",
+  );
+}
+
 export function buildGuideExercisePrompt(
   input: LearnTutorNodeContext & { readonly exercisePath: string },
 ): string {
