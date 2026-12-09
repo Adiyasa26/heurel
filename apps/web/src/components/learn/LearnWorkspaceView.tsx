@@ -29,6 +29,7 @@ import {
   FolderPlusIcon,
   GraduationCapIcon,
   PanelRightIcon,
+  RefreshCwIcon,
   RocketIcon,
   SettingsIcon,
   SquareMenuIcon,
@@ -215,11 +216,17 @@ export function LearnWorkspaceView({
   const [submittingProposal, setSubmittingProposal] = useState(false);
   const [busyPatchId, setBusyPatchId] = useState<string | null>(null);
   const [startingTwinRep, setStartingTwinRep] = useState(false);
-  // What the latest pass opened, and from which node; the map can read it to mark the change.
+  // What the latest pass opened, and from which node; `shownOnMap` once the map has played it.
   const [lastUnlock, setLastUnlock] = useState<{
     readonly courseId: string;
     readonly fromSlug: string;
     readonly slugs: ReadonlyArray<string>;
+    readonly shownOnMap: boolean;
+  } | null>(null);
+  // The node the learner just left for the map, which the map centers on once.
+  const [mapArrival, setMapArrival] = useState<{
+    readonly slug: string;
+    readonly unlocked: ReadonlyArray<string>;
   } | null>(null);
   const treeSeq = useRef(0);
   const nodeSeq = useRef(0);
@@ -283,7 +290,9 @@ export function LearnWorkspaceView({
   const applyTree = (next: LearnTreeSnapshot, unlockFrom?: string) => {
     if (unlockFrom !== undefined && tree !== null && tree.courseId === next.courseId) {
       const slugs = diffLearnUnlocks(tree.nodes, next.nodes);
-      if (slugs.length > 0) setLastUnlock({ courseId: next.courseId, fromSlug: unlockFrom, slugs });
+      if (slugs.length > 0) {
+        setLastUnlock({ courseId: next.courseId, fromSlug: unlockFrom, slugs, shownOnMap: false });
+      }
     }
     if (tree !== null && tree.courseId !== next.courseId) {
       setNodeDocsBySlug({});
@@ -822,9 +831,23 @@ export function LearnWorkspaceView({
     applyTree(result.data);
   };
 
-  const backToMap = () => useLearnStudioStore.getState().setLessonOpen(false);
+  const backToMap = () => {
+    const fresh =
+      lastUnlock !== null &&
+      !lastUnlock.shownOnMap &&
+      lastUnlock.courseId === tree?.courseId &&
+      lastUnlock.fromSlug === selectedSlug;
+    if (fresh) setLastUnlock({ ...lastUnlock, shownOnMap: true });
+    setMapArrival(
+      selectedSlug === null
+        ? null
+        : { slug: selectedSlug, unlocked: fresh ? lastUnlock.slugs : [] },
+    );
+    useLearnStudioStore.getState().setLessonOpen(false);
+  };
 
   const openLesson = (slug: string) => {
+    setMapArrival(null);
     selectNode(slug);
     useLearnStudioStore.getState().setLessonOpen(true);
   };
@@ -1328,7 +1351,7 @@ export function LearnWorkspaceView({
             </div>
           </WorkspacePageHeader>
 
-          {error ? (
+          {error && tree ? (
             <div role="alert" className="shrink-0 px-5 py-1.5 text-xs text-destructive">
               {error}
             </div>
@@ -1479,11 +1502,34 @@ export function LearnWorkspaceView({
                 onOpenNode={openLesson}
                 routeGoalSlug={routeGoalSlug}
                 onRouteGoalChange={changeRouteGoal}
+                arrival={mapArrival}
               />
             ) : (
               <div className="flex flex-1 items-center justify-center p-6">
                 {loadingTree ? (
                   <Spinner size="sm" />
+                ) : error !== null && !needsOnboarding ? (
+                  <Empty size="compact">
+                    <EmptyHeader>
+                      <EmptyTitle>
+                        <T>This course didn't load.</T>
+                      </EmptyTitle>
+                      <EmptyDescription role="alert">{error}</EmptyDescription>
+                    </EmptyHeader>
+                    <EmptyContent>
+                      <Button
+                        variant="outline"
+                        onClick={() => {
+                          setError(null);
+                          const seq = ++treeSeq.current;
+                          void loadTree(seq, workspaceRoot, courseId);
+                        }}
+                      >
+                        <RefreshCwIcon />
+                        <T>Try again</T>
+                      </Button>
+                    </EmptyContent>
+                  </Empty>
                 ) : (
                   <Empty size="compact">
                     <EmptyMedia variant="icon">
@@ -1491,13 +1537,11 @@ export function LearnWorkspaceView({
                     </EmptyMedia>
                     <EmptyHeader>
                       <EmptyTitle>
-                        {needsOnboarding ? <T>Select a workspace</T> : <T>No course here yet</T>}
+                        {needsOnboarding ? <T>Select a workspace</T> : <T>No course yet</T>}
                       </EmptyTitle>
                       <EmptyDescription>
                         {courseMissing && !needsOnboarding ? (
-                          <T>
-                            Generate a course with the AI Tutor, or start from the starter course.
-                          </T>
+                          <T>Tell the tutor what you want to learn.</T>
                         ) : (
                           <T>Pick a project to open its course.</T>
                         )}
@@ -1533,7 +1577,7 @@ export function LearnWorkspaceView({
                             }
                           >
                             <BotIcon />
-                            <T>Generate Course</T>
+                            <T>Start a course</T>
                           </Button>
                           <Button
                             variant="outline"
@@ -1560,7 +1604,7 @@ export function LearnWorkspaceView({
                 onDepthChange={(next) => void changeDepth(next)}
                 lessonOpen={lessonShown}
                 stepSlugs={lessonStepSlugs}
-                onBackToTree={() => useLearnStudioStore.getState().setLessonOpen(false)}
+                onBackToTree={backToMap}
                 onAskTutorAboutNode={
                   tutorEnabled && tutorNodeContext
                     ? () =>

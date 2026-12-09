@@ -7,8 +7,10 @@ import type {
 import {
   buildLearnRouteSlugs,
   collectLearnTransitivePrerequisites,
+  isLearnNodeDone,
   learnNodeDirectPrerequisites,
   learnContinueSlug,
+  resolveLearnNodeKind,
   resolveLearnNodeRole,
   resolveLearnRecommendedGoal,
 } from "@t3tools/shared/learnTree";
@@ -133,7 +135,8 @@ export function summarizeLearnSkillTree(tree: LearnTreeSnapshot): LearnSkillTree
 export interface LearnClusterSummary {
   readonly cluster: LearnCluster;
   readonly total: number;
-  readonly owned: number;
+  /** Read or passed, the same done a route counts. */
+  readonly done: number;
 }
 
 /** Clusters that hold at least one node, so a cluster filter never empties the canvas. */
@@ -143,8 +146,7 @@ export function summarizeLearnClusters(
   return (tree.clusters ?? []).flatMap((cluster) => {
     const members = tree.nodes.filter((node) => node.cluster === cluster.id);
     if (members.length === 0) return [];
-    const owned = members.filter((node) => learnNodeVisual(node.status) === "owned").length;
-    return [{ cluster, total: members.length, owned }];
+    return [{ cluster, total: members.length, done: members.filter(isLearnNodeDone).length }];
   });
 }
 
@@ -165,32 +167,30 @@ export function matchesLearnSkillTreeFilter(
   }
 }
 
-export const LEARN_SKILL_NODE_WIDTH = 228;
-export const LEARN_SKILL_NODE_HEIGHT = 84;
-/** Below this zoom, cards drop their subtitles and the canvas reads as an overview. */
-export const LEARN_SKILL_TREE_OVERVIEW_SCALE = 0.65;
-/** At or above this zoom, cards also show their cue and the chosen analogy lens. */
+export const LEARN_SKILL_TOKEN_SIZE = 44;
+export const LEARN_SKILL_LANDMARK_SIZE = 52;
+/** Below this zoom only landmark, capstone, selected, Up next and route labels stay. */
+export const LEARN_SKILL_TREE_OVERVIEW_SCALE = 0.55;
+/** At or above this zoom, tokens also show their cue or the chosen analogy lens. */
 export const LEARN_SKILL_TREE_CUE_SCALE = 1.15;
+/** Space between a token and its label, and one label line: titles take two, landmarks three. */
+export const LEARN_SKILL_LABEL_GAP = 8;
+const LEARN_SKILL_LABEL_LINE = 16;
 
-const SIDE_NODE_WIDTH = 196;
-const SIDE_NODE_HEIGHT = 68;
-const CAPSTONE_NODE_WIDTH = 248;
-const CAPSTONE_NODE_HEIGHT = 92;
-const PADDING = 48;
-/** Room between depth columns and stacked stars inside one cluster island. */
-const COLUMN_GAP = 64;
-const STACK_GAP = 40;
-/** Seeded wobble, kept under half of each gap so stars never collide. */
-const JITTER_X = 18;
-const JITTER_Y = 14;
-const ISLAND_GAP = 120;
-const ISLAND_WAVE = 72;
-const MAX_ROW_WIDTH = 2_600;
-const HULL_PADDING = 28;
-const HULL_LABEL_ROOM = 22;
-const LOOSE_GROUP = "";
+const PADDING = 56;
+// Fits a landmark's three label lines above the next rank's Up next tag.
+const RANK_GAP = 148;
+const LABEL_MAX_WIDTH = 144;
+const LABEL_CHAR_WIDTH = 7;
+const COLUMN_GAP = 32;
+const CLUSTER_GAP = 40;
+/** The room a long edge takes as it passes through a rank. */
+const STRAND_WIDTH = 16;
+const JITTER_Y = 6;
+const ORDER_SWEEPS = 4;
+const ALIGN_PASSES = 4;
 
-/** Semantic zoom tier: overview (titles only), detail (status), cue (cue and analogy). */
+/** Semantic zoom tier: overview (landmark labels only), detail (every label), cue (cue line). */
 export type LearnSkillTreeLod = "overview" | "detail" | "cue";
 
 export function learnSkillTreeLod(scale: number): LearnSkillTreeLod {
@@ -198,65 +198,87 @@ export function learnSkillTreeLod(scale: number): LearnSkillTreeLod {
   return scale >= LEARN_SKILL_TREE_CUE_SCALE ? "cue" : "detail";
 }
 
-export function learnSkillNodeSize(role: LearnNodeRole): {
-  readonly width: number;
-  readonly height: number;
-} {
-  switch (role) {
-    case "core":
-      return { width: LEARN_SKILL_NODE_WIDTH, height: LEARN_SKILL_NODE_HEIGHT };
-    case "side":
-      return { width: SIDE_NODE_WIDTH, height: SIDE_NODE_HEIGHT };
-    case "capstone":
-      return { width: CAPSTONE_NODE_WIDTH, height: CAPSTONE_NODE_HEIGHT };
-  }
+/** Landmarks and the capstone are the map's waypoints, a size up from every other step. */
+export function learnSkillTokenSize(node: {
+  readonly landmark?: boolean | undefined;
+  readonly role?: LearnNodeRole | undefined;
+  readonly isOverlaySplit?: boolean | undefined;
+}): number {
+  return node.landmark === true || resolveLearnNodeRole(node) === "capstone"
+    ? LEARN_SKILL_LANDMARK_SIZE
+    : LEARN_SKILL_TOKEN_SIZE;
+}
+
+/** The label box under a token, estimated without the DOM; the label renders at this width. */
+function labelBox(
+  node: Pick<LearnTreeNodeSummary, "title" | "landmark" | "cluster">,
+  size: number,
+): { readonly width: number; readonly height: number } {
+  const oneLine = Math.ceil(node.title.length * LABEL_CHAR_WIDTH) + 8;
+  const lines = node.landmark === true && node.cluster !== undefined ? 3 : 2;
+  return {
+    width: Math.max(size, Math.min(LABEL_MAX_WIDTH, oneLine)),
+    height: lines * LEARN_SKILL_LABEL_LINE,
+  };
 }
 
 export type LearnSkillTreeEdgeHighlight = "prereq" | "unlocks" | "spine" | "none";
+/** How loud an edge draws: the selection or route, the suggested or walked path, the rest. */
+export type LearnSkillTreeEdgeEmphasis = "strong" | "normal" | "faint";
 
-export interface LearnSkillTreeLayoutNode {
+export interface LearnSkillTreeGeometryNode {
   readonly node: LearnTreeNodeSummary;
+  /** The node's rank, top to bottom. */
   readonly tier: number;
+  /** The token's box; its center is `x + size / 2`, `y + size / 2`. */
   readonly x: number;
   readonly y: number;
   readonly width: number;
   readonly height: number;
+  readonly size: number;
+  readonly labelWidth: number;
+  readonly labelHeight: number;
   readonly role: LearnNodeRole;
-  readonly onSpine: boolean;
-  readonly inSelectedRoute: boolean;
-  /** On the active Route Mode path; every node is when no route is active. */
-  readonly inRoute: boolean;
-  readonly routeStep?: number | undefined;
 }
 
-export interface LearnSkillTreeLayoutEdge {
+interface LearnSkillTreeGeometryEdge {
   readonly id: string;
   readonly from: string;
   readonly to: string;
   readonly path: string;
+}
+
+export interface LearnSkillTreeGeometry {
+  readonly nodes: ReadonlyArray<LearnSkillTreeGeometryNode>;
+  readonly edges: ReadonlyArray<LearnSkillTreeGeometryEdge>;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface LearnSkillTreeLayoutNode extends LearnSkillTreeGeometryNode {
+  readonly done: boolean;
+  readonly onSpine: boolean;
+  readonly inSelectedRoute: boolean;
+  /** On the active route; every node is when no route is active. */
+  readonly inRoute: boolean;
+  readonly routeStep?: number | undefined;
+}
+
+export interface LearnSkillTreeLayoutEdge extends LearnSkillTreeGeometryEdge {
   /** Touches the selected node or sits on its transitive prerequisite path. */
   readonly highlighted: boolean;
   readonly highlightKind: LearnSkillTreeEdgeHighlight;
+  readonly emphasis: LearnSkillTreeEdgeEmphasis;
+  /** Both ends are done. */
+  readonly walked: boolean;
   readonly isSide: boolean;
   /** Both ends sit on the active route; every edge does when no route is active. */
   readonly inRoute: boolean;
-  readonly midX: number;
-  readonly midY: number;
-}
-
-/** The translucent island drawn behind one cluster's stars. */
-export interface LearnSkillTreeHull {
-  readonly clusterId: string;
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
 }
 
 export interface LearnSkillTreeLayout {
   readonly nodes: ReadonlyArray<LearnSkillTreeLayoutNode>;
   readonly edges: ReadonlyArray<LearnSkillTreeLayoutEdge>;
-  readonly hulls: ReadonlyArray<LearnSkillTreeHull>;
   readonly width: number;
   readonly height: number;
   readonly routeSlugs: ReadonlyArray<string>;
@@ -271,7 +293,7 @@ const isValidPinnedTier = (tier: number | undefined): tier is number =>
 
 const roundCoord = (value: number): number => Math.round(value * 10) / 10;
 
-/** A stable `[-1, 1)` wobble from a slug, so the same course always draws the same sky. */
+/** A stable `[-1, 1)` wobble from a slug, so the same course always draws the same map. */
 function seededUnit(seed: string, salt: number): number {
   let hash = 2_166_136_261 ^ salt;
   for (let index = 0; index < seed.length; index += 1) {
@@ -313,101 +335,299 @@ function computeTiers(
   return tiers;
 }
 
-interface Star {
-  readonly node: LearnTreeNodeSummary;
-  readonly role: LearnNodeRole;
-  readonly tier: number;
+/** A node, or a point a long edge passes through on a rank between its ends. */
+interface Vertex {
+  readonly id: string;
+  readonly node: LearnTreeNodeSummary | null;
+  readonly rank: number;
+  readonly cluster: string;
+  /** Room it takes on its rank: the wider of its token and label, or a strand. */
   readonly width: number;
-  readonly height: number;
-  /** Center, relative to its island's top-left until islands are placed. */
-  cx: number;
-  cy: number;
-}
-
-interface Island {
-  readonly clusterId: string;
-  readonly stars: Star[];
-  width: number;
-  height: number;
+  readonly order: number;
+  readonly up: string[];
+  readonly down: string[];
   x: number;
-  y: number;
 }
 
-/** Lays one cluster's stars out left to right by depth, stacked and gently wobbled per column. */
-function layoutIsland(clusterId: string, stars: Star[]): Island {
-  const minTier = Math.min(...stars.map((star) => star.tier));
-  const columns = new Map<number, Star[]>();
-  for (const star of stars) {
-    const column = star.tier - minTier;
-    const list = columns.get(column);
-    if (list) list.push(star);
-    else columns.set(column, [star]);
-  }
-  const ordered = [...columns.entries()].toSorted(([left], [right]) => left - right);
-  const columnHeights = ordered.map(
-    ([, column]) =>
-      column.reduce((sum, star) => sum + star.height, 0) + (column.length - 1) * STACK_GAP,
-  );
-  const tallest = Math.max(...columnHeights);
-  let cursorX = 0;
-  ordered.forEach(([, column], index) => {
-    const columnWidth = Math.max(...column.map((star) => star.width));
-    let cursorY = (tallest - (columnHeights[index] ?? 0)) / 2;
-    for (const star of column) {
-      star.cx = cursorX + columnWidth / 2 + seededUnit(star.node.slug, 1) * JITTER_X;
-      star.cy = cursorY + star.height / 2 + seededUnit(star.node.slug, 2) * JITTER_Y;
-      cursorY += star.height + STACK_GAP;
-    }
-    cursorX += columnWidth + COLUMN_GAP;
+/** Packs a rank toward `desired` without overlaps or reordering, keeping its mean in place. */
+function placeRank(rank: ReadonlyArray<Vertex>, desired: ReadonlyArray<number>) {
+  const gap = (left: Vertex, right: Vertex) =>
+    (left.width + right.width) / 2 +
+    (left.node === null || right.node === null ? 8 : COLUMN_GAP) +
+    (left.cluster === right.cluster ? 0 : CLUSTER_GAP);
+  const xs: number[] = [];
+  rank.forEach((vertex, index) => {
+    const previous = rank[index - 1];
+    const want = desired[index] ?? 0;
+    xs.push(previous === undefined ? want : Math.max(want, xs[index - 1]! + gap(previous, vertex)));
   });
-  const left = Math.min(...stars.map((star) => star.cx - star.width / 2));
-  const top = Math.min(...stars.map((star) => star.cy - star.height / 2));
-  for (const star of stars) {
-    star.cx -= left;
-    star.cy -= top;
-  }
-  return {
-    clusterId,
-    stars,
-    width: Math.max(...stars.map((star) => star.cx + star.width / 2)),
-    height: Math.max(...stars.map((star) => star.cy + star.height / 2)),
-    x: 0,
-    y: 0,
-  };
-}
-
-/** A curve leaving and entering through the card sides that face each other. */
-function edgePath(
-  source: LearnSkillTreeLayoutNode,
-  target: LearnSkillTreeLayoutNode,
-): { readonly path: string; readonly midX: number; readonly midY: number } {
-  const sx = source.x + source.width / 2;
-  const sy = source.y + source.height / 2;
-  const tx = target.x + target.width / 2;
-  const ty = target.y + target.height / 2;
-  const horizontal = Math.abs(tx - sx) >= Math.abs(ty - sy);
-  const direction = horizontal ? Math.sign(tx - sx) || 1 : Math.sign(ty - sy) || 1;
-  const x1 = roundCoord(horizontal ? sx + (direction * source.width) / 2 : sx);
-  const y1 = roundCoord(horizontal ? sy : sy + (direction * source.height) / 2);
-  const x2 = roundCoord(horizontal ? tx - (direction * target.width) / 2 : tx);
-  const y2 = roundCoord(horizontal ? ty : ty - (direction * target.height) / 2);
-  const bend = roundCoord(
-    Math.max(28, (horizontal ? Math.abs(x2 - x1) : Math.abs(y2 - y1)) / 2) * direction,
-  );
-  const c1 = horizontal ? `${roundCoord(x1 + bend)} ${y1}` : `${x1} ${roundCoord(y1 + bend)}`;
-  const c2 = horizontal ? `${roundCoord(x2 - bend)} ${y2}` : `${x2} ${roundCoord(y2 - bend)}`;
-  return {
-    path: `M ${x1} ${y1} C ${c1}, ${c2}, ${x2} ${y2}`,
-    midX: roundCoord((x1 + x2) / 2),
-    midY: roundCoord((y1 + y2) / 2),
-  };
+  const shift =
+    (desired.reduce((sum, x) => sum + x, 0) - xs.reduce((sum, x) => sum + x, 0)) / rank.length;
+  rank.forEach((vertex, index) => {
+    vertex.x = xs[index]! + shift;
+  });
 }
 
 /**
- * The course as a constellation: each cluster is an island of stars flowing left to right by
- * prerequisite depth, islands follow learning order along a gentle wave, and every position comes
- * from the slugs alone so the sky never reshuffles. Route Mode keeps the whole archipelago and
- * marks the route; the canvas dims the rest.
+ * The course as a calm top-to-bottom map: longest-path ranks, barycenter sweeps that keep each
+ * cluster in one run per rank, then parents and children pulled into line. Long edges pass through
+ * their own room on every rank they cross. Positions depend on the nodes' shape alone (never on
+ * status, selection or route), so the map never reshuffles as the learner moves through it.
+ */
+export function layoutLearnSkillTreeGeometry(
+  nodes: ReadonlyArray<LearnTreeNodeSummary>,
+): LearnSkillTreeGeometry {
+  if (nodes.length === 0) {
+    return { nodes: [], edges: [], width: PADDING * 2, height: PADDING * 2 };
+  }
+  const bySlug = new Map(nodes.map((node) => [node.slug, node]));
+  const authored = new Map(nodes.map((node, index) => [node.slug, index]));
+  const prereqsBySlug = new Map<string, ReadonlyArray<string>>();
+  const dependents = new Map<string, string[]>();
+  for (const node of nodes) {
+    const prereqs = learnNodeDirectPrerequisites(node, bySlug);
+    prereqsBySlug.set(node.slug, prereqs);
+    for (const prereq of prereqs) {
+      const list = dependents.get(prereq);
+      if (list) list.push(node.slug);
+      else dependents.set(prereq, [node.slug]);
+    }
+  }
+  const tiers = computeTiers(nodes, bySlug, prereqsBySlug);
+  // A late foundation sits just above what needs it, not at the top with a long wire down.
+  for (const node of nodes) {
+    if (isValidPinnedTier(node.tier) || node.landmark === true) continue;
+    const below = dependents.get(node.slug) ?? [];
+    if ((prereqsBySlug.get(node.slug) ?? []).length > 0 || below.length === 0) continue;
+    tiers.set(node.slug, Math.max(0, Math.min(...below.map((slug) => tiers.get(slug) ?? 1)) - 1));
+  }
+  const distinct = [...new Set(tiers.values())].toSorted((left, right) => left - right);
+  const rankOfTier = new Map(distinct.map((tier, index) => [tier, index]));
+  const rankOf = (slug: string) => rankOfTier.get(tiers.get(slug) ?? 0) ?? 0;
+
+  // A node without a cluster travels with its first prerequisite's.
+  const clusterOf = new Map<string, string>();
+  for (const node of nodes.toSorted((left, right) => rankOf(left.slug) - rankOf(right.slug))) {
+    const first = prereqsBySlug.get(node.slug)?.[0];
+    clusterOf.set(node.slug, node.cluster ?? (first ? clusterOf.get(first) : undefined) ?? "");
+  }
+  const clusterHome = new Map<string, number>();
+  for (const node of nodes.toSorted(
+    (left, right) =>
+      rankOf(left.slug) - rankOf(right.slug) ||
+      (authored.get(left.slug) ?? 0) - (authored.get(right.slug) ?? 0),
+  )) {
+    const cluster = clusterOf.get(node.slug) ?? "";
+    if (!clusterHome.has(cluster)) clusterHome.set(cluster, clusterHome.size);
+  }
+
+  const vertices = new Map<string, Vertex>();
+  const ranks: Vertex[][] = distinct.map(() => []);
+  const sizes = new Map<string, { size: number; label: { width: number; height: number } }>();
+  const add = (vertex: Vertex) => {
+    vertices.set(vertex.id, vertex);
+    ranks[vertex.rank]!.push(vertex);
+  };
+  for (const node of nodes) {
+    const size = learnSkillTokenSize(node);
+    const label = labelBox(node, size);
+    sizes.set(node.slug, { size, label });
+    add({
+      id: node.slug,
+      node,
+      rank: rankOf(node.slug),
+      cluster: clusterOf.get(node.slug) ?? "",
+      width: Math.max(size, label.width),
+      order: authored.get(node.slug) ?? 0,
+      up: [],
+      down: [],
+      x: 0,
+    });
+  }
+  const strandsByEdge = new Map<string, ReadonlyArray<Vertex>>();
+  for (const node of nodes) {
+    const target = vertices.get(node.slug)!;
+    for (const prereq of prereqsBySlug.get(node.slug) ?? []) {
+      const source = vertices.get(prereq);
+      if (!source || target.rank <= source.rank) continue;
+      let previous = source;
+      const strands: Vertex[] = [];
+      for (let rank = source.rank + 1; rank < target.rank; rank += 1) {
+        const strand: Vertex = {
+          id: `${prereq}->${node.slug}@${rank}`,
+          node: null,
+          rank,
+          cluster: source.cluster,
+          width: STRAND_WIDTH,
+          order: source.order + 0.5,
+          up: [previous.id],
+          down: [],
+          x: 0,
+        };
+        previous.down.push(strand.id);
+        add(strand);
+        strands.push(strand);
+        previous = strand;
+      }
+      previous.down.push(target.id);
+      target.up.push(previous.id);
+      strandsByEdge.set(`${prereq}->${node.slug}`, strands);
+    }
+  }
+
+  const slot = new Map<string, number>();
+  const renumber = (rank: ReadonlyArray<Vertex>) =>
+    rank.forEach((vertex, index) => slot.set(vertex.id, index));
+  for (const rank of ranks) {
+    rank.sort(
+      (left, right) =>
+        (clusterHome.get(left.cluster) ?? 0) - (clusterHome.get(right.cluster) ?? 0) ||
+        left.order - right.order,
+    );
+    renumber(rank);
+  }
+  const mean = (values: ReadonlyArray<number>) =>
+    values.reduce((sum, value) => sum + value, 0) / values.length;
+  // Each sweep orders a rank by its neighbours' mean slot, moving whole clusters as blocks.
+  const orderRank = (index: number, by: "up" | "down") => {
+    const rank = ranks[index]!;
+    const bary = new Map(
+      rank.map((vertex) => {
+        const neighbours = vertex[by].map((id) => slot.get(id) ?? 0);
+        return [vertex.id, neighbours.length > 0 ? mean(neighbours) : (slot.get(vertex.id) ?? 0)];
+      }),
+    );
+    const blocks = new Map<string, Vertex[]>();
+    for (const vertex of rank) {
+      const block = blocks.get(vertex.cluster);
+      if (block) block.push(vertex);
+      else blocks.set(vertex.cluster, [vertex]);
+    }
+    const byBary = (left: Vertex, right: Vertex) =>
+      (bary.get(left.id) ?? 0) - (bary.get(right.id) ?? 0) ||
+      (slot.get(left.id) ?? 0) - (slot.get(right.id) ?? 0);
+    ranks[index] = [...blocks.entries()]
+      .map(([cluster, members]) => ({
+        cluster,
+        members: members.toSorted(byBary),
+        key: mean(members.map((vertex) => bary.get(vertex.id) ?? 0)),
+      }))
+      .toSorted(
+        (left, right) =>
+          left.key - right.key ||
+          (clusterHome.get(left.cluster) ?? 0) - (clusterHome.get(right.cluster) ?? 0),
+      )
+      .flatMap((block) => block.members);
+    renumber(ranks[index]!);
+  };
+  for (let sweep = 0; sweep < ORDER_SWEEPS; sweep += 1) {
+    if (sweep % 2 === 0)
+      for (let index = 1; index < ranks.length; index += 1) orderRank(index, "up");
+    else for (let index = ranks.length - 2; index >= 0; index -= 1) orderRank(index, "down");
+  }
+
+  for (const rank of ranks)
+    placeRank(
+      rank,
+      rank.map(() => 0),
+    );
+  for (const rank of ranks) {
+    // Packing from zero leaves each rank flush left; start them centered on one axis.
+    const center = mean(rank.map((vertex) => vertex.x));
+    for (const vertex of rank) vertex.x -= center;
+  }
+  const align = (index: number, by: "up" | "down") => {
+    const rank = ranks[index]!;
+    placeRank(
+      rank,
+      rank.map((vertex) =>
+        vertex[by].length > 0
+          ? mean(vertex[by].map((id) => vertices.get(id)?.x ?? vertex.x))
+          : vertex.x,
+      ),
+    );
+  };
+  for (let pass = 0; pass < ALIGN_PASSES; pass += 1) {
+    for (let index = 1; index < ranks.length; index += 1) align(index, "up");
+    for (let index = ranks.length - 2; index >= 0; index -= 1) align(index, "down");
+  }
+
+  const yOf = (rank: number) => rank * RANK_GAP;
+  const left = Math.min(...[...vertices.values()].map((vertex) => vertex.x - vertex.width / 2));
+  const shiftX = PADDING - left;
+  const shiftY = PADDING + LEARN_SKILL_LANDMARK_SIZE / 2 + JITTER_Y;
+  let right = 0;
+  let bottom = 0;
+  const placedBySlug = new Map<string, LearnSkillTreeGeometryNode>();
+  const placed = nodes.map((node) => {
+    const vertex = vertices.get(node.slug)!;
+    const { size, label } = sizes.get(node.slug)!;
+    const cx = vertex.x + shiftX;
+    // A small vertical wobble keeps a wide rank from reading as a ruled line.
+    const cy = yOf(vertex.rank) + shiftY + seededUnit(node.slug, 2) * JITTER_Y;
+    right = Math.max(right, cx + vertex.width / 2);
+    bottom = Math.max(bottom, cy + size / 2 + LEARN_SKILL_LABEL_GAP + label.height);
+    const entry: LearnSkillTreeGeometryNode = {
+      node,
+      tier: vertex.rank,
+      x: roundCoord(cx - size / 2),
+      y: roundCoord(cy - size / 2),
+      width: size,
+      height: size,
+      size,
+      labelWidth: label.width,
+      labelHeight: label.height,
+      role: resolveLearnNodeRole(node),
+    };
+    placedBySlug.set(node.slug, entry);
+    return entry;
+  });
+
+  const edges: LearnSkillTreeGeometryEdge[] = [];
+  for (const node of nodes) {
+    const target = placedBySlug.get(node.slug)!;
+    for (const prereq of prereqsBySlug.get(node.slug) ?? []) {
+      const source = placedBySlug.get(prereq);
+      if (!source) continue;
+      const id = `${prereq}->${node.slug}`;
+      const points = [
+        { x: source.x + source.size / 2, y: source.y + source.size },
+        ...(strandsByEdge.get(id) ?? []).map((strand) => ({
+          x: strand.x + shiftX,
+          y: yOf(strand.rank) + shiftY,
+        })),
+        { x: target.x + target.size / 2, y: target.y },
+      ];
+      edges.push({ id, from: prereq, to: node.slug, path: smoothPath(points) });
+    }
+  }
+
+  return {
+    nodes: placed,
+    edges,
+    width: roundCoord(right + PADDING),
+    height: roundCoord(bottom + PADDING),
+  };
+}
+
+/** Vertical-tangent cubic curves through each point: no corners, no arrowheads. */
+function smoothPath(points: ReadonlyArray<{ readonly x: number; readonly y: number }>): string {
+  const [first, ...rest] = points;
+  let path = `M ${roundCoord(first!.x)} ${roundCoord(first!.y)}`;
+  let previous = first!;
+  for (const point of rest) {
+    // An edge drawn upward (a cycle or a pinned tier) still bends instead of folding flat.
+    const handle = Math.max(28, Math.abs(point.y - previous.y) / 2);
+    const direction = point.y >= previous.y ? 1 : -1;
+    path += ` C ${roundCoord(previous.x)} ${roundCoord(previous.y + handle * direction)}, ${roundCoord(point.x)} ${roundCoord(point.y - handle * direction)}, ${roundCoord(point.x)} ${roundCoord(point.y)}`;
+    previous = point;
+  }
+  return path;
+}
+
+/**
+ * Status, selection and route on top of the geometry, so selecting a node never lays the map out
+ * again. Route focus keeps every position: the canvas hides what is off the route.
  */
 export function layoutLearnSkillTree(
   nodes: ReadonlyArray<LearnTreeNodeSummary>,
@@ -416,6 +636,7 @@ export function layoutLearnSkillTree(
     readonly routeGoalSlug?: string | null | undefined;
     readonly recommendedGoal?: string | null | undefined;
   },
+  geometry: LearnSkillTreeGeometry = layoutLearnSkillTreeGeometry(nodes),
 ): LearnSkillTreeLayout {
   const bySlug = new Map(nodes.map((node) => [node.slug, node]));
   const recommendedGoalSlug = resolveLearnRecommendedGoal(
@@ -439,172 +660,77 @@ export function layoutLearnSkillTree(
     { nodes, recommendedGoal: options?.recommendedGoal },
     { routeGoal: inRouteMode ? options?.routeGoalSlug : null },
   );
-  const base = {
+
+  const placedBySlug = new Map<string, LearnSkillTreeLayoutNode>();
+  const placed = geometry.nodes.map((entry) => {
+    // The geometry may come from a cached layout; status and progress come from these nodes.
+    const node = bySlug.get(entry.node.slug) ?? entry.node;
+    const routeStep = routeStepBySlug.get(node.slug);
+    const decorated: LearnSkillTreeLayoutNode = {
+      ...entry,
+      node,
+      done: isLearnNodeDone(node),
+      onSpine: spineSlugs.has(node.slug),
+      inSelectedRoute:
+        selectedSlug !== null && (node.slug === selectedSlug || ancestorSlugs.has(node.slug)),
+      inRoute: !inRouteMode || routeStep !== undefined,
+      ...(routeStep === undefined ? {} : { routeStep }),
+    };
+    placedBySlug.set(node.slug, decorated);
+    return decorated;
+  });
+
+  const edges = geometry.edges.flatMap((edge): ReadonlyArray<LearnSkillTreeLayoutEdge> => {
+    const source = placedBySlug.get(edge.from);
+    const target = placedBySlug.get(edge.to);
+    if (!source || !target) return [];
+    const isSelectedPrereq =
+      selectedSlug !== null &&
+      (edge.to === selectedSlug || ancestorSlugs.has(edge.to)) &&
+      ancestorSlugs.has(edge.from);
+    const inRoute = source.inRoute && target.inRoute;
+    const highlightKind: LearnSkillTreeEdgeHighlight = isSelectedPrereq
+      ? "prereq"
+      : selectedSlug !== null && edge.from === selectedSlug
+        ? "unlocks"
+        : inRouteMode && inRoute
+          ? "prereq"
+          : spineSlugs.has(edge.from) && spineSlugs.has(edge.to)
+            ? "spine"
+            : "none";
+    const walked = source.done && target.done;
+    return [
+      {
+        ...edge,
+        highlightKind,
+        highlighted: highlightKind === "prereq" || highlightKind === "unlocks",
+        emphasis:
+          highlightKind === "prereq" || highlightKind === "unlocks"
+            ? "strong"
+            : highlightKind === "spine" || walked
+              ? "normal"
+              : "faint",
+        walked,
+        isSide: source.role === "side" || target.role === "side",
+        inRoute,
+      },
+    ];
+  });
+
+  return {
+    nodes: placed,
+    edges,
+    width: geometry.width,
+    height: geometry.height,
     routeSlugs,
     ancestorSlugs,
     spineSlugs,
     recommendedGoalSlug,
     upNextSlug,
   };
-  if (nodes.length === 0) {
-    return { ...base, nodes: [], edges: [], hulls: [], width: PADDING * 2, height: PADDING * 2 };
-  }
-
-  const prereqsBySlug = new Map<string, ReadonlyArray<string>>();
-  for (const node of nodes) {
-    prereqsBySlug.set(node.slug, learnNodeDirectPrerequisites(node, bySlug));
-  }
-  const tiers = computeTiers(nodes, bySlug, prereqsBySlug);
-
-  const groups = new Map<string, Star[]>();
-  for (const node of nodes) {
-    const role = resolveLearnNodeRole(node);
-    const { width, height } = learnSkillNodeSize(role);
-    const star: Star = { node, role, tier: tiers.get(node.slug) ?? 0, width, height, cx: 0, cy: 0 };
-    const key = node.cluster ?? LOOSE_GROUP;
-    const list = groups.get(key);
-    if (list) list.push(star);
-    else groups.set(key, [star]);
-  }
-  // Islands follow learning order: the one whose first star comes earliest leads.
-  const islands = [...groups.entries()]
-    .map(([clusterId, stars]) =>
-      layoutIsland(
-        clusterId,
-        stars.toSorted((left, right) => left.tier - right.tier),
-      ),
-    )
-    .toSorted(
-      (left, right) =>
-        Math.min(...left.stars.map((star) => star.tier)) -
-          Math.min(...right.stars.map((star) => star.tier)) ||
-        nodes.indexOf(left.stars[0]!.node) - nodes.indexOf(right.stars[0]!.node),
-    );
-
-  let cursorX = 0;
-  let rowTop = 0;
-  let rowHeight = 0;
-  islands.forEach((island, index) => {
-    const framedWidth = island.width + HULL_PADDING * 2;
-    if (cursorX > 0 && cursorX + framedWidth > MAX_ROW_WIDTH) {
-      cursorX = 0;
-      rowTop += rowHeight + ISLAND_GAP;
-      rowHeight = 0;
-    }
-    const wave = Math.sin(index * 1.3) * ISLAND_WAVE;
-    island.x = cursorX + HULL_PADDING;
-    island.y = rowTop + ISLAND_WAVE + wave + HULL_PADDING + HULL_LABEL_ROOM;
-    cursorX += framedWidth + ISLAND_GAP;
-    rowHeight = Math.max(
-      rowHeight,
-      island.height + ISLAND_WAVE * 2 + HULL_PADDING * 2 + HULL_LABEL_ROOM,
-    );
-  });
-
-  const allStars = islands.flatMap((island) =>
-    island.stars.map((star) => ({
-      star,
-      left: island.x + star.cx - star.width / 2,
-      top: island.y + star.cy - star.height / 2,
-    })),
-  );
-  const shiftX = PADDING - Math.min(...islands.map((island) => island.x - HULL_PADDING));
-  const shiftY =
-    PADDING - Math.min(...islands.map((island) => island.y - HULL_PADDING - HULL_LABEL_ROOM));
-
-  const placedBySlug = new Map<string, LearnSkillTreeLayoutNode>();
-  const unordered = allStars.map(({ star, left, top }) => {
-    const routeStep = routeStepBySlug.get(star.node.slug);
-    const entry: LearnSkillTreeLayoutNode = {
-      node: star.node,
-      tier: star.tier,
-      x: roundCoord(left + shiftX),
-      y: roundCoord(top + shiftY),
-      width: star.width,
-      height: star.height,
-      role: star.role,
-      onSpine: spineSlugs.has(star.node.slug),
-      inSelectedRoute:
-        selectedSlug !== null &&
-        (star.node.slug === selectedSlug || ancestorSlugs.has(star.node.slug)),
-      inRoute: !inRouteMode || routeStep !== undefined,
-      ...(routeStep === undefined ? {} : { routeStep }),
-    };
-    placedBySlug.set(star.node.slug, entry);
-    return entry;
-  });
-  // Authored order keeps DOM order, and so tab order, stable across layouts.
-  const placed = unordered.toSorted(
-    (left, right) => nodes.indexOf(left.node) - nodes.indexOf(right.node),
-  );
-
-  const hulls: LearnSkillTreeHull[] = islands.flatMap((island) =>
-    island.clusterId === LOOSE_GROUP
-      ? []
-      : [
-          {
-            clusterId: island.clusterId,
-            x: roundCoord(island.x - HULL_PADDING + shiftX),
-            y: roundCoord(island.y - HULL_PADDING - HULL_LABEL_ROOM + shiftY),
-            width: roundCoord(island.width + HULL_PADDING * 2),
-            height: roundCoord(island.height + HULL_PADDING * 2 + HULL_LABEL_ROOM),
-          },
-        ],
-  );
-
-  const edges: LearnSkillTreeLayoutEdge[] = [];
-  for (const node of nodes) {
-    const target = placedBySlug.get(node.slug);
-    if (!target) continue;
-    for (const prerequisite of prereqsBySlug.get(node.slug) ?? []) {
-      const source = placedBySlug.get(prerequisite);
-      if (!source) continue;
-      const isSelectedPrereq =
-        selectedSlug !== null &&
-        (node.slug === selectedSlug || ancestorSlugs.has(node.slug)) &&
-        ancestorSlugs.has(prerequisite);
-      const inRoute = source.inRoute && target.inRoute;
-      const highlightKind: LearnSkillTreeEdgeHighlight = isSelectedPrereq
-        ? "prereq"
-        : selectedSlug !== null && prerequisite === selectedSlug
-          ? "unlocks"
-          : inRouteMode && inRoute
-            ? "prereq"
-            : spineSlugs.has(prerequisite) && spineSlugs.has(node.slug)
-              ? "spine"
-              : "none";
-      edges.push({
-        id: `${prerequisite}->${node.slug}`,
-        from: prerequisite,
-        to: node.slug,
-        ...edgePath(source, target),
-        highlightKind,
-        highlighted: highlightKind === "prereq" || highlightKind === "unlocks",
-        isSide: source.role === "side" || target.role === "side",
-        inRoute,
-      });
-    }
-  }
-
-  const right = Math.max(
-    ...placed.map((entry) => entry.x + entry.width),
-    ...hulls.map((hull) => hull.x + hull.width),
-  );
-  const bottom = Math.max(
-    ...placed.map((entry) => entry.y + entry.height),
-    ...hulls.map((hull) => hull.y + hull.height),
-  );
-  return {
-    ...base,
-    nodes: placed,
-    edges,
-    hulls,
-    width: roundCoord(right + PADDING),
-    height: roundCoord(bottom + PADDING),
-  };
 }
 
-/** Keyboard travel between stars: the nearest one whose center lies in that direction. */
+/** Keyboard travel between tokens: the nearest one whose center lies in that direction. */
 export function nearestLearnSkillNode(
   nodes: ReadonlyArray<Pick<LearnSkillTreeLayoutNode, "node" | "x" | "y" | "width" | "height">>,
   fromSlug: string | null,
@@ -657,37 +783,59 @@ export interface LearnSkillTreeRegion {
 export function fitLearnSkillTree(
   layout: Pick<LearnSkillTreeLayout, "width" | "height">,
   viewport: { readonly width: number; readonly height: number },
-  inset: { readonly left?: number; readonly right?: number } = {},
+  inset: { readonly left?: number; readonly right?: number; readonly top?: number } = {},
   region: LearnSkillTreeRegion = { x: 0, y: 0, width: layout.width, height: layout.height },
 ): LearnSkillTreeView {
   const left = Math.max(0, inset.left ?? 0);
+  const top = Math.max(0, inset.top ?? 0);
   const width = viewport.width - left - Math.max(0, inset.right ?? 0);
-  if (width <= 0 || viewport.height <= 0) return { x: left, y: 0, scale: 1 };
-  const scale = clampLearnSkillTreeScale(
-    Math.min(1, width / region.width, viewport.height / region.height),
-  );
+  const height = viewport.height - top;
+  if (width <= 0 || height <= 0) return { x: left, y: top, scale: 1 };
+  const scale = clampLearnSkillTreeScale(Math.min(1, width / region.width, height / region.height));
   return {
     // A tree wider than the room at minimum zoom starts at its left flank, clear of the rail.
     x: Math.max(left, left + (width - region.width * scale) / 2) - region.x * scale,
-    y: Math.max(0, (viewport.height - region.height * scale) / 2) - region.y * scale,
+    y: Math.max(top, top + (height - region.height * scale) / 2) - region.y * scale,
     scale,
   };
 }
 
-/** The padded box around the active route's stars, so entering Route Mode frames just the path. */
+/** The box around the active route's tokens and labels, so route focus frames just the path. */
 export function learnSkillTreeRouteRegion(
   layout: Pick<LearnSkillTreeLayout, "nodes" | "routeSlugs">,
 ): LearnSkillTreeRegion | undefined {
   if (layout.routeSlugs.length === 0) return undefined;
   const route = layout.nodes.filter((entry) => entry.inRoute);
   if (route.length === 0) return undefined;
-  const left = Math.min(...route.map((entry) => entry.x)) - PADDING;
+  const half = (entry: LearnSkillTreeLayoutNode) => Math.max(entry.size, entry.labelWidth) / 2;
+  const left = Math.min(...route.map((entry) => entry.x + entry.size / 2 - half(entry))) - PADDING;
   const top = Math.min(...route.map((entry) => entry.y)) - PADDING;
   return {
     x: left,
     y: top,
-    width: Math.max(...route.map((entry) => entry.x + entry.width)) + PADDING - left,
-    height: Math.max(...route.map((entry) => entry.y + entry.height)) + PADDING - top,
+    width:
+      Math.max(...route.map((entry) => entry.x + entry.size / 2 + half(entry))) + PADDING - left,
+    height:
+      Math.max(
+        ...route.map((entry) => entry.y + entry.size + LEARN_SKILL_LABEL_GAP + entry.labelHeight),
+      ) +
+      PADDING -
+      top,
+  };
+}
+
+/** The view that puts one node at the middle of the room, at the given scale. */
+export function centerLearnSkillTreeView(
+  entry: Pick<LearnSkillTreeLayoutNode, "x" | "y" | "size">,
+  viewport: { readonly width: number; readonly height: number },
+  inset: { readonly left: number; readonly right: number },
+  scale: number,
+): LearnSkillTreeView {
+  const centerX = inset.left + Math.max(0, viewport.width - inset.left - inset.right) / 2;
+  return {
+    x: centerX - (entry.x + entry.size / 2) * scale,
+    y: viewport.height / 2 - (entry.y + entry.size / 2) * scale,
+    scale,
   };
 }
 
@@ -704,4 +852,14 @@ export function zoomLearnSkillTreeView(
     y: origin.y - (origin.y - view.y) * ratio,
     scale,
   };
+}
+
+/** Minutes a route takes at the review's rough pace: 2 per article, 3 per quiz, 10 per practice. */
+export function estimateLearnRouteMinutes(
+  nodes: ReadonlyArray<Pick<LearnTreeNodeSummary, "kind" | "role" | "handsOn" | "hasQuiz">>,
+): number {
+  return nodes.reduce((sum, node) => {
+    const kind = resolveLearnNodeKind(node);
+    return sum + (kind === "article" ? 2 : kind === "quiz" ? 3 : 10);
+  }, 0);
 }
