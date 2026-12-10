@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import type {
   LearnCourseDepth,
@@ -28,6 +29,7 @@ import {
   ChartNoAxesColumnIcon,
   FolderPlusIcon,
   GraduationCapIcon,
+  PanelBottomIcon,
   PanelRightIcon,
   RefreshCwIcon,
   RocketIcon,
@@ -36,6 +38,7 @@ import {
 } from "lucide-react";
 import { lazy, type ReactNode, Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { ChatTerminalDrawers } from "~/components/chat/ChatTerminalDrawers";
 import { WorkspaceTitlebarControls } from "~/components/chat/PanelLayoutControls";
 import { PreviewPanelShell } from "~/components/preview/PreviewPanelShell";
 import { RightPanelSheet } from "~/components/RightPanelSheet";
@@ -63,6 +66,7 @@ import {
   type DraftId,
   useComposerDraftStore,
 } from "~/composerDraftStore";
+import { isTerminalToggleShortcut, shortcutLabelForCommand } from "~/keybindings";
 import { useLearnStudioStore } from "~/learnStudioStore";
 import { canSnapWindow } from "~/lib/browserCapabilities";
 import {
@@ -71,10 +75,11 @@ import {
   useDesktopLearnOverlayState,
 } from "~/lib/desktopLearnOverlay";
 import { isEditableFocused } from "~/lib/editableFocus";
+import { getTerminalFocusOwner } from "~/lib/terminalFocus";
 import { cn } from "~/lib/utils";
 import { usePanelAnimationSettings, usePanelPresence } from "~/panelAnimations";
 import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "~/rightPanelLayout";
-import { environmentServerConfigsAtom } from "~/state/server";
+import { environmentServerConfigsAtom, primaryServerKeybindingsAtom } from "~/state/server";
 import { type LearnCallResult, useLearnPermissions, useLearnRpcClient } from "~/rpc/learn";
 
 import { CourseDetailsCard } from "./CourseDetailsCard";
@@ -129,6 +134,7 @@ import { LearnHandsOnPreview } from "./notch/LearnHandsOnPreview";
 import { captureLearnWindowSnapForCheck } from "./learnWindowSnap";
 import { openThreadInLearnStudio } from "./openLearnWorkspace";
 import { useLearnCourseFolder } from "./useLearnCourseFolder";
+import { useLearnTerminal } from "./useLearnTerminal";
 import { useLearnTutor } from "./useLearnTutor";
 import { useLearnVersionDriftDeltaPack } from "./useLearnVersionDriftDeltaPack";
 
@@ -178,6 +184,14 @@ export function LearnWorkspaceView({
     workspaceRoot,
     threadId: tutor.activeTutorThreadId,
   });
+  const terminal = useLearnTerminal({
+    environmentId,
+    tutor,
+    onTutorUnavailable: () => useLearnStudioStore.getState().setTutorOpen(true),
+  });
+  const showTerminalToggle = environmentId !== null && projectId !== null;
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const terminalShortcutLabel = shortcutLabelForCommand(keybindings, "terminal.toggle");
   const serverConfigs = useAtomValue(environmentServerConfigsAtom);
   const serverConfig = environmentId === null ? undefined : serverConfigs.get(environmentId);
 
@@ -996,13 +1010,21 @@ export function LearnWorkspaceView({
   };
 
   const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (background || handsOnPreviewOpen) return;
+    // As in the chat, a chord a focused terminal hands on may arrive default-prevented.
+    const terminalFocus = getTerminalFocusOwner() !== null;
     if (
-      background ||
-      event.defaultPrevented ||
-      handsOnPreviewOpen ||
-      isEditableFocused(event.target)
-    )
+      (!event.defaultPrevented || terminalFocus) &&
+      terminal.available &&
+      isTerminalToggleShortcut(event, keybindings, {
+        context: { terminalFocus, terminalOpen: terminal.open },
+      })
+    ) {
+      event.preventDefault();
+      void terminal.toggle();
       return;
+    }
+    if (event.defaultPrevented || isEditableFocused(event.target)) return;
     handleReaderKey(event);
     handleRouteKey(event);
     if (event.defaultPrevented) return;
@@ -1323,30 +1345,55 @@ export function LearnWorkspaceView({
                 <ChartNoAxesColumnIcon />
               </SharedTooltipTrigger>
               <SidebarUpdatePill placement="topbar" />
+              {tree || showTerminalToggle ? (
+                <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border/65" />
+              ) : null}
               {tree ? (
-                <>
-                  <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border/65" />
-                  <SharedTooltipTrigger
-                    render={<span className="flex shrink-0" />}
-                    label={detailsOpen ? gt("Hide course details") : gt("Show course details")}
-                    side="bottom"
+                <SharedTooltipTrigger
+                  render={<span className="flex shrink-0" />}
+                  label={detailsOpen ? gt("Hide course details") : gt("Show course details")}
+                  side="bottom"
+                >
+                  <Toggle
+                    className="relative shrink-0 [-webkit-app-region:no-drag]"
+                    pressed={detailsOpen}
+                    onPressedChange={(pressed) =>
+                      useLearnStudioStore.getState().setDetailsOpen(pressed)
+                    }
+                    aria-label={detailsOpen ? gt("Hide course details") : gt("Show course details")}
+                    variant="ghost"
+                    size="sm"
                   >
-                    <Toggle
-                      className="relative shrink-0 [-webkit-app-region:no-drag]"
-                      pressed={detailsOpen}
-                      onPressedChange={(pressed) =>
-                        useLearnStudioStore.getState().setDetailsOpen(pressed)
-                      }
-                      aria-label={
-                        detailsOpen ? gt("Hide course details") : gt("Show course details")
-                      }
-                      variant="ghost"
-                      size="sm"
-                    >
-                      <SquareMenuIcon className="size-4" />
-                    </Toggle>
-                  </SharedTooltipTrigger>
-                </>
+                    <SquareMenuIcon className="size-4" />
+                  </Toggle>
+                </SharedTooltipTrigger>
+              ) : null}
+              {showTerminalToggle ? (
+                <SharedTooltipTrigger
+                  render={<span className="flex shrink-0" />}
+                  label={
+                    terminal.available
+                      ? terminalShortcutLabel
+                        ? gt("Toggle terminal drawer ({shortcut})", {
+                            shortcut: terminalShortcutLabel,
+                          })
+                        : gt("Toggle terminal drawer")
+                      : gt("Terminal drawer is unavailable")
+                  }
+                  side="bottom"
+                >
+                  <Toggle
+                    className="shrink-0 [-webkit-app-region:no-drag]"
+                    pressed={terminal.open}
+                    onPressedChange={() => void terminal.toggle()}
+                    aria-label={gt("Toggle terminal drawer")}
+                    variant="ghost"
+                    size="sm"
+                    disabled={!terminal.available}
+                  >
+                    <PanelBottomIcon className="size-4" />
+                  </Toggle>
+                </SharedTooltipTrigger>
               ) : null}
             </div>
           </WorkspacePageHeader>
@@ -1639,6 +1686,17 @@ export function LearnWorkspaceView({
               />
             ) : null}
           </div>
+          <ChatTerminalDrawers
+            activeThreadKey={terminal.threadRef ? scopedThreadKey(terminal.threadRef) : null}
+            activeTerminalOpen={terminal.open}
+            composerHeight={0}
+            launchContext={null}
+            splitShortcutLabel={undefined}
+            splitVerticalShortcutLabel={undefined}
+            newShortcutLabel={undefined}
+            closeShortcutLabel={undefined}
+            keybindings={keybindings}
+          />
         </div>
 
         {threadsPresent && environmentId !== null && threadsPresence.value !== null ? (

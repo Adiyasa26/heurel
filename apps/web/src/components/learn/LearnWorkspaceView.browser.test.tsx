@@ -1,5 +1,6 @@
 import {
   scopedProjectKey,
+  scopedThreadKey,
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
@@ -17,6 +18,7 @@ import type {
   LearnTreeSnapshot,
 } from "@t3tools/contracts/learn";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
+import { AuthTerminalOperateScope, AuthTerminalReadScope } from "@t3tools/contracts";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -30,6 +32,7 @@ import {
   updateClientSettings,
 } from "../../hooks/useSettings";
 import { useLearnStudioStore } from "../../learnStudioStore";
+import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../../terminalUiStateStore";
 import { desktopLearnOverlay, readDesktopLearnOverlayState } from "../../lib/desktopLearnOverlay";
 import type { LearnStudioPermissions, LearnStudioRpcClient } from "../../rpc/learn";
 import { HostImageUrlContext } from "../chat/hostImageUrl";
@@ -80,6 +83,51 @@ vi.mock(import("../../state/server"), async (original) => {
     serverEnvironment: { ...actual.serverEnvironment, configValueAtom: (() => config) as never },
   };
 });
+// Terminal grants only; every other scope reads the real, empty session.
+const terminalScopes = vi.hoisted(() => ({ read: false, operate: false }));
+vi.mock(import("../../state/session"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    useEnvironmentScope: (environmentId, scope) => {
+      const real = actual.useEnvironmentScope(environmentId, scope);
+      if (scope === AuthTerminalReadScope) return terminalScopes.read;
+      if (scope === AuthTerminalOperateScope) return terminalScopes.operate;
+      return real;
+    },
+  };
+});
+// The drawer itself needs a live thread and PTY; the chat's terminal tests cover it.
+vi.mock(import("../chat/ChatTerminalDrawers"), () => ({
+  ChatTerminalDrawers: ({
+    activeThreadKey,
+    activeTerminalOpen,
+  }: {
+    readonly activeThreadKey: string | null;
+    readonly activeTerminalOpen: boolean;
+  }) =>
+    activeThreadKey !== null && activeTerminalOpen
+      ? [
+          <div
+            key={activeThreadKey}
+            data-testid="learn-terminal-drawer"
+            data-thread={activeThreadKey}
+          />,
+        ]
+      : [],
+}));
+vi.mock(import("../terminal/useThreadTerminalActions"), () => ({
+  useThreadTerminalActions: () => ({
+    canWrite: () => true,
+    allocateTerminalId: () => "terminal-1",
+    launchTerminal: ({ place }: { readonly place: (terminalId: string) => void }) => {
+      place("terminal-1");
+      return { terminalId: "terminal-1", result: new Promise<never>(() => {}) };
+    },
+    closeTerminalSession: () => {},
+    writeToTerminal: () => null,
+  }),
+}));
 const tutor = vi.hoisted(() => ({
   canUseTutor: false,
   busy: false,
@@ -419,6 +467,9 @@ async function reset(tree = makeTree(), node: LearnNodeDocument = NODE) {
   useComposerDraftStore.setState(INITIAL_DRAFT_STATE, true);
   tutor.canUseTutor = false;
   tutor.busy = false;
+  terminalScopes.read = false;
+  terminalScopes.operate = false;
+  useTerminalUiStateStore.setState({ terminalUiStateByThreadKey: {} });
   tutor.activeTutorThreadId = null;
   tutor.startNewTutorThread = async () => null;
   tutor.selectTutorThread = () => {};
@@ -2702,7 +2753,16 @@ describe("LearnWorkspaceView", () => {
     const toggle = page.getByRole("button", { name: "Show threads" });
     await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
     expect(toggle.element().closest("[data-workspace-titlebar-controls]")).not.toBeNull();
-    expect(page.getByRole("button", { name: "Toggle terminal drawer" }).elements()).toHaveLength(0);
+    // As in the chat's header: details, then the terminal drawer, then threads.
+    const terminalToggle = header.getByRole("button", { name: "Toggle terminal drawer" }).element();
+    const detailsBox = header
+      .getByRole("button", { name: "Show course details" })
+      .element()
+      .getBoundingClientRect();
+    const terminalBox = terminalToggle.getBoundingClientRect();
+    expect(detailsBox.right).toBeLessThanOrEqual(terminalBox.left);
+    expect(terminalBox.right).toBeLessThanOrEqual(toggle.element().getBoundingClientRect().left);
+    expect(Math.abs(terminalBox.top - detailsBox.top)).toBeLessThan(2);
 
     await userEvent.click(toggle);
     const sidebar = page.getByTestId("learn-threads-sidebar");
@@ -2724,6 +2784,90 @@ describe("LearnWorkspaceView", () => {
 
     await userEvent.click(hide);
     await expect.element(sidebar).not.toBeInTheDocument();
+  });
+
+  it("opens and closes the tutor thread's terminal drawer under the map", async () => {
+    await reset();
+    tutor.canUseTutor = true;
+    tutor.activeTutorThreadId = ThreadId.make("tutor-thread");
+    terminalScopes.operate = true;
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace projectId={PROJECT} />);
+    const threadRef = scopeThreadRef(ENVIRONMENT, ThreadId.make("tutor-thread"));
+
+    const header = page.elementLocator(document.querySelector("header")!);
+    const toggle = header.getByRole("button", { name: "Toggle terminal drawer" });
+    await expect.element(toggle).toBeEnabled();
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+    const drawer = page.getByTestId("learn-terminal-drawer");
+    expect(drawer.elements()).toHaveLength(0);
+
+    await userEvent.click(toggle);
+    await expect.element(drawer).toBeInTheDocument();
+    expect(drawer.element().getAttribute("data-thread")).toBe(scopedThreadKey(threadRef));
+    expect(header.element().parentElement!.contains(drawer.element())).toBe(true);
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+    const terminalState = () =>
+      selectThreadTerminalUiState(
+        useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
+        threadRef,
+      );
+    expect(terminalState().terminalIds).toEqual(["terminal-1"]);
+
+    await userEvent.click(toggle);
+    await expect.element(drawer).not.toBeInTheDocument();
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+
+    // The chat's terminal shortcut toggles it too, keeping the shell it opened.
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "j", code: "KeyJ", ...MOD }));
+    await expect.element(drawer).toBeInTheDocument();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "j", code: "KeyJ", ...MOD }));
+    await expect.element(drawer).not.toBeInTheDocument();
+    expect(terminalState().terminalIds).toEqual(["terminal-1"]);
+  });
+
+  it("starts a tutor thread to own the terminal when the course has none", async () => {
+    await reset();
+    tutor.canUseTutor = true;
+    terminalScopes.operate = true;
+    const startNewTutorThread = vi.fn(async () => ThreadId.make("new-tutor"));
+    tutor.startNewTutorThread = startNewTutorThread;
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace projectId={PROJECT} />);
+
+    await userEvent.click(page.getByRole("button", { name: "Toggle terminal drawer" }));
+    await expect.poll(() => startNewTutorThread.mock.calls.length).toBe(1);
+    await expect
+      .poll(
+        () =>
+          selectThreadTerminalUiState(
+            useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
+            scopeThreadRef(ENVIRONMENT, ThreadId.make("new-tutor")),
+          ).terminalOpen,
+      )
+      .toBe(true);
+  });
+
+  it("disables the terminal toggle and its shortcut without terminal permission", async () => {
+    await reset();
+    tutor.canUseTutor = true;
+    tutor.activeTutorThreadId = ThreadId.make("tutor-thread");
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace projectId={PROJECT} />);
+
+    const toggle = page.getByRole("button", { name: "Toggle terminal drawer" });
+    await expect.element(toggle).toBeDisabled();
+    await userEvent.hover(toggle.element().parentElement!);
+    await expect.element(page.getByText("Terminal drawer is unavailable")).toBeVisible();
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "j", code: "KeyJ", ...MOD }));
+    expect(page.getByTestId("learn-terminal-drawer").elements()).toHaveLength(0);
+    expect(
+      selectThreadTerminalUiState(
+        useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
+        scopeThreadRef(ENVIRONMENT, ThreadId.make("tutor-thread")),
+      ).terminalOpen,
+    ).toBe(false);
   });
 
   it("resizes the threads panel from its edge and remembers the width", async () => {
