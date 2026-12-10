@@ -178,8 +178,9 @@ export const LEARN_SKILL_LABEL_GAP = 8;
 const LEARN_SKILL_LABEL_LINE = 16;
 
 const PADDING = 56;
-// Fits a landmark's three label lines above the next rank's Up next tag.
-const RANK_GAP = 148;
+// The least that clears a landmark's three label lines over a landmark below at the worst wobble
+// (26 + 8 + 48 + 26 + 2 × JITTER_Y); the Up next tag may sit over the label's last line.
+const RANK_GAP = 120;
 const LABEL_MAX_WIDTH = 144;
 const LABEL_CHAR_WIDTH = 7;
 const COLUMN_GAP = 32;
@@ -783,20 +784,42 @@ export interface LearnSkillTreeRegion {
 export function fitLearnSkillTree(
   layout: Pick<LearnSkillTreeLayout, "width" | "height">,
   viewport: { readonly width: number; readonly height: number },
-  inset: { readonly left?: number; readonly right?: number; readonly top?: number } = {},
+  inset: { readonly left?: number; readonly right?: number } = {},
   region: LearnSkillTreeRegion = { x: 0, y: 0, width: layout.width, height: layout.height },
 ): LearnSkillTreeView {
   const left = Math.max(0, inset.left ?? 0);
-  const top = Math.max(0, inset.top ?? 0);
   const width = viewport.width - left - Math.max(0, inset.right ?? 0);
-  const height = viewport.height - top;
-  if (width <= 0 || height <= 0) return { x: left, y: top, scale: 1 };
+  const height = viewport.height;
+  if (width <= 0 || height <= 0) return { x: left, y: 0, scale: 1 };
   const scale = clampLearnSkillTreeScale(Math.min(1, width / region.width, height / region.height));
   return {
     // A tree wider than the room at minimum zoom starts at its left flank, clear of the rail.
     x: Math.max(left, left + (width - region.width * scale) / 2) - region.x * scale,
-    y: Math.max(top, top + (height - region.height * scale) / 2) - region.y * scale,
+    y: Math.max(0, (height - region.height * scale) / 2) - region.y * scale,
     scale,
+  };
+}
+
+/** The box around some tokens and their labels, with the tree's padding. */
+function learnSkillTreeRegionAround(
+  entries: ReadonlyArray<LearnSkillTreeLayoutNode>,
+): LearnSkillTreeRegion | undefined {
+  if (entries.length === 0) return undefined;
+  const half = (entry: LearnSkillTreeLayoutNode) => Math.max(entry.size, entry.labelWidth) / 2;
+  const left =
+    Math.min(...entries.map((entry) => entry.x + entry.size / 2 - half(entry))) - PADDING;
+  const top = Math.min(...entries.map((entry) => entry.y)) - PADDING;
+  return {
+    x: left,
+    y: top,
+    width:
+      Math.max(...entries.map((entry) => entry.x + entry.size / 2 + half(entry))) + PADDING - left,
+    height:
+      Math.max(
+        ...entries.map((entry) => entry.y + entry.size + LEARN_SKILL_LABEL_GAP + entry.labelHeight),
+      ) +
+      PADDING -
+      top,
   };
 }
 
@@ -805,23 +828,71 @@ export function learnSkillTreeRouteRegion(
   layout: Pick<LearnSkillTreeLayout, "nodes" | "routeSlugs">,
 ): LearnSkillTreeRegion | undefined {
   if (layout.routeSlugs.length === 0) return undefined;
-  const route = layout.nodes.filter((entry) => entry.inRoute);
-  if (route.length === 0) return undefined;
-  const half = (entry: LearnSkillTreeLayoutNode) => Math.max(entry.size, entry.labelWidth) / 2;
-  const left = Math.min(...route.map((entry) => entry.x + entry.size / 2 - half(entry))) - PADDING;
-  const top = Math.min(...route.map((entry) => entry.y)) - PADDING;
+  return learnSkillTreeRegionAround(layout.nodes.filter((entry) => entry.inRoute));
+}
+
+/** The first view's zoom range: labels read, and the cue tier stays for a deliberate zoom in. */
+export const LEARN_SKILL_TREE_FOCUS_MIN_SCALE = 0.85;
+export const LEARN_SKILL_TREE_FOCUS_MAX_SCALE = 1.1;
+
+/** The box around every step that is not locked, plus the step up next. */
+export function learnSkillTreeOpenRegion(
+  layout: Pick<LearnSkillTreeLayout, "nodes" | "upNextSlug">,
+): LearnSkillTreeRegion | undefined {
+  return learnSkillTreeRegionAround(
+    layout.nodes.filter(
+      (entry) => entry.node.status !== "locked" || entry.node.slug === layout.upNextSlug,
+    ),
+  );
+}
+
+/**
+ * The first view of a course: the open steps framed at a readable zoom. When they need less than
+ * the minimum zoom to fit, the step up next is centered at that minimum instead.
+ */
+export function focusLearnSkillTree(
+  layout: Pick<LearnSkillTreeLayout, "width" | "height" | "nodes" | "upNextSlug">,
+  viewport: { readonly width: number; readonly height: number },
+  inset: { readonly left: number; readonly right: number },
+): LearnSkillTreeView {
+  const region = learnSkillTreeOpenRegion(layout);
+  const width = viewport.width - inset.left - inset.right;
+  if (region === undefined || width <= 0 || viewport.height <= 0) {
+    return fitLearnSkillTree(layout, viewport, inset);
+  }
+  const fitScale = Math.min(width / region.width, viewport.height / region.height);
+  const upNext = layout.nodes.find((entry) => entry.node.slug === layout.upNextSlug);
+  if (fitScale < LEARN_SKILL_TREE_FOCUS_MIN_SCALE && upNext !== undefined) {
+    return centerLearnSkillTreeView(upNext, viewport, inset, LEARN_SKILL_TREE_FOCUS_MIN_SCALE);
+  }
+  const scale = Math.min(
+    LEARN_SKILL_TREE_FOCUS_MAX_SCALE,
+    Math.max(LEARN_SKILL_TREE_FOCUS_MIN_SCALE, fitScale),
+  );
   return {
-    x: left,
-    y: top,
-    width:
-      Math.max(...route.map((entry) => entry.x + entry.size / 2 + half(entry))) + PADDING - left,
-    height:
-      Math.max(
-        ...route.map((entry) => entry.y + entry.size + LEARN_SKILL_LABEL_GAP + entry.labelHeight),
-      ) +
-      PADDING -
-      top,
+    x: inset.left + (width - region.width * scale) / 2 - region.x * scale,
+    y: (viewport.height - region.height * scale) / 2 - region.y * scale,
+    scale,
   };
+}
+
+/** The same view when the token already shows in full, else one panned to center it. */
+export function revealLearnSkillTreeNode(
+  entry: Pick<LearnSkillTreeLayoutNode, "x" | "y" | "size">,
+  view: LearnSkillTreeView,
+  viewport: { readonly width: number; readonly height: number },
+  inset: { readonly left: number; readonly right: number },
+): LearnSkillTreeView {
+  const left = view.x + entry.x * view.scale;
+  const top = view.y + entry.y * view.scale;
+  const right = left + entry.size * view.scale;
+  const bottom = top + entry.size * view.scale;
+  const shown =
+    left >= inset.left &&
+    right <= viewport.width - inset.right &&
+    top >= 0 &&
+    bottom <= viewport.height;
+  return shown ? view : centerLearnSkillTreeView(entry, viewport, inset, view.scale);
 }
 
 /** The view that puts one node at the middle of the room, at the given scale. */

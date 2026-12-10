@@ -1634,6 +1634,7 @@ export function LearnWorkspaceView({
                 onRedoCluster={(clusterId) => void redoCluster(clusterId)}
                 routeGoalSlug={routeGoalSlug}
                 onRouteGoalChange={changeRouteGoal}
+                onShowDueReviews={() => useLearnStudioStore.getState().setSelectedFilter("due")}
                 handsOn={handsOnControls}
               />
             ) : null}
