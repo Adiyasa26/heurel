@@ -36,6 +36,7 @@ import { HostImageUrlContext } from "../chat/hostImageUrl";
 import type { SidebarEmbedding } from "../Sidebar";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { readLocalLearnQuickHelp, setLearnQuickHelp } from "./learnQuickHelpStore";
+import { forgetLearnMapCameras } from "./LearnSkillTreeCanvas";
 import { learnShortcutLabel } from "./learnShortcuts";
 import { LEARN_SNAP_PROMPTS } from "./learnTutor.logic";
 import { clearLearnBrowserSnaps } from "./learnWindowSnap";
@@ -414,6 +415,7 @@ const INITIAL_DRAFT_STATE = useComposerDraftStore.getState();
 
 async function reset(tree = makeTree(), node: LearnNodeDocument = NODE) {
   useLearnStudioStore.getState().reset();
+  forgetLearnMapCameras();
   useComposerDraftStore.setState(INITIAL_DRAFT_STATE, true);
   tutor.canUseTutor = false;
   tutor.busy = false;
@@ -1537,7 +1539,15 @@ describe("LearnWorkspaceView", () => {
       .toHaveAttribute("aria-checked", "true");
     await userEvent.keyboard("{Escape}");
 
-    await expect.element(project.getByTestId("learn-details-up-next")).not.toBeInTheDocument();
+    // The recommended path counts the steps still to do, the same number the route will show.
+    await expect
+      .element(project.getByRole("button", { name: /Recommended path/ }))
+      .toMatchTextContent(/to Clean Boolean Cutouts · 2 steps · about \d+ min/);
+    await expect
+      .element(project.getByTestId("learn-details-next"))
+      .toHaveTextContent("Continue: Bevel & Weighted Normals");
+    // Nothing floats over the map.
+    await expect.element(page.getByTestId("learn-route-card")).not.toBeInTheDocument();
 
     await userEvent.click(project.getByRole("button", { name: /Recommended path/ }));
     await expect
@@ -1545,11 +1555,90 @@ describe("LearnWorkspaceView", () => {
       .toHaveAttribute("data-route-goal", "boolean");
     await expect.element(project.getByText("Route to Clean Boolean Cutouts")).toBeVisible();
     await expect.element(project.getByText("1 of 3 done")).toBeVisible();
+    const progress = project.getByTestId("learn-route-progress");
+    await expect.element(progress).toBeInTheDocument();
+    expect(progress.element().children).toHaveLength(3);
+    expect(progress.element().querySelectorAll("[data-done]")).toHaveLength(1);
     await expect
-      .element(page.getByTestId("learn-route-card"))
-      .toHaveAttribute("data-route-goal", "boolean");
+      .element(project.getByTestId("learn-details-next"))
+      .toHaveTextContent("Up next: Bevel & Weighted Normals");
     await userEvent.click(project.getByRole("button", { name: "Exit route" }));
     expect(useLearnStudioStore.getState().activeRouteGoalSlug).toBeNull();
+  });
+
+  it("continues the recommended path from the details card", async () => {
+    await reset(makeRouteTree(), { ...NODE, slug: "bevel" });
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace projectId={PROJECT} />);
+    const project = page.getByTestId("learn-course-details").getByRole("region", {
+      name: "Project",
+    });
+    await userEvent.click(project.getByTestId("learn-details-next"));
+    await expect.poll(() => useLearnStudioStore.getState().activeRouteGoalSlug).toBe("boolean");
+    await expect.poll(() => useLearnStudioStore.getState().lessonOpen).toBe(true);
+    await expect.element(page.getByTestId("learn-lesson-reader")).toBeVisible();
+  });
+
+  it("congratulates a finished route in the details card and offers what comes next", async () => {
+    await reset(makeRouteTree(), { ...NODE, slug: "basics", title: "Viewport Basics" });
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace projectId={PROJECT} followSelection />);
+    const project = page.getByTestId("learn-course-details").getByRole("region", {
+      name: "Project",
+    });
+    await expect.element(project.getByTestId("learn-details-next")).toBeVisible();
+    act(() => useLearnStudioStore.getState().setActiveRouteGoalSlug("basics"));
+    const complete = project.getByTestId("learn-route-complete");
+    await expect.element(complete.getByText("You reached Viewport Basics.")).toBeVisible();
+    await expect.element(project.getByTestId("learn-details-next")).not.toBeInTheDocument();
+    await expect.element(project.getByTestId("learn-route-progress")).not.toBeInTheDocument();
+    await userEvent.click(complete.getByRole("button", { name: "Explore side paths (1)" }));
+    await expect.poll(() => useLearnStudioStore.getState().activeRouteGoalSlug).toBeNull();
+    await expect
+      .element(page.getByRole("button", { name: /^Quick Tips, / }))
+      .toHaveAttribute("aria-pressed", "true");
+
+    act(() => useLearnStudioStore.getState().setActiveRouteGoalSlug("basics"));
+    await userEvent.click(complete.getByRole("button", { name: "Pick a new goal" }));
+    await expect.poll(() => useLearnStudioStore.getState().activeRouteGoalSlug).toBeNull();
+  });
+
+  it("welcomes the learner back once after a long break, with reviews optional", async () => {
+    const greetedKey = "t3code:learn-map-greeted";
+    localStorage.removeItem(greetedKey);
+    const away: LearnTreeSnapshot = {
+      ...makeRouteTree(),
+      dueReviewSlugs: ["basics"],
+      lastSessionHandoff: {
+        nodeSlug: "basics",
+        summary: "Framed the viewport.",
+        updatedAt: "2020-01-01T00:00:00.000Z",
+      },
+    };
+    await reset(away, { ...NODE, slug: "bevel" });
+    await using _viewport = await widenViewport();
+    await using screen = await render(<Workspace projectId={PROJECT} />);
+    const project = page.getByTestId("learn-course-details").getByRole("region", {
+      name: "Project",
+    });
+    const welcome = project.getByTestId("learn-details-welcome");
+    await expect
+      .element(welcome)
+      .toHaveTextContent("Welcome back · Last time: Viewport Basics (Gold)");
+    expect(project.element().textContent).not.toMatch(/streak|missed/i);
+    await expect
+      .element(project.getByTestId("learn-details-next"))
+      .toHaveTextContent("Continue: Bevel & Weighted Normals");
+    await userEvent.click(project.getByRole("button", { name: "1 quick review first · 1 min" }));
+    expect(useLearnStudioStore.getState().selectedFilter).toBe("due");
+    await expect.element(welcome).not.toBeInTheDocument();
+
+    // Coming back to the same break doesn't greet again.
+    await screen.unmount();
+    await using _again = await render(<Workspace projectId={PROJECT} />);
+    await expect.element(page.getByTestId("learn-details-next")).toBeVisible();
+    expect(page.getByTestId("learn-details-welcome").elements()).toHaveLength(0);
+    localStorage.removeItem(greetedKey);
   });
 
   it("switches the course depth and restores it when the change fails", async () => {

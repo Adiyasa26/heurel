@@ -13,6 +13,7 @@ import type {
 import {
   buildLearnRouteSlugs,
   isLearnNodeDone,
+  learnContinueSlug,
   resolveLearnNodeRole,
   resolveLearnRecommendedGoal,
   unmetLearnPrerequisiteChain,
@@ -49,7 +50,7 @@ import {
   XCircleIcon,
   XIcon,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ThreadDetailsControl } from "~/components/chat/ThreadDetailsControl";
 import { ThreadDetailsSection } from "~/components/chat/ThreadDetailsSection";
@@ -100,6 +101,7 @@ import { LearnProjectPicker } from "./LearnProjectSelect";
 import { useLearnShortcutLabel } from "./learnShortcuts";
 import {
   activeLearnMistakes,
+  estimateLearnRouteMinutes,
   isLearnNodeDue,
   learnDueSlugSet,
   learnNodeVisual,
@@ -111,6 +113,8 @@ const CHECK_LIST_INITIAL_COUNT = 6;
 const CHECK_LIST_PAGE_COUNT = 12;
 const NEEDS_FIRST_INITIAL_COUNT = 2;
 const NEEDS_FIRST_PAGE_COUNT = 6;
+const RESUME_AFTER_MS = 8 * 60 * 60 * 1000;
+const GREETED_STORAGE_KEY = "t3code:learn-map-greeted";
 
 const RATINGS: ReadonlyArray<{ readonly value: LearnFsrsRating; readonly label: string }> = [
   { value: 1, label: msg("Again", { $context: "spaced review rating: forgot" }) },
@@ -118,6 +122,33 @@ const RATINGS: ReadonlyArray<{ readonly value: LearnFsrsRating; readonly label: 
   { value: 3, label: msg("Good", { $context: "spaced review rating" }) },
   { value: 4, label: msg("Easy", { $context: "spaced review rating" }) },
 ];
+
+function readGreeted(): string | null {
+  try {
+    return window.localStorage.getItem(GREETED_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeGreeted(key: string) {
+  try {
+    window.localStorage.setItem(GREETED_STORAGE_KEY, key);
+  } catch {
+    // A blocked or full store only means the welcome shows again.
+  }
+}
+
+/** The last session's node, when the learner comes back after a long break this viewer hasn't greeted. */
+function readResume(tree: LearnTreeSnapshot, now: number) {
+  const handoff = tree.lastSessionHandoff;
+  if (handoff === undefined) return null;
+  const at = Date.parse(handoff.updatedAt);
+  if (!Number.isFinite(at) || now - at <= RESUME_AFTER_MS) return null;
+  const key = `${tree.courseId}@${handoff.updatedAt}`;
+  if (readGreeted() === key) return null;
+  return { courseId: tree.courseId, slug: handoff.nodeSlug, key };
+}
 
 export interface CourseDetailsCardProps {
   readonly tree: LearnTreeSnapshot;
@@ -153,6 +184,8 @@ export interface CourseDetailsCardProps {
   readonly routeGoalSlug?: string | null;
   /** Enters Route Mode toward a goal, or leaves it with null. Without it the card offers no routes. */
   readonly onRouteGoalChange?: ((slug: string | null) => void) | undefined;
+  /** Filters the map to due reviews; without it the welcome back offers no reviews first. */
+  readonly onShowDueReviews?: (() => void) | undefined;
   /** Live desktop Hands-On overlay toggle for the selected module. */
   readonly handsOn?:
     | {
@@ -198,6 +231,7 @@ export function CourseDetailsCard({
   onRedoCluster,
   routeGoalSlug = null,
   onRouteGoalChange,
+  onShowDueReviews,
   handsOn,
 }: CourseDetailsCardProps) {
   const gt = useGT();
@@ -244,8 +278,10 @@ export function CourseDetailsCard({
               onDepthChange={onDepthChange}
               onGenerateCourse={onGenerateCourse}
               onSelectNode={onSelectNode}
+              onOpenLesson={onOpenLesson}
               routeGoalSlug={routeGoalSlug}
               onRouteGoalChange={onRouteGoalChange}
+              onShowDueReviews={onShowDueReviews}
               expanded={projectOpen}
               onToggle={() => setProjectOpen((open) => !open)}
             />
@@ -317,8 +353,10 @@ function ProjectSection({
   onDepthChange,
   onGenerateCourse,
   onSelectNode,
+  onOpenLesson,
   routeGoalSlug,
   onRouteGoalChange,
+  onShowDueReviews,
   expanded,
   onToggle,
 }: Pick<
@@ -329,7 +367,9 @@ function ProjectSection({
   | "onDepthChange"
   | "onGenerateCourse"
   | "onSelectNode"
+  | "onOpenLesson"
   | "onRouteGoalChange"
+  | "onShowDueReviews"
 > & {
   readonly routeGoalSlug: string | null;
   readonly expanded: boolean;
@@ -337,14 +377,57 @@ function ProjectSection({
 }) {
   const gt = useGT();
   const routeHudAnchorRef = useRef<HTMLDivElement | null>(null);
-  const titleOf = (slug: string) => tree.nodes.find((node) => node.slug === slug)?.title ?? slug;
-  const routeSlugs = routeGoalSlug === null ? [] : buildLearnRouteSlugs(tree.nodes, routeGoalSlug);
-  const routing = routeGoalSlug !== null && routeSlugs.length > 0;
-  const routeDone = routeSlugs.filter((slug) =>
-    tree.nodes.some((node) => node.slug === slug && isLearnNodeDone(node)),
-  ).length;
+  const [resume, setResume] = useState(() => readResume(tree, Date.now()));
+  const bySlug = new Map(tree.nodes.map((node) => [node.slug, node]));
+  const nodesOf = (slugs: ReadonlyArray<string>) =>
+    slugs.flatMap((slug) => {
+      const node = bySlug.get(slug);
+      return node === undefined ? [] : [node];
+    });
+  const titleOf = (slug: string) => bySlug.get(slug)?.title ?? slug;
+  const routeSteps =
+    routeGoalSlug === null ? [] : nodesOf(buildLearnRouteSlugs(tree.nodes, routeGoalSlug));
+  const routing = routeGoalSlug !== null && routeSteps.length > 0;
+  const routeDone = routeSteps.filter(isLearnNodeDone).length;
+  const routeComplete = routing && routeDone === routeSteps.length;
   const recommendedGoal = resolveLearnRecommendedGoal(tree.nodes, tree.recommendedGoal);
+  const recommendedSteps =
+    recommendedGoal === null ? [] : nodesOf(buildLearnRouteSlugs(tree.nodes, recommendedGoal));
+  const recommendedLeft = recommendedSteps.filter((node) => !isLearnNodeDone(node));
   const showRouteOptionsMenu = recommendedGoal !== null && routeGoalSlug !== recommendedGoal;
+  const nextSlug = learnContinueSlug(tree, { routeGoal: routing ? routeGoalSlug : null });
+  const next = nextSlug === null ? undefined : bySlug.get(nextSlug);
+  const lastNode = resume?.courseId === tree.courseId ? bySlug.get(resume.slug) : undefined;
+  const dueCount = summarizeLearnSkillTree(tree).due;
+  const sidePaths = routeComplete
+    ? tree.nodes.filter(
+        (node) =>
+          resolveLearnNodeRole(node) === "side" &&
+          node.status !== "locked" &&
+          !isLearnNodeDone(node),
+      )
+    : [];
+  const primary =
+    next === undefined || routeComplete
+      ? null
+      : routing
+        ? gt("Up next: {title}", { title: next.title })
+        : recommendedLeft.length === 0
+          ? null
+          : recommendedLeft.length < recommendedSteps.length || lastNode !== undefined
+            ? gt("Continue: {title}", { title: next.title })
+            : gt("Start: {title}", { title: next.title });
+  const takeNextStep = () => {
+    if (next === undefined) return;
+    setResume(null);
+    if (!routing && recommendedGoal !== null) onRouteGoalChange?.(recommendedGoal);
+    onOpenLesson(next.slug);
+  };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- remembers in this viewer's storage that the welcome back was shown, so it greets once per break
+  useEffect(() => {
+    if (resume !== null && expanded) writeGreeted(resume.key);
+  }, [resume, expanded]);
 
   return (
     <ThreadDetailsSection
@@ -366,7 +449,7 @@ function ProjectSection({
             <>
               <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
               <span className="shrink-0 text-xs font-normal text-primary tabular-nums">
-                {`${routeDone} / ${routeSlugs.length}`}
+                {`${routeDone} / ${routeSteps.length}`}
               </span>
             </>
           ) : null}
@@ -419,7 +502,7 @@ function ProjectSection({
                     <span className="text-xs font-medium text-primary/90 tabular-nums">
                       {gt("{done} of {total} done", {
                         done: routeDone,
-                        total: routeSlugs.length,
+                        total: routeSteps.length,
                       })}
                     </span>
                   </span>
@@ -490,14 +573,103 @@ function ProjectSection({
                   <span className="truncate">
                     <T>Recommended path</T>
                   </span>
-                  <span className="truncate text-xs font-normal text-muted-foreground">
-                    {gt("to {title} · {count} steps", {
-                      title: titleOf(recommendedGoal),
-                      count: buildLearnRouteSlugs(tree.nodes, recommendedGoal).length,
-                    })}
+                  <span className="truncate text-xs font-normal text-muted-foreground tabular-nums">
+                    {recommendedLeft.length > 0
+                      ? gt(
+                          "to {title} · {count, plural, =1 {1 step} other {{count} steps}} · about {minutes} min",
+                          {
+                            title: titleOf(recommendedGoal),
+                            count: recommendedLeft.length,
+                            minutes: estimateLearnRouteMinutes(recommendedLeft),
+                          },
+                        )
+                      : gt("You reached {goal}.", { goal: titleOf(recommendedGoal) })}
                   </span>
                 </span>
               </ThreadDetailsControl>
+            ) : null}
+            {routing && !routeComplete ? (
+              <div
+                aria-hidden="true"
+                data-testid="learn-route-progress"
+                className="flex h-2 gap-0.5 px-2.5 pt-1"
+              >
+                {routeSteps.map((node) => (
+                  <span
+                    key={node.slug}
+                    data-done={isLearnNodeDone(node) || undefined}
+                    className={cn(
+                      "h-full flex-1 rounded-full",
+                      isLearnNodeDone(node) ? "bg-primary" : "bg-muted-foreground/25",
+                    )}
+                  />
+                ))}
+              </div>
+            ) : null}
+            {routeComplete && routeGoalSlug !== null ? (
+              <div
+                data-testid="learn-route-complete"
+                className="flex flex-col items-start gap-1.5 px-2.5 pt-1.5 pb-1 text-sm"
+              >
+                <span className="font-medium text-foreground">
+                  {gt("You reached {goal}.", { goal: titleOf(routeGoalSlug) })}
+                </span>
+                {onRouteGoalChange ? (
+                  <Button size="sm" className="w-full" onClick={() => onRouteGoalChange(null)}>
+                    <T>Pick a new goal</T>
+                  </Button>
+                ) : null}
+                {onRouteGoalChange && sidePaths[0] !== undefined ? (
+                  <button
+                    type="button"
+                    className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                    onClick={() => {
+                      onRouteGoalChange(null);
+                      onSelectNode(sidePaths[0]!.slug);
+                    }}
+                  >
+                    {gt("Explore side paths ({count})", { count: sidePaths.length })}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            {primary !== null ? (
+              <div className="flex flex-col gap-1 px-1.5 pt-1.5 pb-1">
+                {lastNode !== undefined ? (
+                  <span
+                    data-testid="learn-details-welcome"
+                    className="truncate px-1 text-xs text-muted-foreground"
+                  >
+                    {gt("Welcome back · Last time: {title} ({state})", {
+                      title: lastNode.title,
+                      state: progressWord(lastNode, gt),
+                    })}
+                  </span>
+                ) : null}
+                <Button
+                  size="sm"
+                  data-testid="learn-details-next"
+                  className="w-full justify-start"
+                  onClick={takeNextStep}
+                >
+                  <span className="truncate">{primary}</span>
+                </Button>
+                {lastNode !== undefined && dueCount > 0 && onShowDueReviews ? (
+                  <button
+                    type="button"
+                    className="self-start px-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                    onClick={() => {
+                      setResume(null);
+                      onShowDueReviews();
+                    }}
+                  >
+                    {gt(
+                      "{count, plural, =1 {1 quick review first} other {{count} quick reviews first}} · {minutes} min",
+                      { count: dueCount, minutes: Math.max(1, Math.round(dueCount / 2)) },
+                    )}
+                  </button>
+                ) : null}
+              </div>
             ) : null}
             <MasteryRow tree={tree} />
           </>
@@ -505,6 +677,20 @@ function ProjectSection({
       </div>
     </ThreadDetailsSection>
   );
+}
+
+/** One word for where a node stands, for the welcome back line. */
+function progressWord(node: LearnTreeNodeSummary, gt: ReturnType<typeof useGT>): string {
+  switch (learnNodeVisual(node.status)) {
+    case "owned":
+      return gt("Gold", { $context: "mastery medal for a module passed solo" });
+    case "assisted":
+      return gt("Silver", { $context: "mastery medal for a module passed with help" });
+    default:
+      return isLearnNodeDone(node)
+        ? gt("Read", { $context: "status of an article the learner has read" })
+        : gt("in progress", { $context: "status of a step the learner started" });
+  }
 }
 
 function CourseMenu({

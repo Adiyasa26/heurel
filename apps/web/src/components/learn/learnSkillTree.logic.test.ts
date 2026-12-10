@@ -12,20 +12,25 @@ import {
   diffLearnUnlocks,
   estimateLearnRouteMinutes,
   fitLearnSkillTree,
+  focusLearnSkillTree,
   layoutLearnSkillTree,
   LEARN_SKILL_LABEL_GAP,
   LEARN_SKILL_LANDMARK_SIZE,
   LEARN_SKILL_TOKEN_SIZE,
   LEARN_SKILL_TREE_CUE_SCALE,
+  LEARN_SKILL_TREE_FOCUS_MAX_SCALE,
+  LEARN_SKILL_TREE_FOCUS_MIN_SCALE,
   LEARN_SKILL_TREE_MIN_SCALE,
   LEARN_SKILL_TREE_OVERVIEW_SCALE,
   learnNodeVisual,
   learnRetrievabilityPercent,
   learnSkillTokenSize,
   learnSkillTreeLod,
+  learnSkillTreeOpenRegion,
   learnSkillTreeRouteRegion,
   matchesLearnSkillTreeFilter,
   nearestLearnSkillNode,
+  revealLearnSkillTreeNode,
   summarizeLearnSkillTree,
   zoomLearnSkillTreeView,
 } from "./learnSkillTree.logic";
@@ -262,10 +267,6 @@ describe("skill tree view", () => {
       fitLearnSkillTree({ width: 808, height: 600 }, { width: 900, height: 600 }, { left: 92 })
         .scale,
     ).toBe(1);
-    // A card over the top edge pushes the tree below it.
-    expect(
-      fitLearnSkillTree({ width: 400, height: 500 }, { width: 800, height: 600 }, { top: 100 }),
-    ).toEqual({ x: 200, y: 100, scale: 1 });
 
     const zoomed = zoomLearnSkillTreeView({ x: 0, y: 0, scale: 1 }, 2, { x: 100, y: 100 });
     expect(zoomed.scale).toBe(1.6);
@@ -298,6 +299,63 @@ describe("skill tree view", () => {
     );
     expect(view.x + (100 + 22) * 0.5).toBe(400);
     expect(view.y + (200 + 22) * 0.5).toBe(300);
+  });
+
+  it("opens on the steps not locked plus the one up next, at a zoom labels read at", () => {
+    expect(LEARN_SKILL_TREE_FOCUS_MAX_SCALE).toBeLessThan(LEARN_SKILL_TREE_CUE_SCALE);
+    // A long chain with only its first steps open: the open region is small, framed at the cap.
+    const chain = Array.from({ length: 12 }, (_, index) =>
+      node(`step-${index}`, {
+        status: index === 0 ? "owned" : index === 1 ? "active" : "locked",
+        prerequisites: index === 0 ? [] : [`step-${index - 1}`],
+      }),
+    );
+    const layout = layoutLearnSkillTree(chain, null);
+    expect(layout.upNextSlug).toBe("step-1");
+    const region = learnSkillTreeOpenRegion(layout)!;
+    for (const entry of layout.nodes.filter((candidate) => candidate.node.status !== "locked")) {
+      expect(entry.y).toBeGreaterThanOrEqual(region.y);
+      expect(entry.y + entry.size).toBeLessThanOrEqual(region.y + region.height);
+    }
+    const locked = layout.nodes.find((entry) => entry.node.slug === "step-5")!;
+    expect(locked.y).toBeGreaterThan(region.y + region.height);
+
+    const viewport = { width: 1200, height: 800 };
+    const inset = { left: 150, right: 320 };
+    const view = focusLearnSkillTree(layout, viewport, inset);
+    expect(view.scale).toBe(LEARN_SKILL_TREE_FOCUS_MAX_SCALE);
+    // The region centers in the room between the rail and the details card.
+    const middle = view.x + (region.x + region.width / 2) * view.scale;
+    expect(middle).toBeCloseTo(inset.left + (viewport.width - inset.left - inset.right) / 2);
+
+    // In between, the open region fits exactly.
+    const roomy = { width: inset.left + inset.right + region.width * 0.95, height: 2000 };
+    expect(focusLearnSkillTree(layout, roomy, inset).scale).toBeCloseTo(0.95);
+
+    // A region that fits only below the minimum zoom centers the step up next at that minimum.
+    const wideLayout = layoutLearnSkillTree(
+      Array.from({ length: 24 }, (_, index) => node(`entry-${index}`)),
+      null,
+    );
+    const tight = focusLearnSkillTree(wideLayout, viewport, inset);
+    const upNext = wideLayout.nodes.find((entry) => entry.node.slug === wideLayout.upNextSlug)!;
+    expect(tight).toEqual(
+      centerLearnSkillTreeView(upNext, viewport, inset, LEARN_SKILL_TREE_FOCUS_MIN_SCALE),
+    );
+  });
+
+  it("pans a token into view only when it is off screen, keeping the zoom", () => {
+    const viewport = { width: 1000, height: 600 };
+    const inset = { left: 100, right: 300 };
+    const shown = { x: 0, y: 0, scale: 0.8 };
+    const entry = { x: 300, y: 200, size: 44 };
+    expect(revealLearnSkillTreeNode(entry, shown, viewport, inset)).toBe(shown);
+    const away = { x: -2000, y: 0, scale: 0.8 };
+    expect(revealLearnSkillTreeNode(entry, away, viewport, inset)).toEqual(
+      centerLearnSkillTreeView(entry, viewport, inset, 0.8),
+    );
+    // Under the details card counts as off screen.
+    expect(revealLearnSkillTreeNode({ ...entry, x: 900 }, shown, viewport, inset)).not.toBe(shown);
   });
 });
 
@@ -345,6 +403,18 @@ function deepCourse(): ReadonlyArray<LearnTreeNodeSummary> {
   return nodes;
 }
 
+/** A straight chain of cluster landmarks, each label three lines tall: the tightest rank stack. */
+function landmarkChain(): ReadonlyArray<LearnTreeNodeSummary> {
+  return Array.from({ length: 24 }, (_, index) =>
+    node(`chapter-${index}`, {
+      title: `Chapter ${index} with a title long enough to wrap`,
+      cluster: `cluster-${index}`,
+      landmark: true,
+      prerequisites: index === 0 ? [] : [`chapter-${index - 1}`],
+    }),
+  );
+}
+
 type Box = {
   readonly left: number;
   readonly top: number;
@@ -382,6 +452,7 @@ const overlaps = (a: Box, b: Box) =>
 describe.each([
   ["the authoring pack's 19-node example", authoringExample()],
   ["a 32-node, four-cluster course", deepCourse()],
+  ["a 24-step chain of cluster landmarks", landmarkChain()],
 ] as const)("map layout on %s", (_name, course) => {
   it("never overlaps tokens or labels", () => {
     expect(course.length).toBeGreaterThanOrEqual(19);

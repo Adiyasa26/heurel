@@ -1,9 +1,4 @@
-import type {
-  LearnAnalogyLens,
-  LearnCluster,
-  LearnTreeNodeSummary,
-  LearnTreeSnapshot,
-} from "@t3tools/contracts/learn";
+import type { LearnAnalogyLens, LearnCluster, LearnTreeSnapshot } from "@t3tools/contracts/learn";
 import {
   isLearnNodeDone,
   resolveLearnNodeKind,
@@ -33,7 +28,6 @@ import {
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
-import { Kbd } from "~/components/ui/kbd";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import type { LearnSkillTreeFilter } from "~/learnStudioStore";
@@ -41,9 +35,8 @@ import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 
 import {
-  centerLearnSkillTreeView,
-  estimateLearnRouteMinutes,
   fitLearnSkillTree,
+  focusLearnSkillTree,
   isLearnNodeDue,
   layoutLearnSkillTree,
   layoutLearnSkillTreeGeometry,
@@ -59,6 +52,7 @@ import {
   type LearnSkillTreeView,
   matchesLearnSkillTreeFilter,
   nearestLearnSkillNode,
+  revealLearnSkillTreeNode,
   summarizeLearnClusters,
   summarizeLearnSkillTree,
   zoomLearnSkillTreeView,
@@ -76,12 +70,7 @@ const ZOOM_STEP = 0.1;
 const RAIL_EDGE_OFFSET = 12;
 const RAIL_CLEARANCE = 12;
 const RAIL_FALLBACK_WIDTH = 120;
-const CARD_FALLBACK_HEIGHT = 120;
-/** The zoom a return to the map centers at, so the finished node's label reads. */
-const ARRIVAL_MIN_SCALE = 0.75;
-const RESUME_AFTER_MS = 8 * 60 * 60 * 1000;
 const HINT_STORAGE_KEY = "t3code:learn-map-hint-seen";
-const GREETED_STORAGE_KEY = "t3code:learn-map-greeted";
 const ANALOGY_LENSES: ReadonlyArray<LearnAnalogyLens> = ["fresh", "typescript", "python", "excel"];
 const VIM_DIRECTIONS: Readonly<Record<string, "left" | "right" | "up" | "down">> = {
   h: "left",
@@ -93,6 +82,14 @@ const VIM_DIRECTIONS: Readonly<Record<string, "left" | "right" | "up" | "down">>
   ArrowUp: "up",
   ArrowRight: "right",
 };
+
+// The learner's camera per course for this app session, so a return from a step keeps the map
+// where they left it while a fresh launch opens on the focused first view again.
+const learnMapCameras = new Map<string, LearnSkillTreeView>();
+
+export function forgetLearnMapCameras() {
+  learnMapCameras.clear();
+}
 
 function readStored(key: string): string | null {
   try {
@@ -106,19 +103,8 @@ function writeStored(key: string, value: string) {
   try {
     window.localStorage.setItem(key, value);
   } catch {
-    // A blocked or full store only means the hint or welcome shows again.
+    // A blocked or full store only means the hint shows again.
   }
-}
-
-/** The last session's node, when the learner comes back after a long break this viewer hasn't greeted. */
-function readResume(tree: LearnTreeSnapshot, now: number) {
-  const handoff = tree.lastSessionHandoff;
-  if (handoff === undefined) return null;
-  const at = Date.parse(handoff.updatedAt);
-  if (!Number.isFinite(at) || now - at <= RESUME_AFTER_MS) return null;
-  const key = `${tree.courseId}@${handoff.updatedAt}`;
-  if (readStored(GREETED_STORAGE_KEY) === key) return null;
-  return { courseId: tree.courseId, slug: handoff.nodeSlug, key };
 }
 
 export interface LearnSkillTreeCanvasProps {
@@ -136,14 +122,14 @@ export interface LearnSkillTreeCanvasProps {
   readonly routeGoalSlug?: string | null;
   /** Without it the canvas offers no way into or out of route focus. */
   readonly onRouteGoalChange?: ((slug: string | null) => void) | undefined;
-  /** The node the learner just came back from, centered once, and what its pass opened. */
+  /** The node the learner just came back from, panned into view once, and what its pass opened. */
   readonly arrival?: { readonly slug: string; readonly unlocked: ReadonlyArray<string> } | null;
 }
 
 /**
  * The course as a pannable, zoomable map: tokens ranked top to bottom by prerequisite, labels
- * under them, and one card naming the next move. Arrows or hjkl travel, / finds, r routes, f fits,
- * Enter opens.
+ * under them. Arrows or hjkl travel, / finds, r routes, f fits, Enter opens the selection or else
+ * the step up next.
  */
 export function LearnSkillTreeCanvas({
   tree,
@@ -168,27 +154,26 @@ export function LearnSkillTreeCanvas({
   } | null>(null);
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const [railWidth, setRailWidth] = useState(0);
-  const [cardHeight, setCardHeight] = useState(0);
-  const [userView, setUserView] = useState<LearnSkillTreeView | null>(null);
+  const [userView, setUserView] = useState<LearnSkillTreeView | null>(
+    () => learnMapCameras.get(tree.courseId) ?? null,
+  );
   // Camera moves the learner didn't drive ease; pans and zooms they drive follow the hand.
   const [easeCamera, setEaseCamera] = useState(false);
   const [viewBeforeRoute, setViewBeforeRoute] = useState<LearnSkillTreeView | null>(null);
   const [clusterFilter, setClusterFilter] = useState<string | null>(null);
   const [lens, setLens] = useState<LearnAnalogyLens>("fresh");
   const [query, setQuery] = useState("");
-  const [suggestionDismissed, setSuggestionDismissed] = useState(false);
   const [hintShown, setHintShown] = useState(() => readStored(HINT_STORAGE_KEY) === null);
-  const [resume, setResume] = useState(() => readResume(tree, Date.now()));
   const [pendingArrival, setPendingArrival] = useState(arrival?.slug ?? null);
   const [unlockedSlugs] = useState(() => new Set(arrival?.unlocked ?? []));
   const findRef = useRef<HTMLInputElement>(null);
-  // A new course fits fresh; entering a route frames it, and leaving returns to the view before.
+  // A new course opens on its own camera or the focused first view; entering a route frames it,
+  // and leaving returns to the view before.
   const [viewKey, setViewKey] = useState({ courseId: tree.courseId, routeGoalSlug });
   if (viewKey.courseId !== tree.courseId) {
     setViewKey({ courseId: tree.courseId, routeGoalSlug });
-    setUserView(null);
+    setUserView(learnMapCameras.get(tree.courseId) ?? null);
     setViewBeforeRoute(null);
-    setSuggestionDismissed(false);
   } else if (viewKey.routeGoalSlug !== routeGoalSlug) {
     setViewKey({ courseId: tree.courseId, routeGoalSlug });
     setEaseCamera(true);
@@ -232,32 +217,20 @@ export function LearnSkillTreeCanvas({
       .map(({ cluster }) => cluster.id),
   );
   const freshCourse = !tree.nodes.some(isLearnNodeDone);
-  const upNext = layout.upNextSlug === null ? undefined : bySlug.get(layout.upNextSlug);
-  const card = routeCardModel({
-    tree,
-    layout,
-    upNext,
-    resume: resume?.courseId === tree.courseId ? bySlug.get(resume.slug) : undefined,
-    dueCount: summary.due,
-    suggestionDismissed,
-  });
   const insetLeft = RAIL_EDGE_OFFSET + (railWidth || RAIL_FALLBACK_WIDTH) + RAIL_CLEARANCE;
-  const insetTop = card === null ? 0 : (cardHeight || CARD_FALLBACK_HEIGHT) + 24;
-  const inset = { left: insetLeft, right: insetRight, top: insetTop };
+  const inset = { left: insetLeft, right: insetRight };
   const view =
-    userView ?? fitLearnSkillTree(layout, viewport, inset, learnSkillTreeRouteRegion(layout));
+    userView ??
+    (routeActive
+      ? fitLearnSkillTree(layout, viewport, inset, learnSkillTreeRouteRegion(layout))
+      : focusLearnSkillTree(layout, viewport, inset));
   if (pendingArrival !== null && viewport.width > 0) {
     setPendingArrival(null);
     const entry = layout.nodes.find((candidate) => candidate.node.slug === pendingArrival);
-    if (entry?.inRoute) {
-      setUserView(
-        centerLearnSkillTreeView(
-          entry,
-          viewport,
-          inset,
-          Math.min(1, Math.max(view.scale, ARRIVAL_MIN_SCALE)),
-        ),
-      );
+    const revealed = entry?.inRoute ? revealLearnSkillTreeNode(entry, view, viewport, inset) : view;
+    if (revealed !== view) {
+      setEaseCamera(true);
+      setUserView(revealed);
     }
   }
   const lod = learnSkillTreeLod(view.scale);
@@ -272,66 +245,20 @@ export function LearnSkillTreeCanvas({
         ? gt("No open mistakes.")
         : null;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- remembers in this viewer's storage that the welcome back was shown, so it greets once per break
-  useEffect(() => {
-    if (resume !== null) writeStored(GREETED_STORAGE_KEY, resume.key);
-  }, [resume]);
-
   const dismissHint = () => {
     if (!hintShown) return;
     setHintShown(false);
     writeStored(HINT_STORAGE_KEY, "1");
   };
 
-  const runCard = () => {
-    if (card === null) return;
-    switch (card.kind) {
-      case "suggested":
-        onRouteGoalChange?.(card.goal.slug);
-        onOpenNode(card.next.slug);
-        return;
-      case "route":
-        if (card.next) onOpenNode(card.next.slug);
-        return;
-      case "resume":
-        setResume(null);
-        if (card.next) onOpenNode(card.next.slug);
-        return;
-      case "direct":
-        onOpenNode(card.goal.slug);
-        return;
-      case "complete":
-        onRouteGoalChange?.(null);
-        return;
-    }
-  };
-  const cardTarget =
-    card === null
-      ? null
-      : card.kind === "direct"
-        ? card.goal.slug
-        : card.kind === "complete"
-          ? null
-          : (card.next?.slug ?? null);
-
   // Keeps a token the keyboard reached on screen without moving a view that already shows it.
   const bringIntoView = (slug: string) => {
     const entry = layout.nodes.find((candidate) => candidate.node.slug === slug);
     if (!entry || viewport.width === 0) return;
-    const left = view.x + entry.x * view.scale;
-    const top = view.y + entry.y * view.scale;
-    const right = left + entry.size * view.scale;
-    const bottom = top + entry.size * view.scale;
-    if (
-      left >= insetLeft &&
-      right <= viewport.width - insetRight &&
-      top >= insetTop &&
-      bottom <= viewport.height
-    ) {
-      return;
-    }
+    const revealed = revealLearnSkillTreeNode(entry, view, viewport, inset);
+    if (revealed === view) return;
     setEaseCamera(true);
-    setUserView(centerLearnSkillTreeView(entry, viewport, inset, view.scale));
+    setUserView(revealed);
   };
   const travelTo = (slug: string | null) => {
     if (slug === null) return;
@@ -355,8 +282,7 @@ export function LearnSkillTreeCanvas({
         return;
       case "f":
         event.preventDefault();
-        setEaseCamera(true);
-        setUserView(null);
+        fit();
         return;
       case "r":
         if (!onRouteGoalChange || selectedSlug === null) return;
@@ -368,19 +294,21 @@ export function LearnSkillTreeCanvas({
         event.preventDefault();
         onRouteGoalChange(null);
         return;
-      case "Enter":
-        // Enter takes the card's one action when it names the step in hand.
-        if (cardTarget !== null && (selectedSlug === null || selectedSlug === cardTarget)) {
-          event.preventDefault();
-          runCard();
-          return;
-        }
-        if (selectedSlug === null) return;
+      case "Enter": {
+        const target = selectedSlug ?? layout.upNextSlug;
+        if (target === null) return;
         event.preventDefault();
-        onOpenNode(selectedSlug);
+        onOpenNode(target);
         return;
+      }
     }
   };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the learner's camera in the session's module store, outside React
+  useEffect(() => {
+    if (userView === null) learnMapCameras.delete(tree.courseId);
+    else learnMapCameras.set(tree.courseId, userView);
+  }, [tree.courseId, userView]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the canvas viewport so Fit and the initial view center the graph
   useEffect(() => {
@@ -419,13 +347,6 @@ export function LearnSkillTreeCanvas({
       if (entry) setRailWidth(entry.borderBoxSize[0]?.inlineSize ?? element.offsetWidth);
     });
   };
-  const measureCard = (element: HTMLDivElement | null) => {
-    if (!element) return;
-    return observeResize(element, (entries) => {
-      const entry = entries.at(-1);
-      if (entry) setCardHeight(entry.borderBoxSize[0]?.blockSize ?? element.offsetHeight);
-    });
-  };
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a non-passive wheel listener, so ctrl+wheel zooms the graph instead of the page
   useEffect(() => {
@@ -444,9 +365,10 @@ export function LearnSkillTreeCanvas({
       }),
     );
   };
+  // Fit frames the route in route focus, else the whole map.
   const fit = () => {
     setEaseCamera(true);
-    setUserView(null);
+    setUserView(routeActive ? null : fitLearnSkillTree(layout, viewport, inset));
   };
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -581,34 +503,6 @@ export function LearnSkillTreeCanvas({
             );
           })}
         </div>
-
-        {card !== null ? (
-          <div
-            ref={measureCard}
-            data-skill-tree-control
-            data-testid="learn-route-card"
-            data-variant={card.kind}
-            data-route-goal={routeActive ? (routeGoalSlug ?? undefined) : undefined}
-            className="absolute top-3 z-10 flex w-80 cursor-default flex-col gap-2.5 rounded-xl border border-border bg-card/95 p-3 text-sm backdrop-blur-md"
-            style={{ left: insetLeft, maxWidth: `calc(100% - ${insetLeft + insetRight + 12}px)` }}
-          >
-            <RouteCardBody
-              card={card}
-              canChangeRoute={onRouteGoalChange !== undefined}
-              onPrimary={runCard}
-              onDismissSuggestion={() => setSuggestionDismissed(true)}
-              onExit={() => onRouteGoalChange?.(null)}
-              onReviewsFirst={() => {
-                setResume(null);
-                onFilterChange("due");
-              }}
-              onExploreSidePaths={(slug) => {
-                onRouteGoalChange?.(null);
-                onSelectNode(slug);
-              }}
-            />
-          </div>
-        ) : null}
 
         {filterEmptyNote !== null || hintShown ? (
           <div
@@ -807,287 +701,6 @@ export function LearnSkillTreeCanvas({
       </div>
     </section>
   );
-}
-
-type RouteCard =
-  | {
-      /** No route yet: the recommended one, with its first or next step. */
-      readonly kind: "suggested";
-      readonly goal: LearnTreeNodeSummary;
-      readonly next: LearnTreeNodeSummary;
-      readonly started: boolean;
-      readonly remaining: number;
-      readonly minutes: number;
-    }
-  | {
-      readonly kind: "route";
-      readonly goal: LearnTreeNodeSummary;
-      readonly next: LearnTreeNodeSummary | undefined;
-      readonly steps: ReadonlyArray<{ readonly slug: string; readonly done: boolean }>;
-    }
-  | {
-      /** A route whose goal needs nothing first. */
-      readonly kind: "direct";
-      readonly goal: LearnTreeNodeSummary;
-    }
-  | {
-      readonly kind: "complete";
-      readonly goal: LearnTreeNodeSummary;
-      readonly sidePaths: ReadonlyArray<LearnTreeNodeSummary>;
-    }
-  | {
-      /** Back after a long break: where the learner left off, and the next step. */
-      readonly kind: "resume";
-      readonly last: LearnTreeNodeSummary;
-      readonly next: LearnTreeNodeSummary | undefined;
-      readonly dueCount: number;
-    };
-
-/** The one card over the map, and so its one primary action. */
-function routeCardModel({
-  tree,
-  layout,
-  upNext,
-  resume,
-  dueCount,
-  suggestionDismissed,
-}: {
-  readonly tree: LearnTreeSnapshot;
-  readonly layout: ReturnType<typeof layoutLearnSkillTree>;
-  readonly upNext: LearnTreeNodeSummary | undefined;
-  readonly resume: LearnTreeNodeSummary | undefined;
-  readonly dueCount: number;
-  readonly suggestionDismissed: boolean;
-}): RouteCard | null {
-  const bySlug = new Map(tree.nodes.map((node) => [node.slug, node]));
-  const nodesOf = (slugs: Iterable<string>) =>
-    [...slugs].flatMap((slug) => {
-      const node = bySlug.get(slug);
-      return node === undefined ? [] : [node];
-    });
-  if (layout.routeSlugs.length > 0) {
-    const route = nodesOf(layout.routeSlugs);
-    const goal = route.at(-1)!;
-    const steps = route.map((node) => ({ slug: node.slug, done: isLearnNodeDone(node) }));
-    if (steps.every((step) => step.done)) {
-      return {
-        kind: "complete",
-        goal,
-        sidePaths: tree.nodes.filter(
-          (node) =>
-            resolveLearnNodeRole(node) === "side" &&
-            node.status !== "locked" &&
-            !isLearnNodeDone(node),
-        ),
-      };
-    }
-    if (route.length === 1) return { kind: "direct", goal };
-    return { kind: "route", goal, next: upNext, steps };
-  }
-  if (resume !== undefined) return { kind: "resume", last: resume, next: upNext, dueCount };
-  if (suggestionDismissed || layout.recommendedGoalSlug === null || upNext === undefined) {
-    return null;
-  }
-  const goal = bySlug.get(layout.recommendedGoalSlug);
-  const spine = nodesOf(layout.spineSlugs);
-  const left = spine.filter((node) => !isLearnNodeDone(node));
-  if (goal === undefined || left.length === 0) return null;
-  return {
-    kind: "suggested",
-    goal,
-    next: upNext,
-    started: left.length < spine.length,
-    remaining: left.length,
-    minutes: estimateLearnRouteMinutes(left),
-  };
-}
-
-function RouteCardBody({
-  card,
-  canChangeRoute,
-  onPrimary,
-  onDismissSuggestion,
-  onExit,
-  onReviewsFirst,
-  onExploreSidePaths,
-}: {
-  readonly card: RouteCard;
-  readonly canChangeRoute: boolean;
-  readonly onPrimary: () => void;
-  readonly onDismissSuggestion: () => void;
-  readonly onExit: () => void;
-  readonly onReviewsFirst: () => void;
-  readonly onExploreSidePaths: (slug: string) => void;
-}) {
-  const gt = useGT();
-  const enter = (
-    <span aria-hidden className="ms-auto text-xs opacity-70">
-      ↵
-    </span>
-  );
-  switch (card.kind) {
-    case "suggested":
-      return (
-        <>
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-xs text-muted-foreground">
-              <T>Suggested route</T>
-            </span>
-            <span className="truncate font-semibold text-foreground">
-              {gt("The way to {goal}", { goal: card.goal.title })}
-            </span>
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {gt("{count, plural, =1 {1 step} other {{count} steps}} · about {minutes} min", {
-                count: card.remaining,
-                minutes: card.minutes,
-              })}
-            </span>
-          </div>
-          <Button size="sm" className="w-full justify-start" onClick={onPrimary}>
-            <span className="truncate">
-              {card.started
-                ? gt("Continue: {title}", { title: card.next.title })
-                : gt("Start: {title}", { title: card.next.title })}
-            </span>
-            {enter}
-          </Button>
-          {canChangeRoute ? (
-            <button
-              type="button"
-              className="self-start text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-              onClick={onDismissSuggestion}
-            >
-              <T>Pick another goal</T>
-            </button>
-          ) : null}
-        </>
-      );
-    case "route":
-      return (
-        <>
-          <div className="flex min-w-0 items-center gap-2">
-            <RouteIcon aria-hidden="true" className="size-4 shrink-0 text-primary" />
-            <span className="min-w-0 flex-1 truncate font-semibold text-foreground tabular-nums">
-              {gt("The way to {goal} · {done}/{total}", {
-                goal: card.goal.title,
-                done: card.steps.filter((step) => step.done).length,
-                total: card.steps.length,
-              })}
-            </span>
-          </div>
-          <div aria-hidden="true" className="flex h-1 gap-0.5">
-            {card.steps.map((step) => (
-              <span
-                key={step.slug}
-                className={cn("h-full flex-1 rounded-full", step.done ? "bg-primary" : "bg-muted")}
-              />
-            ))}
-          </div>
-          {card.next ? (
-            <Button size="sm" className="w-full justify-start" onClick={onPrimary}>
-              <span className="truncate">{gt("Up next: {title}", { title: card.next.title })}</span>
-              {enter}
-            </Button>
-          ) : null}
-          {canChangeRoute ? (
-            <Button size="xs" variant="ghost" className="self-start" onClick={onExit}>
-              <T>Exit route</T>
-              <Kbd>Esc</Kbd>
-            </Button>
-          ) : null}
-        </>
-      );
-    case "direct":
-      return (
-        <>
-          <span className="font-semibold text-foreground">
-            <T>Nothing stands in the way.</T>
-          </span>
-          <Button size="sm" className="w-full justify-start" onClick={onPrimary}>
-            <span className="truncate">{gt("Open {title}", { title: card.goal.title })}</span>
-            {enter}
-          </Button>
-          {canChangeRoute ? (
-            <Button size="xs" variant="ghost" className="self-start" onClick={onExit}>
-              <T>Exit route</T>
-              <Kbd>Esc</Kbd>
-            </Button>
-          ) : null}
-        </>
-      );
-    case "complete":
-      return (
-        <>
-          <span className="font-semibold text-foreground">
-            {gt("You reached {goal}.", { goal: card.goal.title })}
-          </span>
-          {canChangeRoute ? (
-            <Button size="sm" className="w-full justify-start" onClick={onPrimary}>
-              <T>Pick a new goal</T>
-            </Button>
-          ) : null}
-          {canChangeRoute && card.sidePaths[0] !== undefined ? (
-            <button
-              type="button"
-              className="self-start text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-              onClick={() => onExploreSidePaths(card.sidePaths[0]!.slug)}
-            >
-              {gt("Explore side paths ({count})", { count: card.sidePaths.length })}
-            </button>
-          ) : null}
-        </>
-      );
-    case "resume":
-      return (
-        <>
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-xs text-muted-foreground">
-              <T>Welcome back</T>
-            </span>
-            <span className="truncate text-foreground">
-              {gt("Last time: {title} ({state})", {
-                title: card.last.title,
-                state: progressWord(card.last, gt),
-              })}
-            </span>
-          </div>
-          {card.next ? (
-            <Button size="sm" className="w-full justify-start" onClick={onPrimary}>
-              <span className="truncate">
-                {gt("Continue: {title}", { title: card.next.title })}
-              </span>
-              {enter}
-            </Button>
-          ) : null}
-          {card.dueCount > 0 ? (
-            <button
-              type="button"
-              className="self-start text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-              onClick={onReviewsFirst}
-            >
-              {gt(
-                "{count, plural, =1 {1 quick review first} other {{count} quick reviews first}} · {minutes} min",
-                { count: card.dueCount, minutes: Math.max(1, Math.round(card.dueCount / 2)) },
-              )}
-            </button>
-          ) : null}
-        </>
-      );
-  }
-}
-
-/** One word for where a node stands, for the welcome back line. */
-function progressWord(node: LearnTreeNodeSummary, gt: ReturnType<typeof useGT>): string {
-  switch (learnNodeVisual(node.status)) {
-    case "owned":
-      return gt("Gold", { $context: "mastery medal for a module passed solo" });
-    case "assisted":
-      return gt("Silver", { $context: "mastery medal for a module passed with help" });
-    default:
-      return isLearnNodeDone(node)
-        ? gt("Read", { $context: "status of an article the learner has read" })
-        : gt("in progress", { $context: "status of a step the learner started" });
-  }
 }
 
 function lensLabel(lens: LearnAnalogyLens, gt: ReturnType<typeof useGT>): string {
