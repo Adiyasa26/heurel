@@ -11,10 +11,9 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as PairRouteImport } from './routes/pair'
-import { Route as LearnTutorOrbRouteImport } from './routes/learn-tutor-orb'
-import { Route as LearnRailRouteImport } from './routes/learn-rail'
 import { Route as LearnPaneRouteImport } from './routes/learn-pane'
 import { Route as LearnNotchRouteImport } from './routes/learn-notch'
+import { Route as LearnCompanionRouteImport } from './routes/learn-companion'
 import { Route as GuestRouteImport } from './routes/guest'
 import { Route as ConnectAgentRouteImport } from './routes/connect-agent'
 import { Route as ConnectRouteImport } from './routes/connect'
@@ -73,16 +72,6 @@ const PairRoute = PairRouteImport.update({
   path: '/pair',
   getParentRoute: () => rootRouteImport,
 } as any)
-const LearnTutorOrbRoute = LearnTutorOrbRouteImport.update({
-  id: '/learn-tutor-orb',
-  path: '/learn-tutor-orb',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const LearnRailRoute = LearnRailRouteImport.update({
-  id: '/learn-rail',
-  path: '/learn-rail',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const LearnPaneRoute = LearnPaneRouteImport.update({
   id: '/learn-pane',
   path: '/learn-pane',
@@ -91,6 +80,11 @@ const LearnPaneRoute = LearnPaneRouteImport.update({
 const LearnNotchRoute = LearnNotchRouteImport.update({
   id: '/learn-notch',
   path: '/learn-notch',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LearnCompanionRoute = LearnCompanionRouteImport.update({
+  id: '/learn-companion',
+  path: '/learn-companion',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GuestRoute = GuestRouteImport.update({
@@ -343,10 +337,9 @@ export interface FileRoutesByFullPath {
   '/connect': typeof ConnectRoute
   '/connect-agent': typeof ConnectAgentRoute
   '/guest': typeof GuestRoute
+  '/learn-companion': typeof LearnCompanionRoute
   '/learn-notch': typeof LearnNotchRoute
   '/learn-pane': typeof LearnPaneRoute
-  '/learn-rail': typeof LearnRailRoute
-  '/learn-tutor-orb': typeof LearnTutorOrbRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/issues': typeof ChatIssuesRoute
@@ -396,10 +389,9 @@ export interface FileRoutesByTo {
   '/connect': typeof ConnectRoute
   '/connect-agent': typeof ConnectAgentRoute
   '/guest': typeof GuestRoute
+  '/learn-companion': typeof LearnCompanionRoute
   '/learn-notch': typeof LearnNotchRoute
   '/learn-pane': typeof LearnPaneRoute
-  '/learn-rail': typeof LearnRailRoute
-  '/learn-tutor-orb': typeof LearnTutorOrbRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/issues': typeof ChatIssuesRoute
@@ -452,10 +444,9 @@ export interface FileRoutesById {
   '/connect': typeof ConnectRoute
   '/connect-agent': typeof ConnectAgentRoute
   '/guest': typeof GuestRoute
+  '/learn-companion': typeof LearnCompanionRoute
   '/learn-notch': typeof LearnNotchRoute
   '/learn-pane': typeof LearnPaneRoute
-  '/learn-rail': typeof LearnRailRoute
-  '/learn-tutor-orb': typeof LearnTutorOrbRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/_chat/issues': typeof ChatIssuesRoute
@@ -509,10 +500,9 @@ export interface FileRouteTypes {
     | '/connect'
     | '/connect-agent'
     | '/guest'
+    | '/learn-companion'
     | '/learn-notch'
     | '/learn-pane'
-    | '/learn-rail'
-    | '/learn-tutor-orb'
     | '/pair'
     | '/welcome'
     | '/issues'
@@ -562,10 +552,9 @@ export interface FileRouteTypes {
     | '/connect'
     | '/connect-agent'
     | '/guest'
+    | '/learn-companion'
     | '/learn-notch'
     | '/learn-pane'
-    | '/learn-rail'
-    | '/learn-tutor-orb'
     | '/pair'
     | '/welcome'
     | '/issues'
@@ -617,10 +606,9 @@ export interface FileRouteTypes {
     | '/connect'
     | '/connect-agent'
     | '/guest'
+    | '/learn-companion'
     | '/learn-notch'
     | '/learn-pane'
-    | '/learn-rail'
-    | '/learn-tutor-orb'
     | '/pair'
     | '/welcome'
     | '/_chat/issues'
@@ -673,10 +661,9 @@ export interface RootRouteChildren {
   ConnectRoute: typeof ConnectRoute
   ConnectAgentRoute: typeof ConnectAgentRoute
   GuestRoute: typeof GuestRoute
+  LearnCompanionRoute: typeof LearnCompanionRoute
   LearnNotchRoute: typeof LearnNotchRoute
   LearnPaneRoute: typeof LearnPaneRoute
-  LearnRailRoute: typeof LearnRailRoute
-  LearnTutorOrbRoute: typeof LearnTutorOrbRoute
   PairRoute: typeof PairRoute
   WelcomeRoute: typeof WelcomeRoute
   ProjectsProjectKeyRoute: typeof ProjectsProjectKeyRoute
@@ -699,20 +686,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PairRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/learn-tutor-orb': {
-      id: '/learn-tutor-orb'
-      path: '/learn-tutor-orb'
-      fullPath: '/learn-tutor-orb'
-      preLoaderRoute: typeof LearnTutorOrbRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/learn-rail': {
-      id: '/learn-rail'
-      path: '/learn-rail'
-      fullPath: '/learn-rail'
-      preLoaderRoute: typeof LearnRailRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/learn-pane': {
       id: '/learn-pane'
       path: '/learn-pane'
@@ -725,6 +698,13 @@ declare module '@tanstack/react-router' {
       path: '/learn-notch'
       fullPath: '/learn-notch'
       preLoaderRoute: typeof LearnNotchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/learn-companion': {
+      id: '/learn-companion'
+      path: '/learn-companion'
+      fullPath: '/learn-companion'
+      preLoaderRoute: typeof LearnCompanionRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/guest': {
@@ -1164,10 +1144,9 @@ const rootRouteChildren: RootRouteChildren = {
   ConnectRoute: ConnectRoute,
   ConnectAgentRoute: ConnectAgentRoute,
   GuestRoute: GuestRoute,
+  LearnCompanionRoute: LearnCompanionRoute,
   LearnNotchRoute: LearnNotchRoute,
   LearnPaneRoute: LearnPaneRoute,
-  LearnRailRoute: LearnRailRoute,
-  LearnTutorOrbRoute: LearnTutorOrbRoute,
   PairRoute: PairRoute,
   WelcomeRoute: WelcomeRoute,
   ProjectsProjectKeyRoute: ProjectsProjectKeyRoute,

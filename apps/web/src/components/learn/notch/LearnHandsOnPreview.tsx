@@ -14,14 +14,13 @@ import {
   useLearnShortcutOverrides,
 } from "../learnShortcuts";
 import { useLearnHandsOnSession } from "../useLearnHandsOnSession";
-import { LearnHuddleRailView } from "./LearnHuddleRailView";
+import { LearnCompanionView } from "./LearnCompanionView";
 import { LearnNotchView } from "./LearnNotchView";
-import { LearnTutorOrbPopup } from "./LearnTutorOrbPopup";
 import { useLearnHandsOnShortcuts } from "./useLearnHandsOnShortcuts";
 
 /**
  * Browsers cannot float windows over other apps, so the page stages the hands-on overlay over
- * itself: the same notch, rail, and tutor the desktop app draws, driven by the same state.
+ * itself: the same notch or Linux companion the desktop app draws, driven by the same state.
  */
 export function LearnHandsOnPreview({
   background = false,
@@ -83,7 +82,7 @@ export function LearnHandsOnPreview({
   }, [background]);
 
   const appName = overlay.targetLock?.appName ?? session.node?.targetApp ?? null;
-  const rail = overlay.presentationMode === "huddle-rail";
+  const companion = overlay.presentationMode === "companion";
 
   return (
     <div
@@ -94,7 +93,7 @@ export function LearnHandsOnPreview({
       className="fixed inset-0 z-40 flex bg-background/90 backdrop-blur-sm"
     >
       <div className="relative flex min-w-0 flex-1 flex-col items-center overflow-hidden">
-        {rail ? null : (
+        {companion ? null : (
           <LearnNotchView
             overlay={overlay}
             session={session}
@@ -122,7 +121,7 @@ export function LearnHandsOnPreview({
             value={[overlay.presentationMode]}
             onValueChange={(values) => {
               const next = values[0];
-              if (next === "notch" || next === "huddle-rail") {
+              if (next === "notch" || next === "companion") {
                 desktopLearnOverlay.setPresentationMode(next);
               }
             }}
@@ -130,8 +129,8 @@ export function LearnHandsOnPreview({
             <ToggleGroupItem value="notch">
               <T>Notch</T>
             </ToggleGroupItem>
-            <ToggleGroupItem value="huddle-rail">
-              <T>Huddle Rail</T>
+            <ToggleGroupItem value="companion">
+              <T>Companion window</T>
             </ToggleGroupItem>
           </ToggleGroup>
           <Button size="sm" variant="ghost" onClick={close}>
@@ -174,18 +173,16 @@ export function LearnHandsOnPreview({
           </li>
         </ul>
       </div>
-      {rail ? (
-        <div className="h-full w-[380px] max-w-full shrink-0 border-l border-border">
-          <LearnHuddleRailView
+      {companion ? (
+        <div className="h-full w-[880px] max-w-[60%] shrink-0 border-l border-border">
+          <LearnCompanionView
             overlay={overlay}
             session={session}
             onReturnToApp={openLesson}
             onEndHandsOn={close}
           />
         </div>
-      ) : (
-        <LearnTutorOrbPopup overlay={overlay} session={session} positionSpace="client" />
-      )}
+      ) : null}
     </div>
   );
 }

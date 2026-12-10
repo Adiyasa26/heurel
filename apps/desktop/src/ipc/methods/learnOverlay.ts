@@ -2,6 +2,7 @@ import {
   DesktopLearnCaptureTargetResult,
   DesktopLearnDiscoverAppsInput,
   DesktopLearnFocusTimerActionInput,
+  DesktopLearnNotchFocusableInput,
   DesktopLearnNotchInteractiveInput,
   DesktopLearnNotchPositionInput,
   DesktopLearnNotchShapeInput,
@@ -19,8 +20,6 @@ import {
   DesktopLearnStartHandsOnInput,
   DesktopLearnTargetLockInput,
   DesktopLearnTargetWindow,
-  DesktopLearnTutorModeInput,
-  DesktopLearnTutorPositionInput,
   LearnDiscoveredApp,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -102,21 +101,12 @@ export const setLearnNotchShape = DesktopIpc.makeIpcMethod({
   }),
 });
 
-export const setLearnTutorMode = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.LEARN_OVERLAY_SET_TUTOR_MODE_CHANNEL,
-  payload: DesktopLearnTutorModeInput,
-  result: DesktopLearnOverlayState,
-  handler: Effect.fn("desktop.ipc.learnOverlay.setTutorMode")(function* (input) {
-    return yield* (yield* DesktopLearnOverlay.DesktopLearnOverlay).setTutorMode(input);
-  }),
-});
-
-export const setLearnTutorPosition = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.LEARN_OVERLAY_SET_TUTOR_POSITION_CHANNEL,
-  payload: DesktopLearnTutorPositionInput,
-  result: DesktopLearnOverlayState,
-  handler: Effect.fn("desktop.ipc.learnOverlay.setTutorPosition")(function* (input) {
-    return yield* (yield* DesktopLearnOverlay.DesktopLearnOverlay).setTutorPosition(input);
+export const setLearnNotchFocusable = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.LEARN_OVERLAY_SET_NOTCH_FOCUSABLE_CHANNEL,
+  payload: DesktopLearnNotchFocusableInput,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.learnOverlay.setNotchFocusable")(function* (input) {
+    yield* (yield* DesktopLearnOverlay.DesktopLearnOverlay).setNotchFocusable(input);
   }),
 });
 
@@ -236,23 +226,5 @@ export const showLearnBeacon = DesktopIpc.makeIpcMethod({
   result: DesktopLearnShowBeaconResult,
   handler: Effect.fn("desktop.ipc.learnOverlay.showBeacon")(function* (input) {
     return yield* (yield* DesktopLearnOverlay.DesktopLearnOverlay).showBeacon(input);
-  }),
-});
-
-export const dockLearnHuddleRail = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.LEARN_OVERLAY_DOCK_HUDDLE_RAIL_CHANNEL,
-  payload: Schema.UndefinedOr(Schema.NullOr(DesktopLearnTargetLockInput)),
-  result: DesktopLearnOverlayState,
-  handler: Effect.fn("desktop.ipc.learnOverlay.dockHuddleRail")(function* (target) {
-    return yield* (yield* DesktopLearnOverlay.DesktopLearnOverlay).dockHuddleRail(target);
-  }),
-});
-
-export const restoreLearnHuddleRail = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.LEARN_OVERLAY_RESTORE_HUDDLE_RAIL_CHANNEL,
-  payload: Schema.Void,
-  result: DesktopLearnOverlayState,
-  handler: Effect.fn("desktop.ipc.learnOverlay.restoreHuddleRail")(function* () {
-    return yield* (yield* DesktopLearnOverlay.DesktopLearnOverlay).restoreHuddleRail;
   }),
 });

@@ -389,7 +389,9 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Hide from recordings"),
     to: "/settings/learn",
     searchTerms: [
-      msg("learn overlay notch tutor rail screen share privacy recordings stealth capture shield"),
+      msg(
+        "learn overlay notch tutor companion screen share privacy recordings stealth capture shield",
+      ),
     ],
   },
   {
@@ -398,7 +400,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/learn",
     searchTerms: [
       msg(
-        "notch tutor orb hands-on hover delay collapse width motion animation tint center minimize",
+        "notch tutor companion hands-on hover delay collapse layout motion animation tint center minimize",
       ),
     ],
   },

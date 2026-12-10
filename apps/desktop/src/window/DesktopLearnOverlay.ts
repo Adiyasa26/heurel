@@ -1,21 +1,23 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Hyprland split docking invokes hyprctl through Node child_process.
-import * as NodeChildProcess from "node:child_process";
+// @effect-diagnostics nodeBuiltinImport:off -- region snaps write temp files and Windows probes read process paths.
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeProcess from "node:process";
 
 import {
+  DESKTOP_LEARN_OVERLAY_PREFERENCE_LIMITS,
   desktopLearnOverlayPreferencesEqual,
   desktopLearnOverlayPreferencesOf,
   isNumericLearnTargetWindowId,
   learnTargetAppNamesMatch,
   resolveDesktopLearnShortcuts,
   showsLearnObservationChrome,
+  toggleLearnTutorUpdate,
 } from "@t3tools/contracts";
 import type {
   DesktopLearnCaptureTargetResult,
   DesktopLearnDiscoverAppsInput,
   DesktopLearnFocusTimerActionInput,
+  DesktopLearnNotchFocusableInput,
   DesktopLearnNotchInteractiveInput,
   DesktopLearnNotchPositionInput,
   DesktopLearnNotchShapeInput,
@@ -40,8 +42,6 @@ import type {
   DesktopLearnTargetLock,
   DesktopLearnTargetLockInput,
   DesktopLearnTargetWindow,
-  DesktopLearnTutorModeInput,
-  DesktopLearnTutorPositionInput,
   LearnDiscoveredApp,
   SnapShotSource,
 } from "@t3tools/contracts";
@@ -110,17 +110,16 @@ import {
 import {
   applyLearnOverlayPreferences,
   clearObservationState,
-  LEARN_RAIL_DEFAULT_WIDTH_PX,
-  LEARN_RAIL_MIN_WIDTH_PX,
-  clampRailWidth,
+  computeCompanionSize,
   computeNotchLayout,
   computeNotchShapeRects,
-  computeSplitLayoutBounds,
-  computeTutorBounds,
   createInitialDesktopLearnOverlayState,
+  FALLBACK_LEARN_NOTCH_PLACEMENT,
   endHandsOnState,
+  learnNotchPlacement,
   learnRectsEqual,
   learnTargetHugsTop,
+  pickLearnDisplay,
   resolveBeaconRect,
   resolveNotchPresence,
   setNotchPresenceState,
@@ -129,20 +128,19 @@ import {
   type LearnFullscreenOwner,
   normalizeLearnShapeRects,
   resolveLiveFocusTimerState,
-  selectLearnWorkArea,
+  resolveNotchFocusable,
   setNotchPositionState,
   setAwayState,
   setQuickHelpState,
-  setRailDockedState,
   setSnapGestureState,
   setTargetLockState,
-  setTutorModeState,
-  setTutorPositionState,
   startHandsOnKeepsObservation,
   startHandsOnState,
   updateFocusTimerState,
   updateNotchState,
   wantsLearnSnapGesture,
+  type LearnDisplay,
+  type LearnNotchPlacement,
   type LearnRect,
 } from "./learnOverlayMachine.ts";
 
@@ -205,46 +203,16 @@ export function resolveLearnOverlayAccelerators(
 
 export const LEARN_OVERLAY_SHORTCUTS = resolveLearnOverlayAccelerators(undefined);
 
-const LEARN_RAIL_WINDOW_TITLE = "t3-learn-pane";
-// Dragging the orb reports a position every frame; the settings file is written once it rests.
-const TUTOR_POSITION_SAVE_DEBOUNCE = Duration.millis(300);
-const HYPRLAND_ADDRESS_PATTERN = /^0x[0-9a-f]+$/i;
+const LEARN_COMPANION_WINDOW_TITLE = "T3 Learn";
+// Resizing reports a size every frame; the settings file is written once it rests.
+const COMPANION_SIZE_SAVE_DEBOUNCE = Duration.millis(300);
 
-type LearnSurface = "notch" | "tutor" | "rail";
+type LearnSurface = "notch" | "companion";
 
 const LEARN_SURFACE_ROUTES: Record<LearnSurface, string> = {
   notch: "/learn-notch",
-  tutor: "/learn-tutor-orb",
-  rail: "/learn-rail",
+  companion: "/learn-companion",
 };
-
-type RailRestoreSnapshot =
-  | {
-      readonly mode: "hyprland";
-      readonly railAddress: string;
-      readonly previousRailWidth: number;
-      readonly companionAddress: string | null;
-      readonly companionOriginalWorkspaceId: number | null;
-      readonly wasCompanionMoved: boolean;
-    }
-  | {
-      readonly mode: "bounds";
-      readonly bounds: LearnRect;
-      readonly wasMaximized: boolean;
-    };
-
-interface HyprlandClientEntry {
-  readonly address: string;
-  readonly pid: number;
-  readonly title: string;
-  readonly className: string;
-  readonly workspaceId: number;
-  readonly x: number;
-  readonly width: number;
-  readonly floating: boolean;
-  readonly mapped: boolean;
-  readonly hidden: boolean;
-}
 
 type DesktopLearnOverlayRuntimeServices =
   | DesktopEnvironment.DesktopEnvironment
@@ -275,12 +243,8 @@ export class DesktopLearnOverlay extends Context.Service<
     ) => Effect.Effect<DesktopLearnOverlayState>;
     readonly setNotchInteractive: (input: DesktopLearnNotchInteractiveInput) => Effect.Effect<void>;
     readonly setNotchShape: (input: DesktopLearnNotchShapeInput) => Effect.Effect<void>;
-    readonly setTutorMode: (
-      input: DesktopLearnTutorModeInput,
-    ) => Effect.Effect<DesktopLearnOverlayState>;
-    readonly setTutorPosition: (
-      input: DesktopLearnTutorPositionInput,
-    ) => Effect.Effect<DesktopLearnOverlayState>;
+    /** Lets the notch take keys while its tutor composer is focused; Windows only. */
+    readonly setNotchFocusable: (input: DesktopLearnNotchFocusableInput) => Effect.Effect<void>;
     readonly updateFocusTimer: (
       input: DesktopLearnFocusTimerActionInput,
     ) => Effect.Effect<DesktopLearnOverlayState>;
@@ -327,10 +291,6 @@ export class DesktopLearnOverlay extends Context.Service<
     readonly showBeacon: (
       input: DesktopLearnShowBeaconInput,
     ) => Effect.Effect<DesktopLearnShowBeaconResult>;
-    readonly dockHuddleRail: (
-      target?: DesktopLearnTargetLockInput | null,
-    ) => Effect.Effect<DesktopLearnOverlayState>;
-    readonly restoreHuddleRail: Effect.Effect<DesktopLearnOverlayState>;
     readonly shutdown: Effect.Effect<void>;
   }
 >()("@t3tools/desktop/window/DesktopLearnOverlay") {}
@@ -377,42 +337,6 @@ function setWindowBoundsSafe(window: Electron.BrowserWindow, bounds: LearnRect):
   if (sizeChanged && !wasResizable && typeof window.setResizable === "function") {
     window.setResizable(false);
   }
-}
-
-function parseHyprlandClientsRaw(rawJson: string): readonly HyprlandClientEntry[] {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawJson);
-  } catch {
-    return [];
-  }
-  if (!Array.isArray(parsed)) return [];
-  const entries: HyprlandClientEntry[] = [];
-  for (const item of parsed) {
-    if (typeof item !== "object" || item === null) continue;
-    const record = item as Record<string, unknown>;
-    const address = typeof record.address === "string" ? record.address.trim() : "";
-    if (!HYPRLAND_ADDRESS_PATTERN.test(address)) continue;
-    const workspace =
-      typeof record.workspace === "object" && record.workspace !== null
-        ? (record.workspace as Record<string, unknown>)
-        : null;
-    const at = Array.isArray(record.at) ? record.at : [0, 0];
-    const size = Array.isArray(record.size) ? record.size : [0, 0];
-    entries.push({
-      address,
-      pid: typeof record.pid === "number" ? record.pid : -1,
-      title: typeof record.title === "string" ? record.title : "",
-      className: typeof record.class === "string" ? record.class : "",
-      workspaceId: typeof workspace?.id === "number" ? workspace.id : -1,
-      x: typeof at[0] === "number" ? at[0] : 0,
-      width: typeof size[0] === "number" ? size[0] : 0,
-      floating: record.floating === true,
-      mapped: record.mapped !== false,
-      hidden: record.hidden === true,
-    });
-  }
-  return entries;
 }
 
 /** What the shell and the locked window look like right now, read once per evaluation. */
@@ -474,30 +398,6 @@ function probeLearnTarget(
         ? null
         : { handle: live, rect, minimized: api.isWindowMinimized(live) },
   };
-}
-
-function execHyprctl(
-  args: readonly string[],
-  env: NodeJS.ProcessEnv,
-): Effect.Effect<string | null> {
-  return Effect.tryPromise({
-    try: () =>
-      new Promise<string>((resolve, reject) => {
-        NodeChildProcess.execFile(
-          "hyprctl",
-          [...args],
-          { timeout: 2_500, maxBuffer: 1024 * 1024, env },
-          (error, stdout) => {
-            if (error) {
-              reject(error);
-              return;
-            }
-            resolve(stdout);
-          },
-        );
-      }),
-    catch: () => null,
-  }).pipe(Effect.orElseSucceed(() => null));
 }
 
 /** On-demand OS observation probe result used by the identity-bound grant evaluator. */
@@ -598,9 +498,7 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     ),
   );
   const notchWindowRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
-  const tutorWindowRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
-  const railWindowRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
-  const railRestoreRef = yield* Ref.make<RailRestoreSnapshot | null>(null);
+  const companionWindowRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
   const pendingSnapRef = yield* Ref.make<DesktopLearnCaptureTargetResult | null>(null);
   const mutex = yield* Semaphore.make(1);
 
@@ -621,6 +519,9 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
   // One picker at a time; ending the session or the app closes it.
   let regionPick: AbortController | null = null;
   let notchInteractive = false;
+  let notchComposerFocused = false;
+  // The display a session's notch lives on, chosen when it starts; null between sessions.
+  let sessionDisplayId: number | null = null;
   let lastAppliedNotchShape: readonly LearnRect[] | null = null;
   let preferencesSaveVersion = 0;
   let preferencesSavePending = false;
@@ -643,8 +544,6 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
   // Linux without Hyprland cannot list windows, so a scan there would disconnect every lock.
   const canScanTargetWindows =
     environment.platform === "win32" || environment.platform === "darwin";
-  const isHyprland =
-    environment.platform === "linux" && Boolean(hostEnv.HYPRLAND_INSTANCE_SIGNATURE?.trim());
   const alwaysOnTopLevel: "screen-saver" | "floating" =
     environment.platform === "win32" ? "screen-saver" : "floating";
   const accessibilityWorkerPath = NodePath.join(
@@ -694,10 +593,8 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     switch (surface) {
       case "notch":
         return notchWindowRef;
-      case "tutor":
-        return tutorWindowRef;
-      case "rail":
-        return railWindowRef;
+      case "companion":
+        return companionWindowRef;
     }
   };
 
@@ -719,34 +616,39 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     return next;
   });
 
-  const resolveWorkArea = Effect.gen(function* () {
-    const main = yield* electronWindow.main;
-    const anchorBounds =
-      Option.isSome(main) && !main.value.isDestroyed()
-        ? typeof main.value.isMinimized === "function" &&
-          main.value.isMinimized() &&
-          typeof main.value.getNormalBounds === "function"
-          ? main.value.getNormalBounds()
-          : main.value.getBounds()
-        : null;
-    return yield* Effect.sync(() => {
-      try {
-        const displays = Electron.screen.getAllDisplays().map((display) => display.workArea);
-        const primaryWorkArea = Electron.screen.getPrimaryDisplay().workArea;
-        return selectLearnWorkArea({ displays, primaryWorkArea, anchorBounds });
-      } catch {
-        return selectLearnWorkArea({ displays: [], primaryWorkArea: null, anchorBounds });
-      }
-    });
-  });
+  const readDisplays = () => {
+    let cursor: { readonly x: number; readonly y: number } | null = null;
+    try {
+      cursor = Electron.screen.getCursorScreenPoint();
+    } catch {}
+    try {
+      const displays: LearnDisplay[] = Electron.screen.getAllDisplays().map((display) => ({
+        id: display.id,
+        bounds: display.bounds,
+        workArea: display.workArea,
+      }));
+      return { displays, primaryId: Electron.screen.getPrimaryDisplay().id, cursor };
+    } catch {
+      return { displays: [] as LearnDisplay[], primaryId: null, cursor };
+    }
+  };
+
+  /** The session's display, else the one under `anchor`, the cursor, or the primary display. */
+  const resolveDisplay = (anchor: LearnRect | null = null) =>
+    Effect.sync(() => pickLearnDisplay({ ...readDisplays(), pinnedId: sessionDisplayId, anchor }));
+
+  const resolvePlacement = Effect.map(resolveDisplay(), (display): LearnNotchPlacement =>
+    display === null
+      ? FALLBACK_LEARN_NOTCH_PLACEMENT
+      : learnNotchPlacement(environment.platform, display),
+  );
 
   // Untraced helper shared across state mutations to avoid per-broadcast spans.
   const broadcastToWindows = Effect.fnUntraced(function* (channel: string, payload: unknown) {
     const targets = [
       yield* electronWindow.main,
       yield* liveWindow("notch"),
-      yield* liveWindow("tutor"),
-      yield* liveWindow("rail"),
+      yield* liveWindow("companion"),
     ];
     for (const target of targets) {
       if (Option.isNone(target) || target.value.isDestroyed()) continue;
@@ -815,13 +717,13 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
       let targetHugsTop = false;
       if (probe?.target != null && !probe.target.minimized) {
         const physical = probe.target.rect;
-        const workArea = yield* resolveWorkArea;
+        const placement = yield* resolvePlacement;
         targetHugsTop = yield* Effect.sync(() => {
           try {
             return learnTargetHugsTop(
               Electron.screen.screenToDipRect(null, physical),
-              computeNotchLayout(state, workArea).bounds,
-              workArea,
+              computeNotchLayout(state, placement).bounds,
+              placement.area,
             );
           } catch {
             return false;
@@ -910,7 +812,7 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     preferencesSavePending = true;
     const version = preferencesSaveVersion;
     return Effect.forkIn(
-      Effect.sleep(TUTOR_POSITION_SAVE_DEBOUNCE).pipe(
+      Effect.sleep(COMPANION_SIZE_SAVE_DEBOUNCE).pipe(
         Effect.andThen(
           Effect.suspend(() =>
             version === preferencesSaveVersion ? savePreferences : Effect.void,
@@ -924,17 +826,18 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
   const reshapeNotch = (
     window: Electron.BrowserWindow,
     state: DesktopLearnOverlayState,
-    workArea: LearnRect,
+    placement: LearnNotchPlacement,
   ) => {
-    // Only a window the renderer already shaped needs its shape to follow the new width.
+    // Only a window the renderer already shaped needs its shape to follow the new size.
     if (lastAppliedNotchShape === null) return;
-    const layout = computeNotchLayout(state, workArea);
+    const layout = computeNotchLayout(state, placement);
     applyNotchShape(window, computeNotchShapeRects(state, layout.bounds, layout.anchorX));
   };
 
   const hideSurface = Effect.fnUntraced(function* (surface: LearnSurface) {
     if (surface === "notch") {
       notchInteractive = false;
+      notchComposerFocused = false;
       lastAppliedNotchShape = null;
     }
     const win = yield* liveWindow(surface);
@@ -1004,13 +907,13 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
 
   const ensureNotchWindow = Effect.fn("DesktopLearnOverlay.ensureNotchWindow")(function* (
     state: DesktopLearnOverlayState,
-    workArea: LearnRect,
+    placement: LearnNotchPlacement,
   ): Effect.fn.Return<Option.Option<Electron.BrowserWindow>> {
     if (yield* Ref.get(desktopState.quitting)) return Option.none();
     const existing = yield* liveWindow("notch");
     if (Option.isSome(existing)) return existing;
 
-    const layout = computeNotchLayout(state, workArea);
+    const layout = computeNotchLayout(state, placement);
     const applicationUrl = getDesktopUrl(environment.isDevelopment);
     const url = `${applicationUrl}#/learn-notch`;
 
@@ -1029,7 +932,7 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
           maximizable: false,
           fullscreenable: false,
           hasShadow: false,
-          ...(environment.platform === "win32" ? { focusable: false } : {}),
+          focusable: resolveNotchFocusable(environment.platform, false),
           ...(environment.platform === "darwin" ? { type: "panel" as const } : {}),
           webPreferences: {
             preload: environment.preloadPath,
@@ -1057,6 +960,7 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     }
 
     notchInteractive = false;
+    notchComposerFocused = false;
     lastAppliedNotchShape = null;
     window.setIgnoreMouseEvents?.(true, { forward: true });
     if (typeof window.setAlwaysOnTop === "function") {
@@ -1085,8 +989,7 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
           ) {
             return;
           }
-          const currentWorkArea = yield* resolveWorkArea;
-          setWindowBoundsSafe(window, computeNotchLayout(current, currentWorkArea).bounds);
+          setWindowBoundsSafe(window, computeNotchLayout(current, yield* resolvePlacement).bounds);
           window.showInactive();
           assertAlwaysOnTop(window);
         }).pipe(mutex.withPermits(1)),
@@ -1121,147 +1024,48 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     return Option.some(window);
   });
 
-  const ensureTutorWindow = Effect.fn("DesktopLearnOverlay.ensureTutorWindow")(function* (
+  /** Remembers the size the learner gives the companion; a maximized window keeps the old one. */
+  const rememberCompanionSize = (window: Electron.BrowserWindow) => {
+    if (window.isDestroyed() || window.isMaximized?.() || window.isFullScreen?.()) return;
+    const [width, height] = window.getSize();
+    if (width === undefined || height === undefined) return;
+    runFork(
+      Effect.gen(function* () {
+        const current = yield* Ref.get(stateRef);
+        const next = applyLearnOverlayPreferences(current, {
+          ...desktopLearnOverlayPreferencesOf(current),
+          companionSize: { width, height },
+        });
+        if (next === current) return;
+        yield* Ref.set(stateRef, next);
+        yield* savePreferencesSoon;
+      }).pipe(mutex.withPermits(1)),
+    );
+  };
+
+  const ensureCompanionWindow = Effect.fn("DesktopLearnOverlay.ensureCompanionWindow")(function* (
     state: DesktopLearnOverlayState,
-    workArea: LearnRect,
   ): Effect.fn.Return<Option.Option<Electron.BrowserWindow>> {
     if (yield* Ref.get(desktopState.quitting)) return Option.none();
-    const existing = yield* liveWindow("tutor");
+    const existing = yield* liveWindow("companion");
     if (Option.isSome(existing)) return existing;
 
-    const bounds = computeTutorBounds(state, workArea);
+    const display = yield* resolveDisplay();
+    const size = computeCompanionSize(
+      state.companionSize,
+      display?.workArea ?? FALLBACK_LEARN_NOTCH_PLACEMENT.area,
+    );
     const applicationUrl = getDesktopUrl(environment.isDevelopment);
-    const url = `${applicationUrl}#/learn-tutor-orb`;
-    const isPopup = state.tutorMode === "popup";
+    const url = `${applicationUrl}#${LEARN_SURFACE_ROUTES.companion}`;
 
+    // An ordinary window: the window manager places, tiles, or floats it like any other.
     const created = yield* electronWindow
       .create(
         {
-          ...bounds,
-          show: false,
-          frame: false,
-          transparent: true,
-          backgroundColor: "#00000000",
-          alwaysOnTop: true,
-          skipTaskbar: true,
-          resizable: false,
-          minimizable: false,
-          maximizable: false,
-          fullscreenable: false,
-          hasShadow: false,
-          focusable: isPopup,
-          ...(environment.platform === "darwin" ? { type: "panel" as const } : {}),
-          webPreferences: {
-            preload: environment.preloadPath,
-            contextIsolation: true,
-            nodeIntegration: false,
-            sandbox: true,
-          },
-        },
-        { auxiliary: true, trustedApp: true, transparent: true },
-      )
-      .pipe(
-        Effect.asSome,
-        Effect.catch((error) =>
-          logLearnWarning("failed to create learn tutor window", {
-            message: error.message,
-          }).pipe(Effect.as(Option.none<Electron.BrowserWindow>())),
-        ),
-      );
-
-    if (Option.isNone(created)) return Option.none();
-    const window = created.value;
-    if (yield* Ref.get(desktopState.quitting)) {
-      if (!window.isDestroyed()) window.destroy();
-      return Option.none();
-    }
-
-    if (typeof window.setAlwaysOnTop === "function") {
-      window.setAlwaysOnTop(true, alwaysOnTopLevel);
-    }
-    if (
-      environment.platform === "darwin" &&
-      typeof window.setVisibleOnAllWorkspaces === "function"
-    ) {
-      window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-    }
-    wireCommonWindowGuards(window, "tutor", applicationUrl);
-
-    const revealIfActive = () => {
-      if (readyWindows.has(window) || window.isDestroyed()) return;
-      readyWindows.add(window);
-      runFork(
-        Effect.gen(function* () {
-          if (yield* Ref.get(desktopState.quitting)) return;
-          const current = yield* Ref.get(stateRef);
-          if (
-            !current.active ||
-            current.presentationMode !== "notch" ||
-            current.tutorMode === "closed" ||
-            window.isDestroyed()
-          ) {
-            return;
-          }
-          const currentWorkArea = yield* resolveWorkArea;
-          setWindowBoundsSafe(window, computeTutorBounds(current, currentWorkArea));
-          if (current.tutorMode === "popup") {
-            window.setFocusable?.(true);
-            window.show();
-            window.focus();
-          } else {
-            window.setFocusable?.(false);
-            window.showInactive();
-          }
-          assertAlwaysOnTop(window);
-        }).pipe(mutex.withPermits(1)),
-      );
-    };
-
-    window.once("ready-to-show", revealIfActive);
-    window.webContents.once("did-finish-load", () => {
-      runFork(
-        Effect.gen(function* () {
-          const current = yield* withLiveTimer(yield* Ref.get(stateRef));
-          if (!window.isDestroyed()) {
-            window.webContents.send(LEARN_OVERLAY_STATE_CHANGED_CHANNEL, current);
-          }
-        }),
-      );
-      revealIfActive();
-    });
-
-    liveSurfaceWindows.set("tutor", window);
-    captureShield.syncWindow(window);
-    yield* Ref.set(tutorWindowRef, Option.some(window));
-    void window.loadURL(url).catch((error: unknown) => {
-      if (readyWindows.has(window) || window.isDestroyed()) return;
-      runFork(
-        logLearnWarning("failed to load learn tutor window", {
-          message: error instanceof Error ? error.message : String(error),
-        }),
-      );
-      window.destroy();
-    });
-    return Option.some(window);
-  });
-
-  const ensureRailWindow = Effect.fn("DesktopLearnOverlay.ensureRailWindow")(function* (
-    workArea: LearnRect,
-  ): Effect.fn.Return<Option.Option<Electron.BrowserWindow>> {
-    if (yield* Ref.get(desktopState.quitting)) return Option.none();
-    const existing = yield* liveWindow("rail");
-    if (Option.isSome(existing)) return existing;
-
-    const applicationUrl = getDesktopUrl(environment.isDevelopment);
-    const url = `${applicationUrl}#/learn-rail`;
-
-    const created = yield* electronWindow
-      .create(
-        {
-          title: LEARN_RAIL_WINDOW_TITLE,
-          width: LEARN_RAIL_DEFAULT_WIDTH_PX,
-          minWidth: LEARN_RAIL_MIN_WIDTH_PX,
-          height: Math.max(600, Math.round(workArea.height)),
+          title: LEARN_COMPANION_WINDOW_TITLE,
+          ...size,
+          minWidth: DESKTOP_LEARN_OVERLAY_PREFERENCE_LIMITS.companionWidth.min,
+          minHeight: DESKTOP_LEARN_OVERLAY_PREFERENCE_LIMITS.companionHeight.min,
           backgroundColor: "#000000",
           show: false,
           autoHideMenuBar: true,
@@ -1277,7 +1081,7 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
       .pipe(
         Effect.asSome,
         Effect.catch((error) =>
-          logLearnWarning("failed to create learn huddle rail window", {
+          logLearnWarning("failed to create learn companion window", {
             message: error.message,
           }).pipe(Effect.as(Option.none<Electron.BrowserWindow>())),
         ),
@@ -1290,7 +1094,17 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
       return Option.none();
     }
 
-    wireCommonWindowGuards(window, "rail", applicationUrl);
+    wireCommonWindowGuards(window, "companion", applicationUrl);
+    window.on("resize", () => rememberCompanionSize(window));
+    // Closing the companion is how a Linux learner stops Hands-On; shutdown destroys it instead.
+    window.on("close", () => {
+      runFork(
+        Effect.gen(function* () {
+          if (yield* Ref.get(desktopState.quitting)) return;
+          if ((yield* Ref.get(stateRef)).active) yield* endHandsOn;
+        }),
+      );
+    });
 
     const revealIfActive = () => {
       if (readyWindows.has(window) || window.isDestroyed()) return;
@@ -1299,11 +1113,7 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
         Effect.gen(function* () {
           if (yield* Ref.get(desktopState.quitting)) return;
           const current = yield* Ref.get(stateRef);
-          if (
-            !current.active ||
-            current.presentationMode !== "huddle-rail" ||
-            window.isDestroyed()
-          ) {
+          if (!current.active || current.presentationMode !== "companion" || window.isDestroyed()) {
             return;
           }
           window.show();
@@ -1324,13 +1134,13 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
       revealIfActive();
     });
 
-    liveSurfaceWindows.set("rail", window);
+    liveSurfaceWindows.set("companion", window);
     captureShield.syncWindow(window);
-    yield* Ref.set(railWindowRef, Option.some(window));
+    yield* Ref.set(companionWindowRef, Option.some(window));
     void window.loadURL(url).catch((error: unknown) => {
       if (readyWindows.has(window) || window.isDestroyed()) return;
       runFork(
-        logLearnWarning("failed to load learn huddle rail window", {
+        logLearnWarning("failed to load learn companion window", {
           message: error instanceof Error ? error.message : String(error),
         }),
       );
@@ -1341,7 +1151,7 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
 
   const syncNotchWindow = Effect.fn("DesktopLearnOverlay.syncNotchWindow")(function* (
     state: DesktopLearnOverlayState,
-    workArea?: LearnRect,
+    placement?: LearnNotchPlacement,
   ) {
     if (
       !state.active ||
@@ -1352,11 +1162,11 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
       yield* hideSurface("notch");
       return;
     }
-    const resolvedWorkArea = workArea ?? (yield* resolveWorkArea);
-    const notch = yield* ensureNotchWindow(state, resolvedWorkArea);
+    const resolvedPlacement = placement ?? (yield* resolvePlacement);
+    const notch = yield* ensureNotchWindow(state, resolvedPlacement);
     if (Option.isNone(notch) || notch.value.isDestroyed()) return;
 
-    const layout = computeNotchLayout(state, resolvedWorkArea);
+    const layout = computeNotchLayout(state, resolvedPlacement);
     setWindowBoundsSafe(notch.value, layout.bounds);
     if (readyWindows.has(notch.value)) {
       if (!notch.value.isVisible()) {
@@ -1366,17 +1176,19 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     }
   });
 
-  /** A shortcut that opens the notch must widen its click-through shape with it. */
+  /** Opening the notch or changing its mode must resize its click-through shape with it. */
   const syncExpandedNotchWindow = Effect.fnUntraced(function* (
     previous: DesktopLearnOverlayState,
     next: DesktopLearnOverlayState,
-    workArea: LearnRect,
+    placement: LearnNotchPlacement,
   ) {
-    yield* syncNotchWindow(next, workArea);
-    if (next.notchExpanded === previous.notchExpanded) return;
+    yield* syncNotchWindow(next, placement);
+    if (next.notchExpanded === previous.notchExpanded && next.notchMode === previous.notchMode) {
+      return;
+    }
     const notch = yield* liveWindow("notch");
     if (Option.isSome(notch) && !notch.value.isDestroyed()) {
-      reshapeNotch(notch.value, next, workArea);
+      reshapeNotch(notch.value, next, placement);
     }
   });
 
@@ -1394,90 +1206,43 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     }
     const notch = yield* liveWindow("notch");
     if (Option.isNone(notch) || notch.value.isDestroyed()) return;
-    reshapeNotch(notch.value, next, yield* resolveWorkArea);
+    reshapeNotch(notch.value, next, yield* resolvePlacement);
   });
 
-  const syncTutorWindow = Effect.fn("DesktopLearnOverlay.syncTutorWindow")(function* (
+  const syncCompanionWindow = Effect.fn("DesktopLearnOverlay.syncCompanionWindow")(function* (
     state: DesktopLearnOverlayState,
-    workArea?: LearnRect,
-    options?: { readonly focusPopup?: boolean },
-  ) {
-    if (
-      !state.active ||
-      state.presentationMode !== "notch" ||
-      state.tutorMode === "closed" ||
-      (yield* Ref.get(desktopState.quitting))
-    ) {
-      yield* hideSurface("tutor");
-      return;
-    }
-    const resolvedWorkArea = workArea ?? (yield* resolveWorkArea);
-    const tutor = yield* ensureTutorWindow(state, resolvedWorkArea);
-    if (Option.isNone(tutor) || tutor.value.isDestroyed()) return;
-    const tutorUrl = tutor.value.webContents.getURL();
-    if (tutorUrl !== "" && hashRouteOf(tutorUrl) !== LEARN_SURFACE_ROUTES.tutor) {
-      const applicationUrl = getDesktopUrl(environment.isDevelopment);
-      void tutor.value
-        .loadURL(`${applicationUrl}#${LEARN_SURFACE_ROUTES.tutor}`)
-        .catch(() => undefined);
-    }
-
-    setWindowBoundsSafe(tutor.value, computeTutorBounds(state, resolvedWorkArea));
-    const isPopup = state.tutorMode === "popup";
-    tutor.value.setFocusable?.(isPopup);
-    if (readyWindows.has(tutor.value)) {
-      if (isPopup && options?.focusPopup !== false) {
-        tutor.value.show();
-        tutor.value.focus();
-      } else if (!tutor.value.isVisible()) {
-        tutor.value.showInactive();
-      }
-      assertAlwaysOnTop(tutor.value);
-    }
-  });
-
-  const syncRailWindow = Effect.fn("DesktopLearnOverlay.syncRailWindow")(function* (
-    state: DesktopLearnOverlayState,
-    workArea?: LearnRect,
     options?: { readonly focus?: boolean },
   ) {
     if (
       !state.active ||
-      state.presentationMode !== "huddle-rail" ||
+      state.presentationMode !== "companion" ||
       (yield* Ref.get(desktopState.quitting))
     ) {
-      yield* hideSurface("rail");
+      yield* hideSurface("companion");
       return;
     }
-    const resolvedWorkArea = workArea ?? (yield* resolveWorkArea);
-    const rail = yield* ensureRailWindow(resolvedWorkArea);
-    if (Option.isNone(rail) || rail.value.isDestroyed()) return;
-
-    if (readyWindows.has(rail.value)) {
-      if (!rail.value.isVisible()) {
-        rail.value.show();
+    const companion = yield* ensureCompanionWindow(state);
+    if (Option.isNone(companion) || companion.value.isDestroyed()) return;
+    if (readyWindows.has(companion.value)) {
+      if (!companion.value.isVisible()) {
+        companion.value.show();
       }
       if (options?.focus === true) {
-        rail.value.focus();
+        companion.value.focus();
       }
     }
   });
 
   const syncAllWindows = Effect.fn("DesktopLearnOverlay.syncAllWindows")(function* (
     state: DesktopLearnOverlayState,
-    workArea?: LearnRect,
   ) {
-    const resolvedWorkArea = state.active ? (workArea ?? (yield* resolveWorkArea)) : undefined;
-    if (state.presentationMode === "huddle-rail") {
-      // Never spawn floating notch or orb on Linux/Wayland.
+    if (state.presentationMode === "companion") {
       yield* hideSurface("notch");
-      yield* hideSurface("tutor");
-      yield* syncRailWindow(state, resolvedWorkArea);
+      yield* syncCompanionWindow(state);
       return;
     }
-    yield* hideSurface("rail");
-    yield* syncNotchWindow(state, resolvedWorkArea);
-    yield* syncTutorWindow(state, resolvedWorkArea, { focusPopup: false });
+    yield* hideSurface("companion");
+    yield* syncNotchWindow(state);
   });
 
   const unregisterShortcuts = Effect.sync(() => {
@@ -1495,14 +1260,14 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     const previous = yield* withLiveTimer(yield* Ref.get(stateRef));
     if (!previous.active) return;
 
-    const workArea = yield* resolveWorkArea;
+    const placement = yield* resolvePlacement;
     // Any Learn shortcut brings a stepped-aside notch back.
     const current = yield* refreshPresence(updateNotchState(previous, { aside: false }), {
       probe: true,
     });
     if (current !== previous) {
       yield* Ref.set(stateRef, current);
-      yield* syncNotchWindow(current, workArea);
+      yield* syncNotchWindow(current, placement);
     }
     let next = current;
 
@@ -1518,24 +1283,22 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
         if (current.presentationMode === "notch") {
           next = updateNotchState(current, { expanded: true, tab: "hints" });
           yield* Ref.set(stateRef, next);
-          yield* syncExpandedNotchWindow(current, next, workArea);
+          yield* syncExpandedNotchWindow(current, next, placement);
         } else {
-          next = updateNotchState(current, { railTab: "hints" });
+          next = updateNotchState(current, { tab: "hints" });
           yield* Ref.set(stateRef, next);
-          yield* syncRailWindow(next, workArea, { focus: true });
+          yield* syncCompanionWindow(next, { focus: true });
         }
         break;
       }
+      // The tutor lives in the split notch; the companion always shows it, so it only takes focus.
       case "toggle-tutor": {
         if (current.presentationMode === "notch") {
-          const nextMode = current.tutorMode === "popup" ? "orb" : "popup";
-          next = yield* syncSnapGesture(setTutorModeState(current, { mode: nextMode }, workArea));
+          next = updateNotchState(current, toggleLearnTutorUpdate(current));
           yield* Ref.set(stateRef, next);
-          yield* syncTutorWindow(next, workArea, { focusPopup: nextMode === "popup" });
+          yield* syncExpandedNotchWindow(current, next, placement);
         } else {
-          next = updateNotchState(current, { railTab: "tutor" });
-          yield* Ref.set(stateRef, next);
-          yield* syncRailWindow(next, workArea, { focus: true });
+          yield* syncCompanionWindow(current, { focus: true });
         }
         break;
       }
@@ -1544,7 +1307,7 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     const resolved = resolvePresence(next);
     if (resolved !== next) {
       yield* Ref.set(stateRef, resolved);
-      yield* syncNotchWindow(resolved, workArea);
+      yield* syncNotchWindow(resolved, placement);
     }
     if (resolved !== previous) {
       yield* broadcastState(resolved);
@@ -1614,14 +1377,11 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
   const repositionOverlays = Effect.gen(function* () {
     const state = yield* Ref.get(stateRef);
     if (!state.active || state.presentationMode !== "notch") return;
-    const workArea = yield* resolveWorkArea;
+    const placement = yield* resolvePlacement;
     const notch = yield* liveWindow("notch");
     if (Option.isSome(notch) && !notch.value.isDestroyed()) {
-      setWindowBoundsSafe(notch.value, computeNotchLayout(state, workArea).bounds);
-    }
-    const tutor = yield* liveWindow("tutor");
-    if (Option.isSome(tutor) && !tutor.value.isDestroyed() && state.tutorMode !== "closed") {
-      setWindowBoundsSafe(tutor.value, computeTutorBounds(state, workArea));
+      setWindowBoundsSafe(notch.value, computeNotchLayout(state, placement).bounds);
+      reshapeNotch(notch.value, state, placement);
     }
   }).pipe(mutex.withPermits(1));
 
@@ -1738,6 +1498,21 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
             }),
           },
     );
+    if (!current.active) {
+      // The notch opens on the target's display and stays there for the session.
+      sessionDisplayId = null;
+      const targetBounds =
+        windows?.find((window) => window.id === gestured.targetLock?.windowId)?.bounds ?? null;
+      const anchor = yield* Effect.sync(() => {
+        if (targetBounds === null || environment.platform !== "win32") return targetBounds;
+        try {
+          return Electron.screen.screenToDipRect(null, targetBounds);
+        } catch {
+          return null;
+        }
+      });
+      sessionDisplayId = (yield* resolveDisplay(anchor))?.id ?? null;
+    }
     const next = yield* refreshPresence(gestured, { probe: true });
     yield* Ref.set(stateRef, next);
     yield* syncShortcuts(next);
@@ -1768,47 +1543,6 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     return yield* applyStartHandsOn(input, scan);
   });
 
-  const restoreRailInternal = Effect.fnUntraced(function* () {
-    const saved = yield* Ref.getAndSet(railRestoreRef, null);
-    if (saved === null) return;
-    if (saved.mode === "hyprland") {
-      if (
-        saved.wasCompanionMoved &&
-        saved.companionAddress !== null &&
-        saved.companionOriginalWorkspaceId !== null
-      ) {
-        yield* execHyprctl(
-          [
-            "dispatch",
-            "movetoworkspacesilent",
-            `${saved.companionOriginalWorkspaceId},address:${saved.companionAddress}`,
-          ],
-          hostEnv,
-        );
-      } else {
-        const raw = yield* execHyprctl(["clients", "-j"], hostEnv);
-        const clients = raw ? parseHyprlandClientsRaw(raw) : [];
-        const railNow = clients.find((client) => client.address === saved.railAddress);
-        if (railNow && !railNow.floating) {
-          const dx = saved.previousRailWidth - railNow.width;
-          if (Math.abs(dx) > 24) {
-            yield* execHyprctl(
-              ["dispatch", "resizewindowpixel", `${dx} 0,address:${railNow.address}`],
-              hostEnv,
-            );
-          }
-        }
-      }
-      return;
-    }
-
-    const rail = yield* liveWindow("rail");
-    if (Option.isSome(rail) && !rail.value.isDestroyed() && !rail.value.isFullScreen()) {
-      rail.value.setBounds(saved.bounds, environment.platform === "darwin");
-      if (saved.wasMaximized) rail.value.maximize();
-    }
-  });
-
   const closeRegionPicker = Effect.sync(() => regionPick?.abort());
 
   const endHandsOn = Effect.gen(function* () {
@@ -1819,12 +1553,12 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
       accessibilityPool.cool();
       regionSnapShotPool.cool();
     });
-    yield* restoreRailInternal();
     yield* Ref.set(pendingSnapRef, null);
     const current = yield* withLiveTimer(yield* Ref.get(stateRef));
     const next = yield* syncSnapGesture(endHandsOnState(current));
     yield* Ref.set(stateRef, next);
     yield* syncAllWindows(next);
+    sessionDisplayId = null;
     if (next !== current) {
       yield* broadcastState(next);
     }
@@ -1852,27 +1586,27 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
   const updateNotch = Effect.fn("DesktopLearnOverlay.updateNotch")(function* (
     input: DesktopLearnNotchUpdateInput,
   ) {
-    const workArea = yield* resolveWorkArea;
+    const placement = yield* resolvePlacement;
     const current = yield* withLiveTimer(yield* Ref.get(stateRef));
     const updated = updateNotchState(current, input);
     const next = resolvePresence(
       input.xFraction === undefined
         ? updated
-        : setNotchPositionState(updated, { xFraction: input.xFraction }, workArea),
+        : setNotchPositionState(updated, { xFraction: input.xFraction }, placement.area),
     );
     yield* Ref.set(stateRef, next);
     if (next.active) {
-      yield* syncAllWindows(next, workArea);
+      yield* syncAllWindows(next);
       const notch = yield* liveWindow("notch");
       if (
         Option.isSome(notch) &&
         (next.notchExpanded !== current.notchExpanded ||
           next.notchPinned !== current.notchPinned ||
+          next.notchMode !== current.notchMode ||
           next.notchTheme !== current.notchTheme ||
-          next.notchExpandedWidth !== current.notchExpandedWidth ||
           next.notchXFraction !== current.notchXFraction)
       ) {
-        reshapeNotch(notch.value, next, workArea);
+        reshapeNotch(notch.value, next, placement);
       }
     }
     if (next !== current) {
@@ -1885,15 +1619,15 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
   const setNotchPosition = Effect.fn("DesktopLearnOverlay.setNotchPosition")(function* (
     input: DesktopLearnNotchPositionInput,
   ) {
-    const workArea = yield* resolveWorkArea;
+    const placement = yield* resolvePlacement;
     const current = yield* withLiveTimer(yield* Ref.get(stateRef));
-    const next = setNotchPositionState(current, input, workArea);
+    const next = setNotchPositionState(current, input, placement.area);
     yield* Ref.set(stateRef, next);
     const notch = yield* liveWindow("notch");
     if (Option.isSome(notch) && !notch.value.isDestroyed() && next.presentationMode === "notch") {
-      setWindowBoundsSafe(notch.value, computeNotchLayout(next, workArea).bounds);
+      setWindowBoundsSafe(notch.value, computeNotchLayout(next, placement).bounds);
       if (next.notchXFraction !== current.notchXFraction) {
-        reshapeNotch(notch.value, next, workArea);
+        reshapeNotch(notch.value, next, placement);
       }
     }
     if (next !== current) {
@@ -1925,16 +1659,21 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
         yield* broadcastState(next);
       }
     }
-    if (environment.platform === "win32") {
-      if (input.interactive && input.focusInput === true) {
-        notch.value.setFocusable?.(true);
-        notch.value.focus();
-      } else if (!input.interactive) {
-        notch.value.setFocusable?.(false);
-      }
-    } else if (input.interactive && input.focusInput === true) {
-      notch.value.focus();
+  }, mutex.withPermits(1));
+
+  const setNotchFocusable = Effect.fn("DesktopLearnOverlay.setNotchFocusable")(function* (
+    input: DesktopLearnNotchFocusableInput,
+  ) {
+    const current = yield* Ref.get(stateRef);
+    const notch = yield* liveWindow("notch");
+    if (Option.isNone(notch) || !current.active || current.presentationMode !== "notch") {
+      notchComposerFocused = false;
+      return;
     }
+    if (input.focusable === notchComposerFocused) return;
+    notchComposerFocused = input.focusable;
+    notch.value.setFocusable?.(resolveNotchFocusable(environment.platform, input.focusable));
+    if (input.focusable) notch.value.focus();
   }, mutex.withPermits(1));
 
   const setNotchShape = Effect.fn("DesktopLearnOverlay.setNotchShape")(function* (
@@ -1951,48 +1690,6 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
       notch.value,
       normalized.length > 0 ? normalized : computeNotchShapeRects(current, bounds),
     );
-  }, mutex.withPermits(1));
-
-  const setTutorMode = Effect.fn("DesktopLearnOverlay.setTutorMode")(function* (
-    input: DesktopLearnTutorModeInput,
-  ) {
-    const workArea = yield* resolveWorkArea;
-    const current = yield* withLiveTimer(yield* Ref.get(stateRef));
-    const next = yield* syncSnapGesture(setTutorModeState(current, input, workArea));
-    yield* Ref.set(stateRef, next);
-    if (next.active && next.presentationMode === "notch") {
-      yield* syncTutorWindow(next, workArea, {
-        focusPopup: next.tutorMode === "popup",
-      });
-    }
-    if (next !== current) {
-      yield* broadcastState(next);
-      yield* savePreferencesIfChanged(current, next);
-    }
-    return next;
-  }, mutex.withPermits(1));
-
-  const setTutorPosition = Effect.fn("DesktopLearnOverlay.setTutorPosition")(function* (
-    input: DesktopLearnTutorPositionInput,
-  ) {
-    const workArea = yield* resolveWorkArea;
-    const current = yield* withLiveTimer(yield* Ref.get(stateRef));
-    const next = setTutorPositionState(current, input, workArea);
-    yield* Ref.set(stateRef, next);
-    const tutor = yield* liveWindow("tutor");
-    if (
-      Option.isSome(tutor) &&
-      !tutor.value.isDestroyed() &&
-      next.presentationMode === "notch" &&
-      next.tutorMode !== "closed"
-    ) {
-      setWindowBoundsSafe(tutor.value, computeTutorBounds(next, workArea));
-    }
-    if (next !== current) {
-      yield* broadcastState(next);
-      yield* savePreferencesSoon;
-    }
-    return next;
   }, mutex.withPermits(1));
 
   const updateFocusTimer = Effect.fn("DesktopLearnOverlay.updateFocusTimer")(function* (
@@ -2100,7 +1797,7 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     readonly string[]
   > {
     const ids: string[] = [];
-    for (const surface of ["notch", "tutor"] as const) {
+    for (const surface of ["notch", "companion"] as const) {
       const win = yield* liveWindow(surface);
       if (Option.isNone(win)) continue;
       const nativeId = nativeLearnOverlayWindowId(win.value, environment.platform);
@@ -2355,8 +2052,8 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
         yield* Ref.set(stateRef, next);
         if (next.notchPresence !== current.notchPresence) {
           yield* syncNotchWindow(next);
-        } else if (next.presentationMode === "huddle-rail") {
-          yield* syncRailWindow(next);
+        } else if (next.presentationMode === "companion") {
+          yield* syncCompanionWindow(next);
         }
         yield* reshapeNotchForPrompt(current, next);
         if (next !== current) {
@@ -2486,22 +2183,18 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     // A capture that outlived its session must not reach the next one.
     if (!current.active || session !== handsOnSession) return;
     yield* Ref.set(pendingSnapRef, capture);
-    const workArea = yield* resolveWorkArea;
-    const host: LearnSurface = current.presentationMode === "notch" ? "tutor" : "rail";
-    const next = yield* syncSnapGesture(
-      host === "tutor"
-        ? setTutorModeState(current, { mode: "popup" }, workArea)
-        : updateNotchState(current, { railTab: "tutor" }),
-    );
-    yield* Ref.set(stateRef, next);
-    if (host === "tutor") {
-      yield* syncTutorWindow(next, workArea, { focusPopup: true });
+    const host: LearnSurface = current.presentationMode;
+    if (host === "notch") {
+      // The split notch is where the tutor lives, so a snap opens it there.
+      const next = resolvePresence(updateNotchState(current, { expanded: true, mode: "split" }));
+      yield* Ref.set(stateRef, next);
+      yield* syncExpandedNotchWindow(current, next, yield* resolvePlacement);
+      if (next !== current) {
+        yield* broadcastState(next);
+        yield* savePreferencesIfChanged(current, next);
+      }
     } else {
-      yield* syncRailWindow(next, workArea, { focus: true });
-    }
-    if (next !== current) {
-      yield* broadcastState(next);
-      yield* savePreferencesIfChanged(current, next);
+      yield* syncCompanionWindow(current, { focus: true });
     }
     // A window still loading takes the capture with takeSnap once its tutor mounts.
     const window = yield* liveWindow(host);
@@ -2729,172 +2422,6 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     });
   });
 
-  const readHyprlandUsableWidth = () =>
-    execHyprctl(["monitors", "-j"], hostEnv).pipe(
-      Effect.map((stdout) => {
-        if (!stdout) return 1920;
-        try {
-          const parsed = JSON.parse(stdout) as unknown;
-          if (!Array.isArray(parsed)) return 1920;
-          const focused =
-            parsed.find(
-              (m): m is Record<string, unknown> =>
-                typeof m === "object" &&
-                m !== null &&
-                (m as Record<string, unknown>).focused === true,
-            ) ?? (parsed[0] as Record<string, unknown> | undefined);
-          if (!focused) return 1920;
-          const width = typeof focused.width === "number" ? focused.width : 1920;
-          const scale = typeof focused.scale === "number" && focused.scale > 0 ? focused.scale : 1;
-          const reserved = Array.isArray(focused.reserved) ? focused.reserved : [0, 0, 0, 0];
-          const reservedX =
-            (typeof reserved[0] === "number" ? reserved[0] : 0) +
-            (typeof reserved[2] === "number" ? reserved[2] : 0);
-          return Math.max(960, Math.round(width / scale) - reservedX);
-        } catch {
-          return 1920;
-        }
-      }),
-    );
-
-  const dockHuddleRail = Effect.fn("DesktopLearnOverlay.dockHuddleRail")(function* (
-    target?: DesktopLearnTargetLockInput | null,
-  ) {
-    const workArea = yield* resolveWorkArea;
-    if (target !== undefined) {
-      // Docking onto a new target re-asks, exactly as applyTargetLock does.
-      yield* revokeObservationInMemory();
-    }
-    let current = yield* withLiveTimer(yield* Ref.get(stateRef));
-    if (target !== undefined) {
-      current = setTargetLockState(current, target);
-    }
-    const rail = yield* ensureRailWindow(workArea);
-    if (Option.isSome(rail) && !rail.value.isDestroyed() && readyWindows.has(rail.value)) {
-      if (!rail.value.isVisible()) rail.value.show();
-    }
-
-    if (isHyprland) {
-      const rawClients = yield* execHyprctl(["clients", "-j"], hostEnv);
-      const clients = rawClients ? parseHyprlandClientsRaw(rawClients) : [];
-      const selfPid = NodeProcess.pid;
-      const railClient =
-        clients.find((client) => client.title === LEARN_RAIL_WINDOW_TITLE) ??
-        clients.find((client) => client.pid === selfPid) ??
-        null;
-
-      if (railClient !== null) {
-        const effectiveLock = current.targetLock;
-        const companionClient =
-          effectiveLock !== null
-            ? (clients.find(
-                (client) =>
-                  client.mapped &&
-                  !client.hidden &&
-                  client.address !== railClient.address &&
-                  matchTargetWindow(effectiveLock, {
-                    id: client.address,
-                    appName: client.className || "Window",
-                    title: client.title || client.className,
-                    processId: client.pid > 0 ? client.pid : undefined,
-                    platform: "linux",
-                  }),
-              ) ?? null)
-            : null;
-
-        let wasCompanionMoved = false;
-        let companionOriginalWorkspaceId: number | null = null;
-        if (companionClient !== null && companionClient.workspaceId !== railClient.workspaceId) {
-          companionOriginalWorkspaceId = companionClient.workspaceId;
-          yield* execHyprctl(
-            [
-              "dispatch",
-              "movetoworkspacesilent",
-              `${railClient.workspaceId},address:${companionClient.address}`,
-            ],
-            hostEnv,
-          );
-          wasCompanionMoved = true;
-        }
-
-        if ((yield* Ref.get(railRestoreRef)) === null) {
-          yield* Ref.set(railRestoreRef, {
-            mode: "hyprland",
-            railAddress: railClient.address,
-            previousRailWidth: railClient.width,
-            companionAddress: companionClient?.address ?? null,
-            companionOriginalWorkspaceId,
-            wasCompanionMoved,
-          });
-        }
-
-        if (!railClient.floating) {
-          if (
-            companionClient !== null &&
-            !companionClient.floating &&
-            railClient.x < companionClient.x
-          ) {
-            yield* execHyprctl(
-              [
-                "--batch",
-                `dispatch focuswindow address:${railClient.address}; dispatch swapwindow r`,
-              ],
-              hostEnv,
-            );
-          }
-          const usableWidth = yield* readHyprlandUsableWidth();
-          const targetWidth = clampRailWidth(usableWidth, LEARN_RAIL_DEFAULT_WIDTH_PX);
-          const dx = targetWidth - railClient.width;
-          if (Math.abs(dx) > 16) {
-            yield* execHyprctl(
-              ["dispatch", "resizewindowpixel", `${dx} 0,address:${railClient.address}`],
-              hostEnv,
-            );
-          }
-        }
-
-        if (companionClient !== null) {
-          yield* execHyprctl(
-            ["dispatch", "focuswindow", `address:${companionClient.address}`],
-            hostEnv,
-          );
-        }
-      }
-    } else if (Option.isSome(rail) && !rail.value.isDestroyed()) {
-      const currentBounds = rail.value.getBounds();
-      if ((yield* Ref.get(railRestoreRef)) === null) {
-        yield* Ref.set(railRestoreRef, {
-          mode: "bounds",
-          bounds: currentBounds,
-          wasMaximized: rail.value.isMaximized(),
-        });
-      }
-      const { railBounds } = computeSplitLayoutBounds(workArea, LEARN_RAIL_DEFAULT_WIDTH_PX);
-      if (!rail.value.isFullScreen()) {
-        if (rail.value.isMaximized()) rail.value.unmaximize();
-        rail.value.setBounds(railBounds, environment.platform === "darwin");
-      }
-    }
-
-    const docked = setRailDockedState(current, true);
-    const next = target === undefined ? docked : yield* syncSnapGesture(docked);
-    yield* Ref.set(stateRef, next);
-    if (target !== undefined) yield* syncShortcuts(next);
-    yield* broadcastState(next);
-    return next;
-  }, mutex.withPermits(1));
-
-  const restoreHuddleRail = Effect.gen(function* () {
-    yield* restoreRailInternal();
-    const current = yield* withLiveTimer(yield* Ref.get(stateRef));
-    const next = setRailDockedState(current, false);
-    yield* Ref.set(stateRef, next);
-    if (next !== current) {
-      yield* broadcastState(next);
-    }
-    return next;
-  }).pipe(mutex.withPermits(1), Effect.withSpan("DesktopLearnOverlay.restoreHuddleRail"));
-
   const shutdown = Effect.gen(function* () {
     yield* revokeObservationInMemory();
     yield* unregisterShortcuts;
@@ -2925,7 +2452,6 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
         Electron.screen?.removeListener?.("display-metrics-changed", onDisplayChanged);
       } catch {}
     });
-    yield* Ref.set(railRestoreRef, null);
     if (preferencesSavePending) {
       yield* savePreferences;
     }
@@ -2933,7 +2459,7 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     const next = yield* syncSnapGesture(endHandsOnState(current));
     yield* Ref.set(stateRef, next);
     yield* Ref.set(pendingSnapRef, null);
-    for (const surface of ["notch", "tutor", "rail"] as const) {
+    for (const surface of ["notch", "companion"] as const) {
       liveSurfaceWindows.delete(surface);
       const win = yield* Ref.getAndSet(getSurfaceRef(surface), Option.none());
       if (Option.isSome(win) && !win.value.isDestroyed()) {
@@ -2941,6 +2467,8 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
       }
     }
     notchInteractive = false;
+    notchComposerFocused = false;
+    sessionDisplayId = null;
     lastAppliedNotchShape = null;
   }).pipe(Effect.withSpan("DesktopLearnOverlay.shutdown"));
 
@@ -2981,9 +2509,8 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     updateNotch,
     setNotchPosition,
     setNotchInteractive,
+    setNotchFocusable,
     setNotchShape,
-    setTutorMode,
-    setTutorPosition,
     updateFocusTimer,
     listTargetWindows,
     discoverApps,
@@ -2997,8 +2524,6 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     snapRegion,
     takeSnap,
     showBeacon,
-    dockHuddleRail,
-    restoreHuddleRail,
     shutdown,
   });
 });

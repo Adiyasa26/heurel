@@ -1,6 +1,8 @@
 import {
   DEFAULT_DESKTOP_LEARN_OVERLAY_PREFERENCES,
+  DESKTOP_LEARN_NOTCH_SIZES,
   desktopLearnOverlayPreferencesOf,
+  resolveLearnNotchMode,
   sanitizeDesktopLearnOverlayPreferences,
   showsLearnObservationChrome,
   type DesktopLearnOverlayPreferences,
@@ -14,38 +16,19 @@ import type {
   DesktopLearnObservationGrantSummary,
   DesktopLearnOverlayState,
   DesktopLearnPendingObservationRequest,
-  DesktopLearnPoint,
   DesktopLearnPresentationMode,
   DesktopLearnQuickHelp,
   DesktopLearnRect,
+  DesktopLearnSize,
   DesktopLearnSnapGesture,
   DesktopLearnStartHandsOnInput,
   DesktopLearnTargetLock,
   DesktopLearnTargetLockInput,
-  DesktopLearnTutorMode,
-  DesktopLearnTutorModeInput,
-  DesktopLearnTutorPositionInput,
 } from "@t3tools/contracts";
 
 export type LearnRect = DesktopLearnRect;
 
 export const ISLAND_CENTER_SNAP_PX = 16;
-const LEARN_NOTCH_TOP_INSET_PX = 0;
-
-/**
- * Fixed notch canvas on displays at least 1440px wide: the widest expanded notch (700px), its
- * spring overshoot (at most 3%), and 20px of shadow on each side never clip.
- */
-export const LEARN_NOTCH_CANVAS_WIDE_SIZE = { width: 760, height: 472 } as const;
-/** Fixed notch canvas on narrower displays; wider notches shrink to fit it. */
-export const LEARN_NOTCH_CANVAS_COMPACT_SIZE = { width: 720, height: 432 } as const;
-const LEARN_NOTCH_WIDE_DISPLAY_MIN_WIDTH_PX = 1440;
-
-// Kept in sync with .learn-notch-shell in apps/web/src/index.css.
-const LEARN_NOTCH_RESTING_SIZE = { width: 360, height: 38 } as const;
-const LEARN_NOTCH_EXPANDED_HEIGHT_PX = 388;
-// The resting pill plus the observation consent chip the web view renders right below it.
-const LEARN_NOTCH_CONSENT_PROMPT_SIZE = { width: 420, height: 156 } as const;
 
 const LEARN_NOTCH_SHAPE_PAD_X = 24;
 const LEARN_NOTCH_SHAPE_PAD_BOTTOM = 24;
@@ -53,15 +36,25 @@ const LEARN_NOTCH_SHAPE_PILL_TOP_GAP = 8;
 const LEARN_NOTCH_SHAPE_SIDE_ROOM = 20;
 const LEARN_NOTCH_SHAPE_MAX_RECTS = 16;
 
-export const LEARN_TUTOR_ORB_SIZE = { width: 64, height: 64 } as const;
-export const LEARN_TUTOR_POPUP_SIZE = { width: 400, height: 520 } as const;
-export const LEARN_TUTOR_EDGE_INSET_PX = 16;
+/**
+ * The notch window is one transparent canvas the largest mode, the pill theme's drop, and their
+ * shadows fit in, so switching modes only reshapes its hit area and never moves the window.
+ */
+export const LEARN_NOTCH_CANVAS_SIZE = {
+  width: DESKTOP_LEARN_NOTCH_SIZES.split.width + LEARN_NOTCH_SHAPE_PAD_X * 2,
+  height:
+    LEARN_NOTCH_SHAPE_PILL_TOP_GAP +
+    DESKTOP_LEARN_NOTCH_SIZES.tall.height +
+    LEARN_NOTCH_SHAPE_PAD_BOTTOM,
+} as const;
 
-export const LEARN_RAIL_DEFAULT_WIDTH_PX = 380;
-export const LEARN_RAIL_MIN_WIDTH_PX = 360;
-export const LEARN_RAIL_MAX_WIDTH_PX = 460;
-const LEARN_RAIL_MIN_COMPANION_WIDTH_PX = 320;
-const LEARN_RAIL_MAX_WORK_AREA_RATIO = 0.45;
+// The resting pill plus the observation consent chip the web view renders right below it.
+const LEARN_NOTCH_CONSENT_PROMPT_SIZE = { width: 420, height: 156 } as const;
+
+/** A MacBook camera housing makes its menu bar taller than the 24-25pt of other displays. */
+const LEARN_CAMERA_NOTCH_MENU_BAR_MIN_PX = 32;
+
+export const LEARN_COMPANION_DEFAULT_SIZE = { width: 880, height: 620 } as const;
 
 export const FOCUS_TIMER_DURATIONS_SEC = {
   focus: 25 * 60,
@@ -81,10 +74,10 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
-function pointsEqual(left: DesktopLearnPoint | null, right: DesktopLearnPoint | null): boolean {
+function sizesEqual(left: DesktopLearnSize | null, right: DesktopLearnSize | null): boolean {
   if (left === right) return true;
   if (left === null || right === null) return false;
-  return left.x === right.x && left.y === right.y;
+  return left.width === right.width && left.height === right.height;
 }
 
 function targetLocksEqual(
@@ -192,21 +185,18 @@ function overlayStatesEqual(
     left.notchExpanded === right.notchExpanded &&
     left.notchPinned === right.notchPinned &&
     left.notchTab === right.notchTab &&
-    left.railTab === right.railTab &&
     left.notchTheme === right.notchTheme &&
+    left.notchMode === right.notchMode &&
     left.notchXFraction === right.notchXFraction &&
     left.notchHoverDelayMs === right.notchHoverDelayMs &&
     left.notchCollapseDelayMs === right.notchCollapseDelayMs &&
-    left.notchExpandedWidth === right.notchExpandedWidth &&
     left.notchMotionPreset === right.notchMotionPreset &&
     left.notchGlassOpacity === right.notchGlassOpacity &&
     left.autoMinimizeOnHandsOn === right.autoMinimizeOnHandsOn &&
-    left.tutorMode === right.tutorMode &&
-    pointsEqual(left.tutorOrbPosition, right.tutorOrbPosition) &&
+    sizesEqual(left.companionSize, right.companionSize) &&
     left.tutorThreadId === right.tutorThreadId &&
     targetLocksEqual(left.targetLock, right.targetLock) &&
     focusTimersEqual(left.focusTimer, right.focusTimer) &&
-    left.railDocked === right.railDocked &&
     left.away === right.away &&
     left.snapGesture === right.snapGesture &&
     quickHelpsEqual(left.quickHelp, right.quickHelp) &&
@@ -280,8 +270,24 @@ export function setSnapGestureState(
   return snapGesture === null ? rest : { ...rest, snapGesture };
 }
 
+/**
+ * Windows and macOS float a notch over the target app. Linux compositors differ too much in
+ * placement, stacking, and click-through (GNOME Wayland refuses all three), so Linux opens an
+ * ordinary companion window the window manager places, tiles, or floats like any other.
+ */
 export function resolvePresentationMode(platform: NodeJS.Platform): DesktopLearnPresentationMode {
-  return platform === "linux" ? "huddle-rail" : "notch";
+  return platform === "linux" ? "companion" : "notch";
+}
+
+/**
+ * On Windows the notch never takes focus from the target app, except while the learner types to
+ * the tutor in it; elsewhere it is a panel that takes keys without raising T3 Code.
+ */
+export function resolveNotchFocusable(
+  platform: NodeJS.Platform,
+  composerFocused: boolean,
+): boolean {
+  return platform !== "win32" || composerFocused;
 }
 
 function createInitialFocusTimerState(): DesktopLearnFocusTimerState {
@@ -312,12 +318,9 @@ export function createInitialDesktopLearnOverlayState(
     notchExpanded: false,
     notchPinned: false,
     notchTab: "step",
-    railTab: "step",
-    tutorMode: "closed",
     tutorThreadId: null,
     targetLock: null,
     focusTimer: createInitialFocusTimerState(),
-    railDocked: false,
     away: false,
     quickHelp: null,
   };
@@ -516,7 +519,6 @@ export function startHandsOnState(
     targetSurface,
     notchExpanded: false,
     notchPinned: false,
-    tutorMode: presentationMode === "huddle-rail" ? "closed" : state.tutorMode,
     // Quick Help is a choice for one step of one session; a new session starts in Mastery.
     quickHelp: null,
   };
@@ -537,8 +539,6 @@ export function endHandsOnState(state: DesktopLearnOverlayState): DesktopLearnOv
     active: false,
     notchExpanded: false,
     notchPinned: false,
-    tutorMode: "closed",
-    railDocked: false,
     quickHelp: null,
   };
   return overlayStatesEqual(state, next) ? state : next;
@@ -571,11 +571,11 @@ export function updateNotchState(
 ): DesktopLearnOverlayState {
   const preferences = sanitizeDesktopLearnOverlayPreferences({
     ...desktopLearnOverlayPreferencesOf(state),
+    notchMode: resolveLearnNotchMode(state, input),
     ...(input.theme !== undefined ? { notchTheme: input.theme } : {}),
     ...(input.xFraction !== undefined ? { notchXFraction: input.xFraction } : {}),
     ...(input.hoverDelayMs !== undefined ? { notchHoverDelayMs: input.hoverDelayMs } : {}),
     ...(input.collapseDelayMs !== undefined ? { notchCollapseDelayMs: input.collapseDelayMs } : {}),
-    ...(input.expandedWidth !== undefined ? { notchExpandedWidth: input.expandedWidth } : {}),
     ...(input.motionPreset !== undefined ? { notchMotionPreset: input.motionPreset } : {}),
     ...(input.glassOpacity !== undefined ? { notchGlassOpacity: input.glassOpacity } : {}),
     ...(input.autoMinimizeOnHandsOn !== undefined
@@ -585,12 +585,9 @@ export function updateNotchState(
   const next: DesktopLearnOverlayState = {
     ...state,
     ...preferences,
-    // An unreadable orb position is the session's, not a reason to forget it.
-    tutorOrbPosition: state.tutorOrbPosition,
     ...(input.expanded !== undefined ? { notchExpanded: input.expanded } : {}),
     ...(input.pinned !== undefined ? { notchPinned: input.pinned } : {}),
     ...(input.tab !== undefined ? { notchTab: input.tab } : {}),
-    ...(input.railTab !== undefined ? { railTab: input.railTab } : {}),
     ...(input.activeNodeSlug !== undefined ? { activeNodeSlug: input.activeNodeSlug } : {}),
     ...(input.tutorThreadId !== undefined ? { tutorThreadId: input.tutorThreadId } : {}),
     ...(input.activeNodeSlug !== undefined && input.activeNodeSlug !== state.activeNodeSlug
@@ -613,19 +610,6 @@ export function setTargetLockState(
     targetLock,
   };
   return overlayStatesEqual(state, next) ? state : next;
-}
-
-export function setRailDockedState(
-  state: DesktopLearnOverlayState,
-  railDocked: boolean,
-): DesktopLearnOverlayState {
-  if (state.railDocked === railDocked) {
-    return state;
-  }
-  return {
-    ...state,
-    railDocked,
-  };
 }
 
 /**
@@ -706,38 +690,86 @@ export interface NotchLayout {
   readonly anchorX: number | null;
 }
 
+/** A display as Electron reports it, reduced to what placing Learn windows needs. */
+export interface LearnDisplay {
+  readonly id: number;
+  readonly bounds: LearnRect;
+  readonly workArea: LearnRect;
+}
+
+/** Where the notch hangs on a display: the band it spans, from its top edge down. */
+export interface LearnNotchPlacement {
+  readonly area: LearnRect;
+  /** A camera housing sits at the area's top center, so the notch stays centered under it. */
+  readonly cameraNotch: boolean;
+}
+
+export const FALLBACK_LEARN_NOTCH_PLACEMENT: LearnNotchPlacement = {
+  area: FALLBACK_WORK_AREA,
+  cameraNotch: false,
+};
+
+export function learnDisplayHasCameraNotch(
+  platform: NodeJS.Platform,
+  display: Pick<LearnDisplay, "bounds" | "workArea">,
+): boolean {
+  return (
+    platform === "darwin" &&
+    display.workArea.y - display.bounds.y >= LEARN_CAMERA_NOTCH_MENU_BAR_MIN_PX
+  );
+}
+
+/**
+ * On macOS the notch hangs flush from the top of the screen over the menu bar, centered on the
+ * display as the camera housing is; elsewhere it hangs from the top of the work area.
+ */
+export function learnNotchPlacement(
+  platform: NodeJS.Platform,
+  display: Pick<LearnDisplay, "bounds" | "workArea">,
+): LearnNotchPlacement {
+  const { bounds, workArea } = display;
+  const bottom = workArea.y + workArea.height;
+  return {
+    area:
+      platform === "darwin"
+        ? { x: bounds.x, y: bounds.y, width: bounds.width, height: bottom - bounds.y }
+        : workArea,
+    cameraNotch: learnDisplayHasCameraNotch(platform, display),
+  };
+}
+
 export function computeNotchLayout(
   state: DesktopLearnOverlayState,
-  workArea: LearnRect,
+  placement: LearnNotchPlacement,
 ): NotchLayout {
-  const normalizedWidth = Math.max(1, Math.round(workArea.width));
-  const normalizedHeight = Math.max(1, Math.round(workArea.height));
-  const originX = Math.round(workArea.x);
-  const originY = Math.round(workArea.y);
-  const canvas =
-    normalizedWidth >= LEARN_NOTCH_WIDE_DISPLAY_MIN_WIDTH_PX
-      ? LEARN_NOTCH_CANVAS_WIDE_SIZE
-      : LEARN_NOTCH_CANVAS_COMPACT_SIZE;
-
-  const width = Math.min(canvas.width, normalizedWidth);
-  const height = Math.min(canvas.height, normalizedHeight);
-  const centered = state.notchXFraction === null || !Number.isFinite(state.notchXFraction);
+  const { area } = placement;
+  const normalizedWidth = Math.max(1, Math.round(area.width));
+  const normalizedHeight = Math.max(1, Math.round(area.height));
+  const originX = Math.round(area.x);
+  const originY = Math.round(area.y);
+  const width = Math.min(LEARN_NOTCH_CANVAS_SIZE.width, normalizedWidth);
+  const height = Math.min(LEARN_NOTCH_CANVAS_SIZE.height, normalizedHeight);
+  const centered =
+    placement.cameraNotch ||
+    state.notchXFraction === null ||
+    !Number.isFinite(state.notchXFraction);
   const centerX = centered
     ? originX + normalizedWidth / 2
     : originX + clamp(state.notchXFraction ?? 0, 0, 1) * normalizedWidth;
   const x = notchWindowLeft(originX, normalizedWidth, width, centerX);
 
   return {
-    bounds: { x, y: originY + LEARN_NOTCH_TOP_INSET_PX, width, height },
+    bounds: { x, y: originY, width, height },
     anchorX: centered ? null : Math.round(centerX - x),
   };
 }
 
-export function computeNotchBounds(
-  state: DesktopLearnOverlayState,
-  workArea: LearnRect,
-): LearnRect {
-  return computeNotchLayout(state, workArea).bounds;
+/** The notch frame's outer size: resting, prompting for consent, or open in its mode. */
+function learnNotchBodySize(state: DesktopLearnOverlayState): DesktopLearnSize {
+  // A pinned notch stays open even when the pointer leaves, so it keeps the open size.
+  if (state.notchExpanded || state.notchPinned) return DESKTOP_LEARN_NOTCH_SIZES[state.notchMode];
+  if (state.pendingObservationRequest != null) return LEARN_NOTCH_CONSENT_PROMPT_SIZE;
+  return DESKTOP_LEARN_NOTCH_SIZES.resting;
 }
 
 function fitNotchCentreInCanvas(
@@ -817,26 +849,9 @@ export function computeNotchShapeRects(
     anchorX !== undefined && anchorX !== null && Number.isFinite(anchorX)
       ? anchorX
       : canvasWidth / 2;
-
-  // A pinned notch stays open even when the pointer leaves, so it keeps the expanded hit area.
-  const expanded = state.notchExpanded || state.notchPinned;
-  const prompting = !expanded && state.pendingObservationRequest != null;
-  const bodyWidth = expanded
-    ? Math.min(
-        canvasWidth - LEARN_NOTCH_SHAPE_SIDE_ROOM * 2,
-        sanitizeDesktopLearnOverlayPreferences(state).notchExpandedWidth,
-      )
-    : prompting
-      ? Math.min(
-          canvasWidth - LEARN_NOTCH_SHAPE_SIDE_ROOM * 2,
-          LEARN_NOTCH_CONSENT_PROMPT_SIZE.width,
-        )
-      : Math.min(canvasWidth, LEARN_NOTCH_RESTING_SIZE.width);
-  const bodyHeight = expanded
-    ? Math.min(canvasHeight, LEARN_NOTCH_EXPANDED_HEIGHT_PX)
-    : prompting
-      ? Math.min(canvasHeight, LEARN_NOTCH_CONSENT_PROMPT_SIZE.height)
-      : Math.min(canvasHeight, LEARN_NOTCH_RESTING_SIZE.height);
+  const body = learnNotchBodySize(state);
+  const bodyWidth = Math.min(canvasWidth - LEARN_NOTCH_SHAPE_SIDE_ROOM * 2, body.width);
+  const bodyHeight = Math.min(canvasHeight, body.height);
   const top = state.notchTheme === "pill" ? LEARN_NOTCH_SHAPE_PILL_TOP_GAP : 0;
   const cx = fitNotchCentreInCanvas(wantCx, canvasWidth, bodyWidth, LEARN_NOTCH_SHAPE_SIDE_ROOM);
   const shaped = normalizeLearnShapeRects(
@@ -853,228 +868,15 @@ export function computeNotchShapeRects(
   return shaped.length > 0 ? shaped : [{ x: 0, y: 0, width: canvasWidth, height: canvasHeight }];
 }
 
-interface TutorGeometry {
-  readonly width: number;
-  readonly height: number;
-  readonly minX: number;
-  readonly maxX: number;
-  readonly minY: number;
-  readonly maxY: number;
-}
-
-function resolveTutorGeometry(mode: DesktopLearnTutorMode, workArea: LearnRect): TutorGeometry {
-  const normalizedWidth = Math.max(1, Math.round(workArea.width));
-  const normalizedHeight = Math.max(1, Math.round(workArea.height));
-  const originX = Math.round(workArea.x);
-  const originY = Math.round(workArea.y);
-
-  const insetX = normalizedWidth > LEARN_TUTOR_EDGE_INSET_PX * 2 ? LEARN_TUTOR_EDGE_INSET_PX : 0;
-  const insetY = normalizedHeight > LEARN_TUTOR_EDGE_INSET_PX * 2 ? LEARN_TUTOR_EDGE_INSET_PX : 0;
-  const usableWidth = Math.max(1, normalizedWidth - insetX * 2);
-  const usableHeight = Math.max(1, normalizedHeight - insetY * 2);
-
-  const target = mode === "popup" ? LEARN_TUTOR_POPUP_SIZE : LEARN_TUTOR_ORB_SIZE;
-  const width = Math.min(target.width, usableWidth);
-  const height = Math.min(target.height, usableHeight);
-
-  const minX = originX + insetX;
-  const maxX = Math.max(minX, originX + normalizedWidth - insetX - width);
-  const minY = originY + insetY;
-  const maxY = Math.max(minY, originY + normalizedHeight - insetY - height);
-
-  return { width, height, minX, maxX, minY, maxY };
-}
-
-/** Snaps a detached 64x64 tutor orb to the nearest corner inside `workArea`. */
-export function snapTutorOrbPosition(
-  point: DesktopLearnPoint,
+/** The companion window's size: the learner's last one, or a default, within the work area. */
+export function computeCompanionSize(
+  remembered: DesktopLearnSize | null,
   workArea: LearnRect,
-): DesktopLearnPoint {
-  const geometry = resolveTutorGeometry("orb", workArea);
-  const clampedX = clamp(Math.round(point.x), geometry.minX, geometry.maxX);
-  const clampedY = clamp(Math.round(point.y), geometry.minY, geometry.maxY);
-  const midX = (geometry.minX + geometry.maxX) / 2;
-  const midY = (geometry.minY + geometry.maxY) / 2;
+): DesktopLearnSize {
+  const want = remembered ?? LEARN_COMPANION_DEFAULT_SIZE;
   return {
-    x: clampedX <= midX ? geometry.minX : geometry.maxX,
-    y: clampedY <= midY ? geometry.minY : geometry.maxY,
-  };
-}
-
-export function computeTutorBounds(
-  state: DesktopLearnOverlayState,
-  workArea: LearnRect,
-): LearnRect {
-  const geometry = resolveTutorGeometry(state.tutorMode, workArea);
-  const position = state.tutorOrbPosition;
-  if (position === null || !Number.isFinite(position.x) || !Number.isFinite(position.y)) {
-    return {
-      x: geometry.maxX,
-      y: geometry.maxY,
-      width: geometry.width,
-      height: geometry.height,
-    };
-  }
-  return {
-    x: clamp(Math.round(position.x), geometry.minX, geometry.maxX),
-    y: clamp(Math.round(position.y), geometry.minY, geometry.maxY),
-    width: geometry.width,
-    height: geometry.height,
-  };
-}
-
-export function setTutorModeState(
-  state: DesktopLearnOverlayState,
-  input: DesktopLearnTutorModeInput,
-  workArea?: LearnRect,
-): DesktopLearnOverlayState {
-  const targetMode: DesktopLearnTutorMode =
-    state.presentationMode === "huddle-rail" ? "closed" : input.mode;
-  const tutorThreadId =
-    input.tutorThreadId !== undefined ? input.tutorThreadId : state.tutorThreadId;
-
-  if (state.tutorMode === targetMode && state.tutorThreadId === tutorThreadId) {
-    return state;
-  }
-
-  if (targetMode === "closed" || state.tutorOrbPosition === null || workArea === undefined) {
-    return {
-      ...state,
-      tutorMode: targetMode,
-      tutorThreadId,
-    };
-  }
-
-  const targetGeometry = resolveTutorGeometry(targetMode, workArea);
-  let nextPosition: DesktopLearnPoint;
-
-  if (state.tutorMode === "orb" && targetMode === "popup") {
-    const orbBounds = computeTutorBounds(state, workArea);
-    const desiredX =
-      orbBounds.x <= (workArea.x + workArea.width) / 2
-        ? orbBounds.x
-        : orbBounds.x + orbBounds.width - targetGeometry.width;
-    const bottomAlignedY = orbBounds.y + orbBounds.height - targetGeometry.height;
-    const desiredY = bottomAlignedY < targetGeometry.minY ? orbBounds.y : bottomAlignedY;
-    nextPosition = {
-      x: clamp(Math.round(desiredX), targetGeometry.minX, targetGeometry.maxX),
-      y: clamp(Math.round(desiredY), targetGeometry.minY, targetGeometry.maxY),
-    };
-  } else if (state.tutorMode === "popup" && targetMode === "orb") {
-    const popupBounds = computeTutorBounds(state, workArea);
-    const desiredX =
-      popupBounds.x + popupBounds.width / 2 <= workArea.x + workArea.width / 2
-        ? popupBounds.x
-        : popupBounds.x + popupBounds.width - targetGeometry.width;
-    const nearTopEdge = popupBounds.y <= targetGeometry.minY + targetGeometry.height;
-    const desiredY = nearTopEdge
-      ? popupBounds.y
-      : popupBounds.y + popupBounds.height - targetGeometry.height;
-    nextPosition = snapTutorOrbPosition({ x: desiredX, y: desiredY }, workArea);
-  } else {
-    nextPosition =
-      targetMode === "orb"
-        ? snapTutorOrbPosition(state.tutorOrbPosition, workArea)
-        : {
-            x: clamp(
-              Math.round(state.tutorOrbPosition.x),
-              targetGeometry.minX,
-              targetGeometry.maxX,
-            ),
-            y: clamp(
-              Math.round(state.tutorOrbPosition.y),
-              targetGeometry.minY,
-              targetGeometry.maxY,
-            ),
-          };
-  }
-
-  return {
-    ...state,
-    tutorMode: targetMode,
-    tutorOrbPosition: nextPosition,
-    tutorThreadId,
-  };
-}
-
-export function setTutorPositionState(
-  state: DesktopLearnOverlayState,
-  input: DesktopLearnTutorPositionInput,
-  workArea: LearnRect,
-): DesktopLearnOverlayState {
-  if (!Number.isFinite(input.x) || !Number.isFinite(input.y)) {
-    return state;
-  }
-  const nextPosition =
-    state.tutorMode === "orb"
-      ? snapTutorOrbPosition(input, workArea)
-      : (() => {
-          const geometry = resolveTutorGeometry(state.tutorMode, workArea);
-          return {
-            x: clamp(Math.round(input.x), geometry.minX, geometry.maxX),
-            y: clamp(Math.round(input.y), geometry.minY, geometry.maxY),
-          };
-        })();
-  if (pointsEqual(state.tutorOrbPosition, nextPosition)) {
-    return state;
-  }
-  return {
-    ...state,
-    tutorOrbPosition: nextPosition,
-  };
-}
-
-export interface SplitLayoutBounds {
-  readonly railBounds: LearnRect;
-  readonly companionBounds: LearnRect;
-  readonly railWidth: number;
-}
-
-export function clampRailWidth(usableWidth: number, requestedWidth?: number): number {
-  const safeUsable = Math.max(LEARN_RAIL_MIN_WIDTH_PX, Math.round(usableWidth));
-  const target = requestedWidth ?? LEARN_RAIL_DEFAULT_WIDTH_PX;
-  const maxAllowed = Math.max(
-    LEARN_RAIL_MIN_WIDTH_PX,
-    Math.min(LEARN_RAIL_MAX_WIDTH_PX, Math.floor(safeUsable * LEARN_RAIL_MAX_WORK_AREA_RATIO)),
-  );
-  return clamp(Math.round(target), LEARN_RAIL_MIN_WIDTH_PX, maxAllowed);
-}
-
-export function computeSplitLayoutBounds(
-  workArea: LearnRect,
-  requestedRailWidth?: number,
-): SplitLayoutBounds {
-  const normalizedWidth = Math.max(1, Math.round(workArea.width));
-  const normalizedHeight = Math.max(1, Math.round(workArea.height));
-  const originX = Math.round(workArea.x);
-  const originY = Math.round(workArea.y);
-
-  const clampedRail = clampRailWidth(normalizedWidth, requestedRailWidth);
-  const railWidth = Math.min(clampedRail, normalizedWidth);
-  const companionWidth = Math.max(
-    Math.min(LEARN_RAIL_MIN_COMPANION_WIDTH_PX, normalizedWidth),
-    normalizedWidth - railWidth,
-  );
-  const actualRailWidth = Math.max(
-    Math.min(LEARN_RAIL_MIN_WIDTH_PX, normalizedWidth),
-    normalizedWidth - companionWidth,
-  );
-  const finalCompanionWidth = Math.max(0, normalizedWidth - actualRailWidth);
-
-  return {
-    railWidth: actualRailWidth,
-    companionBounds: {
-      x: originX,
-      y: originY,
-      width: finalCompanionWidth,
-      height: normalizedHeight,
-    },
-    railBounds: {
-      x: originX + finalCompanionWidth,
-      y: originY,
-      width: actualRailWidth,
-      height: normalizedHeight,
-    },
+    width: Math.max(1, Math.min(Math.round(want.width), Math.round(workArea.width))),
+    height: Math.max(1, Math.min(Math.round(want.height), Math.round(workArea.height))),
   };
 }
 
@@ -1084,29 +886,47 @@ function overlapArea(left: LearnRect, right: LearnRect): number {
   return width > 0 && height > 0 ? width * height : 0;
 }
 
-export function selectLearnWorkArea(input: {
-  readonly displays: readonly LearnRect[];
-  readonly primaryWorkArea: LearnRect | null;
-  readonly anchorBounds?: LearnRect | null;
-}): LearnRect {
-  if (input.anchorBounds != null && input.displays.length > 0) {
-    let best: LearnRect | null = null;
+function containsPoint(rect: LearnRect, point: { readonly x: number; readonly y: number }) {
+  return (
+    point.x >= rect.x &&
+    point.x < rect.x + rect.width &&
+    point.y >= rect.y &&
+    point.y < rect.y + rect.height
+  );
+}
+
+/**
+ * The display a session's overlay lives on: the one it started on while that display stays
+ * connected; otherwise the one under the target window, then under the cursor, then the primary.
+ */
+export function pickLearnDisplay(input: {
+  readonly displays: readonly LearnDisplay[];
+  readonly pinnedId: number | null;
+  readonly anchor: LearnRect | null;
+  readonly cursor: { readonly x: number; readonly y: number } | null;
+  readonly primaryId: number | null;
+}): LearnDisplay | null {
+  const { displays } = input;
+  const pinned = displays.find((display) => display.id === input.pinnedId);
+  if (pinned !== undefined) return pinned;
+  if (input.anchor !== null) {
+    let best: LearnDisplay | null = null;
     let bestArea = 0;
-    for (const display of input.displays) {
-      const area = overlapArea(input.anchorBounds, display);
+    for (const display of displays) {
+      const area = overlapArea(input.anchor, display.bounds);
       if (area > bestArea) {
         best = display;
         bestArea = area;
       }
     }
-    if (best !== null) {
-      return best;
-    }
+    if (best !== null) return best;
   }
-  if (input.primaryWorkArea !== null) {
-    return input.primaryWorkArea;
-  }
-  return input.displays[0] ?? FALLBACK_WORK_AREA;
+  const cursor = input.cursor;
+  const underCursor =
+    cursor === null ? undefined : displays.find((display) => containsPoint(display.bounds, cursor));
+  return (
+    underCursor ?? displays.find((display) => display.id === input.primaryId) ?? displays[0] ?? null
+  );
 }
 
 /** Which app, if any, runs full screen: none, the locked target itself, or some other app. */
@@ -1153,12 +973,8 @@ export function setNotchPresenceState(
 }
 
 /** Whether a window's top edge sits within the notch's resting band and under the notch. */
-export function learnTargetHugsTop(
-  target: LearnRect,
-  notch: LearnRect,
-  workArea: LearnRect,
-): boolean {
-  const bandBottom = workArea.y + LEARN_NOTCH_RESTING_SIZE.height;
+export function learnTargetHugsTop(target: LearnRect, notch: LearnRect, area: LearnRect): boolean {
+  const bandBottom = area.y + DESKTOP_LEARN_NOTCH_SIZES.resting.height;
   const overlapsNotch = target.x < notch.x + notch.width && target.x + target.width > notch.x;
   return overlapsNotch && target.y <= bandBottom && target.y + target.height > bandBottom;
 }

@@ -1,68 +1,75 @@
 import { assert, describe, it } from "@effect/vitest";
-import { showsLearnObservationChrome } from "@t3tools/contracts";
+import {
+  DESKTOP_LEARN_NOTCH_SIZES,
+  resolveLearnNotchMode,
+  showsLearnObservationChrome,
+} from "@t3tools/contracts";
 
 import {
   FOCUS_TIMER_DURATIONS_SEC,
   ISLAND_CENTER_SNAP_PX,
-  LEARN_NOTCH_CANVAS_COMPACT_SIZE,
-  LEARN_NOTCH_CANVAS_WIDE_SIZE,
-  LEARN_RAIL_DEFAULT_WIDTH_PX,
-  LEARN_RAIL_MAX_WIDTH_PX,
-  LEARN_RAIL_MIN_WIDTH_PX,
-  LEARN_TUTOR_EDGE_INSET_PX,
-  LEARN_TUTOR_ORB_SIZE,
-  LEARN_TUTOR_POPUP_SIZE,
+  LEARN_COMPANION_DEFAULT_SIZE,
+  LEARN_NOTCH_CANVAS_SIZE,
   LEARN_BEACON_RING_PADDING_DIP,
   applyLearnOverlayPreferences,
-  clampRailWidth,
   clearObservationState,
-  computeNotchBounds,
+  computeCompanionSize,
   computeNotchLayout,
   computeNotchShapeRects,
-  computeSplitLayoutBounds,
-  computeTutorBounds,
   createInitialDesktopLearnOverlayState,
   endHandsOnState,
+  learnDisplayHasCameraNotch,
+  learnNotchPlacement,
   learnTargetHugsTop,
   normalizeLearnShapeRects,
   notchWindowLeft,
+  pickLearnDisplay,
   rememberNotchXFraction,
   resolveBeaconRect,
   resolveLiveFocusTimerState,
+  resolveNotchFocusable,
   resolveNotchPresence,
   resolvePresentationMode,
-  selectLearnWorkArea,
   setAwayState,
   setNotchPositionState,
   setNotchPresenceState,
   setObservationGrantState,
   setPendingObservationRequestState,
   setQuickHelpState,
-  setRailDockedState,
   setSnapGestureState,
   setTargetLockState,
-  setTutorModeState,
-  setTutorPositionState,
-  snapTutorOrbPosition,
   startHandsOnKeepsObservation,
   startHandsOnState,
   updateFocusTimerState,
   updateNotchState,
   wantsLearnSnapGesture,
+  type LearnDisplay,
+  type LearnNotchPlacement,
   type LearnRect,
 } from "./learnOverlayMachine.ts";
 
 const WIDE_WORK_AREA: LearnRect = { x: 0, y: 0, width: 1920, height: 1040 };
-const COMPACT_WORK_AREA: LearnRect = { x: 0, y: 0, width: 1280, height: 760 };
+const WIDE_PLACEMENT: LearnNotchPlacement = { area: WIDE_WORK_AREA, cameraNotch: false };
+const COMPACT_PLACEMENT: LearnNotchPlacement = {
+  area: { x: 0, y: 0, width: 760, height: 480 },
+  cameraNotch: false,
+};
 
 describe("learnOverlayMachine", () => {
-  it("selects huddle-rail on linux and notch on win32/darwin", () => {
-    assert.equal(resolvePresentationMode("linux"), "huddle-rail");
+  it("opens a companion window on linux and the notch on win32/darwin", () => {
+    assert.equal(resolvePresentationMode("linux"), "companion");
     assert.equal(resolvePresentationMode("win32"), "notch");
     assert.equal(resolvePresentationMode("darwin"), "notch");
 
-    assert.equal(createInitialDesktopLearnOverlayState("linux").presentationMode, "huddle-rail");
+    assert.equal(createInitialDesktopLearnOverlayState("linux").presentationMode, "companion");
     assert.equal(createInitialDesktopLearnOverlayState("win32").presentationMode, "notch");
+  });
+
+  it("lets the notch take focus on Windows only while the tutor composer has it", () => {
+    assert.isFalse(resolveNotchFocusable("win32", false));
+    assert.isTrue(resolveNotchFocusable("win32", true));
+    assert.isTrue(resolveNotchFocusable("darwin", false));
+    assert.isTrue(resolveNotchFocusable("linux", false));
   });
 
   it("wants the Snap gesture for the whole session, with the tutor closed or open", () => {
@@ -72,22 +79,21 @@ describe("learnOverlayMachine", () => {
       targetLock: { appName: "Blender", windowId: "hwnd:1" },
     });
     assert.isFalse(wantsLearnSnapGesture(idle));
-    assert.equal(started.tutorMode, "closed");
     assert.isTrue(wantsLearnSnapGesture(started));
-    const orb = setTutorModeState(started, { mode: "orb" }, WIDE_WORK_AREA);
-    assert.isTrue(wantsLearnSnapGesture(orb));
-    assert.isFalse(wantsLearnSnapGesture(endHandsOnState(orb)));
-    const rail = startHandsOnState(createInitialDesktopLearnOverlayState("linux"), {
+    const split = updateNotchState(started, { expanded: true, mode: "split" });
+    assert.isTrue(wantsLearnSnapGesture(split));
+    assert.isFalse(wantsLearnSnapGesture(endHandsOnState(split)));
+    const companion = startHandsOnState(createInitialDesktopLearnOverlayState("linux"), {
       workspaceRoot: "/w",
       targetLock: { appName: "Blender" },
     });
-    assert.isTrue(wantsLearnSnapGesture(rail));
+    assert.isTrue(wantsLearnSnapGesture(companion));
 
-    const held = setSnapGestureState(orb, "unavailable");
+    const held = setSnapGestureState(split, "unavailable");
     assert.equal(held.snapGesture, "unavailable");
     assert.strictEqual(setSnapGestureState(held, "unavailable"), held);
     assert.notProperty(setSnapGestureState(held, null), "snapGesture");
-    assert.strictEqual(setSnapGestureState(orb, null), orb);
+    assert.strictEqual(setSnapGestureState(split, null), split);
   });
 
   it("offers no Snap gesture while no window is attached", () => {
@@ -105,16 +111,15 @@ describe("learnOverlayMachine", () => {
   it("drops the Snap gesture while the learner is away and keeps the session as it was", () => {
     const idle = createInitialDesktopLearnOverlayState("win32");
     assert.isFalse(idle.away);
-    const orb = setTutorModeState(
+    const split = updateNotchState(
       startHandsOnState(idle, { workspaceRoot: "/w", targetLock: { appName: "Blender" } }),
-      { mode: "orb" },
-      WIDE_WORK_AREA,
+      { expanded: true, mode: "split" },
     );
-    const away = setAwayState(orb, true);
+    const away = setAwayState(split, true);
     assert.isTrue(away.away);
     assert.isFalse(wantsLearnSnapGesture(away));
     assert.isTrue(away.active);
-    assert.equal(away.tutorMode, "orb");
+    assert.equal(away.notchMode, "split");
     assert.strictEqual(setAwayState(away, true), away);
     const back = setAwayState(away, false);
     assert.isFalse(back.away);
@@ -185,7 +190,7 @@ describe("learnOverlayMachine", () => {
     assert.equal(moved.targetSurface, "concept");
   });
 
-  it("transitions hands-on lifecycle and notch/target/rail fields cleanly", () => {
+  it("transitions hands-on lifecycle and notch/target fields cleanly", () => {
     const initial = createInitialDesktopLearnOverlayState("win32");
     const started = startHandsOnState(initial, {
       environmentId: "env-1",
@@ -208,11 +213,13 @@ describe("learnOverlayMachine", () => {
       pinned: true,
       tab: "hints",
       theme: "glass",
+      mode: "tall",
     });
     assert.isTrue(updated.notchExpanded);
     assert.isTrue(updated.notchPinned);
     assert.equal(updated.notchTab, "hints");
     assert.equal(updated.notchTheme, "glass");
+    assert.equal(updated.notchMode, "tall");
 
     const locked = setTargetLockState(
       updated,
@@ -243,16 +250,13 @@ describe("learnOverlayMachine", () => {
       "0x3c4d",
     );
 
-    const docked = setRailDockedState(locked, true);
-    assert.isTrue(docked.railDocked);
-
-    const ended = endHandsOnState(docked);
+    const ended = endHandsOnState(locked);
     assert.isFalse(ended.active);
     assert.isFalse(ended.notchExpanded);
     assert.isFalse(ended.notchPinned);
-    assert.equal(ended.tutorMode, "closed");
-    assert.isFalse(ended.railDocked);
     assert.equal(ended.notchTheme, "glass");
+    // The mode is the learner's, so the next session opens the same way.
+    assert.equal(ended.notchMode, "tall");
 
     // A pin left over from an earlier session never holds a new one's notch open.
     const restarted = startHandsOnState(updated, { workspaceRoot: "D:/repo" });
@@ -260,18 +264,31 @@ describe("learnOverlayMachine", () => {
     assert.isFalse(restarted.notchExpanded);
   });
 
-  it("computes notch canvas dimensions and center-snap drag math", () => {
+  it("opens wide by default, and widens the card for any tab but the step", () => {
     const state = createInitialDesktopLearnOverlayState("win32");
-    assert.deepEqual(LEARN_NOTCH_CANVAS_WIDE_SIZE, { width: 760, height: 472 });
-    assert.deepEqual(LEARN_NOTCH_CANVAS_COMPACT_SIZE, { width: 720, height: 432 });
-    const wideBounds = computeNotchBounds(state, WIDE_WORK_AREA);
-    assert.equal(wideBounds.width, LEARN_NOTCH_CANVAS_WIDE_SIZE.width);
-    assert.equal(wideBounds.height, LEARN_NOTCH_CANVAS_WIDE_SIZE.height);
-    assert.equal(wideBounds.x, (1920 - 760) / 2);
+    assert.equal(state.notchMode, "wide");
+    const card = updateNotchState(state, { mode: "card" });
+    assert.equal(card.notchMode, "card");
+    assert.equal(resolveLearnNotchMode(card, { tab: "step" }), "card");
+    assert.equal(updateNotchState(card, { activeNodeSlug: "next", tab: "step" }).notchMode, "card");
+    assert.equal(updateNotchState(card, { expanded: true, tab: "hints" }).notchMode, "wide");
+    assert.equal(resolveLearnNotchMode(card, { tab: "check", mode: "tall" }), "tall");
+    // Other modes have room for every tab.
+    assert.equal(resolveLearnNotchMode({ notchMode: "split" }, { tab: "focus" }), "split");
+    assert.strictEqual(updateNotchState(card, { mode: "card" }), card);
+  });
 
-    const compactBounds = computeNotchBounds(state, COMPACT_WORK_AREA);
-    assert.equal(compactBounds.width, LEARN_NOTCH_CANVAS_COMPACT_SIZE.width);
-    assert.equal(compactBounds.height, LEARN_NOTCH_CANVAS_COMPACT_SIZE.height);
+  it("computes the notch canvas, center-snap drag math, and the camera-notch center", () => {
+    const state = createInitialDesktopLearnOverlayState("win32");
+    // The split notch and the tall pill-theme notch fit, with their shadows.
+    assert.deepEqual(LEARN_NOTCH_CANVAS_SIZE, { width: 868, height: 528 });
+    const wide = computeNotchLayout(state, WIDE_PLACEMENT);
+    assert.deepEqual(wide.bounds, { x: (1920 - 868) / 2, y: 0, width: 868, height: 528 });
+    assert.isNull(wide.anchorX);
+
+    // A display smaller than the canvas clamps it.
+    const compact = computeNotchLayout(state, COMPACT_PLACEMENT);
+    assert.deepEqual(compact.bounds, { x: 0, y: 0, width: 760, height: 480 });
 
     // Within ISLAND_CENTER_SNAP_PX snaps back to centered (null)
     assert.isNull(rememberNotchXFraction(960 + ISLAND_CENTER_SNAP_PX - 1, WIDE_WORK_AREA));
@@ -284,18 +301,104 @@ describe("learnOverlayMachine", () => {
 
     const offCenter = setNotchPositionState(state, { xFraction: 0.8 }, WIDE_WORK_AREA);
     assert.equal(offCenter.notchXFraction, 0.8);
-    const layout = computeNotchLayout(offCenter, WIDE_WORK_AREA);
+    const layout = computeNotchLayout(offCenter, WIDE_PLACEMENT);
     assert.isNotNull(layout.anchorX);
     assert.isAtMost(layout.bounds.x + layout.bounds.width, WIDE_WORK_AREA.width);
+    // Under a camera housing the notch stays centered, wherever it was dragged elsewhere.
+    const underCamera = computeNotchLayout(offCenter, { ...WIDE_PLACEMENT, cameraNotch: true });
+    assert.equal(underCamera.bounds.x, (1920 - 868) / 2);
+    assert.isNull(underCamera.anchorX);
 
     // Clamps inside monitor edges
-    assert.equal(notchWindowLeft(0, 1920, 760, 50), 0);
-    assert.equal(notchWindowLeft(0, 1920, 760, 1900), 1920 - 760);
+    assert.equal(notchWindowLeft(0, 1920, 868, 50), 0);
+    assert.equal(notchWindowLeft(0, 1920, 868, 1900), 1920 - 868);
 
     // Moving back to center from the notch's own position update.
     const recentered = updateNotchState(offCenter, { xFraction: null });
     assert.isNull(recentered.notchXFraction);
-    assert.equal(computeNotchBounds(recentered, WIDE_WORK_AREA).x, (1920 - 760) / 2);
+    assert.equal(computeNotchLayout(recentered, WIDE_PLACEMENT).bounds.x, (1920 - 868) / 2);
+  });
+
+  it("hangs the notch over the menu bar on macOS and under a top taskbar on Windows", () => {
+    const notchedMac = {
+      bounds: { x: 0, y: 0, width: 1512, height: 982 },
+      workArea: { x: 0, y: 38, width: 1512, height: 944 },
+    };
+    const plainMac = {
+      bounds: { x: 1512, y: 0, width: 2560, height: 1440 },
+      workArea: { x: 1512, y: 25, width: 2560, height: 1415 },
+    };
+    assert.isTrue(learnDisplayHasCameraNotch("darwin", notchedMac));
+    assert.isFalse(learnDisplayHasCameraNotch("darwin", plainMac));
+    assert.isFalse(learnDisplayHasCameraNotch("win32", notchedMac));
+    assert.deepEqual(learnNotchPlacement("darwin", notchedMac), {
+      area: { x: 0, y: 0, width: 1512, height: 982 },
+      cameraNotch: true,
+    });
+    // Non-notched Macs get the same flush, top-center placement.
+    assert.deepEqual(learnNotchPlacement("darwin", plainMac), {
+      area: { x: 1512, y: 0, width: 2560, height: 1440 },
+      cameraNotch: false,
+    });
+    const topTaskbar = {
+      bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+      workArea: { x: 0, y: 48, width: 1920, height: 1032 },
+    };
+    assert.deepEqual(learnNotchPlacement("win32", topTaskbar), {
+      area: topTaskbar.workArea,
+      cameraNotch: false,
+    });
+    const placed = computeNotchLayout(
+      createInitialDesktopLearnOverlayState("darwin"),
+      learnNotchPlacement("darwin", notchedMac),
+    );
+    assert.equal(placed.bounds.y, 0);
+    assert.equal(placed.bounds.x + placed.bounds.width / 2, 1512 / 2);
+  });
+
+  it("keeps a session on the display it started on, chosen by target, then cursor", () => {
+    const left: LearnDisplay = {
+      id: 1,
+      bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+      workArea: WIDE_WORK_AREA,
+    };
+    const right: LearnDisplay = {
+      id: 2,
+      bounds: { x: 1920, y: 0, width: 1440, height: 900 },
+      workArea: { x: 1920, y: 0, width: 1440, height: 860 },
+    };
+    const displays = [left, right];
+    const base = { displays, pinnedId: null, anchor: null, cursor: null, primaryId: 1 };
+    assert.equal(pickLearnDisplay(base), left);
+    assert.equal(pickLearnDisplay({ ...base, cursor: { x: 2500, y: 300 } }), right);
+    // The target window wins over the cursor resting on T3 Code's Start button.
+    assert.equal(
+      pickLearnDisplay({
+        ...base,
+        cursor: { x: 100, y: 100 },
+        anchor: { x: 2000, y: 100, width: 800, height: 600 },
+      }),
+      right,
+    );
+    // Once started, the session stays put until its display goes away.
+    assert.equal(pickLearnDisplay({ ...base, pinnedId: 2, cursor: { x: 100, y: 100 } }), right);
+    assert.equal(
+      pickLearnDisplay({ ...base, displays: [left], pinnedId: 2, cursor: { x: 2500, y: 0 } }),
+      left,
+    );
+    assert.isNull(pickLearnDisplay({ ...base, displays: [] }));
+  });
+
+  it("sizes the companion window from the learner's last size, within the work area", () => {
+    assert.deepEqual(computeCompanionSize(null, WIDE_WORK_AREA), LEARN_COMPANION_DEFAULT_SIZE);
+    assert.deepEqual(computeCompanionSize({ width: 1000, height: 700 }, WIDE_WORK_AREA), {
+      width: 1000,
+      height: 700,
+    });
+    assert.deepEqual(
+      computeCompanionSize({ width: 3000, height: 2000 }, { x: 0, y: 0, width: 1280, height: 720 }),
+      { width: 1280, height: 720 },
+    );
   });
 
   it("applies and clamps notch preferences without touching the session", () => {
@@ -305,17 +408,15 @@ describe("learnOverlayMachine", () => {
     const adjusted = updateNotchState(started, {
       hoverDelayMs: -40,
       collapseDelayMs: 3_500,
-      expandedWidth: 571,
       motionPreset: "off",
       glassOpacity: 2,
     });
     assert.equal(adjusted.notchHoverDelayMs, 0);
     assert.equal(adjusted.notchCollapseDelayMs, 3_000);
-    assert.equal(adjusted.notchExpandedWidth, 580);
     assert.equal(adjusted.notchMotionPreset, "off");
     assert.equal(adjusted.notchGlassOpacity, 0.96);
     assert.isTrue(adjusted.active);
-    assert.strictEqual(updateNotchState(adjusted, { expandedWidth: 580 }), adjusted);
+    assert.strictEqual(updateNotchState(adjusted, { motionPreset: "off" }), adjusted);
     assert.isTrue(adjusted.autoMinimizeOnHandsOn);
     assert.isFalse(
       updateNotchState(adjusted, { autoMinimizeOnHandsOn: false }).autoMinimizeOnHandsOn,
@@ -323,69 +424,67 @@ describe("learnOverlayMachine", () => {
 
     const hydrated = applyLearnOverlayPreferences(started, {
       notchTheme: "pill",
+      notchMode: "split",
       notchXFraction: 0.3,
-      tutorOrbPosition: { x: 40, y: 50 },
       notchHoverDelayMs: 450,
       notchCollapseDelayMs: 1_000,
-      notchExpandedWidth: 560,
       notchMotionPreset: "subtle",
       notchGlassOpacity: 0.5,
       autoMinimizeOnHandsOn: false,
+      companionSize: { width: 900, height: 640 },
     });
     assert.equal(hydrated.notchTheme, "pill");
+    assert.equal(hydrated.notchMode, "split");
     assert.isFalse(hydrated.autoMinimizeOnHandsOn);
     assert.equal(hydrated.notchXFraction, 0.3);
-    assert.deepEqual(hydrated.tutorOrbPosition, { x: 40, y: 50 });
+    assert.deepEqual(hydrated.companionSize, { width: 900, height: 640 });
     assert.equal(hydrated.workspaceRoot, "D:/repo");
     assert.strictEqual(applyLearnOverlayPreferences(hydrated, hydrated), hydrated);
   });
 
-  it("normalizes and derives baseline notch shape rects", () => {
+  it("shapes the hit area to the resting notch and to each open mode", () => {
     const state = createInitialDesktopLearnOverlayState("win32");
-    const restingShape = computeNotchShapeRects(state, LEARN_NOTCH_CANVAS_WIDE_SIZE);
+    const restingShape = computeNotchShapeRects(state, LEARN_NOTCH_CANVAS_SIZE);
+    assert.equal(restingShape.length, 1);
+    // Every body is padded by 24px at the sides and bottom for its shadow.
+    assert.equal(restingShape[0]!.width, DESKTOP_LEARN_NOTCH_SIZES.resting.width + 48);
+    assert.equal(restingShape[0]!.height, DESKTOP_LEARN_NOTCH_SIZES.resting.height + 24);
+    for (const mode of ["card", "wide", "split", "tall"] as const) {
+      const shape = computeNotchShapeRects(
+        updateNotchState(state, { expanded: true, mode }),
+        LEARN_NOTCH_CANVAS_SIZE,
+      );
+      assert.deepEqual(
+        { width: shape[0]!.width, height: shape[0]!.height },
+        {
+          width: DESKTOP_LEARN_NOTCH_SIZES[mode].width + 48,
+          height: DESKTOP_LEARN_NOTCH_SIZES[mode].height + 24,
+        },
+        mode,
+      );
+    }
+    // The pill theme's top gap still fits the tall notch inside the canvas.
+    const pillShape = computeNotchShapeRects(
+      updateNotchState(state, { expanded: true, theme: "pill", mode: "tall" }),
+      LEARN_NOTCH_CANVAS_SIZE,
+    );
+    assert.equal(pillShape[0]!.height, 8 + 496 + 24);
+    // A pinned notch is drawn open, so its hit area must be too, even once hover lapses.
     const expandedShape = computeNotchShapeRects(
       updateNotchState(state, { expanded: true }),
-      LEARN_NOTCH_CANVAS_WIDE_SIZE,
+      LEARN_NOTCH_CANVAS_SIZE,
     );
-    assert.equal(restingShape.length, 1);
-    assert.equal(expandedShape.length, 1);
-    assert.isAbove(expandedShape[0]!.width, restingShape[0]!.width);
-    assert.isAbove(expandedShape[0]!.height, restingShape[0]!.height);
-    // The 360x38 pill and the 388px-tall expanded notch match .learn-notch-shell in the web CSS,
-    // padded by 24px at the sides and bottom.
-    assert.equal(restingShape[0]!.width, 360 + 48);
-    assert.equal(restingShape[0]!.height, 38 + 24);
-    assert.equal(expandedShape[0]!.height, 388 + 24);
-    // The expanded body follows the chosen width, padded by 24px on each side.
-    assert.equal(expandedShape[0]!.width, 640 + 48);
-    // The pill theme's top gap still fits the expanded notch inside the compact canvas.
-    const pillShape = computeNotchShapeRects(
-      updateNotchState(state, { expanded: true, theme: "pill" }),
-      LEARN_NOTCH_CANVAS_COMPACT_SIZE,
-    );
-    assert.equal(pillShape[0]!.height, 8 + 388 + 24);
-    // A pinned notch is drawn expanded, so its hit area must be too, even once hover lapses.
     const pinnedShape = computeNotchShapeRects(
       updateNotchState(state, { expanded: false, pinned: true }),
-      LEARN_NOTCH_CANVAS_WIDE_SIZE,
+      LEARN_NOTCH_CANVAS_SIZE,
     );
     assert.deepEqual(pinnedShape, expandedShape);
-    const restingPillShape = computeNotchShapeRects(
-      updateNotchState(state, { theme: "pill" }),
-      LEARN_NOTCH_CANVAS_WIDE_SIZE,
+    // A display narrower than the split notch shrinks it so its side shadow still fits.
+    const narrowShape = computeNotchShapeRects(
+      updateNotchState(state, { expanded: true, mode: "split" }),
+      { width: 760, height: 480 },
     );
-    assert.equal(restingPillShape[0]!.height, 8 + 38 + 24);
-    const widestShape = computeNotchShapeRects(
-      updateNotchState(state, { expanded: true, expandedWidth: 700 }),
-      LEARN_NOTCH_CANVAS_WIDE_SIZE,
-    );
-    assert.equal(widestShape[0]!.width, 700 + 48);
-    // A compact canvas shrinks the notch so its side shadow still fits.
-    const compactShape = computeNotchShapeRects(
-      updateNotchState(state, { expanded: true, expandedWidth: 700 }),
-      LEARN_NOTCH_CANVAS_COMPACT_SIZE,
-    );
-    assert.equal(compactShape[0]!.width, 720);
+    assert.equal(narrowShape[0]!.width, 760);
 
     assert.deepEqual(
       normalizeLearnShapeRects(
@@ -408,69 +507,29 @@ describe("learnOverlayMachine", () => {
       appName: "Code",
       canGrantSession: true,
     });
-    const restingShape = computeNotchShapeRects(state, LEARN_NOTCH_CANVAS_WIDE_SIZE);
-    const promptShape = computeNotchShapeRects(prompting, LEARN_NOTCH_CANVAS_WIDE_SIZE);
+    const restingShape = computeNotchShapeRects(state, LEARN_NOTCH_CANVAS_SIZE);
+    const promptShape = computeNotchShapeRects(prompting, LEARN_NOTCH_CANVAS_SIZE);
     assert.equal(promptShape.length, 1);
-    // The 38px pill plus the consent chip below it, at least 420px wide, padded like the pill.
+    // The resting pill plus the consent chip below it, at least 420px wide, padded like the pill.
     assert.equal(promptShape[0]!.width, 420 + 48);
     assert.equal(promptShape[0]!.height, 156 + 24);
     assert.isAbove(promptShape[0]!.height, restingShape[0]!.height);
-    // An expanded notch already holds the chip inside its own frame.
+    // An open notch already holds the chip inside its own frame.
     assert.deepEqual(
       computeNotchShapeRects(
         updateNotchState(prompting, { expanded: true }),
-        LEARN_NOTCH_CANVAS_WIDE_SIZE,
+        LEARN_NOTCH_CANVAS_SIZE,
       ),
-      computeNotchShapeRects(
-        updateNotchState(state, { expanded: true }),
-        LEARN_NOTCH_CANVAS_WIDE_SIZE,
-      ),
+      computeNotchShapeRects(updateNotchState(state, { expanded: true }), LEARN_NOTCH_CANVAS_SIZE),
     );
     // Clearing the prompt shrinks the hit area back to the pill.
     assert.deepEqual(
       computeNotchShapeRects(
         setPendingObservationRequestState(prompting, null),
-        LEARN_NOTCH_CANVAS_WIDE_SIZE,
+        LEARN_NOTCH_CANVAS_SIZE,
       ),
       restingShape,
     );
-  });
-
-  it("enforces tutor orb corner-snapping, popup sizing, and huddle-rail guard", () => {
-    const linuxState = createInitialDesktopLearnOverlayState("linux");
-    const linuxAttempt = setTutorModeState(linuxState, { mode: "popup" }, WIDE_WORK_AREA);
-    assert.equal(linuxAttempt.tutorMode, "closed");
-
-    const winState = createInitialDesktopLearnOverlayState("win32");
-    const orbState = setTutorModeState(winState, { mode: "orb" }, WIDE_WORK_AREA);
-    const defaultOrbBounds = computeTutorBounds(orbState, WIDE_WORK_AREA);
-    assert.equal(defaultOrbBounds.width, LEARN_TUTOR_ORB_SIZE.width);
-    assert.equal(defaultOrbBounds.height, LEARN_TUTOR_ORB_SIZE.height);
-    assert.equal(
-      defaultOrbBounds.x,
-      WIDE_WORK_AREA.width - LEARN_TUTOR_EDGE_INSET_PX - LEARN_TUTOR_ORB_SIZE.width,
-    );
-
-    // Drag orb near top-left -> snaps to top-left corner
-    const snapped = setTutorPositionState(orbState, { x: 120, y: 90 }, WIDE_WORK_AREA);
-    assert.deepEqual(snapped.tutorOrbPosition, {
-      x: LEARN_TUTOR_EDGE_INSET_PX,
-      y: LEARN_TUTOR_EDGE_INSET_PX,
-    });
-
-    // Snap helper hits all four corners cleanly
-    assert.deepEqual(snapTutorOrbPosition({ x: 1800, y: 20 }, WIDE_WORK_AREA), {
-      x: WIDE_WORK_AREA.width - LEARN_TUTOR_EDGE_INSET_PX - LEARN_TUTOR_ORB_SIZE.width,
-      y: LEARN_TUTOR_EDGE_INSET_PX,
-    });
-
-    // Expanding to popup gives 400x520 clamped inside workArea
-    const popupState = setTutorModeState(snapped, { mode: "popup" }, WIDE_WORK_AREA);
-    const popupBounds = computeTutorBounds(popupState, WIDE_WORK_AREA);
-    assert.equal(popupBounds.width, LEARN_TUTOR_POPUP_SIZE.width);
-    assert.equal(popupBounds.height, LEARN_TUTOR_POPUP_SIZE.height);
-    assert.isAtLeast(popupBounds.x, LEARN_TUTOR_EDGE_INSET_PX);
-    assert.isAtLeast(popupBounds.y, LEARN_TUTOR_EDGE_INSET_PX);
   });
 
   it("computes live focus timer remainingSec without drift or polling", () => {
@@ -515,26 +574,6 @@ describe("learnOverlayMachine", () => {
 
     const reset = updateFocusTimerState(paused, { action: "reset" }, 25_000);
     assert.equal(reset.focusTimer.remainingSec, FOCUS_TIMER_DURATIONS_SEC.focus);
-  });
-
-  it("computes huddle rail split layout bounds and display selection", () => {
-    assert.equal(clampRailWidth(1920), LEARN_RAIL_DEFAULT_WIDTH_PX);
-    assert.equal(clampRailWidth(1920, 200), LEARN_RAIL_MIN_WIDTH_PX);
-    assert.equal(clampRailWidth(1920, 900), LEARN_RAIL_MAX_WIDTH_PX);
-
-    const split = computeSplitLayoutBounds(WIDE_WORK_AREA);
-    assert.equal(split.railWidth, LEARN_RAIL_DEFAULT_WIDTH_PX);
-    assert.equal(split.companionBounds.x, 0);
-    assert.equal(split.companionBounds.width + split.railBounds.width, WIDE_WORK_AREA.width);
-    assert.equal(split.railBounds.x, split.companionBounds.width);
-
-    const secondDisplay: LearnRect = { x: 1920, y: 0, width: 1440, height: 900 };
-    const picked = selectLearnWorkArea({
-      displays: [WIDE_WORK_AREA, secondDisplay],
-      primaryWorkArea: WIDE_WORK_AREA,
-      anchorBounds: { x: 2000, y: 100, width: 800, height: 600 },
-    });
-    assert.deepEqual(picked, secondDisplay);
   });
 
   describe("resolveBeaconRect", () => {

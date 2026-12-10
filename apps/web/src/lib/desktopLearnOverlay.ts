@@ -4,6 +4,7 @@ import {
   DesktopLearnOverlayPreferences,
   desktopLearnOverlayPreferencesEqual,
   desktopLearnOverlayPreferencesOf,
+  resolveLearnNotchMode,
   sanitizeDesktopLearnOverlayPreferences,
   type DesktopLearnCaptureTargetResult,
   type DesktopLearnDiscoverAppsInput,
@@ -25,7 +26,6 @@ import {
   type DesktopLearnStartHandsOnInput,
   type DesktopLearnTargetLockInput,
   type DesktopLearnTargetWindow,
-  type DesktopLearnTutorMode,
   type LearnDiscoveredApp,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -48,7 +48,6 @@ import { canSnapWindow } from "./browserCapabilities";
 
 /** The browser preview keeps the overlay preferences the desktop app saves in its settings file. */
 const PREFERENCES_STORAGE_KEY = "t3code.learnOverlayPreferences.v1";
-const TUTOR_POSITION_SAVE_DELAY_MS = 300;
 
 function readStoredPreferences(): DesktopLearnOverlayPreferences {
   return sanitizeDesktopLearnOverlayPreferences(
@@ -69,12 +68,9 @@ function createInitialOverlayState(): DesktopLearnOverlayState {
     notchExpanded: false,
     notchPinned: false,
     notchTab: "step",
-    railTab: "step",
-    tutorMode: "closed",
     tutorThreadId: null,
     targetLock: null,
     focusTimer: createLearnFocusTimer(),
-    railDocked: false,
     // A browser cannot see the screen lock, so the preview is never away.
     away: false,
     quickHelp: null,
@@ -144,11 +140,7 @@ function patch(update: (state: DesktopLearnOverlayState) => DesktopLearnOverlayS
 }
 
 let savedPreferences = desktopLearnOverlayPreferencesOf(useOverlayStore.getState().state);
-let tutorPositionSaveTimer: ReturnType<typeof setTimeout> | undefined;
-
 function savePreferences() {
-  clearTimeout(tutorPositionSaveTimer);
-  tutorPositionSaveTimer = undefined;
   const preferences = desktopLearnOverlayPreferencesOf(useOverlayStore.getState().state);
   if (desktopLearnOverlayPreferencesEqual(preferences, savedPreferences)) return;
   savedPreferences = preferences;
@@ -268,6 +260,12 @@ async function captureTargetContext(): Promise<DesktopLearnCaptureTargetResult> 
 }
 
 let pendingBrowserSnap: DesktopLearnCaptureTargetResult | null = null;
+
+/** A snap opens the tutor: the split notch, or the companion that always shows it. */
+function revealPreviewTutor(state: DesktopLearnOverlayState): DesktopLearnOverlayState {
+  if (!state.active || state.presentationMode === "companion") return state;
+  return withPreferences({ ...state, notchExpanded: true }, { notchMode: "split" });
+}
 const snapListeners = new Set<() => void>();
 
 /** Every overlay action, sent to the desktop host when there is one and applied locally otherwise. */
@@ -310,8 +308,6 @@ export const desktopLearnOverlay = {
         active: false,
         notchExpanded: false,
         notchPinned: false,
-        railDocked: false,
-        tutorMode: "closed",
         quickHelp: null,
       }),
     );
@@ -331,6 +327,7 @@ export const desktopLearnOverlay = {
       (state) =>
         withPreviewPresence({
           ...withPreferences(state, {
+            notchMode: resolveLearnNotchMode(state, input),
             ...(input.theme === undefined ? {} : { notchTheme: input.theme }),
             ...(input.xFraction === undefined
               ? {}
@@ -339,9 +336,6 @@ export const desktopLearnOverlay = {
             ...(input.collapseDelayMs === undefined
               ? {}
               : { notchCollapseDelayMs: input.collapseDelayMs }),
-            ...(input.expandedWidth === undefined
-              ? {}
-              : { notchExpandedWidth: input.expandedWidth }),
             ...(input.motionPreset === undefined ? {} : { notchMotionPreset: input.motionPreset }),
             ...(input.glassOpacity === undefined ? {} : { notchGlassOpacity: input.glassOpacity }),
             ...(input.autoMinimizeOnHandsOn === undefined
@@ -351,7 +345,6 @@ export const desktopLearnOverlay = {
           notchExpanded: input.expanded ?? state.notchExpanded,
           notchPinned: input.pinned ?? state.notchPinned,
           notchTab: input.tab ?? state.notchTab,
-          railTab: input.railTab ?? state.railTab,
           activeNodeSlug:
             input.activeNodeSlug === undefined ? state.activeNodeSlug : input.activeNodeSlug,
           tutorThreadId:
@@ -386,27 +379,12 @@ export const desktopLearnOverlay = {
     previewNotchHovered = interactive;
     patch(withPreviewPresence);
   },
-  setTutorMode: (mode: DesktopLearnTutorMode, tutorThreadId?: string | null) =>
-    viaBridge(
-      (bridge) =>
-        bridge.setTutorMode({
-          mode,
-          ...(tutorThreadId === undefined ? {} : { tutorThreadId }),
-        }),
-      (state) => ({
-        ...state,
-        tutorMode: mode,
-        tutorThreadId: tutorThreadId === undefined ? state.tutorThreadId : tutorThreadId,
-      }),
-    ),
-  setTutorPosition: async (x: number, y: number) => {
-    await viaBridge(
-      (bridge) => bridge.setTutorPosition({ x, y }),
-      (state) => ({ ...state, tutorOrbPosition: { x, y } }),
-    );
-    if (readBridge()) return;
-    clearTimeout(tutorPositionSaveTimer);
-    tutorPositionSaveTimer = setTimeout(savePreferences, TUTOR_POSITION_SAVE_DELAY_MS);
+  /**
+   * Lets the notch take the keyboard while its tutor composer is focused. Only Windows keeps the
+   * notch unfocusable otherwise; a browser has nothing to change.
+   */
+  setNotchFocusable: async (focusable: boolean) => {
+    await readBridge()?.setNotchFocusable({ focusable });
   },
   updateFocusTimer: async (input: DesktopLearnFocusTimerActionInput) => {
     await viaBridge(
@@ -472,13 +450,7 @@ export const desktopLearnOverlay = {
     const capture = input?.checkStep === true ? { ...captured, checkStep: true } : captured;
     if (capture.reason === "cancelled") return capture;
     pendingBrowserSnap = capture;
-    patch((state) =>
-      !state.active
-        ? state
-        : state.presentationMode === "huddle-rail"
-          ? { ...state, railTab: "tutor" }
-          : { ...state, tutorMode: "popup" },
-    );
+    patch(revealPreviewTutor);
     for (const listener of snapListeners) listener();
     return capture;
   },
@@ -497,13 +469,7 @@ export const desktopLearnOverlay = {
       ...(input?.checkStep === true ? { checkStep: true } : {}),
     };
     pendingBrowserSnap = capture;
-    patch((state) =>
-      !state.active
-        ? state
-        : state.presentationMode === "huddle-rail"
-          ? { ...state, railTab: "tutor" }
-          : { ...state, tutorMode: "popup" },
-    );
+    patch(revealPreviewTutor);
     for (const listener of snapListeners) listener();
     return capture;
   },
@@ -518,22 +484,7 @@ export const desktopLearnOverlay = {
   /** Flashes a ring on the target window around a `learn-look` box; only a desktop host can. */
   showBeacon: async (input: DesktopLearnShowBeaconInput): Promise<DesktopLearnShowBeaconResult> =>
     (await readBridge()?.showBeacon(input)) ?? { shown: false, reason: "unsupported" },
-  dockHuddleRail: (target?: DesktopLearnTargetLockInput | null) =>
-    viaBridge(
-      (bridge) => bridge.dockHuddleRail(target),
-      (state) => ({
-        ...state,
-        presentationMode: "huddle-rail",
-        railDocked: true,
-        targetLock: target === undefined ? state.targetLock : lockFromInput(target),
-      }),
-    ),
-  restoreHuddleRail: () =>
-    viaBridge(
-      (bridge) => bridge.restoreHuddleRail(),
-      (state) => ({ ...state, railDocked: false }),
-    ),
-  /** Switches between the notch and the rail; only the browser preview offers it. */
+  /** Switches between the notch and the companion; only the browser preview offers it. */
   setPresentationMode: (presentationMode: DesktopLearnOverlayState["presentationMode"]) => {
     patch((state) => ({ ...state, presentationMode }));
   },

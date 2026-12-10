@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { LearnHuddleRailView } from "../components/learn/notch/LearnHuddleRailView";
+import { LearnCompanionView } from "../components/learn/notch/LearnCompanionView";
 import {
   parseLearnOverlaySearch,
   withLearnOverlaySearch,
@@ -9,13 +9,13 @@ import { useLearnHandsOnShortcuts } from "../components/learn/notch/useLearnHand
 import { useLearnHandsOnSession } from "../components/learn/useLearnHandsOnSession";
 import { desktopLearnOverlay, useDesktopLearnOverlayState } from "../lib/desktopLearnOverlay";
 
-export const Route = createFileRoute("/learn-rail")({
+export const Route = createFileRoute("/learn-companion")({
   validateSearch: parseLearnOverlaySearch,
-  component: LearnRailRouteView,
+  component: LearnCompanionRouteView,
 });
 
-/** The desktop host's Huddle Rail window, tiled beside the target app on Linux. */
-function LearnRailRouteView() {
+/** The desktop host's Linux companion window, an ordinary window beside the target app. */
+function LearnCompanionRouteView() {
   const overlay = withLearnOverlaySearch(useDesktopLearnOverlayState(), Route.useSearch());
   const session = useLearnHandsOnSession({
     environmentId: overlay.environmentId,
@@ -23,11 +23,11 @@ function LearnRailRouteView() {
     courseId: overlay.courseId,
     nodeSlug: overlay.activeNodeSlug,
   });
-  useLearnHandsOnShortcuts(overlay, session, "huddle-rail");
+  useLearnHandsOnShortcuts(overlay, session, "companion");
 
   return (
     <div className="h-dvh w-screen overflow-hidden bg-background">
-      <LearnHuddleRailView
+      <LearnCompanionView
         overlay={overlay}
         session={session}
         onReturnToApp={() => void desktopLearnOverlay.returnToApp()}

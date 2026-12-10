@@ -19,6 +19,7 @@ export function installLearnOverlayBridge(
       onOpenLesson: () => () => {},
       takeSnap: async () => null,
       setNotchInteractive: async () => {},
+      setNotchFocusable: async () => {},
       discoverApps: async () => [],
       requestObservationSnapshot: async () => ({ status: "unavailable" }),
       resolveObservationRequest: async () => {},

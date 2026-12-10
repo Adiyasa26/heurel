@@ -45,7 +45,7 @@ export interface LearnCaptureShield {
 
 export interface LearnCaptureShieldOptions {
   readonly platform: NodeJS.Platform;
-  /** Live Learn overlay windows to shield (notch, tutor popup, huddle rail). */
+  /** Live Learn overlay windows to shield (notch, companion). */
   readonly getWindows: () => ReadonlyArray<LearnShieldWindow>;
   /** Runs DwmFlush in the capture worker child process on Windows. */
   readonly flushDwm?: (options?: RegionSnapShotFlushOptions) => Promise<void>;

@@ -1,4 +1,4 @@
-import type { DesktopLearnOverlayState, DesktopLearnTutorMode } from "@t3tools/contracts";
+import type { DesktopLearnOverlayState } from "@t3tools/contracts";
 
 /** Lets an overlay route open straight onto a lesson, e.g. in a browser preview without the desktop host. */
 export interface LearnOverlaySearch {
@@ -6,7 +6,6 @@ export interface LearnOverlaySearch {
   readonly workspace?: string;
   readonly course?: string;
   readonly node?: string;
-  readonly mode?: Extract<DesktopLearnTutorMode, "orb" | "popup">;
 }
 
 function readParam(value: unknown): string | undefined {
@@ -18,13 +17,11 @@ export function parseLearnOverlaySearch(raw: Record<string, unknown>): LearnOver
   const workspace = readParam(raw.workspace);
   const course = readParam(raw.course);
   const node = readParam(raw.node);
-  const mode = raw.mode === "orb" || raw.mode === "popup" ? raw.mode : undefined;
   return {
     ...(env ? { env } : {}),
     ...(workspace ? { workspace } : {}),
     ...(course ? { course } : {}),
     ...(node ? { node } : {}),
-    ...(mode ? { mode } : {}),
   };
 }
 
@@ -40,6 +37,5 @@ export function withLearnOverlaySearch(
     workspaceRoot: overlay.workspaceRoot ?? search.workspace ?? null,
     courseId: overlay.courseId ?? search.course ?? null,
     activeNodeSlug: overlay.activeNodeSlug ?? search.node ?? null,
-    tutorMode: overlay.active ? overlay.tutorMode : (search.mode ?? overlay.tutorMode),
   };
 }

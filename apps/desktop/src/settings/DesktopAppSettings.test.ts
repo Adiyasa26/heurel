@@ -517,7 +517,8 @@ describe("DesktopSettings", () => {
           ...defaults,
           notchTheme: "glass" as const,
           notchXFraction: 0.25,
-          notchExpandedWidth: 700,
+          notchMode: "tall" as const,
+          companionSize: { width: 900, height: 700 },
           notchMotionPreset: "subtle" as const,
           autoMinimizeOnHandsOn: false,
         };
@@ -534,7 +535,9 @@ describe("DesktopSettings", () => {
           learnOverlay: {
             notchTheme: "neon",
             notchHoverDelayMs: 5000,
+            // Stored by an older build; the sanitizer drops it.
             notchExpandedWidth: 333,
+            notchMode: "huge",
             notchGlassOpacity: 0.5,
             autoMinimizeOnHandsOn: false,
           },
@@ -542,7 +545,6 @@ describe("DesktopSettings", () => {
         assert.deepEqual((yield* settings.load).learnOverlay, {
           ...defaults,
           notchHoverDelayMs: 2000,
-          notchExpandedWidth: 560,
           notchGlassOpacity: 0.5,
           autoMinimizeOnHandsOn: false,
         });
