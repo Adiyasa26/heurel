@@ -252,7 +252,7 @@ describe("buildGenerateCoursePrompt", () => {
     );
     expect(prompt).toContain("`quiz` nodes need no exercise or check");
     const quiz = parseLearnNodeMarkdown(templateOf(prompt, "quiz"));
-    expect(quiz.quiz?.passThreshold).toBe(0.8);
+    expect(quiz.quiz?.passThreshold).toBe(0.66);
     expect(quiz.quiz?.questions.map((question) => question.kind)).toEqual([
       "single-choice",
       "multi-choice",
