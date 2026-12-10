@@ -620,10 +620,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_SET_NOTCH_INTERACTIVE_CHANNEL, input),
     setNotchShape: (input) =>
       ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_SET_NOTCH_SHAPE_CHANNEL, input),
-    setTutorMode: (input) =>
-      ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_SET_TUTOR_MODE_CHANNEL, input),
-    setTutorPosition: (input) =>
-      ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_SET_TUTOR_POSITION_CHANNEL, input),
+    setNotchFocusable: (input) =>
+      ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_SET_NOTCH_FOCUSABLE_CHANNEL, input),
     updateFocusTimer: (input) =>
       ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_UPDATE_FOCUS_TIMER_CHANNEL, input),
     listTargetWindows: () =>
@@ -647,10 +645,6 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     snapRegion: (input) => ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_SNAP_REGION_CHANNEL, input),
     takeSnap: () => ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_TAKE_SNAP_CHANNEL),
     showBeacon: (input) => ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_SHOW_BEACON_CHANNEL, input),
-    dockHuddleRail: (target) =>
-      ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_DOCK_HUDDLE_RAIL_CHANNEL, target),
-    restoreHuddleRail: () =>
-      ipcRenderer.invoke(IpcChannels.LEARN_OVERLAY_RESTORE_HUDDLE_RAIL_CHANNEL),
     onStateChange: (listener) => {
       const wrappedListener = (_event: Electron.IpcRendererEvent, state: unknown) => {
         if (typeof state !== "object" || state === null) return;

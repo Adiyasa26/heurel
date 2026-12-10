@@ -20,6 +20,7 @@ const {
   shortcutUnregisterMock,
   getAllDisplaysMock,
   getPrimaryDisplayMock,
+  getCursorScreenPointMock,
   screenOnMock,
   screenRemoveListenerMock,
   desktopCapturerGetSourcesMock,
@@ -61,6 +62,7 @@ const {
   shortcutUnregisterMock: vi.fn(),
   getAllDisplaysMock: vi.fn(),
   getPrimaryDisplayMock: vi.fn(),
+  getCursorScreenPointMock: vi.fn(),
   screenOnMock: vi.fn(),
   screenRemoveListenerMock: vi.fn(),
   desktopCapturerGetSourcesMock: vi.fn(),
@@ -78,6 +80,7 @@ vi.mock("electron", () => ({
   screen: {
     getAllDisplays: getAllDisplaysMock,
     getPrimaryDisplay: getPrimaryDisplayMock,
+    getCursorScreenPoint: getCursorScreenPointMock,
     on: screenOnMock,
     removeListener: screenRemoveListenerMock,
     screenToDipRect: screenToDipRectMock,
@@ -255,6 +258,7 @@ function makeFakeWindow(
     },
     getBounds: () => ({ ...bounds }),
     getNormalBounds: () => ({ ...bounds }),
+    getSize: () => [bounds.width, bounds.height],
     getNativeWindowHandle: () => {
       const buf = Buffer.alloc(8);
       buf.writeBigUInt64LE(BigInt(id));
@@ -307,6 +311,8 @@ function makeFakeWindow(
     setAlwaysOnTopMock,
     minimizeMock,
     emit: (event) => {
+      // Electron emits "closed" once the window is gone.
+      if (event === "closed") destroyed = true;
       for (const cb of listeners.get(event) ?? []) cb();
     },
     emitWebContents: (event, ...args) => {
@@ -439,9 +445,14 @@ describe("DesktopLearnOverlay", () => {
     shortcutUnregisterMock.mockReset().mockImplementation((accel: string) => {
       registeredCallbacks.delete(accel);
     });
-    const workArea = { x: 0, y: 0, width: 1920, height: 1040 };
-    getAllDisplaysMock.mockReset().mockReturnValue([{ workArea }]);
-    getPrimaryDisplayMock.mockReset().mockReturnValue({ workArea });
+    const display = {
+      id: 1,
+      bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+      workArea: { x: 0, y: 0, width: 1920, height: 1040 },
+    };
+    getAllDisplaysMock.mockReset().mockReturnValue([display]);
+    getPrimaryDisplayMock.mockReset().mockReturnValue(display);
+    getCursorScreenPointMock.mockReset().mockReturnValue({ x: 960, y: 540 });
     screenOnMock.mockReset();
     screenRemoveListenerMock.mockReset();
     desktopCapturerGetSourcesMock.mockReset().mockResolvedValue([]);
@@ -618,26 +629,21 @@ describe("DesktopLearnOverlay", () => {
         workspaceRoot: "D:/workspace",
         targetLock: null,
       });
-      // The tutor starts closed, and the gesture already snaps into it.
-      assert.equal(started.tutorMode, "closed");
+      // The notch rests closed, and the gesture already snaps into its tutor.
+      assert.isFalse(started.notchExpanded);
+      assert.equal(started.notchMode, "wide");
       assert.equal(started.snapGesture, "active");
       assert.isTrue(snapShot.watching);
 
-      const opened = new Promise<DesktopLearnOverlayState>((resolve) => {
-        mainRecord.sendMock.mockImplementation((channel: string, payload: unknown) => {
-          if (
-            channel === LEARN_OVERLAY_STATE_CHANGED_CHANNEL &&
-            (payload as DesktopLearnOverlayState).tutorMode === "popup"
-          ) {
-            resolve(payload as DesktopLearnOverlayState);
-          }
-        });
-      });
+      const opened = nextBroadcast(
+        mainRecord,
+        (state) => state.notchExpanded && state.notchMode === "split",
+      );
       snapShot.handler!();
-      assert.equal((yield* Effect.promise(() => opened)).tutorMode, "popup");
+      yield* Effect.promise(() => opened);
       assert.isNotNull(yield* overlay.takeSnap);
 
-      yield* overlay.setTutorMode({ mode: "orb" });
+      yield* overlay.updateNotch({ expanded: false });
       assert.equal((yield* overlay.getState).snapGesture, "active");
       assert.isTrue(snapShot.watching);
 
@@ -655,26 +661,25 @@ describe("DesktopLearnOverlay", () => {
           },
         },
       ]);
-      const tutor = harness.createdWindows.find((record) =>
-        record.loadUrlMock.mock.calls.some(([url]) => String(url).includes("learn-tutor-orb")),
-      )!;
-      tutor.emit("ready-to-show");
+      const notch = harness.createdWindows[0]!;
+      notch.emit("ready-to-show");
       const delivered = new Promise<unknown>((resolve) => {
-        tutor.sendMock.mockImplementation((channel: string, payload: unknown) => {
+        notch.sendMock.mockImplementation((channel: string, payload: unknown) => {
           if (channel === LEARN_OVERLAY_EVENT_CHANNEL) resolve(payload);
         });
       });
       snapShot.handler!();
       const event = yield* Effect.promise(() => delivered);
       assert.deepInclude(event, { type: "learn-snap" });
-      assert.equal((yield* overlay.getState).tutorMode, "popup");
+      assert.deepInclude(yield* overlay.getState, { notchExpanded: true, notchMode: "split" });
+      assert.equal(harness.createdWindows.length, 1);
       // The tutor takes the capture once, whether or not it heard the event.
       const taken = yield* overlay.takeSnap;
       assert.isTrue(taken?.captured);
       assert.equal(taken?.source?.kind, "snap-shot");
       assert.isNull(yield* overlay.takeSnap);
 
-      yield* overlay.setTutorMode({ mode: "closed" });
+      yield* overlay.updateNotch({ expanded: false, mode: "card" });
       assert.isNotNull(snapShot.handler);
       assert.isTrue(snapShot.watching);
       yield* overlay.endHandsOn;
@@ -691,8 +696,10 @@ describe("DesktopLearnOverlay", () => {
     });
     return Effect.gen(function* () {
       const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
-      yield* overlay.startHandsOn({ workspaceRoot: "D:/workspace", targetLock: null });
-      const state = yield* overlay.setTutorMode({ mode: "popup" });
+      const state = yield* overlay.startHandsOn({
+        workspaceRoot: "D:/workspace",
+        targetLock: null,
+      });
       assert.equal(state.snapGesture, "unavailable");
       // A Snap button still captures and opens the tutor without the gesture.
       const capture = yield* overlay.snapToTutor();
@@ -741,7 +748,7 @@ describe("DesktopLearnOverlay", () => {
       acrossSessions.release();
       yield* Fiber.join(staleSnap);
       assert.isNull(yield* overlay.takeSnap);
-      assert.equal((yield* overlay.getState).tutorMode, "closed");
+      assert.isFalse((yield* overlay.getState).notchExpanded);
     }).pipe(Effect.provide(makeTestHarness("win32").layer)),
   );
 
@@ -767,7 +774,6 @@ describe("DesktopLearnOverlay", () => {
       const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
       assert.isFalse((yield* overlay.getState).away);
       yield* overlay.startHandsOn({ workspaceRoot: "D:/workspace", targetLock: null });
-      yield* overlay.setTutorMode({ mode: "orb" });
       assert.isTrue(snapShot.watching);
 
       for (const [leave, back] of [
@@ -873,7 +879,7 @@ describe("DesktopLearnOverlay", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("never minimizes T3 Code for the Huddle Rail, which docks beside it", () => {
+  it.effect("never minimizes T3 Code for the Linux companion, an ordinary window beside it", () => {
     const { layer, mainRecord } = makeTestHarness("linux");
     return Effect.gen(function* () {
       const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
@@ -883,7 +889,7 @@ describe("DesktopLearnOverlay", () => {
   });
 
   it.effect(
-    "spawns transparent Notch and detached Tutor on win32, handles shortcuts, and cleans up",
+    "floats one transparent notch on win32, focusable only while its composer has focus",
     () =>
       Effect.gen(function* () {
         const { layer, createdWindows, mainRecord } = makeTestHarness("win32");
@@ -900,45 +906,31 @@ describe("DesktopLearnOverlay", () => {
         });
         assert.isTrue(started.active);
         assert.equal(createdWindows.length, 1);
-        assert.equal(createdWindows[0]!.options.frame, false);
-        assert.equal(createdWindows[0]!.options.transparent, true);
-        assert.equal(createdWindows[0]!.options.focusable, false);
-        assert.equal(
-          createdWindows[0]!.loadUrlMock.mock.calls[0]?.[0],
-          "t3code-dev://app/#/learn-notch",
-        );
+        const notch = createdWindows[0]!;
+        assert.equal(notch.options.frame, false);
+        assert.equal(notch.options.transparent, true);
+        assert.equal(notch.options.focusable, false);
+        assert.equal(notch.loadUrlMock.mock.calls[0]?.[0], "t3code-dev://app/#/learn-notch");
         assert.equal(shortcutRegisterMock.mock.calls.length, 4);
 
-        // Toggle click-through interactivity cleanly
-        yield* overlay.setNotchInteractive({ interactive: true, focusInput: true });
-        assert.deepEqual(createdWindows[0]!.setIgnoreMouseEventsMock.mock.calls.at(-1), [
-          false,
-          undefined,
-        ]);
-        assert.equal(createdWindows[0]!.setFocusableMock.mock.calls.at(-1)?.[0], true);
+        // Hovering takes the pointer but never focus from the target app.
+        yield* overlay.setNotchInteractive({ interactive: true });
+        assert.deepEqual(notch.setIgnoreMouseEventsMock.mock.calls.at(-1), [false, undefined]);
+        assert.equal(notch.setFocusableMock.mock.calls.length, 0);
 
-        // Open detached tutor popup -> 400x520 focusable
-        const popupState = yield* overlay.setTutorMode({ mode: "popup" });
-        assert.equal(popupState.tutorMode, "popup");
-        assert.equal(createdWindows.length, 2);
-        assert.equal(
-          createdWindows[1]!.loadUrlMock.mock.calls[0]?.[0],
-          "t3code-dev://app/#/learn-tutor-orb",
-        );
-        assert.equal(createdWindows[1]!.options.focusable, true);
-        assert.equal(createdWindows[1]!.options.width, 400);
-        assert.equal(createdWindows[1]!.options.height, 520);
+        // Only a focused tutor composer makes the notch take keys, and blurring it gives them back.
+        yield* overlay.setNotchFocusable({ focusable: true });
+        assert.equal(notch.setFocusableMock.mock.calls.at(-1)?.[0], true);
+        assert.equal(notch.focusMock.mock.calls.length, 1);
+        yield* overlay.setNotchFocusable({ focusable: true });
+        assert.equal(notch.setFocusableMock.mock.calls.length, 1);
+        yield* overlay.setNotchFocusable({ focusable: false });
+        assert.equal(notch.setFocusableMock.mock.calls.at(-1)?.[0], false);
 
-        // Switch to orb -> 64x64 non-focusable
-        const orbState = yield* overlay.setTutorMode({ mode: "orb" });
-        assert.equal(orbState.tutorMode, "orb");
-        assert.equal(createdWindows[1]!.setFocusableMock.mock.calls.at(-1)?.[0], false);
-        assert.equal(createdWindows[1]!.setBoundsMock.mock.calls.at(-1)?.[0].width, 64);
-
-        // The renderer has shaped the collapsed notch, so expanding must widen that shape.
+        // The renderer has shaped the resting notch, so opening it must resize that shape.
         yield* overlay.setNotchShape({ rects: [] });
-        const shapesBeforeCheck = createdWindows[0]!.setShapeMock.mock.calls.length;
-        const focusesBeforeCheck = createdWindows[0]!.focusMock.mock.calls.length;
+        const shapesBeforeCheck = notch.setShapeMock.mock.calls.length;
+        const focusesBeforeCheck = notch.focusMock.mock.calls.length;
 
         // Check only tells the renderer: a snap must find the target app still in front.
         const checkShortcut = registeredCallbacks.get(
@@ -951,8 +943,8 @@ describe("DesktopLearnOverlay", () => {
         const afterCheck = yield* overlay.getState;
         assert.isFalse(afterCheck.notchExpanded);
         assert.equal(afterCheck.notchTab, "step");
-        assert.equal(createdWindows[0]!.setShapeMock.mock.calls.length, shapesBeforeCheck);
-        assert.equal(createdWindows[0]!.focusMock.mock.calls.length, focusesBeforeCheck);
+        assert.equal(notch.setShapeMock.mock.calls.length, shapesBeforeCheck);
+        assert.equal(notch.focusMock.mock.calls.length, focusesBeforeCheck);
         assert.isTrue(
           mainRecord.sendMock.mock.calls.some(
             ([channel, payload]) =>
@@ -966,12 +958,18 @@ describe("DesktopLearnOverlay", () => {
         const afterHint = yield* overlay.getState;
         assert.isTrue(afterHint.notchExpanded);
         assert.equal(afterHint.notchTab, "hints");
-        assert.isAbove(createdWindows[0]!.setShapeMock.mock.calls.length, shapesBeforeCheck);
-        assert.isTrue(
-          mainRecord.sendMock.mock.calls.some(
-            ([channel]) => channel === LEARN_OVERLAY_STATE_CHANGED_CHANNEL,
-          ),
-        );
+        assert.isAbove(notch.setShapeMock.mock.calls.length, shapesBeforeCheck);
+
+        // The tutor shortcut docks the tutor in the split notch, then folds it away again.
+        const shapesBeforeTutor = notch.setShapeMock.mock.calls.length;
+        registeredCallbacks.get(DesktopLearnOverlay.LEARN_OVERLAY_SHORTCUTS["toggle-tutor"]!)!();
+        yield* overlay.updateNotch({});
+        assert.deepInclude(yield* overlay.getState, { notchExpanded: true, notchMode: "split" });
+        assert.isAbove(notch.setShapeMock.mock.calls.length, shapesBeforeTutor);
+        registeredCallbacks.get(DesktopLearnOverlay.LEARN_OVERLAY_SHORTCUTS["toggle-tutor"]!)!();
+        yield* overlay.updateNotch({});
+        assert.deepInclude(yield* overlay.getState, { notchExpanded: false, notchMode: "split" });
+        assert.equal(createdWindows.length, 1);
 
         // Focus timer advances cleanly with TestClock
         yield* overlay.updateFocusTimer({ action: "start" });
@@ -986,44 +984,120 @@ describe("DesktopLearnOverlay", () => {
 
         // Shutdown destroys auxiliary windows cleanly
         yield* overlay.shutdown;
-        assert.equal(createdWindows[0]!.destroyMock.mock.calls.length, 1);
-        assert.equal(createdWindows[1]!.destroyMock.mock.calls.length, 1);
+        assert.equal(notch.destroyMock.mock.calls.length, 1);
       }),
   );
 
-  it.effect("uses Huddle Rail with zero floating notch or orb on linux", () =>
-    Effect.gen(function* () {
-      const { layer, createdWindows } = makeTestHarness("linux");
-      const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay.pipe(Effect.provide(layer));
+  it.effect("opens an ordinary companion window on linux and never a floating notch", () => {
+    const { layer, createdWindows } = makeTestHarness("linux");
+    return Effect.gen(function* () {
+      const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
 
-      const started = yield* overlay.startHandsOn({
-        workspaceRoot: "/home/dev/repo",
+      const started = yield* overlay.startHandsOn({ workspaceRoot: "/home/dev/repo" });
+      assert.equal(started.presentationMode, "companion");
+      assert.equal(createdWindows.length, 1);
+      const companion = createdWindows[0]!;
+      assert.equal(companion.options.title, "T3 Learn");
+      assert.deepInclude(companion.options, {
+        width: 880,
+        height: 620,
+        minWidth: 520,
+        minHeight: 360,
+        backgroundColor: "#000000",
       });
-      assert.equal(started.presentationMode, "huddle-rail");
-      assert.equal(createdWindows.length, 1);
-      assert.equal(createdWindows[0]!.options.title, "t3-learn-pane");
-      assert.equal(createdWindows[0]!.options.width, 380);
-      assert.equal(createdWindows[0]!.options.minWidth, 360);
-      assert.equal(createdWindows[0]!.options.backgroundColor, "#000000");
-      assert.equal(
-        createdWindows[0]!.loadUrlMock.mock.calls[0]?.[0],
-        "t3code-dev://app/#/learn-rail",
+      // A framed, focusable, resizable window at the normal z-order, placed by the window manager.
+      for (const key of ["frame", "transparent", "alwaysOnTop", "focusable", "x", "y"] as const) {
+        assert.isUndefined(companion.options[key]);
+      }
+      assert.equal(companion.loadUrlMock.mock.calls[0]?.[0], "t3code-dev://app/#/learn-companion");
+
+      companion.emit("ready-to-show");
+      yield* overlay.updateNotch({});
+      assert.equal(companion.showMock.mock.calls.length, 1);
+
+      // The tutor is always on screen there, so its shortcut only brings the window forward.
+      registeredCallbacks.get(DesktopLearnOverlay.LEARN_OVERLAY_SHORTCUTS["toggle-tutor"]!)!();
+      yield* overlay.updateNotch({});
+      assert.equal(companion.focusMock.mock.calls.length, 1);
+      assert.isFalse((yield* overlay.getState).notchExpanded);
+
+      // A snap, even one that failed, lands in the companion's tutor.
+      const snapped = yield* overlay.snapRegion({
+        region: { x: 0, y: 0, width: 100, height: 100 },
+      });
+      assert.isFalse(snapped.captured);
+      assert.isTrue(
+        companion.sendMock.mock.calls.some(
+          ([channel, payload]) =>
+            channel === LEARN_OVERLAY_EVENT_CHANNEL &&
+            (payload as { type: string }).type === "learn-snap",
+        ),
       );
-
-      // Attempting to open tutor orb on linux must remain closed and spawn zero extra windows
-      const tutorAttempt = yield* overlay.setTutorMode({ mode: "popup" });
-      assert.equal(tutorAttempt.tutorMode, "closed");
+      assert.deepEqual(yield* overlay.takeSnap, snapped);
       assert.equal(createdWindows.length, 1);
 
-      // Dock and restore huddle rail cleanly using workArea fallback
-      const docked = yield* overlay.dockHuddleRail();
-      assert.isTrue(docked.railDocked);
-      assert.equal(createdWindows[0]!.setBoundsMock.mock.calls.at(-1)?.[0].width, 380);
+      const ended = yield* overlay.endHandsOn;
+      assert.isFalse(ended.active);
+      assert.equal(companion.hideMock.mock.calls.length, 1);
+    }).pipe(Effect.provide(layer));
+  });
 
-      const restored = yield* overlay.restoreHuddleRail;
-      assert.isFalse(restored.railDocked);
-    }),
-  );
+  it.effect("remembers the companion's size once resizing rests, and reopens at it", () => {
+    const { layer, createdWindows } = makeTestHarness("linux");
+    return Effect.gen(function* () {
+      const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+      const settings = yield* DesktopAppSettings.DesktopAppSettings;
+
+      yield* overlay.startHandsOn({ workspaceRoot: "/home/dev/repo" });
+      const companion = createdWindows[0]!;
+      companion.window.setBounds({ x: 0, y: 0, width: 1000, height: 700 });
+      companion.emit("resize");
+      yield* overlay.updateNotch({});
+      yield* TestClock.adjust("200 millis");
+      companion.window.setBounds({ x: 0, y: 0, width: 1040, height: 720 });
+      companion.emit("resize");
+      yield* overlay.updateNotch({});
+      yield* TestClock.adjust("200 millis");
+      assert.isNull((yield* settings.get).learnOverlay.companionSize);
+
+      yield* TestClock.adjust("100 millis");
+      assert.deepEqual((yield* settings.get).learnOverlay.companionSize, {
+        width: 1040,
+        height: 720,
+      });
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("reopens the companion at its remembered size, within the display", () => {
+    const { layer, createdWindows } = makeTestHarness(
+      "linux",
+      {},
+      {
+        ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+        learnOverlay: {
+          ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS.learnOverlay,
+          companionSize: { width: 1040, height: 2000 },
+        },
+      },
+    );
+    return Effect.gen(function* () {
+      const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+      yield* overlay.startHandsOn({ workspaceRoot: "/home/dev/repo" });
+      assert.deepInclude(createdWindows[0]!.options, { width: 1040, height: 1040 });
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("ends Hands-On when the learner closes the companion window", () => {
+    const { layer, createdWindows, mainRecord } = makeTestHarness("linux");
+    return Effect.gen(function* () {
+      const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+      yield* overlay.startHandsOn({ workspaceRoot: "/home/dev/repo" });
+      const ended = nextBroadcast(mainRecord, (state) => !state.active);
+      createdWindows[0]!.emit("close");
+      yield* Effect.promise(() => ended);
+      assert.isFalse((yield* overlay.getState).active);
+    }).pipe(Effect.provide(layer));
+  });
 
   it.effect("hydrates saved Notch preferences, clamps adjustments, and saves them", () => {
     const harness = makeTestHarness(
@@ -1034,7 +1108,7 @@ describe("DesktopLearnOverlay", () => {
         learnOverlay: {
           ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS.learnOverlay,
           notchTheme: "glass",
-          notchExpandedWidth: 700,
+          notchMode: "tall",
           notchXFraction: 0.25,
           notchMotionPreset: "subtle",
         },
@@ -1047,35 +1121,40 @@ describe("DesktopLearnOverlay", () => {
 
       const initial = yield* overlay.getState;
       assert.equal(initial.notchTheme, "glass");
-      assert.equal(initial.notchExpandedWidth, 700);
+      assert.equal(initial.notchMode, "tall");
       assert.equal(initial.notchXFraction, 0.25);
       assert.equal(initial.notchMotionPreset, "subtle");
 
       yield* overlay.startHandsOn({ workspaceRoot: "D:/workspace" });
       const notch = createdWindows[0]!;
-      // A 760px canvas centered a quarter of the way across a 1920px display.
-      assert.deepInclude(notch.window.getBounds(), { x: 100, width: 760 });
+      // An 868px canvas centered a quarter of the way across a 1920px display.
+      assert.deepInclude(notch.window.getBounds(), { x: 46, y: 0, width: 868 });
 
       const adjusted = yield* overlay.updateNotch({
-        expandedWidth: 615,
+        mode: "card",
         hoverDelayMs: 9_999,
         collapseDelayMs: 0,
         glassOpacity: 0.6,
       });
-      assert.equal(adjusted.notchExpandedWidth, 620);
+      assert.equal(adjusted.notchMode, "card");
       assert.equal(adjusted.notchHoverDelayMs, 2_000);
       assert.equal(adjusted.notchCollapseDelayMs, 0);
       assert.equal(adjusted.notchGlassOpacity, 0.6);
       assert.deepInclude((yield* settings.get).learnOverlay, {
-        notchExpandedWidth: 620,
+        notchMode: "card",
         notchHoverDelayMs: 2_000,
         notchCollapseDelayMs: 0,
         notchGlassOpacity: 0.6,
       });
 
+      // The card only fits the step, so opening another tab widens it, and that is remembered.
+      const widened = yield* overlay.updateNotch({ expanded: true, tab: "hints" });
+      assert.equal(widened.notchMode, "wide");
+      assert.equal((yield* settings.get).learnOverlay.notchMode, "wide");
+
       const centered = yield* overlay.setNotchPosition({ xFraction: null });
       assert.isNull(centered.notchXFraction);
-      assert.deepInclude(notch.window.getBounds(), { x: 580, width: 760 });
+      assert.deepInclude(notch.window.getBounds(), { x: 526, width: 868 });
       assert.isNull((yield* settings.get).learnOverlay.notchXFraction);
 
       // Within 16px of the display center snaps back to centered.
@@ -1092,58 +1171,111 @@ describe("DesktopLearnOverlay", () => {
     }).pipe(Effect.provide(harness.layer));
   });
 
-  it.effect("saves the tutor orb position once dragging rests", () =>
-    Effect.gen(function* () {
-      const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
-      const settings = yield* DesktopAppSettings.DesktopAppSettings;
-
-      yield* overlay.startHandsOn({ workspaceRoot: "D:/workspace" });
-      yield* overlay.setTutorMode({ mode: "popup" });
-      yield* overlay.setTutorPosition({ x: 200, y: 300 });
-      yield* TestClock.adjust("200 millis");
-      const moved = yield* overlay.setTutorPosition({ x: 220, y: 310 });
-      yield* TestClock.adjust("200 millis");
-      assert.isNull((yield* settings.get).learnOverlay.tutorOrbPosition);
-
-      yield* TestClock.adjust("100 millis");
-      assert.deepEqual((yield* settings.get).learnOverlay.tutorOrbPosition, moved.tutorOrbPosition);
-    }).pipe(Effect.provide(makeTestHarness("win32").layer)),
+  it.effect(
+    "hangs the notch under a Mac's camera housing, flush with the top of the screen",
+    () => {
+      const macDisplay = {
+        id: 1,
+        bounds: { x: 0, y: 0, width: 1512, height: 982 },
+        workArea: { x: 0, y: 38, width: 1512, height: 944 },
+      };
+      getAllDisplaysMock.mockReturnValue([macDisplay]);
+      getPrimaryDisplayMock.mockReturnValue(macDisplay);
+      const harness = makeTestHarness(
+        "darwin",
+        {},
+        {
+          ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+          learnOverlay: {
+            ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS.learnOverlay,
+            notchXFraction: 0.25,
+          },
+        },
+      );
+      return Effect.gen(function* () {
+        const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+        yield* overlay.startHandsOn({ workspaceRoot: "/Users/dev/repo", targetLock: null });
+        const notch = harness.createdWindows[0]!;
+        assert.equal(notch.options.type, "panel");
+        assert.notEqual(notch.options.focusable, false);
+        // Centered whatever the remembered offset, from y 0 over the menu bar.
+        assert.deepInclude(notch.window.getBounds(), { x: (1512 - 868) / 2, y: 0 });
+      }).pipe(Effect.provide(harness.layer));
+    },
   );
 
-  it.effect("keeps the tutor window on its own route", () => {
-    const { layer, createdWindows } = makeTestHarness("win32");
+  it.effect("keeps a session's notch on the display it started on", () => {
+    const left = {
+      id: 1,
+      bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+      workArea: { x: 0, y: 0, width: 1920, height: 1040 },
+    };
+    const right = {
+      id: 2,
+      bounds: { x: 1920, y: 0, width: 1920, height: 1080 },
+      workArea: { x: 1920, y: 0, width: 1920, height: 1040 },
+    };
+    getAllDisplaysMock.mockReturnValue([left, right]);
+    getPrimaryDisplayMock.mockReturnValue(left);
+    const harness = makeTestHarness("win32");
+    return Effect.gen(function* () {
+      // The work app sits on the right display, and the pointer on the left.
+      const enumeration = yield* Effect.promise(() => loadEnumerationApiMock());
+      loadEnumerationApiMock.mockResolvedValue({
+        ...(enumeration as object),
+        getWindowRect: () => ({ x: 2100, y: 100, width: 800, height: 600 }),
+      });
+      getCursorScreenPointMock.mockReturnValue({ x: 100, y: 100 });
+      const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+      yield* overlay.startHandsOn({ workspaceRoot: "D:/workspace", targetLock: null });
+      const notch = harness.createdWindows[0]!;
+      assert.deepInclude(notch.window.getBounds(), { x: 1920 + 526, y: 0 });
+
+      // Display changes and later updates keep it there while that display stays connected.
+      const displayChanged = screenOnMock.mock.calls.find(
+        ([event]) => event === "display-metrics-changed",
+      )?.[1] as () => void;
+      displayChanged();
+      yield* overlay.updateNotch({ expanded: true });
+      assert.deepInclude(notch.window.getBounds(), { x: 1920 + 526 });
+
+      // Unplugged, it falls back to the display under the pointer.
+      getAllDisplaysMock.mockReturnValue([left]);
+      yield* overlay.updateNotch({ expanded: false });
+      assert.deepInclude(notch.window.getBounds(), { x: 526 });
+
+      // The next session chooses again.
+      getAllDisplaysMock.mockReturnValue([left, right]);
+      yield* overlay.endHandsOn;
+      yield* overlay.startHandsOn({ workspaceRoot: "D:/workspace", targetLock: null });
+      assert.deepInclude(notch.window.getBounds(), { x: 1920 + 526 });
+    }).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect("keeps the companion window on its own route", () => {
+    const { layer, createdWindows } = makeTestHarness("linux");
     return Effect.gen(function* () {
       const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
-      yield* overlay.startHandsOn({ workspaceRoot: "D:/workspace" });
-      yield* overlay.setTutorMode({ mode: "popup" });
-      const tutor = createdWindows[1]!;
-      const tutorUrl = "t3code-dev://app/#/learn-tutor-orb";
-      assert.equal(tutor.loadUrlMock.mock.calls.at(-1)?.[0], tutorUrl);
+      yield* overlay.startHandsOn({ workspaceRoot: "/home/dev/repo" });
+      const companion = createdWindows[0]!;
+      const companionUrl = "t3code-dev://app/#/learn-companion";
+      assert.equal(companion.loadUrlMock.mock.calls.at(-1)?.[0], companionUrl);
 
       const navigate = (url: string) => {
         const event = { preventDefault: vi.fn() };
-        tutor.emitWebContents("will-navigate", event, url);
+        companion.emitWebContents("will-navigate", event, url);
         return event.preventDefault.mock.calls.length > 0;
       };
       assert.isTrue(navigate("t3code-dev://app/#/env/thread-1"));
       assert.isTrue(navigate("t3code-dev://app/#/learn-notch"));
-      assert.isFalse(navigate("t3code-dev://app/#/learn-tutor-orb?view=list"));
+      assert.isFalse(navigate("t3code-dev://app/#/learn-companion?view=list"));
 
       // The router moves the hash in place, so the window loads its own route again.
-      tutor.loadUrlMock.mockClear();
-      tutor.emitWebContents("did-navigate-in-page", {}, "t3code-dev://app/#/env/thread-1");
-      assert.deepEqual(tutor.loadUrlMock.mock.calls, [[tutorUrl]]);
-      tutor.emitWebContents("did-navigate-in-page", {}, `${tutorUrl}?view=chat`);
-      assert.equal(tutor.loadUrlMock.mock.calls.length, 1);
-
-      // A window that drifted before the guard is reset when the tutor shows again.
-      tutor.setUrl("t3code-dev://app/#/env/thread-1");
-      tutor.loadUrlMock.mockClear();
-      yield* overlay.setTutorMode({ mode: "orb" });
-      assert.deepEqual(tutor.loadUrlMock.mock.calls, [[tutorUrl]]);
-      yield* overlay.setTutorMode({ mode: "popup" });
-      assert.equal(tutor.loadUrlMock.mock.calls.length, 1);
-      assert.equal(createdWindows.length, 2);
+      companion.loadUrlMock.mockClear();
+      companion.emitWebContents("did-navigate-in-page", {}, "t3code-dev://app/#/env/thread-1");
+      assert.deepEqual(companion.loadUrlMock.mock.calls, [[companionUrl]]);
+      companion.emitWebContents("did-navigate-in-page", {}, `${companionUrl}?view=chat`);
+      assert.equal(companion.loadUrlMock.mock.calls.length, 1);
     }).pipe(Effect.provide(layer));
   });
 
@@ -1356,11 +1488,11 @@ describe("DesktopLearnOverlay", () => {
         ]);
         const tutorOpened = nextBroadcast(
           harness.mainRecord,
-          (state) => state.tutorMode === "popup",
+          (state) => state.notchExpanded && state.notchMode === "split",
         );
         registeredCallbacks.get("CommandOrControl+Shift+S")!();
         const afterSnap = yield* Effect.promise(() => tutorOpened);
-        assert.equal(afterSnap.tutorMode, "popup");
+        assert.equal(afterSnap.notchMode, "split");
         const pendingSnap = yield* overlay.takeSnap;
         assert.isNotNull(pendingSnap);
         assert.isTrue(pendingSnap!.captured);
@@ -1430,10 +1562,8 @@ describe("DesktopLearnOverlay", () => {
         const pending = yield* overlay.takeSnap;
         assert.deepEqual(pending?.imageSize, { width: 1_600, height: 800 });
 
-        // Battery power: caps long edge at 1280x640 and emits learn-snap once tutor is ready.
-        const tutor = harness.createdWindows.find((win) =>
-          win.loadUrlMock.mock.calls.some(([url]) => String(url).includes("#/learn-tutor-orb")),
-        )!;
+        // Battery power: caps long edge at 1280x640 and emits learn-snap once the notch is ready.
+        const tutor = notch;
         tutor.emit("ready-to-show");
         harness.power.onBattery = true;
         const batteryResult = yield* overlay.snapRegion({
@@ -1793,7 +1923,7 @@ describe("DesktopLearnOverlay", () => {
         yield* expectPrompt("req-c");
 
         yield* grantSession("req-d");
-        yield* overlay.dockHuddleRail(lock);
+        yield* overlay.setTargetLock(lock);
         assert.isUndefined((yield* overlay.getState).observationGrant);
         yield* expectPrompt("req-e");
       }).pipe(Effect.provide(harness.layer));
@@ -1949,7 +2079,7 @@ describe("DesktopLearnOverlay", () => {
             | undefined;
           return rects?.[0]?.height;
         };
-        assert.equal(lastShapeHeight(), 38 + 24);
+        assert.equal(lastShapeHeight(), 36 + 24);
 
         const fiber = yield* Effect.forkChild(
           overlay.requestObservationSnapshot({ requestId: "shape-1" }),
@@ -1960,7 +2090,7 @@ describe("DesktopLearnOverlay", () => {
 
         yield* overlay.resolveObservationRequest({ requestId: "shape-1", decision: "deny" });
         assert.equal((yield* Fiber.join(fiber)).status, "denied");
-        assert.equal(lastShapeHeight(), 38 + 24);
+        assert.equal(lastShapeHeight(), 36 + 24);
       }).pipe(Effect.provide(harness.layer));
     },
   );

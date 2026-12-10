@@ -5,7 +5,7 @@ import {
   type DesktopLearnOverlayPreferences,
 } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
-import { AlignCenterHorizontalIcon, MinusIcon, PlusIcon } from "lucide-react";
+import { AlignCenterHorizontalIcon } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -16,8 +16,7 @@ import { desktopLearnOverlay } from "~/lib/desktopLearnOverlay";
 
 const HOVER_DELAYS_MS = [120, 220, 450] as const;
 const COLLAPSE_DELAYS_MS = [0, 400, 1000] as const;
-const { notchExpandedWidth: WIDTH_LIMITS, notchGlassOpacity: GLASS_LIMITS } =
-  DESKTOP_LEARN_OVERLAY_PREFERENCE_LIMITS;
+const { notchGlassOpacity: GLASS_LIMITS } = DESKTOP_LEARN_OVERLAY_PREFERENCE_LIMITS;
 
 function isTheme(value: unknown): value is DesktopLearnNotchTheme {
   return value === "black" || value === "glass" || value === "pill";
@@ -46,7 +45,6 @@ export function LearnOverlaySettingsControls({
 }) {
   const gt = useGT();
   const learnHideFromRecordings = useClientSettings((settings) => settings.learnHideFromRecordings);
-  const width = preferences.notchExpandedWidth;
   const glassPercent = Math.round(preferences.notchGlassOpacity * 100);
   const glassRatio =
     (preferences.notchGlassOpacity - GLASS_LIMITS.min) / (GLASS_LIMITS.max - GLASS_LIMITS.min);
@@ -109,36 +107,6 @@ export function LearnOverlaySettingsControls({
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-      </Row>
-      <Row label={<T>Expanded width</T>}>
-        <Button
-          size="icon-xs"
-          variant="outline"
-          aria-label={gt("Narrower notch")}
-          disabled={width <= WIDTH_LIMITS.min}
-          onClick={() =>
-            void desktopLearnOverlay.updateNotch({ expandedWidth: width - WIDTH_LIMITS.step })
-          }
-        >
-          <MinusIcon />
-        </Button>
-        <output
-          aria-label={gt("Expanded width")}
-          className="min-w-16 text-center font-mono text-xs tabular-nums"
-        >
-          {gt("{width} px", { width })}
-        </output>
-        <Button
-          size="icon-xs"
-          variant="outline"
-          aria-label={gt("Wider notch")}
-          disabled={width >= WIDTH_LIMITS.max}
-          onClick={() =>
-            void desktopLearnOverlay.updateNotch({ expandedWidth: width + WIDTH_LIMITS.step })
-          }
-        >
-          <PlusIcon />
-        </Button>
       </Row>
       <Row label={<T>Motion</T>}>
         <ToggleGroup

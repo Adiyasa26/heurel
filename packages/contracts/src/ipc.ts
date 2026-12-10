@@ -1116,7 +1116,8 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
-export const DesktopLearnPresentationMode = Schema.Literals(["notch", "huddle-rail"]);
+/** Hands-On on Windows and macOS floats a notch over the target app; Linux opens a companion window. */
+export const DesktopLearnPresentationMode = Schema.Literals(["notch", "companion"]);
 export type DesktopLearnPresentationMode = typeof DesktopLearnPresentationMode.Type;
 
 export const DesktopLearnNotchTheme = Schema.Literals(["black", "glass", "pill"]);
@@ -1125,55 +1126,68 @@ export type DesktopLearnNotchTheme = typeof DesktopLearnNotchTheme.Type;
 export const DesktopLearnNotchTab = Schema.Literals(["step", "check", "hints", "focus"]);
 export type DesktopLearnNotchTab = typeof DesktopLearnNotchTab.Type;
 
-export const DesktopLearnRailTab = Schema.Literals(["step", "check", "hints", "tutor", "focus"]);
-export type DesktopLearnRailTab = typeof DesktopLearnRailTab.Type;
+/**
+ * The shape the open notch takes: a small drop `card`, one `wide` card, `split` into steps and the
+ * tutor, or one `tall` card. The learner picks it from the notch header and it is remembered.
+ */
+export const DesktopLearnNotchMode = Schema.Literals(["card", "wide", "split", "tall"]);
+export type DesktopLearnNotchMode = typeof DesktopLearnNotchMode.Type;
 
-export const DesktopLearnTutorMode = Schema.Literals(["closed", "orb", "popup"]);
-export type DesktopLearnTutorMode = typeof DesktopLearnTutorMode.Type;
+/** Outer sizes of the notch frame, resting and open in each mode, shared by the host and the page. */
+export const DESKTOP_LEARN_NOTCH_SIZES = {
+  resting: { width: 340, height: 36 },
+  card: { width: 380, height: 108 },
+  wide: { width: 660, height: 248 },
+  split: { width: 820, height: 340 },
+  tall: { width: 432, height: 496 },
+} as const;
 
 export const DesktopLearnNotchMotionPreset = Schema.Literals(["off", "subtle", "lively"]);
 export type DesktopLearnNotchMotionPreset = typeof DesktopLearnNotchMotionPreset.Type;
 
-export const DesktopLearnPoint = Schema.Struct({
-  x: Schema.Number,
-  y: Schema.Number,
+export const DesktopLearnSize = Schema.Struct({
+  width: Schema.Number,
+  height: Schema.Number,
 });
-export type DesktopLearnPoint = typeof DesktopLearnPoint.Type;
+export type DesktopLearnSize = typeof DesktopLearnSize.Type;
 
 /** The overlay settings a user adjusts once and keeps across sessions and restarts. */
 export const DesktopLearnOverlayPreferences = Schema.Struct({
   notchTheme: DesktopLearnNotchTheme,
+  notchMode: DesktopLearnNotchMode,
   notchXFraction: Schema.NullOr(Schema.Number),
-  tutorOrbPosition: Schema.NullOr(DesktopLearnPoint),
   notchHoverDelayMs: Schema.Number,
   notchCollapseDelayMs: Schema.Number,
-  notchExpandedWidth: Schema.Number,
   notchMotionPreset: DesktopLearnNotchMotionPreset,
   notchGlassOpacity: Schema.Number,
   autoMinimizeOnHandsOn: Schema.Boolean,
+  /** The size the learner last gave the Linux companion window; null until they resize it. */
+  companionSize: Schema.NullOr(DesktopLearnSize),
 });
 export type DesktopLearnOverlayPreferences = typeof DesktopLearnOverlayPreferences.Type;
 
 export const DESKTOP_LEARN_OVERLAY_PREFERENCE_LIMITS = {
   notchHoverDelayMs: { min: 0, max: 2000 },
   notchCollapseDelayMs: { min: 0, max: 3000 },
-  notchExpandedWidth: { min: 560, max: 700, step: 20 },
   notchGlassOpacity: { min: 0.45, max: 0.96 },
+  companionWidth: { min: 520, max: 3840 },
+  companionHeight: { min: 360, max: 2160 },
 } as const;
 
 export const DEFAULT_DESKTOP_LEARN_OVERLAY_PREFERENCES: DesktopLearnOverlayPreferences = {
   notchTheme: "black",
+  notchMode: "wide",
   notchXFraction: null,
-  tutorOrbPosition: null,
   notchHoverDelayMs: 220,
   notchCollapseDelayMs: 400,
-  notchExpandedWidth: 640,
   notchMotionPreset: "lively",
   notchGlassOpacity: 0.78,
   autoMinimizeOnHandsOn: true,
+  companionSize: null,
 };
 
 const isDesktopLearnNotchTheme = Schema.is(DesktopLearnNotchTheme);
+const isDesktopLearnNotchMode = Schema.is(DesktopLearnNotchMode);
 const isDesktopLearnNotchMotionPreset = Schema.is(DesktopLearnNotchMotionPreset);
 
 function readField(input: unknown, key: string): unknown {
@@ -1195,36 +1209,35 @@ export function sanitizeDesktopLearnOverlayPreferences(
   const defaults = DEFAULT_DESKTOP_LEARN_OVERLAY_PREFERENCES;
   const limits = DESKTOP_LEARN_OVERLAY_PREFERENCE_LIMITS;
   const theme = readField(input, "notchTheme");
+  const mode = readField(input, "notchMode");
   const motion = readField(input, "notchMotionPreset");
-  const orb = readField(input, "tutorOrbPosition");
-  const orbX = clampFinite(readField(orb, "x"), { min: -Infinity, max: Infinity });
-  const orbY = clampFinite(readField(orb, "y"), { min: -Infinity, max: Infinity });
+  const companion = readField(input, "companionSize");
+  const companionWidth = clampFinite(readField(companion, "width"), limits.companionWidth);
+  const companionHeight = clampFinite(readField(companion, "height"), limits.companionHeight);
   const hoverDelay = clampFinite(readField(input, "notchHoverDelayMs"), limits.notchHoverDelayMs);
   const collapseDelay = clampFinite(
     readField(input, "notchCollapseDelayMs"),
     limits.notchCollapseDelayMs,
   );
-  const width = clampFinite(readField(input, "notchExpandedWidth"), limits.notchExpandedWidth);
   const glass = clampFinite(readField(input, "notchGlassOpacity"), limits.notchGlassOpacity);
   const autoMinimize = readField(input, "autoMinimizeOnHandsOn");
-  const { min: widthMin, step: widthStep } = limits.notchExpandedWidth;
   return {
     notchTheme: isDesktopLearnNotchTheme(theme) ? theme : defaults.notchTheme,
+    notchMode: isDesktopLearnNotchMode(mode) ? mode : defaults.notchMode,
     notchXFraction: clampFinite(readField(input, "notchXFraction"), { min: 0, max: 1 }),
-    tutorOrbPosition: orbX === null || orbY === null ? null : { x: orbX, y: orbY },
     notchHoverDelayMs: hoverDelay === null ? defaults.notchHoverDelayMs : Math.round(hoverDelay),
     notchCollapseDelayMs:
       collapseDelay === null ? defaults.notchCollapseDelayMs : Math.round(collapseDelay),
-    notchExpandedWidth:
-      width === null
-        ? defaults.notchExpandedWidth
-        : widthMin + Math.round((width - widthMin) / widthStep) * widthStep,
     notchMotionPreset: isDesktopLearnNotchMotionPreset(motion)
       ? motion
       : defaults.notchMotionPreset,
     notchGlassOpacity: glass === null ? defaults.notchGlassOpacity : Math.round(glass * 100) / 100,
     autoMinimizeOnHandsOn:
       typeof autoMinimize === "boolean" ? autoMinimize : defaults.autoMinimizeOnHandsOn,
+    companionSize:
+      companionWidth === null || companionHeight === null
+        ? null
+        : { width: Math.round(companionWidth), height: Math.round(companionHeight) },
   };
 }
 
@@ -1233,14 +1246,14 @@ export function desktopLearnOverlayPreferencesOf(
 ): DesktopLearnOverlayPreferences {
   return {
     notchTheme: state.notchTheme,
+    notchMode: state.notchMode,
     notchXFraction: state.notchXFraction,
-    tutorOrbPosition: state.tutorOrbPosition,
     notchHoverDelayMs: state.notchHoverDelayMs,
     notchCollapseDelayMs: state.notchCollapseDelayMs,
-    notchExpandedWidth: state.notchExpandedWidth,
     notchMotionPreset: state.notchMotionPreset,
     notchGlassOpacity: state.notchGlassOpacity,
     autoMinimizeOnHandsOn: state.autoMinimizeOnHandsOn,
+    companionSize: state.companionSize,
   };
 }
 
@@ -1250,18 +1263,18 @@ export function desktopLearnOverlayPreferencesEqual(
 ): boolean {
   return (
     left.notchTheme === right.notchTheme &&
+    left.notchMode === right.notchMode &&
     left.notchXFraction === right.notchXFraction &&
-    (left.tutorOrbPosition === right.tutorOrbPosition ||
-      (left.tutorOrbPosition !== null &&
-        right.tutorOrbPosition !== null &&
-        left.tutorOrbPosition.x === right.tutorOrbPosition.x &&
-        left.tutorOrbPosition.y === right.tutorOrbPosition.y)) &&
     left.notchHoverDelayMs === right.notchHoverDelayMs &&
     left.notchCollapseDelayMs === right.notchCollapseDelayMs &&
-    left.notchExpandedWidth === right.notchExpandedWidth &&
     left.notchMotionPreset === right.notchMotionPreset &&
     left.notchGlassOpacity === right.notchGlassOpacity &&
-    left.autoMinimizeOnHandsOn === right.autoMinimizeOnHandsOn
+    left.autoMinimizeOnHandsOn === right.autoMinimizeOnHandsOn &&
+    (left.companionSize === right.companionSize ||
+      (left.companionSize !== null &&
+        right.companionSize !== null &&
+        left.companionSize.width === right.companionSize.width &&
+        left.companionSize.height === right.companionSize.height))
   );
 }
 
@@ -1409,26 +1422,23 @@ export const DesktopLearnOverlayState = Schema.Struct({
   notchExpanded: Schema.Boolean,
   notchPinned: Schema.Boolean,
   notchTab: DesktopLearnNotchTab,
-  railTab: DesktopLearnRailTab,
   notchTheme: DesktopLearnNotchTheme,
+  notchMode: DesktopLearnNotchMode,
   notchXFraction: Schema.NullOr(Schema.Number),
   notchHoverDelayMs: Schema.Number,
   notchCollapseDelayMs: Schema.Number,
-  notchExpandedWidth: Schema.Number,
   notchMotionPreset: DesktopLearnNotchMotionPreset,
   notchGlassOpacity: Schema.Number,
   autoMinimizeOnHandsOn: Schema.Boolean,
-  tutorMode: DesktopLearnTutorMode,
-  tutorOrbPosition: Schema.NullOr(DesktopLearnPoint),
+  companionSize: Schema.NullOr(DesktopLearnSize),
   tutorThreadId: Schema.NullOr(Schema.String),
   targetLock: Schema.NullOr(DesktopLearnTargetLock),
   focusTimer: DesktopLearnFocusTimerState,
-  railDocked: Schema.Boolean,
   /** The screen is locked or the machine asleep; every surface stops its clocks and listeners. */
   away: Schema.Boolean,
   /**
-   * Whether the SnapShot gesture snaps the target into the tutor: set only while a session has
-   * its tutor open. `unavailable` means the gesture cannot be watched here (Wayland modifier
+   * Whether the SnapShot gesture snaps the target into the tutor: set only while a session runs
+   * with a window attached. `unavailable` means the gesture cannot be watched here (Wayland modifier
    * pairs, missing permission), so the surfaces show a Snap button instead.
    */
   snapGesture: Schema.optional(DesktopLearnSnapGesture),
@@ -1454,6 +1464,32 @@ export type DesktopLearnOverlayState = typeof DesktopLearnOverlayState.Type;
 export const showsLearnObservationChrome = (
   state: Pick<DesktopLearnOverlayState, "targetLock">,
 ): boolean => state.targetLock !== null;
+
+/** Whether the tutor is on screen: the companion always shows it, the notch only open in split. */
+export const showsLearnTutor = (
+  state: Pick<
+    DesktopLearnOverlayState,
+    "presentationMode" | "notchExpanded" | "notchPinned" | "notchMode"
+  >,
+): boolean =>
+  state.presentationMode === "companion" ||
+  ((state.notchExpanded || state.notchPinned) && state.notchMode === "split");
+
+/**
+ * Opens the notch split beside the tutor, or folds it away when the tutor is showing. The
+ * companion always shows its tutor, so there it changes nothing.
+ */
+export const toggleLearnTutorUpdate = (
+  state: Pick<
+    DesktopLearnOverlayState,
+    "presentationMode" | "notchExpanded" | "notchPinned" | "notchMode"
+  >,
+): DesktopLearnNotchUpdateInput =>
+  state.presentationMode === "companion"
+    ? {}
+    : showsLearnTutor(state)
+      ? { expanded: false, pinned: false }
+      : { expanded: true, mode: "split" };
 
 export const DesktopLearnTargetLockInput = Schema.Struct({
   windowId: Schema.optional(Schema.String),
@@ -1482,13 +1518,12 @@ export const DesktopLearnNotchUpdateInput = Schema.Struct({
   expanded: Schema.optional(Schema.Boolean),
   pinned: Schema.optional(Schema.Boolean),
   tab: Schema.optional(DesktopLearnNotchTab),
-  railTab: Schema.optional(DesktopLearnRailTab),
+  mode: Schema.optional(DesktopLearnNotchMode),
   theme: Schema.optional(DesktopLearnNotchTheme),
   activeNodeSlug: Schema.optional(Schema.NullOr(Schema.String)),
   tutorThreadId: Schema.optional(Schema.NullOr(Schema.String)),
   hoverDelayMs: Schema.optional(Schema.Number),
   collapseDelayMs: Schema.optional(Schema.Number),
-  expandedWidth: Schema.optional(Schema.Number),
   motionPreset: Schema.optional(DesktopLearnNotchMotionPreset),
   glassOpacity: Schema.optional(Schema.Number),
   autoMinimizeOnHandsOn: Schema.optional(Schema.Boolean),
@@ -1497,6 +1532,17 @@ export const DesktopLearnNotchUpdateInput = Schema.Struct({
   aside: Schema.optional(Schema.Boolean),
 });
 export type DesktopLearnNotchUpdateInput = typeof DesktopLearnNotchUpdateInput.Type;
+
+/** The mode a notch update leaves: the card only has room for the step, so another tab widens it. */
+export const resolveLearnNotchMode = (
+  state: Pick<DesktopLearnOverlayState, "notchMode">,
+  input: Pick<DesktopLearnNotchUpdateInput, "mode" | "tab">,
+): DesktopLearnNotchMode => {
+  if (input.mode !== undefined) return input.mode;
+  return state.notchMode === "card" && input.tab !== undefined && input.tab !== "step"
+    ? "wide"
+    : state.notchMode;
+};
 
 export const DesktopLearnNotchPositionInput = Schema.Struct({
   xFraction: Schema.NullOr(Schema.Number),
@@ -1523,26 +1569,19 @@ export type DesktopLearnOpenLessonRequest = typeof DesktopLearnOpenLessonRequest
 
 export const DesktopLearnNotchInteractiveInput = Schema.Struct({
   interactive: Schema.Boolean,
-  focusInput: Schema.optional(Schema.Boolean),
 });
 export type DesktopLearnNotchInteractiveInput = typeof DesktopLearnNotchInteractiveInput.Type;
+
+/** The tutor composer in the notch took or gave up keyboard focus. */
+export const DesktopLearnNotchFocusableInput = Schema.Struct({
+  focusable: Schema.Boolean,
+});
+export type DesktopLearnNotchFocusableInput = typeof DesktopLearnNotchFocusableInput.Type;
 
 export const DesktopLearnNotchShapeInput = Schema.Struct({
   rects: Schema.Array(DesktopLearnRect),
 });
 export type DesktopLearnNotchShapeInput = typeof DesktopLearnNotchShapeInput.Type;
-
-export const DesktopLearnTutorModeInput = Schema.Struct({
-  mode: DesktopLearnTutorMode,
-  tutorThreadId: Schema.optional(Schema.NullOr(Schema.String)),
-});
-export type DesktopLearnTutorModeInput = typeof DesktopLearnTutorModeInput.Type;
-
-export const DesktopLearnTutorPositionInput = Schema.Struct({
-  x: Schema.Number,
-  y: Schema.Number,
-});
-export type DesktopLearnTutorPositionInput = typeof DesktopLearnTutorPositionInput.Type;
 
 export const DesktopLearnFocusTimerActionInput = Schema.Struct({
   action: Schema.Literals(["start", "pause", "reset", "skip", "set-mode", "set-quiet"]),
@@ -1701,8 +1740,8 @@ export interface DesktopLearnOverlayBridge {
   setNotchPosition: (input: DesktopLearnNotchPositionInput) => Promise<DesktopLearnOverlayState>;
   setNotchInteractive: (input: DesktopLearnNotchInteractiveInput) => Promise<void>;
   setNotchShape: (input: DesktopLearnNotchShapeInput) => Promise<void>;
-  setTutorMode: (input: DesktopLearnTutorModeInput) => Promise<DesktopLearnOverlayState>;
-  setTutorPosition: (input: DesktopLearnTutorPositionInput) => Promise<DesktopLearnOverlayState>;
+  /** Lets the notch take keyboard focus while its tutor composer is focused (Windows only). */
+  setNotchFocusable: (input: DesktopLearnNotchFocusableInput) => Promise<void>;
   updateFocusTimer: (input: DesktopLearnFocusTimerActionInput) => Promise<DesktopLearnOverlayState>;
   listTargetWindows: () => Promise<readonly DesktopLearnTargetWindow[]>;
   /** Discovers known learnable apps that are installed or currently open on this machine. */
@@ -1727,10 +1766,6 @@ export interface DesktopLearnOverlayBridge {
   takeSnap: () => Promise<DesktopLearnCaptureTargetResult | null>;
   /** Flashes a ring around a `learn-look` box on the target window where it is right now. */
   showBeacon: (input: DesktopLearnShowBeaconInput) => Promise<DesktopLearnShowBeaconResult>;
-  dockHuddleRail: (
-    target?: DesktopLearnTargetLockInput | null,
-  ) => Promise<DesktopLearnOverlayState>;
-  restoreHuddleRail: () => Promise<DesktopLearnOverlayState>;
   onStateChange: (listener: (state: DesktopLearnOverlayState) => void) => () => void;
   onShortcutAction: (listener: (action: DesktopLearnShortcutAction) => void) => () => void;
   /** Delivered to the window hosting the tutor only. */

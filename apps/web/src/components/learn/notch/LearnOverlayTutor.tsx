@@ -19,7 +19,7 @@ const LearnOverlayTutorChats = lazy(() =>
   })),
 );
 
-/** The workspace's threads and chats, shown in the Orb popup or the rail's Tutor tab. */
+/** The workspace's threads and chats, shown in the tutor card of the split notch or the companion. */
 export function LearnOverlayTutor({
   overlay,
   session,

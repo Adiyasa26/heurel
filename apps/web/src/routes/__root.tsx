@@ -66,9 +66,9 @@ import { isChunkLoadError } from "../lib/chunkReloadGuard";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
 
 // Desktop overlay windows for T3 Learn hands-on sessions; each draws only its own surface.
-const LEARN_OVERLAY_PATHS = new Set(["/learn-notch", "/learn-tutor-orb", "/learn-rail"]);
-// The notch and orb windows are transparent so the target app shows around them.
-const TRANSPARENT_LEARN_OVERLAY_PATHS = new Set(["/learn-notch", "/learn-tutor-orb"]);
+const LEARN_OVERLAY_PATHS = new Set(["/learn-notch", "/learn-companion"]);
+// The notch window is transparent so the target app shows around it.
+const TRANSPARENT_LEARN_OVERLAY_PATHS = new Set(["/learn-notch"]);
 
 function LearnOverlayRoot({ transparent }: { readonly transparent: boolean }) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- marks the document so index.css drops the page background in transparent Electron overlay windows

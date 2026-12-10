@@ -1794,7 +1794,7 @@ body {
   overflow: hidden;
 }
 
-/* T3 Learn's notch and tutor orb windows are transparent so the target app shows around them;
+/* T3 Learn's notch window is transparent so the target app shows around it;
    the boot script paints the html background inline, hence !important. */
 html[data-learn-overlay="transparent"],
 html[data-learn-overlay="transparent"] body {
@@ -1802,8 +1802,8 @@ html[data-learn-overlay="transparent"] body {
 }
 
 /* T3 Learn notch and tutor motion. Every transition settles on its end value, so an idle overlay
-   never repaints. `lively` springs with about 2.5% overshoot: the widest notch (700px) plus its
-   20px side shadows stays inside the 760px window the desktop host gives it. */
+   never repaints. `lively` springs with about 2.5% overshoot: the widest notch (split, 820px)
+   stays inside the 868px window the desktop host gives it. */
 .learn-overlay-motion {
   --learn-spring: linear(
     0,
@@ -1914,8 +1914,8 @@ html[data-learn-overlay="transparent"] body {
 /* One outline morphs between the resting pill and the expanded notch: width leads height on the
    way out, and both close together, crisply. Sizes match learnOverlayMachine.ts on desktop. */
 .learn-notch-shell {
-  width: 360px;
-  height: 38px;
+  width: 340px;
+  height: 36px;
   transform-origin: top center;
   transition:
     width var(--learn-shrink-duration) var(--learn-crisp),
@@ -1925,8 +1925,8 @@ html[data-learn-overlay="transparent"] body {
 }
 
 .learn-notch-shell[data-expanded="true"] {
-  width: min(var(--learn-notch-expanded-width, 640px), calc(100vw - 40px));
-  height: 388px;
+  width: min(var(--learn-notch-open-width, 660px), calc(100vw - 40px));
+  height: var(--learn-notch-open-height, 248px);
   transition:
     width var(--learn-morph-duration) var(--learn-morph-ease),
     height var(--learn-morph-duration) var(--learn-morph-ease) var(--learn-height-lag),
@@ -1965,14 +1965,19 @@ html[data-learn-overlay="transparent"] body {
   transform: translateY(var(--learn-enter-shift)) scale(var(--learn-enter-scale));
 }
 
-/* Laid out at the chosen width from the first frame of the morph. */
+/* Laid out at the chosen mode's size from the first frame of the morph. */
 .learn-notch-expanded-panel {
   position: absolute;
   top: 0;
   left: 50%;
-  width: min(var(--learn-notch-expanded-width, 640px), calc(100vw - 40px));
-  height: 388px;
-  margin-left: calc(min(var(--learn-notch-expanded-width, 640px), calc(100vw - 40px)) / -2);
+  width: min(var(--learn-notch-open-width, 660px), calc(100vw - 40px));
+  height: var(--learn-notch-open-height, 248px);
+  margin-left: calc(min(var(--learn-notch-open-width, 660px), calc(100vw - 40px)) / -2);
+}
+
+/* Keeps the header's middle clear of a MacBook camera housing. */
+.learn-notch-camera-gap {
+  width: 180px;
 }
 
 @starting-style {
@@ -2000,39 +2005,6 @@ html[data-learn-overlay="transparent"] body {
   }
 }
 
-.learn-tutor-orb {
-  transition:
-    scale var(--learn-press-duration) var(--learn-crisp),
-    opacity var(--learn-content-duration) var(--learn-content-ease);
-}
-
-.learn-tutor-orb:hover {
-  scale: 1.06;
-}
-
-.learn-tutor-orb:active {
-  scale: 0.94;
-}
-
-.learn-tutor-popup {
-  transform-origin: bottom right;
-  transition:
-    opacity var(--learn-content-duration) var(--learn-content-ease),
-    transform var(--learn-morph-duration) var(--learn-morph-ease);
-}
-
-@starting-style {
-  .learn-tutor-orb {
-    opacity: 0;
-    scale: 0.9;
-  }
-
-  .learn-tutor-popup {
-    opacity: 0;
-    transform: translateY(8px) scale(var(--learn-enter-scale));
-  }
-}
-
 /* A 1ms floor instead of 0ms keeps transitionend firing, which unmounts closing notch content. */
 @media (prefers-reduced-motion: reduce) {
   .learn-overlay-motion,
@@ -2050,9 +2022,7 @@ html[data-learn-overlay="transparent"] body {
     --learn-tab-shift: 0px;
   }
 
-  .learn-notch-shell[data-expanded="false"]:hover,
-  .learn-tutor-orb:hover,
-  .learn-tutor-orb:active {
+  .learn-notch-shell[data-expanded="false"]:hover {
     scale: none;
   }
 }

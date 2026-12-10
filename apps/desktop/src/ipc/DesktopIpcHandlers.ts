@@ -203,8 +203,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(LearnOverlayIpc.setLearnNotchPosition);
   yield* ipc.handle(LearnOverlayIpc.setLearnNotchInteractive);
   yield* ipc.handle(LearnOverlayIpc.setLearnNotchShape);
-  yield* ipc.handle(LearnOverlayIpc.setLearnTutorMode);
-  yield* ipc.handle(LearnOverlayIpc.setLearnTutorPosition);
+  yield* ipc.handle(LearnOverlayIpc.setLearnNotchFocusable);
   yield* ipc.handle(LearnOverlayIpc.updateLearnFocusTimer);
   yield* ipc.handle(LearnOverlayIpc.listLearnTargetWindows);
   yield* ipc.handle(LearnOverlayIpc.discoverLearnApps);
@@ -218,6 +217,4 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(LearnOverlayIpc.snapLearnRegion);
   yield* ipc.handle(LearnOverlayIpc.takeLearnSnap);
   yield* ipc.handle(LearnOverlayIpc.showLearnBeacon);
-  yield* ipc.handle(LearnOverlayIpc.dockLearnHuddleRail);
-  yield* ipc.handle(LearnOverlayIpc.restoreLearnHuddleRail);
 });

@@ -165,8 +165,8 @@ export const LEARN_OVERLAY_SET_NOTCH_POSITION_CHANNEL = "desktop:learn-overlay-s
 export const LEARN_OVERLAY_SET_NOTCH_INTERACTIVE_CHANNEL =
   "desktop:learn-overlay-set-notch-interactive";
 export const LEARN_OVERLAY_SET_NOTCH_SHAPE_CHANNEL = "desktop:learn-overlay-set-notch-shape";
-export const LEARN_OVERLAY_SET_TUTOR_MODE_CHANNEL = "desktop:learn-overlay-set-tutor-mode";
-export const LEARN_OVERLAY_SET_TUTOR_POSITION_CHANNEL = "desktop:learn-overlay-set-tutor-position";
+export const LEARN_OVERLAY_SET_NOTCH_FOCUSABLE_CHANNEL =
+  "desktop:learn-overlay-set-notch-focusable";
 export const LEARN_OVERLAY_UPDATE_FOCUS_TIMER_CHANNEL = "desktop:learn-overlay-update-focus-timer";
 export const LEARN_OVERLAY_LIST_TARGET_WINDOWS_CHANNEL =
   "desktop:learn-overlay-list-target-windows";
@@ -185,9 +185,6 @@ export const LEARN_OVERLAY_SNAP_TO_TUTOR_CHANNEL = "desktop:learn-overlay-snap-t
 export const LEARN_OVERLAY_SNAP_REGION_CHANNEL = "desktop:learn-overlay-snap-region";
 export const LEARN_OVERLAY_TAKE_SNAP_CHANNEL = "desktop:learn-overlay-take-snap";
 export const LEARN_OVERLAY_SHOW_BEACON_CHANNEL = "desktop:learn-overlay-show-beacon";
-export const LEARN_OVERLAY_DOCK_HUDDLE_RAIL_CHANNEL = "desktop:learn-overlay-dock-huddle-rail";
-export const LEARN_OVERLAY_RESTORE_HUDDLE_RAIL_CHANNEL =
-  "desktop:learn-overlay-restore-huddle-rail";
 export const LEARN_OVERLAY_STATE_CHANGED_CHANNEL = "desktop:learn-overlay-state-changed";
 export const LEARN_OVERLAY_SHORTCUT_ACTION_CHANNEL = "desktop:learn-overlay-shortcut-action";
 export const LEARN_OVERLAY_OPEN_LESSON_CHANNEL = "desktop:learn-overlay-open-lesson";

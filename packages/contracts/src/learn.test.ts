@@ -16,6 +16,8 @@ import {
   DesktopLearnFocusTimerActionInput,
   desktopLearnOverlayPreferencesEqual,
   sanitizeDesktopLearnOverlayPreferences,
+  showsLearnTutor,
+  toggleLearnTutorUpdate,
 } from "./ipc.ts";
 import {
   LearnAppendJournalInput,
@@ -437,17 +439,15 @@ describe("learn contracts", () => {
         notchExpanded: false,
         notchPinned: false,
         notchTab: "step",
-        railTab: "step",
         notchTheme: "black",
+        notchMode: "wide",
         notchXFraction: null,
         notchHoverDelayMs: 220,
         notchCollapseDelayMs: 400,
-        notchExpandedWidth: 640,
         notchMotionPreset: "lively",
         notchGlassOpacity: 0.78,
         autoMinimizeOnHandsOn: true,
-        tutorMode: "closed",
-        tutorOrbPosition: null,
+        companionSize: null,
         tutorThreadId: null,
         targetLock: null,
         focusTimer: {
@@ -459,7 +459,6 @@ describe("learn contracts", () => {
           sessionsCompleted: 0,
           quietFocus: false,
         },
-        railDocked: false,
         away: false,
         quickHelp: { courseId: "ts", nodeSlug: "type-narrowing" },
       }),
@@ -467,9 +466,15 @@ describe("learn contracts", () => {
     expect(
       accepts(Schema.decodeUnknownExit(DesktopLearnStartHandsOnInput), {
         workspaceRoot: "/work",
-        presentationMode: "huddle-rail",
+        presentationMode: "companion",
       }),
     ).toBe(true);
+    expect(
+      accepts(Schema.decodeUnknownExit(DesktopLearnStartHandsOnInput), {
+        workspaceRoot: "/work",
+        presentationMode: "huddle-rail",
+      }),
+    ).toBe(false);
     expect(
       accepts(Schema.decodeUnknownExit(DesktopLearnFocusTimerActionInput), {
         action: "set-mode",
@@ -731,7 +736,7 @@ describe("Learn overlay preferences", () => {
       accepts(Schema.decodeUnknownExit(DesktopLearnNotchUpdateInput), {
         hoverDelayMs: 450,
         collapseDelayMs: 0,
-        expandedWidth: 700,
+        mode: "wide",
         motionPreset: "subtle",
         glassOpacity: 0.6,
         autoMinimizeOnHandsOn: false,
@@ -753,39 +758,38 @@ describe("Learn overlay preferences", () => {
         notchMotionPreset: 3,
         notchHoverDelayMs: "fast",
         notchXFraction: Number.NaN,
-        tutorOrbPosition: { x: 10 },
+        notchMode: "huge",
+        companionSize: { width: 900 },
         autoMinimizeOnHandsOn: "yes",
       }),
     ).toEqual(DEFAULT_DESKTOP_LEARN_OVERLAY_PREFERENCES);
   });
 
-  it("clamps every number into its range and snaps the width to 20px steps", () => {
+  it("clamps every number into its range and keeps the chosen mode", () => {
     expect(
       sanitizeDesktopLearnOverlayPreferences({
         notchTheme: "pill",
+        notchMode: "split",
         notchXFraction: 1.4,
-        tutorOrbPosition: { x: 12, y: 40 },
         notchHoverDelayMs: 9000,
         notchCollapseDelayMs: -5,
         notchExpandedWidth: 611,
         notchMotionPreset: "off",
         notchGlassOpacity: 0.2,
         autoMinimizeOnHandsOn: false,
+        companionSize: { width: 200, height: 812.4 },
       }),
     ).toEqual({
       notchTheme: "pill",
+      notchMode: "split",
       notchXFraction: 1,
-      tutorOrbPosition: { x: 12, y: 40 },
       notchHoverDelayMs: 2000,
       notchCollapseDelayMs: 0,
-      notchExpandedWidth: 620,
       notchMotionPreset: "off",
       notchGlassOpacity: 0.45,
       autoMinimizeOnHandsOn: false,
+      companionSize: { width: 520, height: 812 },
     });
-    expect(
-      sanitizeDesktopLearnOverlayPreferences({ notchExpandedWidth: 9999 }).notchExpandedWidth,
-    ).toBe(700);
     expect(sanitizeDesktopLearnOverlayPreferences({ notchGlassOpacity: 1 }).notchGlassOpacity).toBe(
       0.96,
     );
@@ -801,10 +805,37 @@ describe("Learn overlay preferences", () => {
     ).toBe(false);
   });
 
-  it("compares orb positions by value", () => {
-    const left = { ...DEFAULT_DESKTOP_LEARN_OVERLAY_PREFERENCES, tutorOrbPosition: { x: 1, y: 2 } };
+  it("shows the tutor in the open split notch and always in the companion", () => {
+    const resting = {
+      presentationMode: "notch",
+      notchExpanded: false,
+      notchPinned: false,
+      notchMode: "split",
+    } as const;
+    expect(showsLearnTutor(resting)).toBe(false);
+    expect(toggleLearnTutorUpdate(resting)).toEqual({ expanded: true, mode: "split" });
+    expect(toggleLearnTutorUpdate({ ...resting, notchMode: "wide", notchPinned: true })).toEqual({
+      expanded: true,
+      mode: "split",
+    });
+    const open = { ...resting, notchExpanded: true };
+    expect(showsLearnTutor(open)).toBe(true);
+    expect(toggleLearnTutorUpdate(open)).toEqual({ expanded: false, pinned: false });
+    const companion = { ...resting, presentationMode: "companion" } as const;
+    expect(showsLearnTutor(companion)).toBe(true);
+    expect(toggleLearnTutorUpdate(companion)).toEqual({});
+  });
+
+  it("compares companion sizes by value", () => {
+    const left = {
+      ...DEFAULT_DESKTOP_LEARN_OVERLAY_PREFERENCES,
+      companionSize: { width: 900, height: 600 },
+    };
     expect(
-      desktopLearnOverlayPreferencesEqual(left, { ...left, tutorOrbPosition: { x: 1, y: 2 } }),
+      desktopLearnOverlayPreferencesEqual(left, {
+        ...left,
+        companionSize: { width: 900, height: 600 },
+      }),
     ).toBe(true);
     expect(
       desktopLearnOverlayPreferencesEqual(left, DEFAULT_DESKTOP_LEARN_OVERLAY_PREFERENCES),

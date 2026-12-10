@@ -3,6 +3,7 @@ import {
   type DesktopLearnPresentationMode,
   type DesktopLearnShortcutAction,
   showsLearnObservationChrome,
+  toggleLearnTutorUpdate,
 } from "@t3tools/contracts";
 import { useEffect, useEffectEvent } from "react";
 
@@ -29,9 +30,7 @@ export function useLearnHandsOnShortcuts(
   const check = () => {
     if (session.canRunCheck && session.node && hasLearnServerCheck(session.node)) {
       void desktopLearnOverlay.updateNotch(
-        overlay.presentationMode === "notch"
-          ? { expanded: true, tab: "check" }
-          : { railTab: "check" },
+        overlay.presentationMode === "notch" ? { expanded: true, tab: "check" } : { tab: "check" },
       );
     }
     void session.runCheck();
@@ -49,15 +48,15 @@ export function useLearnHandsOnShortcuts(
         check();
         return;
       case "hint":
-        void desktopLearnOverlay.updateNotch({ expanded: true, tab: "hints", railTab: "hints" });
+        void desktopLearnOverlay.updateNotch(
+          overlay.presentationMode === "notch"
+            ? { expanded: true, tab: "hints" }
+            : { tab: "hints" },
+        );
         void session.requestHint();
         return;
       case "toggle-tutor":
-        if (overlay.presentationMode === "huddle-rail") {
-          void desktopLearnOverlay.updateNotch({ railTab: "tutor" });
-          return;
-        }
-        void desktopLearnOverlay.setTutorMode(overlay.tutorMode === "closed" ? "popup" : "closed");
+        void desktopLearnOverlay.updateNotch(toggleLearnTutorUpdate(overlay));
         return;
       case "snap":
         if (showsLearnObservationChrome(overlay)) void desktopLearnOverlay.snapToTutor();

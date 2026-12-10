@@ -59,6 +59,7 @@ import {
   resolveEnvironmentMachineKind,
   type ScopedProjectRef,
   showsLearnObservationChrome,
+  toggleLearnTutorUpdate,
 } from "@t3tools/contracts";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
@@ -1774,7 +1775,7 @@ function OpenCommandPaletteDialog(props: {
         await desktopLearnOverlay.updateNotch(
           learnOverlay.presentationMode === "notch"
             ? { expanded: true, tab: "hints" }
-            : { railTab: "hints" },
+            : { tab: "hints" },
         );
         desktopLearnOverlay.dispatchShortcut("hint");
       },
@@ -1864,17 +1865,15 @@ function OpenCommandPaletteDialog(props: {
   if (learnOverlay.active) {
     actionItems.push({
       kind: "action",
-      value: "action:learn-toggle-tutor-orb",
-      searchTerms: ["tutor", "orb", "popup", "hands-on", "learn", "toggle tutor"],
-      title: gt("Toggle Tutor Orb"),
+      value: "action:learn-toggle-tutor",
+      searchTerms: ["tutor", "ask", "chat", "split", "hands-on", "learn", "toggle tutor"],
+      title: gt("Toggle Tutor"),
       icon: <GraduationCapIcon className={ITEM_ICON_CLASS} />,
       ...(learnShortcutKbd("toggle-tutor")
         ? { titleTrailingContent: learnShortcutKbd("toggle-tutor") }
         : {}),
       run: async () => {
-        await desktopLearnOverlay.setTutorMode(
-          learnOverlay.tutorMode === "closed" ? "orb" : "closed",
-        );
+        await desktopLearnOverlay.updateNotch(toggleLearnTutorUpdate(learnOverlay));
       },
     });
   }

@@ -3,7 +3,6 @@ import { minuteTick, secondTick } from "@t3tools/client-runtime/clock";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
-  type DesktopLearnFocusTimerState,
   type DesktopLearnOverlayState,
   type EnvironmentId,
   showsLearnObservationChrome,
@@ -27,7 +26,6 @@ import {
   CircleDotIcon,
   CircleHelpIcon,
   CircleIcon,
-  CropIcon,
   FileCodeIcon,
   KeyboardIcon,
   LifeBuoyIcon,
@@ -66,7 +64,7 @@ import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import { openInEditorMenuLabel } from "~/editorLabels";
 import { useOpenInPreferredEditor, usePreferredEditor } from "~/editorPreferences";
 import { useClientSettings } from "~/hooks/useSettings";
-import { desktopLearnOverlay, hasDesktopLearnRegionSnap } from "~/lib/desktopLearnOverlay";
+import { desktopLearnOverlay } from "~/lib/desktopLearnOverlay";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { serverEnvironment } from "~/state/server";
@@ -161,7 +159,7 @@ export function LearnQuickHelpPill({
   );
 }
 
-export type LearnHandsOnDensity = "notch" | "rail";
+export type LearnHandsOnDensity = "notch" | "companion";
 
 const neverSubscribe = () => () => {};
 const frozenClock = () => 0;
@@ -795,7 +793,7 @@ function StepCheckStatus({ node }: { readonly node: LearnNodeDocument }) {
       data-state={passed ? "passed" : "failed"}
       className="self-start"
       aria-label={gt("{status}, open the Check tab", { status: label })}
-      onClick={() => void desktopLearnOverlay.updateNotch({ tab: "check", railTab: "check" })}
+      onClick={() => void desktopLearnOverlay.updateNotch({ tab: "check" })}
     >
       {passed ? <CheckCircle2Icon className="text-success" /> : <XCircleIcon />}
       <span>{label}</span>
@@ -920,7 +918,7 @@ function LearnRescueChips({
         <Button
           size="xs"
           variant="outline"
-          onClick={() => void desktopLearnOverlay.updateNotch({ tab: "check", railTab: "check" })}
+          onClick={() => void desktopLearnOverlay.updateNotch({ tab: "check" })}
         >
           <CircleHelpIcon />
           <T>Why did this fail?</T>
@@ -1010,16 +1008,18 @@ export function LearnStepPanel({
 
   const checkMyWork = () => {
     void session.runCheck();
-    void desktopLearnOverlay.updateNotch({ tab: "check", railTab: "check" });
+    void desktopLearnOverlay.updateNotch({ tab: "check" });
   };
 
   return (
     <>
       <PanelBody>
         <SessionErrorAlert session={session} />
-        {density === "rail" || progress.total > 0 ? (
+        {density === "companion" || progress.total > 0 ? (
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            {density === "rail" ? <span className="min-w-0 truncate">{node.title}</span> : null}
+            {density === "companion" ? (
+              <span className="min-w-0 truncate">{node.title}</span>
+            ) : null}
             <LearnStepDots node={node} />
             {progress.total > 0 ? (
               <span className="shrink-0 tabular-nums">
@@ -1183,7 +1183,7 @@ export function LearnStepPanel({
               disabled={!session.canRequestHint || session.requestingHint}
               onClick={() => {
                 void session.requestHint();
-                void desktopLearnOverlay.updateNotch({ tab: "hints", railTab: "hints" });
+                void desktopLearnOverlay.updateNotch({ tab: "hints" });
               }}
             />
           }
@@ -1327,12 +1327,12 @@ export function LearnSnapButton({
   overlay,
   size,
 }: {
-  readonly overlay: Pick<DesktopLearnOverlayState, "snapGesture" | "targetLock">;
+  readonly overlay: Pick<DesktopLearnOverlayState, "targetLock">;
   readonly size: "icon-sm" | "icon-xs";
 }) {
   const gt = useGT();
   const snapShortcut = useLearnShortcutLabel("snap");
-  if (overlay.snapGesture !== "unavailable" || !showsLearnObservationChrome(overlay)) return null;
+  if (!showsLearnObservationChrome(overlay)) return null;
   const label = gt("Snap target window");
   return (
     <SharedTooltipTrigger
@@ -1356,14 +1356,11 @@ export function LearnCheckPanel({
   density,
   verifierLabel,
   away,
-  observing,
 }: {
   readonly session: LearnHandsOnSessionView;
   readonly density: LearnHandsOnDensity;
   readonly verifierLabel: string | null;
   readonly away: boolean;
-  /** A window is attached, so the footer may offer to Snap it; see `showsLearnObservationChrome`. */
-  readonly observing: boolean;
 }) {
   const gt = useGT();
   const resolve = useMessages();
@@ -1479,58 +1476,27 @@ export function LearnCheckPanel({
         <CheckButton
           session={session}
           icon={<RefreshCwIcon />}
-          label={density === "rail" ? <T>Re-Run Check</T> : <T>Re-Check</T>}
+          label={density === "companion" ? <T>Re-Run Check</T> : <T>Re-Check</T>}
           className={density === "notch" ? "order-last" : undefined}
         />
         <div className={cn("flex gap-2", density === "notch" ? "flex-1" : "*:flex-1")}>
-          {observing ? (
-            <SharedTooltipTrigger
-              label={gt("Snap target window")}
-              render={
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  aria-label={gt("Snap target window")}
-                  className="flex-none"
-                  onClick={() => void desktopLearnOverlay.snapToTutor()}
-                />
+          {/* The companion always shows its tutor beside the steps. */}
+          {density === "notch" ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() =>
+                void desktopLearnOverlay.updateNotch({ expanded: true, mode: "split" })
               }
             >
-              <CameraIcon />
-            </SharedTooltipTrigger>
+              <MessageSquareIcon />
+              <T>Ask Tutor why</T>
+            </Button>
           ) : null}
-          {observing && hasDesktopLearnRegionSnap() ? (
-            <SharedTooltipTrigger
-              label={gt("Snap region")}
-              render={
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  aria-label={gt("Snap region")}
-                  className="flex-none"
-                  onClick={() => void desktopLearnOverlay.snapRegion()}
-                />
-              }
-            >
-              <CropIcon />
-            </SharedTooltipTrigger>
-          ) : null}
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() =>
-              void (density === "rail"
-                ? desktopLearnOverlay.updateNotch({ railTab: "tutor" })
-                : desktopLearnOverlay.setTutorMode("popup"))
-            }
-          >
-            <MessageSquareIcon />
-            {density === "rail" ? <T>Ask Tutor</T> : <T>Ask Tutor why</T>}
-          </Button>
           <Button
             size="sm"
             variant="outline"
-            onClick={() => void desktopLearnOverlay.updateNotch({ tab: "hints", railTab: "hints" })}
+            onClick={() => void desktopLearnOverlay.updateNotch({ tab: "hints" })}
           >
             <LightbulbIcon />
             {node.hintLevel === 0 ? <T>Open Hint 1</T> : <T>Open Hints</T>}
@@ -1791,17 +1757,6 @@ function focusModeLabel(mode: LearnFocusMode, resolve: MessageResolver) {
   }
 }
 
-export function LearnFocusClockLabel({
-  timer,
-  away,
-}: {
-  readonly timer: DesktopLearnFocusTimerState;
-  readonly away: boolean;
-}) {
-  const nowMs = useLearnSecondClock(timer.running && !away);
-  return <>{formatLearnFocusClock(learnFocusRemainingSec(timer, nowMs))}</>;
-}
-
 export function LearnFocusPanel({
   overlay,
   node,
@@ -1834,7 +1789,7 @@ export function LearnFocusPanel({
         <div
           className={cn(
             "flex gap-5",
-            density === "rail" ? "flex-col items-center" : "items-center",
+            density === "companion" ? "flex-col items-center" : "items-center",
           )}
         >
           <LearnFocusRing progress={learnFocusProgress(timer, nowMs)} size={112}>
