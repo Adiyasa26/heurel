@@ -173,7 +173,10 @@ export function DesktopWebLinkCoordinator() {
       routeThreadRef(routeParams),
       isFile ? (primaryEnvironment?.environmentId ?? null) : null,
     );
-    if (threadRef === null) return;
+    if (threadRef === null) {
+      reportFailure(url);
+      return;
+    }
     const result = isFile
       ? httpBaseUrl === null
         ? null
