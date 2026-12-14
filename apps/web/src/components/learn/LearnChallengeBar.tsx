@@ -54,25 +54,25 @@ function HintKindBadge({ kind }: { readonly kind: LearnHintStep["kind"] }) {
     case "nudge":
       return (
         <Badge size="sm" variant="secondary">
-          {gt("Nudge", { $context: "hint ladder rung 1" })}
+          {gt({ context: "hint ladder rung 1" })`Nudge`}
         </Badge>
       );
     case "concept":
       return (
         <Badge size="sm" variant="info">
-          {gt("Concept", { $context: "hint ladder rung 2" })}
+          {gt({ context: "hint ladder rung 2" })`Concept`}
         </Badge>
       );
     case "fragment":
       return (
         <Badge size="sm" variant="warning">
-          {gt("Fragment", { $context: "hint ladder rung 3" })}
+          {gt({ context: "hint ladder rung 3" })`Fragment`}
         </Badge>
       );
     case "reveal":
       return (
         <Badge size="sm" variant="warning">
-          {gt("Reveal", { $context: "hint ladder rung 4" })}
+          {gt({ context: "hint ladder rung 4" })`Reveal`}
         </Badge>
       );
   }
@@ -104,30 +104,30 @@ export function LearnChallengeBar({
   const expanded = detailsOpen || checkFailed || node.hints.length > 0;
 
   const hintTooltip = (() => {
-    if (!canRequestHint) return gt("Your connection does not have filesystem write permission.");
+    if (!canRequestHint) return gt`Your connection does not have filesystem write permission.`;
     switch (nextKind) {
       case "nudge":
-        return gt("Reveal rung 1: Nudge");
+        return gt`Reveal rung 1: Nudge`;
       case "concept":
-        return gt("Reveal rung 2: Concept");
+        return gt`Reveal rung 2: Concept`;
       case "fragment":
-        return gt("Reveal rung 3: Fragment (a pass still earns Silver)");
+        return gt`Reveal rung 3: Fragment (a pass still earns Silver)`;
       case "reveal":
-        return gt("Reveal rung 4: Reveal (logs a mistake)");
+        return gt`Reveal rung 4: Reveal (logs a mistake)`;
       case null:
-        return gt("All 4 hints revealed");
+        return gt`All 4 hints revealed`;
     }
   })();
 
   const runCheckTooltip = !node.hasCheck
-    ? gt("This node has no automated check.")
+    ? gt`This node has no automated check.`
     : canRunCheck
-      ? gt("Run verification check")
+      ? gt`Run verification check`
       : node.status === "locked"
-        ? gt("Locked: pass parent check to unlock")
+        ? gt`Locked: pass parent check to unlock`
         : !hasLearnServerCheck(node)
-          ? gt("The tutor checks this step, and it is not available here.")
-          : gt("Your connection does not have terminal permission to run checks.");
+          ? gt`The tutor checks this step, and it is not available here.`
+          : gt`Your connection does not have terminal permission to run checks.`;
 
   const checkStatusBadge = (() => {
     if (!node.hasCheck) {
@@ -162,7 +162,7 @@ export function LearnChallengeBar({
 
   return (
     <div
-      aria-label={gt("Challenge and verifier bar")}
+      aria-label={gt`Challenge and verifier bar`}
       className="flex shrink-0 flex-col border-t border-border/70 bg-background/95 px-3 py-2"
     >
       {node.twinRep?.status === "pending" ? (
@@ -183,8 +183,8 @@ export function LearnChallengeBar({
               <SharedTooltipTrigger
                 label={
                   canStartTwinRep
-                    ? gt("Close the solution first; a hint after this restarts the solo lap.")
-                    : gt("Your connection does not have filesystem write permission.")
+                    ? gt`Close the solution first; a hint after this restarts the solo lap.`
+                    : gt`Your connection does not have filesystem write permission.`
                 }
                 render={
                   <span className="self-start">
@@ -263,7 +263,7 @@ export function LearnChallengeBar({
           {fileCheckControl}
           {canRunCheck && isLearnObservationCheck(node) && onSnapWindowForCheck ? (
             <SharedTooltipTrigger
-              label={gt("Snap a window to check this step with the tutor")}
+              label={gt`Snap a window to check this step with the tutor`}
               render={
                 <Button
                   disabled={runningCheck}
@@ -300,7 +300,7 @@ export function LearnChallengeBar({
           {hasDetails ? (
             <Button
               aria-expanded={expanded}
-              aria-label={expanded ? gt("Hide check details") : gt("Show check details")}
+              aria-label={expanded ? gt`Hide check details` : gt`Show check details`}
               size="icon-xs"
               variant="ghost"
               onClick={() => setDetailsOpen(!expanded)}

@@ -46,19 +46,19 @@ function JournalKindBadge({ kind }: { readonly kind: LearnJournalEntryKind }) {
     case "mission":
       return (
         <Badge size="sm" variant="default">
-          {gt("Mission", { $context: "learning journal entry kind" })}
+          {gt({ context: "learning journal entry kind" })`Mission`}
         </Badge>
       );
     case "handoff":
       return (
         <Badge size="sm" variant="secondary">
-          {gt("Handoff", { $context: "learning journal entry kind" })}
+          {gt({ context: "learning journal entry kind" })`Handoff`}
         </Badge>
       );
     case "insight":
       return (
         <Badge size="sm" variant="info">
-          {gt("Insight", { $context: "learning journal entry kind" })}
+          {gt({ context: "learning journal entry kind" })`Insight`}
         </Badge>
       );
   }
@@ -70,32 +70,32 @@ function PatchOpBadge({ op }: { readonly op: LearnPatchRecord["op"]["op"] }) {
     case "answer":
       return (
         <Badge size="sm" variant="info">
-          {gt("Answer", { $context: "learn patch operation kind" })}
+          {gt({ context: "learn patch operation kind" })`Answer`}
         </Badge>
       );
     case "rewrite":
       return (
         <Badge size="sm" variant="warning">
-          {gt("Rewrite", { $context: "learn patch operation kind" })}
+          {gt({ context: "learn patch operation kind" })`Rewrite`}
         </Badge>
       );
     case "insert":
       return (
         <Badge size="sm" variant="secondary">
-          {gt("Insert", { $context: "learn patch operation kind" })}
+          {gt({ context: "learn patch operation kind" })`Insert`}
         </Badge>
       );
     case "split":
       return (
         <Badge size="sm" variant="default">
           <GitBranchIcon />
-          {gt("Split", { $context: "learn patch operation kind" })}
+          {gt({ context: "learn patch operation kind" })`Split`}
         </Badge>
       );
     case "attach":
       return (
         <Badge size="sm" variant="outline">
-          {gt("Attach", { $context: "learn patch operation kind" })}
+          {gt({ context: "learn patch operation kind" })`Attach`}
         </Badge>
       );
   }
@@ -198,11 +198,11 @@ export function LearnPatchProposalCard({
     return null;
   }
 
-  const writeDisabledTooltip = gt("Your connection does not have filesystem write permission.");
+  const writeDisabledTooltip = gt`Your connection does not have filesystem write permission.`;
 
   return (
     <section
-      aria-label={gt("Overlay patches and proposals")}
+      aria-label={gt`Overlay patches and proposals`}
       className="flex flex-col gap-3 border-t border-border/70 pt-4"
     >
       {hasPending ? (
@@ -249,7 +249,7 @@ export function LearnPatchProposalCard({
                   <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                     <PatchOpBadge op={patch.op.op} />
                     <span className="min-w-0 text-xs font-medium text-foreground">
-                      {patch.summary || gt("Proposed overlay update")}
+                      {patch.summary || gt`Proposed overlay update`}
                     </span>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
@@ -323,7 +323,7 @@ export function LearnPatchProposalCard({
                   <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                     <JournalKindBadge kind={proposal.kind} />
                     <span className="min-w-0 text-xs font-medium text-foreground">
-                      {proposal.summary || gt("Proposed journal note")}
+                      {proposal.summary || gt`Proposed journal note`}
                     </span>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
@@ -387,7 +387,7 @@ export function LearnPatchProposalCard({
                           <div className="flex min-w-0 items-center gap-1.5">
                             <PatchOpBadge op={patch.op.op} />
                             <span className="truncate text-xs font-medium">
-                              {patch.summary || gt("Orphaned overlay patch")}
+                              {patch.summary || gt`Orphaned overlay patch`}
                             </span>
                           </div>
                           <div className="flex shrink-0 items-center gap-1.5">
@@ -464,7 +464,7 @@ export function LearnPatchProposalCard({
                       <div className="flex min-w-0 flex-1 items-center gap-1.5">
                         <PatchOpBadge op={patch.op.op} />
                         <span className="truncate text-xs text-foreground">
-                          {patch.summary || gt("Accepted overlay patch")}
+                          {patch.summary || gt`Accepted overlay patch`}
                         </span>
                       </div>
                       <Button

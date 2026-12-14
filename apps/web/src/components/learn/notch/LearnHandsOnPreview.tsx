@@ -88,7 +88,7 @@ export function LearnHandsOnPreview({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={gt("Hands-On preview")}
+      aria-label={gt`Hands-On preview`}
       data-testid="learn-hands-on-preview"
       className="fixed inset-0 z-40 flex bg-background/90 backdrop-blur-sm"
     >
@@ -117,7 +117,7 @@ export function LearnHandsOnPreview({
         </div>
         <div className="mb-4 flex items-center gap-2 rounded-xl border border-border bg-card p-1.5">
           <ToggleGroup
-            aria-label={gt("Hands-On layout")}
+            aria-label={gt`Hands-On layout`}
             value={[overlay.presentationMode]}
             onValueChange={(values) => {
               const next = values[0];
@@ -139,14 +139,14 @@ export function LearnHandsOnPreview({
           </Button>
         </div>
         <ul
-          aria-label={gt("Hands-On shortcuts")}
+          aria-label={gt`Hands-On shortcuts`}
           data-testid="learn-hands-on-preview-shortcuts"
           className="mb-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground"
         >
           {checkShortcut ? (
             <li className="flex items-center gap-1.5">
               <Kbd>{checkShortcut}</Kbd>
-              {gt("Check", { $context: "button that runs the lesson check" })}
+              {gt({ context: "button that runs the lesson check" })`Check`}
             </li>
           ) : null}
           {hintShortcut ? (

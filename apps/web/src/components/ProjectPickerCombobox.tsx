@@ -124,7 +124,7 @@ export function ProjectPickerCombobox({
   const items: readonly PickerItem[] = useOrderWhileOpen(
     [
       ...entries.map(({ group }) => ({ value: group.projectKey, label: group.displayName })),
-      { value: ADD_PROJECT_VALUE, label: gt("Add project") },
+      { value: ADD_PROJECT_VALUE, label: gt`Add project` },
     ],
     (item) => item.value,
     open,
@@ -185,8 +185,8 @@ export function ProjectPickerCombobox({
         render={<TooltipScrollDismissArea holdPositionOnExit />}
       >
         <ComboboxSearchInput
-          aria-label={gt("Search projects")}
-          placeholder={gt("Search projects...")}
+          aria-label={gt`Search projects`}
+          placeholder={gt`Search projects...`}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
@@ -269,9 +269,7 @@ export function ProjectPickerCombobox({
                           variant="ghost-muted"
                           tabIndex={-1}
                           aria-hidden="true"
-                          title={gt("Project settings for {project}", {
-                            project: entry.group.displayName,
-                          })}
+                          title={gt`Project settings for ${{ project: entry.group.displayName }}`}
                           onPointerDown={(event) => event.stopPropagation()}
                           onClick={(event) => {
                             event.preventDefault();

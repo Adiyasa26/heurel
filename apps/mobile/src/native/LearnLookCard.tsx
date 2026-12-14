@@ -80,7 +80,7 @@ export function LearnLookCard(props: {
       testID="learn-look-card"
       style={[styles.card, { borderColor: textStyle.dividerColor }]}
       accessible
-      accessibilityLabel={gt("Where to look: {target}", { target: trail })}
+      accessibilityLabel={gt`Where to look: ${{ target: trail }}`}
     >
       <View style={styles.header}>
         <Text
@@ -107,8 +107,8 @@ export function LearnLookCard(props: {
         ) : null}
         <Text style={[styles.pill, muted, { borderColor: textStyle.dividerColor }, styles.badge]}>
           {exact
-            ? gt("Exact", { $context: "a highlighted box matches the app's own control bounds" })
-            : gt("Approximate", { $context: "a highlighted box is the tutor's estimate" })}
+            ? gt({ context: "a highlighted box matches the app's own control bounds" })`Exact`
+            : gt({ context: "a highlighted box is the tutor's estimate" })`Approximate`}
         </Text>
       </View>
       {unavailable ? (
@@ -126,7 +126,7 @@ export function LearnLookCard(props: {
             source={assetImageSource(context.environmentId, resource, url)}
             style={StyleSheet.absoluteFill}
             contentFit="fill"
-            accessibilityLabel={gt("Screenshot with {label} outlined", { label: look.label })}
+            accessibilityLabel={gt`Screenshot with ${{ label: look.label }} outlined`}
             onLoad={(event) =>
               setLoadedSize({ url, width: event.source.width, height: event.source.height })
             }

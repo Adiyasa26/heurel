@@ -40,6 +40,7 @@ function LearnRouteViewContent({
     // Async work started before Settings or Usage opened must not navigate back out of them.
     if (background || isAppModalPage(router.state.location.pathname)) return;
     void navigate({
+      from: "/learn",
       to: "/learn",
       search: (prev) => ({ ...prev, ...patch }),
       replace: true,

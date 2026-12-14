@@ -19,7 +19,7 @@ import {
   unmetLearnPrerequisiteChain,
   unmetLearnPrerequisites,
 } from "@t3tools/shared/learnTree";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, type Msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import {
   AppWindowIcon,
   ArrowLeftIcon,
@@ -116,11 +116,11 @@ const NEEDS_FIRST_PAGE_COUNT = 6;
 const RESUME_AFTER_MS = 8 * 60 * 60 * 1000;
 const GREETED_STORAGE_KEY = "t3code:learn-map-greeted";
 
-const RATINGS: ReadonlyArray<{ readonly value: LearnFsrsRating; readonly label: string }> = [
-  { value: 1, label: msg("Again", { $context: "spaced review rating: forgot" }) },
-  { value: 2, label: msg("Hard", { $context: "spaced review rating" }) },
-  { value: 3, label: msg("Good", { $context: "spaced review rating" }) },
-  { value: 4, label: msg("Easy", { $context: "spaced review rating" }) },
+const RATINGS: ReadonlyArray<{ readonly value: LearnFsrsRating; readonly label: string | Msg }> = [
+  { value: 1, label: msg({ context: "spaced review rating: forgot" })`Again` },
+  { value: 2, label: msg({ context: "spaced review rating" })`Hard` },
+  { value: 3, label: msg({ context: "spaced review rating" })`Good` },
+  { value: 4, label: msg({ context: "spaced review rating" })`Easy` },
 ];
 
 function readGreeted(): string | null {
@@ -254,7 +254,7 @@ export function CourseDetailsCard({
 
   return (
     <aside
-      aria-label={gt("Course details")}
+      aria-label={gt`Course details`}
       data-testid="learn-course-details"
       className="dropdown-glass isolate contain-paint absolute top-3 right-3 z-10 grid max-h-[calc(100%-1.5rem)] w-[288px] max-w-[calc(100%-1.5rem)] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl"
     >
@@ -262,7 +262,7 @@ export function CourseDetailsCard({
         <div className="group/details-items">
           <ThreadDetailsSection
             headingId="learn-details-project-picker-heading"
-            title={gt("Select project")}
+            title={gt`Select project`}
             separated={false}
             showHeading={false}
           >
@@ -328,7 +328,7 @@ export function CourseDetailsCard({
           {lessonOpen && selected !== null && stepSlugs.includes(selected.slug) ? (
             <ThreadDetailsSection
               headingId="learn-details-lesson-steps-heading"
-              title={gt("Steps", { $context: "the steps of the open route or course" })}
+              title={gt({ context: "the steps of the open route or course" })`Steps`}
               showHeading={false}
             >
               <div className="px-1">
@@ -411,12 +411,12 @@ function ProjectSection({
     next === undefined || routeComplete
       ? null
       : routing
-        ? gt("Up next: {title}", { title: next.title })
+        ? gt`Up next: ${{ title: next.title }}`
         : recommendedLeft.length === 0
           ? null
           : recommendedLeft.length < recommendedSteps.length || lastNode !== undefined
-            ? gt("Continue: {title}", { title: next.title })
-            : gt("Start: {title}", { title: next.title });
+            ? gt`Continue: ${{ title: next.title }}`
+            : gt`Start: ${{ title: next.title }}`;
   const takeNextStep = () => {
     if (next === undefined) return;
     setResume(null);
@@ -432,7 +432,7 @@ function ProjectSection({
   return (
     <ThreadDetailsSection
       headingId="learn-details-project-heading"
-      title={gt("Project")}
+      title={gt`Project`}
       showHeading={false}
     >
       <div className="flex flex-col">
@@ -488,7 +488,7 @@ function ProjectSection({
                 <ThreadDetailsControl
                   part="primary"
                   multiline
-                  title={gt("Select the route goal")}
+                  title={gt`Select the route goal`}
                   onClick={() => onSelectNode(routeGoalSlug)}
                 >
                   <RouteIcon
@@ -497,13 +497,10 @@ function ProjectSection({
                   />
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="truncate font-semibold text-foreground">
-                      {gt("Route to {title}", { title: titleOf(routeGoalSlug) })}
+                      {gt`Route to ${{ title: titleOf(routeGoalSlug) }}`}
                     </span>
                     <span className="text-xs font-medium text-primary/90 tabular-nums">
-                      {gt("{done} of {total} done", {
-                        done: routeDone,
-                        total: routeSteps.length,
-                      })}
+                      {gt`${{ done: routeDone }} of ${{ total: routeSteps.length }} done`}
                     </span>
                   </span>
                 </ThreadDetailsControl>
@@ -517,10 +514,7 @@ function ProjectSection({
                       <Menu>
                         <MenuTrigger
                           render={
-                            <ThreadDetailsControl
-                              part="secondary"
-                              aria-label={gt("Route options")}
-                            />
+                            <ThreadDetailsControl part="secondary" aria-label={gt`Route options`} />
                           }
                         >
                           <ChevronDownIcon className="size-4 shrink-0 text-foreground/80" />
@@ -550,7 +544,7 @@ function ProjectSection({
                     ) : (
                       <ThreadDetailsControl
                         part="secondary"
-                        aria-label={gt("Exit route")}
+                        aria-label={gt`Exit route`}
                         onClick={() => onRouteGoalChange(null)}
                       >
                         <XIcon className="size-3.5 text-foreground/80" />
@@ -575,15 +569,8 @@ function ProjectSection({
                   </span>
                   <span className="truncate text-xs font-normal text-muted-foreground tabular-nums">
                     {recommendedLeft.length > 0
-                      ? gt(
-                          "to {title} · {count, plural, =1 {1 step} other {{count} steps}} · about {minutes} min",
-                          {
-                            title: titleOf(recommendedGoal),
-                            count: recommendedLeft.length,
-                            minutes: estimateLearnRouteMinutes(recommendedLeft),
-                          },
-                        )
-                      : gt("You reached {goal}.", { goal: titleOf(recommendedGoal) })}
+                      ? gt`to ${{ title: titleOf(recommendedGoal) }} · ${plural({ count: recommendedLeft.length }, { "=1": "1 step", other: part`${{ count: recommendedLeft.length }} steps` })} · about ${{ minutes: estimateLearnRouteMinutes(recommendedLeft) }} min`
+                      : gt`You reached ${{ goal: titleOf(recommendedGoal) }}.`}
                   </span>
                 </span>
               </ThreadDetailsControl>
@@ -612,7 +599,7 @@ function ProjectSection({
                 className="flex flex-col items-start gap-1.5 px-2.5 pt-1.5 pb-1 text-sm"
               >
                 <span className="font-medium text-foreground">
-                  {gt("You reached {goal}.", { goal: titleOf(routeGoalSlug) })}
+                  {gt`You reached ${{ goal: titleOf(routeGoalSlug) }}.`}
                 </span>
                 {onRouteGoalChange ? (
                   <Button size="sm" className="w-full" onClick={() => onRouteGoalChange(null)}>
@@ -628,7 +615,7 @@ function ProjectSection({
                       onSelectNode(sidePaths[0]!.slug);
                     }}
                   >
-                    {gt("Explore side paths ({count})", { count: sidePaths.length })}
+                    {gt`Explore side paths (${{ count: sidePaths.length }})`}
                   </button>
                 ) : null}
               </div>
@@ -640,10 +627,7 @@ function ProjectSection({
                     data-testid="learn-details-welcome"
                     className="truncate px-1 text-xs text-muted-foreground"
                   >
-                    {gt("Welcome back · Last time: {title} ({state})", {
-                      title: lastNode.title,
-                      state: progressWord(lastNode, gt),
-                    })}
+                    {gt`Welcome back · Last time: ${{ title: lastNode.title }} (${{ state: progressWord(lastNode, gt) }})`}
                   </span>
                 ) : null}
                 <Button
@@ -663,10 +647,7 @@ function ProjectSection({
                       onShowDueReviews();
                     }}
                   >
-                    {gt(
-                      "{count, plural, =1 {1 quick review first} other {{count} quick reviews first}} · {minutes} min",
-                      { count: dueCount, minutes: Math.max(1, Math.round(dueCount / 2)) },
-                    )}
+                    {gt`${plural({ count: dueCount }, { "=1": "1 quick review first", other: part`${{ count: dueCount }} quick reviews first` })} · ${{ minutes: Math.max(1, Math.round(dueCount / 2)) }} min`}
                   </button>
                 ) : null}
               </div>
@@ -683,13 +664,13 @@ function ProjectSection({
 function progressWord(node: LearnTreeNodeSummary, gt: ReturnType<typeof useGT>): string {
   switch (learnNodeVisual(node.status)) {
     case "owned":
-      return gt("Gold", { $context: "mastery medal for a module passed solo" });
+      return gt({ context: "mastery medal for a module passed solo" })`Gold`;
     case "assisted":
-      return gt("Silver", { $context: "mastery medal for a module passed with help" });
+      return gt({ context: "mastery medal for a module passed with help" })`Silver`;
     default:
       return isLearnNodeDone(node)
-        ? gt("Read", { $context: "status of an article the learner has read" })
-        : gt("in progress", { $context: "status of a step the learner started" });
+        ? gt({ context: "status of an article the learner has read" })`Read`
+        : gt({ context: "status of a step the learner started" })`in progress`;
   }
 }
 
@@ -703,7 +684,7 @@ function CourseMenu({
   const resolve = useMessages();
   return (
     <Menu>
-      <MenuTrigger render={<ThreadDetailsControl part="icon" aria-label={gt("Course options")} />}>
+      <MenuTrigger render={<ThreadDetailsControl part="icon" aria-label={gt`Course options`} />}>
         <MoreHorizontalIcon className="size-4" />
       </MenuTrigger>
       <MenuPopup align="end" className="min-w-52">
@@ -712,7 +693,7 @@ function CourseMenu({
             <T>Depth</T>
           </MenuGroupLabel>
           <MenuRadioGroup
-            aria-label={gt("Course depth")}
+            aria-label={gt`Course depth`}
             value={depth}
             onValueChange={(value) => {
               const next = LEARN_DEPTHS.find((candidate) => candidate === value);
@@ -787,7 +768,7 @@ function ModuleSection({
   return (
     <ThreadDetailsSection
       headingId="learn-details-module-heading"
-      title={gt("Step", { $context: "a step on the course map" })}
+      title={gt({ context: "a step on the course map" })`Step`}
       showHeading={false}
     >
       <div className="flex flex-col">
@@ -1046,11 +1027,11 @@ function HandsOnButton({
   const gt = useGT();
   const handsOnShortcut = useLearnShortcutLabel("toggle-hands-on");
   const stopLabel = handsOnShortcut
-    ? gt("Stop Hands-On ({shortcut})", { shortcut: handsOnShortcut })
-    : gt("Stop Hands-On");
+    ? gt`Stop Hands-On (${{ shortcut: handsOnShortcut }})`
+    : gt`Stop Hands-On`;
   const startLabel = handsOnShortcut
-    ? gt("Start Hands-On ({shortcut})", { shortcut: handsOnShortcut })
-    : gt("Start Hands-On");
+    ? gt`Start Hands-On (${{ shortcut: handsOnShortcut }})`
+    : gt`Start Hands-On`;
   const handsOnElsewhere = handsOn.activeNodeSlug !== selectedSlug;
 
   if (handsOn.active) {
@@ -1062,7 +1043,7 @@ function HandsOnButton({
             <span className="flex flex-col gap-0.5">
               <span>{stopLabel}</span>
               <span className="text-muted-foreground">
-                {gt("Hands-On: {module}", { module: handsOn.activeNodeTitle })}
+                {gt`Hands-On: ${{ module: handsOn.activeNodeTitle }}`}
               </span>
             </span>
           ) : (
@@ -1081,7 +1062,7 @@ function HandsOnButton({
         <SquareIcon />
         {handsOnElsewhere && handsOn.activeNodeTitle ? (
           <span className="min-w-0 truncate">
-            {gt("Stop Hands-On · {module}", { module: handsOn.activeNodeTitle })}
+            {gt`Stop Hands-On · ${{ module: handsOn.activeNodeTitle }}`}
           </span>
         ) : (
           <T>Stop Hands-On</T>
@@ -1098,7 +1079,7 @@ function HandsOnButton({
             render={<span className="flex w-full" />}
             label={
               handsOn.activeNodeTitle
-                ? gt("Hands-On: {module}", { module: handsOn.activeNodeTitle })
+                ? gt`Hands-On: ${{ module: handsOn.activeNodeTitle }}`
                 : startLabel
             }
           >
@@ -1151,13 +1132,13 @@ function LessonStepNav({
 
   return (
     <nav
-      aria-label={gt("Steps", { $context: "the steps of the open route or course" })}
+      aria-label={gt({ context: "the steps of the open route or course" })`Steps`}
       className="flex items-center justify-between gap-1"
     >
       <Button
         size="icon-xs"
         variant="ghost"
-        aria-label={gt("Previous step")}
+        aria-label={gt`Previous step`}
         disabled={previousSlug === undefined}
         onClick={() => {
           if (previousSlug !== undefined) onSelectNode(previousSlug);
@@ -1166,12 +1147,12 @@ function LessonStepNav({
         <ChevronLeftIcon />
       </Button>
       <span data-testid="learn-lesson-step" className="text-xs text-muted-foreground tabular-nums">
-        {gt("{step} of {total}", { step: stepIndex + 1, total: stepSlugs.length })}
+        {gt`${{ step: stepIndex + 1 }} of ${{ total: stepSlugs.length }}`}
       </span>
       <Button
         size="icon-xs"
         variant="ghost"
-        aria-label={gt("Next step")}
+        aria-label={gt`Next step`}
         disabled={nextSlug === undefined}
         onClick={() => {
           if (nextSlug !== undefined) onSelectNode(nextSlug);
@@ -1260,7 +1241,7 @@ function NeedsFirstBlock({
           <ul
             ref={listRef}
             tabIndex={-1}
-            aria-label={gt("Prerequisites")}
+            aria-label={gt`Prerequisites`}
             className="m-0 max-h-[9rem] list-none overflow-y-auto p-0 outline-none focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset"
           >
             {visible.map((prereq) => {
@@ -1373,7 +1354,7 @@ function CheckListBlock({
   const [visibleCount, setVisibleCount] = useState(CHECK_LIST_INITIAL_COUNT);
   const listRef = useRef<HTMLUListElement>(null);
   const { items, reported } = node
-    ? resolveCheckItems(node, gt("Solo lap for Gold"))
+    ? resolveCheckItems(node, gt`Solo lap for Gold`)
     : { items: [], reported: false };
   const visibleItems = items.slice(0, visibleCount);
   const hiddenCount = items.length - visibleItems.length;
@@ -1388,26 +1369,26 @@ function CheckListBlock({
 
   // Until the document arrives, the tree summary keeps the row steady without guessing a result.
   const summary = locked
-    ? gt("Locked")
+    ? gt`Locked`
     : !(node ?? selected).hasCheck
-      ? gt("No check")
+      ? gt`No check`
       : node === null
         ? selected.status === "owned"
-          ? gt("Passed")
+          ? gt`Passed`
           : selected.hasPendingTwinRep
-            ? gt("Solo lap for Gold")
+            ? gt`Solo lap for Gold`
             : ""
         : node.lastCheck === undefined
-          ? gt("Not checked")
+          ? gt`Not checked`
           : passing
             ? counted.length > 0
-              ? gt("{passed}/{total} passed", { passed: passedCount, total: counted.length })
-              : gt("Passed")
+              ? gt`${{ passed: passedCount }}/${{ total: counted.length }} passed`
+              : gt`Passed`
             : twinPending
-              ? gt("Solo lap for Gold")
+              ? gt`Solo lap for Gold`
               : failedCount > 0
-                ? gt("{failed}/{total} failed", { failed: failedCount, total: counted.length })
-                : gt("Failed");
+                ? gt`${{ failed: failedCount }}/${{ total: counted.length }} failed`
+                : gt`Failed`;
   const summaryTone =
     locked || !(node ?? selected).hasCheck
       ? "text-muted-foreground"
@@ -1481,7 +1462,7 @@ function CheckListBlock({
             <ul
               ref={listRef}
               tabIndex={-1}
-              aria-label={gt("Check list")}
+              aria-label={gt`Check list`}
               data-testid="learn-check-status"
               className="m-0 flex max-h-[13.5rem] list-none flex-col gap-1.5 overflow-y-auto px-0 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset"
             >
@@ -1521,22 +1502,22 @@ function CheckVerifierNote({ verifier }: { readonly verifier: LearnCheckVerifier
   const source = (() => {
     switch (verifier) {
       case "shell":
-        return gt("shell", { $context: "who checked a Learn step: its check command" });
+        return gt({ context: "who checked a Learn step: its check command" })`shell`;
       case "file":
-        return gt("file", { $context: "who checked a Learn step: a saved file" });
+        return gt({ context: "who checked a Learn step: a saved file" })`file`;
       case "uia":
-        return gt("UI", { $context: "who checked a Learn step: the app's accessibility tree" });
+        return gt({ context: "who checked a Learn step: the app's accessibility tree" })`UI`;
       case "agent":
-        return gt("tutor", { $context: "who checked a Learn step: the AI tutor" });
+        return gt({ context: "who checked a Learn step: the AI tutor" })`tutor`;
       case "widget":
-        return gt("widget", { $context: "who checked a Learn step: an in-lesson widget" });
+        return gt({ context: "who checked a Learn step: an in-lesson widget" })`widget`;
       case "quiz":
-        return gt("quiz", { $context: "who checked a Learn step: a quiz" });
+        return gt({ context: "who checked a Learn step: a quiz" })`quiz`;
     }
   })();
   return (
     <p data-testid="learn-check-verifier" className="px-2.5 pt-1 text-xs text-muted-foreground">
-      {gt("Checked by: {source}", { source })}
+      {gt`Checked by: ${{ source }}`}
     </p>
   );
 }
@@ -1545,17 +1526,17 @@ function CheckListItem({ item, dimmed }: { readonly item: CheckItem; readonly di
   const gt = useGT();
   const icon =
     item.state === "passed" ? (
-      <CircleCheckIcon aria-label={gt("Passed")} className="mt-0.5 size-3 shrink-0 text-success" />
+      <CircleCheckIcon aria-label={gt`Passed`} className="mt-0.5 size-3 shrink-0 text-success" />
     ) : item.state === "failed" ? (
-      <XCircleIcon aria-label={gt("Failed")} className="mt-0.5 size-3 shrink-0 text-destructive" />
+      <XCircleIcon aria-label={gt`Failed`} className="mt-0.5 size-3 shrink-0 text-destructive" />
     ) : item.twinRep ? (
       <CircleDotIcon
-        aria-label={gt("Not passed yet")}
+        aria-label={gt`Not passed yet`}
         className="mt-0.5 size-3 shrink-0 text-warning"
       />
     ) : (
       <CircleIcon
-        aria-label={gt("Not passed yet")}
+        aria-label={gt`Not passed yet`}
         className="mt-0.5 size-3 shrink-0 text-muted-foreground"
       />
     );
@@ -1626,14 +1607,14 @@ function PracticeQueue({
   return (
     <ThreadDetailsSection
       headingId="learn-details-practice-heading"
-      title={gt("Practice Queue")}
+      title={gt`Practice Queue`}
       showHeading={false}
     >
       <div className="flex flex-col gap-2">
         <ThreadDetailsControl aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
           <HistoryIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
           <span className={cn("min-w-0 flex-1 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-            {gt("Practice Queue")}
+            {gt`Practice Queue`}
           </span>
           <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
           <span className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">
@@ -1707,11 +1688,7 @@ function PracticeQueue({
               <li key={mistake.id} className="flex flex-col gap-1 rounded-lg border px-2.5 py-2">
                 <span className="text-xs text-foreground">{mistake.summary}</span>
                 <span className="truncate text-2xs text-muted-foreground">
-                  {gt("{module} · {clean} of {required} clean passes", {
-                    module: titles.get(mistake.nodeSlug) ?? mistake.nodeSlug,
-                    clean: mistake.cleanReps,
-                    required: mistake.requiredCleanReps,
-                  })}
+                  {gt`${{ module: titles.get(mistake.nodeSlug) ?? mistake.nodeSlug }} · ${{ clean: mistake.cleanReps }} of ${{ required: mistake.requiredCleanReps }} clean passes`}
                 </span>
                 <div className="flex items-center justify-end gap-1">
                   {canResolveMistake ? (
@@ -1746,13 +1723,13 @@ function CognitiveTypeBadge({ cognitiveType }: { readonly cognitiveType: LearnCo
   const label = (() => {
     switch (cognitiveType) {
       case "memory":
-        return gt("Memory", { $context: "learn node cognitive type" });
+        return gt({ context: "learn node cognitive type" })`Memory`;
       case "concept":
-        return gt("Concept", { $context: "learn node cognitive type" });
+        return gt({ context: "learn node cognitive type" })`Concept`;
       case "procedure":
-        return gt("Procedure", { $context: "learn node cognitive type" });
+        return gt({ context: "learn node cognitive type" })`Procedure`;
       case "design":
-        return gt("Design", { $context: "learn node cognitive type" });
+        return gt({ context: "learn node cognitive type" })`Design`;
     }
   })();
   return (
@@ -1768,19 +1745,19 @@ function JournalKindBadge({ kind }: { readonly kind: LearnJournalEntryKind }) {
     case "mission":
       return (
         <Badge size="sm" variant="default">
-          {gt("Mission", { $context: "learning journal entry kind" })}
+          {gt({ context: "learning journal entry kind" })`Mission`}
         </Badge>
       );
     case "handoff":
       return (
         <Badge size="sm" variant="secondary">
-          {gt("Handoff", { $context: "learning journal entry kind" })}
+          {gt({ context: "learning journal entry kind" })`Handoff`}
         </Badge>
       );
     case "insight":
       return (
         <Badge size="sm" variant="info">
-          {gt("Insight", { $context: "learning journal entry kind" })}
+          {gt({ context: "learning journal entry kind" })`Insight`}
         </Badge>
       );
   }
@@ -1838,17 +1815,11 @@ function ClusterMasteryBlock({
       {testedOutCount > 0 ? (
         <>
           <p className="text-foreground">
-            {gt(
-              "{count, plural, one {{count} node in {cluster} was tested out.} other {{count} nodes in {cluster} were tested out.}}",
-              { count: testedOutCount, cluster: clusterTitle },
-            )}
+            {gt`${plural({ count: testedOutCount }, { one: part`${{ count: testedOutCount }} node in ${{ cluster: clusterTitle }} was tested out.`, other: part`${{ count: testedOutCount }} nodes in ${{ cluster: clusterTitle }} were tested out.` })}`}
           </p>
           {unownedProcedureCount > 0 ? (
             <p className="text-2xs text-muted-foreground">
-              {gt(
-                "{count, plural, one {{count} procedure still needs a real check.} other {{count} procedures still need a real check.}}",
-                { count: unownedProcedureCount },
-              )}
+              {gt`${plural({ count: unownedProcedureCount }, { one: part`${{ count: unownedProcedureCount }} procedure still needs a real check.`, other: part`${{ count: unownedProcedureCount }} procedures still need a real check.` })}`}
             </p>
           ) : null}
           {onRedoCluster ? (
@@ -1917,7 +1888,7 @@ function LearningJournalSection({
   return (
     <ThreadDetailsSection
       headingId="learn-details-journal-heading"
-      title={gt("Learning Journal")}
+      title={gt`Learning Journal`}
       showHeading={false}
     >
       <div data-testid="learn-journal-section" className="flex flex-col gap-2">
@@ -1999,7 +1970,7 @@ function LearningJournalSection({
                       <Button
                         size="icon-xs"
                         variant="ghost"
-                        aria-label={gt("Remove journal entry")}
+                        aria-label={gt`Remove journal entry`}
                         disabled={!canWriteJournal || isBusy}
                         onClick={() => onRemoveJournalEntry(entry.id)}
                       >
@@ -2042,23 +2013,8 @@ function MasteryRow({ tree }: { readonly tree: LearnTreeSnapshot }) {
   const assistedShare = Math.min(100 - ownedShare, share(assisted));
   const detail =
     hasCore && summary.sideTotal > 0
-      ? gt(
-          "{owned} / {total} Gold · {assisted} Silver · {percent}% · {sideOwned}/{sideTotal} Side",
-          {
-            owned,
-            total: denominator,
-            assisted,
-            percent: summary.progressPercent,
-            sideOwned: summary.sideOwned,
-            sideTotal: summary.sideTotal,
-          },
-        )
-      : gt("{owned} / {total} Gold · {assisted} Silver · {percent}%", {
-          owned,
-          total: denominator,
-          assisted,
-          percent: summary.progressPercent,
-        });
+      ? gt`${{ owned }} / ${{ total: denominator }} Gold · ${{ assisted }} Silver · ${{ percent: summary.progressPercent }}% · ${{ sideOwned: summary.sideOwned }}/${{ sideTotal: summary.sideTotal }} Side`
+      : gt`${{ owned }} / ${{ total: denominator }} Gold · ${{ assisted }} Silver · ${{ percent: summary.progressPercent }}%`;
 
   return (
     <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 pt-1 text-xs">
@@ -2068,7 +2024,7 @@ function MasteryRow({ tree }: { readonly tree: LearnTreeSnapshot }) {
             <div
               tabIndex={0}
               data-testid="learn-details-mastery"
-              aria-label={gt("Course mastery: {detail}", { detail })}
+              aria-label={gt`Course mastery: ${{ detail }}`}
               className="group col-span-3 grid h-6 cursor-default grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]"
             />
           }
@@ -2078,7 +2034,7 @@ function MasteryRow({ tree }: { readonly tree: LearnTreeSnapshot }) {
           </span>
           <span
             role="progressbar"
-            aria-label={gt("Course mastery")}
+            aria-label={gt`Course mastery`}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={summary.progressPercent}

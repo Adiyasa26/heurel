@@ -57,25 +57,21 @@ export function LearnOverlaySettingsControls({
     <div data-testid="learn-overlay-settings" className="flex flex-col gap-2">
       <Row label={<T>Theme</T>}>
         <ToggleGroup
-          aria-label={gt("Notch theme")}
+          aria-label={gt`Notch theme`}
           value={[preferences.notchTheme]}
           onValueChange={(values) => {
             const theme = values[0];
             if (isTheme(theme)) void desktopLearnOverlay.updateNotch({ theme });
           }}
         >
-          <ToggleGroupItem value="black">
-            {gt("Black", { $context: "notch theme" })}
-          </ToggleGroupItem>
-          <ToggleGroupItem value="glass">
-            {gt("Glass", { $context: "notch theme" })}
-          </ToggleGroupItem>
-          <ToggleGroupItem value="pill">{gt("Pill", { $context: "notch theme" })}</ToggleGroupItem>
+          <ToggleGroupItem value="black">{gt({ context: "notch theme" })`Black`}</ToggleGroupItem>
+          <ToggleGroupItem value="glass">{gt({ context: "notch theme" })`Glass`}</ToggleGroupItem>
+          <ToggleGroupItem value="pill">{gt({ context: "notch theme" })`Pill`}</ToggleGroupItem>
         </ToggleGroup>
       </Row>
       <Row label={<T>Opens after</T>}>
         <ToggleGroup
-          aria-label={gt("Notch hover delay")}
+          aria-label={gt`Notch hover delay`}
           value={[String(preferences.notchHoverDelayMs)]}
           onValueChange={(values) => {
             const hoverDelayMs = Number(values[0]);
@@ -85,14 +81,14 @@ export function LearnOverlaySettingsControls({
         >
           {HOVER_DELAYS_MS.map((ms) => (
             <ToggleGroupItem key={ms} value={String(ms)}>
-              {gt("{ms} ms", { ms })}
+              {gt`${{ ms }} ms`}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
       </Row>
       <Row label={<T>Closes after</T>}>
         <ToggleGroup
-          aria-label={gt("Notch collapse delay")}
+          aria-label={gt`Notch collapse delay`}
           value={[String(preferences.notchCollapseDelayMs)]}
           onValueChange={(values) => {
             const collapseDelayMs = Number(values[0]);
@@ -103,26 +99,26 @@ export function LearnOverlaySettingsControls({
         >
           {COLLAPSE_DELAYS_MS.map((ms) => (
             <ToggleGroupItem key={ms} value={String(ms)}>
-              {gt("{ms} ms", { ms })}
+              {gt`${{ ms }} ms`}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
       </Row>
       <Row label={<T>Motion</T>}>
         <ToggleGroup
-          aria-label={gt("Notch motion")}
+          aria-label={gt`Notch motion`}
           value={[preferences.notchMotionPreset]}
           onValueChange={(values) => {
             const motionPreset = values[0];
             if (isMotion(motionPreset)) void desktopLearnOverlay.updateNotch({ motionPreset });
           }}
         >
-          <ToggleGroupItem value="off">{gt("Off", { $context: "motion preset" })}</ToggleGroupItem>
+          <ToggleGroupItem value="off">{gt({ context: "motion preset" })`Off`}</ToggleGroupItem>
           <ToggleGroupItem value="subtle">
-            {gt("Subtle", { $context: "motion preset" })}
+            {gt({ context: "motion preset" })`Subtle`}
           </ToggleGroupItem>
           <ToggleGroupItem value="lively">
-            {gt("Lively", { $context: "motion preset" })}
+            {gt({ context: "motion preset" })`Lively`}
           </ToggleGroupItem>
         </ToggleGroup>
       </Row>
@@ -131,7 +127,7 @@ export function LearnOverlaySettingsControls({
           {`${glassPercent}%`}
         </output>
         <input
-          aria-label={gt("Glass tint opacity")}
+          aria-label={gt`Glass tint opacity`}
           className="settings-slider w-32"
           type="range"
           min={Math.round(GLASS_LIMITS.min * 100)}
@@ -164,7 +160,7 @@ export function LearnOverlaySettingsControls({
           onCheckedChange={(checked) =>
             void desktopLearnOverlay.updateNotch({ autoMinimizeOnHandsOn: Boolean(checked) })
           }
-          aria-label={gt("Auto-minimize on Start Hands-On")}
+          aria-label={gt`Auto-minimize on Start Hands-On`}
         />
       </Row>
       {showHideFromRecordings ? (
@@ -174,7 +170,7 @@ export function LearnOverlaySettingsControls({
             onCheckedChange={(checked) =>
               void updateClientSettings({ learnHideFromRecordings: Boolean(checked) })
             }
-            aria-label={gt("Hide from recordings")}
+            aria-label={gt`Hide from recordings`}
           />
         </Row>
       ) : null}

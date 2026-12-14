@@ -72,12 +72,12 @@ export function LearnCompanionView({
         <LearnSnapButton overlay={overlay} size="icon-xs" />
         {hasDesktopLearnRegionSnap() && showsLearnObservationChrome(overlay) ? (
           <SharedTooltipTrigger
-            label={gt("Snap region")}
+            label={gt`Snap region`}
             render={
               <Button
                 size="icon-xs"
                 variant="ghost"
-                aria-label={gt("Snap region")}
+                aria-label={gt`Snap region`}
                 onClick={() => void desktopLearnOverlay.snapRegion()}
               />
             }
@@ -86,12 +86,12 @@ export function LearnCompanionView({
           </SharedTooltipTrigger>
         ) : null}
         <SharedTooltipTrigger
-          label={learnHideFromRecordings ? gt("Show in recordings") : gt("Hide from recordings")}
+          label={learnHideFromRecordings ? gt`Show in recordings` : gt`Hide from recordings`}
           render={
             <Button
               size="icon-xs"
               variant={learnHideFromRecordings ? "secondary" : "ghost"}
-              aria-label={gt("Hide from recordings")}
+              aria-label={gt`Hide from recordings`}
               aria-pressed={learnHideFromRecordings}
               onClick={() =>
                 void updateClientSettings({ learnHideFromRecordings: !learnHideFromRecordings })
@@ -102,12 +102,12 @@ export function LearnCompanionView({
           {learnHideFromRecordings ? <EyeOffIcon /> : <EyeIcon />}
         </SharedTooltipTrigger>
         <SharedTooltipTrigger
-          label={gt("Return to T3 Learn")}
+          label={gt`Return to T3 Learn`}
           render={
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label={gt("Return to T3 Learn")}
+              aria-label={gt`Return to T3 Learn`}
               onClick={onReturnToApp}
             />
           }
@@ -117,14 +117,14 @@ export function LearnCompanionView({
         <SharedTooltipTrigger
           label={
             toggleHandsOnShortcut
-              ? gt("End Hands-On ({shortcut})", { shortcut: toggleHandsOnShortcut })
-              : gt("End Hands-On")
+              ? gt`End Hands-On (${{ shortcut: toggleHandsOnShortcut }})`
+              : gt`End Hands-On`
           }
           render={
             <Button
               size="icon-xs"
               variant="ghost-destructive"
-              aria-label={gt("End Hands-On")}
+              aria-label={gt`End Hands-On`}
               onClick={onEndHandsOn}
             />
           }
@@ -142,7 +142,7 @@ export function LearnCompanionView({
         className="flex min-h-0 flex-1 flex-col gap-2 px-2 pb-2 min-[760px]:flex-row"
       >
         <section
-          aria-label={gt("Steps")}
+          aria-label={gt`Steps`}
           data-testid="learn-companion-steps"
           className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border bg-card"
         >
@@ -164,10 +164,7 @@ export function LearnCompanionView({
               <LearnStepDots node={node} />
               {progress && progress.total > 0 ? (
                 <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                  {gt("Step {current}/{total}", {
-                    current: progress.current,
-                    total: progress.total,
-                  })}
+                  {gt`Step ${{ current: progress.current }}/${{ total: progress.total }}`}
                 </span>
               ) : null}
             </div>

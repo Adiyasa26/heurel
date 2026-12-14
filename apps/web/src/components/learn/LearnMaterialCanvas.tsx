@@ -37,12 +37,7 @@ import {
   createAssistantTextSelector,
   resolveAssistantCitationRange,
 } from "~/lib/assistantTextSelection";
-import {
-  isSelectionRectVisible,
-  observeSelectionActions,
-  resolveSelectionActionPosition,
-  type SelectionActionPoint,
-} from "~/lib/selectionActions";
+import { isSelectionRectVisible, observeSelectionActions } from "~/lib/selectionActions";
 import { cn } from "~/lib/utils";
 import { mathWrapperOf } from "~/markdown-clipboard";
 
@@ -65,7 +60,7 @@ interface CapturedLearnSelection {
   readonly source: HTMLElement;
   readonly range: Range;
   readonly anchor: LearnSelectionAnchor;
-  readonly position: SelectionActionPoint;
+  readonly position: { readonly x: number; readonly y: number };
 }
 
 type ProposalMode = "answer" | "rewrite" | "insert" | "split";
@@ -330,7 +325,7 @@ export function LearnMaterialCanvas({
   useEffect(() => {
     if (!viewport || !selectionEnabled) return;
     const clear = () => setSelection(null);
-    const update = (pointer: SelectionActionPoint | null) => {
+    const update = () => {
       const captured = captureLearnSelection(
         viewport,
         window.getSelection(),
@@ -347,25 +342,12 @@ export function LearnMaterialCanvas({
         return;
       }
       const rects = captured.range.getClientRects();
-      const pointerOnText =
-        pointer !== null &&
-        Array.from(rects).some(
-          (line) =>
-            pointer.x >= line.left - 8 &&
-            pointer.x <= line.right + 8 &&
-            pointer.y >= line.top - 8 &&
-            pointer.y <= line.bottom + 8,
-        );
+      const lastLine = rects.item(rects.length - 1) ?? rect;
       setSelection({
         source: captured.source,
         range: captured.range,
         anchor: captured.anchor,
-        position: resolveSelectionActionPosition({
-          bounds: viewportRect,
-          selectionRect: rects.item(rects.length - 1) ?? rect,
-          pointer: pointerOnText ? pointer : null,
-          viewport: { width: window.innerWidth, height: window.innerHeight },
-        }),
+        position: { x: lastLine.right, y: lastLine.bottom + 4 },
       });
     };
 
@@ -492,18 +474,18 @@ export function LearnMaterialCanvas({
     switch (proposalMode) {
       case "answer":
         op = { op: "answer", explanation: trimmedBody };
-        defaultSummary = gt("Add note on selected passage");
+        defaultSummary = gt`Add note on selected passage`;
         break;
       case "rewrite":
         op = { op: "rewrite", replacement: trimmedBody };
-        defaultSummary = gt("Rewrite selected passage");
+        defaultSummary = gt`Rewrite selected passage`;
         break;
       case "insert":
         op = { op: "insert", markdown: trimmedBody, position: insertPosition };
         defaultSummary =
           insertPosition === "before"
-            ? gt("Insert note before passage")
-            : gt("Insert note after passage");
+            ? gt`Insert note before passage`
+            : gt`Insert note after passage`;
         break;
       case "split":
         op = {
@@ -512,7 +494,7 @@ export function LearnMaterialCanvas({
           childTitle: splitTitle.trim(),
           childMaterial: trimmedBody,
         };
-        defaultSummary = gt("Split into {title}", { title: splitTitle.trim() });
+        defaultSummary = gt`Split into ${{ title: splitTitle.trim() }}`;
         break;
     }
 
@@ -674,7 +656,7 @@ export function LearnMaterialCanvas({
                   size="xs"
                   variant="glass"
                   disabled={!canProposePatch}
-                  aria-label={gt("Re-anchor patch to selected text")}
+                  aria-label={gt`Re-anchor patch to selected text`}
                   onClick={openInlineComposer}
                 >
                   <CrosshairIcon aria-hidden="true" className="size-3.5" />
@@ -687,7 +669,7 @@ export function LearnMaterialCanvas({
                       type="button"
                       size="xs"
                       variant="glass"
-                      aria-label={gt("Ask the tutor about the selected text")}
+                      aria-label={gt`Ask the tutor about the selected text`}
                       onClick={askTutor}
                     >
                       <MessageCircleQuestionMarkIcon aria-hidden="true" className="size-3.5" />
@@ -699,7 +681,7 @@ export function LearnMaterialCanvas({
                     size="xs"
                     variant="glass"
                     disabled={!canProposePatch}
-                    aria-label={gt("Propose inline overlay patch for selected text")}
+                    aria-label={gt`Propose inline overlay patch for selected text`}
                     onClick={openInlineComposer}
                   >
                     <MessageSquarePlusIcon aria-hidden="true" className="size-3.5" />
@@ -723,7 +705,7 @@ export function LearnMaterialCanvas({
             side="bottom"
             align="start"
             anchor={popupAnchor}
-            aria-label={gt("Propose inline overlay patch")}
+            aria-label={gt`Propose inline overlay patch`}
             width="lg"
             padding="compact"
             onPointerDown={(event) => event.stopPropagation()}
@@ -742,7 +724,7 @@ export function LearnMaterialCanvas({
                 <ToggleGroup
                   value={[proposalMode]}
                   onValueChange={handleModeChange}
-                  aria-label={gt("Proposal type")}
+                  aria-label={gt`Proposal type`}
                 >
                   <ToggleGroupItem value="answer">
                     <T>Ask / Note</T>
@@ -789,8 +771,8 @@ export function LearnMaterialCanvas({
                 <div className="flex flex-col gap-1">
                   <Input
                     size="compact"
-                    aria-label={gt("Child node title")}
-                    placeholder={gt("Child node title (e.g. Exhaustiveness checks)")}
+                    aria-label={gt`Child node title`}
+                    placeholder={gt`Child node title (e.g. Exhaustiveness checks)`}
                     value={splitTitle}
                     onChange={(event) => setSplitTitle(event.currentTarget.value)}
                   />
@@ -805,15 +787,15 @@ export function LearnMaterialCanvas({
               <Textarea
                 size="sm"
                 rows={3}
-                aria-label={gt("Proposal content")}
+                aria-label={gt`Proposal content`}
                 placeholder={
                   proposalMode === "answer"
-                    ? gt("Write an explanation, clarification, or answer for this passage...")
+                    ? gt`Write an explanation, clarification, or answer for this passage...`
                     : proposalMode === "rewrite"
-                      ? gt("Write the clearer replacement wording...")
+                      ? gt`Write the clearer replacement wording...`
                       : proposalMode === "insert"
-                        ? gt("Write markdown to insert beside this passage...")
-                        : gt("Write the child node material...")
+                        ? gt`Write markdown to insert beside this passage...`
+                        : gt`Write the child node material...`
                 }
                 value={bodyText}
                 onChange={(event) => setBodyText(event.currentTarget.value)}
@@ -821,8 +803,8 @@ export function LearnMaterialCanvas({
 
               <Input
                 size="compact"
-                aria-label={gt("Proposal summary")}
-                placeholder={gt("Short summary (optional)")}
+                aria-label={gt`Proposal summary`}
+                placeholder={gt`Short summary (optional)`}
                 value={summaryText}
                 onChange={(event) => setSummaryText(event.currentTarget.value)}
               />

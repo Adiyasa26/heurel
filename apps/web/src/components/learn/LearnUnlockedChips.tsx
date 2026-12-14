@@ -21,9 +21,7 @@ export function LearnUnlockedChips({
       className="flex flex-wrap items-center justify-center gap-1.5 text-xs text-muted-foreground"
     >
       <LockOpenIcon aria-hidden="true" className="size-3.5 shrink-0 text-success" />
-      <span>
-        {gt("Unlocked:", { $context: "followed by the learning steps a pass just opened" })}
-      </span>
+      <span>{gt({ context: "followed by the learning steps a pass just opened" })`Unlocked:`}</span>
       {nodes.map((node) => (
         <Button key={node.slug} size="xs" variant="outline" onClick={() => onOpenNode(node.slug)}>
           {node.title}

@@ -7,7 +7,7 @@ import {
   type LearnQuizSpec,
   type LearnTreeNodeSummary,
 } from "@t3tools/contracts/learn";
-import { T, useGT, Var } from "gt-react";
+import { part, plural, T, useGT, Var } from "gt-react";
 import {
   ArrowRightIcon,
   CircleCheckIcon,
@@ -366,7 +366,7 @@ export function LearnQuizCanvas({
   return (
     <section
       ref={stageRef}
-      aria-label={gt("Quiz")}
+      aria-label={gt`Quiz`}
       data-testid="learn-quiz"
       // Focusable so number keys and Enter keep working after a question swaps out.
       tabIndex={-1}
@@ -381,10 +381,7 @@ export function LearnQuizCanvas({
                 data-testid="learn-quiz-progress"
                 className="text-xs font-medium text-muted-foreground tabular-nums"
               >
-                {gt("Question {current} of {total}", {
-                  current: position + 1,
-                  total: roundQuestions.length,
-                })}
+                {gt`Question ${{ current: position + 1 }} of ${{ total: roundQuestions.length }}`}
               </span>
               {round !== null ? (
                 <Badge size="sm" variant="outline">
@@ -501,14 +498,12 @@ export function LearnQuizCanvas({
               className="text-sm font-medium text-foreground"
             >
               {!result.passed
-                ? gt("{count, plural, =1 {One idea to revisit} other {{count} ideas to revisit}}", {
-                    count: missedCount,
-                  })
+                ? gt`${plural({ count: missedCount }, { "=1": "One idea to revisit", other: part`${{ count: missedCount }} ideas to revisit` })}`
                 : result.assisted
-                  ? gt("Silver · with a retry")
+                  ? gt`Silver · with a retry`
                   : status === "owned" && practiceRunAfter === undefined
-                    ? gt("Gold · first try")
-                    : gt("Passed", { $context: "quiz result" })}
+                    ? gt`Gold · first try`
+                    : gt({ context: "quiz result" })`Passed`}
             </p>
             {result.passed && result.assisted ? (
               <p className="text-xs text-muted-foreground">
@@ -516,20 +511,15 @@ export function LearnQuizCanvas({
               </p>
             ) : null}
             <p data-testid="learn-quiz-pass-mark" className="text-xs text-muted-foreground">
-              {gt("Pass mark: {required} of {total}", {
-                required: passMarkCount(result.total, resolvePassThreshold(quiz, minPassThreshold)),
-                total: result.total,
-              })}
+              {gt`Pass mark: ${{ required: passMarkCount(result.total, resolvePassThreshold(quiz, minPassThreshold)) }} of ${{ total: result.total }}`}
             </p>
             {practiceRunAfter !== undefined ? (
               <p data-testid="learn-quiz-practice-run" className="text-xs text-muted-foreground">
-                {gt("Practice run. It counts once {prereq} is done.", {
-                  prereq: practiceRunAfter,
-                })}
+                {gt`Practice run. It counts once ${{ prereq: practiceRunAfter }} is done.`}
               </p>
             ) : null}
           </div>
-          <ol aria-label={gt("Questions")} className="flex flex-wrap justify-center gap-1.5">
+          <ol aria-label={gt`Questions`} className="flex flex-wrap justify-center gap-1.5">
             {result.criteria.map((criterion, index) => (
               <li
                 // oxlint-disable-next-line react/no-array-index-key -- criteria follow the quiz's question order
@@ -538,8 +528,8 @@ export function LearnQuizCanvas({
                 data-correct={criterion.passed}
                 aria-label={
                   criterion.passed
-                    ? gt("Question {number}: correct", { number: index + 1 })
-                    : gt("Question {number}: missed", { number: index + 1 })
+                    ? gt`Question ${{ number: index + 1 }}: correct`
+                    : gt`Question ${{ number: index + 1 }}: missed`
                 }
                 className={cn(
                   "size-2.5 rounded-full",
@@ -556,7 +546,7 @@ export function LearnQuizCanvas({
               <>
                 {continueTo ? (
                   <Button size="sm" disabled={submitting} onClick={continueTo.onContinue}>
-                    {gt("Continue: {title}", { title: continueTo.title })}
+                    {gt`Continue: ${{ title: continueTo.title }}`}
                     <ArrowRightIcon className="rtl:rotate-180" />
                   </Button>
                 ) : null}
@@ -589,7 +579,7 @@ export function LearnQuizCanvas({
                 onClick={() => clusterTestOut.onTestOut(result.score)}
               >
                 <FastForwardIcon />
-                {gt("Test out {cluster}", { cluster: clusterTestOut.clusterTitle })}
+                {gt`Test out ${{ cluster: clusterTestOut.clusterTitle }}`}
               </Button>
             ) : null}
           </div>
@@ -604,25 +594,16 @@ export function LearnQuizCanvas({
               className="flex flex-col gap-0.5 text-xs text-muted-foreground"
             >
               <p>
-                {gt(
-                  "{eligible, plural, one {{eligible} memory or concept node can test out.} other {{eligible} memory or concept nodes can test out.}}",
-                  { eligible: clusterTestOut.eligibleCount },
-                )}
+                {gt`${plural({ eligible: clusterTestOut.eligibleCount }, { one: part`${{ eligible: clusterTestOut.eligibleCount }} memory or concept node can test out.`, other: part`${{ eligible: clusterTestOut.eligibleCount }} memory or concept nodes can test out.` })}`}
               </p>
               {clusterTestOut.excludedProcedureCount > 0 ? (
                 <p>
-                  {gt(
-                    "{procedures, plural, one {{procedures} procedure node still needs a real check.} other {{procedures} procedure nodes still need a real check.}}",
-                    { procedures: clusterTestOut.excludedProcedureCount },
-                  )}
+                  {gt`${plural({ procedures: clusterTestOut.excludedProcedureCount }, { one: part`${{ procedures: clusterTestOut.excludedProcedureCount }} procedure node still needs a real check.`, other: part`${{ procedures: clusterTestOut.excludedProcedureCount }} procedure nodes still need a real check.` })}`}
                 </p>
               ) : null}
               {clusterTestOut.excludedDesignCount > 0 ? (
                 <p>
-                  {gt(
-                    "{designs, plural, one {{designs} design node still needs an explain-back.} other {{designs} design nodes still need an explain-back.}}",
-                    { designs: clusterTestOut.excludedDesignCount },
-                  )}
+                  {gt`${plural({ designs: clusterTestOut.excludedDesignCount }, { one: part`${{ designs: clusterTestOut.excludedDesignCount }} design node still needs an explain-back.`, other: part`${{ designs: clusterTestOut.excludedDesignCount }} design nodes still need an explain-back.` })}`}
                 </p>
               ) : null}
             </div>
@@ -736,7 +717,7 @@ function QuizQuestion({
         <div className="flex flex-col gap-3">
           <Textarea
             aria-labelledby={promptId}
-            placeholder={gt("Answer in your own words, then compare it with the sample.")}
+            placeholder={gt`Answer in your own words, then compare it with the sample.`}
             value={response.text}
             disabled={response.revealed}
             onChange={(event) => onText(event.target.value)}

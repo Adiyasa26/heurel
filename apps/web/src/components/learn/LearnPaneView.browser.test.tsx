@@ -910,7 +910,7 @@ describe("LearnPaneView exercise studio", () => {
     flushFileSaveSession.mockClear();
     await using screen = await renderStudio(client);
 
-    await userEvent.click(screen.getByRole("link", { name: /notes\.md/ }));
+    await userEvent.click(screen.getByRole("link", { name: "the notes" }));
     await expect
       .element(screen.getByLabelText("Editor file"))
       .toHaveTextContent("exercises/notes.md");
@@ -947,7 +947,7 @@ describe("LearnPaneView exercise studio", () => {
     await expect.element(editor).not.toBeVisible();
 
     // A lesson link brings the code forward on its own.
-    await userEvent.click(screen.getByRole("link", { name: /notes\.md/ }));
+    await userEvent.click(screen.getByRole("link", { name: "the notes" }));
     await expect.element(editor).toBeVisible();
     await expect
       .element(screen.getByLabelText("Editor file"))

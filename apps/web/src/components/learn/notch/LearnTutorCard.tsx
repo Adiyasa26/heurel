@@ -43,7 +43,7 @@ export function LearnTutorCard({
   return (
     <section
       ref={setCardElement}
-      aria-label={gt("Tutor")}
+      aria-label={gt`Tutor`}
       data-testid="learn-tutor-card"
       className={cn(
         "relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border bg-card",

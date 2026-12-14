@@ -111,9 +111,9 @@ export function LearnHandsOnCard({
       {!passing ? (
         <T>Failed</T>
       ) : node.status === "owned" ? (
-        gt("Passed · Gold")
+        gt`Passed · Gold`
       ) : node.status === "assisted" || node.status === "verified" ? (
-        gt("Passed · Silver")
+        gt`Passed · Silver`
       ) : (
         <T>Passed</T>
       )}
@@ -122,7 +122,7 @@ export function LearnHandsOnCard({
 
   return (
     <section
-      aria-label={gt("Hands-On Practice")}
+      aria-label={gt`Hands-On Practice`}
       data-testid="learn-hands-on-card"
       className="flex flex-col gap-4 rounded-2xl border border-border/80 bg-card/60 p-5 sm:p-6"
     >
@@ -179,7 +179,7 @@ export function LearnHandsOnCard({
 
       {criteria.length > 0 ? (
         <ul
-          aria-label={gt("Acceptance criteria")}
+          aria-label={gt`Acceptance criteria`}
           data-testid="learn-hands-on-card-criteria"
           className="flex flex-col gap-1 rounded-lg border border-border px-3 py-2"
         >
@@ -187,12 +187,12 @@ export function LearnHandsOnCard({
             <li key={criterion.label} className="flex items-start gap-2 text-sm">
               {criterion.passed ? (
                 <CheckCircle2Icon
-                  aria-label={gt("Passed")}
+                  aria-label={gt`Passed`}
                   className="mt-0.5 size-3.5 shrink-0 text-success"
                 />
               ) : (
                 <XCircleIcon
-                  aria-label={gt("Failed")}
+                  aria-label={gt`Failed`}
                   className="mt-0.5 size-3.5 shrink-0 text-destructive"
                 />
               )}
@@ -238,8 +238,8 @@ export function LearnHandsOnCard({
           <SharedTooltipTrigger
             label={
               handsOnShortcut
-                ? gt("Stop Hands-On ({shortcut})", { shortcut: handsOnShortcut })
-                : gt("Stop Hands-On")
+                ? gt`Stop Hands-On (${{ shortcut: handsOnShortcut }})`
+                : gt`Stop Hands-On`
             }
             render={<Button size="sm" variant="destructive-outline" onClick={handsOn.onStop} />}
           >
@@ -250,10 +250,10 @@ export function LearnHandsOnCard({
           <SharedTooltipTrigger
             label={
               activeElsewhere && handsOn.activeNodeTitle
-                ? gt("Hands-On: {module}", { module: handsOn.activeNodeTitle })
+                ? gt`Hands-On: ${{ module: handsOn.activeNodeTitle }}`
                 : handsOnShortcut
-                  ? gt("Start Hands-On ({shortcut})", { shortcut: handsOnShortcut })
-                  : gt("Start Hands-On")
+                  ? gt`Start Hands-On (${{ shortcut: handsOnShortcut }})`
+                  : gt`Start Hands-On`
             }
             render={<span className="flex" />}
           >
@@ -273,8 +273,8 @@ export function LearnHandsOnCard({
           <SharedTooltipTrigger
             label={
               handsOnShortcut
-                ? gt("Stop Hands-On ({shortcut})", { shortcut: handsOnShortcut })
-                : gt("Stop Hands-On")
+                ? gt`Stop Hands-On (${{ shortcut: handsOnShortcut }})`
+                : gt`Stop Hands-On`
             }
             render={<Button size="sm" variant="destructive-outline" onClick={handsOn.onStop} />}
           >
@@ -287,11 +287,11 @@ export function LearnHandsOnCard({
             label={
               checkedByTutor
                 ? checkShortcut
-                  ? gt("Ask the tutor to check this step ({shortcut})", { shortcut: checkShortcut })
-                  : gt("Ask the tutor to check this step")
+                  ? gt`Ask the tutor to check this step (${{ shortcut: checkShortcut }})`
+                  : gt`Ask the tutor to check this step`
                 : checkShortcut
-                  ? gt("Run Check ({shortcut})", { shortcut: checkShortcut })
-                  : gt("Run Check")
+                  ? gt`Run Check (${{ shortcut: checkShortcut }})`
+                  : gt`Run Check`
             }
             render={<Button size="sm" variant="outline" disabled={checking} onClick={onRunCheck} />}
           >
@@ -301,7 +301,7 @@ export function LearnHandsOnCard({
         ) : null}
         {showRunCheck && checkedByTutor && onSnapWindowForCheck ? (
           <SharedTooltipTrigger
-            label={gt("Snap a window to check this step with the tutor")}
+            label={gt`Snap a window to check this step with the tutor`}
             render={
               <Button
                 size="sm"

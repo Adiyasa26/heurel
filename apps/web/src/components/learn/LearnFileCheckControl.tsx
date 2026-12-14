@@ -94,7 +94,7 @@ function FileCheckControl({
       previousRanAt: node.lastCheck?.ranAt,
     }).catch((error: unknown): LearnFileCheckOutcome => ({
       status: "failed",
-      message: error instanceof Error ? error.message : gt("The file could not be read."),
+      message: error instanceof Error ? error.message : gt`The file could not be read.`,
     }));
     if (shownKey.current !== key) return;
     switch (outcome.status) {
@@ -102,10 +102,10 @@ function FileCheckControl({
         onChecked?.(outcome.node);
         return;
       case "too-large":
-        setMessage(gt("Files over 16 MB cannot be checked."));
+        setMessage(gt`Files over 16 MB cannot be checked.`);
         return;
       case "server-outdated":
-        setMessage(gt("Update the server to check uploaded files."));
+        setMessage(gt`Update the server to check uploaded files.`);
         return;
       case "failed":
         setMessage(outcome.message);
@@ -126,7 +126,7 @@ function FileCheckControl({
       checkPath,
       current,
       onStaleHandle: () => bind(undefined),
-      fallbackMessage: gt("The file could not be read."),
+      fallbackMessage: gt`The file could not be read.`,
     });
     if (shownKey.current === key) {
       if (picked.status === "ready") {
@@ -157,8 +157,8 @@ function FileCheckControl({
         <SharedTooltipTrigger
           label={
             bound
-              ? gt("Check the saved {name} again", { name: bound.name })
-              : gt("Upload a saved copy of {path} to check it", { path: checkPath })
+              ? gt`Check the saved ${{ name: bound.name }} again`
+              : gt`Upload a saved copy of ${{ path: checkPath }} to check it`
           }
           render={
             <Button
@@ -171,7 +171,7 @@ function FileCheckControl({
         >
           {busy ? <Spinner size="xs" /> : <FileUpIcon />}
           {bound ? (
-            <span className="max-w-40 truncate">{gt("Check {name}", { name: bound.name })}</span>
+            <span className="max-w-40 truncate">{gt`Check ${{ name: bound.name }}`}</span>
           ) : (
             <T>Check a file…</T>
           )}
@@ -199,7 +199,7 @@ function FileCheckControl({
         ref={inputRef}
         type="file"
         hidden
-        aria-label={gt("File to check")}
+        aria-label={gt`File to check`}
         accept={learnFileCheckAccept(checkPath)}
         onChange={(event) => void onInputChange(event)}
       />

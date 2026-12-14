@@ -87,7 +87,8 @@ describe("main app return location", () => {
     await settled(router, router.navigate({ href: "/usage" }));
     await userEvent.click(screen.getByRole("button", { name: "Close modal" }));
     await vi.waitFor(() => expect(router.state.location.href).toBe(LEARN_REPO_HREF));
-    expect(go).not.toHaveBeenCalled();
+    // Only the Learn entry, never the entry before this document.
+    expect(go.mock.calls).toEqual([[-1]]);
   });
 
   it("falls back to T3 Learn when closing a modal or returning to main app without a prior Learn page", async () => {
@@ -102,6 +103,16 @@ describe("main app return location", () => {
     await settled(router, router.navigate({ href: "/usage" }));
     await userEvent.click(screen.getByRole("button", { name: "Back to app" }));
     await vi.waitFor(() => expect(router.state.location.pathname).toBe("/learn"));
+  });
+
+  // Client navigation drops the trailing slash; only a page load keeps it in the pathname.
+  it("closes Usage loaded at its trailing-slash URL", async () => {
+    await using screen = await render(<ReturnControls />, { router: "/usage/" });
+    const router = screen.router!;
+    using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
+
+    await userEvent.click(screen.getByRole("button", { name: "Close modal" }));
+    await vi.waitFor(() => expect(router.state.location.pathname).not.toMatch(/^\/usage\/?$/));
   });
 
   it("leaves no stop on Settings for history back after it closes", async () => {

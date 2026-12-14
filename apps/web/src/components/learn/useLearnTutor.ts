@@ -104,7 +104,7 @@ export function useLearnTutor(input: {
   const enabled = environmentId !== null && projectId !== null && workspaceRoot !== null;
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canUseTutor = enabled && canOperate;
-  const threads = useQuietThreadShells(enabled);
+  const threads = useQuietThreadShells(false, enabled);
   const createThread = useOrchestrationCommand(threadEnvironment.create, { reportFailure: false });
   const deleteThread = useOrchestrationCommand(threadEnvironment.delete, { reportFailure: false });
   const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {

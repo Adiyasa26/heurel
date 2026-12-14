@@ -44,10 +44,6 @@ vi.mock(
     return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
   },
 );
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
 
 const TREE: LearnTreeSnapshot = {
   courseId: "hard-surface",
@@ -164,10 +160,13 @@ async function openTutorChat(threadId: string) {
     .element(page.getByRole("heading", { name: "Hard Surface Modeling", level: 1 }))
     .toBeVisible();
   const threads = page.getByRole("complementary", { name: "Threads" });
-  if (threads.query() === null)
-    await userEvent.click(page.getByRole("button", { name: "Show threads" }));
+  const showThreads = page.getByRole("button", { name: "Show threads" });
+  // The threads sidebar suspends while it loads; wait for it or for the toggle that opens it.
+  await vi.waitFor(() => expect(threads.query() ?? showThreads.query()).not.toBeNull());
+  if (threads.query() === null) await userEvent.click(showThreads);
   const answer = page.getByText(`Answer 0 for ${threadId}.`);
-  if (answer.query() === null) await userEvent.click(threads.getByText(`Thread ${threadId}`));
+  if (answer.query() === null)
+    await userEvent.click(threads.getByRole("button", { name: `Thread ${threadId}`, exact: true }));
   await expect.element(answer).toBeVisible();
   return app;
 }

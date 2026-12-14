@@ -1,12 +1,12 @@
 import type { LearnCourseDepth } from "@t3tools/contracts/learn";
-import { msg } from "gt-react";
+import { msg, type Msg } from "gt-react";
 
 export const LEARN_DEPTHS: ReadonlyArray<LearnCourseDepth> = ["guided", "standard", "fast-track"];
 
-export const LEARN_DEPTH_LABELS: Record<LearnCourseDepth, string> = {
-  guided: msg("Guided", { $context: "course depth" }),
-  standard: msg("Standard", { $context: "course depth" }),
-  "fast-track": msg("Fast-Track", { $context: "course depth" }),
+export const LEARN_DEPTH_LABELS: Record<LearnCourseDepth, string | Msg> = {
+  guided: msg({ context: "course depth" })`Guided`,
+  standard: msg({ context: "course depth" })`Standard`,
+  "fast-track": msg({ context: "course depth" })`Fast-Track`,
 };
 
 /** What the Inspector leads with for the selected node. */

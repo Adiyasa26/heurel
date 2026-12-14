@@ -12,7 +12,7 @@ import {
 } from "@t3tools/contracts/learn";
 import { parseLearnBeats } from "@t3tools/shared/learnBeats";
 import { isLearnNodeDone, resolveLearnNodeKind } from "@t3tools/shared/learnTree";
-import { T, useGT, useMessages } from "gt-react";
+import { part, plural, T, useGT, useMessages } from "gt-react";
 import { ArrowRightIcon, BookOpenIcon, LockIcon, RouteIcon } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
@@ -210,22 +210,15 @@ export function LearnLessonReader({
     node === null || kind === null
       ? []
       : [
-          node.landmark === true
-            ? gt("Overview", { $context: "a cluster's opening article" })
-            : null,
+          node.landmark === true ? gt({ context: "a cluster's opening article" })`Overview` : null,
           cluster?.title ?? null,
           routeStep
-            ? gt("Step {current} of {total}", {
-                current: routeStep.current,
-                total: routeStep.total,
-              })
+            ? gt`Step ${{ current: routeStep.current }} of ${{ total: routeStep.total }}`
             : m(learnNodeKindMeta(node).label),
           // One minute is every micro article, so it says nothing.
-          kind === "article" && minutes >= 2 ? gt("{minutes} min read", { minutes }) : null,
+          kind === "article" && minutes >= 2 ? gt`${{ minutes }} min read` : null,
           kind === "quiz" && node.quiz
-            ? gt("{count, plural, one {{count} question} other {{count} questions}}", {
-                count: node.quiz.questions.length,
-              })
+            ? gt`${plural({ count: node.quiz.questions.length }, { one: part`${{ count: node.quiz.questions.length }} question`, other: part`${{ count: node.quiz.questions.length }} questions` })}`
             : null,
         ].filter((part) => part !== null);
   const summary = node?.summary?.trim() ?? "";
@@ -239,7 +232,7 @@ export function LearnLessonReader({
 
   return (
     <section
-      aria-label={node?.title ?? gt("Lesson")}
+      aria-label={node?.title ?? gt`Lesson`}
       data-testid="learn-lesson-reader"
       data-kind={kind ?? undefined}
       className="relative flex min-h-0 flex-1 flex-col bg-background"
@@ -276,7 +269,7 @@ export function LearnLessonReader({
                 beats
                   ? undefined
                   : ({
-                      "--learn-quick-check-label": JSON.stringify(gt("Quick check")),
+                      "--learn-quick-check-label": JSON.stringify(gt`Quick check`),
                     } as CSSProperties)
               }
             >
@@ -357,7 +350,7 @@ export function LearnLessonReader({
                           onClick={() => onBuildRoute(node.slug)}
                         >
                           <RouteIcon />
-                          {gt("Build route ({count} steps)", { count: routeStepCount })}
+                          {gt`Build route (${{ count: routeStepCount }} steps)`}
                         </Button>
                       ) : null}
                     </div>
@@ -396,7 +389,7 @@ export function LearnLessonReader({
                   <div className="mx-auto flex w-full max-w-(--learn-measure) flex-col gap-4 empty:hidden">
                     {kind === "article" && summary && cue ? (
                       <p data-testid="learn-article-keep" className="text-sm text-muted-foreground">
-                        {gt("Keep this · {cue}", { cue })}
+                        {gt`Keep this · ${{ cue }}`}
                       </p>
                     ) : null}
                     {showMasteryRule &&
@@ -465,7 +458,7 @@ export function LearnLessonReader({
                     ) : null}
                     {practice || companion || next || onBackToMap ? (
                       <nav
-                        aria-label={gt("Up next")}
+                        aria-label={gt`Up next`}
                         data-testid="learn-lesson-pager"
                         className="mt-6 flex flex-col gap-3 border-t border-border/60 pt-6"
                       >
@@ -474,16 +467,16 @@ export function LearnLessonReader({
                             {practice ? (
                               <PagerLink
                                 primary={practice.leads}
-                                label={practice.leads ? gt("Your turn") : gt("Optional practice")}
+                                label={practice.leads ? gt`Your turn` : gt`Optional practice`}
                                 title={practice.title}
                                 onClick={() => moveOn(practice.slug)}
                               />
                             ) : null}
                             {companion ? (
                               <PagerLink
-                                label={gt("Reread", {
-                                  $context: "go back to the article a practice step drills",
-                                })}
+                                label={gt({
+                                  context: "go back to the article a practice step drills",
+                                })`Reread`}
                                 title={companion.title}
                                 onClick={() => moveOn(companion.slug)}
                               />
@@ -493,14 +486,14 @@ export function LearnLessonReader({
                                 primary={kind === "article" ? !practice?.leads : done}
                                 label={
                                   next.kind === "quiz"
-                                    ? gt("Check-in", {
-                                        $context: "a short quiz on the learning route",
-                                      })
+                                    ? gt({
+                                        context: "a short quiz on the learning route",
+                                      })`Check-in`
                                     : next.kind === "hands-on"
-                                      ? gt("Your turn")
+                                      ? gt`Your turn`
                                       : routeActive
-                                        ? gt("Continue route")
-                                        : gt("Up next")
+                                        ? gt`Continue route`
+                                        : gt`Up next`
                                 }
                                 title={next.title}
                                 onClick={() => moveOn(next.slug)}

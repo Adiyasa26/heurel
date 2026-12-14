@@ -123,7 +123,7 @@ export function ComposerModelPickerSheetTrigger(
   const label = selectedModel
     ? getTriggerDisplayModelName(selectedModel, activeEntry?.driverKind)
     : props.model === ANTIGRAVITY_DEFAULT_MODEL || props.model === ""
-      ? gt("Choose model")
+      ? gt`Choose model`
       : props.model;
   return (
     <>
@@ -353,7 +353,7 @@ function ComposerModelPickerSheet(props: ComposerModelPickerSheetProps) {
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={gt("Choose model")}
+      aria-label={gt`Choose model`}
       data-model-picker-sheet=""
       {...composerFloatingLayerProps}
       className={cn(
@@ -366,7 +366,7 @@ function ComposerModelPickerSheet(props: ComposerModelPickerSheetProps) {
       {screen.kind === "main" ? (
         <>
           <div className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border/70 px-2">
-            <Button size="icon-sm" variant="ghost" aria-label={gt("Close")} onClick={onClose}>
+            <Button size="icon-sm" variant="ghost" aria-label={gt`Close`} onClick={onClose}>
               <XIcon />
             </Button>
             <InputGroup className="min-w-0 flex-1">
@@ -377,8 +377,8 @@ function ComposerModelPickerSheet(props: ComposerModelPickerSheetProps) {
                 ref={searchRef}
                 type="search"
                 value={query}
-                placeholder={gt("Search models")}
-                aria-label={gt("Search models")}
+                placeholder={gt`Search models`}
+                aria-label={gt`Search models`}
                 onChange={(event) => setQuery(event.target.value)}
               />
               {query !== "" ? (
@@ -386,7 +386,7 @@ function ComposerModelPickerSheet(props: ComposerModelPickerSheetProps) {
                   <Button
                     size="icon-xs"
                     variant="ghost"
-                    aria-label={gt("Clear search")}
+                    aria-label={gt`Clear search`}
                     onClick={() => {
                       setQuery("");
                       searchRef.current?.focus();
@@ -403,7 +403,7 @@ function ComposerModelPickerSheet(props: ComposerModelPickerSheetProps) {
                   <Button
                     size="icon-sm"
                     variant={favoritesOnly || providerFilter !== "all" ? "secondary" : "ghost"}
-                    aria-label={gt("Filter models")}
+                    aria-label={gt`Filter models`}
                   />
                 }
               >
@@ -432,12 +432,12 @@ function ComposerModelPickerSheet(props: ComposerModelPickerSheetProps) {
                 ) : null}
                 <MenuSeparator />
                 <MenuGroup>
-                  <MenuGroupLabel>{gt("Provider")}</MenuGroupLabel>
+                  <MenuGroupLabel>{gt`Provider`}</MenuGroupLabel>
                   <MenuRadioGroup
                     value={providerFilter}
                     onValueChange={(value: ProviderInstanceId | "all") => setProviderFilter(value)}
                   >
-                    <MenuRadioItem value="all">{gt("All providers")}</MenuRadioItem>
+                    <MenuRadioItem value="all">{gt`All providers`}</MenuRadioItem>
                     {visibleEntries.map((entry) => (
                       <MenuRadioItem key={entry.instanceId} value={entry.instanceId}>
                         {entry.displayName}
@@ -448,13 +448,13 @@ function ComposerModelPickerSheet(props: ComposerModelPickerSheetProps) {
               </MenuPopup>
             </Menu>
             <Button size="sm" variant="ghost" onClick={onClose}>
-              {gt("Done")}
+              {gt`Done`}
             </Button>
           </div>
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-3">
             {groups.length === 0 ? (
               <p className="px-1 py-6 text-center text-sm text-muted-foreground">
-                {gt("No models found")}
+                {gt`No models found`}
               </p>
             ) : null}
             {groups.map(({ entry, models }) => {
@@ -513,7 +513,7 @@ function ComposerModelPickerSheet(props: ComposerModelPickerSheetProps) {
             {showTraits || runtimeOption ? (
               <section className="flex flex-col gap-1.5">
                 <h3 className="px-1 text-sm font-medium">
-                  {gt("Options", { $context: "heading for model options" })}
+                  {gt({ context: "heading for model options" })`Options`}
                 </h3>
                 <div className={GROUPED_CARD}>
                   {showTraits && props.traits ? (
@@ -528,7 +528,7 @@ function ComposerModelPickerSheet(props: ComposerModelPickerSheetProps) {
                       className={CARD_ROW}
                       onClick={() => setScreen({ kind: "runtime" })}
                     >
-                      <span className="min-w-0 flex-1 truncate">{gt("Runtime")}</span>
+                      <span className="min-w-0 flex-1 truncate">{gt`Runtime`}</span>
                       <span className="truncate text-muted-foreground">{runtimeOption.label}</span>
                       <ChevronRightIcon
                         aria-hidden="true"
@@ -549,7 +549,7 @@ function ComposerModelPickerSheet(props: ComposerModelPickerSheetProps) {
           onDone={onClose}
         />
       ) : (
-        <SheetSubScreen title={gt("Runtime")} onBack={goMain} onDone={onClose}>
+        <SheetSubScreen title={gt`Runtime`} onBack={goMain} onDone={onClose}>
           {props.runtimeModeOptions.map((option) => (
             <SheetChoiceRow
               key={option.mode}
@@ -615,14 +615,14 @@ function SheetModelRow(props: {
         </span>
         {model.isDefault ? (
           <span className="shrink-0 text-xs text-muted-foreground">
-            {gt("Default", { $context: "marks the default option" })}
+            {gt({ context: "marks the default option" })`Default`}
           </span>
         ) : null}
       </button>
       <Button
         size="icon-sm"
         variant="ghost"
-        aria-label={model.isFavorite ? gt("Remove from favorites") : gt("Add to favorites")}
+        aria-label={model.isFavorite ? gt`Remove from favorites` : gt`Add to favorites`}
         aria-pressed={model.isFavorite}
         onClick={(event) => {
           event.stopPropagation();
@@ -676,8 +676,8 @@ function SheetTraitRows(props: {
           />
           <span className="sr-only">
             {descriptor.currentValue === true
-              ? gt("On", { $context: "option state" })
-              : gt("Off", { $context: "option state" })}
+              ? gt({ context: "option state" })`On`
+              : gt({ context: "option state" })`Off`}
           </span>
         </label>
       ))}
@@ -731,12 +731,12 @@ function SheetSubScreen(props: {
   return (
     <>
       <div className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border/70 px-2">
-        <Button size="icon-sm" variant="ghost" aria-label={gt("Back")} onClick={props.onBack}>
+        <Button size="icon-sm" variant="ghost" aria-label={gt`Back`} onClick={props.onBack}>
           <ChevronLeftIcon />
         </Button>
         <h3 className="min-w-0 flex-1 truncate text-center text-sm font-medium">{props.title}</h3>
         <Button size="sm" variant="ghost" onClick={props.onDone}>
-          {gt("Done")}
+          {gt`Done`}
         </Button>
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain p-3">

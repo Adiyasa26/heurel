@@ -40,8 +40,8 @@ export function LearnWidgetResultChip({
       )}
       <span className="shrink-0 font-medium text-foreground">
         {check.passed
-          ? gt("Widget says: passed")
-          : gt("Widget says: not yet", { $context: "a self-check in a widget did not pass" })}
+          ? gt`Widget says: passed`
+          : gt({ context: "a self-check in a widget did not pass" })`Widget says: not yet`}
       </span>
       <span className="min-w-0 flex-1 basis-40 break-words text-muted-foreground">
         {check.summary}
@@ -49,7 +49,7 @@ export function LearnWidgetResultChip({
       <span className="ms-auto flex shrink-0 items-center gap-1">
         {phase === "recorded" ? (
           <span className="text-muted-foreground">
-            {gt("Recorded", { $context: "a check result was saved to the course" })}
+            {gt({ context: "a check result was saved to the course" })`Recorded`}
           </span>
         ) : (
           <>
@@ -61,7 +61,7 @@ export function LearnWidgetResultChip({
               onClick={onRerun}
             >
               <RotateCcwIcon />
-              {gt("Try again")}
+              {gt`Try again`}
             </Button>
             <Button
               type="button"
@@ -71,7 +71,7 @@ export function LearnWidgetResultChip({
               onClick={onConfirm}
             >
               {phase === "recording" ? <Spinner size="sm" /> : null}
-              {gt("Record result")}
+              {gt`Record result`}
             </Button>
           </>
         )}
@@ -79,7 +79,7 @@ export function LearnWidgetResultChip({
           type="button"
           size="icon-xs"
           variant="ghost-muted"
-          aria-label={gt("Dismiss result")}
+          aria-label={gt`Dismiss result`}
           disabled={phase === "recording"}
           onClick={onDismiss}
         >

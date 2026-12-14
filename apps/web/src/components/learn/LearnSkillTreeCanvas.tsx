@@ -5,7 +5,7 @@ import {
   resolveLearnNodeRole,
   unmetLearnPrerequisites,
 } from "@t3tools/shared/learnTree";
-import { T, useGT, useMessages } from "gt-react";
+import { part, plural, T, useGT, useMessages } from "gt-react";
 import {
   BookOpenIcon,
   CheckIcon,
@@ -240,9 +240,9 @@ export function LearnSkillTreeCanvas({
   const reachable = routeActive ? layout.nodes.filter((entry) => entry.inRoute) : layout.nodes;
   const filterEmptyNote =
     filter === "due" && summary.due === 0
-      ? gt("Nothing due. Your reviews are up to date.")
+      ? gt`Nothing due. Your reviews are up to date.`
       : filter === "mistakes" && summary.mistakes === 0
-        ? gt("No open mistakes.")
+        ? gt`No open mistakes.`
         : null;
 
   const dismissHint = () => {
@@ -405,13 +405,13 @@ export function LearnSkillTreeCanvas({
   const filterLabel = (value: LearnSkillTreeFilter) => {
     switch (value) {
       case "all":
-        return gt("All", { $context: "skill tree filter showing every node" });
+        return gt({ context: "skill tree filter showing every node" })`All`;
       case "core":
-        return gt("Core", { $context: "skill tree filter hiding optional side missions" });
+        return gt({ context: "skill tree filter hiding optional side missions" })`Core`;
       case "due":
-        return gt("Due {count}", { count: summary.due });
+        return gt`Due ${{ count: summary.due }}`;
       case "mistakes":
-        return gt("Mistakes {count}", { count: summary.mistakes });
+        return gt`Mistakes ${{ count: summary.mistakes }}`;
     }
   };
   const filterEmpty = (value: LearnSkillTreeFilter) =>
@@ -419,7 +419,7 @@ export function LearnSkillTreeCanvas({
 
   return (
     <section
-      aria-label={gt("Map", { $context: "the course map of steps and routes" })}
+      aria-label={gt({ context: "the course map of steps and routes" })`Map`}
       data-testid="learn-skill-tree"
       className="relative flex min-h-0 flex-1 flex-col bg-background"
     >
@@ -427,9 +427,7 @@ export function LearnSkillTreeCanvas({
         ref={viewportRef}
         data-testid="learn-skill-tree-viewport"
         tabIndex={0}
-        aria-label={gt(
-          "Course map. Arrows or h j k l move, / finds, r routes, f fits, Enter opens.",
-        )}
+        aria-label={gt`Course map. Arrows or h j k l move, / finds, r routes, f fits, Enter opens.`}
         className="relative min-h-0 flex-1 cursor-grab touch-none overflow-hidden outline-none select-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset active:cursor-grabbing"
         onKeyDown={handleCanvasKey}
         onPointerDown={handlePointerDown}
@@ -513,7 +511,7 @@ export function LearnSkillTreeCanvas({
               data-testid={filterEmptyNote !== null ? "learn-map-filter-empty" : "learn-map-hint"}
               className="rounded-lg border border-border bg-card/95 px-3 py-1.5 text-xs text-muted-foreground backdrop-blur-md"
             >
-              {filterEmptyNote ?? gt("Drag to pan · Ctrl+scroll to zoom · / to find")}
+              {filterEmptyNote ?? gt`Drag to pan · Ctrl+scroll to zoom · / to find`}
             </p>
           </div>
         ) : null}
@@ -529,8 +527,8 @@ export function LearnSkillTreeCanvas({
             size="sm"
             type="search"
             data-testid="learn-skill-tree-find"
-            aria-label={gt("Find a step")}
-            placeholder={gt("Find…")}
+            aria-label={gt`Find a step`}
+            placeholder={gt`Find…`}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
@@ -552,7 +550,7 @@ export function LearnSkillTreeCanvas({
             size="compact"
             orientation="vertical"
             className="w-full flex-col items-stretch"
-            aria-label={gt("Filter map")}
+            aria-label={gt`Filter map`}
             value={[filter]}
             onValueChange={(values) => {
               const next = filters.find((candidate) => candidate === values[0]);
@@ -587,7 +585,7 @@ export function LearnSkillTreeCanvas({
                 orientation="vertical"
                 data-testid="learn-skill-tree-clusters"
                 className="w-full flex-col items-stretch"
-                aria-label={gt("Filter map by cluster")}
+                aria-label={gt`Filter map by cluster`}
                 value={activeCluster === null ? [] : [activeCluster]}
                 onValueChange={(values) => setClusterFilter(values[0] ?? null)}
               >
@@ -596,11 +594,7 @@ export function LearnSkillTreeCanvas({
                     key={cluster.id}
                     value={cluster.id}
                     data-cluster={cluster.id}
-                    aria-label={gt("{cluster}, {done} of {total} done", {
-                      cluster: cluster.title,
-                      done,
-                      total,
-                    })}
+                    aria-label={gt`${{ cluster: cluster.title }}, ${{ done }} of ${{ total }} done`}
                     className="justify-start"
                   >
                     <span
@@ -627,7 +621,7 @@ export function LearnSkillTreeCanvas({
                 orientation="vertical"
                 data-testid="learn-skill-tree-lens"
                 className="w-full flex-col items-stretch"
-                aria-label={gt("Analogy lens")}
+                aria-label={gt`Analogy lens`}
                 value={[lens]}
                 onValueChange={(values) => {
                   const next = ANALOGY_LENSES.find((candidate) => candidate === values[0]);
@@ -672,7 +666,7 @@ export function LearnSkillTreeCanvas({
               <Button
                 size="icon-xs"
                 variant="ghost"
-                aria-label={gt("Zoom out")}
+                aria-label={gt`Zoom out`}
                 onClick={() => zoomBy(-ZOOM_STEP)}
               >
                 <MinusIcon />
@@ -686,7 +680,7 @@ export function LearnSkillTreeCanvas({
               <Button
                 size="icon-xs"
                 variant="ghost"
-                aria-label={gt("Zoom in")}
+                aria-label={gt`Zoom in`}
                 onClick={() => zoomBy(ZOOM_STEP)}
               >
                 <PlusIcon />
@@ -706,7 +700,7 @@ export function LearnSkillTreeCanvas({
 function lensLabel(lens: LearnAnalogyLens, gt: ReturnType<typeof useGT>): string {
   switch (lens) {
     case "fresh":
-      return gt("Fresh", { $context: "analogy lens that shows no analogy" });
+      return gt({ context: "analogy lens that shows no analogy" })`Fresh`;
     case "typescript":
       return "TypeScript";
     case "python":
@@ -845,63 +839,56 @@ function SkillToken({
     case "owned":
       status =
         due && retrievability !== null
-          ? gt("R {percent}% · due for review", { percent: retrievability })
+          ? gt`R ${{ percent: retrievability }}% · due for review`
           : retrievability !== null
-            ? gt("Gold · R {percent}%", { percent: retrievability })
-            : gt("Gold", { $context: "mastery medal for a module passed solo" });
+            ? gt`Gold · R ${{ percent: retrievability }}%`
+            : gt({ context: "mastery medal for a module passed solo" })`Gold`;
       break;
     case "assisted":
       status = node.hasStartedTwinRep
-        ? gt("Solo lap running")
+        ? gt`Solo lap running`
         : node.hasPendingTwinRep
-          ? gt("Silver · solo lap for Gold")
-          : gt("Silver", { $context: "mastery medal for a module passed with help" });
+          ? gt`Silver · solo lap for Gold`
+          : gt({ context: "mastery medal for a module passed with help" })`Silver`;
       break;
     case "active":
       status =
         node.stepCount && node.stepCount > 0
-          ? gt("Active · step {done}/{total}", {
-              done: node.completedStepCount ?? 0,
-              total: node.stepCount,
-            })
-          : gt("Active · not started");
+          ? gt`Active · step ${{ done: node.completedStepCount ?? 0 }}/${{ total: node.stepCount }}`
+          : gt`Active · not started`;
       break;
     case "locked":
       status =
-        unmetTitles.length > 0
-          ? gt("Locked · needs {count}", { count: unmetTitles.length })
-          : gt("Locked");
+        unmetTitles.length > 0 ? gt`Locked · needs ${{ count: unmetTitles.length }}` : gt`Locked`;
       break;
     case "reading":
       status = done
-        ? gt("Read", { $context: "status of an article the learner has read" })
-        : gt("Reading", { $context: "status of an open module with no check to master" });
+        ? gt({ context: "status of an article the learner has read" })`Read`
+        : gt({ context: "status of an open module with no check to master" })`Reading`;
       break;
   }
 
   const label =
     role === "side"
-      ? gt("{title}, side mission, {status}", { title: node.title, status })
+      ? gt`${{ title: node.title }}, side mission, ${{ status }}`
       : capstone
-        ? gt("{title}, capstone, {status}", { title: node.title, status })
-        : gt("{title}, {status}", { title: node.title, status });
+        ? gt`${{ title: node.title }}, capstone, ${{ status }}`
+        : gt`${{ title: node.title }}, ${{ status }}`;
   const tooltip = (
     <span className="flex max-w-64 flex-col gap-0.5 text-start">
       <span className="font-medium">{node.title}</span>
       <span className="text-muted-foreground">
         {cluster
-          ? gt("{kind} · {cluster}", { kind: m(kindMeta.label), cluster: cluster.title })
+          ? gt`${{ kind: m(kindMeta.label) }} · ${{ cluster: cluster.title }}`
           : m(kindMeta.label)}
       </span>
       {node.summary ? <span className="line-clamp-1">{node.summary}</span> : null}
       <span>
-        {unmetTitles.length > 0
-          ? gt("Opens after {titles}", { titles: unmetTitles.join(", ") })
-          : status}
+        {unmetTitles.length > 0 ? gt`Opens after ${{ titles: unmetTitles.join(", ") }}` : status}
       </span>
       {mistakes > 0 ? (
         <span className="text-destructive-foreground">
-          {gt("{count, plural, =1 {1 mistake} other {{count} mistakes}}", { count: mistakes })}
+          {gt`${plural({ count: mistakes }, { "=1": "1 mistake", other: part`${{ count: mistakes }} mistakes` })}`}
         </span>
       ) : null}
     </span>
@@ -1049,7 +1036,7 @@ function SkillToken({
         </span>
         {landmark && cluster ? (
           <span className="w-full truncate text-xs text-muted-foreground">
-            {clusterDone ? gt("{cluster} · done", { cluster: cluster.title }) : cluster.title}
+            {clusterDone ? gt`${{ cluster: cluster.title }} · done` : cluster.title}
           </span>
         ) : null}
       </span>
@@ -1076,11 +1063,11 @@ function SkillToken({
                 data-skill-tree-control
                 size="micro"
                 variant={quietActions ? "outline" : "default"}
-                aria-label={gt("Build route to {title}", { title: node.title })}
+                aria-label={gt`Build route to ${{ title: node.title }}`}
                 onClick={onBuildRoute}
               >
                 <RouteIcon />
-                {gt("Route", { $context: "verb, shows the path of prerequisites to a module" })}
+                {gt({ context: "verb, shows the path of prerequisites to a module" })`Route`}
               </Button>
             </span>
           ) : null}
@@ -1089,11 +1076,11 @@ function SkillToken({
               data-skill-tree-control
               size="micro"
               variant={onBuildRoute || quietActions ? "outline" : "default"}
-              aria-label={gt("Open {title}", { title: node.title })}
+              aria-label={gt`Open ${{ title: node.title }}`}
               onClick={onOpen}
             >
               <BookOpenIcon />
-              {gt("Open", { $context: "verb, opens a skill tree module's lesson" })}
+              {gt({ context: "verb, opens a skill tree module's lesson" })`Open`}
             </Button>
           </span>
         </div>

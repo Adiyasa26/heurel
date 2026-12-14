@@ -98,9 +98,7 @@ function LearnShortcutRow({
     const conflict = findLearnShortcutConflict(overrides, action, nextChord, navigator.platform);
     if (conflict !== null) {
       setError(
-        gt("Already assigned to {action}.", {
-          action: messages(LEARN_SHORTCUT_META[conflict].title),
-        }),
+        gt`Already assigned to ${{ action: messages(LEARN_SHORTCUT_META[conflict].title) }}.`,
       );
       return false;
     }
@@ -132,12 +130,12 @@ function LearnShortcutRow({
     // A global shortcut of a bare or Shift-only key would intercept typing in every app.
     const holdsCommandModifier = event.metaKey || event.ctrlKey || event.altKey;
     if (!holdsCommandModifier && !(FUNCTION_KEY.test(event.key) && event.shiftKey)) {
-      setError(gt("Include Ctrl, Alt, or Cmd. Shift alone works only with F1–F12."));
+      setError(gt`Include Ctrl, Alt, or Cmd. Shift alone works only with F1–F12.`);
       return;
     }
     const recorded = keybindingFromKeyboardEvent(event, navigator.platform);
     if (!recorded || !parseKeybindingShortcut(recorded)) {
-      setError(gt("That key combination cannot be used as a global shortcut."));
+      setError(gt`That key combination cannot be used as a global shortcut.`);
       return;
     }
     if (commitUnlessTaken(recorded)) onStopRecording();
@@ -152,7 +150,7 @@ function LearnShortcutRow({
       resetAction={
         isCustom ? (
           <SettingResetButton
-            ariaLabel={gt("Reset {action} shortcut to default", { action: title })}
+            ariaLabel={gt`Reset ${{ action: title }} shortcut to default`}
             onClick={() => {
               onStopRecording();
               const defaultChord = DESKTOP_LEARN_SHORTCUTS[action];
@@ -170,11 +168,8 @@ function LearnShortcutRow({
             variant={recording ? "secondary" : "outline"}
             aria-label={
               label
-                ? gt("Rebind {action} shortcut, currently {shortcut}", {
-                    action: title,
-                    shortcut: label,
-                  })
-                : gt("Bind {action} shortcut", { action: title })
+                ? gt`Rebind ${{ action: title }} shortcut, currently ${{ shortcut: label }}`
+                : gt`Bind ${{ action: title }} shortcut`
             }
             aria-pressed={recording}
             data-keybinding-capture=""
@@ -188,7 +183,7 @@ function LearnShortcutRow({
             onBlur={onStopRecording}
           >
             {recording ? (
-              gt("Press shortcut…")
+              gt`Press shortcut…`
             ) : label ? (
               <Kbd>{label}</Kbd>
             ) : (
@@ -202,7 +197,7 @@ function LearnShortcutRow({
               type="button"
               size="xs"
               variant="ghost"
-              aria-label={gt("Clear {action} shortcut", { action: title })}
+              aria-label={gt`Clear ${{ action: title }} shortcut`}
               data-testid={`learn-shortcut-clear-${action}`}
               onClick={() => {
                 onStopRecording();
@@ -236,17 +231,15 @@ export function LearnSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection id="learn-lessons-section" title={gt("Lessons")}>
+      <SettingsSection id="learn-lessons-section" title={gt`Lessons`}>
         <SettingsRow
           {...searchableSetting("learn-sounds")}
           devicePreference
-          description={gt(
-            "Play a soft chime when you finish a Beat Lesson section or master a module.",
-          )}
+          description={gt`Play a soft chime when you finish a Beat Lesson section or master a module.`}
           resetAction={
             learnSoundsEnabled ? (
               <SettingResetButton
-                ariaLabel={gt("Reset Lesson sounds to default")}
+                ariaLabel={gt`Reset Lesson sounds to default`}
                 onClick={() => void setLearnSoundsEnabled(false)}
               />
             ) : null
@@ -255,17 +248,15 @@ export function LearnSettingsPanel() {
             <Switch
               checked={learnSoundsEnabled}
               onCheckedChange={(checked) => void setLearnSoundsEnabled(Boolean(checked))}
-              aria-label={gt("Lesson sounds")}
+              aria-label={gt`Lesson sounds`}
             />
           }
         />
       </SettingsSection>
 
-      <SettingsSection id="learn-shortcuts" title={gt("Hands-On shortcuts")}>
+      <SettingsSection id="learn-shortcuts" title={gt`Hands-On shortcuts`}>
         <p className="px-4 py-2.5 text-xs text-muted-foreground">
-          {gt(
-            "Registered globally only while a Hands-On session is active and pause when you lock or sleep your machine.",
-          )}
+          {gt`Registered globally only while a Hands-On session is active and pause when you lock or sleep your machine.`}
         </p>
         {LEARN_SHORTCUT_ACTIONS.map((action) => (
           <LearnShortcutRow
@@ -281,17 +272,15 @@ export function LearnSettingsPanel() {
         ))}
       </SettingsSection>
 
-      <SettingsSection id="learn-overlay-section" title={gt("Hands-On overlay")}>
+      <SettingsSection id="learn-overlay-section" title={gt`Hands-On overlay`}>
         <SettingsRow
           {...searchableSetting("learn-hide-from-recordings")}
           devicePreference
-          description={gt(
-            "Exclude the Learn notch, tutor popup, and rail from screen recordings and screen shares.",
-          )}
+          description={gt`Exclude the Learn notch, tutor popup, and rail from screen recordings and screen shares.`}
           resetAction={
             learnHideFromRecordings ? (
               <SettingResetButton
-                ariaLabel={gt("Reset Hide from recordings to default")}
+                ariaLabel={gt`Reset Hide from recordings to default`}
                 onClick={() => void updateClientSettings({ learnHideFromRecordings: false })}
               />
             ) : null
@@ -302,14 +291,14 @@ export function LearnSettingsPanel() {
               onCheckedChange={(checked) =>
                 void updateClientSettings({ learnHideFromRecordings: Boolean(checked) })
               }
-              aria-label={gt("Hide from recordings")}
+              aria-label={gt`Hide from recordings`}
             />
           }
         />
         <SettingsRow
           {...searchableSetting("learn-overlay")}
           devicePreference
-          description={gt("Adjust how the hands-on notch and tutor look, open, and move.")}
+          description={gt`Adjust how the hands-on notch and tutor look, open, and move.`}
         >
           <div className="pb-3">
             <LearnOverlaySettingsControls

@@ -42,16 +42,16 @@ export function LearnObservationConsentChip({
   let hint: string | null = null;
   switch (request.askReason) {
     case "document-changed":
-      hint = gt("Window changed. Confirm before sharing");
+      hint = gt`Window changed. Confirm before sharing`;
       break;
     case "not-foreground":
-      hint = gt("Target window was in the background");
+      hint = gt`Target window was in the background`;
       break;
     case "minimized":
-      hint = gt("Target window was minimized");
+      hint = gt`Target window was minimized`;
       break;
     case "foreground-unknown":
-      hint = gt("Foreground window unavailable");
+      hint = gt`Foreground window unavailable`;
       break;
   }
 
@@ -86,7 +86,7 @@ export function LearnObservationConsentChip({
   return (
     <div
       role="group"
-      aria-label={gt("Tutor wants to look at {title}", { title })}
+      aria-label={gt`Tutor wants to look at ${{ title }}`}
       ref={chipRef}
       data-testid="learn-observation-consent"
       className={cn(
@@ -98,9 +98,7 @@ export function LearnObservationConsentChip({
       <div className="flex min-w-0 items-start gap-2">
         <EyeIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <p className="truncate text-sm font-medium">
-            {gt("Tutor wants to look at {title}", { title })}
-          </p>
+          <p className="truncate text-sm font-medium">{gt`Tutor wants to look at ${{ title }}`}</p>
           {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
           {request.reason ? (
             <p className="truncate text-xs text-muted-foreground">{request.reason}</p>
@@ -136,10 +134,10 @@ export function LearnObservationShareDot({
   readonly grant: DesktopLearnObservationGrantSummary;
 }) {
   const gt = useGT();
-  const label = gt("Stop sharing with tutor");
+  const label = gt`Stop sharing with tutor`;
   return (
     <SharedTooltipTrigger
-      label={gt("Sharing {title} with tutor · click to stop", { title: grant.title })}
+      label={gt`Sharing ${{ title: grant.title }} with tutor · click to stop`}
       render={
         <Button
           size="icon-xs"
