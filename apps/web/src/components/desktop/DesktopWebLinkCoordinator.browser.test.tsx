@@ -10,9 +10,9 @@ const state = vi.hoisted(() => ({
   projects: [] as EnvironmentProject[],
   routeParams: {} as Record<string, string>,
   preview: vi.fn(),
+  openPreview: vi.fn(async () => ({ _tag: "Success" })),
   openLink: vi.fn(async () => undefined),
   navigate: vi.fn(async (): Promise<void> => undefined),
-  openScratchProject: vi.fn(async () => null),
   confirm: vi.fn(async (_message: string) => true),
   connectPairing: vi.fn(async (_input: { pairingUrl: string }) => ({ _tag: "Success" })),
   localEnvironmentDisabled: false,
@@ -68,14 +68,6 @@ vi.mock(import("../../state/entities"), async (original) => ({
     ref.threadId === "thread" ? ({ projectId: "effect", worktreePath: null } as never) : null,
   readProject: () => state.projects[0] ?? null,
 }));
-vi.mock(import("../../hooks/useScratchProject"), async (original) => ({
-  ...(await original()),
-  useScratchProject: (() => ({
-    scratchEnvironmentId: () => "local",
-    scratchWorkspaceRootFor: () => "/scratch",
-    openScratchProject: state.openScratchProject,
-  })) as never,
-}));
 
 vi.mock("../../state/use-atom-query-runner", () => ({
   useAtomQueryRunner: () => state.preview,
@@ -96,14 +88,18 @@ vi.mock(import("../../state/use-atom-command"), async (original) => {
     useAtomCommand: ((command: unknown, options: never) =>
       command === "connectPairing"
         ? state.connectPairing
-        : actual.useAtomCommand(command as never, options)) as never,
+        : command === previewEnvironment.open
+          ? state.openPreview
+          : actual.useAtomCommand(command as never, options)) as never,
   };
 });
 
 import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
+import { previewEnvironment } from "../../state/preview";
 import { allReachableShellsLiveAtom } from "../../state/shell";
 import { selectThreadDiffPanelSelection, useDiffPanelStore } from "../../diffPanelStore";
 import { selectActiveRightPanel, useRightPanelStore } from "../../rightPanelStore";
+import { toastManager } from "../ui/toast";
 import { DesktopWebLinkCoordinator } from "./DesktopWebLinkCoordinator";
 
 const discoverySettled = allReachableShellsLiveAtom as Atom.Writable<boolean>;
@@ -187,7 +183,6 @@ it("holds a launch PR link until project discovery settles, then opens the PR vi
   setup();
   await using _coordinator = await mount(pullRequestUrl);
   expect(state.navigate).not.toHaveBeenCalled();
-  expect(state.openScratchProject).not.toHaveBeenCalled();
 
   state.projects = [project];
   const navigated = new Promise<void>((resolve) => {
@@ -198,7 +193,6 @@ it("holds a launch PR link until project discovery settles, then opens the PR vi
     await navigated;
   });
   expect(state.navigate).toHaveBeenCalledExactlyOnceWith(pullRequestView);
-  expect(state.openScratchProject).not.toHaveBeenCalled();
 });
 
 const sha = "a".repeat(40);
@@ -243,6 +237,26 @@ it.each([["github.com", "pull/9339/commits"]])(
     expect(state.openLink).not.toHaveBeenCalled();
   },
 );
+
+it("reports failure when a webpage link has no open browser panel to target", async () => {
+  setup();
+  state.routeParams = { environmentId: "vps", threadId: "remote-thread" };
+  using toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+  await using _coordinator = await mount("https://example.com/docs");
+  await vi.waitFor(() =>
+    expect(toast).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        type: "error",
+        title: "Could not open the link",
+        description: "https://example.com/docs",
+      }),
+    ),
+  );
+  expect(state.openPreview).not.toHaveBeenCalled();
+  expect(state.preview).not.toHaveBeenCalled();
+  expect(state.openLink).not.toHaveBeenCalled();
+  expect(state.navigate).not.toHaveBeenCalled();
+});
 
 it("adds the backend from a pairing link after the user confirms its host", async () => {
   setup();
