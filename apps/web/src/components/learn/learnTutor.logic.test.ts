@@ -8,6 +8,7 @@ import * as Schema from "effect/Schema";
 import {
   buildAskTutorQuizMissPrompt,
   buildAskTutorSelectionPrompt,
+  buildRewriteSelectionPrompt,
   buildExplainCheckFailurePrompt,
   buildExplainNodePrompt,
   buildGenerateCoursePrompt,
@@ -77,8 +78,16 @@ describe("buildAskTutorSelectionPrompt", () => {
     expect(prompt).toContain("Section: Type narrowing > Traps");
     expect(prompt).toContain("Exercise file: `exercises/type-narrowing.ts`");
     expect(prompt).toContain("do not write the full solution");
-    expect(prompt).toContain("`learn_propose_patch`");
-    expect(prompt).toContain("anchored to the exact quoted text");
+    expect(prompt).not.toContain("learn_propose_patch");
+  });
+  it("gives the tutor the anchor and a separate rewrite instruction", () => {
+    const anchor = { text: "typeof []", start: 0, end: 9, prefix: "", suffix: " is" };
+    const prompt = buildRewriteSelectionPrompt({ ...NODE, anchor, instruction: "give an example" });
+    expect(prompt).toContain(JSON.stringify(anchor));
+    expect(prompt).toContain("> give an example");
+    expect(prompt).toContain("learn_propose_patch");
+    expect(prompt).toContain('op: "rewrite"');
+    expect(prompt).not.toContain('replacement: "give an example"');
   });
 
   it("leaves out the section and exercise lines when there are none", () => {
@@ -215,11 +224,9 @@ describe("buildGenerateCoursePrompt", () => {
 
   it("asks for a deep, branching DAG that T3 Learn parses with every kind", () => {
     const prompt = buildGenerateCoursePrompt({ ...spec, size: "standard" });
-    expect(prompt).toContain(
-      "`standard`: 18 to 32 nodes, at least 7 deep, with at least 4 fan-outs and 3 merges",
-    );
+    expect(prompt).toContain("`standard`: focus on 4 to 5 core generators");
     expect(prompt).toContain("each opened by a `landmark` article");
-    expect(prompt).toContain("2 to 5 color clusters");
+    expect(prompt).toContain("1 to 5 color clusters");
 
     const treeJson = /```json[^\n]*\n([\s\S]*?)\n```/.exec(prompt)?.[1] ?? "";
     const tree = parseLearnTreeJson(JSON.parse(treeJson));
@@ -262,9 +269,9 @@ describe("buildGenerateCoursePrompt", () => {
   });
 
   it("sizes the course by level and preset", () => {
-    expect(buildGenerateCoursePrompt(spec)).toContain("`quick`: 8 to 14 nodes, at least 4 deep");
+    expect(buildGenerateCoursePrompt(spec)).toContain("`quick`: focus on 2 to 3 core generators");
     expect(buildGenerateCoursePrompt({ ...spec, size: "deep" })).toContain(
-      "`deep`: 32 to 48 nodes, at least 9 deep",
+      "`deep`: focus on 5 core generators plus deeper branch trade-offs",
     );
     expect(buildGenerateCoursePrompt({ ...spec, level: "advanced" })).toContain(
       "Learner: an advanced learner: be dense and precise",
@@ -279,7 +286,7 @@ describe("buildGenerateCoursePrompt", () => {
       "`exercises/Cargo.toml`",
       "`PASS <case>` or `FAIL <case>: <why>`",
       "Guard every `misconception:<tag>` line",
-      "`learn_run_check` with `recordProgress: false`",
+      '`learn_run_check` with `variant: "twin"` and `recordProgress: false`',
     ]) {
       expect(prompt).toContain(rule);
     }
@@ -291,9 +298,13 @@ describe("buildGenerateCoursePrompt", () => {
 
     const readingOnly = buildGenerateCoursePrompt({ ...spec, includeExercises: false });
     expect(readingOnly).toContain("### No exercises");
-    expect(readingOnly).toContain("Keep `quiz` nodes: T3 Learn grades them itself.");
+    expect(readingOnly).toContain(
+      "Keep `quiz` nodes and verifiable `wager` / `causal-parameter-explorer` primitives: T3 Learn grades them itself.",
+    );
     expect(readingOnly).not.toContain("### Toolchain first");
-    expect(readingOnly).not.toContain("`learn_run_check` with `recordProgress: false`");
+    expect(readingOnly).not.toContain(
+      '`learn_run_check` with `variant: "twin"` and `recordProgress: false`',
+    );
   });
 
   it("extends an existing course by attaching to its DAG without touching progress", () => {

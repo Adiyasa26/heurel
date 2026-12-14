@@ -64,6 +64,7 @@ import {
 } from "../learnFocusTimer";
 import {
   deriveLearnNotchRestingState,
+  ungradedCheck,
   learnStepProgress,
   nextLearnModuleSlug,
   nextLearnNotchTab,
@@ -451,6 +452,10 @@ function RestingPill({
         />
       ) : null;
       break;
+    case "environment_blocked":
+    case "inconclusive":
+      content = state === "environment_blocked" ? <T>Environment blocked</T> : <T>Inconclusive</T>;
+      break;
     case "checking":
       content = (
         <>
@@ -684,7 +689,8 @@ export function LearnHandsOnTabList({
 }) {
   const gt = useGT();
   const tab = overlay.notchTab;
-  const failing = session.node?.lastCheck?.passed === false;
+  const failing =
+    session.node && !ungradedCheck(session.node) && session.node.lastCheck?.passed === false;
   // The focus timer stays out of the way until it runs or the learner opens it from Adjust.
   const showsFocusTab = overlay.focusTimer.running || tab === "focus";
   const allTabs: ReadonlyArray<{

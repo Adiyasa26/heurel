@@ -63,7 +63,7 @@ interface CapturedLearnSelection {
   readonly position: { readonly x: number; readonly y: number };
 }
 
-type ProposalMode = "answer" | "rewrite" | "insert" | "split";
+type ProposalMode = "ai" | "answer" | "rewrite" | "insert" | "split";
 
 function excludedAncestor(node: Node): Element | null {
   const element = node.nodeType === 1 ? (node as Element) : node.parentElement;
@@ -243,7 +243,9 @@ interface LearnMaterialCanvasProps {
   }) => Promise<boolean>;
   readonly onReanchorPatch: (patchId: string, anchor: LearnSelectionAnchor) => Promise<boolean>;
   readonly onOpenWorkspaceFile?: ((relativePath: string, line?: number) => void) | undefined;
-  /** Offers "Ask Tutor" beside "Propose edit" on a selection when a tutor is docked. */
+  readonly onRewriteSelection?:
+    | ((anchor: LearnSelectionAnchor, instruction: string) => void)
+    | undefined;
   readonly onAskTutor?: ((anchor: LearnSelectionAnchor) => void) | undefined;
   /** Sets the material as an editorial article: a reading measure with breakout figures. */
   readonly editorial?: boolean;
@@ -264,6 +266,7 @@ export function LearnMaterialCanvas({
   onReanchorPatch,
   onOpenWorkspaceFile,
   onAskTutor,
+  onRewriteSelection,
   editorial = false,
 }: LearnMaterialCanvasProps) {
   const gt = useGT();
@@ -406,7 +409,7 @@ export function LearnMaterialCanvas({
     setSelection(null);
   };
 
-  const openInlineComposer = () => {
+  const openInlineComposer = (mode: ProposalMode) => {
     if (!selection) return;
     if (reanchoringPatch !== null) {
       const targetAnchor = selection.anchor;
@@ -422,8 +425,8 @@ export function LearnMaterialCanvas({
     };
     window.getSelection()?.removeAllRanges();
     dismissToolbar();
-    setProposalMode("answer");
-    setBodyText("");
+    setProposalMode(mode);
+    setBodyText(mode === "rewrite" ? draft.anchor.text.trim() : "");
     setInsertPosition("after");
     setSplitTitle("");
     setSummaryText("");
@@ -449,9 +452,7 @@ export function LearnMaterialCanvas({
     const next = values[0] as ProposalMode | undefined;
     if (!next || next === proposalMode) return;
     setProposalMode(next);
-    if (next === "rewrite" && bodyText.trim().length === 0 && activeDraft) {
-      setBodyText(activeDraft.anchor.text);
-    }
+    setBodyText(next === "rewrite" && activeDraft ? activeDraft.anchor.text.trim() : "");
   };
 
   const derivedSplitSlug = slugifyLearnName(splitTitle || bodyText.slice(0, 48));
@@ -459,7 +460,11 @@ export function LearnMaterialCanvas({
   const canSubmit = (() => {
     if (!activeDraft || !canProposePatch || submittingProposal) return false;
     const trimmedBody = bodyText.trim();
-    if (trimmedBody.length === 0) return false;
+    if (
+      trimmedBody.length === 0 ||
+      (proposalMode === "rewrite" && trimmedBody === activeDraft.anchor.text.trim())
+    )
+      return false;
     if (proposalMode === "split") {
       return splitTitle.trim().length > 0 && derivedSplitSlug.length > 0;
     }
@@ -472,6 +477,10 @@ export function LearnMaterialCanvas({
     let op: LearnPatchOp;
     let defaultSummary: string;
     switch (proposalMode) {
+      case "ai":
+        onRewriteSelection?.(activeDraft.anchor, trimmedBody);
+        closeComposer();
+        return;
       case "answer":
         op = { op: "answer", explanation: trimmedBody };
         defaultSummary = gt`Add note on selected passage`;
@@ -639,7 +648,7 @@ export function LearnMaterialCanvas({
         ? createPortal(
             <div
               ref={toolbarRef}
-              className="fixed z-50 flex max-w-[calc(100vw-1rem)] items-center gap-1"
+              className="fixed z-50 flex max-w-[calc(100vw-1rem)] flex-wrap items-center gap-1"
               style={{ left: selection.position.x, top: selection.position.y }}
               onPointerDown={(event) => event.preventDefault()}
               onKeyDown={(event) => {
@@ -657,7 +666,7 @@ export function LearnMaterialCanvas({
                   variant="glass"
                   disabled={!canProposePatch}
                   aria-label={gt`Re-anchor patch to selected text`}
-                  onClick={openInlineComposer}
+                  onClick={() => openInlineComposer("answer")}
                 >
                   <CrosshairIcon aria-hidden="true" className="size-3.5" />
                   <T>Re-anchor here</T>
@@ -665,15 +674,19 @@ export function LearnMaterialCanvas({
               ) : (
                 <>
                   {onAskTutor ? (
+                    <Button type="button" size="xs" variant="glass" onClick={askTutor}>
+                      <MessageCircleQuestionMarkIcon aria-hidden="true" className="size-3.5" />
+                      <T>Explain this</T>
+                    </Button>
+                  ) : null}
+                  {onRewriteSelection ? (
                     <Button
-                      type="button"
                       size="xs"
                       variant="glass"
-                      aria-label={gt`Ask the tutor about the selected text`}
-                      onClick={askTutor}
+                      disabled={!canProposePatch}
+                      onClick={() => openInlineComposer("ai")}
                     >
-                      <MessageCircleQuestionMarkIcon aria-hidden="true" className="size-3.5" />
-                      <T>Ask Tutor</T>
+                      <T>Rewrite with AI</T>
                     </Button>
                   ) : null}
                   <Button
@@ -681,11 +694,10 @@ export function LearnMaterialCanvas({
                     size="xs"
                     variant="glass"
                     disabled={!canProposePatch}
-                    aria-label={gt`Propose inline overlay patch for selected text`}
-                    onClick={openInlineComposer}
+                    onClick={() => openInlineComposer("rewrite")}
                   >
                     <MessageSquarePlusIcon aria-hidden="true" className="size-3.5" />
-                    <T>Propose edit</T>
+                    <T>Edit text directly</T>
                   </Button>
                 </>
               )}
@@ -705,7 +717,9 @@ export function LearnMaterialCanvas({
             side="bottom"
             align="start"
             anchor={popupAnchor}
-            aria-label={gt`Propose inline overlay patch`}
+            aria-label={
+              proposalMode === "ai" ? gt`Rewrite with AI` : gt`Propose inline overlay patch`
+            }
             width="lg"
             padding="compact"
             onPointerDown={(event) => event.stopPropagation()}
@@ -721,24 +735,30 @@ export function LearnMaterialCanvas({
               }}
             >
               <div className="flex items-center justify-between gap-2">
-                <ToggleGroup
-                  value={[proposalMode]}
-                  onValueChange={handleModeChange}
-                  aria-label={gt`Proposal type`}
-                >
-                  <ToggleGroupItem value="answer">
-                    <T>Ask / Note</T>
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="rewrite">
-                    <T>Rewrite</T>
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="insert">
-                    <T>Insert</T>
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="split">
-                    <T>Split</T>
-                  </ToggleGroupItem>
-                </ToggleGroup>
+                {proposalMode === "ai" ? (
+                  <strong>
+                    <T>Rewrite with AI</T>
+                  </strong>
+                ) : (
+                  <ToggleGroup
+                    value={[proposalMode]}
+                    onValueChange={handleModeChange}
+                    aria-label={gt`Proposal type`}
+                  >
+                    <ToggleGroupItem value="answer">
+                      <T>Ask / Note</T>
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="rewrite">
+                      <T>Edit text directly</T>
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="insert">
+                      <T>Insert</T>
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="split">
+                      <T>Split</T>
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+                )}
               </div>
 
               <blockquote className="line-clamp-2 border-l-2 border-primary/40 pl-2 text-xs text-muted-foreground">
@@ -787,27 +807,31 @@ export function LearnMaterialCanvas({
               <Textarea
                 size="sm"
                 rows={3}
-                aria-label={gt`Proposal content`}
+                aria-label={proposalMode === "ai" ? gt`Rewrite instructions` : gt`Proposal content`}
                 placeholder={
-                  proposalMode === "answer"
-                    ? gt`Write an explanation, clarification, or answer for this passage...`
-                    : proposalMode === "rewrite"
-                      ? gt`Write the clearer replacement wording...`
-                      : proposalMode === "insert"
-                        ? gt`Write markdown to insert beside this passage...`
-                        : gt`Write the child node material...`
+                  proposalMode === "ai"
+                    ? gt`Make this clearer with a concrete example`
+                    : proposalMode === "answer"
+                      ? gt`Write an explanation, clarification, or answer for this passage...`
+                      : proposalMode === "rewrite"
+                        ? gt`Write the clearer replacement wording...`
+                        : proposalMode === "insert"
+                          ? gt`Write markdown to insert beside this passage...`
+                          : gt`Write the child node material...`
                 }
                 value={bodyText}
                 onChange={(event) => setBodyText(event.currentTarget.value)}
               />
 
-              <Input
-                size="compact"
-                aria-label={gt`Proposal summary`}
-                placeholder={gt`Short summary (optional)`}
-                value={summaryText}
-                onChange={(event) => setSummaryText(event.currentTarget.value)}
-              />
+              {proposalMode !== "ai" ? (
+                <Input
+                  size="compact"
+                  aria-label={gt`Proposal summary`}
+                  placeholder={gt`Short summary (optional)`}
+                  value={summaryText}
+                  onChange={(event) => setSummaryText(event.currentTarget.value)}
+                />
+              ) : null}
 
               <div className="flex items-center justify-end gap-1.5">
                 <Button size="xs" variant="outline" onClick={closeComposer}>
@@ -819,7 +843,7 @@ export function LearnMaterialCanvas({
                   disabled={!canSubmit}
                   onClick={() => void submitProposal()}
                 >
-                  <T>Propose</T>
+                  {proposalMode === "ai" ? <T>Rewrite with AI</T> : <T>Propose</T>}
                 </Button>
               </div>
             </div>

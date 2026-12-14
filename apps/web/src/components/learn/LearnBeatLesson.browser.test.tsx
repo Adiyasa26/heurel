@@ -17,6 +17,7 @@ import { LearnWidgetResultContext, type LearnWidgetResultHandler } from "./learn
 
 const audio = vi.hoisted(() => ({ contexts: 0, started: 0, currentTime: 0 }));
 const confetti = vi.hoisted(() => ({
+  burst: Promise.withResolvers<void>(),
   imports: 0,
   calls: [] as Array<{ readonly particleCount?: number; readonly colors?: string[] }>,
 }));
@@ -26,6 +27,7 @@ vi.mock("canvas-confetti", () => {
   return {
     default: (options: { readonly particleCount?: number; readonly colors?: string[] }) => {
       confetti.calls.push(options);
+      confetti.burst.resolve();
       return Promise.resolve();
     },
   };
@@ -116,18 +118,15 @@ function setReducedMotion(reduced: boolean) {
   }));
 }
 
-async function renderLesson() {
-  const screen = await render(
+function beatLesson() {
+  return (
     <LearnBeatLesson
       node={node}
       lesson={parseLearnBeats(LESSON)}
       cwd="/workspace/closures"
       environmentId={null}
-    />,
+    />
   );
-  const region = page.getByTestId("learn-beat-lesson");
-  await expect.element(region).toBeVisible();
-  return { screen, region };
 }
 
 async function pressInLesson(key: string) {
@@ -156,8 +155,9 @@ describe("LearnBeatLesson", () => {
   it("is silent by default and never creates an AudioContext (W-B1)", async () => {
     using _env = await setup();
     expect(getClientSettings().learnSoundsEnabled).toBe(false);
-    const { screen, region } = await renderLesson();
-    await using _screen = screen;
+    await using screen = await render(beatLesson());
+    const region = screen.getByTestId("learn-beat-lesson");
+    await expect.element(region).toBeVisible();
     region.element().focus();
     for (let step = 0; step < 4; step += 1) await pressInLesson(" ");
     await expect.element(page.getByText("Lesson complete")).toBeVisible();
@@ -170,8 +170,9 @@ describe("LearnBeatLesson", () => {
 
   it("chimes once per completed section and never on a beat step (W-B2)", async () => {
     using _env = await setup({ sounds: true });
-    const { screen, region } = await renderLesson();
-    await using _screen = screen;
+    await using screen = await render(beatLesson());
+    const region = screen.getByTestId("learn-beat-lesson");
+    await expect.element(region).toBeVisible();
     region.element().focus();
 
     await pressInLesson("{ArrowDown}");
@@ -200,8 +201,8 @@ describe("LearnBeatLesson", () => {
 
   it("turns sounds on from the header with one soft confirmation tick", async () => {
     using _env = await setup();
-    const { screen } = await renderLesson();
-    await using _screen = screen;
+    await using screen = await render(beatLesson());
+    await expect.element(screen.getByTestId("learn-beat-lesson")).toBeVisible();
     const toggle = page.getByRole("button", { name: "Lesson sounds" });
     await userEvent.click(toggle);
     await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
@@ -211,8 +212,8 @@ describe("LearnBeatLesson", () => {
 
   it("never fetches confetti under reduced motion (W-B3)", async () => {
     using _env = await setup({ sounds: true, reducedMotion: true });
-    const { screen } = await renderLesson();
-    await using _screen = screen;
+    await using screen = await render(beatLesson());
+    await expect.element(screen.getByTestId("learn-beat-lesson")).toBeVisible();
     celebrateLearnCheck("assisted", "owned");
     await expect.poll(() => audio.started).toBe(1);
     expect(confetti.imports).toBe(0);
@@ -221,8 +222,8 @@ describe("LearnBeatLesson", () => {
 
   it("gives an assisted pass no sound and no confetti (W-B4)", async () => {
     using _env = await setup({ sounds: true });
-    const { screen } = await renderLesson();
-    await using _screen = screen;
+    await using screen = await render(beatLesson());
+    await expect.element(screen.getByTestId("learn-beat-lesson")).toBeVisible();
     celebrateLearnCheck("active", "assisted");
     celebrateLearnCheck("owned", "owned");
     await act(async () => {
@@ -235,8 +236,9 @@ describe("LearnBeatLesson", () => {
   it("typesets formula stages with MathML and focus marks, even with chat math off (W-B5)", async () => {
     using _env = await setup();
     expect(getClientSettings().mathRenderingEnabled).toBe(false);
-    const { screen, region } = await renderLesson();
-    await using _screen = screen;
+    await using screen = await render(beatLesson());
+    const region = screen.getByTestId("learn-beat-lesson");
+    await expect.element(region).toBeVisible();
     await expect
       .element(page.getByTestId("learn-beat-stage"))
       .toHaveAttribute("data-stage-kind", "code");
@@ -292,8 +294,8 @@ describe("LearnBeatLesson", () => {
 
   it("focuses and dims code lines, and defines glossary terms without a model call", async () => {
     using _env = await setup();
-    const { screen } = await renderLesson();
-    await using _screen = screen;
+    await using screen = await render(beatLesson());
+    await expect.element(screen.getByTestId("learn-beat-lesson")).toBeVisible();
     const lines = page.getByTestId("learn-beat-stage").element().querySelectorAll("[data-focused]");
     expect([...lines].map((line) => line.getAttribute("data-focused"))).toEqual([
       "false",
@@ -316,12 +318,14 @@ describe("LearnBeatLesson", () => {
 
   it("registers Next beat for the command palette while mounted", async () => {
     using _env = await setup();
-    const { screen } = await renderLesson();
-    const actions = useLearnStudioStore.getState().beatLesson;
-    expect(actions).not.toBeNull();
-    await act(() => actions?.nextBeat());
-    await expect.element(page.getByText("Beat 2 of 4")).toBeVisible();
-    await screen[Symbol.asyncDispose]();
+    {
+      await using screen = await render(beatLesson());
+      await expect.element(screen.getByTestId("learn-beat-lesson")).toBeVisible();
+      const actions = useLearnStudioStore.getState().beatLesson;
+      expect(actions).not.toBeNull();
+      await act(() => actions?.nextBeat());
+      await expect.element(page.getByText("Beat 2 of 4")).toBeVisible();
+    }
     expect(useLearnStudioStore.getState().beatLesson).toBeNull();
   });
 
@@ -377,10 +381,12 @@ describe("LearnBeatLesson", () => {
   // Last: the first confetti import runs the module mock's factory once for the whole file.
   it("bursts 48 theme-colored particles once on mastery", async () => {
     using _env = await setup();
-    const { screen } = await renderLesson();
-    await using _screen = screen;
+    await using screen = await render(beatLesson());
+    await expect.element(screen.getByTestId("learn-beat-lesson")).toBeVisible();
+    using _visible = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
     celebrateLearnCheck("assisted", "owned");
-    await expect.poll(() => confetti.calls.length).toBe(1);
+    await confetti.burst.promise;
+    expect(confetti.calls).toHaveLength(1);
     expect(confetti.imports).toBe(1);
     expect(confetti.calls[0]?.particleCount).toBe(48);
     for (const color of confetti.calls[0]?.colors ?? []) expect(color).toMatch(/^#[0-9a-f]{6}$/);

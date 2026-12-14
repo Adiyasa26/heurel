@@ -1,3 +1,5 @@
+import { LearnTierBadge } from "./LearnWagerCard";
+import { LearnEvidenceLedger } from "./LearnReflection";
 import type {
   LearnCheckVerifier,
   LearnCognitiveType,
@@ -86,6 +88,7 @@ import { cn } from "~/lib/utils";
 import { LEARN_DEPTH_LABELS, LEARN_DEPTHS } from "./learnDepth.logic";
 import {
   isLearnCheckPassing,
+  ungradedCheck,
   isLearnNodeHandsOnEligible,
   learnCheckCriteria,
   learnTwinRepCheckCriteria,
@@ -271,6 +274,29 @@ export function CourseDetailsCard({
             </div>
           </ThreadDetailsSection>
           {!lessonOpen ? (
+            <div className="grid gap-2 px-3 text-xs">
+              <LearnTierBadge
+                tier={
+                  doc?.assessmentCapability?.verificationTier ??
+                  doc?.verificationTier ??
+                  tree.verificationTier
+                }
+              />
+              {tree.lastSessionHandoff ? (
+                <div className="grid gap-1 rounded-lg bg-muted p-2">
+                  <p>{tree.lastSessionHandoff.summary}</p>
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    onClick={() => onOpenLesson(tree.lastSessionHandoff!.nodeSlug)}
+                  >
+                    <T>Resume lesson</T>
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {!lessonOpen ? (
             <ProjectSection
               tree={tree}
               depth={depth}
@@ -305,26 +331,31 @@ export function CourseDetailsCard({
             expanded={lessonOpen || moduleOpen}
             onToggle={() => setModuleOpen((open) => !open)}
           />
-          <PracticeQueue
-            tree={tree}
-            nodeDoc={nodeDoc}
-            canRecordReview={canRecordReview}
-            canResolveMistake={canResolveMistake}
-            busyId={busyId}
-            onSelectNode={onSelectNode}
-            onOpenLesson={onOpenLesson}
-            onRecordReview={onRecordReview}
-            onResolveMistake={onResolveMistake}
-          />
-          <LearningJournalSection
-            tree={tree}
-            canWriteJournal={canWriteJournal}
-            busyId={busyId}
-            onSelectNode={onSelectNode}
-            onAcceptJournalProposal={onAcceptJournalProposal}
-            onDiscardJournalProposal={onDiscardJournalProposal}
-            onRemoveJournalEntry={onRemoveJournalEntry}
-          />
+          {!lessonOpen ? (
+            <>
+              <LearnEvidenceLedger node={doc} />
+              <PracticeQueue
+                tree={tree}
+                nodeDoc={nodeDoc}
+                canRecordReview={canRecordReview}
+                canResolveMistake={canResolveMistake}
+                busyId={busyId}
+                onSelectNode={onSelectNode}
+                onOpenLesson={onOpenLesson}
+                onRecordReview={onRecordReview}
+                onResolveMistake={onResolveMistake}
+              />
+              <LearningJournalSection
+                tree={tree}
+                canWriteJournal={canWriteJournal}
+                busyId={busyId}
+                onSelectNode={onSelectNode}
+                onAcceptJournalProposal={onAcceptJournalProposal}
+                onDiscardJournalProposal={onDiscardJournalProposal}
+                onRemoveJournalEntry={onRemoveJournalEntry}
+              />
+            </>
+          ) : null}
           {lessonOpen && selected !== null && stepSlugs.includes(selected.slug) ? (
             <ThreadDetailsSection
               headingId="learn-details-lesson-steps-heading"
@@ -1368,29 +1399,41 @@ function CheckListBlock({
   const twinPending = node?.lastCheck?.passed === true && !passing && failedCount === 0;
 
   // Until the document arrives, the tree summary keeps the row steady without guessing a result.
-  const summary = locked
-    ? gt`Locked`
-    : !(node ?? selected).hasCheck
-      ? gt`No check`
-      : node === null
-        ? selected.status === "owned"
-          ? gt`Passed`
-          : selected.hasPendingTwinRep
-            ? gt`Solo lap for Gold`
-            : ""
-        : node.lastCheck === undefined
-          ? gt`Not checked`
-          : passing
-            ? counted.length > 0
-              ? gt`${{ passed: passedCount }}/${{ total: counted.length }} passed`
-              : gt`Passed`
-            : twinPending
-              ? gt`Solo lap for Gold`
-              : failedCount > 0
-                ? gt`${{ failed: failedCount }}/${{ total: counted.length }} failed`
-                : gt`Failed`;
-  const summaryTone =
-    locked || !(node ?? selected).hasCheck
+  const pending = node && ungradedCheck(node);
+  const summary = locked ? (
+    gt`Locked`
+  ) : !(node ?? selected).hasCheck ? (
+    gt`No check`
+  ) : node === null ? (
+    selected.status === "owned" ? (
+      gt`Passed`
+    ) : selected.hasPendingTwinRep ? (
+      gt`Solo lap for Gold`
+    ) : (
+      ""
+    )
+  ) : pending ? (
+    <span>
+      {pending === "environment_blocked" ? <T>Environment blocked</T> : <T>Inconclusive</T>}
+    </span>
+  ) : node.lastCheck === undefined ? (
+    gt`Not checked`
+  ) : passing ? (
+    counted.length > 0 ? (
+      gt`${{ passed: passedCount }}/${{ total: counted.length }} passed`
+    ) : (
+      gt`Passed`
+    )
+  ) : twinPending ? (
+    gt`Solo lap for Gold`
+  ) : failedCount > 0 ? (
+    gt`${{ failed: failedCount }}/${{ total: counted.length }} failed`
+  ) : (
+    gt`Failed`
+  );
+  const summaryTone = pending
+    ? "text-warning"
+    : locked || !(node ?? selected).hasCheck
       ? "text-muted-foreground"
       : node === null
         ? selected.status === "owned"
@@ -1601,8 +1644,9 @@ function PracticeQueue({
   const dueNodes = tree.nodes.filter((node) => isLearnNodeDue(node, dueSlugs));
   const mistakes = activeLearnMistakes(tree);
   const titles = new Map(tree.nodes.map((node) => [node.slug, node.title]));
+  const dismissed = tree.mistakes?.filter((m) => m.status === "dismissed") ?? [];
   const count = dueNodes.length + mistakes.length;
-  if (count === 0) return null;
+  if (count === 0 && dismissed.length === 0) return null;
 
   return (
     <ThreadDetailsSection
@@ -1684,13 +1728,14 @@ function PracticeQueue({
                 </li>
               );
             })}
-            {mistakes.map((mistake) => (
+            {[...mistakes, ...dismissed].map((mistake) => (
               <li key={mistake.id} className="flex flex-col gap-1 rounded-lg border px-2.5 py-2">
+                {mistake.status === "dismissed" ? <T>Dismissed</T> : null}
                 <span className="text-xs text-foreground">{mistake.summary}</span>
                 <span className="truncate text-2xs text-muted-foreground">
                   {gt`${{ module: titles.get(mistake.nodeSlug) ?? mistake.nodeSlug }} · ${{ clean: mistake.cleanReps }} of ${{ required: mistake.requiredCleanReps }} clean passes`}
                 </span>
-                <div className="flex items-center justify-end gap-1">
+                <div className="flex flex-wrap items-center justify-end gap-1">
                   {canResolveMistake ? (
                     <Button
                       size="xs"
@@ -1698,7 +1743,7 @@ function PracticeQueue({
                       disabled={busyId === mistake.id}
                       onClick={() => onResolveMistake(mistake)}
                     >
-                      <T>Mark as fixed</T>
+                      {mistake.status === "dismissed" ? <T>Reopen</T> : <T>Dismiss reminder</T>}
                     </Button>
                   ) : null}
                   <Button
@@ -1706,7 +1751,7 @@ function PracticeQueue({
                     variant="outline"
                     onClick={() => onOpenLesson(mistake.nodeSlug)}
                   >
-                    <T>Practice</T>
+                    <T>Demonstrate understanding</T>
                   </Button>
                 </div>
               </li>

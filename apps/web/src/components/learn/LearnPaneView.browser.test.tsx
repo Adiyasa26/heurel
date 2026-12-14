@@ -1027,7 +1027,38 @@ describe("LearnPaneView AI tutor", () => {
       .not.toBeInTheDocument();
   });
 
-  it("offers Ask Tutor beside Propose edit on a selection and sends the quoted passage", async () => {
+  it("keeps rewrite instructions out of the direct replacement channel", async () => {
+    await using _viewport = await useViewport(1280, 800);
+    resetTutor();
+    const client = createFakeClient({
+      tree: makeTree(),
+      nodes: { "type-narrowing": makeNarrowingNode() },
+    });
+    await using screen = await render(tutorView(client));
+    const passage = screen.getByText("TypeScript narrows via control flow analysis.");
+    await userEvent.tripleClick(passage);
+    await userEvent.click(page.getByRole("button", { name: "Rewrite with AI" }));
+    await userEvent.fill(page.getByLabelText("Rewrite instructions"), "Give a concrete example");
+    await userEvent.click(page.getByRole("button", { name: "Rewrite with AI" }));
+    await vi.waitFor(() => expect(tutor.sendToTutor).toHaveBeenCalledOnce());
+    const prompt = tutor.sendToTutor.mock.calls[0]![0].prompt;
+    expect(prompt).toContain('op: "rewrite"');
+    expect(prompt).toContain("Give a concrete example");
+    expect(client.proposePatch).not.toHaveBeenCalled();
+    await userEvent.tripleClick(passage);
+    await userEvent.click(page.getByRole("button", { name: "Edit text directly" }));
+    const editor = page.getByLabelText("Proposal content");
+    await expect.element(editor).toHaveValue("TypeScript narrows via control flow analysis.");
+    await userEvent.fill(editor, "TypeScript tracks branches.");
+    await userEvent.click(page.getByRole("button", { name: "Propose", exact: true }));
+    expect(client.proposePatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        op: { op: "rewrite", replacement: "TypeScript tracks branches." },
+      }),
+    );
+    expect(tutor.sendToTutor).toHaveBeenCalledOnce();
+  });
+  it("offers Explain this beside direct edits on a selection and sends the quoted passage", async () => {
     await using _viewport = await useViewport(1280, 800);
     resetTutor();
     await using screen = await render(
@@ -1039,11 +1070,9 @@ describe("LearnPaneView AI tutor", () => {
     await expect.element(passage).toBeVisible();
 
     await userEvent.tripleClick(passage);
-    const ask = page.getByRole("button", { name: "Ask the tutor about the selected text" });
+    const ask = page.getByRole("button", { name: "Explain this" });
     await expect.element(ask).toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: "Propose inline overlay patch for selected text" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Edit text directly" })).toBeVisible();
 
     await userEvent.click(ask);
     await vi.waitFor(() => expect(tutor.sendToTutor).toHaveBeenCalledOnce());
@@ -1085,14 +1114,10 @@ describe("LearnPaneView AI tutor", () => {
     window.getSelection()?.removeAllRanges();
     window.getSelection()?.addRange(range);
     expect(window.getSelection()?.isCollapsed).toBe(false);
-    expect(
-      page.getByRole("button", { name: "Ask the tutor about the selected text" }).elements(),
-    ).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Explain this" }).elements()).toHaveLength(0);
 
     await userEvent.tripleClick(screen.getByText("TypeScript narrows via control flow analysis."));
-    await expect
-      .element(page.getByRole("button", { name: "Ask the tutor about the selected text" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Explain this" })).toBeVisible();
   });
 
   it("sends a failed check to the tutor from the challenge bar", async () => {
@@ -1124,11 +1149,12 @@ describe("LearnPaneView AI tutor", () => {
     await userEvent.click(screen.getByRole("button", { name: "Generate Course" }));
     const dialog = page.getByRole("dialog");
     await expect.element(dialog).toBeVisible();
-    await userEvent.click(dialog.getByRole("button", { name: "I know what I want" }));
+
     await userEvent.fill(
-      dialog.getByLabelText("What do you want to learn?"),
+      dialog.getByLabelText("What do you want to master or build?"),
       "TypeScript from JavaScript",
     );
+    await userEvent.click(dialog.getByRole("button", { name: "Custom course" }));
     await userEvent.click(dialog.getByRole("button", { name: "Generate Course" }));
 
     await vi.waitFor(() => expect(tutor.sendToTutor).toHaveBeenCalledOnce());
@@ -1175,8 +1201,12 @@ describe("LearnPaneView AI tutor", () => {
       .element(screen.getByText("TypeScript narrows via control flow analysis."))
       .toBeInTheDocument();
     const dialog = page.getByRole("dialog");
-    await userEvent.click(dialog.getByRole("button", { name: "Slope and rates of change" }));
-    await userEvent.click(dialog.getByRole("button", { name: "Skip warm-up" }));
+    await userEvent.fill(
+      dialog.getByLabelText("What do you want to master or build?"),
+      "Slope, rates of change, and linear functions",
+    );
+    await userEvent.click(dialog.getByRole("button", { name: "Custom course" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Just start" }));
 
     await vi.waitFor(() => expect(tutor.startTutorThreadIn).toHaveBeenCalledOnce());
     expect(courseFolder.open).toHaveBeenCalledOnce();

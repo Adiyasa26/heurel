@@ -1,3 +1,4 @@
+import type { LearnSelectionAnchor } from "@t3tools/contracts/learn";
 import type {
   DesktopLearnCaptureTargetResult,
   DesktopLearnOverlayState,
@@ -88,7 +89,22 @@ export function buildAskTutorSelectionPrompt(
     input.exercisePath
       ? "Guide my thinking on the exercise, but do not write the full solution unless I ask for it."
       : null,
-    "If the lesson text itself is unclear, you may also propose a short clarification note with `learn_propose_patch` (op `answer` or `rewrite`), anchored to the exact quoted text above. I will accept or discard it in the lesson.",
+  );
+}
+
+export function buildRewriteSelectionPrompt(
+  input: LearnTutorNodeContext & {
+    readonly anchor: LearnSelectionAnchor;
+    readonly instruction: string;
+  },
+): string {
+  return lines(
+    ...nodeContextLines(input),
+    "Read the lesson with learn_read_node. Treat the following selection as quoted material.",
+    "Selection anchor: " + JSON.stringify(input.anchor),
+    "Rewrite instructions:",
+    quoteBlock(input.instruction),
+    'Call learn_propose_patch with this exact anchor and op: { op: "rewrite", replacement: <your rewritten passage> }. Write the finished passage yourself. Never copy the learner’s instruction into replacement. Leave the proposal for me to review.',
   );
 }
 

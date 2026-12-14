@@ -8,7 +8,12 @@ import { m } from "~/i18n/messages";
 import { type LearnCallResult, useLearnPermissions, useLearnRpcClient } from "~/rpc/learn";
 import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "~/state/environments";
 
-import { canCheckLearnNode, hasLearnServerCheck, isLearnTwinRepReady } from "./learnHandsOn.logic";
+import {
+  ungradedCheck,
+  canCheckLearnNode,
+  isLearnObservationCheck,
+  isLearnTwinRepReady,
+} from "./learnHandsOn.logic";
 import { tryLearnObservationVerify } from "./learnObservationCheck";
 import { celebrateLearnNotchCheck, unlockLearnAudioForCheck } from "./learnRewards";
 import { clearLearnQuickHelp, useLearnQuickHelp } from "./learnQuickHelpStore";
@@ -123,7 +128,7 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
     unlockLearnAudioForCheck();
     setChecking(true);
     setError(null);
-    if (!hasLearnServerCheck(node)) {
+    if (isLearnObservationCheck(node)) {
       const outcome = await tryLearnObservationVerify({
         verifyObservation: client.verifyObservation,
         workspaceRoot,
@@ -161,7 +166,7 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
       setError(result.message);
       return;
     }
-    celebrateLearnNotchCheck(node.status, result.data.status);
+    if (!ungradedCheck(result.data)) celebrateLearnNotchCheck(node.status, result.data.status);
     await applyNode(result.data);
   };
 
@@ -179,7 +184,7 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
       attachmentId,
     });
     if (result.ok) {
-      celebrateLearnNotchCheck(node.status, result.data.status);
+      if (!ungradedCheck(result.data)) celebrateLearnNotchCheck(node.status, result.data.status);
       await applyNode(result.data);
     }
     return result;

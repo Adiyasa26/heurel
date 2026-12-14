@@ -1,3 +1,5 @@
+import { LearnConfidence } from "./LearnWagerCard";
+import type { LearnWagerConfidence } from "@t3tools/contracts/learn";
 import type { EnvironmentId } from "@t3tools/contracts";
 import {
   LEARN_MASTERY_QUIZ_THRESHOLD,
@@ -58,6 +60,7 @@ interface QuizResponse {
   readonly picked: ReadonlyArray<number>;
   readonly text: string;
   readonly revealed: boolean;
+  readonly confidence?: LearnWagerConfidence;
   /** The learner's own verdict on a short answer, once they compare it with the sample. */
   readonly selfGrade: boolean | null;
 }
@@ -450,7 +453,13 @@ export function LearnQuizCanvas({
             }
           />
 
-          <footer className="flex items-center justify-end gap-2">
+          <footer className="flex flex-wrap items-center justify-end gap-2">
+            {!isChecked(current.id) && !responseOf(current.id).revealed ? (
+              <LearnConfidence
+                value={responseOf(current.id).confidence}
+                onChange={(confidence) => update(current.id, { confidence })}
+              />
+            ) : null}
             {isChecked(current.id) ? (
               <Button size="sm" disabled={submitting} onClick={advance}>
                 {position + 1 < roundQuestions.length ? <T>Continue</T> : <T>See results</T>}

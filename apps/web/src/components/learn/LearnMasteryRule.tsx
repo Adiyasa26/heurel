@@ -27,7 +27,7 @@ export function LearnMasteryRule({
         return gt`Gold: pass the real check solo, or nail a quick 30-second solo lap.`;
       case "concept":
       case "design":
-        return gt`Gold: explain it back to the tutor in your own words.`;
+        return gt`Tutor feedback is provisional. Only verified work can earn Gold.`;
     }
   })();
   return (
@@ -35,7 +35,7 @@ export function LearnMasteryRule({
       <p data-testid="learn-mastery-rule">{rule}</p>
       {lastCheckPassed && status === "active" ? (
         <p role="note" data-testid="learn-mastery-mismatch" className="text-warning-foreground">
-          {gt`Nice, that passed! Gold here comes from the step above, so give that a go next.`}
+          {gt`Passed. Mastery still needs independent evidence.`}
         </p>
       ) : null}
     </div>

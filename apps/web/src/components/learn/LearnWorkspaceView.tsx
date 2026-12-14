@@ -1,3 +1,7 @@
+import { LearnPreflightBanner, LearnReflection, learnEvidenceActions } from "./LearnReflection";
+
+import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
+import { useLearnBlueprintLaunch } from "./useLearnBlueprintLaunch";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
@@ -93,7 +97,10 @@ import { useSyncHandsOnTutorThread } from "./useSyncHandsOnTutorThread";
 import {
   canCheckLearnNode,
   hasLearnServerCheck,
+  isLearnObservationCheck,
   hasLearnVisualPredicates,
+  ungradedCheck,
+  isLearnNativeAppExercise,
   isLearnNodeHandsOnEligible,
   isLearnTwinRepReady,
   resolveHandsOnTargetLockInput,
@@ -125,6 +132,7 @@ import {
 import {
   buildAskTutorQuizMissPrompt,
   buildAskTutorSelectionPrompt,
+  buildRewriteSelectionPrompt,
   buildExplainNodePrompt,
   buildGenerateCourseTurn,
   LEARN_SNAP_PROMPTS,
@@ -148,6 +156,9 @@ const THREADS_PANEL_DEFAULT_WIDTH = 480;
 const DETAILS_WIDTH = 288;
 const DETAILS_GAP = 12;
 
+const LearnExerciseEditor = lazy(() =>
+  import("./LearnExerciseEditor").then((module) => ({ default: module.LearnExerciseEditor })),
+);
 export interface LearnWorkspaceViewProps {
   readonly environmentId: EnvironmentId | null;
   readonly workspaceRoot: string | null;
@@ -199,6 +210,10 @@ export function LearnWorkspaceView({
   const filter = useLearnStudioStore((state) => state.selectedFilter);
   const detailsOpen = useLearnStudioStore((state) => state.detailsOpen);
   const lessonOpen = useLearnStudioStore((state) => state.lessonOpen);
+  const mode = useLearnStudioStore((state) => state.studioMode);
+  const [editorSlug, setEditorSlug] = useState<string | null>(null);
+  const [hintPending, setHintPending] = useState(false);
+  const canStartCourse = tutor.canStartTutorElsewhere || permissions.canInitStarterCourse;
   const threadsView = useLearnStudioStore((state) => state.threadsView);
   const handsOnPreviewOpen = useLearnStudioStore((state) => state.handsOnPreviewOpen);
   const tutorOpen = useLearnStudioStore((state) => state.tutorOpen);
@@ -272,7 +287,7 @@ export function LearnWorkspaceView({
     permissions.canRunCheck &&
     nodeDoc !== null &&
     canCheckLearnNode(nodeDoc) &&
-    (hasLearnServerCheck(nodeDoc) ||
+    (!isLearnObservationCheck(nodeDoc) ||
       tutorEnabled ||
       (handsOnNodeSlug === nodeDoc.slug &&
         hasLearnVisualPredicates(nodeDoc) &&
@@ -431,9 +446,30 @@ export function LearnWorkspaceView({
     if (!hasDesktopLearnOverlay()) useLearnStudioStore.getState().setHandsOnPreviewOpen(true);
   };
 
+  const reflectVerdict = (doc: LearnNodeDocument) => {
+    const studio = useLearnStudioStore.getState();
+    if (
+      studio.activeSlug === doc.slug &&
+      studio.environmentId === environmentId &&
+      isSameLearnWorkspaceRoot(studio.workspaceRoot, workspaceRoot) &&
+      studio.courseId === doc.courseId
+    )
+      studio.setStudioMode("reflect");
+  };
+  const evidenceActions = learnEvidenceActions(
+    client,
+    permissions,
+    workspaceRoot,
+    nodeDoc,
+    (doc, reflect) => {
+      cacheNodeDoc(doc);
+      if (reflect) reflectVerdict(doc);
+    },
+    setError,
+  );
   const runCheck = async () => {
     if (!workspaceRoot || !nodeDoc || !canRunSelectedCheck) return;
-    if (!hasLearnServerCheck(nodeDoc)) {
+    if (isLearnObservationCheck(nodeDoc)) {
       if (handsOnNodeSlug === nodeDoc.slug) {
         setBusyId(nodeDoc.slug);
         const outcome = await tryLearnObservationVerify({
@@ -447,6 +483,7 @@ export function LearnWorkspaceView({
         if (outcome.kind === "recorded") {
           celebrateLearnCheck(nodeDoc.status, outcome.node.status);
           cacheNodeDoc(outcome.node);
+          reflectVerdict(outcome.node);
           await refreshTree(outcome.node.courseId, outcome.node.slug);
           return;
         }
@@ -475,7 +512,8 @@ export function LearnWorkspaceView({
       setError(result.message);
       return;
     }
-    celebrateLearnCheck(nodeDoc.status, result.data.status);
+    reflectVerdict(result.data);
+    if (!ungradedCheck(result.data)) celebrateLearnCheck(nodeDoc.status, result.data.status);
     cacheNodeDoc(result.data);
     await refreshTree(result.data.courseId, result.data.slug);
   };
@@ -502,6 +540,7 @@ export function LearnWorkspaceView({
       checked.status,
     );
     cacheNodeDoc(checked);
+    reflectVerdict(checked);
     void refreshTree(checked.courseId, checked.slug);
   };
 
@@ -521,6 +560,7 @@ export function LearnWorkspaceView({
       setError(result.message);
       return false;
     }
+    if (result.data.lastCheck) reflectVerdict(result.data);
     celebrateLearnCheck(nodeDoc.status, result.data.status);
     cacheNodeDoc(result.data);
     await refreshTree(result.data.courseId, result.data.slug);
@@ -684,7 +724,7 @@ export function LearnWorkspaceView({
       workspaceRoot,
       courseId: tree.courseId,
       mistakeId: mistake.id,
-      action: "resolve",
+      action: mistake.status === "dismissed" ? "reopen" : "dismiss",
     });
     setBusyId(null);
     if (!result.ok) {
@@ -695,6 +735,19 @@ export function LearnWorkspaceView({
     await refreshTree(tree.courseId);
   };
 
+  const { launch: launchBlueprint, launchError } = useLearnBlueprintLaunch({
+    environmentId,
+    workspaceRoot,
+    projectId,
+    hasCourse: tree !== null,
+    client,
+    createFolder: learnCourseFolder,
+    onOpen: (next, first) => {
+      setError(null);
+      applyTree(next);
+      if (first) openLesson(first);
+    },
+  });
   const initStarterCourse = async () => {
     if (!workspaceRoot || initializingCourse) return;
     setInitializingCourse(true);
@@ -939,11 +992,14 @@ export function LearnWorkspaceView({
     if (!workspaceRoot || !nodeDoc || !permissions.canRequestHint || nodeDoc.status === "locked") {
       return;
     }
+    if (hintPending) return;
+    setHintPending(true);
     const result = await client.requestHint({
       workspaceRoot,
       courseId: nodeDoc.courseId,
       nodeSlug: nodeDoc.slug,
     });
+    setHintPending(false);
     if (!result.ok) {
       setError(result.message);
       return;
@@ -1025,6 +1081,37 @@ export function LearnWorkspaceView({
       return;
     }
     if (event.defaultPrevented || isEditableFocused(event.target)) return;
+    if (
+      tree &&
+      selected &&
+      !terminalFocus &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey &&
+      !event.isComposing &&
+      !(
+        event.target instanceof Element &&
+        event.target.closest(
+          '[role="dialog"],[role="menu"],[role="alertdialog"],[role="listbox"],.xterm,[data-lexical-editor]',
+        )
+      )
+    ) {
+      const next =
+        event.key === "1"
+          ? "plan"
+          : event.key === "2"
+            ? "do"
+            : event.key === "3"
+              ? "reflect"
+              : null;
+      if (next) {
+        event.preventDefault();
+        if (next === "plan") backToMap();
+        else useLearnStudioStore.getState().setStudioMode(next);
+        return;
+      }
+    }
     handleReaderKey(event);
     handleRouteKey(event);
     if (event.defaultPrevented) return;
@@ -1097,7 +1184,29 @@ export function LearnWorkspaceView({
     if (ended) reloadAfterHandsOn();
   }, [overlay.active]);
 
-  const detailsShown = detailsOpen && tree !== null && workspaceRoot !== null;
+  const showStepDetails =
+    mode === "do" &&
+    !selected?.verificationTier &&
+    !selected?.hasWager &&
+    !nodeDoc?.assessmentCapability &&
+    !nodeDoc?.wager &&
+    !nodeDoc?.visualPrimitives &&
+    !nodeDoc?.verificationTier;
+  const detailsShown =
+    detailsOpen && tree !== null && workspaceRoot !== null && (!lessonOpen || showStepDetails);
+  const blockedNode =
+    mode === "reflect" && nodeDoc && ungradedCheck(nodeDoc) === "environment_blocked"
+      ? nodeDoc.slug
+      : undefined;
+  const editablePath =
+    nodeDoc?.exercisePath &&
+    hasLearnServerCheck(nodeDoc) &&
+    !nodeDoc.fileCheck &&
+    !nodeDoc.assessmentCapability?.hasFileCheck &&
+    nodeDoc.status !== "locked" &&
+    !isLearnNativeAppExercise(nodeDoc)
+      ? nodeDoc.exercisePath
+      : null;
   const lessonShown = lessonOpen && tree !== null && workspaceRoot !== null;
   const lessonUnmet =
     tree && lessonShown && selected
@@ -1253,6 +1362,7 @@ export function LearnWorkspaceView({
           inert={rightPanelMaximized}
         >
           <WorkspacePageHeader
+            data-testid="learn-workspace-header"
             electron={isElectron}
             reserveNativeControls={isElectron && !inlineRightPanelOwnsTitleBar}
             hasSidebar={false}
@@ -1349,7 +1459,28 @@ export function LearnWorkspaceView({
               {tree || showTerminalToggle ? (
                 <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border/65" />
               ) : null}
-              {tree ? (
+              {tree && selected ? (
+                <ToggleGroup
+                  aria-label={gt`Studio mode`}
+                  value={[mode]}
+                  onValueChange={([value]) => {
+                    if (value === "plan") backToMap();
+                    else if (value === "do" || value === "reflect")
+                      useLearnStudioStore.getState().setStudioMode(value);
+                  }}
+                >
+                  <ToggleGroupItem value="plan" aria-keyshortcuts="1">
+                    <T>Plan</T>
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="do" aria-keyshortcuts="2">
+                    <T>Do</T>
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="reflect" aria-keyshortcuts="3">
+                    <T>Reflect</T>
+                  </ToggleGroupItem>
+                </ToggleGroup>
+              ) : null}
+              {tree && (!lessonShown || showStepDetails) ? (
                 <SharedTooltipTrigger
                   render={<span className="flex shrink-0" />}
                   label={detailsOpen ? gt`Hide course details` : gt`Show course details`}
@@ -1397,6 +1528,14 @@ export function LearnWorkspaceView({
             </div>
           </WorkspacePageHeader>
 
+          {tree && permissions.canPreflight && (tree.blueprintId || blockedNode) ? (
+            <LearnPreflightBanner
+              key={tree.courseId + (blockedNode ?? "")}
+              tree={tree}
+              client={client}
+              blockedNode={blockedNode}
+            />
+          ) : null}
           {error && tree ? (
             <div role="alert" className="shrink-0 px-5 py-1.5 text-xs text-destructive">
               {error}
@@ -1404,138 +1543,215 @@ export function LearnWorkspaceView({
           ) : null}
 
           <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-            {lessonShown && workspaceRoot ? (
-              <LearnLessonReader
-                // A fresh reader per node: the scroll position and quiz attempt start over.
-                key={selected?.slug}
+            {lessonShown && mode === "reflect" && nodeDoc ? (
+              <LearnReflection
+                key={nodeDoc.slug}
                 node={nodeDoc}
-                loading={activeSlug !== null && nodeDoc === null && error === null}
-                workspaceRoot={workspaceRoot}
-                environmentId={environmentId}
-                defaultSheetOpen={depthPresentation.defaultSheetOpen}
-                canProposePatch={permissions.canProposePatch}
-                canResolvePatch={permissions.canResolvePatch}
-                submittingProposal={submittingProposal}
-                busyPatchId={busyPatchId}
-                onSelectNode={selectNode}
-                onProposePatch={proposePatch}
-                onResolvePatch={(patchId, action) => void resolvePatch(patchId, action)}
-                onReanchorPatch={(patchId, anchor) => resolvePatch(patchId, "reanchor", anchor)}
-                unmetPrerequisites={lessonUnmet}
-                routeStepCount={
-                  selected && lessonUnmet.length > 0
-                    ? buildLearnRouteSlugs(tree?.nodes ?? [], selected.slug).length
-                    : 0
-                }
-                onBuildRoute={routeGoalSlug === selected?.slug ? undefined : buildRoute}
-                insetRight={detailsShown ? DETAILS_WIDTH + DETAILS_GAP * 2 : 0}
-                showMasteryRule={!detailsShown}
-                onSubmitQuizResult={
-                  permissions.canRecordExternalCheck && nodeDoc?.status !== "locked"
-                    ? (quiz) => void recordQuizResult(quiz)
-                    : undefined
-                }
-                submittingQuiz={nodeDoc !== null && busyId === nodeDoc.slug}
-                clusterTestOut={lessonClusterTestOut}
-                // The details card's Learning Journal lists every pending proposal while it is shown.
-                journalProposals={detailsShown ? [] : lessonJournalProposals}
-                canResolveJournal={
-                  permissions.canAppendJournal && permissions.canRemoveJournalEntry
-                }
-                busyJournalId={busyId}
-                onAcceptJournalProposal={(proposal) => void acceptJournalProposal(proposal)}
-                onDiscardJournalProposal={(proposalId) => void removeJournalEntry(proposalId)}
-                onConfirmWidgetResult={
-                  permissions.canRecordExternalCheck && nodeDoc?.status !== "locked"
-                    ? recordLessonCheck
-                    : undefined
-                }
-                twinRep={{ canStartTwinRep, startingTwinRep, startTwinRep }}
-                handsOnCard={
-                  selectedHandsOnEligible
-                    ? {
-                        courseTargetApp: tree?.targetApp,
-                        depth: shownDepth,
-                        handsOn: handsOnControls,
-                        canRunCheck: canRunSelectedCheck,
-                        checking: nodeDoc !== null && busyId === nodeDoc.slug,
-                        onRunCheck: () => void runCheck(),
-                        onSnapWindowForCheck:
-                          canSnapWindow() && environmentId !== null && tutorEnabled
-                            ? () => void snapWindowForCheck()
-                            : undefined,
-                        fileCheck: { check: runUploadedFileCheck, onChecked: applyCheckedNode },
-                      }
-                    : undefined
-                }
-                cluster={tree && nodeDoc ? findLearnCluster(tree, nodeDoc.cluster) : undefined}
-                practice={
-                  lessonPractice
-                    ? {
-                        slug: lessonPractice.slug,
-                        title: lessonPractice.title,
-                        // An optional drill, or one already passed, never outranks the main path.
-                        leads:
-                          !isLearnNodeDone(lessonPractice) &&
-                          (resolveLearnNodeRole(lessonPractice) !== "side" ||
-                            routeSlugs.includes(lessonPractice.slug)),
-                      }
-                    : undefined
-                }
-                companion={lessonCompanion}
-                next={
-                  lessonNext
-                    ? {
-                        slug: lessonNext.slug,
-                        title: lessonNext.title,
-                        kind: resolveLearnNodeKind(lessonNext),
-                      }
-                    : undefined
-                }
-                routeActive={routeSlugs.length > 0}
-                routeStep={
-                  lessonRouteIndex < 0
-                    ? undefined
-                    : { current: lessonRouteIndex + 1, total: routeSlugs.length }
-                }
-                onMoveOn={selected ? () => void markRead(selected.slug) : undefined}
-                onBackToMap={backToMap}
-                unlocked={lessonUnlocked}
-                practiceRunAfter={
-                  nodeDoc?.status === "locked" && lessonUnmet.length > 0
-                    ? lessonUnmet.map((prereq) => prereq.title).join(", ")
-                    : undefined
-                }
-                onAskTutorAboutQuiz={
-                  tutorEnabled && tutorNodeContext
-                    ? ({ question, answer }) =>
-                        askTutor({
-                          prompt: buildAskTutorQuizMissPrompt({
-                            ...tutorNodeContext,
-                            question: question.prompt,
-                            answer,
-                            explanation: question.explanation,
-                            misconceptionTag: question.misconceptionTag,
-                          }),
-                          titleSeed: `Quiz: ${question.prompt.trim().slice(0, 80)}`,
-                        })
-                    : undefined
-                }
-                onAskTutor={
-                  tutorEnabled && tutorNodeContext
-                    ? (anchor) =>
-                        askTutor({
-                          prompt: buildAskTutorSelectionPrompt({
-                            ...tutorNodeContext,
-                            selectedText: anchor.text,
-                            headingPath: anchor.headingPath,
-                            exercisePath: nodeDoc?.exercisePath,
-                          }),
-                          titleSeed: `Explain: ${anchor.text.trim().slice(0, 80)}`,
-                        })
-                    : undefined
-                }
+                {...evidenceActions}
+                onResume={() => useLearnStudioStore.getState().setStudioMode("do")}
               />
+            ) : null}
+            {lessonShown && workspaceRoot ? (
+              <div
+                className={cn(
+                  "min-h-0 flex-1 flex-col",
+                  mode === "reflect" && nodeDoc ? "hidden" : "flex",
+                )}
+              >
+                <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+                  <LearnLessonReader
+                    {...evidenceActions}
+                    // A fresh reader per node: the scroll position and quiz attempt start over.
+                    key={selected?.slug}
+                    node={nodeDoc}
+                    loading={activeSlug !== null && nodeDoc === null && error === null}
+                    workspaceRoot={workspaceRoot}
+                    environmentId={environmentId}
+                    defaultSheetOpen={depthPresentation.defaultSheetOpen}
+                    canProposePatch={permissions.canProposePatch}
+                    canResolvePatch={permissions.canResolvePatch}
+                    submittingProposal={submittingProposal}
+                    busyPatchId={busyPatchId}
+                    onSelectNode={selectNode}
+                    onProposePatch={proposePatch}
+                    onResolvePatch={(patchId, action) => void resolvePatch(patchId, action)}
+                    onReanchorPatch={(patchId, anchor) => resolvePatch(patchId, "reanchor", anchor)}
+                    unmetPrerequisites={lessonUnmet}
+                    routeStepCount={
+                      selected && lessonUnmet.length > 0
+                        ? buildLearnRouteSlugs(tree?.nodes ?? [], selected.slug).length
+                        : 0
+                    }
+                    onBuildRoute={routeGoalSlug === selected?.slug ? undefined : buildRoute}
+                    insetRight={detailsShown ? DETAILS_WIDTH + DETAILS_GAP * 2 : 0}
+                    showMasteryRule={!detailsShown}
+                    onSubmitQuizResult={
+                      permissions.canRecordExternalCheck && nodeDoc?.status !== "locked"
+                        ? (quiz) => void recordQuizResult(quiz)
+                        : undefined
+                    }
+                    submittingQuiz={nodeDoc !== null && busyId === nodeDoc.slug}
+                    clusterTestOut={lessonClusterTestOut}
+                    // The details card's Learning Journal lists every pending proposal while it is shown.
+                    journalProposals={detailsShown ? [] : lessonJournalProposals}
+                    canResolveJournal={
+                      permissions.canAppendJournal && permissions.canRemoveJournalEntry
+                    }
+                    busyJournalId={busyId}
+                    onAcceptJournalProposal={(proposal) => void acceptJournalProposal(proposal)}
+                    onDiscardJournalProposal={(proposalId) => void removeJournalEntry(proposalId)}
+                    onConfirmWidgetResult={
+                      permissions.canRecordExternalCheck && nodeDoc?.status !== "locked"
+                        ? recordLessonCheck
+                        : undefined
+                    }
+                    twinRep={{ canStartTwinRep, startingTwinRep, startTwinRep }}
+                    handsOnCard={
+                      selectedHandsOnEligible
+                        ? {
+                            courseTargetApp: tree?.targetApp,
+                            depth: shownDepth,
+                            handsOn: handsOnControls,
+                            canRunCheck: canRunSelectedCheck,
+                            checking: nodeDoc !== null && busyId === nodeDoc.slug,
+                            onRunCheck: () => void runCheck(),
+                            onSnapWindowForCheck:
+                              canSnapWindow() && environmentId !== null && tutorEnabled
+                                ? () => void snapWindowForCheck()
+                                : undefined,
+                            fileCheck: { check: runUploadedFileCheck, onChecked: applyCheckedNode },
+                          }
+                        : undefined
+                    }
+                    cluster={tree && nodeDoc ? findLearnCluster(tree, nodeDoc.cluster) : undefined}
+                    practice={
+                      lessonPractice
+                        ? {
+                            slug: lessonPractice.slug,
+                            title: lessonPractice.title,
+                            // An optional drill, or one already passed, never outranks the main path.
+                            leads:
+                              !isLearnNodeDone(lessonPractice) &&
+                              (resolveLearnNodeRole(lessonPractice) !== "side" ||
+                                routeSlugs.includes(lessonPractice.slug)),
+                          }
+                        : undefined
+                    }
+                    companion={lessonCompanion}
+                    next={
+                      lessonNext
+                        ? {
+                            slug: lessonNext.slug,
+                            title: lessonNext.title,
+                            kind: resolveLearnNodeKind(lessonNext),
+                          }
+                        : undefined
+                    }
+                    routeActive={routeSlugs.length > 0}
+                    routeStep={
+                      lessonRouteIndex < 0
+                        ? undefined
+                        : { current: lessonRouteIndex + 1, total: routeSlugs.length }
+                    }
+                    onMoveOn={selected ? () => void markRead(selected.slug) : undefined}
+                    onBackToMap={backToMap}
+                    unlocked={lessonUnlocked}
+                    practiceRunAfter={
+                      nodeDoc?.status === "locked" && lessonUnmet.length > 0
+                        ? lessonUnmet.map((prereq) => prereq.title).join(", ")
+                        : undefined
+                    }
+                    onAskTutorAboutQuiz={
+                      tutorEnabled && tutorNodeContext
+                        ? ({ question, answer }) =>
+                            askTutor({
+                              prompt: buildAskTutorQuizMissPrompt({
+                                ...tutorNodeContext,
+                                question: question.prompt,
+                                answer,
+                                explanation: question.explanation,
+                                misconceptionTag: question.misconceptionTag,
+                              }),
+                              titleSeed: `Quiz: ${question.prompt.trim().slice(0, 80)}`,
+                            })
+                        : undefined
+                    }
+                    onRewriteSelection={
+                      tutorEnabled && tutorNodeContext
+                        ? (anchor, instruction) =>
+                            askTutor({
+                              prompt: buildRewriteSelectionPrompt({
+                                ...tutorNodeContext,
+                                anchor,
+                                instruction,
+                              }),
+                              titleSeed: "Rewrite: " + anchor.text.trim().slice(0, 80),
+                            })
+                        : undefined
+                    }
+                    onAskTutor={
+                      tutorEnabled && tutorNodeContext
+                        ? (anchor) =>
+                            askTutor({
+                              prompt: buildAskTutorSelectionPrompt({
+                                ...tutorNodeContext,
+                                selectedText: anchor.text,
+                                headingPath: anchor.headingPath,
+                                exercisePath: nodeDoc?.exercisePath,
+                              }),
+                              titleSeed: `Explain: ${anchor.text.trim().slice(0, 80)}`,
+                            })
+                        : undefined
+                    }
+                  />
+                  {environmentId && editablePath && editorSlug === nodeDoc?.slug ? (
+                    <div className="flex min-h-0 min-w-0 flex-1 flex-col border-l">
+                      <Suspense fallback={null}>
+                        <LearnExerciseEditor
+                          environmentId={environmentId}
+                          cwd={workspaceRoot}
+                          relativePath={editablePath}
+                          hasCheck={nodeDoc.hasCheck}
+                          canRunCheck={canRunSelectedCheck}
+                          runningCheck={busyId === nodeDoc.slug}
+                          onSaveAndCheck={() => void runCheck()}
+                          onClose={() => setEditorSlug(null)}
+                        />
+                      </Suspense>
+                    </div>
+                  ) : null}
+                </div>
+                {nodeDoc &&
+                nodeDoc.status !== "locked" &&
+                (nodeDoc.hasCheck || nodeDoc.wager || nodeDoc.assessmentCapability?.wager) &&
+                !nodeDoc.quiz ? (
+                  <div className="flex flex-wrap items-center gap-3 border-t px-4 py-2 text-xs">
+                    <strong>
+                      <T>Tutor</T>
+                    </strong>
+                    <p className="max-h-24 min-w-32 flex-1 overflow-auto whitespace-pre-wrap">
+                      {nodeDoc.hints.find((h) => h.level === nodeDoc.hintLevel)?.text}
+                    </p>
+                    {editablePath && environmentId && editorSlug !== nodeDoc.slug ? (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        onClick={() => setEditorSlug(nodeDoc.slug)}
+                      >
+                        <T>Open exercise</T>
+                      </Button>
+                    ) : null}
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={!canRequestSelectedHint || hintPending}
+                      onClick={() => void requestHint()}
+                    >
+                      {nodeDoc.hintLevel ? <T>Next hint</T> : <T>Show a hint</T>}
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
             ) : tree ? (
               <LearnSkillTreeCanvas
                 tree={tree}
@@ -1597,7 +1813,7 @@ export function LearnWorkspaceView({
                       <EmptyContent>
                         <div className="flex flex-wrap justify-center gap-2">
                           <Button
-                            disabled={!tutor.canStartTutorElsewhere}
+                            disabled={!canStartCourse}
                             onClick={() =>
                               useLearnStudioStore.getState().setGenerateCourseDialogOpen(true)
                             }
@@ -1617,7 +1833,7 @@ export function LearnWorkspaceView({
                         <div className="flex flex-wrap justify-center gap-2">
                           <LearnProjectPicker variant="button" />
                           <Button
-                            disabled={!tutorEnabled}
+                            disabled={!canStartCourse}
                             onClick={() =>
                               useLearnStudioStore.getState().setGenerateCourseDialogOpen(true)
                             }
@@ -1661,7 +1877,7 @@ export function LearnWorkspaceView({
                     : undefined
                 }
                 onGenerateCourse={
-                  tutorEnabled
+                  canStartCourse
                     ? () => useLearnStudioStore.getState().setGenerateCourseDialogOpen(true)
                     : undefined
                 }
@@ -1734,7 +1950,7 @@ export function LearnWorkspaceView({
           </LearnThreadsPanel>
         ) : null}
 
-        {tutor.canStartTutorElsewhere ? (
+        {canStartCourse ? (
           <LearnGenerateCourseDialog
             open={generateDialogOpen}
             onOpenChange={(open) =>
@@ -1742,6 +1958,8 @@ export function LearnWorkspaceView({
             }
             hasExistingCourse={tree !== null}
             canGenerate={tutor.canStartTutorElsewhere}
+            launchError={launchError}
+            onLaunchBlueprint={permissions.canInitStarterCourse ? launchBlueprint : undefined}
             onGenerate={(spec, options) => void generateCourse(spec, options)}
             providerStatus={learnProviderStatus(serverConfig?.providers, serverConfig?.settings)}
             onConnectProvider={() => void navigate({ to: "/settings/providers" })}

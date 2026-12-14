@@ -53,6 +53,7 @@ export type LearnSkillTreeFilter = "all" | "core" | "due" | "mistakes";
 /** What the right sidebar shows: the project's threads, or one of them as a chat. */
 export type LearnThreadsView = "list" | "chat";
 
+export type LearnStudioMode = "plan" | "do" | "reflect";
 interface LearnStudioState extends LearnTreeViewState {
   readonly environmentId: EnvironmentId | null;
   readonly workspaceRoot: string | null;
@@ -75,6 +76,8 @@ interface LearnStudioState extends LearnTreeViewState {
   readonly detailsOpen: boolean;
   /** The center stage reads the selected node's lesson instead of showing the skill tree. */
   readonly lessonOpen: boolean;
+  readonly studioMode: LearnStudioMode;
+  setStudioMode: (mode: LearnStudioMode) => void;
   /** Browsers have no overlay windows, so the page previews the hands-on overlay itself. */
   readonly handsOnPreviewOpen: boolean;
   readonly workspaceActions: LearnWorkspaceActions | null;
@@ -120,6 +123,7 @@ const INITIAL_STATE = {
   selectedFilter: "all",
   detailsOpen: true,
   lessonOpen: false,
+  studioMode: "plan",
   handsOnPreviewOpen: false,
   workspaceActions: null,
   beatLesson: null,
@@ -169,7 +173,11 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
         hoistSlug: sameWorkspace ? state.hoistSlug : null,
         activeRouteGoalSlug,
         selectedFilter: switchedWorkspace ? "all" : selectedFilter,
-        ...(switchedWorkspace ? { lessonOpen: false, handsOnPreviewOpen: false } : {}),
+        ...(switchedWorkspace ||
+        (state.tree !== null && snapshot.tree !== null && !sameCourse) ||
+        snapshot.courseMissing
+          ? { lessonOpen: false, studioMode: "plan" as const, handsOnPreviewOpen: false }
+          : {}),
         depth: snapshot.tree?.depth ?? (sameWorkspace ? state.depth : null),
         activeDraftId: sameWorkspace ? state.activeDraftId : null,
         threadTabs: sameWorkspace ? state.threadTabs : NO_THREAD_TABS,
@@ -210,8 +218,8 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
     set((state) => (state.selectedFilter === selectedFilter ? state : { selectedFilter })),
   setDetailsOpen: (detailsOpen) =>
     set((state) => (state.detailsOpen === detailsOpen ? state : { detailsOpen })),
-  setLessonOpen: (lessonOpen) =>
-    set((state) => (state.lessonOpen === lessonOpen ? state : { lessonOpen })),
+  setStudioMode: (studioMode) => set({ studioMode, lessonOpen: studioMode !== "plan" }),
+  setLessonOpen: (lessonOpen) => set({ lessonOpen, studioMode: lessonOpen ? "do" : "plan" }),
   setHandsOnPreviewOpen: (handsOnPreviewOpen) =>
     set((state) =>
       state.handsOnPreviewOpen === handsOnPreviewOpen ? state : { handsOnPreviewOpen },

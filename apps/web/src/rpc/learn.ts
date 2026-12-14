@@ -2,6 +2,12 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   type EnvironmentId,
   type LearnAppendJournalInput,
+  type LearnPreflightInput,
+  type LearnCompileCourseInput,
+  type LearnRecordWagerInput,
+  type LearnDisputeEvidenceInput,
+  type LearnPreflightResult,
+  type LearnCourseCompileReport,
   type LearnGetTreeInput,
   type LearnInitStarterCourseInput,
   type LearnMarkReadInput,
@@ -51,6 +57,22 @@ import { appAtomRegistry } from "./atomRegistry";
 import { msg } from "gt-react";
 
 const learnEnvironment = {
+  preflight: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:preflight",
+    tag: WS_METHODS.learnPreflight,
+  }),
+  compileCourse: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:compileCourse",
+    tag: WS_METHODS.learnCompileCourse,
+  }),
+  recordWager: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:recordWager",
+    tag: WS_METHODS.learnRecordWager,
+  }),
+  disputeEvidence: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:disputeEvidence",
+    tag: WS_METHODS.learnDisputeEvidence,
+  }),
   getTreeQuery: createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
     label: "environment-data:learn:getTree",
     tag: WS_METHODS.learnGetTree,
@@ -214,6 +236,10 @@ export interface LearnPermissions {
 
 /** The pane's permissions plus the progress writes the workspace and hands-on overlay make. */
 export interface LearnStudioPermissions extends LearnPermissions {
+  readonly canPreflight: boolean;
+  readonly canCompileCourse: boolean;
+  readonly canRecordWager: boolean;
+  readonly canDisputeEvidence: boolean;
   readonly canSetDepth: boolean;
   readonly canMarkRead: boolean;
   readonly canRecordReview: boolean;
@@ -237,6 +263,14 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
   );
   const canInitStarterCourse = useAtomValue(
     learnEnvironment.initStarterCourse.permissionAtom(environmentId),
+  );
+  const canPreflight = useAtomValue(learnEnvironment.preflight.permissionAtom(environmentId));
+  const canCompileCourse = useAtomValue(
+    learnEnvironment.compileCourse.permissionAtom(environmentId),
+  );
+  const canRecordWager = useAtomValue(learnEnvironment.recordWager.permissionAtom(environmentId));
+  const canDisputeEvidence = useAtomValue(
+    learnEnvironment.disputeEvidence.permissionAtom(environmentId),
   );
   const canSetDepth = useAtomValue(learnEnvironment.setDepth.permissionAtom(environmentId));
   const canMarkRead = useAtomValue(learnEnvironment.markRead.permissionAtom(environmentId));
@@ -268,6 +302,10 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
     canRunCheck,
     canVerifyObservation,
     canInitStarterCourse,
+    canPreflight,
+    canCompileCourse,
+    canRecordWager,
+    canDisputeEvidence,
     canSetDepth,
     canMarkRead,
     canRecordReview,
@@ -334,6 +372,18 @@ export interface LearnRpcClient {
 }
 
 export interface LearnStudioRpcClient extends LearnRpcClient {
+  readonly preflight: (
+    input: LearnPreflightInput,
+  ) => Promise<LearnCallResult<LearnPreflightResult>>;
+  readonly compileCourse: (
+    input: LearnCompileCourseInput,
+  ) => Promise<LearnCallResult<LearnCourseCompileReport>>;
+  readonly recordWager: (
+    input: LearnRecordWagerInput,
+  ) => Promise<LearnCallResult<LearnNodeDocument>>;
+  readonly disputeEvidence: (
+    input: LearnDisputeEvidenceInput,
+  ) => Promise<LearnCallResult<LearnNodeDocument>>;
   readonly setDepth: (input: LearnSetDepthInput) => Promise<LearnCallResult<LearnTreeSnapshot>>;
   readonly markRead: (input: LearnMarkReadInput) => Promise<LearnCallResult<LearnTreeSnapshot>>;
   readonly recordReview: (
@@ -374,6 +424,12 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     reportFailure: false,
   });
   const runInitStarterCourse = useAtomCommand(learnEnvironment.initStarterCourse, {
+    reportFailure: false,
+  });
+  const runPreflight = useAtomCommand(learnEnvironment.preflight, { reportFailure: false });
+  const runCompileCourse = useAtomCommand(learnEnvironment.compileCourse, { reportFailure: false });
+  const runRecordWager = useAtomCommand(learnEnvironment.recordWager, { reportFailure: false });
+  const runDisputeEvidence = useAtomCommand(learnEnvironment.disputeEvidence, {
     reportFailure: false,
   });
   const runSetDepth = useAtomCommand(learnEnvironment.setDepth, { reportFailure: false });
@@ -469,6 +525,34 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
       return toLearnCallResult(
         await runInitStarterCourse({ environmentId, input }),
         m(msg("Failed to initialize starter course.")),
+      );
+    },
+    preflight: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        await runPreflight({ environmentId, input }),
+        m(msg("Learn request failed.")),
+      );
+    },
+    compileCourse: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        await runCompileCourse({ environmentId, input }),
+        m(msg("Learn request failed.")),
+      );
+    },
+    recordWager: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        await runRecordWager({ environmentId, input }),
+        m(msg("Learn request failed.")),
+      );
+    },
+    disputeEvidence: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        await runDisputeEvidence({ environmentId, input }),
+        m(msg("Learn request failed.")),
       );
     },
     setDepth: async (input) => {

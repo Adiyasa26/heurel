@@ -9,8 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   courseTargetsDiscoveredApp,
   deriveLearnerClass,
-  LEARN_OUTCOME_CHIPS,
-  LEARN_OUTCOME_LENSES,
+  learnIntake,
   learnProviderStatus,
   planFromDiscoveredApp,
   runLearnAppDiscovery,
@@ -58,22 +57,14 @@ const BLENDER: LearnDiscoveredApp = {
 const criteria = (...passed: ReadonlyArray<boolean>) =>
   passed.map((value, index) => ({ label: `criterion ${index}`, passed: value }));
 
-describe("outcome chips", () => {
-  it("offers 6 to 8 static chips across all four lenses and all five starters", () => {
-    expect(LEARN_OUTCOME_CHIPS.length).toBeGreaterThanOrEqual(6);
-    expect(LEARN_OUTCOME_CHIPS.length).toBeLessThanOrEqual(8);
-    expect(new Set(LEARN_OUTCOME_CHIPS.map((chip) => chip.lens))).toEqual(
-      new Set(LEARN_OUTCOME_LENSES),
-    );
-    expect(new Set(LEARN_OUTCOME_CHIPS.map((chip) => chip.starterId))).toEqual(
-      new Set(["budget-grid", "layout-grid", "transform-3d", "sql-basics", "slope"]),
-    );
-    expect(new Set(LEARN_OUTCOME_CHIPS.map((chip) => chip.id)).size).toBe(
-      LEARN_OUTCOME_CHIPS.length,
-    );
+it("carries a switcher's stack and pace into the intake", () => {
+  expect(learnIntake("Go", " TypeScript ", 5)).toEqual({
+    goal: "Go",
+    priorBackground: "TypeScript",
+    weeklyHours: 5,
+    inferredLevel: "intermediate",
   });
 });
-
 describe("deriveLearnerClass", () => {
   it("reads the starter's three criteria as explorer, switcher, or practitioner", () => {
     expect(deriveLearnerClass({ passed: true, criteria: criteria(true, true, true) })).toBe(

@@ -80,7 +80,9 @@ export function learnDueSlugSet(tree: Pick<LearnTreeSnapshot, "dueReviewSlugs">)
 }
 
 export function activeLearnMistakes(tree: Pick<LearnTreeSnapshot, "mistakes">) {
-  return (tree.mistakes ?? []).filter((mistake) => mistake.status !== "resolved");
+  return (tree.mistakes ?? []).filter(
+    (mistake) => mistake.status !== "resolved" && mistake.status !== "dismissed",
+  );
 }
 
 export function summarizeLearnSkillTree(tree: LearnTreeSnapshot): LearnSkillTreeSummary {

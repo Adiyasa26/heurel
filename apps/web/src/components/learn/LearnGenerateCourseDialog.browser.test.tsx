@@ -82,182 +82,52 @@ async function playStarter(result: unknown) {
   await userEvent.click(page.getByRole("button", { name: "Record result" }));
 }
 
-describe("LearnGenerateCourseDialog outcome funnel", () => {
-  it("shows four outcome lenses and eight static chips without calling a model", async () => {
+describe("LearnGenerateCourseDialog", () => {
+  it("launches a verified course even without an AI provider", async () => {
     const onGenerate = vi.fn<OnGenerate>();
-    const discoverApps = vi.fn(async (): Promise<ReadonlyArray<LearnDiscoveredApp>> => []);
-    await using _screen = await render(
-      <Harness onGenerate={onGenerate} discoverApps={discoverApps} />,
-    );
-
-    await expect
-      .element(page.getByRole("heading", { name: "What do you want to be able to do?" }))
-      .toBeVisible();
-    for (const lens of [
-      "Earn on the side",
-      "Level up my career",
-      "Make something",
-      "Understand a subject",
-    ]) {
-      await expect.element(page.getByRole("region", { name: lens })).toBeVisible();
-    }
-    for (const chip of [
-      "Bookkeeping for clients",
-      "Websites for clients",
-      "Business reports with SQL",
-      "Financial models in spreadsheets",
-      "3D models in Blender",
-      "App screens in Figma",
-      "Slope and rates of change",
-      "3D coordinates and vectors",
-    ]) {
-      await expect.element(page.getByRole("button", { name: chip })).toBeVisible();
-    }
-    await expect.element(page.getByRole("button", { name: "I know what I want" })).toBeVisible();
-    // Browsers have no app discovery, so the desktop-only action stays hidden.
-    await expect
-      .element(page.getByRole("button", { name: "Coach me on what's open" }))
-      .not.toBeInTheDocument();
-    expect(onGenerate).not.toHaveBeenCalled();
-    expect(discoverApps).not.toHaveBeenCalled();
-  });
-
-  it("plays the starter and generates with the outcome and learner class it yields", async () => {
-    const onGenerate = vi.fn<OnGenerate>();
-    await using screen = await render(<Harness onGenerate={onGenerate} />);
-
-    await userEvent.click(page.getByRole("button", { name: "Bookkeeping for clients" }));
-    await expect.poll(() => starterFrame()?.srcdoc ?? "").toContain("Budget grid");
-    expect(onGenerate).not.toHaveBeenCalled();
-
-    await playStarter(PRACTITIONER_RESULT);
-    await expect.poll(() => onGenerate.mock.calls.length).toBe(1);
-    expect(onGenerate).toHaveBeenCalledWith(
-      {
-        topic: "Bookkeeping and budgets in spreadsheets for freelance clients",
-        level: "beginner",
-        size: "standard",
-        includeExercises: true,
-        mode: "create",
-        outcome: "Bookkeeping for clients",
-        learnerClass: "practitioner",
-        surface: "desktop-app",
-        appId: "excel",
-      },
-      { newFolder: false },
-    );
-    await expect.element(screen.getByLabelText("Dialog state")).toHaveTextContent("closed");
-  });
-
-  it("writes a skipped starter into a new folder when the workspace already has a course", async () => {
-    const onGenerate = vi.fn<OnGenerate>();
-    await using _screen = await render(<Harness hasExistingCourse onGenerate={onGenerate} />);
-
-    await userEvent.click(page.getByRole("button", { name: "Slope and rates of change" }));
-    await expect.poll(() => starterFrame()?.srcdoc ?? "").toContain("Slope: hit both dots");
-    await userEvent.click(page.getByRole("button", { name: "Skip warm-up" }));
-    expect(onGenerate).toHaveBeenCalledExactlyOnceWith(
-      expect.not.objectContaining({ learnerClass: expect.anything() }),
-      { newFolder: true },
-    );
-    expect(onGenerate.mock.calls[0]?.[0]).toMatchObject({
-      outcome: "Slope and rates of change",
-      surface: "concept",
-      mode: "create",
-    });
-  });
-
-  it("asks to connect a provider instead of failing silently when none is set up", async () => {
-    const onGenerate = vi.fn<OnGenerate>();
-    const onConnectProvider = vi.fn();
+    const launch = vi.fn(async () => true);
     await using screen = await render(
       <Harness
         onGenerate={onGenerate}
+        canGenerate={false}
         providerStatus="missing"
-        onConnectProvider={onConnectProvider}
+        onLaunchBlueprint={launch}
       />,
     );
-
-    await userEvent.click(page.getByRole("button", { name: "Business reports with SQL" }));
-    await playStarter({ ...PRACTITIONER_RESULT, summary: "Counted 3 Berlin orders over 50." });
-
-    const callout = page.getByTestId("learn-connect-provider");
-    await expect
-      .element(callout.getByText("Connect an AI provider to generate your custom roadmap"))
-      .toBeVisible();
+    await userEvent.fill(page.getByLabelText("What do you already know? (optional)"), "TypeScript");
+    await userEvent.click(page.getByText("10h"));
+    await userEvent.click(page.getByRole("button", { name: /Start TypeScript → Go/ }));
+    expect(launch).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "ts-to-go-ai-review" }),
+      expect.objectContaining({
+        weeklyHours: 10,
+        priorBackground: "TypeScript",
+        inferredLevel: "intermediate",
+      }),
+    );
     expect(onGenerate).not.toHaveBeenCalled();
-
-    await userEvent.click(page.getByRole("button", { name: "Open provider settings" }));
-    expect(onConnectProvider).toHaveBeenCalledOnce();
     await expect.element(screen.getByLabelText("Dialog state")).toHaveTextContent("closed");
   });
-
-  it("keeps the custom topic form one click away and submits its spec", async () => {
+  it("sends the chosen diagnostic and inferred level with the custom brief", async () => {
     const onGenerate = vi.fn<OnGenerate>();
     await using screen = await render(<Harness onGenerate={onGenerate} />);
-
-    await userEvent.click(page.getByRole("button", { name: "I know what I want" }));
-    const generate = page.getByRole("button", { name: "Generate Course" });
-    await expect.element(generate).toBeDisabled();
-    await expect
-      .element(page.getByRole("group", { name: "What to do with the existing course" }))
-      .not.toBeInTheDocument();
-
-    await userEvent.fill(page.getByLabelText("What do you want to learn?"), "Rust ownership");
-    await userEvent.click(page.getByRole("button", { name: "Advanced" }));
-    await userEvent.click(page.getByRole("button", { name: "Deep" }));
     await userEvent.fill(
-      page.getByLabelText("What do you already know? (optional)"),
-      "  Built a few CLIs  ",
+      page.getByLabelText("What do you want to master or build?"),
+      "Go services",
     );
-    await userEvent.click(
-      page.getByRole("switch", { name: "Include hands-on exercises and automated checks" }),
-    );
-    await userEvent.click(generate);
-
-    expect(onGenerate).toHaveBeenCalledExactlyOnceWith(
-      {
-        topic: "Rust ownership",
-        level: "advanced",
-        size: "deep",
-        background: "Built a few CLIs",
-        includeExercises: false,
-        mode: "create",
-      },
+    await userEvent.fill(page.getByLabelText("What do you already know? (optional)"), "JavaScript");
+    await userEvent.click(page.getByRole("button", { name: "Custom course" }));
+    await userEvent.click(page.getByRole("radio", { name: "false", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Generate Course" }));
+    expect(onGenerate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: "intermediate",
+        weeklyHours: 5,
+        diagnosticSummary: expect.stringContaining("false"),
+      }),
       undefined,
     );
     await expect.element(screen.getByLabelText("Dialog state")).toHaveTextContent("closed");
-  });
-
-  it("expands or replaces an existing course from the custom form, and Back returns to outcomes", async () => {
-    const onGenerate = vi.fn<OnGenerate>();
-    await using _screen = await render(<Harness hasExistingCourse onGenerate={onGenerate} />);
-
-    await userEvent.click(page.getByRole("button", { name: "I know what I want" }));
-    await userEvent.click(page.getByRole("button", { name: "Back" }));
-    await expect.element(page.getByRole("button", { name: "I know what I want" })).toBeVisible();
-
-    await userEvent.click(page.getByRole("button", { name: "I know what I want" }));
-    await userEvent.fill(page.getByLabelText("What do you want to learn?"), "Go concurrency");
-    await userEvent.click(page.getByRole("button", { name: "Generate Course" }));
-    expect(onGenerate).toHaveBeenLastCalledWith(
-      expect.objectContaining({ topic: "Go concurrency", level: "intermediate", mode: "expand" }),
-      undefined,
-    );
-  });
-
-  it("blocks the custom form without a provider and links to Settings", async () => {
-    const onGenerate = vi.fn<OnGenerate>();
-    await using _screen = await render(
-      <Harness onGenerate={onGenerate} providerStatus="missing" onConnectProvider={() => {}} />,
-    );
-
-    await userEvent.click(page.getByRole("button", { name: "I know what I want" }));
-    await userEvent.fill(page.getByLabelText("What do you want to learn?"), "Go concurrency");
-    await expect.element(page.getByRole("button", { name: "Generate Course" })).toBeDisabled();
-    await expect
-      .element(page.getByText("Connect an AI provider to generate your custom roadmap"))
-      .toBeVisible();
   });
 });
 
@@ -286,16 +156,16 @@ describe("LearnGenerateCourseDialog Coach me on what's open", () => {
       BLENDER,
       EXCEL,
     ]);
-    await using _screen = await render(
+    await using screen = await render(
       <Harness onGenerate={vi.fn<OnGenerate>()} canDiscoverApps discoverApps={discoverApps} />,
     );
 
     await expect
-      .element(page.getByRole("button", { name: "Coach me on what's open" }))
+      .element(screen.getByRole("button", { name: "Coach me on what's open" }))
       .toBeVisible();
     expect(discoverApps).not.toHaveBeenCalled();
 
-    await userEvent.click(page.getByRole("button", { name: "Coach me on what's open" }));
+    await userEvent.click(screen.getByRole("button", { name: "Coach me on what's open" }));
     expect(discoverApps).toHaveBeenCalledOnce();
     await expect.element(page.getByRole("list", { name: "Apps you can learn" })).toBeVisible();
     await expect
@@ -319,7 +189,7 @@ describe("LearnGenerateCourseDialog Coach me on what's open", () => {
       />,
     );
 
-    await userEvent.click(page.getByRole("button", { name: "Coach me on what's open" }));
+    await userEvent.click(screen.getByRole("button", { name: "Coach me on what's open" }));
     await userEvent.click(page.getByRole("button", { name: "Resume Excel basics" }));
     expect(onResumeCourse).toHaveBeenCalledOnce();
     expect(onGenerate).not.toHaveBeenCalled();
@@ -328,13 +198,14 @@ describe("LearnGenerateCourseDialog Coach me on what's open", () => {
 
   it("prefills the course from the picked app and locks onto its open window", async () => {
     const onGenerate = vi.fn<OnGenerate>();
-    await using _screen = await render(
+    await using screen = await render(
       <Harness onGenerate={onGenerate} canDiscoverApps discoverApps={async () => [EXCEL]} />,
     );
 
-    await userEvent.click(page.getByRole("button", { name: "Coach me on what's open" }));
+    await userEvent.click(screen.getByRole("button", { name: "Coach me on what's open" }));
     await userEvent.click(page.getByRole("button", { name: "Learn Microsoft Excel" }));
-    await expect.poll(() => starterFrame()?.srcdoc ?? "").toContain("Budget grid");
+    await expect.element(page.getByTestId("learn-starter")).toBeVisible();
+    expect(starterFrame()?.srcdoc).toContain("Budget grid");
     await playStarter({
       ...PRACTITIONER_RESULT,
       criteria: [
@@ -370,11 +241,11 @@ describe("LearnGenerateCourseDialog Coach me on what's open", () => {
       .fn<() => Promise<ReadonlyArray<LearnDiscoveredApp>>>()
       .mockRejectedValueOnce(new Error("bridge closed"))
       .mockResolvedValueOnce([BLENDER]);
-    await using _screen = await render(
+    await using screen = await render(
       <Harness onGenerate={vi.fn<OnGenerate>()} canDiscoverApps discoverApps={discoverApps} />,
     );
 
-    await userEvent.click(page.getByRole("button", { name: "Coach me on what's open" }));
+    await userEvent.click(screen.getByRole("button", { name: "Coach me on what's open" }));
     await expect.element(page.getByText("Could not look for apps on this computer.")).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Try again" }));
     await expect.poll(appRows).toEqual([expect.stringContaining("Blender")]);

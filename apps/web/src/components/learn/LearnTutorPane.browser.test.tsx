@@ -430,6 +430,7 @@ it("hides Snap window in the desktop Electron shell and on insecure LAN HTTP", a
       getLocalEnvironmentBootstraps: () => [],
       getWindowZoomFactor: () => 1,
       getClientPlatform: () => "win32",
+      onMenuAction: () => () => {},
       onQuitShortcut: () => () => {},
     });
     await userEvent.click(page.getByRole("button", { name: "Show threads" }));
