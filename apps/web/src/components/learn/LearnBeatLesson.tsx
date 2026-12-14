@@ -1,3 +1,4 @@
+import { LearnVisualPrimitives } from "./LearnVisualPrimitives";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { LearnNodeDocument } from "@t3tools/contracts/learn";
 import {
@@ -306,6 +307,11 @@ export function LearnBeatLesson({ node, lesson, cwd, environmentId }: LearnBeatL
             )}
           </li>
         </ol>
+        {active === lastIndex ? (
+          <LearnVisualPrimitives
+            specs={node.visualPrimitives ?? node.assessmentCapability?.visualPrimitives}
+          />
+        ) : null}
       </div>
     </section>
   );

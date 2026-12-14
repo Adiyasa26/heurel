@@ -1,3 +1,8 @@
+import { LearnPreflightBanner, learnEvidenceActions } from "./LearnReflection";
+import { LearnWagerCard } from "./LearnWagerCard";
+import { LearnVisualPrimitives } from "./LearnVisualPrimitives";
+import { useLearnBlueprintLaunch } from "./useLearnBlueprintLaunch";
+
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { parseLearnBeats } from "@t3tools/shared/learnBeats";
@@ -122,14 +127,11 @@ import {
   resolveLearnEditorFilePath,
   zoomLevelForShortcutKey,
 } from "./learnPane.logic";
-import {
-  canCheckLearnNode,
-  hasLearnServerCheck,
-  isLearnObservationCheck,
-} from "./learnHandsOn.logic";
+import { canCheckLearnNode, ungradedCheck, isLearnObservationCheck } from "./learnHandsOn.logic";
 import { tryLearnObservationVerify } from "./learnObservationCheck";
 import {
   buildAskTutorSelectionPrompt,
+  buildRewriteSelectionPrompt,
   buildExplainCheckFailurePrompt,
   buildExplainNodePrompt,
   buildGenerateCourseTurn,
@@ -151,13 +153,26 @@ type LearnMobilePane = "lesson" | "code" | "tutor";
 /** An injected client may carry the studio's progress writes; the pane uses whichever it has. */
 type LearnPaneClient = LearnRpcClient &
   Partial<
-    Pick<LearnStudioRpcClient, "recordExternalCheck" | "appendJournal" | "removeJournalEntry">
+    Pick<
+      LearnStudioRpcClient,
+      | "recordWager"
+      | "disputeEvidence"
+      | "preflight"
+      | "recordExternalCheck"
+      | "appendJournal"
+      | "removeJournalEntry"
+    >
   >;
 type LearnPanePermissions = LearnPermissions &
   Partial<
     Pick<
       LearnStudioPermissions,
-      "canRecordExternalCheck" | "canAppendJournal" | "canRemoveJournalEntry"
+      | "canRecordWager"
+      | "canDisputeEvidence"
+      | "canPreflight"
+      | "canRecordExternalCheck"
+      | "canAppendJournal"
+      | "canRemoveJournalEntry"
     >
   >;
 
@@ -308,7 +323,7 @@ export function LearnPaneView({
     permissions.canRunCheck &&
     nodeDoc !== null &&
     canCheckLearnNode(nodeDoc) &&
-    (hasLearnServerCheck(nodeDoc) || tutorEnabled);
+    (!isLearnObservationCheck(nodeDoc) || tutorEnabled);
   const tutor = useLearnTutor({
     environmentId: tutorEnabled ? environmentId : null,
     projectId: tutorEnabled ? projectId : null,
@@ -338,7 +353,8 @@ export function LearnPaneView({
       ? "lesson"
       : mobilePane;
   const [internalGenerateOpen, setInternalGenerateOpen] = useState(false);
-  const generateDialogOpen = tutorEnabled && (controlledGenerateOpen ?? internalGenerateOpen);
+  const canStartCourse = tutorEnabled || permissions.canInitStarterCourse;
+  const generateDialogOpen = canStartCourse && (controlledGenerateOpen ?? internalGenerateOpen);
   const setGenerateDialogOpen = (open: boolean) => {
     setInternalGenerateOpen(open);
     onGenerateCourseDialogOpenChange?.(open);
@@ -617,6 +633,34 @@ export function LearnPaneView({
     return () => window.removeEventListener("keydown", handleShortcutKeyDown);
   }, [zoomShortcutsEnabled]);
 
+  const { launch: launchBlueprint, launchError } = useLearnBlueprintLaunch({
+    environmentId,
+    workspaceRoot,
+    projectId,
+    hasCourse: tree !== null,
+    client,
+    createFolder: learnCourseFolder,
+    onOpen: (next, first) => {
+      setActionError(null);
+      applyTreeView({ tree: next, courseMissing: false, activeSlug: first });
+      if (first) {
+        onNodeChange?.(first);
+        void loadNode(next.workspaceRoot, first, next.courseId);
+      }
+    },
+  });
+  const wager = nodeDoc?.wager ?? nodeDoc?.assessmentCapability?.wager;
+  const evidenceActions = learnEvidenceActions(
+    client,
+    permissions,
+    workspaceRoot,
+    nodeDoc,
+    (doc) =>
+      setNodeDoc((current) =>
+        current?.slug === doc.slug && current.courseId === doc.courseId ? doc : current,
+      ),
+    setActionError,
+  );
   const handleInitStarterCourse = async () => {
     if (!workspaceRoot || !permissions.canInitStarterCourse || initializingCourse) return;
     setInitializingCourse(true);
@@ -976,7 +1020,10 @@ export function LearnPaneView({
         nodeTitle: nodeDoc.title,
       }
     : null;
-  const failedCheck = nodeDoc?.lastCheck?.passed === false ? nodeDoc.lastCheck : null;
+  const failedCheck =
+    nodeDoc && !ungradedCheck(nodeDoc) && nodeDoc?.lastCheck?.passed === false
+      ? nodeDoc.lastCheck
+      : null;
 
   const askTutorAboutSelection = (anchor: LearnSelectionAnchor) => {
     if (!tutorNodeContext) return;
@@ -997,7 +1044,7 @@ export function LearnPaneView({
       prompt: buildExplainCheckFailurePrompt({
         ...tutorNodeContext,
         exercisePath: nodeDoc?.exercisePath,
-        checkCommand: nodeDoc?.checkSpec?.command,
+        checkCommand: nodeDoc?.assessmentCapability ? undefined : nodeDoc?.checkSpec?.command,
         exitCode: failedCheck.exitCode,
         output: failedCheck.output,
         misconceptionTag: failedCheck.misconceptionTag,
@@ -1392,9 +1439,9 @@ export function LearnPaneView({
                     </EmptyHeader>
                     <EmptyContent>
                       <div className="flex flex-wrap justify-center gap-2">
-                        {tutorEnabled ? (
+                        {canStartCourse ? (
                           <Button
-                            disabled={!tutor.canUseTutor}
+                            disabled={!tutor.canUseTutor && !permissions.canInitStarterCourse}
                             onClick={() => setGenerateDialogOpen(true)}
                           >
                             <BotIcon />
@@ -1497,6 +1544,30 @@ export function LearnPaneView({
                                   </Alert>
                                 ) : null}
 
+                                {tree &&
+                                permissions.canPreflight &&
+                                client.preflight &&
+                                (tree.blueprintId ||
+                                  ungradedCheck(nodeDoc) === "environment_blocked") ? (
+                                  <LearnPreflightBanner
+                                    tree={tree}
+                                    client={{ preflight: client.preflight }}
+                                    blockedNode={
+                                      ungradedCheck(nodeDoc) === "environment_blocked"
+                                        ? nodeDoc.slug
+                                        : undefined
+                                    }
+                                  />
+                                ) : null}
+                                {wager && nodeDoc.status !== "locked" ? (
+                                  <LearnWagerCard
+                                    key={nodeDoc.slug + wager.id}
+                                    wager={wager}
+                                    evidence={nodeDoc.evidence}
+                                    disputes={nodeDoc.disputes}
+                                    {...evidenceActions}
+                                  />
+                                ) : null}
                                 <LearnWidgetResultContext value={widgetResultHandler}>
                                   {beatLesson !== null ? (
                                     <LearnBeatLesson
@@ -1521,10 +1592,32 @@ export function LearnPaneView({
                                       onProposePatch={handleProposePatch}
                                       onReanchorPatch={handleReanchorPatch}
                                       onOpenWorkspaceFile={handleOpenWorkspaceFile}
+                                      onRewriteSelection={
+                                        tutorEnabled && tutorNodeContext
+                                          ? (anchor, instruction) =>
+                                              askTutor({
+                                                prompt: buildRewriteSelectionPrompt({
+                                                  ...tutorNodeContext,
+                                                  anchor,
+                                                  instruction,
+                                                }),
+                                                titleSeed:
+                                                  "Rewrite: " + anchor.text.trim().slice(0, 80),
+                                              })
+                                          : undefined
+                                      }
                                       onAskTutor={tutorEnabled ? askTutorAboutSelection : undefined}
                                     />
                                   )}
                                 </LearnWidgetResultContext>
+                                {!beatLesson ? (
+                                  <LearnVisualPrimitives
+                                    specs={
+                                      nodeDoc.visualPrimitives ??
+                                      nodeDoc.assessmentCapability?.visualPrimitives
+                                    }
+                                  />
+                                ) : null}
 
                                 <LearnPatchProposalCard
                                   node={nodeDoc}
@@ -1680,12 +1773,14 @@ export function LearnPaneView({
           </div>
         </div>
 
-        {tutorEnabled ? (
+        {canStartCourse ? (
           <LearnGenerateCourseDialog
             open={generateDialogOpen}
             onOpenChange={setGenerateDialogOpen}
             hasExistingCourse={tree !== null}
-            canGenerate={tutor.canUseTutor}
+            canGenerate={tutorEnabled && tutor.canUseTutor}
+            launchError={launchError}
+            onLaunchBlueprint={permissions.canInitStarterCourse ? launchBlueprint : undefined}
             onGenerate={(spec, options) => void generateCourse(spec, options)}
             providerStatus={learnProviderStatus(serverConfig?.providers, serverConfig?.settings)}
             onConnectProvider={() => void navigate({ to: "/settings/providers" })}

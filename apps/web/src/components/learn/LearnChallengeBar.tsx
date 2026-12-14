@@ -23,7 +23,7 @@ import { Collapsible, CollapsiblePanel } from "~/components/ui/collapsible";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
 
-import { hasLearnServerCheck, isLearnObservationCheck } from "./learnHandsOn.logic";
+import { ungradedCheck, isLearnObservationCheck } from "./learnHandsOn.logic";
 import type { LearnQuickHelpControl } from "./learnQuickHelpStore";
 import { isLearnNodeAssistedAwaitingTwinRep, nextLearnHintKindLabel } from "./learnPane.logic";
 
@@ -100,6 +100,7 @@ export function LearnChallengeBar({
   const awaitingTwinRep = isLearnNodeAssistedAwaitingTwinRep(node);
   const nextKind = nextLearnHintKindLabel(node.hintLevel);
   const hasDetails = node.lastCheck !== undefined || node.hints.length > 0;
+  const pending = ungradedCheck(node);
   const checkFailed = node.lastCheck !== undefined && !node.lastCheck.passed;
   const expanded = detailsOpen || checkFailed || node.hints.length > 0;
 
@@ -125,7 +126,7 @@ export function LearnChallengeBar({
       ? gt`Run verification check`
       : node.status === "locked"
         ? gt`Locked: pass parent check to unlock`
-        : !hasLearnServerCheck(node)
+        : isLearnObservationCheck(node)
           ? gt`The tutor checks this step, and it is not available here.`
           : gt`Your connection does not have terminal permission to run checks.`;
 
@@ -144,6 +145,12 @@ export function LearnChallengeBar({
         </Badge>
       );
     }
+    if (pending)
+      return (
+        <Badge size="sm" variant="warning">
+          {pending === "environment_blocked" ? <T>Environment blocked</T> : <T>Inconclusive</T>}
+        </Badge>
+      );
     if (node.lastCheck.passed) {
       return (
         <Badge size="sm" variant="success">
@@ -224,7 +231,9 @@ export function LearnChallengeBar({
               <T>Silver · a solo lap makes it Gold</T>
             </Badge>
           ) : null}
-          {(node.checkSpec?.command ?? node.fileCheck?.path) ? (
+          {!node.lastCheck?.sandboxed &&
+          !node.assessmentCapability &&
+          (node.checkSpec?.command ?? node.fileCheck?.path) ? (
             <code className="hidden max-w-56 truncate rounded bg-muted/70 px-1.5 py-0.5 font-mono text-2xs text-muted-foreground sm:inline">
               {node.checkSpec?.command ?? node.fileCheck?.path}
             </code>
@@ -316,6 +325,7 @@ export function LearnChallengeBar({
           <CollapsiblePanel>
             <div className="mt-2 flex max-h-56 flex-col gap-2 overflow-y-auto border-t border-border/60 pt-2">
               {node.lastCheck &&
+              !pending &&
               !node.lastCheck.passed &&
               (node.lastCheck.misconceptionTag || node.lastCheck.feedback) ? (
                 <Alert variant="error">

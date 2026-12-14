@@ -64,7 +64,17 @@ export function resolveHandsOnTargetLockInput(
   };
 }
 
+export function latestLearnCheck(node: Pick<LearnNodeDocument, "lastCheck" | "twinRep">) {
+  const twin = node.twinRep?.lastCheck;
+  return twin && (!node.lastCheck || twin.ranAt >= node.lastCheck.ranAt) ? twin : node.lastCheck;
+}
+export function ungradedCheck(node: Pick<LearnNodeDocument, "lastCheck" | "twinRep">) {
+  const status = latestLearnCheck(node)?.outcomeStatus;
+  return status === "environment_blocked" || status === "inconclusive" ? status : undefined;
+}
 export type LearnNotchRestingState =
+  | "environment_blocked"
+  | "inconclusive"
   | "idle"
   | "target-locked"
   | "target-lost"
@@ -84,6 +94,8 @@ export function deriveLearnNotchRestingState(input: {
   const { node, targetLock, checking, focusRunning } = input;
   if (checking) return "checking";
   if (targetLock !== null && !targetLock.connected) return "target-lost";
+  const status = node && ungradedCheck(node);
+  if (status) return status;
   if (
     node?.lastCheck?.passed === false ||
     (node?.twinRep?.status === "pending" && node.twinRep.lastCheck?.passed === false)
@@ -228,7 +240,7 @@ const tallyCriteria = (criteria: ReadonlyArray<LearnCheckCriterion>): LearnCheck
 export function tallyLearnCheck(
   node: Pick<LearnNodeDocument, "lastCheck" | "lastCheckCriteria" | "twinRep">,
 ): LearnCheckTally | null {
-  if (!node.lastCheck) return null;
+  if (!node.lastCheck || ungradedCheck(node)) return null;
   const criteria = learnCheckCriteria(node);
   const own =
     criteria.length > 0
@@ -248,23 +260,43 @@ export function isLearnCheckPassing(
   node: Pick<LearnNodeDocument, "lastCheck" | "twinRep">,
 ): boolean {
   return (
-    node.lastCheck?.passed === true &&
+    !ungradedCheck(node) &&
+    (node.lastCheck?.outcomeStatus
+      ? node.lastCheck.outcomeStatus === "passed"
+      : node.lastCheck?.passed === true) &&
     (learnTwinRepCheckCriteria(node)?.state ?? "passed") === "passed"
   );
 }
 
 type LearnCheckNode = Pick<
   LearnNodeDocument,
-  "hasCheck" | "checkSpec" | "fileCheck" | "status" | "kind" | "quiz"
+  | "verifierKind"
+  | "visualCheck"
+  | "twinRep"
+  | "assessmentCapability"
+  | "hasCheck"
+  | "checkSpec"
+  | "fileCheck"
+  | "status"
+  | "kind"
+  | "quiz"
 >;
 
 /** Whether the server grades the step itself: a command to run, or a saved file to read. */
-export function hasLearnServerCheck(node: Pick<LearnNodeDocument, "checkSpec" | "fileCheck">) {
+export function hasLearnServerCheck(
+  node: Pick<LearnNodeDocument, "assessmentCapability" | "checkSpec" | "fileCheck">,
+) {
+  if (node.assessmentCapability)
+    return node.assessmentCapability.hasExecutableCheck || node.assessmentCapability.hasFileCheck;
   return node.checkSpec !== undefined || node.fileCheck !== undefined;
 }
 
 /** A step graded by reading a saved Office file, so an uploaded copy can check it too. */
-export function hasLearnFileCheck(node: Pick<LearnNodeDocument, "checkSpec" | "fileCheck">) {
+export function hasLearnFileCheck(
+  node: Pick<LearnNodeDocument, "assessmentCapability" | "checkSpec" | "fileCheck">,
+) {
+  if (node.assessmentCapability)
+    return node.assessmentCapability.hasFileCheck && node.checkSpec === undefined;
   return node.checkSpec === undefined && node.fileCheck !== undefined;
 }
 
@@ -284,13 +316,25 @@ export function hasLearnVisualPredicates(
 export function canCheckLearnNode(node: LearnCheckNode): boolean {
   // A quiz grades itself in the lesson, so Check has nothing to add.
   return (
-    node.hasCheck && node.status !== "locked" && node.kind !== "quiz" && node.quiz === undefined
+    (node.hasCheck || hasLearnServerCheck(node)) &&
+    node.status !== "locked" &&
+    node.kind !== "quiz" &&
+    node.quiz === undefined
   );
 }
 
 /** A step the server cannot check: Check hands the tutor a snap to grade against the rubric. */
 export function isLearnObservationCheck(node: LearnCheckNode): boolean {
-  return canCheckLearnNode(node) && !hasLearnServerCheck(node);
+  // The server counts UIA predicates as executable too, but they still need a captured window.
+  return (
+    canCheckLearnNode(node) &&
+    (!hasLearnServerCheck(node) ||
+      (node.assessmentCapability?.hasVisualCheck === true &&
+        hasLearnVisualPredicates(node) &&
+        !node.assessmentCapability.hasFileCheck &&
+        !node.checkSpec &&
+        node.verifierKind === "visual-uia"))
+  );
 }
 
 // Files whose work happens in a native app rather than an editor: spreadsheets, 3D and design
@@ -458,7 +502,7 @@ export function isLearnNodeHandsOnEligible(
   selected: Pick<LearnTreeNodeSummary, "handsOn" | "kind" | "verifierKind"> | null,
   doc: Pick<
     LearnNodeDocument,
-    "handsOn" | "kind" | "verifierKind" | "exercisePath" | "checkSpec"
+    "handsOn" | "kind" | "verifierKind" | "exercisePath" | "checkSpec" | "assessmentCapability"
   > | null,
 ): boolean {
   if (selected === null && doc === null) return false;
@@ -469,7 +513,8 @@ export function isLearnNodeHandsOnEligible(
       courseHandsOn: tree?.handsOn,
       kind: doc?.kind ?? selected?.kind,
       hasExercise: doc?.exercisePath !== undefined,
-      hasCommandCheck: doc?.checkSpec !== undefined,
+      hasCommandCheck:
+        doc?.assessmentCapability?.hasExecutableCheck ?? doc?.checkSpec !== undefined,
       verifierKind: doc?.verifierKind ?? selected?.verifierKind,
     })
   );

@@ -23,6 +23,7 @@ import { resolveLearnDepthPresentation, showLearnStepDetail } from "./learnDepth
 import {
   canCheckLearnNode,
   isLearnCheckPassing,
+  ungradedCheck,
   isLearnObservationCheck,
   learnCheckCriteria,
   learnStepProgress,
@@ -81,7 +82,8 @@ export function LearnHandsOnCard({
   const steps = node.steps ?? [];
   const activeIndex = learnStepProgress(node).current - 1;
   const presentation = resolveLearnDepthPresentation(depth);
-  const criteria = learnCheckCriteria(node);
+  const pending = ungradedCheck(node);
+  const criteria = pending ? [] : learnCheckCriteria(node);
   const lastCheck = node.lastCheck;
   const passing = isLearnCheckPassing(node);
   const showRunCheck = canRunCheck && canCheckLearnNode(node);
@@ -99,6 +101,15 @@ export function LearnHandsOnCard({
     >
       <Spinner size="xs" />
       <T>Running</T>
+    </Badge>
+  ) : pending ? (
+    <Badge
+      variant="warning"
+      size="sm"
+      data-testid="learn-hands-on-card-status"
+      data-state={pending}
+    >
+      {pending === "environment_blocked" ? <T>Environment blocked</T> : <T>Inconclusive</T>}
     </Badge>
   ) : lastCheck ? (
     <Badge
@@ -200,7 +211,9 @@ export function LearnHandsOnCard({
             </li>
           ))}
         </ul>
-      ) : (node.checkSpec ?? node.fileCheck) ? (
+      ) : !node.lastCheck?.sandboxed &&
+        !node.assessmentCapability &&
+        (node.checkSpec ?? node.fileCheck) ? (
         <p
           data-testid="learn-hands-on-card-check"
           className="flex min-w-0 items-center gap-2 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground"
@@ -220,7 +233,7 @@ export function LearnHandsOnCard({
           data-testid="learn-hands-on-card-check-output"
           className={cn(
             "line-clamp-4 text-xs whitespace-pre-line",
-            lastCheck.passed ? "text-muted-foreground" : "text-destructive",
+            pending || lastCheck.passed ? "text-muted-foreground" : "text-destructive",
           )}
         >
           {lastCheck.output.trim()}

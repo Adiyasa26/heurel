@@ -11,99 +11,11 @@ import { welcomeAgentState } from "~/onboarding/welcomePage.logic";
 
 import type { LearnWidgetCheck } from "./learnWidgetResult";
 
-/** The four questions a beginner can answer before they know which software they need. */
-export type LearnOutcomeLens = "earn" | "career" | "make" | "understand";
-
-export const LEARN_OUTCOME_LENSES: ReadonlyArray<LearnOutcomeLens> = [
-  "earn",
-  "career",
-  "make",
-  "understand",
-];
-
-export type LearnOutcomeChipId =
-  | "freelance-bookkeeping"
-  | "client-websites"
-  | "sql-reporting"
-  | "financial-models"
-  | "3d-models"
-  | "app-screens"
-  | "rates-of-change"
-  | "3d-space";
-
-/** A static outcome chip: zero model calls until the learner has played its starter. */
-export interface LearnOutcomeChip {
-  readonly id: LearnOutcomeChipId;
-  readonly lens: LearnOutcomeLens;
-  readonly starterId: LearnAppStarterId;
-  readonly surface: LearnTargetSurface;
-  readonly appId?: string | undefined;
-  /** Sent to the course agent as written, like a topic the learner typed. */
-  readonly topic: string;
+import { inferLearnerLevel } from "@t3tools/shared/learnBlueprints";
+export function learnIntake(goal: string, priorBackground: string, weeklyHours: number) {
+  const intake = { goal: goal.trim(), priorBackground: priorBackground.trim(), weeklyHours };
+  return { ...intake, inferredLevel: inferLearnerLevel(intake) };
 }
-
-export const LEARN_OUTCOME_CHIPS: ReadonlyArray<LearnOutcomeChip> = [
-  {
-    id: "freelance-bookkeeping",
-    lens: "earn",
-    starterId: "budget-grid",
-    surface: "desktop-app",
-    appId: "excel",
-    topic: "Bookkeeping and budgets in spreadsheets for freelance clients",
-  },
-  {
-    id: "client-websites",
-    lens: "earn",
-    starterId: "layout-grid",
-    surface: "code",
-    topic: "Building responsive landing pages for clients with HTML and CSS",
-  },
-  {
-    id: "sql-reporting",
-    lens: "career",
-    starterId: "sql-basics",
-    surface: "code",
-    topic: "Answering business questions with SQL",
-  },
-  {
-    id: "financial-models",
-    lens: "career",
-    starterId: "budget-grid",
-    surface: "desktop-app",
-    appId: "excel",
-    topic: "Spreadsheet financial modeling and formulas",
-  },
-  {
-    id: "3d-models",
-    lens: "make",
-    starterId: "transform-3d",
-    surface: "desktop-app",
-    appId: "blender",
-    topic: "Modeling 3D objects in Blender",
-  },
-  {
-    id: "app-screens",
-    lens: "make",
-    starterId: "layout-grid",
-    surface: "desktop-app",
-    appId: "figma",
-    topic: "Designing app screens with layout grids in Figma",
-  },
-  {
-    id: "rates-of-change",
-    lens: "understand",
-    starterId: "slope",
-    surface: "concept",
-    topic: "Slope, rates of change, and linear functions",
-  },
-  {
-    id: "3d-space",
-    lens: "understand",
-    starterId: "transform-3d",
-    surface: "concept",
-    topic: "3D coordinates, vectors, and transforms",
-  },
-];
 
 /** What the dialog will generate once the learner has played (or skipped) a starter. */
 export interface LearnStarterPlan {
@@ -115,16 +27,6 @@ export interface LearnStarterPlan {
   readonly version?: string | undefined;
   /** An open window to lock Hands-On onto, kept on this device. */
   readonly targetLock?: DesktopLearnTargetLockInput | undefined;
-}
-
-export function planFromOutcomeChip(chip: LearnOutcomeChip, outcome: string): LearnStarterPlan {
-  return {
-    topic: chip.topic,
-    outcome,
-    starterId: chip.starterId,
-    surface: chip.surface,
-    ...(chip.appId === undefined ? {} : { appId: chip.appId }),
-  };
 }
 
 function targetLockForDiscoveredApp(

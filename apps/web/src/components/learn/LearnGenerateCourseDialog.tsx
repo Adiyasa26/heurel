@@ -1,19 +1,18 @@
-import type { DesktopLearnTargetLockInput, LearnDiscoveredApp } from "@t3tools/contracts";
-import type { LearnLearnerClass } from "@t3tools/contracts/learn";
-import { T, useGT } from "gt-react";
+import type { LearnCourseIntake, LearnLearnerClass } from "@t3tools/contracts/learn";
 import {
-  ArrowLeftIcon,
-  BotIcon,
-  BriefcaseIcon,
-  CoinsIcon,
-  HammerIcon,
-  LightbulbIcon,
-  type LucideIcon,
-  PlugIcon,
-  RadarIcon,
-  SkipForwardIcon,
-} from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+  buildAdaptiveIntakeProbes,
+  LEARN_VERIFIED_BLUEPRINTS,
+  matchVerifiedBlueprint,
+  type LearnVerifiedBlueprint,
+} from "@t3tools/shared/learnBlueprints";
+import { cn } from "~/lib/utils";
+
+import { LearnTierBadge } from "./LearnWagerCard";
+import type { DesktopLearnTargetLockInput, LearnDiscoveredApp } from "@t3tools/contracts";
+
+import { T, useGT } from "gt-react";
+import { ArrowLeftIcon, BotIcon, PlugIcon, RadarIcon, SkipForwardIcon } from "lucide-react";
+import { useId, useState } from "react";
 
 import { MarkdownInteractiveHtmlCodeBlock } from "~/components/chat/MarkdownInteractiveHtmlCodeBlock";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
@@ -32,43 +31,28 @@ import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
-import { Textarea } from "~/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import { discoverLearnApps, hasDesktopLearnDiscovery } from "~/lib/desktopLearnOverlay";
 
 import {
+  learnIntake,
   courseTargetsDiscoveredApp,
   deriveLearnerClass,
-  LEARN_OUTCOME_CHIPS,
-  LEARN_OUTCOME_LENSES,
   type LearnDiscoveryResult,
-  type LearnOutcomeChip,
-  type LearnOutcomeChipId,
-  type LearnOutcomeLens,
   type LearnProviderStatus,
   type LearnStarterPlan,
   planFromDiscoveredApp,
-  planFromOutcomeChip,
   runLearnAppDiscovery,
 } from "./learnOnboarding.logic";
 import { loadLearnStarterHtml } from "./learnStarters";
 import type {
   LearnCourseGenerateMode,
-  LearnCourseLevel,
   LearnCourseSize,
   LearnGenerateCourseSpec,
 } from "./learnTutor.logic";
 import { type LearnWidgetCheck, LearnWidgetResultContext } from "./learnWidgetResult";
 
-const LEVELS: ReadonlyArray<LearnCourseLevel> = ["beginner", "intermediate", "advanced"];
 const SIZES: ReadonlyArray<LearnCourseSize> = ["quick", "standard", "deep"];
-
-const LENS_ICONS = {
-  earn: CoinsIcon,
-  career: BriefcaseIcon,
-  make: HammerIcon,
-  understand: LightbulbIcon,
-} satisfies Record<LearnOutcomeLens, LucideIcon>;
 
 const isOneOf = <A extends string>(values: ReadonlyArray<A>, value: unknown): value is A =>
   typeof value === "string" && (values as ReadonlyArray<string>).includes(value);
@@ -90,6 +74,11 @@ export interface LearnExistingCourseSummary {
 export interface LearnGenerateCourseDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+
+  readonly launchError?: string | null;
+  readonly onLaunchBlueprint?:
+    | ((blueprint: LearnVerifiedBlueprint, intake: LearnCourseIntake) => Promise<boolean>)
+    | undefined;
   readonly hasExistingCourse: boolean;
   readonly canGenerate: boolean;
   readonly onGenerate: (
@@ -106,7 +95,6 @@ export interface LearnGenerateCourseDialogProps {
   readonly discoverApps?: (() => Promise<ReadonlyArray<LearnDiscoveredApp>>) | undefined;
 }
 
-/** Outcome first: pick a goal, play a one-minute starter, and the tutor writes the course. */
 export function LearnGenerateCourseDialog({
   open,
   onOpenChange,
@@ -115,7 +103,6 @@ export function LearnGenerateCourseDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup className="sm:max-w-xl">
-        {/* Mounted only while open, so every visit starts from the outcome picker. */}
         {open ? <GenerateCourseFlow {...flow} onClose={() => onOpenChange(false)} /> : null}
       </DialogPopup>
     </Dialog>
@@ -132,7 +119,7 @@ type FlowStep =
       readonly failed: boolean;
     }
   | { readonly kind: "apps" }
-  | { readonly kind: "custom"; readonly plan: LearnStarterPlan | null };
+  | { readonly kind: "custom" };
 
 type DiscoveryState = { readonly kind: "scanning" } | LearnDiscoveryResult;
 
@@ -140,6 +127,8 @@ function GenerateCourseFlow({
   hasExistingCourse,
   canGenerate,
   onGenerate,
+  launchError,
+  onLaunchBlueprint,
   providerStatus = "ready",
   onConnectProvider,
   existingCourse,
@@ -151,47 +140,38 @@ function GenerateCourseFlow({
   readonly onClose: () => void;
 }) {
   const gt = useGT();
-  const [step, setStepState] = useState<FlowStep>({ kind: "outcomes" });
-  const [needsProvider, setNeedsProvider] = useState(false);
+  const [step, setStep] = useState<FlowStep>({ kind: "outcomes" });
+
   const [discovery, setDiscovery] = useState<DiscoveryState | null>(null);
   const [lockWindow, setLockWindow] = useState(true);
 
-  const setStep = (next: FlowStep) => {
-    setStepState(next);
-    setNeedsProvider(false);
-  };
+  const [topic, setTopic] = useState("");
+  const [background, setBackground] = useState("");
+  const [weeklyHours, setWeeklyHours] = useState(5);
+  const [launching, setLaunching] = useState(false);
+  const [mode, setMode] = useState<LearnCourseGenerateMode | "folder">("folder");
+  const [size, setSize] = useState<LearnCourseSize>("standard");
+  const [includeExercises, setIncludeExercises] = useState(true);
+  const id = useId();
+  const intake = learnIntake(topic, background, weeklyHours);
+  const matched = matchVerifiedBlueprint(intake);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const probes = step.kind === "custom" ? buildAdaptiveIntakeProbes(intake).slice(0, 3) : [];
 
-  const lensLabels = {
-    earn: gt`Earn on the side`,
-    career: gt`Level up my career`,
-    make: gt`Make something`,
-    understand: gt`Understand a subject`,
-  } satisfies Record<LearnOutcomeLens, string>;
-  const chipLabels = {
-    "freelance-bookkeeping": gt`Bookkeeping for clients`,
-    "client-websites": gt`Websites for clients`,
-    "sql-reporting": gt`Business reports with SQL`,
-    "financial-models": gt`Financial models in spreadsheets`,
-    "3d-models": gt`3D models in Blender`,
-    "app-screens": gt`App screens in Figma`,
-    "rates-of-change": gt`Slope and rates of change`,
-    "3d-space": gt`3D coordinates and vectors`,
-  } satisfies Record<LearnOutcomeChipId, string>;
-
-  /** Starts the course, or shows the provider link when nothing can write it. */
   const startCourse = (
     plan: LearnStarterPlan,
     learnerClass: LearnLearnerClass | undefined,
   ): boolean => {
     if (providerStatus === "missing") {
-      setNeedsProvider(true);
       return false;
     }
     if (!canGenerate) return false;
     onGenerate(
       {
         topic: plan.topic,
-        level: "beginner",
+        level: learnIntake(plan.topic, background, weeklyHours).inferredLevel,
+        weeklyHours,
+        background: background.trim(),
         size: "standard",
         includeExercises: true,
         mode: "create",
@@ -213,22 +193,17 @@ function GenerateCourseFlow({
   const playPlan = (plan: LearnStarterPlan, label: string) => {
     const starterId = plan.starterId;
     if (starterId === undefined) {
-      setStep({ kind: "custom", plan });
+      startCourse(plan, undefined);
       return;
     }
     setStep({ kind: "starter", plan, label, html: null, failed: false });
     const settle = (html: string | null) =>
-      setStepState((current) =>
+      setStep((current) =>
         current.kind === "starter" && current.plan === plan
           ? { ...current, html, failed: html === null }
           : current,
       );
     void loadLearnStarterHtml(starterId).then(settle, () => settle(null));
-  };
-
-  const pickChip = (chip: LearnOutcomeChip) => {
-    const label = chipLabels[chip.id];
-    playPlan(planFromOutcomeChip(chip, label), label);
   };
 
   const scanApps = async () => {
@@ -241,18 +216,19 @@ function GenerateCourseFlow({
     playPlan(planFromDiscoveredApp(app, { lockWindow }), app.displayName);
   };
 
-  const providerCallout = needsProvider ? (
-    <ConnectProviderCallout
-      onConnect={
-        onConnectProvider
-          ? () => {
-              onClose();
-              onConnectProvider();
-            }
-          : undefined
-      }
-    />
-  ) : null;
+  const providerCallout =
+    providerStatus === "missing" || !canGenerate ? (
+      <ConnectProviderCallout
+        onConnect={
+          onConnectProvider
+            ? () => {
+                onClose();
+                onConnectProvider();
+              }
+            : undefined
+        }
+      />
+    ) : null;
 
   switch (step.kind) {
     case "outcomes":
@@ -260,45 +236,89 @@ function GenerateCourseFlow({
         <>
           <DialogHeader>
             <DialogTitle>
-              <T>What do you want to be able to do?</T>
+              <T>Start a course</T>
             </DialogTitle>
-            <DialogDescription>
-              <T>
-                Pick an outcome and play a one-minute warm-up. Your course starts as you finish.
-              </T>
-            </DialogDescription>
           </DialogHeader>
           <DialogPanel>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {LEARN_OUTCOME_LENSES.map((lens) => {
-                const Icon = LENS_ICONS[lens];
-                return (
-                  <section
-                    key={lens}
-                    aria-label={lensLabels[lens]}
-                    className="flex flex-col gap-2 rounded-lg border border-border/70 p-3"
-                  >
-                    <h3 className="flex items-center gap-1.5 text-sm font-medium">
-                      <Icon aria-hidden="true" className="size-4 text-muted-foreground" />
-                      {lensLabels[lens]}
-                    </h3>
-                    <div className="flex flex-wrap gap-1.5">
-                      {LEARN_OUTCOME_CHIPS.filter((chip) => chip.lens === lens).map((chip) => (
-                        <Button
-                          key={chip.id}
-                          type="button"
-                          size="xs"
-                          variant="outline"
-                          onClick={() => pickChip(chip)}
-                        >
-                          {chipLabels[chip.id]}
-                        </Button>
-                      ))}
-                    </div>
-                  </section>
-                );
-              })}
+            <div className="flex flex-col gap-2">
+              <Label htmlFor={id}>
+                <T>What do you want to master or build?</T>
+              </Label>
+              <Input
+                id={id}
+                maxLength={1000}
+                value={topic}
+                placeholder={gt`A language, framework, or idea`}
+                onChange={(event) => setTopic(event.currentTarget.value)}
+              />
+              <Label htmlFor={id + "-background"}>
+                <T>What do you already know? (optional)</T>
+              </Label>
+              <Input
+                id={id + "-background"}
+                maxLength={1000}
+                value={background}
+                placeholder={gt`For example: comfortable with JavaScript, new to types`}
+                onChange={(event) => setBackground(event.currentTarget.value)}
+              />
+              <div className="flex items-center justify-between gap-2">
+                <Label>
+                  <T>Weekly pace</T>
+                </Label>
+                <ToggleGroup
+                  aria-label={gt`Weekly pace`}
+                  value={[String(weeklyHours)]}
+                  onValueChange={([value]) => {
+                    if (value) setWeeklyHours(Number(value));
+                  }}
+                >
+                  {[2, 5, 10].map((hours) => (
+                    <ToggleGroupItem
+                      key={hours}
+                      value={String(hours)}
+                    >{gt`${{ hours }}h`}</ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+              </div>
             </div>
+            {launchError ? (
+              <p role="alert" className="text-sm text-destructive">
+                {launchError}
+              </p>
+            ) : null}
+            {onLaunchBlueprint ? (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {LEARN_VERIFIED_BLUEPRINTS.map((blueprint) => (
+                  <section
+                    key={blueprint.id}
+                    className={cn(
+                      "flex flex-col items-start gap-2 rounded-xl border bg-card p-3",
+                      matched?.id === blueprint.id ? "border-primary" : "border-border",
+                    )}
+                  >
+                    <LearnTierBadge tier={blueprint.verificationTier} />
+                    <h3 className="text-sm font-semibold text-balance">{blueprint.title}</h3>
+                    <p className="flex-1 text-xs text-muted-foreground">{blueprint.subtitle}</p>
+                    <Button
+                      size="sm"
+                      disabled={launching}
+                      aria-label={gt`Start ${{ title: blueprint.title }}`}
+                      variant={matched && matched.id !== blueprint.id ? "outline" : "default"}
+                      onClick={async () => {
+                        setLaunching(true);
+                        const ok = await onLaunchBlueprint(
+                          blueprint,
+                          learnIntake(intake.goal || blueprint.goal, background, weeklyHours),
+                        );
+                        setLaunching(false);
+                        if (ok) onClose();
+                      }}
+                    >{gt`First win in ~${{ seconds: blueprint.estimatedFirstWinSec }}s`}</Button>
+                  </section>
+                ))}
+              </div>
+            ) : null}
+            {providerCallout}
           </DialogPanel>
           <DialogFooter>
             {canDiscoverApps ? (
@@ -307,12 +327,16 @@ function GenerateCourseFlow({
                 <T>Coach me on what's open</T>
               </Button>
             ) : null}
+
             <Button
-              type="button"
-              variant="ghost"
-              onClick={() => setStep({ kind: "custom", plan: null })}
+              disabled={!intake.goal || !canGenerate || providerStatus === "missing" || launching}
+              onClick={() => {
+                setAnswers({});
+                setStep({ kind: "custom" });
+              }}
             >
-              <T>I know what I want</T>
+              <BotIcon />
+              <T>Custom course</T>
             </Button>
           </DialogFooter>
         </>
@@ -376,6 +400,7 @@ function GenerateCourseFlow({
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
+            {providerCallout}
             <DiscoveredApps
               discovery={discovery}
               existingCourse={existingCourse ?? null}
@@ -401,51 +426,148 @@ function GenerateCourseFlow({
           </DialogFooter>
         </>
       );
-    case "custom":
+
+    case "custom": {
+      const submit = (skip: boolean) => {
+        if (!canGenerate || providerStatus === "missing" || !intake.goal) return;
+        const summary = skip
+          ? ""
+          : probes
+              .flatMap((p) => {
+                const answer = p.options.find((o) => o.id === answers[p.id]);
+                return answer ? [p.prompt + "\n" + answer.label] : [];
+              })
+              .join("\n");
+        const newFolder = hasExistingCourse && mode === "folder";
+        onGenerate(
+          {
+            topic: intake.goal,
+            level: intake.inferredLevel,
+            weeklyHours,
+            size,
+            includeExercises,
+            mode: !hasExistingCourse || mode === "folder" ? "create" : mode,
+            ...(intake.priorBackground ? { background: intake.priorBackground } : {}),
+            ...(summary ? { diagnosticSummary: summary } : {}),
+          },
+          newFolder ? { newFolder: true } : undefined,
+        );
+        onClose();
+      };
       return (
-        <CustomCourseForm
-          plan={step.plan}
-          hasExistingCourse={hasExistingCourse}
-          canGenerate={canGenerate}
-          providerMissing={providerStatus === "missing"}
-          providerCallout={
-            providerStatus === "missing" ? (
-              <ConnectProviderCallout
-                onConnect={
-                  onConnectProvider
-                    ? () => {
-                        onClose();
-                        onConnectProvider();
-                      }
-                    : undefined
-                }
-              />
-            ) : null
-          }
-          onBack={() => setStep({ kind: "outcomes" })}
-          onSubmit={(spec) => {
-            const plan = step.plan;
-            onGenerate(
-              {
-                ...spec,
-                ...(plan === null
-                  ? {}
-                  : {
-                      outcome: plan.outcome,
-                      ...(plan.surface === undefined ? {} : { surface: plan.surface }),
-                      ...(plan.appId === undefined ? {} : { appId: plan.appId }),
-                      ...(plan.version === undefined ? {} : { version: plan.version }),
-                    }),
-              },
-              plan?.targetLock === undefined ? undefined : { targetLock: plan.targetLock },
-            );
-            onClose();
-          }}
-        />
+        <>
+          <DialogHeader>
+            <DialogTitle>{intake.goal}</DialogTitle>
+          </DialogHeader>
+          <DialogPanel>
+            {probes.map((p) => (
+              <fieldset key={p.id} className="flex flex-col gap-2">
+                <legend className="mb-2 text-sm font-medium">{p.prompt}</legend>
+                {p.codeSnippet ? (
+                  <pre className="overflow-auto rounded-lg bg-muted p-2 text-xs">
+                    <code>{p.codeSnippet}</code>
+                  </pre>
+                ) : null}
+                {p.options.map((option) => (
+                  <label key={option.id} className="flex cursor-pointer items-center gap-2 text-sm">
+                    <input
+                      type="radio"
+                      name={p.id}
+                      checked={answers[p.id] === option.id}
+                      onChange={() => setAnswers({ ...answers, [p.id]: option.id })}
+                    />
+                    {option.label}
+                  </label>
+                ))}
+              </fieldset>
+            ))}
+            <details>
+              <summary className="cursor-pointer text-sm">
+                <T>Course options</T>
+              </summary>
+              <div className="mt-3 grid gap-3">
+                <div className="flex flex-col gap-1.5">
+                  <Label>
+                    <T context="how long and detailed the course is">Course length</T>
+                  </Label>
+                  <ToggleGroup
+                    aria-label={gt({
+                      context: "how long and detailed the course is",
+                    })`Course length`}
+                    value={[size]}
+                    onValueChange={(values) => {
+                      const next = values[0];
+                      if (isOneOf(SIZES, next)) setSize(next);
+                    }}
+                  >
+                    <ToggleGroupItem value="quick">
+                      <T context="course depth">Quick</T>
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="standard">
+                      <T context="course depth">Standard</T>
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="deep">
+                      <T context="course depth">Deep</T>
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <Label htmlFor={`${id}-exercises`}>
+                    <T>Include hands-on exercises and automated checks</T>
+                  </Label>
+                  <Switch
+                    id={`${id}-exercises`}
+                    checked={includeExercises}
+                    onCheckedChange={setIncludeExercises}
+                  />
+                </div>
+              </div>
+            </details>
+            {hasExistingCourse ? (
+              <div className="flex flex-col gap-1.5">
+                <Label>
+                  <T>This workspace already has a course</T>
+                </Label>
+                <ToggleGroup
+                  aria-label={gt`What to do with the existing course`}
+                  value={[mode]}
+                  onValueChange={(values) => {
+                    const next = values[0];
+                    if (next === "folder" || next === "expand" || next === "create") setMode(next);
+                  }}
+                >
+                  <ToggleGroupItem value="folder">
+                    <T>New folder</T>
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="expand">
+                    <T>Expand existing course</T>
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="create">
+                    <T>Replace existing course</T>
+                  </ToggleGroupItem>
+                </ToggleGroup>
+              </div>
+            ) : null}
+
+            {providerCallout}
+          </DialogPanel>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setStep({ kind: "outcomes" })}>
+              <T>Back</T>
+            </Button>
+            <Button variant="outline" disabled={!!providerCallout} onClick={() => submit(true)}>
+              <T>Just start</T>
+            </Button>
+            <Button disabled={!!providerCallout} onClick={() => submit(false)}>
+              <T>Generate Course</T>
+            </Button>
+          </DialogFooter>
+        </>
       );
+    }
   }
 }
-
 function StarterFrame({
   html,
   title,
@@ -597,190 +719,5 @@ function DiscoveredApps({
         })}
       </ul>
     </div>
-  );
-}
-
-function CustomCourseForm({
-  plan,
-  hasExistingCourse,
-  canGenerate,
-  providerMissing,
-  providerCallout,
-  onBack,
-  onSubmit,
-}: {
-  readonly plan: LearnStarterPlan | null;
-  readonly hasExistingCourse: boolean;
-  readonly canGenerate: boolean;
-  readonly providerMissing: boolean;
-  readonly providerCallout: ReactNode;
-  readonly onBack: () => void;
-  readonly onSubmit: (spec: LearnGenerateCourseSpec) => void;
-}) {
-  const gt = useGT();
-  const id = useId();
-  const [topic, setTopic] = useState(plan?.topic ?? "");
-  const [level, setLevel] = useState<LearnCourseLevel>(plan === null ? "intermediate" : "beginner");
-  const [size, setSize] = useState<LearnCourseSize>("standard");
-  const [background, setBackground] = useState("");
-  const [includeExercises, setIncludeExercises] = useState(true);
-  const [mode, setMode] = useState<LearnCourseGenerateMode>("expand");
-
-  const canSubmit = canGenerate && !providerMissing && topic.trim().length > 0;
-
-  const submit = () => {
-    if (!canSubmit) return;
-    const trimmedBackground = background.trim();
-    onSubmit({
-      topic: topic.trim(),
-      level,
-      size,
-      ...(trimmedBackground.length > 0 ? { background: trimmedBackground } : {}),
-      includeExercises,
-      mode: hasExistingCourse ? mode : "create",
-    });
-  };
-
-  return (
-    <form
-      className="flex min-h-0 flex-col"
-      onSubmit={(event) => {
-        event.preventDefault();
-        submit();
-      }}
-    >
-      <DialogHeader>
-        <DialogTitle>
-          <T>Generate a course</T>
-        </DialogTitle>
-        <DialogDescription>
-          <T>
-            The AI Tutor writes lessons, exercises, and checks into this workspace's{" "}
-            <code>course/</code> folder. You can follow along in the tutor chat.
-          </T>
-        </DialogDescription>
-      </DialogHeader>
-      <DialogPanel>
-        {providerCallout}
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-topic`}>
-            <T>What do you want to learn?</T>
-          </Label>
-          <Input
-            id={`${id}-topic`}
-            value={topic}
-            placeholder={gt`A language, framework, or idea`}
-            autoComplete="off"
-            onChange={(event) => setTopic(event.currentTarget.value)}
-          />
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <Label>
-            <T>Level</T>
-          </Label>
-          <ToggleGroup
-            aria-label={gt`Level`}
-            value={[level]}
-            onValueChange={(values) => {
-              const next = values[0];
-              if (isOneOf(LEVELS, next)) setLevel(next);
-            }}
-          >
-            <ToggleGroupItem value="beginner">
-              <T>Beginner</T>
-            </ToggleGroupItem>
-            <ToggleGroupItem value="intermediate">
-              <T>Intermediate</T>
-            </ToggleGroupItem>
-            <ToggleGroupItem value="advanced">
-              <T>Advanced</T>
-            </ToggleGroupItem>
-          </ToggleGroup>
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <Label>
-            <T context="how long and detailed the course is">Course length</T>
-          </Label>
-          <ToggleGroup
-            aria-label={gt({ context: "how long and detailed the course is" })`Course length`}
-            value={[size]}
-            onValueChange={(values) => {
-              const next = values[0];
-              if (isOneOf(SIZES, next)) setSize(next);
-            }}
-          >
-            <ToggleGroupItem value="quick">
-              <T context="course depth">Quick</T>
-            </ToggleGroupItem>
-            <ToggleGroupItem value="standard">
-              <T context="course depth">Standard</T>
-            </ToggleGroupItem>
-            <ToggleGroupItem value="deep">
-              <T context="course depth">Deep</T>
-            </ToggleGroupItem>
-          </ToggleGroup>
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-background`}>
-            <T>What do you already know? (optional)</T>
-          </Label>
-          <Textarea
-            id={`${id}-background`}
-            size="sm"
-            rows={2}
-            value={background}
-            placeholder={gt`For example: comfortable with JavaScript, new to types`}
-            onChange={(event) => setBackground(event.currentTarget.value)}
-          />
-        </div>
-
-        <div className="flex items-center justify-between gap-3">
-          <Label htmlFor={`${id}-exercises`}>
-            <T>Include hands-on exercises and automated checks</T>
-          </Label>
-          <Switch
-            id={`${id}-exercises`}
-            checked={includeExercises}
-            onCheckedChange={setIncludeExercises}
-          />
-        </div>
-
-        {hasExistingCourse ? (
-          <div className="flex flex-col gap-1.5">
-            <Label>
-              <T>This workspace already has a course</T>
-            </Label>
-            <ToggleGroup
-              aria-label={gt`What to do with the existing course`}
-              value={[mode]}
-              onValueChange={(values) => {
-                const next = values[0];
-                if (next === "expand" || next === "create") setMode(next);
-              }}
-            >
-              <ToggleGroupItem value="expand">
-                <T>Expand existing course</T>
-              </ToggleGroupItem>
-              <ToggleGroupItem value="create">
-                <T>Replace existing course</T>
-              </ToggleGroupItem>
-            </ToggleGroup>
-          </div>
-        ) : null}
-      </DialogPanel>
-      <DialogFooter>
-        <Button type="button" variant="ghost" onClick={onBack}>
-          <ArrowLeftIcon />
-          <T>Back</T>
-        </Button>
-        <Button type="submit" disabled={!canSubmit}>
-          <BotIcon />
-          <T>Generate Course</T>
-        </Button>
-      </DialogFooter>
-    </form>
   );
 }

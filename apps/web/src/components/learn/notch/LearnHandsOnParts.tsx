@@ -83,6 +83,8 @@ import {
 import {
   buildLearnHintRungs,
   isLearnCheckPassing,
+  ungradedCheck,
+  latestLearnCheck,
   isLearnNativeAppExercise,
   joinLearnWorkspacePath,
   type LearnHintRung,
@@ -782,6 +784,13 @@ function StepCheckStatus({ node }: { readonly node: LearnNodeDocument }) {
   if (!lastCheck) return null;
   const tally = tallyLearnCheck(node);
   const passed = isLearnCheckPassing(node);
+  const pending = ungradedCheck(node);
+  if (pending)
+    return (
+      <Badge variant="warning">
+        {pending === "environment_blocked" ? <T>Environment blocked</T> : <T>Inconclusive</T>}
+      </Badge>
+    );
   const label = passed ? gt`Check passed` : gt`Check failed`;
   return (
     <Button
@@ -896,7 +905,7 @@ function LearnRescueChips({
   const shortcut =
     typeof navigator === "undefined" ? null : learnStepShortcut(step, navigator.platform);
   const keys = shortcut ?? step.command ?? null;
-  const failed = node.lastCheck?.passed === false;
+  const failed = !ungradedCheck(node) && node.lastCheck?.passed === false;
   if (keys === null && !failed) return null;
 
   return (
@@ -1371,6 +1380,7 @@ export function LearnCheckPanel({
   const criteria = learnCheckCriteria(node);
   const twin = learnTwinRepCheckCriteria(node);
   const passed = isLearnCheckPassing(node);
+  const pending = ungradedCheck(node);
   const ownPassed = lastCheck?.passed === true;
   // Rep 1 passing with Rep 2 still to run is unfinished, not failed.
   const rep2Pending = ownPassed && twin?.state === "pending";
@@ -1383,7 +1393,12 @@ export function LearnCheckPanel({
     <>
       <PanelBody>
         <SessionErrorAlert session={session} />
-        {lastCheck && tally ? (
+        {pending ? (
+          <div role="status">
+            {pending === "environment_blocked" ? <T>Environment blocked</T> : <T>Inconclusive</T>}
+            <p>{latestLearnCheck(node)?.feedback ?? latestLearnCheck(node)?.output}</p>
+          </div>
+        ) : lastCheck && tally ? (
           <div
             data-testid="learn-check-summary"
             data-state={passed ? "passed" : rep2Pending ? "pending" : "failed"}
@@ -1452,14 +1467,22 @@ export function LearnCheckPanel({
         ) : null}
         {lastCheck && lastCheck.output.trim() && (node.checkSpec ?? node.fileCheck) ? (
           <CheckOutput
-            command={node.checkSpec?.command ?? node.fileCheck?.path ?? ""}
+            command={
+              lastCheck.sandboxed || node.assessmentCapability
+                ? ""
+                : (node.checkSpec?.command ?? node.fileCheck?.path ?? "")
+            }
             output={lastCheck.output}
             passed={ownPassed}
           />
         ) : null}
         {twinOutput?.trim() && node.twinRep?.checkSpec ? (
           <CheckOutput
-            command={node.twinRep.checkSpec.command}
+            command={
+              node.assessmentCapability || node.twinRep.lastCheck?.sandboxed
+                ? ""
+                : node.twinRep.checkSpec.command
+            }
             output={twinOutput}
             passed={false}
           />

@@ -214,6 +214,18 @@ describe("learnTwinRepCheckCriteria and isLearnCheckPassing", () => {
   });
 
   it("passes only once Rep 1 and a pending Rep 2 both pass", () => {
+    const blocked = {
+      lastCheck: { ...check(false), outcomeStatus: "environment_blocked" as const },
+    };
+    expect(isLearnCheckPassing(blocked)).toBe(false);
+    expect(
+      deriveLearnNotchRestingState({
+        node: blocked,
+        checking: false,
+        focusRunning: false,
+        targetLock: null,
+      }),
+    ).toBe("environment_blocked");
     expect(isLearnCheckPassing({ lastCheck: check(true) })).toBe(true);
     expect(isLearnCheckPassing({ lastCheck: check(true), twinRep: pendingTwinRep })).toBe(false);
     expect(
@@ -395,6 +407,17 @@ describe("canCheckLearnNode", () => {
     };
     expect(canCheckLearnNode(file)).toBe(true);
     expect(isLearnObservationCheck(file)).toBe(false);
+    expect(
+      hasLearnServerCheck({
+        assessmentCapability: {
+          hasExecutableCheck: true,
+          hasFileCheck: false,
+          hasTwinCheck: false,
+          hasVisualCheck: false,
+          verificationTier: "tier1-executable",
+        },
+      }),
+    ).toBe(true);
     expect(hasLearnServerCheck(file)).toBe(true);
     expect(hasLearnServerCheck({ checkSpec: undefined, fileCheck: undefined })).toBe(false);
     expect(canCheckLearnNode(node)).toBe(true);

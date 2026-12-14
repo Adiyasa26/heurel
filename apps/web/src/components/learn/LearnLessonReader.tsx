@@ -1,3 +1,5 @@
+import { LearnVisualPrimitives } from "./LearnVisualPrimitives";
+import { LearnWagerCard, type LearnEvidenceActions } from "./LearnWagerCard";
 import type { EnvironmentId } from "@t3tools/contracts";
 import {
   LEARN_MASTERY_QUIZ_THRESHOLD,
@@ -40,7 +42,7 @@ import { LearnUnlockedChips } from "./LearnUnlockedChips";
 import { LearnWidgetResultContext, type LearnWidgetResultHandler } from "./learnWidgetResult";
 import { type LearnHandsOnSessionView, LearnTwinRepPrompt } from "./notch/LearnHandsOnParts";
 
-export interface LearnLessonReaderProps {
+export interface LearnLessonReaderProps extends LearnEvidenceActions {
   readonly node: LearnNodeDocument | null;
   readonly loading: boolean;
   readonly workspaceRoot: string;
@@ -60,6 +62,9 @@ export interface LearnLessonReaderProps {
   readonly onResolvePatch: (patchId: string, action: "accept" | "discard" | "revert") => void;
   readonly onReanchorPatch: (patchId: string, anchor: LearnSelectionAnchor) => Promise<boolean>;
   /** Highlight-to-tutor: hands the selection to a thread in the right sidebar. */
+  readonly onRewriteSelection?:
+    | ((anchor: LearnSelectionAnchor, instruction: string) => void)
+    | undefined;
   readonly onAskTutor: ((anchor: LearnSelectionAnchor) => void) | undefined;
   /** "Ask Tutor why" on a missed quiz question. */
   readonly onAskTutorAboutQuiz?: ((miss: LearnQuizMiss) => void) | undefined;
@@ -135,7 +140,10 @@ export function LearnLessonReader({
   onProposePatch,
   onResolvePatch,
   onReanchorPatch,
+  onRecordWager,
+  onDisputeEvidence,
   onAskTutor,
+  onRewriteSelection,
   onAskTutorAboutQuiz,
   cluster,
   practice,
@@ -175,6 +183,7 @@ export function LearnLessonReader({
     node?.orphanedPatches.some((patch) => patch.id === reanchoringPatch.id)
       ? reanchoringPatch
       : null;
+  const wager = node?.wager ?? node?.assessmentCapability?.wager;
   const blocked = node?.status === "locked" && unmetPrerequisites.length > 0;
   const beatLesson = node?.format === "beats" ? parseLearnBeats(node.zoomContent.material) : null;
   const kind = node === null ? null : resolveLearnNodeKind(node);
@@ -355,6 +364,16 @@ export function LearnLessonReader({
                       ) : null}
                     </div>
                   ) : null}
+                  {wager && node.status !== "locked" ? (
+                    <LearnWagerCard
+                      key={wager.id}
+                      wager={wager}
+                      evidence={node.evidence}
+                      disputes={node.disputes}
+                      onRecordWager={onRecordWager}
+                      onDisputeEvidence={onDisputeEvidence}
+                    />
+                  ) : null}
                   {beats && beatLesson !== null ? (
                     <LearnBeatLesson
                       // Every module starts at its first beat.
@@ -382,9 +401,15 @@ export function LearnLessonReader({
                         return done;
                       }}
                       onAskTutor={onAskTutor}
+                      onRewriteSelection={onRewriteSelection}
                       editorial
                     />
                   )}
+                  {!beats ? (
+                    <LearnVisualPrimitives
+                      specs={node.visualPrimitives ?? node.assessmentCapability?.visualPrimitives}
+                    />
+                  ) : null}
                   {/* Everything after the material keeps to the prose measure; empty, it takes no gap. */}
                   <div className="mx-auto flex w-full max-w-(--learn-measure) flex-col gap-4 empty:hidden">
                     {kind === "article" && summary && cue ? (

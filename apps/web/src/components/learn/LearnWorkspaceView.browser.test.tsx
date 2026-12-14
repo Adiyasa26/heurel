@@ -1,3 +1,4 @@
+import { LEARN_VERIFIED_BLUEPRINTS } from "@t3tools/shared/learnBlueprints";
 import {
   scopedProjectKey,
   scopedThreadKey,
@@ -58,6 +59,10 @@ vi.mock(import("../../rpc/learn"), async (original) => ({
     canRunCheck: true,
     canVerifyObservation: true,
     canInitStarterCourse: true,
+    canPreflight: true,
+    canCompileCourse: true,
+    canRecordWager: true,
+    canDisputeEvidence: true,
     canSetDepth: true,
     canMarkRead: true,
     canRecordReview: true,
@@ -367,6 +372,19 @@ function createClient(tree: LearnTreeSnapshot, node: LearnNodeDocument = NODE) {
   const ok = <T,>(data: T) => ({ ok: true as const, data });
   return {
     getTree: vi.fn(async () => ok(tree)),
+    initStarterCourse: vi.fn(async () => ok(tree)),
+    preflight: vi.fn(async () =>
+      ok({
+        ready: false,
+        status: "missing_toolchain",
+        runtime: "go",
+        message: "Go runtime missing",
+        guidance: "Install Go",
+        fallbackAvailable: true,
+      }),
+    ),
+    recordWager: vi.fn(),
+    disputeEvidence: vi.fn(),
     readNode: vi.fn(async () => ok(node)),
     runCheck: vi.fn(async () => ok(NODE)),
     verifyObservation: vi.fn(async () => ok({ verdict: "inconclusive" as const })),
@@ -389,6 +407,8 @@ function createClient(tree: LearnTreeSnapshot, node: LearnNodeDocument = NODE) {
     ),
     redoCluster: vi.fn(async () => ok(tree)),
   } as unknown as LearnStudioRpcClient & {
+    readonly recordWager: ReturnType<typeof vi.fn>;
+    readonly preflight: ReturnType<typeof vi.fn>;
     readonly getTree: ReturnType<typeof vi.fn>;
     readonly readNode: ReturnType<typeof vi.fn>;
     readonly runCheck: ReturnType<typeof vi.fn>;
@@ -923,6 +943,8 @@ describe("LearnWorkspaceView", () => {
     expect(capture).toHaveBeenCalledTimes(1);
     expect(snap).not.toHaveBeenCalled();
     expect(tutor.sendToTutor).not.toHaveBeenCalled();
+    await expect.element(page.getByRole("region", { name: "Reflect" })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Resume lesson" }));
     await userEvent.click(page.getByTestId("learn-check-list-toggle"));
     await expect
       .element(page.getByTestId("learn-check-verifier"))
@@ -2074,12 +2096,10 @@ describe("LearnWorkspaceView", () => {
     const details = page.getByTestId("learn-course-details");
     await expect
       .element(details.getByTestId("learn-mastery-rule"))
-      .toHaveTextContent("Gold: explain it back to the tutor in your own words.");
+      .toHaveTextContent("Tutor feedback is provisional. Only verified work can earn Gold.");
     await expect
       .element(details.getByTestId("learn-mastery-mismatch"))
-      .toHaveTextContent(
-        "Nice, that passed! Gold here comes from the step above, so give that a go next.",
-      );
+      .toHaveTextContent("Passed. Mastery still needs independent evidence.");
     // The lesson leaves the rule to the details card beside it.
     expect(document.querySelectorAll("[data-testid=learn-mastery-rule]")).toHaveLength(1);
   });
@@ -2422,7 +2442,9 @@ describe("LearnWorkspaceView", () => {
     await expect.element(queue).toHaveTextContent("Practice Queue1");
     await userEvent.click(queue);
     await expect.element(page.getByText("Beveled before applying scale")).toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: "Practice", exact: true }));
+    await userEvent.click(
+      page.getByRole("button", { name: "Demonstrate understanding", exact: true }),
+    );
     await expect.element(page.getByTestId("learn-lesson-reader")).toBeVisible();
   });
 
@@ -2700,7 +2722,7 @@ describe("LearnWorkspaceView", () => {
     await using _viewport = await widenViewport();
     await using screen = await render(<Workspace projectId={PROJECT} />);
     const navigate = vi.spyOn(screen.router!, "navigate");
-    const header = page.elementLocator(document.querySelector("header")!);
+    const header = screen.getByTestId("learn-workspace-header");
     const details = page.getByTestId("learn-course-details");
     expect(header.getByRole("button", { name: /Start Hands-On/ }).elements()).toHaveLength(0);
     expect(details.getByRole("button", { name: /Start Hands-On/ }).elements()).toHaveLength(0);
@@ -3090,6 +3112,96 @@ describe("LearnWorkspaceView", () => {
     expect(page.getByTestId("learn-course-details").elements()).toHaveLength(0);
   });
 
+  it("keeps an isolated check on the server and retries environment setup without filing a learner mistake", async () => {
+    const doc: LearnNodeDocument = {
+      ...NODE,
+      kind: "hands-on",
+      assessmentCapability: {
+        hasExecutableCheck: true,
+        hasFileCheck: false,
+        hasTwinCheck: false,
+        hasVisualCheck: false,
+        verificationTier: "tier1-executable",
+      },
+    };
+    const client = await reset(makeTree(), doc);
+    client.runCheck.mockResolvedValue({
+      ok: true,
+      data: {
+        ...doc,
+        lastCheck: {
+          outcomeStatus: "environment_blocked",
+          passed: false,
+          exitCode: null,
+          ranAt: "2026-12-02T00:00:00Z",
+          output: "Toolchain unavailable",
+          truncated: false,
+          usedDirenv: false,
+        },
+      },
+    });
+    useLearnStudioStore.getState().setLessonOpen(true);
+    await using _viewport = await widenViewport();
+    await using screen = await render(<Workspace projectId={PROJECT} />);
+    await userEvent.click(screen.getByRole("button", { name: /Run Check/ }));
+    const reflection = screen.getByRole("region", { name: "Reflect" });
+    await expect.element(reflection.getByText("Environment blocked")).toBeVisible();
+    expect(tutor.sendToTutor).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Retry preflight" }));
+    await vi.waitFor(() => expect(client.preflight).toHaveBeenCalledTimes(2));
+    expect(client.runCheck).toHaveBeenCalledOnce();
+  });
+  it("launches a blueprint without a tutor and reflects a saved wager despite a missing runtime", async () => {
+    const blueprint = LEARN_VERIFIED_BLUEPRINTS[0]!;
+    const wager = blueprint.starterWager;
+    const tree = makeTree("standard", { blueprintId: blueprint.id });
+    const doc = { ...NODE, wager };
+    const client = await reset(tree, doc);
+    client.getTree.mockResolvedValueOnce({ ok: false, code: "not_found", message: "No course" });
+    client.recordWager.mockResolvedValueOnce({
+      ok: true,
+      data: {
+        ...doc,
+        evidence: [
+          {
+            kind: "prediction_wager",
+            id: "predict",
+            nodeSlug: doc.slug,
+            observedAt: tree.updatedAt,
+            criterionId: wager.id,
+            verdict: "contradicts",
+            assessor: "deterministic",
+            environmentValid: true,
+            assistance: "none",
+            confidence: "sure",
+            selectedOptionId: "true",
+            correct: false,
+          },
+        ],
+      },
+    });
+    await using _viewport = await widenViewport();
+    await using screen = await render(<Workspace projectId={PROJECT} followSelection />);
+    await userEvent.click(screen.getByRole("button", { name: "Start a course" }));
+    await userEvent.click(page.getByRole("button", { name: /Start TypeScript → Go/ }));
+    expect(client.initStarterCourse).toHaveBeenCalledWith(
+      expect.objectContaining({ blueprintId: blueprint.id, workspaceRoot: tree.workspaceRoot }),
+    );
+    await expect.element(screen.getByText("Go runtime missing")).toBeVisible();
+    await expect.element(screen.getByTestId("learn-course-details")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "true" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sure" }));
+    await userEvent.click(screen.getByRole("button", { name: "Reveal answer" }));
+    await expect
+      .element(screen.getByRole("region", { name: "Reflect" }).getByText(wager.explanation))
+      .toBeVisible();
+    await userEvent.keyboard("1");
+    await expect.element(screen.getByTestId("learn-course-details")).toBeVisible();
+    await userEvent.keyboard("2");
+    await expect.element(screen.getByTestId("learn-lesson-reader")).toBeVisible();
+    await userEvent.keyboard("3");
+    await expect.element(screen.getByRole("region", { name: "Reflect" })).toBeVisible();
+  });
   it("offers the project picker, Start a course, and the starter course when the course is missing", async () => {
     const client = await reset();
     client.getTree.mockResolvedValue({ ok: false, code: "not_found", message: "No course" });
@@ -3512,9 +3624,9 @@ describe("LearnWorkspaceView", () => {
       .mockResolvedValueOnce({ ok: true, data: afterDiscardTree })
       .mockResolvedValueOnce({ ok: true, data: afterRemoveTree });
 
-    useLearnStudioStore.getState().setLessonOpen(true);
     await using _viewport = await widenViewport();
-    await using _screen = await render(<Workspace initialNodeSlug="bevel" />);
+    await using screen = await render(<Workspace initialNodeSlug="bevel" />);
+    await expect.element(screen.getByTestId("learn-journal-section")).toBeInTheDocument();
 
     // With the details card shown, its Learning Journal is the one place pending proposals render.
     const detailsProposal = (id: string) =>
@@ -3726,8 +3838,12 @@ describe("LearnWorkspaceView onboarding", () => {
     await using _screen = await render(<Workspace workspaceRoot={null} />);
 
     await userEvent.click(page.getByRole("button", { name: "Start learning" }));
-    await userEvent.click(page.getByRole("button", { name: "Slope and rates of change" }));
-    await userEvent.click(page.getByRole("button", { name: "Skip warm-up" }));
+    await userEvent.fill(
+      page.getByLabelText("What do you want to master or build?"),
+      "Slope, rates of change, and linear functions",
+    );
+    await userEvent.click(page.getByRole("button", { name: "Custom course" }));
+    await userEvent.click(page.getByRole("button", { name: "Just start" }));
 
     await vi.waitFor(() => expect(tutor.startTutorThreadIn).toHaveBeenCalledOnce());
     expect(courseFolder.open).toHaveBeenCalledExactlyOnceWith(
@@ -3743,8 +3859,7 @@ describe("LearnWorkspaceView onboarding", () => {
     expect(brief).toContain(
       "Author a T3 Learn course in `/managed/slope` on: Slope, rates of change, and linear functions",
     );
-    expect(brief).toContain("Their goal: Slope and rates of change");
-    expect(brief).toContain("Practiced in: no particular app");
+    expect(brief).toContain("5 hours");
     expect(tutor.sendToTutor).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(useLearnStudioStore.getState().tutorOpen).toBe(true));
   });
@@ -3762,8 +3877,12 @@ describe("LearnWorkspaceView onboarding", () => {
     expect(page.getByRole("button", { name: "Start a course" }).elements()).toHaveLength(0);
     expect(page.getByRole("button", { name: "Create Starter Course" }).elements()).toHaveLength(0);
     await userEvent.click(page.getByRole("button", { name: "Start learning" }));
-    await userEvent.click(page.getByRole("button", { name: "Slope and rates of change" }));
-    await userEvent.click(page.getByRole("button", { name: "Skip warm-up" }));
+    await userEvent.fill(
+      page.getByLabelText("What do you want to master or build?"),
+      "Slope, rates of change, and linear functions",
+    );
+    await userEvent.click(page.getByRole("button", { name: "Custom course" }));
+    await userEvent.click(page.getByRole("button", { name: "Just start" }));
 
     await vi.waitFor(() => expect(tutor.startTutorThreadIn).toHaveBeenCalledOnce());
     expect(courseFolder.open).toHaveBeenCalledOnce();
