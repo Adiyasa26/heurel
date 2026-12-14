@@ -635,9 +635,6 @@ function buildStrongMathCourseFixture(root: string): void {
       "  - A norm below a small epsilon means the vector carries no usable direction.",
       "  - 'Compare Math.hypot(...v) against 1e-12 before dividing by it.'",
       "  - 'Write: if (Math.hypot(...v) < 1e-12) throw, else divide each entry by the norm.'",
-      "twinRep:",
-      "  conceptTag: guarded-normalization",
-      "  prompt: Add the same epsilon guard to a cosine similarity function that compares two document embedding vectors.",
       "---",
       "# Numerical Stability Drill",
       "",
@@ -836,7 +833,7 @@ describe("gradeGeneratedCourse", () => {
     expect(result.stats.dryRunChecksPassed).toBe(4);
   });
 
-  it("grades tree quotas, legacy kinds, and practice mixed into articles", async () => {
+  it("grades legacy kinds and practice mixed into articles, not tree size", async () => {
     const root = createTempDir("t3-learn-shape-");
     buildStrongMathCourseFixture(root);
     const lengthPath = NodePath.join(root, "course/nodes/vector-length/material.md");
@@ -866,9 +863,48 @@ describe("gradeGeneratedCourse", () => {
     expect(purity?.passed).toBe(false);
     expect(purity?.detail).toContain("vector-addition(steps)");
     expect(purity?.detail).toContain("vector-length(kind=lesson)");
-    const quotas = check("dag-and-graph", "Tree meets the deep shape quotas");
-    expect(quotas?.passed).toBe(false);
-    expect(result.warnings.some((w) => w.includes("18 nodes (want 32-48)"))).toBe(true);
+    // A course is graded on what it can verify, never on hitting a node-count quota.
+    expect(check("dag-and-graph", "Course compiles")?.passed).toBe(true);
+    expect(result.warnings.some((w) => w.includes("quotas"))).toBe(false);
+  });
+
+  it("refuses chained check commands and never shows a check the grader's secrets", async () => {
+    const root = createTempDir("t3-learn-unsafe-check-");
+    buildStrongMathCourseFixture(root);
+    const projectionPath = NodePath.join(root, "course/nodes/projection-challenge/material.md");
+    NodeFS.writeFileSync(
+      projectionPath,
+      NodeFS.readFileSync(projectionPath, "utf8").replace(
+        "command: node exercises/projection/check.mjs",
+        "command: node exercises/projection/check.mjs && node -v",
+      ),
+    );
+    writeFile(
+      root,
+      "exercises/eigen-capstone/check.mjs",
+      [
+        "const leaked = Object.keys(process.env).filter((key) => key.startsWith('LEARN_EVAL_SECRET'));",
+        "console.log(leaked.length === 0 ? 'FAIL not solved yet' : 'misconception: leaked ' + leaked.join(','));",
+        "process.exit(1);",
+        "",
+      ].join("\n"),
+    );
+    process.env.LEARN_EVAL_SECRET_TOKEN = "do-not-leak";
+    try {
+      const result = await gradeGeneratedCourse(root, MATH_CASE, { dryRunChecks: true });
+      const compile = result.dimensions
+        .find((dimension) => dimension.id === "dag-and-graph")
+        ?.checks.find((entry) => entry.name.startsWith("Course compiles"));
+      expect(compile?.passed).toBe(false);
+      expect(compile?.detail).toContain("unsafe_check_command");
+      expect(result.criticalFailures.some((f) => f.includes("chains, pipes, redirects"))).toBe(
+        true,
+      );
+      expect(result.criticalFailures.some((f) => f.includes("check command refused"))).toBe(true);
+      expect(result.criticalFailures.some((f) => f.includes("leaked"))).toBe(false);
+    } finally {
+      delete process.env.LEARN_EVAL_SECRET_TOKEN;
+    }
   });
 
   it("flags an article with a cognitiveType, no summary, or a summary that repeats its cue", async () => {

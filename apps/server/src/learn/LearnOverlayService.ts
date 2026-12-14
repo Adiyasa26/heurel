@@ -1,8 +1,12 @@
 import {
   LearnCheckCriterion,
+  LearnCheckOutcomeStatus,
   LearnCheckReasonCode,
   LearnCheckResult,
+  LearnCheckVariant,
   LearnCourseDepth,
+  LearnDisputeEntry,
+  LearnEvidenceEntry,
   LearnFsrsState,
   LearnHintLevel,
   IsoDateTime,
@@ -39,7 +43,12 @@ const LearnCheckHistoryEntry = Schema.Struct({
   passed: Schema.Boolean,
   reasonCode: Schema.optional(LearnCheckReasonCode),
   misconceptionTag: Schema.optional(Schema.String),
+  outcomeStatus: Schema.optional(LearnCheckOutcomeStatus),
+  variant: Schema.optional(LearnCheckVariant),
+  assessmentRevision: Schema.optional(Schema.String),
+  sandboxed: Schema.optional(Schema.Boolean),
 });
+export type LearnCheckHistoryEntry = typeof LearnCheckHistoryEntry.Type;
 
 export const LearnNodeProgress = Schema.Struct({
   hintLevel: LearnHintLevel,
@@ -62,6 +71,9 @@ const LearnProgressFile = Schema.Struct({
   mistakes: Schema.optional(Schema.Array(LearnMistakeEntry)),
   lastSessionHandoff: Schema.optional(LearnSessionHandoff),
   nodes: Schema.Record(Schema.String, LearnNodeProgress),
+  /** Append-only observations; files from before evidence was kept have none. */
+  evidence: Schema.optional(Schema.Array(LearnEvidenceEntry)),
+  disputes: Schema.optional(Schema.Array(LearnDisputeEntry)),
 });
 export type LearnProgress = typeof LearnProgressFile.Type;
 

@@ -772,6 +772,18 @@
       "types": "./src/learnTree.ts",
       "import": "./src/learnTree.ts"
     },
+    "./learnCompiler": {
+      "types": "./src/learnCompiler.ts",
+      "import": "./src/learnCompiler.ts"
+    },
+    "./learnBlueprints": {
+      "types": "./src/learnBlueprints.ts",
+      "import": "./src/learnBlueprints.ts"
+    },
+    "./learnPlatformCapabilities": {
+      "types": "./src/learnPlatformCapabilities.ts",
+      "import": "./src/learnPlatformCapabilities.ts"
+    },
     "./learnBeats": {
       "types": "./src/learnBeats.ts",
       "import": "./src/learnBeats.ts"

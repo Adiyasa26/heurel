@@ -25,8 +25,11 @@ import {
   LearnTarget,
   type LearnTargetSurface,
   type LearnTwinRep,
+  LearnVerificationTier,
   LearnVerifierKind,
   LearnVisualCheckSpec,
+  LearnVisualPrimitiveSpec,
+  LearnWagerSpec,
 } from "@t3tools/contracts/learn";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -323,6 +326,12 @@ export interface LearnNodeSource {
   readonly landmark?: boolean | undefined;
   readonly summary?: string | undefined;
   readonly companionOf?: string | undefined;
+  /** Frontmatter `verificationTier`: what the author claims the node's checks can verify. */
+  readonly verificationTier?: LearnVerificationTier | undefined;
+  readonly parentQuestion?: string | undefined;
+  readonly wholeTaskVersion?: string | undefined;
+  readonly wager?: LearnWagerSpec | undefined;
+  readonly visualPrimitives?: ReadonlyArray<LearnVisualPrimitiveSpec> | undefined;
 }
 
 const decodeCheckSpec = Schema.decodeUnknownOption(LearnCheckSpec);
@@ -341,6 +350,26 @@ const decodeQuizSpec = Schema.decodeUnknownOption(LearnQuizSpec);
 const decodeLessonFormat = Schema.decodeUnknownOption(LearnLessonFormat);
 const decodeTarget = Schema.decodeUnknownOption(LearnTarget);
 const decodeAnalogies = Schema.decodeUnknownOption(LearnNodeAnalogies);
+const decodeVerificationTier = Schema.decodeUnknownOption(LearnVerificationTier);
+const decodeWager = Schema.decodeUnknownOption(LearnWagerSpec);
+const decodeVisualPrimitive = Schema.decodeUnknownOption(LearnVisualPrimitiveSpec);
+
+const MAX_VISUAL_PRIMITIVES = 8;
+
+/** Invalid primitives are skipped, not fatal, so one typo hides one visual rather than the node. */
+const readVisualPrimitives = (
+  value: unknown,
+): ReadonlyArray<LearnVisualPrimitiveSpec> | undefined => {
+  if (!Array.isArray(value)) return undefined;
+  const seen = new Set<string>();
+  const primitives = value.flatMap((raw) => {
+    const primitive = Option.getOrUndefined(decodeVisualPrimitive(raw));
+    if (primitive === undefined || seen.has(primitive.id)) return [];
+    seen.add(primitive.id);
+    return [primitive];
+  });
+  return primitives.length > 0 ? primitives.slice(0, MAX_VISUAL_PRIMITIVES) : undefined;
+};
 
 const readTarget = (value: unknown): LearnTarget | undefined =>
   Option.getOrUndefined(decodeTarget(value));
@@ -703,6 +732,11 @@ export function parseLearnNodeMarkdown(
   const landmark = readBoolean(data.landmark);
   const summary = readString(data.summary)?.slice(0, 500);
   const companionOf = readSlug(data.companionOf);
+  const verificationTier = Option.getOrUndefined(decodeVerificationTier(data.verificationTier));
+  const parentQuestion = readString(data.parentQuestion)?.slice(0, 500);
+  const wholeTaskVersion = readString(data.wholeTaskVersion)?.slice(0, 500);
+  const wager = Option.getOrUndefined(decodeWager(data.wager));
+  const visualPrimitives = readVisualPrimitives(data.visualPrimitives);
   const explicitSheet = readString(siblings.sheet) ?? readString(data.sheet);
   return {
     title,
@@ -736,6 +770,11 @@ export function parseLearnNodeMarkdown(
     ...(landmark === undefined ? {} : { landmark }),
     ...(summary === undefined ? {} : { summary }),
     ...(companionOf === undefined ? {} : { companionOf }),
+    ...(verificationTier === undefined ? {} : { verificationTier }),
+    ...(parentQuestion === undefined ? {} : { parentQuestion }),
+    ...(wholeTaskVersion === undefined ? {} : { wholeTaskVersion }),
+    ...(wager === undefined ? {} : { wager }),
+    ...(visualPrimitives === undefined ? {} : { visualPrimitives }),
   };
 }
 
@@ -1085,6 +1124,8 @@ export function resolveLearnNodeHandsOn(input: {
 /**
  * The graph a generated course of each size should reach: deep, branching, and converging, with
  * no long single-file runs. Authoring and the course eval grade against it; loading never does.
+ * Superseded by `compileLearnCourseBlueprint` in `learnCompiler.ts`, which checks what a course
+ * can verify rather than its size; kept until authoring and the course eval move to it.
  */
 export const LEARN_TREE_QUOTAS = {
   quick: { minNodes: 8, maxNodes: 14, minDepth: 4, minFanOuts: 2, minMerges: 1, maxChain: 3 },
@@ -1375,22 +1416,43 @@ export function buildLearnRouteSlugs(
 
 const PASSED_STATUSES: ReadonlySet<LearnNodeStatus> = new Set(["owned", "assisted", "verified"]);
 
-/**
- * Done, for routes and Continue: a checked node once it passes at Silver or Gold, an unchecked one
- * (an article) once read. Mastery counts checks only and never reads this.
- */
-export function isLearnNodeDone(node: {
+const READ_ONLY_KINDS: ReadonlySet<LearnAuthoredNodeKind> = new Set([
+  "article",
+  "hub",
+  "lesson",
+  "playbook",
+]);
+
+export interface LearnDoneNode {
   readonly status: LearnNodeStatus;
   readonly hasCheck?: boolean | undefined;
   readonly readAt?: string | undefined;
-}): boolean {
-  return PASSED_STATUSES.has(node.status) || (node.hasCheck !== true && node.readAt !== undefined);
+  /** Without one, the node is read as an article, as nodes from before kinds were sent were. */
+  readonly kind?: LearnAuthoredNodeKind | undefined;
+  readonly handsOn?: boolean | undefined;
 }
 
-export interface LearnContinueNode extends LearnRouteNode {
-  readonly hasCheck?: boolean | undefined;
-  readonly readAt?: string | undefined;
+/** Whether reading a node finishes it: only an article with no check and no hands-on work. */
+export function learnNodeCompletesOnRead(node: Omit<LearnDoneNode, "status" | "readAt">): boolean {
+  return (
+    node.hasCheck !== true &&
+    node.handsOn !== true &&
+    (node.kind === undefined || READ_ONLY_KINDS.has(node.kind))
+  );
 }
+
+/**
+ * Done, for routes and Continue: a checked node once it passes at Silver or Gold, an article once
+ * read. Practice is never done by reading it, check or not. Mastery counts checks only.
+ */
+export function isLearnNodeDone(node: LearnDoneNode): boolean {
+  return (
+    PASSED_STATUSES.has(node.status) ||
+    (node.readAt !== undefined && learnNodeCompletesOnRead(node))
+  );
+}
+
+export interface LearnContinueNode extends LearnRouteNode, LearnDoneNode {}
 
 /**
  * The one next step everywhere (pager, quiz receipt, map, route): the first open node that is not

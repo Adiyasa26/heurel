@@ -224,7 +224,8 @@ export const LearnMistakeCategory = Schema.Literals([
 ]);
 export type LearnMistakeCategory = typeof LearnMistakeCategory.Type;
 
-export const LearnMistakeStatus = Schema.Literals(["active", "retrying", "resolved"]);
+/** `dismissed`: the learner or tutor judged the entry wrong; it stays visible and can be reopened. */
+export const LearnMistakeStatus = Schema.Literals(["active", "retrying", "resolved", "dismissed"]);
 export type LearnMistakeStatus = typeof LearnMistakeStatus.Type;
 
 export const LearnFsrsRating = Schema.Literals([1, 2, 3, 4]);
@@ -527,6 +528,45 @@ export const LearnCheckVerifier = Schema.Literals([
 /** Who judged a check. Display only: it never changes how a pass counts toward mastery. */
 export type LearnCheckVerifier = typeof LearnCheckVerifier.Type;
 
+/**
+ * How strongly a node's mastery claim is backed: `tier1-executable` runs a deterministic check,
+ * `tier2-causal-model` grades predictions or explanations against a stated model, and
+ * `ungraded-study-aid` verifies nothing and so never counts toward ownership.
+ */
+export const LearnVerificationTier = Schema.Literals([
+  "tier1-executable",
+  "tier2-causal-model",
+  "ungraded-study-aid",
+]);
+/** How strongly a node's mastery claim is backed; see {@link LearnVerificationTier}. */
+export type LearnVerificationTier = typeof LearnVerificationTier.Type;
+
+/** Which exercise a check graded: the node's `main` task or its distinct `twin`. */
+export const LearnCheckVariant = Schema.Literals(["main", "twin"]);
+export type LearnCheckVariant = typeof LearnCheckVariant.Type;
+
+/**
+ * What a check run proved. `environment_blocked` (missing toolchain, sandbox refusal) and
+ * `inconclusive` say nothing about the learner, so neither may count as a failed attempt.
+ */
+export const LearnCheckOutcomeStatus = Schema.Literals([
+  "passed",
+  "failed",
+  "environment_blocked",
+  "inconclusive",
+]);
+/** What a check run proved; see {@link LearnCheckOutcomeStatus}. */
+export type LearnCheckOutcomeStatus = typeof LearnCheckOutcomeStatus.Type;
+
+export const LearnWagerConfidence = Schema.Literals(["sure", "think-so", "guessing"]);
+export type LearnWagerConfidence = typeof LearnWagerConfidence.Type;
+
+const LearnAssessmentRevision = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
+const LearnSpecId = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
+const LearnSpecLabel = TrimmedNonEmptyString.check(Schema.isMaxLength(200));
+const LearnSpecCaption = Schema.String.check(Schema.isMaxLength(1_000));
+const LearnSpecLanguage = TrimmedNonEmptyString.check(Schema.isMaxLength(40));
+
 export const LearnCheckResult = Schema.Struct({
   passed: Schema.Boolean,
   exitCode: Schema.NullOr(Schema.Number),
@@ -545,6 +585,12 @@ export const LearnCheckResult = Schema.Struct({
   ),
   /** Passed after the answers were shown (a quiz retry): Silver at best, never Gold. */
   assisted: Schema.optional(Schema.Boolean),
+  /** Absent on results recorded before outcomes were split; read from `passed` then. */
+  outcomeStatus: Schema.optional(LearnCheckOutcomeStatus),
+  variant: Schema.optional(LearnCheckVariant),
+  /** The node's assessment revision the check ran against, so a stale pass can be told apart. */
+  assessmentRevision: Schema.optional(LearnAssessmentRevision),
+  sandboxed: Schema.optional(Schema.Boolean),
 });
 export type LearnCheckResult = typeof LearnCheckResult.Type;
 
@@ -579,6 +625,270 @@ export const LearnHintStep = Schema.Struct({
   marksAssisted: Schema.Boolean,
 });
 export type LearnHintStep = typeof LearnHintStep.Type;
+
+export const LearnEvidenceKind = Schema.Literals([
+  "prediction_wager",
+  "check_result",
+  "explanation",
+  "transfer_attempt",
+  "assistance_event",
+  "dispute",
+]);
+export type LearnEvidenceKind = typeof LearnEvidenceKind.Type;
+
+export const LearnEvidenceVerdict = Schema.Literals(["supports", "contradicts", "inconclusive"]);
+export type LearnEvidenceVerdict = typeof LearnEvidenceVerdict.Type;
+
+/** Who judged a piece of evidence; only `deterministic` and `human` verdicts are authoritative. */
+export const LearnEvidenceAssessor = Schema.Literals(["deterministic", "model", "human", "self"]);
+export type LearnEvidenceAssessor = typeof LearnEvidenceAssessor.Type;
+
+export const LearnEvidenceAssistance = Schema.Literals(["none", "hint", "reveal"]);
+export type LearnEvidenceAssistance = typeof LearnEvidenceAssistance.Type;
+
+/** One observation about a learner's mastery of a node, appended and never rewritten. */
+export const LearnEvidenceEntry = Schema.Struct({
+  id: LearnSpecId,
+  kind: LearnEvidenceKind,
+  nodeSlug: LearnSlug,
+  observedAt: IsoDateTime,
+  criterionId: Schema.optional(LearnSpecId),
+  assessmentRevision: Schema.optional(LearnAssessmentRevision),
+  variant: Schema.optional(LearnCheckVariant),
+  verdict: LearnEvidenceVerdict,
+  assessor: LearnEvidenceAssessor,
+  assistance: LearnEvidenceAssistance,
+  /** False when the environment, not the learner, decided the outcome; such evidence never counts. */
+  environmentValid: Schema.Boolean,
+  confidence: Schema.optional(LearnWagerConfidence),
+  summary: Schema.optional(Schema.String.check(Schema.isMaxLength(2_000))),
+  /** Groups evidence from one generated challenge instance, so retries of it are not independent. */
+  challengeInstanceId: Schema.optional(LearnSpecId),
+  selectedOptionId: Schema.optional(LearnSpecId),
+  correct: Schema.optional(Schema.Boolean),
+});
+/** One observation about a learner's mastery of a node; see {@link LearnEvidenceEntry}. */
+export type LearnEvidenceEntry = typeof LearnEvidenceEntry.Type;
+
+export const LearnDisputeStatus = Schema.Literals(["open", "contested", "upheld", "dismissed"]);
+export type LearnDisputeStatus = typeof LearnDisputeStatus.Type;
+
+/** A learner's challenge to a verdict; `upheld` means the learner was right and the verdict is void. */
+export const LearnDisputeEntry = Schema.Struct({
+  id: LearnSpecId,
+  nodeSlug: LearnSlug,
+  criterionId: Schema.optional(LearnSpecId),
+  learnerClaim: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)),
+  status: LearnDisputeStatus,
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+  resolutionNote: Schema.optional(Schema.String.check(Schema.isMaxLength(2_000))),
+});
+/** A learner's challenge to a verdict; see {@link LearnDisputeEntry}. */
+export type LearnDisputeEntry = typeof LearnDisputeEntry.Type;
+
+const LearnVisualPrimitiveHeader = {
+  id: LearnSpecId,
+  title: LearnSpecLabel,
+  summary: Schema.optional(Schema.String.check(Schema.isMaxLength(500))),
+};
+
+export const LearnMemorySlotStatus = Schema.Literals([
+  "unchanged",
+  "changed",
+  "aliased",
+  "zero",
+  "missing",
+]);
+export type LearnMemorySlotStatus = typeof LearnMemorySlotStatus.Type;
+
+const LearnMemorySlot = Schema.Struct({
+  name: LearnSpecLabel,
+  value: Schema.String.check(Schema.isMaxLength(500)),
+  address: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(64))),
+  /** The `name` of another slot in the same frame this one references. */
+  pointsTo: Schema.optional(LearnSpecLabel),
+  status: Schema.optional(LearnMemorySlotStatus),
+});
+
+const LearnMemoryFrame = Schema.Struct({
+  id: LearnSpecId,
+  label: LearnSpecLabel,
+  caption: Schema.optional(LearnSpecCaption),
+  slots: Schema.Array(LearnMemorySlot).check(Schema.isMaxLength(32)),
+});
+
+const LearnTimelineStep = Schema.Struct({
+  id: LearnSpecId,
+  label: LearnSpecLabel,
+  caption: LearnSpecCaption,
+  /** 1-based line of the primitive's `code`. */
+  activeLine: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  stateSummary: Schema.optional(Schema.String.check(Schema.isMaxLength(500))),
+  outcome: Schema.optional(Schema.Literals(["ok", "error", "warn"])),
+});
+
+const LearnCausalParameter = Schema.Struct({
+  id: LearnSpecId,
+  label: LearnSpecLabel,
+  min: Schema.Number,
+  max: Schema.Number,
+  step: Schema.Number.check(Schema.isGreaterThan(0)),
+  defaultValue: Schema.Number,
+  unit: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(24))),
+}).check(
+  Schema.makeFilter(
+    (parameter) =>
+      (parameter.min <= parameter.defaultValue && parameter.defaultValue <= parameter.max) ||
+      "A causal parameter's default must lie within [min, max].",
+  ),
+);
+
+const LearnCausalOutcome = Schema.Struct({
+  id: LearnSpecId,
+  label: LearnSpecLabel,
+  description: Schema.optional(LearnSpecCaption),
+  thresholdHint: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
+});
+
+const LearnCausalPreset = Schema.Struct({
+  id: LearnSpecId,
+  label: LearnSpecLabel,
+  /** Parameter id to value; parameters not named keep their default. */
+  values: Schema.Record(Schema.String, Schema.Number),
+});
+
+/**
+ * Picks an outcome when every condition holds. Rules are tried in order and the first match
+ * wins, so the explorer is deterministic and needs no model to grade a prediction.
+ */
+const LearnCausalRule = Schema.Struct({
+  outcomeId: LearnSpecId,
+  when: Schema.Array(
+    Schema.Struct({
+      parameterId: LearnSpecId,
+      op: Schema.Literals(["lt", "lte", "gt", "gte", "eq"]),
+      value: Schema.Number,
+    }),
+  ).check(Schema.isMaxLength(16)),
+});
+
+/**
+ * A bounded, declarative visual a node can show: plain data the client renders, never code.
+ * `state-memory-diff` compares memory frames, `execution-timeline` steps through code, and
+ * `causal-parameter-explorer` lets the learner predict an outcome before moving parameters.
+ */
+export const LearnVisualPrimitiveSpec = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("state-memory-diff"),
+    ...LearnVisualPrimitiveHeader,
+    language: Schema.optional(LearnSpecLanguage),
+    frames: Schema.Array(LearnMemoryFrame).check(Schema.isMinLength(1), Schema.isMaxLength(16)),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("execution-timeline"),
+    ...LearnVisualPrimitiveHeader,
+    code: Schema.optional(Schema.String.check(Schema.isMaxLength(8_000))),
+    language: Schema.optional(LearnSpecLanguage),
+    steps: Schema.Array(LearnTimelineStep).check(Schema.isMinLength(1), Schema.isMaxLength(64)),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("causal-parameter-explorer"),
+    ...LearnVisualPrimitiveHeader,
+    predictPrompt: Schema.optional(Schema.String.check(Schema.isMaxLength(500))),
+    parameters: Schema.Array(LearnCausalParameter).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(8),
+    ),
+    outcomes: Schema.Array(LearnCausalOutcome).check(Schema.isMinLength(1), Schema.isMaxLength(16)),
+    presets: Schema.optional(Schema.Array(LearnCausalPreset).check(Schema.isMaxLength(16))),
+    rules: Schema.optional(Schema.Array(LearnCausalRule).check(Schema.isMaxLength(32))),
+  }),
+]);
+/** A bounded, declarative visual a node can show; see {@link LearnVisualPrimitiveSpec}. */
+export type LearnVisualPrimitiveSpec = typeof LearnVisualPrimitiveSpec.Type;
+
+/** A predict-then-see question: the learner commits to an option and a confidence before the reveal. */
+export const LearnWagerSpec = Schema.Struct({
+  id: LearnSpecId,
+  prompt: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)),
+  codeSnippet: Schema.optional(Schema.String.check(Schema.isMaxLength(8_000))),
+  language: Schema.optional(LearnSpecLanguage),
+  options: Schema.Array(Schema.Struct({ id: LearnSpecId, label: LearnSpecLabel })).check(
+    Schema.isMinLength(2),
+    Schema.isMaxLength(8),
+  ),
+  correctOptionId: LearnSpecId,
+  explanation: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)),
+  verificationTier: LearnVerificationTier,
+  conceptTag: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(64))),
+  misconceptionTag: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(64))),
+}).check(
+  Schema.makeFilter(
+    (wager) =>
+      wager.options.some((option) => option.id === wager.correctOptionId) ||
+      "A wager's correctOptionId must name one of its options.",
+  ),
+);
+/** A predict-then-see question; see {@link LearnWagerSpec}. */
+export type LearnWagerSpec = typeof LearnWagerSpec.Type;
+
+/** What can grade a node, derived from its frontmatter so clients need not re-derive it. */
+export const LearnNodeAssessmentCapability = Schema.Struct({
+  hasExecutableCheck: Schema.Boolean,
+  hasTwinCheck: Schema.Boolean,
+  hasFileCheck: Schema.Boolean,
+  hasVisualCheck: Schema.Boolean,
+  verificationTier: LearnVerificationTier,
+  assessmentRevision: Schema.optional(LearnAssessmentRevision),
+  wager: Schema.optional(LearnWagerSpec),
+  visualPrimitives: Schema.optional(Schema.Array(LearnVisualPrimitiveSpec)),
+});
+/** What can grade a node; see {@link LearnNodeAssessmentCapability}. */
+export type LearnNodeAssessmentCapability = typeof LearnNodeAssessmentCapability.Type;
+
+const LearnCompileMessage = Schema.String.check(Schema.isMaxLength(1_000));
+const LearnCompileCode = TrimmedNonEmptyString.check(Schema.isMaxLength(64));
+
+export const LearnCourseCompileIssue = Schema.Struct({
+  code: LearnCompileCode,
+  nodeSlug: Schema.optional(LearnSlug),
+  message: LearnCompileMessage,
+});
+export type LearnCourseCompileIssue = typeof LearnCourseCompileIssue.Type;
+
+/** A problem spanning several nodes, such as a long chain no check ever integrates. */
+export const LearnCourseDiscriminabilityIssue = Schema.Struct({
+  code: LearnCompileCode,
+  nodeSlugs: Schema.Array(LearnSlug),
+  message: LearnCompileMessage,
+});
+export type LearnCourseDiscriminabilityIssue = typeof LearnCourseDiscriminabilityIssue.Type;
+
+export const LearnCourseCompileNodeReport = Schema.Struct({
+  slug: LearnSlug,
+  verificationTier: LearnVerificationTier,
+  hasCheck: Schema.Boolean,
+  hasTwin: Schema.Boolean,
+  parentQuestion: Schema.optional(Schema.String),
+  wholeTaskVersion: Schema.optional(Schema.String),
+});
+export type LearnCourseCompileNodeReport = typeof LearnCourseCompileNodeReport.Type;
+
+/** Whether a course can verify what it claims; `valid` is false when any error was found. */
+export const LearnCourseCompileReport = Schema.Struct({
+  valid: Schema.Boolean,
+  verificationTier: LearnVerificationTier,
+  errors: Schema.Array(LearnCourseCompileIssue),
+  warnings: Schema.Array(LearnCourseCompileIssue),
+  discriminabilityIssues: Schema.Array(LearnCourseDiscriminabilityIssue),
+  nodeReports: Schema.Array(LearnCourseCompileNodeReport),
+});
+/** Whether a course can verify what it claims; see {@link LearnCourseCompileReport}. */
+export type LearnCourseCompileReport = typeof LearnCourseCompileReport.Type;
+
+const LearnParentQuestion = Schema.String.check(Schema.isMaxLength(500));
+const LearnWholeTaskVersion = Schema.String.check(Schema.isMaxLength(500));
 
 const LearnNodeShapeFields = {
   /** A cluster's entry point, drawn larger on the map. */
@@ -626,6 +936,12 @@ export const LearnTreeNodeSummary = Schema.Struct({
   hasQuiz: Schema.optional(Schema.Boolean),
   handsOn: Schema.optional(Schema.Boolean),
   analogies: Schema.optional(LearnNodeAnalogies),
+  verificationTier: Schema.optional(LearnVerificationTier),
+  hasWager: Schema.optional(Schema.Boolean),
+  /** The whole-task question this node's part answers, keeping a long chain anchored. */
+  parentQuestion: Schema.optional(LearnParentQuestion),
+  /** The smallest end-to-end version of the course's task this node can already complete. */
+  wholeTaskVersion: Schema.optional(LearnWholeTaskVersion),
   ...LearnNodeShapeFields,
 });
 export type LearnTreeNodeSummary = typeof LearnTreeNodeSummary.Type;
@@ -697,6 +1013,14 @@ export const LearnNodeDocument = Schema.Struct({
   format: Schema.optional(LearnLessonFormat),
   /** Only the course glossary entries this beat lesson references. */
   glossary: Schema.optional(Schema.Array(LearnGlossaryEntry)),
+  assessmentCapability: Schema.optional(LearnNodeAssessmentCapability),
+  evidence: Schema.optional(Schema.Array(LearnEvidenceEntry)),
+  disputes: Schema.optional(Schema.Array(LearnDisputeEntry)),
+  parentQuestion: Schema.optional(LearnParentQuestion),
+  wholeTaskVersion: Schema.optional(LearnWholeTaskVersion),
+  verificationTier: Schema.optional(LearnVerificationTier),
+  wager: Schema.optional(LearnWagerSpec),
+  visualPrimitives: Schema.optional(Schema.Array(LearnVisualPrimitiveSpec)),
   ...LearnNodeShapeFields,
 });
 export type LearnNodeDocument = typeof LearnNodeDocument.Type;
@@ -725,6 +1049,11 @@ export const LearnTreeSnapshot = Schema.Struct({
   journal: Schema.optional(Schema.Array(LearnJournalEntry)),
   /** Tutor-proposed journal entries awaiting learner Accept or Discard. */
   pendingJournalProposals: Schema.optional(Schema.Array(LearnJournalProposal)),
+  /** The weakest tier any graded node relies on; see {@link LearnVerificationTier}. */
+  verificationTier: Schema.optional(LearnVerificationTier),
+  /** The blueprint the course was generated from, when it came from one. */
+  blueprintId: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
+  compileReport: Schema.optional(LearnCourseCompileReport),
 });
 export type LearnTreeSnapshot = typeof LearnTreeSnapshot.Type;
 
@@ -794,11 +1123,29 @@ export const LearnRunCheckInput = Schema.Struct({
    * `learn-check` upload is deleted once graded; a calling agent may also lend its own thread's.
    */
   attachmentId: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
+  /** Defaults to `main`; `twin` runs the twin rep's own check. */
+  variant: Schema.optional(LearnCheckVariant),
 });
 export type LearnRunCheckInput = typeof LearnRunCheckInput.Type;
 
+const LearnBlueprintId = TrimmedNonEmptyString.check(Schema.isMaxLength(80));
+
+/** What the learner said before a course was generated, used to pick and pace a blueprint. */
+export const LearnCourseIntake = Schema.Struct({
+  goal: Schema.optional(Schema.String.check(Schema.isMaxLength(1_000))),
+  priorBackground: Schema.optional(Schema.String.check(Schema.isMaxLength(1_000))),
+  weeklyHours: Schema.optional(
+    Schema.Number.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(168)),
+  ),
+  inferredLevel: Schema.optional(Schema.Literals(["beginner", "intermediate", "advanced"])),
+});
+export type LearnCourseIntake = typeof LearnCourseIntake.Type;
+
 export const LearnInitStarterCourseInput = Schema.Struct({
   workspaceRoot: LearnWorkspaceFields.workspaceRoot,
+  /** Defaults to the built-in starter course. */
+  blueprintId: Schema.optional(LearnBlueprintId),
+  intake: Schema.optional(LearnCourseIntake),
 });
 export type LearnInitStarterCourseInput = typeof LearnInitStarterCourseInput.Type;
 
@@ -835,7 +1182,8 @@ export type LearnRecordMistakeInput = typeof LearnRecordMistakeInput.Type;
 export const LearnResolveMistakeInput = Schema.Struct({
   ...LearnWorkspaceFields,
   mistakeId: TrimmedNonEmptyString,
-  action: Schema.Literals(["resolve", "reopen"]),
+  /** `dismiss` marks a wrongly recorded mistake `dismissed`; `reopen` brings any status back. */
+  action: Schema.Literals(["resolve", "reopen", "dismiss"]),
 });
 export type LearnResolveMistakeInput = typeof LearnResolveMistakeInput.Type;
 
@@ -960,6 +1308,62 @@ export const LearnRedoClusterInput = Schema.Struct({
 });
 /** Input to `learn.redoCluster`: resets tested-out nodes in a cluster so the learner can practice them from scratch. */
 export type LearnRedoClusterInput = typeof LearnRedoClusterInput.Type;
+
+export const LearnPreflightStatus = Schema.Literals([
+  "ready",
+  "missing_toolchain",
+  "sandbox_fallback",
+  "unsupported",
+]);
+export type LearnPreflightStatus = typeof LearnPreflightStatus.Type;
+
+/** Input to `learn.preflight`: can this machine run the course's checks before the learner starts? */
+export const LearnPreflightInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  /** A runtime to probe, such as `node` or `python`; defaults to the one the course's checks use. */
+  runtime: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
+  blueprintId: Schema.optional(LearnBlueprintId),
+  nodeSlug: Schema.optional(LearnSlug),
+});
+export type LearnPreflightInput = typeof LearnPreflightInput.Type;
+
+export const LearnPreflightResult = Schema.Struct({
+  ready: Schema.Boolean,
+  status: LearnPreflightStatus,
+  runtime: Schema.String.check(Schema.isMaxLength(80)),
+  message: Schema.String.check(Schema.isMaxLength(2_000)),
+  guidance: Schema.optional(Schema.String.check(Schema.isMaxLength(4_000))),
+  fallbackAvailable: Schema.Boolean,
+});
+export type LearnPreflightResult = typeof LearnPreflightResult.Type;
+
+/** Input to `learn.compileCourse`: validates the course's structure and verifiers. */
+export const LearnCompileCourseInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  /** Also runs each executable check once without recording progress. */
+  dryRunChecks: Schema.optional(Schema.Boolean),
+});
+export type LearnCompileCourseInput = typeof LearnCompileCourseInput.Type;
+
+/** Input to `learn.recordWager`: the learner's committed prediction, recorded before the reveal. */
+export const LearnRecordWagerInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  nodeSlug: LearnSlug,
+  wagerId: LearnSpecId,
+  selectedOptionId: LearnSpecId,
+  confidence: LearnWagerConfidence,
+  reasoning: Schema.optional(Schema.String.check(Schema.isMaxLength(2_000))),
+});
+export type LearnRecordWagerInput = typeof LearnRecordWagerInput.Type;
+
+/** Input to `learn.disputeEvidence`: the learner contests a verdict on a node. */
+export const LearnDisputeEvidenceInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  nodeSlug: LearnSlug,
+  criterionId: Schema.optional(LearnSpecId),
+  learnerClaim: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)),
+});
+export type LearnDisputeEvidenceInput = typeof LearnDisputeEvidenceInput.Type;
 
 export const LearnRpcErrorCode = Schema.Literals([
   "invalid_request",

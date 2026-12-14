@@ -23,6 +23,14 @@ import {
   LearnAppendJournalInput,
   LearnCluster,
   LearnCognitiveType,
+  LearnCheckResult,
+  LearnCourseCompileReport,
+  LearnDisputeEvidenceInput,
+  LearnInitStarterCourseInput,
+  LearnPreflightResult,
+  LearnRecordWagerInput,
+  LearnVisualPrimitiveSpec,
+  LearnWagerSpec,
   LearnFileCheckSpec,
   LearnFsrsState,
   LearnJournalEntry,
@@ -1024,5 +1032,260 @@ describe("Soft Learning Journal and cognitive-type cluster test-out contracts", 
         score: -0.1,
       }),
     ).toBe(false);
+  });
+});
+
+describe("learn mastery evidence contracts", () => {
+  const now = "2026-12-14T00:00:00.000Z";
+  const legacyDocument = {
+    courseId: "ts",
+    slug: "type-narrowing",
+    title: "Type narrowing",
+    childrenSlugs: [],
+    status: "active",
+    hasCheck: true,
+    zoomContent: { material: "m", sheet: "s", cue: "c" },
+    baseMaterial: "m",
+    activePatches: [],
+    pendingProposals: [],
+    orphanedPatches: [],
+    hintLevel: 0,
+    hints: [],
+    lastCheck: {
+      passed: false,
+      exitCode: 1,
+      output: "",
+      truncated: false,
+      usedDirenv: false,
+      ranAt: now,
+    },
+    mistakes: [
+      {
+        id: "m1",
+        nodeSlug: "type-narrowing",
+        category: "concept",
+        summary: "s",
+        status: "dismissed",
+        cleanReps: 0,
+        requiredCleanReps: 2,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+  };
+  const wager = {
+    id: "w1",
+    prompt: "What does this print?",
+    options: [
+      { id: "a", label: "1" },
+      { id: "b", label: "2" },
+    ],
+    correctOptionId: "b",
+    explanation: "The closure captures the variable, not its value.",
+    verificationTier: "tier2-causal-model",
+  };
+
+  it("decodes legacy documents unchanged and the new evidence fields when present", () => {
+    const document = Schema.decodeUnknownExit(LearnNodeDocument);
+    expect(accepts(document, legacyDocument)).toBe(true);
+    expect(
+      accepts(document, {
+        ...legacyDocument,
+        lastCheck: {
+          ...legacyDocument.lastCheck,
+          outcomeStatus: "environment_blocked",
+          variant: "twin",
+          assessmentRevision: "r1",
+          sandboxed: true,
+        },
+        verificationTier: "tier1-executable",
+        parentQuestion: "How does the CLI parse flags?",
+        wager,
+        evidence: [
+          {
+            id: "e1",
+            kind: "prediction_wager",
+            nodeSlug: "type-narrowing",
+            observedAt: now,
+            verdict: "contradicts",
+            assessor: "deterministic",
+            assistance: "none",
+            environmentValid: true,
+            confidence: "sure",
+            selectedOptionId: "a",
+            correct: false,
+          },
+        ],
+        disputes: [
+          {
+            id: "d1",
+            nodeSlug: "type-narrowing",
+            learnerClaim: "The check rejects a valid answer.",
+            status: "open",
+            createdAt: now,
+            updatedAt: now,
+          },
+        ],
+        assessmentCapability: {
+          hasExecutableCheck: true,
+          hasTwinCheck: false,
+          hasFileCheck: false,
+          hasVisualCheck: false,
+          verificationTier: "tier1-executable",
+        },
+      }),
+    ).toBe(true);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnCheckResult), {
+        ...legacyDocument.lastCheck,
+        outcomeStatus: "skipped",
+      }),
+    ).toBe(false);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnTreeSnapshot), {
+        courseId: "ts",
+        title: "TS",
+        workspaceRoot: "/work",
+        courseDir: "/work/course",
+        nodes: [],
+        updatedAt: now,
+        verificationTier: "ungraded-study-aid",
+        blueprintId: "rust-cli",
+        compileReport: {
+          valid: false,
+          verificationTier: "ungraded-study-aid",
+          errors: [{ code: "hands_on_without_check", nodeSlug: "intro", message: "m" }],
+          warnings: [],
+          discriminabilityIssues: [
+            { code: "shared_check_command", nodeSlugs: ["a"], message: "m" },
+          ],
+          nodeReports: [
+            {
+              slug: "intro",
+              verificationTier: "ungraded-study-aid",
+              hasCheck: false,
+              hasTwin: false,
+            },
+          ],
+        },
+      }),
+    ).toBe(true);
+  });
+
+  it("refuses wagers and visual primitives that cannot be graded or rendered", () => {
+    const decodeWager = Schema.decodeUnknownExit(LearnWagerSpec);
+    const primitive = Schema.decodeUnknownExit(LearnVisualPrimitiveSpec);
+    expect(accepts(decodeWager, wager)).toBe(true);
+    expect(accepts(decodeWager, { ...wager, correctOptionId: "c" })).toBe(false);
+    expect(accepts(decodeWager, { ...wager, options: [wager.options[0]] })).toBe(false);
+
+    expect(
+      accepts(primitive, {
+        kind: "state-memory-diff",
+        id: "move",
+        title: "After the move",
+        frames: [
+          { id: "f1", label: "Before", slots: [{ name: "s", value: "hi", status: "unchanged" }] },
+        ],
+      }),
+    ).toBe(true);
+    expect(
+      accepts(primitive, {
+        kind: "execution-timeline",
+        id: "loop",
+        title: "Loop",
+        steps: [{ id: "s1", label: "Start", caption: "i = 0", activeLine: 1, outcome: "ok" }],
+      }),
+    ).toBe(true);
+    const explorer = {
+      kind: "causal-parameter-explorer",
+      id: "cache",
+      title: "Cache size",
+      parameters: [{ id: "size", label: "Size", min: 0, max: 10, step: 1, defaultValue: 4 }],
+      outcomes: [{ id: "thrash", label: "Thrashing" }],
+      presets: [{ id: "tiny", label: "Tiny", values: { size: 1 } }],
+      rules: [{ outcomeId: "thrash", when: [{ parameterId: "size", op: "lt", value: 2 }] }],
+    };
+    expect(accepts(primitive, explorer)).toBe(true);
+    expect(
+      accepts(primitive, {
+        ...explorer,
+        parameters: [{ id: "size", label: "Size", min: 0, max: 10, step: 1, defaultValue: 11 }],
+      }),
+    ).toBe(false);
+    expect(accepts(primitive, { kind: "script", id: "x", title: "x" })).toBe(false);
+    expect(accepts(primitive, { kind: "execution-timeline", id: "x", title: "x", steps: [] })).toBe(
+      false,
+    );
+  });
+
+  it("decodes the new Learn RPC payloads and keeps their additions optional", () => {
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnRecordWagerInput), {
+        workspaceRoot: "/work",
+        nodeSlug: "closures",
+        wagerId: "w1",
+        selectedOptionId: "a",
+        confidence: "think-so",
+      }),
+    ).toBe(true);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnRecordWagerInput), {
+        workspaceRoot: "/work",
+        nodeSlug: "closures",
+        wagerId: "w1",
+        selectedOptionId: "a",
+        confidence: "certain",
+      }),
+    ).toBe(false);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnDisputeEvidenceInput), {
+        workspaceRoot: "/work",
+        nodeSlug: "closures",
+        learnerClaim: "  ",
+      }),
+    ).toBe(false);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnPreflightResult), {
+        ready: false,
+        status: "missing_toolchain",
+        runtime: "python",
+        message: "python3 was not found",
+        fallbackAvailable: true,
+      }),
+    ).toBe(true);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnInitStarterCourseInput), { workspaceRoot: "/w" }),
+    ).toBe(true);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnInitStarterCourseInput), {
+        workspaceRoot: "/w",
+        blueprintId: "rust-cli",
+        intake: { weeklyHours: 200 },
+      }),
+    ).toBe(false);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnRunCheckInput), {
+        workspaceRoot: "/w",
+        variant: "twin",
+      }),
+    ).toBe(true);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnResolveMistakeInput), {
+        workspaceRoot: "/w",
+        mistakeId: "m1",
+        action: "dismiss",
+      }),
+    ).toBe(true);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnCourseCompileReport), {
+        valid: true,
+        verificationTier: "tier1-executable",
+        errors: [],
+        warnings: [],
+        discriminabilityIssues: [],
+        nodeReports: [],
+      }),
+    ).toBe(true);
   });
 });

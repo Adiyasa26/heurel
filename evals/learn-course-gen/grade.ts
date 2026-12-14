@@ -1,7 +1,8 @@
 // An eval grader running directly against generated course workspaces on disk.
-// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- The grader reads generated course workspaces on disk and bounds verifier commands outside an Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers, t3code/no-global-process-runtime -- The grader reads generated course workspaces on disk and bounds verifier commands outside an Effect runtime.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
@@ -16,14 +17,19 @@ import {
   parseLearnGlossary,
   resolveLearnGlossaryTerm,
 } from "@t3tools/shared/learnBeats";
+import { compileLearnCourseBlueprint } from "@t3tools/shared/learnCompiler";
 import {
-  LEARN_TREE_QUOTAS,
-  measureLearnTreeShape,
+  type LearnNodeSource,
   normalizeLearnNodeKind,
+  parseLearnNodeMarkdown,
 } from "@t3tools/shared/learnTree";
 import { fromYaml } from "@t3tools/shared/schemaYaml";
 import * as Schema from "effect/Schema";
 
+import {
+  buildSanitizedCheckEnv,
+  parseSafeCheckArgv,
+} from "../../apps/server/src/learn/LearnVerifierRunner.ts";
 import type { LearnCourseGenCase } from "./cases.ts";
 
 export type LearnCourseDimensionId =
@@ -683,23 +689,65 @@ interface SubprocessRunResult {
   readonly spawnError?: string | undefined;
 }
 
+const WINDOWS_SHIM_UNSAFE = /["%^!]/;
+
+/**
+ * Runs a check the way the app does: one allowlisted program with parsed arguments, no shell, and
+ * an environment holding only PATH, locale, and a scratch home, never the grader's own secrets.
+ */
 function runCommandBounded(
   command: string,
   cwd: string,
   timeoutMs: number,
 ): Promise<SubprocessRunResult> {
-  return new Promise((resolve) => {
+  const parsed = parseSafeCheckArgv(command);
+  if (!parsed.ok) {
+    return Promise.resolve({
+      exitCode: null,
+      timedOut: false,
+      output: "",
+      spawnError: `check command refused (${parsed.reason}): ${command}`,
+    });
+  }
+  const [executable, ...args] = parsed.argv;
+  // Windows starts npx/pnpm/tsc shims only through cmd.exe, so their line is rebuilt from argv.
+  const viaShell =
+    process.platform === "win32" &&
+    !/^node(?:\.exe)?$/i.test(executable) &&
+    !/\.exe$/i.test(executable);
+  if (viaShell && args.some((arg) => WINDOWS_SHIM_UNSAFE.test(arg))) {
+    return Promise.resolve({
+      exitCode: null,
+      timedOut: false,
+      output: "",
+      spawnError: `check arguments cannot pass through cmd.exe safely: ${command}`,
+    });
+  }
+  const tempHome = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-learn-eval-check-"));
+  const env = buildSanitizedCheckEnv(tempHome, process.env, process.platform);
+  const removeHome = () => NodeFS.rmSync(tempHome, { recursive: true, force: true });
+  return new Promise<SubprocessRunResult>((resolve) => {
     let stdout = "";
     let stderr = "";
     let settled = false;
     let timedOut = false;
 
-    const child = NodeChildProcess.spawn(command, {
-      cwd,
-      shell: true,
-      windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    const quote = (arg: string) => (/[\s"]/.test(arg) || arg.length === 0 ? `"${arg}"` : arg);
+    const child = viaShell
+      ? NodeChildProcess.spawn([executable, ...args].map(quote).join(" "), {
+          cwd,
+          env,
+          shell: true,
+          windowsHide: true,
+          stdio: ["ignore", "pipe", "pipe"],
+        })
+      : NodeChildProcess.spawn(executable, args, {
+          cwd,
+          env,
+          shell: false,
+          windowsHide: true,
+          stdio: ["ignore", "pipe", "pipe"],
+        });
 
     const timer = setTimeout(() => {
       timedOut = true;
@@ -735,7 +783,7 @@ function runCommandBounded(
         output: `${stdout}\n${stderr}`.trim(),
       });
     });
-  });
+  }).finally(removeHome);
 }
 
 function detectCycles(
@@ -1384,31 +1432,46 @@ export async function gradeGeneratedCourse(
     detail: `branching=${hasBranching}, convergingCapstones=${convergingCapstones.length}`,
   });
 
-  // 2g. Micro, deep, branching shape inside the size quotas (5 pts)
-  const quota = LEARN_TREE_QUOTAS[evalCase.size];
-  const shape = measureLearnTreeShape(nodes);
-  const quotaMisses = [
-    shape.nodeCount < quota.minNodes || shape.nodeCount > quota.maxNodes
-      ? `${shape.nodeCount} nodes (want ${quota.minNodes}-${quota.maxNodes})`
-      : null,
-    shape.depth < quota.minDepth ? `depth ${shape.depth} (want >= ${quota.minDepth})` : null,
-    shape.fanOuts < quota.minFanOuts
-      ? `${shape.fanOuts} fan-outs (want >= ${quota.minFanOuts})`
-      : null,
-    shape.merges < quota.minMerges ? `${shape.merges} merges (want >= ${quota.minMerges})` : null,
-    shape.longestChain > quota.maxChain
-      ? `single-file run of ${shape.longestChain} (want <= ${quota.maxChain})`
-      : null,
-  ].filter((miss) => miss !== null);
-  if (quotaMisses.length > 0) {
-    warnings.push(`Tree misses the ${evalCase.size} quotas: ${quotaMisses.join(", ")}.`);
+  // 2g. The course compiles: every practice node verifiable, safe checks, no undiscriminating runs (5 pts)
+  const compileSources = new Map<string, LearnNodeSource>(
+    nodes.flatMap((node) =>
+      node.exists ? [[node.slug, parseLearnNodeMarkdown(node.rawMarkdown)] as const] : [],
+    ),
+  );
+  const compiled = compileLearnCourseBlueprint(
+    {
+      entries: nodes.map((node) => ({
+        slug: node.slug,
+        title: node.title,
+        prerequisites: node.prerequisites,
+        role: isNodeRole(node.role) ? node.role : undefined,
+        kind: node.kind,
+      })),
+    },
+    compileSources,
+  );
+  for (const error of compiled.errors) {
+    if (error.code === "unsafe_check_command") criticalFailures.push(error.message);
+    else warnings.push(`Course compile error: ${error.message}`);
+  }
+  for (const issue of compiled.discriminabilityIssues) {
+    warnings.push(`Course discriminability: ${issue.message} (${issue.nodeSlugs.join(", ")})`);
   }
   dim2Checks.push({
-    name: `Tree meets the ${evalCase.size} shape quotas (size, depth, fan-outs, merges, runs)`,
-    passed: quotaMisses.length === 0,
-    points: 5 - quotaMisses.length,
+    name: "Course compiles: verifiable practice, safe checks, discriminating evidence",
+    passed: compiled.errors.length === 0 && compiled.discriminabilityIssues.length === 0,
+    points:
+      Math.max(0, 3 - compiled.errors.length) +
+      Math.max(0, 2 - compiled.discriminabilityIssues.length),
     maxPoints: 5,
-    detail: `${shape.nodeCount} nodes, depth ${shape.depth}, ${shape.fanOuts} fan-outs, ${shape.merges} merges, longest run ${shape.longestChain}`,
+    detail: `tier ${compiled.verificationTier}, ${compiled.errors.length} errors, ${compiled.discriminabilityIssues.length} discriminability issues${
+      compiled.errors.length === 0
+        ? ""
+        : `: ${compiled.errors
+            .slice(0, 3)
+            .map((error) => error.code)
+            .join(", ")}`
+    }`,
   });
 
   const dim2 = makeDimension("dag-and-graph", "DAG & NixMap Graph Quality", 20, dim2Checks);
@@ -1491,7 +1554,7 @@ export async function gradeGeneratedCourse(
     detail: `${fitQuizNodes.length}/${quizNodes.length} quiz node(s) have 3-4 questions`,
   });
 
-  // 3d. Hands-on compliance: detailed steps, 4 hints, twinRep, short brief (4 pts)
+  // 3d. Hands-on compliance: detailed steps, 4 hints, a twinRep where checked, short brief (4 pts)
   let handsOnComplianceSum = 0;
   const handsOnIssues: string[] = [];
   for (const node of handsOnNodes) {
@@ -1500,7 +1563,10 @@ export async function gradeGeneratedCourse(
       node.steps.length <= 4 &&
       node.steps.every((step) => step.detail !== undefined && step.detail.length > 0);
     const hintsOk = node.hints.length === 4;
-    const twinOk = node.twinRep !== undefined && node.twinRep.prompt.length > 0;
+    // Rep 2 asks the learner to run a check, so only a node with one to run carries a twinRep.
+    const twinOk = node.hasCheck
+      ? node.twinRep !== undefined && node.twinRep.prompt.length > 0
+      : node.twinRep === undefined || node.twinRep.check !== undefined;
     const briefOk = node.wordCount >= 40 && node.wordCount <= 250;
     handsOnComplianceSum +=
       ((stepsOk ? 1 : 0) + (hintsOk ? 1 : 0) + (twinOk ? 1 : 0) + (briefOk ? 1 : 0)) / 4;
@@ -1513,7 +1579,7 @@ export async function gradeGeneratedCourse(
     if (issues.length > 0) handsOnIssues.push(`${node.slug}(${issues.join(",")})`);
   }
   dim3Checks.push({
-    name: "Hands-on nodes have 2-4 detailed steps, 4 hints, a twinRep, and a 40-250 word brief",
+    name: "Hands-on nodes have 2-4 detailed steps, 4 hints, a twinRep where checked, and a 40-250 word brief",
     passed: handsOnNodes.length > 0 && handsOnIssues.length === 0,
     points:
       handsOnNodes.length > 0 ? roundScore(4 * (handsOnComplianceSum / handsOnNodes.length)) : 0,

@@ -1428,6 +1428,21 @@ export const DesktopLearnObservationGrantSummary = Schema.Struct({
 /** A decoded {@link DesktopLearnObservationGrantSummary}. */
 export type DesktopLearnObservationGrantSummary = typeof DesktopLearnObservationGrantSummary.Type;
 
+/**
+ * What the desktop host can do for a Learn session on this platform. A surface whose capability is
+ * missing shows `fallbackMode` instead of an empty notch.
+ */
+export const DesktopLearnPlatformCapabilities = Schema.Struct({
+  canListWindows: Schema.Boolean,
+  canLockTarget: Schema.Boolean,
+  canInspectAccessibility: Schema.Boolean,
+  canCaptureWindow: Schema.Boolean,
+  canShowFloatingNotch: Schema.Boolean,
+  fallbackMode: Schema.Literals(["in-app-strip", "companion"]),
+});
+/** What the desktop host can do for a Learn session; see {@link DesktopLearnPlatformCapabilities}. */
+export type DesktopLearnPlatformCapabilities = typeof DesktopLearnPlatformCapabilities.Type;
+
 export const DesktopLearnOverlayState = Schema.Struct({
   active: Schema.Boolean,
   presentationMode: DesktopLearnPresentationMode,
@@ -1471,6 +1486,8 @@ export const DesktopLearnOverlayState = Schema.Struct({
   observationGrant: Schema.optional(Schema.NullOr(DesktopLearnObservationGrantSummary)),
   /** Surface of the session's course; a `concept` session starts with no attached window. */
   targetSurface: Schema.optional(Schema.NullOr(LearnTargetSurface)),
+  /** What this host can do for a session; absent means a host from before it was reported. */
+  platformCapabilities: Schema.optional(DesktopLearnPlatformCapabilities),
 });
 export type DesktopLearnOverlayState = typeof DesktopLearnOverlayState.Type;
 
