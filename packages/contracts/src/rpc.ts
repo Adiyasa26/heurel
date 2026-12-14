@@ -520,16 +520,22 @@ import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 import {
   LearnAppendJournalInput,
+  LearnCompileCourseInput,
+  LearnCourseCompileReport,
+  LearnDisputeEvidenceInput,
   LearnGetTreeInput,
   LearnInitStarterCourseInput,
   LearnMarkReadInput,
   LearnNodeDocument,
   LearnPatchRecord,
+  LearnPreflightInput,
+  LearnPreflightResult,
   LearnProposePatchInput,
   LearnReadNodeInput,
   LearnRecordExternalCheckInput,
   LearnRecordMistakeInput,
   LearnRecordReviewInput,
+  LearnRecordWagerInput,
   LearnRedoClusterInput,
   LearnRemoveJournalEntryInput,
   LearnRequestHintInput,
@@ -814,6 +820,10 @@ export const WS_METHODS = {
   learnRemoveJournalEntry: "learn.removeJournalEntry",
   learnTestOutCluster: "learn.testOutCluster",
   learnRedoCluster: "learn.redoCluster",
+  learnPreflight: "learn.preflight",
+  learnCompileCourse: "learn.compileCourse",
+  learnRecordWager: "learn.recordWager",
+  learnDisputeEvidence: "learn.disputeEvidence",
   learnSubscribeObservationRequests: "learn.subscribeObservationRequests",
   learnRespondObservationRequest: "learn.respondObservationRequest",
 
@@ -1823,6 +1833,30 @@ const WsLearnTestOutClusterRpc = Rpc.make(WS_METHODS.learnTestOutCluster, {
 const WsLearnRedoClusterRpc = Rpc.make(WS_METHODS.learnRedoCluster, {
   payload: LearnRedoClusterInput,
   success: LearnTreeSnapshot,
+  error: LearnRpcFailure,
+});
+
+const WsLearnPreflightRpc = Rpc.make(WS_METHODS.learnPreflight, {
+  payload: LearnPreflightInput,
+  success: LearnPreflightResult,
+  error: LearnRpcFailure,
+});
+
+const WsLearnCompileCourseRpc = Rpc.make(WS_METHODS.learnCompileCourse, {
+  payload: LearnCompileCourseInput,
+  success: LearnCourseCompileReport,
+  error: LearnRpcFailure,
+});
+
+const WsLearnRecordWagerRpc = Rpc.make(WS_METHODS.learnRecordWager, {
+  payload: LearnRecordWagerInput,
+  success: LearnNodeDocument,
+  error: LearnRpcFailure,
+});
+
+const WsLearnDisputeEvidenceRpc = Rpc.make(WS_METHODS.learnDisputeEvidence, {
+  payload: LearnDisputeEvidenceInput,
+  success: LearnNodeDocument,
   error: LearnRpcFailure,
 });
 
@@ -2926,6 +2960,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnRemoveJournalEntryRpc,
   WsLearnTestOutClusterRpc,
   WsLearnRedoClusterRpc,
+  WsLearnPreflightRpc,
+  WsLearnCompileCourseRpc,
+  WsLearnRecordWagerRpc,
+  WsLearnDisputeEvidenceRpc,
   WsLearnSubscribeObservationRequestsRpc,
   WsLearnRespondObservationRequestRpc,
   WsGuestShareCreateRpc,

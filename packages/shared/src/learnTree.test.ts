@@ -257,6 +257,47 @@ describe("constellation frontmatter", () => {
       parseLearnNodeMarkdown("---\nanalogies:\n  cobol: nope\n---\n# Unknown\n").analogies,
     ).toBeUndefined();
   });
+
+  it("reads mastery frontmatter, skipping invalid wagers and visual primitives", () => {
+    const node = parseLearnNodeMarkdown(
+      [
+        "---",
+        "verificationTier: tier2-causal-model",
+        "parentQuestion: How does the CLI read its config?",
+        "wholeTaskVersion: Parse one flag end to end",
+        "wager:",
+        "  id: w1",
+        "  prompt: What prints?",
+        "  options: [{ id: a, label: '1' }, { id: b, label: '2' }]",
+        "  correctOptionId: b",
+        "  explanation: The loop runs twice.",
+        "  verificationTier: tier2-causal-model",
+        "visualPrimitives:",
+        "  - kind: execution-timeline",
+        "    id: loop",
+        "    title: Loop",
+        "    steps: [{ id: s1, label: Start, caption: i is 0 }]",
+        "  - kind: execution-timeline",
+        "    id: broken",
+        "    title: Broken",
+        "    steps: []",
+        "---",
+        "# Loops",
+      ].join("\n"),
+    );
+    expect(node.verificationTier).toBe("tier2-causal-model");
+    expect(node.parentQuestion).toBe("How does the CLI read its config?");
+    expect(node.wholeTaskVersion).toBe("Parse one flag end to end");
+    expect(node.wager?.correctOptionId).toBe("b");
+    expect(node.visualPrimitives?.map((primitive) => primitive.id)).toEqual(["loop"]);
+
+    const invalid = parseLearnNodeMarkdown(
+      "---\nverificationTier: gold\nwager:\n  id: w1\n---\n# Plain\n",
+    );
+    expect(invalid.verificationTier).toBeUndefined();
+    expect(invalid.wager).toBeUndefined();
+    expect(invalid.visualPrimitives).toBeUndefined();
+  });
 });
 
 describe("parseLearnNodeMarkdown", () => {
@@ -1092,6 +1133,36 @@ describe("statuses", () => {
     ).toBe(false);
     expect(isLearnNodeDone({ status: "assisted", hasCheck: true })).toBe(true);
     expect(isLearnNodeDone({ status: "owned", hasCheck: true })).toBe(true);
+  });
+
+  it("never calls practice done because it was read, even without a check", () => {
+    const read = "2026-01-01T00:00:00Z";
+    for (const kind of ["hands-on", "challenge", "capstone", "quiz"] as const) {
+      expect(isLearnNodeDone({ status: "stub", hasCheck: false, kind, readAt: read })).toBe(false);
+    }
+    expect(
+      isLearnNodeDone({
+        status: "stub",
+        hasCheck: false,
+        kind: "article",
+        handsOn: true,
+        readAt: read,
+      }),
+    ).toBe(false);
+    for (const kind of ["article", "hub", "lesson", "playbook"] as const) {
+      expect(isLearnNodeDone({ status: "stub", hasCheck: false, kind, readAt: read })).toBe(true);
+    }
+    const nodes = [
+      { slug: "intro", status: "stub" as const, kind: "article" as const, readAt: read },
+      {
+        slug: "build",
+        prerequisites: ["intro"],
+        status: "stub" as const,
+        kind: "hands-on" as const,
+        readAt: read,
+      },
+    ];
+    expect(learnContinueSlug({ nodes })).toBe("build");
   });
 
   it("settles Rep 1, then passes Rep 2 only on a check that began after Start Twin Rep", () => {

@@ -2789,6 +2789,14 @@ export const layerWsRpc = (
           learn.testOutCluster(input).pipe(Effect.mapError(toLearnRpcError)),
         [WS_METHODS.learnRedoCluster]: (input) =>
           learn.redoCluster(input).pipe(Effect.mapError(toLearnRpcError)),
+        [WS_METHODS.learnPreflight]: (input) =>
+          learn.preflight(input).pipe(Effect.mapError(toLearnRpcError)),
+        [WS_METHODS.learnCompileCourse]: (input) =>
+          learn.compileCourse(input).pipe(Effect.mapError(toLearnRpcError)),
+        [WS_METHODS.learnRecordWager]: (input) =>
+          learn.recordWager(input).pipe(Effect.mapError(toLearnRpcError)),
+        [WS_METHODS.learnDisputeEvidence]: (input) =>
+          learn.disputeEvidence(input).pipe(Effect.mapError(toLearnRpcError)),
         [WS_METHODS.learnSubscribeObservationRequests]: (input) =>
           Stream.unwrap(learnObservationBroker.connect({ ...input, ...learnObservationOwner })),
         [WS_METHODS.learnRespondObservationRequest]: (input) =>

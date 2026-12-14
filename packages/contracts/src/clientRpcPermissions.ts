@@ -74,11 +74,16 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.learnRemoveJournalEntry]: AuthFilesystemWriteScope,
   [WS_METHODS.learnTestOutCluster]: AuthFilesystemWriteScope,
   [WS_METHODS.learnRedoCluster]: AuthFilesystemWriteScope,
+  [WS_METHODS.learnRecordWager]: AuthFilesystemWriteScope,
+  [WS_METHODS.learnDisputeEvidence]: AuthFilesystemWriteScope,
   // Supplying a live desktop observation settles a tutor turn's request on the active thread.
   [WS_METHODS.learnSubscribeObservationRequests]: AuthOrchestrationOperateScope,
   [WS_METHODS.learnRespondObservationRequest]: AuthOrchestrationOperateScope,
   // A check runs the course's command in the workspace, as a terminal does.
   [WS_METHODS.learnRunCheck]: AuthTerminalOperateScope,
+  // Preflight probes the toolchain and compiling may dry-run checks, both as a terminal does.
+  [WS_METHODS.learnPreflight]: AuthTerminalOperateScope,
+  [WS_METHODS.learnCompileCourse]: AuthTerminalOperateScope,
   // Writing a guide runs a model on this environment's providers, which reading one does not.
   [WS_METHODS.pullRequestsGenerateReviewGuide]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsCreateFromThread]: AuthOrchestrationOperateScope,

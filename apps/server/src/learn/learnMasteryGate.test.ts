@@ -9,6 +9,54 @@ import {
 } from "./learnMasteryGate.ts";
 
 describe("learnMasteryGate", () => {
+  it("never lets an agent verdict certify mastery, on any node type", () => {
+    const base = { hasCheck: true, locked: false, checkPassed: true, verifier: "agent" as const };
+    for (const cognitiveType of [undefined, "memory", "procedure", "concept", "design"] as const) {
+      for (const hintLevel of [0, 1, 2] as const) {
+        expect(
+          evaluateLearnMasteryGate({ ...base, cognitiveType, hintLevel }),
+          `${cognitiveType ?? "untyped"} at rung ${hintLevel}`,
+        ).toEqual({
+          status: "assisted",
+          satisfiesGate: false,
+          reason: "agent-evidence-cannot-certify",
+        });
+      }
+      expect(
+        evaluateLearnMasteryGate({
+          ...base,
+          cognitiveType,
+          hintLevel: 4,
+          twinRep: { status: "passed", assistedPassAt: "2026-12-07T00:00:00.000Z" },
+        }),
+      ).toMatchObject({ satisfiesGate: false, reason: "agent-evidence-cannot-certify" });
+      expect(evidenceSatisfiesCognitiveType({ cognitiveType, verifier: "agent" })).toBe(false);
+    }
+  });
+
+  it("never counts a run the environment blocked", () => {
+    const base = {
+      hasCheck: true,
+      locked: false,
+      hintLevel: 0 as const,
+      verifier: "shell" as const,
+    };
+    expect(
+      evaluateLearnMasteryGate({ ...base, checkPassed: true, environmentValid: false }),
+    ).toEqual({ status: "active", satisfiesGate: false, reason: "environment-blocked" });
+    expect(
+      evaluateLearnMasteryGate({
+        ...base,
+        cognitiveType: "procedure",
+        checkPassed: false,
+        outcomeStatus: "environment_blocked",
+      }),
+    ).toEqual({ status: "active", satisfiesGate: false, reason: "environment-blocked" });
+    expect(
+      evaluateLearnMasteryGate({ ...base, checkPassed: true, environmentValid: true }),
+    ).toEqual({ status: "owned", satisfiesGate: true, reason: "owned" });
+  });
+
   it("enforces cognitiveType mastery gates across memory, procedure, concept, and design", () => {
     const base = { hasCheck: true, locked: false, hintLevel: 0 as const };
 
@@ -38,22 +86,12 @@ describe("learnMasteryGate", () => {
         ...base,
         cognitiveType: "memory",
         checkPassed: true,
-        verifier: "agent",
+        verifier: "widget",
       }),
     ).toEqual({ status: "active", satisfiesGate: false, reason: "memory-quiz-required" });
 
-    // Procedure: any real check (shell | file | uia | agent) at rung <= 2 or passed Twin Rep -> owned
-    expect(
-      evaluateLearnMasteryGate({
-        ...base,
-        cognitiveType: "procedure",
-        checkPassed: true,
-        verifier: "agent",
-        hintLevel: 1,
-      }),
-    ).toEqual({ status: "owned", satisfiesGate: true, reason: "owned" });
-
-    for (const verifier of ["shell", "file", "uia", "agent", "widget"] as const) {
+    // Procedure: a deterministic check at rung <= 2 or a passed Twin Rep -> owned
+    for (const verifier of ["shell", "file", "uia", "widget"] as const) {
       expect(
         evaluateLearnMasteryGate({
           ...base,
@@ -71,7 +109,7 @@ describe("learnMasteryGate", () => {
         ...base,
         cognitiveType: "procedure",
         checkPassed: true,
-        verifier: "agent",
+        verifier: "uia",
         hintLevel: 3,
         twinRep: { status: "pending", assistedPassAt: "2026-12-07T00:00:00.000Z" },
       }),
@@ -82,7 +120,7 @@ describe("learnMasteryGate", () => {
         ...base,
         cognitiveType: "procedure",
         checkPassed: true,
-        verifier: "agent",
+        verifier: "file",
         hintLevel: 4,
         twinRep: { status: "passed", assistedPassAt: "2026-12-07T00:00:00.000Z" },
       }),
@@ -100,16 +138,21 @@ describe("learnMasteryGate", () => {
       }),
     ).toEqual({ status: "active", satisfiesGate: false, reason: "procedure-real-check-required" });
 
-    // Concept: agent explain-back OR unassisted cluster test-out
-    expect(
-      evaluateLearnMasteryGate({
-        ...base,
-        cognitiveType: "concept",
-        checkPassed: true,
-        verifier: "agent",
-        hintLevel: 2,
-      }),
-    ).toEqual({ status: "owned", satisfiesGate: true, reason: "owned" });
+    // Concept: a deterministic check, a quiz at the threshold, or an unassisted cluster test-out
+    for (const evidence of [
+      { verifier: "widget" as const },
+      { verifier: "quiz" as const, quizScore: LEARN_MASTERY_QUIZ_THRESHOLD },
+    ]) {
+      expect(
+        evaluateLearnMasteryGate({
+          ...base,
+          cognitiveType: "concept",
+          checkPassed: true,
+          hintLevel: 2,
+          ...evidence,
+        }),
+      ).toEqual({ status: "owned", satisfiesGate: true, reason: "owned" });
+    }
 
     expect(
       evaluateLearnMasteryGate({
@@ -132,16 +175,25 @@ describe("learnMasteryGate", () => {
       }),
     ).toEqual({ status: "active", satisfiesGate: false, reason: "concept-explain-back-required" });
 
-    // Design: agent explain-back only (never quiz test-out)
+    // Design: a deterministic check on the artifact only (never a quiz or quiz test-out)
     expect(
       evaluateLearnMasteryGate({
         ...base,
         cognitiveType: "design",
         checkPassed: true,
-        verifier: "agent",
+        verifier: "file",
         hintLevel: 1,
       }),
     ).toEqual({ status: "owned", satisfiesGate: true, reason: "owned" });
+    expect(
+      evaluateLearnMasteryGate({
+        ...base,
+        cognitiveType: "design",
+        checkPassed: true,
+        verifier: "quiz",
+        quizScore: 1,
+      }),
+    ).toEqual({ status: "active", satisfiesGate: false, reason: "concept-explain-back-required" });
 
     expect(
       evaluateLearnMasteryGate({
@@ -246,8 +298,9 @@ describe("learnMasteryGate", () => {
       false,
     );
     expect(evidenceSatisfiesCognitiveType({ cognitiveType: "design", verifier: "agent" })).toBe(
-      true,
+      false,
     );
+    expect(evidenceSatisfiesCognitiveType({ cognitiveType: "design", verifier: "uia" })).toBe(true);
     expect(evidenceSatisfiesCognitiveType({ verifier: "quiz" })).toBe(true);
   });
 

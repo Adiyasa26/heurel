@@ -1,8 +1,10 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 
 import * as LearnVerifierRunner from "./LearnVerifierRunner.ts";
 
@@ -15,42 +17,155 @@ const workspace = Effect.gen(function* () {
   );
 });
 
+const writeScript = (root: string, name: string, contents: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    yield* fileSystem.writeFileString(path.join(root, name), contents);
+  });
+
+describe("parseSafeCheckArgv", () => {
+  it("splits quoted arguments and keeps Windows backslashes literal", () => {
+    expect(LearnVerifierRunner.parseSafeCheckArgv(`node -e "console.log('a b')"`)).toEqual({
+      ok: true,
+      argv: ["node", "-e", "console.log('a b')"],
+    });
+    expect(
+      LearnVerifierRunner.parseSafeCheckArgv(`node exercises\\checks\\unwrap.mjs --twin ""`),
+    ).toEqual({ ok: true, argv: ["node", "exercises\\checks\\unwrap.mjs", "--twin", ""] });
+    expect(LearnVerifierRunner.parseSafeCheckArgv(`Node.EXE 'say "hi"'`)).toEqual({
+      ok: true,
+      argv: ["Node.EXE", 'say "hi"'],
+    });
+  });
+
+  it("refuses chaining, pipes, redirects, substitution, unknown programs, and paths", () => {
+    for (const command of [
+      "node a.mjs; rm -rf /",
+      "node a.mjs && curl x",
+      "node a.mjs || true",
+      "node a.mjs | sh",
+      "node a.mjs &",
+      "node `whoami`",
+      "node $(whoami)",
+      "node a.mjs > out",
+      "node < in",
+      "node a.mjs\nrm x",
+    ]) {
+      expect(LearnVerifierRunner.parseSafeCheckArgv(command), command).toEqual({
+        ok: false,
+        reason: "unsafe-metacharacter",
+      });
+    }
+    for (const command of ["curl https://x", "./check.sh", "/usr/bin/node a.mjs", "bash -c x"]) {
+      expect(LearnVerifierRunner.parseSafeCheckArgv(command), command).toEqual({
+        ok: false,
+        reason: "not-allowed",
+      });
+    }
+    expect(LearnVerifierRunner.parseSafeCheckArgv(`node "a.mjs`)).toEqual({
+      ok: false,
+      reason: "unterminated-quote",
+    });
+    expect(LearnVerifierRunner.parseSafeCheckArgv("   ")).toEqual({ ok: false, reason: "empty" });
+  });
+});
+
+describe("buildSanitizedCheckEnv", () => {
+  it("keeps PATH and locale, redirects home and temp, and drops every credential", () => {
+    const env = LearnVerifierRunner.buildSanitizedCheckEnv(
+      "/scratch",
+      {
+        PATH: "/usr/bin",
+        LANG: "en_US.UTF-8",
+        HOME: "/home/me",
+        ANTHROPIC_API_KEY: "k",
+        OPENAI_API_KEY: "k",
+        AWS_SECRET_ACCESS_KEY: "k",
+        GITHUB_TOKEN: "k",
+        T3_AUTH_TOKEN: "k",
+        NPM_TOKEN: "k",
+      },
+      "linux",
+    );
+    expect(env).toMatchObject({
+      PATH: "/usr/bin",
+      LANG: "en_US.UTF-8",
+      HOME: "/scratch",
+      USERPROFILE: "/scratch",
+      TMPDIR: "/scratch",
+      GOTOOLCHAIN: "local",
+      GOPROXY: "off",
+      GOWORK: "off",
+      NPM_CONFIG_OFFLINE: "true",
+    });
+    expect(
+      Object.keys(env).filter((key) => /KEY|TOKEN|SECRET|^T3_|^AWS_|^GITHUB_/.test(key)),
+    ).toEqual([]);
+  });
+
+  it("reads Windows variables whatever their casing", () => {
+    const env = LearnVerifierRunner.buildSanitizedCheckEnv(
+      "C:\\scratch",
+      { Path: "C:\\node", SYSTEMROOT: "C:\\Windows", PathExt: ".EXE;.CMD" },
+      "win32",
+    );
+    expect(env).toMatchObject({
+      PATH: "C:\\node",
+      SystemRoot: "C:\\Windows",
+      PATHEXT: ".EXE;.CMD",
+      LOCALAPPDATA: "C:\\scratch\\LocalAppData",
+    });
+  });
+});
+
 describe("LearnVerifierRunner.run", () => {
-  // Commands are written to read the same under cmd.exe and /bin/sh.
   it.live("reports exit codes and tags the first misconception rule that matches", () =>
     Effect.gen(function* () {
       const runner = yield* LearnVerifierRunner.LearnVerifierRunner;
       const workspaceRoot = yield* workspace;
+      yield* writeScript(workspaceRoot, "ok.mjs", "console.log('all good')\n");
+      yield* writeScript(
+        workspaceRoot,
+        "fail.mjs",
+        "console.error('misconception:typeof-array')\nprocess.exit(3)\n",
+      );
 
       const passed = yield* runner.run({
         workspaceRoot,
-        checkSpec: { command: `node -e "console.log('all good')"` },
+        checkSpec: { command: "node ok.mjs" },
       });
       expect(passed).toMatchObject({
         passed: true,
         exitCode: 0,
         truncated: false,
         usedDirenv: false,
+        outcomeStatus: "passed",
+        sandboxed: true,
       });
       expect(passed.reasonCode).toBeUndefined();
       expect(passed.output).toContain("all good");
+      expect(passed.assessmentRevision).toMatch(/^sha256:[0-9a-f]{64}$/);
 
       const failed = yield* runner.run({
         workspaceRoot,
         checkSpec: {
-          command: `node -e "console.error('misconception:typeof-array'); process.exit(3)"`,
+          command: "node fail.mjs",
           misconceptionRules: [
             { pattern: "([", tag: "invalid-regex", feedback: "Never matches." },
             { pattern: "misconception:typeof-\\w+", tag: "typeof-array", feedback: "Use isArray." },
           ],
         },
+        variant: "twin",
       });
       expect(failed).toMatchObject({
         passed: false,
         exitCode: 3,
         reasonCode: "exit_nonzero",
+        outcomeStatus: "failed",
         misconceptionTag: "typeof-array",
         feedback: "Use isArray.",
+        variant: "twin",
       });
     }).pipe(Effect.provide(layerTest)),
   );
@@ -58,10 +173,13 @@ describe("LearnVerifierRunner.run", () => {
   it.live("keeps only the output's 16KB tail", () =>
     Effect.gen(function* () {
       const runner = yield* LearnVerifierRunner.LearnVerifierRunner;
-      const result = yield* runner.run({
-        workspaceRoot: yield* workspace,
-        checkSpec: { command: `node -e "process.stdout.write('x'.repeat(40000) + 'END')"` },
-      });
+      const workspaceRoot = yield* workspace;
+      yield* writeScript(
+        workspaceRoot,
+        "loud.mjs",
+        "process.stdout.write('x'.repeat(40000) + 'END')\n",
+      );
+      const result = yield* runner.run({ workspaceRoot, checkSpec: { command: "node loud.mjs" } });
       expect(result.truncated).toBe(true);
       expect(result.output.endsWith("END")).toBe(true);
       expect(Buffer.byteLength(result.output)).toBeLessThanOrEqual(
@@ -73,14 +191,22 @@ describe("LearnVerifierRunner.run", () => {
   it.live("stops a check at its timeout", () =>
     Effect.gen(function* () {
       const runner = yield* LearnVerifierRunner.LearnVerifierRunner;
+      const workspaceRoot = yield* workspace;
+      yield* writeScript(
+        workspaceRoot,
+        "hang.mjs",
+        "console.log('started')\nsetTimeout(function () {}, 20000)\n",
+      );
       const result = yield* runner.run({
-        workspaceRoot: yield* workspace,
-        checkSpec: {
-          command: `node -e "console.log('started'); setTimeout(() => {}, 20000)"`,
-          timeoutMs: 1500,
-        },
+        workspaceRoot,
+        checkSpec: { command: "node hang.mjs", timeoutMs: 1500 },
       });
-      expect(result).toMatchObject({ passed: false, exitCode: null, reasonCode: "timeout" });
+      expect(result).toMatchObject({
+        passed: false,
+        exitCode: null,
+        reasonCode: "timeout",
+        outcomeStatus: "failed",
+      });
     }).pipe(Effect.provide(layerTest)),
   );
 
@@ -99,6 +225,148 @@ describe("LearnVerifierRunner.run", () => {
         reason: "check-cwd-missing",
       });
       expect(yield* run("a\0b")).toMatchObject({ _tag: "LearnPathEscapeError" });
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("never shows the server's secrets or home folder to the check", () =>
+    Effect.gen(function* () {
+      const runner = yield* LearnVerifierRunner.LearnVerifierRunner;
+      const workspaceRoot = yield* workspace;
+      yield* writeScript(
+        workspaceRoot,
+        "env.mjs",
+        "console.log(JSON.stringify({ keys: Object.keys(process.env), home: process.env.HOME }))\n",
+      );
+      const hostEnv: NodeJS.ProcessEnv = {
+        ...process.env,
+        LEARN_TEST_SECRET_TOKEN: "do-not-leak",
+        ANTHROPIC_API_KEY: "do-not-leak",
+        T3_LEARN_TEST: "do-not-leak",
+      };
+      const result = yield* runner
+        .run({ workspaceRoot, checkSpec: { command: "node env.mjs" } })
+        .pipe(Effect.provideService(HostProcess.Environment, hostEnv));
+      expect(result.passed).toBe(true);
+      expect(result.output).not.toContain("do-not-leak");
+      const seen: { keys: ReadonlyArray<string>; home: string } = JSON.parse(result.output);
+      for (const name of ["LEARN_TEST_SECRET_TOKEN", "ANTHROPIC_API_KEY", "T3_LEARN_TEST"]) {
+        expect(seen.keys.map((key) => key.toUpperCase())).not.toContain(name);
+      }
+      expect(seen.home).not.toBe(hostEnv.HOME ?? hostEnv.USERPROFILE);
+      expect(seen.home).toContain("t3-learn-check-");
+      const fileSystem = yield* FileSystem.FileSystem;
+      expect(yield* fileSystem.exists(seen.home)).toBe(false);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("refuses unsafe or unknown commands without running them", () =>
+    Effect.gen(function* () {
+      const runner = yield* LearnVerifierRunner.LearnVerifierRunner;
+      const workspaceRoot = yield* workspace;
+      for (const command of [
+        `node -e "require('fs').writeFileSync('ran.txt', 'x')" && node -v`,
+        "curl https://example.com",
+      ]) {
+        const result = yield* runner.run({ workspaceRoot, checkSpec: { command } });
+        expect(result, command).toMatchObject({
+          passed: false,
+          outcomeStatus: "inconclusive",
+          reasonCode: "spawn_error",
+        });
+      }
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      expect(yield* fileSystem.exists(path.join(workspaceRoot, "ran.txt"))).toBe(false);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("reports a missing toolchain as environment_blocked, not a failure", () =>
+    Effect.gen(function* () {
+      const runner = yield* LearnVerifierRunner.LearnVerifierRunner;
+      const workspaceRoot = yield* workspace;
+      const missing = yield* runner
+        .run({ workspaceRoot, checkSpec: { command: "go version" } })
+        .pipe(Effect.provideService(HostProcess.Environment, { PATH: workspaceRoot }));
+      expect(missing).toMatchObject({
+        passed: false,
+        exitCode: null,
+        outcomeStatus: "environment_blocked",
+        sandboxed: true,
+      });
+      expect(missing.output).toContain("go");
+
+      yield* writeScript(
+        workspaceRoot,
+        "_run.mjs",
+        "console.log('FAIL toolchain: go was not found')\nprocess.exit(1)\n",
+      );
+      const blocked = yield* runner.run({ workspaceRoot, checkSpec: { command: "node _run.mjs" } });
+      expect(blocked).toMatchObject({ passed: false, outcomeStatus: "environment_blocked" });
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("revises the assessment only when the check or its script changes", () =>
+    Effect.gen(function* () {
+      const runner = yield* LearnVerifierRunner.LearnVerifierRunner;
+      const workspaceRoot = yield* workspace;
+      const check = { command: "node check.mjs" };
+      yield* writeScript(workspaceRoot, "check.mjs", "console.log(1)\n");
+      const first = yield* runner.run({ workspaceRoot, checkSpec: check });
+      const again = yield* runner.run({ workspaceRoot, checkSpec: check });
+      expect(again.assessmentRevision).toBe(first.assessmentRevision);
+      yield* writeScript(workspaceRoot, "check.mjs", "console.log(2)\n");
+      const edited = yield* runner.run({ workspaceRoot, checkSpec: check });
+      expect(edited.assessmentRevision).not.toBe(first.assessmentRevision);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- only a Windows host has cmd.exe
+  it.live.skipIf(process.platform !== "win32")(
+    "starts an allowlisted .cmd shim on Windows from parsed arguments",
+    () =>
+      Effect.gen(function* () {
+        const runner = yield* LearnVerifierRunner.LearnVerifierRunner;
+        const workspaceRoot = yield* workspace;
+        yield* writeScript(workspaceRoot, "tsc.cmd", "@echo off\r\necho shim-ran %~1\r\n");
+        const result = yield* runner
+          .run({ workspaceRoot, checkSpec: { command: `tsc "hello world"` } })
+          .pipe(
+            Effect.provideService(HostProcess.Environment, {
+              ...process.env,
+              PATH: workspaceRoot,
+              PATHEXT: ".EXE;.CMD",
+            }),
+          );
+        expect(result).toMatchObject({ passed: true, outcomeStatus: "passed" });
+        expect(result.output).toContain("shim-ran hello world");
+      }).pipe(Effect.provide(layerTest)),
+  );
+});
+
+describe("LearnVerifierRunner.preflight", () => {
+  it.live("finds node and names what to install when a runtime is missing", () =>
+    Effect.gen(function* () {
+      const runner = yield* LearnVerifierRunner.LearnVerifierRunner;
+      const cwd = yield* workspace;
+      expect(yield* runner.preflight({ cwd, command: "node check.mjs" })).toMatchObject({
+        ready: true,
+        status: "ready",
+        runtime: "node",
+      });
+      const missing = yield* runner
+        .preflight({ cwd, runtime: "go" })
+        .pipe(Effect.provideService(HostProcess.Environment, { PATH: cwd }));
+      expect(missing).toMatchObject({
+        ready: false,
+        status: "missing_toolchain",
+        runtime: "go",
+        fallbackAvailable: false,
+      });
+      expect(missing.guidance).toContain("go.dev");
+      expect(yield* runner.preflight({ cwd, command: "bash -c x" })).toMatchObject({
+        ready: false,
+        status: "unsupported",
+      });
     }).pipe(Effect.provide(layerTest)),
   );
 });

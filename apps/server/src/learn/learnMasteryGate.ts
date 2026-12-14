@@ -1,5 +1,6 @@
 import {
   LEARN_MASTERY_QUIZ_THRESHOLD,
+  type LearnCheckOutcomeStatus,
   type LearnCheckVerifier,
   type LearnCognitiveType,
   type LearnHintLevel,
@@ -11,11 +12,11 @@ import { deriveLearnNodeStatus } from "@t3tools/shared/learnTree";
 
 export { LEARN_MASTERY_QUIZ_THRESHOLD };
 
-const PROCEDURE_VERIFIERS: ReadonlySet<LearnCheckVerifier> = new Set([
+/** Verifiers that judge an artifact by fixed rules. Neither `agent` nor `quiz` is one. */
+const DETERMINISTIC_VERIFIERS: ReadonlySet<LearnCheckVerifier> = new Set([
   "shell",
   "file",
   "uia",
-  "agent",
   "widget",
 ]);
 
@@ -34,12 +35,17 @@ export interface LearnMasteryEvidence {
   readonly quizScore?: number | undefined;
   /** True when the node was marked via an unassisted cluster diagnostic test-out (`>= 0.9`). */
   readonly testedOut?: boolean | undefined;
+  /** False when the environment, not the learner, decided the run. */
+  readonly environmentValid?: boolean | undefined;
+  readonly outcomeStatus?: LearnCheckOutcomeStatus | undefined;
 }
 
 export type LearnMasteryGateReason =
   | "locked"
   | "no-check"
   | "not-passed"
+  | "environment-blocked"
+  | "agent-evidence-cannot-certify"
   | "assisted-needs-twin-rep"
   | "memory-quiz-required"
   | "memory-score-below-threshold"
@@ -55,49 +61,52 @@ export interface LearnMasteryGateDecision {
 
 type LearnCognitiveEvidence = Pick<
   LearnMasteryEvidence,
-  "cognitiveType" | "verifier" | "quizScore" | "testedOut"
+  "cognitiveType" | "verifier" | "quizScore" | "testedOut" | "environmentValid" | "outcomeStatus"
 >;
 
 type LearnCognitiveGateReason = Extract<
   LearnMasteryGateReason,
+  | "environment-blocked"
+  | "agent-evidence-cannot-certify"
   | "memory-quiz-required"
   | "memory-score-below-threshold"
   | "procedure-real-check-required"
   | "concept-explain-back-required"
 >;
 
+const quizMeetsThreshold = (evidence: LearnCognitiveEvidence) =>
+  evidence.verifier === "quiz" &&
+  (evidence.testedOut === true ||
+    (evidence.quizScore !== undefined && evidence.quizScore >= LEARN_MASTERY_QUIZ_THRESHOLD));
+
+const deterministicCheck = (evidence: LearnCognitiveEvidence) =>
+  evidence.testedOut !== true &&
+  evidence.verifier !== undefined &&
+  DETERMINISTIC_VERIFIERS.has(evidence.verifier);
+
 function cognitiveTypeGateReason(
   evidence: LearnCognitiveEvidence,
 ): LearnCognitiveGateReason | undefined {
+  if (evidence.environmentValid === false || evidence.outcomeStatus === "environment_blocked") {
+    return "environment-blocked";
+  }
+  // A model's verdict is advice: it never certifies mastery, whatever the node's type.
+  if (evidence.verifier === "agent") return "agent-evidence-cannot-certify";
   switch (evidence.cognitiveType) {
     case undefined:
       return undefined;
-    case "memory": {
+    case "memory":
       if (evidence.verifier !== "quiz") return "memory-quiz-required";
-      const scoreOk =
-        evidence.testedOut === true ||
-        (evidence.quizScore !== undefined && evidence.quizScore >= LEARN_MASTERY_QUIZ_THRESHOLD);
-      return scoreOk ? undefined : "memory-score-below-threshold";
-    }
-    case "procedure": {
-      // Canvas apps (Blender, Figma, AE) reach `owned` via `agent` at rung <= 2 or passed Twin Rep;
-      // quizzes and quiz test-outs can never substitute for a real procedural check.
-      const realCheck =
-        evidence.testedOut !== true &&
-        evidence.verifier !== undefined &&
-        PROCEDURE_VERIFIERS.has(evidence.verifier);
-      return realCheck ? undefined : "procedure-real-check-required";
-    }
-    case "concept": {
-      const explainBack = evidence.verifier === "agent";
-      const testedOutByQuiz =
-        evidence.testedOut === true &&
-        evidence.verifier === "quiz" &&
-        (evidence.quizScore === undefined || evidence.quizScore >= LEARN_MASTERY_QUIZ_THRESHOLD);
-      return explainBack || testedOutByQuiz ? undefined : "concept-explain-back-required";
-    }
+      return quizMeetsThreshold(evidence) ? undefined : "memory-score-below-threshold";
+    case "procedure":
+      // Quizzes and quiz test-outs can never substitute for a real procedural check.
+      return deterministicCheck(evidence) ? undefined : "procedure-real-check-required";
+    case "concept":
+      return deterministicCheck(evidence) || quizMeetsThreshold(evidence)
+        ? undefined
+        : "concept-explain-back-required";
     case "design":
-      return evidence.verifier === "agent" ? undefined : "concept-explain-back-required";
+      return deterministicCheck(evidence) ? undefined : "concept-explain-back-required";
   }
 }
 
@@ -110,10 +119,9 @@ export function evidenceSatisfiesCognitiveType(evidence: LearnCognitiveEvidence)
 }
 
 /**
- * Applies `cognitiveType` mastery gates over `deriveLearnNodeStatus`: `memory` needs quiz >= 0.9,
- * `procedure` needs a real check (never a quiz), and `concept`/`design` need an agent explain-back
- * (with unassisted cluster test-out allowed for `memory`/`concept`). Evidence that misses the gate
- * counts as a failed check, so an earlier valid Rep 1 still reads `assisted`.
+ * `cognitiveType` gates over `deriveLearnNodeStatus`: `memory` needs quiz >= 0.9, `procedure` and
+ * `design` a deterministic check, `concept` either. An `agent` pass is Silver at best; other
+ * evidence that misses the gate counts as a failed check, so a valid Rep 1 still reads `assisted`.
  */
 export function evaluateLearnMasteryGate(evidence: LearnMasteryEvidence): LearnMasteryGateDecision {
   if (evidence.locked) {
@@ -124,6 +132,9 @@ export function evaluateLearnMasteryGate(evidence: LearnMasteryEvidence): LearnM
   }
 
   const cognitiveReason = evidence.checkPassed ? cognitiveTypeGateReason(evidence) : undefined;
+  if (cognitiveReason === "agent-evidence-cannot-certify") {
+    return { status: "assisted", satisfiesGate: false, reason: cognitiveReason };
+  }
   const baseStatus = deriveLearnNodeStatus({
     hasCheck: evidence.hasCheck,
     checkPassed: evidence.checkPassed && cognitiveReason === undefined,
@@ -139,7 +150,15 @@ export function evaluateLearnMasteryGate(evidence: LearnMasteryEvidence): LearnM
     case "owned":
       return { status: "owned", satisfiesGate: true, reason: "owned" };
     default:
-      return { status: "active", satisfiesGate: false, reason: cognitiveReason ?? "not-passed" };
+      return {
+        status: "active",
+        satisfiesGate: false,
+        reason:
+          cognitiveReason ??
+          (evidence.environmentValid === false || evidence.outcomeStatus === "environment_blocked"
+            ? "environment-blocked"
+            : "not-passed"),
+      };
   }
 }
 

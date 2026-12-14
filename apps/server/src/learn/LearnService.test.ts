@@ -7,11 +7,13 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   LEARN_CHECK_MAX_FILE_BYTES,
   LEARN_OBSERVATION_MAX_BYTES,
+  LearnPreflightResult,
   LearnRunCheckInput,
   type LearnSelectionAnchor,
   type SnapShotAccessibility,
   ThreadId,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -33,6 +35,7 @@ import * as LearnService from "./LearnService.ts";
 
 const platformLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
 const decodeRunCheckInput = Schema.decodeUnknownEffect(LearnRunCheckInput);
+const isLearnPreflightResult = Schema.is(LearnPreflightResult);
 const configLayer = ServerConfig.layerTest(process.cwd(), { prefix: "t3-learn-service-" });
 
 const layerTest = LearnService.layer.pipe(
@@ -455,9 +458,10 @@ process.exit(failed ? 2 : 0);
           [4, 4, "pending", "active"],
         ]);
         const assisted = yield* learn.readNode({ workspaceRoot, nodeSlug });
-        // Only the reveal rung logs a mistake, once, however often it is asked for again.
-        expect(assisted.mistakes).toMatchObject([
-          { nodeSlug, category: "application", status: "active" },
+        // The reveal rung is noted once as help, never filed as the learner's mistake.
+        expect(assisted.mistakes).toBeUndefined();
+        expect(assisted.evidence).toMatchObject([
+          { kind: "assistance_event", assistance: "reveal", nodeSlug },
         ]);
         expect(assisted.fsrs).toBeUndefined();
         expect(assisted.hints.map((hint) => hint.kind)).toEqual([
@@ -567,7 +571,13 @@ process.exit(failed ? 2 : 0);
     Effect.gen(function* () {
       const { learn, workspaceRoot, nodeSlug } = yield* assistedTwinRepNode();
       const pass = (summary: string) =>
-        learn.recordExternalCheck({ workspaceRoot, nodeSlug, passed: true, summary });
+        learn.recordExternalCheck({
+          workspaceRoot,
+          nodeSlug,
+          passed: true,
+          summary,
+          verifier: "widget",
+        });
 
       const failed = yield* learn.recordExternalCheck({
         workspaceRoot,
@@ -629,7 +639,13 @@ process.exit(failed ? 2 : 0);
   it.effect("voids a started twin rep when the learner takes another hint", () =>
     Effect.gen(function* () {
       const { learn, workspaceRoot, nodeSlug } = yield* assistedTwinRepNode();
-      yield* learn.recordExternalCheck({ workspaceRoot, nodeSlug, passed: true, summary: "Rep 1" });
+      yield* learn.recordExternalCheck({
+        workspaceRoot,
+        nodeSlug,
+        passed: true,
+        summary: "Rep 1",
+        verifier: "widget",
+      });
       yield* learn.startTwinRep({ workspaceRoot, nodeSlug });
       const hinted = yield* learn.requestHint({ workspaceRoot, nodeSlug });
       expect(hinted.twinRep?.status).toBe("pending");
@@ -642,6 +658,7 @@ process.exit(failed ? 2 : 0);
         nodeSlug,
         passed: true,
         summary: "Passed with the reveal open.",
+        verifier: "widget",
       });
       expect(helped).toMatchObject({ status: "assisted", twinRep: { status: "pending" } });
     }).pipe(Effect.provide(layerTest)),
@@ -660,7 +677,7 @@ process.exit(failed ? 2 : 0);
     }).pipe(Effect.provide(layerTest)),
   );
 
-  it.effect("records who checked a verdict without changing how it counts", () =>
+  it.effect("records who checked a verdict, and never lets an agent's verdict own a node", () =>
     Effect.gen(function* () {
       const learn = yield* LearnService.LearnService;
       const workspaceRoot = yield* makeWorkspace;
@@ -674,11 +691,14 @@ process.exit(failed ? 2 : 0);
         passed: true,
         summary: "Judged by the tutor.",
       });
+      // A model's verdict is Silver at best: it unlocks what follows but never owns the node.
       expect(byAgent).toMatchObject({
         hintLevel: 2,
-        status: "owned",
+        status: "assisted",
         lastCheck: { passed: true, verifier: "agent" },
       });
+      expect(byAgent.fsrs).toBeUndefined();
+      expect(byAgent.evidence?.at(-1)).toMatchObject({ assessor: "model", verdict: "supports" });
       expect(byAgent.twinRep).toBeUndefined();
       const byWidget = yield* learn.recordExternalCheck({
         workspaceRoot,
@@ -696,6 +716,14 @@ process.exit(failed ? 2 : 0);
         verifier: "quiz",
       });
       expect(byQuiz).toMatchObject({ status: "owned", lastCheck: { verifier: "quiz" } });
+      // A later agent verdict never costs the Gold a deterministic check earned.
+      const agentAfterGold = yield* learn.recordExternalCheck({
+        workspaceRoot,
+        nodeSlug,
+        passed: true,
+        summary: "Tutor agrees.",
+      });
+      expect(agentAfterGold).toMatchObject({ status: "owned", lastCheck: { verifier: "quiz" } });
     }).pipe(Effect.provide(layerTest)),
   );
 
@@ -722,10 +750,8 @@ process.exit(failed ? 2 : 0);
       for (const plainHints of [0, 2, 3, 4]) {
         const { learn, workspaceRoot, nodeSlug } = yield* unlockedHintNode(plainHints);
         const before = yield* learn.readNode({ workspaceRoot, nodeSlug });
-        // The plain reveal rung still files its mistake; Quick Help never adds one.
-        expect((before.mistakes ?? []).map((mistake) => mistake.nodeSlug)).toEqual(
-          plainHints === 4 ? [nodeSlug] : [],
-        );
+        // Neither the plain reveal rung nor Quick Help files a mistake.
+        expect(before.mistakes ?? []).toEqual([]);
         const helped = yield* learn.requestHint({ workspaceRoot, nodeSlug, mode: "quick-help" });
         const again = yield* learn.requestHint({ workspaceRoot, nodeSlug, mode: "quick-help" });
         expect(helped.mistakes).toEqual(before.mistakes);
@@ -749,7 +775,13 @@ process.exit(failed ? 2 : 0);
       const { learn, workspaceRoot, nodeSlug } = yield* unlockedHintNode(0);
       yield* learn.requestHint({ workspaceRoot, nodeSlug, mode: "quick-help" });
       const pass = (summary: string) =>
-        learn.recordExternalCheck({ workspaceRoot, nodeSlug, passed: true, summary });
+        learn.recordExternalCheck({
+          workspaceRoot,
+          nodeSlug,
+          passed: true,
+          summary,
+          verifier: "widget",
+        });
 
       const repOne = yield* pass("Passed with direct help.");
       expect(repOne).toMatchObject({ status: "assisted" });
@@ -1078,6 +1110,7 @@ process.exit(failed ? 2 : 0);
           workspaceRoot,
           nodeSlug: "type-narrowing",
           passed: true,
+          verifier: "widget",
           summary: "All criteria passed.",
           criteria: [
             { label: "Handles strings", passed: true },
@@ -1088,10 +1121,33 @@ process.exit(failed ? 2 : 0);
         expect(firstClean.mistakes?.[0]).toMatchObject({ status: "retrying", cleanReps: 1 });
         expect(firstClean.fsrs).toMatchObject({ reps: 1, isDue: false });
 
+        // Replaying the very same submission is not another rep.
+        const replayed = yield* learn.recordExternalCheck({
+          workspaceRoot,
+          nodeSlug: "type-narrowing",
+          passed: true,
+          verifier: "widget",
+          summary: "All criteria passed.",
+          criteria: [
+            { label: "Handles strings", passed: true },
+            { label: "Handles arrays", passed: true },
+          ],
+        });
+        expect(replayed.mistakes?.[0]).toMatchObject({ status: "retrying", cleanReps: 1 });
+        // A model's pass is advice and never counts as a rep.
+        const byAgent = yield* learn.recordExternalCheck({
+          workspaceRoot,
+          nodeSlug: "type-narrowing",
+          passed: true,
+          summary: "Tutor thinks it is fixed.",
+        });
+        expect(byAgent.mistakes?.[0]).toMatchObject({ status: "retrying", cleanReps: 1 });
+
         const secondClean = yield* learn.recordExternalCheck({
           workspaceRoot,
           nodeSlug: "type-narrowing",
           passed: true,
+          verifier: "widget",
           summary: "Clean second rep.",
         });
         expect(secondClean.mistakes?.[0]).toMatchObject({ status: "resolved", cleanReps: 2 });
@@ -1106,12 +1162,18 @@ process.exit(failed ? 2 : 0);
         });
         const manualId = manual.mistakes?.[0]?.id ?? "";
         expect(manualId).not.toBe("");
+        // Resolving without earned reps sets the entry aside rather than faking mastery.
         const resolved = yield* learn.resolveMistake({
           workspaceRoot,
           mistakeId: manualId,
           action: "resolve",
         });
-        expect(resolved.mistakes?.[0]?.status).toBe("resolved");
+        expect(resolved.mistakes?.[0]).toMatchObject({ status: "dismissed", cleanReps: 0 });
+        expect(
+          (yield* learn.getTree({ workspaceRoot })).nodes.find(
+            (node) => node.slug === "generic-unwrap",
+          )?.mistakeCount,
+        ).toBe(0);
         const reopened = yield* learn.resolveMistake({
           workspaceRoot,
           mistakeId: manualId,
@@ -1130,7 +1192,7 @@ process.exit(failed ? 2 : 0);
           nodeSlug: "type-narrowing",
           rating: 3,
         });
-        expect(reviewed.fsrs?.reps).toBe(3);
+        expect(reviewed.fsrs?.reps).toBe(4);
         expect(reviewed.fsrs?.isDue).toBe(false);
 
         yield* TestClock.adjust("365 days");
@@ -1582,6 +1644,7 @@ process.exit(failed ? 2 : 0);
           workspaceRoot,
           nodeSlug: "move-quiz",
           passed: true,
+          verifier: "quiz",
           summary: "Quiz: 1/1 correct.",
           criteria: [{ label: "q1", passed: true }],
         });
@@ -2839,83 +2902,103 @@ process.exit(failed ? 2 : 0);
         ] as const) {
           const dir = path.join(courseDir, "nodes", slug);
           yield* fileSystem.makeDirectory(dir, { recursive: true });
+          const visualCheck =
+            slug === "bevel-procedure"
+              ? 'visualCheck:\n  predicates: [{ kind: value, nameContains: Segments, equals: "3" }]\n'
+              : "";
           yield* fileSystem.writeFileString(
             path.join(dir, "material.md"),
-            `---\ntitle: ${title}\ncognitiveType: ${cognitiveType}\ncluster: mesh-basics\n---\n\n# ${title}\n`,
+            `---\ntitle: ${title}\ncognitiveType: ${cognitiveType}\ncluster: mesh-basics\n${visualCheck}---\n\n# ${title}\n`,
           );
         }
       });
 
-    it.effect(
-      "enforces cognitiveType gates including canvas procedure + agent pass at rung 1 -> owned",
-      () =>
-        Effect.gen(function* () {
-          const learn = yield* LearnService.LearnService;
-          const workspaceRoot = yield* makeWorkspace;
-          yield* writeCognitiveCourse(workspaceRoot);
+    it.effect("enforces cognitiveType gates, and an agent's verdict owns no node type", () =>
+      Effect.gen(function* () {
+        const learn = yield* LearnService.LearnService;
+        const workspaceRoot = yield* makeWorkspace;
+        yield* writeCognitiveCourse(workspaceRoot);
 
-          // Memory node: quiz 0.85 stays active; quiz 0.9 becomes owned.
-          const memLow = yield* learn.recordExternalCheck({
-            workspaceRoot,
-            nodeSlug: "shortcuts-memory",
-            passed: true,
-            summary: "85%",
-            verifier: "quiz",
-            score: 0.85,
-          });
-          expect(memLow.status).toBe("active");
+        // Memory node: quiz 0.85 stays active; quiz 0.9 becomes owned.
+        const memLow = yield* learn.recordExternalCheck({
+          workspaceRoot,
+          nodeSlug: "shortcuts-memory",
+          passed: true,
+          summary: "85%",
+          verifier: "quiz",
+          score: 0.85,
+        });
+        expect(memLow.status).toBe("active");
 
-          const memHigh = yield* learn.recordExternalCheck({
-            workspaceRoot,
-            nodeSlug: "shortcuts-memory",
-            passed: true,
-            summary: "90%",
-            verifier: "quiz",
-            score: 0.9,
-          });
-          expect(memHigh.status).toBe("owned");
+        const memHigh = yield* learn.recordExternalCheck({
+          workspaceRoot,
+          nodeSlug: "shortcuts-memory",
+          passed: true,
+          summary: "90%",
+          verifier: "quiz",
+          score: 0.9,
+        });
+        expect(memHigh.status).toBe("owned");
 
-          // Procedure node: quiz cannot own it, but agent judge at rung 1 owns it (canvas app).
-          const procQuiz = yield* learn.recordExternalCheck({
-            workspaceRoot,
-            nodeSlug: "bevel-procedure",
-            passed: true,
-            summary: "100% quiz",
-            verifier: "quiz",
-            score: 1,
-          });
-          expect(procQuiz.status).toBe("active");
+        // Procedure node: neither a quiz nor an agent owns it; a deterministic check at rung 1 does.
+        const procQuiz = yield* learn.recordExternalCheck({
+          workspaceRoot,
+          nodeSlug: "bevel-procedure",
+          passed: true,
+          summary: "100% quiz",
+          verifier: "quiz",
+          score: 1,
+        });
+        expect(procQuiz.status).toBe("active");
 
-          yield* learn.requestHint({ workspaceRoot, nodeSlug: "bevel-procedure" });
-          const procAgent = yield* learn.recordExternalCheck({
+        yield* learn.requestHint({ workspaceRoot, nodeSlug: "bevel-procedure" });
+        const procAgent = yield* learn.recordExternalCheck({
+          workspaceRoot,
+          nodeSlug: "bevel-procedure",
+          passed: true,
+          summary: "Bevel has 3 clean segments.",
+          verifier: "agent",
+        });
+        expect(procAgent.hintLevel).toBe(1);
+        expect(procAgent.status).toBe("assisted");
+        const procWidget = yield* learn.recordExternalCheck({
+          workspaceRoot,
+          nodeSlug: "bevel-procedure",
+          passed: true,
+          summary: "Bevel has 3 clean segments.",
+          verifier: "widget",
+        });
+        expect(procWidget.status).toBe("owned");
+
+        // Concept and Design nodes: an agent explain-back is Silver; deterministic evidence owns.
+        for (const nodeSlug of ["normals-concept", "topology-design"]) {
+          const explained = yield* learn.recordExternalCheck({
             workspaceRoot,
-            nodeSlug: "bevel-procedure",
+            nodeSlug,
             passed: true,
-            summary: "Bevel has 3 clean segments.",
+            summary: "Explained it clearly.",
             verifier: "agent",
           });
-          expect(procAgent.hintLevel).toBe(1);
-          expect(procAgent.status).toBe("owned");
-
-          // Concept and Design nodes reach owned via agent explain-back.
-          const conceptOwned = yield* learn.recordExternalCheck({
-            workspaceRoot,
-            nodeSlug: "normals-concept",
-            passed: true,
-            summary: "Explained face normals clearly.",
-            verifier: "agent",
-          });
-          expect(conceptOwned.status).toBe("owned");
-
-          const designOwned = yield* learn.recordExternalCheck({
-            workspaceRoot,
-            nodeSlug: "topology-design",
-            passed: true,
-            summary: "Justified quad flow around creases.",
-            verifier: "agent",
-          });
-          expect(designOwned.status).toBe("owned");
-        }).pipe(Effect.provide(layerTest)),
+          expect(explained.status, nodeSlug).toBe("assisted");
+        }
+        const conceptOwned = yield* learn.recordExternalCheck({
+          workspaceRoot,
+          nodeSlug: "normals-concept",
+          passed: true,
+          summary: "Predicted every normal flip.",
+          verifier: "quiz",
+          score: 0.9,
+        });
+        expect(conceptOwned.status).toBe("owned");
+        const designOwned = yield* learn.recordExternalCheck({
+          workspaceRoot,
+          nodeSlug: "topology-design",
+          passed: true,
+          summary: "Quad flow follows every crease.",
+          verifier: "widget",
+        });
+        expect(designOwned.status).toBe("owned");
+      }).pipe(Effect.provide(layerTest)),
     );
 
     it.effect(
@@ -2926,13 +3009,13 @@ process.exit(failed ? 2 : 0);
           const workspaceRoot = yield* makeWorkspace;
           yield* writeCognitiveCourse(workspaceRoot);
 
-          // Earn the procedure node via a real agent check before testing out.
+          // Earn the procedure node via a deterministic check before testing out.
           const earnedProcedure = yield* learn.recordExternalCheck({
             workspaceRoot,
             nodeSlug: "bevel-procedure",
             passed: true,
             summary: "Canvas bevel verified.",
-            verifier: "agent",
+            verifier: "widget",
           });
           expect(earnedProcedure.status).toBe("owned");
 
@@ -3033,12 +3116,21 @@ process.exit(failed ? 2 : 0);
         expect(procedureQuiz.status).toBe("active");
         expect(procedureQuiz.twinRep?.assistedPassAt).toBeUndefined();
 
+        const agentRepOne = yield* learn.recordExternalCheck({
+          workspaceRoot,
+          nodeSlug: "bevel-procedure",
+          passed: true,
+          summary: "Bevel looks right.",
+          verifier: "agent",
+        });
+        expect(agentRepOne.twinRep?.assistedPassAt).toBeUndefined();
+
         const repOne = yield* learn.recordExternalCheck({
           workspaceRoot,
           nodeSlug: "bevel-procedure",
           passed: true,
           summary: "Bevel verified.",
-          verifier: "agent",
+          verifier: "widget",
         });
         expect(repOne).toMatchObject({ status: "assisted", twinRep: { status: "pending" } });
         expect(repOne.twinRep?.assistedPassAt).toBeDefined();
@@ -3144,4 +3236,252 @@ process.exit(failed ? 2 : 0);
       }).pipe(Effect.provide(layerTest)),
     );
   });
+});
+
+describe("LearnService evidence ledger", () => {
+  const writeEvidenceCourse = Effect.fn("test.writeEvidenceCourse")(function* (
+    workspaceRoot: string,
+  ) {
+    yield* writeWorkspaceFile(
+      workspaceRoot,
+      "course/tree.json",
+      JSON.stringify({
+        id: "evidence-course",
+        title: "Evidence Course",
+        nodes: [
+          { slug: "predict", kind: "article" },
+          { slug: "toolchain", kind: "challenge" },
+          { slug: "explain", cognitiveType: "concept" },
+          { slug: "practice", kind: "challenge" },
+        ],
+      }),
+    );
+    yield* writeWorkspaceFile(
+      workspaceRoot,
+      "course/nodes/predict/material.md",
+      [
+        "---",
+        "wager:",
+        "  id: w1",
+        "  prompt: What does the loop print last?",
+        "  options: [{ id: a, label: '2' }, { id: b, label: '3' }]",
+        "  correctOptionId: b",
+        "  explanation: The loop runs three times.",
+        "  verificationTier: tier2-causal-model",
+        "---",
+        "# Predict",
+        "",
+      ].join("\n"),
+    );
+    yield* writeWorkspaceFile(
+      workspaceRoot,
+      "course/nodes/toolchain/material.md",
+      [
+        "---",
+        "check:",
+        "  command: node checks/_run.mjs",
+        "  misconceptionRules: [{ pattern: FAIL, tag: anything, feedback: Never logged. }]",
+        "---",
+        "# Needs Go",
+        "",
+      ].join("\n"),
+    );
+    yield* writeWorkspaceFile(
+      workspaceRoot,
+      "checks/_run.mjs",
+      "console.log('FAIL toolchain: go is not installed')\nprocess.exit(1)\n",
+    );
+    yield* writeWorkspaceFile(workspaceRoot, "course/nodes/explain/material.md", "# Explain\n");
+    yield* writeWorkspaceFile(
+      workspaceRoot,
+      "course/nodes/practice/material.md",
+      ["---", "handsOn: true", "---", "# Practice", ""].join("\n"),
+    );
+  });
+
+  it.live("shows a blocked toolchain but grades nothing on it", () =>
+    Effect.gen(function* () {
+      const learn = yield* LearnService.LearnService;
+      const workspaceRoot = yield* makeWorkspace;
+      yield* writeEvidenceCourse(workspaceRoot);
+      const blocked = yield* learn.runCheck({ workspaceRoot, nodeSlug: "toolchain" });
+      expect(blocked.lastCheck).toMatchObject({
+        passed: false,
+        outcomeStatus: "environment_blocked",
+        sandboxed: true,
+      });
+      expect(blocked.lastCheck?.misconceptionTag).toBeUndefined();
+      expect(blocked.mistakes).toBeUndefined();
+      expect(blocked.evidence).toMatchObject([
+        { kind: "check_result", environmentValid: false, verdict: "inconclusive" },
+      ]);
+      const stored = yield* learn.readNode({ workspaceRoot, nodeSlug: "toolchain" });
+      expect(stored.status).toBe("active");
+      expect(stored.lastCheck).toBeUndefined();
+      expect(stored.fsrs).toBeUndefined();
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("dry-runs a node's twin check on its own without recording it", () =>
+    Effect.gen(function* () {
+      const learn = yield* LearnService.LearnService;
+      const workspaceRoot = yield* makeWorkspace;
+      yield* learn.initStarterCourse({ workspaceRoot });
+      const nodeSlug = "generic-unwrap";
+      const twin = yield* learn.runCheck({
+        workspaceRoot,
+        nodeSlug,
+        recordProgress: false,
+        variant: "twin",
+      });
+      expect(twin.lastCheck).toMatchObject({ passed: false, variant: "twin", verifier: "shell" });
+      expect(twin.lastCheck?.output).toContain("FAIL unwrapAll mixed");
+      const main = yield* learn.runCheck({ workspaceRoot, nodeSlug, recordProgress: false });
+      expect(main.lastCheck).toMatchObject({ variant: "main" });
+      expect(main.lastCheck?.assessmentRevision).not.toBe(twin.lastCheck?.assessmentRevision);
+      const stored = yield* learn.readNode({ workspaceRoot, nodeSlug });
+      expect(stored.lastCheck).toBeUndefined();
+      expect(stored.evidence).toBeUndefined();
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("never finishes practice by reading it, nor issues a Rep 2 with no check to run", () =>
+    Effect.gen(function* () {
+      const learn = yield* LearnService.LearnService;
+      const workspaceRoot = yield* makeWorkspace;
+      yield* writeEvidenceCourse(workspaceRoot);
+      const read = yield* learn.markRead({ workspaceRoot, nodeSlug: "practice" });
+      expect(read.nodes.find((node) => node.slug === "practice")?.readAt).toBeUndefined();
+      const article = yield* learn.markRead({ workspaceRoot, nodeSlug: "predict" });
+      expect(article.nodes.find((node) => node.slug === "predict")?.readAt).toBeDefined();
+
+      for (let rung = 0; rung < 4; rung += 1) {
+        yield* learn.requestHint({ workspaceRoot, nodeSlug: "explain" });
+      }
+      const hinted = yield* learn.readNode({ workspaceRoot, nodeSlug: "explain" });
+      expect(hinted.hintLevel).toBe(4);
+      expect(hinted.twinRep).toBeUndefined();
+      expect(hinted.mistakes).toBeUndefined();
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("records a wager and a dispute as evidence without touching mastery", () =>
+    Effect.gen(function* () {
+      const learn = yield* LearnService.LearnService;
+      const workspaceRoot = yield* makeWorkspace;
+      yield* writeEvidenceCourse(workspaceRoot);
+      const node = yield* learn.readNode({ workspaceRoot, nodeSlug: "predict" });
+      expect(node).toMatchObject({
+        verificationTier: "tier2-causal-model",
+        wager: { id: "w1", correctOptionId: "b" },
+        assessmentCapability: { hasExecutableCheck: false, verificationTier: "tier2-causal-model" },
+      });
+      const wagered = yield* learn.recordWager({
+        workspaceRoot,
+        nodeSlug: "predict",
+        wagerId: "w1",
+        selectedOptionId: "a",
+        confidence: "sure",
+      });
+      expect(wagered.evidence).toMatchObject([
+        {
+          kind: "prediction_wager",
+          correct: false,
+          verdict: "contradicts",
+          confidence: "sure",
+          assessor: "deterministic",
+        },
+      ]);
+      expect(wagered.status).toBe(node.status);
+      expect(wagered.mistakes).toBeUndefined();
+      expect(
+        yield* learn
+          .recordWager({
+            workspaceRoot,
+            nodeSlug: "predict",
+            wagerId: "w1",
+            selectedOptionId: "z",
+            confidence: "guessing",
+          })
+          .pipe(Effect.flip),
+      ).toMatchObject({ _tag: "LearnInvalidRequestError", reason: "wager-mismatch" });
+
+      const disputed = yield* learn.disputeEvidence({
+        workspaceRoot,
+        nodeSlug: "predict",
+        criterionId: "w1",
+        learnerClaim: "Option a is right on 32-bit targets.",
+      });
+      expect(disputed.disputes).toMatchObject([{ status: "contested", criterionId: "w1" }]);
+      expect(disputed.evidence?.at(-1)).toMatchObject({ kind: "dispute", verdict: "inconclusive" });
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("compiles and preflights the starter course", () =>
+    Effect.gen(function* () {
+      const learn = yield* LearnService.LearnService;
+      const workspaceRoot = yield* makeWorkspace;
+      yield* learn.initStarterCourse({ workspaceRoot });
+      const report = yield* learn.compileCourse({ workspaceRoot, dryRunChecks: true });
+      expect(report.errors).toEqual([]);
+      expect(report.valid).toBe(true);
+      expect(report.verificationTier).toBe("tier1-executable");
+      expect(report.warnings.map((warning) => warning.code)).not.toContain(
+        "check_passes_before_work",
+      );
+      expect(yield* learn.preflight({ workspaceRoot })).toMatchObject({
+        ready: true,
+        status: "ready",
+        runtime: "node",
+      });
+      const untouched = yield* learn.readNode({ workspaceRoot, nodeSlug: "generic-unwrap" });
+      expect(untouched.evidence).toBeUndefined();
+      expect(untouched.lastCheck).toBeUndefined();
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("materializes, compiles and preflights the TypeScript to Go blueprint", () =>
+    Effect.gen(function* () {
+      const learn = yield* LearnService.LearnService;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const workspaceRoot = yield* makeWorkspace;
+      const blueprintId = "ts-to-go-ai-review";
+      // Only Node on PATH, so Go reads as missing on every machine and the Node fallback shows.
+      const preflightWithoutGo = learn.preflight({ workspaceRoot, blueprintId }).pipe(
+        Effect.provideService(HostProcess.Environment, {
+          PATH: path.dirname(process.execPath),
+        }),
+      );
+      const missingGo = {
+        ready: false,
+        status: "missing_toolchain",
+        runtime: "go",
+        fallbackAvailable: true,
+      };
+
+      const beforeInit = yield* preflightWithoutGo;
+      expect(isLearnPreflightResult(beforeInit)).toBe(true);
+      expect(beforeInit).toMatchObject(missingGo);
+
+      const tree = yield* learn.initStarterCourse({ workspaceRoot, blueprintId });
+      expect(tree).toMatchObject({
+        courseId: blueprintId,
+        blueprintId,
+        verificationTier: "tier1-executable",
+      });
+      expect((yield* learn.getTree({ workspaceRoot })).blueprintId).toBe(blueprintId);
+      expect(yield* fileSystem.exists(path.join(workspaceRoot, "exercises", "go.mod"))).toBe(true);
+      expect(yield* fileSystem.exists(path.join(workspaceRoot, "tsconfig.json"))).toBe(false);
+
+      const flagship = yield* learn.readNode({ workspaceRoot, nodeSlug: "v0-zero-value-absence" });
+      expect(flagship.wager?.id).toBe("go-has-stock-zero-value");
+      expect(flagship.visualPrimitives?.length).toBeGreaterThan(0);
+
+      const report = yield* learn.compileCourse({ workspaceRoot });
+      expect(report.errors).toEqual([]);
+      expect(report.valid).toBe(true);
+      expect(yield* preflightWithoutGo).toMatchObject(missingGo);
+    }).pipe(Effect.provide(layerTest)),
+  );
 });

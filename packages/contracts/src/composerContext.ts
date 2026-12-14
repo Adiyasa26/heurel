@@ -7,6 +7,7 @@ import {
   LearnNodeKind,
   LearnNodeRole,
   LearnSlug,
+  LearnVerificationTier,
   LearnVerifierKind,
 } from "./learn.ts";
 
@@ -287,6 +288,9 @@ export const LEARN_CONTEXT_LIMITS = {
   lastCheckTail: 1_000,
   rubric: 2_000,
   deltaPack: 1_500,
+  holdBackPolicy: 500,
+  misconceptionTag: 64,
+  activeMisconceptions: 8,
 } as const;
 
 /**
@@ -314,6 +318,18 @@ export const LearnContextRecord = Schema.Struct({
   rubric: Schema.optionalKey(BoundedString(LEARN_CONTEXT_LIMITS.rubric)),
   /** Notes for the app version the learner runs, when it differs from the course's. */
   deltaPack: Schema.optionalKey(BoundedString(LEARN_CONTEXT_LIMITS.deltaPack)),
+  verificationTier: Schema.optionalKey(LearnVerificationTier),
+  /** The learner's committed prediction on this step was wrong: probe the model, not the answer. */
+  wagerMismatch: Schema.optionalKey(Schema.Literal(true)),
+  /** The last check could not run here; the learner did nothing wrong. */
+  environmentBlocked: Schema.optionalKey(Schema.Literal(true)),
+  activeMisconceptions: Schema.optionalKey(
+    Schema.Array(BoundedString(LEARN_CONTEXT_LIMITS.misconceptionTag)).check(
+      Schema.isMaxLength(LEARN_CONTEXT_LIMITS.activeMisconceptions),
+    ),
+  ),
+  /** What the tutor must still withhold at this rung, in the course's own words. */
+  holdBackPolicy: Schema.optionalKey(BoundedString(LEARN_CONTEXT_LIMITS.holdBackPolicy)),
 });
 /** A decoded `learn` context record. */
 export type LearnContextRecord = typeof LearnContextRecord.Type;

@@ -132,6 +132,8 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
       "quick-help-unavailable",
       "attachment-not-allowed",
       "attachment-needs-file-check",
+      "no-twin-check",
+      "wager-mismatch",
     ]),
     nodeSlug: Schema.optional(Schema.String),
     cause: Schema.optional(Schema.Defect()),
@@ -163,6 +165,10 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
         return `The accessibility observation exceeds the ${LEARN_OBSERVATION_MAX_BYTES}-byte limit.`;
       case "twin-rep-not-ready":
         return `Node ${this.nodeSlug ?? ""} has no twin rep waiting to start: pass the assisted attempt first.`;
+      case "no-twin-check":
+        return `Node ${this.nodeSlug ?? ""} has no twin rep check to run.`;
+      case "wager-mismatch":
+        return `Node ${this.nodeSlug ?? ""} has no wager with that id, or the chosen option is not one of its options.`;
       case "quick-help-unavailable":
         return `Quick Help is off on node ${this.nodeSlug ?? ""}: it is locked, or a capstone that proves the course without help.`;
     }
