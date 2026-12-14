@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- test fixtures write real ZIP bytes.
 import * as NodeZlib from "node:zlib";
 
 /**

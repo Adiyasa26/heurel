@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - compares the embedded pack with the skill files on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- compares the embedded pack with the skill files on disk.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";

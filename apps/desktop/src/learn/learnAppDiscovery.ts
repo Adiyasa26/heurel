@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- On-demand OS app discovery reads macOS Info.plist files and invokes plutil without a shell.
+// oxlint-disable effecttsgo/node-builtin-import -- On-demand OS app discovery reads macOS Info.plist files and invokes plutil without a shell.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

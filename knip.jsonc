@@ -121,6 +121,7 @@
         "src/components/pullRequest/PullRequestListEmptyState.tsx",
         "src/components/pullRequest/PullRequestListGroups.tsx",
         "src/components/pullRequest/PullRequestRow.tsx",
+        "src/components/pullRequest/PullRequestsColumn.tsx",
         "src/components/pullRequest/PullRequestsPage.tsx",
         "src/components/pullRequest/PullRequestStackPopover.tsx",
       ],
@@ -138,6 +139,12 @@
         "src/components/pullRequest/PullRequestListFilters.tsx": ["exports"],
         "src/components/pullRequest/PullRequestSpeedActions.tsx": ["exports"],
         "src/components/pullRequest/usePullRequestListView.ts": ["exports"],
+        "src/components/pullRequest/pullRequestListOptions.ts": ["exports"],
+        "src/components/pullRequest/pullRequestPresentation.tsx": ["exports"],
+        "src/components/pullRequest/pullRequestProjectAssignment.logic.ts": ["exports"],
+        "src/components/promptLinks/useRawLocationSearch.ts": ["exports"],
+        "src/components/Sidebar.logic.ts": ["exports"],
+        "src/hooks/useActiveCopyReferenceTarget.ts": ["exports"],
         "src/components/ThreadRouteView.tsx": ["exports"],
         "src/components/workflows/WorkflowsPage.tsx": ["exports"],
         "src/hooks/useStartTriage.ts": ["exports"],
@@ -205,7 +212,11 @@
     },
     "packages/client-runtime": {
       "includeEntryExports": true,
-      "ignoreIssues": { "src/state/threadSort.ts": ["exports"] },
+      // promptLinks: its pull-request thread picker serves upstream routes Heurel redirects to /learn.
+      "ignoreIssues": {
+        "src/state/threadSort.ts": ["exports"],
+        "src/promptLinks.ts": ["exports"],
+      },
     },
     "packages/shared": {
       "includeEntryExports": true,

@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off -- Child worker bounds DwmFlush outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date -- Child worker bounds DwmFlush outside an Effect runtime.
 // Isolate native screenshot crashes, stalls, and DwmFlush calls in a Node-mode child.
 import {
   DEFAULT_DWM_FLUSH_COUNT,

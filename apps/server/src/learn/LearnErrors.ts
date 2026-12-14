@@ -134,6 +134,7 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
       "attachment-needs-file-check",
     ]),
     nodeSlug: Schema.optional(Schema.String),
+    cause: Schema.optional(Schema.Defect()),
   },
 ) {
   override get message(): string {

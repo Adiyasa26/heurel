@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off globalDate:off - Browser stand-in for the desktop overlay host, outside an Effect runtime.
 import {
   DEFAULT_DESKTOP_LEARN_OVERLAY_PREFERENCES,
   DesktopLearnOverlayPreferences,

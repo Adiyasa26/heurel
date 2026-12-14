@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off -- Bounded compositor-settle guards run outside Effect fibers and clear in finally.
+// oxlint-disable effecttsgo/global-timers -- Bounded compositor-settle guards run outside Effect fibers and clear in finally.
 import {
   DEFAULT_DWM_FLUSH_COUNT,
   DWM_FLUSH_MAX_WAIT_MS,

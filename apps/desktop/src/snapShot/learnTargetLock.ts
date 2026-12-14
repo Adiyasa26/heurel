@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Target-window enumeration invokes OS window-manager tools via Node child_process.
+// oxlint-disable effecttsgo/node-builtin-import -- Target-window enumeration invokes OS window-manager tools via Node child_process.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeProcess from "node:process";
 

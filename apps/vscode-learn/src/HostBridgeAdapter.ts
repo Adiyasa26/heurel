@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- Runs in the VS Code extension host, outside an Effect runtime.
 import * as NodePath from "node:path";
 
 import {
