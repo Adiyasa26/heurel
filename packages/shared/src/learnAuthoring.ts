@@ -1,7 +1,6 @@
 import type { LearnLearnerClass, LearnTargetSurface } from "@t3tools/contracts/learn";
 
 import { getLearnAppFingerprint } from "./learnApps.ts";
-import { LEARN_TREE_QUOTAS } from "./learnTree.ts";
 
 /**
  * Mirrors `skills/t3-learn-author/` byte for byte (a test enforces it), so the skill, the web
@@ -10,124 +9,148 @@ import { LEARN_TREE_QUOTAS } from "./learnTree.ts";
 export const LEARN_AUTHORING_PACK = {
   "SKILL.md": `---
 name: t3-learn-author
-description: Author or expand a T3 Learn course (\`course/tree.json\` plus \`course/nodes/<slug>/material.md\`) as a deep, branching DAG of micro nodes in three kinds (article, quiz, hands-on) with deterministic checks. Use when asked to generate, expand, or restructure a T3 Learn course on any topic.
+description: Author or expand a Heurel / T3 Learn course (\`course/tree.json\` plus \`course/nodes/<slug>/material.md\`) using the Discriminability Rule, 4C/ID progressive whole tasks (v0 -> v4), Compiled Concept Cards, verifiable wagers, and deterministic checks. Use when asked to generate, expand, or restructure a T3 Learn course on any topic.
 ---
 
 # T3 Learn course authoring
 
-A T3 Learn course is plain files in the learner's workspace. T3 Learn reads \`course/tree.json\` for the graph and \`course/nodes/<slug>/material.md\` for each node, and keeps the learner's progress in \`.t3learn/\`. Never touch \`.t3learn/\`. Never touch \`AGENTS.md\`.
+A T3 Learn course is structured across a clear **5-layer separation** (never rely on prompt secrecy):
+
+1. **Policy:** runtime tutoring and mastery rules enforced by the host.
+2. **Blueprint:** \`course/tree.json\`, \`course/LEARNING_TASTE.md\`, \`course/glossary.md\`, and \`course/nodes/<slug>/material.md\`.
+3. **Workspace:** starter files and authentic project configs under \`exercises/\`.
+4. **Isolated Assessment:** deterministic checks and twin reps whose runner commands stay separated from tutor chat hints.
+5. **Evidence:** learner progress, wagers, disputes, and accepted patches in \`.t3learn/\`. Never touch \`.t3learn/\`. Never touch \`AGENTS.md\`.
 
 Every node is one of three kinds:
 
-- \`article\`: one idea in 120 to 320 words of continuous prose. Never steps, checks, or exercises.
-- \`quiz\`: 3 or 4 questions aimed at named misconceptions, where branches meet.
-- \`hands-on\`: a 60 to 180 word brief, 2 to 4 steps, and a check, practising the article it names in \`companionOf\`.
+- \`article\`: a **Compiled Concept Card** (1 diagram or declarative visual primitive, 3 crisp invariants, and concise prose of 120 to 320 words, never a 2,000-word essay), optionally paired with a verifiable prediction \`wager\`. Never steps, checks, or exercises.
+- \`quiz\`: 3 or 4 diagnostic questions aimed at named misconceptions, where branches meet.
+- \`hands-on\`: a 60 to 180 word brief, 2 to 4 steps, a \`parentQuestion\` + \`wholeTaskVersion\` (\`v0\` to \`v4\`), and a verifiable check practising the article named in \`companionOf\`.
 
 Work in four phases. Finish each before starting the next.
 
 ## 1. Taste
 
-Read \`LEARNING_TASTE.md\` in this pack, then study how practitioners of the topic actually work: its vocabulary, canonical tools, the mistakes beginners make, and how experts check their own work. Write \`course/LEARNING_TASTE.md\`: one short page tailored to this topic, the learner's level, and the tools installed on this machine. It records the clusters you chose, the misconceptions you will target, the verification strategy, and any Domain Adaptation Matrix row you follow. Every node you write later must agree with it.
+Read \`LEARNING_TASTE.md\` in this pack, then study how practitioners of the topic actually work: its 4 to 5 core generators, canonical tools, real failure signatures, and how experts verify their work. Write \`course/LEARNING_TASTE.md\`: one short page tailored to this topic, the learner's background, and the tools installed on this machine. It records the 4 to 5 core generators, the \`v0 -> v4\` whole-task arc, the verification tier (\`tier1-executable\`, \`tier2-causal-model\`, or \`ungraded-study-aid\`), and any Domain Adaptation Matrix row you follow. Every node you write later must agree with it.
 
 ## 2. Tree
 
-Write \`course/tree.json\` by \`forms/tree.md\`, then check it before writing any node: the shape quotas for the course size (node count, depth, fan-outs, merges, longest run), 2 to 5 color clusters each opened by a \`landmark\` article, 1 or 2 roots, a transitively reduced DAG, every practice split into its own \`hands-on\` node, and a converging capstone. Fix the tree until it passes. Set a top-level \`target\` (\`{ "surface", "appId"?, "displayName"?, "versionRange"?, "tier0"? }\`) plus the legacy \`targetApp\` string naming the authentic tool learners use, and \`"handsOn": false\` for conceptual or reading-only courses.
+Write \`course/tree.json\` by \`forms/tree.md\`, then validate its structure before writing any node:
+
+- Apply the **Discriminability Rule**: split into separate nodes only when two concepts have independent failure signatures; keep leaf chains to at most 3 nodes without convergence; concentrate depth on 4 to 5 core generators rather than padding node counts.
+- Organize hands-on milestones as **4C/ID progressive whole tasks (\`v0 -> v4\`)** instead of disconnected toy drills or Day-1 production overload.
+- Use 1 to 5 color clusters (each opened by a \`landmark\` article on multi-cluster courses), 1 or 2 roots, a transitively reduced DAG, every practice split into its own \`hands-on\` node, and a converging capstone.
+- Set a top-level \`target\` (\`{ "surface", "appId"?, "displayName"?, "versionRange"?, "tier0"? }\`) plus the legacy \`targetApp\` string naming the authentic tool learners use, and \`"handsOn": false\` for conceptual or reading-only courses.
 
 ## 3. Nodes
 
-- Write \`course/nodes/<slug>/material.md\` for every node by the form matching its \`kind\`: \`forms/article.md\`, \`forms/quiz.md\`, or \`forms/hands-on.md\`. Keep each within its budget; when an article runs long, split it in the tree and write two.
-- **First win in Tier 0:** for a \`beginner\` course or an \`explorer\` learner, the first Tier 0 hands-on node ends in a concrete thing the learner made (a formula that totals a column, a beveled cube, a passing test) within about 10 minutes, before any heavy reference material.
+- Write \`course/nodes/<slug>/material.md\` for every node by the form matching its \`kind\`: \`forms/article.md\`, \`forms/quiz.md\`, or \`forms/hands-on.md\`. Keep each within its budget; when an article covers two failure signatures, split it in the tree.
+- **First win in Tier 0 (\`v0\`):** land a concrete, verifiable win (a prediction wager or a passing \`v0\` check) within the first few minutes, before any heavy reference material.
+- **Verification Tiers & Wagers:** declare \`verificationTier\` honestly (\`tier1-executable\` for deterministic shell/file/UIA-predicate checks, \`tier2-causal-model\` for wagers, quizzes, or causal-model explorers, \`ungraded-study-aid\` when nothing verifies mastery). Wagers test verifiable claims only; never hypercorrect ungraded prose or certify mastery from open-ended text.
+- **Declarative Visual Primitives:** prefer frontmatter \`visualPrimitives\` (\`state-memory-diff\`, \`execution-timeline\`, \`causal-parameter-explorer\`) over ad-hoc HTML whenever memory layout, step-by-step execution, or parameter thresholds clarify the model.
 - **Version-resilient steps:** steps done in an app carry \`intent\` (what the step achieves, whatever the menu looks like) plus whichever of \`shortcuts\`, \`command\`, \`locate\`, and \`versionRange\` apply (see \`forms/hands-on.md\`), so the tutor can translate a control that moved or was renamed.
 - **Glossary:** write \`course/glossary.md\`, one \`## Term\` section (or \`- **Term**: definition\` bullet) per term the course introduces. Articles link terms with \`[[term]]\`; a \`sheet\` is only a quick reference and never replaces the glossary.
-- **Analogies:** when the learner's stated background maps cleanly onto a supported lens (a TypeScript developer learning Go, a Python or Excel user), add frontmatter \`analogies: { typescript?, python?, excel? }\` to articles whose idea has a true counterpart there: one line each, at most 240 characters, such as \`typescript: "Like a discriminated union narrowed by a switch."\`. Leave out lenses that would mislead.
-- **Localized and Office apps:** menu labels differ by language and version, so grade the saved file with \`fileCheck\` rather than the UI. Use \`visualCheck\` (\`predicates\` plus a tutor \`rubric\`) only for state no saved file shows.
-- Use \` \`\`\`html-interactive title="Widget Title" \` blocks for self-contained manipulatives (sliders, formula or matrix sandboxes, steppers) when direct manipulation clarifies a concept better than a static diagram.
+- **Analogies:** when the learner's stated background maps cleanly onto a supported lens (a TypeScript developer learning Go, a Python or Excel user), add frontmatter \`analogies: { typescript?, python?, excel? }\` to articles whose idea has a true counterpart there: one line each, at most 240 characters. Leave out lenses that would mislead.
+- **File/API-first creative & Office apps:** grade saved artifacts or structured API exports (\`bpy\`, \`keyconfigs.user\`, Figma plugin API, OOXML \`fileCheck\`) plus Intent Rosetta mappings for migrations, never pixel-scraping. Use \`visualCheck\` only for live state no saved file exposes.
+- Use \` \`\`\`html-interactive title="Widget Title" \` blocks only when a custom manipulative beats the built-in \`visualPrimitives\`.
 - Set \`cognitiveType\` (\`memory\`, \`concept\`, \`procedure\`, or \`design\`) on quiz and hands-on nodes whose mastery is not a command check.
 - When exercises are enabled, write hands-on nodes with a toolchain or inspectable asset format that fits the authentic domain, without installing anything globally.
 
 ## 4. Verify
 
-- **Topology & domain fit:** every \`prerequisites\` slug exists, there are no cycles, the tree meets its size's quotas, no \`core\` or \`capstone\` node depends on a \`side\` node, \`recommendedGoal\` names the final capstone, \`target.surface\` and \`targetApp\` name the authentic domain tool (or \`concept\` with no app), and every \`step\` has a concrete \`detail\`. Call \`learn_read_node\` to see the tree as T3 Learn parsed it.
-- **Kinds:** articles carry no \`steps\`, \`check\`, or \`exercise\` and stay under 420 words with at most 2 \`##\` headings; every hands-on node has 2 to 4 steps and a check; every quiz has 3 or 4 questions.
+- **Compile first:** call \`learn_compile_course\` (and \`learn_read_node\` to inspect the parsed tree). Fix every error, warning, and discriminability issue before reporting completion: every \`prerequisites\` slug exists, there are no cycles, no \`core\` or \`capstone\` node depends on a \`side\` node, \`recommendedGoal\` names the final capstone, \`target.surface\` and \`targetApp\` name the authentic domain tool (or \`concept\` with no app), every \`hands-on\` node names \`parentQuestion\` / \`wholeTaskVersion\`, and every \`step\` has a concrete \`detail\`.
+- **Safe check commands:** every \`check\` and \`twinRep.check\` command runs ONE program with arguments; shell chaining (\`&&\`, \`;\`, \`|\`), redirects (\`<\`, \`>\`), and command substitution (\`$(...)\`, backticks) are strictly forbidden.
+- **Kinds:** articles carry no \`steps\`, \`check\`, or \`exercise\` and stay concise (under 420 words, at most 2 \`##\` headings, 1 diagram/primitive, 3 invariants); every hands-on node has 2 to 4 steps and a check; every quiz has 3 or 4 questions.
 - **Frontmatter:** each \`material.md\` opens with YAML that parses. Quote strings containing \`: \` or starting with a backtick.
 - **Glossary:** \`course/glossary.md\` exists and defines every \`[[term]]\` an article links.
 - **Diagrams:** each \`mermaid\` block parses: quoted labels wherever they contain \`&\`, \`()\`, \`[]\`, or \`:\`, and no hardcoded fills or theme colors.
 - **Interactive widgets:** every \` \`\`\`html-interactive title="..." \` block is self-contained inline HTML/CSS/JS with zero external network or CDN URLs (CSP blocks network), uses T3 theme CSS variables, fluid width, no \`100vh\` or \`height: 100%\`, and a compact vertical footprint (~220–440px).
-- **Quizzes:** each \`quiz:\` block has \`passThreshold\`; every choice question has 2 or more \`options\` and in-range \`correctIndices\`; every question has an \`explanation\`.
-- **Checks:** dry-run each check with \`learn_run_check\` and \`recordProgress: false\`. Untouched starter stubs fail cleanly, without crashing and without printing \`misconception:<tag>\`; a correct solution passes.
+- **Quizzes & wagers:** each \`quiz:\` block has \`passThreshold\`; every choice question has 2 or more \`options\` and in-range \`correctIndices\`; every \`wager:\` has a valid \`correctOptionId\` and honest \`verificationTier\`.
+- **Checks (main & twin):** dry-run BOTH \`learn_run_check(variant: "main", recordProgress: false)\` AND \`learn_run_check(variant: "twin", recordProgress: false)\` on every hands-on node. Untouched starter stubs must fail cleanly (or emit \`FAIL toolchain:\` when a runtime is absent), without crashing and without printing \`misconception:<tag>\`; a correct solution passes.
 
-Reply with the course title, the node list grouped by cluster, what the toolchain check found, and anything the learner should install. Do not paste file contents.
+Reply with the course title, the node list grouped by cluster, the \`learn_compile_course\` verdict, what the toolchain check found, and anything the learner should install. Do not paste file contents.
 `,
   "LEARNING_TASTE.md": `# Learning taste
 
-How a T3 Learn course should feel, whatever the topic.
+How a Heurel / T3 Learn course should feel, whatever the topic.
 
-## Map: micro, deep, branching
+## Five-layer separation
 
-- Group the graph into 2 to 5 **clusters**, each a sub-domain with its own color. A learner should name every cluster after one glance at the map.
-- Open each cluster with a \`landmark\` article that says why this sub-domain matters and maps its nodes.
-- Keep nodes **micro**: one idea per article, read in 1 to 3 minutes. Practice is never folded into an article; it is a \`hands-on\` node right after it. Many small nodes tame a complex topic better than a few long chapters.
-- Grow the tree **deep and branching**, not long and single-file: siblings fan out from a landmark, quizzes and hands-on nodes merge branches, and clusters converge on a capstone. Put recipes in \`side\` articles that never block progress.
+Never pretend hidden prompts protect mastery. Keep responsibilities cleanly separated across five layers:
 
-## Loop: diagnose, explain, practice, review
+1. **Policy:** tutoring hold-back rules and mastery gates live in host policy, not in hidden markdown tricks.
+2. **Blueprint:** \`course/\` describes the graph, compiled concept cards, wagers, and visual primitives.
+3. **Workspace:** \`exercises/\` holds the authentic files the learner edits.
+4. **Isolated Assessment:** check commands and twin-rep verifiers run through \`learn_run_check\` with redacted command specs when isolated.
+5. **Evidence:** \`.t3learn/\` stores append-only evidence (wagers, check outcomes, disputes, mastery state).
 
-Every concept passes through this loop, spread across nodes rather than crammed into one:
+## Graph shape: Discriminability Rule & 4C/ID whole tasks
 
-1. **Diagnostic:** find out what the learner already believes. A quiz early in a cluster surfaces misconceptions before they harden.
-2. **Explain:** a concrete problem first, then the rule that solves it, then one worked example.
-3. **Feynman check:** the learner restates the idea. Use a \`<details>\` self-check or a short-answer quiz question.
-4. **Practice:** a hands-on node whose check runs the learner's work.
-5. **Error diagnosis:** a check that recognizes a specific wrong mental model prints \`misconception:<tag>\` and corrects it in one sentence.
-6. **Review:** T3 Learn schedules owned nodes for spaced review. Write cues and sheets that make a 30-second review possible.
+- **Discriminability Rule:** split concepts into separate nodes only when they have **independent failure signatures**, never to hit an arbitrary node-count quota. Keep leaf chains to **at most 3 nodes** without convergence or a whole-task milestone, and focus depth on **4 to 5 core generators** that unlock the rest of the domain.
+- **4C/ID progressive whole tasks (\`v0 -> v4\`):** anchor every practice node to a real slice of the whole task (\`parentQuestion\` + \`wholeTaskVersion\`), growing from a 90-second \`v0\` slice to a realistic \`v4\` capstone (never disconnected toy problems and never Day-1 production overload).
+- Group the graph into 1 to 5 **clusters**, each a sub-domain with its own color, opened by a \`landmark\` article on multi-cluster courses. Put optional recipes in \`side\` articles that never block progress.
 
-Tag each node's dominant cognitive type in \`course/LEARNING_TASTE.md\`, set it as \`cognitiveType\` in the frontmatter of the quiz or hands-on node that checks it (never on an article), and match the form to it:
+## Loop: wager, concept card, practice, transfer, review
 
-| Type        | The learner must               | Best forms                                                  |
-| ----------- | ------------------------------ | ----------------------------------------------------------- |
-| \`memory\`    | recall facts, names, shortcuts | article with a tight \`sheet\`, quiz                          |
-| \`concept\`   | predict behavior from a model  | article with a diagram, quiz with misconception distractors |
-| \`procedure\` | carry out steps reliably       | hands-on, side recipe article                               |
-| \`design\`    | choose between trade-offs      | capstone, short-answer quiz                                 |
+Every core generator passes through this loop:
 
-## Mastery and load
+1. **Prediction wager:** ask the learner to commit to a verifiable prediction before reading the rule. Wagers test verifiable claims only; never hypercorrect ungraded prose.
+2. **Compiled Concept Card:** one diagram or declarative visual primitive (\`state-memory-diff\`, \`execution-timeline\`, or \`causal-parameter-explorer\`), **3 crisp invariants**, and concise prose (120 to 320 words, never a 2,000-word essay).
+3. **Whole-task practice (\`v0 -> v4\`):** a hands-on node whose isolated check grades the learner's work.
+4. **Error diagnosis:** a check that recognizes a specific wrong mental model prints \`misconception:<tag>\` and corrects it in one sentence. Missing toolchains report \`environment_blocked\`, never a learner failure.
+5. **Twin transfer & spaced review:** a pass after the fragment rung requires a distinct \`twinRep\` check (\`variant: "twin"\`). Write cues and sheets that support 30-second spaced reviews.
 
-- **First win in Tier 0:** a beginner or explorer makes something real before reading anything long. The first Tier 0 node is small enough to finish in about 10 minutes and ends in an output they can see: a total that appears, a cube that renders, a test that turns green. Reference tables, history, and tours of every option wait until after it.
-- Climb Bloom's levels across the course: remember and understand in articles, apply in hands-on nodes, analyze in quizzes and debugging recipes, create in capstones.
-- A node is done when its check passes, not when it has been read. Hints are a ladder (nudge, concept, fragment, reveal); a pass after the fragment rung still needs the twin rep.
-- Respect cognitive load: introduce at most one new term per paragraph, never teach two new ideas in one example, and cut every sentence that does not change what the learner can do.
-- Distractors come from real misconceptions, never from jokes or obviously wrong answers. Each wrong option should be what someone with a specific wrong model would pick, and its explanation names that model.
+## Verification Tiers
+
+Declare \`verificationTier\` honestly on every node:
+
+| Tier                 | Backed by                                                                   | Counts toward formal ownership? |
+| -------------------- | --------------------------------------------------------------------------- | ------------------------------- |
+| \`tier1-executable\`   | Deterministic shell check, OOXML/file check, or deterministic UIA predicate | Yes                             |
+| \`tier2-causal-model\` | Prediction wager, misconception quiz, or causal-parameter-explorer rules    | Yes (for concept/memory gates)  |
+| \`ungraded-study-aid\` | Reading notes or open-ended reflection with no verifier                     | Never                           |
+
+Tag each checked node's dominant cognitive type in \`course/LEARNING_TASTE.md\` and set \`cognitiveType\` on the quiz or hands-on node (never on an article):
+
+| Type        | The learner must               | Best forms                                                 |
+| ----------- | ------------------------------ | ---------------------------------------------------------- |
+| \`memory\`    | recall facts, names, shortcuts | concept card with tight \`sheet\`, quiz                      |
+| \`concept\`   | predict behavior from a model  | concept card + \`wager\` + visual primitive, diagnostic quiz |
+| \`procedure\` | carry out steps reliably       | \`v0 -> v4\` hands-on with executable check + twin rep       |
+| \`design\`    | choose between trade-offs      | \`v4\` audit/build capstone, counterfactual wager            |
 
 ## Markdown craft
 
 Articles render as editorial pages from T3 Code's Markdown.
 
 - **Callouts:** GitHub alerts, never bold-prefixed blockquotes: \`> [!WARNING]\` for traps, \`> [!IMPORTANT]\` for invariants, \`> [!TIP]\` for idioms, \`> [!NOTE]\` for background, \`> [!CAUTION]\` for hazards.
-- **Diagrams:** \`mermaid\` instead of ASCII boxes. Quote labels containing \`&\`, \`()\`, \`[]\`, or \`:\`, as in \`A["parse(input): Result"]\`. Never hardcode fills, colors, or themes: light and dark themes must both work.
-- **Interactive widgets:** use \` \`\`\`html-interactive title="Widget Title" \` fenced blocks for intuition-building manipulatives (sliders, formula or matrix sandboxes, interactive steppers). Keep each widget self-contained inline HTML/CSS/JS with zero external network or CDN URLs (the sandbox CSP blocks all network access), styled with T3 theme CSS variables (\`--background\`, \`--foreground\`, \`--card\`, \`--muted\`, \`--muted-foreground\`, \`--border\`, \`--primary\`, \`--primary-foreground\`, \`--accent\`, \`--success\`, \`--warning\`, \`--destructive\`, \`--chart-1\`..\`--chart-6\`, \`--radius\`, \`--font-sans\`, \`--font-mono\`), fluid width, no \`100vh\` or \`height: 100%\`, and a compact vertical footprint (~220–440px).
-- **Code:** give every fence a title in its metadata (\`title="src/lib.rs"\`, \`title="Compile error: E0382"\`) and show fixes as \`diff\` fences.
+- **Visual primitives & diagrams:** prefer declarative \`visualPrimitives\` (\`state-memory-diff\`, \`execution-timeline\`, \`causal-parameter-explorer\`) and \`mermaid\` over ASCII boxes. Quote mermaid labels containing \`&\`, \`()\`, \`[]\`, or \`:\`. Never hardcode fills, colors, or themes.
+- **Interactive widgets:** use \` \`\`\`html-interactive title="Widget Title" \` only when a custom manipulative adds clarity beyond \`visualPrimitives\`. Keep each widget self-contained inline HTML/CSS/JS with zero external network or CDN URLs (CSP blocks network), styled with T3 theme CSS variables (\`--background\`, \`--foreground\`, \`--card\`, \`--muted\`, \`--muted-foreground\`, \`--border\`, \`--primary\`, \`--primary-foreground\`, \`--accent\`, \`--success\`, \`--warning\`, \`--destructive\`, \`--chart-1\`..\`--chart-6\`, \`--radius\`, \`--font-sans\`, \`--font-mono\`), fluid width, no \`100vh\` or \`height: 100%\`, and a compact vertical footprint (~220–440px).
+- **Code:** give every fence a title in its metadata (\`title="v0/stock.go"\`) and show fixes as \`diff\` fences.
 - **Math:** \`$$\` blocks for formulas wherever a formula is the clearest statement.
 - **Active recall:** \`<details><summary>Question</summary>Answer</details>\`, with blank lines around the Markdown inside.
-- **References:** workspace files in inline code (\`exercises/<slug>.ts\`); images beside \`material.md\`, embedded by workspace path (\`course/nodes/<slug>/diagram.png\`); other nodes as \`[Title](#learn/<slug>)\`; external docs as \`[Label](https://...)\`, never bare URLs.
-- **No duplicated chrome:** a hands-on node's frontmatter \`steps\` render as the checklist and the stepper handles navigation. Never repeat steps under \`## Your task\` and never end with \`Next:\` links.
-- **Zoom layers:** \`cue\` is one recall sentence of about 12 words. \`sheet\` is optional: at most 80 words of scannable reference, written only when it beats the derived one, and usually left out of quizzes and hands-on nodes. Terms live in \`course/glossary.md\`.
-- **Meet the learner where they are:** when their stated background maps onto a supported lens, an article's \`analogies\` frontmatter bridges each idea in one line (\`typescript\`, \`python\`, or \`excel\`).
+- **References:** workspace files in inline code (\`exercises/<slug>.ts\`); images beside \`material.md\`, embedded by workspace path; other nodes as \`[Title](#learn/<slug>)\`; external docs as \`[Label](https://...)\`, never bare URLs.
+- **No duplicated chrome:** frontmatter \`steps\` render as the checklist and the stepper handles navigation. Never repeat steps under \`## Your task\` and never end with \`Next:\` links.
+- **Zoom layers:** \`cue\` is one recall sentence of about 12 words. \`sheet\` is optional (at most 80 words). Terms live in \`course/glossary.md\`.
+- **Meet the learner where they are:** use \`analogies\` frontmatter (\`typescript\`, \`python\`, \`excel\`) to bridge directly from the learner's prior background.
 
 ## Domain Adaptation Matrix
 
-| Domain                                                                | Workspace                                                                                                                                             | Traps to target                                                                                                      | Verification                                                                                                                                                                                                                                                            |
-| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Code and systems (Rust, TypeScript, Go, Python)                       | A real project the editor understands: \`Cargo.toml\`, \`tsconfig.json\` with \`strict\`, \`go.mod\`, or \`pyproject.toml\`, one module per node                | Ownership and lifetimes, narrowing, nil and error handling, mutable defaults, async ordering                         | Deterministic tests (\`cargo test --offline\`, \`node exercises/checks/<slug>.mjs\`, \`go test\`, \`python -m pytest -q\`) printing one \`PASS\`/\`FAIL\` line per case                                                                                                             |
-| 3D and creative tools (Blender, Figma)                                | Inspectable starter assets and written specs: a \`.blend\` or exported scene spec, a Figma frame/variable spec, reference diagrams beside \`material.md\` | Unapplied scale, wrong pivot, modifier order, hotkeys that differ by mode, constraints and auto-layout surprises     | Set \`targetApp\` to the real app (\`Blender\`, \`Figma\`). Use \`verifierKind: hybrid\`, \`visual-uia\`, or \`file\` (for real exported specs/scripts when no app CLI is installed), plus diagnostic quizzes, and never disguise a GUI course as a generic TypeScript coding drill |
-| Spreadsheets and analytics (Excel, Google Sheets, Google Analytics 4) | Realistic sample datasets: \`.csv\`, \`.xlsx\`, or exported GA4 \`.json\` payloads with messy rows, blanks, and duplicates                                  | Relative vs absolute references, \`VLOOKUP\` exact match, averages of averages, sessions vs users, attribution windows | Set \`targetApp\` to the real tool (\`Microsoft Excel / Google Sheets\`, \`Google Analytics 4\`). Use Node/Python scripts that inspect saved \`.xlsx\`/\`.csv\`/JSON payloads alongside quizzes and rubric steps (\`hybrid\` or \`file\`/\`shell\`)                                     |
-| Math and conceptual theory (linear algebra, algorithms)               | Small numeric scripts and worked notebooks under \`exercises/\`                                                                                         | Order of matrix multiplication, basis confusion, off-by-one bounds, best vs worst case                               | \`$\` notation and geometric \`mermaid\` mental models in articles, diagnostic quizzes, and numeric verification scripts with tolerances                                                                                                                                    |
+| Domain                                                                | Workspace                                                                                                                                  | Traps to target                                                                                                    | Verification                                                                                                                                                                                                                                                               |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Code and systems (Go, Rust, TypeScript, Python)                       | Authentic project (\`go.mod\`, \`Cargo.toml\`, \`tsconfig.json\` with \`strict\`, \`pyproject.toml\`) organized as a \`v0 -> v4\` progression          | Zero-value absence, slice/reference aliasing, swallowed errors, map ordering, ownership, narrowing                 | \`tier1-executable\` single-command checks (\`node exercises/checks/<slug>.mjs\`, \`go test\`, \`cargo test --offline\`, \`python -m pytest -q\`) with distinct \`--twin\` transfer checks and no shell chaining                                                                       |
+| 3D and creative tools (Blender, Figma)                                | **File/API-first** starter assets and structured specs: \`.blend\` + \`bpy\` inspection scripts, \`keyconfigs.user\` maps, Figma plugin API JSON | Unapplied scale, wrong pivot, modifier order, mode-dependent keymaps, auto-layout & constraint drift               | **File/API-first** (\`bpy\`, \`keyconfigs.user\`, Figma plugin API, OOXML) plus **Intent Rosetta** step metadata (\`intent\`, \`shortcuts\`, \`command\`, \`locate\`) for cross-tool/version migrations, never pixel-scraping; use \`visualCheck\` only for state no file or API exposes |
+| Spreadsheets and analytics (Excel, Google Sheets, Google Analytics 4) | Realistic sample workbooks/datasets: \`.xlsx\`, \`.csv\`, or GA4 \`.json\` payloads with blanks, zeros, and duplicates                           | Relative vs absolute references, exact-match lookups, averages of averages, sessions vs users                      | OOXML \`fileCheck\` (\`xlsx-cell\`) and deterministic dataset scripts alongside misconception quizzes; set \`targetApp\` to the authentic app                                                                                                                                    |
+| Math and conceptual theory (linear algebra, algorithms, architecture) | Formal causal models, worked numeric scripts, and quoted reference excerpts                                                                | Matrix multiplication order, basis confusion, off-by-one bounds, concurrency/buffer thresholds, causal confounding | **Counterfactual Perturbation Wagers** against formal causal models (\`causal-parameter-explorer\` with deterministic \`rules\`, \`tier2-causal-model\`) plus quoted retrieval and numeric checks; never certify formal mastery from open-ended prose                            |
 
 When a topic spans rows, pick the row of the activity the learner practices, not the subject's label.
 
-A math or theory course with no app to practice in sets \`"target": { "surface": "concept" }\`. T3 Learn then attaches no window and offers no screen Snap until the learner attaches one themselves, such as a graphing calculator.
+A math or theory course with no app to practice in sets \`"target": { "surface": "concept" }\`. T3 Learn then attaches no window and offers no screen Snap until the learner attaches one themselves.
 `,
   "forms/tree.md": `# Form: \`course/tree.json\`
 
-Write \`course/tree.json\` first and check it against the quotas and rules below before you write any node. The example is a \`standard\` course: 19 nodes, 10 deep, 6 fan-outs, 5 merges, and no single-file run longer than 2.
+Write \`course/tree.json\` first and validate it against the **Discriminability Rule** and **4C/ID progressive whole tasks (\`v0 -> v4\`)** before writing any node. The example below focuses on 4 core generators across 4 clusters, keeps every single-file chain at most 2 nodes long, and converges onto one \`v4\` capstone.
 
 \`\`\`json title="course/tree.json"
 {
@@ -296,8 +319,8 @@ Write \`course/tree.json\` first and check it against the quotas and rules below
 
 ## Fields
 
-- \`id\`: kebab-case course id. \`title\`: the course name. \`goal\`: one concrete sentence describing what the learner can build or do at the end. \`recommendedGoal\`: the final capstone's slug. \`targetApp\`: **required** course-level app or tool practitioners use (\`Blender\`, \`Figma\`, \`Microsoft Excel / Google Sheets\`, \`Google Analytics 4\`, \`VS Code\`); nodes inherit it unless overridden. Optional \`verifierKind\`: default verifier for hands-on nodes (\`shell\`, \`file\`, \`visual-uia\`, or \`hybrid\`). Optional \`handsOn\`: set \`"handsOn": false\` on conceptual or reading-only courses to opt out of hands-on workspace actions by default (a node can still opt in with \`handsOn: true\`).
-- \`target\`: where the course is practiced, as \`{ "surface", "appId"?, "displayName"?, "versionRange"?, "tier0"? }\`. \`surface\` is \`desktop-app\`, \`web-app\`, \`code\`, or \`concept\` (no app: T3 Learn attaches no window until the learner picks one). \`appId\` is a T3 Learn app registry id such as \`excel\`, \`blender\`, \`figma\`, \`vscode\`, or \`geogebra\`. \`versionRange\` names the app versions the steps were written for (\`>=4.0 <4.2\`, \`4.x\`, \`^4.2\`, \`~4.2\`, \`4.2\`, \`2024\`); when the learner runs another version, the tutor is told so it can translate moved controls. \`tier0: false\` keeps Tier 0 out of the app (a widget or quiz) for learners who have not opened it yet. Keep \`targetApp\` as well: older T3 Learn clients read only that string. A node may set its own \`target\` in frontmatter.
+- \`id\`: kebab-case course id. \`title\`: the course name. \`goal\`: one concrete sentence describing what the learner can build, audit, or do at the end. \`recommendedGoal\`: the final capstone's slug. \`targetApp\`: **required** course-level app or tool practitioners use (\`Blender\`, \`Figma\`, \`Microsoft Excel / Google Sheets\`, \`Google Analytics 4\`, \`VS Code\`); nodes inherit it unless overridden. Optional \`verifierKind\`: default verifier for hands-on nodes (\`shell\`, \`file\`, \`visual-uia\`, or \`hybrid\`). Optional \`handsOn\`: set \`"handsOn": false\` on conceptual or reading-only courses.
+- \`target\`: where the course is practiced, as \`{ "surface", "appId"?, "displayName"?, "versionRange"?, "tier0"? }\`. \`surface\` is \`desktop-app\`, \`web-app\`, \`code\`, or \`concept\` (no app: T3 Learn attaches no window until the learner picks one). Keep \`targetApp\` as well for legacy clients.
 - \`clusters[]\`: \`id\` (kebab-case slug), \`title\` (at most 120 characters), \`color\`, and optional \`description\` (at most 300 characters) and \`icon\`.
 - \`nodes[]\`, in topological order: \`slug\`, \`title\`, \`kind\`, \`cluster\`, \`prerequisites\` (direct ones only), and when they apply \`role\` (default \`core\`), \`landmark: true\`, \`companionOf\` (the article a \`hands-on\` node practices), \`icon\`, and \`handsOn\`.
 - Slugs are lowercase kebab-case, at most 64 characters, and unique. No numeric prefixes such as \`01-\`: order comes from the array.
@@ -307,74 +330,69 @@ Write \`course/tree.json\` first and check it against the quotas and rules below
 | \`color\` | \`blue\`, \`amber\`, \`emerald\`, \`violet\`, \`rose\`, \`cyan\`, \`orange\`, \`teal\`                                                                                  |
 | \`icon\`  | \`book\`, \`compass\`, \`help\`, \`flame\`, \`trophy\`, \`wrench\`, \`code\`, \`layers\`, \`terminal\`, \`table\`, \`chart\`, \`pen\`, \`box\`, \`sigma\`, \`git\`, \`bug\`, \`sparkles\` |
 | \`role\`  | \`core\` (on the main path), \`side\` (optional, never blocks), \`capstone\` (a \`hands-on\` node that converges branches)                                      |
-| \`kind\`  | \`article\` (read one idea), \`quiz\` (diagnose misconceptions), \`hands-on\` (practice with steps and a check)                                               |
-
-Give each cluster a distinct color. Icons default by kind (\`article\` \`book\`, \`quiz\` \`help\`, \`hands-on\` \`flame\`); set \`compass\` on landmarks, \`trophy\` on the capstone, and a domain icon (\`terminal\`, \`table\`, \`sigma\`, \`git\`) when it says more.
+| \`kind\`  | \`article\` (compiled concept card), \`quiz\` (diagnose misconceptions), \`hands-on\` (whole-task practice with check)                                        |
 
 ## Names the map shows
 
-- Titles appear under 44px tokens, at most two lines of about 22 characters. Aim for 24 characters or fewer.
+- Titles appear under 44px tokens, at most two lines of about 22 characters. Aim for 24 characters or fewer (at most 32).
 - Articles are noun phrases ("Moves").
 - Hands-on nodes are a verb plus the article's noun ("Fix a move").
 - Quizzes are "<Cluster> check-in".
-- Capstones are the thing built ("Inventory CLI").
-- Every hands-on sets \`companionOf\`. Each article has at most one core companion; extra drills are \`role: side\`.
-- \`recommendedGoal\` names the capstone. Its title completes "The way to …".
-- \`goal\` is one learner-facing outcome sentence of at most 80 characters.
-- A route to the capstone should alternate kinds: never more than 3 articles in a row without a quiz or hands-on.
+- Capstones are the thing built or audited ("Inventory CLI").
+- Every non-capstone hands-on sets \`companionOf\`. Each article has at most one core companion; extra drills are \`role: side\`.
+- \`recommendedGoal\` names the capstone. \`goal\` is one learner-facing outcome sentence of at most 80 characters.
 
-## Shape quotas
+## Discriminability Rule & course scope
 
-| Size       | Nodes    | Depth | Fan-outs | Merges | Longest run |
-| ---------- | -------- | ----- | -------- | ------ | ----------- |
-| \`quick\`    | 8 to 14  | >= 4  | >= 2     | >= 1   | <= 3        |
-| \`standard\` | 18 to 32 | >= 7  | >= 4     | >= 3   | <= 3        |
-| \`deep\`     | 32 to 48 | >= 9  | >= 6     | >= 5   | <= 3        |
+Do **not** pad graphs to hit rigid node-count, depth, or fan-out quotas. Size the graph by the domain's real failure signatures:
 
-Depth counts the nodes on the longest prerequisite path. A fan-out is a node that two or more nodes list as a prerequisite; a merge is a node with two or more prerequisites. A run is a line of nodes where each is the only one built on the node before it.
+| Scope      | Generator focus              | Whole-task arc           | Leaf-chain cap           |
+| ---------- | ---------------------------- | ------------------------ | ------------------------ |
+| \`quick\`    | 2 to 3 core generators       | \`v0 -> v2\` + capstone    | <= 3 nodes without merge |
+| \`standard\` | 4 to 5 core generators       | \`v0 -> v4\` + capstone    | <= 3 nodes without merge |
+| \`deep\`     | 5 core generators + branches | \`v0 -> v4\` + 2 capstones | <= 3 nodes without merge |
 
 ## Rules
 
-- **Micro nodes:** one idea per node. A title has at most 32 characters and never joins two ideas with "and" or "&": write two nodes.
+- **Discriminability Rule:** split concepts into separate nodes only when they produce **independent failure signatures** and need separate checks. Never split just to inflate node count, and never pack two distinct failure signatures into one title joined by "and" or "&".
+- **4C/ID whole-task milestones:** every hands-on node connects to a progressive version (\`v0 -> v4\`) of one authentic task via \`parentQuestion\` and \`wholeTaskVersion\`.
 - **Practice is its own node:** articles never carry steps, checks, or exercises. Each \`hands-on\` node lists the article or articles it practices in \`prerequisites\` and names the main one in \`companionOf\`.
-- **Clusters:** 2 to 5 on \`standard\` and \`deep\` courses, 1 or 2 on \`quick\` ones. Every node names one. Each cluster opens with an \`article\` marked \`"landmark": true\`, except a single-cluster \`quick\` course.
-- **Roots:** 1 entry node with no prerequisites, 2 only when two foundations are genuinely independent.
-- **Transitive reduction:** each node lists only direct prerequisites, 1 to 3 of them. If C needs B and B needs A, C lists \`["B"]\`, not \`["A", "B"]\`. No cycles; every slug exists.
-- **Branch and merge:** break any run before it passes 3 nodes with a sibling article, a hands-on drill, or a quiz that merges two branches. Aim for one \`quiz\` per teaching cluster, placed where its branches meet.
-- **Convergence:** the course ends in a \`hands-on\` node with \`"role": "capstone"\` and 2 or more prerequisites from different branches or clusters. \`deep\` courses add an intermediate capstone.
-- **Side nodes:** \`"role": "side"\` nodes (a recipe article or an optional drill) hang off one prerequisite and are never listed in any \`core\` or \`capstone\` node's \`prerequisites\`.
-- **Older kinds:** courses written before these kinds use \`hub\`, \`lesson\`, \`challenge\`, \`capstone\`, and \`playbook\`. T3 Learn still reads them; write only \`article\`, \`quiz\`, and \`hands-on\`.
+- **Clusters:** 1 to 5 clusters, each opened by a \`landmark: true\` article on multi-cluster courses.
+- **Roots & transitive reduction:** 1 entry node with no prerequisites (2 only when foundations are genuinely independent). List only direct prerequisites (1 to 3). No cycles; every slug exists.
+- **Keep leaf chains <= 3:** never run more than 3 nodes single-file without branching, merging, or reaching a whole-task milestone (\`wholeTaskVersion\` or \`capstone\`).
+- **Convergence:** end in a \`hands-on\` node with \`"role": "capstone"\` and 2 or more prerequisites from different branches or clusters.
+- **Side nodes:** \`"role": "side"\` nodes hang off one prerequisite and are never listed in any \`core\` or \`capstone\` node's \`prerequisites\`.
+- **Older kinds:** legacy courses used \`hub\`, \`lesson\`, \`challenge\`, \`capstone\`, and \`playbook\`. T3 Learn still reads them; author only \`article\`, \`quiz\`, and \`hands-on\`.
 `,
-  "forms/article.md": `# Form: \`article\`
+  "forms/article.md": `# Form: \`article\` (Compiled Concept Card)
 
-One idea, read in 1 to 3 minutes as continuous prose.
+One failure-bearing concept as a **Compiled Concept Card**: 1 diagram or declarative visual primitive, 3 crisp invariants, and concise prose read in 1 to 3 minutes (never a 2,000-word essay).
 
 ## Contract
 
 - \`kind: article\`, \`icon: book\` (or a domain icon). \`role: core\` by default.
-- **Budget:** 120 to 320 words of body, never more than 420. At most 2 \`##\` headings, 2 code fences, and 1 diagram or widget. More than that is two ideas: split them into two articles.
+- **Compiled Concept Card budget:** 120 to 320 words of body, never more than 420. At most 2 \`##\` headings, 2 code fences, **3 crisp invariants**, and **1 diagram or declarative visual primitive**. More than that is two ideas: split them into two articles by the Discriminability Rule.
 - **Title:** at most 32 characters, 2 to 4 words, never two ideas joined by "and" or "&".
-- Body in this order: the concrete problem, the rule that solves it, one worked example (titled fences, a \`mermaid\` diagram, a \`$$\` formula, or an \` \`\`\`html-interactive title="Widget Title" \` manipulative such as a slider or formula sandbox), one \`> [!WARNING]\` trap, and one \`<details><summary>\` self-check.
-- **No practice here:** no \`steps\`, \`check\`, \`fileCheck\`, \`visualCheck\`, \`exercise\`, \`hints\`, \`twinRep\`, or \`quiz\`. Practice goes in a \`hands-on\` node that lists this article in \`prerequisites\` and \`companionOf\`; a check-in goes in a \`quiz\` node.
-- \`summary\` (required): one sentence, at most 110 characters, naming what the learner can do or predict after reading. Write "Predict when assignment moves a value", not "This article covers moves". It is the lede under the title.
-- \`cue\` (required): a different sentence from \`summary\`, about 12 words. It is the rule itself, shown at the end of the article as "Keep this".
+- **Whole-task anchor:** set \`parentQuestion\` (the real problem this concept answers) and \`wholeTaskVersion\` (e.g. \`v0\`, \`v1\`) so the concept never floats free of the task.
+- **Wager (verifiable claims only):** attach frontmatter \`wager\` (\`id\`, \`prompt\`, \`codeSnippet?\`, \`language?\`, \`options\`, \`correctOptionId\`, \`explanation\`, \`verificationTier\`, \`conceptTag?\`, \`misconceptionTag?\`) whenever a concrete prediction can expose a misconception before reading. Never use wagers to hypercorrect ungraded prose.
+- **Visual primitives:** prefer frontmatter \`visualPrimitives\` (\`state-memory-diff\`, \`execution-timeline\`, or \`causal-parameter-explorer\`) for memory layout, execution flow, or causal thresholds.
+- **Verification Tier:** set \`verificationTier: tier2-causal-model\` when the article carries a \`wager\` or a ruled \`causal-parameter-explorer\`; set \`ungraded-study-aid\` when it carries neither.
+- **No practice here:** no \`steps\`, \`check\`, \`fileCheck\`, \`visualCheck\`, \`exercise\`, \`hints\`, \`twinRep\`, or \`quiz\`. Practice goes in a \`hands-on\` node that lists this article in \`prerequisites\` and \`companionOf\`.
+- \`summary\` (required): one sentence, at most 110 characters, naming what the learner can predict or avoid after reading.
+- \`cue\` (required): a different sentence from \`summary\`, about 12 words.
 - \`sheet\`: optional, at most 80 words, only when it beats the derived one.
-- \`analogies\`: optional \`{ typescript?, python?, excel? }\`, one line each (at most 240 characters). Fill the lens that matches the learner's stated background when the idea has a true counterpart there, as for a TypeScript developer learning Go; leave out any lens that would mislead.
-- Never set \`cognitiveType\` on an article. Put it on the quiz or hands-on node that checks the idea. An article with a cognitive type locks everything after it.
-- Any \`html-interactive\` block is self-contained inline HTML/CSS/JS with zero external network or CDN URLs (CSP blocks network), styled with T3 theme CSS variables (\`--background\`, \`--foreground\`, \`--card\`, \`--muted\`, \`--muted-foreground\`, \`--border\`, \`--primary\`, \`--primary-foreground\`, \`--accent\`, \`--success\`, \`--warning\`, \`--destructive\`, \`--chart-1\`..\`--chart-6\`, \`--radius\`, \`--font-sans\`, \`--font-mono\`), fluid width, no \`100vh\` or \`height: 100%\`, and a compact vertical footprint (~220–440px). A self-grading widget posts \`window.parent.postMessage({ type: "t3-learn:result", passed, summary, criteria? }, "*")\`: \`passed\` is a boolean, \`summary\` one sentence of at most 500 characters, \`criteria\` optional \`{ label, passed, detail? }\` rows, and the whole message under 2 KB. The learner confirms it before it is recorded.
+- \`analogies\`: optional \`{ typescript?, python?, excel? }\`, one line each (at most 240 characters). Bridge from the learner's stated background when the counterpart is true; omit misleading lenses.
+- Never set \`cognitiveType\` on an article. Put it on the quiz or hands-on node that checks the idea.
+- Any \`html-interactive\` block must be self-contained inline HTML/CSS/JS with zero external network or CDN URLs (CSP blocks network), styled with T3 theme CSS variables, fluid width, no \`100vh\` or \`height: 100%\`, and a compact vertical footprint (~220–440px).
 
 ## Landmark and side articles
 
-- \`landmark: true\` marks the article that opens a cluster: why the sub-domain matters, then three bullets starting "After this cluster you can…". The map already shows the nodes; do not draw them again. Use \`icon: compass\`.
-- \`role: side\` marks an optional recipe off the main path: a debugging workflow, a toolchain idiom, or a lookup table (symptom, cause, fix). It has exactly 1 prerequisite and no core node depends on it.
+- \`landmark: true\` marks the article that opens a cluster: why the sub-domain matters, then three bullets starting "After this cluster you can…". Use \`icon: compass\`.
+- \`role: side\` marks an optional recipe off the main path (debugging workflow, toolchain idiom, lookup table). It has exactly 1 prerequisite and no core node depends on it.
 
 ## Beat lessons
 
-Write continuous prose. Set \`format: beats\` only when the learner asks for it, or when a code listing must stay on screen while the prose walks through it line by line.
-
-- Separate beats with a \`+++\` line. A beat opening with a \`#\` to \`###\` heading starts a new section.
-- A \` \`\`\`stage <kind> \` fence puts \`code\` (add the language: \` \`\`\`stage code rust \`), \`formula\`, \`mermaid\`, \`image\`, or \`html-interactive\` on the stage. Later beats keep it until another stage fence replaces it.
-- Modifiers go in the fence info: \`focus=L3-L5\` (or an identifier, \`focus=total\`) highlights lines or a symbol, \`dim\` fades everything outside the focus, and \`reveal=L1-L4\` shows only those parts so far.
+Write continuous prose by default. Set \`format: beats\` only when a code listing must stay on screen while the prose walks through it line by line (\`+++\` separates beats; \` \`\`\`stage <kind> \` pins content to the stage).
 
 \`[[term]]\` or \`[[term|label]]\` links a definition from \`course/glossary.md\`, shown without a model call.
 
@@ -388,22 +406,43 @@ cluster: ownership
 icon: book
 summary: "Predict when assignment moves a value."
 cue: "Assigning a non-Copy value moves it; the old binding becomes unusable."
+parentQuestion: "Why did handing a String to a helper make the caller's binding fail to compile?"
+wholeTaskVersion: "v0: Pass owned inventory strings without cloning"
+verificationTier: tier2-causal-model
+wager:
+  id: rust-string-move-wager
+  prompt: 'After \`let b = a;\` where \`a\` is a \`String\`, what happens on \`println!("{a}")\`?'
+  codeSnippet: |
+    let a = String::from("crate");
+    let b = a;
+    println!("{a}");
+  language: rust
+  options:
+    - id: prints
+      label: Prints "crate" because both bindings point to the same text
+    - id: compile-error
+      label: Compile error because ownership moved to b
+  correctOptionId: compile-error
+  explanation: "\`String\` is not \`Copy\`, so assignment moves ownership to \`b\` and invalidates \`a\`."
+  verificationTier: tier2-causal-model
+  conceptTag: rust-moves
+  misconceptionTag: move-is-copy
 ---
 
 # Moves
 
 You hand a \`String\` to a function, then try to print it, and the compiler refuses. The value was **moved**: every value has one [[owner]], and \`let b = a;\` makes \`b\` the owner.
 
+## Three invariants
+
+1. Every heap-owning value has exactly one owner at a time.
+2. Assigning a non-\`Copy\` value transfers ownership and invalidates the previous binding.
+3. Borrowing (\`&a\`) grants temporary read access without moving ownership.
+
 \`\`\`mermaid
 flowchart LR
   a["a: String"] -- "let b = a;" --> b["b: String"]
   a -. "unusable after move" .-> x["a"]
-\`\`\`
-
-\`\`\`rust title="src/main.rs"
-let a = String::from("crate");
-let b = a;
-println!("{a}");
 \`\`\`
 
 \`\`\`diff title="Fix: borrow instead of moving"
@@ -428,13 +467,13 @@ A diagnostic checkpoint where branches meet. T3 Learn renders the \`quiz:\` bloc
 
 ## Contract
 
-- \`kind: quiz\`, \`icon: help\`, \`verifierKind: hybrid\`.
+- \`kind: quiz\`, \`icon: help\`, \`verifierKind: hybrid\`, \`verificationTier: tier2-causal-model\`.
 - \`quiz.passThreshold\`: \`0.75\` for 4 questions and \`0.66\` for 3, so one miss still passes. Memory nodes stay at \`0.9\`. A fraction; \`75\` also means 75%.
-- 3 or 4 \`questions\`, each aimed at one named misconception from the articles before it, mixing \`single-choice\`, \`multi-choice\`, and \`short-answer\`. Each has a stable \`id\`, a \`prompt\`, and an \`explanation\`.
-- \`explanation\`: start with why the right answer holds, then one sentence per distractor: "If you picked X, you were treating Y as Z." The UI shows one explanation for every pick.
-- Choice questions: 2 to 5 \`options\` and \`correctIndices\` (zero-based; \`answer: 1\` and \`answers: [0, 2]\` are accepted shorthands). \`single-choice\` has exactly one correct index.
+- 3 or 4 \`questions\`, each aimed at one named misconception from the concept cards before it, mixing \`single-choice\`, \`multi-choice\`, and \`short-answer\`. Each has a stable \`id\`, a \`prompt\`, and an \`explanation\`.
+- **Counterfactual & verifiable:** frame questions around concrete predictions or perturbations against a clear model. Never certify formal mastery solely from ungraded open-ended prose; \`short-answer\` items are diagnostic probes backed by \`sampleAnswer\` and quoted model criteria.
+- \`explanation\`: start with why the right answer holds, then one sentence per distractor: "If you picked X, you were treating Y as Z."
+- Choice questions: 2 to 5 \`options\` and \`correctIndices\` (zero-based). \`single-choice\` has exactly one correct index.
 - Every distractor is what someone holding a specific wrong model would pick. Tag the question with \`misconceptionTag\` (kebab-case) so a miss lands in the Mistake Journal.
-- \`short-answer\` questions carry a \`sampleAnswer\` the tutor compares against.
 - Body: 1 or 2 sentences of framing. No new teaching, no \`sheet\`.
 
 ## Template
@@ -446,6 +485,7 @@ kind: quiz
 cluster: ownership
 icon: help
 verifierKind: hybrid
+verificationTier: tier2-causal-model
 cue: "Moves, borrows, and Copy: can you predict what compiles?"
 quiz:
   passThreshold: 0.66
@@ -482,25 +522,26 @@ Answer from your mental model, not by running code. A miss here is cheap; it sho
 `,
   "forms/hands-on.md": `# Form: \`hands-on\`
 
-Applied practice, split out of the article it practices: a short brief, 2 to 4 steps, and a check that runs the learner's work.
+Applied 4C/ID whole-task practice (\`v0 -> v4\`), split out of the concept card it practices: a short brief, 2 to 4 steps, a \`parentQuestion\` + \`wholeTaskVersion\`, and an isolated check that runs the learner's work.
 
 ## Contract
 
-- \`kind: hands-on\`, \`icon: flame\` (or a domain icon), \`targetApp\` (inherited from \`tree.json\` or set to the real domain tool), and \`verifierKind: shell\` (or \`hybrid\`, \`file\`, or \`visual-uia\` when verified through an app file or rubric). Hands-on nodes are practised in the target app by default; set \`handsOn: false\` to opt one out.
-- \`prerequisites\`: the article or articles this practices. \`companionOf\`: the main one, so the map and reader pair them.
-- **Brief:** 60 to 180 words stating the situation, the expected behavior, and one example input and output. Teaching belongs in the articles before it.
+- \`kind: hands-on\`, \`icon: flame\` (or a domain icon), \`targetApp\` (inherited from \`tree.json\` or set to the real domain tool), \`verifierKind: shell\` (or \`file\`, \`visual-uia\`, or \`hybrid\`), and \`verificationTier: tier1-executable\` (for deterministic shell/file/UIA-predicate checks) or \`tier2-causal-model\` (for rubric-only steps).
+- \`prerequisites\`: the article or articles this practices. \`companionOf\`: the main one (omitted on capstones).
+- **Whole-task anchor (required):** set \`parentQuestion\` and \`wholeTaskVersion\` (e.g. \`v0\`, \`v1\`, ..., \`v4\`) so every exercise is a real slice of the end-to-end goal.
+- **Brief:** 60 to 180 words stating the situation, the expected behavior, and one example input and output. Teaching belongs in the concept cards before it.
 - 2 to 4 \`steps\`, EVERY step carrying \`id\`, \`title\`, and concrete \`detail\` acceptance criteria mapping to observable check cases.
-- **A check:** \`check\` runs a deterministic script under \`exercises/checks/\` that prints one \`PASS <case>\` or \`FAIL <case>: <why>\` line per case and exits non-zero on any failure, with no network, no installs, and well under \`timeoutMs\`. Office and localized apps use \`fileCheck\`; state no saved file shows uses \`visualCheck\`. Without exercises, write rubric \`steps\` with \`verifierKind: hybrid\` instead.
+- **Safe single-program check:** \`check\` runs ONE program with arguments (e.g. \`node exercises/checks/<slug>.mjs\` or \`cargo test --offline --quiet display\`). Shell chaining (\`&&\`, \`;\`, \`|\`), redirects (\`<\`, \`>\`), and command substitution (\`$(...)\`, backticks) are strictly forbidden and fail \`learn_compile_course\`. Print one \`PASS <case>\` or \`FAIL <case>: <why>\` line per case, exit non-zero on any failure, use no network, and stay well under \`timeoutMs\`. When a required runtime is missing, print \`FAIL toolchain: ...\` so the runner classifies \`environment_blocked\` instead of penalizing the learner.
 - \`exercise\`: a starter file inside the workspace with TODO stubs the learner completes.
 - \`misconceptionRules\`: the script prints \`misconception:<tag>\` only when the submission shows that wrong model. Guard each one so an untouched starter stub fails cleanly and stays silent.
 - \`hints\`: exactly four rungs in order: nudge, concept, fragment, reveal.
-- \`twinRep\`: a near-transfer task (same concept, different scenario or data shape). Put its stub in the same exercise file under a \`// Twin rep:\` comment and test it under \`--twin\` in the same script. Solving it must never break the main check.
-- Steps done in an app add version-resilient metadata so the tutor can still guide a learner whose menus moved: \`intent\` (what the step achieves), \`shortcuts\` (\`Ctrl+B\`, or \`{ win, mac, linux, default }\`), \`command\` (a menu-search or CLI command), \`locate: { labels: [...], roles?: [...], region? }\` (accessible labels to look for, such as \`[Bevel, Add Modifier]\`, and a coarse area such as \`properties panel\`), and \`versionRange\` when this step's path holds only for some versions.
-- \`fileCheck: { path, assertions }\` grades a saved file with \`xlsx-cell\` (\`cell\`, \`sheet?\`, \`formulaContains?\`, \`formulaEquals?\`, \`valueEquals?\`, \`tolerance?\`), \`docx-heading\` (\`level\`, \`textContains\`), \`pptx-slide\` (\`index\`, \`titleContains?\`, \`minBullets?\`), or \`text-contains\` assertions; a saved file reads the same in every language. \`visualCheck: { predicates, rubric? }\` grades \`element\`, \`value\`, and \`title\` predicates over the captured window, with a \`rubric\` telling the tutor what to look for.
+- \`twinRep\`: a distinct near-transfer task (same concept, different scenario or data shape) with a **distinct** check command (e.g. \`--twin\`). Put its stub in the same exercise file under a \`// Twin rep:\` comment. Solving it must never break the main check.
+- **File/API-first creative & Office apps:** grade saved files or API exports (\`bpy\`, \`keyconfigs.user\`, Figma plugin API, OOXML \`fileCheck\`), never pixel-scraping. Steps done in an app carry Intent Rosetta metadata: \`intent\`, \`shortcuts\` (\`{ win, mac, linux, default }\`), \`command\`, \`locate: { labels, roles?, region? }\`, and \`versionRange\`.
+- \`fileCheck: { path, assertions }\` grades a saved file with \`xlsx-cell\`, \`docx-heading\`, \`pptx-slide\`, or \`text-contains\`. \`visualCheck: { predicates, rubric? }\` grades \`element\`, \`value\`, and \`title\` predicates over the captured window, with a \`rubric\` only for live state no saved file exposes.
 
 ## Capstone and side drills
 
-- **Capstone:** \`role: capstone\`, \`icon: trophy\`, and 2 or more \`prerequisites\` from different branches or clusters. The brief may add an architecture \`mermaid\` diagram and a short acceptance list; 3 or 4 steps, one per milestone. Hints point back to the articles by \`[Title](#learn/<slug>)\`, and the \`twinRep\` is a small feature extension, never a rebuild.
+- **Capstone:** \`role: capstone\`, \`icon: trophy\`, \`wholeTaskVersion: "v4: ..."\`, and 2 or more \`prerequisites\` from different branches or clusters. 3 or 4 steps, one per milestone. Hints point back to the concept cards by \`[Title](#learn/<slug>)\`, and the \`twinRep\` is a small feature extension, never a rebuild.
 - **Side drill:** \`role: side\` for an optional drill on one article. It has exactly 1 prerequisite and no core node depends on it.
 
 ## Template
@@ -514,6 +555,9 @@ cluster: traits
 icon: flame
 targetApp: VS Code
 verifierKind: shell
+verificationTier: tier1-executable
+parentQuestion: "How do inventory items print cleanly for operators instead of dumping Debug output?"
+wholeTaskVersion: "v2: Format inventory items with fmt::Display"
 cue: "Implement fmt::Display so your type prints itself without allocation."
 exercise: exercises/src/display.rs
 check:
@@ -554,7 +598,7 @@ export interface LearnGenerateCourseSpec {
   readonly topic: string;
   /** How much the course assumes the learner already knows. */
   readonly level: "beginner" | "intermediate" | "advanced";
-  /** How many nodes and clusters to write. */
+  /** How many generators and whole-task milestones to write. */
   readonly size: "quick" | "standard" | "deep";
   /** What the learner says they already know, when they said anything. */
   readonly background?: string | undefined;
@@ -574,6 +618,12 @@ export interface LearnGenerateCourseSpec {
   readonly appId?: string | undefined;
   /** The installed version of that app, so steps match its UI. */
   readonly version?: string | undefined;
+  /** Weekly hours the learner can dedicate, used to scope milestones realistically. */
+  readonly weeklyHours?: number | undefined;
+  /** Verified blueprint id this course builds on or adapts, when one matched. */
+  readonly blueprintId?: string | undefined;
+  /** Concise summary of adaptive intake probe results, used to skip or deepen generators. */
+  readonly diagnosticSummary?: string | undefined;
 }
 
 const LEARNER_CLASS_GUIDANCE = {
@@ -588,7 +638,7 @@ const LEARNER_CLASS_GUIDANCE = {
 const SURFACE_GUIDANCE = {
   "desktop-app": "a desktop app",
   "web-app": "a web app in the browser",
-  concept: "no particular app: pure concepts, practiced with interactive widgets and quizzes",
+  concept: "no particular app: pure concepts, practiced with counterfactual wagers and quizzes",
   code: "code in an editor and terminal",
 } satisfies Record<LearnTargetSurface, string>;
 
@@ -597,8 +647,17 @@ function onboardingContextLines(spec: LearnGenerateCourseSpec): ReadonlyArray<st
   const outcome = spec.outcome?.trim();
   const app = spec.appId === undefined ? undefined : getLearnAppFingerprint(spec.appId);
   const version = spec.version?.trim();
+  const blueprintId = spec.blueprintId?.trim();
+  const diagnosticSummary = spec.diagnosticSummary?.trim();
   return [
     outcome ? `Their goal: ${outcome}` : null,
+    spec.weeklyHours !== undefined && Number.isFinite(spec.weeklyHours) && spec.weeklyHours > 0
+      ? `Weekly budget: ${spec.weeklyHours} hours/week. Pace the v0 -> v4 milestones to fit this schedule.`
+      : null,
+    blueprintId
+      ? `Verified blueprint: ${blueprintId}. Align generators and checks with this verified blueprint.`
+      : null,
+    diagnosticSummary ? `Diagnostic summary: ${diagnosticSummary}` : null,
     spec.learnerClass ? `Starter challenge: ${LEARNER_CLASS_GUIDANCE[spec.learnerClass]}.` : null,
     spec.surface ? `Practiced in: ${SURFACE_GUIDANCE[spec.surface]}.` : null,
     app
@@ -616,17 +675,13 @@ const LEVEL_GUIDANCE = {
     "an advanced learner: be dense and precise, cover edge cases, trade-offs, and internals",
 } satisfies Record<LearnGenerateCourseSpec["level"], string>;
 
-const SIZE_LAYOUT = {
-  quick: "1 or 2 clusters, at least 1 `quiz` and 1 `hands-on` node, and a converging capstone",
+const SIZE_GUIDANCE = {
+  quick:
+    "`quick`: focus on 2 to 3 core generators across a `v0 -> v2` whole-task arc in 1 or 2 clusters, keeping leaf chains <= 3 without convergence, with at least 1 `quiz`, 1 `hands-on` node, and a converging capstone.",
   standard:
-    "2 to 4 clusters, each opened by a `landmark` article, with a `quiz` where each cluster's branches meet, 3 or 4 `hands-on` nodes, 1 or 2 `side` recipes, and a converging capstone",
-  deep: "3 to 5 clusters, each opened by a `landmark` article with its own `quiz` and `hands-on` nodes, 2 to 4 `side` nodes, an intermediate capstone, and a final converging capstone",
+    "`standard`: focus on 4 to 5 core generators across a `v0 -> v4` whole-task arc in 2 to 4 clusters, applying the Discriminability Rule (split only on independent failure signatures; keep leaf chains <= 3 without convergence), with a `quiz` where branches meet, `hands-on` milestones, 1 or 2 `side` recipes, and a converging capstone.",
+  deep: "`deep`: focus on 5 core generators plus deeper branch trade-offs across a `v0 -> v4` arc in 3 to 5 clusters, applying the Discriminability Rule (keep leaf chains <= 3 without convergence), with per-cluster checks, 2 to 4 `side` nodes, an intermediate capstone, and a final converging capstone.",
 } satisfies Record<LearnGenerateCourseSpec["size"], string>;
-
-const sizeGuidance = (size: LearnGenerateCourseSpec["size"]) => {
-  const quota = LEARN_TREE_QUOTAS[size];
-  return `\`${size}\`: ${quota.minNodes} to ${quota.maxNodes} nodes, at least ${quota.minDepth} deep, with at least ${quota.minFanOuts} fan-outs and ${quota.minMerges} merges and no run longer than ${quota.maxChain}, in ${SIZE_LAYOUT[size]}.`;
-};
 
 const lines = (...parts: ReadonlyArray<string | false | null | undefined>) =>
   parts.filter((part): part is string => typeof part === "string").join("\n");
@@ -649,11 +704,11 @@ export function buildLearnCourseAuthoringPrompt(spec: LearnGenerateCourseSpec): 
     background ? `What they already know: ${background}` : null,
     ...onboardingContextLines(spec),
     expand
-      ? `Size of the addition: ${sizeGuidance(spec.size)}`
-      : `Size: ${sizeGuidance(spec.size)}`,
+      ? `Scope of the addition: ${SIZE_GUIDANCE[spec.size]}`
+      : `Scope: ${SIZE_GUIDANCE[spec.size]}`,
     spec.includeExercises
-      ? "Exercises: on. Every `hands-on` node gets a starter `exercise` and a deterministic `check` (or authentic rubric steps with `verifierKind: hybrid`/`visual-uia`/`file` when practicing in a GUI app without a CLI)."
-      : "Exercises: off. This course is reading material plus quizzes.",
+      ? "Exercises: on. Every `hands-on` node gets a starter `exercise`, a `parentQuestion` + `wholeTaskVersion` (`v0 -> v4`), and a deterministic single-command `check` (or File/API-first `fileCheck`/rubric steps when practicing in a GUI app without a CLI)."
+      : "Exercises: off. This course is Compiled Concept Cards with verifiable wagers plus diagnostic quizzes.",
     "",
     "Follow the `t3-learn-author` pack at the end of this message: its `SKILL.md` workflow, its `LEARNING_TASTE.md`, and the form for each node's `kind` (`article`, `quiz`, `hands-on`).",
     "",
@@ -666,39 +721,39 @@ export function buildLearnCourseAuthoringPrompt(spec: LearnGenerateCourseSpec): 
     "## Phase 1: taste",
     expand
       ? "Update `course/LEARNING_TASTE.md` for the new material, creating it if it is missing, before writing any node."
-      : "Write `course/LEARNING_TASTE.md` for this topic, level, and toolchain before writing any node.",
+      : "Write `course/LEARNING_TASTE.md` for this topic, level, core generators, and toolchain before writing any node.",
     "",
     "## Phase 2: files T3 Learn reads",
-    "- `course/tree.json` by `forms/tree.md`, written first and checked against the shape quotas for this size before any node. It wins over `course/LEARNING_TREE.md`; keep one tree. Set top-level `targetApp` to the real tool practitioners use. Slugs are lowercase kebab-case and unique. No numeric prefixes such as `01-`: order comes from the array.",
-    "- For every node, `course/nodes/<slug>/material.md`: YAML frontmatter, then the body starting with `# <Node title>`, matching the form for its `kind`. Repeat `kind`, `cluster`, and `icon` in the frontmatter; it overrides `tree.json`. Give every item in `steps:` an `id`, `title`, and concrete `detail` acceptance criteria.",
+    "- `course/tree.json` by `forms/tree.md`, written first and checked against the Discriminability Rule before writing any node. It wins over `course/LEARNING_TREE.md`; keep one tree. Set top-level `targetApp` to the real tool practitioners use. Slugs are lowercase kebab-case and unique. No numeric prefixes such as `01-`: order comes from the array.",
+    "- For every node, `course/nodes/<slug>/material.md`: YAML frontmatter, then the body starting with `# <Node title>`, matching the form for its `kind`. Repeat `kind`, `cluster`, and `icon` in the frontmatter; it overrides `tree.json`. Set honest `verificationTier`, `parentQuestion`, and `wholeTaskVersion`. Give every item in `steps:` an `id`, `title`, and concrete `detail` acceptance criteria.",
     "- `course/glossary.md` defining every term the course introduces, as `## Term` sections.",
     "- Keep `cue` and the optional `sheet` inline in `material.md` YAML frontmatter. Sibling `course/nodes/<slug>/sheet.md` and `course/nodes/<slug>/cue.md` files are optional overrides and not needed by default.",
     spec.includeExercises
       ? lines(
           "",
           "### Toolchain first",
-          "Before writing exercises, check what this machine can run: the language tools the topic needs (`node`, `npx --no-install tsc`, `go`, `cargo`, `python` with `pytest`) or the app the skill is practiced in (`blender --version`, `soffice --version`). Build on what is installed and never install anything globally.",
-          "Set up an authentic workspace: `exercises/package.json` and a `strict` `exercises/tsconfig.json` for TypeScript, `exercises/go.mod` for Go, `exercises/Cargo.toml` for Rust (build it once so checks stay fast), `exercises/pyproject.toml` with tests under `exercises/tests/` for Python, real sample workbooks/datasets (`.xlsx`, `.csv`, JSON event payloads) for spreadsheet and analytics courses, or exported scene/design specs (`.blend`/`.py` or token/frame specs alongside `verifierKind: hybrid`/`visual-uia`/`file`) for Blender and Figma. Never disguise a creative GUI app course as generic TypeScript coding, and always set `targetApp` to the authentic app.",
+          "Before writing exercises, call `learn_preflight` or check what this machine can run: the language tools the topic needs (`node`, `npx --no-install tsc`, `go`, `cargo`, `python` with `pytest`) or the app the skill is practiced in (`blender --version`, `soffice --version`). Build on what is installed and never install anything globally.",
+          "Set up an authentic workspace: `exercises/package.json` and a `strict` `exercises/tsconfig.json` for TypeScript, `exercises/go.mod` for Go, `exercises/Cargo.toml` for Rust (build it once so checks stay fast), `exercises/pyproject.toml` with tests under `exercises/tests/` for Python, real sample workbooks/datasets (`.xlsx`, `.csv`, JSON event payloads) for spreadsheet and analytics courses, or File/API-first exported scene/design specs (`bpy`, `keyconfigs.user`, Figma plugin API JSON, OOXML alongside `fileCheck`/`verifierKind: hybrid`) for Blender and Figma. Never disguise a creative GUI app course as generic TypeScript coding or pixel-scraping, and always set `targetApp` to the authentic app.",
           "",
           "### Exercises and checks",
-          "- Starter files live under `exercises/` with TODO stubs, named by the node's `exercise` frontmatter. Checks live under `exercises/checks/`, print one `PASS <case>` or `FAIL <case>: <why>` line per case, and exit non-zero on any failure, with no network and well under `timeoutMs`.",
+          "- Starter files live under `exercises/` with TODO stubs, named by the node's `exercise` frontmatter. Checks live under `exercises/checks/`, run ONE program with arguments (NO shell chaining `&&`, `;`, `|`, redirects, or `$(...)`), print one `PASS <case>` or `FAIL <case>: <why>` line per case, and exit non-zero on any failure, with no network and well under `timeoutMs`.",
           "- Guard every `misconception:<tag>` line so untouched starter stubs fail cleanly without printing it.",
-          "- `hints` has exactly four rungs: nudge, concept, fragment, reveal. The `twinRep` stub sits in the same exercise file under a `// Twin rep:` comment and is tested under `--twin` by the same check script.",
+          "- `hints` has exactly four rungs: nudge, concept, fragment, reveal. The `twinRep` stub sits in the same exercise file under a `// Twin rep:` comment and is tested under a distinct `--twin` check command.",
           "- `quiz` nodes need no exercise or check: T3 Learn grades the `quiz:` block itself.",
         )
       : lines(
           "",
           "### No exercises",
-          "Leave out `exercise`, `check`, `hints`, and `twinRep`. Keep `quiz` nodes: T3 Learn grades them itself. Write `hands-on` work as rubric `steps` with `verifierKind: hybrid`, for the tutor to verify.",
+          "Leave out `exercise`, `check`, `hints`, and `twinRep`. Keep `quiz` nodes and verifiable `wager` / `causal-parameter-explorer` primitives: T3 Learn grades them itself. Write `hands-on` work as rubric `steps` with `verifierKind: hybrid`.",
         ),
     "",
     "## Phase 3: verify, then report",
-    `- Call \`learn_read_node\` with workspaceRoot \`${root}\` and confirm the graph is an acyclic DAG where every node appears, every \`prerequisites\` slug exists, \`recommendedGoal\` names a real capstone, no \`core\` or \`capstone\` node depends on a \`side\` node, every node shows the \`kind\` and \`cluster\` you intended, \`targetApp\` is set, and every step has a concrete \`detail\`. `.trimEnd(),
-    "- Confirm every `quiz:` block has a `passThreshold` and 3 or 4 questions with in-range `correctIndices`, every article stays under 420 words with no `steps`, `check`, or `exercise`, and every `hands-on` node has 2 to 4 steps and a check.",
+    `- Call \`learn_compile_course\` and \`learn_read_node\` with workspaceRoot \`${root}\` and confirm the report has \`valid: true\` with zero errors or discriminability issues: an acyclic DAG where every node appears, every \`prerequisites\` slug exists, \`recommendedGoal\` names a real capstone, no \`core\` or \`capstone\` node depends on a \`side\` node, every node shows the \`kind\`, \`cluster\`, and honest \`verificationTier\` you intended, \`targetApp\` is set, and every step has a concrete \`detail\`.`,
+    "- Confirm every `quiz:` block has a `passThreshold` and 3 or 4 questions with in-range `correctIndices`, every article is a concise Compiled Concept Card (under 420 words, 1 diagram/visual primitive, 3 invariants, no `steps`, `check`, or `exercise`), and every `hands-on` node has 2 to 4 steps and a check.",
     spec.includeExercises
-      ? "- Dry-run each main check with `learn_run_check` with `recordProgress: false`, and each `--twin` check; both must fail cleanly on the starter stubs without crashing or printing `misconception:<tag>`, leaving the learner's progress untouched. Fix anything that errors instead of failing."
+      ? '- Dry-run BOTH `learn_run_check` with `variant: "main"` and `recordProgress: false` AND `learn_run_check` with `variant: "twin"` and `recordProgress: false` on every hands-on node; both must fail cleanly on the starter stubs without crashing or printing `misconception:<tag>`, leaving the learner\'s progress untouched. Fix anything that errors instead of failing.'
       : null,
-    "- Reply with a short summary: the course title, the nodes grouped by cluster, and anything I should know. Do not paste file contents.",
+    "- Reply with a short summary: the course title, the nodes grouped by cluster, the `learn_compile_course` verdict, and anything I should know. Do not paste file contents.",
     "",
     "## Authoring pack",
     ...Object.entries(LEARN_AUTHORING_PACK).map(([file, contents]) => packSection(file, contents)),

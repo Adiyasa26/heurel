@@ -1,3 +1,7 @@
+import {
+  TS_TO_GO_BLUEPRINT_ID,
+  materializeTsToGoAiReviewFiles,
+} from "@t3tools/shared/learnBlueprints";
 import { stringify as stringifyYaml } from "yaml";
 
 /** Workspace-relative paths, with `/` separators, mapped to their contents. */
@@ -930,3 +934,14 @@ export const learnStarterWorkspaceFiles: LearnStarterCourseFiles = [
     }),
   ],
 ];
+
+/**
+ * Materializes the course and exercise files for a verified blueprint, falling back to the
+ * default TypeScript starter course for `"starter-ts"` or unknown ids.
+ */
+export function materializeBlueprintWorkspaceFiles(blueprintId?: string): LearnStarterCourseFiles {
+  if (blueprintId === TS_TO_GO_BLUEPRINT_ID) {
+    return materializeTsToGoAiReviewFiles();
+  }
+  return learnStarterCourseFiles;
+}

@@ -91,6 +91,7 @@ import {
   isGrantEligibleTargetWindow,
   listTargetWindows as runListTargetWindows,
   matchTargetWindow,
+  resolveDesktopLearnPlatformCapabilities,
   resolveStartTargetLock,
 } from "../snapShot/learnTargetLock.ts";
 import { captureMacRegionSnapshot } from "../snapShot/MacSnapShot.ts";
@@ -491,12 +492,18 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
   const runPromise = Effect.runPromiseWith(context);
   const runSync = Effect.runSyncWith(context);
 
-  const stateRef = yield* Ref.make<DesktopLearnOverlayState>(
-    createInitialDesktopLearnOverlayState(
+  const platformCapabilities = resolveDesktopLearnPlatformCapabilities({
+    platform: environment.platform,
+    env: hostEnv,
+  });
+
+  const stateRef = yield* Ref.make<DesktopLearnOverlayState>({
+    ...createInitialDesktopLearnOverlayState(
       environment.platform,
       (yield* appSettings.get).learnOverlay,
     ),
-  );
+    platformCapabilities,
+  });
   const notchWindowRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
   const companionWindowRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
   const pendingSnapRef = yield* Ref.make<DesktopLearnCaptureTargetResult | null>(null);
@@ -692,19 +699,21 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
       state,
       !state.active || state.presentationMode !== "notch"
         ? "shown"
-        : resolveNotchPresence({
-            away: state.away,
-            ...presenceEnvironment,
-            hasActiveStep: state.activeNodeSlug !== null,
-            // An open notch, a lost target, or a consent prompt must be seen even when aside.
-            hasUrgentNotice:
-              state.notchExpanded ||
-              state.notchPinned ||
-              state.targetLock?.connected === false ||
-              state.pendingObservationRequest != null,
-            hovered: notchInteractive,
-            userAside: state.notchAside === true,
-          }),
+        : !platformCapabilities.canShowFloatingNotch
+          ? "hidden"
+          : resolveNotchPresence({
+              away: state.away,
+              ...presenceEnvironment,
+              hasActiveStep: state.activeNodeSlug !== null,
+              // An open notch, a lost target, or a consent prompt must be seen even when aside.
+              hasUrgentNotice:
+                state.notchExpanded ||
+                state.notchPinned ||
+                state.targetLock?.connected === false ||
+                state.pendingObservationRequest != null,
+              hovered: notchInteractive,
+              userAside: state.notchAside === true,
+            }),
     );
 
   /** Re-resolves the notch's presence; `probe` first re-reads the shell and the target window. */
@@ -909,6 +918,7 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     state: DesktopLearnOverlayState,
     placement: LearnNotchPlacement,
   ): Effect.fn.Return<Option.Option<Electron.BrowserWindow>> {
+    if (!platformCapabilities.canShowFloatingNotch) return Option.none();
     if (yield* Ref.get(desktopState.quitting)) return Option.none();
     const existing = yield* liveWindow("notch");
     if (Option.isSome(existing)) return existing;
@@ -1154,6 +1164,7 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     placement?: LearnNotchPlacement,
   ) {
     if (
+      !platformCapabilities.canShowFloatingNotch ||
       !state.active ||
       state.presentationMode !== "notch" ||
       state.notchPresence === "hidden" ||
@@ -1487,7 +1498,13 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     if (!startHandsOnKeepsObservation(current, input)) {
       yield* revokeObservationInMemory();
     }
-    const started = startHandsOnState(current, input);
+    const rawStarted = startHandsOnState(current, input);
+    const started: DesktopLearnOverlayState =
+      !platformCapabilities.canShowFloatingNotch &&
+      rawStarted.presentationMode === "notch" &&
+      platformCapabilities.fallbackMode === "companion"
+        ? { ...rawStarted, presentationMode: "companion" }
+        : rawStarted;
     const gestured = yield* syncSnapGesture(
       windows === null
         ? started
@@ -1522,7 +1539,12 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
       yield* broadcastState(next);
     }
     // Only the session's first start steps aside; once restored, T3 Code stays put.
-    if (!current.active && next.presentationMode === "notch" && next.autoMinimizeOnHandsOn) {
+    if (
+      !current.active &&
+      platformCapabilities.canShowFloatingNotch &&
+      next.presentationMode === "notch" &&
+      next.autoMinimizeOnHandsOn
+    ) {
       const main = yield* electronWindow.main;
       if (Option.isSome(main) && !main.value.isDestroyed() && !main.value.isMinimized()) {
         main.value.minimize();

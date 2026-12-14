@@ -1,66 +1,76 @@
 # Learning taste
 
-How a T3 Learn course should feel, whatever the topic.
+How a Heurel / T3 Learn course should feel, whatever the topic.
 
-## Map: micro, deep, branching
+## Five-layer separation
 
-- Group the graph into 2 to 5 **clusters**, each a sub-domain with its own color. A learner should name every cluster after one glance at the map.
-- Open each cluster with a `landmark` article that says why this sub-domain matters and maps its nodes.
-- Keep nodes **micro**: one idea per article, read in 1 to 3 minutes. Practice is never folded into an article; it is a `hands-on` node right after it. Many small nodes tame a complex topic better than a few long chapters.
-- Grow the tree **deep and branching**, not long and single-file: siblings fan out from a landmark, quizzes and hands-on nodes merge branches, and clusters converge on a capstone. Put recipes in `side` articles that never block progress.
+Never pretend hidden prompts protect mastery. Keep responsibilities cleanly separated across five layers:
 
-## Loop: diagnose, explain, practice, review
+1. **Policy:** tutoring hold-back rules and mastery gates live in host policy, not in hidden markdown tricks.
+2. **Blueprint:** `course/` describes the graph, compiled concept cards, wagers, and visual primitives.
+3. **Workspace:** `exercises/` holds the authentic files the learner edits.
+4. **Isolated Assessment:** check commands and twin-rep verifiers run through `learn_run_check` with redacted command specs when isolated.
+5. **Evidence:** `.t3learn/` stores append-only evidence (wagers, check outcomes, disputes, mastery state).
 
-Every concept passes through this loop, spread across nodes rather than crammed into one:
+## Graph shape: Discriminability Rule & 4C/ID whole tasks
 
-1. **Diagnostic:** find out what the learner already believes. A quiz early in a cluster surfaces misconceptions before they harden.
-2. **Explain:** a concrete problem first, then the rule that solves it, then one worked example.
-3. **Feynman check:** the learner restates the idea. Use a `<details>` self-check or a short-answer quiz question.
-4. **Practice:** a hands-on node whose check runs the learner's work.
-5. **Error diagnosis:** a check that recognizes a specific wrong mental model prints `misconception:<tag>` and corrects it in one sentence.
-6. **Review:** T3 Learn schedules owned nodes for spaced review. Write cues and sheets that make a 30-second review possible.
+- **Discriminability Rule:** split concepts into separate nodes only when they have **independent failure signatures**, never to hit an arbitrary node-count quota. Keep leaf chains to **at most 3 nodes** without convergence or a whole-task milestone, and focus depth on **4 to 5 core generators** that unlock the rest of the domain.
+- **4C/ID progressive whole tasks (`v0 -> v4`):** anchor every practice node to a real slice of the whole task (`parentQuestion` + `wholeTaskVersion`), growing from a 90-second `v0` slice to a realistic `v4` capstone (never disconnected toy problems and never Day-1 production overload).
+- Group the graph into 1 to 5 **clusters**, each a sub-domain with its own color, opened by a `landmark` article on multi-cluster courses. Put optional recipes in `side` articles that never block progress.
 
-Tag each node's dominant cognitive type in `course/LEARNING_TASTE.md`, set it as `cognitiveType` in the frontmatter of the quiz or hands-on node that checks it (never on an article), and match the form to it:
+## Loop: wager, concept card, practice, transfer, review
 
-| Type        | The learner must               | Best forms                                                  |
-| ----------- | ------------------------------ | ----------------------------------------------------------- |
-| `memory`    | recall facts, names, shortcuts | article with a tight `sheet`, quiz                          |
-| `concept`   | predict behavior from a model  | article with a diagram, quiz with misconception distractors |
-| `procedure` | carry out steps reliably       | hands-on, side recipe article                               |
-| `design`    | choose between trade-offs      | capstone, short-answer quiz                                 |
+Every core generator passes through this loop:
 
-## Mastery and load
+1. **Prediction wager:** ask the learner to commit to a verifiable prediction before reading the rule. Wagers test verifiable claims only; never hypercorrect ungraded prose.
+2. **Compiled Concept Card:** one diagram or declarative visual primitive (`state-memory-diff`, `execution-timeline`, or `causal-parameter-explorer`), **3 crisp invariants**, and concise prose (120 to 320 words, never a 2,000-word essay).
+3. **Whole-task practice (`v0 -> v4`):** a hands-on node whose isolated check grades the learner's work.
+4. **Error diagnosis:** a check that recognizes a specific wrong mental model prints `misconception:<tag>` and corrects it in one sentence. Missing toolchains report `environment_blocked`, never a learner failure.
+5. **Twin transfer & spaced review:** a pass after the fragment rung requires a distinct `twinRep` check (`variant: "twin"`). Write cues and sheets that support 30-second spaced reviews.
 
-- **First win in Tier 0:** a beginner or explorer makes something real before reading anything long. The first Tier 0 node is small enough to finish in about 10 minutes and ends in an output they can see: a total that appears, a cube that renders, a test that turns green. Reference tables, history, and tours of every option wait until after it.
-- Climb Bloom's levels across the course: remember and understand in articles, apply in hands-on nodes, analyze in quizzes and debugging recipes, create in capstones.
-- A node is done when its check passes, not when it has been read. Hints are a ladder (nudge, concept, fragment, reveal); a pass after the fragment rung still needs the twin rep.
-- Respect cognitive load: introduce at most one new term per paragraph, never teach two new ideas in one example, and cut every sentence that does not change what the learner can do.
-- Distractors come from real misconceptions, never from jokes or obviously wrong answers. Each wrong option should be what someone with a specific wrong model would pick, and its explanation names that model.
+## Verification Tiers
+
+Declare `verificationTier` honestly on every node:
+
+| Tier                 | Backed by                                                                   | Counts toward formal ownership? |
+| -------------------- | --------------------------------------------------------------------------- | ------------------------------- |
+| `tier1-executable`   | Deterministic shell check, OOXML/file check, or deterministic UIA predicate | Yes                             |
+| `tier2-causal-model` | Prediction wager, misconception quiz, or causal-parameter-explorer rules    | Yes (for concept/memory gates)  |
+| `ungraded-study-aid` | Reading notes or open-ended reflection with no verifier                     | Never                           |
+
+Tag each checked node's dominant cognitive type in `course/LEARNING_TASTE.md` and set `cognitiveType` on the quiz or hands-on node (never on an article):
+
+| Type        | The learner must               | Best forms                                                 |
+| ----------- | ------------------------------ | ---------------------------------------------------------- |
+| `memory`    | recall facts, names, shortcuts | concept card with tight `sheet`, quiz                      |
+| `concept`   | predict behavior from a model  | concept card + `wager` + visual primitive, diagnostic quiz |
+| `procedure` | carry out steps reliably       | `v0 -> v4` hands-on with executable check + twin rep       |
+| `design`    | choose between trade-offs      | `v4` audit/build capstone, counterfactual wager            |
 
 ## Markdown craft
 
 Articles render as editorial pages from T3 Code's Markdown.
 
 - **Callouts:** GitHub alerts, never bold-prefixed blockquotes: `> [!WARNING]` for traps, `> [!IMPORTANT]` for invariants, `> [!TIP]` for idioms, `> [!NOTE]` for background, `> [!CAUTION]` for hazards.
-- **Diagrams:** `mermaid` instead of ASCII boxes. Quote labels containing `&`, `()`, `[]`, or `:`, as in `A["parse(input): Result"]`. Never hardcode fills, colors, or themes: light and dark themes must both work.
-- **Interactive widgets:** use ` ```html-interactive title="Widget Title" ` fenced blocks for intuition-building manipulatives (sliders, formula or matrix sandboxes, interactive steppers). Keep each widget self-contained inline HTML/CSS/JS with zero external network or CDN URLs (the sandbox CSP blocks all network access), styled with T3 theme CSS variables (`--background`, `--foreground`, `--card`, `--muted`, `--muted-foreground`, `--border`, `--primary`, `--primary-foreground`, `--accent`, `--success`, `--warning`, `--destructive`, `--chart-1`..`--chart-6`, `--radius`, `--font-sans`, `--font-mono`), fluid width, no `100vh` or `height: 100%`, and a compact vertical footprint (~220–440px).
-- **Code:** give every fence a title in its metadata (`title="src/lib.rs"`, `title="Compile error: E0382"`) and show fixes as `diff` fences.
+- **Visual primitives & diagrams:** prefer declarative `visualPrimitives` (`state-memory-diff`, `execution-timeline`, `causal-parameter-explorer`) and `mermaid` over ASCII boxes. Quote mermaid labels containing `&`, `()`, `[]`, or `:`. Never hardcode fills, colors, or themes.
+- **Interactive widgets:** use ` ```html-interactive title="Widget Title" ` only when a custom manipulative adds clarity beyond `visualPrimitives`. Keep each widget self-contained inline HTML/CSS/JS with zero external network or CDN URLs (CSP blocks network), styled with T3 theme CSS variables (`--background`, `--foreground`, `--card`, `--muted`, `--muted-foreground`, `--border`, `--primary`, `--primary-foreground`, `--accent`, `--success`, `--warning`, `--destructive`, `--chart-1`..`--chart-6`, `--radius`, `--font-sans`, `--font-mono`), fluid width, no `100vh` or `height: 100%`, and a compact vertical footprint (~220–440px).
+- **Code:** give every fence a title in its metadata (`title="v0/stock.go"`) and show fixes as `diff` fences.
 - **Math:** `$$` blocks for formulas wherever a formula is the clearest statement.
 - **Active recall:** `<details><summary>Question</summary>Answer</details>`, with blank lines around the Markdown inside.
-- **References:** workspace files in inline code (`exercises/<slug>.ts`); images beside `material.md`, embedded by workspace path (`course/nodes/<slug>/diagram.png`); other nodes as `[Title](#learn/<slug>)`; external docs as `[Label](https://...)`, never bare URLs.
-- **No duplicated chrome:** a hands-on node's frontmatter `steps` render as the checklist and the stepper handles navigation. Never repeat steps under `## Your task` and never end with `Next:` links.
-- **Zoom layers:** `cue` is one recall sentence of about 12 words. `sheet` is optional: at most 80 words of scannable reference, written only when it beats the derived one, and usually left out of quizzes and hands-on nodes. Terms live in `course/glossary.md`.
-- **Meet the learner where they are:** when their stated background maps onto a supported lens, an article's `analogies` frontmatter bridges each idea in one line (`typescript`, `python`, or `excel`).
+- **References:** workspace files in inline code (`exercises/<slug>.ts`); images beside `material.md`, embedded by workspace path; other nodes as `[Title](#learn/<slug>)`; external docs as `[Label](https://...)`, never bare URLs.
+- **No duplicated chrome:** frontmatter `steps` render as the checklist and the stepper handles navigation. Never repeat steps under `## Your task` and never end with `Next:` links.
+- **Zoom layers:** `cue` is one recall sentence of about 12 words. `sheet` is optional (at most 80 words). Terms live in `course/glossary.md`.
+- **Meet the learner where they are:** use `analogies` frontmatter (`typescript`, `python`, `excel`) to bridge directly from the learner's prior background.
 
 ## Domain Adaptation Matrix
 
-| Domain                                                                | Workspace                                                                                                                                             | Traps to target                                                                                                      | Verification                                                                                                                                                                                                                                                            |
-| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Code and systems (Rust, TypeScript, Go, Python)                       | A real project the editor understands: `Cargo.toml`, `tsconfig.json` with `strict`, `go.mod`, or `pyproject.toml`, one module per node                | Ownership and lifetimes, narrowing, nil and error handling, mutable defaults, async ordering                         | Deterministic tests (`cargo test --offline`, `node exercises/checks/<slug>.mjs`, `go test`, `python -m pytest -q`) printing one `PASS`/`FAIL` line per case                                                                                                             |
-| 3D and creative tools (Blender, Figma)                                | Inspectable starter assets and written specs: a `.blend` or exported scene spec, a Figma frame/variable spec, reference diagrams beside `material.md` | Unapplied scale, wrong pivot, modifier order, hotkeys that differ by mode, constraints and auto-layout surprises     | Set `targetApp` to the real app (`Blender`, `Figma`). Use `verifierKind: hybrid`, `visual-uia`, or `file` (for real exported specs/scripts when no app CLI is installed), plus diagnostic quizzes, and never disguise a GUI course as a generic TypeScript coding drill |
-| Spreadsheets and analytics (Excel, Google Sheets, Google Analytics 4) | Realistic sample datasets: `.csv`, `.xlsx`, or exported GA4 `.json` payloads with messy rows, blanks, and duplicates                                  | Relative vs absolute references, `VLOOKUP` exact match, averages of averages, sessions vs users, attribution windows | Set `targetApp` to the real tool (`Microsoft Excel / Google Sheets`, `Google Analytics 4`). Use Node/Python scripts that inspect saved `.xlsx`/`.csv`/JSON payloads alongside quizzes and rubric steps (`hybrid` or `file`/`shell`)                                     |
-| Math and conceptual theory (linear algebra, algorithms)               | Small numeric scripts and worked notebooks under `exercises/`                                                                                         | Order of matrix multiplication, basis confusion, off-by-one bounds, best vs worst case                               | `$` notation and geometric `mermaid` mental models in articles, diagnostic quizzes, and numeric verification scripts with tolerances                                                                                                                                    |
+| Domain                                                                | Workspace                                                                                                                                  | Traps to target                                                                                                    | Verification                                                                                                                                                                                                                                                               |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Code and systems (Go, Rust, TypeScript, Python)                       | Authentic project (`go.mod`, `Cargo.toml`, `tsconfig.json` with `strict`, `pyproject.toml`) organized as a `v0 -> v4` progression          | Zero-value absence, slice/reference aliasing, swallowed errors, map ordering, ownership, narrowing                 | `tier1-executable` single-command checks (`node exercises/checks/<slug>.mjs`, `go test`, `cargo test --offline`, `python -m pytest -q`) with distinct `--twin` transfer checks and no shell chaining                                                                       |
+| 3D and creative tools (Blender, Figma)                                | **File/API-first** starter assets and structured specs: `.blend` + `bpy` inspection scripts, `keyconfigs.user` maps, Figma plugin API JSON | Unapplied scale, wrong pivot, modifier order, mode-dependent keymaps, auto-layout & constraint drift               | **File/API-first** (`bpy`, `keyconfigs.user`, Figma plugin API, OOXML) plus **Intent Rosetta** step metadata (`intent`, `shortcuts`, `command`, `locate`) for cross-tool/version migrations, never pixel-scraping; use `visualCheck` only for state no file or API exposes |
+| Spreadsheets and analytics (Excel, Google Sheets, Google Analytics 4) | Realistic sample workbooks/datasets: `.xlsx`, `.csv`, or GA4 `.json` payloads with blanks, zeros, and duplicates                           | Relative vs absolute references, exact-match lookups, averages of averages, sessions vs users                      | OOXML `fileCheck` (`xlsx-cell`) and deterministic dataset scripts alongside misconception quizzes; set `targetApp` to the authentic app                                                                                                                                    |
+| Math and conceptual theory (linear algebra, algorithms, architecture) | Formal causal models, worked numeric scripts, and quoted reference excerpts                                                                | Matrix multiplication order, basis confusion, off-by-one bounds, concurrency/buffer thresholds, causal confounding | **Counterfactual Perturbation Wagers** against formal causal models (`causal-parameter-explorer` with deterministic `rules`, `tier2-causal-model`) plus quoted retrieval and numeric checks; never certify formal mastery from open-ended prose                            |
 
 When a topic spans rows, pick the row of the activity the learner practices, not the subject's label.
 
-A math or theory course with no app to practice in sets `"target": { "surface": "concept" }`. T3 Learn then attaches no window and offers no screen Snap until the learner attaches one themselves, such as a graphing calculator.
+A math or theory course with no app to practice in sets `"target": { "surface": "concept" }`. T3 Learn then attaches no window and offers no screen Snap until the learner attaches one themselves.

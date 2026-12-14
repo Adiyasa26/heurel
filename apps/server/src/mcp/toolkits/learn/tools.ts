@@ -1,5 +1,7 @@
 import {
   LearnCheckResult,
+  LearnCompileCourseInput,
+  LearnCourseCompileReport,
   LearnCourseId,
   LearnFsrsState,
   LearnJournalProposal,
@@ -9,6 +11,8 @@ import {
   LearnObservationScreenshotPayload,
   LearnObservationStatus,
   LearnPatchRecord,
+  LearnPreflightInput,
+  LearnPreflightResult,
   LearnProposeJournalInput,
   LearnProposePatchInput,
   LearnRecordExternalCheckInput,
@@ -43,10 +47,10 @@ const shared = {
 const LearnReadNodeTool = Tool.make("learn_read_node", {
   ...shared,
   description:
-    "Read a T3 Learn course in a workspace (its course/ folder): the tree with each node's status and, with nodeSlug, that node's material as the learner sees it, pending proposals, revealed hints, and last check.",
+    "Read a T3 Learn tree and, with nodeSlug, its material, pending proposals, hints, and last check.",
   parameters: Schema.Struct({
     workspaceRoot: TrimmedNonEmptyString.annotate({
-      description: "Absolute path of the folder holding course/.",
+      description: "Folder holding course/.",
     }),
     courseId: Schema.optionalKey(LearnCourseId),
     nodeSlug: Schema.optionalKey(LearnSlug),
@@ -62,7 +66,7 @@ const LearnReadNodeTool = Tool.make("learn_read_node", {
 const LearnProposePatchTool = Tool.make("learn_propose_patch", {
   ...shared,
   description:
-    "Propose one change to a T3 Learn node for the learner to accept or discard: answer, rewrite, insert, split (a child node), or attach (check, example, reference). Anchor it to the quoted text it is about. It stays pending in .t3learn; course files never change.",
+    "Propose an anchored node patch (answer, rewrite, insert, split, attach) in .t3learn; never edits course/.",
   parameters: LearnProposePatchInput,
   success: LearnPatchRecord,
 }).annotate(Tool.Destructive, false);
@@ -70,7 +74,7 @@ const LearnProposePatchTool = Tool.make("learn_propose_patch", {
 const LearnRunCheckTool = Tool.make("learn_run_check", {
   ...shared,
   description:
-    "Run a T3 Learn node's check command in its workspace and record the result. Pick the node by nodeSlug or by its exercise filePath; defaults to the active node. A locked node's result is not recorded. Pass recordProgress: false to run a check without touching the learner's progress, as when testing a starter stub you authored. Needs full access, except with attachmentId: on a node checked by a saved Office file, that grades a file attached to your own thread (or a learn-check upload) instead, and needs only write access.",
+    "Run a node check (nodeSlug, filePath, or active node; variant 'main' or 'twin'). Pass recordProgress: false to dry-run. Needs full access, or write access with attachmentId (uploaded/thread Office file).",
   parameters: LearnRunCheckInput,
   success: Schema.Struct({
     nodeSlug: LearnSlug,
@@ -80,10 +84,30 @@ const LearnRunCheckTool = Tool.make("learn_run_check", {
   }),
 }).annotate(Tool.Destructive, false);
 
+const LearnPreflightTool = Tool.make("learn_preflight", {
+  ...shared,
+  description:
+    "Check if this machine has the runtime toolchain for a course's checks; runs no course code.",
+  parameters: LearnPreflightInput,
+  success: LearnPreflightResult,
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false);
+
+const LearnCompileCourseTool = Tool.make("learn_compile_course", {
+  ...shared,
+  description:
+    "Validate course DAG, verification tiers, safe check commands, quizzes, and twin distinctness. dryRunChecks: true (full access) dry-runs checks without recording progress.",
+  parameters: LearnCompileCourseInput,
+  success: LearnCourseCompileReport,
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false);
+
 const LearnRecordExternalCheckTool = Tool.make("learn_record_external_check", {
   ...shared,
   description:
-    "Record an external (visual, UIA, file, or rubric) check verdict for a T3 Learn node, updating mastery status, FSRS review scheduling, rubric criteria, and the Mistake Journal.",
+    "Record an external (visual, UIA, file, or rubric) check verdict for a node, updating mastery, FSRS, rubric, and mistakes.",
   parameters: LearnRecordExternalCheckInput,
   success: Schema.Struct({
     nodeSlug: LearnSlug,
@@ -97,7 +121,7 @@ const LearnRecordExternalCheckTool = Tool.make("learn_record_external_check", {
 const LearnRecordMistakeTool = Tool.make("learn_record_mistake", {
   ...shared,
   description:
-    "Record a structured Mistake Journal entry (system, concept, application, or mechanical) on a T3 Learn node so the learner can drill and graduate it across clean unassisted reps.",
+    "Record a Mistake Journal entry (system, concept, application, or mechanical) on a node to drill via clean unassisted reps.",
   parameters: LearnRecordMistakeInput,
   success: Schema.Struct({
     nodeSlug: LearnSlug,
@@ -109,7 +133,7 @@ const LearnRecordMistakeTool = Tool.make("learn_record_mistake", {
 const LearnJournalAppendTool = Tool.make("learn_journal_append", {
   ...shared,
   description:
-    "Propose one entry (mission, handoff, or insight) for the learner's Soft Learning Journal (.t3learn/journal.md). Stays pending until the learner accepts or discards it; never writes journal.md directly.",
+    "Propose a pending journal entry (mission, handoff, or insight) for learner review; never writes .t3learn/journal.md directly.",
   parameters: LearnProposeJournalInput,
   success: LearnJournalProposal,
 }).annotate(Tool.Destructive, false);
@@ -127,7 +151,7 @@ export type LearnRequestSnapshotResult = typeof LearnRequestSnapshotResult.Type;
 
 export const LearnRequestSnapshotTool = Tool.make("learn_request_snapshot", {
   description:
-    "Request one snapshot of the learner's locked desktop window during T3 Learn Hands-On. Prompts the learner when needed. If status is not captured, ask the learner to Snap instead and never describe the screen.",
+    "Request a snapshot of the learner's locked Hands-On window. Unless captured, ask the learner to Snap and never describe the screen.",
   parameters: LearnRequestSnapshotInput,
   success: LearnRequestSnapshotResult,
   failure: OrchestratorMcpFailure,
@@ -147,6 +171,8 @@ export const LearnToolkit = Toolkit.make(
   LearnReadNodeTool,
   LearnProposePatchTool,
   LearnRunCheckTool,
+  LearnPreflightTool,
+  LearnCompileCourseTool,
   LearnRecordExternalCheckTool,
   LearnRecordMistakeTool,
   LearnJournalAppendTool,
