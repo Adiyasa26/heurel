@@ -50,6 +50,7 @@ import {
   parseMacTargetWindows,
   parseWindowsTargetWindows,
   pickPreferredTargetWindow,
+  resolveDesktopLearnPlatformCapabilities,
   resolveStartTargetLock,
 } from "./learnTargetLock.ts";
 
@@ -902,4 +903,45 @@ describe("learnTargetLock", () => {
       assert.equal(captured.captured, true);
     }),
   );
+
+  it("reports OS platform capabilities from platform and compositor env", () => {
+    assert.deepEqual(resolveDesktopLearnPlatformCapabilities({ platform: "win32", env: {} }), {
+      canListWindows: true,
+      canLockTarget: true,
+      canInspectAccessibility: true,
+      canCaptureWindow: true,
+      canShowFloatingNotch: true,
+      fallbackMode: "companion",
+    });
+
+    assert.deepEqual(
+      resolveDesktopLearnPlatformCapabilities({
+        platform: "linux",
+        env: { HYPRLAND_INSTANCE_SIGNATURE: "sig-1", WAYLAND_DISPLAY: "wayland-1" },
+      }),
+      {
+        canListWindows: true,
+        canLockTarget: true,
+        canInspectAccessibility: false,
+        canCaptureWindow: true,
+        canShowFloatingNotch: false,
+        fallbackMode: "companion",
+      },
+    );
+
+    assert.deepEqual(
+      resolveDesktopLearnPlatformCapabilities({
+        platform: "linux",
+        env: { XDG_CURRENT_DESKTOP: "GNOME", WAYLAND_DISPLAY: "wayland-0" },
+      }),
+      {
+        canListWindows: false,
+        canLockTarget: false,
+        canInspectAccessibility: false,
+        canCaptureWindow: false,
+        canShowFloatingNotch: false,
+        fallbackMode: "in-app-strip",
+      },
+    );
+  });
 });

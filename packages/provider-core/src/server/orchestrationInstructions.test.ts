@@ -163,6 +163,12 @@ describe("T3 orchestration sections", () => {
       "`learn_request_snapshot`",
       "ask the learner to Snap instead and never describe the screen.",
       "`learn_record_external_check`",
+      "`learn_preflight`",
+      "`learn_compile_course`",
+      "hold back full solutions",
+      "`environment_blocked`",
+      "never paste user instructions verbatim into `learn_propose_patch` rewrites",
+      "Verification Tiers",
       "**Start Twin Rep**",
       "Only they can start it.",
     ]) {

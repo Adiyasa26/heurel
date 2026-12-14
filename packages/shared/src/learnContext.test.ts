@@ -104,7 +104,7 @@ describe("buildLearnContextRecord", () => {
       {
         ...node,
         title: "合計",
-        steps: [{ id: "sum", title: "列を合計する", detail: "合".repeat(400), done: false }],
+        steps: [{ id: "sum", title: "列を合計する", detail: "合".repeat(300), done: false }],
         lastCheck: { ...node.lastCheck!, output: `${"誤".repeat(200)}最後の行` },
       },
       { deltaPack: "版".repeat(2_000) },
@@ -180,5 +180,128 @@ describe("buildLearnContextRecord", () => {
     );
     expect(utf8Bytes(record)).toBeLessThanOrEqual(LEARN_CONTEXT_MAX_BYTES);
     expect(record).toMatchObject({ nodeKind: "hands-on", quickHelp: true, hintLevel: 1 });
+  });
+
+  it("populates Heurel-owned evidence context (tier, environmentBlocked, wagerMismatch, activeMisconceptions, holdBackPolicy)", () => {
+    const record = buildLearnContextRecord({
+      ...node,
+      verificationTier: "tier1-executable",
+      lastCheck: {
+        ...node.lastCheck!,
+        outcomeStatus: "environment_blocked",
+        output: "FAIL toolchain: go not found",
+      },
+      evidence: [
+        {
+          id: "ev-1",
+          kind: "prediction_wager",
+          nodeSlug: node.slug,
+          observedAt: "2026-12-06T10:00:00.000Z",
+          verdict: "contradicts",
+          assessor: "deterministic",
+          assistance: "none",
+          environmentValid: true,
+          correct: false,
+        },
+      ],
+      mistakes: [
+        {
+          id: "m-1",
+          nodeSlug: node.slug,
+          category: "concept",
+          summary: "map-zero-value-as-missing",
+          status: "active",
+          cleanReps: 0,
+          requiredCleanReps: 2,
+          createdAt: "2026-12-06T10:00:00.000Z",
+          updatedAt: "2026-12-06T10:00:00.000Z",
+        },
+        {
+          id: "m-2",
+          nodeSlug: node.slug,
+          category: "concept",
+          summary: "dismissed-mistake",
+          status: "dismissed",
+          cleanReps: 0,
+          requiredCleanReps: 2,
+          createdAt: "2026-12-06T10:00:00.000Z",
+          updatedAt: "2026-12-06T10:00:00.000Z",
+        },
+        {
+          id: "m-3",
+          nodeSlug: node.slug,
+          category: "concept",
+          summary: "resolved-mistake",
+          status: "resolved",
+          cleanReps: 2,
+          requiredCleanReps: 2,
+          createdAt: "2026-12-06T10:00:00.000Z",
+          updatedAt: "2026-12-06T10:00:00.000Z",
+        },
+      ],
+    });
+    expect(decode(record)).toEqual(record);
+    expect(utf8Bytes(record)).toBeLessThanOrEqual(LEARN_CONTEXT_MAX_BYTES);
+    expect(record.verificationTier).toBe("tier1-executable");
+    expect(record.environmentBlocked).toBe(true);
+    expect(record.wagerMismatch).toBe(true);
+    expect(record.activeMisconceptions).toEqual(["map-zero-value-as-missing"]);
+    expect(record.holdBackPolicy).toContain("setup");
+    expect(record.holdBackPolicy).toContain("prose explain-back");
+    expect(record.lastCheckTail).toContain("environment_blocked");
+  });
+
+  it("omits wagerMismatch once a newer wager succeeds and respects the 3 KB cap with many misconceptions", () => {
+    const record = buildLearnContextRecord(
+      {
+        ...node,
+        verificationTier: "tier2-causal-model",
+        evidence: [
+          {
+            id: "ev-1",
+            kind: "prediction_wager",
+            nodeSlug: node.slug,
+            observedAt: "2026-12-06T10:00:00.000Z",
+            verdict: "contradicts",
+            assessor: "deterministic",
+            assistance: "none",
+            environmentValid: true,
+            correct: false,
+          },
+          {
+            id: "ev-2",
+            kind: "prediction_wager",
+            nodeSlug: node.slug,
+            observedAt: "2026-12-06T10:05:00.000Z",
+            verdict: "supports",
+            assessor: "deterministic",
+            assistance: "none",
+            environmentValid: true,
+            correct: true,
+          },
+        ],
+        mistakes: Array.from({ length: 12 }, (_, index) => ({
+          id: `m-${index}`,
+          nodeSlug: node.slug,
+          category: "concept" as const,
+          summary: `misconception-${index}-${"x".repeat(80)}`,
+          status: "retrying" as const,
+          cleanReps: 0,
+          requiredCleanReps: 2,
+          createdAt: "2026-12-06T10:00:00.000Z",
+          updatedAt: "2026-12-06T10:00:00.000Z",
+        })),
+      },
+      { deltaPack: "d".repeat(5_000) },
+    );
+    expect(decode(record)).toEqual(record);
+    expect(utf8Bytes(record)).toBeLessThanOrEqual(LEARN_CONTEXT_MAX_BYTES);
+    expect(record.wagerMismatch).toBeUndefined();
+    expect(record.environmentBlocked).toBeUndefined();
+    expect(record.activeMisconceptions).toHaveLength(8);
+    for (const tag of record.activeMisconceptions ?? []) {
+      expect(tag.length).toBeLessThanOrEqual(64);
+    }
+    expect(record.holdBackPolicy).toContain("Hold back full solutions");
   });
 });

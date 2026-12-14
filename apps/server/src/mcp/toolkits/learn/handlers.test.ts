@@ -104,6 +104,30 @@ const mistakeRecord = {
   updatedAt: tree.updatedAt,
 };
 
+const preflightResult = {
+  ready: true,
+  status: "ready" as const,
+  runtime: "go",
+  message: "go1.22.0 ready",
+  fallbackAvailable: true,
+};
+
+const compileReport = {
+  valid: true,
+  verificationTier: "tier1-executable" as const,
+  errors: [],
+  warnings: [],
+  discriminabilityIssues: [],
+  nodeReports: [
+    {
+      slug: "type-narrowing",
+      verificationTier: "tier1-executable" as const,
+      hasCheck: true,
+      hasTwin: true,
+    },
+  ],
+};
+
 type Caller =
   | { readonly client: "read-only" | "full-access" }
   | { readonly runtimeMode: RuntimeMode; readonly interactionMode: ProviderInteractionMode };
@@ -112,9 +136,14 @@ const callAs = (
   caller: Caller,
   options: {
     readonly observationNode?: boolean;
+    readonly checkRefusalReason?: LearnInvalidRequestError["reason"];
+    readonly externalCheckRefusalReason?: LearnInvalidRequestError["reason"];
     /** Grade an uploaded file instead of running the node's command. */
     readonly attachmentId?: string;
     readonly callerDeleted?: boolean;
+    readonly nodeOverride?: LearnNodeDocument;
+    readonly variant?: "main" | "twin";
+    readonly dryRunChecks?: boolean;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -151,7 +180,9 @@ const callAs = (
       }),
       Layer.mock(LearnService.LearnService)({
         getTree: () => Effect.sync(() => (calls.push("getTree"), tree)),
-        readNode: () => Effect.sync(() => (calls.push("readNode"), node)),
+        readNode: () => Effect.sync(() => (calls.push("readNode"), options.nodeOverride ?? node)),
+        preflight: () => Effect.sync(() => (calls.push("preflight"), preflightResult)),
+        compileCourse: () => Effect.sync(() => (calls.push("compileCourse"), compileReport)),
         proposePatch: (input) =>
           Effect.sync(() => {
             calls.push("proposePatch");
@@ -171,16 +202,30 @@ const callAs = (
             calls.push("runCheck");
             checkInputs.push(input);
             checkContexts.push(context);
-            return options.observationNode === true
+            const checkRefusal =
+              options.checkRefusalReason ??
+              (options.observationNode === true ? "observation-check-required" : undefined);
+            return checkRefusal !== undefined
               ? Effect.fail(
                   new LearnInvalidRequestError({
-                    reason: "observation-check-required",
+                    reason: checkRefusal,
                     nodeSlug: "type-narrowing",
                   }),
                 )
-              : Effect.succeed(node);
+              : Effect.succeed(options.nodeOverride ?? node);
           }),
-        recordExternalCheck: () => Effect.sync(() => (calls.push("recordExternalCheck"), node)),
+        recordExternalCheck: () =>
+          Effect.suspend(() => {
+            calls.push("recordExternalCheck");
+            return options.externalCheckRefusalReason !== undefined
+              ? Effect.fail(
+                  new LearnInvalidRequestError({
+                    reason: options.externalCheckRefusalReason,
+                    nodeSlug: "type-narrowing",
+                  }),
+                )
+              : Effect.succeed(options.nodeOverride ?? node);
+          }),
         recordMistake: () =>
           Effect.sync(() => (calls.push("recordMistake"), { ...node, mistakes: [mistakeRecord] })),
         proposeJournal: (input) =>
@@ -212,12 +257,18 @@ const callAs = (
         );
       return {
         read: yield* run("learn_read_node", { workspaceRoot, nodeSlug: "type-narrowing" }),
+        preflight: yield* run("learn_preflight", { workspaceRoot, runtime: "go" }),
+        compile: yield* run("learn_compile_course", {
+          workspaceRoot,
+          ...(options.dryRunChecks === undefined ? {} : { dryRunChecks: options.dryRunChecks }),
+        }),
         propose: yield* run("learn_propose_patch", proposal),
         check: yield* run("learn_run_check", {
           workspaceRoot,
           nodeSlug: "type-narrowing",
           recordProgress: false,
           ...(options.attachmentId === undefined ? {} : { attachmentId: options.attachmentId }),
+          ...(options.variant === undefined ? {} : { variant: options.variant }),
         }),
         externalCheck: yield* run("learn_record_external_check", externalCheck),
         mistake: yield* run("learn_record_mistake", mistakeInput),
@@ -237,12 +288,14 @@ it.effect("lets every caller read, but writes and runs checks only within the ca
   Effect.gen(function* () {
     const readOnly = yield* callAs({ client: "read-only" });
     expect(readOnly.read).toEqual({ tree, node });
+    expect(readOnly.preflight).toEqual(preflightResult);
+    expect(readOnly.compile).toEqual(compileReport);
     expect(readOnly.propose).toMatchObject({ code: "capability_denied" });
     expect(readOnly.check).toMatchObject({ code: "capability_denied" });
     expect(readOnly.externalCheck).toMatchObject({ code: "capability_denied" });
     expect(readOnly.mistake).toMatchObject({ code: "capability_denied" });
     expect(readOnly.journalProposal).toMatchObject({ code: "capability_denied" });
-    expect(readOnly.calls).toEqual(["getTree", "readNode"]);
+    expect(readOnly.calls).toEqual(["getTree", "readNode", "preflight", "compileCourse"]);
 
     const plan = yield* callAs({ runtimeMode: "full-access", interactionMode: "plan" });
     expect(plan.propose).toMatchObject({ code: "capability_denied" });
@@ -275,6 +328,8 @@ it.effect("lets every caller read, but writes and runs checks only within the ca
     expect(sandboxed.calls).toEqual([
       "getTree",
       "readNode",
+      "preflight",
+      "compileCourse",
       "proposePatch",
       "recordExternalCheck",
       "recordMistake",
@@ -293,6 +348,8 @@ it.effect("lets every caller read, but writes and runs checks only within the ca
     expect(full.calls).toEqual([
       "getTree",
       "readNode",
+      "preflight",
+      "compileCourse",
       "proposePatch",
       "runCheck",
       "recordExternalCheck",
@@ -319,6 +376,24 @@ it.effect("hands an observation node's refusal to the agent with what to do inst
       message: expect.stringContaining("learn_record_external_check"),
     });
     expect(full.calls).toContain("runCheck");
+
+    const missingTwin = yield* callAs(
+      { runtimeMode: "full-access", interactionMode: "default" },
+      { checkRefusalReason: "no-twin-check", variant: "twin" },
+    );
+    expect(missingTwin.check).toMatchObject({
+      code: "invalid_request",
+      message: expect.stringContaining("no twin rep check"),
+    });
+
+    const badWager = yield* callAs(
+      { runtimeMode: "full-access", interactionMode: "default" },
+      { externalCheckRefusalReason: "wager-mismatch" },
+    );
+    expect(badWager.externalCheck).toMatchObject({
+      code: "invalid_request",
+      message: expect.stringContaining("no wager with that id"),
+    });
   }),
 );
 
@@ -370,6 +445,60 @@ it.effect("refuses a deleted calling thread before any check runs", () =>
     expect(deleted.check).toMatchObject({ code: "thread_not_found" });
     expect(deleted.calls).not.toContain("runCheck");
   }),
+);
+
+it.effect(
+  "redacts raw check commands when isolated assessmentCapability exists, forwards variant, and gates compile dryRunChecks",
+  () =>
+    Effect.gen(function* () {
+      const isolatedNode: LearnNodeDocument = {
+        ...node,
+        checkSpec: { command: "node exercises/checks/v0-fix-has-stock.mjs" },
+        twinRep: {
+          id: "twin-1",
+          nodeSlug: "type-narrowing",
+          conceptTag: "go-zero-value-absence",
+          prompt: "Fix HasTimeoutSetting",
+          checkSpec: { command: "node exercises/checks/v0-fix-has-stock.mjs --twin" },
+          status: "pending",
+          createdAt: tree.updatedAt,
+        },
+        assessmentCapability: {
+          hasExecutableCheck: true,
+          hasTwinCheck: true,
+          hasFileCheck: false,
+          hasVisualCheck: false,
+          verificationTier: "tier1-executable",
+          assessmentRevision: "rev-1",
+        },
+      };
+
+      const full = yield* callAs(
+        { runtimeMode: "full-access", interactionMode: "default" },
+        { nodeOverride: isolatedNode, variant: "twin", dryRunChecks: true },
+      );
+      expect(full.read).toMatchObject({
+        node: {
+          slug: "type-narrowing",
+          assessmentCapability: isolatedNode.assessmentCapability,
+        },
+      });
+      const readNode = (full.read as { readonly node?: LearnNodeDocument }).node;
+      expect(readNode?.checkSpec).toBeUndefined();
+      expect(readNode?.twinRep?.checkSpec).toBeUndefined();
+      expect(full.checkInputs).toEqual([
+        { workspaceRoot, nodeSlug: "type-narrowing", recordProgress: false, variant: "twin" },
+      ]);
+      const checkResult = full.check as { readonly twinRep?: LearnNodeDocument["twinRep"] };
+      expect(checkResult.twinRep?.checkSpec).toBeUndefined();
+      expect(full.compile).toEqual(compileReport);
+
+      const sandboxed = yield* callAs(
+        { runtimeMode: "auto-accept-edits", interactionMode: "default" },
+        { dryRunChecks: true },
+      );
+      expect(sandboxed.compile).toMatchObject({ code: "capability_denied" });
+    }),
 );
 
 // E-U1

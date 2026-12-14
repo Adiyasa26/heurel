@@ -31,6 +31,10 @@ export type LearnContextNode = Pick<
   | "visualCheck"
   | "steps"
   | "lastCheck"
+  | "verificationTier"
+  | "assessmentCapability"
+  | "evidence"
+  | "mistakes"
 >;
 
 /** What the session knows beyond the node document. */
@@ -41,7 +45,7 @@ export interface LearnContextSession {
   readonly quickHelp?: boolean | undefined;
 }
 
-type OptionalField = "stepIntent" | "lastCheckTail" | "rubric" | "deltaPack";
+type OptionalField = "holdBackPolicy" | "stepIntent" | "lastCheckTail" | "rubric" | "deltaPack";
 
 function clip(text: string, max: number, keep: "start" | "end"): string {
   const trimmed = text.trim();
@@ -82,11 +86,14 @@ function currentStepIntent(node: LearnContextNode): string | undefined {
 function lastCheckTail(node: LearnContextNode): string | undefined {
   const check = node.lastCheck;
   if (check === undefined) return undefined;
-  const verdict = check.passed
-    ? "passed"
-    : check.exitCode === null
-      ? "failed (no exit code)"
-      : `failed (exit ${check.exitCode})`;
+  const verdict =
+    check.outcomeStatus === "environment_blocked"
+      ? "environment_blocked (setup/toolchain issue, not learner mistake)"
+      : check.passed
+        ? "passed"
+        : check.exitCode === null
+          ? "failed (no exit code)"
+          : `failed (exit ${check.exitCode})`;
   return [verdict, check.feedback?.trim(), check.output.trim()]
     .filter((part): part is string => part !== undefined && part.length > 0)
     .join("\n");
@@ -110,17 +117,74 @@ function observationRubric(node: LearnContextNode): string | undefined {
   return authoredRubric || stepLines;
 }
 
+function hasRecentWagerMismatch(node: LearnContextNode): boolean {
+  const evidence = node.evidence;
+  if (evidence === undefined || evidence.length === 0) return false;
+  for (let index = evidence.length - 1; index >= 0; index -= 1) {
+    const entry = evidence[index]!;
+    if (entry.kind !== "prediction_wager") continue;
+    return entry.verdict === "contradicts" || entry.correct === false;
+  }
+  return false;
+}
+
+function collectActiveMisconceptions(node: LearnContextNode): ReadonlyArray<string> | undefined {
+  const tags: string[] = [];
+  const seen = new Set<string>();
+  const add = (raw: string | undefined) => {
+    if (raw === undefined || tags.length >= LEARN_CONTEXT_LIMITS.activeMisconceptions) return;
+    const clipped = clip(raw, LEARN_CONTEXT_LIMITS.misconceptionTag, "start");
+    if (clipped.length === 0 || seen.has(clipped)) return;
+    seen.add(clipped);
+    tags.push(clipped);
+  };
+  for (const mistake of node.mistakes ?? []) {
+    if (mistake.status === "resolved" || mistake.status === "dismissed") continue;
+    add(mistake.summary);
+  }
+  if (
+    node.lastCheck !== undefined &&
+    !node.lastCheck.passed &&
+    node.lastCheck.outcomeStatus !== "environment_blocked"
+  ) {
+    add(node.lastCheck.misconceptionTag);
+  }
+  return tags.length > 0 ? tags : undefined;
+}
+
+function buildHoldBackPolicy(
+  node: LearnContextNode,
+  session: LearnContextSession,
+  environmentBlocked: boolean,
+  wagerMismatch: boolean,
+): string {
+  if (environmentBlocked) {
+    return "Environment or toolchain blocked the check: help fix local setup first, never treat it as a conceptual failure, and never claim formal mastery from prose explain-back.";
+  }
+  if (session.quickHelp === true || resolveLearnNodeRole(node) === "side") {
+    return "Direct help is active for this step: answer clearly without recording a mistake, and never claim formal mastery from prose explain-back.";
+  }
+  if (wagerMismatch) {
+    return `Learner's prediction wager contradicted the verified answer: probe their mental model first, hold back full solutions at rung ${node.hintLevel} unless explicitly asked, and never claim formal mastery from prose explain-back.`;
+  }
+  return `Hold back full solutions unless explicitly asked (rung ${node.hintLevel}), guide toward the failing invariant, and never claim formal mastery from prose explain-back.`;
+}
+
 /**
  * The `learn` record for a tutor turn about this node, at most {@link LEARN_CONTEXT_MAX_BYTES}
- * once serialized. The rung, kind and Quick Help directives are never clipped; optional text
- * fields fill in priority order and the last ones give way first.
+ * once serialized. The rung, kind, evidence flags, and Quick Help directives are never clipped;
+ * optional text fields fill in priority order and the last ones give way first.
  */
 export function buildLearnContextRecord(
   node: LearnContextNode,
   session: LearnContextSession = {},
 ): LearnContextRecord {
   const nodeTitle = clip(node.title, LEARN_CONTEXT_LIMITS.nodeTitle, "start") || node.slug;
-  const record: LearnContextRecord = {
+  const verificationTier = node.verificationTier ?? node.assessmentCapability?.verificationTier;
+  const environmentBlocked = node.lastCheck?.outcomeStatus === "environment_blocked";
+  const wagerMismatch = hasRecentWagerMismatch(node);
+  const activeMisconceptions = collectActiveMisconceptions(node);
+  const baseRecord: LearnContextRecord = {
     version: 1,
     kind: "learn",
     contextId: toKindScopedComposerContextId("learn", `${node.courseId}_${node.slug}`),
@@ -133,14 +197,28 @@ export function buildLearnContextRecord(
     nodeRole: resolveLearnNodeRole(node),
     ...(session.quickHelp === true ? { quickHelp: true } : {}),
     ...(node.verifierKind !== undefined ? { verifierKind: node.verifierKind } : {}),
+    ...(verificationTier !== undefined ? { verificationTier } : {}),
+    ...(environmentBlocked ? { environmentBlocked: true } : {}),
+    ...(wagerMismatch ? { wagerMismatch: true } : {}),
   };
+  let result: LearnContextRecord = baseRecord;
+  if (activeMisconceptions !== undefined) {
+    const withMisconceptions: LearnContextRecord = { ...result, activeMisconceptions };
+    if (fitsLearnContextBudget(withMisconceptions)) {
+      result = withMisconceptions;
+    }
+  }
   const candidates: ReadonlyArray<readonly [OptionalField, string | undefined, "start" | "end"]> = [
+    [
+      "holdBackPolicy",
+      buildHoldBackPolicy(node, session, environmentBlocked, wagerMismatch),
+      "start",
+    ],
     ["stepIntent", currentStepIntent(node), "start"],
     ["lastCheckTail", lastCheckTail(node), "end"],
     ["rubric", observationRubric(node), "start"],
     ["deltaPack", session.deltaPack, "start"],
   ];
-  let result = record;
   for (const [field, value, keep] of candidates) {
     if (value === undefined || value.trim().length === 0) continue;
     const withText = (room: number) => {

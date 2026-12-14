@@ -2377,4 +2377,78 @@ describe("DesktopLearnOverlay", () => {
       }).pipe(Effect.provide(harness.layer));
     },
   );
+
+  it.effect(
+    "reports platformCapabilities and suppresses a blank floating notch on non-Hyprland Linux",
+    () => {
+      const harness = makeTestHarness("linux", {
+        XDG_CURRENT_DESKTOP: "GNOME",
+        WAYLAND_DISPLAY: "wayland-0",
+      });
+      return Effect.gen(function* () {
+        const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+        const initial = yield* overlay.getState;
+        assert.deepEqual(initial.platformCapabilities, {
+          canListWindows: false,
+          canLockTarget: false,
+          canInspectAccessibility: false,
+          canCaptureWindow: false,
+          canShowFloatingNotch: false,
+          fallbackMode: "in-app-strip",
+        });
+
+        const started = yield* overlay.startHandsOn({
+          workspaceRoot: "/home/dev/repo",
+          presentationMode: "notch",
+        });
+        assert.isTrue(started.active);
+        assert.equal(started.notchPresence, "hidden");
+        assert.equal(harness.createdWindows.length, 0);
+        assert.equal(harness.mainRecord.minimizeMock.mock.calls.length, 0);
+      }).pipe(Effect.provide(harness.layer));
+    },
+  );
+
+  it.effect("falls back to companion instead of a blank floating notch on Hyprland Linux", () => {
+    const harness = makeTestHarness("linux", {
+      HYPRLAND_INSTANCE_SIGNATURE: "omarchy-1",
+      WAYLAND_DISPLAY: "wayland-1",
+    });
+    return Effect.gen(function* () {
+      const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+      const started = yield* overlay.startHandsOn({
+        workspaceRoot: "/home/dev/repo",
+        presentationMode: "notch",
+      });
+      assert.deepEqual(started.platformCapabilities, {
+        canListWindows: true,
+        canLockTarget: true,
+        canInspectAccessibility: false,
+        canCaptureWindow: true,
+        canShowFloatingNotch: false,
+        fallbackMode: "companion",
+      });
+      assert.equal(started.presentationMode, "companion");
+      assert.equal(harness.createdWindows.length, 1);
+      assert.equal(
+        harness.createdWindows[0]!.loadUrlMock.mock.calls[0]?.[0],
+        "t3code-dev://app/#/learn-companion",
+      );
+    }).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect("populates full native platformCapabilities on win32", () =>
+    Effect.gen(function* () {
+      const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+      const state = yield* overlay.getState;
+      assert.deepEqual(state.platformCapabilities, {
+        canListWindows: true,
+        canLockTarget: true,
+        canInspectAccessibility: true,
+        canCaptureWindow: true,
+        canShowFloatingNotch: true,
+        fallbackMode: "companion",
+      });
+    }).pipe(Effect.provide(makeTestHarness("win32").layer)),
+  );
 });

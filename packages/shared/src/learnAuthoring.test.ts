@@ -11,12 +11,8 @@ import {
   LEARN_AUTHORING_PACK,
   type LearnGenerateCourseSpec,
 } from "./learnAuthoring.ts";
-import {
-  LEARN_TREE_QUOTAS,
-  measureLearnTreeShape,
-  parseLearnNodeMarkdown,
-  parseLearnTreeJson,
-} from "./learnTree.ts";
+import { isSafeCheckCommandString } from "./learnCompiler.ts";
+import { measureLearnTreeShape, parseLearnNodeMarkdown, parseLearnTreeJson } from "./learnTree.ts";
 
 const SKILL_DIR = NodeURL.fileURLToPath(
   new URL("../../../skills/t3-learn-author/", import.meta.url),
@@ -79,19 +75,14 @@ describe("LEARN_AUTHORING_PACK", () => {
     }
   });
 
-  it("ships a tree example that meets the standard shape quotas it teaches", () => {
+  it("ships a tree example satisfying the Discriminability Rule leaf-chain cap", () => {
     const json = /```json[^\n]*\n([\s\S]*?)\n```/.exec(pack["forms/tree.md"] ?? "")?.[1] ?? "";
     const shape = measureLearnTreeShape(parseLearnTreeJson(JSON.parse(json))?.entries ?? []);
-    const quota = LEARN_TREE_QUOTAS.standard;
-    expect(shape.nodeCount).toBeGreaterThanOrEqual(quota.minNodes);
-    expect(shape.nodeCount).toBeLessThanOrEqual(quota.maxNodes);
-    expect(shape.depth).toBeGreaterThanOrEqual(quota.minDepth);
-    expect(shape.fanOuts).toBeGreaterThanOrEqual(quota.minFanOuts);
-    expect(shape.merges).toBeGreaterThanOrEqual(quota.minMerges);
-    expect(shape.longestChain).toBeLessThanOrEqual(quota.maxChain);
-    expect(pack["forms/tree.md"]).toContain(
-      `${shape.nodeCount} nodes, ${shape.depth} deep, ${shape.fanOuts} fan-outs, ${shape.merges} merges, and no single-file run longer than ${shape.longestChain}`,
-    );
+    expect(shape.longestChain).toBeLessThanOrEqual(3);
+    expect(shape.fanOuts).toBeGreaterThanOrEqual(2);
+    expect(shape.merges).toBeGreaterThanOrEqual(2);
+    expect(pack["forms/tree.md"]).toContain("Discriminability Rule");
+    expect(pack["forms/tree.md"]).toContain("v0 -> v4");
   });
 
   it("ships a node template per kind whose frontmatter T3 Learn parses", () => {
@@ -106,9 +97,14 @@ describe("LEARN_AUTHORING_PACK", () => {
     expect(article.steps).toBeUndefined();
     expect(article.checkSpec).toBeUndefined();
     expect(article.exercise).toBeUndefined();
+    expect(article.wager).toBeDefined();
+    expect(article.parentQuestion).toBeDefined();
+    expect(article.wholeTaskVersion).toBeDefined();
+    expect(article.verificationTier).toBe("tier2-causal-model");
     const words = article.material.split(/\s+/).filter(Boolean).length;
     expect(words).toBeGreaterThanOrEqual(60);
     expect(words).toBeLessThanOrEqual(320);
+
     const quiz = parseLearnNodeMarkdown(templateOf("forms/quiz.md"));
     expect(quiz.quiz?.passThreshold).toBe(0.66);
     expect(quiz.quiz?.questions.map((question) => question.kind)).toEqual([
@@ -117,13 +113,33 @@ describe("LEARN_AUTHORING_PACK", () => {
       "short-answer",
     ]);
     expect(quiz.checkSpec).toBeUndefined();
+    expect(quiz.verificationTier).toBe("tier2-causal-model");
+
     const handsOn = parseLearnNodeMarkdown(templateOf("forms/hands-on.md"));
     expect(handsOn.checkSpec).toBeDefined();
+    expect(isSafeCheckCommandString(handsOn.checkSpec!.command)).toBe(true);
     expect(handsOn.steps?.length).toBeGreaterThanOrEqual(2);
     expect(handsOn.steps?.length).toBeLessThanOrEqual(4);
     expect(handsOn.hints).toHaveLength(4);
     expect(handsOn.twinRep?.checkSpec).toBeDefined();
+    expect(isSafeCheckCommandString(handsOn.twinRep!.checkSpec!.command)).toBe(true);
     expect(handsOn.companionOf).toBe("display-trait");
+    expect(handsOn.parentQuestion).toBeDefined();
+    expect(handsOn.wholeTaskVersion).toBeDefined();
+    expect(handsOn.verificationTier).toBe("tier1-executable");
+  });
+
+  it("documents 5-layer separation, File/API-first creative tools, and Counterfactual Perturbation Wagers", () => {
+    expect(pack["SKILL.md"]).toContain("5-layer separation");
+    expect(pack["SKILL.md"]).toContain("learn_compile_course");
+    expect(pack["SKILL.md"]).toContain('variant: "main"');
+    expect(pack["SKILL.md"]).toContain('variant: "twin"');
+    expect(pack["LEARNING_TASTE.md"]).toContain("File/API-first");
+    expect(pack["LEARNING_TASTE.md"]).toContain("keyconfigs.user");
+    expect(pack["LEARNING_TASTE.md"]).toContain("Counterfactual Perturbation Wagers");
+    expect(pack["LEARNING_TASTE.md"]).toContain("tier1-executable");
+    expect(pack["LEARNING_TASTE.md"]).toContain("tier2-causal-model");
+    expect(pack["LEARNING_TASTE.md"]).toContain("ungraded-study-aid");
   });
 });
 
@@ -144,6 +160,7 @@ describe("buildLearnCourseAuthoringPrompt", () => {
       "No numeric prefixes such as `01-`",
       "Never touch `.t3learn/`",
       "Never touch `AGENTS.md`",
+      "`learn_compile_course`",
       "`learn_read_node`",
       "workspaceRoot `/work/rust`",
     ]) {
@@ -176,21 +193,32 @@ describe("buildLearnCourseAuthoringPrompt", () => {
     expect(expand).not.toContain("replace its tree and node files");
   });
 
-  it("adds onboarding context only when the spec carries it", () => {
+  it("adds onboarding, weeklyHours, blueprintId, and diagnosticSummary context only when supplied", () => {
     const plain = buildLearnCourseAuthoringPrompt(baseSpec);
     expect(plain).not.toContain("Their goal:");
+    expect(plain).not.toContain("Weekly budget:");
+    expect(plain).not.toContain("Verified blueprint:");
+    expect(plain).not.toContain("Diagnostic summary:");
     expect(plain).not.toContain("Starter challenge:");
     expect(plain).not.toContain("Practiced in:");
 
     const onboarded = buildLearnCourseAuthoringPrompt({
       ...baseSpec,
-      outcome: "  Freelance bookkeeping  ",
+      outcome: "  Review AI-written Go PRs  ",
+      weeklyHours: 6,
+      blueprintId: "ts-to-go-ai-review",
+      diagnosticSummary: "Missed zero-value map lookup; knows explicit error handling.",
       learnerClass: "switcher",
       surface: "desktop-app",
       appId: "excel",
       version: "16.0",
     });
-    expect(onboarded).toContain("Their goal: Freelance bookkeeping\n");
+    expect(onboarded).toContain("Their goal: Review AI-written Go PRs\n");
+    expect(onboarded).toContain("Weekly budget: 6 hours/week.");
+    expect(onboarded).toContain("Verified blueprint: ts-to-go-ai-review.");
+    expect(onboarded).toContain(
+      "Diagnostic summary: Missed zero-value map lookup; knows explicit error handling.",
+    );
     expect(onboarded).toContain("Starter challenge: a switcher who knows a neighbouring tool");
     expect(onboarded).toContain("Practiced in: a desktop app.");
     expect(onboarded).toContain("App: Microsoft Excel 16.0. Set `targetApp` to it");
@@ -203,28 +231,30 @@ describe("buildLearnCourseAuthoringPrompt", () => {
     ).not.toContain("Set `targetApp` to it");
   });
 
-  it("sizes the course by its preset", () => {
+  it("scopes the course by generator focus and 4C/ID milestones", () => {
     expect(buildLearnCourseAuthoringPrompt({ ...baseSpec, size: "quick" })).toContain(
-      "`quick`: 8 to 14 nodes, at least 4 deep",
+      "`quick`: focus on 2 to 3 core generators across a `v0 -> v2`",
     );
     expect(buildLearnCourseAuthoringPrompt(baseSpec)).toContain(
-      "`standard`: 18 to 32 nodes, at least 7 deep, with at least 4 fan-outs and 3 merges and no run longer than 3, in 2 to 4 clusters",
+      "`standard`: focus on 4 to 5 core generators across a `v0 -> v4`",
     );
     expect(buildLearnCourseAuthoringPrompt({ ...baseSpec, size: "deep" })).toContain(
-      "`deep`: 32 to 48 nodes, at least 9 deep",
+      "`deep`: focus on 5 core generators plus deeper branch trade-offs",
     );
   });
 
-  it("asks for exercises and dry-run checks only when exercises are on", () => {
+  it("asks for exercises and main + twin dry-run checks only when exercises are on", () => {
     const withExercises = buildLearnCourseAuthoringPrompt(baseSpec);
     expect(withExercises).toContain("### Toolchain first");
-    expect(withExercises).toContain("`learn_run_check` with `recordProgress: false`");
+    expect(withExercises).toContain('variant: "main"');
+    expect(withExercises).toContain('variant: "twin"');
+    expect(withExercises).toContain("`recordProgress: false`");
     expect(withExercises).not.toContain("### No exercises");
 
     const readingOnly = buildLearnCourseAuthoringPrompt({ ...baseSpec, includeExercises: false });
     expect(readingOnly).toContain("### No exercises");
     expect(readingOnly).toContain("Leave out `exercise`, `check`, `hints`, and `twinRep`");
     expect(readingOnly).not.toContain("### Toolchain first");
-    expect(readingOnly).not.toContain("`learn_run_check` with `recordProgress: false`");
+    expect(readingOnly).not.toContain("`recordProgress: false`");
   });
 });

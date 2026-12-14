@@ -7,6 +7,7 @@ import {
   learnTargetAppNamesMatch,
   normalizeLearnTargetAppName,
   type DesktopLearnCaptureTargetResult,
+  type DesktopLearnPlatformCapabilities,
   type DesktopLearnTargetLock,
   type DesktopLearnTargetLockInput,
   type DesktopLearnTargetWindow,
@@ -14,6 +15,7 @@ import {
   type SnapShotSource,
 } from "@t3tools/contracts";
 import { isLearnAppBrowserTab } from "@t3tools/shared/learnApps";
+import { resolveLearnPlatformCapabilities } from "@t3tools/shared/learnPlatformCapabilities";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -713,10 +715,30 @@ interface ListTargetWindowsInput {
   readonly selfPid?: number;
 }
 
+/** Resolves Learn overlay platform capabilities from Electron's OS platform and process env. */
+export function resolveDesktopLearnPlatformCapabilities(input: {
+  readonly platform: NodeJS.Platform;
+  readonly env: NodeJS.ProcessEnv;
+  readonly hasAccessibility?: boolean | undefined;
+  readonly hasScreenCapture?: boolean | undefined;
+}): DesktopLearnPlatformCapabilities {
+  return resolveLearnPlatformCapabilities({
+    platform: input.platform,
+    desktopSession: input.env.XDG_CURRENT_DESKTOP ?? input.env.DESKTOP_SESSION,
+    waylandDisplay: input.env.WAYLAND_DISPLAY,
+    hyprlandInstanceSignature: input.env.HYPRLAND_INSTANCE_SIGNATURE,
+    ...(input.hasAccessibility === undefined ? {} : { hasAccessibility: input.hasAccessibility }),
+    ...(input.hasScreenCapture === undefined ? {} : { hasScreenCapture: input.hasScreenCapture }),
+  });
+}
+
 const scanTargetWindows = Effect.fn("learnTargetLock.scanTargetWindows")(function* (
   input: ListTargetWindowsInput,
 ): Effect.fn.Return<readonly DesktopLearnTargetWindow[]> {
   const selfPid = input.selfPid ?? NodeProcess.pid;
+  if (!resolveDesktopLearnPlatformCapabilities(input).canListWindows) {
+    return [];
+  }
 
   if (input.platform === "linux") {
     if (!input.env.HYPRLAND_INSTANCE_SIGNATURE?.trim()) {

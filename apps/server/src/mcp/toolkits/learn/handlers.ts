@@ -1,7 +1,13 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
-import type { LearnObservationResponseInput, LearnRunCheckInput } from "@t3tools/contracts";
+import type {
+  LearnCompileCourseInput,
+  LearnNodeDocument,
+  LearnObservationResponseInput,
+  LearnRunCheckInput,
+  LearnTwinRep,
+} from "@t3tools/contracts";
 
 import type { LearnError } from "../../../learn/LearnErrors.ts";
 import * as LearnService from "../../../learn/LearnService.ts";
@@ -31,6 +37,21 @@ const refusePlanMode = loadCaller().pipe(
   ),
 );
 
+const redactTwinRepForMcp = (twinRep: LearnTwinRep, isolated: boolean): LearnTwinRep => {
+  if (!isolated || twinRep.checkSpec === undefined) return twinRep;
+  const { checkSpec: _hiddenCheckSpec, ...rest } = twinRep;
+  return rest;
+};
+
+// When an isolated assessment capability descriptor is present, keep it visible while redacting
+// raw check commands from MCP responses so agents verify through `learn_run_check`.
+const projectNodeForMcp = (node: LearnNodeDocument): LearnNodeDocument => {
+  const isolated = node.assessmentCapability !== undefined;
+  if (!isolated) return node;
+  const { checkSpec: _hiddenCheckSpec, twinRep, ...rest } = node;
+  return twinRep === undefined ? rest : { ...rest, twinRep: redactTwinRepForMcp(twinRep, true) };
+};
+
 const runCheck = Effect.fn("LearnMcp.runCheck")(function* (input: LearnRunCheckInput) {
   const learn = yield* LearnService.LearnService;
   // The invocation names the caller; a tool argument never could, so no agent borrows another thread's files.
@@ -39,12 +60,20 @@ const runCheck = Effect.fn("LearnMcp.runCheck")(function* (input: LearnRunCheckI
     .runCheck(input, { callerThreadId: scope.thread?.threadId })
     .pipe(Effect.mapError(toMcpFailure));
   if (node.lastCheck === undefined) return yield* unavailable();
+  const isolated = node.assessmentCapability !== undefined;
   return {
     nodeSlug: node.slug,
     status: node.status,
     check: node.lastCheck,
-    ...(node.twinRep === undefined ? {} : { twinRep: node.twinRep }),
+    ...(node.twinRep === undefined ? {} : { twinRep: redactTwinRepForMcp(node.twinRep, isolated) }),
   };
+});
+
+const compileCourse = Effect.fn("LearnMcp.compileCourse")(function* (
+  input: LearnCompileCourseInput,
+) {
+  const learn = yield* LearnService.LearnService;
+  return yield* learn.compileCourse(input).pipe(Effect.mapError(toMcpFailure));
 });
 
 export const layer = McpToolAccess.toLayer(LearnToolkit, {
@@ -54,7 +83,8 @@ export const layer = McpToolAccess.toLayer(LearnToolkit, {
       const target = { workspaceRoot, ...(courseId === undefined ? {} : { courseId }) };
       const tree = yield* learn.getTree(target);
       if (nodeSlug === undefined) return { tree };
-      return { tree, node: yield* learn.readNode({ ...target, nodeSlug }) };
+      const node = yield* learn.readNode({ ...target, nodeSlug });
+      return { tree, node: projectNodeForMcp(node) };
     }).pipe(Effect.mapError(toMcpFailure)),
   ),
   learn_propose_patch: McpToolAccess.writesWithCapability((input) =>
@@ -74,17 +104,31 @@ export const layer = McpToolAccess.toLayer(LearnToolkit, {
     ),
     McpToolAccess.writesOwnerWork("run a course's check command", runCheck),
   ),
+  learn_preflight: McpToolAccess.reads((input) =>
+    Effect.gen(function* () {
+      const learn = yield* LearnService.LearnService;
+      return yield* learn.preflight(input);
+    }).pipe(Effect.mapError(toMcpFailure)),
+  ),
+  learn_compile_course: McpToolAccess.either(
+    (input) => input.dryRunChecks !== true,
+    McpToolAccess.reads(compileCourse),
+    McpToolAccess.writesOwnerWork("dry-run a course's check commands", compileCourse),
+  ),
   learn_record_external_check: McpToolAccess.writesWithCapability((input) =>
     Effect.gen(function* () {
       yield* refusePlanMode;
       const learn = yield* LearnService.LearnService;
       const node = yield* learn.recordExternalCheck(input).pipe(Effect.mapError(toMcpFailure));
       if (node.lastCheck === undefined) return yield* unavailable();
+      const isolated = node.assessmentCapability !== undefined;
       return {
         nodeSlug: node.slug,
         status: node.status,
         check: node.lastCheck,
-        ...(node.twinRep === undefined ? {} : { twinRep: node.twinRep }),
+        ...(node.twinRep === undefined
+          ? {}
+          : { twinRep: redactTwinRepForMcp(node.twinRep, isolated) }),
         ...(node.fsrs === undefined ? {} : { fsrs: node.fsrs }),
       };
     }),
