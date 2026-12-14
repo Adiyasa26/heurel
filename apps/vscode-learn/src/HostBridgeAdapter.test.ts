@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Tests the extension-host adapter, which runs outside an Effect runtime.
 import * as NodePath from "node:path";
 
 import type { HostBridgeDiagnostic, HostToPaneMessage } from "@t3tools/contracts/hostBridge";

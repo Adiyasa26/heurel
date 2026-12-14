@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // An eval CLI runner that grades generated course directories on disk.
-// @effect-diagnostics nodeBuiltinImport:off
-// @effect-diagnostics globalDate:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- The CLI reads course directories on disk and stamps its report outside an Effect runtime.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";

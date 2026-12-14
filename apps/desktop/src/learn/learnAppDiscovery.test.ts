@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Unit tests create temporary .app bundles to verify macOS Info.plist scanning.
+// oxlint-disable effecttsgo/node-builtin-import -- Unit tests create temporary .app bundles to verify macOS Info.plist scanning.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

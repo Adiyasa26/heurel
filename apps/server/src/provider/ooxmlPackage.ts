@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- isolated CLI workers share this; no server runtime loads here.
 import * as Yauzl from "yauzl";
 
 /** Hard ceiling on the bytes all read parts may expand to. */
@@ -6,7 +5,7 @@ const MAX_EXPANDED = 32 * 1024 * 1024;
 const MAX_ENTRIES = 2048;
 const DEFAULT_PART = /\.(xml|rels|xhtml|html|htm|opf|svg)$/i;
 
-// @effect-diagnostics-next-line extendsNativeError:off - worker-only throw sentinel; no Effect runtime is loaded.
+// oxlint-disable-next-line effecttsgo/extends-native-error -- worker-only throw sentinel; no Effect runtime is loaded.
 export class PackageLimitError extends Error {}
 
 export interface ArchiveOptions {
@@ -105,18 +104,4 @@ export function packagePartLookup(files: ReadonlyMap<string, string>) {
   for (const name of files.keys())
     if (!folded.has(foldAscii(name))) folded.set(foldAscii(name), name);
   return (name: string) => (files.has(name) ? name : (folded.get(foldAscii(name)) ?? name));
-}
-
-interface XmlTree<T> {
-  readonly name: string;
-  readonly children: Array<T | string>;
-}
-
-export const children = <T extends XmlTree<T>>(node: T | undefined): T[] =>
-  node?.children.filter((child): child is T => typeof child !== "string") ?? [];
-
-export function childNamed<T extends XmlTree<T>>(node: T | undefined, name: string): T | undefined {
-  return node?.children.find(
-    (child): child is T => typeof child !== "string" && child.name === name,
-  );
 }

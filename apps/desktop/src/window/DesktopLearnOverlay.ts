@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- region snaps write temp files and Windows probes read process paths.
+// oxlint-disable effecttsgo/node-builtin-import -- region snaps write temp files and Windows probes read process paths.
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeProcess from "node:process";

@@ -1,5 +1,5 @@
 // Unit tests for the deterministic learn-course-gen grader and batch reporter.
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Tests build course directories in a temp folder.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

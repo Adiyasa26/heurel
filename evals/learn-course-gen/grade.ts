@@ -1,6 +1,5 @@
 // An eval grader running directly against generated course workspaces on disk.
-// @effect-diagnostics nodeBuiltinImport:off
-// @effect-diagnostics globalTimers:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- The grader reads generated course workspaces on disk and bounds verifier commands outside an Effect runtime.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

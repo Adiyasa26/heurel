@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a junction needs node:fs; Effect's symlink makes Windows directory links that need admin rights.
+// oxlint-disable effecttsgo/node-builtin-import -- a junction needs node:fs; Effect's symlink makes Windows directory links that need admin rights.
 import * as NodeFS from "node:fs";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";

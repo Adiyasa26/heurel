@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off -- One hide and one idle timeout, owned and cleared here, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-timers -- One hide and one idle timeout, owned and cleared here, outside an Effect runtime.
 import type * as Electron from "electron";
 
 import type { LearnRect } from "./learnOverlayMachine.ts";

@@ -1663,10 +1663,11 @@ const make = Effect.gen(function* () {
   )(function* (input) {
     const serialized = yield* encodeJsonEffect(input.observation).pipe(
       Effect.mapError(
-        () =>
+        (cause) =>
           new LearnInvalidRequestError({
             reason: "observation-too-large",
             nodeSlug: input.nodeSlug,
+            cause,
           }),
       ),
     );

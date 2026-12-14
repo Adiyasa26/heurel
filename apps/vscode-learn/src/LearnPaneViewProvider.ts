@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Runs in the VS Code extension host, outside an Effect runtime.
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 

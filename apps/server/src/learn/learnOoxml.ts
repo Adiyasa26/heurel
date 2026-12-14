@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- runs in the isolated `__learn-file-check` worker.
+// oxlint-disable effecttsgo/node-builtin-import -- runs in the isolated `__learn-file-check` worker.
 import * as NodePath from "node:path";
 import type { LearnFileAssertion } from "@t3tools/contracts";
 import { SaxesParser } from "saxes";
