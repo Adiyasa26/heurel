@@ -109,14 +109,14 @@ export function LearnTutorPane({
   const threadRef =
     activeTutorThreadId === null ? null : scopeThreadRef(environmentId, activeTutorThreadId);
   const shell = useQuietThreadShell(threadRef);
-  const title = shell?.title ?? gt("AI Tutor");
+  const title = shell?.title ?? gt`AI Tutor`;
   useLearnTutorTurnSettled(threadRef, onTutorTurnSettled);
 
   return (
     <div
       data-side-chat-pane={activeTutorThreadId ?? "learn-tutor"}
       data-testid="learn-tutor-pane"
-      aria-label={gt("AI Tutor")}
+      aria-label={gt`AI Tutor`}
       role="complementary"
       className="flex h-full min-h-0 flex-col"
     >
@@ -126,7 +126,7 @@ export function LearnTutorPane({
         {tutor.busy ? <Spinner size="xs" /> : null}
         <Menu>
           <MenuTrigger
-            render={<Button size="icon-xs" variant="ghost" aria-label={gt("Switch tutor chat")} />}
+            render={<Button size="icon-xs" variant="ghost" aria-label={gt`Switch tutor chat`} />}
           >
             <ChevronDownIcon />
           </MenuTrigger>
@@ -153,7 +153,7 @@ export function LearnTutorPane({
             ) : null}
           </MenuPopup>
         </Menu>
-        <Button size="icon-xs" variant="ghost" aria-label={gt("Close tutor")} onClick={onClose}>
+        <Button size="icon-xs" variant="ghost" aria-label={gt`Close tutor`} onClick={onClose}>
           <XIcon />
         </Button>
       </div>
@@ -167,7 +167,7 @@ export function LearnTutorPane({
               <Button
                 size="icon-xs"
                 variant="ghost"
-                aria-label={gt("Dismiss tutor error")}
+                aria-label={gt`Dismiss tutor error`}
                 onClick={tutor.clearError}
               >
                 <XIcon />
@@ -261,19 +261,17 @@ function useLearnAmbientContext(
     if (result.kind !== "captured") {
       toastManager.add({
         type: "error",
-        title: gt("Snap failed"),
+        title: gt`Snap failed`,
         description:
-          result.kind === "error"
-            ? result.message
-            : gt("This browser cannot capture a window here."),
+          result.kind === "error" ? result.message : gt`This browser cannot capture a window here.`,
       });
       return;
     }
     if (attachLearnWindowSnapToDraft(draftTarget, result) === null) {
       toastManager.add({
         type: "warning",
-        title: gt("Snap not attached"),
-        description: gt("Remove an attachment, then snap again."),
+        title: gt`Snap not attached`,
+        description: gt`Remove an attachment, then snap again.`,
       });
     }
   };
@@ -282,7 +280,7 @@ function useLearnAmbientContext(
     ? [
         {
           id: "learn-snap-window",
-          label: gt("Snap window"),
+          label: gt`Snap window`,
           icon: <CameraIcon />,
           disabled: snapping,
           onSelect: () => void handleSnapWindow(),
@@ -296,9 +294,7 @@ function useLearnAmbientContext(
       id: "learn-snap-monitor",
       variant: "warning",
       icon: <MonitorIcon />,
-      title: gt(
-        "Full monitor captured. Remove the image before sending if anything private is visible.",
-      ),
+      title: gt`Full monitor captured. Remove the image before sending if anything private is visible.`,
     });
   }
 
@@ -317,7 +313,7 @@ function useLearnAmbientContext(
       id: "learn-quick-help",
       variant: "warning",
       icon: <LifeBuoyIcon />,
-      title: gt("Quick Help · this step still earns Silver"),
+      title: gt`Quick Help · this step still earns Silver`,
       actions: (
         <Button size="xs" variant="ghost" onClick={quickHelp.stop}>
           <T>Back to Mastery</T>
@@ -330,7 +326,7 @@ function useLearnAmbientContext(
       id: "learn-snap",
       variant: "info",
       icon: <CameraIcon />,
-      title: gt("Snap attached"),
+      title: gt`Snap attached`,
       actions: (
         <>
           <Button size="xs" variant="ghost" onClick={() => insert(LEARN_SNAP_PROMPTS.nudge)}>
@@ -372,7 +368,7 @@ function quickHelpMenuItem(
   if (quickHelp.active) {
     return {
       id: "learn-quick-help",
-      label: gt("Back to Mastery"),
+      label: gt`Back to Mastery`,
       icon: <GraduationCapIcon />,
       onSelect: quickHelp.stop,
     };
@@ -381,8 +377,8 @@ function quickHelpMenuItem(
     id: "learn-quick-help",
     label:
       quickHelp.blocked === "capstone"
-        ? gt("Direct help is off on a capstone")
-        : gt("Direct help · this step still earns Silver"),
+        ? gt`Direct help is off on a capstone`
+        : gt`Direct help · this step still earns Silver`,
     icon: <LifeBuoyIcon />,
     disabled: quickHelp.blocked !== null || quickHelp.pending,
     onSelect: () => void quickHelp.start(),
@@ -413,9 +409,9 @@ function useLearnTutorRotationBanner(
     icon: <RotateCcwIcon />,
     title:
       reason === "context-limit"
-        ? gt("This tutor chat is too long for the model")
-        : gt("This tutor chat is getting heavy with snaps"),
-    description: gt("A fresh chat picks up from your saved progress."),
+        ? gt`This tutor chat is too long for the model`
+        : gt`This tutor chat is getting heavy with snaps`,
+    description: gt`A fresh chat picks up from your saved progress.`,
     actions: (
       <Button
         size="xs"
@@ -426,7 +422,7 @@ function useLearnTutorRotationBanner(
         <T>Fresh tutor chat, same progress</T>
       </Button>
     ),
-    dismissLabel: gt("Keep this tutor chat"),
+    dismissLabel: gt`Keep this tutor chat`,
     onDismiss: () => setDismissed(reason),
   };
 }
@@ -547,16 +543,16 @@ function LearnTutorStarter({
   const disabled = !tutor.canUseTutor || tutor.busy;
   const quickActions = [
     onExplainConcept
-      ? { key: "concept", label: gt("Explain this concept simply"), run: onExplainConcept }
+      ? { key: "concept", label: gt`Explain this concept simply`, run: onExplainConcept }
       : null,
     onGuideExercise
-      ? { key: "exercise", label: gt("Guide me on the exercise"), run: onGuideExercise }
+      ? { key: "exercise", label: gt`Guide me on the exercise`, run: onGuideExercise }
       : null,
     onExplainFailure
-      ? { key: "failure", label: gt("Explain failed check"), run: onExplainFailure }
+      ? { key: "failure", label: gt`Explain failed check`, run: onExplainFailure }
       : null,
     onGenerateCourse
-      ? { key: "generate", label: gt("Generate a course"), run: onGenerateCourse }
+      ? { key: "generate", label: gt`Generate a course`, run: onGenerateCourse }
       : null,
   ].filter((action) => action !== null);
 

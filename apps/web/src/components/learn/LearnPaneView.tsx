@@ -883,7 +883,7 @@ export function LearnPaneView({
     setActionError(null);
     if (!(await flushStudioEdits())) {
       setRunningCheck(false);
-      setActionError(gt("Your edits could not be saved, so the check did not run."));
+      setActionError(gt`Your edits could not be saved, so the check did not run.`);
       return;
     }
     const result = await client.runCheck({
@@ -1113,10 +1113,10 @@ export function LearnPaneView({
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
             {tree && !hideTreeSidebar ? (
               <SharedTooltipTrigger
-                label={treeOpen ? gt("Hide Living Tree") : gt("Show Living Tree")}
+                label={treeOpen ? gt`Hide Living Tree` : gt`Show Living Tree`}
                 render={
                   <Button
-                    aria-label={treeOpen ? gt("Hide Living Tree") : gt("Show Living Tree")}
+                    aria-label={treeOpen ? gt`Hide Living Tree` : gt`Show Living Tree`}
                     aria-pressed={treeOpen}
                     size="icon-xs"
                     variant="ghost"
@@ -1129,7 +1129,7 @@ export function LearnPaneView({
             ) : null}
 
             <nav
-              aria-label={gt("Course breadcrumb")}
+              aria-label={gt`Course breadcrumb`}
               className="flex min-w-0 items-center gap-1 overflow-hidden text-xs"
             >
               {breadcrumb.length > 0 ? (
@@ -1158,7 +1158,7 @@ export function LearnPaneView({
                 })
               ) : (
                 <span className="truncate font-semibold text-foreground">
-                  {tree?.title ?? gt("T3 Learn")}
+                  {tree?.title ?? gt`T3 Learn`}
                 </span>
               )}
             </nav>
@@ -1180,7 +1180,7 @@ export function LearnPaneView({
           <div className="flex shrink-0 flex-wrap items-center gap-1.5">
             {hostBridgeState.connected && hostContext?.activeFile ? (
               <SharedTooltipTrigger
-                label={gt("Open {file} in editor", { file: hostContext.activeFile })}
+                label={gt`Open ${{ file: hostContext.activeFile }} in editor`}
                 render={
                   <Button
                     size="micro"
@@ -1197,7 +1197,7 @@ export function LearnPaneView({
                     </span>
                     {hostContext.dirty ? (
                       <span
-                        aria-label={gt("Unsaved changes")}
+                        aria-label={gt`Unsaved changes`}
                         className="size-1.5 rounded-full bg-warning"
                       />
                     ) : null}
@@ -1213,7 +1213,7 @@ export function LearnPaneView({
 
             {canToggleEditor ? (
               <SharedTooltipTrigger
-                label={editorVisible ? gt("Hide code editor") : gt("Show code editor")}
+                label={editorVisible ? gt`Hide code editor` : gt`Show code editor`}
                 render={
                   <Button
                     aria-pressed={editorVisible}
@@ -1230,7 +1230,7 @@ export function LearnPaneView({
 
             {tutorEnabled ? (
               <SharedTooltipTrigger
-                label={tutorShown ? gt("Hide AI Tutor") : gt("Show AI Tutor")}
+                label={tutorShown ? gt`Hide AI Tutor` : gt`Show AI Tutor`}
                 render={
                   <Button
                     aria-pressed={tutorShown}
@@ -1246,30 +1246,30 @@ export function LearnPaneView({
             ) : null}
 
             <ToggleGroup
-              aria-label={gt("Zoom level")}
+              aria-label={gt`Zoom level`}
               value={[zoomLevel]}
               onValueChange={(values) => {
                 const next = values[0] as LearnZoomLevel | undefined;
                 if (next) setZoom(next);
               }}
             >
-              <ToggleGroupItem value="material" aria-label={gt("Material zoom (1)")}>
+              <ToggleGroupItem value="material" aria-label={gt`Material zoom (1)`}>
                 <T>Material</T>
               </ToggleGroupItem>
-              <ToggleGroupItem value="sheet" aria-label={gt("Sheet zoom (2)")}>
+              <ToggleGroupItem value="sheet" aria-label={gt`Sheet zoom (2)`}>
                 <T>Sheet</T>
               </ToggleGroupItem>
-              <ToggleGroupItem value="cue" aria-label={gt("Cue zoom (3)")}>
+              <ToggleGroupItem value="cue" aria-label={gt`Cue zoom (3)`}>
                 <T>Cue</T>
               </ToggleGroupItem>
             </ToggleGroup>
 
             {workspaceRoot ? (
               <SharedTooltipTrigger
-                label={gt("Refresh course")}
+                label={gt`Refresh course`}
                 render={
                   <Button
-                    aria-label={gt("Refresh course")}
+                    aria-label={gt`Refresh course`}
                     disabled={loadingTree || loadingNode}
                     size="icon-xs"
                     variant="ghost"
@@ -1318,8 +1318,8 @@ export function LearnPaneView({
                 <ToggleGroup
                   aria-label={
                     tutorShown
-                      ? gt("Show the lesson, the code, or the tutor")
-                      : gt("Show the lesson or the code")
+                      ? gt`Show the lesson, the code, or the tutor`
+                      : gt`Show the lesson or the code`
                   }
                   value={[shownMobilePane]}
                   onValueChange={(values) => {
@@ -1404,8 +1404,8 @@ export function LearnPaneView({
                         <SharedTooltipTrigger
                           label={
                             permissions.canInitStarterCourse
-                              ? gt("Create a TypeScript starter course in course/")
-                              : gt("Your connection does not have filesystem write permission.")
+                              ? gt`Create a TypeScript starter course in course/`
+                              : gt`Your connection does not have filesystem write permission.`
                           }
                           render={
                             <span>
@@ -1713,7 +1713,7 @@ function LearnNodePager({
   const gt = useGT();
   return (
     <nav
-      aria-label={gt("Lesson navigation")}
+      aria-label={gt`Lesson navigation`}
       className="flex items-center gap-2 border-t border-border/70 pt-4"
     >
       {previous ? (

@@ -287,7 +287,7 @@ export function LearnExerciseEditor({
 
   return (
     <section
-      aria-label={gt("Exercise editor")}
+      aria-label={gt`Exercise editor`}
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
       onKeyDownCapture={handleKeyDownCapture}
     >
@@ -306,7 +306,7 @@ export function LearnExerciseEditor({
           pendingSave ? (
             <span
               role="status"
-              aria-label={gt("Unsaved changes")}
+              aria-label={gt`Unsaved changes`}
               className="size-1.5 shrink-0 rounded-full bg-warning"
             />
           ) : (
@@ -316,7 +316,7 @@ export function LearnExerciseEditor({
           )
         ) : data !== null ? (
           <Badge size="sm" variant="secondary">
-            {gt("Read-only")}
+            {gt`Read-only`}
           </Badge>
         ) : null}
 
@@ -328,7 +328,7 @@ export function LearnExerciseEditor({
             </Button>
           ) : null}
           <FileSurfaceAction
-            label={wordWrap ? gt("Disable word wrap") : gt("Enable word wrap")}
+            label={wordWrap ? gt`Disable word wrap` : gt`Enable word wrap`}
             pressed={wordWrap}
             onPress={() => setWordWrapOverride(!wordWrap)}
           >
@@ -338,8 +338,8 @@ export function LearnExerciseEditor({
             <SharedTooltipTrigger
               label={
                 runsCheck
-                  ? gt("Save and run the check ({shortcut})", { shortcut: shortcutLabel })
-                  : gt("Save ({shortcut})", { shortcut: shortcutLabel })
+                  ? gt`Save and run the check (${{ shortcut: shortcutLabel }})`
+                  : gt`Save (${{ shortcut: shortcutLabel }})`
               }
               render={
                 <Button
@@ -361,7 +361,7 @@ export function LearnExerciseEditor({
             />
           ) : null}
           <FileSurfaceAction
-            label={gt("Close", { $context: "button, closes the exercise editor" })}
+            label={gt({ context: "button, closes the exercise editor" })`Close`}
             onPress={onClose}
           >
             <XIcon className="size-3.5" />
@@ -372,10 +372,10 @@ export function LearnExerciseEditor({
       {file.isPending && data === null ? (
         <FileSurfaceLoading />
       ) : isBinary ? (
-        <FileSurfaceFailure message={gt("This file is binary and cannot be edited here.")} />
+        <FileSurfaceFailure message={gt`This file is binary and cannot be edited here.`} />
       ) : data === null ? (
         <FileSurfaceFailure
-          message={file.error ?? gt("Unable to read this file.")}
+          message={file.error ?? gt`Unable to read this file.`}
           onRetry={file.refresh}
         />
       ) : editable ? (

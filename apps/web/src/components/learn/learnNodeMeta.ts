@@ -7,7 +7,7 @@ import type {
   LearnTreeSnapshot,
 } from "@t3tools/contracts/learn";
 import { resolveLearnNodeKind } from "@t3tools/shared/learnTree";
-import { msg } from "gt-react";
+import { msg, type Msg } from "gt-react";
 import {
   BookOpenIcon,
   BoxIcon,
@@ -32,23 +32,23 @@ import {
 
 export interface LearnNodeKindMeta {
   readonly icon: LearnNodeIcon;
-  readonly label: string;
+  readonly label: string | Msg;
   readonly color: LearnClusterColor;
 }
 
 const LEARN_NODE_KIND_META = {
-  article: { icon: "book", label: msg("Article", { $context: "learn node kind" }), color: "blue" },
-  quiz: { icon: "help", label: msg("Quiz", { $context: "learn node kind" }), color: "violet" },
+  article: { icon: "book", label: msg({ context: "learn node kind" })`Article`, color: "blue" },
+  quiz: { icon: "help", label: msg({ context: "learn node kind" })`Quiz`, color: "violet" },
   "hands-on": {
     icon: "flame",
-    label: msg("Practice", { $context: "learn node kind" }),
+    label: msg({ context: "learn node kind" })`Practice`,
     color: "amber",
   },
 } satisfies Record<LearnNodeKind, LearnNodeKindMeta>;
 
 const LEARN_CAPSTONE_META: LearnNodeKindMeta = {
   icon: "trophy",
-  label: msg("Capstone", { $context: "learn node kind" }),
+  label: msg({ context: "learn node kind" })`Capstone`,
   color: "emerald",
 };
 

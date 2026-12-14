@@ -131,7 +131,10 @@ vi.mock("../state/entities", async (original) => ({
   useAnyEnvironmentHiding: () => false,
   useEnvironmentThreadRefs: () => [],
   useServerConfigs: () => new Map(),
-  waitForProject: async () => undefined,
+  waitForProject: async (ref: { environmentId: string; projectId: string }) =>
+    ref.projectId === createdProject.value.projectId
+      ? { environmentId: ref.environmentId, workspaceRoot: createdProject.value.workspaceRoot }
+      : undefined,
 }));
 vi.mock("../state/queries", async (original) => ({
   ...(await original<typeof import("../state/queries")>()),

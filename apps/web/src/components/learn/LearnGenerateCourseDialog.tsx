@@ -162,20 +162,20 @@ function GenerateCourseFlow({
   };
 
   const lensLabels = {
-    earn: gt("Earn on the side"),
-    career: gt("Level up my career"),
-    make: gt("Make something"),
-    understand: gt("Understand a subject"),
+    earn: gt`Earn on the side`,
+    career: gt`Level up my career`,
+    make: gt`Make something`,
+    understand: gt`Understand a subject`,
   } satisfies Record<LearnOutcomeLens, string>;
   const chipLabels = {
-    "freelance-bookkeeping": gt("Bookkeeping for clients"),
-    "client-websites": gt("Websites for clients"),
-    "sql-reporting": gt("Business reports with SQL"),
-    "financial-models": gt("Financial models in spreadsheets"),
-    "3d-models": gt("3D models in Blender"),
-    "app-screens": gt("App screens in Figma"),
-    "rates-of-change": gt("Slope and rates of change"),
-    "3d-space": gt("3D coordinates and vectors"),
+    "freelance-bookkeeping": gt`Bookkeeping for clients`,
+    "client-websites": gt`Websites for clients`,
+    "sql-reporting": gt`Business reports with SQL`,
+    "financial-models": gt`Financial models in spreadsheets`,
+    "3d-models": gt`3D models in Blender`,
+    "app-screens": gt`App screens in Figma`,
+    "rates-of-change": gt`Slope and rates of change`,
+    "3d-space": gt`3D coordinates and vectors`,
   } satisfies Record<LearnOutcomeChipId, string>;
 
   /** Starts the course, or shows the provider link when nothing can write it. */
@@ -332,7 +332,7 @@ function GenerateCourseFlow({
                 {step.failed ? (
                   <T>The warm-up did not load. Skip it to start your course.</T>
                 ) : (
-                  <Spinner size="sm" aria-label={gt("Loading warm-up")} />
+                  <Spinner size="sm" aria-label={gt`Loading warm-up`} />
                 )}
               </div>
             ) : (
@@ -528,7 +528,7 @@ function DiscoveredApps({
           <T>Could not look for apps on this computer.</T>
         </p>
         <Button type="button" size="sm" variant="outline" onClick={onRetry}>
-          {gt("Try again")}
+          {gt`Try again`}
         </Button>
       </div>
     );
@@ -551,7 +551,7 @@ function DiscoveredApps({
           <Switch id={`${id}-lock`} checked={lockWindow} onCheckedChange={onLockWindowChange} />
         </div>
       ) : null}
-      <ul className="flex flex-col gap-1.5" aria-label={gt("Apps you can learn")}>
+      <ul className="flex flex-col gap-1.5" aria-label={gt`Apps you can learn`}>
         {discovery.apps.map((app) => {
           const resumable =
             existingCourse !== null && courseTargetsDiscoveredApp(existingCourse.targetApp, app);
@@ -575,22 +575,22 @@ function DiscoveredApps({
               </span>
               <Badge variant={app.open ? "success" : "secondary"} size="sm">
                 {app.open
-                  ? gt("Open", { $context: "an app window is open right now" })
-                  : gt("Installed", { $context: "an app is installed on this computer" })}
+                  ? gt({ context: "an app window is open right now" })`Open`
+                  : gt({ context: "an app is installed on this computer" })`Installed`}
               </Badge>
               {resumable && onResume ? (
                 <Button type="button" size="xs" onClick={onResume}>
-                  {gt("Resume {course}", { course: existingCourse.title })}
+                  {gt`Resume ${{ course: existingCourse.title }}`}
                 </Button>
               ) : null}
               <Button
                 type="button"
                 size="xs"
                 variant={resumable ? "outline" : "default"}
-                aria-label={gt("Learn {app}", { app: app.displayName })}
+                aria-label={gt`Learn ${{ app: app.displayName }}`}
                 onClick={() => onPick(app)}
               >
-                {gt("Learn", { $context: "start learning an app" })}
+                {gt({ context: "start learning an app" })`Learn`}
               </Button>
             </li>
           );
@@ -669,7 +669,7 @@ function CustomCourseForm({
           <Input
             id={`${id}-topic`}
             value={topic}
-            placeholder={gt("A language, framework, or idea")}
+            placeholder={gt`A language, framework, or idea`}
             autoComplete="off"
             onChange={(event) => setTopic(event.currentTarget.value)}
           />
@@ -680,7 +680,7 @@ function CustomCourseForm({
             <T>Level</T>
           </Label>
           <ToggleGroup
-            aria-label={gt("Level")}
+            aria-label={gt`Level`}
             value={[level]}
             onValueChange={(values) => {
               const next = values[0];
@@ -704,9 +704,7 @@ function CustomCourseForm({
             <T context="how long and detailed the course is">Course length</T>
           </Label>
           <ToggleGroup
-            aria-label={gt("Course length", {
-              $context: "how long and detailed the course is",
-            })}
+            aria-label={gt({ context: "how long and detailed the course is" })`Course length`}
             value={[size]}
             onValueChange={(values) => {
               const next = values[0];
@@ -734,7 +732,7 @@ function CustomCourseForm({
             size="sm"
             rows={2}
             value={background}
-            placeholder={gt("For example: comfortable with JavaScript, new to types")}
+            placeholder={gt`For example: comfortable with JavaScript, new to types`}
             onChange={(event) => setBackground(event.currentTarget.value)}
           />
         </div>
@@ -756,7 +754,7 @@ function CustomCourseForm({
               <T>This workspace already has a course</T>
             </Label>
             <ToggleGroup
-              aria-label={gt("What to do with the existing course")}
+              aria-label={gt`What to do with the existing course`}
               value={[mode]}
               onValueChange={(values) => {
                 const next = values[0];

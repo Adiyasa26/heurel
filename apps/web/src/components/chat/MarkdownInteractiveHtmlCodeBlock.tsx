@@ -239,11 +239,11 @@ function InteractiveHtmlDialog({
         className="row-start-1"
         initialFocus={closeButtonRef}
       >
-        <DialogTitle className="sr-only">{gt("Expanded {title} preview", { title })}</DialogTitle>
+        <DialogTitle className="sr-only">{gt`Expanded ${{ title }} preview`}</DialogTitle>
         <div className="relative w-[min(92vw,1176px)]">
           <Button
             ref={closeButtonRef}
-            aria-label={gt("Close")}
+            aria-label={gt`Close`}
             size="icon-xs"
             variant="media-close"
             className="absolute right-0 -top-10 z-20"
@@ -270,7 +270,7 @@ function InteractiveHtmlDialog({
             <span className="truncate">{title}</span>
             <div className="flex shrink-0 items-center gap-1">
               <Button
-                aria-label={gt("Zoom out")}
+                aria-label={gt`Zoom out`}
                 size="icon-sm"
                 variant="overlay"
                 disabled={zoom <= MIN_ZOOM}
@@ -279,7 +279,7 @@ function InteractiveHtmlDialog({
                 <MinusIcon />
               </Button>
               <Button
-                aria-label={gt("Reset zoom")}
+                aria-label={gt`Reset zoom`}
                 size="sm"
                 variant="overlay"
                 onClick={() => setZoom(1)}
@@ -287,7 +287,7 @@ function InteractiveHtmlDialog({
                 {`${Math.round(zoom * 100)}%`}
               </Button>
               <Button
-                aria-label={gt("Zoom in")}
+                aria-label={gt`Zoom in`}
                 size="icon-sm"
                 variant="overlay"
                 disabled={zoom >= MAX_ZOOM}
@@ -332,9 +332,9 @@ export function MarkdownInteractiveHtmlCodeBlock({
     onError: (cause) =>
       reportMarkdownActionFailure({ operation: "copy-code-block", language: "html" }, cause),
   });
-  const shownTitle = title ?? gt("Interactive", { $context: "title of a live HTML widget" });
-  const toggleLabel = showCode ? gt("Show interactive") : gt("Show code");
-  const copyLabel = copied ? gt("Copied") : gt("Copy code");
+  const shownTitle = title ?? gt({ context: "title of a live HTML widget" })`Interactive`;
+  const toggleLabel = showCode ? gt`Show interactive` : gt`Show code`;
+  const copyLabel = copied ? gt`Copied` : gt`Copy code`;
 
   // Outside Learn nothing records a result, so the widget's result messages are ignored.
   const stageResult =
@@ -385,11 +385,11 @@ export function MarkdownInteractiveHtmlCodeBlock({
         </span>
         <span
           role="toolbar"
-          aria-label={gt("Interactive widget actions")}
+          aria-label={gt`Interactive widget actions`}
           className="flex shrink-0 items-center gap-0.5"
         >
           <ActionButton
-            label={gt("Reset", { $context: "reload an interactive widget" })}
+            label={gt({ context: "reload an interactive widget" })`Reset`}
             onClick={resetWidget}
           >
             <RotateCcwIcon className="size-3" />
@@ -405,7 +405,7 @@ export function MarkdownInteractiveHtmlCodeBlock({
               <CodeIcon className="size-3" />
             )}
           </ActionButton>
-          <ActionButton label={gt("Expand")} onClick={() => setExpanded(true)}>
+          <ActionButton label={gt`Expand`} onClick={() => setExpanded(true)}>
             <Maximize2Icon className="size-3" />
           </ActionButton>
           <ActionButton label={copyLabel} onClick={() => copyToClipboard(code.replace(/\n$/, ""))}>

@@ -51,7 +51,7 @@ export function useCommandPaletteLearnTargetItems(input: {
   }, [listing]);
   if (!enabled) return { attachItem: null, detachItem: null };
 
-  const title = gt("Attach a window…");
+  const title = gt`Attach a window…`;
   const attachItem: CommandPaletteSubmenuItem = {
     kind: "submenu",
     value: "action:learn-attach-window",
@@ -82,7 +82,7 @@ export function useCommandPaletteLearnTargetItems(input: {
         kind: "action",
         value: "action:learn-detach-window",
         searchTerms: ["detach", "unlock", "window", "target", "stop sharing", "learn", "hands-on"],
-        title: gt("Detach window"),
+        title: gt`Detach window`,
         icon: <UnlinkIcon className={ITEM_ICON_CLASS} />,
         run: async () => {
           await desktopLearnOverlay.setTargetLock(null);

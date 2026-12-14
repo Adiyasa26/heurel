@@ -165,7 +165,7 @@ export function LearnBeatLesson({ node, lesson, cwd, environmentId }: LearnBeatL
 
   return (
     <section
-      aria-label={gt("Beat lesson")}
+      aria-label={gt`Beat lesson`}
       data-testid="learn-beat-lesson"
       // Focusable so Space and the arrow keys step beats once the learner is in the lesson.
       tabIndex={0}
@@ -174,15 +174,15 @@ export function LearnBeatLesson({ node, lesson, cwd, environmentId }: LearnBeatL
       className="flex min-w-0 flex-col gap-4 outline-none focus-visible:rounded-xl focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
     >
       <header className="flex items-center gap-3">
-        <ol aria-label={gt("Lesson progress")} className="flex flex-wrap items-center gap-1">
+        <ol aria-label={gt`Lesson progress`} className="flex flex-wrap items-center gap-1">
           {sections.map((section) => {
-            const name = section.title ?? gt("Section {index}", { index: section.index + 1 });
+            const name = section.title ?? gt`Section ${{ index: section.index + 1 }}`;
             const done = sectionDone(section.lastBeat);
             const current = beats[active]?.sectionIndex === section.index;
             return (
               <li
                 key={section.index}
-                aria-label={done ? gt("{section}, complete", { section: name }) : name}
+                aria-label={done ? gt`${{ section: name }}, complete` : name}
                 data-complete={done}
                 className={cn(
                   "size-2.5 rounded-xs border transition-colors duration-200 motion-reduce:transition-none",
@@ -200,12 +200,12 @@ export function LearnBeatLesson({ node, lesson, cwd, environmentId }: LearnBeatL
             data-status={node.status}
             aria-label={
               node.status === "owned"
-                ? gt("Owned: mastered independently")
+                ? gt`Owned: mastered independently`
                 : node.status === "verified"
-                  ? gt("Verified: passed with assistance")
+                  ? gt`Verified: passed with assistance`
                   : node.status === "assisted"
-                    ? gt("Assisted: complete Twin Rep to own")
-                    : gt("Not mastered yet")
+                    ? gt`Assisted: complete Twin Rep to own`
+                    : gt`Not mastered yet`
             }
             className={cn(
               "ms-1.5 size-3 rounded-sm border transition-colors duration-200 motion-reduce:transition-none",
@@ -218,7 +218,7 @@ export function LearnBeatLesson({ node, lesson, cwd, environmentId }: LearnBeatL
           />
         </ol>
         <span className="text-xs text-muted-foreground tabular-nums">
-          {gt("Beat {current} of {total}", { current: active + 1, total: beats.length })}
+          {gt`Beat ${{ current: active + 1 }} of ${{ total: beats.length }}`}
         </span>
         <Button
           type="button"
@@ -226,7 +226,7 @@ export function LearnBeatLesson({ node, lesson, cwd, environmentId }: LearnBeatL
           variant="ghost"
           className="ms-auto"
           aria-pressed={soundsEnabled}
-          aria-label={gt("Lesson sounds")}
+          aria-label={gt`Lesson sounds`}
           data-testid="learn-beat-sounds-toggle"
           onClick={() => {
             audioUnlocked.current = !soundsEnabled;
@@ -240,7 +240,7 @@ export function LearnBeatLesson({ node, lesson, cwd, environmentId }: LearnBeatL
       <div className="grid min-w-0 grid-cols-1 gap-6 md:grid-cols-2">
         {stage !== null ? (
           <aside
-            aria-label={gt("Lesson stage")}
+            aria-label={gt`Lesson stage`}
             data-testid="learn-beat-stage"
             data-stage-kind={stage.kind}
             className="sticky top-0 z-10 max-h-[45dvh] min-w-0 overflow-auto rounded-xl border border-border bg-card p-3 md:order-2 md:top-4 md:max-h-[calc(100dvh-10rem)] md:self-start"
@@ -301,7 +301,7 @@ export function LearnBeatLesson({ node, lesson, cwd, environmentId }: LearnBeatL
                 onClick={nextBeat}
               >
                 <ChevronDownIcon />
-                {active === lastIndex ? gt("Finish lesson") : gt("Next beat")}
+                {active === lastIndex ? gt`Finish lesson` : gt`Next beat`}
               </Button>
             )}
           </li>
@@ -391,7 +391,7 @@ function CodeStage({ stage }: { readonly stage: LearnBeatStage }) {
   const isFocused = compileLineSelectors(stage.focus);
   return (
     <pre
-      aria-label={stage.lang ? gt("{language} code", { language: stage.lang }) : undefined}
+      aria-label={stage.lang ? gt`${{ language: stage.lang }} code` : undefined}
       className="m-0 overflow-x-auto font-mono text-xs leading-relaxed"
     >
       <code className="grid">

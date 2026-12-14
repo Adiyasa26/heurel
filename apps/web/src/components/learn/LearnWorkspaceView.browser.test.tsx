@@ -125,7 +125,7 @@ vi.mock(import("../terminal/useThreadTerminalActions"), () => ({
       return { terminalId: "terminal-1", result: new Promise<never>(() => {}) };
     },
     closeTerminalSession: () => {},
-    writeToTerminal: () => null,
+    writeToTerminal: async () => null,
   }),
 }));
 const tutor = vi.hoisted(() => ({

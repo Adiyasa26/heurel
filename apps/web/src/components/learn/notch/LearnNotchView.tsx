@@ -342,7 +342,7 @@ function RestingPill({
   const tally = node ? tallyLearnCheck(node) : null;
   const stepLabel =
     progress && progress.total > 0
-      ? gt("Step {current}/{total}", { current: progress.current, total: progress.total })
+      ? gt`Step ${{ current: progress.current }}/${{ total: progress.total }}`
       : null;
   const moduleTitle = node ? (
     <span data-testid="learn-notch-pill-module" className="min-w-0 truncate font-medium">
@@ -383,16 +383,12 @@ function RestingPill({
   const checkShortcut = useLearnShortcutLabel("check");
   const quickCheck = session.canRunCheck ? (
     <SharedTooltipTrigger
-      label={
-        checkShortcut
-          ? gt("Check my work ({shortcut})", { shortcut: checkShortcut })
-          : gt("Check my work")
-      }
+      label={checkShortcut ? gt`Check my work (${{ shortcut: checkShortcut }})` : gt`Check my work`}
       render={
         <Button
           size="icon-xs"
           variant="ghost"
-          aria-label={gt("Check", { $context: "button that runs the lesson check" })}
+          aria-label={gt({ context: "button that runs the lesson check" })`Check`}
           data-testid="learn-notch-pill-check"
           disabled={session.checking}
           onClick={(event) => {
@@ -414,7 +410,7 @@ function RestingPill({
         <>
           <BoxIcon aria-hidden="true" className="size-4 shrink-0" />
           <span className="min-w-0 truncate font-medium">
-            {stepLabel && node ? `${stepLabel} · ${node.title}` : (node?.title ?? gt("T3 Learn"))}
+            {stepLabel && node ? `${stepLabel} · ${node.title}` : (node?.title ?? gt`T3 Learn`)}
           </span>
         </>
       );
@@ -442,7 +438,7 @@ function RestingPill({
       );
       action = lock ? (
         <PillAction
-          label={gt("Re-lock")}
+          label={gt`Re-lock`}
           icon={<RotateCcwIcon />}
           onClick={() => {
             void desktopLearnOverlay.setTargetLock({
@@ -478,25 +474,21 @@ function RestingPill({
           <CheckCircle2Icon aria-hidden="true" className="size-4 shrink-0 text-success" />
           <span className="min-w-0 truncate text-success">
             {twinRepPending
-              ? gt("Passed · Silver")
+              ? gt`Passed · Silver`
               : node?.status === "owned"
-                ? gt("Passed · Gold")
-                : gt("Passed")}
+                ? gt`Passed · Gold`
+                : gt`Passed`}
           </span>
         </>
       );
       if (twinRepPending) {
         action = (
-          <PillAction
-            label={gt("Solo lap")}
-            icon={<ArrowRightIcon />}
-            onClick={() => open("step")}
-          />
+          <PillAction label={gt`Solo lap`} icon={<ArrowRightIcon />} onClick={() => open("step")} />
         );
       } else if (nextModuleSlug !== null) {
         action = (
           <PillAction
-            label={gt("Next module")}
+            label={gt`Next module`}
             icon={<ArrowRightIcon />}
             onClick={() => {
               void desktopLearnOverlay.updateNotch({ activeNodeSlug: nextModuleSlug, tab: "step" });
@@ -532,7 +524,7 @@ function RestingPill({
             </Badge>
           ) : null}
           <PillAction
-            label={node && node.hintLevel > 0 ? gt("Hints") : gt("Hint 1")}
+            label={node && node.hintLevel > 0 ? gt`Hints` : gt`Hint 1`}
             icon={<LightbulbIcon className="text-warning" />}
             onClick={() => open("hints")}
           />
@@ -563,7 +555,7 @@ function RestingPill({
           </span>
         </>
       );
-      action = <PillAction label={gt("Start")} icon={<PlayIcon />} onClick={() => open("step")} />;
+      action = <PillAction label={gt`Start`} icon={<PlayIcon />} onClick={() => open("step")} />;
       break;
   }
 
@@ -576,7 +568,7 @@ function RestingPill({
     >
       <button
         type="button"
-        aria-label={gt("Open T3 Learn notch")}
+        aria-label={gt`Open T3 Learn notch`}
         onClick={() => open(overlay.notchTab)}
         onPointerEnter={(event) => waitToOpen(event.clientX, event.clientY)}
         onPointerMove={(event) => {
@@ -641,7 +633,7 @@ function PillAction({
 /** Folds the resting pill into a strip at the screen edge, or keeps it in view again. */
 function StepAsideToggle({ stepped }: { readonly stepped: boolean }) {
   const gt = useGT();
-  const label = stepped ? gt("Keep the notch in view") : gt("Step aside");
+  const label = stepped ? gt`Keep the notch in view` : gt`Step aside`;
   return (
     <SharedTooltipTrigger
       label={label}
@@ -671,7 +663,7 @@ function AsideStrip() {
     <button
       type="button"
       data-testid="learn-notch-aside"
-      aria-label={gt("Bring the T3 Learn notch back")}
+      aria-label={gt`Bring the T3 Learn notch back`}
       className="learn-notch-layer absolute inset-0 flex items-center justify-center outline-none"
       onClick={() => void desktopLearnOverlay.updateNotch({ aside: false })}
     >
@@ -701,17 +693,17 @@ export function LearnHandsOnTabList({
     readonly icon: ReactNode;
     readonly dot: string | null;
   }> = [
-    { id: "step", label: gt("Step"), icon: <FlagIcon />, dot: null },
+    { id: "step", label: gt`Step`, icon: <FlagIcon />, dot: null },
     {
       id: "check",
-      label: gt("Check", { $context: "notch tab showing the last verification" }),
+      label: gt({ context: "notch tab showing the last verification" })`Check`,
       icon: <CircleCheckIcon />,
       dot: failing ? "bg-destructive" : null,
     },
-    { id: "hints", label: gt("Hints"), icon: <LightbulbIcon />, dot: null },
+    { id: "hints", label: gt`Hints`, icon: <LightbulbIcon />, dot: null },
     {
       id: "focus",
-      label: gt("Focus", { $context: "notch tab with the pomodoro timer" }),
+      label: gt({ context: "notch tab with the pomodoro timer" })`Focus`,
       icon: <TimerIcon />,
       dot: overlay.focusTimer.running ? "bg-warning" : null,
     },
@@ -720,7 +712,7 @@ export function LearnHandsOnTabList({
   return (
     <div
       role="tablist"
-      aria-label={gt("Hands-On tabs")}
+      aria-label={gt`Hands-On tabs`}
       className={cn("flex min-w-0 items-center gap-0.5", className)}
     >
       {tabs.map((entry) => {
@@ -824,27 +816,27 @@ function NotchModeSwitch({
   const gt = useGT();
   const modes: Record<DesktopLearnNotchMode, { readonly label: string; readonly icon: ReactNode }> =
     {
-      card: { label: gt("Card", { $context: "small notch layout" }), icon: <PanelTopIcon /> },
+      card: { label: gt({ context: "small notch layout" })`Card`, icon: <PanelTopIcon /> },
       wide: {
-        label: gt("Wide", { $context: "wide notch layout" }),
+        label: gt({ context: "wide notch layout" })`Wide`,
         icon: <RectangleHorizontalIcon />,
       },
       split: {
-        label: gt("Split with tutor", { $context: "notch layout with the tutor beside the steps" }),
+        label: gt({ context: "notch layout with the tutor beside the steps" })`Split with tutor`,
         icon: <Columns2Icon />,
       },
       tall: {
-        label: gt("Tall", { $context: "tall notch layout" }),
+        label: gt({ context: "tall notch layout" })`Tall`,
         icon: <RectangleVerticalIcon />,
       },
     };
   return (
     <Menu onOpenChange={onMenuOpenChange}>
       <SharedTooltipTrigger
-        label={gt("Notch layout")}
+        label={gt`Notch layout`}
         render={
           <MenuTrigger
-            render={<Button size="icon-xs" variant="ghost" aria-label={gt("Notch layout")} />}
+            render={<Button size="icon-xs" variant="ghost" aria-label={gt`Notch layout`} />}
           />
         }
       >
@@ -909,7 +901,7 @@ function ExpandedNotch({
   const progress = node ? learnStepProgress(node) : null;
   const stepLabel =
     progress && progress.total > 0
-      ? gt("Step {current}/{total}", { current: progress.current, total: progress.total })
+      ? gt`Step ${{ current: progress.current }}/${{ total: progress.total }}`
       : null;
 
   const drag = useRef<{
@@ -1043,14 +1035,14 @@ function ExpandedNotch({
     <SharedTooltipTrigger
       label={
         toggleHandsOnShortcut
-          ? gt("End Hands-On ({shortcut})", { shortcut: toggleHandsOnShortcut })
-          : gt("End Hands-On")
+          ? gt`End Hands-On (${{ shortcut: toggleHandsOnShortcut }})`
+          : gt`End Hands-On`
       }
       render={
         <Button
           size="icon-xs"
           variant="ghost-destructive"
-          aria-label={gt("End Hands-On")}
+          aria-label={gt`End Hands-On`}
           onClick={onEndHandsOn}
         />
       }
@@ -1067,12 +1059,12 @@ function ExpandedNotch({
       <LearnSnapButton overlay={overlay} size="icon-xs" />
       {hasDesktopLearnRegionSnap() && showsLearnObservationChrome(overlay) ? (
         <SharedTooltipTrigger
-          label={gt("Snap region")}
+          label={gt`Snap region`}
           render={
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label={gt("Snap region")}
+              aria-label={gt`Snap region`}
               onClick={() => void desktopLearnOverlay.snapRegion()}
             />
           }
@@ -1082,14 +1074,14 @@ function ExpandedNotch({
       ) : null}
       <Popover open={adjusting} onOpenChange={onAdjustingChange}>
         <SharedTooltipTrigger
-          label={gt("Adjust notch")}
+          label={gt`Adjust notch`}
           render={
             <PopoverTrigger
               render={
                 <Button
                   size="icon-xs"
                   variant="ghost"
-                  aria-label={gt("Adjust notch")}
+                  aria-label={gt`Adjust notch`}
                   aria-pressed={adjusting}
                 />
               }
@@ -1117,13 +1109,13 @@ function ExpandedNotch({
         </PopoverPopup>
       </Popover>
       <SharedTooltipTrigger
-        label={overlay.notchPinned ? gt("Unpin notch") : gt("Pin notch open")}
+        label={overlay.notchPinned ? gt`Unpin notch` : gt`Pin notch open`}
         render={
           <Button
             size="icon-xs"
             variant="ghost"
             aria-pressed={overlay.notchPinned}
-            aria-label={overlay.notchPinned ? gt("Unpin notch") : gt("Pin notch open")}
+            aria-label={overlay.notchPinned ? gt`Unpin notch` : gt`Pin notch open`}
             onClick={() =>
               void desktopLearnOverlay.updateNotch({
                 pinned: !overlay.notchPinned,
@@ -1136,12 +1128,12 @@ function ExpandedNotch({
         {overlay.notchPinned ? <PinOffIcon /> : <PinIcon />}
       </SharedTooltipTrigger>
       <SharedTooltipTrigger
-        label={gt("Return to T3 Learn")}
+        label={gt`Return to T3 Learn`}
         render={
           <Button
             size="icon-xs"
             variant="ghost"
-            aria-label={gt("Return to T3 Learn")}
+            aria-label={gt`Return to T3 Learn`}
             onClick={onReturnToApp}
           />
         }
@@ -1281,7 +1273,7 @@ function NotchStepCard({ session }: { readonly session: LearnHandsOnSessionView 
       <FlagIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-sm font-medium">
-          {step?.title ?? node?.title ?? gt("T3 Learn")}
+          {step?.title ?? node?.title ?? gt`T3 Learn`}
         </span>
         {step && node ? (
           <span className="truncate text-xs text-muted-foreground">{node.title}</span>
@@ -1295,7 +1287,7 @@ function NotchStepCard({ session }: { readonly session: LearnHandsOnSessionView 
           onClick={() => void session.runCheck()}
         >
           <CircleCheckIcon />
-          {gt("Check", { $context: "button that runs the lesson check" })}
+          {gt({ context: "button that runs the lesson check" })`Check`}
         </Button>
       ) : null}
     </div>

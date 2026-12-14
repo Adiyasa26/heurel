@@ -104,7 +104,7 @@ function useLearnDraftTitle(draftId: DraftId | null): string {
     draftId === null ? null : (store.draftsByThreadKey[draftId] ?? null),
   );
   const preview = useSidebarDraftPreview(composer, null);
-  return composerDraftHasUserContent(composer) ? preview : gt("New thread");
+  return composerDraftHasUserContent(composer) ? preview : gt`New thread`;
 }
 
 function LearnThreadTabButton(props: {
@@ -121,7 +121,7 @@ function LearnThreadTabButton(props: {
     tab.kind === "thread" ? scopeThreadRef(props.environmentId, tab.threadId) : null,
   );
   const draftTitle = useLearnDraftTitle(tab.kind === "draft" ? tab.draftId : null);
-  const title = tab.kind === "draft" ? draftTitle : (shell?.title ?? gt("New thread"));
+  const title = tab.kind === "draft" ? draftTitle : (shell?.title ?? gt`New thread`);
   return (
     <div
       data-active-tab={props.active}
@@ -144,7 +144,7 @@ function LearnThreadTabButton(props: {
           : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
       )}
     >
-      <PanelTabCloseButton label={gt("Close {title}", { title })} onClick={() => onClose(tab)}>
+      <PanelTabCloseButton label={gt`Close ${{ title }}`} onClick={() => onClose(tab)}>
         {tab.kind === "draft" ? (
           <SquarePenIcon aria-hidden className={draftPenClassName} />
         ) : (
@@ -233,7 +233,7 @@ export function LearnThreadsSidebar({
     chat !== null && chat.draftId === null ? chat.threadRef : null,
   );
   const chatDraftTitle = useLearnDraftTitle(chat?.draftId ?? null);
-  const chatTitle = chat?.draftId != null ? chatDraftTitle : (chatShell?.title ?? gt("New thread"));
+  const chatTitle = chat?.draftId != null ? chatDraftTitle : (chatShell?.title ?? gt`New thread`);
 
   const draftTabIds = [
     ...new Set([
@@ -403,7 +403,7 @@ export function LearnThreadsSidebar({
 
   return (
     <aside
-      aria-label={gt("Threads")}
+      aria-label={gt`Threads`}
       data-side-chat-pane={chat?.threadRef.threadId ?? "learn-threads"}
       data-testid="learn-threads-sidebar"
       className="flex h-full min-h-0 flex-col bg-background"
@@ -431,7 +431,7 @@ export function LearnThreadsSidebar({
         >
           <div
             role="group"
-            aria-label={gt("Thread tabs")}
+            aria-label={gt`Thread tabs`}
             className="flex h-full w-max min-w-full items-center gap-1"
           >
             {tabs.map((tab) => (
@@ -446,11 +446,11 @@ export function LearnThreadsSidebar({
               />
             ))}
             <SharedTooltipTrigger
-              label={gt("New thread")}
+              label={gt`New thread`}
               side="bottom"
               render={
                 <Button
-                  aria-label={gt("New thread")}
+                  aria-label={gt`New thread`}
                   className={cn("shrink-0", ownsDesktopTitleBar && "[-webkit-app-region:no-drag]")}
                   disabled={!tutor.canUseTutor || tutor.busy || onEmptyNewThread}
                   size="icon-xs"
@@ -480,7 +480,7 @@ export function LearnThreadsSidebar({
       {chat !== null ? (
         <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader>
           <nav
-            aria-label={gt("Thread breadcrumb")}
+            aria-label={gt`Thread breadcrumb`}
             className="flex h-full min-w-0 flex-1 items-center text-xs"
           >
             <ol className="flex min-w-0 items-center">
@@ -519,7 +519,7 @@ export function LearnThreadsSidebar({
               <Button
                 size="icon-xs"
                 variant="ghost"
-                aria-label={gt("Dismiss tutor error")}
+                aria-label={gt`Dismiss tutor error`}
                 onClick={tutor.clearError}
               >
                 <XIcon />

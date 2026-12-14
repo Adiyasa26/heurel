@@ -32,9 +32,7 @@ export class PreferredEditorEnvironmentRequiredError extends Schema.TaggedError<
 ) {
   override get message(): string {
     return m(
-      msg("Cannot open {targetPath} because no environment is selected.", {
-        targetPath: this.targetPath,
-      }),
+      msg`Cannot open ${{ targetPath: this.targetPath }} because no environment is selected.`,
     );
   }
 }
@@ -49,10 +47,7 @@ export class PreferredEditorUnavailableError extends Schema.TaggedError<Preferre
 ) {
   override get message(): string {
     return m(
-      msg("No available editor can open {targetPath} in environment {environmentId}.", {
-        targetPath: this.targetPath,
-        environmentId: this.environmentId,
-      }),
+      msg`No available editor can open ${{ targetPath: this.targetPath }} in environment ${{ environmentId: this.environmentId }}.`,
     );
   }
 }
@@ -100,8 +95,11 @@ export function useOpenInPreferredEditor(
 
   return async (
     targetPath: string,
-    /** Opens with this editor, such as the file manager's default app, without changing the preference. */
-    editorOverride?: EditorId,
+    options?: {
+      readonly exactPath?: boolean;
+      /** Opens with this editor, such as the file manager's default app, without changing the preference. */
+      readonly editorOverride?: EditorId;
+    },
   ): Promise<
     AtomCommandResult<
       EditorId,
@@ -130,6 +128,7 @@ export function useOpenInPreferredEditor(
         ),
       );
     }
+    const editorOverride = options?.editorOverride;
     const editor =
       editorOverride === undefined
         ? resolveAndPersistPreferredEditor(availableEditors)
@@ -153,7 +152,7 @@ export function useOpenInPreferredEditor(
       environmentId,
       input: {
         cwd: uri ? safeDecodeURIComponent(uri.path) : targetPath,
-        ...(uri ? { position: { line, column } } : {}),
+        ...(uri ? { position: { line, column } } : options?.exactPath ? { position: {} } : {}),
         editor,
         ...(projectRoot ? { projectRoot } : {}),
       },

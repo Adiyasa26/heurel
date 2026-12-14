@@ -88,7 +88,7 @@ function LearnPaneRouteView() {
         setAuthBootstrapError(
           error instanceof Error && error.message
             ? error.message
-            : gt("Host authentication bootstrap failed."),
+            : gt`Host authentication bootstrap failed.`,
         );
       },
     );

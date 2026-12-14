@@ -70,7 +70,7 @@ export function LearnStudioDivider(props: {
     <div
       role="separator"
       aria-orientation="vertical"
-      aria-label={gt("Resize lesson and code")}
+      aria-label={gt`Resize lesson and code`}
       aria-valuemin={30}
       aria-valuemax={70}
       aria-valuenow={Math.round(props.ratio * 100)}

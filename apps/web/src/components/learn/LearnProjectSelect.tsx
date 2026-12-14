@@ -76,8 +76,8 @@ export function LearnProjectPicker({ variant }: { readonly variant: "row" | "but
   );
   const activeGroup = picker.activeEntry?.group ?? null;
   const label = selectedProject
-    ? gt("Project: {project}", { project: selectedProject.title })
-    : gt("Select project");
+    ? gt`Project: ${{ project: selectedProject.title }}`
+    : gt`Select project`;
   const icon = activeGroup ? (
     <ProjectFavicon project={activeGroup} className="size-4 shrink-0" />
   ) : (
@@ -123,7 +123,7 @@ export function LearnProjectPicker({ variant }: { readonly variant: "row" | "but
         >
           {icon}
           <span className={cn("min-w-0 flex-1 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-            {selectedProject?.title ?? gt("Select project")}
+            {selectedProject?.title ?? gt`Select project`}
           </span>
         </ComboboxTrigger>
       ) : (
@@ -131,7 +131,7 @@ export function LearnProjectPicker({ variant }: { readonly variant: "row" | "but
           render={<Button variant="outline" className="min-w-0 max-w-56" aria-label={label} />}
         >
           {icon}
-          <span className="min-w-0 truncate">{selectedProject?.title ?? gt("Select project")}</span>
+          <span className="min-w-0 truncate">{selectedProject?.title ?? gt`Select project`}</span>
           <ChevronDownIcon />
         </ComboboxTrigger>
       )}

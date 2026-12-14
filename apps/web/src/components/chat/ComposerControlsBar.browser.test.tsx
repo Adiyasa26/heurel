@@ -73,6 +73,7 @@ function Bar(props: {
     ),
     handleRuntimeModeChange: () => {},
     composerControlsCollapsed: false,
+    onAddProvider: undefined,
     composerControlsHidden: false,
     restingHiddenBlockCount: 0,
     iconOnlyBlockCount: 0,

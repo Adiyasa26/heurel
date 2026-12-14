@@ -120,8 +120,8 @@ export function LearnOverlayTutorChats({
     chat?.draftId != null
       ? composerDraftHasUserContent(chatDraft)
         ? chatDraftPreview
-        : gt("New thread")
-      : (chatShell?.title ?? gt("New thread"));
+        : gt`New thread`
+      : (chatShell?.title ?? gt`New thread`);
 
   const activeRedirectThreadId =
     activeDraftId !== null && draftSession === null ? (draftRedirect?.threadId ?? null) : null;
@@ -192,8 +192,8 @@ export function LearnOverlayTutorChats({
     if (image === null) {
       toastManager.add({
         type: "error",
-        title: gt("Snap failed"),
-        description: capture.error ?? gt("The window could not be captured."),
+        title: gt`Snap failed`,
+        description: capture.error ?? gt`The window could not be captured.`,
       });
       // A Check still reaches the tutor, which asks for what it cannot see.
       if (!checkStep) return;
@@ -203,8 +203,8 @@ export function LearnOverlayTutorChats({
       if (image !== null && !store.addImage(target, image)) {
         toastManager.add({
           type: "warning",
-          title: gt("Snap not attached"),
-          description: gt("Remove an attachment, then snap again."),
+          title: gt`Snap not attached`,
+          description: gt`Remove an attachment, then snap again.`,
         });
         return;
       }
@@ -268,11 +268,11 @@ export function LearnOverlayTutorChats({
     >
       {chat !== null ? (
         <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader>
-          <Button size="icon-xs" variant="ghost" aria-label={gt("Back")} onClick={showList}>
+          <Button size="icon-xs" variant="ghost" aria-label={gt`Back`} onClick={showList}>
             <ArrowLeftIcon />
           </Button>
           <nav
-            aria-label={gt("Thread breadcrumb")}
+            aria-label={gt`Thread breadcrumb`}
             className="flex h-full min-w-0 flex-1 items-center text-xs"
           >
             <ol className="flex min-w-0 items-center">
@@ -312,7 +312,7 @@ export function LearnOverlayTutorChats({
               <Button
                 size="icon-xs"
                 variant="ghost"
-                aria-label={gt("Dismiss tutor error")}
+                aria-label={gt`Dismiss tutor error`}
                 onClick={tutor.clearError}
               >
                 <XIcon />

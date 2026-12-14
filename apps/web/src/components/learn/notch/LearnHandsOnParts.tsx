@@ -13,7 +13,7 @@ import type {
   LearnTreeNodeSummary,
   LearnTreeSnapshot,
 } from "@t3tools/contracts/learn";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import {
   AppWindowIcon,
   ArrowUpRightIcon,
@@ -146,9 +146,7 @@ export function LearnQuickHelpPill({
         <T>Quick Help</T>
       </Badge>
       <SharedTooltipTrigger
-        label={gt(
-          "The tutor answers directly; this step earns Silver, and a solo lap makes it Gold.",
-        )}
+        label={gt`The tutor answers directly; this step earns Silver, and a solo lap makes it Gold.`}
         render={
           <Button size="xs" variant="ghost" onClick={quickHelp.stop}>
             <T>Back to Mastery</T>
@@ -264,7 +262,7 @@ function LearnAttachWindowButton({
   readonly displayMode: LearnSwitcherDisplayMode;
 }) {
   const gt = useGT();
-  const label = gt("Attach a window…");
+  const label = gt`Attach a window…`;
   return (
     <LearnTargetWindowMenu
       align="end"
@@ -328,11 +326,11 @@ export function LearnTargetLockPill({
         panel ? (
           <ThreadDetailsControl
             part="select"
-            aria-label={gt("Change target app")}
+            aria-label={gt`Change target app`}
             className="min-w-0 max-w-full active:scale-100"
           />
         ) : (
-          <Button size="xs" variant="outline" aria-label={gt("Change target app")} />
+          <Button size="xs" variant="outline" aria-label={gt`Change target app`} />
         )
       }
       selected={lock}
@@ -416,7 +414,7 @@ export function LearnModuleSwitcher({
       <span className="min-w-0 truncate px-2 font-medium">{title}</span>
     );
   }
-  const ariaLabel = gt("Module: {module}", { module: active.title });
+  const ariaLabel = gt`Module: ${{ module: active.title }}`;
   return (
     <Menu {...(onMenuOpenChange ? { onOpenChange: onMenuOpenChange } : {})}>
       {panel ? (
@@ -482,13 +480,13 @@ export function LearnModuleSwitcher({
                 {node.slug === activeSlug ? (
                   <T>Current</T>
                 ) : node.status === "locked" ? (
-                  gt("Locked")
+                  gt`Locked`
                 ) : node.status === "owned" ? (
-                  gt("Owned")
+                  gt`Owned`
                 ) : null}
               </span>
             ) : node.slug === activeSlug ? (
-              <CircleDotIcon aria-label={gt("Current module")} className="size-3.5" />
+              <CircleDotIcon aria-label={gt`Current module`} className="size-3.5" />
             ) : null}
           </MenuItem>
         ))}
@@ -714,12 +712,12 @@ function useOpenLearnExercise(
     setError(null);
     const result = await openInPreferredEditor(
       joinLearnWorkspacePath(workspaceRoot, exercisePath),
-      native ? "file-manager" : undefined,
+      native ? { editorOverride: "file-manager" } : undefined,
     );
     if (result._tag === "Success") return;
     setError(
       thrownErrorMessage(squashAtomCommandFailure(result), m) ??
-        gt("Couldn't open the exercise file."),
+        gt`Couldn't open the exercise file.`,
     );
   };
 
@@ -784,7 +782,7 @@ function StepCheckStatus({ node }: { readonly node: LearnNodeDocument }) {
   if (!lastCheck) return null;
   const tally = tallyLearnCheck(node);
   const passed = isLearnCheckPassing(node);
-  const label = passed ? gt("Check passed") : gt("Check failed");
+  const label = passed ? gt`Check passed` : gt`Check failed`;
   return (
     <Button
       size="xs"
@@ -792,7 +790,7 @@ function StepCheckStatus({ node }: { readonly node: LearnNodeDocument }) {
       data-testid="learn-step-check-status"
       data-state={passed ? "passed" : "failed"}
       className="self-start"
-      aria-label={gt("{status}, open the Check tab", { status: label })}
+      aria-label={gt`${{ status: label }}, open the Check tab`}
       onClick={() => void desktopLearnOverlay.updateNotch({ tab: "check" })}
     >
       {passed ? <CheckCircle2Icon className="text-success" /> : <XCircleIcon />}
@@ -1078,7 +1076,7 @@ export function LearnStepPanel({
                   </button>
                   <span className="flex h-7 shrink-0 items-center pe-1.5">
                     <Checkbox
-                      aria-label={gt("Mark step {number} done for now", { number: index + 1 })}
+                      aria-label={gt`Mark step ${{ number: index + 1 }} done for now`}
                       checked={crossed}
                       disabled={step.done}
                       onCheckedChange={(checked) => toggleStepChecked(step.id, checked === true)}
@@ -1218,12 +1216,12 @@ function CheckCriterionItem({
     <li className="flex items-start gap-2 text-sm">
       {passed ? (
         <CheckCircle2Icon
-          aria-label={gt("Passed")}
+          aria-label={gt`Passed`}
           className="mt-0.5 size-3.5 shrink-0 text-success"
         />
       ) : (
         <XCircleIcon
-          aria-label={gt("Failed")}
+          aria-label={gt`Failed`}
           className="mt-0.5 size-3.5 shrink-0 text-destructive"
         />
       )}
@@ -1248,17 +1246,17 @@ function TwinRepCheckItem({ twin }: { readonly twin: LearnTwinRepCheck }) {
       <div className="flex items-start gap-2">
         {twin.state === "passed" ? (
           <CheckCircle2Icon
-            aria-label={gt("Passed")}
+            aria-label={gt`Passed`}
             className="mt-0.5 size-3.5 shrink-0 text-success"
           />
         ) : twin.state === "failed" ? (
           <XCircleIcon
-            aria-label={gt("Failed")}
+            aria-label={gt`Failed`}
             className="mt-0.5 size-3.5 shrink-0 text-destructive"
           />
         ) : (
           <CircleDotIcon
-            aria-label={gt("Not passed yet")}
+            aria-label={gt`Not passed yet`}
             className="mt-0.5 size-3.5 shrink-0 text-warning"
           />
         )}
@@ -1333,7 +1331,7 @@ export function LearnSnapButton({
   const gt = useGT();
   const snapShortcut = useLearnShortcutLabel("snap");
   if (!showsLearnObservationChrome(overlay)) return null;
-  const label = gt("Snap target window");
+  const label = gt`Snap target window`;
   return (
     <SharedTooltipTrigger
       label={snapShortcut ? <ShortcutTooltipLabel label={label} shortcut={snapShortcut} /> : label}
@@ -1406,16 +1404,11 @@ export function LearnCheckPanel({
               <XCircleIcon aria-hidden="true" className="size-4 shrink-0" />
             )}
             <span className="min-w-0 flex-1 truncate">
-              {gt("{passed} / {total} criteria passed", {
-                passed: tally.passed,
-                total: tally.total,
-              })}
+              {gt`${{ passed: tally.passed }} / ${{ total: tally.total }} criteria passed`}
               {feedback ? ` · ${feedback}` : ""}
             </span>
             <span className="shrink-0 text-xs font-normal text-muted-foreground">
-              {gt("Last check · {time}", {
-                time: formatRelativeTimeLabel(lastCheck.ranAt, nowMs, resolve),
-              })}
+              {gt`Last check · ${{ time: formatRelativeTimeLabel(lastCheck.ranAt, nowMs, resolve) }}`}
               {verifierLabel ? ` · ${verifierLabel}` : ""}
             </span>
           </div>
@@ -1512,11 +1505,11 @@ function rungLabel(kind: LearnHintRung["kind"], resolve: MessageResolver) {
     case "nudge":
       return resolve(msg("Nudge"));
     case "concept":
-      return resolve(msg("Concept", { $context: "hint rung that explains the idea" }));
+      return resolve(msg({ context: "hint rung that explains the idea" })`Concept`);
     case "fragment":
       return resolve(msg("Fragment"));
     case "reveal":
-      return resolve(msg("Reveal", { $context: "hint rung that shows the answer" }));
+      return resolve(msg({ context: "hint rung that shows the answer" })`Reveal`);
   }
 }
 
@@ -1600,10 +1593,7 @@ export function LearnHintsPanel({
                 </span>
                 <span className="min-w-0">
                   <span className="block truncate text-xs font-medium">
-                    {gt("{level} {kind}", {
-                      level: rung.level,
-                      kind: rungLabel(rung.kind, resolve),
-                    })}
+                    {gt`${{ level: rung.level }} ${{ kind: rungLabel(rung.kind, resolve) }}`}
                   </span>
                   <span className="block truncate text-2xs text-muted-foreground">
                     {rungCost(rung.level, resolve)}
@@ -1639,10 +1629,7 @@ export function LearnHintsPanel({
             <div className="flex items-center gap-1.5 text-sm font-medium text-warning">
               <LightbulbIcon aria-hidden="true" className="size-3.5 shrink-0" />
               <span className="min-w-0 flex-1 truncate">
-                {gt("Rung {level} · {kind}", {
-                  level: viewed.level,
-                  kind: rungLabel(viewed.kind, resolve),
-                })}
+                {gt`Rung ${{ level: viewed.level }} · ${{ kind: rungLabel(viewed.kind, resolve) }}`}
               </span>
               {unlockedRungs.length > 1 ? (
                 <span className="-my-1 flex shrink-0 items-center gap-0.5">
@@ -1697,10 +1684,7 @@ export function LearnHintsPanel({
           <div className="flex items-center gap-2 rounded-lg border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
             <LockIcon aria-hidden="true" className="size-3" />
             <span className="min-w-0 flex-1 truncate">
-              {gt("Rung {level} · {kind}", {
-                level: next.level,
-                kind: rungLabel(next.kind, resolve),
-              })}
+              {gt`Rung ${{ level: next.level }} · ${{ kind: rungLabel(next.kind, resolve) }}`}
             </span>
             {next.marksAssisted ? (
               <span className="shrink-0 text-warning">
@@ -1735,7 +1719,7 @@ export function LearnHintsPanel({
             onClick={() => void session.requestHint()}
           >
             <LockIcon />
-            {gt("Unlock Rung {level}", { level: next.level })}
+            {gt`Unlock Rung ${{ level: next.level }}`}
           </Button>
         ) : null}
       </PanelFooter>
@@ -1749,11 +1733,11 @@ function focusModeLabel(mode: LearnFocusMode, resolve: MessageResolver) {
   const minutes = LEARN_FOCUS_DURATION_SEC[mode] / 60;
   switch (mode) {
     case "focus":
-      return resolve(msg("Focus {minutes}m", { minutes }));
+      return resolve(msg`Focus ${{ minutes }}m`);
     case "short":
-      return resolve(msg("Short {minutes}m", { minutes }));
+      return resolve(msg`Short ${{ minutes }}m`);
     case "long":
-      return resolve(msg("Long {minutes}m", { minutes }));
+      return resolve(msg`Long ${{ minutes }}m`);
   }
 }
 
@@ -1798,13 +1782,13 @@ export function LearnFocusPanel({
             </span>
             {untilLabel ? (
               <span className="text-2xs text-muted-foreground">
-                {gt("until {time}", { time: untilLabel })}
+                {gt`until ${{ time: untilLabel }}`}
               </span>
             ) : null}
           </LearnFocusRing>
           <div className="flex min-w-0 flex-col gap-2.5">
             <ToggleGroup
-              aria-label={gt("Focus timer mode")}
+              aria-label={gt`Focus timer mode`}
               value={[timer.mode]}
               onValueChange={(values) => {
                 const mode = FOCUS_MODES.find((candidate) => candidate === values[0]);
@@ -1859,12 +1843,7 @@ export function LearnFocusPanel({
                 />
               ))}
               <span>
-                {gt(
-                  "{count, plural, one {{count} focus session today} other {{count} focus sessions today}}",
-                  {
-                    count: timer.sessionsCompleted,
-                  },
-                )}
+                {gt`${plural({ count: timer.sessionsCompleted }, { one: part`${{ count: timer.sessionsCompleted }} focus session today`, other: part`${{ count: timer.sessionsCompleted }} focus sessions today` })}`}
               </span>
             </div>
           </div>
@@ -1906,7 +1885,7 @@ export function LearnFocusPanel({
         </label>
         {density === "notch" && progress && progress.total > 0 ? (
           <span className="ml-auto text-xs text-muted-foreground tabular-nums">
-            {gt("Step {current}/{total}", { current: progress.current, total: progress.total })}
+            {gt`Step ${{ current: progress.current }}/${{ total: progress.total }}`}
           </span>
         ) : null}
       </PanelFooter>

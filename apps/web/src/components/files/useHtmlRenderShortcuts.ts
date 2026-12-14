@@ -107,8 +107,10 @@ export function useHtmlRenderShortcuts(
     const key = readHtmlRenderKeyDown(data);
     if (key === undefined) return false;
     if (isShortcut(key)) {
+      // A frame in a thread pop-out dispatches in the pop-out's window.
+      const view = frame.ownerDocument.defaultView ?? window;
       frame.dispatchEvent(
-        new KeyboardEvent("keydown", { ...key, bubbles: true, cancelable: true }),
+        new view.KeyboardEvent("keydown", { ...key, view, bubbles: true, cancelable: true }),
       );
     }
     return true;

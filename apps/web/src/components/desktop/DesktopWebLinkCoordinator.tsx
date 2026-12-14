@@ -54,22 +54,23 @@ const projectsSettled = (): Promise<void> =>
     ),
   );
 
+function routeThreadRef(routeParams: Record<string, string | undefined>): ScopedThreadRef | null {
+  const target = resolveThreadRouteTarget(routeParams);
+  if (target === null) return null;
+  if (target.kind === "server") return target.threadRef;
+  const session = useComposerDraftStore.getState().getDraftSession(target.draftId);
+  if (!session || session.promotedTo) return null;
+  return scopeThreadRef(session.environmentId, session.threadId);
+}
+
 /**
  * HTML files are served by this machine's environment, so only its threads can
  * take them.
  */
 function threadShowingBrowser(
-  routeParams: Record<string, string | undefined>,
+  threadRef: ScopedThreadRef | null,
   fileEnvironmentId: EnvironmentId | null,
 ): ScopedThreadRef | null {
-  const target = resolveThreadRouteTarget(routeParams);
-  if (target === null) return null;
-  let threadRef = target.kind === "server" ? target.threadRef : null;
-  if (target.kind === "draft") {
-    const session = useComposerDraftStore.getState().getDraftSession(target.draftId);
-    if (!session || session.promotedTo) return null;
-    threadRef = scopeThreadRef(session.environmentId, session.threadId);
-  }
   if (threadRef === null || !isPreviewAvailableFor(threadRef.environmentId)) return null;
   if (fileEnvironmentId !== null && threadRef.environmentId !== fileEnvironmentId) return null;
   const surface = selectActiveRightPanelSurface(
@@ -121,15 +122,15 @@ export function DesktopWebLinkCoordinator() {
 
   const reportFailure = (url: string, description = url) =>
     toastManager.add(
-      stackedThreadToast({ type: "error", title: gt("Could not open the link"), description }),
+      stackedThreadToast({ type: "error", title: gt`Could not open the link`, description }),
     );
 
   const reportPairingFailure = (error: unknown) =>
     toastManager.add(
       stackedThreadToast({
         type: "error",
-        title: gt("Could not add backend"),
-        description: thrownErrorMessage(error, m) ?? gt("Failed to add backend."),
+        title: gt`Could not add backend`,
+        description: thrownErrorMessage(error, m) ?? gt`Failed to add backend.`,
       }),
     );
 
@@ -145,8 +146,7 @@ export function DesktopWebLinkCoordinator() {
       reportPairingFailure(error);
       return;
     }
-    const confirmed =
-      (await requestConfirmDialog(gt("Add the backend at {origin}?", { origin }))) ?? false;
+    const confirmed = (await requestConfirmDialog(gt`Add the backend at ${{ origin }}?`)) ?? false;
     if (!confirmed) return;
     const result = await connectPairingEnvironment({ pairingUrl });
     if (result._tag === "Failure") {
@@ -156,8 +156,8 @@ export function DesktopWebLinkCoordinator() {
     pairedUrlsRef.current.add(pairingUrl);
     toastManager.add({
       type: "success",
-      title: gt("Backend added"),
-      description: gt("The environment is saved and will reconnect on app startup."),
+      title: gt`Backend added`,
+      description: gt`The environment is saved and will reconnect on app startup.`,
     });
   };
 
@@ -170,7 +170,7 @@ export function DesktopWebLinkCoordinator() {
       return;
     }
     const threadRef = threadShowingBrowser(
-      routeParams,
+      routeThreadRef(routeParams),
       isFile ? (primaryEnvironment?.environmentId ?? null) : null,
     );
     if (threadRef === null) return;
@@ -204,7 +204,8 @@ export function DesktopWebLinkCoordinator() {
     }
     const appPath = promptLinkAppPath(url);
     if (appPath !== null) {
-      await router.navigate({ href: sanitizeDesktopAppPath(appPath) });
+      // router.navigate would reserialize the prompt query before history keeps it.
+      router.history.push(sanitizeDesktopAppPath(appPath));
       return;
     }
     const routeParams = router.state.matches.at(-1)?.params ?? {};

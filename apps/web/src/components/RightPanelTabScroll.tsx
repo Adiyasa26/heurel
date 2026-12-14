@@ -113,13 +113,13 @@ export function RightPanelTabScrollButtons({
     <div
       className="flex shrink-0 items-center gap-0.5 [-webkit-app-region:no-drag]"
       role="group"
-      aria-label={gt("Scroll panel tabs")}
+      aria-label={gt`Scroll panel tabs`}
     >
       <SharedTooltipTrigger
         render={
           <span className="inline-flex">
             <Button
-              aria-label={gt("Scroll tabs left")}
+              aria-label={gt`Scroll tabs left`}
               disabled={!state.canScrollLeft}
               onClick={() => onScroll(-1)}
               size="icon-xs"
@@ -139,7 +139,7 @@ export function RightPanelTabScrollButtons({
         render={
           <span className="inline-flex">
             <Button
-              aria-label={gt("Scroll tabs right")}
+              aria-label={gt`Scroll tabs right`}
               disabled={!state.canScrollRight}
               onClick={() => onScroll(1)}
               size="icon-xs"

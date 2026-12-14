@@ -74,17 +74,22 @@ function environmentShellSettled(get: Atom.AtomContext, environmentId: Environme
     get(environmentCatalog.stateAtom(environmentId)),
     () => AVAILABLE_CONNECTION_STATE,
   );
-  if (connectionProjectionPhase(connection) !== "disconnected") return false;
+  // An enabled environment only reads as available until its supervisor publishes.
+  if (
+    connection.phase === "available" ||
+    connectionProjectionPhase(connection) !== "disconnected"
+  ) {
+    return false;
+  }
   return !(connection.phase === "backoff" && connection.desired && connection.attempt <= 2);
 }
 
 export const allEnvironmentShellsBootstrappedAtom = Atom.make((get) => {
-  const catalog = AsyncResult.value(get(environmentCatalog.catalogAtom));
-  // The catalog starts empty and unready; an empty map then proves nothing.
-  if (Option.isNone(catalog) || !catalog.value.isReady) {
+  const catalog = get(environmentCatalog.catalogValueAtom);
+  if (!catalog.isReady || !catalogHasExpectedPrimary(catalog, expectsPrimaryEnvironment())) {
     return false;
   }
-  for (const environmentId of enabledEnvironmentIds(catalog.value)) {
+  for (const environmentId of enabledEnvironmentIds(catalog)) {
     if (!environmentShellSettled(get, environmentId)) return false;
   }
   return true;
@@ -117,6 +122,13 @@ function catalogIsComplete(
   requiresPrimaryEnvironment: boolean,
 ): boolean {
   if (!catalog.isReady || catalog.entries.size === 0) return false;
+  return catalogHasExpectedPrimary(catalog, requiresPrimaryEnvironment);
+}
+
+function catalogHasExpectedPrimary(
+  catalog: EnvironmentCatalogState,
+  requiresPrimaryEnvironment: boolean,
+): boolean {
   return (
     !requiresPrimaryEnvironment ||
     Array.from(catalog.entries.values()).some(

@@ -484,7 +484,7 @@ export function LearnWorkspaceView({
     attachmentId: string,
   ): Promise<LearnCallResult<LearnNodeDocument>> => {
     if (!workspaceRoot || !nodeDoc) {
-      return { ok: false, code: "unavailable", message: gt("No course is open.") };
+      return { ok: false, code: "unavailable", message: gt`No course is open.` };
     }
     return client.runCheck({
       workspaceRoot,
@@ -1209,14 +1209,14 @@ export function LearnWorkspaceView({
   const threadsToggle = threadsAvailable ? (
     <SharedTooltipTrigger
       render={<span className="flex shrink-0" />}
-      label={threadsShown ? gt("Hide threads") : gt("Show threads")}
+      label={threadsShown ? gt`Hide threads` : gt`Show threads`}
       side="bottom"
     >
       <Toggle
         className="shrink-0 [-webkit-app-region:no-drag]"
         pressed={threadsShown}
         onPressedChange={(pressed) => useLearnStudioStore.getState().setTutorOpen(pressed)}
-        aria-label={threadsShown ? gt("Hide threads") : gt("Show threads")}
+        aria-label={threadsShown ? gt`Hide threads` : gt`Show threads`}
         data-right-panel-toggle
         variant="ghost"
         size="sm"
@@ -1232,6 +1232,7 @@ export function LearnWorkspaceView({
       animationsActive={panelAnimationsActive}
       maximized={rightPanelMaximized}
       onToggleMaximized={() => setMaximizeRequested(!rightPanelMaximized)}
+      maximizeShortcutLabel={shortcutLabelForCommand(keybindings, "rightPanel.toggleMaximized")}
     >
       {threadsToggle}
     </WorkspaceTitlebarControls>
@@ -1277,7 +1278,7 @@ export function LearnWorkspaceView({
                 <span aria-hidden="true" className="relative z-10 h-4 w-px shrink-0 bg-border/65" />
               ) : null}
               <nav
-                aria-label={gt("Breadcrumb")}
+                aria-label={gt`Breadcrumb`}
                 className="relative z-10 flex min-w-0 items-center gap-1.5 text-sm"
               >
                 {projectName ? (
@@ -1318,12 +1319,12 @@ export function LearnWorkspaceView({
             >
               <SharedTooltipTrigger
                 side="bottom"
-                label={gt("Settings")}
+                label={gt`Settings`}
                 render={
                   <Button
                     size="icon-sm"
                     variant="ghost-muted"
-                    aria-label={gt("Settings")}
+                    aria-label={gt`Settings`}
                     onClick={() => void navigate({ to: "/settings" })}
                   />
                 }
@@ -1332,12 +1333,12 @@ export function LearnWorkspaceView({
               </SharedTooltipTrigger>
               <SharedTooltipTrigger
                 side="bottom"
-                label={gt("Usage")}
+                label={gt`Usage`}
                 render={
                   <Button
                     size="icon-sm"
                     variant="ghost-muted"
-                    aria-label={gt("Usage")}
+                    aria-label={gt`Usage`}
                     onClick={() => void navigate({ to: "/usage" })}
                   />
                 }
@@ -1351,7 +1352,7 @@ export function LearnWorkspaceView({
               {tree ? (
                 <SharedTooltipTrigger
                   render={<span className="flex shrink-0" />}
-                  label={detailsOpen ? gt("Hide course details") : gt("Show course details")}
+                  label={detailsOpen ? gt`Hide course details` : gt`Show course details`}
                   side="bottom"
                 >
                   <Toggle
@@ -1360,7 +1361,7 @@ export function LearnWorkspaceView({
                     onPressedChange={(pressed) =>
                       useLearnStudioStore.getState().setDetailsOpen(pressed)
                     }
-                    aria-label={detailsOpen ? gt("Hide course details") : gt("Show course details")}
+                    aria-label={detailsOpen ? gt`Hide course details` : gt`Show course details`}
                     variant="ghost"
                     size="sm"
                   >
@@ -1374,11 +1375,9 @@ export function LearnWorkspaceView({
                   label={
                     terminal.available
                       ? terminalShortcutLabel
-                        ? gt("Toggle terminal drawer ({shortcut})", {
-                            shortcut: terminalShortcutLabel,
-                          })
-                        : gt("Toggle terminal drawer")
-                      : gt("Terminal drawer is unavailable")
+                        ? gt`Toggle terminal drawer (${{ shortcut: terminalShortcutLabel }})`
+                        : gt`Toggle terminal drawer`
+                      : gt`Terminal drawer is unavailable`
                   }
                   side="bottom"
                 >
@@ -1386,7 +1385,7 @@ export function LearnWorkspaceView({
                     className="shrink-0 [-webkit-app-region:no-drag]"
                     pressed={terminal.open}
                     onPressedChange={() => void terminal.toggle()}
-                    aria-label={gt("Toggle terminal drawer")}
+                    aria-label={gt`Toggle terminal drawer`}
                     variant="ghost"
                     size="sm"
                     disabled={!terminal.available}

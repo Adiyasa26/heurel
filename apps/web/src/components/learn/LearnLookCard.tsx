@@ -173,7 +173,7 @@ export function LearnLookCard({
       <figcaption className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs">
         <CrosshairIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
         {look.path !== undefined ? (
-          <ol aria-label={gt("Menu path")} className="flex min-w-0 flex-wrap items-center gap-0.5">
+          <ol aria-label={gt`Menu path`} className="flex min-w-0 flex-wrap items-center gap-0.5">
             {look.path.map((item, index) => (
               // oxlint-disable-next-line react/no-array-index-key -- a breadcrumb never reorders, and its names can repeat
               <li key={index} className="flex items-center gap-0.5">
@@ -198,8 +198,8 @@ export function LearnLookCard({
           className="ms-auto"
         >
           {resolved.precision === "exact"
-            ? gt("Exact", { $context: "a highlighted box matches the app's own control bounds" })
-            : gt("Approximate", { $context: "a highlighted box is the tutor's estimate" })}
+            ? gt({ context: "a highlighted box matches the app's own control bounds" })`Exact`
+            : gt({ context: "a highlighted box is the tutor's estimate" })`Approximate`}
         </Badge>
       </figcaption>
 
@@ -216,7 +216,7 @@ export function LearnLookCard({
         <div className="flex items-start gap-2">
           <button
             type="button"
-            aria-label={gt("Open the screenshot")}
+            aria-label={gt`Open the screenshot`}
             disabled={onExpandImage === undefined}
             className="relative w-30 shrink-0 overflow-hidden rounded-md border border-border/70 enabled:cursor-zoom-in"
             onClick={() =>
@@ -235,7 +235,7 @@ export function LearnLookCard({
           >
             <img
               src={url}
-              alt={gt("Screenshot with {label} outlined", { label: look.label })}
+              alt={gt`Screenshot with ${{ label: look.label }} outlined`}
               className="block h-auto w-full"
               onLoad={(event) => {
                 const { naturalWidth: width, naturalHeight: height } = event.currentTarget;
@@ -251,7 +251,7 @@ export function LearnLookCard({
           </button>
           <div
             role="img"
-            aria-label={gt("Zoomed view of {label}", { label: look.label })}
+            aria-label={gt`Zoomed view of ${{ label: look.label }}`}
             className="relative aspect-[2/1] min-w-0 flex-1 overflow-hidden rounded-md border border-border/70 bg-muted bg-no-repeat"
             style={
               crop === null

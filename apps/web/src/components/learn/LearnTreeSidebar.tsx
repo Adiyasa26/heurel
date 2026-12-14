@@ -1,5 +1,5 @@
 import type { LearnNodeStatus, LearnTreeSnapshot } from "@t3tools/contracts/learn";
-import { T, useGT, Var } from "gt-react";
+import { part, plural, T, useGT, Var } from "gt-react";
 import {
   CheckCircle2Icon,
   CheckIcon,
@@ -70,17 +70,17 @@ function LearnTreeNodeList({
   const statusTooltip = (status: LearnNodeStatus) => {
     switch (status) {
       case "owned":
-        return gt("Gold: mastered solo");
+        return gt`Gold: mastered solo`;
       case "verified":
-        return gt("Silver: passed with help, and the next module is open");
+        return gt`Silver: passed with help, and the next module is open`;
       case "active":
-        return gt("Active: ready to practice");
+        return gt`Active: ready to practice`;
       case "assisted":
-        return gt("Silver: passed with help, and a solo lap makes it Gold");
+        return gt`Silver: passed with help, and a solo lap makes it Gold`;
       case "stub":
-        return gt("Reading node: no check required");
+        return gt`Reading node: no check required`;
       case "locked":
-        return gt("Locked: pass parent check to unlock");
+        return gt`Locked: pass parent check to unlock`;
     }
   };
 
@@ -100,7 +100,7 @@ function LearnTreeNodeList({
         </div>
       ) : null}
 
-      <nav className="flex flex-col gap-0.5 p-2" aria-label={gt("Course nodes")}>
+      <nav className="flex flex-col gap-0.5 p-2" aria-label={gt`Course nodes`}>
         {rows.map(({ node, depth }) => {
           const isSelected = node.slug === activeSlug;
           const isHoistRoot = node.slug === hoistSlug;
@@ -148,12 +148,7 @@ function LearnTreeNodeList({
                   <Badge
                     size="sm"
                     variant="info"
-                    title={gt(
-                      "{count, plural, one {{count} pending proposal} other {{count} pending proposals}}",
-                      {
-                        count: node.pendingProposalCount,
-                      },
-                    )}
+                    title={gt`${plural({ count: node.pendingProposalCount }, { one: part`${{ count: node.pendingProposalCount }} pending proposal`, other: part`${{ count: node.pendingProposalCount }} pending proposals` })}`}
                   >
                     {node.pendingProposalCount}
                   </Badge>
@@ -162,12 +157,7 @@ function LearnTreeNodeList({
                   <Badge
                     size="sm"
                     variant="error"
-                    title={gt(
-                      "{count, plural, one {{count} orphaned patch} other {{count} orphaned patches}}",
-                      {
-                        count: node.orphanedPatchCount,
-                      },
-                    )}
+                    title={gt`${plural({ count: node.orphanedPatchCount }, { one: part`${{ count: node.orphanedPatchCount }} orphaned patch`, other: part`${{ count: node.orphanedPatchCount }} orphaned patches` })}`}
                   >
                     !{node.orphanedPatchCount}
                   </Badge>
@@ -176,11 +166,11 @@ function LearnTreeNodeList({
                 (node.childrenSlugs.length > 0 || node.parentSlug !== undefined) ? (
                   <span className="opacity-70 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
                     <SharedTooltipTrigger
-                      label={gt("Zoom into {title}", { title: node.title })}
+                      label={gt`Zoom into ${{ title: node.title }}`}
                       side="right"
                       render={
                         <Button
-                          aria-label={gt("Zoom into {title}", { title: node.title })}
+                          aria-label={gt`Zoom into ${{ title: node.title }}`}
                           size="icon-micro"
                           variant="ghost"
                           onClick={() => onHoist(node.slug)}
@@ -215,7 +205,7 @@ export function LearnTreeSidebar({ open, onClose, ...listProps }: LearnTreeSideb
         onClick={onClose}
       />
       <aside
-        aria-label={gt("Living Tree navigation")}
+        aria-label={gt`Living Tree navigation`}
         className="absolute inset-y-0 left-0 z-30 flex w-64 max-w-[82vw] shrink-0 flex-col border-r border-border/70 bg-background shadow-lg md:static md:z-auto md:w-60 md:shadow-none"
       >
         <div className="flex items-center justify-between gap-2 border-b border-border/70 px-3 py-2">
@@ -224,7 +214,7 @@ export function LearnTreeSidebar({ open, onClose, ...listProps }: LearnTreeSideb
             <div className="truncate font-mono text-2xs text-muted-foreground">{tree.courseId}</div>
           </div>
           <Button
-            aria-label={gt("Close Living Tree")}
+            aria-label={gt`Close Living Tree`}
             size="icon-xs"
             variant="ghost"
             onClick={onClose}
