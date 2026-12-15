@@ -173,15 +173,15 @@ export const LEARN_SKILL_TOKEN_SIZE = 44;
 export const LEARN_SKILL_LANDMARK_SIZE = 52;
 /** Below this zoom only landmark, capstone, selected, Up next and route labels stay. */
 export const LEARN_SKILL_TREE_OVERVIEW_SCALE = 0.55;
-/** At or above this zoom, tokens also show their cue or the chosen analogy lens. */
+/** At or above this zoom, tokens also show the chosen analogy lens. */
 export const LEARN_SKILL_TREE_CUE_SCALE = 1.15;
-/** Space between a token and its label, and one label line: titles take two, landmarks three. */
+/** Space between a token and its label, and one label line: a title takes two. */
 export const LEARN_SKILL_LABEL_GAP = 8;
 const LEARN_SKILL_LABEL_LINE = 16;
 
 const PADDING = 56;
-// The least that clears a landmark's three label lines over a landmark below at the worst wobble
-// (26 + 8 + 48 + 26 + 2 × JITTER_Y); the Up next tag may sit over the label's last line.
+// Clears a landmark's two-line label and an analogy line over a landmark below at the worst
+// wobble (26 + 8 + 32 + 14 + 26 + 2 × JITTER_Y); the Up next tag may sit over the label's last line.
 const RANK_GAP = 120;
 const LABEL_MAX_WIDTH = 144;
 const LABEL_CHAR_WIDTH = 7;
@@ -193,7 +193,7 @@ const JITTER_Y = 6;
 const ORDER_SWEEPS = 4;
 const ALIGN_PASSES = 4;
 
-/** Semantic zoom tier: overview (landmark labels only), detail (every label), cue (cue line). */
+/** Semantic zoom tier: overview (landmark labels only), detail (every label), cue (analogy line). */
 export type LearnSkillTreeLod = "overview" | "detail" | "cue";
 
 export function learnSkillTreeLod(scale: number): LearnSkillTreeLod {
@@ -214,14 +214,13 @@ export function learnSkillTokenSize(node: {
 
 /** The label box under a token, estimated without the DOM; the label renders at this width. */
 function labelBox(
-  node: Pick<LearnTreeNodeSummary, "title" | "landmark" | "cluster">,
+  node: Pick<LearnTreeNodeSummary, "title">,
   size: number,
 ): { readonly width: number; readonly height: number } {
   const oneLine = Math.ceil(node.title.length * LABEL_CHAR_WIDTH) + 8;
-  const lines = node.landmark === true && node.cluster !== undefined ? 3 : 2;
   return {
     width: Math.max(size, Math.min(LABEL_MAX_WIDTH, oneLine)),
-    height: lines * LEARN_SKILL_LABEL_LINE,
+    height: 2 * LEARN_SKILL_LABEL_LINE,
   };
 }
 

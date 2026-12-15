@@ -2,7 +2,6 @@ import type { LearnAnalogyLens, LearnCluster, LearnTreeSnapshot } from "@t3tools
 import {
   isLearnNodeDone,
   resolveLearnNodeKind,
-  resolveLearnNodeRole,
   unmetLearnPrerequisites,
 } from "@t3tools/shared/learnTree";
 import { part, plural, T, useGT, useMessages } from "gt-react";
@@ -209,15 +208,6 @@ export function LearnSkillTreeCanvas({
     ? clusterFilter
     : null;
   const bySlug = new Map(tree.nodes.map((node) => [node.slug, node]));
-  const doneClusters = new Set(
-    clusters
-      .filter(({ cluster }) =>
-        tree.nodes
-          .filter((node) => node.cluster === cluster.id && resolveLearnNodeRole(node) !== "side")
-          .every(isLearnNodeDone),
-      )
-      .map(({ cluster }) => cluster.id),
-  );
   const freshCourse = !tree.nodes.some(isLearnNodeDone);
   const insetLeft = RAIL_EDGE_OFFSET + (railWidth || RAIL_FALLBACK_WIDTH) + RAIL_CLEARANCE;
   const inset = { left: insetLeft, right: insetRight };
@@ -480,7 +470,6 @@ export function LearnSkillTreeCanvas({
                 startHere={freshCourse && node.slug === layout.upNextSlug}
                 due={isLearnNodeDue(node, dueSlugs)}
                 cluster={cluster}
-                clusterDone={cluster !== undefined && doneClusters.has(cluster.id)}
                 dimmed={
                   !matchesLearnSkillTreeFilter(node, filter, dueSlugs) ||
                   (activeCluster !== null && node.cluster !== activeCluster) ||
@@ -794,7 +783,6 @@ function SkillToken({
   startHere,
   due,
   cluster,
-  clusterDone,
   dimmed,
   offRoute,
   routeActive,
@@ -814,8 +802,6 @@ function SkillToken({
   readonly startHere: boolean;
   readonly due: boolean;
   readonly cluster: LearnCluster | undefined;
-  /** Every core step of this landmark's cluster is done. */
-  readonly clusterDone: boolean;
   readonly dimmed: boolean;
   /** Off the active route: hidden, its place kept. */
   readonly offRoute: boolean;
@@ -1047,25 +1033,16 @@ function SkillToken({
         >
           {node.title}
         </span>
-        {landmark && cluster ? (
-          <span className="w-full truncate text-xs text-muted-foreground">
-            {clusterDone ? gt`${{ cluster: cluster.title }} · done` : cluster.title}
-          </span>
-        ) : null}
       </span>
-      {lod === "cue" && !offRoute && (analogy || node.cue) ? (
+      {lod === "cue" && !offRoute && analogy ? (
         <span
           data-testid="learn-node-cue"
           className="pointer-events-none absolute left-1/2 line-clamp-1 -translate-x-1/2 text-center text-2xs leading-3.5 text-muted-foreground"
           style={{ top: size + LEARN_SKILL_LABEL_GAP + labelHeight, width: labelWidth }}
         >
-          {analogy ? (
-            <span data-testid="learn-node-analogy" className="text-foreground">
-              {analogy}
-            </span>
-          ) : (
-            node.cue
-          )}
+          <span data-testid="learn-node-analogy" className="text-foreground">
+            {analogy}
+          </span>
         </span>
       ) : null}
       {selected && !offRoute ? (

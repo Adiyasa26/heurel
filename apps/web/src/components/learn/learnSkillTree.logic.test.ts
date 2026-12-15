@@ -442,7 +442,7 @@ function deepCourse(): ReadonlyArray<LearnTreeNodeSummary> {
   return nodes;
 }
 
-/** A straight chain of cluster landmarks, each label three lines tall: the tightest rank stack. */
+/** A straight chain of cluster landmarks, the biggest tokens: the tightest rank stack. */
 function landmarkChain(): ReadonlyArray<LearnTreeNodeSummary> {
   return Array.from({ length: 24 }, (_, index) =>
     node(`chapter-${index}`, {
