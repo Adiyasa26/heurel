@@ -708,14 +708,14 @@ describe("LearnSkillTreeCanvas", () => {
     expect(button("display-trait").querySelector(".lucide-flame")).not.toBeNull();
     expect(button("traits-map").querySelector(".lucide-code")).not.toBeNull();
     expect(document.querySelector('[data-testid="learn-cluster-hull"]')).toBeNull();
-    // A landmark's label names its cluster, and says so once its core steps are done.
+    // Labels carry the title alone; the rail and the tooltip name the cluster.
     const labelOf = (slug: string) =>
       cardOf(slug).querySelector('[data-testid="learn-node-label"]')!.textContent;
-    expect(labelOf("ownership-map")).toBe("Why ownershipOwnership");
+    expect(labelOf("ownership-map")).toBe("Why ownership");
     expect(labelOf("moves-quiz")).toBe("Moves check-in");
   });
 
-  it("marks a cluster done on its landmark once every core step is done", async () => {
+  it("counts a cluster done in the rail once every core step is done", async () => {
     await using _viewport = await widenViewport();
     const done: LearnTreeSnapshot = {
       ...CLUSTER_TREE,
@@ -724,11 +724,6 @@ describe("LearnSkillTreeCanvas", () => {
       ),
     };
     await using _screen = await render(<Harness tree={done} selectedSlug={null} />);
-    await expect
-      .element(
-        cardOf("ownership-map").querySelector<HTMLElement>('[data-testid="learn-node-label"]'),
-      )
-      .toMatchTextContent("Ownership · done");
     await expect
       .element(page.getByRole("button", { name: "Ownership, 2 of 2 done" }))
       .toHaveTextContent("Ownership2/2");
