@@ -14,10 +14,12 @@ import {
   CrosshairIcon,
   MessageCircleQuestionMarkIcon,
   MessageSquarePlusIcon,
+  BotIcon,
   XIcon,
 } from "lucide-react";
 import {
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -31,13 +33,20 @@ import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { Input } from "~/components/ui/input";
 import { Popover, PopoverPopup } from "~/components/ui/popover";
+import { usePortalContainer } from "~/components/ui/portal-container";
 import { Textarea } from "~/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import {
   createAssistantTextSelector,
   resolveAssistantCitationRange,
 } from "~/lib/assistantTextSelection";
-import { isSelectionRectVisible, observeSelectionActions } from "~/lib/selectionActions";
+import { useOwnerWindow } from "~/lib/ownerWindow";
+import {
+  isSelectionRectVisible,
+  observeSelectionActions,
+  resolveSelectionToolbarMaxWidth,
+  resolveSelectionToolbarPosition,
+} from "~/lib/selectionActions";
 import { cn } from "~/lib/utils";
 import { mathWrapperOf } from "~/markdown-clipboard";
 
@@ -60,7 +69,10 @@ interface CapturedLearnSelection {
   readonly source: HTMLElement;
   readonly range: Range;
   readonly anchor: LearnSelectionAnchor;
-  readonly position: { readonly x: number; readonly y: number };
+  readonly placement: Pick<
+    Parameters<typeof resolveSelectionToolbarPosition>[0],
+    "bounds" | "selection" | "anchorLeft"
+  >;
 }
 
 type ProposalMode = "ai" | "answer" | "rewrite" | "insert" | "split";
@@ -270,6 +282,8 @@ export function LearnMaterialCanvas({
   editorial = false,
 }: LearnMaterialCanvasProps) {
   const gt = useGT();
+  const view = useOwnerWindow();
+  const portalContainer = usePortalContainer();
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
   const sourceRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -304,25 +318,43 @@ export function LearnMaterialCanvas({
     setActiveDraft(null);
   }
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clamps the floating selection action button within the scroll viewport before paint
+  const handleToolbarTab = useEffectEvent((event: KeyboardEvent) => {
+    const toolbar = toolbarRef.current;
+    if (
+      !toolbar ||
+      event.isComposing ||
+      event.defaultPrevented ||
+      toolbar.contains(event.target as Node) ||
+      event.key !== "Tab" ||
+      event.shiftKey ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey
+    ) {
+      return;
+    }
+    const action = toolbar.querySelector<HTMLButtonElement>("button:enabled");
+    if (!action) return;
+    event.preventDefault();
+    event.stopPropagation();
+    action.focus({ preventScroll: true });
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the toolbar DOM node and places it beside the selection before paint, as the chat's selection actions do
   useLayoutEffect(() => {
     const toolbar = toolbarRef.current;
-    if (!toolbar || !selection || !viewport) return;
-    const rect = toolbar.getBoundingClientRect();
-    const bounds = viewport.getBoundingClientRect();
-    const minLeft = Math.max(8, bounds.left + 4);
-    const maxLeft = Math.max(
-      minLeft,
-      Math.min(window.innerWidth - rect.width - 8, bounds.right - rect.width - 4),
-    );
-    const minTop = Math.max(8, bounds.top + 4);
-    const maxTop = Math.max(
-      minTop,
-      Math.min(window.innerHeight - rect.height - 8, bounds.bottom - rect.height - 4),
-    );
-    toolbar.style.left = `${Math.max(minLeft, Math.min(selection.position.x, maxLeft))}px`;
-    toolbar.style.top = `${Math.max(minTop, Math.min(selection.position.y, maxTop))}px`;
-  }, [selection, viewport]);
+    if (!toolbar || !selection) return;
+    const space = { width: view.innerWidth, height: view.innerHeight };
+    toolbar.style.left = "0px";
+    toolbar.style.maxWidth = `${resolveSelectionToolbarMaxWidth({ bounds: selection.placement.bounds, viewport: space })}px`;
+    const position = resolveSelectionToolbarPosition({
+      ...selection.placement,
+      size: { width: toolbar.offsetWidth, height: toolbar.offsetHeight },
+      viewport: space,
+    });
+    toolbar.style.left = `${position.x}px`;
+    toolbar.style.top = `${position.y}px`;
+  });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to DOM text selection inside the rendered material viewport
   useEffect(() => {
@@ -331,7 +363,7 @@ export function LearnMaterialCanvas({
     const update = () => {
       const captured = captureLearnSelection(
         viewport,
-        window.getSelection(),
+        view.getSelection(),
         node.zoomContent.material,
       );
       if (!captured) {
@@ -344,13 +376,16 @@ export function LearnMaterialCanvas({
         clear();
         return;
       }
-      const rects = captured.range.getClientRects();
-      const lastLine = rects.item(rects.length - 1) ?? rect;
       setSelection({
         source: captured.source,
         range: captured.range,
         anchor: captured.anchor,
-        position: { x: lastLine.right, y: lastLine.bottom + 4 },
+        placement: {
+          bounds: viewportRect,
+          selection: rect,
+          // The article's own edge, so every selection in it shows the actions in one column.
+          anchorLeft: captured.source.getBoundingClientRect().left,
+        },
       });
     };
 
@@ -362,13 +397,15 @@ export function LearnMaterialCanvas({
       onDismiss: clear,
     });
     actionsRef.current = actions;
-    document.addEventListener("selectionchange", actions.selectionChanged);
+    view.document.addEventListener("keydown", handleToolbarTab, true);
+    view.document.addEventListener("selectionchange", actions.selectionChanged);
     return () => {
-      document.removeEventListener("selectionchange", actions.selectionChanged);
+      view.document.removeEventListener("keydown", handleToolbarTab, true);
+      view.document.removeEventListener("selectionchange", actions.selectionChanged);
       actions.dispose();
       actionsRef.current = null;
     };
-  }, [viewport, selectionEnabled, node.zoomContent.material]);
+  }, [view, viewport, selectionEnabled, node.zoomContent.material]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers CSS Custom Highlight ranges for anchored overlay patches
   useEffect(() => {
@@ -413,7 +450,7 @@ export function LearnMaterialCanvas({
     if (!selection) return;
     if (reanchoringPatch !== null) {
       const targetAnchor = selection.anchor;
-      window.getSelection()?.removeAllRanges();
+      view.getSelection()?.removeAllRanges();
       dismissToolbar();
       void onReanchorPatch(reanchoringPatch.id, targetAnchor);
       return;
@@ -423,7 +460,7 @@ export function LearnMaterialCanvas({
       range: selection.range,
       anchor: selection.anchor,
     };
-    window.getSelection()?.removeAllRanges();
+    view.getSelection()?.removeAllRanges();
     dismissToolbar();
     setProposalMode(mode);
     setBodyText(mode === "rewrite" ? draft.anchor.text.trim() : "");
@@ -436,7 +473,7 @@ export function LearnMaterialCanvas({
   const askTutor = () => {
     if (!selection || !onAskTutor) return;
     const { anchor } = selection;
-    window.getSelection()?.removeAllRanges();
+    view.getSelection()?.removeAllRanges();
     dismissToolbar();
     onAskTutor(anchor);
   };
@@ -648,8 +685,9 @@ export function LearnMaterialCanvas({
         ? createPortal(
             <div
               ref={toolbarRef}
-              className="fixed z-50 flex max-w-[calc(100vw-1rem)] flex-wrap items-center gap-1"
-              style={{ left: selection.position.x, top: selection.position.y }}
+              role="toolbar"
+              aria-label={gt`Selection actions`}
+              className="fixed z-50 flex flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
               onPointerDown={(event) => event.preventDefault()}
               onKeyDown={(event) => {
                 event.stopPropagation();
@@ -662,47 +700,48 @@ export function LearnMaterialCanvas({
               {reanchoringPatch !== null ? (
                 <Button
                   type="button"
-                  size="xs"
-                  variant="glass"
+                  size="sm"
+                  variant="ghost"
                   disabled={!canProposePatch}
                   aria-label={gt`Re-anchor patch to selected text`}
                   onClick={() => openInlineComposer("answer")}
                 >
-                  <CrosshairIcon aria-hidden="true" className="size-3.5" />
+                  <CrosshairIcon aria-hidden="true" />
                   <T>Re-anchor here</T>
                 </Button>
               ) : (
                 <>
                   {onAskTutor ? (
-                    <Button type="button" size="xs" variant="glass" onClick={askTutor}>
-                      <MessageCircleQuestionMarkIcon aria-hidden="true" className="size-3.5" />
+                    <Button type="button" size="sm" variant="ghost" onClick={askTutor}>
+                      <MessageCircleQuestionMarkIcon aria-hidden="true" />
                       <T>Explain this</T>
                     </Button>
                   ) : null}
                   {onRewriteSelection ? (
                     <Button
-                      size="xs"
-                      variant="glass"
+                      size="sm"
+                      variant="ghost"
                       disabled={!canProposePatch}
                       onClick={() => openInlineComposer("ai")}
                     >
+                      <BotIcon aria-hidden="true" />
                       <T>Rewrite with AI</T>
                     </Button>
                   ) : null}
                   <Button
                     type="button"
-                    size="xs"
-                    variant="glass"
+                    size="sm"
+                    variant="ghost"
                     disabled={!canProposePatch}
                     onClick={() => openInlineComposer("rewrite")}
                   >
-                    <MessageSquarePlusIcon aria-hidden="true" className="size-3.5" />
+                    <MessageSquarePlusIcon aria-hidden="true" />
                     <T>Edit text directly</T>
                   </Button>
                 </>
               )}
             </div>,
-            document.body,
+            portalContainer ?? view.document.body,
           )
         : null}
 
