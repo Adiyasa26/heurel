@@ -461,7 +461,7 @@ export function LearnModuleSwitcher({
       <MenuPopup
         align="start"
         className={cn(
-          "max-h-80 max-w-[calc(100vw-2rem)]",
+          "max-h-[min(16rem,calc(var(--available-height,16rem)-0.5rem))] max-w-[calc(100vw-2rem)]",
           panel ? "w-(--anchor-width) min-w-64" : "w-64",
         )}
       >
@@ -509,7 +509,7 @@ function PanelFooter({
       className={cn(
         "flex min-w-0 shrink-0 gap-2",
         density === "notch"
-          ? "items-center border-t border-border px-4 py-2.5"
+          ? "items-center border-t border-border px-3.5 py-2.5"
           : "flex-col px-3 pt-2 pb-3",
       )}
     >
@@ -518,9 +518,22 @@ function PanelFooter({
   );
 }
 
-function PanelBody({ children }: { readonly children: ReactNode }) {
+function PanelBody({
+  density,
+  children,
+}: {
+  readonly density: LearnHandsOnDensity;
+  readonly children: ReactNode;
+}) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3">{children}</div>
+    <div
+      className={cn(
+        "flex min-h-0 flex-1 flex-col overflow-y-auto",
+        density === "notch" ? "gap-2 px-3.5 py-2.5" : "gap-3 px-4 py-3",
+      )}
+    >
+      {children}
+    </div>
   );
 }
 
@@ -528,38 +541,63 @@ function PanelBody({ children }: { readonly children: ReactNode }) {
 export function LearnTwinRepPrompt({
   node,
   session,
+  compact = false,
 }: {
   readonly node: Pick<LearnNodeDocument, "twinRep">;
+  readonly compact?: boolean;
   readonly session: Pick<
     LearnHandsOnSessionView,
     "canStartTwinRep" | "startingTwinRep" | "startTwinRep"
   >;
 }) {
   if (node.twinRep?.status !== "pending") return null;
+  const title = <T>Solo lap for Gold · about 30 seconds</T>;
+  const Status = compact ? "span" : "p";
+  const action =
+    node.twinRep.startedAt !== undefined ? (
+      <Status className={cn("font-medium", compact && "max-w-1/2 shrink-0")}>
+        <T>Solo lap running · redo it from memory, then Check</T>
+      </Status>
+    ) : node.twinRep.assistedPassAt !== undefined ? (
+      <Button
+        className={compact ? "shrink-0" : "self-start"}
+        disabled={!session.canStartTwinRep || session.startingTwinRep}
+        size="xs"
+        variant="outline"
+        onClick={() => void session.startTwinRep()}
+      >
+        <RepeatIcon />
+        <T>Start solo lap</T>
+      </Button>
+    ) : null;
+  if (compact) {
+    return (
+      <div
+        role="alert"
+        data-testid="learn-twin-rep-prompt"
+        className="flex items-center gap-2.5 rounded-lg border border-warning/32 bg-warning-surface px-2.5 py-1.5 text-xs text-warning-foreground"
+      >
+        <RefreshCwIcon aria-hidden="true" className="size-3.5 shrink-0 text-warning" />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate font-medium">{title}</span>
+          <SharedTooltipTrigger
+            label={node.twinRep.prompt}
+            render={<span className="truncate text-warning-foreground/85" />}
+          >
+            {node.twinRep.prompt}
+          </SharedTooltipTrigger>
+        </div>
+        {action}
+      </div>
+    );
+  }
   return (
     <Alert variant="warning" data-testid="learn-twin-rep-prompt">
       <RepeatIcon />
-      <AlertTitle>
-        <T>Solo lap for Gold · about 30 seconds</T>
-      </AlertTitle>
+      <AlertTitle>{title}</AlertTitle>
       <AlertDescription>
         <p>{node.twinRep.prompt}</p>
-        {node.twinRep.startedAt !== undefined ? (
-          <p className="font-medium">
-            <T>Solo lap running · redo it from memory, then Check</T>
-          </p>
-        ) : node.twinRep.assistedPassAt !== undefined ? (
-          <Button
-            className="self-start"
-            disabled={!session.canStartTwinRep || session.startingTwinRep}
-            size="xs"
-            variant="outline"
-            onClick={() => void session.startTwinRep()}
-          >
-            <RepeatIcon />
-            <T>Start solo lap</T>
-          </Button>
-        ) : null}
+        {action}
       </AlertDescription>
     </Alert>
   );
@@ -974,6 +1012,7 @@ export function LearnStepPanel({
   );
   const activeIndex = firstUnticked === -1 ? progress.current - 1 : firstUnticked;
   const notch = density === "notch";
+  const headlineInSteps = notch && steps.some((step) => step.title.trim() === cue.headline.trim());
   const { material, taskText, quickReference } = learnStepTexts(node, density);
   const lessonText = notch || material === taskText ? "" : material;
   const hintLabel = presentation.hintAsksFirst ? (
@@ -1020,7 +1059,7 @@ export function LearnStepPanel({
 
   return (
     <>
-      <PanelBody>
+      <PanelBody density={density}>
         <SessionErrorAlert session={session} />
         {density === "companion" || progress.total > 0 ? (
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -1037,9 +1076,11 @@ export function LearnStepPanel({
             ) : null}
           </div>
         ) : null}
-        <LearnTwinRepPrompt node={node} session={session} />
+        <LearnTwinRepPrompt node={node} session={session} compact={notch} />
         <StepCheckStatus node={node} />
-        <p className="text-sm font-semibold text-foreground">{cue.headline}</p>
+        {headlineInSteps ? null : (
+          <p className="text-sm font-semibold text-foreground">{cue.headline}</p>
+        )}
         {steps.length > 0 ? (
           <ol data-testid="learn-step-list" className="flex flex-col gap-0.5">
             {steps.map((step, index) => {
@@ -1073,11 +1114,18 @@ export function LearnStepPanel({
                       {step.done ? <CheckCircle2Icon className="size-3" /> : index + 1}
                     </span>
                     <span
-                      className={cn("min-w-0", crossed && "text-muted-foreground line-through")}
+                      className={cn(
+                        "min-w-0",
+                        crossed && "text-muted-foreground line-through",
+                        notch &&
+                          index === activeIndex &&
+                          !crossed &&
+                          "font-semibold text-foreground",
+                      )}
                     >
                       {step.title}
                       {detailShown ? (
-                        <span className="block text-xs text-muted-foreground no-underline">
+                        <span className="block text-xs font-normal text-muted-foreground no-underline">
                           {step.detail}
                         </span>
                       ) : null}
@@ -1391,7 +1439,7 @@ export function LearnCheckPanel({
 
   return (
     <>
-      <PanelBody>
+      <PanelBody density={density}>
         <SessionErrorAlert session={session} />
         {pending ? (
           <div role="status">
@@ -1589,7 +1637,7 @@ export function LearnHintsPanel({
   const next = rungs.find((rung) => rung.state === "next") ?? null;
   return (
     <>
-      <PanelBody>
+      <PanelBody density={density}>
         <SessionErrorAlert session={session} />
         <ol
           className={cn(
@@ -1795,7 +1843,7 @@ export function LearnFocusPanel({
       : null;
   return (
     <>
-      <PanelBody>
+      <PanelBody density={density}>
         <div
           className={cn(
             "flex gap-5",

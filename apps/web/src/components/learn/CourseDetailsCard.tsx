@@ -609,20 +609,24 @@ function ProjectSection({
             {routeComplete && routeGoalSlug !== null ? (
               <div
                 data-testid="learn-route-complete"
-                className="flex flex-col items-start gap-1.5 px-2.5 pt-1.5 pb-1 text-sm"
+                className="flex flex-col items-start gap-1.5 pt-1.5 pb-1 text-sm"
               >
-                <span className="font-medium text-foreground">
+                <span className="px-2.5 font-medium text-foreground">
                   {gt`You reached ${{ goal: titleOf(routeGoalSlug) }}.`}
                 </span>
                 {onRouteGoalChange ? (
-                  <Button size="sm" className="w-full" onClick={() => onRouteGoalChange(null)}>
+                  <Button
+                    size="default"
+                    className="w-full justify-start"
+                    onClick={() => onRouteGoalChange(null)}
+                  >
                     <T>Pick a new goal</T>
                   </Button>
                 ) : null}
                 {onRouteGoalChange && sidePaths[0] !== undefined ? (
                   <button
                     type="button"
-                    className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                    className="px-2.5 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
                     onClick={() => {
                       onRouteGoalChange(null);
                       onSelectNode(sidePaths[0]!.slug);
@@ -634,17 +638,17 @@ function ProjectSection({
               </div>
             ) : null}
             {primary !== null ? (
-              <div className="flex flex-col gap-1 px-1.5 pt-1.5 pb-1">
+              <div className="flex flex-col gap-1 pt-1.5 pb-1">
                 {lastNode !== undefined ? (
                   <span
                     data-testid="learn-details-welcome"
-                    className="truncate px-1 text-xs text-muted-foreground"
+                    className="truncate px-2.5 text-xs text-muted-foreground"
                   >
                     {gt`Welcome back · Last time: ${{ title: lastNode.title }} (${{ state: progressWord(lastNode, gt) }})`}
                   </span>
                 ) : null}
                 <Button
-                  size="sm"
+                  size="default"
                   data-testid="learn-details-next"
                   className="w-full justify-start"
                   onClick={takeNextStep}
@@ -661,7 +665,7 @@ function ProjectSection({
                       render={
                         <button
                           type="button"
-                          className="self-start px-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                          className="self-start px-2.5 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
                           onClick={() => onOpenLesson(handoffNode.slug)}
                         />
                       }
@@ -671,7 +675,7 @@ function ProjectSection({
                   ) : (
                     <button
                       type="button"
-                      className="self-start px-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                      className="self-start px-2.5 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
                       onClick={() => onOpenLesson(handoffNode.slug)}
                     >
                       {gt`Resume ${{ title: handoffNode.title }}`}
@@ -681,7 +685,7 @@ function ProjectSection({
                 {lastNode !== undefined && dueCount > 0 && onShowDueReviews ? (
                   <button
                     type="button"
-                    className="self-start px-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                    className="self-start px-2.5 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
                     onClick={() => {
                       setResume(null);
                       onShowDueReviews();
@@ -987,7 +991,7 @@ function ExpandedModuleContent({
         />
       ) : null}
       {showHandsOn ? (
-        <div className="flex flex-col gap-2 px-2.5 pt-1 pb-1">
+        <div className="flex flex-col gap-2 pt-1 pb-1">
           <HandsOnButton
             handsOn={handsOn}
             selectedSlug={selected.slug}
@@ -1093,9 +1097,9 @@ function HandsOnButton({
         }
         render={
           <Button
-            size="sm"
+            size="default"
             variant="destructive-outline"
-            className="w-full"
+            className="w-full justify-start"
             onClick={handsOn.onStop}
           />
         }
@@ -1124,7 +1128,7 @@ function HandsOnButton({
                 : startLabel
             }
           >
-            <Button size="sm" className="w-full" onClick={handsOn.onStart}>
+            <Button size="default" className="w-full justify-start" onClick={handsOn.onStart}>
               <PlayIcon />
               <T>Switch Hands-On here</T>
             </Button>
@@ -1132,9 +1136,9 @@ function HandsOnButton({
         ) : null}
         {handsOn.onShow ? (
           <Button
-            size="sm"
+            size="default"
             variant={canSwitch ? "outline" : "default"}
-            className="w-full"
+            className="w-full justify-start"
             onClick={handsOn.onShow}
           >
             <AppWindowIcon />
@@ -1148,7 +1152,12 @@ function HandsOnButton({
 
   return (
     <SharedTooltipTrigger side="left" render={<span className="flex w-full" />} label={startLabel}>
-      <Button size="sm" className="w-full" disabled={locked} onClick={handsOn.onStart}>
+      <Button
+        size="default"
+        className="w-full justify-start"
+        disabled={locked}
+        onClick={handsOn.onStart}
+      >
         <PlayIcon />
         <T>Start Hands-On</T>
       </Button>

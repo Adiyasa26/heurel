@@ -13,6 +13,13 @@ describe("LearnWagerCard", () => {
       <LearnWagerCard wager={wager} onRecordWager={save} onDisputeEvidence={dispute} />,
     );
     await expect.element(screen.getByText("Checked by running")).toBeVisible();
+    await expect.element(screen.getByText("Confidence")).toBeVisible();
+    const confidence = screen.getByRole("group", { name: "Confidence" });
+    for (const name of ["Sure", "Think so", "Guessing"]) {
+      await expect
+        .element(confidence.getByRole("button", { name }))
+        .toHaveAttribute("aria-pressed", "false");
+    }
     const reveal = screen.getByRole("button", { name: "Reveal answer" });
     await userEvent.click(screen.getByRole("radio", { name: "true" }));
     await expect.element(reveal).toBeDisabled();

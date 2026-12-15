@@ -15,6 +15,7 @@ import {
   CheckCircle2Icon,
   CircleCheckIcon,
   CircleDotIcon,
+  CircleStopIcon,
   CropIcon,
   FlagIcon,
   GraduationCapIcon,
@@ -27,7 +28,6 @@ import {
   PlayIcon,
   RotateCcwIcon,
   SlidersHorizontalIcon,
-  SquareIcon,
   TimerIcon,
 } from "lucide-react";
 import {
@@ -272,21 +272,34 @@ export function LearnNotchView({
   );
 }
 
-/** Left and right halves around the empty middle the camera housing may cover. */
+/** Each side of the 180px camera gap gets (680 - 24 - 180) / 2 = 238px at full width. */
 function CameraSafeRow({
   start,
   end,
+  windowControls,
+  compact = true,
   className,
 }: {
   readonly start: ReactNode;
   readonly end: ReactNode;
+  readonly windowControls?: ReactNode;
+  readonly compact?: boolean;
   readonly className?: string;
 }) {
+  const groupClass = cn("flex items-center", compact ? "gap-0.5" : "gap-1");
   return (
     <div className={cn("flex items-center", className)}>
       <div className="flex min-w-0 flex-1 basis-0 items-center gap-1.5">{start}</div>
       <div aria-hidden="true" className="learn-notch-camera-gap shrink-0" />
-      <div className="flex min-w-0 flex-1 basis-0 items-center justify-end gap-0.5">{end}</div>
+      <div className="flex min-w-0 flex-1 basis-0 items-center justify-end">
+        <div className={groupClass}>{end}</div>
+        {windowControls ? (
+          <>
+            <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border/70" />
+            <div className={groupClass}>{windowControls}</div>
+          </>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -943,14 +956,14 @@ function ExpandedNotch({
       }
       render={
         <Button
-          size="icon-xs"
+          size="icon-sm"
           variant="ghost-destructive"
           aria-label={gt`End Hands-On`}
           onClick={onEndHandsOn}
         />
       }
     >
-      <SquareIcon />
+      <CircleStopIcon />
     </SharedTooltipTrigger>
   );
 
@@ -959,13 +972,13 @@ function ExpandedNotch({
       {overlay.observationGrant ? (
         <LearnObservationShareDot grant={overlay.observationGrant} />
       ) : null}
-      <LearnSnapButton overlay={overlay} size="icon-xs" />
+      <LearnSnapButton overlay={overlay} size="icon-sm" />
       {hasDesktopLearnRegionSnap() && showsLearnObservationChrome(overlay) ? (
         <SharedTooltipTrigger
           label={gt`Snap region`}
           render={
             <Button
-              size="icon-xs"
+              size="icon-sm"
               variant="ghost"
               aria-label={gt`Snap region`}
               onClick={() => void desktopLearnOverlay.snapRegion()}
@@ -975,6 +988,10 @@ function ExpandedNotch({
           <CropIcon />
         </SharedTooltipTrigger>
       ) : null}
+    </>
+  );
+  const windowControls = (
+    <>
       <Popover open={adjusting} onOpenChange={onAdjustingChange}>
         <SharedTooltipTrigger
           label={gt`Adjust notch`}
@@ -982,7 +999,7 @@ function ExpandedNotch({
             <PopoverTrigger
               render={
                 <Button
-                  size="icon-xs"
+                  size="icon-sm"
                   variant="ghost"
                   aria-label={gt`Adjust notch`}
                   aria-pressed={adjusting}
@@ -1015,7 +1032,7 @@ function ExpandedNotch({
         label={overlay.notchPinned ? gt`Unpin notch` : gt`Pin notch open`}
         render={
           <Button
-            size="icon-xs"
+            size="icon-sm"
             variant="ghost"
             aria-pressed={overlay.notchPinned}
             aria-label={overlay.notchPinned ? gt`Unpin notch` : gt`Pin notch open`}
@@ -1034,7 +1051,7 @@ function ExpandedNotch({
         label={gt`Return to T3 Learn`}
         render={
           <Button
-            size="icon-xs"
+            size="icon-sm"
             variant="ghost"
             aria-label={gt`Return to T3 Learn`}
             onClick={onReturnToApp}
@@ -1043,6 +1060,7 @@ function ExpandedNotch({
       >
         <ArrowUpLeftIcon />
       </SharedTooltipTrigger>
+      {endButton}
     </>
   );
 
@@ -1060,7 +1078,7 @@ function ExpandedNotch({
         }
         render={
           <Button
-            size="icon-xs"
+            size="icon-sm"
             variant={tutorOpen ? "secondary" : "ghost"}
             aria-label={tutorLabel}
             aria-pressed={tutorOpen}
@@ -1071,14 +1089,13 @@ function ExpandedNotch({
         <GraduationCapIcon />
       </SharedTooltipTrigger>
       {actions}
-      {endButton}
     </>
   );
   const steps = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border bg-card">
       <div
         data-testid="learn-notch-context"
-        className="flex h-8 shrink-0 items-center gap-2 px-1.5"
+        className="flex shrink-0 items-center gap-2 border-b border-border/60 p-1.5"
       >
         <div className="flex min-w-0 flex-1">
           <LearnModuleSwitcher
@@ -1127,14 +1144,20 @@ function ExpandedNotch({
     >
       <div
         data-testid="learn-notch-header"
-        className="h-10 shrink-0 cursor-grab px-3 active:cursor-grabbing"
+        className="h-10 shrink-0 cursor-grab px-3 [--contrast-muted-foreground:color-mix(in_oklab,var(--foreground)_78%,transparent)] active:cursor-grabbing"
         onWheel={handleWheel}
         onPointerDown={startDrag}
         onPointerMove={moveDrag}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
       >
-        <CameraSafeRow className="h-full" start={headerStart} end={headerEnd} />
+        <CameraSafeRow
+          className="h-full"
+          start={headerStart}
+          end={headerEnd}
+          windowControls={windowControls}
+          compact={overlay.observationGrant != null}
+        />
       </div>
       <div className="flex min-h-0 flex-1 px-2 pb-2">{steps}</div>
     </div>

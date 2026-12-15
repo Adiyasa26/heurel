@@ -2033,7 +2033,7 @@ html[data-learn-overlay="transparent"] body {
 
 .learn-notch-shell[data-expanded="true"] {
   width: min(var(--learn-notch-open-width, 680px), calc(100vw - 40px));
-  height: min(var(--learn-notch-open-height, 360px), calc(100vh - 32px));
+  height: min(var(--learn-notch-open-height, 400px), calc(100vh - 32px));
   transition:
     width var(--learn-morph-duration) var(--learn-morph-ease),
     height var(--learn-morph-duration) var(--learn-morph-ease) var(--learn-height-lag),
@@ -2078,7 +2078,7 @@ html[data-learn-overlay="transparent"] body {
   top: 0;
   left: 50%;
   width: min(var(--learn-notch-open-width, 680px), calc(100vw - 40px));
-  height: min(var(--learn-notch-open-height, 360px), calc(100vh - 32px));
+  height: min(var(--learn-notch-open-height, 400px), calc(100vh - 32px));
   margin-left: calc(min(var(--learn-notch-open-width, 680px), calc(100vw - 40px)) / -2);
 }
 
@@ -2833,17 +2833,79 @@ code {
 
 .chat-markdown.learn-lesson-markdown [data-markdown-alert] {
   margin: 1.125rem 0;
-  border-inline-start-width: 3px;
-  border-start-end-radius: 0.5rem;
-  border-end-end-radius: 0.5rem;
-  background: color-mix(in srgb, var(--muted) 55%, transparent);
-  padding: 0.75rem 1rem;
+  border-width: 1px;
+  border-style: solid;
+  border-color: color-mix(
+    in srgb,
+    var(--learn-alert-accent, var(--contrast-border)) 32%,
+    transparent
+  );
+  border-radius: 0.75rem;
+  background: var(
+    --learn-alert-surface,
+    color-mix(
+      in srgb,
+      var(--learn-alert-accent, var(--muted)) var(--learn-alert-fill-mix, 6%),
+      transparent
+    )
+  );
+  padding: 0.875rem 1rem;
+
+  @variant dark {
+    --learn-alert-fill-mix: 10%;
+  }
+}
+
+.chat-markdown.learn-lesson-markdown [data-markdown-alert="warning"] {
+  --learn-alert-accent: var(--warning);
+  --learn-alert-surface: var(--warning-surface);
+}
+
+.chat-markdown.learn-lesson-markdown [data-markdown-alert="caution"] {
+  --learn-alert-accent: var(--error);
+  --learn-alert-surface: var(--error-surface);
+}
+
+.chat-markdown.learn-lesson-markdown [data-markdown-alert="note"],
+.chat-markdown.learn-lesson-markdown [data-markdown-alert="insight"] {
+  --learn-alert-accent: var(--info);
+}
+
+.chat-markdown.learn-lesson-markdown [data-markdown-alert="tip"] {
+  --learn-alert-accent: var(--success);
+}
+
+.chat-markdown.learn-lesson-markdown [data-markdown-alert="important"] {
+  --learn-alert-accent: var(--color-purple-500);
 }
 
 .chat-markdown.learn-lesson-markdown [data-markdown-alert] > [data-markdown-alert-label] {
-  margin: 0 0 0.35rem;
+  margin: 0 0 0.5rem;
   font-size: 0.8125rem;
-  letter-spacing: 0.01em;
+  font-weight: 600;
+}
+
+.chat-markdown.learn-lesson-markdown [data-markdown-alert="warning"] > [data-markdown-alert-label] {
+  color: var(--warning-foreground);
+}
+
+.chat-markdown.learn-lesson-markdown [data-markdown-alert="caution"] > [data-markdown-alert-label] {
+  color: var(--error-foreground);
+}
+
+.chat-markdown.learn-lesson-markdown
+  :is([data-markdown-alert="note"], [data-markdown-alert="insight"])
+  > [data-markdown-alert-label] {
+  color: var(--info-foreground);
+}
+
+.chat-markdown.learn-lesson-markdown [data-markdown-alert="tip"] > [data-markdown-alert-label] {
+  color: var(--success-foreground);
+}
+
+.chat-markdown.learn-lesson-markdown [data-markdown-alert] :not(pre) > code {
+  background: color-mix(in srgb, var(--contrast-foreground) 7%, transparent);
+  border-color: color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
 }
 
 .chat-markdown.learn-lesson-markdown [data-markdown-alert] > [data-markdown-alert-label] + * {
@@ -2958,22 +3020,6 @@ code {
 
 .chat-markdown.learn-lesson-markdown.learn-article-markdown [data-markdown-alert] {
   margin-block: 1.5rem;
-  border-width: 1px;
-  border-inline-start-width: 3px;
-  border-block-color: color-mix(in srgb, var(--contrast-border) 70%, transparent);
-  border-inline-end-color: color-mix(in srgb, var(--contrast-border) 70%, transparent);
-  border-radius: 0.75rem;
-  background: color-mix(in srgb, var(--card) 70%, transparent);
-  padding: 0.875rem 1rem;
-}
-
-.chat-markdown.learn-lesson-markdown.learn-article-markdown
-  [data-markdown-alert]
-  > [data-markdown-alert-label] {
-  font-size: 0.6875rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
 /* The article's `<details>` self-check, labelled from the reader's translated copy. */

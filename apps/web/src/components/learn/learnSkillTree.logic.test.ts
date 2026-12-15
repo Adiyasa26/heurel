@@ -30,6 +30,7 @@ import {
   learnSkillTreeRouteRegion,
   matchesLearnSkillTreeFilter,
   nearestLearnSkillNode,
+  refocusLearnSkillTree,
   revealLearnSkillTreeNode,
   summarizeLearnSkillTree,
   zoomLearnSkillTreeView,
@@ -342,6 +343,44 @@ describe("skill tree view", () => {
     expect(tight).toEqual(
       centerLearnSkillTreeView(upNext, viewport, inset, LEARN_SKILL_TREE_FOCUS_MIN_SCALE),
     );
+  });
+
+  it("refocuses the selection or next step at 100%, otherwise restores automatic framing", () => {
+    const viewport = { width: 1200, height: 800 };
+    const inset = { left: 150, right: 320 };
+    const layout = layoutLearnSkillTree(
+      [node("start", { status: "owned" }), node("next", { prerequisites: ["start"] })],
+      null,
+    );
+    const start = layout.nodes.find((entry) => entry.node.slug === "start")!;
+    const next = layout.nodes.find((entry) => entry.node.slug === "next")!;
+    const view = refocusLearnSkillTree(layout, "start", viewport, inset)!;
+    expect(view.scale).toBe(1);
+    expect(view.x + start.x + start.size / 2).toBe((inset.left + viewport.width - inset.right) / 2);
+    expect(view.y + start.y + start.size / 2).toBe(viewport.height / 2);
+    expect(refocusLearnSkillTree(layout, null, viewport, inset)).toEqual(
+      centerLearnSkillTreeView(next, viewport, inset, 1),
+    );
+
+    const finished = { ...layout, upNextSlug: null };
+    expect(refocusLearnSkillTree(finished, null, viewport, inset)).toBeNull();
+  });
+
+  it("skips a selection outside the active route when refocusing", () => {
+    const viewport = { width: 1200, height: 800 };
+    const inset = { left: 150, right: 320 };
+    const layout = layoutLearnSkillTree(
+      [node("side"), node("start"), node("goal", { status: "locked", prerequisites: ["start"] })],
+      null,
+      { routeGoalSlug: "goal" },
+    );
+    const start = layout.nodes.find((entry) => entry.node.slug === "start")!;
+    expect(refocusLearnSkillTree(layout, "side", viewport, inset)).toEqual(
+      centerLearnSkillTreeView(start, viewport, inset, 1),
+    );
+    expect(
+      refocusLearnSkillTree({ ...layout, upNextSlug: null }, "side", viewport, inset),
+    ).toBeNull();
   });
 
   it("pans a token into view only when it is off screen, keeping the zoom", () => {

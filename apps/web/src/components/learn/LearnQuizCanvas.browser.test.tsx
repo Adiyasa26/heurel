@@ -107,6 +107,8 @@ describe("LearnQuizCanvas", () => {
     );
     const progress = page.getByTestId("learn-quiz-progress");
     await expect.element(progress).toHaveTextContent("Question 1 of 5");
+    await expect.element(page.getByRole("group", { name: "Confidence" })).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Check answer" })).toBeDisabled();
     // Clicking an option puts focus in the quiz; the keys take over from there.
     await userEvent.click(page.getByText("Wrong 1", { exact: true }));
     await userEvent.keyboard("1");

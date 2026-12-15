@@ -878,6 +878,32 @@ export function focusLearnSkillTree(
   };
 }
 
+/** Center the selected or next step, or release the camera to automatic framing. */
+export function refocusLearnSkillTree(
+  layout: Pick<LearnSkillTreeLayout, "nodes" | "upNextSlug" | "routeSlugs">,
+  selectedSlug: string | null,
+  viewport: { readonly width: number; readonly height: number },
+  inset: { readonly left: number; readonly right: number },
+): LearnSkillTreeView | null {
+  const routeActive = layout.routeSlugs.length > 0;
+  const isVisible = (entry: LearnSkillTreeLayoutNode) => !routeActive || entry.inRoute;
+  const target =
+    (selectedSlug !== null
+      ? layout.nodes.find((entry) => entry.node.slug === selectedSlug && isVisible(entry))
+      : undefined) ??
+    (layout.upNextSlug !== null
+      ? layout.nodes.find((entry) => entry.node.slug === layout.upNextSlug && isVisible(entry))
+      : undefined);
+  if (
+    target !== undefined &&
+    viewport.width - inset.left - inset.right > 0 &&
+    viewport.height > 0
+  ) {
+    return centerLearnSkillTreeView(target, viewport, inset, 1);
+  }
+  return null;
+}
+
 /** The same view when the token already shows in full, else one panned to center it. */
 export function revealLearnSkillTreeNode(
   entry: Pick<LearnSkillTreeLayoutNode, "x" | "y" | "size">,

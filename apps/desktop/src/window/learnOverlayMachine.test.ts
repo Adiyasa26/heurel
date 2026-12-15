@@ -291,9 +291,9 @@ describe("learnOverlayMachine", () => {
   it("computes the notch canvas, center-snap drag math, and the camera-notch center", () => {
     const state = createInitialDesktopLearnOverlayState("win32");
     // The wide notch in the pill theme fits, with its shadows.
-    assert.deepEqual(LEARN_NOTCH_CANVAS_SIZE, { width: 728, height: 392 });
+    assert.deepEqual(LEARN_NOTCH_CANVAS_SIZE, { width: 728, height: 432 });
     const wide = computeNotchLayout(state, WIDE_PLACEMENT);
-    assert.deepEqual(wide.bounds, { x: (1920 - 728) / 2, y: 0, width: 728, height: 392 });
+    assert.deepEqual(wide.bounds, { x: (1920 - 728) / 2, y: 0, width: 728, height: 432 });
     assert.isNull(wide.anchorX);
 
     // A display smaller than the canvas clamps it, keeping room for a usable open notch.
@@ -341,8 +341,14 @@ describe("learnOverlayMachine", () => {
     assert.isAtMost(layout.bounds.height - chrome, 760 * 0.45 + 0.5);
     const shape = computeNotchShapeRects(state, layout.bounds);
     assert.isAtMost(shape[0]!.height, layout.bounds.height);
+    // A 1440x900 laptop with a 25px menu bar still clamps just under the full canvas.
+    const laptop = { x: 0, y: 0, width: 1440, height: 875 };
+    assert.equal(
+      computeNotchLayout(state, { area: laptop, cameraNotch: false }).bounds.height,
+      Math.round(875 * 0.45) + chrome,
+    );
     // A tall enough display gets the whole canvas.
-    const tall = { x: 0, y: 0, width: 1440, height: 875 };
+    const tall = { x: 0, y: 0, width: 1920, height: 1040 };
     assert.equal(
       computeNotchLayout(state, { area: tall, cameraNotch: false }).bounds.height,
       LEARN_NOTCH_CANVAS_SIZE.height,
@@ -485,14 +491,14 @@ describe("learnOverlayMachine", () => {
     );
     assert.deepEqual(
       { width: openShape[0]!.width, height: openShape[0]!.height },
-      { width: 680 + 48, height: 360 + 24 },
+      { width: 680 + 48, height: 400 + 24 },
     );
     // The pill theme's top gap still fits the open notch inside the canvas.
     const pillShape = computeNotchShapeRects(
       updateNotchState(state, { expanded: true, theme: "pill" }),
       LEARN_NOTCH_CANVAS_SIZE,
     );
-    assert.equal(pillShape[0]!.height, 8 + 360 + 24);
+    assert.equal(pillShape[0]!.height, 8 + 400 + 24);
     // A pinned notch is drawn open, so its hit area must be too, even once hover lapses.
     const expandedShape = computeNotchShapeRects(
       updateNotchState(state, { expanded: true }),

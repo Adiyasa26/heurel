@@ -818,7 +818,7 @@ describe("Learn overlay preferences", () => {
     for (const notchMode of ["card", "split", "tall", "huge"]) {
       expect(sanitizeDesktopLearnOverlayPreferences({ notchMode }).notchMode).toBe("wide");
     }
-    expect(DESKTOP_LEARN_NOTCH_SIZES.wide).toEqual({ width: 680, height: 360 });
+    expect(DESKTOP_LEARN_NOTCH_SIZES.wide).toEqual({ width: 680, height: 400 });
   });
 
   it("shows the tutor in the notch's Tutor window while open and always in the companion", () => {

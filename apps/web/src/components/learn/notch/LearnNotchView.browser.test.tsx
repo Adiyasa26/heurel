@@ -335,6 +335,9 @@ describe("LearnNotchView", () => {
       <Harness view={session({ node: generated })} onReturnToApp={onReturnToApp} />,
     );
 
+    await expect
+      .element(page.getByRole("tabpanel").getByText("Bevel", { exact: true }))
+      .toBeVisible();
     await expect.element(page.getByTestId("learn-step-task")).toHaveTextContent("Bevel the edges");
     expect(page.getByText("Full bevel lesson").elements()).toHaveLength(0);
     expect(page.getByRole("button", { name: /Read lesson/ }).elements()).toHaveLength(0);
@@ -648,7 +651,7 @@ describe("LearnNotchView", () => {
       ).toHaveLength(0);
     }
     expect(new Set(sizes).size).toBe(1);
-    expect(sizes[0]).toBe("680x360");
+    expect(sizes[0]).toBe("680x400");
     // Tabs slide in from the side they sit on.
     await expect.element(page.getByRole("tabpanel")).toHaveAttribute("data-direction", "forward");
     await userEvent.click(page.getByRole("tab", { name: "Step" }));
@@ -671,7 +674,7 @@ describe("LearnNotchView", () => {
 
     await desktopLearnOverlay.updateNotch({ expanded: true, pinned: true });
     await expect.element(shell).toHaveAttribute("data-expanded", "true");
-    expect(size()).toBe("680x360");
+    expect(size()).toBe("680x400");
     await expect.element(page.getByTestId("learn-notch")).toHaveAttribute("data-motion", "off");
 
     const header = page.getByTestId("learn-notch-header");
@@ -682,6 +685,9 @@ describe("LearnNotchView", () => {
     const gap = header.element().querySelector<HTMLElement>(".learn-notch-camera-gap");
     expect(gap?.offsetWidth).toBe(180);
     expect(gap?.childElementCount).toBe(0);
+    const context = getComputedStyle(page.getByTestId("learn-notch-context").element());
+    expect(parseFloat(context.paddingTop)).toBeGreaterThanOrEqual(6);
+    expect(parseFloat(context.paddingBottom)).toBeGreaterThanOrEqual(6);
     await page.viewport(728, 374);
     await expect.poll(size).toBe("680x342");
     expect((page.getByTestId("learn-notch-expanded").element() as HTMLElement).offsetHeight).toBe(
@@ -742,9 +748,16 @@ describe("LearnNotchView", () => {
     await expect.element(shell).toHaveAttribute("data-expanded", "true");
 
     // The footer badge names the medal; the panel above it spells out the solo lap.
-    await expect.element(page.getByTestId("learn-twin-rep-prompt")).toBeInTheDocument();
+    const prompt = page.getByTestId("learn-twin-rep-prompt");
+    for (const text of ["Solo lap for Gold · about 30 seconds", "Bevel a second edge"]) {
+      const line = prompt.getByText(text);
+      await expect.element(line).toBeVisible();
+      expect(line.element().scrollWidth).toBeLessThanOrEqual(line.element().clientWidth);
+    }
     expect(page.getByText("Silver · solo lap for Gold").elements()).toHaveLength(1);
-    expect(page.getByText("Solo lap for Gold · about 30 seconds").elements()).toHaveLength(1);
+    const stepTitle = "Add a 3-segment Bevel";
+    expect(page.getByRole("tabpanel").getByText(stepTitle).elements()).toHaveLength(1);
+    await expect.element(page.getByTestId("learn-step-list").getByText(stepTitle)).toBeVisible();
     const check = page.getByRole("button", { name: "Check My Work" });
     await expect.element(check).toBeVisible();
     const shellRect = shell.element().getBoundingClientRect();
@@ -1371,7 +1384,20 @@ describe("LearnNotchView", () => {
     try {
       {
         using _bridge = installLearnOverlayBridge("win32");
-        await using _desktop = await render(<Harness view={session()} />);
+        await using desktop = await render(<Harness view={session()} />);
+        const header = page.getByTestId("learn-notch-header");
+        const gap = header.element().querySelector(".learn-notch-camera-gap")!;
+        const expectCameraClear = (count: number) => {
+          const controls = header.getByRole("button").elements();
+          expect(controls).toHaveLength(count);
+          const cameraRight = gap.getBoundingClientRect().right;
+          for (const control of controls) {
+            expect(control.getBoundingClientRect().left).toBeGreaterThan(cameraRight);
+          }
+        };
+        expectCameraClear(7);
+        await desktop.rerender(<Harness view={session()} observationGrant={OBSERVATION_GRANT} />);
+        expectCameraClear(8);
         await userEvent.click(page.getByRole("button", { name: "Snap region" }));
         expect(snapRegionSpy).toHaveBeenCalledOnce();
       }

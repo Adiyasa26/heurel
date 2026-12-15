@@ -11,6 +11,7 @@ import { useState, useId } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Textarea } from "~/components/ui/textarea";
+import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import { cn } from "~/lib/utils";
 
 export function LearnTierBadge({ tier }: { readonly tier: LearnVerificationTier | undefined }) {
@@ -28,28 +29,40 @@ export function LearnTierBadge({ tier }: { readonly tier: LearnVerificationTier 
   );
 }
 
-export function LearnConfidence({
+const WAGER_CONFIDENCES: ReadonlyArray<LearnWagerConfidence> = ["sure", "think-so", "guessing"];
+
+function LearnConfidence({
   value,
   onChange,
 }: {
   readonly value: LearnWagerConfidence | undefined;
   readonly onChange: (value: LearnWagerConfidence) => void;
 }) {
+  const labelId = useId();
   const gt = useGT();
   return (
-    <div role="group" aria-label={gt`Confidence`} className="flex flex-wrap gap-1">
-      {(["sure", "think-so", "guessing"] as const).map((c) => (
-        <Button
-          key={c}
-          type="button"
-          size="xs"
-          variant={value === c ? "default" : "outline"}
-          aria-pressed={value === c}
-          onClick={() => onChange(c)}
-        >
-          {c === "sure" ? <T>Sure</T> : c === "think-so" ? <T>Think so</T> : <T>Guessing</T>}
-        </Button>
-      ))}
+    <div className="flex flex-wrap items-center gap-2">
+      <span id={labelId} className="text-xs text-muted-foreground">
+        {gt`Confidence`}
+      </span>
+      <ToggleGroup
+        aria-labelledby={labelId}
+        value={value === undefined ? [] : [value]}
+        onValueChange={(values) => {
+          const next = WAGER_CONFIDENCES.find((candidate) => candidate === values[0]);
+          if (next !== undefined) onChange(next);
+        }}
+      >
+        <ToggleGroupItem value="sure">
+          <T>Sure</T>
+        </ToggleGroupItem>
+        <ToggleGroupItem value="think-so">
+          <T>Think so</T>
+        </ToggleGroupItem>
+        <ToggleGroupItem value="guessing">
+          <T>Guessing</T>
+        </ToggleGroupItem>
+      </ToggleGroup>
     </div>
   );
 }

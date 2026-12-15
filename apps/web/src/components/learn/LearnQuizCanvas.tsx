@@ -1,5 +1,3 @@
-import { LearnConfidence } from "./LearnWagerCard";
-import type { LearnWagerConfidence } from "@t3tools/contracts/learn";
 import type { EnvironmentId } from "@t3tools/contracts";
 import {
   LEARN_MASTERY_QUIZ_THRESHOLD,
@@ -60,7 +58,6 @@ interface QuizResponse {
   readonly picked: ReadonlyArray<number>;
   readonly text: string;
   readonly revealed: boolean;
-  readonly confidence?: LearnWagerConfidence;
   /** The learner's own verdict on a short answer, once they compare it with the sample. */
   readonly selfGrade: boolean | null;
 }
@@ -454,12 +451,6 @@ export function LearnQuizCanvas({
           />
 
           <footer className="flex flex-wrap items-center justify-end gap-2">
-            {!isChecked(current.id) && !responseOf(current.id).revealed ? (
-              <LearnConfidence
-                value={responseOf(current.id).confidence}
-                onChange={(confidence) => update(current.id, { confidence })}
-              />
-            ) : null}
             {isChecked(current.id) ? (
               <Button size="sm" disabled={submitting} onClick={advance}>
                 {position + 1 < roundQuestions.length ? <T>Continue</T> : <T>See results</T>}
@@ -696,15 +687,17 @@ function QuizQuestion({
           value={response.picked[0] === undefined ? "" : String(response.picked[0])}
           onValueChange={(value) => onPick(Number(value))}
         >
-          {order.map((index, position) =>
-            optionRow(options[index] ?? "", index, position, <Radio value={String(index)} />),
-          )}
+          <div className="flex flex-col gap-1.5">
+            {order.map((index, position) =>
+              optionRow(options[index] ?? "", index, position, <Radio value={String(index)} />),
+            )}
+          </div>
         </RadioGroup>
       ) : null}
 
       {question.kind === "multi-choice" ? (
-        <div role="group" aria-labelledby={promptId} className="flex flex-col gap-2">
-          <span className="text-xs text-muted-foreground">
+        <div role="group" aria-labelledby={promptId} className="flex flex-col gap-1.5">
+          <span className="mb-0.5 text-xs text-muted-foreground">
             <T>Pick every answer that applies.</T>
           </span>
           {order.map((index, position) =>
