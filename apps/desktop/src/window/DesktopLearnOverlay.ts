@@ -11,6 +11,7 @@ import {
   learnTargetAppNamesMatch,
   resolveDesktopLearnShortcuts,
   showsLearnObservationChrome,
+  showsLearnTutor,
   toggleLearnTutorUpdate,
 } from "@t3tools/contracts";
 import type {
@@ -116,6 +117,8 @@ import {
   computeNotchShapeRects,
   createInitialDesktopLearnOverlayState,
   FALLBACK_LEARN_NOTCH_PLACEMENT,
+  LEARN_TUTOR_WINDOW_DEFAULT_SIZE,
+  LEARN_TUTOR_WINDOW_MIN_WIDTH,
   endHandsOnState,
   learnNotchPlacement,
   learnRectsEqual,
@@ -205,6 +208,7 @@ export function resolveLearnOverlayAccelerators(
 export const LEARN_OVERLAY_SHORTCUTS = resolveLearnOverlayAccelerators(undefined);
 
 const LEARN_COMPANION_WINDOW_TITLE = "T3 Learn";
+const LEARN_TUTOR_WINDOW_TITLE = "T3 Learn Tutor";
 // Resizing reports a size every frame; the settings file is written once it rests.
 const COMPANION_SIZE_SAVE_DEBOUNCE = Duration.millis(300);
 
@@ -1042,6 +1046,8 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     runFork(
       Effect.gen(function* () {
         const current = yield* Ref.get(stateRef);
+        // The narrower Tutor window beside the notch must not overwrite Linux's 2-pane companion size.
+        if (current.presentationMode !== "companion") return;
         const next = applyLearnOverlayPreferences(current, {
           ...desktopLearnOverlayPreferencesOf(current),
           companionSize: { width, height },
@@ -1061,10 +1067,11 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     if (Option.isSome(existing)) return existing;
 
     const display = yield* resolveDisplay();
-    const size = computeCompanionSize(
-      state.companionSize,
-      display?.workArea ?? FALLBACK_LEARN_NOTCH_PLACEMENT.area,
-    );
+    const tutorOnly = state.presentationMode === "notch";
+    const workArea = display?.workArea ?? FALLBACK_LEARN_NOTCH_PLACEMENT.area;
+    const size = tutorOnly
+      ? computeCompanionSize(null, workArea, LEARN_TUTOR_WINDOW_DEFAULT_SIZE)
+      : computeCompanionSize(state.companionSize, workArea);
     const applicationUrl = getDesktopUrl(environment.isDevelopment);
     const url = `${applicationUrl}#${LEARN_SURFACE_ROUTES.companion}`;
 
@@ -1072,9 +1079,11 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     const created = yield* electronWindow
       .create(
         {
-          title: LEARN_COMPANION_WINDOW_TITLE,
+          title: tutorOnly ? LEARN_TUTOR_WINDOW_TITLE : LEARN_COMPANION_WINDOW_TITLE,
           ...size,
-          minWidth: DESKTOP_LEARN_OVERLAY_PREFERENCE_LIMITS.companionWidth.min,
+          minWidth: tutorOnly
+            ? LEARN_TUTOR_WINDOW_MIN_WIDTH
+            : DESKTOP_LEARN_OVERLAY_PREFERENCE_LIMITS.companionWidth.min,
           minHeight: DESKTOP_LEARN_OVERLAY_PREFERENCE_LIMITS.companionHeight.min,
           backgroundColor: "#000000",
           show: false,
@@ -1106,12 +1115,19 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
 
     wireCommonWindowGuards(window, "companion", applicationUrl);
     window.on("resize", () => rememberCompanionSize(window));
-    // Closing the companion is how a Linux learner stops Hands-On; shutdown destroys it instead.
+    // Closing the companion is how a Linux learner stops Hands-On, while closing the Tutor window
+    // beside the notch only closes the tutor; shutdown destroys it instead.
     window.on("close", () => {
       runFork(
         Effect.gen(function* () {
           if (yield* Ref.get(desktopState.quitting)) return;
-          if ((yield* Ref.get(stateRef)).active) yield* endHandsOn;
+          const current = yield* Ref.get(stateRef);
+          if (!current.active) return;
+          if (current.presentationMode === "companion") {
+            yield* endHandsOn;
+          } else if (current.notchTutorOpen === true) {
+            yield* updateNotch({ tutorOpen: false });
+          }
         }),
       );
     });
@@ -1123,7 +1139,7 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
         Effect.gen(function* () {
           if (yield* Ref.get(desktopState.quitting)) return;
           const current = yield* Ref.get(stateRef);
-          if (!current.active || current.presentationMode !== "companion" || window.isDestroyed()) {
+          if (!current.active || !showsLearnTutor(current) || window.isDestroyed()) {
             return;
           }
           window.show();
@@ -1224,11 +1240,7 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     state: DesktopLearnOverlayState,
     options?: { readonly focus?: boolean },
   ) {
-    if (
-      !state.active ||
-      state.presentationMode !== "companion" ||
-      (yield* Ref.get(desktopState.quitting))
-    ) {
+    if (!state.active || !showsLearnTutor(state) || (yield* Ref.get(desktopState.quitting))) {
       yield* hideSurface("companion");
       return;
     }
@@ -1246,14 +1258,19 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
 
   const syncAllWindows = Effect.fn("DesktopLearnOverlay.syncAllWindows")(function* (
     state: DesktopLearnOverlayState,
+    options?: { readonly focusCompanion?: boolean },
   ) {
     if (state.presentationMode === "companion") {
       yield* hideSurface("notch");
-      yield* syncCompanionWindow(state);
+      yield* syncCompanionWindow(state, { focus: options?.focusCompanion === true });
       return;
     }
-    yield* hideSurface("companion");
     yield* syncNotchWindow(state);
+    if (state.notchTutorOpen === true) {
+      yield* syncCompanionWindow(state, { focus: options?.focusCompanion === true });
+    } else {
+      yield* hideSurface("companion");
+    }
   });
 
   const unregisterShortcuts = Effect.sync(() => {
@@ -1302,12 +1319,23 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
         }
         break;
       }
-      // The tutor lives in the split notch; the companion always shows it, so it only takes focus.
+      // The notch opens or closes its Tutor window; the companion always shows it, so it only
+      // takes focus.
       case "toggle-tutor": {
         if (current.presentationMode === "notch") {
           next = updateNotchState(current, toggleLearnTutorUpdate(current));
           yield* Ref.set(stateRef, next);
-          yield* syncExpandedNotchWindow(current, next, placement);
+          yield* syncAllWindows(next, { focusCompanion: next.notchTutorOpen === true });
+          if (
+            next.notchExpanded !== current.notchExpanded ||
+            next.notchPinned !== current.notchPinned ||
+            next.notchMode !== current.notchMode
+          ) {
+            const notch = yield* liveWindow("notch");
+            if (Option.isSome(notch) && !notch.value.isDestroyed()) {
+              reshapeNotch(notch.value, next, placement);
+            }
+          }
         } else {
           yield* syncCompanionWindow(current, { focus: true });
         }
@@ -1618,7 +1646,8 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     );
     yield* Ref.set(stateRef, next);
     if (next.active) {
-      yield* syncAllWindows(next);
+      const tutorJustOpened = next.notchTutorOpen === true && current.notchTutorOpen !== true;
+      yield* syncAllWindows(next, { focusCompanion: tutorJustOpened });
       const notch = yield* liveWindow("notch");
       if (
         Option.isSome(notch) &&
@@ -2205,12 +2234,21 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     // A capture that outlived its session must not reach the next one.
     if (!current.active || session !== handsOnSession) return;
     yield* Ref.set(pendingSnapRef, capture);
-    const host: LearnSurface = current.presentationMode;
-    if (host === "notch") {
-      // The split notch is where the tutor lives, so a snap opens it there.
-      const next = resolvePresence(updateNotchState(current, { expanded: true, mode: "split" }));
+    if (current.presentationMode === "notch") {
+      // The Tutor window beside the notch is where the tutor lives, so a snap opens it there.
+      const next = resolvePresence(updateNotchState(current, { tutorOpen: true, expanded: false }));
       yield* Ref.set(stateRef, next);
-      yield* syncExpandedNotchWindow(current, next, yield* resolvePlacement);
+      yield* syncAllWindows(next, { focusCompanion: true });
+      if (
+        next.notchExpanded !== current.notchExpanded ||
+        next.notchPinned !== current.notchPinned ||
+        next.notchPresence !== current.notchPresence
+      ) {
+        const notch = yield* liveWindow("notch");
+        if (Option.isSome(notch) && !notch.value.isDestroyed()) {
+          reshapeNotch(notch.value, next, yield* resolvePlacement);
+        }
+      }
       if (next !== current) {
         yield* broadcastState(next);
         yield* savePreferencesIfChanged(current, next);
@@ -2218,8 +2256,9 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     } else {
       yield* syncCompanionWindow(current, { focus: true });
     }
-    // A window still loading takes the capture with takeSnap once its tutor mounts.
-    const window = yield* liveWindow(host);
+    // Both modes host the tutor in the companion window; one still loading takes the capture
+    // with takeSnap once its tutor mounts.
+    const window = yield* liveWindow("companion");
     if (Option.isSome(window) && readyWindows.has(window.value)) {
       const event: DesktopLearnOverlayEvent = { type: "learn-snap", capture };
       window.value.webContents.send(LEARN_OVERLAY_EVENT_CHANNEL, event);

@@ -1502,7 +1502,10 @@ export function LearnCheckPanel({
               size="sm"
               variant="ghost"
               onClick={() =>
-                void desktopLearnOverlay.updateNotch({ expanded: true, mode: "split" })
+                void desktopLearnOverlay.updateNotch({
+                  tutorOpen: true,
+                  expanded: false,
+                })
               }
             >
               <MessageSquareIcon />

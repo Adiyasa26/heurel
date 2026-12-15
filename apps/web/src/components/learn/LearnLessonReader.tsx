@@ -97,6 +97,8 @@ export interface LearnLessonReaderProps extends LearnEvidenceActions {
   readonly onBuildRoute?: ((slug: string) => void) | undefined;
   /** Room kept clear on the right for the floating details card. */
   readonly insetRight?: number;
+  /** Drops the right inset at `lg+` when a side-by-side editor already clears the details card. */
+  readonly clearInsetAtLg?: boolean;
   /** Shows the node's cognitiveType mastery rule; off while the details card already shows it. */
   readonly showMasteryRule?: boolean;
   /** Records a graded quiz as the node's check; without it the quiz is practice only. */
@@ -159,6 +161,7 @@ export function LearnLessonReader({
   routeStepCount = 0,
   onBuildRoute,
   insetRight = 0,
+  clearInsetAtLg = false,
   showMasteryRule = true,
   onSubmitQuizResult,
   submittingQuiz = false,
@@ -261,7 +264,7 @@ export function LearnLessonReader({
           <div
             ref={contentRef}
             data-testid="learn-lesson-content"
-            className="md:pe-(--learn-lesson-inset-right)"
+            className={cn("md:pe-(--learn-lesson-inset-right)", clearInsetAtLg && "lg:pe-0")}
             style={
               insetRight > 0
                 ? ({ "--learn-lesson-inset-right": `${insetRight}px` } as CSSProperties)

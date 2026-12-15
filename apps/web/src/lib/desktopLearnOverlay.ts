@@ -260,10 +260,9 @@ async function captureTargetContext(): Promise<DesktopLearnCaptureTargetResult> 
 
 let pendingBrowserSnap: DesktopLearnCaptureTargetResult | null = null;
 
-/** A snap opens the tutor: the split notch, or the companion that always shows it. */
 function revealPreviewTutor(state: DesktopLearnOverlayState): DesktopLearnOverlayState {
   if (!state.active || state.presentationMode === "companion") return state;
-  return withPreferences({ ...state, notchExpanded: true }, { notchMode: "split" });
+  return { ...state, notchTutorOpen: true, notchExpanded: false };
 }
 const snapListeners = new Set<() => void>();
 
@@ -296,6 +295,7 @@ export const desktopLearnOverlay = {
               : null,
         notchExpanded: false,
         notchPinned: false,
+        notchTutorOpen: false,
         quickHelp: null,
       }),
     ),
@@ -307,6 +307,7 @@ export const desktopLearnOverlay = {
         active: false,
         notchExpanded: false,
         notchPinned: false,
+        notchTutorOpen: false,
         quickHelp: null,
       }),
     );
@@ -343,6 +344,7 @@ export const desktopLearnOverlay = {
           }),
           notchExpanded: input.expanded ?? state.notchExpanded,
           notchPinned: input.pinned ?? state.notchPinned,
+          ...(input.tutorOpen !== undefined ? { notchTutorOpen: input.tutorOpen } : {}),
           notchTab: input.tab ?? state.notchTab,
           activeNodeSlug:
             input.activeNodeSlug === undefined ? state.activeNodeSlug : input.activeNodeSlug,
@@ -378,13 +380,7 @@ export const desktopLearnOverlay = {
     previewNotchHovered = interactive;
     patch(withPreviewPresence);
   },
-  /**
-   * Lets the notch take the keyboard while its tutor composer is focused. Only Windows keeps the
-   * notch unfocusable otherwise; a browser has nothing to change.
-   */
-  setNotchFocusable: async (focusable: boolean) => {
-    await readBridge()?.setNotchFocusable({ focusable });
-  },
+
   updateFocusTimer: async (input: DesktopLearnFocusTimerActionInput) => {
     await viaBridge(
       (bridge) => bridge.updateFocusTimer(input),

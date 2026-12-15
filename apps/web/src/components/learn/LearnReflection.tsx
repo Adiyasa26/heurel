@@ -4,7 +4,16 @@ import type {
   LearnTreeSnapshot,
 } from "@t3tools/contracts/learn";
 import { T, useGT } from "gt-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { ChevronDownIcon, ClipboardListIcon } from "lucide-react";
+import { type CSSProperties, useEffect, useEffectEvent, useId, useState } from "react";
+import { ThreadDetailsControl } from "~/components/chat/ThreadDetailsControl";
+import { ThreadDetailsSection } from "~/components/chat/ThreadDetailsSection";
+import {
+  THREAD_DETAILS_PANEL_CHEVRON_CLASS,
+  THREAD_DETAILS_PANEL_ICON_CLASS,
+  THREAD_DETAILS_PANEL_LABEL_CLASS,
+} from "~/components/chat/threadDetailsPanelStyles";
+import { cn } from "~/lib/utils";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import type { LearnStudioRpcClient, LearnStudioPermissions } from "~/rpc/learn";
@@ -51,6 +60,9 @@ export function learnEvidenceActions(
 
 export function LearnEvidenceLedger({ node }: { readonly node: LearnNodeDocument | null }) {
   const gt = useGT();
+  const headingId = useId();
+  const listId = useId();
+  const [expanded, setExpanded] = useState(false);
   const kinds = {
     prediction_wager: gt`Prediction`,
     check_result: gt`Check`,
@@ -66,28 +78,61 @@ export function LearnEvidenceLedger({ node }: { readonly node: LearnNodeDocument
   };
   if (!node?.evidence?.length) return null;
   return (
-    <details className="px-3 py-2 text-xs">
-      <summary className="cursor-pointer font-medium">
-        <T>Evidence ledger</T>
-      </summary>
-      <ol className="max-h-56 divide-y overflow-y-auto">
-        {node.evidence.toReversed().map((e) => (
-          <li key={e.id} className="grid gap-1 py-2">
-            <strong>{kinds[e.kind]}</strong>
-            <time dateTime={e.observedAt}>{new Date(e.observedAt).toLocaleString()}</time>
-            {!e.environmentValid ? (
-              <T>Environment blocked</T>
-            ) : e.assessor === "self" || e.assessor === "model" ? (
-              <T>Provisional</T>
-            ) : (
-              verdicts[e.verdict]
+    <ThreadDetailsSection headingId={headingId} title={gt`Evidence ledger`} showHeading={false}>
+      <div className="flex flex-col gap-2">
+        <ThreadDetailsControl
+          aria-expanded={expanded}
+          aria-controls={listId}
+          onClick={() => setExpanded(!expanded)}
+        >
+          <ClipboardListIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+          <span className={cn("min-w-0 flex-1 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+            {gt`Evidence ledger`}
+          </span>
+          <span className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">
+            {node.evidence.length}
+          </span>
+          <ChevronDownIcon
+            aria-hidden="true"
+            className={cn(
+              THREAD_DETAILS_PANEL_CHEVRON_CLASS,
+              "transition-transform",
+              !expanded && "-rotate-90",
             )}
-            {e.assistance !== "none" ? <T>Assisted</T> : null}
-            {e.summary}
-          </li>
-        ))}
-      </ol>
-    </details>
+          />
+        </ThreadDetailsControl>
+        {expanded ? (
+          <ol id={listId} className="flex flex-col gap-1.5 px-2.5 pb-1">
+            {node.evidence.toReversed().map((e) => (
+              <li
+                key={e.id}
+                className="grid gap-1 rounded-lg border border-border/60 px-2.5 py-2 text-xs text-muted-foreground"
+              >
+                <span className="font-medium text-foreground">{kinds[e.kind]}</span>
+                <time dateTime={e.observedAt}>{new Date(e.observedAt).toLocaleString()}</time>
+                <div className="flex flex-wrap gap-x-2">
+                  <span>
+                    {!e.environmentValid ? (
+                      <T>Environment blocked</T>
+                    ) : e.assessor === "self" || e.assessor === "model" ? (
+                      <T>Provisional</T>
+                    ) : (
+                      verdicts[e.verdict]
+                    )}
+                  </span>
+                  {e.assistance !== "none" ? (
+                    <span>
+                      <T>Assisted</T>
+                    </span>
+                  ) : null}
+                </div>
+                {e.summary ? <p className="wrap-anywhere">{e.summary}</p> : null}
+              </li>
+            ))}
+          </ol>
+        ) : null}
+      </div>
+    </ThreadDetailsSection>
   );
 }
 
@@ -156,10 +201,15 @@ export function LearnPreflightBanner({
 }
 
 export function LearnReflection({
+  insetRight,
   node,
   onDisputeEvidence,
   onResume,
-}: LearnEvidenceActions & { readonly node: LearnNodeDocument; readonly onResume: () => void }) {
+}: LearnEvidenceActions & {
+  readonly insetRight: number;
+  readonly node: LearnNodeDocument;
+  readonly onResume: () => void;
+}) {
   const gt = useGT();
   const wager = node.wager ?? node.assessmentCapability?.wager;
   const prediction = node.evidence?.findLast(
@@ -172,7 +222,12 @@ export function LearnReflection({
   return (
     <section
       aria-label={gt`Reflect`}
-      className="scrollbar-gutter-both min-h-0 flex-1 overflow-auto px-5 py-8"
+      className="scrollbar-gutter-both min-h-0 flex-1 overflow-auto px-5 py-8 md:pe-(--learn-lesson-inset-right)"
+      style={
+        insetRight > 0
+          ? ({ "--learn-lesson-inset-right": `${insetRight}px` } as CSSProperties)
+          : undefined
+      }
     >
       <div className="mx-auto flex max-w-xl flex-col items-start gap-4">
         <h2 className="text-xl font-semibold">{node.title}</h2>

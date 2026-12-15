@@ -635,12 +635,10 @@ describe("DesktopLearnOverlay", () => {
       assert.equal(started.snapGesture, "active");
       assert.isTrue(snapShot.watching);
 
-      const opened = nextBroadcast(
-        mainRecord,
-        (state) => state.notchExpanded && state.notchMode === "split",
-      );
+      const opened = nextBroadcast(mainRecord, (state) => state.notchTutorOpen === true);
       snapShot.handler!();
-      yield* Effect.promise(() => opened);
+      const openedState = yield* Effect.promise(() => opened);
+      assert.isFalse(openedState.notchExpanded);
       assert.isNotNull(yield* overlay.takeSnap);
 
       yield* overlay.updateNotch({ expanded: false });
@@ -663,23 +661,27 @@ describe("DesktopLearnOverlay", () => {
       ]);
       const notch = harness.createdWindows[0]!;
       notch.emit("ready-to-show");
+      // The snap opened the Tutor window beside the notch, and that window takes the capture.
+      const tutor = harness.createdWindows[1]!;
+      tutor.emit("ready-to-show");
       const delivered = new Promise<unknown>((resolve) => {
-        notch.sendMock.mockImplementation((channel: string, payload: unknown) => {
+        tutor.sendMock.mockImplementation((channel: string, payload: unknown) => {
           if (channel === LEARN_OVERLAY_EVENT_CHANNEL) resolve(payload);
         });
       });
       snapShot.handler!();
       const event = yield* Effect.promise(() => delivered);
       assert.deepInclude(event, { type: "learn-snap" });
-      assert.deepInclude(yield* overlay.getState, { notchExpanded: true, notchMode: "split" });
-      assert.equal(harness.createdWindows.length, 1);
+      assert.deepInclude(yield* overlay.getState, { notchExpanded: false, notchTutorOpen: true });
+      assert.equal(harness.createdWindows.length, 2);
       // The tutor takes the capture once, whether or not it heard the event.
       const taken = yield* overlay.takeSnap;
       assert.isTrue(taken?.captured);
       assert.equal(taken?.source?.kind, "snap-shot");
       assert.isNull(yield* overlay.takeSnap);
 
-      yield* overlay.updateNotch({ expanded: false, mode: "card" });
+      yield* overlay.updateNotch({ tutorOpen: false });
+      assert.isFalse(tutor.window.isVisible());
       assert.isNotNull(snapShot.handler);
       assert.isTrue(snapShot.watching);
       yield* overlay.endHandsOn;
@@ -960,16 +962,37 @@ describe("DesktopLearnOverlay", () => {
         assert.equal(afterHint.notchTab, "hints");
         assert.isAbove(notch.setShapeMock.mock.calls.length, shapesBeforeCheck);
 
-        // The tutor shortcut docks the tutor in the split notch, then folds it away again.
+        // The tutor shortcut opens the Tutor window beside the notch, folding the open notch away.
+        notch.emit("ready-to-show");
+        yield* overlay.updateNotch({});
         const shapesBeforeTutor = notch.setShapeMock.mock.calls.length;
         registeredCallbacks.get(DesktopLearnOverlay.LEARN_OVERLAY_SHORTCUTS["toggle-tutor"]!)!();
         yield* overlay.updateNotch({});
-        assert.deepInclude(yield* overlay.getState, { notchExpanded: true, notchMode: "split" });
+        assert.deepInclude(yield* overlay.getState, {
+          active: true,
+          notchExpanded: false,
+          notchTutorOpen: true,
+        });
         assert.isAbove(notch.setShapeMock.mock.calls.length, shapesBeforeTutor);
+        assert.equal(createdWindows.length, 2);
+        const tutor = createdWindows[1]!;
+        assert.equal(tutor.loadUrlMock.mock.calls[0]?.[0], "t3code-dev://app/#/learn-companion");
+        tutor.emit("ready-to-show");
+        yield* overlay.updateNotch({});
+        assert.isTrue(tutor.window.isVisible());
+        assert.isTrue(notch.window.isVisible());
+        // Again closes only the Tutor window; the session and its notch carry on.
         registeredCallbacks.get(DesktopLearnOverlay.LEARN_OVERLAY_SHORTCUTS["toggle-tutor"]!)!();
         yield* overlay.updateNotch({});
-        assert.deepInclude(yield* overlay.getState, { notchExpanded: false, notchMode: "split" });
-        assert.equal(createdWindows.length, 1);
+        assert.deepInclude(yield* overlay.getState, { active: true, notchTutorOpen: false });
+        assert.isFalse(tutor.window.isVisible());
+        assert.isTrue(notch.window.isVisible());
+        // A third press brings the same window back, focused.
+        registeredCallbacks.get(DesktopLearnOverlay.LEARN_OVERLAY_SHORTCUTS["toggle-tutor"]!)!();
+        yield* overlay.updateNotch({});
+        assert.isTrue(tutor.window.isVisible());
+        assert.equal(tutor.focusMock.mock.calls.length, 1);
+        assert.equal(createdWindows.length, 2);
 
         // Focus timer advances cleanly with TestClock
         yield* overlay.updateFocusTimer({ action: "start" });
@@ -980,6 +1003,8 @@ describe("DesktopLearnOverlay", () => {
         // End hands-on unregisters shortcuts and hides auxiliary windows
         const ended = yield* overlay.endHandsOn;
         assert.isFalse(ended.active);
+        assert.notProperty(ended, "notchTutorOpen");
+        assert.isFalse(tutor.window.isVisible());
         assert.equal(shortcutUnregisterMock.mock.calls.length, 4);
 
         // Shutdown destroys auxiliary windows cleanly
@@ -1099,6 +1124,44 @@ describe("DesktopLearnOverlay", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("closes only the Tutor window when the learner closes it beside the notch", () => {
+    const { layer, createdWindows, mainRecord } = makeTestHarness("win32");
+    return Effect.gen(function* () {
+      const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
+      const settings = yield* DesktopAppSettings.DesktopAppSettings;
+      yield* overlay.startHandsOn({ workspaceRoot: "D:/workspace", targetLock: null });
+      createdWindows[0]!.emit("ready-to-show");
+      const opened = yield* overlay.updateNotch({ tutorOpen: true });
+      assert.isTrue(opened.notchTutorOpen);
+      assert.equal(createdWindows.length, 2);
+      const tutor = createdWindows[1]!;
+      assert.deepInclude(tutor.options, {
+        title: "T3 Learn Tutor",
+        width: 440,
+        height: 620,
+        minWidth: 360,
+      });
+
+      // Resizing the detached Tutor window must not overwrite the Linux companion size.
+      tutor.window.setBounds({ x: 0, y: 0, width: 480, height: 680 });
+      tutor.emit("resize");
+      yield* TestClock.adjust("350 millis");
+      assert.isNull((yield* settings.get).learnOverlay.companionSize);
+
+      const closed = nextBroadcast(mainRecord, (state) => state.notchTutorOpen === false);
+      tutor.emit("close");
+      tutor.emit("closed");
+      const afterClose = yield* Effect.promise(() => closed);
+      assert.isTrue(afterClose.active);
+      assert.equal(afterClose.presentationMode, "notch");
+      assert.isTrue(createdWindows[0]!.window.isVisible());
+
+      // Opening it again makes a new window in place of the closed one.
+      yield* overlay.updateNotch({ tutorOpen: true });
+      assert.equal(createdWindows.length, 3);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("hydrates saved Notch preferences, clamps adjustments, and saves them", () => {
     const harness = makeTestHarness(
       "win32",
@@ -1108,7 +1171,6 @@ describe("DesktopLearnOverlay", () => {
         learnOverlay: {
           ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS.learnOverlay,
           notchTheme: "glass",
-          notchMode: "tall",
           notchXFraction: 0.25,
           notchMotionPreset: "subtle",
         },
@@ -1121,40 +1183,33 @@ describe("DesktopLearnOverlay", () => {
 
       const initial = yield* overlay.getState;
       assert.equal(initial.notchTheme, "glass");
-      assert.equal(initial.notchMode, "tall");
+      assert.equal(initial.notchMode, "wide");
       assert.equal(initial.notchXFraction, 0.25);
       assert.equal(initial.notchMotionPreset, "subtle");
 
       yield* overlay.startHandsOn({ workspaceRoot: "D:/workspace" });
       const notch = createdWindows[0]!;
-      // An 868px canvas centered a quarter of the way across a 1920px display.
-      assert.deepInclude(notch.window.getBounds(), { x: 46, y: 0, width: 868 });
+      // A 728px canvas centered a quarter of the way across a 1920px display.
+      assert.deepInclude(notch.window.getBounds(), { x: 116, y: 0, width: 728 });
 
       const adjusted = yield* overlay.updateNotch({
-        mode: "card",
         hoverDelayMs: 9_999,
         collapseDelayMs: 0,
         glassOpacity: 0.6,
       });
-      assert.equal(adjusted.notchMode, "card");
       assert.equal(adjusted.notchHoverDelayMs, 2_000);
       assert.equal(adjusted.notchCollapseDelayMs, 0);
       assert.equal(adjusted.notchGlassOpacity, 0.6);
       assert.deepInclude((yield* settings.get).learnOverlay, {
-        notchMode: "card",
+        notchMode: "wide",
         notchHoverDelayMs: 2_000,
         notchCollapseDelayMs: 0,
         notchGlassOpacity: 0.6,
       });
 
-      // The card only fits the step, so opening another tab widens it, and that is remembered.
-      const widened = yield* overlay.updateNotch({ expanded: true, tab: "hints" });
-      assert.equal(widened.notchMode, "wide");
-      assert.equal((yield* settings.get).learnOverlay.notchMode, "wide");
-
       const centered = yield* overlay.setNotchPosition({ xFraction: null });
       assert.isNull(centered.notchXFraction);
-      assert.deepInclude(notch.window.getBounds(), { x: 526, width: 868 });
+      assert.deepInclude(notch.window.getBounds(), { x: 596, width: 728 });
       assert.isNull((yield* settings.get).learnOverlay.notchXFraction);
 
       // Within 16px of the display center snaps back to centered.
@@ -1199,7 +1254,7 @@ describe("DesktopLearnOverlay", () => {
         assert.equal(notch.options.type, "panel");
         assert.notEqual(notch.options.focusable, false);
         // Centered whatever the remembered offset, from y 0 over the menu bar.
-        assert.deepInclude(notch.window.getBounds(), { x: (1512 - 868) / 2, y: 0 });
+        assert.deepInclude(notch.window.getBounds(), { x: (1512 - 728) / 2, y: 0 });
       }).pipe(Effect.provide(harness.layer));
     },
   );
@@ -1229,7 +1284,7 @@ describe("DesktopLearnOverlay", () => {
       const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
       yield* overlay.startHandsOn({ workspaceRoot: "D:/workspace", targetLock: null });
       const notch = harness.createdWindows[0]!;
-      assert.deepInclude(notch.window.getBounds(), { x: 1920 + 526, y: 0 });
+      assert.deepInclude(notch.window.getBounds(), { x: 1920 + 596, y: 0 });
 
       // Display changes and later updates keep it there while that display stays connected.
       const displayChanged = screenOnMock.mock.calls.find(
@@ -1237,18 +1292,18 @@ describe("DesktopLearnOverlay", () => {
       )?.[1] as () => void;
       displayChanged();
       yield* overlay.updateNotch({ expanded: true });
-      assert.deepInclude(notch.window.getBounds(), { x: 1920 + 526 });
+      assert.deepInclude(notch.window.getBounds(), { x: 1920 + 596 });
 
       // Unplugged, it falls back to the display under the pointer.
       getAllDisplaysMock.mockReturnValue([left]);
       yield* overlay.updateNotch({ expanded: false });
-      assert.deepInclude(notch.window.getBounds(), { x: 526 });
+      assert.deepInclude(notch.window.getBounds(), { x: 596 });
 
       // The next session chooses again.
       getAllDisplaysMock.mockReturnValue([left, right]);
       yield* overlay.endHandsOn;
       yield* overlay.startHandsOn({ workspaceRoot: "D:/workspace", targetLock: null });
-      assert.deepInclude(notch.window.getBounds(), { x: 1920 + 526 });
+      assert.deepInclude(notch.window.getBounds(), { x: 1920 + 596 });
     }).pipe(Effect.provide(harness.layer));
   });
 
@@ -1488,11 +1543,11 @@ describe("DesktopLearnOverlay", () => {
         ]);
         const tutorOpened = nextBroadcast(
           harness.mainRecord,
-          (state) => state.notchExpanded && state.notchMode === "split",
+          (state) => state.notchTutorOpen === true,
         );
         registeredCallbacks.get("CommandOrControl+Shift+S")!();
         const afterSnap = yield* Effect.promise(() => tutorOpened);
-        assert.equal(afterSnap.notchMode, "split");
+        assert.isFalse(afterSnap.notchExpanded);
         const pendingSnap = yield* overlay.takeSnap;
         assert.isNotNull(pendingSnap);
         assert.isTrue(pendingSnap!.captured);
@@ -1562,8 +1617,9 @@ describe("DesktopLearnOverlay", () => {
         const pending = yield* overlay.takeSnap;
         assert.deepEqual(pending?.imageSize, { width: 1_600, height: 800 });
 
-        // Battery power: caps long edge at 1280x640 and emits learn-snap once the notch is ready.
-        const tutor = notch;
+        // Battery power: caps long edge at 1280x640 and emits learn-snap once the Tutor window
+        // the first snap opened beside the notch is ready.
+        const tutor = harness.createdWindows[1]!;
         tutor.emit("ready-to-show");
         harness.power.onBattery = true;
         const batteryResult = yield* overlay.snapRegion({

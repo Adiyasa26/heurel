@@ -401,6 +401,38 @@ describe("LearnCompanionView", () => {
     expect(revokeSpy).toHaveBeenCalledOnce();
   });
 
+  it("closes the detached tutor without duplicating steps, consent prompts, or ending Hands-On", async () => {
+    using _drafts = await reset();
+    await using _viewport = await viewport(440, 700);
+    desktopLearnOverlay.setPresentationMode("notch");
+    await desktopLearnOverlay.updateNotch({ tutorOpen: true });
+    const onEndHandsOn = vi.fn();
+    await using _screen = await render(
+      <Harness
+        onEndHandsOn={onEndHandsOn}
+        pendingObservationRequest={{
+          requestId: "companion-tutor-only",
+          askReason: "no-grant",
+          liveTitle: "scene.blend - Blender",
+          appName: "Blender",
+          canGrantSession: true,
+        }}
+      />,
+    );
+    using update = vi.spyOn(desktopLearnOverlay, "updateNotch");
+
+    await expect.element(page.getByRole("region", { name: "Tutor" })).toBeVisible();
+    await expect.element(page.getByRole("banner").getByText("Bevel")).toBeVisible();
+    await expect.element(page.getByRole("region", { name: "Steps" })).not.toBeInTheDocument();
+    expect(page.getByTestId("learn-observation-consent").query()).toBeNull();
+    await expect
+      .element(page.getByRole("button", { name: "End Hands-On" }))
+      .not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Close tutor" }));
+    expect(update).toHaveBeenCalledWith({ tutorOpen: false });
+    expect(onEndHandsOn).not.toHaveBeenCalled();
+  });
+
   it("ends the session from its header", async () => {
     using _drafts = await reset();
     await using _wide = await viewport(1000, 700);

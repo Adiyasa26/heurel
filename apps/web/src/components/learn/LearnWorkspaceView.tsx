@@ -33,6 +33,7 @@ import {
   ChartNoAxesColumnIcon,
   FolderPlusIcon,
   GraduationCapIcon,
+  LightbulbIcon,
   PanelBottomIcon,
   PanelRightIcon,
   RefreshCwIcon,
@@ -40,7 +41,16 @@ import {
   SettingsIcon,
   SquareMenuIcon,
 } from "lucide-react";
-import { lazy, type ReactNode, Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 
 import { ChatTerminalDrawers } from "~/components/chat/ChatTerminalDrawers";
 import { WorkspaceTitlebarControls } from "~/components/chat/PanelLayoutControls";
@@ -228,6 +238,8 @@ export function LearnWorkspaceView({
   );
   const routeGoalSlug = useLearnStudioStore((state) => state.activeRouteGoalSlug);
   const shouldUseRightPanelSheet = useMediaQuery(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY);
+  const isNarrowLessonViewport = useMediaQuery("max-md");
+  const [narrowLessonDetailsOpen, setNarrowLessonDetailsOpen] = useState(false);
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
     usePanelAnimationSettings();
   const [workspaceLayoutElement, setWorkspaceLayoutElement] = useState<HTMLDivElement | null>(null);
@@ -1184,16 +1196,11 @@ export function LearnWorkspaceView({
     if (ended) reloadAfterHandsOn();
   }, [overlay.active]);
 
-  const showStepDetails =
-    mode === "do" &&
-    !selected?.verificationTier &&
-    !selected?.hasWager &&
-    !nodeDoc?.assessmentCapability &&
-    !nodeDoc?.wager &&
-    !nodeDoc?.visualPrimitives &&
-    !nodeDoc?.verificationTier;
-  const detailsShown =
-    detailsOpen && tree !== null && workspaceRoot !== null && (!lessonOpen || showStepDetails);
+  const lessonShown = lessonOpen && tree !== null && workspaceRoot !== null;
+  const effectiveDetailsOpen =
+    lessonShown && isNarrowLessonViewport ? narrowLessonDetailsOpen : detailsOpen;
+  const detailsShown = effectiveDetailsOpen && tree !== null && workspaceRoot !== null;
+  const detailsInset = detailsShown ? DETAILS_WIDTH + DETAILS_GAP * 2 : 0;
   const blockedNode =
     mode === "reflect" && nodeDoc && ungradedCheck(nodeDoc) === "environment_blocked"
       ? nodeDoc.slug
@@ -1207,7 +1214,7 @@ export function LearnWorkspaceView({
     !isLearnNativeAppExercise(nodeDoc)
       ? nodeDoc.exercisePath
       : null;
-  const lessonShown = lessonOpen && tree !== null && workspaceRoot !== null;
+  const editorOpen = Boolean(environmentId && editablePath && editorSlug === nodeDoc?.slug);
   const lessonUnmet =
     tree && lessonShown && selected
       ? unmetLearnPrerequisites(selected, new Map(tree.nodes.map((node) => [node.slug, node])))
@@ -1480,19 +1487,25 @@ export function LearnWorkspaceView({
                   </ToggleGroupItem>
                 </ToggleGroup>
               ) : null}
-              {tree && (!lessonShown || showStepDetails) ? (
+              {tree ? (
                 <SharedTooltipTrigger
                   render={<span className="flex shrink-0" />}
-                  label={detailsOpen ? gt`Hide course details` : gt`Show course details`}
+                  label={effectiveDetailsOpen ? gt`Hide course details` : gt`Show course details`}
                   side="bottom"
                 >
                   <Toggle
                     className="relative shrink-0 [-webkit-app-region:no-drag]"
-                    pressed={detailsOpen}
-                    onPressedChange={(pressed) =>
-                      useLearnStudioStore.getState().setDetailsOpen(pressed)
+                    pressed={effectiveDetailsOpen}
+                    onPressedChange={(pressed) => {
+                      if (lessonShown && isNarrowLessonViewport) {
+                        setNarrowLessonDetailsOpen(pressed);
+                      } else {
+                        useLearnStudioStore.getState().setDetailsOpen(pressed);
+                      }
+                    }}
+                    aria-label={
+                      effectiveDetailsOpen ? gt`Hide course details` : gt`Show course details`
                     }
-                    aria-label={detailsOpen ? gt`Hide course details` : gt`Show course details`}
                     variant="ghost"
                     size="sm"
                   >
@@ -1546,6 +1559,7 @@ export function LearnWorkspaceView({
             {lessonShown && mode === "reflect" && nodeDoc ? (
               <LearnReflection
                 key={nodeDoc.slug}
+                insetRight={detailsInset}
                 node={nodeDoc}
                 {...evidenceActions}
                 onResume={() => useLearnStudioStore.getState().setStudioMode("do")}
@@ -1583,7 +1597,8 @@ export function LearnWorkspaceView({
                         : 0
                     }
                     onBuildRoute={routeGoalSlug === selected?.slug ? undefined : buildRoute}
-                    insetRight={detailsShown ? DETAILS_WIDTH + DETAILS_GAP * 2 : 0}
+                    insetRight={detailsInset}
+                    clearInsetAtLg={editorOpen}
                     showMasteryRule={!detailsShown}
                     onSubmitQuizResult={
                       permissions.canRecordExternalCheck && nodeDoc?.status !== "locked"
@@ -1592,8 +1607,7 @@ export function LearnWorkspaceView({
                     }
                     submittingQuiz={nodeDoc !== null && busyId === nodeDoc.slug}
                     clusterTestOut={lessonClusterTestOut}
-                    // The details card's Learning Journal lists every pending proposal while it is shown.
-                    journalProposals={detailsShown ? [] : lessonJournalProposals}
+                    journalProposals={lessonJournalProposals}
                     canResolveJournal={
                       permissions.canAppendJournal && permissions.canRemoveJournalEntry
                     }
@@ -1704,8 +1718,15 @@ export function LearnWorkspaceView({
                         : undefined
                     }
                   />
-                  {environmentId && editablePath && editorSlug === nodeDoc?.slug ? (
-                    <div className="flex min-h-0 min-w-0 flex-1 flex-col border-l">
+                  {editorOpen && environmentId && editablePath && nodeDoc ? (
+                    <div
+                      className="flex min-h-0 min-w-0 flex-1 flex-col border-l md:pe-(--learn-lesson-inset-right)"
+                      style={
+                        detailsInset > 0
+                          ? ({ "--learn-lesson-inset-right": `${detailsInset}px` } as CSSProperties)
+                          : undefined
+                      }
+                    >
                       <Suspense fallback={null}>
                         <LearnExerciseEditor
                           environmentId={environmentId}
@@ -1725,14 +1746,26 @@ export function LearnWorkspaceView({
                 nodeDoc.status !== "locked" &&
                 (nodeDoc.hasCheck || nodeDoc.wager || nodeDoc.assessmentCapability?.wager) &&
                 !nodeDoc.quiz ? (
-                  <div className="flex flex-wrap items-center gap-3 border-t px-4 py-2 text-xs">
-                    <strong>
-                      <T>Tutor</T>
-                    </strong>
-                    <p className="max-h-24 min-w-32 flex-1 overflow-auto whitespace-pre-wrap">
-                      {nodeDoc.hints.find((h) => h.level === nodeDoc.hintLevel)?.text}
+                  <div
+                    className="flex flex-wrap items-center gap-2.5 border-t border-border/70 bg-background/80 px-4 py-2 text-xs md:pe-(--learn-lesson-inset-right)"
+                    style={
+                      detailsInset > 0
+                        ? ({
+                            "--learn-lesson-inset-right": `${detailsInset + 16}px`,
+                          } as CSSProperties)
+                        : undefined
+                    }
+                  >
+                    <LightbulbIcon
+                      aria-hidden="true"
+                      className="size-4 shrink-0 text-muted-foreground"
+                    />
+                    <p className="max-h-24 min-w-32 flex-1 overflow-auto whitespace-pre-wrap text-muted-foreground">
+                      {nodeDoc.hints.find((h) => h.level === nodeDoc.hintLevel)?.text ?? (
+                        <T>Stuck? Ask for a hint.</T>
+                      )}
                     </p>
-                    {editablePath && environmentId && editorSlug !== nodeDoc.slug ? (
+                    {editablePath && environmentId && !editorOpen ? (
                       <Button
                         size="xs"
                         variant="outline"
@@ -1757,7 +1790,7 @@ export function LearnWorkspaceView({
                 tree={tree}
                 selectedSlug={activeSlug}
                 filter={filter}
-                insetRight={detailsShown ? DETAILS_WIDTH + DETAILS_GAP * 2 : 0}
+                insetRight={detailsInset}
                 detailsShown={detailsShown}
                 onFilterChange={(next) => useLearnStudioStore.getState().setSelectedFilter(next)}
                 onSelectNode={selectNode}

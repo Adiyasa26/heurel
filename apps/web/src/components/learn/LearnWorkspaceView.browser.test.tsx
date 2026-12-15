@@ -1167,6 +1167,12 @@ describe("LearnWorkspaceView", () => {
     const preview = page.getByTestId("learn-hands-on-preview");
     await userEvent.click(card.getByRole("button", { name: /Start Hands-On/ }));
     await expect.element(preview).toBeInTheDocument();
+    await userEvent.click(preview.getByRole("button", { name: "Open T3 Learn notch" }));
+    await userEvent.click(preview.getByRole("button", { name: "Ask tutor", exact: true }));
+    await expect.element(preview.getByTestId("learn-notch-pill")).toBeVisible();
+    await expect.element(preview.getByTestId("learn-tutor-card")).toBeVisible();
+    await userEvent.click(preview.getByRole("button", { name: "Close tutor" }));
+    await expect.element(preview.getByTestId("learn-companion")).not.toBeInTheDocument();
 
     // Leaving the preview for the lesson keeps the session running behind it.
     useLearnStudioStore.getState().setHandsOnPreviewOpen(false);
@@ -1523,7 +1529,7 @@ describe("LearnWorkspaceView", () => {
 
     // Opening a module hides Project + Mastery + the Module toggle and shows Ask Tutor + Check list.
     await userEvent.click(module.getByRole("button", { name: "Open step" }));
-    await expect.element(pickerSection.getByTestId("learn-project-row")).toBeVisible();
+    await expect.element(pickerSection).not.toBeInTheDocument();
     await expect.element(details.getByRole("region", { name: "Project" })).not.toBeInTheDocument();
     await expect
       .element(details.getByTestId("learn-details-project-toggle"))
@@ -1640,16 +1646,63 @@ describe("LearnWorkspaceView", () => {
   });
 
   it("continues the recommended path from the details card", async () => {
-    await reset(makeRouteTree(), { ...NODE, slug: "bevel" });
+    using _now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-07T00:01:00.000Z"));
+    await reset(
+      {
+        ...makeRouteTree(),
+        verificationTier: "tier2-causal-model",
+        lastSessionHandoff: {
+          nodeSlug: "bevel",
+          summary: "Revealed hint 4/4 on Bevel",
+          updatedAt: "2026-12-07T00:00:00.000Z",
+        },
+      },
+      { ...NODE, verificationTier: "tier1-executable" },
+    );
     await using _viewport = await widenViewport();
     await using _screen = await render(<Workspace projectId={PROJECT} />);
     const project = page.getByTestId("learn-course-details").getByRole("region", {
       name: "Project",
     });
+    await expect
+      .element(project.getByTestId("learn-details-next"))
+      .toHaveTextContent("Continue: Bevel & Weighted Normals");
+    const details = page.getByTestId("learn-course-details");
+    expect(details.element().textContent).not.toMatch(
+      /Tier 1: Executable|Tier 2: Causal Model|Concept check|Checked by running|Revealed hint/,
+    );
+    await expect.element(details.getByRole("button", { name: /^Resume/ })).not.toBeInTheDocument();
     await userEvent.click(project.getByTestId("learn-details-next"));
     await expect.poll(() => useLearnStudioStore.getState().activeRouteGoalSlug).toBe("boolean");
     await expect.poll(() => useLearnStudioStore.getState().lessonOpen).toBe(true);
     await expect.element(page.getByTestId("learn-lesson-reader")).toBeVisible();
+  });
+
+  it("can resume a different unfinished step below the recommended path", async () => {
+    using _now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-07T00:01:00.000Z"));
+    await reset(
+      {
+        ...makeRouteTree(),
+        lastSessionHandoff: {
+          nodeSlug: "tips",
+          summary: "Revealed hint 4/4 on Quick Tips",
+          updatedAt: "2026-12-07T00:00:00.000Z",
+        },
+      },
+      { ...NODE, slug: "tips", title: "Quick Tips" },
+    );
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace projectId={PROJECT} followSelection />);
+    const details = page.getByTestId("learn-course-details");
+    const next = details.getByTestId("learn-details-next");
+    await expect.element(next).toHaveTextContent("Continue: Bevel & Weighted Normals");
+    const resume = details.getByRole("button", { name: "Resume Quick Tips" });
+    await expect.element(resume).toBeVisible();
+    expect(next.element().nextElementSibling).toBe(resume.element());
+    expect(details.element().textContent).not.toMatch(/Resume lesson|Revealed hint/);
+    await userEvent.click(resume);
+    await expect.element(page.getByTestId("learn-lesson-reader")).toBeVisible();
+    await expect.element(details.getByRole("heading", { name: "Quick Tips" })).toBeVisible();
   });
 
   it("congratulates a finished route in the details card and offers what comes next", async () => {
@@ -1739,7 +1792,22 @@ describe("LearnWorkspaceView", () => {
   });
 
   it("opens a lesson on the center stage with steps and Ask Tutor in course details", async () => {
-    await reset(makeTree("guided"));
+    const tree = makeTree("guided");
+    const verificationTier = "tier1-executable";
+    await reset(
+      { ...tree, nodes: [{ ...tree.nodes[0]!, verificationTier }] },
+      {
+        ...NODE,
+        verificationTier,
+        assessmentCapability: {
+          verificationTier,
+          hasExecutableCheck: true,
+          hasFileCheck: false,
+          hasTwinCheck: false,
+          hasVisualCheck: false,
+        },
+      },
+    );
     tutor.canUseTutor = true;
     await using _viewport = await widenViewport();
     await using _screen = await render(<Workspace projectId={PROJECT} />);
@@ -1763,6 +1831,13 @@ describe("LearnWorkspaceView", () => {
     await expect.element(reader.getByRole("button", { name: "Ask Tutor" })).not.toBeInTheDocument();
     await expect.element(openLesson).not.toBeInTheDocument();
     await expect.element(details.getByRole("button", { name: "Ask Tutor" })).toBeVisible();
+    await expect
+      .element(details.getByRole("region", { name: "Select project" }))
+      .not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Hide course details" }));
+    await expect.element(details).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Show course details" }));
+    await expect.element(details).toBeVisible();
 
     expect(reader.getByTestId("learn-lesson-toolbar").elements()).toHaveLength(0);
     expect(reader.getByRole("group", { name: "Zoom level" }).elements()).toHaveLength(0);
@@ -3146,6 +3221,8 @@ describe("LearnWorkspaceView", () => {
     await userEvent.click(screen.getByRole("button", { name: /Run Check/ }));
     const reflection = screen.getByRole("region", { name: "Reflect" });
     await expect.element(reflection.getByText("Environment blocked")).toBeVisible();
+    await expect.element(screen.getByTestId("learn-course-details")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Hide course details" })).toBeVisible();
     expect(tutor.sendToTutor).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Retry preflight" }));
     await vi.waitFor(() => expect(client.preflight).toHaveBeenCalledTimes(2));
@@ -3188,13 +3265,19 @@ describe("LearnWorkspaceView", () => {
       expect.objectContaining({ blueprintId: blueprint.id, workspaceRoot: tree.workspaceRoot }),
     );
     await expect.element(screen.getByText("Go runtime missing")).toBeVisible();
-    await expect.element(screen.getByTestId("learn-course-details")).not.toBeInTheDocument();
+    await expect.element(screen.getByTestId("learn-course-details")).toBeVisible();
     await userEvent.click(screen.getByRole("radio", { name: "true" }));
     await userEvent.click(screen.getByRole("button", { name: "Sure" }));
     await userEvent.click(screen.getByRole("button", { name: "Reveal answer" }));
     await expect
       .element(screen.getByRole("region", { name: "Reflect" }).getByText(wager.explanation))
       .toBeVisible();
+    const ledger = screen.getByRole("region", { name: "Evidence ledger" });
+    const toggle = ledger.getByRole("button", { name: /Evidence ledger/ });
+    await userEvent.click(toggle);
+    await expect.element(ledger.getByText("Needs practice")).toBeVisible();
+    await userEvent.click(toggle);
+    await expect.element(ledger.getByRole("list")).not.toBeInTheDocument();
     await userEvent.keyboard("1");
     await expect.element(screen.getByTestId("learn-course-details")).toBeVisible();
     await userEvent.keyboard("2");
@@ -3628,7 +3711,7 @@ describe("LearnWorkspaceView", () => {
     await using screen = await render(<Workspace initialNodeSlug="bevel" />);
     await expect.element(screen.getByTestId("learn-journal-section")).toBeInTheDocument();
 
-    // With the details card shown, its Learning Journal is the one place pending proposals render.
+    // The map lists proposals in the details card. Inside a lesson the reader owns them.
     const detailsProposal = (id: string) =>
       page.elementLocator(
         document.querySelector(`[data-learn-details-journal-proposal-id="${id}"]`)!,
@@ -3647,6 +3730,15 @@ describe("LearnWorkspaceView", () => {
     });
 
     await expect.element(detailsProposal("journal-proposal-2")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Open step" }));
+    const reader = page.getByTestId("learn-lesson-reader");
+    await expect.element(reader.getByText(proposalDiscard.summary)).toBeVisible();
+    await expect.element(page.getByTestId("learn-course-details")).toBeVisible();
+    await expect.element(page.getByTestId("learn-journal-section")).not.toBeInTheDocument();
+    await userEvent.click(
+      page.getByTestId("learn-course-details").getByRole("button", { name: "Back to map" }),
+    );
+    await expect.element(page.getByTestId("learn-journal-section")).toBeVisible();
     await userEvent.click(
       detailsProposal("journal-proposal-2").getByRole("button", { name: "Discard" }),
     );
@@ -3825,6 +3917,69 @@ describe("LearnWorkspaceView", () => {
       clusterId: "mesh-basics",
     });
     await expect.element(page.getByTestId("learn-redo-cluster")).not.toBeInTheDocument();
+  });
+
+  it("hides course details during a lesson on narrow screens, hides test-out when mastered, and keeps stacked editor inset", async () => {
+    const ownedClusterTree = makeTree("standard", {
+      clusters: [{ id: "mesh-basics", title: "Mesh Basics", color: "amber" }],
+      nodes: [
+        {
+          slug: "bevel",
+          title: "Bevel & Weighted Normals",
+          status: "owned",
+          kind: "hands-on",
+          cognitiveType: "concept",
+          cluster: "mesh-basics",
+          childrenSlugs: ["mesh-quiz"],
+          hasCheck: true,
+          isOverlaySplit: false,
+          pendingProposalCount: 0,
+          orphanedPatchCount: 0,
+          hasPendingTwinRep: false,
+        },
+        {
+          slug: "mesh-quiz",
+          title: "Mesh Quiz",
+          status: "owned",
+          kind: "quiz",
+          cognitiveType: "memory",
+          hasQuiz: true,
+          cluster: "mesh-basics",
+          childrenSlugs: [],
+          hasCheck: true,
+          isOverlaySplit: false,
+          pendingProposalCount: 0,
+          orphanedPatchCount: 0,
+          hasPendingTwinRep: false,
+        },
+      ],
+    });
+    await reset(ownedClusterTree, {
+      ...NODE,
+      exercisePath: "src/main.go",
+      hasCheck: true,
+      checkSpec: { command: "go test ./..." },
+    });
+
+    await using _narrow = await widenViewport(640, 800);
+    await using screen = await render(<Workspace />);
+    // On the map, already-owned memory/concept nodes do not offer a cluster diagnostic.
+    await expect.element(screen.getByTestId("learn-course-details")).toBeVisible();
+    expect(screen.getByTestId("learn-open-cluster-diagnostic").query()).toBeNull();
+
+    // Below md, entering a lesson collapses the floating sidebar so it never covers the text.
+    await userEvent.click(screen.getByRole("button", { name: "Review step" }));
+    await expect.element(screen.getByTestId("learn-lesson-reader")).toBeVisible();
+    await expect.element(screen.getByTestId("learn-course-details")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Show course details" }));
+    await expect.element(screen.getByTestId("learn-course-details")).toBeVisible();
+
+    // Widen above md and open the inline exercise editor: reader keeps md inset and adds lg:pe-0.
+    await using _wide = await widenViewport(1200, 900);
+    await userEvent.click(screen.getByRole("button", { name: "Open exercise" }));
+    const content = screen.getByTestId("learn-lesson-content").element() as HTMLElement;
+    expect(content.className).toContain("md:pe-(--learn-lesson-inset-right)");
+    expect(content.className).toContain("lg:pe-0");
   });
 });
 

@@ -14,7 +14,6 @@ export const Route = createFileRoute("/learn-companion")({
   component: LearnCompanionRouteView,
 });
 
-/** The desktop host's Linux companion window, an ordinary window beside the target app. */
 function LearnCompanionRouteView() {
   const overlay = withLearnOverlaySearch(useDesktopLearnOverlayState(), Route.useSearch());
   const session = useLearnHandsOnSession({

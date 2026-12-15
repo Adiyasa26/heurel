@@ -37,16 +37,20 @@ const LEARN_NOTCH_SHAPE_SIDE_ROOM = 20;
 const LEARN_NOTCH_SHAPE_MAX_RECTS = 16;
 
 /**
- * The notch window is one transparent canvas the largest mode, the pill theme's drop, and their
- * shadows fit in, so switching modes only reshapes its hit area and never moves the window.
+ * The notch window is one transparent canvas the open notch, the pill theme's drop, and their
+ * shadows fit in, so opening and closing only reshapes its hit area and never moves the window.
  */
 export const LEARN_NOTCH_CANVAS_SIZE = {
-  width: DESKTOP_LEARN_NOTCH_SIZES.split.width + LEARN_NOTCH_SHAPE_PAD_X * 2,
+  width: DESKTOP_LEARN_NOTCH_SIZES.wide.width + LEARN_NOTCH_SHAPE_PAD_X * 2,
   height:
     LEARN_NOTCH_SHAPE_PILL_TOP_GAP +
-    DESKTOP_LEARN_NOTCH_SIZES.tall.height +
+    DESKTOP_LEARN_NOTCH_SIZES.wide.height +
     LEARN_NOTCH_SHAPE_PAD_BOTTOM,
 } as const;
+
+// The open notch never covers more than this share of a short display's work area.
+const LEARN_NOTCH_MAX_AREA_HEIGHT_FRACTION = 0.45;
+const LEARN_NOTCH_MIN_OPEN_HEIGHT = 240;
 
 // The resting pill plus the observation consent chip the web view renders right below it.
 const LEARN_NOTCH_CONSENT_PROMPT_SIZE = { width: 420, height: 156 } as const;
@@ -55,6 +59,8 @@ const LEARN_NOTCH_CONSENT_PROMPT_SIZE = { width: 420, height: 156 } as const;
 const LEARN_CAMERA_NOTCH_MENU_BAR_MIN_PX = 32;
 
 export const LEARN_COMPANION_DEFAULT_SIZE = { width: 880, height: 620 } as const;
+export const LEARN_TUTOR_WINDOW_DEFAULT_SIZE = { width: 440, height: 620 } as const;
+export const LEARN_TUTOR_WINDOW_MIN_WIDTH = 360;
 
 export const FOCUS_TIMER_DURATIONS_SEC = {
   focus: 25 * 60,
@@ -202,6 +208,7 @@ function overlayStatesEqual(
     quickHelpsEqual(left.quickHelp, right.quickHelp) &&
     (left.notchAside ?? false) === (right.notchAside ?? false) &&
     (left.notchPresence ?? "shown") === (right.notchPresence ?? "shown") &&
+    (left.notchTutorOpen ?? false) === (right.notchTutorOpen ?? false) &&
     pendingObservationRequestsEqual(
       left.pendingObservationRequest,
       right.pendingObservationRequest,
@@ -503,7 +510,9 @@ export function startHandsOnState(
 ): DesktopLearnOverlayState {
   const presentationMode = input.presentationMode ?? state.presentationMode;
   const { targetSurface, targetLock, courseId } = resolveStartTarget(state, input);
-  const base = startHandsOnKeepsObservation(state, input) ? state : clearObservationState(state);
+  const kept = startHandsOnKeepsObservation(state, input) ? state : clearObservationState(state);
+  // A fresh session starts with only the notch; the learner opens the Tutor window again.
+  const { notchTutorOpen: _tutorOpen, ...base } = kept;
   const next: DesktopLearnOverlayState = {
     ...base,
     active: true,
@@ -530,6 +539,7 @@ export function endHandsOnState(state: DesktopLearnOverlayState): DesktopLearnOv
   const {
     notchAside: _aside,
     notchPresence: _presence,
+    notchTutorOpen: _tutorOpen,
     pendingObservationRequest: _req,
     observationGrant: _grant,
     ...rest
@@ -594,6 +604,7 @@ export function updateNotchState(
       ? { quickHelp: null }
       : {}),
     ...(input.aside !== undefined ? { notchAside: input.aside } : {}),
+    ...(input.tutorOpen !== undefined ? { notchTutorOpen: input.tutorOpen } : {}),
   };
   return overlayStatesEqual(state, next) ? state : next;
 }
@@ -747,8 +758,13 @@ export function computeNotchLayout(
   const normalizedHeight = Math.max(1, Math.round(area.height));
   const originX = Math.round(area.x);
   const originY = Math.round(area.y);
+  const canvasChrome = LEARN_NOTCH_SHAPE_PILL_TOP_GAP + LEARN_NOTCH_SHAPE_PAD_BOTTOM;
+  const maxCanvasHeight = Math.max(
+    LEARN_NOTCH_MIN_OPEN_HEIGHT + canvasChrome,
+    Math.round(normalizedHeight * LEARN_NOTCH_MAX_AREA_HEIGHT_FRACTION) + canvasChrome,
+  );
   const width = Math.min(LEARN_NOTCH_CANVAS_SIZE.width, normalizedWidth);
-  const height = Math.min(LEARN_NOTCH_CANVAS_SIZE.height, normalizedHeight);
+  const height = Math.min(LEARN_NOTCH_CANVAS_SIZE.height, maxCanvasHeight, normalizedHeight);
   const centered =
     placement.cameraNotch ||
     state.notchXFraction === null ||
@@ -764,10 +780,10 @@ export function computeNotchLayout(
   };
 }
 
-/** The notch frame's outer size: resting, prompting for consent, or open in its mode. */
+/** The notch frame's outer size: resting, prompting for consent, or open. */
 function learnNotchBodySize(state: DesktopLearnOverlayState): DesktopLearnSize {
   // A pinned notch stays open even when the pointer leaves, so it keeps the open size.
-  if (state.notchExpanded || state.notchPinned) return DESKTOP_LEARN_NOTCH_SIZES[state.notchMode];
+  if (state.notchExpanded || state.notchPinned) return DESKTOP_LEARN_NOTCH_SIZES.wide;
   if (state.pendingObservationRequest != null) return LEARN_NOTCH_CONSENT_PROMPT_SIZE;
   return DESKTOP_LEARN_NOTCH_SIZES.resting;
 }
@@ -872,8 +888,9 @@ export function computeNotchShapeRects(
 export function computeCompanionSize(
   remembered: DesktopLearnSize | null,
   workArea: LearnRect,
+  defaultSize: DesktopLearnSize = LEARN_COMPANION_DEFAULT_SIZE,
 ): DesktopLearnSize {
-  const want = remembered ?? LEARN_COMPANION_DEFAULT_SIZE;
+  const want = remembered ?? defaultSize;
   return {
     width: Math.max(1, Math.min(Math.round(want.width), Math.round(workArea.width))),
     height: Math.max(1, Math.min(Math.round(want.height), Math.round(workArea.height))),

@@ -12,6 +12,7 @@ describe("LearnWagerCard", () => {
     await using screen = await render(
       <LearnWagerCard wager={wager} onRecordWager={save} onDisputeEvidence={dispute} />,
     );
+    await expect.element(screen.getByText("Checked by running")).toBeVisible();
     const reveal = screen.getByRole("button", { name: "Reveal answer" });
     await userEvent.click(screen.getByRole("radio", { name: "true" }));
     await expect.element(reveal).toBeDisabled();
@@ -31,6 +32,10 @@ describe("LearnWagerCard", () => {
     await userEvent.click(screen.getByRole("button", { name: "Submit dispute" }));
     expect(dispute).toHaveBeenCalledWith({ criterionId: wager.id, learnerClaim: "Ambiguous goal" });
     await expect.element(screen.getByText("Contested")).toBeVisible();
+    await screen.rerender(
+      <LearnWagerCard wager={{ ...wager, verificationTier: "tier2-causal-model" }} />,
+    );
+    await expect.element(screen.getByText("Concept check")).toBeVisible();
   });
   it("never applies high-confidence correction to an ungraded example", async () => {
     const wager = {
@@ -40,10 +45,12 @@ describe("LearnWagerCard", () => {
     await using screen = await render(
       <LearnWagerCard wager={wager} onRecordWager={async () => true} />,
     );
+    await expect.element(screen.getByText("Practice only")).toBeVisible();
     await userEvent.click(screen.getByRole("radio", { name: "true" }));
     await userEvent.click(screen.getByRole("button", { name: "Sure" }));
     await userEvent.click(screen.getByRole("button", { name: "Reveal answer" }));
     await expect.element(screen.getByText(wager.explanation)).toBeVisible();
+    await expect.element(screen.getByRole("status").getByText("Practice only")).toBeVisible();
     await expect.element(screen.getByText(/You were sure/)).not.toBeInTheDocument();
   });
 });

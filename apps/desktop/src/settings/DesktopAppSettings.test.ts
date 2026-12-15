@@ -392,7 +392,7 @@ describe("DesktopSettings", () => {
           ...defaults,
           notchTheme: "glass" as const,
           notchXFraction: 0.25,
-          notchMode: "tall" as const,
+          notchMode: "wide" as const,
           companionSize: { width: 900, height: 700 },
           notchMotionPreset: "subtle" as const,
           autoMinimizeOnHandsOn: false,
@@ -423,6 +423,10 @@ describe("DesktopSettings", () => {
           notchGlassOpacity: 0.5,
           autoMinimizeOnHandsOn: false,
         });
+
+        // An older build's retired notch shape reads back as the one wide notch.
+        yield* writeSettingsPatch({ learnOverlay: { notchMode: "tall" } });
+        assert.strictEqual((yield* settings.load).learnOverlay.notchMode, "wide");
       }),
     ),
   );
