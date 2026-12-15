@@ -359,23 +359,29 @@ describe("LearnSkillTreeCanvas", () => {
 
   it("stacks its controls in a rail at the left edge and fits the tree beside it", async () => {
     await using _viewport = await widenViewport();
-    await using _screen = await render(<Harness tree={ROLE_TREE} insetRight={324} />);
+    const insetRight = 324;
+    await using _screen = await render(
+      <Harness tree={ROLE_TREE} selectedSlug="portfolio" insetRight={insetRight} />,
+    );
     const rail = page.getByTestId("learn-skill-tree-rail");
     const filters = rail.getByRole("group", { name: "Filter map" });
     const legend = rail.getByTestId("learn-skill-tree-legend");
     const zoom = rail.getByTestId("learn-skill-tree-zoom");
     const fit = rail.getByRole("button", { name: "Fit" });
+    const refocus = rail.getByRole("button", { name: "Refocus" });
     await expect.element(filters).toBeVisible();
     await expect.element(rail.getByRole("button", { name: "Zoom in" })).toBeVisible();
     await expect.element(rail.getByRole("button", { name: "Legend" })).not.toBeInTheDocument();
     await expect.element(legend).toBeVisible();
     await expect.element(zoom).toBeVisible();
     await expect.element(fit).toBeVisible();
+    await expect.element(refocus).toBeVisible();
 
     const filtersEl = filters.element() as HTMLElement;
     const legendEl = legend.element() as HTMLElement;
     const zoomEl = zoom.element() as HTMLElement;
     const fitEl = fit.element() as HTMLElement;
+    const refocusEl = refocus.element();
     expect(filtersEl.compareDocumentPosition(legendEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
@@ -383,6 +389,9 @@ describe("LearnSkillTreeCanvas", () => {
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
     expect(zoomEl.compareDocumentPosition(fitEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(fitEl.compareDocumentPosition(refocusEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
     expect(filtersEl.getBoundingClientRect().bottom).toBeLessThanOrEqual(
@@ -394,6 +403,11 @@ describe("LearnSkillTreeCanvas", () => {
     expect(zoomEl.getBoundingClientRect().bottom).toBeLessThanOrEqual(
       fitEl.getBoundingClientRect().top,
     );
+    // A wide rail puts Fit and Refocus on one row.
+    expect(fitEl.getBoundingClientRect().right).toBeLessThanOrEqual(
+      refocusEl.getBoundingClientRect().left,
+    );
+    expect(fitEl.getBoundingClientRect().top).toBe(refocusEl.getBoundingClientRect().top);
     const railBox = (rail.element() as HTMLElement).getBoundingClientRect();
     const viewportBox = (
       page.getByTestId("learn-skill-tree-viewport").element() as HTMLElement
@@ -408,8 +422,21 @@ describe("LearnSkillTreeCanvas", () => {
     for (const card of document.querySelectorAll('[data-testid="learn-skill-node"]')) {
       const box = card.getBoundingClientRect();
       expect(box.left).toBeGreaterThanOrEqual(railBox.right);
-      expect(box.right).toBeLessThanOrEqual(viewportBox.right - 324);
+      expect(box.right).toBeLessThanOrEqual(viewportBox.right - insetRight);
     }
+    await userEvent.click(rail.getByRole("button", { name: "Zoom out" }));
+    expect(zoomPercent()).toBeLessThan(100);
+    await userEvent.click(refocus);
+    await expect.element(zoom).toHaveTextContent("100%");
+    await expect
+      .element(page.getByTestId("learn-skill-tree-canvas"))
+      .toHaveAttribute("data-lod", "detail");
+    const centerX = (railBox.right + 12 + viewportBox.right - insetRight) / 2;
+    await vi.waitFor(() => {
+      const box = cardOf("portfolio").getBoundingClientRect();
+      expect(Math.abs(box.left + box.width / 2 - centerX)).toBeLessThanOrEqual(1);
+      expect(Math.abs(box.top + box.height / 2 - viewportCenter)).toBeLessThanOrEqual(1);
+    });
   });
 
   it("dims the Due and Mistakes filters while they would show nothing", async () => {

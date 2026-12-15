@@ -9,6 +9,7 @@ import { part, plural, T, useGT, useMessages } from "gt-react";
 import {
   BookOpenIcon,
   CheckIcon,
+  LocateFixedIcon,
   LockIcon,
   MinusIcon,
   PlusIcon,
@@ -52,6 +53,7 @@ import {
   type LearnSkillTreeView,
   matchesLearnSkillTreeFilter,
   nearestLearnSkillNode,
+  refocusLearnSkillTree,
   revealLearnSkillTreeNode,
   summarizeLearnClusters,
   summarizeLearnSkillTree,
@@ -370,6 +372,10 @@ export function LearnSkillTreeCanvas({
     setEaseCamera(true);
     setUserView(routeActive ? null : fitLearnSkillTree(layout, viewport, inset));
   };
+  const refocus = () => {
+    setEaseCamera(true);
+    setUserView(refocusLearnSkillTree(layout, selectedSlug, viewport, inset));
+  };
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
@@ -686,10 +692,17 @@ export function LearnSkillTreeCanvas({
                 <PlusIcon />
               </Button>
             </div>
-            <Button size="xs" variant="ghost" className="w-full" onClick={fit}>
-              <ScanIcon />
-              <T>Fit</T>
-            </Button>
+            {/* w-0 min-w-full: takes the rail's width without widening it, so the pair wraps when it doesn't fit. */}
+            <div className="flex w-0 min-w-full flex-wrap gap-0.5">
+              <Button size="xs" variant="ghost" className="flex-1" onClick={fit}>
+                <ScanIcon />
+                <T>Fit</T>
+              </Button>
+              <Button size="xs" variant="ghost" className="flex-1" onClick={refocus}>
+                <LocateFixedIcon />
+                <T context="map control: center camera on the active step">Refocus</T>
+              </Button>
+            </div>
           </div>
         </div>
       </div>
