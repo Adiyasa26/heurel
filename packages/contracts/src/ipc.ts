@@ -1153,7 +1153,7 @@ export type DesktopLearnNotchMode = typeof DesktopLearnNotchMode.Type;
 /** Outer sizes of the notch frame, resting and open, shared by the host and the page. */
 export const DESKTOP_LEARN_NOTCH_SIZES = {
   resting: { width: 340, height: 36 },
-  wide: { width: 680, height: 360 },
+  wide: { width: 680, height: 400 },
 } as const;
 
 export const DesktopLearnNotchMotionPreset = Schema.Literals(["off", "subtle", "lively"]);

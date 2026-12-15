@@ -1619,16 +1619,20 @@ describe("LearnWorkspaceView", () => {
     await userEvent.keyboard("{Escape}");
 
     // The recommended path counts the steps still to do, the same number the route will show.
+    const recommended = project.getByRole("button", { name: /Recommended path/ });
+    const next = project.getByTestId("learn-details-next");
     await expect
-      .element(project.getByRole("button", { name: /Recommended path/ }))
+      .element(recommended)
       .toMatchTextContent(/to Clean Boolean Cutouts · 2 steps · about \d+ min/);
-    await expect
-      .element(project.getByTestId("learn-details-next"))
-      .toHaveTextContent("Continue: Bevel & Weighted Normals");
+    await expect.element(next).toHaveTextContent("Continue: Bevel & Weighted Normals");
+    const pathBox = recommended.element().getBoundingClientRect();
+    const nextBox = next.element().getBoundingClientRect();
+    expect(Math.abs(nextBox.left - pathBox.left)).toBeLessThanOrEqual(1);
+    expect(Math.abs(nextBox.right - pathBox.right)).toBeLessThanOrEqual(1);
     // Nothing floats over the map.
     await expect.element(page.getByTestId("learn-route-card")).not.toBeInTheDocument();
 
-    await userEvent.click(project.getByRole("button", { name: /Recommended path/ }));
+    await userEvent.click(recommended);
     await expect
       .element(project.getByTestId("learn-route-hud"))
       .toHaveAttribute("data-route-goal", "boolean");
@@ -1870,15 +1874,19 @@ describe("LearnWorkspaceView", () => {
     const title = details.getByRole("heading", { name: "Bevel & Weighted Normals" });
     const handsOn = details.getByRole("button", { name: /Start Hands-On/ });
     await expect.element(handsOn).toBeVisible();
+    const handsOnBox = handsOn.element().getBoundingClientRect();
+    const tutorBox = details
+      .getByRole("button", { name: "Ask Tutor" })
+      .element()
+      .getBoundingClientRect();
+    expect(Math.abs(handsOnBox.left - tutorBox.left)).toBeLessThanOrEqual(1);
+    expect(Math.abs(handsOnBox.right - tutorBox.right)).toBeLessThanOrEqual(1);
+    expect(Math.abs(handsOnBox.height - tutorBox.height)).toBeLessThanOrEqual(1);
     expect(back.element().getBoundingClientRect().bottom).toBeLessThan(
       title.element().getBoundingClientRect().top,
     );
-    expect(title.element().getBoundingClientRect().bottom).toBeLessThan(
-      handsOn.element().getBoundingClientRect().top,
-    );
-    expect(handsOn.element().getBoundingClientRect().bottom).toBeLessThan(
-      checkToggle.element().getBoundingClientRect().top,
-    );
+    expect(title.element().getBoundingClientRect().bottom).toBeLessThan(handsOnBox.top);
+    expect(handsOnBox.bottom).toBeLessThan(checkToggle.element().getBoundingClientRect().top);
     expect(checkToggle.element().getBoundingClientRect().bottom).toBeLessThan(
       step.element().getBoundingClientRect().top,
     );

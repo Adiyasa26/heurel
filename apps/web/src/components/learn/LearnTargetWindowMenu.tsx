@@ -106,7 +106,10 @@ export function LearnTargetWindowMenu({
       }}
     >
       <MenuTrigger render={trigger}>{children}</MenuTrigger>
-      <MenuPopup align={align} className="w-72 max-w-[calc(100vw-2rem)]">
+      <MenuPopup
+        align={align}
+        className="max-h-[min(16rem,calc(var(--available-height,16rem)-0.5rem))] w-72 max-w-[calc(100vw-2rem)]"
+      >
         {loading && list.length === 0 ? (
           <div
             role="status"
