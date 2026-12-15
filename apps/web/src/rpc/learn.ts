@@ -17,7 +17,7 @@ import {
   type LearnPatchRecord,
   type LearnProposePatchInput,
   type LearnReadNodeInput,
-  type LearnRecordExternalCheckInput,
+  type LearnRecordLessonCheckInput,
   type LearnRecordMistakeInput,
   type LearnRecordReviewInput,
   type LearnRedoClusterInput,
@@ -396,7 +396,7 @@ export interface LearnStudioRpcClient extends LearnRpcClient {
     input: LearnResolveMistakeInput,
   ) => Promise<LearnCallResult<LearnNodeDocument>>;
   readonly recordExternalCheck: (
-    input: LearnRecordExternalCheckInput,
+    input: LearnRecordLessonCheckInput,
   ) => Promise<LearnCallResult<LearnNodeDocument>>;
   readonly appendJournal: (
     input: LearnAppendJournalInput,

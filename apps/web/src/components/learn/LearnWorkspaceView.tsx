@@ -12,7 +12,7 @@ import type {
   LearnMistakeEntry,
   LearnNodeDocument,
   LearnPatchOp,
-  LearnRecordExternalCheckInput,
+  LearnRecordLessonCheckInput,
   LearnSelectionAnchor,
   LearnTreeSnapshot,
 } from "@t3tools/contracts/learn";
@@ -556,8 +556,9 @@ export function LearnWorkspaceView({
     void refreshTree(checked.courseId, checked.slug);
   };
 
-  const recordLessonCheck = async (
-    check: Omit<LearnRecordExternalCheckInput, "workspaceRoot" | "courseId" | "nodeSlug">,
+  const recordCheck = async (
+    check: Omit<LearnRecordLessonCheckInput, "workspaceRoot" | "courseId" | "nodeSlug">,
+    reflect: boolean,
   ): Promise<boolean> => {
     if (!workspaceRoot || !nodeDoc || !permissions.canRecordExternalCheck) return false;
     setBusyId(nodeDoc.slug);
@@ -572,26 +573,35 @@ export function LearnWorkspaceView({
       setError(result.message);
       return false;
     }
-    if (result.data.lastCheck) reflectVerdict(result.data);
+    if (reflect && result.data.lastCheck) reflectVerdict(result.data);
     celebrateLearnCheck(nodeDoc.status, result.data.status);
     cacheNodeDoc(result.data);
     await refreshTree(result.data.courseId, result.data.slug);
     return true;
   };
 
+  const recordLessonCheck = (
+    check: Omit<LearnRecordLessonCheckInput, "workspaceRoot" | "courseId" | "nodeSlug">,
+  ) => recordCheck(check, true);
+
+  // The quiz card shows its own result and keeps the attempt, so it opens no verdict dialog.
   const recordQuizResult = (quiz: LearnQuizResult) =>
-    recordLessonCheck({
-      passed: quiz.passed,
-      summary: quiz.summary,
-      criteria: quiz.criteria,
-      verifier: "quiz",
-      score: quiz.score,
-      ...(quiz.assisted ? { assisted: true } : {}),
-      // A pass with a slip is still a pass; only a failed attempt files a Mistake Journal entry.
-      ...(!quiz.passed && quiz.misconceptionTag !== undefined
-        ? { misconceptionTag: quiz.misconceptionTag }
-        : {}),
-    });
+    recordCheck(
+      {
+        passed: quiz.passed,
+        summary: quiz.summary,
+        criteria: quiz.criteria,
+        verifier: "quiz",
+        score: quiz.score,
+        ...(quiz.assisted ? { assisted: true } : {}),
+        // A pass with a slip is still a pass; only a failed attempt files a Mistake Journal entry.
+        ...(!quiz.passed && quiz.misconceptionTag !== undefined
+          ? { misconceptionTag: quiz.misconceptionTag }
+          : {}),
+        quizAnswers: quiz.answers,
+      },
+      false,
+    );
 
   const acceptJournalProposal = async (proposal: LearnJournalProposal) => {
     if (!workspaceRoot || !tree || !permissions.canAppendJournal) return;

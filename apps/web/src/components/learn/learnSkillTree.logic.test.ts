@@ -32,6 +32,7 @@ import {
   nearestLearnSkillNode,
   refocusLearnSkillTree,
   revealLearnSkillTreeNode,
+  summarizeLearnClusters,
   summarizeLearnSkillTree,
   zoomLearnSkillTreeView,
 } from "./learnSkillTree.logic";
@@ -139,7 +140,7 @@ describe("summarizeLearnSkillTree and filters", () => {
     node("locked", { status: "locked" }),
   ];
 
-  it("counts verified as owned, and only owned nodes as due", () => {
+  it("counts verified as assisted, and only owned nodes as due", () => {
     const snapshot = {
       ...tree(nodes),
       dueReviewSlugs: ["locked"],
@@ -170,16 +171,19 @@ describe("summarizeLearnSkillTree and filters", () => {
     };
     expect(summarizeLearnSkillTree(snapshot)).toEqual({
       total: 4,
-      owned: 2,
+      owned: 1,
       coreTotal: 4,
-      coreOwned: 2,
+      coreOwned: 1,
       sideTotal: 0,
       sideOwned: 0,
-      assisted: 1,
-      coreAssisted: 1,
+      checkableTotal: 4,
+      coreCheckableTotal: 4,
+      sideCheckableTotal: 0,
+      assisted: 2,
+      coreAssisted: 2,
       due: 1,
       mistakes: 1,
-      progressPercent: 50,
+      progressPercent: 25,
     });
   });
 
@@ -210,6 +214,9 @@ describe("summarizeLearnSkillTree and filters", () => {
       coreOwned: 2,
       sideTotal: 3,
       sideOwned: 1,
+      checkableTotal: 5,
+      coreCheckableTotal: 2,
+      sideCheckableTotal: 3,
       progressPercent: 100,
     });
     expect(
@@ -219,10 +226,68 @@ describe("summarizeLearnSkillTree and filters", () => {
     ).toEqual(["core-1", "capstone"]);
   });
 
-  it("reads stubs as unlocked reading, never as locked", () => {
+  it("leaves reading out of mastery while still counting it as a step", () => {
+    const summary = summarizeLearnSkillTree(
+      tree([
+        node("intro", { kind: "article", hasCheck: false, status: "stub", role: "core" }),
+        node("core-1", { status: "owned", role: "core", prerequisites: ["intro"] }),
+        node("core-2", { status: "active", role: "core", prerequisites: ["core-1"] }),
+        node("aside", { status: "active", hasCheck: false, role: "side" }),
+        node("side-read", { kind: "article", hasCheck: false, status: "stub", role: "side" }),
+      ]),
+    );
+    expect(summary).toMatchObject({
+      total: 5,
+      coreTotal: 3,
+      sideTotal: 2,
+      checkableTotal: 2,
+      coreCheckableTotal: 2,
+      sideCheckableTotal: 0,
+      owned: 1,
+      coreOwned: 1,
+      progressPercent: 50,
+    });
+
+    // Reading-only side missions keep the course's side count, and an all-reading course reads 0%.
+    const readingOnly = summarizeLearnSkillTree(
+      tree([node("a", { hasCheck: false, status: "stub" }), node("b", { status: "stub" })]),
+    );
+    expect(readingOnly).toMatchObject({ total: 2, checkableTotal: 0, progressPercent: 0 });
+  });
+
+  it("counts owned and assisted per cluster over its checkable members", () => {
+    const summaries = summarizeLearnClusters({
+      clusters: [
+        { id: "basics", title: "Basics", color: "blue" },
+        { id: "empty", title: "Empty", color: "amber" },
+        { id: "advanced", title: "Advanced", color: "emerald" },
+      ],
+      nodes: [
+        node("read", { cluster: "basics", hasCheck: false, status: "stub" }),
+        node("solo", { cluster: "basics", status: "owned" }),
+        node("helped", { cluster: "basics", status: "assisted" }),
+        node("legacy", { cluster: "basics", status: "verified" }),
+        node("next", { cluster: "advanced", status: "active" }),
+      ],
+    });
+    expect(
+      summaries.map(({ cluster, total, owned, assisted }) => ({
+        id: cluster.id,
+        total,
+        owned,
+        assisted,
+      })),
+    ).toEqual([
+      { id: "basics", total: 4, owned: 1, assisted: 2 },
+      { id: "advanced", total: 1, owned: 0, assisted: 0 },
+    ]);
+  });
+
+  it("reads stubs as unlocked reading, never as locked, and verified as assisted", () => {
     expect(learnNodeVisual("stub")).toBe("reading");
     expect(learnNodeVisual("locked")).toBe("locked");
-    expect(learnNodeVisual("verified")).toBe("owned");
+    expect(learnNodeVisual("verified")).toBe("assisted");
+    expect(learnNodeVisual("owned")).toBe("owned");
   });
 
   it("shows retention only once a node is owned", () => {

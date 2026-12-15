@@ -148,7 +148,7 @@ export function LearnQuickHelpPill({
         <T>Quick Help</T>
       </Badge>
       <SharedTooltipTrigger
-        label={gt`The tutor answers directly; this step earns Silver, and a solo lap makes it Gold.`}
+        label={gt`The tutor answers directly; this step counts as Assisted, and a solo lap earns Mastery.`}
         render={
           <Button size="xs" variant="ghost" onClick={quickHelp.stop}>
             <T>Back to Mastery</T>
@@ -484,7 +484,7 @@ export function LearnModuleSwitcher({
                 ) : node.status === "locked" ? (
                   gt`Locked`
                 ) : node.status === "owned" ? (
-                  gt`Owned`
+                  gt`Mastered`
                 ) : null}
               </span>
             ) : node.slug === activeSlug ? (
@@ -551,7 +551,7 @@ export function LearnTwinRepPrompt({
   >;
 }) {
   if (node.twinRep?.status !== "pending") return null;
-  const title = <T>Solo lap for Gold · about 30 seconds</T>;
+  const title = <T>Solo lap for mastery · about 30 seconds</T>;
   const Status = compact ? "span" : "p";
   const action =
     node.twinRep.startedAt !== undefined ? (
@@ -610,16 +610,16 @@ function TwinRepBadge({ node }: { readonly node: LearnNodeDocument }) {
       <Badge variant="success" size="lg" className="min-w-0 shrink">
         <CheckCircle2Icon />
         <span className="truncate">
-          <T>Owned</T>
+          <T>Mastered</T>
         </span>
       </Badge>
     );
   }
   return (
-    <Badge variant="warning" size="lg" className="min-w-0 shrink">
+    <Badge variant="secondary" size="lg" className="min-w-0 shrink">
       <CircleDotIcon />
       <span className="truncate">
-        {stage === "rep-2" ? <T>Silver · solo lap for Gold</T> : <T>First attempt</T>}
+        {stage === "rep-2" ? <T>Assisted · solo lap to master</T> : <T>First attempt</T>}
       </span>
     </Badge>
   );
@@ -1319,12 +1319,12 @@ function TwinRepCheckItem({ twin }: { readonly twin: LearnTwinRepCheck }) {
         )}
         <span className="min-w-0">
           <span className="font-medium">
-            <T>Solo lap for Gold</T>
+            <T>Solo lap to master</T>
           </span>
           <span className="block text-xs text-muted-foreground">{twin.prompt}</span>
           {twin.state === "pending" ? (
             <span className="block text-xs text-warning">
-              <T>Not checked yet: a solo lap turns this Silver into Gold.</T>
+              <T>Not checked yet: a solo lap marks this Assisted step Mastered.</T>
             </span>
           ) : null}
           {failure && (failure.misconceptionTag || failure.feedback) ? (
@@ -1590,7 +1590,7 @@ function rungLabel(kind: LearnHintRung["kind"], resolve: MessageResolver) {
 function rungCost(level: LearnHintRung["level"], resolve: MessageResolver) {
   if (level <= 2) return resolve(msg("Free · no penalty"));
   return level === 3
-    ? resolve(msg("Still earns Silver and opens what is next"))
+    ? resolve(msg("Still counts as Assisted and opens what is next"))
     : resolve(msg("Shows the answer · we will revisit it later"));
 }
 
@@ -1743,7 +1743,7 @@ export function LearnHintsPanel({
               </Badge>
             ) : (
               <Badge variant="warning" className="self-start">
-                <T>Silver earned so far · a solo lap makes it Gold</T>
+                <T>Assisted so far · a solo lap earns Mastery</T>
               </Badge>
             )}
           </div>
@@ -1762,7 +1762,7 @@ export function LearnHintsPanel({
             </span>
             {next.marksAssisted ? (
               <span className="shrink-0 text-warning">
-                <T>still earns Silver</T>
+                <T>still counts as Assisted</T>
               </span>
             ) : null}
           </div>
@@ -1926,22 +1926,22 @@ export function LearnFocusPanel({
           <div className="flex flex-col gap-2 rounded-lg border border-border px-3 py-2.5">
             <div className="text-sm font-medium">
               <T>
-                <Var>{node.title}</Var> · Silver to Gold
+                <Var>{node.title}</Var> · Assisted to Mastered
               </T>
             </div>
             <ol className="flex flex-wrap items-center gap-1.5 text-xs">
               <TwinRepStep state={stage === "rep-1" ? "current" : "done"}>
-                <T>Silver · passed with help</T>
+                <T>Assisted · passed with help</T>
               </TwinRepStep>
               <ChevronRightIcon aria-hidden="true" className="size-3 text-muted-foreground" />
               <TwinRepStep
                 state={stage === "rep-2" ? "current" : stage === "owned" ? "done" : "todo"}
               >
-                <T>Gold · solo lap</T>
+                <T>Mastered · solo lap</T>
               </TwinRepStep>
               <ChevronRightIcon aria-hidden="true" className="size-3 text-muted-foreground" />
               <TwinRepStep state={stage === "owned" ? "done" : "todo"}>
-                <T>Owned</T>
+                <T>Mastered</T>
               </TwinRepStep>
             </ol>
           </div>

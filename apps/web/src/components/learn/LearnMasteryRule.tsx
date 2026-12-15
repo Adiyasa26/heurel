@@ -3,10 +3,7 @@ import { useGT } from "gt-react";
 
 import { cn } from "~/lib/utils";
 
-/**
- * How a node of this `cognitiveType` earns Gold, and a friendly note when a passed check counted
- * toward progress but was not the kind of evidence Gold asks for.
- */
+/** Explains the evidence needed for mastery when a passing check alone is insufficient. */
 export function LearnMasteryRule({
   cognitiveType,
   status,
@@ -22,12 +19,12 @@ export function LearnMasteryRule({
   const rule = (() => {
     switch (cognitiveType) {
       case "memory":
-        return gt`Gold: score 90% or more on its quiz, on your own.`;
+        return gt`Mastery: score 90% or more on its quiz, on your own.`;
       case "procedure":
-        return gt`Gold: pass the real check solo, or nail a quick 30-second solo lap.`;
+        return gt`Mastery: pass the real check solo, or nail a quick 30-second solo lap.`;
       case "concept":
       case "design":
-        return gt`Tutor feedback is provisional. Only verified work can earn Gold.`;
+        return gt`Tutor feedback is provisional. Only verified work earns Mastery.`;
     }
   })();
   return (

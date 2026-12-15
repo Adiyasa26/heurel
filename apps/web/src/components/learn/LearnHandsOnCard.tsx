@@ -122,9 +122,9 @@ export function LearnHandsOnCard({
       {!passing ? (
         <T>Failed</T>
       ) : node.status === "owned" ? (
-        gt`Passed · Gold`
+        gt`Passed · Mastered`
       ) : node.status === "assisted" || node.status === "verified" ? (
-        gt`Passed · Silver`
+        gt`Passed · Assisted`
       ) : (
         <T>Passed</T>
       )}

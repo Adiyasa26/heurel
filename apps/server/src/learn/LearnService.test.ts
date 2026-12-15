@@ -1487,7 +1487,13 @@ process.exit(failed ? 2 : 0);
       const learn = yield* LearnService.LearnService;
       const workspaceRoot = yield* makeWorkspace;
       yield* writeReadingCourse(workspaceRoot);
-      const quiz = { workspaceRoot, nodeSlug: "check-in", verifier: "quiz" as const, score: 1 };
+      const quiz = {
+        workspaceRoot,
+        nodeSlug: "check-in",
+        verifier: "quiz" as const,
+        score: 1,
+        quizAnswers: [{ questionId: "q1", passed: true, answer: "Borrow it" }],
+      };
 
       const retry = yield* learn.recordExternalCheck({
         ...quiz,
@@ -1509,6 +1515,13 @@ process.exit(failed ? 2 : 0);
       });
       expect(practice.status).toBe("owned");
       expect(practice.lastCheck?.assisted).toBeUndefined();
+      // Every attempt lands in the history, the one that keeps Gold included.
+      expect(practice.quizAttempts?.map(({ passed, assisted }) => ({ passed, assisted }))).toEqual([
+        { passed: true, assisted: true },
+        { passed: true, assisted: undefined },
+        { passed: true, assisted: true },
+      ]);
+      expect(practice.quizAttempts?.[0]?.answers).toEqual(quiz.quizAnswers);
     }).pipe(Effect.provide(layerTest)),
   );
 

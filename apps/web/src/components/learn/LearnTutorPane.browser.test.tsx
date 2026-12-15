@@ -154,21 +154,22 @@ async function openTutorChat(threadId: string) {
     createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${threadId}`] }),
   );
   await router.load();
-  const app = await render(<AppRoot router={router} />, { router: false });
+  await using stack = new AsyncDisposableStack();
+  stack.use(await render(<AppRoot router={router} />, { router: false }));
   // The thread link lands in T3 Learn, beside the module; the chat opens from its thread list.
   await expect
     .element(page.getByRole("heading", { name: "Hard Surface Modeling", level: 1 }))
     .toBeVisible();
   const threads = page.getByRole("complementary", { name: "Threads" });
   const showThreads = page.getByRole("button", { name: "Show threads" });
-  // The threads sidebar suspends while it loads; wait for it or for the toggle that opens it.
-  await vi.waitFor(() => expect(threads.query() ?? showThreads.query()).not.toBeNull());
-  if (threads.query() === null) await userEvent.click(showThreads);
+  await expect.element(page.getByRole("button", { name: /^(Show|Hide) threads$/ })).toBeVisible();
+  if (showThreads.query()) await userEvent.click(showThreads);
+  await expect.element(threads).toBeVisible();
   const answer = page.getByText(`Answer 0 for ${threadId}.`);
   if (answer.query() === null)
     await userEvent.click(threads.getByRole("button", { name: `Thread ${threadId}`, exact: true }));
   await expect.element(answer).toBeVisible();
-  return app;
+  return stack.move();
 }
 
 function sentMessages() {
@@ -265,7 +266,7 @@ it("a snap waits in the draft until Check this step sends it with the learn reco
   expect(text).toContain(LEARN_HREF);
 });
 
-it("Direct help from the composer menu keeps the step at Silver once, and Back to Mastery ends it", async () => {
+it("Direct help from the composer menu keeps the step at Assisted once, and Back to Mastery ends it", async () => {
   await page.viewport(1400, 900);
   const thread = QUICK_HELP_THREAD;
   requestHint.mockClear();
@@ -274,9 +275,9 @@ it("Direct help from the composer menu keeps the step at Silver once, and Back t
 
   await userEvent.click(page.getByRole("button", { name: "More composer controls" }));
   await userEvent.click(
-    page.getByRole("menuitem", { name: "Direct help · this step still earns Silver" }),
+    page.getByRole("menuitem", { name: "Direct help · this step still counts as Assisted" }),
   );
-  const banner = page.getByText("Quick Help · this step still earns Silver");
+  const banner = page.getByText("Quick Help · this step still counts as Assisted");
   await expect.element(banner).toBeVisible();
   expect(requestHint).toHaveBeenCalledTimes(1);
   expect(requestHint).toHaveBeenCalledWith(
@@ -425,6 +426,7 @@ it("hides Snap window in the desktop Electron shell and on insecure LAN HTTP", a
     await expect.element(attach).toHaveAttribute("aria-haspopup", "menu");
 
     await userEvent.click(page.getByRole("button", { name: "Hide threads" }));
+    await expect.element(attach).not.toBeInTheDocument();
     Reflect.set(window, "desktopBridge", {
       getLocalEnvironmentEnabled: () => false,
       getLocalEnvironmentBootstraps: () => [],

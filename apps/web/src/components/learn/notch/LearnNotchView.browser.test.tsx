@@ -267,7 +267,7 @@ describe("LearnNotchView", () => {
 
     const pill = page.getByTestId("learn-notch-pill");
     await expect.element(pill).toHaveAttribute("data-state", "passing");
-    await expect.poll(() => pill.element().textContent).toContain("Passed · Gold");
+    await expect.poll(() => pill.element().textContent).toContain("Passed · Mastered");
     await userEvent.click(page.getByRole("button", { name: /Next module/ }));
     await expect.element(page.getByLabelText("Active module")).toHaveTextContent("edge-flow");
 
@@ -284,7 +284,7 @@ describe("LearnNotchView", () => {
       },
     };
     await screen.rerender(<Harness view={session({ node: twinRep, tree: TREE })} />);
-    await expect.poll(() => pill.element().textContent).toContain("Passed · Silver");
+    await expect.poll(() => pill.element().textContent).toContain("Passed · Assisted");
     await expect.element(page.getByRole("button", { name: /Solo lap/ })).toBeVisible();
   });
 
@@ -747,14 +747,14 @@ describe("LearnNotchView", () => {
     const shell = page.getByTestId("learn-notch-shell");
     await expect.element(shell).toHaveAttribute("data-expanded", "true");
 
-    // The footer badge names the medal; the panel above it spells out the solo lap.
+    // The footer badge names the status; the panel above it spells out the solo lap.
     const prompt = page.getByTestId("learn-twin-rep-prompt");
-    for (const text of ["Solo lap for Gold · about 30 seconds", "Bevel a second edge"]) {
+    for (const text of ["Solo lap for mastery · about 30 seconds", "Bevel a second edge"]) {
       const line = prompt.getByText(text);
       await expect.element(line).toBeVisible();
       expect(line.element().scrollWidth).toBeLessThanOrEqual(line.element().clientWidth);
     }
-    expect(page.getByText("Silver · solo lap for Gold").elements()).toHaveLength(1);
+    expect(page.getByText("Assisted · solo lap to master").elements()).toHaveLength(1);
     const stepTitle = "Add a 3-segment Bevel";
     expect(page.getByRole("tabpanel").getByText(stepTitle).elements()).toHaveLength(1);
     await expect.element(page.getByTestId("learn-step-list").getByText(stepTitle)).toBeVisible();
@@ -803,7 +803,7 @@ describe("LearnNotchView", () => {
 
     const prompt = page.getByTestId("learn-twin-rep-prompt");
     await expect.element(prompt).toBeVisible();
-    await expect.element(prompt.getByText("Solo lap for Gold · about 30 seconds")).toBeVisible();
+    await expect.element(prompt.getByText("Solo lap for mastery · about 30 seconds")).toBeVisible();
     await expect
       .element(prompt)
       .toMatchTextContent(/Implement parseFlag without looking at the hints/);

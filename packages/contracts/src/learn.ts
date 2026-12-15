@@ -306,6 +306,29 @@ export const LearnCheckCriterion = Schema.Struct({
 });
 export type LearnCheckCriterion = typeof LearnCheckCriterion.Type;
 
+export const LEARN_QUIZ_ANSWER_MAX_LENGTH = 300;
+export const LEARN_QUIZ_ATTEMPT_MAX_QUESTIONS = 100;
+
+/** One question in a recorded quiz attempt; its prompt and explanation stay in the node's quiz. */
+export const LearnQuizAttemptAnswer = Schema.Struct({
+  questionId: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  passed: Schema.Boolean,
+  /** The picked options or the learner's own words, clipped. */
+  answer: Schema.optional(Schema.String.check(Schema.isMaxLength(LEARN_QUIZ_ANSWER_MAX_LENGTH))),
+});
+export type LearnQuizAttemptAnswer = typeof LearnQuizAttemptAnswer.Type;
+
+export const LearnQuizAttempt = Schema.Struct({
+  ranAt: IsoDateTime,
+  passed: Schema.Boolean,
+  /** Taken after the answers were shown: Silver at best. */
+  assisted: Schema.optional(Schema.Boolean),
+  answers: Schema.Array(LearnQuizAttemptAnswer).check(
+    Schema.isMaxLength(LEARN_QUIZ_ATTEMPT_MAX_QUESTIONS),
+  ),
+});
+export type LearnQuizAttempt = typeof LearnQuizAttempt.Type;
+
 export const LearnSessionHandoff = Schema.Struct({
   nodeSlug: LearnSlug,
   summary: Schema.String.check(Schema.isMaxLength(500)),
@@ -999,6 +1022,8 @@ export const LearnNodeDocument = Schema.Struct({
   fsrs: Schema.optional(LearnFsrsState),
   mistakes: Schema.optional(Schema.Array(LearnMistakeEntry)),
   lastCheckCriteria: Schema.optional(Schema.Array(LearnCheckCriterion)),
+  /** The node's latest in-lesson quiz attempts, oldest first and capped. */
+  quizAttempts: Schema.optional(Schema.Array(LearnQuizAttempt)),
   kind: Schema.optional(LearnNodeKind),
   /** Optional cognitive target (`memory` / `concept` / `procedure` / `design`) for mastery gates. */
   cognitiveType: Schema.optional(LearnCognitiveType),
@@ -1209,6 +1234,17 @@ export const LearnRecordExternalCheckInput = Schema.Struct({
   assisted: Schema.optional(Schema.Boolean),
 });
 export type LearnRecordExternalCheckInput = typeof LearnRecordExternalCheckInput.Type;
+
+/** The client's `learn.recordExternalCheck`: the in-lesson quiz also files how each question went. */
+export const LearnRecordLessonCheckInput = Schema.Struct({
+  ...LearnRecordExternalCheckInput.fields,
+  quizAnswers: Schema.optional(
+    Schema.Array(LearnQuizAttemptAnswer).check(
+      Schema.isMaxLength(LEARN_QUIZ_ATTEMPT_MAX_QUESTIONS),
+    ),
+  ),
+});
+export type LearnRecordLessonCheckInput = typeof LearnRecordLessonCheckInput.Type;
 
 const observationByteLength = (observation: SnapShotAccessibility): number =>
   new TextEncoder().encode(JSON.stringify(observation)).byteLength;

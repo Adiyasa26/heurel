@@ -186,8 +186,8 @@ Open \`exercises/type-narrowing.ts\` and implement \`describe\`:
 | \`number\`   | \`number(<rounded to 2 places>)\` |
 | \`string[]\` | \`list(<count>)\`                 |
 
-Run the check when you are done. Passing with hints earns Silver and opens the next modules; a
-quick solo lap earns Gold.
+Run the check when you are done. Passing with hints marks this step Assisted and opens the next
+modules; a quick solo lap earns Mastery.
 `,
 );
 

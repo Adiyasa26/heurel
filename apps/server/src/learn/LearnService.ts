@@ -38,7 +38,7 @@ import {
   type LearnProposeJournalInput,
   type LearnProposePatchInput,
   type LearnReadNodeInput,
-  type LearnRecordExternalCheckInput,
+  type LearnRecordLessonCheckInput,
   type LearnRecordMistakeInput,
   type LearnRecordReviewInput,
   type LearnRecordWagerInput,
@@ -147,6 +147,7 @@ import { evaluateLearnUiPredicates } from "./learnUiPredicates.ts";
 import * as LearnVerifierRunner from "./LearnVerifierRunner.ts";
 
 const CHECK_HISTORY_LIMIT = 20;
+const QUIZ_ATTEMPT_LIMIT = 20;
 const EVIDENCE_LIMIT = 500;
 /** Evidence a node document carries; the full ledger stays on disk. */
 const NODE_EVIDENCE_LIMIT = 50;
@@ -203,7 +204,7 @@ export class LearnService extends Context.Service<
       input: LearnResolveMistakeInput,
     ) => Effect.Effect<LearnNodeDocument, LearnError>;
     readonly recordExternalCheck: (
-      input: LearnRecordExternalCheckInput,
+      input: LearnRecordLessonCheckInput,
     ) => Effect.Effect<LearnNodeDocument, LearnError>;
     /** Evaluates UIA/AX predicates against an observation; records nothing when inconclusive. */
     readonly verifyObservation: (
@@ -780,6 +781,7 @@ const toDocument = (state: Assembled, node: AssembledNode, nowIso: string): Lear
     ...(progress.lastCheckCriteria === undefined
       ? {}
       : { lastCheckCriteria: progress.lastCheckCriteria }),
+    ...(progress.quizAttempts === undefined ? {} : { quizAttempts: progress.quizAttempts }),
     kind: node.kind,
     ...(node.cognitiveType === undefined ? {} : { cognitiveType: node.cognitiveType }),
     ...(progress.testedOut === true ? { testedOut: true } : {}),
@@ -2032,6 +2034,18 @@ const make = Effect.gen(function* () {
             : { misconceptionTag: result.misconceptionTag }),
         },
       ].slice(-CHECK_HISTORY_LIMIT);
+      const quizAttempts =
+        input.quizAnswers === undefined
+          ? current.quizAttempts
+          : [
+              ...(current.quizAttempts ?? []),
+              {
+                ranAt,
+                passed: input.passed,
+                ...(input.assisted === true ? { assisted: true } : {}),
+                answers: input.quizAnswers,
+              },
+            ].slice(-QUIZ_ATTEMPT_LIMIT);
       // Neither a retry with the answers shown nor a model's verdict costs a Gold earned cold.
       const keepsGold =
         input.passed &&
@@ -2049,13 +2063,14 @@ const make = Effect.gen(function* () {
           }),
         ],
         node: keepsGold
-          ? { ...current, checkHistory }
+          ? { ...current, checkHistory, ...(quizAttempts === undefined ? {} : { quizAttempts }) }
           : {
               ...withoutTestedOut(withoutCheckCriteria(current)),
               lastCheck: result,
               ...(fsrs === undefined ? {} : { fsrs }),
               ...(input.criteria === undefined ? {} : { lastCheckCriteria: input.criteria }),
               checkHistory,
+              ...(quizAttempts === undefined ? {} : { quizAttempts }),
               ...(settled === undefined ? {} : { twinRep: settled }),
             },
         mistakes,
