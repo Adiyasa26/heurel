@@ -1,6 +1,6 @@
 import { LearnPreflightBanner, LearnReflection, learnEvidenceActions } from "./LearnReflection";
 
-import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
+import { Dialog } from "~/components/ui/dialog";
 import { useLearnBlueprintLaunch } from "./useLearnBlueprintLaunch";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -1093,37 +1093,6 @@ export function LearnWorkspaceView({
       return;
     }
     if (event.defaultPrevented || isEditableFocused(event.target)) return;
-    if (
-      tree &&
-      selected &&
-      !terminalFocus &&
-      !event.altKey &&
-      !event.ctrlKey &&
-      !event.metaKey &&
-      !event.shiftKey &&
-      !event.isComposing &&
-      !(
-        event.target instanceof Element &&
-        event.target.closest(
-          '[role="dialog"],[role="menu"],[role="alertdialog"],[role="listbox"],.xterm,[data-lexical-editor]',
-        )
-      )
-    ) {
-      const next =
-        event.key === "1"
-          ? "plan"
-          : event.key === "2"
-            ? "do"
-            : event.key === "3"
-              ? "reflect"
-              : null;
-      if (next) {
-        event.preventDefault();
-        if (next === "plan") backToMap();
-        else useLearnStudioStore.getState().setStudioMode(next);
-        return;
-      }
-    }
     handleReaderKey(event);
     handleRouteKey(event);
     if (event.defaultPrevented) return;
@@ -1202,9 +1171,7 @@ export function LearnWorkspaceView({
   const detailsShown = effectiveDetailsOpen && tree !== null && workspaceRoot !== null;
   const detailsInset = detailsShown ? DETAILS_WIDTH + DETAILS_GAP * 2 : 0;
   const blockedNode =
-    mode === "reflect" && nodeDoc && ungradedCheck(nodeDoc) === "environment_blocked"
-      ? nodeDoc.slug
-      : undefined;
+    nodeDoc && ungradedCheck(nodeDoc) === "environment_blocked" ? nodeDoc.slug : undefined;
   const editablePath =
     nodeDoc?.exercisePath &&
     hasLearnServerCheck(nodeDoc) &&
@@ -1466,27 +1433,6 @@ export function LearnWorkspaceView({
               {tree || showTerminalToggle ? (
                 <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border/65" />
               ) : null}
-              {tree && selected ? (
-                <ToggleGroup
-                  aria-label={gt`Studio mode`}
-                  value={[mode]}
-                  onValueChange={([value]) => {
-                    if (value === "plan") backToMap();
-                    else if (value === "do" || value === "reflect")
-                      useLearnStudioStore.getState().setStudioMode(value);
-                  }}
-                >
-                  <ToggleGroupItem value="plan" aria-keyshortcuts="1">
-                    <T>Plan</T>
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="do" aria-keyshortcuts="2">
-                    <T>Do</T>
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="reflect" aria-keyshortcuts="3">
-                    <T>Reflect</T>
-                  </ToggleGroupItem>
-                </ToggleGroup>
-              ) : null}
               {tree ? (
                 <SharedTooltipTrigger
                   render={<span className="flex shrink-0" />}
@@ -1556,22 +1502,23 @@ export function LearnWorkspaceView({
           ) : null}
 
           <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-            {lessonShown && mode === "reflect" && nodeDoc ? (
-              <LearnReflection
-                key={nodeDoc.slug}
-                insetRight={detailsInset}
-                node={nodeDoc}
-                {...evidenceActions}
-                onResume={() => useLearnStudioStore.getState().setStudioMode("do")}
-              />
+            {lessonShown && nodeDoc ? (
+              <Dialog
+                open={mode === "reflect"}
+                onOpenChange={(open) => {
+                  if (!open) useLearnStudioStore.getState().setStudioMode("do");
+                }}
+              >
+                <LearnReflection
+                  key={nodeDoc.slug}
+                  node={nodeDoc}
+                  {...evidenceActions}
+                  onResume={() => useLearnStudioStore.getState().setStudioMode("do")}
+                />
+              </Dialog>
             ) : null}
             {lessonShown && workspaceRoot ? (
-              <div
-                className={cn(
-                  "min-h-0 flex-1 flex-col",
-                  mode === "reflect" && nodeDoc ? "hidden" : "flex",
-                )}
-              >
+              <div className="flex min-h-0 flex-1 flex-col">
                 <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
                   <LearnLessonReader
                     {...evidenceActions}

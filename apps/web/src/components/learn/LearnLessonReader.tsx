@@ -20,7 +20,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { Button } from "~/components/ui/button";
-import { Kbd } from "~/components/ui/kbd";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { Spinner } from "~/components/ui/spinner";
 import { observeResize } from "~/lib/observeResize";
@@ -530,19 +530,24 @@ export function LearnLessonReader({
                           </div>
                         ) : null}
                         {onBackToMap ? (
-                          <Button
-                            size="sm"
-                            variant="ghost-muted"
-                            className="self-start"
-                            data-testid="learn-back-to-map"
-                            onClick={() => {
-                              onMoveOn?.();
-                              onBackToMap();
-                            }}
+                          <SharedTooltipTrigger
+                            label={gt`Back to map (${{ shortcut: "Esc" }})`}
+                            render={
+                              <Button
+                                size="sm"
+                                variant="ghost-muted"
+                                className="self-start"
+                                data-testid="learn-back-to-map"
+                                aria-keyshortcuts="Escape"
+                                onClick={() => {
+                                  onMoveOn?.();
+                                  onBackToMap();
+                                }}
+                              />
+                            }
                           >
                             <T>Back to map</T>
-                            <Kbd aria-hidden="true">Esc</Kbd>
-                          </Button>
+                          </SharedTooltipTrigger>
                         ) : null}
                       </nav>
                     ) : null}
