@@ -1,11 +1,10 @@
 import {
   DESKTOP_LEARN_NOTCH_SIZES,
-  type DesktopLearnNotchMode,
   type DesktopLearnNotchTab,
   type DesktopLearnNotchTheme,
   type DesktopLearnOverlayState,
   showsLearnObservationChrome,
-  showsLearnTutor,
+  toggleLearnTutorUpdate,
 } from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react";
 import {
@@ -16,19 +15,16 @@ import {
   CheckCircle2Icon,
   CircleCheckIcon,
   CircleDotIcon,
-  Columns2Icon,
   CropIcon,
   FlagIcon,
+  GraduationCapIcon,
   LightbulbIcon,
   LockIcon,
   LockOpenIcon,
   PanelTopCloseIcon,
-  PanelTopIcon,
   PinIcon,
   PinOffIcon,
   PlayIcon,
-  RectangleHorizontalIcon,
-  RectangleVerticalIcon,
   RotateCcwIcon,
   SlidersHorizontalIcon,
   SquareIcon,
@@ -49,7 +45,6 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
-import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
 import {
   desktopLearnOverlay,
   hasDesktopLearnOverlay,
@@ -89,10 +84,8 @@ import {
 } from "./LearnHandsOnParts";
 import { LearnObservationConsentChip, LearnObservationShareDot } from "./LearnObservationConsent";
 import { LearnOverlaySettingsControls } from "./LearnOverlaySettingsControls";
-import { LearnTutorCard } from "./LearnTutorCard";
 
 const TAB_ORDER: ReadonlyArray<DesktopLearnNotchTab> = ["step", "check", "hints", "focus"];
-const MODE_ORDER: ReadonlyArray<DesktopLearnNotchMode> = ["card", "wide", "split", "tall"];
 
 const SURFACE_CLASS: Record<DesktopLearnNotchTheme, string> = {
   black: "bg-black text-white ring-1 ring-white/7",
@@ -124,11 +117,6 @@ export interface LearnNotchViewProps {
   readonly onEndHandsOn: () => void;
 }
 
-/**
- * The hands-on notch: a resting pill hanging from the top edge that opens into the learner's
- * chosen mode. Its header keeps an empty middle, so on a Mac with a camera housing nothing sits
- * under the camera.
- */
 export function LearnNotchView({
   overlay,
   session,
@@ -141,7 +129,7 @@ export function LearnNotchView({
   const darkSurface = theme === "black" || theme === "pill";
   const expanded = overlay.notchExpanded || overlay.notchPinned;
   const aside = !expanded && overlay.notchPresence === "aside";
-  const open = DESKTOP_LEARN_NOTCH_SIZES[overlay.notchMode];
+  const open = DESKTOP_LEARN_NOTCH_SIZES.wide;
   // The expanded content stays mounted while it fades out, then unmounts.
   const [shownExpanded, setShownExpanded] = useState(expanded);
   const [closing, setClosing] = useState(false);
@@ -152,7 +140,6 @@ export function LearnNotchView({
   const [adjusting, setAdjusting] = useState(false);
   const [targetMenuOpen, setTargetMenuOpen] = useState(false);
   const [moduleMenuOpen, setModuleMenuOpen] = useState(false);
-  const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
   const [stepState, setStepState] = useLearnStepPanelState({
     shown: expanded && overlay.notchTab === "step",
     density: "notch",
@@ -160,7 +147,6 @@ export function LearnNotchView({
     node: session.node,
   });
   const hovered = useRef(false);
-  const composerFocused = useRef(false);
   const collapseTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears a pending collapse timeout when the notch unmounts
@@ -173,8 +159,6 @@ export function LearnNotchView({
 
   const leave = () => {
     hovered.current = false;
-    // The learner may type to the tutor with the pointer resting on the target app.
-    if (composerFocused.current) return;
     void desktopLearnOverlay.setNotchInteractive(false);
     cancelCollapse();
     if (overlay.notchPinned || !overlay.notchExpanded) return;
@@ -188,34 +172,23 @@ export function LearnNotchView({
     }, overlay.notchCollapseDelayMs);
   };
 
-  const holdsOpen = () => adjusting || targetMenuOpen || moduleMenuOpen || layoutMenuOpen;
+  const holdsOpen = () => adjusting || targetMenuOpen || moduleMenuOpen;
 
   const changeAdjusting = (next: boolean) => {
     setAdjusting(next);
-    if (!next && !targetMenuOpen && !moduleMenuOpen && !layoutMenuOpen && !hovered.current) {
+    if (!next && !targetMenuOpen && !moduleMenuOpen && !hovered.current) {
       leave();
     }
   };
 
   const changeTargetMenu = (next: boolean) => {
     setTargetMenuOpen(next);
-    if (!next && !adjusting && !moduleMenuOpen && !layoutMenuOpen && !hovered.current) leave();
+    if (!next && !adjusting && !moduleMenuOpen && !hovered.current) leave();
   };
 
   const changeModuleMenu = (next: boolean) => {
     setModuleMenuOpen(next);
-    if (!next && !adjusting && !targetMenuOpen && !layoutMenuOpen && !hovered.current) leave();
-  };
-
-  const changeLayoutMenu = (next: boolean) => {
-    setLayoutMenuOpen(next);
-    if (!next && !adjusting && !targetMenuOpen && !moduleMenuOpen && !hovered.current) leave();
-  };
-
-  const changeComposerFocus = (focused: boolean) => {
-    composerFocused.current = focused;
-    void desktopLearnOverlay.setNotchFocusable(focused);
-    if (!focused && !hovered.current && !holdsOpen()) leave();
+    if (!next && !adjusting && !targetMenuOpen && !hovered.current) leave();
   };
 
   const placement =
@@ -228,7 +201,6 @@ export function LearnNotchView({
       data-testid="learn-notch"
       data-theme={theme}
       data-expanded={expanded}
-      data-mode={overlay.notchMode}
       data-motion={overlay.notchMotionPreset}
       className="learn-notch-root learn-overlay-motion pointer-events-auto relative flex max-w-full flex-col items-center"
       style={
@@ -279,8 +251,6 @@ export function LearnNotchView({
             onAdjustingChange={changeAdjusting}
             onTargetMenuOpenChange={changeTargetMenu}
             onModuleMenuOpenChange={changeModuleMenu}
-            onLayoutMenuOpenChange={changeLayoutMenu}
-            onComposerFocusChange={changeComposerFocus}
             stepState={stepState}
             onStepStateChange={setStepState}
           />
@@ -808,69 +778,6 @@ export function LearnHandsOnTabPanel({
   );
 }
 
-/**
- * Card, wide, split beside the tutor, or tall, picked from one header button so even the card's
- * narrow header has room for it. The notch resizes once to the layout picked.
- */
-function NotchModeSwitch({
-  mode,
-  onMenuOpenChange,
-}: {
-  readonly mode: DesktopLearnNotchMode;
-  readonly onMenuOpenChange: (open: boolean) => void;
-}) {
-  const gt = useGT();
-  const modes: Record<DesktopLearnNotchMode, { readonly label: string; readonly icon: ReactNode }> =
-    {
-      card: { label: gt({ context: "small notch layout" })`Card`, icon: <PanelTopIcon /> },
-      wide: {
-        label: gt({ context: "wide notch layout" })`Wide`,
-        icon: <RectangleHorizontalIcon />,
-      },
-      split: {
-        label: gt({ context: "notch layout with the tutor beside the steps" })`Split with tutor`,
-        icon: <Columns2Icon />,
-      },
-      tall: {
-        label: gt({ context: "tall notch layout" })`Tall`,
-        icon: <RectangleVerticalIcon />,
-      },
-    };
-  return (
-    <Menu onOpenChange={onMenuOpenChange}>
-      <SharedTooltipTrigger
-        label={gt`Notch layout`}
-        render={
-          <MenuTrigger
-            render={<Button size="icon-xs" variant="ghost" aria-label={gt`Notch layout`} />}
-          />
-        }
-      >
-        {modes[mode].icon}
-      </SharedTooltipTrigger>
-      <MenuPopup align="end">
-        <MenuRadioGroup
-          value={mode}
-          onValueChange={(next) => {
-            if (next === "card" || next === "wide" || next === "split" || next === "tall") {
-              void desktopLearnOverlay.updateNotch({ mode: next });
-            }
-          }}
-        >
-          {MODE_ORDER.map((id) => (
-            <MenuRadioItem key={id} value={id} closeOnClick>
-              <span className="flex items-center gap-2">
-                {modes[id].icon}
-                {modes[id].label}
-              </span>
-            </MenuRadioItem>
-          ))}
-        </MenuRadioGroup>
-      </MenuPopup>
-    </Menu>
-  );
-}
-
 function ExpandedNotch({
   overlay,
   session,
@@ -883,8 +790,6 @@ function ExpandedNotch({
   onAdjustingChange,
   onTargetMenuOpenChange,
   onModuleMenuOpenChange,
-  onLayoutMenuOpenChange,
-  onComposerFocusChange,
   stepState,
   onStepStateChange,
 }: LearnNotchViewProps & {
@@ -894,8 +799,6 @@ function ExpandedNotch({
   readonly onAdjustingChange: (open: boolean) => void;
   readonly onTargetMenuOpenChange: (open: boolean) => void;
   readonly onModuleMenuOpenChange: (open: boolean) => void;
-  readonly onLayoutMenuOpenChange: (open: boolean) => void;
-  readonly onComposerFocusChange: (focused: boolean) => void;
   readonly stepState: LearnStepPanelState;
   readonly onStepStateChange: (next: LearnStepPanelState) => void;
 }) {
@@ -903,12 +806,6 @@ function ExpandedNotch({
   const wheelDelta = useRef(0);
   const { node } = session;
   const tab = overlay.notchTab;
-  const mode = overlay.notchMode;
-  const progress = node ? learnStepProgress(node) : null;
-  const stepLabel =
-    progress && progress.total > 0
-      ? gt`Step ${{ current: progress.current }}/${{ total: progress.total }}`
-      : null;
 
   const drag = useRef<{
     readonly origin: number;
@@ -1149,31 +1046,34 @@ function ExpandedNotch({
     </>
   );
 
-  // Wide and split carry the tabs in the header; card and tall are too narrow beside the camera.
-  const tabsInHeader = mode === "wide" || mode === "split";
-  const headerStart = tabsInHeader ? (
-    <LearnHandsOnTabList overlay={overlay} session={session} />
-  ) : (
-    <span className="min-w-0 truncate text-xs text-muted-foreground tabular-nums">
-      {stepLabel ?? node?.title}
-    </span>
+  const tutorShortcut = useLearnShortcutLabel("toggle-tutor");
+  const tutorOpen = overlay.notchTutorOpen === true;
+  const tutorLabel = tutorOpen ? gt`Hide tutor` : gt`Ask tutor`;
+  const headerStart = <LearnHandsOnTabList overlay={overlay} session={session} />;
+  const headerEnd = (
+    <>
+      <SharedTooltipTrigger
+        label={
+          tutorShortcut
+            ? gt`${{ action: tutorLabel }} (${{ shortcut: tutorShortcut }})`
+            : tutorLabel
+        }
+        render={
+          <Button
+            size="icon-xs"
+            variant={tutorOpen ? "secondary" : "ghost"}
+            aria-label={tutorLabel}
+            aria-pressed={tutorOpen}
+            onClick={() => void desktopLearnOverlay.updateNotch(toggleLearnTutorUpdate(overlay))}
+          />
+        }
+      >
+        <GraduationCapIcon />
+      </SharedTooltipTrigger>
+      {actions}
+      {endButton}
+    </>
   );
-  const headerEnd =
-    mode === "card" ? (
-      <NotchModeSwitch mode={mode} onMenuOpenChange={onLayoutMenuOpenChange} />
-    ) : mode === "tall" ? (
-      <>
-        <NotchModeSwitch mode={mode} onMenuOpenChange={onLayoutMenuOpenChange} />
-        {endButton}
-      </>
-    ) : (
-      <>
-        <NotchModeSwitch mode={mode} onMenuOpenChange={onLayoutMenuOpenChange} />
-        {actions}
-        {endButton}
-      </>
-    );
-
   const steps = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border bg-card">
       <div
@@ -1236,66 +1136,7 @@ function ExpandedNotch({
       >
         <CameraSafeRow className="h-full" start={headerStart} end={headerEnd} />
       </div>
-      {mode === "tall" ? (
-        <div className="flex h-9 shrink-0 items-center gap-0.5 px-3">
-          <LearnHandsOnTabList overlay={overlay} session={session} />
-          <div className="flex-1" />
-          {actions}
-        </div>
-      ) : null}
-      <div className="flex min-h-0 flex-1 gap-2 px-2 pb-2">
-        {mode === "card" ? (
-          <NotchStepCard session={session} />
-        ) : mode === "split" ? (
-          <>
-            {steps}
-            {showsLearnTutor(overlay) ? (
-              <LearnTutorCard
-                overlay={overlay}
-                session={session}
-                className="flex-1"
-                onComposerFocusChange={onComposerFocusChange}
-              />
-            ) : null}
-          </>
-        ) : (
-          steps
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** The drop card: the step in play and a way to check it; any other tab widens the notch. */
-function NotchStepCard({ session }: { readonly session: LearnHandsOnSessionView }) {
-  const gt = useGT();
-  const { node } = session;
-  const step = node?.steps?.find((entry) => !entry.done) ?? null;
-  return (
-    <div
-      data-testid="learn-notch-step-card"
-      className="flex min-w-0 flex-1 items-center gap-2 rounded-2xl border bg-card px-3"
-    >
-      <FlagIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-sm font-medium">
-          {step?.title ?? node?.title ?? gt`T3 Learn`}
-        </span>
-        {step && node ? (
-          <span className="truncate text-xs text-muted-foreground">{node.title}</span>
-        ) : null}
-      </div>
-      {session.canRunCheck ? (
-        <Button
-          size="xs"
-          variant="outline"
-          disabled={session.checking}
-          onClick={() => void session.runCheck()}
-        >
-          <CircleCheckIcon />
-          {gt({ context: "button that runs the lesson check" })`Check`}
-        </Button>
-      ) : null}
+      <div className="flex min-h-0 flex-1 px-2 pb-2">{steps}</div>
     </div>
   );
 }

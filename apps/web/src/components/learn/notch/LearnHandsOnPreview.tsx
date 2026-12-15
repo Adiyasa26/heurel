@@ -173,8 +173,14 @@ export function LearnHandsOnPreview({
           </li>
         </ul>
       </div>
-      {companion ? (
-        <div className="h-full w-[880px] max-w-[60%] shrink-0 border-l border-border">
+      {companion || overlay.notchTutorOpen === true ? (
+        <div
+          className={
+            companion
+              ? "h-full w-[880px] max-w-[60%] shrink-0 border-l border-border"
+              : "h-full w-[440px] max-w-[45%] shrink-0 border-l border-border"
+          }
+        >
           <LearnCompanionView
             overlay={overlay}
             session={session}

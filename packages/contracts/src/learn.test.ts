@@ -8,6 +8,7 @@ import { ClientSettingsSchema, resolveDesktopLearnShortcuts } from "./settings.t
 import { HostToPaneMessage, PaneToHostMessage } from "./hostBridge.ts";
 import {
   DEFAULT_DESKTOP_LEARN_OVERLAY_PREFERENCES,
+  DESKTOP_LEARN_NOTCH_SIZES,
   DESKTOP_LEARN_SHORTCUTS,
   DesktopLearnNotchUpdateInput,
   DesktopLearnShortcutAction,
@@ -777,7 +778,7 @@ describe("Learn overlay preferences", () => {
     expect(
       sanitizeDesktopLearnOverlayPreferences({
         notchTheme: "pill",
-        notchMode: "split",
+        notchMode: "wide",
         notchXFraction: 1.4,
         notchHoverDelayMs: 9000,
         notchCollapseDelayMs: -5,
@@ -789,7 +790,7 @@ describe("Learn overlay preferences", () => {
       }),
     ).toEqual({
       notchTheme: "pill",
-      notchMode: "split",
+      notchMode: "wide",
       notchXFraction: 1,
       notchHoverDelayMs: 2000,
       notchCollapseDelayMs: 0,
@@ -813,23 +814,24 @@ describe("Learn overlay preferences", () => {
     ).toBe(false);
   });
 
-  it("shows the tutor in the open split notch and always in the companion", () => {
-    const resting = {
-      presentationMode: "notch",
-      notchExpanded: false,
-      notchPinned: false,
-      notchMode: "split",
-    } as const;
-    expect(showsLearnTutor(resting)).toBe(false);
-    expect(toggleLearnTutorUpdate(resting)).toEqual({ expanded: true, mode: "split" });
-    expect(toggleLearnTutorUpdate({ ...resting, notchMode: "wide", notchPinned: true })).toEqual({
-      expanded: true,
-      mode: "split",
+  it("reads every retired notch shape back as the one wide notch", () => {
+    for (const notchMode of ["card", "split", "tall", "huge"]) {
+      expect(sanitizeDesktopLearnOverlayPreferences({ notchMode }).notchMode).toBe("wide");
+    }
+    expect(DESKTOP_LEARN_NOTCH_SIZES.wide).toEqual({ width: 680, height: 360 });
+  });
+
+  it("shows the tutor in the notch's Tutor window while open and always in the companion", () => {
+    const closed = { presentationMode: "notch" } as const;
+    expect(showsLearnTutor(closed)).toBe(false);
+    expect(toggleLearnTutorUpdate(closed)).toEqual({
+      tutorOpen: true,
+      expanded: false,
     });
-    const open = { ...resting, notchExpanded: true };
+    const open = { ...closed, notchTutorOpen: true };
     expect(showsLearnTutor(open)).toBe(true);
-    expect(toggleLearnTutorUpdate(open)).toEqual({ expanded: false, pinned: false });
-    const companion = { ...resting, presentationMode: "companion" } as const;
+    expect(toggleLearnTutorUpdate(open)).toEqual({ tutorOpen: false });
+    const companion = { presentationMode: "companion", notchTutorOpen: false } as const;
     expect(showsLearnTutor(companion)).toBe(true);
     expect(toggleLearnTutorUpdate(companion)).toEqual({});
   });

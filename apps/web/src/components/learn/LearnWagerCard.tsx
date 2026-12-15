@@ -16,13 +16,13 @@ import { cn } from "~/lib/utils";
 export function LearnTierBadge({ tier }: { readonly tier: LearnVerificationTier | undefined }) {
   if (!tier) return null;
   return (
-    <Badge size="sm" variant="outline">
+    <Badge size="sm" variant="outline" className="w-fit">
       {tier === "tier1-executable" ? (
-        <T>Tier 1: Executable</T>
+        <T>Checked by running</T>
       ) : tier === "tier2-causal-model" ? (
-        <T>Tier 2: Causal Model</T>
+        <T>Concept check</T>
       ) : (
-        <T>Ungraded Study Aid</T>
+        <T>Practice only</T>
       )}
     </Badge>
   );
@@ -195,7 +195,7 @@ export function LearnWagerCard({
                 <T>Check your prediction</T>
               )
             ) : (
-              <T>Ungraded Study Aid</T>
+              <T>Practice only</T>
             )}
           </strong>
           {graded && !correct && verdict.confidence === "sure" ? (

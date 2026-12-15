@@ -1909,8 +1909,8 @@ html[data-learn-overlay="transparent"] body {
 }
 
 /* T3 Learn notch and tutor motion. Every transition settles on its end value, so an idle overlay
-   never repaints. `lively` springs with about 2.5% overshoot: the widest notch (split, 820px)
-   stays inside the 868px window the desktop host gives it. */
+   never repaints. `lively` springs with about 2.5% overshoot: the expanded notch
+   stays inside the desktop host’s shadow padding. */
 .learn-overlay-motion {
   --learn-spring: linear(
     0,
@@ -2032,8 +2032,8 @@ html[data-learn-overlay="transparent"] body {
 }
 
 .learn-notch-shell[data-expanded="true"] {
-  width: min(var(--learn-notch-open-width, 660px), calc(100vw - 40px));
-  height: var(--learn-notch-open-height, 248px);
+  width: min(var(--learn-notch-open-width, 680px), calc(100vw - 40px));
+  height: min(var(--learn-notch-open-height, 360px), calc(100vh - 32px));
   transition:
     width var(--learn-morph-duration) var(--learn-morph-ease),
     height var(--learn-morph-duration) var(--learn-morph-ease) var(--learn-height-lag),
@@ -2072,14 +2072,14 @@ html[data-learn-overlay="transparent"] body {
   transform: translateY(var(--learn-enter-shift)) scale(var(--learn-enter-scale));
 }
 
-/* Laid out at the chosen mode's size from the first frame of the morph. */
+/* Laid out at full size from the first frame of the morph. */
 .learn-notch-expanded-panel {
   position: absolute;
   top: 0;
   left: 50%;
-  width: min(var(--learn-notch-open-width, 660px), calc(100vw - 40px));
-  height: var(--learn-notch-open-height, 248px);
-  margin-left: calc(min(var(--learn-notch-open-width, 660px), calc(100vw - 40px)) / -2);
+  width: min(var(--learn-notch-open-width, 680px), calc(100vw - 40px));
+  height: min(var(--learn-notch-open-height, 360px), calc(100vh - 32px));
+  margin-left: calc(min(var(--learn-notch-open-width, 680px), calc(100vw - 40px)) / -2);
 }
 
 /* Keeps the header's middle clear of a MacBook camera housing. */

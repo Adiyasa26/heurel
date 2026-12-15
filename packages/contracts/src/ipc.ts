@@ -1144,19 +1144,16 @@ export const DesktopLearnNotchTab = Schema.Literals(["step", "check", "hints", "
 export type DesktopLearnNotchTab = typeof DesktopLearnNotchTab.Type;
 
 /**
- * The shape the open notch takes: a small drop `card`, one `wide` card, `split` into steps and the
- * tutor, or one `tall` card. The learner picks it from the notch header and it is remembered.
+ * The shape the open notch takes. Only `wide` remains; the field stays so stored settings keep
+ * their shape, and older `card`, `split` or `tall` values read back as `wide`.
  */
-export const DesktopLearnNotchMode = Schema.Literals(["card", "wide", "split", "tall"]);
+export const DesktopLearnNotchMode = Schema.Literals(["wide"]);
 export type DesktopLearnNotchMode = typeof DesktopLearnNotchMode.Type;
 
-/** Outer sizes of the notch frame, resting and open in each mode, shared by the host and the page. */
+/** Outer sizes of the notch frame, resting and open, shared by the host and the page. */
 export const DESKTOP_LEARN_NOTCH_SIZES = {
   resting: { width: 340, height: 36 },
-  card: { width: 380, height: 108 },
-  wide: { width: 660, height: 248 },
-  split: { width: 820, height: 340 },
-  tall: { width: 432, height: 496 },
+  wide: { width: 680, height: 360 },
 } as const;
 
 export const DesktopLearnNotchMotionPreset = Schema.Literals(["off", "subtle", "lively"]);
@@ -1480,6 +1477,11 @@ export const DesktopLearnOverlayState = Schema.Struct({
   notchAside: Schema.optional(Schema.Boolean),
   /** Where the notch is, as the desktop host resolved it; absent means `shown`. */
   notchPresence: Schema.optional(DesktopLearnNotchPresence),
+  /**
+   * Whether the detached Tutor window is open alongside the notch; cleared when Hands-On starts
+   * fresh or ends.
+   */
+  notchTutorOpen: Schema.optional(Schema.Boolean),
   /** Pending consent request awaiting a learner decision on the overlay. */
   pendingObservationRequest: Schema.optional(Schema.NullOr(DesktopLearnPendingObservationRequest)),
   /** UI summary of the active in-memory observation grant; never carries OS or security tokens. */
@@ -1499,31 +1501,26 @@ export const showsLearnObservationChrome = (
   state: Pick<DesktopLearnOverlayState, "targetLock">,
 ): boolean => state.targetLock !== null;
 
-/** Whether the tutor is on screen: the companion always shows it, the notch only open in split. */
+/**
+ * Whether the tutor is on screen: the companion always shows it, and the notch shows it in its
+ * detached Tutor window while that is open.
+ */
 export const showsLearnTutor = (
-  state: Pick<
-    DesktopLearnOverlayState,
-    "presentationMode" | "notchExpanded" | "notchPinned" | "notchMode"
-  >,
-): boolean =>
-  state.presentationMode === "companion" ||
-  ((state.notchExpanded || state.notchPinned) && state.notchMode === "split");
+  state: Pick<DesktopLearnOverlayState, "presentationMode" | "notchTutorOpen">,
+): boolean => state.presentationMode === "companion" || state.notchTutorOpen === true;
 
 /**
- * Opens the notch split beside the tutor, or folds it away when the tutor is showing. The
- * companion always shows its tutor, so there it changes nothing.
+ * Opens the detached Tutor window beside the notch, folding the notch away, or closes it when it
+ * is open. The companion always shows its tutor, so there it changes nothing.
  */
 export const toggleLearnTutorUpdate = (
-  state: Pick<
-    DesktopLearnOverlayState,
-    "presentationMode" | "notchExpanded" | "notchPinned" | "notchMode"
-  >,
+  state: Pick<DesktopLearnOverlayState, "presentationMode" | "notchTutorOpen">,
 ): DesktopLearnNotchUpdateInput =>
   state.presentationMode === "companion"
     ? {}
-    : showsLearnTutor(state)
-      ? { expanded: false, pinned: false }
-      : { expanded: true, mode: "split" };
+    : state.notchTutorOpen === true
+      ? { tutorOpen: false }
+      : { tutorOpen: true, expanded: false };
 
 export const DesktopLearnTargetLockInput = Schema.Struct({
   windowId: Schema.optional(Schema.String),
@@ -1564,19 +1561,16 @@ export const DesktopLearnNotchUpdateInput = Schema.Struct({
   xFraction: Schema.optional(Schema.NullOr(Schema.Number)),
   /** Steps the notch aside into a thin strip, or brings it back with false. */
   aside: Schema.optional(Schema.Boolean),
+  /** Opens or closes the detached Tutor window beside the notch. */
+  tutorOpen: Schema.optional(Schema.Boolean),
 });
 export type DesktopLearnNotchUpdateInput = typeof DesktopLearnNotchUpdateInput.Type;
 
-/** The mode a notch update leaves: the card only has room for the step, so another tab widens it. */
+/** The mode a notch update leaves: the one it asks for, or the one the notch already has. */
 export const resolveLearnNotchMode = (
   state: Pick<DesktopLearnOverlayState, "notchMode">,
-  input: Pick<DesktopLearnNotchUpdateInput, "mode" | "tab">,
-): DesktopLearnNotchMode => {
-  if (input.mode !== undefined) return input.mode;
-  return state.notchMode === "card" && input.tab !== undefined && input.tab !== "step"
-    ? "wide"
-    : state.notchMode;
-};
+  input: Pick<DesktopLearnNotchUpdateInput, "mode">,
+): DesktopLearnNotchMode => input.mode ?? state.notchMode;
 
 export const DesktopLearnNotchPositionInput = Schema.Struct({
   xFraction: Schema.NullOr(Schema.Number),

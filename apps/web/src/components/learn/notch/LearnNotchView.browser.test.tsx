@@ -181,7 +181,7 @@ function Harness({
   return (
     <SharedTooltipProvider>
       {composer ? <textarea aria-label="Composer" /> : null}
-      <output aria-label="Notch mode">{overlay.notchMode}</output>
+      <output aria-label="Tutor open">{String(overlay.notchTutorOpen === true)}</output>
       <output aria-label="Active module">{overlay.activeNodeSlug}</output>
       <output aria-label="Pinned">{String(overlay.notchPinned)}</output>
       <LearnNotchView
@@ -222,7 +222,7 @@ describe("LearnNotchView", () => {
       theme: "black",
       hoverDelayMs: 220,
       collapseDelayMs: 400,
-      mode: "wide",
+
       motionPreset: "lively",
       glassOpacity: 0.78,
       autoMinimizeOnHandsOn: true,
@@ -648,14 +648,14 @@ describe("LearnNotchView", () => {
       ).toHaveLength(0);
     }
     expect(new Set(sizes).size).toBe(1);
-    expect(sizes[0]).toBe("660x248");
+    expect(sizes[0]).toBe("680x360");
     // Tabs slide in from the side they sit on.
     await expect.element(page.getByRole("tabpanel")).toHaveAttribute("data-direction", "forward");
     await userEvent.click(page.getByRole("tab", { name: "Step" }));
     await expect.element(page.getByRole("tabpanel")).toHaveAttribute("data-direction", "backward");
   });
 
-  it("morphs one outline to each layout picked from the header, and remembers it", async () => {
+  it("leaves room for the camera and shadow even on a short notch canvas", async () => {
     await resetOverlay();
     await using _viewport = await widenViewport();
     await desktopLearnOverlay.updateNotch({ motionPreset: "off" });
@@ -671,92 +671,57 @@ describe("LearnNotchView", () => {
 
     await desktopLearnOverlay.updateNotch({ expanded: true, pinned: true });
     await expect.element(shell).toHaveAttribute("data-expanded", "true");
-    expect(size()).toBe("660x248");
+    expect(size()).toBe("680x360");
     await expect.element(page.getByTestId("learn-notch")).toHaveAttribute("data-motion", "off");
 
-    for (const [name, mode, expected] of [
-      ["Tall", "tall", "432x496"],
-      ["Split with tutor", "split", "820x340"],
-      ["Card", "card", "380x108"],
-      ["Wide", "wide", "660x248"],
-    ] as const) {
-      await userEvent.click(page.getByRole("button", { name: "Notch layout" }));
-      await userEvent.click(page.getByRole("menuitemradio", { name }));
-      await expect.element(page.getByLabelText("Notch mode")).toHaveTextContent(mode);
-      await expect.poll(size).toBe(expected);
-      expect((page.getByTestId("learn-notch-expanded").element() as HTMLElement).offsetWidth).toBe(
-        Number(expected.split("x")[0]),
-      );
-      // The header keeps its middle empty for a camera housing in every layout.
-      const gap = page
-        .getByTestId("learn-notch-header")
-        .element()
-        .querySelector(".learn-notch-camera-gap");
-      expect((gap as HTMLElement).offsetWidth).toBe(180);
-      expect(gap?.childElementCount).toBe(0);
-      // Pinned open, a menu closing never folds the notch.
-      await expect.element(shell).toHaveAttribute("data-expanded", "true");
-    }
-    const stored = JSON.parse(localStorage.getItem("t3code.learnOverlayPreferences.v1") ?? "{}");
-    expect(stored).toMatchObject({ notchMode: "wide" });
-  });
-
-  it("shows only the step in play and a Check in the card, widening for any other tab", async () => {
-    await resetOverlay();
-    await using _viewport = await widenViewport();
-    await desktopLearnOverlay.updateNotch({ expanded: true, pinned: true, mode: "card" });
-    const view = session();
-    await using _screen = await render(<Harness view={view} />);
-
-    const card = page.getByTestId("learn-notch-step-card");
-    await expect.poll(() => card.element().textContent).toContain("Add a 3-segment Bevel");
-    expect(page.getByRole("tablist").elements()).toHaveLength(0);
-    await userEvent.click(card.getByRole("button", { name: "Check" }));
-    expect(view.runCheck).toHaveBeenCalledOnce();
-
-    await desktopLearnOverlay.updateNotch({ tab: "hints" });
-    await expect.element(page.getByLabelText("Notch mode")).toHaveTextContent("wide");
+    const header = page.getByTestId("learn-notch-header");
+    await expect.element(header.getByRole("tablist")).toBeVisible();
     await expect
-      .element(page.getByRole("tab", { name: "Hints" }))
-      .toHaveAttribute("aria-selected", "true");
+      .element(header.getByRole("button", { name: "Notch layout" }))
+      .not.toBeInTheDocument();
+    const gap = header.element().querySelector<HTMLElement>(".learn-notch-camera-gap");
+    expect(gap?.offsetWidth).toBe(180);
+    expect(gap?.childElementCount).toBe(0);
+    await page.viewport(728, 374);
+    await expect.poll(size).toBe("680x342");
+    expect((page.getByTestId("learn-notch-expanded").element() as HTMLElement).offsetHeight).toBe(
+      342,
+    );
   });
 
-  it("docks the tutor beside the steps in split and hands the keyboard over only while typing", async () => {
+  it("opens a detached tutor from the header and can hide it without ending Hands-On", async () => {
     await resetOverlay();
     await using _viewport = await widenViewport();
-    await desktopLearnOverlay.updateNotch({ expanded: true, mode: "split", collapseDelayMs: 0 });
-    using setFocusable = vi
-      .spyOn(desktopLearnOverlay, "setNotchFocusable")
-      .mockResolvedValue(undefined);
-    using updateNotch = vi.spyOn(desktopLearnOverlay, "updateNotch");
+    await desktopLearnOverlay.updateNotch({ expanded: true, pinned: true, motionPreset: "off" });
     await using _screen = await render(<Harness view={session()} />);
+    const header = page.getByTestId("learn-notch-header");
+    const ask = header.getByRole("button", { name: "Ask tutor" });
+    await expect.element(ask).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(ask);
+    await expect.element(page.getByLabelText("Tutor open")).toHaveTextContent("true");
+    await expect.element(page.getByLabelText("Pinned")).toHaveTextContent("true");
 
-    const tutorCard = page.getByTestId("learn-tutor-card");
-    await expect.element(tutorCard).toBeVisible();
-    const steps = page.getByRole("tabpanel").element().getBoundingClientRect();
-    expect(tutorCard.element().getBoundingClientRect().left).toBeGreaterThan(steps.right);
+    const hide = header.getByRole("button", { name: "Hide tutor" });
+    await expect.element(hide).toHaveAttribute("aria-pressed", "true");
+    await expect.element(page.getByTestId("learn-tutor-card")).not.toBeInTheDocument();
+    await userEvent.click(hide);
+    await expect.element(page.getByLabelText("Tutor open")).toHaveTextContent("false");
+    await expect.element(ask).toBeVisible();
 
-    const field = document.createElement("textarea");
-    tutorCard.element().append(field);
-    field.focus();
-    expect(setFocusable).toHaveBeenLastCalledWith(true);
-    // While the learner types, the pointer may rest on the target app without folding the notch.
-    updateNotch.mockClear();
-    pointer(page.getByTestId("learn-notch").element(), "pointerout");
-    expect(updateNotch).not.toHaveBeenCalledWith({ expanded: false });
-    field.blur();
-    expect(setFocusable).toHaveBeenLastCalledWith(false);
-    field.remove();
+    await desktopLearnOverlay.updateNotch({ expanded: true, pinned: false });
+    await userEvent.click(ask);
+    await expect.element(page.getByLabelText("Tutor open")).toHaveTextContent("true");
+    await expect.element(page.getByTestId("learn-notch-pill")).toBeVisible();
   });
 
-  it("fits the Step footer inside the narrow tall notch and moves shortcuts to tooltips", async () => {
+  it("fits the Step footer inside the notch and moves shortcuts to tooltips", async () => {
     await resetOverlay();
     await using _viewport = await widenViewport();
     await desktopLearnOverlay.updateNotch({
       expanded: true,
       pinned: true,
       tab: "step",
-      mode: "tall",
+
       motionPreset: "off",
     });
     const twinRep: LearnNodeDocument = {
@@ -775,7 +740,7 @@ describe("LearnNotchView", () => {
 
     const shell = page.getByTestId("learn-notch-shell");
     await expect.element(shell).toHaveAttribute("data-expanded", "true");
-    expect((shell.element() as HTMLElement).offsetWidth).toBe(432);
+
     // The footer badge names the medal; the panel above it spells out the solo lap.
     await expect.element(page.getByTestId("learn-twin-rep-prompt")).toBeInTheDocument();
     expect(page.getByText("Silver · solo lap for Gold").elements()).toHaveLength(1);
@@ -1054,12 +1019,13 @@ describe("LearnNotchView", () => {
   it("snaps from the Check tab into the tutor instead of a preview of its own", async () => {
     await resetOverlay();
     await using _viewport = await widenViewport();
-    await desktopLearnOverlay.updateNotch({ expanded: true, pinned: true, tab: "check" });
+    await desktopLearnOverlay.updateNotch({ expanded: true, pinned: false, tab: "check" });
     await using _screen = await render(<Harness view={session()} />);
 
     await expect.element(page.getByText(/3 \/ 4 criteria passed/)).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Snap target window" }));
-    await expect.element(page.getByLabelText("Notch mode")).toHaveTextContent("split");
+    await expect.element(page.getByLabelText("Tutor open")).toHaveTextContent("true");
+    await expect.element(page.getByTestId("learn-notch-pill")).toBeVisible();
     expect(page.getByText("Not recorded").elements()).toHaveLength(0);
     // The browser has no window to capture; the tutor claims the failed snap once.
     expect(await desktopLearnOverlay.takeSnap()).toMatchObject({ captured: false });
@@ -1072,7 +1038,7 @@ describe("LearnNotchView", () => {
     await desktopLearnOverlay.updateNotch({ expanded: true, pinned: true, tab: "check" });
     {
       await using _watched = await render(<Harness view={session()} />);
-      await expect.element(page.getByLabelText("Notch mode")).toHaveTextContent("wide");
+
       await expect.element(page.getByRole("button", { name: "Snap target window" })).toBeVisible();
       // The Check tab's footer no longer repeats it.
       expect(page.getByRole("button", { name: "Snap target window" }).elements()).toHaveLength(1);
@@ -1082,7 +1048,7 @@ describe("LearnNotchView", () => {
     await expect.element(page.getByRole("button", { name: "Snap target window" })).toBeVisible();
   });
 
-  it("opens the tutor beside the steps from a failed check and switches themes from Adjust notch", async () => {
+  it("folds a pinned notch while keeping its pin when asking the tutor why a check failed", async () => {
     await resetOverlay();
     await using _viewport = await widenViewport();
     await desktopLearnOverlay.updateNotch({ expanded: true, pinned: true, tab: "check" });
@@ -1090,8 +1056,13 @@ describe("LearnNotchView", () => {
 
     expect(page.getByTestId("learn-tutor-card").elements()).toHaveLength(0);
     await userEvent.click(page.getByRole("button", { name: /Ask Tutor why/ }));
-    await expect.element(page.getByLabelText("Notch mode")).toHaveTextContent("split");
-    await expect.element(page.getByTestId("learn-tutor-card")).toBeVisible();
+    await expect.element(page.getByLabelText("Tutor open")).toHaveTextContent("true");
+    await expect.element(page.getByLabelText("Pinned")).toHaveTextContent("true");
+    await expect.element(page.getByTestId("learn-notch-expanded")).toBeVisible();
+    await desktopLearnOverlay.updateNotch({ pinned: false });
+    await expect.element(page.getByTestId("learn-notch-pill")).toBeVisible();
+    await expect.element(page.getByTestId("learn-tutor-card")).not.toBeInTheDocument();
+    await desktopLearnOverlay.updateNotch({ expanded: true, pinned: true });
 
     await expect
       .element(

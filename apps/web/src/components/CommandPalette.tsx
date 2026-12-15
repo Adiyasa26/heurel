@@ -1917,7 +1917,7 @@ function OpenCommandPaletteDialog(props: {
     actionItems.push({
       kind: "action",
       value: "action:learn-toggle-tutor",
-      searchTerms: ["tutor", "ask", "chat", "split", "hands-on", "learn", "toggle tutor"],
+      searchTerms: ["tutor", "ask", "chat", "window", "hands-on", "learn", "toggle tutor"],
       title: gt`Toggle Tutor`,
       icon: <GraduationCapIcon className={ITEM_ICON_CLASS} />,
       ...(learnShortcutKbd("toggle-tutor")

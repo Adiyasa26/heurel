@@ -1,4 +1,3 @@
-import { LearnTierBadge } from "./LearnWagerCard";
 import { LearnEvidenceLedger } from "./LearnReflection";
 import type {
   LearnCheckVerifier,
@@ -263,54 +262,34 @@ export function CourseDetailsCard({
     >
       <ScrollArea scrollFade observeContent className="min-h-0">
         <div className="group/details-items">
-          <ThreadDetailsSection
-            headingId="learn-details-project-picker-heading"
-            title={gt`Select project`}
-            separated={false}
-            showHeading={false}
-          >
-            <div className="flex flex-col">
-              <LearnProjectPicker variant="row" />
-            </div>
-          </ThreadDetailsSection>
           {!lessonOpen ? (
-            <div className="grid gap-2 px-3 text-xs">
-              <LearnTierBadge
-                tier={
-                  doc?.assessmentCapability?.verificationTier ??
-                  doc?.verificationTier ??
-                  tree.verificationTier
-                }
-              />
-              {tree.lastSessionHandoff ? (
-                <div className="grid gap-1 rounded-lg bg-muted p-2">
-                  <p>{tree.lastSessionHandoff.summary}</p>
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    onClick={() => onOpenLesson(tree.lastSessionHandoff!.nodeSlug)}
-                  >
-                    <T>Resume lesson</T>
-                  </Button>
+            <>
+              <ThreadDetailsSection
+                headingId="learn-details-project-picker-heading"
+                title={gt`Select project`}
+                separated={false}
+                showHeading={false}
+              >
+                <div className="flex flex-col">
+                  <LearnProjectPicker variant="row" />
                 </div>
-              ) : null}
-            </div>
-          ) : null}
-          {!lessonOpen ? (
-            <ProjectSection
-              tree={tree}
-              depth={depth}
-              canSetDepth={canSetDepth}
-              onDepthChange={onDepthChange}
-              onGenerateCourse={onGenerateCourse}
-              onSelectNode={onSelectNode}
-              onOpenLesson={onOpenLesson}
-              routeGoalSlug={routeGoalSlug}
-              onRouteGoalChange={onRouteGoalChange}
-              onShowDueReviews={onShowDueReviews}
-              expanded={projectOpen}
-              onToggle={() => setProjectOpen((open) => !open)}
-            />
+              </ThreadDetailsSection>
+
+              <ProjectSection
+                tree={tree}
+                depth={depth}
+                canSetDepth={canSetDepth}
+                onDepthChange={onDepthChange}
+                onGenerateCourse={onGenerateCourse}
+                onSelectNode={onSelectNode}
+                onOpenLesson={onOpenLesson}
+                routeGoalSlug={routeGoalSlug}
+                onRouteGoalChange={onRouteGoalChange}
+                onShowDueReviews={onShowDueReviews}
+                expanded={projectOpen}
+                onToggle={() => setProjectOpen((open) => !open)}
+              />
+            </>
           ) : null}
           <ModuleSection
             tree={tree}
@@ -428,6 +407,9 @@ function ProjectSection({
   const showRouteOptionsMenu = recommendedGoal !== null && routeGoalSlug !== recommendedGoal;
   const nextSlug = learnContinueSlug(tree, { routeGoal: routing ? routeGoalSlug : null });
   const next = nextSlug === null ? undefined : bySlug.get(nextSlug);
+  const handoffNode = tree.lastSessionHandoff
+    ? bySlug.get(tree.lastSessionHandoff.nodeSlug)
+    : undefined;
   const lastNode = resume?.courseId === tree.courseId ? bySlug.get(resume.slug) : undefined;
   const dueCount = summarizeLearnSkillTree(tree).due;
   const sidePaths = routeComplete
@@ -669,6 +651,33 @@ function ProjectSection({
                 >
                   <span className="truncate">{primary}</span>
                 </Button>
+                {handoffNode &&
+                !isLearnNodeDone(handoffNode) &&
+                handoffNode.slug !== next?.slug &&
+                handoffNode.slug !== lastNode?.slug ? (
+                  tree.lastSessionHandoff?.summary ? (
+                    <SharedTooltipTrigger
+                      label={tree.lastSessionHandoff.summary}
+                      render={
+                        <button
+                          type="button"
+                          className="self-start px-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                          onClick={() => onOpenLesson(handoffNode.slug)}
+                        />
+                      }
+                    >
+                      {gt`Resume ${{ title: handoffNode.title }}`}
+                    </SharedTooltipTrigger>
+                  ) : (
+                    <button
+                      type="button"
+                      className="self-start px-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                      onClick={() => onOpenLesson(handoffNode.slug)}
+                    >
+                      {gt`Resume ${{ title: handoffNode.title }}`}
+                    </button>
+                  )
+                ) : null}
                 {lastNode !== undefined && dueCount > 0 && onShowDueReviews ? (
                   <button
                     type="button"
@@ -966,6 +975,7 @@ function ExpandedModuleContent({
       </div>
       {cluster ? (
         <ClusterMasteryBlock
+          lessonOpen={lessonOpen}
           tree={tree}
           clusterId={cluster.id}
           clusterTitle={cluster.title}
@@ -1809,6 +1819,7 @@ function JournalKindBadge({ kind }: { readonly kind: LearnJournalEntryKind }) {
 }
 
 function ClusterMasteryBlock({
+  lessonOpen,
   tree,
   clusterId,
   clusterTitle,
@@ -1819,6 +1830,7 @@ function ClusterMasteryBlock({
   onRedoCluster,
 }: {
   readonly tree: LearnTreeSnapshot;
+  readonly lessonOpen: boolean;
   readonly clusterId: string;
   readonly clusterTitle: string;
   readonly selectedSlug: string;
@@ -1847,7 +1859,10 @@ function ClusterMasteryBlock({
       node.slug !== selectedSlug,
   );
 
-  if (testedOutCount === 0 && (unownedTestableCount === 0 || diagnosticQuizNode === undefined)) {
+  if (
+    testedOutCount === 0 &&
+    (lessonOpen || unownedTestableCount === 0 || diagnosticQuizNode === undefined)
+  ) {
     return null;
   }
 
@@ -1855,46 +1870,49 @@ function ClusterMasteryBlock({
     <div
       data-testid="learn-cluster-mastery"
       data-cluster={clusterId}
-      className="mx-2.5 my-1 flex flex-col gap-1.5 rounded-lg border border-border/70 bg-muted/25 px-2.5 py-2 text-xs"
+      className="flex flex-col gap-1"
     >
       {testedOutCount > 0 ? (
         <>
-          <p className="text-foreground">
+          <p className="px-2.5 pt-1 text-xs text-muted-foreground">
             {gt`${plural({ count: testedOutCount }, { one: part`${{ count: testedOutCount }} node in ${{ cluster: clusterTitle }} was tested out.`, other: part`${{ count: testedOutCount }} nodes in ${{ cluster: clusterTitle }} were tested out.` })}`}
           </p>
           {unownedProcedureCount > 0 ? (
-            <p className="text-2xs text-muted-foreground">
+            <p className="px-2.5 text-xs text-muted-foreground">
               {gt`${plural({ count: unownedProcedureCount }, { one: part`${{ count: unownedProcedureCount }} procedure still needs a real check.`, other: part`${{ count: unownedProcedureCount }} procedures still need a real check.` })}`}
             </p>
           ) : null}
           {onRedoCluster ? (
-            <Button
-              size="xs"
-              variant="outline"
+            <ThreadDetailsControl
               data-testid="learn-redo-cluster"
               disabled={!canRedoCluster || busy}
               onClick={() => onRedoCluster(clusterId)}
             >
-              <RotateCcwIcon />
-              <T>Redo this cluster</T>
-            </Button>
+              <RotateCcwIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+              <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>
+                <T>Redo this cluster</T>
+              </span>
+            </ThreadDetailsControl>
           ) : null}
         </>
       ) : diagnosticQuizNode ? (
-        <>
-          <p className="text-muted-foreground">
-            <T>Score 90% unassisted on the diagnostic to test out memory and concept nodes.</T>
-          </p>
-          <Button
-            size="xs"
-            variant="outline"
-            data-testid="learn-open-cluster-diagnostic"
-            onClick={() => onOpenLesson(diagnosticQuizNode.slug)}
-          >
-            <FastForwardIcon />
-            <T>Take cluster diagnostic</T>
-          </Button>
-        </>
+        <SharedTooltipTrigger
+          label={gt`Score 90% unassisted on the diagnostic to test out memory and concept nodes.`}
+          render={
+            <ThreadDetailsControl
+              data-testid="learn-open-cluster-diagnostic"
+              onClick={() => onOpenLesson(diagnosticQuizNode.slug)}
+            />
+          }
+        >
+          <FastForwardIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+          <span className={cn("min-w-0 flex-1 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+            {gt`Test out ${{ cluster: clusterTitle }}`}
+          </span>
+          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+            <T>Needs 90%</T>
+          </span>
+        </SharedTooltipTrigger>
       ) : null}
     </div>
   );
