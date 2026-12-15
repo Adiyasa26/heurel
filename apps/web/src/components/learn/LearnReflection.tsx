@@ -5,7 +5,7 @@ import type {
 } from "@t3tools/contracts/learn";
 import { T, useGT } from "gt-react";
 import { ChevronDownIcon, ClipboardListIcon } from "lucide-react";
-import { type CSSProperties, useEffect, useEffectEvent, useId, useState } from "react";
+import { useEffect, useEffectEvent, useId, useState } from "react";
 import { ThreadDetailsControl } from "~/components/chat/ThreadDetailsControl";
 import { ThreadDetailsSection } from "~/components/chat/ThreadDetailsSection";
 import {
@@ -16,6 +16,13 @@ import {
 import { cn } from "~/lib/utils";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import {
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "~/components/ui/dialog";
 import type { LearnStudioRpcClient, LearnStudioPermissions } from "~/rpc/learn";
 import {
   LearnDispute,
@@ -200,13 +207,12 @@ export function LearnPreflightBanner({
   );
 }
 
+/** The check verdict, shown as a dialog over the lesson after a check or wager. */
 export function LearnReflection({
-  insetRight,
   node,
   onDisputeEvidence,
   onResume,
 }: LearnEvidenceActions & {
-  readonly insetRight: number;
   readonly node: LearnNodeDocument;
   readonly onResume: () => void;
 }) {
@@ -220,68 +226,66 @@ export function LearnReflection({
   const status = check?.outcomeStatus ?? (check?.passed ? "passed" : "failed");
   const criterionId = node.evidence?.findLast((e) => e.kind === "check_result")?.criterionId;
   return (
-    <section
-      aria-label={gt`Reflect`}
-      className="scrollbar-gutter-both min-h-0 flex-1 overflow-auto px-5 py-8 md:pe-(--learn-lesson-inset-right)"
-      style={
-        insetRight > 0
-          ? ({ "--learn-lesson-inset-right": `${insetRight}px` } as CSSProperties)
-          : undefined
-      }
-    >
-      <div className="mx-auto flex max-w-xl flex-col items-start gap-4">
-        <h2 className="text-xl font-semibold">{node.title}</h2>
-        {wager && prediction && (!check || prediction.observedAt > check.ranAt) ? (
-          <LearnWagerCard
-            wager={wager}
-            evidence={node.evidence}
-            disputes={node.disputes}
-            onDisputeEvidence={onDisputeEvidence}
-          />
-        ) : check ? (
-          <div className="flex w-full flex-col items-start gap-3 rounded-xl border bg-card p-4 text-sm">
-            <LearnTierBadge
-              tier={node.assessmentCapability?.verificationTier ?? node.verificationTier}
-            />
-            <Badge variant={pending ? "warning" : status === "passed" ? "success" : "error"}>
-              {pending === "environment_blocked" ? (
-                <T>Environment blocked</T>
-              ) : pending ? (
-                <T>Inconclusive</T>
-              ) : status === "passed" ? (
-                <T>Check passed</T>
-              ) : (
-                <T>Check failed</T>
-              )}
-            </Badge>
-            {pending === "environment_blocked" ? (
-              <T>Setup prevented grading. Your work is still unassessed.</T>
-            ) : null}
-            {check.feedback ? <p>{check.feedback}</p> : null}
-            {check.output ? (
-              <pre className="max-h-56 w-full overflow-auto rounded-lg bg-muted p-3 text-xs whitespace-pre-wrap">
-                {check.output}
-              </pre>
-            ) : null}
-            <LearnDispute
-              criterionId={criterionId}
+    <DialogPopup className="max-w-xl">
+      <DialogHeader>
+        <DialogTitle>{node.title}</DialogTitle>
+      </DialogHeader>
+      <DialogPanel>
+        <section aria-label={gt`Reflect`} className="flex flex-col items-start gap-4">
+          {wager && prediction && (!check || prediction.observedAt > check.ranAt) ? (
+            <LearnWagerCard
+              wager={wager}
+              evidence={node.evidence}
               disputes={node.disputes}
               onDisputeEvidence={onDisputeEvidence}
             />
-          </div>
-        ) : (
-          <T>Not checked</T>
-        )}
-        {node.fsrs ? (
-          <p>{gt`Next review · ${{ date: new Date(node.fsrs.dueAt).toLocaleString() }}`}</p>
-        ) : (
-          <T>No review scheduled</T>
-        )}
-        <LearnEvidenceLedger node={node} />
+          ) : check ? (
+            <div className="flex w-full flex-col items-start gap-3 rounded-xl border bg-card p-4 text-sm">
+              <LearnTierBadge
+                tier={node.assessmentCapability?.verificationTier ?? node.verificationTier}
+              />
+              <Badge variant={pending ? "warning" : status === "passed" ? "success" : "error"}>
+                {pending === "environment_blocked" ? (
+                  <T>Environment blocked</T>
+                ) : pending ? (
+                  <T>Inconclusive</T>
+                ) : status === "passed" ? (
+                  <T>Check passed</T>
+                ) : (
+                  <T>Check failed</T>
+                )}
+              </Badge>
+              {pending === "environment_blocked" ? (
+                <T>Setup prevented grading. Your work is still unassessed.</T>
+              ) : null}
+              {check.feedback ? <p>{check.feedback}</p> : null}
+              {check.output ? (
+                <pre className="max-h-56 w-full overflow-auto rounded-lg bg-muted p-3 text-xs whitespace-pre-wrap">
+                  {check.output}
+                </pre>
+              ) : null}
+              <LearnDispute
+                criterionId={criterionId}
+                disputes={node.disputes}
+                onDisputeEvidence={onDisputeEvidence}
+              />
+            </div>
+          ) : (
+            <T>Not checked</T>
+          )}
+          {node.fsrs ? (
+            <p>{gt`Next review · ${{ date: new Date(node.fsrs.dueAt).toLocaleString() }}`}</p>
+          ) : (
+            <T>No review scheduled</T>
+          )}
+          <LearnEvidenceLedger node={node} />
+        </section>
+      </DialogPanel>
+      <DialogFooter>
         <Button onClick={onResume}>
           <T>Resume lesson</T>
         </Button>
-      </div>
-    </section>
+      </DialogFooter>
+    </DialogPopup>
   );
 }

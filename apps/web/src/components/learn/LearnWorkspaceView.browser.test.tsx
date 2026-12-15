@@ -3227,11 +3227,14 @@ describe("LearnWorkspaceView", () => {
     await using _viewport = await widenViewport();
     await using screen = await render(<Workspace projectId={PROJECT} />);
     await userEvent.click(screen.getByRole("button", { name: /Run Check/ }));
-    const reflection = screen.getByRole("region", { name: "Reflect" });
+    const reflection = page.getByRole("region", { name: "Reflect" });
     await expect.element(reflection.getByText("Environment blocked")).toBeVisible();
+    expect(tutor.sendToTutor).not.toHaveBeenCalled();
+    // The verdict is a dialog over the lesson; the details and blocked-setup banner stay once it closes.
+    await userEvent.click(page.getByRole("button", { name: "Resume lesson" }));
+    await expect.element(reflection).not.toBeInTheDocument();
     await expect.element(screen.getByTestId("learn-course-details")).toBeVisible();
     await expect.element(screen.getByRole("button", { name: "Hide course details" })).toBeVisible();
-    expect(tutor.sendToTutor).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Retry preflight" }));
     await vi.waitFor(() => expect(client.preflight).toHaveBeenCalledTimes(2));
     expect(client.runCheck).toHaveBeenCalledOnce();
@@ -3278,20 +3281,17 @@ describe("LearnWorkspaceView", () => {
     await userEvent.click(screen.getByRole("button", { name: "Sure" }));
     await userEvent.click(screen.getByRole("button", { name: "Reveal answer" }));
     await expect
-      .element(screen.getByRole("region", { name: "Reflect" }).getByText(wager.explanation))
+      .element(page.getByRole("region", { name: "Reflect" }).getByText(wager.explanation))
       .toBeVisible();
-    const ledger = screen.getByRole("region", { name: "Evidence ledger" });
+    const ledger = page.getByRole("region", { name: "Evidence ledger" });
     const toggle = ledger.getByRole("button", { name: /Evidence ledger/ });
     await userEvent.click(toggle);
     await expect.element(ledger.getByText("Needs practice")).toBeVisible();
     await userEvent.click(toggle);
     await expect.element(ledger.getByRole("list")).not.toBeInTheDocument();
-    await userEvent.keyboard("1");
-    await expect.element(screen.getByTestId("learn-course-details")).toBeVisible();
-    await userEvent.keyboard("2");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("region", { name: "Reflect" })).not.toBeInTheDocument();
     await expect.element(screen.getByTestId("learn-lesson-reader")).toBeVisible();
-    await userEvent.keyboard("3");
-    await expect.element(screen.getByRole("region", { name: "Reflect" })).toBeVisible();
   });
   it("offers the project picker, Start a course, and the starter course when the course is missing", async () => {
     const client = await reset();

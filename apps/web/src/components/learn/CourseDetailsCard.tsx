@@ -902,6 +902,7 @@ function ExpandedModuleContent({
   readonly unmet: ReadonlyArray<LearnTreeNodeSummary>;
   readonly canBuildRoute: boolean;
 }) {
+  const gt = useGT();
   const m = useMessages();
   const visual = learnNodeVisual(selected.status);
   const locked = selected.status === "locked";
@@ -923,12 +924,16 @@ function ExpandedModuleContent({
     <>
       {lessonOpen && onBackToTree ? (
         <div className="mb-1">
-          <ThreadDetailsControl onClick={onBackToTree}>
+          <SharedTooltipTrigger
+            side="left"
+            label={gt`Back to map (${{ shortcut: "Esc" }})`}
+            render={<ThreadDetailsControl aria-keyshortcuts="Escape" onClick={onBackToTree} />}
+          >
             <ArrowLeftIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
             <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
               <T>Back to map</T>
             </span>
-          </ThreadDetailsControl>
+          </SharedTooltipTrigger>
         </div>
       ) : null}
       <div className="flex flex-col gap-1.5 px-2.5 pt-1.5 pb-1">
