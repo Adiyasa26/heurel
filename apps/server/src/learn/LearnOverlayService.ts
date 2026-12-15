@@ -14,6 +14,7 @@ import {
   LearnJournalProposal,
   LearnMistakeEntry,
   LearnPatchRecord,
+  LearnQuizAttempt,
   LearnSessionHandoff,
   LearnSlug,
   LearnTwinRep,
@@ -57,6 +58,7 @@ export const LearnNodeProgress = Schema.Struct({
   checkHistory: Schema.Array(LearnCheckHistoryEntry),
   fsrs: Schema.optional(LearnFsrsState),
   lastCheckCriteria: Schema.optional(Schema.Array(LearnCheckCriterion)),
+  quizAttempts: Schema.optional(Schema.Array(LearnQuizAttempt)),
   completedStepIds: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   testedOut: Schema.optional(Schema.Boolean),
   /** First time the learner moved on from this article. */

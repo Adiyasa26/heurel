@@ -462,9 +462,9 @@ function RestingPill({
           <CheckCircle2Icon aria-hidden="true" className="size-4 shrink-0 text-success" />
           <span className="min-w-0 truncate text-success">
             {twinRepPending
-              ? gt`Passed · Silver`
+              ? gt`Passed · Assisted`
               : node?.status === "owned"
-                ? gt`Passed · Gold`
+                ? gt`Passed · Mastered`
                 : gt`Passed`}
           </span>
         </>

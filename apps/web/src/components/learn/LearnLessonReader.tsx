@@ -477,6 +477,7 @@ export function LearnLessonReader({
                         practiceRunAfter={practiceRunAfter}
                         unlocked={unlocked}
                         onOpenNode={onSelectNode}
+                        attempts={node.quizAttempts}
                         continueTo={
                           next
                             ? { title: next.title, onContinue: () => moveOn(next.slug) }

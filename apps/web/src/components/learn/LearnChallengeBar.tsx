@@ -112,7 +112,7 @@ export function LearnChallengeBar({
       case "concept":
         return gt`Reveal rung 2: Concept`;
       case "fragment":
-        return gt`Reveal rung 3: Fragment (a pass still earns Silver)`;
+        return gt`Reveal rung 3: Fragment (a pass still counts as Assisted)`;
       case "reveal":
         return gt`Reveal rung 4: Reveal (logs a mistake)`;
       case null:
@@ -177,7 +177,7 @@ export function LearnChallengeBar({
           <RepeatIcon />
           <AlertTitle>
             <T>
-              Solo lap for Gold (<Var>{node.twinRep.conceptTag}</Var>)
+              Solo lap for mastery (<Var>{node.twinRep.conceptTag}</Var>)
             </T>
           </AlertTitle>
           <AlertDescription>
@@ -228,7 +228,7 @@ export function LearnChallengeBar({
           ) : null}
           {awaitingTwinRep ? (
             <Badge size="sm" variant="warning">
-              <T>Silver · a solo lap makes it Gold</T>
+              <T>Assisted · a solo lap makes it Mastered</T>
             </Badge>
           ) : null}
           {!node.lastCheck?.sandboxed &&

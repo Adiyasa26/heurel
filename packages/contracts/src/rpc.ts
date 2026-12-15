@@ -532,7 +532,7 @@ import {
   LearnPreflightResult,
   LearnProposePatchInput,
   LearnReadNodeInput,
-  LearnRecordExternalCheckInput,
+  LearnRecordLessonCheckInput,
   LearnRecordMistakeInput,
   LearnRecordReviewInput,
   LearnRecordWagerInput,
@@ -1801,7 +1801,7 @@ const WsLearnResolveMistakeRpc = Rpc.make(WS_METHODS.learnResolveMistake, {
 });
 
 const WsLearnRecordExternalCheckRpc = Rpc.make(WS_METHODS.learnRecordExternalCheck, {
-  payload: LearnRecordExternalCheckInput,
+  payload: LearnRecordLessonCheckInput,
   success: LearnNodeDocument,
   error: LearnRpcFailure,
 });

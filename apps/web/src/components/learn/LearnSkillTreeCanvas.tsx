@@ -8,12 +8,14 @@ import { part, plural, T, useGT, useMessages } from "gt-react";
 import {
   BookOpenIcon,
   CheckIcon,
+  ClockIcon,
   LocateFixedIcon,
   LockIcon,
   MinusIcon,
   PlusIcon,
   RouteIcon,
   ScanIcon,
+  TriangleAlertIcon,
 } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -28,6 +30,13 @@ import {
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import type { LearnSkillTreeFilter } from "~/learnStudioStore";
@@ -70,7 +79,9 @@ const ZOOM_STEP = 0.1;
 // The rail's distance from the canvas edge, and the room Fit leaves beside it.
 const RAIL_EDGE_OFFSET = 12;
 const RAIL_CLEARANCE = 12;
-const RAIL_FALLBACK_WIDTH = 120;
+const RAIL_FALLBACK_WIDTH = 176;
+const RAIL_HEADING =
+  "px-1.5 pt-0.5 text-2xs font-medium tracking-wider text-muted-foreground/75 uppercase";
 const HINT_STORAGE_KEY = "t3code:learn-map-hint-seen";
 const ANALOGY_LENSES: ReadonlyArray<LearnAnalogyLens> = ["fresh", "typescript", "python", "excel"];
 const VIM_DIRECTIONS: Readonly<Record<string, "left" | "right" | "up" | "down">> = {
@@ -199,9 +210,6 @@ export function LearnSkillTreeCanvas({
   const routeActive = layout.routeSlugs.length > 0;
   const summary = summarizeLearnSkillTree(tree);
   const hasSideMissions = summary.sideTotal > 0;
-  const filters: ReadonlyArray<LearnSkillTreeFilter> = hasSideMissions
-    ? ["all", "core", "due", "mistakes"]
-    : ["all", "due", "mistakes"];
   const dueSlugs = learnDueSlugSet(tree);
   const clusters = summarizeLearnClusters(tree);
   const activeCluster = clusters.some((entry) => entry.cluster.id === clusterFilter)
@@ -259,8 +267,10 @@ export function LearnSkillTreeCanvas({
   };
 
   const handleCanvasKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.target instanceof HTMLInputElement) return;
+    if (event.target instanceof Element && event.target.closest("[data-skill-tree-control]"))
+      return;
     const direction = VIM_DIRECTIONS[event.key];
     if (direction !== undefined) {
       event.preventDefault();
@@ -368,6 +378,7 @@ export function LearnSkillTreeCanvas({
   };
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
     if (event.button !== 0) return;
     if (event.target instanceof Element && event.target.closest("[data-skill-tree-control]")) {
       return;
@@ -398,6 +409,10 @@ export function LearnSkillTreeCanvas({
     drag.current = null;
   };
 
+  const showAll = () => {
+    setClusterFilter(null);
+    onFilterChange("all");
+  };
   const filterLabel = (value: LearnSkillTreeFilter) => {
     switch (value) {
       case "all":
@@ -515,68 +530,123 @@ export function LearnSkillTreeCanvas({
           ref={measureRail}
           data-skill-tree-control
           data-testid="learn-skill-tree-rail"
-          className="absolute top-1/2 left-3 z-10 flex max-h-[calc(100%-1.5rem)] -translate-y-1/2 cursor-default flex-col items-stretch gap-1 overflow-y-auto rounded-xl border border-border bg-card/95 p-1.5 text-sm backdrop-blur-md"
+          className="absolute top-1/2 left-3 z-10 flex max-h-[calc(100%-1.5rem)] w-44 -translate-y-1/2 cursor-default flex-col items-stretch divide-y divide-border overflow-y-auto rounded-xl border border-border bg-card/95 text-sm backdrop-blur-md"
         >
-          <Input
-            ref={findRef}
-            size="sm"
-            type="search"
-            data-testid="learn-skill-tree-find"
-            aria-label={gt`Find a step`}
-            placeholder={gt`Find…`}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                const match = reachable.find(
-                  (entry) => needle !== "" && matchesQuery(entry.node.title),
-                );
-                if (match) travelTo(match.node.slug);
-                viewportRef.current?.focus();
-              } else if (event.key === "Escape") {
-                event.preventDefault();
-                setQuery("");
-                viewportRef.current?.focus();
-              }
-            }}
-          />
-          <ToggleGroup
-            size="compact"
-            orientation="vertical"
-            className="w-full flex-col items-stretch"
-            aria-label={gt`Filter map`}
-            value={[filter]}
-            onValueChange={(values) => {
-              const next = filters.find((candidate) => candidate === values[0]);
-              // Pressing All again, even while it is already on, also drops the cluster filter.
-              if (next === undefined || next === "all") setClusterFilter(null);
-              if (next) onFilterChange(next);
-            }}
-          >
-            {filters.map((value) => (
-              <ToggleGroupItem
-                key={value}
-                value={value}
-                data-empty={filterEmpty(value) || undefined}
-                className="justify-start"
-              >
-                <span
-                  className={cn(
-                    "px-1 tabular-nums",
-                    filterEmpty(value) && value !== filter && "text-muted-foreground/60",
-                  )}
+          <div className="flex flex-col gap-1.5 p-1.5">
+            <Input
+              ref={findRef}
+              size="sm"
+              type="search"
+              data-testid="learn-skill-tree-find"
+              aria-label={gt`Find a step`}
+              placeholder={gt`Find…`}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  const match = reachable.find(
+                    (entry) => needle !== "" && matchesQuery(entry.node.title),
+                  );
+                  if (match) travelTo(match.node.slug);
+                  viewportRef.current?.focus();
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  setQuery("");
+                  viewportRef.current?.focus();
+                }
+              }}
+            />
+            <div role="group" aria-label={gt`Filter map`} className="flex flex-col gap-1">
+              <span className={RAIL_HEADING}>
+                <T context="map rail section heading">View</T>
+              </span>
+              {hasSideMissions ? (
+                <ToggleGroup
+                  size="compact"
+                  className="w-full"
+                  aria-label={gt`Map scope`}
+                  value={filter === "all" || filter === "core" ? [filter] : []}
+                  onValueChange={([next]) => {
+                    if (next === "core") onFilterChange("core");
+                    else if (next === "all" || filter === "all") showAll();
+                    else if (next === undefined && filter === "core") onFilterChange("all");
+                  }}
                 >
-                  {filterLabel(value)}
-                </span>
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
+                  <ToggleGroupItem value="all" className="flex-1">
+                    {filterLabel("all")}
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="core" className="flex-1">
+                    {filterLabel("core")}
+                  </ToggleGroupItem>
+                </ToggleGroup>
+              ) : null}
+              <div
+                className={hasSideMissions ? "grid grid-cols-2 gap-1" : "flex items-center gap-1"}
+              >
+                {!hasSideMissions ? (
+                  <Button
+                    size="xs"
+                    variant={filter === "all" ? "secondary" : "ghost"}
+                    aria-pressed={filter === "all"}
+                    className="flex-1"
+                    onClick={showAll}
+                  >
+                    {filterLabel("all")}
+                  </Button>
+                ) : null}
+                {(["due", "mistakes"] as const).map((value) => {
+                  const label = filterLabel(value);
+                  const empty = filterEmpty(value);
+                  const active = filter === value;
+                  const Icon = value === "due" ? ClockIcon : TriangleAlertIcon;
+                  return (
+                    <SharedTooltipTrigger
+                      key={value}
+                      side="right"
+                      label={label}
+                      render={
+                        <Button
+                          size="xs"
+                          variant={active ? "secondary" : "ghost"}
+                          aria-pressed={active}
+                          aria-label={label}
+                          data-empty={empty || undefined}
+                          className={cn("justify-center", hasSideMissions && "w-full")}
+                          onClick={() => onFilterChange(active ? "all" : value)}
+                        />
+                      }
+                    >
+                      <span
+                        className={cn(
+                          "inline-flex items-center gap-1 tabular-nums",
+                          empty && !active && "text-muted-foreground/60",
+                        )}
+                      >
+                        <Icon />
+                        {summary[value]}
+                      </span>
+                    </SharedTooltipTrigger>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
           {clusters.length > 1 ? (
-            <>
-              <span aria-hidden="true" className="h-px w-full shrink-0 bg-border" />
+            <div className="flex flex-col gap-1 p-1.5">
+              <div className="flex min-h-5 items-center justify-between">
+                <span className={RAIL_HEADING}>
+                  <T context="map rail section heading">Clusters</T>
+                </span>
+                {activeCluster !== null ? (
+                  <Button size="micro" variant="ghost" onClick={() => setClusterFilter(null)}>
+                    <T>Clear</T>
+                  </Button>
+                ) : null}
+              </div>
               <ToggleGroup
                 size="compact"
+                variant="default"
                 orientation="vertical"
                 data-testid="learn-skill-tree-clusters"
                 className="w-full flex-col items-stretch"
@@ -584,12 +654,16 @@ export function LearnSkillTreeCanvas({
                 value={activeCluster === null ? [] : [activeCluster]}
                 onValueChange={(values) => setClusterFilter(values[0] ?? null)}
               >
-                {clusters.map(({ cluster, total, done }) => (
+                {clusters.map(({ cluster, total, done, owned, assisted }) => (
                   <ToggleGroupItem
                     key={cluster.id}
                     value={cluster.id}
                     data-cluster={cluster.id}
-                    aria-label={gt`${{ cluster: cluster.title }}, ${{ done }} of ${{ total }} done`}
+                    aria-label={
+                      assisted > 0
+                        ? gt`${{ cluster: cluster.title }}, ${{ done }} of ${{ total }} done, ${{ owned }} mastered, ${{ assisted }} assisted`
+                        : gt`${{ cluster: cluster.title }}, ${{ done }} of ${{ total }} done`
+                    }
                     className="justify-start"
                   >
                     <span
@@ -606,58 +680,38 @@ export function LearnSkillTreeCanvas({
                   </ToggleGroupItem>
                 ))}
               </ToggleGroup>
-            </>
+            </div>
           ) : null}
           {hasAnalogies ? (
-            <>
-              <span aria-hidden="true" className="h-px w-full shrink-0 bg-border" />
-              <ToggleGroup
-                size="compact"
-                orientation="vertical"
-                data-testid="learn-skill-tree-lens"
-                className="w-full flex-col items-stretch"
-                aria-label={gt`Analogy lens`}
-                value={[lens]}
-                onValueChange={(values) => {
-                  const next = ANALOGY_LENSES.find((candidate) => candidate === values[0]);
-                  setLens(next ?? "fresh");
-                }}
+            <div className="flex flex-col gap-1 p-1.5">
+              <span className={RAIL_HEADING}>
+                <T context="map rail section heading">Lens</T>
+              </span>
+              <Select
+                value={lens}
+                onValueChange={(value) => setLens(value ?? "fresh")}
+                items={ANALOGY_LENSES.map((value) => ({ value, label: lensLabel(value, gt) }))}
               >
-                {ANALOGY_LENSES.map((value) => (
-                  <ToggleGroupItem key={value} value={value} className="justify-start">
-                    <span className="px-1">{lensLabel(value, gt)}</span>
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-            </>
+                <SelectTrigger
+                  size="xs"
+                  data-testid="learn-skill-tree-lens"
+                  aria-label={gt`Analogy lens`}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectPopup>
+                  {ANALOGY_LENSES.map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {lensLabel(value, gt)}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            </div>
           ) : null}
-          <span aria-hidden="true" className="h-px w-full shrink-0 bg-border" />
-          <div
-            data-testid="learn-skill-tree-legend"
-            className="flex flex-col gap-1.5 px-1.5 py-0.5 text-xs text-muted-foreground"
-          >
-            <LegendDot className="border-2 border-primary/70 bg-primary/15">
-              <T context="map legend: a step that is read or passed">Done</T>
-            </LegendDot>
-            <LegendDot className="border-2 border-primary/70">
-              <T context="map legend: an open step not done yet">To do</T>
-            </LegendDot>
-            <LegendDot className="border-2 border-success">
-              <T context="mastery medal for a module passed solo">Gold</T>
-            </LegendDot>
-            <LegendDot className="border-2 border-warning">
-              <T context="mastery medal for a module passed with help">Silver</T>
-            </LegendDot>
-            <LegendDot className="border-2 border-border">
-              <T>Locked</T>
-            </LegendDot>
-            <LegendDot className="mx-0.5 size-2 bg-warning">
-              <T context="spaced review due status">Due</T>
-            </LegendDot>
-          </div>
-          <span aria-hidden="true" className="h-px w-full shrink-0 bg-border" />
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between gap-0.5">
+          <MapKey />
+          <div className="flex flex-col gap-1 p-1.5">
+            <div className="flex items-center justify-evenly gap-0.5">
               <Button
                 size="icon-xs"
                 variant="ghost"
@@ -761,16 +815,52 @@ function SkillEdge({
   );
 }
 
-function LegendDot({
-  className,
+function MapKey() {
+  const gt = useGT();
+  return (
+    <div className="flex flex-col gap-1.5 p-1.5">
+      <span className={RAIL_HEADING}>{gt`Map key`}</span>
+      <div
+        data-testid="learn-skill-tree-legend"
+        className="flex flex-col gap-1.5 text-xs text-muted-foreground"
+      >
+        <LegendRow tone="border-foreground/35 bg-foreground/10" badge={<MasteredBadge />}>
+          <T>Mastered</T>
+        </LegendRow>
+        <LegendRow
+          tone="border-foreground/35 bg-linear-to-t from-foreground/15 from-50% to-background to-50%"
+          badge={<AssistedBadge />}
+        >
+          <T>Assisted</T>
+        </LegendRow>
+        <LegendRow tone="border-border bg-background" badge={<DueBadge />}>
+          <T>Review due</T>
+        </LegendRow>
+        <LegendRow tone="border-border bg-background" badge={<LockedBadge selected />}>
+          <T>Locked</T>
+        </LegendRow>
+      </div>
+    </div>
+  );
+}
+
+function LegendRow({
+  tone,
+  badge,
   children,
 }: {
-  readonly className: string;
+  readonly tone: string;
+  readonly badge: ReactNode;
   readonly children: ReactNode;
 }) {
   return (
-    <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
-      <span aria-hidden="true" className={cn("size-3 shrink-0 rounded-full", className)} />
+    <span className="flex items-center gap-2.5 px-1">
+      <span
+        aria-hidden="true"
+        className={cn("relative size-6 shrink-0 rounded-full border-2", tone)}
+      >
+        {badge}
+      </span>
       {children}
     </span>
   );
@@ -840,15 +930,15 @@ function SkillToken({
         due && retrievability !== null
           ? gt`R ${{ percent: retrievability }}% · due for review`
           : retrievability !== null
-            ? gt`Gold · R ${{ percent: retrievability }}%`
-            : gt({ context: "mastery medal for a module passed solo" })`Gold`;
+            ? gt`Mastered · R ${{ percent: retrievability }}%`
+            : gt({ context: "status of a module passed solo" })`Mastered`;
       break;
     case "assisted":
       status = node.hasStartedTwinRep
         ? gt`Solo lap running`
         : node.hasPendingTwinRep
-          ? gt`Silver · solo lap for Gold`
-          : gt({ context: "mastery medal for a module passed with help" })`Silver`;
+          ? gt`Assisted · solo lap to master`
+          : gt({ context: "status of a module passed with help" })`Assisted`;
       break;
     case "active":
       status =
@@ -935,11 +1025,11 @@ function SkillToken({
               "transition-[color,background-color,border-color] duration-400 ease-out motion-reduce:transition-none",
               visual === "locked"
                 ? "border-border bg-background text-muted-foreground/50"
-                : done
-                  ? tone.strong
-                  : cn("bg-background", tone.rim),
-              visual === "owned" && "border-success",
-              visual === "assisted" && "border-warning",
+                : visual === "assisted"
+                  ? tone.half
+                  : visual === "owned" || done
+                    ? tone.strong
+                    : cn("bg-background", tone.rim),
               selected
                 ? "ring-2 ring-foreground ring-offset-2 ring-offset-background"
                 : startHere && "ring-2 ring-primary ring-offset-2 ring-offset-background",
@@ -948,35 +1038,10 @@ function SkillToken({
             )}
           >
             <Icon aria-hidden="true" className={landmark || capstone ? "size-5" : "size-4"} />
-            {visual === "owned" ? (
-              <TokenBadge className="bg-success text-white">
-                <CheckIcon className="size-2.5" strokeWidth={3} />
-              </TokenBadge>
-            ) : null}
-            {visual === "assisted" ? (
-              <span
-                aria-hidden="true"
-                className="absolute -right-2 -bottom-1 rounded-full bg-warning px-1 text-3xs leading-3.5 font-semibold text-white tabular-nums ring-2 ring-background"
-              >
-                {"1/2"}
-              </span>
-            ) : null}
-            {visual === "locked" ? (
-              <TokenBadge
-                className={cn(
-                  "border border-border bg-background text-muted-foreground transition-opacity duration-160 motion-reduce:transition-none",
-                  !selected && "opacity-0 group-hover/token:opacity-100",
-                )}
-              >
-                <LockIcon className="size-2" strokeWidth={2.5} />
-              </TokenBadge>
-            ) : null}
-            {due ? (
-              <span
-                aria-hidden="true"
-                className="absolute top-0 right-0 size-2.5 rounded-full bg-warning ring-2 ring-background"
-              />
-            ) : null}
+            {visual === "owned" ? <MasteredBadge /> : null}
+            {visual === "assisted" ? <AssistedBadge /> : null}
+            {visual === "locked" ? <LockedBadge selected={selected} /> : null}
+            {due ? <DueBadge /> : null}
           </button>
         }
       />
@@ -985,11 +1050,11 @@ function SkillToken({
           data-testid="learn-route-step"
           aria-hidden="true"
           className={cn(
-            "pointer-events-none absolute -top-1.5 -left-1.5 flex size-5 items-center justify-center rounded-full text-2xs leading-none font-medium tabular-nums ring-2 ring-background",
+            "pointer-events-none absolute -top-1.5 -left-1.5 flex size-5 items-center justify-center rounded-full text-2xs leading-none font-medium tabular-nums ring-2 ring-background group-data-[lod=overview]/canvas:hidden",
             done ? "bg-primary/15 text-primary" : "bg-primary text-primary-foreground",
           )}
         >
-          {done ? <CheckIcon className="size-3" strokeWidth={3} /> : routeStep}
+          {routeStep}
         </span>
       ) : null}
       {upNext && !offRoute ? (
@@ -1005,7 +1070,7 @@ function SkillToken({
           data-testid="learn-node-mistakes"
           aria-hidden="true"
           className={cn(
-            "pointer-events-none absolute -bottom-1 -left-1.5 inline-flex rounded-sm bg-background",
+            "pointer-events-none absolute -bottom-1 -left-1.5 inline-flex rounded-sm bg-background group-data-[lod=overview]/canvas:hidden",
             dimmed && !selected && "opacity-35",
           )}
         >
@@ -1095,6 +1160,49 @@ function TokenBadge({
       )}
     >
       {children}
+    </span>
+  );
+}
+
+function MasteredBadge() {
+  return (
+    <TokenBadge className="bg-success text-white">
+      <CheckIcon className="size-2.5" strokeWidth={3} />
+    </TokenBadge>
+  );
+}
+
+function AssistedBadge() {
+  return (
+    <span
+      aria-hidden="true"
+      className="absolute -right-2 -bottom-1 rounded-full border border-border bg-card px-1 text-3xs leading-3.5 font-semibold text-foreground tabular-nums ring-2 ring-background group-data-[lod=overview]/canvas:hidden"
+    >
+      {"1/2"}
+    </span>
+  );
+}
+
+function LockedBadge({ selected }: { readonly selected: boolean }) {
+  return (
+    <TokenBadge
+      className={cn(
+        "border border-border bg-background text-muted-foreground transition-opacity duration-160 group-data-[lod=overview]/canvas:hidden motion-reduce:transition-none",
+        !selected && "opacity-0 group-hover/token:opacity-100",
+      )}
+    >
+      <LockIcon className="size-2" strokeWidth={2.5} />
+    </TokenBadge>
+  );
+}
+
+function DueBadge() {
+  return (
+    <span
+      aria-hidden="true"
+      className="absolute -top-1 -right-1 flex size-4 items-center justify-center rounded-full bg-warning text-white ring-2 ring-background"
+    >
+      <ClockIcon className="size-2.5" strokeWidth={2.5} />
     </span>
   );
 }

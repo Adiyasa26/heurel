@@ -551,7 +551,7 @@ describe("LearnPaneView", () => {
     await expect.element(screen.getByText("Hint text for rung 1")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Hint (1/4)" }));
     await userEvent.click(screen.getByRole("button", { name: "Hint (2/4)" }));
-    await expect.element(screen.getByText("Silver · a solo lap makes it Gold")).toBeVisible();
+    await expect.element(screen.getByText("Assisted · a solo lap makes it Mastered")).toBeVisible();
     await expect
       .element(screen.getByText("Redo narrowing on a new Result union without hints."))
       .toBeVisible();

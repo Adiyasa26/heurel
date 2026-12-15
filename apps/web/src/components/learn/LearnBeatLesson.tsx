@@ -213,7 +213,7 @@ export function LearnBeatLesson({ node, lesson, cwd, environmentId }: LearnBeatL
               node.status === "owned"
                 ? "border-success bg-success"
                 : node.status === "verified" || node.status === "assisted"
-                  ? "border-warning bg-warning/35"
+                  ? "border-foreground/45 bg-foreground/25"
                   : "border-border",
             )}
           />

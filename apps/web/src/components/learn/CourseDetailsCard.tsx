@@ -51,7 +51,7 @@ import {
   XCircleIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { ThreadDetailsControl } from "~/components/chat/ThreadDetailsControl";
 import { ThreadDetailsSection } from "~/components/chat/ThreadDetailsSection";
@@ -82,7 +82,10 @@ import { ScrollArea } from "~/components/ui/scroll-area";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
+
+import { buildTopLeftCutoutCardPath, LEARN_MASTERED_CARD_CUTOUT } from "./learnCardGeometry";
 
 import { LEARN_DEPTH_LABELS, LEARN_DEPTHS } from "./learnDepth.logic";
 import {
@@ -708,9 +711,9 @@ function ProjectSection({
 function progressWord(node: LearnTreeNodeSummary, gt: ReturnType<typeof useGT>): string {
   switch (learnNodeVisual(node.status)) {
     case "owned":
-      return gt({ context: "mastery medal for a module passed solo" })`Gold`;
+      return gt({ context: "status of a module passed solo" })`Mastered`;
     case "assisted":
-      return gt({ context: "mastery medal for a module passed with help" })`Silver`;
+      return gt({ context: "status of a module passed with help" })`Assisted`;
     default:
       return isLearnNodeDone(node)
         ? gt({ context: "status of an article the learner has read" })`Read`
@@ -867,6 +870,63 @@ function ModuleSection({
   );
 }
 
+function ModuleHeader({
+  mastered,
+  children,
+}: {
+  readonly mastered: boolean;
+  readonly children: ReactNode;
+}) {
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const measureCard = (element: HTMLDivElement | null) => {
+    if (!element) return;
+    return observeResize(element, (entries) => {
+      const box = entries.at(-1)?.borderBoxSize[0];
+      const width = box?.inlineSize ?? element.offsetWidth;
+      const height = box?.blockSize ?? element.offsetHeight;
+      setSize((previous) =>
+        previous.width === width && previous.height === height ? previous : { width, height },
+      );
+    });
+  };
+
+  if (!mastered) {
+    return <div className="flex flex-col gap-1.5 px-2.5 pt-1.5 pb-1">{children}</div>;
+  }
+  const { cornerRadius, badgeSize, gap } = LEARN_MASTERED_CARD_CUTOUT;
+  const path =
+    size.width > 0 && size.height > 0
+      ? buildTopLeftCutoutCardPath({
+          width: size.width,
+          height: size.height,
+          cornerRadius,
+          pocketSize: badgeSize + gap,
+          gap,
+        })
+      : null;
+
+  return (
+    <div ref={measureCard} data-testid="learn-details-mastered-card" className="relative">
+      {path ? (
+        <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full">
+          <path
+            d={path}
+            className="fill-success/5 stroke-success/35 dark:fill-success/8 dark:stroke-success/32"
+            strokeWidth={1}
+          />
+        </svg>
+      ) : null}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute top-[0.5px] left-[0.5px] flex size-[22px] items-center justify-center rounded-full bg-success text-white"
+      >
+        <CheckIcon className="size-3" strokeWidth={3} />
+      </span>
+      <div className="relative flex flex-col gap-1.5 py-2.5 pr-3 pl-9">{children}</div>
+    </div>
+  );
+}
+
 function ExpandedModuleContent({
   tree,
   selected,
@@ -936,7 +996,7 @@ function ExpandedModuleContent({
           </SharedTooltipTrigger>
         </div>
       ) : null}
-      <div className="flex flex-col gap-1.5 px-2.5 pt-1.5 pb-1">
+      <ModuleHeader mastered={visual === "owned"}>
         <h3 className="min-w-0 text-sm leading-snug font-semibold text-foreground">
           {selected.title}
         </h3>
@@ -981,7 +1041,7 @@ function ExpandedModuleContent({
             lastCheckPassed={doc?.lastCheck?.passed === true}
           />
         ) : null}
-      </div>
+      </ModuleHeader>
       {cluster ? (
         <ClusterMasteryBlock
           lessonOpen={lessonOpen}
@@ -1232,7 +1292,7 @@ function PrerequisiteStatusIcon({ status }: { readonly status: LearnTreeNodeSumm
       return (
         <CircleDotIcon
           aria-hidden="true"
-          className={cn(THREAD_DETAILS_PANEL_ICON_CLASS, "text-warning")}
+          className={cn(THREAD_DETAILS_PANEL_ICON_CLASS, "text-muted-foreground")}
         />
       );
     case "reading":
@@ -1409,7 +1469,7 @@ function CheckListBlock({
   const [visibleCount, setVisibleCount] = useState(CHECK_LIST_INITIAL_COUNT);
   const listRef = useRef<HTMLUListElement>(null);
   const { items, reported } = node
-    ? resolveCheckItems(node, gt`Solo lap for Gold`)
+    ? resolveCheckItems(node, gt`Solo lap to master`)
     : { items: [], reported: false };
   const visibleItems = items.slice(0, visibleCount);
   const hiddenCount = items.length - visibleItems.length;
@@ -1432,7 +1492,7 @@ function CheckListBlock({
     selected.status === "owned" ? (
       gt`Passed`
     ) : selected.hasPendingTwinRep ? (
-      gt`Solo lap for Gold`
+      gt`Solo lap to master`
     ) : (
       ""
     )
@@ -1449,7 +1509,7 @@ function CheckListBlock({
       gt`Passed`
     )
   ) : twinPending ? (
-    gt`Solo lap for Gold`
+    gt`Solo lap to master`
   ) : failedCount > 0 ? (
     gt`${{ failed: failedCount }}/${{ total: counted.length }} failed`
   ) : (
@@ -1462,15 +1522,13 @@ function CheckListBlock({
       : node === null
         ? selected.status === "owned"
           ? "text-success"
-          : selected.hasPendingTwinRep
-            ? "text-warning"
-            : "text-muted-foreground"
+          : "text-muted-foreground"
         : node.lastCheck === undefined
           ? "text-muted-foreground"
           : passing
             ? "text-success"
             : twinPending
-              ? "text-warning"
+              ? "text-muted-foreground"
               : "text-destructive";
 
   const showMore = () => {
@@ -1599,7 +1657,7 @@ function CheckListItem({ item, dimmed }: { readonly item: CheckItem; readonly di
     ) : item.twinRep ? (
       <CircleDotIcon
         aria-label={gt`Not passed yet`}
-        className="mt-0.5 size-3 shrink-0 text-warning"
+        className="mt-0.5 size-3 shrink-0 text-muted-foreground"
       />
     ) : (
       <CircleIcon
@@ -2079,9 +2137,8 @@ function LearningJournalSection({
 function MasteryRow({ tree }: { readonly tree: LearnTreeSnapshot }) {
   const gt = useGT();
   const summary = summarizeLearnSkillTree(tree);
-  // A course of only side missions measures them all; otherwise side missions stay off the bar.
-  const hasCore = summary.coreTotal > 0;
-  const denominator = hasCore ? summary.coreTotal : summary.total;
+  const hasCore = summary.coreCheckableTotal > 0;
+  const denominator = hasCore ? summary.coreCheckableTotal : summary.checkableTotal;
   const owned = hasCore ? summary.coreOwned : summary.owned;
   const assisted = hasCore ? summary.coreAssisted : summary.assisted;
   const share = (count: number) =>
@@ -2089,9 +2146,9 @@ function MasteryRow({ tree }: { readonly tree: LearnTreeSnapshot }) {
   const ownedShare = share(owned);
   const assistedShare = Math.min(100 - ownedShare, share(assisted));
   const detail =
-    hasCore && summary.sideTotal > 0
-      ? gt`${{ owned }} / ${{ total: denominator }} Gold · ${{ assisted }} Silver · ${{ percent: summary.progressPercent }}% · ${{ sideOwned: summary.sideOwned }}/${{ sideTotal: summary.sideTotal }} Side`
-      : gt`${{ owned }} / ${{ total: denominator }} Gold · ${{ assisted }} Silver · ${{ percent: summary.progressPercent }}%`;
+    hasCore && summary.sideCheckableTotal > 0
+      ? gt`${{ owned }} / ${{ total: denominator }} Mastered · ${{ assisted }} Assisted · ${{ percent: summary.progressPercent }}% · ${{ sideOwned: summary.sideOwned }}/${{ sideCheckableTotal: summary.sideCheckableTotal }} Side`
+      : gt`${{ owned }} / ${{ total: denominator }} Mastered · ${{ assisted }} Assisted · ${{ percent: summary.progressPercent }}%`;
 
   return (
     <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 pt-1 text-xs">
@@ -2118,7 +2175,7 @@ function MasteryRow({ tree }: { readonly tree: LearnTreeSnapshot }) {
             className="flex h-[3px] overflow-hidden rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20"
           >
             <span className="h-full bg-success" style={{ width: `${ownedShare}%` }} />
-            <span className="h-full bg-warning" style={{ width: `${assistedShare}%` }} />
+            <span className="h-full bg-foreground/35" style={{ width: `${assistedShare}%` }} />
           </span>
           <span className="text-end font-medium text-foreground tabular-nums">
             {`${owned} / ${denominator}`}
@@ -2141,19 +2198,19 @@ function NodeStatusBadge({ node }: { readonly node: LearnTreeNodeSummary }) {
       return (
         <Badge variant="success" size="sm">
           <CircleCheckIcon />
-          <T>Owned</T>
+          <T>Mastered</T>
         </Badge>
       );
     case "assisted":
       return (
-        <Badge variant="warning" size="sm">
+        <Badge variant="secondary" size="sm">
           <CircleDotIcon />
           {node.hasStartedTwinRep ? (
             <T>Solo lap running</T>
           ) : node.hasPendingTwinRep ? (
-            <T>Silver · solo lap for Gold</T>
+            <T>Assisted · solo lap to master</T>
           ) : (
-            <T>Silver</T>
+            <T>Assisted</T>
           )}
         </Badge>
       );

@@ -19,13 +19,16 @@ import type { LearnSkillTreeFilter } from "~/learnStudioStore";
 
 export type LearnNodeVisual = "owned" | "assisted" | "active" | "reading" | "locked";
 
-/** Verified reads as owned; a stub is open reading with nothing to master, never locked. */
+/**
+ * Legacy `verified` reads as assisted, as in progress and unlocking: only `owned` is mastery with
+ * a review schedule. A stub is open reading with nothing to master, never locked.
+ */
 export function learnNodeVisual(status: LearnTreeNodeSummary["status"]): LearnNodeVisual {
   switch (status) {
     case "owned":
-    case "verified":
       return "owned";
     case "assisted":
+    case "verified":
       return "assisted";
     case "active":
       return "active";
@@ -55,12 +58,16 @@ export function learnRetrievabilityPercent(node: Pick<LearnTreeNodeSummary, "fsr
 }
 
 export interface LearnSkillTreeSummary {
+  /** Every node, reading stubs included; the checkable counts and mastery skip them. */
   readonly total: number;
   readonly owned: number;
   readonly coreTotal: number;
   readonly coreOwned: number;
   readonly sideTotal: number;
   readonly sideOwned: number;
+  readonly checkableTotal: number;
+  readonly coreCheckableTotal: number;
+  readonly sideCheckableTotal: number;
   readonly assisted: number;
   readonly coreAssisted: number;
   readonly due: number;
@@ -92,32 +99,42 @@ export function summarizeLearnSkillTree(tree: LearnTreeSnapshot): LearnSkillTree
   let coreOwned = 0;
   let sideTotal = 0;
   let sideOwned = 0;
+  let checkableTotal = 0;
+  let coreCheckableTotal = 0;
+  let sideCheckableTotal = 0;
   let assisted = 0;
   let coreAssisted = 0;
   let due = 0;
   for (const node of tree.nodes) {
-    const visual = learnNodeVisual(node.status);
     const isSide = resolveLearnNodeRole(node) === "side";
+    if (isSide) sideTotal += 1;
+    else coreTotal += 1;
+    if (isLearnNodeDue(node, dueSlugs)) due += 1;
+    // The same checkable set as `summarizeLearnTreeProgress`: reading has nothing to master.
+    if (!node.hasCheck || node.status === "stub") continue;
+    const visual = learnNodeVisual(node.status);
+    checkableTotal += 1;
+    if (visual === "owned") owned += 1;
+    else if (visual === "assisted") assisted += 1;
     if (isSide) {
-      sideTotal += 1;
+      sideCheckableTotal += 1;
       if (visual === "owned") sideOwned += 1;
     } else {
-      coreTotal += 1;
+      coreCheckableTotal += 1;
       if (visual === "owned") coreOwned += 1;
       else if (visual === "assisted") coreAssisted += 1;
     }
-    if (visual === "owned") owned += 1;
-    else if (visual === "assisted") assisted += 1;
-    if (isLearnNodeDue(node, dueSlugs)) due += 1;
   }
-  const total = tree.nodes.length;
   return {
-    total,
+    total: tree.nodes.length,
     owned,
     coreTotal,
     coreOwned,
     sideTotal,
     sideOwned,
+    checkableTotal,
+    coreCheckableTotal,
+    sideCheckableTotal,
     assisted,
     coreAssisted,
     due,
@@ -126,11 +143,11 @@ export function summarizeLearnSkillTree(tree: LearnTreeSnapshot): LearnSkillTree
       ? activeLearnMistakes(tree).length
       : tree.nodes.reduce((sum, node) => sum + (node.mistakeCount ?? 0), 0),
     progressPercent:
-      coreTotal > 0
-        ? Math.round((coreOwned / coreTotal) * 100)
-        : total === 0
-          ? 0
-          : Math.round((owned / total) * 100),
+      coreCheckableTotal > 0
+        ? Math.round((coreOwned / coreCheckableTotal) * 100)
+        : checkableTotal > 0
+          ? Math.round((owned / checkableTotal) * 100)
+          : 0,
   };
 }
 
@@ -139,6 +156,9 @@ export interface LearnClusterSummary {
   readonly total: number;
   /** Read or passed, the same done a route counts. */
   readonly done: number;
+  /** Mastery over the cluster's checkable members; reading stubs count toward neither. */
+  readonly owned: number;
+  readonly assisted: number;
 }
 
 /** Clusters that hold at least one node, so a cluster filter never empties the canvas. */
@@ -148,7 +168,23 @@ export function summarizeLearnClusters(
   return (tree.clusters ?? []).flatMap((cluster) => {
     const members = tree.nodes.filter((node) => node.cluster === cluster.id);
     if (members.length === 0) return [];
-    return [{ cluster, total: members.length, done: members.filter(isLearnNodeDone).length }];
+    let owned = 0;
+    let assisted = 0;
+    for (const member of members) {
+      if (!member.hasCheck || member.status === "stub") continue;
+      const visual = learnNodeVisual(member.status);
+      if (visual === "owned") owned += 1;
+      else if (visual === "assisted") assisted += 1;
+    }
+    return [
+      {
+        cluster,
+        total: members.length,
+        done: members.filter(isLearnNodeDone).length,
+        owned,
+        assisted,
+      },
+    ];
   });
 }
 

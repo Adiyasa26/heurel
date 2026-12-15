@@ -1289,10 +1289,10 @@ describe("LearnWorkspaceView", () => {
       await reset(makeTree(), { ...NODE, lastCheck: passed, twinRep });
       useLearnStudioStore.getState().setLessonOpen(true);
       await using _screen = await render(<Workspace />);
-      await expect.element(summary).toHaveTextContent("Solo lap for Gold");
+      await expect.element(summary).toHaveTextContent("Solo lap to master");
       await userEvent.click(page.getByTestId("learn-check-list-toggle"));
       await expect.element(twin).toHaveAttribute("data-state", "pending");
-      await expect.element(twin).toMatchTextContent(/Solo lap for Gold/);
+      await expect.element(twin).toMatchTextContent(/Solo lap to master/);
     }
     await reset(makeTree(), {
       ...NODE,
@@ -1347,11 +1347,28 @@ describe("LearnWorkspaceView", () => {
       },
     };
     {
-      await reset(startedTree, startedNode);
+      const reading = {
+        ...tree.nodes[0]!,
+        slug: "intro",
+        title: "Introduction",
+        status: "stub",
+        hasCheck: false,
+      } as const;
+      await reset(
+        {
+          ...startedTree,
+          nodes: [...startedTree.nodes, reading, { ...reading, slug: "extra", role: "side" }],
+        },
+        startedNode,
+      );
       await using _screen = await render(<Workspace />);
       await expect
         .element(page.getByTestId("learn-details-module-toggle"))
         .toMatchTextContent(/Solo lap running/);
+      await expect.element(page.getByTestId("learn-details-mastered-card")).not.toBeInTheDocument();
+      await expect
+        .element(page.getByTestId("learn-details-mastery"))
+        .toHaveAccessibleName("Course mastery: 0 / 1 Mastered · 1 Assisted · 0%");
     }
     await reset(startedTree, startedNode);
     useLearnStudioStore.getState().setLessonOpen(true);
@@ -1601,6 +1618,17 @@ describe("LearnWorkspaceView", () => {
       <Workspace projectId={PROJECT} initialNodeSlug="basics" followSelection />,
     );
     const details = page.getByTestId("learn-course-details");
+    const mastered = details.getByTestId("learn-details-mastered-card");
+    await expect.element(mastered.getByRole("heading", { name: "Viewport Basics" })).toBeVisible();
+    await vi.waitFor(() => {
+      expect(mastered.element().querySelector("svg > path")?.getAttribute("d")).toMatch(/^M .* Z$/);
+    });
+    await expect
+      .element(details.getByTestId("learn-details-module-toggle"))
+      .toMatchTextContent(/Mastered/);
+    await expect
+      .element(details.getByTestId("learn-details-mastery"))
+      .toHaveAccessibleName("Course mastery: 1 / 3 Mastered · 0 Assisted · 33% · 0/1 Side");
     const picker = details
       .getByRole("region", { name: "Select project" })
       .getByTestId("learn-project-row");
@@ -1754,7 +1782,7 @@ describe("LearnWorkspaceView", () => {
     const welcome = project.getByTestId("learn-details-welcome");
     await expect
       .element(welcome)
-      .toHaveTextContent("Welcome back · Last time: Viewport Basics (Gold)");
+      .toHaveTextContent("Welcome back · Last time: Viewport Basics (Mastered)");
     expect(project.element().textContent).not.toMatch(/streak|missed/i);
     await expect
       .element(project.getByTestId("learn-details-next"))
@@ -2179,7 +2207,7 @@ describe("LearnWorkspaceView", () => {
     const details = page.getByTestId("learn-course-details");
     await expect
       .element(details.getByTestId("learn-mastery-rule"))
-      .toHaveTextContent("Tutor feedback is provisional. Only verified work can earn Gold.");
+      .toHaveTextContent("Tutor feedback is provisional. Only verified work earns Mastery.");
     await expect
       .element(details.getByTestId("learn-mastery-mismatch"))
       .toHaveTextContent("Passed. Mastery still needs independent evidence.");
@@ -2229,7 +2257,35 @@ describe("LearnWorkspaceView", () => {
     );
     const recordExternalCheck = vi.fn(async () => ({
       ok: true as const,
-      data: { ...quizNode, status: "owned" as const },
+      data: {
+        ...quizNode,
+        status: "owned" as const,
+        lastCheck: {
+          passed: true,
+          exitCode: 0,
+          output: "Quiz: 3/3 correct (100%), pass mark 80%.",
+          truncated: false,
+          usedDirenv: false,
+          ranAt: "2026-12-15T10:00:00.000Z",
+          verifier: "quiz" as const,
+          score: 1,
+        },
+        quizAttempts: [
+          {
+            ranAt: "2026-12-15T10:00:00.000Z",
+            passed: true,
+            answers: [
+              { questionId: "apply-scale", passed: true, answer: "Scale" },
+              {
+                questionId: "clean-tools",
+                passed: true,
+                answer: "Weighted normals; Applied scale",
+              },
+              { questionId: "why-segments", passed: true, answer: "It rounds the edge." },
+            ],
+          },
+        ],
+      },
     }));
     Object.assign(client, { recordExternalCheck });
     useLearnStudioStore.getState().setLessonOpen(true);
@@ -2265,7 +2321,7 @@ describe("LearnWorkspaceView", () => {
     await userEvent.click(quiz.getByRole("button", { name: "See results" }));
     await expect
       .element(quiz.getByTestId("learn-quiz-score"))
-      .toHaveTextContent("Gold · first try");
+      .toHaveTextContent("Mastered · first try");
     await expect.poll(() => recordExternalCheck.mock.calls.length).toBe(1);
     expect(recordExternalCheck).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -2280,9 +2336,20 @@ describe("LearnWorkspaceView", () => {
           { label: "Why use more than one bevel segment?", passed: true },
         ],
         verifier: "quiz",
+        quizAnswers: [
+          { questionId: "apply-scale", passed: true, answer: "Scale" },
+          { questionId: "clean-tools", passed: true, answer: "Weighted normals; Applied scale" },
+          { questionId: "why-segments", passed: true, answer: "It rounds the edge." },
+        ],
       }),
     );
     await expect.poll(() => client.getTree.mock.calls.length).toBeGreaterThan(1);
+    // The quiz card keeps its own result; no verdict dialog opens over it.
+    expect(useLearnStudioStore.getState().studioMode).not.toBe("reflect");
+    await expect.element(page.getByRole("region", { name: "Reflect" })).not.toBeInTheDocument();
+    await userEvent.click(quiz.getByTestId("learn-quiz-tab-attempts"));
+    await expect.element(quiz.getByTestId("learn-quiz-attempt-row")).toMatchTextContent(/3\/3/);
+    await userEvent.click(quiz.getByTestId("learn-quiz-tab-quiz"));
 
     await userEvent.click(quiz.getByRole("button", { name: "Start over" }));
     await expect

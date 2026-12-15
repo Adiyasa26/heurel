@@ -1,15 +1,21 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import {
   LEARN_MASTERY_QUIZ_THRESHOLD,
+  LEARN_QUIZ_ANSWER_MAX_LENGTH,
+  LEARN_QUIZ_ATTEMPT_MAX_QUESTIONS,
   type LearnCheckCriterion,
   type LearnNodeStatus,
+  type LearnQuizAttempt,
+  type LearnQuizAttemptAnswer,
   type LearnQuizQuestion,
   type LearnQuizSpec,
   type LearnTreeNodeSummary,
 } from "@t3tools/contracts/learn";
 import { part, plural, T, useGT, Var } from "gt-react";
 import {
+  ArrowLeftIcon,
   ArrowRightIcon,
+  ChevronRightIcon,
   CircleCheckIcon,
   CircleXIcon,
   FastForwardIcon,
@@ -25,14 +31,18 @@ import { Checkbox } from "~/components/ui/checkbox";
 import { Kbd } from "~/components/ui/kbd";
 import { Radio, RadioGroup } from "~/components/ui/radio-group";
 import { Textarea } from "~/components/ui/textarea";
+import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
+import { useClientSettings } from "~/hooks/useSettings";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { cn } from "~/lib/utils";
+import { formatDateTimeTimestamp } from "~/timestampFormat";
 
 import { LearnUnlockedChips } from "./LearnUnlockedChips";
 
 const DEFAULT_PASS_THRESHOLD = 0.8;
 const CRITERION_LABEL_LIMIT = 200;
 const CRITERION_DETAIL_LIMIT = 1_000;
+const QUESTION_ID_LIMIT = 200;
 /** Number keys pick options; past five, options take a click. */
 const KEYCAP_LIMIT = 5;
 
@@ -43,8 +53,10 @@ export interface LearnQuizResult {
   readonly criteria: ReadonlyArray<LearnCheckCriterion>;
   readonly misconceptionTag: string | undefined;
   readonly summary: string;
-  /** Taken after the answers were shown (any attempt after the first): Silver at best. */
+  /** Attempts after the first follow an answer reveal and count as assisted. */
   readonly assisted: boolean;
+  /** How each question went, kept as the node's attempt history. */
+  readonly answers: ReadonlyArray<LearnQuizAttemptAnswer>;
 }
 
 /** A missed question, handed to the Tutor with what the learner answered. */
@@ -116,6 +128,12 @@ function shuffledOrder(count: number, seed: string): ReadonlyArray<number> {
   return order.every((value, index) => value === index) ? [...order.slice(1), 0] : order;
 }
 
+function answerText(question: LearnQuizQuestion, response: QuizResponse): string {
+  if (question.kind === "short-answer") return response.text;
+  const options = question.options ?? [];
+  return response.picked.map((index) => options[index] ?? `#${index + 1}`).join("; ");
+}
+
 function gradeLearnQuiz(
   quiz: LearnQuizSpec,
   responses: Readonly<Record<string, QuizResponse>>,
@@ -144,13 +162,18 @@ function gradeLearnQuiz(
     // oxlint-disable-next-line t3code/no-untranslated-copy -- recorded as the node's check output, which the Tutor reads in English
     summary: `Quiz: ${correctCount}/${total} correct (${Math.round(score * 100)}%), pass mark ${Math.round(threshold * 100)}%.${assisted ? " Retried after the answers were shown." : ""}`,
     assisted,
+    answers: graded
+      .filter(({ question }) => question.id.length <= QUESTION_ID_LIMIT)
+      .slice(0, LEARN_QUIZ_ATTEMPT_MAX_QUESTIONS)
+      .map(({ question, correct }) => {
+        const answer = answerText(question, responses[question.id] ?? EMPTY_RESPONSE).trim();
+        return {
+          questionId: question.id,
+          passed: correct,
+          ...(answer ? { answer: clip(answer, LEARN_QUIZ_ANSWER_MAX_LENGTH) } : {}),
+        };
+      }),
   };
-}
-
-function answerText(question: LearnQuizQuestion, response: QuizResponse): string {
-  if (question.kind === "short-answer") return response.text;
-  const options = question.options ?? [];
-  return response.picked.map((index) => options[index] ?? `#${index + 1}`).join("; ");
 }
 
 export interface LearnQuizClusterTestOut {
@@ -182,14 +205,18 @@ export interface LearnQuizCanvasProps {
   readonly continueTo?: { readonly title: string; readonly onContinue: () => void } | undefined;
   /** Takes keyboard focus on arrival, so number keys work before any click. */
   readonly autoFocus?: boolean;
-  /** The node's recorded status; only a recorded Gold reads as Gold on the receipt. */
+  /** The receipt shows mastery only when the recorded status confirms it. */
   readonly status?: LearnNodeStatus | undefined;
   /** What still blocks a locked quiz; its attempt is a practice run until then. */
   readonly practiceRunAfter?: string | undefined;
   /** Nodes this pass opened, offered on the receipt. */
   readonly unlocked?: ReadonlyArray<Pick<LearnTreeNodeSummary, "slug" | "title">>;
   readonly onOpenNode?: ((slug: string) => void) | undefined;
+  /** The node's recorded attempts, oldest first. */
+  readonly attempts?: ReadonlyArray<LearnQuizAttempt> | undefined;
 }
+
+type QuizTab = "quiz" | "attempts";
 
 /**
  * Grades a node's `quiz:` block one question at a time in the client, then reports the whole
@@ -211,10 +238,13 @@ export function LearnQuizCanvas({
   practiceRunAfter,
   unlocked = [],
   onOpenNode,
+  attempts = [],
 }: LearnQuizCanvasProps) {
   const gt = useGT();
   const stageRef = useRef<HTMLElement>(null);
-  // Every round after the first follows a reveal, so it can earn Silver but never Gold.
+  const [tab, setTab] = useState<QuizTab>("quiz");
+  const [openAttemptAt, setOpenAttemptAt] = useState<string | null>(null);
+  // Revealing answers makes subsequent rounds assisted.
   const [attempt, setAttempt] = useState(0);
   const [responses, setResponses] = useState<Readonly<Record<string, QuizResponse>>>({});
   const [checked, setChecked] = useState<ReadonlySet<string>>(() => new Set());
@@ -233,7 +263,11 @@ export function LearnQuizCanvas({
     round === null ? [] : quiz.questions.filter((question) => round.includes(question.id));
   const roundQuestions = retryQuestions.length > 0 ? retryQuestions : quiz.questions;
   const position = Math.min(positionState, Math.max(0, roundQuestions.length - 1));
-  const current = result === null ? roundQuestions[position] : undefined;
+  const current = tab === "quiz" && result === null ? roundQuestions[position] : undefined;
+  const openAttempt =
+    tab === "attempts" ? attempts.find((entry) => entry.ranAt === openAttemptAt) : undefined;
+  const passMark = (total: number) =>
+    passMarkCount(total, resolvePassThreshold(quiz, minPassThreshold));
   const responseOf = (id: string) => responses[id] ?? EMPTY_RESPONSE;
   const update = (id: string, patch: Partial<QuizResponse>) =>
     setResponses((previous) => ({
@@ -355,6 +389,10 @@ export function LearnQuizCanvas({
   };
 
   const missedCount = result === null ? 0 : result.criteria.filter((entry) => !entry.passed).length;
+  const openAttemptView = (ranAt: string | null) => {
+    setOpenAttemptAt(ranAt);
+    focusStage();
+  };
   const qualifiesForClusterTestOut =
     result !== null &&
     !result.assisted &&
@@ -373,6 +411,42 @@ export function LearnQuizCanvas({
       onKeyDown={handleKeyDown}
       className="flex flex-col gap-5 rounded-2xl border border-border/80 bg-card/60 p-5 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset sm:p-6"
     >
+      <ToggleGroup
+        aria-label={gt`Quiz view`}
+        value={[tab]}
+        onValueChange={(values) => {
+          const next = values[0];
+          if (next === "quiz" || next === "attempts") setTab(next);
+          // Pressing Attempts again from an open attempt goes back to the list.
+          setOpenAttemptAt(null);
+        }}
+      >
+        <ToggleGroupItem value="quiz" data-testid="learn-quiz-tab-quiz">
+          <T>Quiz</T>
+        </ToggleGroupItem>
+        <ToggleGroupItem value="attempts" data-testid="learn-quiz-tab-attempts">
+          <T>Attempts</T>
+          {attempts.length > 0 ? (
+            <span className="text-muted-foreground tabular-nums">{attempts.length}</span>
+          ) : null}
+        </ToggleGroupItem>
+      </ToggleGroup>
+
+      {tab === "attempts" ? (
+        openAttempt === undefined ? (
+          <QuizAttemptList attempts={attempts} onOpen={(ranAt) => openAttemptView(ranAt)} />
+        ) : (
+          <QuizAttemptResult
+            attempt={openAttempt}
+            quiz={quiz}
+            passMark={passMark(openAttempt.answers.length)}
+            cwd={cwd}
+            environmentId={environmentId}
+            onBack={() => openAttemptView(null)}
+          />
+        )
+      ) : null}
+
       {current !== undefined ? (
         <>
           <header className="flex flex-col gap-2.5">
@@ -479,65 +553,30 @@ export function LearnQuizCanvas({
         </>
       ) : null}
 
-      {result !== null ? (
+      {tab === "quiz" && result !== null ? (
         <div
           data-testid="learn-quiz-receipt"
           className="flex flex-col items-center gap-3 text-center"
         >
-          <span className="text-2xs font-semibold tracking-wider text-muted-foreground uppercase">
-            <T>Quiz complete</T>
-          </span>
-          <span className="text-4xl font-semibold tracking-tight text-foreground tabular-nums">
-            {`${result.total - missedCount}/${result.total}`}
-          </span>
-          <div className="flex flex-col gap-0.5">
-            <p
-              data-testid="learn-quiz-score"
-              data-passed={result.passed}
-              data-assisted={result.assisted || undefined}
-              className="text-sm font-medium text-foreground"
-            >
-              {!result.passed
-                ? gt`${plural({ count: missedCount }, { "=1": "One idea to revisit", other: part`${{ count: missedCount }} ideas to revisit` })}`
-                : result.assisted
-                  ? gt`Silver · with a retry`
-                  : status === "owned" && practiceRunAfter === undefined
-                    ? gt`Gold · first try`
-                    : gt({ context: "quiz result" })`Passed`}
-            </p>
+          <QuizScoreHeader
+            eyebrow={<T>Quiz complete</T>}
+            outcomes={result.criteria.map((criterion) => criterion.passed)}
+            passed={result.passed}
+            assisted={result.assisted}
+            mastered={status === "owned" && practiceRunAfter === undefined}
+            passMark={passMark(result.total)}
+          >
             {result.passed && result.assisted ? (
               <p className="text-xs text-muted-foreground">
-                <T>Retake it cold tomorrow for Gold.</T>
+                <T>Retake it cold tomorrow for Mastery.</T>
               </p>
             ) : null}
-            <p data-testid="learn-quiz-pass-mark" className="text-xs text-muted-foreground">
-              {gt`Pass mark: ${{ required: passMarkCount(result.total, resolvePassThreshold(quiz, minPassThreshold)) }} of ${{ total: result.total }}`}
-            </p>
             {practiceRunAfter !== undefined ? (
               <p data-testid="learn-quiz-practice-run" className="text-xs text-muted-foreground">
                 {gt`Practice run. It counts once ${{ prereq: practiceRunAfter }} is done.`}
               </p>
             ) : null}
-          </div>
-          <ol aria-label={gt`Questions`} className="flex flex-wrap justify-center gap-1.5">
-            {result.criteria.map((criterion, index) => (
-              <li
-                // oxlint-disable-next-line react/no-array-index-key -- criteria follow the quiz's question order
-                key={index}
-                data-testid="learn-quiz-receipt-dot"
-                data-correct={criterion.passed}
-                aria-label={
-                  criterion.passed
-                    ? gt`Question ${{ number: index + 1 }}: correct`
-                    : gt`Question ${{ number: index + 1 }}: missed`
-                }
-                className={cn(
-                  "size-2.5 rounded-full",
-                  criterion.passed ? "bg-success" : "bg-muted-foreground/30",
-                )}
-              />
-            ))}
-          </ol>
+          </QuizScoreHeader>
           {result.passed && onOpenNode ? (
             <LearnUnlockedChips nodes={unlocked} onOpenNode={onOpenNode} />
           ) : null}
@@ -611,6 +650,254 @@ export function LearnQuizCanvas({
         </div>
       ) : null}
     </section>
+  );
+}
+
+function QuizVerdict({
+  passed,
+  assisted,
+  mastered,
+  missed,
+}: {
+  readonly passed: boolean;
+  readonly assisted: boolean;
+  readonly mastered: boolean;
+  readonly missed: number;
+}) {
+  const gt = useGT();
+  return !passed
+    ? gt`${plural({ count: missed }, { "=1": "One idea to revisit", other: part`${{ count: missed }} ideas to revisit` })}`
+    : assisted
+      ? gt`Assisted · with a retry`
+      : mastered
+        ? gt`Mastered · first try`
+        : gt({ context: "quiz result" })`Passed`;
+}
+
+/** The score, verdict, pass mark, and one dot per question, for a fresh or a past attempt. */
+function QuizScoreHeader({
+  eyebrow,
+  outcomes,
+  passed,
+  assisted,
+  mastered,
+  passMark,
+  children,
+}: {
+  readonly eyebrow: ReactNode;
+  readonly outcomes: ReadonlyArray<boolean>;
+  readonly passed: boolean;
+  readonly assisted: boolean;
+  readonly mastered: boolean;
+  readonly passMark: number;
+  /** Lines under the pass mark. */
+  readonly children?: ReactNode;
+}) {
+  const gt = useGT();
+  const total = outcomes.length;
+  const missed = outcomes.filter((correct) => !correct).length;
+  return (
+    <>
+      <span className="text-2xs font-semibold tracking-wider text-muted-foreground uppercase">
+        {eyebrow}
+      </span>
+      <span className="text-4xl font-semibold tracking-tight text-foreground tabular-nums">
+        {`${total - missed}/${total}`}
+      </span>
+      <div className="flex flex-col gap-0.5">
+        <p
+          data-testid="learn-quiz-score"
+          data-passed={passed}
+          data-assisted={assisted || undefined}
+          className="text-sm font-medium text-foreground"
+        >
+          <QuizVerdict passed={passed} assisted={assisted} mastered={mastered} missed={missed} />
+        </p>
+        <p data-testid="learn-quiz-pass-mark" className="text-xs text-muted-foreground">
+          {gt`Pass mark: ${{ required: passMark }} of ${{ total }}`}
+        </p>
+        {children}
+      </div>
+      <ol aria-label={gt`Questions`} className="flex flex-wrap justify-center gap-1.5">
+        {outcomes.map((correct, index) => (
+          <li
+            // oxlint-disable-next-line react/no-array-index-key -- outcomes follow the quiz's question order
+            key={index}
+            data-testid="learn-quiz-receipt-dot"
+            data-correct={correct}
+            aria-label={
+              correct
+                ? gt`Question ${{ number: index + 1 }}: correct`
+                : gt`Question ${{ number: index + 1 }}: missed`
+            }
+            className={cn(
+              "size-2.5 rounded-full",
+              correct ? "bg-success" : "bg-muted-foreground/30",
+            )}
+          />
+        ))}
+      </ol>
+    </>
+  );
+}
+
+function QuizAttemptList({
+  attempts,
+  onOpen,
+}: {
+  readonly attempts: ReadonlyArray<LearnQuizAttempt>;
+  readonly onOpen: (ranAt: string) => void;
+}) {
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  if (attempts.length === 0) {
+    return (
+      <p
+        data-testid="learn-quiz-attempts-empty"
+        className="py-6 text-center text-sm text-muted-foreground"
+      >
+        <T>No attempts yet. Finish the quiz and it shows up here.</T>
+      </p>
+    );
+  }
+  return (
+    <ol className="flex flex-col gap-1.5">
+      {attempts.toReversed().map((attempt) => {
+        const correct = attempt.answers.filter((entry) => entry.passed).length;
+        const total = attempt.answers.length;
+        return (
+          <li key={attempt.ranAt}>
+            <button
+              type="button"
+              data-testid="learn-quiz-attempt-row"
+              data-passed={attempt.passed}
+              onClick={() => onOpen(attempt.ranAt)}
+              className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-border bg-background/40 px-3.5 py-3 text-start text-sm outline-none hover:border-foreground/20 hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+            >
+              {attempt.passed ? (
+                <CircleCheckIcon aria-hidden="true" className="size-4 shrink-0 text-success" />
+              ) : (
+                <CircleXIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+              )}
+              <span className="w-10 shrink-0 font-semibold text-foreground tabular-nums">
+                {`${correct}/${total}`}
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate font-medium text-foreground">
+                  <QuizVerdict
+                    passed={attempt.passed}
+                    assisted={attempt.assisted === true}
+                    mastered={false}
+                    missed={total - correct}
+                  />
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {formatDateTimeTimestamp(attempt.ranAt, timestampFormat)}
+                </span>
+              </span>
+              <ChevronRightIcon
+                aria-hidden="true"
+                className="size-4 shrink-0 text-muted-foreground rtl:rotate-180"
+              />
+            </button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** A past attempt in place of the quiz: its score, then how each question went. */
+function QuizAttemptResult({
+  attempt,
+  quiz,
+  passMark,
+  cwd,
+  environmentId,
+  onBack,
+}: {
+  readonly attempt: LearnQuizAttempt;
+  readonly quiz: LearnQuizSpec;
+  readonly passMark: number;
+  readonly cwd: string;
+  readonly environmentId: EnvironmentId | null;
+  readonly onBack: () => void;
+}) {
+  const gt = useGT();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  return (
+    <div data-testid="learn-quiz-attempt" className="flex flex-col gap-5">
+      <Button size="xs" variant="ghost" className="self-start" onClick={onBack}>
+        <ArrowLeftIcon className="rtl:rotate-180" />
+        <T>All attempts</T>
+      </Button>
+      <div className="flex flex-col items-center gap-3 text-center">
+        <QuizScoreHeader
+          eyebrow={formatDateTimeTimestamp(attempt.ranAt, timestampFormat)}
+          outcomes={attempt.answers.map((entry) => entry.passed)}
+          passed={attempt.passed}
+          assisted={attempt.assisted === true}
+          mastered={false}
+          passMark={passMark}
+        />
+      </div>
+      <ol className="flex flex-col gap-2">
+        {attempt.answers.map((entry) => {
+          const question = quiz.questions.find((candidate) => candidate.id === entry.questionId);
+          return (
+            <li
+              key={entry.questionId}
+              data-testid="learn-quiz-attempt-question"
+              data-correct={entry.passed}
+              className={cn(
+                "flex gap-2.5 rounded-xl border px-3.5 py-3 text-sm",
+                entry.passed
+                  ? "border-success/40 bg-success/6"
+                  : "border-destructive/40 bg-destructive/6",
+              )}
+            >
+              {entry.passed ? (
+                <CircleCheckIcon
+                  aria-label={gt`Correct`}
+                  className="mt-0.5 size-4 shrink-0 text-success"
+                />
+              ) : (
+                <CircleXIcon
+                  aria-label={gt`Not quite`}
+                  className="mt-0.5 size-4 shrink-0 text-destructive"
+                />
+              )}
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <div className="font-medium text-foreground">
+                  {question ? (
+                    <ChatMarkdown
+                      inline
+                      text={question.prompt}
+                      cwd={cwd}
+                      environmentId={environmentId ?? undefined}
+                    />
+                  ) : (
+                    <T>This question is no longer in the quiz.</T>
+                  )}
+                </div>
+                {entry.answer ? (
+                  <p className="text-xs text-muted-foreground">
+                    {gt`Your answer: ${{ answer: entry.answer }}`}
+                  </p>
+                ) : null}
+                {question ? (
+                  <ChatMarkdown
+                    text={question.explanation}
+                    cwd={cwd}
+                    environmentId={environmentId ?? undefined}
+                    className="text-muted-foreground"
+                  />
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }
 

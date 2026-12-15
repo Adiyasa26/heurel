@@ -106,6 +106,8 @@ export const LEARN_NODE_ICONS = {
 export interface LearnClusterTone {
   /** A to-do token's rim and glyph, over the page background. */
   readonly rim: string;
+  /** An assisted token: 50% bottom cluster fill over a neutral top background. */
+  readonly half: string;
   /** A done token: the same rim over a soft fill. */
   readonly strong: string;
   /** Solid fill for a filter chip's dot and the reader's cluster mark. */
@@ -116,41 +118,49 @@ export interface LearnClusterTone {
 export const LEARN_CLUSTER_TONES = {
   blue: {
     rim: "border-blue-500/70 text-blue-600 dark:text-blue-400",
+    half: "border-blue-500/70 bg-linear-to-t from-blue-500/22 from-50% to-background to-50% text-blue-600 dark:text-blue-300",
     strong: "border-blue-500/70 bg-blue-500/15 text-blue-600 dark:text-blue-300",
     accent: "bg-blue-500",
   },
   amber: {
     rim: "border-amber-500/70 text-amber-600 dark:text-amber-400",
+    half: "border-amber-500/70 bg-linear-to-t from-amber-500/22 from-50% to-background to-50% text-amber-600 dark:text-amber-300",
     strong: "border-amber-500/70 bg-amber-500/15 text-amber-600 dark:text-amber-300",
     accent: "bg-amber-500",
   },
   emerald: {
     rim: "border-emerald-500/70 text-emerald-600 dark:text-emerald-400",
+    half: "border-emerald-500/70 bg-linear-to-t from-emerald-500/22 from-50% to-background to-50% text-emerald-600 dark:text-emerald-300",
     strong: "border-emerald-500/70 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300",
     accent: "bg-emerald-500",
   },
   violet: {
     rim: "border-violet-500/70 text-violet-600 dark:text-violet-400",
+    half: "border-violet-500/70 bg-linear-to-t from-violet-500/22 from-50% to-background to-50% text-violet-600 dark:text-violet-300",
     strong: "border-violet-500/70 bg-violet-500/15 text-violet-600 dark:text-violet-300",
     accent: "bg-violet-500",
   },
   rose: {
     rim: "border-rose-500/70 text-rose-600 dark:text-rose-400",
+    half: "border-rose-500/70 bg-linear-to-t from-rose-500/22 from-50% to-background to-50% text-rose-600 dark:text-rose-300",
     strong: "border-rose-500/70 bg-rose-500/15 text-rose-600 dark:text-rose-300",
     accent: "bg-rose-500",
   },
   cyan: {
     rim: "border-cyan-500/70 text-cyan-600 dark:text-cyan-400",
+    half: "border-cyan-500/70 bg-linear-to-t from-cyan-500/22 from-50% to-background to-50% text-cyan-600 dark:text-cyan-300",
     strong: "border-cyan-500/70 bg-cyan-500/15 text-cyan-600 dark:text-cyan-300",
     accent: "bg-cyan-500",
   },
   orange: {
     rim: "border-orange-500/70 text-orange-600 dark:text-orange-400",
+    half: "border-orange-500/70 bg-linear-to-t from-orange-500/22 from-50% to-background to-50% text-orange-600 dark:text-orange-300",
     strong: "border-orange-500/70 bg-orange-500/15 text-orange-600 dark:text-orange-300",
     accent: "bg-orange-500",
   },
   teal: {
     rim: "border-teal-500/70 text-teal-600 dark:text-teal-400",
+    half: "border-teal-500/70 bg-linear-to-t from-teal-500/22 from-50% to-background to-50% text-teal-600 dark:text-teal-300",
     strong: "border-teal-500/70 bg-teal-500/15 text-teal-600 dark:text-teal-300",
     accent: "bg-teal-500",
   },

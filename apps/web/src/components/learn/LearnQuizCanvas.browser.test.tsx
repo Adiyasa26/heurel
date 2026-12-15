@@ -1,4 +1,8 @@
-import { LEARN_MASTERY_QUIZ_THRESHOLD, type LearnQuizSpec } from "@t3tools/contracts/learn";
+import {
+  LEARN_MASTERY_QUIZ_THRESHOLD,
+  type LearnQuizAttempt,
+  type LearnQuizSpec,
+} from "@t3tools/contracts/learn";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -51,7 +55,15 @@ describe("LearnQuizCanvas", () => {
       .element(page.getByTestId("learn-quiz-pass-mark"))
       .toHaveTextContent("Pass mark: 5 of 5");
     expect(onSubmitQuizResult).toHaveBeenCalledWith(
-      expect.objectContaining({ passed: false, score: 0.8 }),
+      expect.objectContaining({
+        passed: false,
+        score: 0.8,
+        answers: [1, 2, 3, 4, 5].map((number) => ({
+          questionId: `q${number}`,
+          passed: number !== 5,
+          answer: number === 5 ? "Wrong 5" : `Right ${number}`,
+        })),
+      }),
     );
   });
 
@@ -66,14 +78,14 @@ describe("LearnQuizCanvas", () => {
       .toHaveTextContent("Pass mark: 4 of 5");
   });
 
-  it("names Gold only when the recorded status is owned on a first try", async () => {
+  it("names Mastered only when the recorded status is owned on a first try", async () => {
     await using _screen = await render(
       <LearnQuizCanvas quiz={quiz} cwd="/workspace" environmentId={null} status="owned" />,
     );
     await answerFourOfFive();
     await expect
       .element(page.getByTestId("learn-quiz-score"))
-      .toHaveTextContent("Gold · first try");
+      .toHaveTextContent("Mastered · first try");
   });
 
   it("calls a locked quiz a practice run", async () => {
@@ -188,8 +200,8 @@ describe("LearnQuizCanvas", () => {
     await answer(["Right 4"]);
 
     const score = page.getByTestId("learn-quiz-score");
-    await expect.element(score).toHaveTextContent("Silver · with a retry");
-    await expect.element(page.getByText("Retake it cold tomorrow for Gold.")).toBeVisible();
+    await expect.element(score).toHaveTextContent("Assisted · with a retry");
+    await expect.element(page.getByText("Retake it cold tomorrow for Mastery.")).toBeVisible();
     expect(onSubmitQuizResult).toHaveBeenCalledTimes(2);
     expect(onSubmitQuizResult).toHaveBeenNthCalledWith(
       1,
@@ -228,5 +240,82 @@ describe("LearnQuizCanvas", () => {
     await expect
       .element(page.getByTestId("learn-quiz-feedback"))
       .toHaveAttribute("data-correct", "false");
+  });
+
+  it("says when there are no attempts yet", async () => {
+    await using _screen = await render(
+      <LearnQuizCanvas quiz={quiz} cwd="/workspace" environmentId={null} />,
+    );
+    await userEvent.click(page.getByTestId("learn-quiz-tab-attempts"));
+    await expect.element(page.getByTestId("learn-quiz-attempts-empty")).toBeVisible();
+    await expect.element(page.getByTestId("learn-quiz-question")).not.toBeInTheDocument();
+  });
+
+  it("lists attempts newest first and opens one in place of the quiz, with a way back", async () => {
+    const attempts: ReadonlyArray<LearnQuizAttempt> = [
+      {
+        ranAt: "2026-12-01T10:00:00.000Z",
+        passed: false,
+        answers: [1, 2, 3, 4, 5].map((number) => ({
+          questionId: `q${number}`,
+          passed: number % 2 === 1,
+          answer: number % 2 === 1 ? `Right ${number}` : `Wrong ${number}`,
+        })),
+      },
+      {
+        ranAt: "2026-12-02T10:00:00.000Z",
+        passed: true,
+        assisted: true,
+        answers: [1, 2, 3, 4, 5].map((number) => ({ questionId: `q${number}`, passed: true })),
+      },
+    ];
+    await using _screen = await render(
+      <LearnQuizCanvas quiz={quiz} cwd="/workspace" environmentId={null} attempts={attempts} />,
+    );
+    await userEvent.click(page.getByTestId("learn-quiz-tab-attempts"));
+    const rows = page.getByTestId("learn-quiz-attempt-row");
+    await expect
+      .poll(() => rows.elements().map((row) => row.dataset.passed))
+      .toEqual(["true", "false"]);
+    await expect.element(rows.first()).toMatchTextContent(/5\/5/);
+    await expect.element(rows.first()).toMatchTextContent(/Assisted · with a retry/);
+
+    await userEvent.click(rows.nth(1));
+    const attempt = page.getByTestId("learn-quiz-attempt");
+    await expect
+      .element(attempt.getByTestId("learn-quiz-score"))
+      .toHaveTextContent("2 ideas to revisit");
+    await expect
+      .element(attempt.getByTestId("learn-quiz-pass-mark"))
+      .toHaveTextContent("Pass mark: 4 of 5");
+    await expect
+      .poll(() =>
+        attempt
+          .getByTestId("learn-quiz-attempt-question")
+          .elements()
+          .map((row) => row.dataset.correct),
+      )
+      .toEqual(["true", "false", "true", "false", "true"]);
+    const missed = attempt.getByTestId("learn-quiz-attempt-question").nth(1);
+    await expect.element(missed).toMatchTextContent(/Question 2/);
+    await expect.element(missed).toMatchTextContent(/Your answer: Wrong 2/);
+    await expect.element(missed).toMatchTextContent(/Pick right 2\./);
+    // A past attempt is read-only: retrying belongs to the live quiz.
+    await expect
+      .element(page.getByRole("button", { name: "Retry missed questions" }))
+      .not.toBeInTheDocument();
+
+    await userEvent.click(attempt.getByRole("button", { name: "All attempts" }));
+    await expect.element(rows.first()).toBeVisible();
+    // Pressing the Attempts tab again also leads back to the list.
+    await userEvent.click(rows.first());
+    await expect.element(page.getByTestId("learn-quiz-attempt")).toBeVisible();
+    await userEvent.click(page.getByTestId("learn-quiz-tab-attempts"));
+    await expect.element(rows.first()).toBeVisible();
+
+    await userEvent.click(page.getByTestId("learn-quiz-tab-quiz"));
+    await expect
+      .element(page.getByTestId("learn-quiz-progress"))
+      .toHaveTextContent("Question 1 of 5");
   });
 });

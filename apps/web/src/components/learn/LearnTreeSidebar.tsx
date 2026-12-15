@@ -43,7 +43,9 @@ function NodeStatusIcon({ status }: { readonly status: LearnNodeStatus }) {
     case "active":
       return <CircleDotIcon aria-hidden="true" className="size-3.5 shrink-0 text-primary" />;
     case "assisted":
-      return <CircleDashedIcon aria-hidden="true" className="size-3.5 shrink-0 text-warning" />;
+      return (
+        <CircleDashedIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+      );
     case "stub":
       return (
         <FileTextIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
@@ -70,13 +72,13 @@ function LearnTreeNodeList({
   const statusTooltip = (status: LearnNodeStatus) => {
     switch (status) {
       case "owned":
-        return gt`Gold: mastered solo`;
+        return gt`Mastered: completed solo`;
       case "verified":
-        return gt`Silver: passed with help, and the next module is open`;
+        return gt`Assisted: passed with help, and the next module is open`;
       case "active":
         return gt`Active: ready to practice`;
       case "assisted":
-        return gt`Silver: passed with help, and a solo lap makes it Gold`;
+        return gt`Assisted: passed with help, and a solo lap earns Mastery`;
       case "stub":
         return gt`Reading node: no check required`;
       case "locked":
@@ -135,7 +137,7 @@ function LearnTreeNodeList({
 
               <div className="flex shrink-0 items-center gap-1">
                 {node.hasPendingTwinRep ? (
-                  <Badge size="sm" variant="warning">
+                  <Badge size="sm" variant="secondary">
                     <T>Solo lap</T>
                   </Badge>
                 ) : null}
