@@ -19,10 +19,9 @@ import {
 import type { LearnSessionHandoff } from "@t3tools/contracts/learn";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
-import { msg } from "gt-react";
+import { msg, useMessages } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
-import { m } from "~/i18n/messages";
 import { newMessageId, newThreadId } from "~/lib/utils";
 import { resolveProjectDefaultProviderModelSelection } from "~/providerInstances";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -101,6 +100,7 @@ export function useLearnTutor(input: {
   readonly workspaceRoot: string | null;
 }) {
   const { environmentId, projectId, workspaceRoot } = input;
+  const m = useMessages();
   const enabled = environmentId !== null && projectId !== null && workspaceRoot !== null;
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canUseTutor = enabled && canOperate;

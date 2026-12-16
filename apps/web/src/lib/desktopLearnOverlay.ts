@@ -28,7 +28,7 @@ import {
   type LearnDiscoveredApp,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 import { useEffect } from "react";
 import { create } from "zustand";
 
@@ -42,7 +42,6 @@ import {
   snapBrowserWindow,
 } from "../components/learn/learnWindowSnap";
 import { readLocalStorageValue, writeLocalStorageValue } from "../hooks/useLocalStorage";
-import { m } from "../i18n/messages";
 import { canSnapWindow } from "./browserCapabilities";
 
 /** The browser preview keeps the overlay preferences the desktop app saves in its settings file. */
@@ -251,6 +250,7 @@ async function captureTargetContext(): Promise<DesktopLearnCaptureTargetResult> 
     }
   }
   const lock = useOverlayStore.getState().state.targetLock;
+  const m = await getMessages();
   return {
     captured: false,
     ...(lock ? { appName: lock.appName } : {}),
@@ -460,6 +460,7 @@ export const desktopLearnOverlay = {
     const bridge = readBridge();
     if (bridge) return bridge.snapRegion(input);
     const lock = useOverlayStore.getState().state.targetLock;
+    const m = await getMessages();
     const capture: DesktopLearnCaptureTargetResult = {
       captured: false,
       ...(lock ? { appName: lock.appName } : {}),
