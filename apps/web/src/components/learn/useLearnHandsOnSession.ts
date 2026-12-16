@@ -1,10 +1,9 @@
 import { EnvironmentId } from "@t3tools/contracts";
 import type { LearnNodeDocument, LearnTreeSnapshot } from "@t3tools/contracts/learn";
-import { msg } from "gt-react";
+import { msg, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { desktopLearnOverlay } from "~/lib/desktopLearnOverlay";
-import { m } from "~/i18n/messages";
 import { type LearnCallResult, useLearnPermissions, useLearnRpcClient } from "~/rpc/learn";
 import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "~/state/environments";
 
@@ -28,6 +27,7 @@ export interface LearnHandsOnTarget {
 
 /** The course and node a hands-on surface shows, read from the environment the session names. */
 export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
+  const m = useMessages();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   // A window opened straight from a URL may name only the workspace, which lives on this host.
   const environmentId =
