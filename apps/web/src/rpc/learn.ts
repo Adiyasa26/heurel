@@ -51,10 +51,10 @@ import { AsyncResult } from "effect/reactivity";
 import { LearnRpcError } from "@t3tools/contracts/learn";
 
 import { connectionAtomRuntime } from "../connection/runtime";
-import { m } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 import { useAtomCommand } from "../state/use-atom-command";
 import { appAtomRegistry } from "./atomRegistry";
-import { msg } from "gt-react";
+import { msg, useMessages } from "gt-react";
 
 const learnEnvironment = {
   preflight: createEnvironmentRpcCommand(connectionAtomRuntime, {
@@ -330,6 +330,7 @@ export type LearnCallResult<A> =
 const isLearnRpcError = Schema.is(LearnRpcError);
 
 function toLearnCallResult<A>(
+  m: MessageResolver,
   result: AtomCommandResult<A, unknown>,
   fallbackMessage: string,
 ): LearnCallResult<A> {
@@ -413,6 +414,7 @@ export interface LearnStudioRpcClient extends LearnRpcClient {
 }
 
 export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStudioRpcClient {
+  const m = useMessages();
   const runGetTree = useAtomCommand(learnEnvironment.getTree, { reportFailure: false });
   const runReadNode = useAtomCommand(learnEnvironment.readNode, { reportFailure: false });
   const runProposePatch = useAtomCommand(learnEnvironment.proposePatch, { reportFailure: false });
@@ -467,6 +469,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     getTree: async (input) => {
       if (environmentId === null) return requireEnvironment();
       return toLearnCallResult(
+        m,
         await runGetTree({ environmentId, input }),
         m(msg("Failed to load course tree.")),
       );
@@ -474,6 +477,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     readNode: async (input) => {
       if (environmentId === null) return requireEnvironment();
       return toLearnCallResult(
+        m,
         await runReadNode({ environmentId, input }),
         m(msg("Failed to read course node.")),
       );
@@ -481,6 +485,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     proposePatch: async (input) => {
       if (environmentId === null) return requireEnvironment();
       return toLearnCallResult(
+        m,
         await runProposePatch({ environmentId, input }),
         m(msg("Failed to propose patch.")),
       );
@@ -488,6 +493,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     resolvePatch: async (input) => {
       if (environmentId === null) return requireEnvironment();
       return toLearnCallResult(
+        m,
         await runResolvePatch({ environmentId, input }),
         m(msg("Failed to resolve patch.")),
       );
@@ -495,6 +501,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     requestHint: async (input) => {
       if (environmentId === null) return requireEnvironment();
       return toLearnCallResult(
+        m,
         await runRequestHint({ environmentId, input }),
         m(msg("Failed to reveal hint.")),
       );
@@ -502,6 +509,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     startTwinRep: async (input) => {
       if (environmentId === null) return requireEnvironment();
       return toLearnCallResult(
+        m,
         await runStartTwinRep({ environmentId, input }),
         m(msg("Failed to start the Twin Rep.")),
       );
@@ -509,6 +517,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     runCheck: async (input) => {
       if (environmentId === null) return requireEnvironment();
       return toLearnCallResult(
+        m,
         await runCheckCommand({ environmentId, input }),
         m(msg("Failed to run verification check.")),
       );
@@ -516,6 +525,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     verifyObservation: async (input) => {
       if (environmentId === null) return requireEnvironment();
       return toLearnCallResult(
+        m,
         await runVerifyObservation({ environmentId, input }),
         m(msg("Failed to run verification check.")),
       );
@@ -523,6 +533,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     initStarterCourse: async (input) => {
       if (environmentId === null) return requireEnvironment();
       return toLearnCallResult(
+        m,
         await runInitStarterCourse({ environmentId, input }),
         m(msg("Failed to initialize starter course.")),
       );
@@ -530,6 +541,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     preflight: async (input) => {
       if (environmentId === null) return requireEnvironment();
       return toLearnCallResult(
+        m,
         await runPreflight({ environmentId, input }),
         m(msg("Learn request failed.")),
       );
@@ -537,6 +549,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     compileCourse: async (input) => {
       if (environmentId === null) return requireEnvironment();
       return toLearnCallResult(
+        m,
         await runCompileCourse({ environmentId, input }),
         m(msg("Learn request failed.")),
       );
@@ -544,6 +557,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     recordWager: async (input) => {
       if (environmentId === null) return requireEnvironment();
       return toLearnCallResult(
+        m,
         await runRecordWager({ environmentId, input }),
         m(msg("Learn request failed.")),
       );
@@ -551,6 +565,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     disputeEvidence: async (input) => {
       if (environmentId === null) return requireEnvironment();
       return toLearnCallResult(
+        m,
         await runDisputeEvidence({ environmentId, input }),
         m(msg("Learn request failed.")),
       );
@@ -558,6 +573,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     setDepth: async (input) => {
       if (environmentId === null) return requireEnvironment();
       return toLearnCallResult(
+        m,
         await runSetDepth({ environmentId, input }),
         m(msg("Failed to change course depth.")),
       );
@@ -565,6 +581,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     markRead: async (input) => {
       if (environmentId === null) return requireEnvironment();
       return toLearnCallResult(
+        m,
         await runMarkRead({ environmentId, input }),
         m(msg("Failed to save reading progress.")),
       );
@@ -572,6 +589,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     recordReview: async (input) => {
       if (environmentId === null) return requireEnvironment();
       return toLearnCallResult(
+        m,
         await runRecordReview({ environmentId, input }),
         m(msg("Failed to record review.")),
       );
@@ -579,6 +597,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     recordMistake: async (input) => {
       if (environmentId === null) return requireEnvironment();
       return toLearnCallResult(
+        m,
         await runRecordMistake({ environmentId, input }),
         m(msg("Failed to log mistake.")),
       );
@@ -586,6 +605,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     resolveMistake: async (input) => {
       if (environmentId === null) return requireEnvironment();
       return toLearnCallResult(
+        m,
         await runResolveMistake({ environmentId, input }),
         m(msg("Failed to update mistake.")),
       );
@@ -593,6 +613,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     recordExternalCheck: async (input) => {
       if (environmentId === null) return requireEnvironment();
       return toLearnCallResult(
+        m,
         await runRecordExternalCheck({ environmentId, input }),
         m(msg("Failed to record check result.")),
       );
@@ -600,6 +621,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     appendJournal: async (input) => {
       if (environmentId === null) return requireEnvironment();
       return toLearnCallResult(
+        m,
         await runAppendJournal({ environmentId, input }),
         m(msg("Failed to save journal entry.")),
       );
@@ -607,6 +629,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     removeJournalEntry: async (input) => {
       if (environmentId === null) return requireEnvironment();
       return toLearnCallResult(
+        m,
         await runRemoveJournalEntry({ environmentId, input }),
         m(msg("Failed to update journal.")),
       );
@@ -614,6 +637,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     testOutCluster: async (input) => {
       if (environmentId === null) return requireEnvironment();
       return toLearnCallResult(
+        m,
         await runTestOutCluster({ environmentId, input }),
         m(msg("Failed to run cluster test-out.")),
       );
@@ -621,6 +645,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     redoCluster: async (input) => {
       if (environmentId === null) return requireEnvironment();
       return toLearnCallResult(
+        m,
         await runRedoCluster({ environmentId, input }),
         m(msg("Failed to reset cluster progress.")),
       );

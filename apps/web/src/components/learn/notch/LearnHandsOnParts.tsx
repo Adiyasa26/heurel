@@ -65,7 +65,7 @@ import { openInEditorMenuLabel } from "~/editorLabels";
 import { useOpenInPreferredEditor, usePreferredEditor } from "~/editorPreferences";
 import { useClientSettings } from "~/hooks/useSettings";
 import { desktopLearnOverlay } from "~/lib/desktopLearnOverlay";
-import { m, type MessageResolver } from "~/i18n/messages";
+import { type MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { serverEnvironment } from "~/state/server";
 import { formatRelativeTimeLabel, formatShortTimestamp } from "~/timestampFormat";
@@ -737,6 +737,7 @@ function useOpenLearnExercise(
   exercisePath: string,
 ) {
   const gt = useGT();
+  const m = useMessages();
   const availableEditors =
     useAtomValue(serverEnvironment.configValueAtom(environmentId))?.availableEditors ?? [];
   const [preferredEditor] = usePreferredEditor(availableEditors);

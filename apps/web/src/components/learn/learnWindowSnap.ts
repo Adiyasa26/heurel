@@ -1,6 +1,7 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
+import { thrownErrorMessage, translatableError } from "@t3tools/client-runtime/errors";
 import { create } from "zustand";
 
 import { toastManager } from "~/components/ui/toast";
@@ -9,7 +10,6 @@ import {
   type ComposerThreadTarget,
   useComposerDraftStore,
 } from "~/composerDraftStore";
-import { m } from "~/i18n/messages";
 import { randomUUID } from "~/lib/utils";
 
 import { LEARN_SNAP_PROMPTS, stageLearnCheckPrompt } from "./learnTutor.logic";
@@ -140,7 +140,7 @@ function waitForFirstVideoFrame(video: HTMLVideoElement, timeoutMs: number): Pro
     };
 
     const onError = () => {
-      fail(new Error(m(msg("The captured video stream failed to load."))));
+      fail(translatableError(msg("The captured video stream failed to load.")));
     };
 
     const scheduleFrameAfterData = () => {
@@ -157,7 +157,7 @@ function waitForFirstVideoFrame(video: HTMLVideoElement, timeoutMs: number): Pro
     };
 
     const timeoutId = setTimeout(() => {
-      fail(new Error(m(msg("Timed out waiting for a frame from the captured window."))));
+      fail(translatableError(msg("Timed out waiting for a frame from the captured window.")));
     }, timeoutMs);
 
     video.addEventListener("error", onError, { once: true });
@@ -185,10 +185,10 @@ function blobToDataUrl(blob: Blob): Promise<string> {
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === "string") resolve(reader.result);
-      else reject(new Error(m(msg("Could not read the captured window image."))));
+      else reject(translatableError(msg("Could not read the captured window image.")));
     };
     reader.onerror = () =>
-      reject(reader.error ?? new Error(m(msg("Could not read the captured window image."))));
+      reject(reader.error ?? translatableError(msg("Could not read the captured window image.")));
     reader.readAsDataURL(blob);
   });
 }
@@ -221,6 +221,7 @@ export async function snapBrowserWindow(options?: {
   readonly timeoutMs?: number;
   readonly maxEdge?: number;
 }): Promise<LearnWindowSnapResult> {
+  const m = await getMessages();
   if (
     typeof navigator === "undefined" ||
     navigator === null ||
@@ -263,9 +264,8 @@ export async function snapBrowserWindow(options?: {
     return {
       kind: "error",
       message:
-        error instanceof Error && error.message
-          ? error.message
-          : m(msg("Could not capture the window.")),
+        (error instanceof Error && error.message ? thrownErrorMessage(error, m) : null) ??
+        m(msg("Could not capture the window.")),
     };
   }
 
@@ -313,9 +313,8 @@ export async function snapBrowserWindow(options?: {
     return {
       kind: "error",
       message:
-        error instanceof Error && error.message
-          ? error.message
-          : m(msg("Could not capture the window.")),
+        (error instanceof Error && error.message ? thrownErrorMessage(error, m) : null) ??
+        m(msg("Could not capture the window.")),
     };
   } finally {
     for (const track of stream.getTracks()) {
@@ -416,6 +415,7 @@ export async function captureLearnWindowSnapForCheck(input: {
   readonly ensureTutorThread: () => Promise<ThreadId | null>;
   readonly onLanded: () => void;
 }): Promise<boolean> {
+  const m = await getMessages();
   const result = await snapBrowserWindow();
   if (result.kind === "cancelled") return false;
   if (result.kind !== "captured") {
