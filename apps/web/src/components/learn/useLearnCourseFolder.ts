@@ -5,11 +5,10 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { msg, useMessages } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { useScratchProject } from "~/hooks/useScratchProject";
-import { m } from "~/i18n/messages";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { projectEnvironment } from "~/state/projects";
 import { environmentServerConfigsAtom } from "~/state/server";
@@ -23,6 +22,7 @@ import type { LearnTutorProjectTarget } from "./useLearnTutor";
  * courses never overwrite each other, or the Scratch project on servers without named projects.
  */
 export function useLearnCourseFolder() {
+  const m = useMessages();
   const createNew = useAtomCommand(projectEnvironment.createNew, { reportFailure: false });
   const { openScratchProject } = useScratchProject();
 

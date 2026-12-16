@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { markdownTree } from "../../markdown/wordsHast";
 import {
+  extractFenceTitle,
   interactiveHtmlFrameHeight,
   isClosedCodeFence,
   isInteractiveHtmlFence,
@@ -109,4 +110,15 @@ describe("isClosedCodeFence in a blockquote", () => {
   });
 
   it("recognizes a genuine quoted closing fence", () => {});
+});
+
+describe("extractFenceTitle", () => {
+  it.each([
+    ['title="   " app.ts', "app.ts"],
+    ["title=' ' file=src/main.ts", "src/main.ts"],
+    ['title="" app.ts', "app.ts"],
+    ['title="My file"', "My file"],
+  ])("labels %j as %j", (meta, title) => {
+    expect(extractFenceTitle(meta)).toBe(title);
+  });
 });

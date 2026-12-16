@@ -4,10 +4,9 @@ import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { attachmentUploadError } from "@t3tools/client-runtime/state/attachment-uploads";
 import { runAttachmentUploadCycle } from "@t3tools/client-runtime/state/attachments";
 import * as Effect from "effect/Effect";
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 
 import type { LearnFileUploadResult } from "../components/learn/learnFileCheck.logic";
-import { m } from "../i18n/messages";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { attachmentEnvironment } from "../state/attachments";
 import { readPreparedConnection } from "../state/session";
@@ -21,6 +20,7 @@ export async function uploadLearnCheckFile(
   environmentId: EnvironmentId,
   file: File,
 ): Promise<LearnFileUploadResult> {
+  const m = await getMessages();
   if (!canOperate(environmentId)) {
     return { ok: false, message: m(msg("This connection cannot upload attachments.")) };
   }
