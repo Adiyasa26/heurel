@@ -318,4 +318,60 @@ describe("LearnQuizCanvas", () => {
       .element(page.getByTestId("learn-quiz-progress"))
       .toHaveTextContent("Question 1 of 5");
   });
+
+  it("opens a requested attempt once it loads, again on a repeat request, and keeps the draft", async () => {
+    const ranAt = "2026-12-03T10:00:00.000Z";
+    const attempts: ReadonlyArray<LearnQuizAttempt> = [
+      {
+        ranAt,
+        passed: false,
+        answers: [1, 2, 3, 4, 5].map((number) => ({
+          questionId: `q${number}`,
+          passed: number < 3,
+        })),
+      },
+    ];
+    const onHandled = vi.fn();
+    const canvas = (props: {
+      readonly attempts: ReadonlyArray<LearnQuizAttempt>;
+      readonly seq?: number;
+      readonly quizTab?: boolean;
+    }) => (
+      <LearnQuizCanvas
+        quiz={quiz}
+        cwd="/workspace"
+        environmentId={null}
+        attempts={props.attempts}
+        openRequest={
+          props.seq === undefined
+            ? undefined
+            : { ranAt: props.quizTab ? undefined : ranAt, seq: props.seq }
+        }
+        onOpenRequestHandled={onHandled}
+      />
+    );
+    await using screen = await render(canvas({ attempts: [] }));
+    await answer(["Right 1"]);
+
+    // The evidence can name an attempt before the node's history has caught up.
+    await screen.rerender(canvas({ attempts: [], seq: 1 }));
+    await expect.element(page.getByTestId("learn-quiz-attempts-empty")).toBeVisible();
+    expect(onHandled).toHaveBeenCalledWith(1);
+    await screen.rerender(canvas({ attempts }));
+    const attempt = page.getByTestId("learn-quiz-attempt");
+    await expect.element(attempt.getByTestId("learn-quiz-score")).toMatchTextContent(/revisit/);
+
+    await userEvent.click(attempt.getByRole("button", { name: "All attempts" }));
+    await expect.element(page.getByTestId("learn-quiz-attempt-row")).toBeVisible();
+    await screen.rerender(canvas({ attempts, seq: 2 }));
+    await expect.element(attempt).toBeVisible();
+    expect(onHandled).toHaveBeenCalledWith(2);
+
+    // A retake from the Practice Queue asks for the Quiz tab, which keeps the unfinished draft.
+    await screen.rerender(canvas({ attempts, seq: 3, quizTab: true }));
+    await expect
+      .element(page.getByTestId("learn-quiz-progress"))
+      .toHaveTextContent("Question 2 of 5");
+    expect(onHandled).toHaveBeenCalledWith(3);
+  });
 });

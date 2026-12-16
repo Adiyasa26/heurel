@@ -1,4 +1,9 @@
-import type { LearnCheckResult, LearnTwinRep } from "@t3tools/contracts/learn";
+import type {
+  LearnCheckResult,
+  LearnEvidenceEntry,
+  LearnNodeDocument,
+  LearnTwinRep,
+} from "@t3tools/contracts/learn";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -13,6 +18,7 @@ import {
   learnActiveStep,
   learnStepInPlay,
   learnCheckCriteria,
+  learnEvidenceQuizAttemptAt,
   learnStepCue,
   learnNativeAppName,
   learnStepProgress,
@@ -43,6 +49,50 @@ const pendingTwinRep: LearnTwinRep = {
   status: "pending",
   createdAt: "2026-11-28T00:00:00.000Z",
 };
+
+describe("learnEvidenceQuizAttemptAt", () => {
+  it("only links a check with one exact recorded quiz attempt", () => {
+    const entry: LearnEvidenceEntry = {
+      id: "first-check",
+      nodeSlug: "bevel",
+      kind: "check_result",
+      observedAt: "2026-11-28T00:00:00.000Z",
+      verdict: "supports",
+      assessor: "deterministic",
+      assistance: "none",
+      environmentValid: true,
+    };
+    const node: Pick<LearnNodeDocument, "slug" | "quiz" | "quizAttempts" | "evidence"> = {
+      slug: entry.nodeSlug,
+      quiz: {
+        questions: [
+          {
+            id: "q1",
+            kind: "single-choice",
+            prompt: "Which edge is beveled?",
+            options: ["Selected", "Hidden"],
+            correctIndices: [0],
+            explanation: "The operation acts on the selected edge.",
+          },
+        ],
+      },
+      quizAttempts: [
+        { ranAt: entry.observedAt, passed: true, answers: [{ questionId: "q1", passed: true }] },
+      ],
+      evidence: [entry],
+    };
+
+    expect(learnEvidenceQuizAttemptAt(node, entry)).toBe(entry.observedAt);
+    expect(learnEvidenceQuizAttemptAt({ ...node, quizAttempts: [] }, entry)).toBeUndefined();
+    expect(learnEvidenceQuizAttemptAt({ ...node, kind: "article" }, entry)).toBeUndefined();
+    expect(
+      learnEvidenceQuizAttemptAt(
+        { ...node, evidence: [entry, { ...entry, id: "other-check" }] },
+        entry,
+      ),
+    ).toBeUndefined();
+  });
+});
 
 describe("deriveLearnNotchRestingState", () => {
   const base = { node: null, targetLock: null, checking: false, focusRunning: false };

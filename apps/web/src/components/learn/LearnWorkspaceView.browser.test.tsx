@@ -392,6 +392,8 @@ function createClient(tree: LearnTreeSnapshot, node: LearnNodeDocument = NODE) {
       ok({ ...tree, depth }),
     ),
     recordExternalCheck: vi.fn(async () => ok(node)),
+    recordReview: vi.fn(async () => ok(node)),
+    resolveMistake: vi.fn(async () => ok(node)),
     markRead: vi.fn(async ({ nodeSlug }: { readonly nodeSlug: string }) =>
       ok({
         ...tree,
@@ -415,6 +417,8 @@ function createClient(tree: LearnTreeSnapshot, node: LearnNodeDocument = NODE) {
     readonly verifyObservation: ReturnType<typeof vi.fn>;
     readonly setDepth: ReturnType<typeof vi.fn>;
     readonly recordExternalCheck: ReturnType<typeof vi.fn>;
+    readonly recordReview: ReturnType<typeof vi.fn>;
+    readonly resolveMistake: ReturnType<typeof vi.fn>;
     readonly markRead: ReturnType<typeof vi.fn>;
     readonly appendJournal: ReturnType<typeof vi.fn>;
     readonly removeJournalEntry: ReturnType<typeof vi.fn>;
@@ -1364,8 +1368,11 @@ describe("LearnWorkspaceView", () => {
       await using _screen = await render(<Workspace />);
       await expect
         .element(page.getByTestId("learn-details-module-toggle"))
-        .toMatchTextContent(/Solo lap running/);
-      await expect.element(page.getByTestId("learn-details-mastered-card")).not.toBeInTheDocument();
+        .toHaveTextContent("Step");
+      await expect
+        .element(page.getByTestId("learn-details-badges"))
+        .toMatchTextContent(/Assisted.*Solo lap running/);
+      await userEvent.click(page.getByTestId("learn-details-project-toggle"));
       await expect
         .element(page.getByTestId("learn-details-mastery"))
         .toHaveAccessibleName("Course mastery: 0 / 1 Mastered · 1 Assisted · 0%");
@@ -1494,12 +1501,19 @@ describe("LearnWorkspaceView", () => {
     ]);
 
     await expect.element(pickerSection.getByTestId("learn-project-row")).toBeVisible();
-    await expect.element(projectToggle).toHaveAttribute("aria-expanded", "true");
+    await expect.element(projectToggle).toHaveAttribute("aria-expanded", "false");
     await expect.element(moduleToggle).toHaveAttribute("aria-expanded", "true");
     await expect
       .element(project.getByRole("heading", { name: "Hard Surface Modeling" }))
+      .not.toBeInTheDocument();
+    await userEvent.click(projectToggle);
+    await expect.element(projectToggle).toHaveAttribute("aria-expanded", "true");
+    await expect
+      .element(project.getByRole("heading", { name: "Hard Surface Modeling" }))
       .toBeVisible();
-    await expect.element(project.getByRole("button", { name: "Course options" })).toBeVisible();
+    await expect
+      .element(project.getByRole("button", { name: "Course options" }))
+      .not.toBeInTheDocument();
 
     const mastery = project.getByTestId("learn-details-mastery");
     await expect.element(mastery).toBeVisible();
@@ -1610,22 +1624,25 @@ describe("LearnWorkspaceView", () => {
     await expect.element(list).not.toBeInTheDocument();
   });
 
-  it("offers the project picker, course options, and route controls in the project section", async () => {
-    await reset(makeRouteTree(), { ...NODE, slug: "basics", title: "Viewport Basics" });
+  it("offers the project picker, step badges, and route controls in the details card", async () => {
+    await reset(
+      { ...makeRouteTree(), dueReviewSlugs: ["basics"] },
+      { ...NODE, slug: "basics", title: "Viewport Basics" },
+    );
     tutor.canUseTutor = true;
     await using _viewport = await widenViewport();
     await using _screen = await render(
       <Workspace projectId={PROJECT} initialNodeSlug="basics" followSelection />,
     );
     const details = page.getByTestId("learn-course-details");
-    const mastered = details.getByTestId("learn-details-mastered-card");
-    await expect.element(mastered.getByRole("heading", { name: "Viewport Basics" })).toBeVisible();
-    await vi.waitFor(() => {
-      expect(mastered.element().querySelector("svg > path")?.getAttribute("d")).toMatch(/^M .* Z$/);
-    });
+    await expect.element(details.getByRole("heading", { name: "Viewport Basics" })).toBeVisible();
     await expect
       .element(details.getByTestId("learn-details-module-toggle"))
-      .toMatchTextContent(/Mastered/);
+      .toHaveTextContent("Step");
+    await expect
+      .element(details.getByTestId("learn-details-badges"))
+      .toMatchTextContent(/Mastered.*Review due/);
+    await userEvent.click(details.getByTestId("learn-details-project-toggle"));
     await expect
       .element(details.getByTestId("learn-details-mastery"))
       .toHaveAccessibleName("Course mastery: 1 / 3 Mastered · 0 Assisted · 33% · 0/1 Side");
@@ -1638,13 +1655,9 @@ describe("LearnWorkspaceView", () => {
     await userEvent.keyboard("{Escape}");
 
     const project = details.getByRole("region", { name: "Project" });
-
-    await userEvent.click(project.getByRole("button", { name: "Course options" }));
-    await expect.element(page.getByRole("menuitem", { name: "Generate Course" })).toBeVisible();
     await expect
-      .element(page.getByRole("menuitemradio", { name: "Standard" }))
-      .toHaveAttribute("aria-checked", "true");
-    await userEvent.keyboard("{Escape}");
+      .element(project.getByRole("button", { name: "Course options" }))
+      .not.toBeInTheDocument();
 
     // The recommended path counts the steps still to do, the same number the route will show.
     const recommended = project.getByRole("button", { name: /Recommended path/ });
@@ -1696,6 +1709,7 @@ describe("LearnWorkspaceView", () => {
     const project = page.getByTestId("learn-course-details").getByRole("region", {
       name: "Project",
     });
+    await userEvent.click(project.getByTestId("learn-details-project-toggle"));
     await expect
       .element(project.getByTestId("learn-details-next"))
       .toHaveTextContent("Continue: Bevel & Weighted Normals");
@@ -1726,6 +1740,7 @@ describe("LearnWorkspaceView", () => {
     await using _viewport = await widenViewport();
     await using _screen = await render(<Workspace projectId={PROJECT} followSelection />);
     const details = page.getByTestId("learn-course-details");
+    await userEvent.click(details.getByTestId("learn-details-project-toggle"));
     const next = details.getByTestId("learn-details-next");
     await expect.element(next).toHaveTextContent("Continue: Bevel & Weighted Normals");
     const resume = details.getByRole("button", { name: "Resume Quick Tips" });
@@ -1744,6 +1759,7 @@ describe("LearnWorkspaceView", () => {
     const project = page.getByTestId("learn-course-details").getByRole("region", {
       name: "Project",
     });
+    await userEvent.click(project.getByTestId("learn-details-project-toggle"));
     await expect.element(project.getByTestId("learn-details-next")).toBeVisible();
     act(() => useLearnStudioStore.getState().setActiveRouteGoalSlug("basics"));
     const complete = project.getByTestId("learn-route-complete");
@@ -1779,6 +1795,7 @@ describe("LearnWorkspaceView", () => {
     const project = page.getByTestId("learn-course-details").getByRole("region", {
       name: "Project",
     });
+    await userEvent.click(project.getByTestId("learn-details-project-toggle"));
     const welcome = project.getByTestId("learn-details-welcome");
     await expect
       .element(welcome)
@@ -1794,33 +1811,10 @@ describe("LearnWorkspaceView", () => {
     // Coming back to the same break doesn't greet again.
     await screen.unmount();
     await using _again = await render(<Workspace projectId={PROJECT} />);
+    await userEvent.click(page.getByTestId("learn-details-project-toggle"));
     await expect.element(page.getByTestId("learn-details-next")).toBeVisible();
     expect(page.getByTestId("learn-details-welcome").elements()).toHaveLength(0);
     localStorage.removeItem(greetedKey);
-  });
-
-  it("switches the course depth and restores it when the change fails", async () => {
-    const client = await reset();
-    await using _viewport = await widenViewport();
-    await using _screen = await render(<Workspace projectId={PROJECT} />);
-    const options = page.getByRole("button", { name: "Course options" });
-    const depth = (name: string) =>
-      page.getByRole("group", { name: "Course depth" }).getByRole("menuitemradio", { name });
-    await userEvent.click(options);
-    await expect.element(depth("Standard")).toHaveAttribute("aria-checked", "true");
-
-    await userEvent.click(depth("Guided"));
-    await expect.poll(() => client.setDepth.mock.calls.length).toBe(1);
-    await userEvent.click(options);
-    await expect.element(depth("Guided")).toHaveAttribute("aria-checked", "true");
-
-    client.setDepth.mockResolvedValueOnce({ ok: false, message: "Depth is locked" });
-    await userEvent.click(depth("Fast-Track"));
-    await expect.poll(() => client.setDepth.mock.calls.length).toBe(2);
-    await expect.element(page.getByRole("alert")).toHaveTextContent("Depth is locked");
-    await userEvent.click(options);
-    await expect.element(depth("Guided")).toHaveAttribute("aria-checked", "true");
-    await userEvent.keyboard("{Escape}");
   });
 
   it("opens a lesson on the center stage with steps and Ask Tutor in course details", async () => {
@@ -2427,11 +2421,13 @@ describe("LearnWorkspaceView", () => {
     await expect.poll(() => readNodeSlugs(client).at(-1)).toBe("boolean");
   });
 
-  it("records a failed quiz with the missed question's misconception", async () => {
+  it("records an 80% concept quiz as a failure with the missed question's misconception", async () => {
     const quizNode: LearnNodeDocument = {
       ...NODE,
       kind: "quiz",
+      cognitiveType: "concept",
       quiz: {
+        passThreshold: 0.8,
         questions: [
           {
             id: "apply-scale",
@@ -2442,6 +2438,14 @@ describe("LearnWorkspaceView", () => {
             explanation: "Unapplied scale stretches the bevel unevenly.",
             misconceptionTag: "scale-ignored",
           },
+          ...[1, 2, 3, 4].map((index) => ({
+            id: `review-${index}`,
+            kind: "single-choice" as const,
+            prompt: `Review question ${index}`,
+            options: ["Correct choice", "Wrong choice"],
+            correctIndices: [0],
+            explanation: "The first choice is correct.",
+          })),
         ],
       },
     };
@@ -2456,6 +2460,14 @@ describe("LearnWorkspaceView", () => {
     await userEvent.click(quiz.getByRole("radio", { name: "Rotation" }));
     await userEvent.click(quiz.getByRole("button", { name: "Check answer" }));
     await expect.element(quiz.getByText("Misconception: scale-ignored")).toBeVisible();
+    for (const index of [1, 2, 3, 4]) {
+      await userEvent.click(quiz.getByRole("button", { name: "Continue", exact: true }));
+      await expect
+        .element(quiz.getByText(`Review question ${index}`, { exact: true }))
+        .toBeVisible();
+      await userEvent.click(quiz.getByRole("radio", { name: "Correct choice" }));
+      await userEvent.click(quiz.getByRole("button", { name: "Check answer" }));
+    }
     await userEvent.click(quiz.getByRole("button", { name: "See results" }));
     await expect
       .element(quiz.getByTestId("learn-quiz-score"))
@@ -2464,16 +2476,207 @@ describe("LearnWorkspaceView", () => {
     expect(recordExternalCheck).toHaveBeenCalledWith(
       expect.objectContaining({
         passed: false,
+        score: 0.8,
         misconceptionTag: "scale-ignored",
-        criteria: [
+        criteria: expect.arrayContaining([
           {
             label: "What do you apply before beveling?",
             passed: false,
             detail: "Unapplied scale stretches the bevel unevenly.",
           },
-        ],
+        ]),
       }),
     );
+  });
+
+  it("opens a persisted quiz attempt from the evidence ledger, backs out, reopens it, and routes across nodes", async () => {
+    const [base] = makeTree().nodes;
+    const evidence = (
+      id: string,
+      nodeSlug: string,
+      observedAt: string,
+      summary: string,
+      patch: Partial<NonNullable<LearnNodeDocument["evidence"]>[number]> = {},
+    ): NonNullable<LearnNodeDocument["evidence"]>[number] => ({
+      id,
+      kind: "check_result",
+      nodeSlug,
+      observedAt,
+      verdict: "supports",
+      assessor: "deterministic",
+      assistance: "none",
+      environmentValid: true,
+      summary,
+      ...patch,
+    });
+    const quizSummary = (slug: string, title: string, prerequisites?: ReadonlyArray<string>) => ({
+      ...base!,
+      slug,
+      title,
+      status: "owned" as const,
+      kind: "quiz" as const,
+      hasQuiz: true,
+      handsOn: false,
+      ...(prerequisites ? { prerequisites } : {}),
+    });
+    const tree = makeTree("standard", {
+      nodes: [
+        quizSummary("bevel-quiz", "Bevel Check-in"),
+        quizSummary("normals-quiz", "Normals Check-in", ["bevel-quiz"]),
+      ],
+    });
+    const attempt1At = "2026-12-10T09:00:00.000Z";
+    const attempt2At = "2026-12-11T14:30:00.000Z";
+    const normalsAt = "2026-12-12T16:15:00.000Z";
+    const bevelQuizDoc: LearnNodeDocument = {
+      ...NODE,
+      slug: "bevel-quiz",
+      title: "Bevel Check-in",
+      status: "owned",
+      kind: "quiz",
+      handsOn: false,
+      steps: undefined,
+      quiz: {
+        passThreshold: 0.8,
+        questions: [
+          {
+            id: "apply-scale",
+            kind: "single-choice",
+            prompt: "What do you apply before beveling?",
+            options: ["Rotation", "Scale"],
+            correctIndices: [1],
+            explanation: "Unapplied scale stretches the bevel unevenly.",
+          },
+          {
+            id: "smooth-shading",
+            kind: "single-choice",
+            prompt: "Which keeps bevel shading smooth?",
+            options: ["Weighted normals", "Flat shading"],
+            correctIndices: [0],
+            explanation: "Weighted normals keep face shading clean.",
+          },
+        ],
+      },
+      quizAttempts: [
+        {
+          ranAt: attempt1At,
+          passed: false,
+          answers: [
+            { questionId: "apply-scale", passed: false, answer: "Rotation" },
+            { questionId: "smooth-shading", passed: true, answer: "Weighted normals" },
+          ],
+        },
+        {
+          ranAt: attempt2At,
+          passed: true,
+          assisted: true,
+          answers: [
+            { questionId: "apply-scale", passed: true, answer: "Scale" },
+            { questionId: "smooth-shading", passed: true, answer: "Weighted normals" },
+          ],
+        },
+      ],
+      evidence: [
+        evidence("ev-unmatched", "bevel-quiz", "2026-12-09T08:00:00.000Z", "Unmatched check.", {
+          verdict: "contradicts",
+        }),
+        evidence("ev-quiz-1", "bevel-quiz", attempt1At, "Quiz: 1/2 correct (50%).", {
+          verdict: "contradicts",
+        }),
+        evidence("ev-wager", "bevel-quiz", "2026-12-10T12:00:00.000Z", "Predicted scale impact.", {
+          kind: "prediction_wager",
+        }),
+        evidence("ev-quiz-2", "bevel-quiz", attempt2At, "Quiz: 2/2 correct (100%).", {
+          assistance: "reveal",
+        }),
+      ],
+    };
+    const normalsQuizDoc: LearnNodeDocument = {
+      ...bevelQuizDoc,
+      slug: "normals-quiz",
+      title: "Normals Check-in",
+      quiz: {
+        passThreshold: 0.8,
+        questions: [
+          {
+            id: "fix-shading",
+            kind: "single-choice",
+            prompt: "What fixes dark bevel shading?",
+            options: ["Weighted normals", "Flip faces"],
+            correctIndices: [0],
+            explanation: "Weighted normals align face normals.",
+          },
+        ],
+      },
+      quizAttempts: [
+        {
+          ranAt: normalsAt,
+          passed: true,
+          answers: [{ questionId: "fix-shading", passed: true, answer: "Weighted normals" }],
+        },
+      ],
+      evidence: [evidence("ev-normals", "normals-quiz", normalsAt, "Quiz: 1/1 correct (100%).")],
+    };
+
+    const client = await reset(tree, bevelQuizDoc);
+    client.readNode.mockImplementation(async ({ nodeSlug }: { readonly nodeSlug: string }) => ({
+      ok: true as const,
+      data: nodeSlug === "normals-quiz" ? normalsQuizDoc : bevelQuizDoc,
+    }));
+
+    await using _viewport = await widenViewport();
+    await using _screen = await render(
+      <Workspace projectId={PROJECT} initialNodeSlug="bevel-quiz" followSelection />,
+    );
+
+    const details = page.getByTestId("learn-course-details");
+    const ledger = details.getByRole("region", { name: "Evidence ledger" });
+    const reader = page.getByTestId("learn-lesson-reader");
+    const attempt = reader.getByTestId("learn-quiz-attempt");
+    const openLedgerAttempt = async (summary: RegExp) => {
+      await userEvent.click(ledger.getByRole("button", { name: /Evidence ledger/ }));
+      await userEvent.click(ledger.getByRole("button", { name: summary }));
+    };
+
+    await userEvent.click(ledger.getByRole("button", { name: /Evidence ledger/ }));
+    const list = ledger.getByRole("list");
+    // Only check_result entries matching a persisted quizAttempt are clickable.
+    await expect.poll(() => list.getByRole("button").elements()).toHaveLength(2);
+    expect(list.getByText("Predicted scale impact.").element().closest("button")).toBeNull();
+    expect(list.getByText("Unmatched check.").element().closest("button")).toBeNull();
+
+    await userEvent.click(list.getByRole("button", { name: /Quiz: 1\/2 correct \(50%\)\./ }));
+    await expect.element(attempt).toBeVisible();
+    await expect
+      .element(attempt.getByTestId("learn-quiz-score"))
+      .toHaveTextContent("One idea to revisit");
+    await expect.element(attempt.getByText("Your answer: Rotation")).toBeVisible();
+
+    await userEvent.click(attempt.getByRole("button", { name: "All attempts" }));
+    await expect.element(attempt).not.toBeInTheDocument();
+    await expect
+      .poll(() => reader.getByTestId("learn-quiz-attempt-row").elements())
+      .toHaveLength(2);
+
+    // Returning to the map and reopening the same attempt still targets that exact attempt.
+    await userEvent.click(details.getByRole("button", { name: "Back to map" }));
+    await openLedgerAttempt(/Quiz: 1\/2 correct \(50%\)\./);
+    await expect.element(attempt.getByText("Your answer: Rotation")).toBeVisible();
+
+    // Opening the other persisted attempt switches to its detail, and another node routes cleanly.
+    await userEvent.click(details.getByRole("button", { name: "Back to map" }));
+    await openLedgerAttempt(/Quiz: 2\/2 correct \(100%\)\./);
+    await expect
+      .element(attempt.getByTestId("learn-quiz-score"))
+      .toHaveTextContent("Assisted · with a retry");
+    await expect.element(attempt.getByText("Your answer: Scale")).toBeVisible();
+
+    await userEvent.click(details.getByRole("button", { name: "Back to map" }));
+    await userEvent.click(page.getByRole("button", { name: /^Normals Check-in, / }));
+    await expect.element(details.getByRole("heading", { name: "Normals Check-in" })).toBeVisible();
+    await openLedgerAttempt(/Quiz: 1\/1 correct \(100%\)\./);
+    await expect.element(reader).toHaveAccessibleName("Normals Check-in");
+    await expect.element(attempt.getByText("What fixes dark bevel shading?")).toBeVisible();
   });
 
   it("records a lesson widget's result only after the learner confirms it", async () => {
@@ -2552,7 +2755,7 @@ describe("LearnWorkspaceView", () => {
     await using _screen = await render(<Workspace />);
     const details = page.getByTestId("learn-course-details");
     await expect.element(details).toBeVisible();
-    expect(page.getByRole("button", { name: "Course options" }).elements()).toHaveLength(1);
+    expect(page.getByRole("button", { name: "Course options" }).elements()).toHaveLength(0);
     expect(page.getByRole("button", { name: /Start Hands-On/ }).elements()).toHaveLength(0);
     await expect.element(page.getByText("Regenerate")).not.toBeInTheDocument();
     await expect.element(page.getByText(/Practice Queue/)).not.toBeInTheDocument();
@@ -2567,35 +2770,168 @@ describe("LearnWorkspaceView", () => {
   });
 
   it("merges due reviews and open mistakes into one practice queue", async () => {
-    await reset(
-      makeTree("standard", {
-        mistakes: [
+    const routeTree = makeRouteTree();
+    const basicsQuizNode = {
+      ...routeTree.nodes[0]!,
+      slug: "basics-quiz",
+      title: "Basics check-in",
+      status: "owned" as const,
+      kind: "quiz" as const,
+      hasQuiz: true,
+      handsOn: false,
+      cue: "Orbit around the active pivot.",
+      prerequisites: ["basics"],
+    };
+    const mistake = {
+      id: "mistake-1",
+      nodeSlug: "bevel",
+      category: "application" as const,
+      summary: "Beveled before applying scale",
+      status: "active" as const,
+      cleanReps: 0,
+      requiredCleanReps: 2,
+      createdAt: "2026-11-28T00:00:00.000Z",
+      updatedAt: "2026-11-28T00:00:00.000Z",
+    };
+    const dismissedMistake = {
+      ...mistake,
+      id: "mistake-2",
+      nodeSlug: "tips",
+      summary: "Skipped viewport framing",
+      status: "dismissed" as const,
+    };
+    const tree = {
+      ...routeTree,
+      nodes: [
+        ...routeTree.nodes.map((node) =>
+          node.slug === "bevel"
+            ? {
+                ...node,
+                kind: "hands-on" as const,
+                hasQuiz: true,
+                cognitiveType: "procedure" as const,
+              }
+            : node,
+        ),
+        basicsQuizNode,
+      ],
+      dueReviewSlugs: ["basics", "basics-quiz"],
+      mistakes: [mistake, dismissedMistake],
+    };
+    const basicsQuizDoc: LearnNodeDocument = {
+      ...NODE,
+      slug: "basics-quiz",
+      title: "Basics check-in",
+      status: "owned",
+      kind: "quiz",
+      handsOn: false,
+      steps: undefined,
+      zoomContent: { ...NODE.zoomContent, cue: "Orbit around the active pivot." },
+      quiz: {
+        passThreshold: 0.8,
+        questions: [
           {
-            id: "mistake-1",
-            nodeSlug: "bevel",
-            category: "application",
-            summary: "Beveled before applying scale",
-            status: "active",
-            cleanReps: 0,
-            requiredCleanReps: 2,
-            createdAt: "2026-11-28T00:00:00.000Z",
-            updatedAt: "2026-11-28T00:00:00.000Z",
+            id: "orbit-shortcut",
+            kind: "single-choice",
+            prompt: "Which shortcut orbits the viewport?",
+            options: ["Middle drag", "Right click"],
+            correctIndices: [0],
+            explanation: "Middle-mouse drag orbits around the active pivot.",
           },
         ],
-      }),
-    );
+      },
+      quizAttempts: [
+        {
+          ranAt: "2026-12-10T09:00:00.000Z",
+          passed: true,
+          answers: [{ questionId: "orbit-shortcut", passed: true, answer: "Middle drag" }],
+        },
+      ],
+    };
+    const client = await reset(tree);
+    client.readNode.mockImplementation(async ({ nodeSlug }: { readonly nodeSlug: string }) => ({
+      ok: true as const,
+      data:
+        nodeSlug === "basics"
+          ? {
+              ...NODE,
+              slug: "basics",
+              title: "Viewport Basics",
+              zoomContent: { ...NODE.zoomContent, cue: "Orbit around the active pivot." },
+            }
+          : nodeSlug === "basics-quiz"
+            ? basicsQuizDoc
+            : { ...NODE, quiz: basicsQuizDoc.quiz, cognitiveType: "procedure" },
+    }));
     await using _viewport = await widenViewport();
-    await using _screen = await render(<Workspace />);
-    const queue = page
-      .getByRole("region", { name: "Practice Queue" })
-      .getByRole("button", { name: /^Practice Queue/ });
-    await expect.element(queue).toHaveTextContent("Practice Queue1");
+    await using _screen = await render(<Workspace initialNodeSlug="bevel" followSelection />);
+    const details = page.getByTestId("learn-course-details");
+    const region = details.getByRole("region", { name: "Practice Queue" });
+    const queue = region.getByRole("button", { name: /^Practice Queue/ });
+    await expect.element(queue).toHaveTextContent("Practice Queue3");
+    await expect
+      .element(details.getByTestId("learn-details-project-toggle"))
+      .toHaveAttribute("aria-expanded", "false");
+    await expect
+      .element(details.getByTestId("learn-details-module-toggle"))
+      .toHaveAttribute("aria-expanded", "true");
+    await expect.element(queue).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(queue);
-    await expect.element(page.getByText("Beveled before applying scale")).toBeVisible();
+
+    // Non-quiz due review expands to cue + self-rating and records a spaced-review rating.
     await userEvent.click(
-      page.getByRole("button", { name: "Demonstrate understanding", exact: true }),
+      region.getByRole("button", { name: /Viewport Basics.*Review from memory/ }),
     );
-    await expect.element(page.getByTestId("learn-lesson-reader")).toBeVisible();
+    await expect.element(region.getByText("Orbit around the active pivot.")).toBeVisible();
+    await userEvent.click(region.getByRole("button", { name: "Good", exact: true }));
+    expect(client.recordReview).toHaveBeenCalledWith({
+      workspaceRoot: "/workspace/blender",
+      courseId: "hard-surface",
+      nodeSlug: "basics",
+      rating: 3,
+    });
+
+    // The procedural step's mistake opens its practice even when a quiz is available.
+    const mistakeRow = region.getByRole("button", {
+      name: /Bevel & Weighted Normals.*Open practice/,
+    });
+    await expect.element(mistakeRow).toBeVisible();
+    await expect.element(region.getByText("Beveled before applying scale")).toBeVisible();
+    await userEvent.click(region.getByRole("button", { name: "Dismiss reminder", exact: true }));
+    expect(client.resolveMistake).toHaveBeenCalledWith({
+      workspaceRoot: "/workspace/blender",
+      courseId: "hard-surface",
+      mistakeId: "mistake-1",
+      action: "dismiss",
+    });
+    await userEvent.click(region.getByRole("button", { name: "Reopen", exact: true }));
+    expect(client.resolveMistake).toHaveBeenCalledWith({
+      workspaceRoot: "/workspace/blender",
+      courseId: "hard-surface",
+      mistakeId: "mistake-2",
+      action: "reopen",
+    });
+
+    await userEvent.click(mistakeRow);
+    const reader = page.getByTestId("learn-lesson-reader");
+    await expect.element(reader).toBeVisible();
+    await expect.element(reader).toHaveAccessibleName("Bevel & Weighted Normals");
+
+    // Due quiz row opens the fresh quiz directly without cue/self-rating UI or recordReview RPC.
+    await userEvent.click(details.getByRole("button", { name: "Back to map" }));
+    await userEvent.click(region.getByRole("button", { name: /^Practice Queue/ }));
+    const quizRow = region.getByRole("button", { name: /Basics check-in.*Retake quiz/ });
+    await expect.element(quizRow).toBeVisible();
+    expect(quizRow.element()).not.toHaveAttribute("aria-expanded");
+    client.recordReview.mockClear();
+    await userEvent.click(quizRow);
+    await expect.element(reader).toBeVisible();
+    await expect.element(reader).toHaveAccessibleName("Basics check-in");
+    const quiz = reader.getByTestId("learn-quiz");
+    await expect.element(quiz).toBeVisible();
+    await expect.element(quiz.getByText("Which shortcut orbits the viewport?")).toBeVisible();
+    await expect.element(reader.getByTestId("learn-quiz-attempt")).not.toBeInTheDocument();
+    expect(client.recordReview).not.toHaveBeenCalled();
   });
 
   it("lists the project's threads in the thread list and opens them as a chat room in place", async () => {
@@ -3655,6 +3991,7 @@ describe("LearnWorkspaceView", () => {
     await reset(makeRouteTree(), LOCKED_NODE);
     await using _viewport = await widenViewport(1400, 420);
     await using _screen = await render(<Workspace initialNodeSlug="boolean" followSelection />);
+    await userEvent.click(page.getByTestId("learn-details-project-toggle"));
 
     await userEvent.hover(page.getByRole("navigation", { name: "Breadcrumb" }));
     const details = page.getByTestId("learn-course-details");
@@ -3785,6 +4122,9 @@ describe("LearnWorkspaceView", () => {
     await using _viewport = await widenViewport();
     await using screen = await render(<Workspace initialNodeSlug="bevel" />);
     await expect.element(screen.getByTestId("learn-journal-section")).toBeInTheDocument();
+    const journalToggle = page.getByTestId("learn-journal-toggle");
+    await expect.element(journalToggle).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(journalToggle);
 
     // The map lists proposals in the details card. Inside a lesson the reader owns them.
     const detailsProposal = (id: string) =>
@@ -3814,6 +4154,7 @@ describe("LearnWorkspaceView", () => {
       page.getByTestId("learn-course-details").getByRole("button", { name: "Back to map" }),
     );
     await expect.element(page.getByTestId("learn-journal-section")).toBeVisible();
+    await userEvent.click(journalToggle);
     await userEvent.click(
       detailsProposal("journal-proposal-2").getByRole("button", { name: "Discard" }),
     );

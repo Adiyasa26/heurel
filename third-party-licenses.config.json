@@ -242,6 +242,15 @@
   ],
   "packageOverrides": [
     {
+      "name": "react-compiler-runtime",
+      "version": "1.0.0",
+      "sourceUrl": "https://github.com/facebook/react/tree/main/compiler/packages/react-compiler-runtime",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) Meta Platforms, Inc. and affiliates."]
+      }
+    },
+    {
       "name": "entities",
       "version": "8.1.0",
       "license": "BSD-2-Clause",

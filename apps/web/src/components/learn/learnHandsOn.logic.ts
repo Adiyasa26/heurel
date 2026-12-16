@@ -9,6 +9,7 @@ import {
 import type {
   LearnCheckCriterion,
   LearnCheckResult,
+  LearnEvidenceEntry,
   LearnHintStep,
   LearnNodeDocument,
   LearnStepItem,
@@ -16,7 +17,11 @@ import type {
   LearnTreeSnapshot,
 } from "@t3tools/contracts/learn";
 import { isLearnAppBrowserTab } from "@t3tools/shared/learnApps";
-import { learnContinueSlug, resolveLearnNodeHandsOn } from "@t3tools/shared/learnTree";
+import {
+  learnContinueSlug,
+  resolveLearnNodeHandsOn,
+  resolveLearnNodeKind,
+} from "@t3tools/shared/learnTree";
 
 import { isMacPlatform, isWindowsPlatform } from "~/lib/utils";
 
@@ -68,6 +73,35 @@ export function latestLearnCheck(node: Pick<LearnNodeDocument, "lastCheck" | "tw
   const twin = node.twinRep?.lastCheck;
   return twin && (!node.lastCheck || twin.ranAt >= node.lastCheck.ranAt) ? twin : node.lastCheck;
 }
+
+export function learnEvidenceQuizAttemptAt(
+  node: Pick<
+    LearnNodeDocument,
+    "slug" | "kind" | "role" | "handsOn" | "quiz" | "quizAttempts" | "evidence"
+  >,
+  entry: LearnEvidenceEntry,
+): string | undefined {
+  if (
+    !node.quiz?.questions.length ||
+    resolveLearnNodeKind(node) === "article" ||
+    entry.kind !== "check_result" ||
+    entry.nodeSlug !== node.slug
+  ) {
+    return undefined;
+  }
+
+  // A recorded quiz writes the same server timestamp to its evidence and attempt.
+  const attempts = node.quizAttempts?.filter((attempt) => attempt.ranAt === entry.observedAt);
+  if (attempts?.length !== 1) return undefined;
+  const checks = node.evidence?.filter(
+    (other) =>
+      other.kind === "check_result" &&
+      other.nodeSlug === node.slug &&
+      other.observedAt === entry.observedAt,
+  );
+  return checks?.length === 1 ? entry.observedAt : undefined;
+}
+
 export function ungradedCheck(node: Pick<LearnNodeDocument, "lastCheck" | "twinRep">) {
   const status = latestLearnCheck(node)?.outcomeStatus;
   return status === "environment_blocked" || status === "inconclusive" ? status : undefined;

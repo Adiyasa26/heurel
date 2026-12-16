@@ -22,7 +22,15 @@ import {
   MessageCircleQuestionMarkIcon,
   RotateCcwIcon,
 } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+} from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { Badge } from "~/components/ui/badge";
@@ -214,6 +222,16 @@ export interface LearnQuizCanvasProps {
   readonly onOpenNode?: ((slug: string) => void) | undefined;
   /** The node's recorded attempts, oldest first. */
   readonly attempts?: ReadonlyArray<LearnQuizAttempt> | undefined;
+  /** Brings the quiz into view on a past attempt or the Quiz tab; each new `seq` acts again. */
+  readonly openRequest?: LearnQuizOpenRequest | undefined;
+  /** Called once a request is open, so the host can drop it. */
+  readonly onOpenRequestHandled?: ((seq: number) => void) | undefined;
+}
+
+export interface LearnQuizOpenRequest {
+  /** The attempt to open; without one the request opens the Quiz tab. */
+  readonly ranAt?: string | undefined;
+  readonly seq: number;
 }
 
 type QuizTab = "quiz" | "attempts";
@@ -239,6 +257,8 @@ export function LearnQuizCanvas({
   unlocked = [],
   onOpenNode,
   attempts = [],
+  openRequest,
+  onOpenRequestHandled,
 }: LearnQuizCanvasProps) {
   const gt = useGT();
   const stageRef = useRef<HTMLElement>(null);
@@ -257,6 +277,29 @@ export function LearnQuizCanvas({
   useEffect(() => {
     if (autoFocus) stageRef.current?.focus({ preventScroll: true });
   }, [autoFocus]);
+
+  // Only the view moves: an unfinished quiz keeps its answers, and a shown result stays until the
+  // learner starts over, which grades as a retry.
+  const [openedRequestSeq, setOpenedRequestSeq] = useState<number | null>(null);
+  if (openRequest !== undefined && openRequest.seq !== openedRequestSeq) {
+    setOpenedRequestSeq(openRequest.seq);
+    if (openRequest.ranAt === undefined) {
+      setTab("quiz");
+    } else {
+      setTab("attempts");
+      setOpenAttemptAt(openRequest.ranAt);
+    }
+  }
+  const revealRequestedAttempt = useEffectEvent((seq: number) => {
+    stageRef.current?.scrollIntoView({ block: "start" });
+    stageRef.current?.focus({ preventScroll: true });
+    onOpenRequestHandled?.(seq);
+  });
+  const requestedSeq = openRequest?.seq;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an evidence row outside the quiz asked for an attempt; the stage must be mounted to scroll to it and take focus
+  useEffect(() => {
+    if (requestedSeq !== undefined) revealRequestedAttempt(requestedSeq);
+  }, [requestedSeq]);
 
   // An edited quiz can drop questions mid-attempt, so fall back to every question still there.
   const retryQuestions =

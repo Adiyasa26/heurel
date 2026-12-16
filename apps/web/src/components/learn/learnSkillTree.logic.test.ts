@@ -106,7 +106,7 @@ describe("layoutLearnSkillTree", () => {
     expect(layout.nodes).toHaveLength(3);
     const tierOf = (slug: string) => layout.nodes.find((entry) => entry.node.slug === slug)!.tier;
     expect(tierOf("c")).toBeGreaterThan(Math.max(tierOf("a"), tierOf("b")));
-    for (const edge of layout.edges) expect(edge.path).toMatch(/^M [\d.-]+ [\d.-]+ C /);
+    for (const edge of layout.edges) expect(edge.path).toMatch(/^M[\d.-]+,[\d.-]+C/);
   });
 
   it("highlights edges touching the selection", () => {
@@ -121,7 +121,7 @@ describe("layoutLearnSkillTree", () => {
     const edge = (to: string) => layout.edges.find((candidate) => candidate.to === to)!;
     expect(edge("boolean")).toMatchObject({ highlighted: false });
     expect(edge("uv")).toMatchObject({ highlighted: true });
-    expect(edge("uv").path.startsWith("M ")).toBe(true);
+    expect(edge("uv").path.startsWith("M")).toBe(true);
   });
 
   it("sizes landmarks and the capstone a step up from every other token", () => {
@@ -558,7 +558,7 @@ describe.each([
   ["a 32-node, four-cluster course", deepCourse()],
   ["a 24-step chain of cluster landmarks", landmarkChain()],
 ] as const)("map layout on %s", (_name, course) => {
-  it("never overlaps tokens or labels", () => {
+  it("never overlaps tokens or labels, and threads long edges between them", () => {
     expect(course.length).toBeGreaterThanOrEqual(19);
     const layout = layoutLearnSkillTree(course, null);
     const boxes = footprints(layout);
@@ -572,14 +572,40 @@ describe.each([
         expect(overlaps(a.box, b.box), `${a.slug} overlaps ${b.slug}`).toBe(false);
       }
     }
+    for (const edge of layout.edges) {
+      const inner = edge.points.slice(2, -1);
+      // Each rank a long edge crosses is one straight run from above its band to below it.
+      for (let index = 0; index < inner.length; index += 2) {
+        const top = inner[index]!;
+        const bottom = inner[index + 1]!;
+        expect(bottom.x).toBe(top.x);
+        expect(top.x).toBeGreaterThanOrEqual(0);
+        expect(top.x).toBeLessThanOrEqual(layout.width);
+        for (const { slug, box } of boxes) {
+          const crosses =
+            top.x > box.left && top.x < box.right && top.y < box.bottom && bottom.y > box.top;
+          expect(crosses, `${edge.id} runs through ${slug}`).toBe(false);
+        }
+      }
+    }
   });
 
   it("ranks prerequisites above, keeps clusters in one run per rank, and draws the same map", () => {
     const layout = layoutLearnSkillTree(course, null);
     const bySlug = new Map(layout.nodes.map((entry) => [entry.node.slug, entry]));
     for (const edge of layout.edges) {
-      expect(bySlug.get(edge.to)!.tier, edge.id).toBeGreaterThan(bySlug.get(edge.from)!.tier);
-      expect(edge.path).toMatch(/^M [\d.-]+ [\d.-]+( C [\d., -]+)+$/);
+      const from = bySlug.get(edge.from)!;
+      const to = bySlug.get(edge.to)!;
+      expect(to.tier, edge.id).toBeGreaterThan(from.tier);
+      // A straight drop past its own label, a straight run through each rank between, then the step.
+      expect(edge.points).toHaveLength(2 * (to.tier - from.tier - 1) + 3);
+      expect(edge.points[0]).toEqual({ x: from.x + from.size / 2, y: from.y + from.size });
+      expect(edge.points[1]!.x).toBe(edge.points[0]!.x);
+      expect(edge.points.at(-1)).toEqual({ x: to.x + to.size / 2, y: to.y });
+      for (const [index, point] of edge.points.slice(1).entries()) {
+        expect(point.y).toBeGreaterThan(edge.points[index]!.y);
+      }
+      expect(edge.path).toMatch(/^M[\d.-]+,[\d.-]+(C[\d.,-]+)+$/);
     }
     const tiers = new Set(layout.nodes.map((entry) => entry.tier));
     for (const tier of tiers) {
@@ -591,6 +617,17 @@ describe.each([
       expect(new Set(runs).size, clusters.join(",")).toBe(runs.length);
     }
     expect(layoutLearnSkillTree(course, null)).toEqual(layout);
+    // Progress and selection never move a step: the map reads the same all course long.
+    const progressed = layoutLearnSkillTree(
+      course.map((entry) => ({ ...entry, status: "owned" as const })),
+      course[3]!.slug,
+    );
+    expect(progressed.nodes.map((entry) => [entry.x, entry.y])).toEqual(
+      layout.nodes.map((entry) => [entry.x, entry.y]),
+    );
+    expect(progressed.edges.map((edge) => edge.path)).toEqual(
+      layout.edges.map((edge) => edge.path),
+    );
   });
 });
 
