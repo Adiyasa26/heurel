@@ -70,7 +70,7 @@ interface LearnStudioState extends LearnTreeViewState {
   readonly threadTabs: ReadonlyArray<LearnThreadTab>;
   /** The unsent draft the sidebar shows in place of the tutor thread. */
   readonly activeDraftId: DraftId | null;
-  /** The course depth, shown before the server confirms a change. */
+  /** The depth of the loaded course. */
   readonly depth: LearnCourseDepth | null;
   readonly selectedFilter: LearnSkillTreeFilter;
   readonly detailsOpen: boolean;
@@ -91,7 +91,6 @@ interface LearnStudioState extends LearnTreeViewState {
   setThreadsView: (view: LearnThreadsView) => void;
   setThreadTabs: (tabs: ReadonlyArray<LearnThreadTab>) => void;
   setActiveDraftId: (draftId: DraftId | null) => void;
-  setDepth: (depth: LearnCourseDepth | null) => void;
   setSelectedFilter: (filter: LearnSkillTreeFilter) => void;
   setDetailsOpen: (open: boolean) => void;
   setLessonOpen: (open: boolean) => void;
@@ -213,7 +212,6 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
     ),
   setActiveDraftId: (activeDraftId) =>
     set((state) => (state.activeDraftId === activeDraftId ? state : { activeDraftId })),
-  setDepth: (depth) => set((state) => (state.depth === depth ? state : { depth })),
   setSelectedFilter: (selectedFilter) =>
     set((state) => (state.selectedFilter === selectedFilter ? state : { selectedFilter })),
   setDetailsOpen: (detailsOpen) =>

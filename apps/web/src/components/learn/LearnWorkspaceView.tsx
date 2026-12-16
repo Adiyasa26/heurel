@@ -6,7 +6,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import type {
-  LearnCourseDepth,
   LearnFsrsRating,
   LearnJournalProposal,
   LearnMistakeEntry,
@@ -166,6 +165,10 @@ const THREADS_PANEL_DEFAULT_WIDTH = 480;
 const DETAILS_WIDTH = 288;
 const DETAILS_GAP = 12;
 
+function nodeDocumentKey(courseId: string, slug: string) {
+  return `${courseId}\u0000${slug}`;
+}
+
 const LearnExerciseEditor = lazy(() =>
   import("./LearnExerciseEditor").then((module) => ({ default: module.LearnExerciseEditor })),
 );
@@ -248,9 +251,7 @@ export function LearnWorkspaceView({
   const [tree, setTree] = useState<LearnTreeSnapshot | null>(null);
   const [courseMissing, setCourseMissing] = useState(false);
   const [loadingTree, setLoadingTree] = useState(false);
-  const [nodeDocsBySlug, setNodeDocsBySlug] = useState<Readonly<Record<string, LearnNodeDocument>>>(
-    {},
-  );
+  const [nodeDocs, setNodeDocs] = useState<Readonly<Record<string, LearnNodeDocument>>>({});
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [initializingCourse, setInitializingCourse] = useState(false);
@@ -271,16 +272,34 @@ export function LearnWorkspaceView({
   } | null>(null);
   const treeSeq = useRef(0);
   const nodeSeq = useRef(0);
+  // Keep a request from the sidebar until the target quiz mounts.
+  const [quizOpenRequest, setQuizOpenRequest] = useState<{
+    readonly courseId: string;
+    readonly nodeSlug: string;
+    readonly ranAt?: string | undefined;
+    readonly seq: number;
+  } | null>(null);
+  const quizOpenSeq = useRef(0);
 
   const preferredSlug = nodeSlug ?? storeActiveSlug;
   const activeSlug = tree ? pickInitialLearnNodeSlug(tree, preferredSlug) : preferredSlug;
   const selected = tree?.nodes.find((node) => node.slug === activeSlug) ?? null;
   const selectedSlug = selected?.slug ?? null;
+  // Leaving the requested node any way (map, pager, URL) drops the request, so returning later
+  // starts on the quiz rather than reopening that attempt.
+  const [prevSelectedSlug, setPrevSelectedSlug] = useState(selectedSlug);
+  if (selectedSlug !== prevSelectedSlug) {
+    setPrevSelectedSlug(selectedSlug);
+    if (quizOpenRequest !== null && quizOpenRequest.nodeSlug !== selectedSlug) {
+      setQuizOpenRequest(null);
+    }
+  }
   const shownDepth = depth ?? tree?.depth ?? "standard";
   const depthPresentation = resolveLearnDepthPresentation(shownDepth);
   const tutorEnabled = tutor.canUseTutor;
   const needsOnboarding = workspaceRoot === null || projectId === null;
-  const nodeDoc = activeSlug ? (nodeDocsBySlug[activeSlug] ?? null) : null;
+  const nodeDoc =
+    activeSlug && tree ? (nodeDocs[nodeDocumentKey(tree.courseId, activeSlug)] ?? null) : null;
   const selectedHandsOnEligible = isLearnNodeHandsOnEligible(
     tree,
     selected,
@@ -305,7 +324,7 @@ export function LearnWorkspaceView({
         hasLearnVisualPredicates(nodeDoc) &&
         permissions.canVerifyObservation));
   const cacheNodeDoc = (doc: LearnNodeDocument) =>
-    setNodeDocsBySlug((prev) => ({ ...prev, [doc.slug]: doc }));
+    setNodeDocs((prev) => ({ ...prev, [nodeDocumentKey(doc.courseId, doc.slug)]: doc }));
   const activeSlugRef = useRef(activeSlug);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tree refreshes land after awaits, so cache pruning must keep the slug on screen now, not the one their closure captured
   useEffect(() => {
@@ -336,11 +355,12 @@ export function LearnWorkspaceView({
       }
     }
     if (tree !== null && tree.courseId !== next.courseId) {
-      setNodeDocsBySlug({});
+      setNodeDocs({});
     } else if (tree !== null && tree.updatedAt !== next.updatedAt) {
       // Keep the open module's doc so the card doesn't blink; the rest revalidate on revisit.
       const shown = activeSlugRef.current;
-      setNodeDocsBySlug((prev) => (shown && prev[shown] ? { [shown]: prev[shown] } : {}));
+      const key = shown && nodeDocumentKey(next.courseId, shown);
+      setNodeDocs((prev) => (key && prev[key] ? { [key]: prev[key] } : {}));
     }
     setTree(next);
     setCourseMissing(false);
@@ -370,7 +390,7 @@ export function LearnWorkspaceView({
     if (!result.ok) {
       if (result.code === "not_found") {
         setTree(null);
-        setNodeDocsBySlug({});
+        setNodeDocs({});
         setCourseMissing(true);
         publish({ tree: null, loadingTree: false, courseMissing: true });
         return;
@@ -708,19 +728,6 @@ export function LearnWorkspaceView({
     await refreshTree(result.data.courseId);
   };
 
-  const changeDepth = async (next: LearnCourseDepth) => {
-    if (!workspaceRoot || !tree || next === shownDepth) return;
-    const previous = depth;
-    useLearnStudioStore.getState().setDepth(next);
-    const result = await client.setDepth({ workspaceRoot, courseId: tree.courseId, depth: next });
-    if (!result.ok) {
-      useLearnStudioStore.getState().setDepth(previous);
-      setError(result.message);
-      return;
-    }
-    applyTree(result.data);
-  };
-
   const recordReview = async (slug: string, rating: LearnFsrsRating) => {
     if (!workspaceRoot || !tree) return;
     setBusyId(slug);
@@ -932,6 +939,7 @@ export function LearnWorkspaceView({
         ? null
         : { slug: selectedSlug, unlocked: fresh ? lastUnlock.slugs : [] },
     );
+    setQuizOpenRequest(null);
     useLearnStudioStore.getState().setLessonOpen(false);
   };
 
@@ -941,8 +949,27 @@ export function LearnWorkspaceView({
     useLearnStudioStore.getState().setLessonOpen(true);
   };
 
+  /**
+   * Opens a node's lesson scrolled to its quiz: on the Attempts tab showing the attempt that ran at
+   * `ranAt`, or without one on the Quiz tab.
+   */
+  const openQuiz = (slug: string, ranAt?: string) => {
+    if (!tree) return;
+    quizOpenSeq.current += 1;
+    setQuizOpenRequest({
+      courseId: tree.courseId,
+      nodeSlug: slug,
+      ranAt,
+      seq: quizOpenSeq.current,
+    });
+    // On narrow windows the card covers the lesson it just opened.
+    setNarrowLessonDetailsOpen(false);
+    openLesson(slug);
+  };
+
   const buildRoute = (slug: string) => {
     if (!tree) return;
+    setQuizOpenRequest(null);
     const studio = useLearnStudioStore.getState();
     studio.setActiveRouteGoalSlug(slug);
     studio.setLessonOpen(false);
@@ -1362,11 +1389,7 @@ export function LearnWorkspaceView({
             <div className="flex min-w-0 items-center gap-2">
               <LearnHeaderBrand
                 isElectron={isElectron}
-                onActivate={
-                  lessonShown
-                    ? () => useLearnStudioStore.getState().setLessonOpen(false)
-                    : undefined
-                }
+                onActivate={lessonShown ? backToMap : undefined}
               />
               {projectName || tree ? (
                 <span aria-hidden="true" className="relative z-10 h-4 w-px shrink-0 bg-border/65" />
@@ -1388,7 +1411,7 @@ export function LearnWorkspaceView({
                         <button
                           type="button"
                           className="min-w-0 shrink truncate rounded-sm text-muted-foreground outline-none [-webkit-app-region:no-drag] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                          onClick={() => useLearnStudioStore.getState().setLessonOpen(false)}
+                          onClick={backToMap}
                         >
                           {tree.title}
                         </button>
@@ -1524,6 +1547,7 @@ export function LearnWorkspaceView({
                   node={nodeDoc}
                   {...evidenceActions}
                   onResume={() => useLearnStudioStore.getState().setStudioMode("do")}
+                  onOpenQuizAttempt={openQuiz}
                 />
               </Dialog>
             ) : null}
@@ -1563,6 +1587,17 @@ export function LearnWorkspaceView({
                         : undefined
                     }
                     submittingQuiz={nodeDoc !== null && busyId === nodeDoc.slug}
+                    quizOpenRequest={
+                      quizOpenRequest !== null &&
+                      nodeDoc !== null &&
+                      quizOpenRequest.courseId === nodeDoc.courseId &&
+                      quizOpenRequest.nodeSlug === nodeDoc.slug
+                        ? quizOpenRequest
+                        : undefined
+                    }
+                    onQuizOpenRequestHandled={(seq) =>
+                      setQuizOpenRequest((current) => (current?.seq === seq ? null : current))
+                    }
                     clusterTestOut={lessonClusterTestOut}
                     journalProposals={lessonJournalProposals}
                     canResolveJournal={
@@ -1851,9 +1886,6 @@ export function LearnWorkspaceView({
                 tree={tree}
                 selected={selected}
                 nodeDoc={nodeDoc}
-                depth={shownDepth}
-                canSetDepth={permissions.canSetDepth}
-                onDepthChange={(next) => void changeDepth(next)}
                 lessonOpen={lessonShown}
                 stepSlugs={lessonStepSlugs}
                 onBackToTree={backToMap}
@@ -1866,16 +1898,13 @@ export function LearnWorkspaceView({
                         })
                     : undefined
                 }
-                onGenerateCourse={
-                  canStartCourse
-                    ? () => useLearnStudioStore.getState().setGenerateCourseDialogOpen(true)
-                    : undefined
-                }
                 canRecordReview={permissions.canRecordReview}
                 canResolveMistake={permissions.canResolveMistake}
                 busyId={busyId}
                 onSelectNode={selectNode}
                 onOpenLesson={openLesson}
+                onOpenQuizAttempt={openQuiz}
+                onRetakeQuiz={openQuiz}
                 onRecordReview={(slug, rating) => void recordReview(slug, rating)}
                 onResolveMistake={(mistake) => void resolveMistake(mistake)}
                 canWriteJournal={permissions.canAppendJournal && permissions.canRemoveJournalEntry}

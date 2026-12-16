@@ -14,6 +14,14 @@ import {
   resolveLearnNodeRole,
   resolveLearnRecommendedGoal,
 } from "@t3tools/shared/learnTree";
+import {
+  forceLink,
+  forceSimulation,
+  forceX,
+  type SimulationLinkDatum,
+  type SimulationNodeDatum,
+} from "d3-force";
+import { curveBumpY, line } from "d3-shape";
 
 import type { LearnSkillTreeFilter } from "~/learnStudioStore";
 
@@ -216,8 +224,8 @@ export const LEARN_SKILL_LABEL_GAP = 8;
 const LEARN_SKILL_LABEL_LINE = 16;
 
 const PADDING = 56;
-// Clears a landmark's two-line label and an analogy line over a landmark below at the worst
-// wobble (26 + 8 + 32 + 14 + 26 + 2 × JITTER_Y); the Up next tag may sit over the label's last line.
+// Clears a landmark's two-line label and an analogy line over a landmark below
+// (26 + 8 + 32 + 14 + 26), with room to spare; the Up next tag may sit over the label's last line.
 const RANK_GAP = 120;
 const LABEL_MAX_WIDTH = 144;
 const LABEL_CHAR_WIDTH = 7;
@@ -225,9 +233,15 @@ const COLUMN_GAP = 32;
 const CLUSTER_GAP = 40;
 /** The room a long edge takes as it passes through a rank. */
 const STRAND_WIDTH = 16;
-const JITTER_Y = 6;
+/** A rank's busiest band around its center line: a landmark above, its two-line label below. */
+const STRAND_BAND_ABOVE = LEARN_SKILL_LANDMARK_SIZE / 2;
+const STRAND_BAND_BELOW =
+  LEARN_SKILL_LANDMARK_SIZE / 2 + LEARN_SKILL_LABEL_GAP + 2 * LEARN_SKILL_LABEL_LINE;
 const ORDER_SWEEPS = 4;
-const ALIGN_PASSES = 4;
+const RELAX_TICKS = 160;
+/** How hard a vertex keeps to its ordered slot, against the pull of its parents and children. */
+const SLOT_STRENGTH = 0.08;
+const LINK_STRENGTH = 0.5;
 
 /** Semantic zoom tier: overview (landmark labels only), detail (every label), cue (analogy line). */
 export type LearnSkillTreeLod = "overview" | "detail" | "cue";
@@ -279,10 +293,18 @@ export interface LearnSkillTreeGeometryNode {
   readonly role: LearnNodeRole;
 }
 
-interface LearnSkillTreeGeometryEdge {
+export interface LearnSkillTreePoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface LearnSkillTreeGeometryEdge {
   readonly id: string;
   readonly from: string;
   readonly to: string;
+  /** Source token's bottom center, each rank a long edge crosses, then the target's top center. */
+  readonly points: ReadonlyArray<LearnSkillTreePoint>;
+  /** SVG path data: a vertical-tangent curve through `points`. */
   readonly path: string;
 }
 
@@ -331,14 +353,19 @@ const isValidPinnedTier = (tier: number | undefined): tier is number =>
 
 const roundCoord = (value: number): number => Math.round(value * 10) / 10;
 
-/** A stable `[-1, 1)` wobble from a slug, so the same course always draws the same map. */
-function seededUnit(seed: string, salt: number): number {
-  let hash = 2_166_136_261 ^ salt;
-  for (let index = 0; index < seed.length; index += 1) {
-    hash ^= seed.charCodeAt(index);
-    hash = Math.imul(hash, 16_777_619);
+/** A `[0, 1)` source seeded from the course's slugs, so the same course always draws the same map. */
+function seededRandom(slugs: ReadonlyArray<string>): () => number {
+  let state = 2_166_136_261;
+  for (const slug of slugs.toSorted()) {
+    for (let index = 0; index < slug.length; index += 1) {
+      state = Math.imul(state ^ slug.charCodeAt(index), 16_777_619);
+    }
+    state = Math.imul(state ^ 0x1f, 16_777_619);
   }
-  return ((hash >>> 0) % 2_000) / 1_000 - 1;
+  return () => {
+    state = (Math.imul(1_664_525, state) + 1_013_904_223) >>> 0;
+    return state / 4_294_967_296;
+  };
 }
 
 /** Depth below the deepest prerequisite, honoring authored tiers and surviving cycles. */
@@ -374,7 +401,7 @@ function computeTiers(
 }
 
 /** A node, or a point a long edge passes through on a rank between its ends. */
-interface Vertex {
+interface Vertex extends SimulationNodeDatum {
   readonly id: string;
   readonly node: LearnTreeNodeSummary | null;
   readonly rank: number;
@@ -387,17 +414,21 @@ interface Vertex {
   x: number;
 }
 
+/** Center-to-center room two neighbours on a rank need: tokens, labels and strands never touch. */
+const rankGap = (left: Vertex, right: Vertex) =>
+  (left.width + right.width) / 2 +
+  (left.node === null || right.node === null ? 8 : COLUMN_GAP) +
+  (left.cluster === right.cluster ? 0 : CLUSTER_GAP);
+
 /** Packs a rank toward `desired` without overlaps or reordering, keeping its mean in place. */
 function placeRank(rank: ReadonlyArray<Vertex>, desired: ReadonlyArray<number>) {
-  const gap = (left: Vertex, right: Vertex) =>
-    (left.width + right.width) / 2 +
-    (left.node === null || right.node === null ? 8 : COLUMN_GAP) +
-    (left.cluster === right.cluster ? 0 : CLUSTER_GAP);
   const xs: number[] = [];
   rank.forEach((vertex, index) => {
     const previous = rank[index - 1];
     const want = desired[index] ?? 0;
-    xs.push(previous === undefined ? want : Math.max(want, xs[index - 1]! + gap(previous, vertex)));
+    xs.push(
+      previous === undefined ? want : Math.max(want, xs[index - 1]! + rankGap(previous, vertex)),
+    );
   });
   const shift =
     (desired.reduce((sum, x) => sum + x, 0) - xs.reduce((sum, x) => sum + x, 0)) / rank.length;
@@ -407,10 +438,31 @@ function placeRank(rank: ReadonlyArray<Vertex>, desired: ReadonlyArray<number>) 
 }
 
 /**
- * The course as a calm top-to-bottom map: longest-path ranks, barycenter sweeps that keep each
- * cluster in one run per rank, then parents and children pulled into line. Long edges pass through
- * their own room on every rank they cross. Positions depend on the nodes' shape alone (never on
- * status, selection or route), so the map never reshuffles as the learner moves through it.
+ * d3's `forceCollide` keeps circles apart; a rank needs boxes as wide as their labels kept apart
+ * along x only, in their ordered sequence. Pushes each overlapping neighbour pair apart.
+ */
+function forceRankCollide(ranks: ReadonlyArray<ReadonlyArray<Vertex>>) {
+  const separate = (left: Vertex, right: Vertex) => {
+    const overlap = rankGap(left, right) - (right.x + (right.vx ?? 0) - left.x - (left.vx ?? 0));
+    if (overlap <= 0) return;
+    left.vx = (left.vx ?? 0) - overlap / 2;
+    right.vx = (right.vx ?? 0) + overlap / 2;
+  };
+  // Sweeping both ways lets a push cross a wide rank in one tick instead of one neighbour a tick.
+  return () => {
+    for (const rank of ranks) {
+      for (let index = 1; index < rank.length; index += 1) separate(rank[index - 1]!, rank[index]!);
+      for (let index = rank.length - 1; index > 0; index -= 1)
+        separate(rank[index - 1]!, rank[index]!);
+    }
+  };
+}
+
+/**
+ * The course as a top-to-bottom map: longest-path ranks, barycenter sweeps keeping each cluster in
+ * one run per rank, then a seeded force relaxation along x. Long edges get their own room on each
+ * rank they cross. Positions depend on node shape alone (never status, selection or route), so the
+ * map never reshuffles as the learner moves through it.
  */
 export function layoutLearnSkillTreeGeometry(
   nodes: ReadonlyArray<LearnTreeNodeSummary>,
@@ -574,36 +626,49 @@ export function layoutLearnSkillTreeGeometry(
     const center = mean(rank.map((vertex) => vertex.x));
     for (const vertex of rank) vertex.x -= center;
   }
-  const align = (index: number, by: "up" | "down") => {
-    const rank = ranks[index]!;
+  const yOf = (rank: number) => rank * RANK_GAP;
+  // One-shot relaxation from the packed slots: links draw parents and children into line, the
+  // slot force keeps the barycenter shape, and `fy` holds every vertex on its rank. It runs to a
+  // fixed tick count here and never again, so the map cannot drift while it is on screen.
+  const slotX = new Map([...vertices.values()].map((vertex) => [vertex.id, vertex.x]));
+  for (const vertex of vertices.values()) vertex.fy = yOf(vertex.rank);
+  const links = [...vertices.values()].flatMap((vertex) =>
+    vertex.down.map((id): SimulationLinkDatum<Vertex> => ({ source: vertex.id, target: id })),
+  );
+  forceSimulation([...vertices.values()])
+    .stop()
+    .randomSource(seededRandom(nodes.map((node) => node.slug)))
+    .alphaDecay(1 - 0.001 ** (1 / RELAX_TICKS))
+    .force("slot", forceX<Vertex>((vertex) => slotX.get(vertex.id) ?? 0).strength(SLOT_STRENGTH))
+    .force(
+      "link",
+      forceLink<Vertex, SimulationLinkDatum<Vertex>>(links)
+        .id((vertex) => vertex.id)
+        // `fy` pins the vertical gap, so a zero length only pulls along x.
+        .distance(0)
+        .strength(LINK_STRENGTH),
+    )
+    .force("collide", forceRankCollide(ranks))
+    .tick(RELAX_TICKS);
+  // The force leaves only near-misses; this guarantees the gaps and the barycenter order.
+  for (const rank of ranks)
     placeRank(
       rank,
-      rank.map((vertex) =>
-        vertex[by].length > 0
-          ? mean(vertex[by].map((id) => vertices.get(id)?.x ?? vertex.x))
-          : vertex.x,
-      ),
+      rank.map((vertex) => vertex.x),
     );
-  };
-  for (let pass = 0; pass < ALIGN_PASSES; pass += 1) {
-    for (let index = 1; index < ranks.length; index += 1) align(index, "up");
-    for (let index = ranks.length - 2; index >= 0; index -= 1) align(index, "down");
-  }
 
-  const yOf = (rank: number) => rank * RANK_GAP;
   const left = Math.min(...[...vertices.values()].map((vertex) => vertex.x - vertex.width / 2));
   const shiftX = PADDING - left;
-  const shiftY = PADDING + LEARN_SKILL_LANDMARK_SIZE / 2 + JITTER_Y;
-  let right = 0;
+  const shiftY = PADDING + LEARN_SKILL_LANDMARK_SIZE / 2;
+  const right =
+    Math.max(...[...vertices.values()].map((vertex) => vertex.x + vertex.width / 2)) + shiftX;
   let bottom = 0;
   const placedBySlug = new Map<string, LearnSkillTreeGeometryNode>();
   const placed = nodes.map((node) => {
     const vertex = vertices.get(node.slug)!;
     const { size, label } = sizes.get(node.slug)!;
     const cx = vertex.x + shiftX;
-    // A small vertical wobble keeps a wide rank from reading as a ruled line.
-    const cy = yOf(vertex.rank) + shiftY + seededUnit(node.slug, 2) * JITTER_Y;
-    right = Math.max(right, cx + vertex.width / 2);
+    const cy = yOf(vertex.rank) + shiftY;
     bottom = Math.max(bottom, cy + size / 2 + LEARN_SKILL_LABEL_GAP + label.height);
     const entry: LearnSkillTreeGeometryNode = {
       node,
@@ -628,15 +693,24 @@ export function layoutLearnSkillTreeGeometry(
       const source = placedBySlug.get(prereq);
       if (!source) continue;
       const id = `${prereq}->${node.slug}`;
+      // An edge drops straight past its source's label and through each rank's token-and-label
+      // band, bending only in the empty gap between ranks, so it never sweeps across a label.
+      const sourceX = source.x + source.size / 2;
+      const labelBottom = source.y + source.size + LEARN_SKILL_LABEL_GAP + source.labelHeight;
       const points = [
-        { x: source.x + source.size / 2, y: source.y + source.size },
-        ...(strandsByEdge.get(id) ?? []).map((strand) => ({
-          x: strand.x + shiftX,
-          y: yOf(strand.rank) + shiftY,
-        })),
+        { x: sourceX, y: source.y + source.size },
+        ...(target.y > labelBottom ? [{ x: sourceX, y: roundCoord(labelBottom) }] : []),
+        ...(strandsByEdge.get(id) ?? []).flatMap((strand) => {
+          const x = roundCoord(strand.x + shiftX);
+          const cy = yOf(strand.rank) + shiftY;
+          return [
+            { x, y: roundCoord(cy - STRAND_BAND_ABOVE) },
+            { x, y: roundCoord(cy + STRAND_BAND_BELOW) },
+          ];
+        }),
         { x: target.x + target.size / 2, y: target.y },
       ];
-      edges.push({ id, from: prereq, to: node.slug, path: smoothPath(points) });
+      edges.push({ id, from: prereq, to: node.slug, points, path: edgePath(points) ?? "" });
     }
   }
 
@@ -648,20 +722,12 @@ export function layoutLearnSkillTreeGeometry(
   };
 }
 
-/** Vertical-tangent cubic curves through each point: no corners, no arrowheads. */
-function smoothPath(points: ReadonlyArray<{ readonly x: number; readonly y: number }>): string {
-  const [first, ...rest] = points;
-  let path = `M ${roundCoord(first!.x)} ${roundCoord(first!.y)}`;
-  let previous = first!;
-  for (const point of rest) {
-    // An edge drawn upward (a cycle or a pinned tier) still bends instead of folding flat.
-    const handle = Math.max(28, Math.abs(point.y - previous.y) / 2);
-    const direction = point.y >= previous.y ? 1 : -1;
-    path += ` C ${roundCoord(previous.x)} ${roundCoord(previous.y + handle * direction)}, ${roundCoord(point.x)} ${roundCoord(point.y - handle * direction)}, ${roundCoord(point.x)} ${roundCoord(point.y)}`;
-    previous = point;
-  }
-  return path;
-}
+/** Vertical-tangent curves through each point: no corners, no arrowheads. */
+const edgePath = line<LearnSkillTreePoint>()
+  .x((point) => point.x)
+  .y((point) => point.y)
+  .curve(curveBumpY)
+  .digits(1);
 
 /**
  * Status, selection and route on top of the geometry, so selecting a node never lays the map out
@@ -801,7 +867,7 @@ export interface LearnSkillTreeView {
 }
 
 export const LEARN_SKILL_TREE_MIN_SCALE = 0.25;
-const LEARN_SKILL_TREE_MAX_SCALE = 1.6;
+export const LEARN_SKILL_TREE_MAX_SCALE = 1.6;
 
 function clampLearnSkillTreeScale(scale: number): number {
   return Math.min(LEARN_SKILL_TREE_MAX_SCALE, Math.max(LEARN_SKILL_TREE_MIN_SCALE, scale));

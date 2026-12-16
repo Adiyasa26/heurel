@@ -1,33 +1,34 @@
-import type { LearnAnalogyLens, LearnCluster, LearnTreeSnapshot } from "@t3tools/contracts/learn";
+import type { ContextMenuItem } from "@t3tools/contracts";
+import type { LearnAnalogyLens, LearnTreeSnapshot } from "@t3tools/contracts/learn";
+import { isLearnNodeDone, unmetLearnPrerequisites } from "@t3tools/shared/learnTree";
 import {
-  isLearnNodeDone,
-  resolveLearnNodeKind,
-  unmetLearnPrerequisites,
-} from "@t3tools/shared/learnTree";
-import { part, plural, T, useGT, useMessages } from "gt-react";
+  Position,
+  ReactFlow,
+  ReactFlowProvider,
+  useReactFlow,
+  useReactFlowStoreApi,
+  useShallow,
+  useViewportStore,
+  type EdgeTypes,
+  type NodeTypes,
+  type OnMove,
+  type OnMoveEnd,
+  type OnMoveStart,
+  type Viewport,
+  type ViewportStore,
+} from "@xyflow/react";
+import { T, useGT } from "gt-react";
 import {
-  BookOpenIcon,
-  CheckIcon,
   ClockIcon,
   LocateFixedIcon,
-  LockIcon,
   MinusIcon,
   PlusIcon,
-  RouteIcon,
   ScanIcon,
   TriangleAlertIcon,
 } from "lucide-react";
-import {
-  type KeyboardEvent,
-  type PointerEvent,
-  type ReactNode,
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-} from "react";
+import { type KeyboardEvent, type MouseEvent, useEffect, useRef, useState } from "react";
 
-import { Badge } from "~/components/ui/badge";
+import { contextMenuSourceOf, openContextMenuFromKeyboard } from "~/contextMenuSource";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import {
@@ -40,24 +41,24 @@ import {
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import type { LearnSkillTreeFilter } from "~/learnStudioStore";
+import { readLocalApi } from "~/localApi";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 
+import { SkillEdge, type SkillFlowEdge } from "./LearnSkillTreeEdge";
+import { SkillTokenNode, type SkillTokenFlowNode } from "./LearnSkillTreeNode";
+import { findLearnCluster, LEARN_CLUSTER_TONES } from "./learnNodeMeta";
 import {
   fitLearnSkillTree,
   focusLearnSkillTree,
   isLearnNodeDue,
   layoutLearnSkillTree,
   layoutLearnSkillTreeGeometry,
-  LEARN_SKILL_LABEL_GAP,
+  LEARN_SKILL_TREE_MAX_SCALE,
+  LEARN_SKILL_TREE_MIN_SCALE,
   learnDueSlugSet,
-  learnNodeVisual,
-  learnRetrievabilityPercent,
   learnSkillTreeLod,
   learnSkillTreeRouteRegion,
-  type LearnSkillTreeLayoutEdge,
-  type LearnSkillTreeLayoutNode,
-  type LearnSkillTreeLod,
   type LearnSkillTreeView,
   matchesLearnSkillTreeFilter,
   nearestLearnSkillNode,
@@ -67,15 +68,12 @@ import {
   summarizeLearnSkillTree,
   zoomLearnSkillTreeView,
 } from "./learnSkillTree.logic";
-import {
-  findLearnCluster,
-  LEARN_CLUSTER_TONES,
-  LEARN_NODE_ICONS,
-  learnNodeKindMeta,
-} from "./learnNodeMeta";
 
 const DRAG_THRESHOLD_PX = 3;
 const ZOOM_STEP = 0.1;
+
+type LearnMapMenuAction = "open" | "route" | "leave-route" | "center" | "fit" | "find";
+const CAMERA_DURATION_MS = 240;
 // The rail's distance from the canvas edge, and the room Fit leaves beside it.
 const RAIL_EDGE_OFFSET = 12;
 const RAIL_CLEARANCE = 12;
@@ -84,6 +82,7 @@ const RAIL_HEADING =
   "px-1.5 pt-0.5 text-2xs font-medium tracking-wider text-muted-foreground/75 uppercase";
 const HINT_STORAGE_KEY = "t3code:learn-map-hint-seen";
 const ANALOGY_LENSES: ReadonlyArray<LearnAnalogyLens> = ["fresh", "typescript", "python", "excel"];
+const ZOOM_ACTIVATION_KEYS = ["Control", "Meta"];
 const VIM_DIRECTIONS: Readonly<Record<string, "left" | "right" | "up" | "down">> = {
   h: "left",
   j: "down",
@@ -95,12 +94,47 @@ const VIM_DIRECTIONS: Readonly<Record<string, "left" | "right" | "up" | "down">>
   ArrowRight: "right",
 };
 
+const NODE_TYPES: NodeTypes = {
+  skillToken: SkillTokenNode,
+};
+const EDGE_TYPES: EdgeTypes = {
+  skillEdge: SkillEdge,
+};
+
+const selectViewportSize = (state: ViewportStore) => ({
+  width: state.width,
+  height: state.height,
+});
+const selectLod = (state: ViewportStore) => learnSkillTreeLod(state.transform[2]);
+const selectZoomPercent = (state: ViewportStore) => Math.round(state.transform[2] * 100);
+
 // The learner's camera per course for this app session, so a return from a step keeps the map
 // where they left it while a fresh launch opens on the focused first view again.
-const learnMapCameras = new Map<string, LearnSkillTreeView>();
+const learnMapCameras = new Map<string, Viewport>();
 
 export function forgetLearnMapCameras() {
   learnMapCameras.clear();
+}
+
+function toViewport(view: LearnSkillTreeView): Viewport {
+  return { x: view.x, y: view.y, zoom: view.scale };
+}
+
+function toView(viewport: Viewport): LearnSkillTreeView {
+  return { x: viewport.x, y: viewport.y, scale: viewport.zoom };
+}
+
+function sameViewport(a: Viewport, b: Viewport): boolean {
+  return (
+    Math.abs(a.x - b.x) < 0.01 && Math.abs(a.y - b.y) < 0.01 && Math.abs(a.zoom - b.zoom) < 0.0001
+  );
+}
+
+function cameraDuration(): number {
+  return typeof window !== "undefined" &&
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    ? 0
+    : CAMERA_DURATION_MS;
 }
 
 function readStored(key: string): string | null {
@@ -143,7 +177,15 @@ export interface LearnSkillTreeCanvasProps {
  * under them. Arrows or hjkl travel, / finds, r routes, f fits, Enter opens the selection or else
  * the step up next.
  */
-export function LearnSkillTreeCanvas({
+export function LearnSkillTreeCanvas(props: LearnSkillTreeCanvasProps) {
+  return (
+    <ReactFlowProvider>
+      <LearnSkillTreeCanvasInner {...props} />
+    </ReactFlowProvider>
+  );
+}
+
+function LearnSkillTreeCanvasInner({
   tree,
   selectedSlug,
   filter,
@@ -157,48 +199,40 @@ export function LearnSkillTreeCanvas({
   arrival = null,
 }: LearnSkillTreeCanvasProps) {
   const gt = useGT();
+  const reactFlow = useReactFlow<SkillTokenFlowNode, SkillFlowEdge>();
+  const { viewportStore } = useReactFlowStoreApi();
+  const viewportSize = useViewportStore(useShallow(selectViewportSize));
   const viewportRef = useRef<HTMLDivElement>(null);
-  const drag = useRef<{
-    readonly startX: number;
-    readonly startY: number;
-    readonly view: LearnSkillTreeView;
-    moved: boolean;
-  } | null>(null);
-  const [viewport, setViewport] = useState({ width: 0, height: 0 });
-  const [railWidth, setRailWidth] = useState(0);
-  const [userView, setUserView] = useState<LearnSkillTreeView | null>(
-    () => learnMapCameras.get(tree.courseId) ?? null,
+  const findRef = useRef<HTMLInputElement>(null);
+  const cameraStateRef = useRef<{
+    initialized: boolean;
+    courseId: string;
+    routeGoalSlug: string | null;
+    hasUserCamera: boolean;
+    lastAutoTarget: Viewport | null;
+    pendingTarget: Viewport | null;
+    viewBeforeRoute: { readonly viewport: Viewport; readonly hadUserCamera: boolean } | null;
+    pendingArrival: string | null;
+  }>({
+    initialized: false,
+    courseId: tree.courseId,
+    routeGoalSlug,
+    hasUserCamera: learnMapCameras.has(tree.courseId),
+    lastAutoTarget: null,
+    pendingTarget: null,
+    viewBeforeRoute: null,
+    pendingArrival: arrival?.slug ?? null,
+  });
+
+  const [defaultViewport] = useState<Viewport>(
+    () => learnMapCameras.get(tree.courseId) ?? { x: 0, y: 0, zoom: 1 },
   );
-  // Camera moves the learner didn't drive ease; pans and zooms they drive follow the hand.
-  const [easeCamera, setEaseCamera] = useState(false);
-  const [viewBeforeRoute, setViewBeforeRoute] = useState<LearnSkillTreeView | null>(null);
+  const [railWidth, setRailWidth] = useState(0);
   const [clusterFilter, setClusterFilter] = useState<string | null>(null);
   const [lens, setLens] = useState<LearnAnalogyLens>("fresh");
   const [query, setQuery] = useState("");
   const [hintShown, setHintShown] = useState(() => readStored(HINT_STORAGE_KEY) === null);
-  const [pendingArrival, setPendingArrival] = useState(arrival?.slug ?? null);
   const [unlockedSlugs] = useState(() => new Set(arrival?.unlocked ?? []));
-  const findRef = useRef<HTMLInputElement>(null);
-  // A new course opens on its own camera or the focused first view; entering a route frames it,
-  // and leaving returns to the view before.
-  const [viewKey, setViewKey] = useState({ courseId: tree.courseId, routeGoalSlug });
-  if (viewKey.courseId !== tree.courseId) {
-    setViewKey({ courseId: tree.courseId, routeGoalSlug });
-    setUserView(learnMapCameras.get(tree.courseId) ?? null);
-    setViewBeforeRoute(null);
-  } else if (viewKey.routeGoalSlug !== routeGoalSlug) {
-    setViewKey({ courseId: tree.courseId, routeGoalSlug });
-    setEaseCamera(true);
-    if (viewKey.routeGoalSlug === null) {
-      setViewBeforeRoute(userView);
-      setUserView(null);
-    } else if (routeGoalSlug === null) {
-      setUserView(viewBeforeRoute);
-      setViewBeforeRoute(null);
-    } else {
-      setUserView(null);
-    }
-  }
 
   const geometry = layoutLearnSkillTreeGeometry(tree.nodes);
   const layout = layoutLearnSkillTree(
@@ -219,21 +253,6 @@ export function LearnSkillTreeCanvas({
   const freshCourse = !tree.nodes.some(isLearnNodeDone);
   const insetLeft = RAIL_EDGE_OFFSET + (railWidth || RAIL_FALLBACK_WIDTH) + RAIL_CLEARANCE;
   const inset = { left: insetLeft, right: insetRight };
-  const view =
-    userView ??
-    (routeActive
-      ? fitLearnSkillTree(layout, viewport, inset, learnSkillTreeRouteRegion(layout))
-      : focusLearnSkillTree(layout, viewport, inset));
-  if (pendingArrival !== null && viewport.width > 0) {
-    setPendingArrival(null);
-    const entry = layout.nodes.find((candidate) => candidate.node.slug === pendingArrival);
-    const revealed = entry?.inRoute ? revealLearnSkillTreeNode(entry, view, viewport, inset) : view;
-    if (revealed !== view) {
-      setEaseCamera(true);
-      setUserView(revealed);
-    }
-  }
-  const lod = learnSkillTreeLod(view.scale);
   const hasAnalogies = tree.nodes.some((node) => node.analogies !== undefined);
   const needle = query.trim().toLowerCase();
   const matchesQuery = (title: string) => needle === "" || title.toLowerCase().includes(needle);
@@ -245,32 +264,320 @@ export function LearnSkillTreeCanvas({
         ? gt`No open mistakes.`
         : null;
 
+  const moveViewport = (target: Viewport, duration: number) => {
+    const state = cameraStateRef.current;
+    state.pendingTarget = duration > 0 ? target : null;
+    void reactFlow.setViewport(target, { duration, interpolate: "linear" }).then(() => {
+      if (state.pendingTarget === target) state.pendingTarget = null;
+    });
+  };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drives React Flow's camera on mount, course switch, route focus, arrival reveal, and auto-framing
+  useEffect(() => {
+    if (!reactFlow.viewportInitialized || viewportSize.width <= 0 || viewportSize.height <= 0) {
+      return;
+    }
+    const state = cameraStateRef.current;
+    const autoView = () =>
+      toViewport(
+        routeActive
+          ? fitLearnSkillTree(layout, viewportSize, inset, learnSkillTreeRouteRegion(layout))
+          : focusLearnSkillTree(layout, viewportSize, inset),
+      );
+
+    if (!state.initialized) {
+      state.initialized = true;
+      state.courseId = tree.courseId;
+      state.routeGoalSlug = routeGoalSlug;
+      const saved = routeActive ? undefined : learnMapCameras.get(tree.courseId);
+      state.hasUserCamera = saved !== undefined;
+      const base = saved ?? autoView();
+      state.lastAutoTarget = saved ? null : base;
+      moveViewport(base, 0);
+
+      if (state.pendingArrival !== null) {
+        const arrivalSlug = state.pendingArrival;
+        state.pendingArrival = null;
+        const entry = layout.nodes.find((candidate) => candidate.node.slug === arrivalSlug);
+        if (entry?.inRoute) {
+          const baseAsView = toView(base);
+          const revealed = revealLearnSkillTreeNode(entry, baseAsView, viewportSize, inset);
+          if (revealed !== baseAsView) {
+            const revealedVp = toViewport(revealed);
+            state.hasUserCamera = true;
+            state.lastAutoTarget = null;
+            if (!routeActive) learnMapCameras.set(tree.courseId, revealedVp);
+            moveViewport(revealedVp, cameraDuration());
+          }
+        }
+      }
+      return;
+    }
+
+    if (state.courseId !== tree.courseId) {
+      state.courseId = tree.courseId;
+      state.routeGoalSlug = routeGoalSlug;
+      state.viewBeforeRoute = null;
+      const saved = routeActive ? undefined : learnMapCameras.get(tree.courseId);
+      state.hasUserCamera = saved !== undefined;
+      const next = saved ?? autoView();
+      state.lastAutoTarget = saved ? null : next;
+      moveViewport(next, 0);
+      return;
+    }
+
+    if (state.routeGoalSlug !== routeGoalSlug) {
+      const prevRouteGoal = state.routeGoalSlug;
+      state.routeGoalSlug = routeGoalSlug;
+      const duration = cameraDuration();
+      if (prevRouteGoal === null && routeGoalSlug !== null) {
+        state.viewBeforeRoute = {
+          viewport: state.pendingTarget ?? reactFlow.getViewport(),
+          hadUserCamera: state.hasUserCamera,
+        };
+        state.hasUserCamera = false;
+        const next = autoView();
+        state.lastAutoTarget = next;
+        moveViewport(next, duration);
+      } else if (routeGoalSlug === null) {
+        const savedBefore = state.viewBeforeRoute;
+        state.viewBeforeRoute = null;
+        if (savedBefore?.hadUserCamera) {
+          state.hasUserCamera = true;
+          state.lastAutoTarget = null;
+          learnMapCameras.set(tree.courseId, savedBefore.viewport);
+          moveViewport(savedBefore.viewport, duration);
+        } else {
+          state.hasUserCamera = false;
+          const next = autoView();
+          state.lastAutoTarget = next;
+          moveViewport(next, duration);
+        }
+      } else {
+        state.hasUserCamera = false;
+        const next = autoView();
+        state.lastAutoTarget = next;
+        moveViewport(next, duration);
+      }
+      return;
+    }
+
+    if (!state.hasUserCamera) {
+      const next = autoView();
+      if (state.lastAutoTarget === null || !sameViewport(state.lastAutoTarget, next)) {
+        state.lastAutoTarget = next;
+        moveViewport(next, 0);
+      }
+    }
+  }, [
+    inset,
+    layout,
+    moveViewport,
+    reactFlow,
+    routeActive,
+    routeGoalSlug,
+    tree.courseId,
+    viewportSize,
+  ]);
+
   const dismissHint = () => {
     if (!hintShown) return;
     setHintShown(false);
     writeStored(HINT_STORAGE_KEY, "1");
   };
 
+  const handleMoveStart: OnMoveStart = (event, viewport) => {
+    if (event === null) return;
+    cameraStateRef.current.hasUserCamera = true;
+    cameraStateRef.current.lastAutoTarget = null;
+    cameraStateRef.current.pendingTarget = null;
+    if (!routeActive) learnMapCameras.set(tree.courseId, viewport);
+    if (!(event instanceof WheelEvent && (event.ctrlKey || event.metaKey))) {
+      dismissHint();
+    }
+  };
+
+  const handleMove: OnMove = (event, viewport) => {
+    if (event === null) return;
+    cameraStateRef.current.hasUserCamera = true;
+    cameraStateRef.current.lastAutoTarget = null;
+    cameraStateRef.current.pendingTarget = null;
+    if (!routeActive) learnMapCameras.set(tree.courseId, viewport);
+  };
+
+  const handleMoveEnd: OnMoveEnd = (event, viewport) => {
+    if (event === null) return;
+    cameraStateRef.current.hasUserCamera = true;
+    cameraStateRef.current.lastAutoTarget = null;
+    cameraStateRef.current.pendingTarget = null;
+    if (!routeActive) learnMapCameras.set(tree.courseId, viewport);
+  };
+
   // Keeps a token the keyboard reached on screen without moving a view that already shows it.
   const bringIntoView = (slug: string) => {
     const entry = layout.nodes.find((candidate) => candidate.node.slug === slug);
-    if (!entry || viewport.width === 0) return;
-    const revealed = revealLearnSkillTreeNode(entry, view, viewport, inset);
-    if (revealed === view) return;
-    setEaseCamera(true);
-    setUserView(revealed);
+    const { width, height } = viewportStore.getState();
+    if (!entry || width <= 0 || height <= 0) return;
+    const currentView = toView(cameraStateRef.current.pendingTarget ?? reactFlow.getViewport());
+    const revealed = revealLearnSkillTreeNode(entry, currentView, { width, height }, inset);
+    if (revealed === currentView) return;
+    const next = toViewport(revealed);
+    cameraStateRef.current.hasUserCamera = true;
+    cameraStateRef.current.lastAutoTarget = null;
+    if (!routeActive) learnMapCameras.set(tree.courseId, next);
+    moveViewport(next, cameraDuration());
   };
+
   const travelTo = (slug: string | null) => {
     if (slug === null) return;
     onSelectNode(slug);
     bringIntoView(slug);
   };
 
+  const zoomBy = (delta: number) => {
+    const { width, height } = viewportStore.getState();
+    const current = toView(cameraStateRef.current.pendingTarget ?? reactFlow.getViewport());
+    const next = toViewport(
+      zoomLearnSkillTreeView(current, current.scale + delta, {
+        x: insetLeft + Math.max(0, width - insetLeft - insetRight) / 2,
+        y: height / 2,
+      }),
+    );
+    cameraStateRef.current.hasUserCamera = true;
+    cameraStateRef.current.lastAutoTarget = null;
+    if (!routeActive) learnMapCameras.set(tree.courseId, next);
+    moveViewport(next, 0);
+  };
+
+  // Fit frames the route in route focus, else the whole map.
+  const fit = () => {
+    const { width, height } = viewportStore.getState();
+    const size = { width, height };
+    const next = toViewport(
+      routeActive
+        ? fitLearnSkillTree(layout, size, inset, learnSkillTreeRouteRegion(layout))
+        : fitLearnSkillTree(layout, size, inset),
+    );
+    if (routeActive) {
+      cameraStateRef.current.hasUserCamera = false;
+      cameraStateRef.current.lastAutoTarget = next;
+    } else {
+      cameraStateRef.current.hasUserCamera = true;
+      cameraStateRef.current.lastAutoTarget = null;
+      learnMapCameras.set(tree.courseId, next);
+    }
+    moveViewport(next, cameraDuration());
+  };
+
+  const refocus = (slug = selectedSlug) => {
+    const { width, height } = viewportStore.getState();
+    const size = { width, height };
+    const target = refocusLearnSkillTree(layout, slug, size, inset);
+    if (target !== null) {
+      const next = toViewport(target);
+      cameraStateRef.current.hasUserCamera = true;
+      cameraStateRef.current.lastAutoTarget = null;
+      if (!routeActive) learnMapCameras.set(tree.courseId, next);
+      moveViewport(next, cameraDuration());
+      return;
+    }
+    const fallback = toViewport(
+      routeActive
+        ? fitLearnSkillTree(layout, size, inset, learnSkillTreeRouteRegion(layout))
+        : focusLearnSkillTree(layout, size, inset),
+    );
+    cameraStateRef.current.hasUserCamera = false;
+    cameraStateRef.current.lastAutoTarget = fallback;
+    if (!routeActive) learnMapCameras.delete(tree.courseId);
+    moveViewport(fallback, cameraDuration());
+  };
+
+  const showMapMenu = async (event: MouseEvent<HTMLDivElement>) => {
+    if (event.target instanceof Element && event.target.closest("input, textarea")) return;
+    const api = readLocalApi();
+    if (!api) return;
+    event.preventDefault();
+    const source = contextMenuSourceOf(event);
+    const clicked =
+      event.target instanceof Element
+        ? event.target.closest<HTMLElement>(".react-flow__node")?.dataset.id
+        : undefined;
+    const slug = clicked ?? (source === "keyboard" ? selectedSlug : null);
+    if (slug !== null && slug !== selectedSlug) onSelectNode(slug);
+
+    const leaveRoute = {
+      id: "leave-route",
+      label: gt`Leave route focus`,
+      detail: "Esc",
+    } as const satisfies ContextMenuItem<LearnMapMenuAction>;
+    const items: ContextMenuItem<LearnMapMenuAction>[] =
+      slug !== null
+        ? [
+            { id: "open", label: gt`Open step`, detail: "Enter" },
+            ...(onRouteGoalChange
+              ? [
+                  routeGoalSlug === slug
+                    ? leaveRoute
+                    : { id: "route" as const, label: gt`Show route to this step`, detail: "R" },
+                ]
+              : []),
+            { id: "center", label: gt`Center on step` },
+          ]
+        : [
+            { id: "fit", label: gt`Fit map`, detail: "F" },
+            {
+              id: "center",
+              label: gt({ context: "map control: center camera on the active step" })`Refocus`,
+            },
+            { id: "find", label: gt`Find a step`, detail: "/" },
+            ...(routeActive && onRouteGoalChange ? [{ ...leaveRoute, separatorBefore: true }] : []),
+          ];
+
+    const anchor =
+      source === "keyboard" && slug !== null
+        ? viewportRef.current
+            ?.querySelector(`.react-flow__node[data-id="${CSS.escape(slug)}"]`)
+            ?.getBoundingClientRect()
+        : undefined;
+    const action = await api.contextMenu.show(
+      items,
+      anchor
+        ? { x: anchor.right, y: anchor.top + anchor.height / 2 }
+        : { x: event.clientX, y: event.clientY },
+      source,
+    );
+    switch (action) {
+      case "open":
+        if (slug !== null) onOpenNode(slug);
+        return;
+      case "route":
+        if (slug !== null) onRouteGoalChange?.(slug);
+        return;
+      case "leave-route":
+        onRouteGoalChange?.(null);
+        return;
+      case "center":
+        refocus(slug ?? selectedSlug);
+        return;
+      case "fit":
+        fit();
+        return;
+      case "find":
+        findRef.current?.focus();
+        return;
+    }
+  };
+
   const handleCanvasKey = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.target instanceof Element && event.target.closest("[data-skill-tree-control]"))
+    if (event.target instanceof Element && event.target.closest("[data-skill-tree-control]")) {
       return;
+    }
+    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+      openContextMenuFromKeyboard(event);
+      return;
+    }
     const direction = VIM_DIRECTIONS[event.key];
     if (direction !== undefined) {
       event.preventDefault();
@@ -306,107 +613,12 @@ export function LearnSkillTreeCanvas({
     }
   };
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the learner's camera in the session's module store, outside React
-  useEffect(() => {
-    if (userView === null) learnMapCameras.delete(tree.courseId);
-    else learnMapCameras.set(tree.courseId, userView);
-  }, [tree.courseId, userView]);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the canvas viewport so Fit and the initial view center the graph
-  useEffect(() => {
-    const element = viewportRef.current;
-    if (!element) return;
-    return observeResize(element, (entries) => {
-      const rect = entries.at(-1)?.contentRect;
-      if (rect) setViewport({ width: rect.width, height: rect.height });
-    });
-  }, []);
-
-  const handleWheel = useEffectEvent((event: WheelEvent) => {
-    const element = viewportRef.current;
-    if (!element) return;
-    event.preventDefault();
-    setEaseCamera(false);
-    if (event.ctrlKey || event.metaKey) {
-      const rect = element.getBoundingClientRect();
-      const factor = Math.exp(-event.deltaY * 0.002);
-      setUserView(
-        zoomLearnSkillTreeView(view, view.scale * factor, {
-          x: event.clientX - rect.left,
-          y: event.clientY - rect.top,
-        }),
-      );
-      return;
-    }
-    dismissHint();
-    setUserView({ ...view, x: view.x - event.deltaX, y: view.y - event.deltaY });
-  });
-
   const measureRail = (element: HTMLDivElement | null) => {
     if (!element) return;
     return observeResize(element, (entries) => {
       const entry = entries.at(-1);
       if (entry) setRailWidth(entry.borderBoxSize[0]?.inlineSize ?? element.offsetWidth);
     });
-  };
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a non-passive wheel listener, so ctrl+wheel zooms the graph instead of the page
-  useEffect(() => {
-    const element = viewportRef.current;
-    if (!element) return;
-    element.addEventListener("wheel", handleWheel, { passive: false });
-    return () => element.removeEventListener("wheel", handleWheel);
-  }, []);
-
-  const zoomBy = (delta: number) => {
-    setEaseCamera(false);
-    setUserView(
-      zoomLearnSkillTreeView(view, view.scale + delta, {
-        x: insetLeft + Math.max(0, viewport.width - insetLeft - insetRight) / 2,
-        y: viewport.height / 2,
-      }),
-    );
-  };
-  // Fit frames the route in route focus, else the whole map.
-  const fit = () => {
-    setEaseCamera(true);
-    setUserView(routeActive ? null : fitLearnSkillTree(layout, viewport, inset));
-  };
-  const refocus = () => {
-    setEaseCamera(true);
-    setUserView(refocusLearnSkillTree(layout, selectedSlug, viewport, inset));
-  };
-
-  const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
-    if (event.button !== 0) return;
-    if (event.target instanceof Element && event.target.closest("[data-skill-tree-control]")) {
-      return;
-    }
-    drag.current = { startX: event.clientX, startY: event.clientY, view, moved: false };
-  };
-
-  const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    const current = drag.current;
-    if (!current) return;
-    const dx = event.clientX - current.startX;
-    const dy = event.clientY - current.startY;
-    if (!current.moved) {
-      if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
-      current.moved = true;
-      // Captured only once it is a drag, so a plain click still lands on the node under it.
-      event.currentTarget.setPointerCapture(event.pointerId);
-      setEaseCamera(false);
-      dismissHint();
-    }
-    setUserView({ ...current.view, x: current.view.x + dx, y: current.view.y + dy });
-  };
-
-  const endDrag = (event: PointerEvent<HTMLDivElement>) => {
-    if (drag.current?.moved && event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    drag.current = null;
   };
 
   const showAll = () => {
@@ -428,6 +640,70 @@ export function LearnSkillTreeCanvas({
   const filterEmpty = (value: LearnSkillTreeFilter) =>
     (value === "due" && summary.due === 0) || (value === "mistakes" && summary.mistakes === 0);
 
+  const flowNodes: SkillTokenFlowNode[] = layout.nodes.map((entry) => {
+    const { node } = entry;
+    const unmet = unmetLearnPrerequisites(node, bySlug);
+    const selected = node.slug === selectedSlug;
+    const cluster = findLearnCluster(tree, node.cluster);
+    const offRoute = routeActive && !entry.inRoute;
+    return {
+      id: node.slug,
+      type: "skillToken",
+      position: { x: entry.x, y: entry.y },
+      width: entry.size,
+      height: entry.size,
+      initialWidth: entry.size,
+      initialHeight: entry.size,
+      selected,
+      selectable: false,
+      focusable: false,
+      draggable: false,
+      connectable: false,
+      ...(offRoute ? { className: "pointer-events-none" } : {}),
+      handles: [
+        { type: "target", position: Position.Top, x: entry.size / 2, y: 0 },
+        { type: "source", position: Position.Bottom, x: entry.size / 2, y: entry.size },
+      ],
+      data: {
+        entry,
+        selected,
+        upNext: node.slug === layout.upNextSlug,
+        startHere: freshCourse && node.slug === layout.upNextSlug,
+        due: isLearnNodeDue(node, dueSlugs),
+        cluster,
+        dimmed:
+          !matchesLearnSkillTreeFilter(node, filter, dueSlugs) ||
+          (activeCluster !== null && node.cluster !== activeCluster) ||
+          !matchesQuery(node.title),
+        offRoute,
+        routeActive,
+        analogy: lens === "fresh" ? undefined : node.analogies?.[lens],
+        quietActions: detailsShown,
+        unmetTitles: unmet.map((prereq) => prereq.title),
+        unlocked: unlockedSlugs.has(node.slug),
+        onSelect: () => onSelectNode(node.slug),
+        onOpen: () => onOpenNode(node.slug),
+        onBuildRoute:
+          selected && unmet.length > 0 && routeGoalSlug !== node.slug && onRouteGoalChange
+            ? () => onRouteGoalChange(node.slug)
+            : undefined,
+      },
+    };
+  });
+
+  const flowEdges: SkillFlowEdge[] = layout.edges.map((edge) => ({
+    id: edge.id,
+    type: "skillEdge",
+    source: edge.from,
+    target: edge.to,
+    selectable: false,
+    focusable: false,
+    data: {
+      edge,
+      offRoute: routeActive && !edge.inRoute,
+    },
+  }));
+
   return (
     <section
       aria-label={gt({ context: "the course map of steps and routes" })`Map`}
@@ -439,78 +715,19 @@ export function LearnSkillTreeCanvas({
         data-testid="learn-skill-tree-viewport"
         tabIndex={0}
         aria-label={gt`Course map. Arrows or h j k l move, / finds, r routes, f fits, Enter opens.`}
-        className="relative min-h-0 flex-1 cursor-grab touch-none overflow-hidden outline-none select-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset active:cursor-grabbing"
+        className="relative min-h-0 flex-1 overflow-hidden outline-none select-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
         onKeyDown={handleCanvasKey}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
+        onContextMenu={(event) => void showMapMenu(event)}
       >
-        <div
-          data-testid="learn-skill-tree-canvas"
-          data-lod={lod}
-          data-route-mode={routeActive ? "route" : "full"}
-          className={cn(
-            "group/canvas absolute top-0 left-0 origin-top-left",
-            easeCamera &&
-              "transition-transform duration-240 ease-out motion-reduce:transition-none",
-          )}
-          style={{
-            width: layout.width,
-            height: layout.height,
-            transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
-          }}
-        >
-          <svg
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 overflow-visible"
-            width={layout.width}
-            height={layout.height}
-          >
-            {layout.edges.map((edge) => (
-              <SkillEdge key={edge.id} edge={edge} offRoute={routeActive && !edge.inRoute} />
-            ))}
-          </svg>
-          {layout.nodes.map((entry) => {
-            const { node } = entry;
-            const unmet = unmetLearnPrerequisites(node, bySlug);
-            const selected = node.slug === selectedSlug;
-            const cluster = findLearnCluster(tree, node.cluster);
-            return (
-              <SkillToken
-                key={node.slug}
-                entry={entry}
-                selected={selected}
-                upNext={node.slug === layout.upNextSlug}
-                startHere={freshCourse && node.slug === layout.upNextSlug}
-                due={isLearnNodeDue(node, dueSlugs)}
-                cluster={cluster}
-                dimmed={
-                  !matchesLearnSkillTreeFilter(node, filter, dueSlugs) ||
-                  (activeCluster !== null && node.cluster !== activeCluster) ||
-                  !matchesQuery(node.title)
-                }
-                offRoute={routeActive && !entry.inRoute}
-                routeActive={routeActive}
-                lod={lod}
-                analogy={lens === "fresh" ? undefined : node.analogies?.[lens]}
-                quietActions={detailsShown}
-                unmetTitles={unmet.map((prereq) => prereq.title)}
-                unlocked={unlockedSlugs.has(node.slug)}
-                onSelect={() => {
-                  if (drag.current?.moved) return;
-                  onSelectNode(node.slug);
-                }}
-                onOpen={() => onOpenNode(node.slug)}
-                onBuildRoute={
-                  selected && unmet.length > 0 && routeGoalSlug !== node.slug && onRouteGoalChange
-                    ? () => onRouteGoalChange(node.slug)
-                    : undefined
-                }
-              />
-            );
-          })}
-        </div>
+        <SkillTreeFlowSurface
+          nodes={flowNodes}
+          edges={flowEdges}
+          defaultViewport={defaultViewport}
+          routeActive={routeActive}
+          onMoveStart={handleMoveStart}
+          onMove={handleMove}
+          onMoveEnd={handleMoveEnd}
+        />
 
         {filterEmptyNote !== null || hintShown ? (
           <div
@@ -709,7 +926,6 @@ export function LearnSkillTreeCanvas({
               </Select>
             </div>
           ) : null}
-          <MapKey />
           <div className="flex flex-col gap-1 p-1.5">
             <div className="flex items-center justify-evenly gap-0.5">
               <Button
@@ -720,12 +936,7 @@ export function LearnSkillTreeCanvas({
               >
                 <MinusIcon />
               </Button>
-              <span
-                data-testid="learn-skill-tree-zoom"
-                className="min-w-9 text-center text-xs text-muted-foreground tabular-nums"
-              >
-                {`${Math.round(view.scale * 100)}%`}
-              </span>
+              <ZoomReadout />
               <Button
                 size="icon-xs"
                 variant="ghost"
@@ -741,7 +952,7 @@ export function LearnSkillTreeCanvas({
                 <ScanIcon />
                 <T>Fit</T>
               </Button>
-              <Button size="xs" variant="ghost" className="flex-1" onClick={refocus}>
+              <Button size="xs" variant="ghost" className="flex-1" onClick={() => refocus()}>
                 <LocateFixedIcon />
                 <T context="map control: center camera on the active step">Refocus</T>
               </Button>
@@ -750,6 +961,78 @@ export function LearnSkillTreeCanvas({
         </div>
       </div>
     </section>
+  );
+}
+
+function SkillTreeFlowSurface({
+  nodes,
+  edges,
+  defaultViewport,
+  routeActive,
+  onMoveStart,
+  onMove,
+  onMoveEnd,
+}: {
+  readonly nodes: SkillTokenFlowNode[];
+  readonly edges: SkillFlowEdge[];
+  readonly defaultViewport: Viewport;
+  readonly routeActive: boolean;
+  readonly onMoveStart: OnMoveStart;
+  readonly onMove: OnMove;
+  readonly onMoveEnd: OnMoveEnd;
+}) {
+  const lod = useViewportStore(selectLod);
+  return (
+    <ReactFlow
+      data-testid="learn-skill-tree-canvas"
+      data-lod={lod}
+      data-route-mode={routeActive ? "route" : "full"}
+      className="group/canvas bg-background"
+      nodes={nodes}
+      edges={edges}
+      nodeTypes={NODE_TYPES}
+      edgeTypes={EDGE_TYPES}
+      defaultViewport={defaultViewport}
+      minZoom={LEARN_SKILL_TREE_MIN_SCALE}
+      maxZoom={LEARN_SKILL_TREE_MAX_SCALE}
+      nodesDraggable={false}
+      nodesConnectable={false}
+      nodesFocusable={false}
+      edgesFocusable={false}
+      edgesReconnectable={false}
+      elementsSelectable={false}
+      elevateNodesOnSelect
+      elevateEdgesOnSelect={false}
+      selectNodesOnDrag={false}
+      panOnDrag
+      paneDragThreshold={DRAG_THRESHOLD_PX}
+      panOnScroll
+      panOnScrollSpeed={1}
+      zoomOnScroll={false}
+      zoomOnPinch
+      zoomOnDoubleClick={false}
+      zoomActivationKeyCode={ZOOM_ACTIVATION_KEYS}
+      deleteKeyCode={null}
+      selectionKeyCode={null}
+      multiSelectionKeyCode={null}
+      panActivationKeyCode={null}
+      disableKeyboardA11y
+      onMoveStart={onMoveStart}
+      onMove={onMove}
+      onMoveEnd={onMoveEnd}
+    />
+  );
+}
+
+function ZoomReadout() {
+  const percent = useViewportStore(selectZoomPercent);
+  return (
+    <span
+      data-testid="learn-skill-tree-zoom"
+      className="min-w-9 text-center text-xs text-muted-foreground tabular-nums"
+    >
+      {`${percent}%`}
+    </span>
   );
 }
 
@@ -765,444 +1048,4 @@ function lensLabel(lens: LearnAnalogyLens, gt: ReturnType<typeof useGT>): string
       // oxlint-disable-next-line t3code/no-untranslated-copy -- a product name, which stays English
       return "Excel";
   }
-}
-
-/** Three strengths and no arrowheads: the flow always runs downhill. */
-function SkillEdge({
-  edge,
-  offRoute,
-}: {
-  readonly edge: LearnSkillTreeLayoutEdge;
-  /** Outside the active route: hidden with the steps it joins. */
-  readonly offRoute: boolean;
-}) {
-  let className: string;
-  let strokeWidth: number;
-  if (edge.highlightKind === "prereq") {
-    className = "stroke-primary";
-    strokeWidth = 2;
-  } else if (edge.highlightKind === "unlocks") {
-    className = "stroke-foreground/50";
-    strokeWidth = 1.75;
-  } else if (edge.walked) {
-    className = "stroke-primary/60";
-    strokeWidth = 2;
-  } else if (edge.emphasis === "normal") {
-    className = "stroke-foreground/30";
-    strokeWidth = 1.5;
-  } else {
-    className = "stroke-muted-foreground/30";
-    strokeWidth = 1.25;
-  }
-  return (
-    <path
-      d={edge.path}
-      data-edge={edge.id}
-      data-edge-kind={
-        edge.highlightKind === "none" ? (edge.isSide ? "side" : "core") : edge.highlightKind
-      }
-      data-edge-emphasis={edge.emphasis}
-      fill="none"
-      strokeLinecap="round"
-      strokeWidth={strokeWidth}
-      strokeDasharray={edge.isSide && edge.emphasis !== "strong" ? "3 4" : undefined}
-      className={cn(
-        className,
-        "transition-opacity duration-160 motion-reduce:transition-none",
-        offRoute && "invisible opacity-0",
-      )}
-    />
-  );
-}
-
-function MapKey() {
-  const gt = useGT();
-  return (
-    <div className="flex flex-col gap-1.5 p-1.5">
-      <span className={RAIL_HEADING}>{gt`Map key`}</span>
-      <div
-        data-testid="learn-skill-tree-legend"
-        className="flex flex-col gap-1.5 text-xs text-muted-foreground"
-      >
-        <LegendRow tone="border-foreground/35 bg-foreground/10" badge={<MasteredBadge />}>
-          <T>Mastered</T>
-        </LegendRow>
-        <LegendRow
-          tone="border-foreground/35 bg-linear-to-t from-foreground/15 from-50% to-background to-50%"
-          badge={<AssistedBadge />}
-        >
-          <T>Assisted</T>
-        </LegendRow>
-        <LegendRow tone="border-border bg-background" badge={<DueBadge />}>
-          <T>Review due</T>
-        </LegendRow>
-        <LegendRow tone="border-border bg-background" badge={<LockedBadge selected />}>
-          <T>Locked</T>
-        </LegendRow>
-      </div>
-    </div>
-  );
-}
-
-function LegendRow({
-  tone,
-  badge,
-  children,
-}: {
-  readonly tone: string;
-  readonly badge: ReactNode;
-  readonly children: ReactNode;
-}) {
-  return (
-    <span className="flex items-center gap-2.5 px-1">
-      <span
-        aria-hidden="true"
-        className={cn("relative size-6 shrink-0 rounded-full border-2", tone)}
-      >
-        {badge}
-      </span>
-      {children}
-    </span>
-  );
-}
-
-function SkillToken({
-  entry,
-  selected,
-  upNext,
-  startHere,
-  due,
-  cluster,
-  dimmed,
-  offRoute,
-  routeActive,
-  lod,
-  analogy,
-  quietActions,
-  unmetTitles,
-  unlocked,
-  onSelect,
-  onOpen,
-  onBuildRoute,
-}: {
-  readonly entry: LearnSkillTreeLayoutNode;
-  readonly selected: boolean;
-  readonly upNext: boolean;
-  /** Up next in a course with nothing done yet. */
-  readonly startHere: boolean;
-  readonly due: boolean;
-  readonly cluster: LearnCluster | undefined;
-  readonly dimmed: boolean;
-  /** Off the active route: hidden, its place kept. */
-  readonly offRoute: boolean;
-  readonly routeActive: boolean;
-  readonly lod: LearnSkillTreeLod;
-  /** The chosen analogy lens's bridge for this step, if it has one. */
-  readonly analogy: string | undefined;
-  /** Outlines the selected token's actions while another surface owns the primary ones. */
-  readonly quietActions: boolean;
-  readonly unmetTitles: ReadonlyArray<string>;
-  /** A pass just opened it: it eases out of the locked look once. */
-  readonly unlocked: boolean;
-  readonly onSelect: () => void;
-  readonly onOpen: () => void;
-  /** Present only on a selected token its prerequisites still block. */
-  readonly onBuildRoute: (() => void) | undefined;
-}) {
-  const gt = useGT();
-  const m = useMessages();
-  const { node, role, x, y, size, labelWidth, labelHeight, routeStep, done } = entry;
-  const visual = learnNodeVisual(node.status);
-  const kind = resolveLearnNodeKind(node);
-  const kindMeta = learnNodeKindMeta(node);
-  const landmark = node.landmark === true;
-  const capstone = role === "capstone";
-  const tone = LEARN_CLUSTER_TONES[cluster?.color ?? kindMeta.color];
-  const retrievability = learnRetrievabilityPercent(node);
-  const mistakes = node.mistakeCount ?? 0;
-  const Icon = LEARN_NODE_ICONS[node.icon ?? kindMeta.icon];
-  const keepLabel = landmark || capstone || selected || upNext || (routeActive && entry.inRoute);
-
-  let status: string;
-  switch (visual) {
-    case "owned":
-      status =
-        due && retrievability !== null
-          ? gt`R ${{ percent: retrievability }}% · due for review`
-          : retrievability !== null
-            ? gt`Mastered · R ${{ percent: retrievability }}%`
-            : gt({ context: "status of a module passed solo" })`Mastered`;
-      break;
-    case "assisted":
-      status = node.hasStartedTwinRep
-        ? gt`Solo lap running`
-        : node.hasPendingTwinRep
-          ? gt`Assisted · solo lap to master`
-          : gt({ context: "status of a module passed with help" })`Assisted`;
-      break;
-    case "active":
-      status =
-        node.stepCount && node.stepCount > 0
-          ? gt`Active · step ${{ done: node.completedStepCount ?? 0 }}/${{ total: node.stepCount }}`
-          : gt`Active · not started`;
-      break;
-    case "locked":
-      status =
-        unmetTitles.length > 0 ? gt`Locked · needs ${{ count: unmetTitles.length }}` : gt`Locked`;
-      break;
-    case "reading":
-      status = done
-        ? gt({ context: "status of an article the learner has read" })`Read`
-        : gt({ context: "status of an open module with no check to master" })`Reading`;
-      break;
-  }
-
-  const label =
-    role === "side"
-      ? gt`${{ title: node.title }}, side mission, ${{ status }}`
-      : capstone
-        ? gt`${{ title: node.title }}, capstone, ${{ status }}`
-        : gt`${{ title: node.title }}, ${{ status }}`;
-  const tooltip = (
-    <span className="flex max-w-64 flex-col gap-0.5 text-start">
-      <span className="font-medium">{node.title}</span>
-      <span className="text-muted-foreground">
-        {cluster
-          ? gt`${{ kind: m(kindMeta.label) }} · ${{ cluster: cluster.title }}`
-          : m(kindMeta.label)}
-      </span>
-      {node.summary ? <span className="line-clamp-1">{node.summary}</span> : null}
-      <span>
-        {unmetTitles.length > 0 ? gt`Opens after ${{ titles: unmetTitles.join(", ") }}` : status}
-      </span>
-      {mistakes > 0 ? (
-        <span className="text-destructive-foreground">
-          {gt`${plural({ count: mistakes }, { "=1": "1 mistake", other: part`${{ count: mistakes }} mistakes` })}`}
-        </span>
-      ) : null}
-    </span>
-  );
-
-  return (
-    <div
-      className={cn(
-        "group/token absolute transition-[opacity,visibility] duration-160 motion-reduce:transition-none",
-        selected && "z-20",
-        offRoute && "pointer-events-none invisible opacity-0",
-      )}
-      data-testid="learn-skill-node"
-      data-in-route={entry.inRoute}
-      data-role={role}
-      data-kind={kind}
-      data-cluster={cluster?.id}
-      data-landmark={landmark || undefined}
-      style={{ left: x, top: y, width: size, height: size }}
-    >
-      <SharedTooltipTrigger
-        label={tooltip}
-        side="right"
-        render={
-          <button
-            type="button"
-            data-slug={node.slug}
-            data-status={visual}
-            data-done={done || undefined}
-            data-role={role}
-            data-kind={kind}
-            data-cluster={cluster?.id}
-            aria-pressed={selected}
-            aria-label={label}
-            tabIndex={offRoute ? -1 : undefined}
-            onClick={onSelect}
-            onDoubleClick={onOpen}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter") return;
-              event.preventDefault();
-              onOpen();
-            }}
-            className={cn(
-              "relative flex size-full cursor-pointer items-center justify-center rounded-full border-2 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-              "transition-[color,background-color,border-color] duration-400 ease-out motion-reduce:transition-none",
-              visual === "locked"
-                ? "border-border bg-background text-muted-foreground/50"
-                : visual === "assisted"
-                  ? tone.half
-                  : visual === "owned" || done
-                    ? tone.strong
-                    : cn("bg-background", tone.rim),
-              selected
-                ? "ring-2 ring-foreground ring-offset-2 ring-offset-background"
-                : startHere && "ring-2 ring-primary ring-offset-2 ring-offset-background",
-              dimmed && !selected && "opacity-35",
-              unlocked && "learn-token-unlocked",
-            )}
-          >
-            <Icon aria-hidden="true" className={landmark || capstone ? "size-5" : "size-4"} />
-            {visual === "owned" ? <MasteredBadge /> : null}
-            {visual === "assisted" ? <AssistedBadge /> : null}
-            {visual === "locked" ? <LockedBadge selected={selected} /> : null}
-            {due ? <DueBadge /> : null}
-          </button>
-        }
-      />
-      {routeStep !== undefined && !offRoute ? (
-        <span
-          data-testid="learn-route-step"
-          aria-hidden="true"
-          className={cn(
-            "pointer-events-none absolute -top-1.5 -left-1.5 flex size-5 items-center justify-center rounded-full text-2xs leading-none font-medium tabular-nums ring-2 ring-background group-data-[lod=overview]/canvas:hidden",
-            done ? "bg-primary/15 text-primary" : "bg-primary text-primary-foreground",
-          )}
-        >
-          {routeStep}
-        </span>
-      ) : null}
-      {upNext && !offRoute ? (
-        <span
-          data-testid="learn-up-next"
-          className="pointer-events-none absolute bottom-full left-1/2 mb-1.5 inline-flex -translate-x-1/2 rounded-sm bg-background whitespace-nowrap"
-        >
-          <Badge size="micro">{startHere ? <T>Start here</T> : <T>Up next</T>}</Badge>
-        </span>
-      ) : null}
-      {mistakes > 0 ? (
-        <span
-          data-testid="learn-node-mistakes"
-          aria-hidden="true"
-          className={cn(
-            "pointer-events-none absolute -bottom-1 -left-1.5 inline-flex rounded-sm bg-background group-data-[lod=overview]/canvas:hidden",
-            dimmed && !selected && "opacity-35",
-          )}
-        >
-          <Badge size="micro" variant="error">
-            {mistakes}
-          </Badge>
-        </span>
-      ) : null}
-      <span
-        data-testid="learn-node-label"
-        className={cn(
-          "pointer-events-none absolute left-1/2 flex -translate-x-1/2 flex-col items-center text-center leading-4 learn-node-label",
-          !keepLabel && "group-data-[lod=overview]/canvas:invisible",
-          dimmed && !selected && "opacity-35",
-        )}
-        style={{ top: size + LEARN_SKILL_LABEL_GAP, width: labelWidth }}
-      >
-        <span
-          className={cn(
-            "line-clamp-2 text-xs",
-            landmark || capstone || selected ? "font-semibold" : "font-medium",
-            visual === "locked" && !selected ? "text-muted-foreground" : "text-foreground",
-            (landmark || capstone) && "group-data-[lod=overview]/canvas:text-base",
-          )}
-        >
-          {node.title}
-        </span>
-      </span>
-      {lod === "cue" && !offRoute && analogy ? (
-        <span
-          data-testid="learn-node-cue"
-          className="pointer-events-none absolute left-1/2 line-clamp-1 -translate-x-1/2 text-center text-2xs leading-3.5 text-muted-foreground"
-          style={{ top: size + LEARN_SKILL_LABEL_GAP + labelHeight, width: labelWidth }}
-        >
-          <span data-testid="learn-node-analogy" className="text-foreground">
-            {analogy}
-          </span>
-        </span>
-      ) : null}
-      {selected && !offRoute ? (
-        <div className="absolute top-1/2 left-full z-20 ms-2 flex -translate-y-1/2 items-center gap-1.5 group-data-[lod=overview]/canvas:hidden">
-          {onBuildRoute ? (
-            <span className="inline-flex rounded-sm bg-background">
-              <Button
-                data-skill-tree-control
-                size="micro"
-                variant={quietActions ? "outline" : "default"}
-                aria-label={gt`Build route to ${{ title: node.title }}`}
-                onClick={onBuildRoute}
-              >
-                <RouteIcon />
-                {gt({ context: "verb, shows the path of prerequisites to a module" })`Route`}
-              </Button>
-            </span>
-          ) : null}
-          <span className="inline-flex rounded-sm bg-background">
-            <Button
-              data-skill-tree-control
-              size="micro"
-              variant={onBuildRoute || quietActions ? "outline" : "default"}
-              aria-label={gt`Open ${{ title: node.title }}`}
-              onClick={onOpen}
-            >
-              <BookOpenIcon />
-              {gt({ context: "verb, opens a skill tree module's lesson" })`Open`}
-            </Button>
-          </span>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function TokenBadge({
-  className,
-  children,
-}: {
-  readonly className: string;
-  readonly children: ReactNode;
-}) {
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "absolute -right-0.5 -bottom-0.5 flex size-4 items-center justify-center rounded-full ring-2 ring-background",
-        className,
-      )}
-    >
-      {children}
-    </span>
-  );
-}
-
-function MasteredBadge() {
-  return (
-    <TokenBadge className="bg-success text-white">
-      <CheckIcon className="size-2.5" strokeWidth={3} />
-    </TokenBadge>
-  );
-}
-
-function AssistedBadge() {
-  return (
-    <span
-      aria-hidden="true"
-      className="absolute -right-2 -bottom-1 rounded-full border border-border bg-card px-1 text-3xs leading-3.5 font-semibold text-foreground tabular-nums ring-2 ring-background group-data-[lod=overview]/canvas:hidden"
-    >
-      {"1/2"}
-    </span>
-  );
-}
-
-function LockedBadge({ selected }: { readonly selected: boolean }) {
-  return (
-    <TokenBadge
-      className={cn(
-        "border border-border bg-background text-muted-foreground transition-opacity duration-160 group-data-[lod=overview]/canvas:hidden motion-reduce:transition-none",
-        !selected && "opacity-0 group-hover/token:opacity-100",
-      )}
-    >
-      <LockIcon className="size-2" strokeWidth={2.5} />
-    </TokenBadge>
-  );
-}
-
-function DueBadge() {
-  return (
-    <span
-      aria-hidden="true"
-      className="absolute -top-1 -right-1 flex size-4 items-center justify-center rounded-full bg-warning text-white ring-2 ring-background"
-    >
-      <ClockIcon className="size-2.5" strokeWidth={2.5} />
-    </span>
-  );
 }

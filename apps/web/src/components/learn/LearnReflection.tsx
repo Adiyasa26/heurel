@@ -5,7 +5,7 @@ import type {
 } from "@t3tools/contracts/learn";
 import { T, useGT } from "gt-react";
 import { ChevronDownIcon, ClipboardListIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useId, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { ThreadDetailsControl } from "~/components/chat/ThreadDetailsControl";
 import { ThreadDetailsSection } from "~/components/chat/ThreadDetailsSection";
 import {
@@ -30,7 +30,7 @@ import {
   LearnTierBadge,
   type LearnEvidenceActions,
 } from "./LearnWagerCard";
-import { latestLearnCheck, ungradedCheck } from "./learnHandsOn.logic";
+import { latestLearnCheck, learnEvidenceQuizAttemptAt, ungradedCheck } from "./learnHandsOn.logic";
 
 export function learnEvidenceActions(
   client: Partial<LearnStudioRpcClient>,
@@ -65,7 +65,13 @@ export function learnEvidenceActions(
   };
 }
 
-export function LearnEvidenceLedger({ node }: { readonly node: LearnNodeDocument | null }) {
+export function LearnEvidenceLedger({
+  node,
+  onOpenQuizAttempt,
+}: {
+  readonly node: LearnNodeDocument | null;
+  readonly onOpenQuizAttempt?: ((nodeSlug: string, ranAt: string) => void) | undefined;
+}) {
   const gt = useGT();
   const headingId = useId();
   const listId = useId();
@@ -86,7 +92,7 @@ export function LearnEvidenceLedger({ node }: { readonly node: LearnNodeDocument
   if (!node?.evidence?.length) return null;
   return (
     <ThreadDetailsSection headingId={headingId} title={gt`Evidence ledger`} showHeading={false}>
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col">
         <ThreadDetailsControl
           aria-expanded={expanded}
           aria-controls={listId}
@@ -109,33 +115,52 @@ export function LearnEvidenceLedger({ node }: { readonly node: LearnNodeDocument
           />
         </ThreadDetailsControl>
         {expanded ? (
-          <ol id={listId} className="flex flex-col gap-1.5 px-2.5 pb-1">
-            {node.evidence.toReversed().map((e) => (
-              <li
-                key={e.id}
-                className="grid gap-1 rounded-lg border border-border/60 px-2.5 py-2 text-xs text-muted-foreground"
-              >
-                <span className="font-medium text-foreground">{kinds[e.kind]}</span>
-                <time dateTime={e.observedAt}>{new Date(e.observedAt).toLocaleString()}</time>
-                <div className="flex flex-wrap gap-x-2">
-                  <span>
-                    {!e.environmentValid ? (
-                      <T>Environment blocked</T>
-                    ) : e.assessor === "self" || e.assessor === "model" ? (
-                      <T>Provisional</T>
-                    ) : (
-                      verdicts[e.verdict]
-                    )}
+          <ol id={listId} className="flex flex-col gap-0.5">
+            {node.evidence.toReversed().map((entry) => {
+              const ranAt = onOpenQuizAttempt ? learnEvidenceQuizAttemptAt(node, entry) : undefined;
+              const content = (
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs font-normal wrap-anywhere whitespace-normal text-muted-foreground">
+                  <span className="flex flex-wrap items-baseline justify-between gap-x-2">
+                    <span className="text-sm font-medium text-foreground">{kinds[entry.kind]}</span>
+                    <time className="tabular-nums" dateTime={entry.observedAt}>
+                      {new Date(entry.observedAt).toLocaleString()}
+                    </time>
                   </span>
-                  {e.assistance !== "none" ? (
+                  <span className="flex flex-wrap gap-x-2">
                     <span>
-                      <T>Assisted</T>
+                      {!entry.environmentValid ? (
+                        <T>Environment blocked</T>
+                      ) : entry.assessor === "self" || entry.assessor === "model" ? (
+                        <T>Provisional</T>
+                      ) : (
+                        verdicts[entry.verdict]
+                      )}
                     </span>
-                  ) : null}
-                </div>
-                {e.summary ? <p className="wrap-anywhere">{e.summary}</p> : null}
-              </li>
-            ))}
+                    {entry.assistance !== "none" ? (
+                      <span>
+                        <T>Assisted</T>
+                      </span>
+                    ) : null}
+                  </span>
+                  {entry.summary ? <span>{entry.summary}</span> : null}
+                </span>
+              );
+              return (
+                <li key={entry.id}>
+                  {onOpenQuizAttempt && ranAt !== undefined ? (
+                    <ThreadDetailsControl
+                      multiline
+                      aria-description={gt`Open this quiz attempt`}
+                      onClick={() => onOpenQuizAttempt(node.slug, ranAt)}
+                    >
+                      {content}
+                    </ThreadDetailsControl>
+                  ) : (
+                    <div className="px-2.5 py-1.5">{content}</div>
+                  )}
+                </li>
+              );
+            })}
           </ol>
         ) : null}
       </div>
@@ -212,11 +237,14 @@ export function LearnReflection({
   node,
   onDisputeEvidence,
   onResume,
+  onOpenQuizAttempt,
 }: LearnEvidenceActions & {
   readonly node: LearnNodeDocument;
   readonly onResume: () => void;
+  readonly onOpenQuizAttempt: (nodeSlug: string, ranAt: string) => void;
 }) {
   const gt = useGT();
+  const openingAttempt = useRef(false);
   const wager = node.wager ?? node.assessmentCapability?.wager;
   const prediction = node.evidence?.findLast(
     (e) => e.kind === "prediction_wager" && e.criterionId === wager?.id,
@@ -226,7 +254,14 @@ export function LearnReflection({
   const status = check?.outcomeStatus ?? (check?.passed ? "passed" : "failed");
   const criterionId = node.evidence?.findLast((e) => e.kind === "check_result")?.criterionId;
   return (
-    <DialogPopup className="max-w-xl">
+    <DialogPopup
+      className="max-w-xl"
+      finalFocus={() => {
+        const restoreFocus = !openingAttempt.current;
+        openingAttempt.current = false;
+        return restoreFocus;
+      }}
+    >
       <DialogHeader>
         <DialogTitle>{node.title}</DialogTitle>
       </DialogHeader>
@@ -278,7 +313,13 @@ export function LearnReflection({
           ) : (
             <T>No review scheduled</T>
           )}
-          <LearnEvidenceLedger node={node} />
+          <LearnEvidenceLedger
+            node={node}
+            onOpenQuizAttempt={(slug, ranAt) => {
+              openingAttempt.current = true;
+              onOpenQuizAttempt(slug, ranAt);
+            }}
+          />
         </section>
       </DialogPanel>
       <DialogFooter>

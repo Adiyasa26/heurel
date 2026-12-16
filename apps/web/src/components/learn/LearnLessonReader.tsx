@@ -34,6 +34,7 @@ import { LearnPatchProposalCard } from "./LearnPatchProposalCard";
 import { LEARN_CLUSTER_TONES, learnNodeKindMeta, learnReadingMinutes } from "./learnNodeMeta";
 import {
   LearnQuizCanvas,
+  type LearnQuizOpenRequest,
   type LearnQuizClusterTestOut,
   type LearnQuizMiss,
   type LearnQuizResult,
@@ -104,6 +105,9 @@ export interface LearnLessonReaderProps extends LearnEvidenceActions {
   /** Records a graded quiz as the node's check; without it the quiz is practice only. */
   readonly onSubmitQuizResult?: ((result: LearnQuizResult) => void) | undefined;
   readonly submittingQuiz?: boolean;
+  /** Brings this node's quiz into view, on one of its past attempts or on the Quiz tab. */
+  readonly quizOpenRequest?: LearnQuizOpenRequest | undefined;
+  readonly onQuizOpenRequestHandled?: ((seq: number) => void) | undefined;
   /** Optional cluster test-out trigger shown when a diagnostic quiz reaches 90% unassisted. */
   readonly clusterTestOut?: LearnQuizClusterTestOut | undefined;
   /** Tutor-proposed journal notes for this course/node awaiting Accept or Discard. */
@@ -165,6 +169,8 @@ export function LearnLessonReader({
   showMasteryRule = true,
   onSubmitQuizResult,
   submittingQuiz = false,
+  quizOpenRequest,
+  onQuizOpenRequestHandled,
   clusterTestOut,
   journalProposals = [],
   canResolveJournal = false,
@@ -467,7 +473,9 @@ export function LearnLessonReader({
                         environmentId={environmentId}
                         submitting={submittingQuiz}
                         minPassThreshold={
-                          node.cognitiveType === "memory" ? LEARN_MASTERY_QUIZ_THRESHOLD : undefined
+                          node.cognitiveType === "memory" || node.cognitiveType === "concept"
+                            ? LEARN_MASTERY_QUIZ_THRESHOLD
+                            : undefined
                         }
                         clusterTestOut={clusterTestOut}
                         onSubmitQuizResult={onSubmitQuizResult}
@@ -478,6 +486,8 @@ export function LearnLessonReader({
                         unlocked={unlocked}
                         onOpenNode={onSelectNode}
                         attempts={node.quizAttempts}
+                        openRequest={quizOpenRequest}
+                        onOpenRequestHandled={onQuizOpenRequestHandled}
                         continueTo={
                           next
                             ? { title: next.title, onContinue: () => moveOn(next.slug) }
