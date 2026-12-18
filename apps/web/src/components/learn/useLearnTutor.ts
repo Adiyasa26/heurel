@@ -47,6 +47,7 @@ import {
   type LearnTutorRotationReason,
   learnTutorRotationReason,
   learnTutorThreadImages,
+  learnTutorCourseKey,
   learnTutorWorkspaceKey,
   pickLiveLearnTutorThreadId,
   prepareLearnTutorTurnForModelCapabilities,
@@ -98,6 +99,8 @@ export function useLearnTutor(input: {
   readonly environmentId: EnvironmentId | null;
   readonly projectId: ProjectId | null;
   readonly workspaceRoot: string | null;
+  /** The open course's stable id; a tutor remembered under it survives a moved workspace. */
+  readonly courseId?: string | null | undefined;
 }) {
   const { environmentId, projectId, workspaceRoot } = input;
   const m = useMessages();
@@ -115,15 +118,18 @@ export function useLearnTutor(input: {
   const [error, setError] = useState<string | null>(null);
 
   const workspaceKey = enabled ? learnTutorWorkspaceKey(environmentId, workspaceRoot) : null;
-  const [stored, setStored] = useState(() => ({
-    key: workspaceKey,
-    threadId: workspaceKey === null ? null : readLearnTutorThreadId(workspaceKey),
-  }));
-  if (stored.key !== workspaceKey) {
-    setStored({
-      key: workspaceKey,
-      threadId: workspaceKey === null ? null : readLearnTutorThreadId(workspaceKey),
-    });
+  const courseKey =
+    enabled && input.courseId ? learnTutorCourseKey(environmentId, input.courseId) : null;
+  // The workspace's own memory wins; the course's covers a workspace seen under another path.
+  const storeKey = workspaceKey === null ? null : `${workspaceKey}\u0001${courseKey ?? ""}`;
+  const readStored = () =>
+    workspaceKey === null
+      ? null
+      : (readLearnTutorThreadId(workspaceKey) ??
+        (courseKey === null ? null : readLearnTutorThreadId(courseKey)));
+  const [stored, setStored] = useState(() => ({ key: storeKey, threadId: readStored() }));
+  if (stored.key !== storeKey) {
+    setStored({ key: storeKey, threadId: readStored() });
   }
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs tutor thread selections written outside this workspace view (command palette or route redirects)
@@ -131,13 +137,20 @@ export function useLearnTutor(input: {
     if (workspaceKey === null) return;
     return subscribeLearnTutorThreadSelection((changedKey, threadId) => {
       if (changedKey === workspaceKey) {
-        setStored({ key: workspaceKey, threadId });
+        setStored({ key: storeKey, threadId });
       }
     });
-  }, [workspaceKey]);
+  }, [workspaceKey, storeKey]);
+
+  const rememberTutorThread = (threadId: ThreadId | null) => {
+    if (workspaceKey === null) return;
+    setStored({ key: storeKey, threadId });
+    writeLearnTutorThreadId(workspaceKey, threadId);
+    if (courseKey !== null) writeLearnTutorThreadId(courseKey, threadId);
+  };
 
   const activeTutorThreadId =
-    enabled && stored.key === workspaceKey
+    enabled && stored.key === storeKey
       ? pickLiveLearnTutorThreadId({
           storedThreadId: stored.threadId,
           threads,
@@ -153,11 +166,7 @@ export function useLearnTutor(input: {
       )
     : [];
 
-  const selectTutorThread = (threadId: ThreadId | null) => {
-    if (workspaceKey === null) return;
-    setStored({ key: workspaceKey, threadId });
-    writeLearnTutorThreadId(workspaceKey, threadId);
-  };
+  const selectTutorThread = rememberTutorThread;
 
   const reportFailure = (
     failure: Extract<AtomCommandResult<unknown, unknown>, { readonly _tag: "Failure" }>,
@@ -275,8 +284,8 @@ export function useLearnTutor(input: {
         return null;
       }
     }
-    if (targetKey === workspaceKey) setStored({ key: workspaceKey, threadId });
-    writeLearnTutorThreadId(targetKey, threadId);
+    if (targetKey === workspaceKey) rememberTutorThread(threadId);
+    else writeLearnTutorThreadId(targetKey, threadId);
     return threadId;
   };
 
@@ -325,20 +334,26 @@ export function useLearnTutor(input: {
     readonly learnContext?: LearnTurnContext | null;
     readonly attachments?: ReadonlyArray<ChatAttachment>;
   }) =>
-    exclusive(false, async () => {
+    exclusive<ThreadId | null>(null, async () => {
       const existing = request.forceNewThread === true ? null : activeTutorThreadId;
       const learnContext = request.learnContext ?? null;
       const attachments = request.attachments ?? [];
       if (existing !== null) {
-        return sendTurn(existing, request.prompt, request.titleSeed, learnContext, attachments);
+        const sent = await sendTurn(
+          existing,
+          request.prompt,
+          request.titleSeed,
+          learnContext,
+          attachments,
+        );
+        return sent ? existing : null;
       }
-      const created = await createTutorThread({
+      return createTutorThread({
         prompt: request.prompt,
         titleSeed: request.titleSeed,
         learnContext,
         attachments,
       });
-      return created !== null;
     });
 
   /** Starts a tutor thread in another project of this environment, such as a new course folder. */

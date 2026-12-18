@@ -5,6 +5,7 @@ import {
   type LearnCognitiveType,
   type LearnHintLevel,
   type LearnNodeKind,
+  type LearnNodeReadiness,
   type LearnNodeStatus,
   type LearnTwinRep,
 } from "@t3tools/contracts/learn";
@@ -38,6 +39,8 @@ export interface LearnMasteryEvidence {
   /** False when the environment, not the learner, decided the run. */
   readonly environmentValid?: boolean | undefined;
   readonly outcomeStatus?: LearnCheckOutcomeStatus | undefined;
+  /** Study-readiness of the node's material; unavailable (`planned` / `needs-repair`) material can never certify mastery. */
+  readonly readiness?: LearnNodeReadiness | undefined;
 }
 
 export type LearnMasteryGateReason =
@@ -45,12 +48,16 @@ export type LearnMasteryGateReason =
   | "no-check"
   | "not-passed"
   | "environment-blocked"
+  | "inconclusive-evidence"
+  | "material-planned"
+  | "material-needs-repair"
   | "agent-evidence-cannot-certify"
   | "assisted-needs-twin-rep"
   | "memory-quiz-required"
   | "memory-score-below-threshold"
   | "procedure-real-check-required"
   | "concept-explain-back-required"
+  | "design-real-check-required"
   | "owned";
 
 export interface LearnMasteryGateDecision {
@@ -61,28 +68,59 @@ export interface LearnMasteryGateDecision {
 
 type LearnCognitiveEvidence = Pick<
   LearnMasteryEvidence,
-  "cognitiveType" | "verifier" | "quizScore" | "testedOut" | "environmentValid" | "outcomeStatus"
+  | "cognitiveType"
+  | "verifier"
+  | "quizScore"
+  | "testedOut"
+  | "assistedPass"
+  | "environmentValid"
+  | "outcomeStatus"
+  | "readiness"
 >;
 
 type LearnCognitiveGateReason = Extract<
   LearnMasteryGateReason,
   | "environment-blocked"
+  | "inconclusive-evidence"
+  | "material-planned"
+  | "material-needs-repair"
   | "agent-evidence-cannot-certify"
   | "memory-quiz-required"
   | "memory-score-below-threshold"
   | "procedure-real-check-required"
   | "concept-explain-back-required"
+  | "design-real-check-required"
 >;
+
+const isValidPassingQuizScore = (score: number | undefined): boolean =>
+  score !== undefined &&
+  Number.isFinite(score) &&
+  score >= LEARN_MASTERY_QUIZ_THRESHOLD &&
+  score <= 1;
 
 const quizMeetsThreshold = (evidence: LearnCognitiveEvidence) =>
   evidence.verifier === "quiz" &&
-  (evidence.testedOut === true ||
-    (evidence.quizScore !== undefined && evidence.quizScore >= LEARN_MASTERY_QUIZ_THRESHOLD));
+  (evidence.testedOut === true
+    ? evidence.quizScore === undefined || isValidPassingQuizScore(evidence.quizScore)
+    : isValidPassingQuizScore(evidence.quizScore));
 
 const deterministicCheck = (evidence: LearnCognitiveEvidence) =>
   evidence.testedOut !== true &&
   evidence.verifier !== undefined &&
   DETERMINISTIC_VERIFIERS.has(evidence.verifier);
+
+const readinessGateReason = (
+  readiness: LearnNodeReadiness | undefined,
+): Extract<LearnCognitiveGateReason, "material-planned" | "material-needs-repair"> | undefined =>
+  readiness === "planned"
+    ? "material-planned"
+    : readiness === "needs-repair"
+      ? "material-needs-repair"
+      : undefined;
+
+/** Legacy callers omit `readiness`; `planned` and `needs-repair` material cannot certify mastery. */
+export const isLearnReadinessCertifiable = (readiness: LearnNodeReadiness | undefined): boolean =>
+  readinessGateReason(readiness) === undefined;
 
 function cognitiveTypeGateReason(
   evidence: LearnCognitiveEvidence,
@@ -90,10 +128,23 @@ function cognitiveTypeGateReason(
   if (evidence.environmentValid === false || evidence.outcomeStatus === "environment_blocked") {
     return "environment-blocked";
   }
+  if (evidence.outcomeStatus === "inconclusive") {
+    return "inconclusive-evidence";
+  }
+  const readinessReason = readinessGateReason(evidence.readiness);
+  if (readinessReason !== undefined) {
+    return readinessReason;
+  }
   // A model's verdict is advice: it never certifies mastery, whatever the node's type.
   if (evidence.verifier === "agent") return "agent-evidence-cannot-certify";
   switch (evidence.cognitiveType) {
     case undefined:
+      if (evidence.testedOut === true) {
+        if (evidence.verifier !== "quiz") return "memory-quiz-required";
+        if (evidence.quizScore !== undefined && !isValidPassingQuizScore(evidence.quizScore)) {
+          return "memory-score-below-threshold";
+        }
+      }
       return undefined;
     case "memory":
       if (evidence.verifier !== "quiz") return "memory-quiz-required";
@@ -106,15 +157,16 @@ function cognitiveTypeGateReason(
         ? undefined
         : "concept-explain-back-required";
     case "design":
-      return deterministicCheck(evidence) ? undefined : "concept-explain-back-required";
+      return deterministicCheck(evidence) ? undefined : "design-real-check-required";
   }
 }
 
 /**
- * Whether a check's verifier and score count as evidence for the node's `cognitiveType`. A passed
- * check that fails this never counts as a pass, so it can settle neither Rep 1 nor the Twin Rep.
+ * Whether a check's verifier and score count as independent evidence for the node's
+ * `cognitiveType`. An assisted, failed, or non-qualifying pass settles neither Rep 1 nor Rep 2.
  */
 export function evidenceSatisfiesCognitiveType(evidence: LearnCognitiveEvidence): boolean {
+  if (evidence.assistedPass === true || evidence.outcomeStatus === "failed") return false;
   return cognitiveTypeGateReason(evidence) === undefined;
 }
 
@@ -131,13 +183,14 @@ export function evaluateLearnMasteryGate(evidence: LearnMasteryEvidence): LearnM
     return { status: "stub", satisfiesGate: false, reason: "no-check" };
   }
 
-  const cognitiveReason = evidence.checkPassed ? cognitiveTypeGateReason(evidence) : undefined;
+  const passed = evidence.checkPassed && evidence.outcomeStatus !== "failed";
+  const cognitiveReason = passed ? cognitiveTypeGateReason(evidence) : undefined;
   if (cognitiveReason === "agent-evidence-cannot-certify") {
     return { status: "assisted", satisfiesGate: false, reason: cognitiveReason };
   }
   const baseStatus = deriveLearnNodeStatus({
     hasCheck: evidence.hasCheck,
-    checkPassed: evidence.checkPassed && cognitiveReason === undefined,
+    checkPassed: passed && cognitiveReason === undefined,
     assistedPass: evidence.assistedPass,
     hintLevel: evidence.hintLevel,
     twinRep: evidence.twinRep,
@@ -157,19 +210,23 @@ export function evaluateLearnMasteryGate(evidence: LearnMasteryEvidence): LearnM
           cognitiveReason ??
           (evidence.environmentValid === false || evidence.outcomeStatus === "environment_blocked"
             ? "environment-blocked"
-            : "not-passed"),
+            : evidence.outcomeStatus === "inconclusive"
+              ? "inconclusive-evidence"
+              : "not-passed"),
       };
   }
 }
 
 /**
- * Only `memory` and `concept` nodes (plus untyped `quiz` nodes) can be tested out by a cluster
- * diagnostic quiz. `procedure` and `design` nodes are always excluded.
+ * Only certifiable `memory` and `concept` nodes (plus untyped `quiz` nodes) can be tested out by a
+ * cluster diagnostic quiz. `procedure`, `design`, `planned`, and `needs-repair` nodes are excluded.
  */
 export function canTestOutNodeByQuiz(node: {
   readonly cognitiveType?: LearnCognitiveType | undefined;
   readonly kind?: LearnNodeKind | undefined;
+  readonly readiness?: LearnNodeReadiness | undefined;
 }): boolean {
+  if (!isLearnReadinessCertifiable(node.readiness)) return false;
   if (node.cognitiveType === "memory" || node.cognitiveType === "concept") return true;
   if (node.cognitiveType === "procedure" || node.cognitiveType === "design") return false;
   return node.kind === "quiz";
@@ -184,6 +241,7 @@ export function evaluateClusterTestOut<
     readonly slug: string;
     readonly cognitiveType?: LearnCognitiveType | undefined;
     readonly kind?: LearnNodeKind | undefined;
+    readonly readiness?: LearnNodeReadiness | undefined;
   },
 >(input: {
   readonly nodes: ReadonlyArray<T>;
@@ -203,7 +261,7 @@ export function evaluateClusterTestOut<
       excludedSlugs.push(node.slug);
     }
   }
-  const passed = input.unassisted && input.score >= LEARN_MASTERY_QUIZ_THRESHOLD;
+  const passed = input.unassisted && isValidPassingQuizScore(input.score);
   return {
     passed,
     eligibleSlugs: passed ? eligibleSlugs : [],

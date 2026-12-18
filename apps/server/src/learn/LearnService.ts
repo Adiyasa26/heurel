@@ -3,6 +3,7 @@ import * as NodeCrypto from "node:crypto";
 
 import {
   LEARN_OBSERVATION_MAX_BYTES,
+  LEARN_SAVED_ROUTE_LIMIT,
   type LearnAppendJournalInput,
   type LearnCheckResult,
   type LearnCheckSpec,
@@ -11,6 +12,7 @@ import {
   type LearnCompileCourseInput,
   type LearnCourseCompileIssue,
   type LearnCourseCompileReport,
+  type LearnCourseIdSource,
   type LearnDisputeEntry,
   type LearnDisputeEvidenceInput,
   type LearnEvidenceAssessor,
@@ -23,6 +25,7 @@ import {
   type LearnInitStarterCourseInput,
   type LearnJournalEntry,
   type LearnJournalProposal,
+  type LearnKnowledgeRelationship,
   type LearnMarkReadInput,
   type LearnMistakeCategory,
   type LearnMistakeEntry,
@@ -30,6 +33,7 @@ import {
   type LearnNodeDocument,
   type LearnNodeIcon,
   type LearnNodeKind,
+  type LearnNodeReadiness,
   type LearnNodeRole,
   type LearnNodeStatus,
   type LearnPatchRecord,
@@ -47,7 +51,9 @@ import {
   type LearnRequestHintInput,
   type LearnResolveMistakeInput,
   type LearnResolvePatchInput,
+  type LearnRoutesSnapshot,
   type LearnRunCheckInput,
+  type LearnSavedRoute,
   type LearnSessionHandoff,
   type LearnSetDepthInput,
   type LearnStartTwinRepInput,
@@ -56,6 +62,7 @@ import {
   type LearnTestOutClusterResult,
   type LearnTreeSnapshot,
   type LearnTwinRep,
+  type LearnUpdateRoutesInput,
   type LearnVerificationTier,
   type LearnVerifierKind,
   type LearnVerifyObservationInput,
@@ -88,6 +95,7 @@ import {
   nextLearnHintLevel,
   normalizeLearnTarget,
   parseLearnNodeMarkdown,
+  parseLearnRelationshipsJson,
   parseLearnTreeJson,
   parseLearningTreeMarkdown,
   normalizeLearnNodeKind,
@@ -95,6 +103,7 @@ import {
   resolveLearnNodeHandsOn,
   resolveLearnNodeRole,
   resolveLearnRecommendedGoal,
+  resolveLearnRelationships,
   settleLearnTwinRep,
 } from "@t3tools/shared/learnTree";
 import * as Context from "effect/Context";
@@ -129,12 +138,14 @@ import {
   LearnPatchConflictError,
   LearnPatchNotFoundError,
   LearnPathEscapeError,
+  LearnRouteNotFoundError,
   LearnStorageError,
 } from "./LearnErrors.ts";
 import {
   evaluateClusterTestOut,
   evaluateLearnMasteryGate,
   evidenceSatisfiesCognitiveType,
+  isLearnReadinessCertifiable,
 } from "./learnMasteryGate.ts";
 import * as LearnOverlayService from "./LearnOverlayService.ts";
 import {
@@ -194,6 +205,10 @@ export class LearnService extends Context.Service<
     readonly setDepth: (input: LearnSetDepthInput) => Effect.Effect<LearnTreeSnapshot, LearnError>;
     /** The learner moved on from an article; reading counts toward routes, never mastery. */
     readonly markRead: (input: LearnMarkReadInput) => Effect.Effect<LearnTreeSnapshot, LearnError>;
+    /** Saves, edits, forks, retires or selects a learner route; never touches the course or mastery. */
+    readonly updateRoutes: (
+      input: LearnUpdateRoutesInput,
+    ) => Effect.Effect<LearnTreeSnapshot, LearnError>;
     readonly recordReview: (
       input: LearnRecordReviewInput,
     ) => Effect.Effect<LearnNodeDocument, LearnError>;
@@ -267,11 +282,14 @@ interface CourseNode {
   readonly landmark?: boolean | undefined;
   readonly companionOf?: string | undefined;
   readonly isOverlaySplit: boolean;
+  /** Whether `course/nodes/<slug>/material.md` exists on disk with non-whitespace content. */
+  readonly hasMaterialFile: boolean;
   readonly source: LearnNodeSource;
 }
 
 interface Course {
   readonly id: string;
+  readonly idSource: LearnCourseIdSource;
   readonly title: string;
   readonly goal?: string | undefined;
   readonly recommendedGoal?: string | undefined;
@@ -280,6 +298,9 @@ interface Course {
   readonly verifierKind?: LearnVerifierKind | undefined;
   readonly handsOn?: boolean | undefined;
   readonly clusters?: ReadonlyArray<LearnCluster> | undefined;
+  /** Authored links from `tree.json` and `relationships.json`, unchecked against nodes. */
+  readonly relationships: ReadonlyArray<LearnKnowledgeRelationship>;
+  readonly relationshipIssues: ReadonlyArray<LearnCourseCompileIssue>;
   /** Parsed `course/glossary.md`; beat lessons resolve `[[term]]` against it. */
   readonly glossary: ReadonlyArray<LearnGlossaryEntry>;
   readonly nodes: ReadonlyArray<CourseNode>;
@@ -295,6 +316,8 @@ interface AssembledNode extends Omit<CourseNode, "kind"> {
   readonly hasCheck: boolean;
   readonly handsOn: boolean;
   readonly patches: ReadonlyArray<LearnPatchRecord>;
+  readonly readiness: LearnNodeReadiness;
+  readonly masteryReadiness: LearnNodeReadiness;
   readonly status: LearnNodeStatus;
 }
 
@@ -334,6 +357,7 @@ const splitChildren = (
       parentSlug: patch.nodeSlug,
       role: "side",
       isOverlaySplit: true,
+      hasMaterialFile: op.childMaterial.trim() !== "" || op.checkSpec !== undefined,
       source: {
         title: op.childTitle,
         material: op.childMaterial,
@@ -527,11 +551,52 @@ const appendEvidence = (
   [...(progress.evidence ?? []), ...entries].slice(-EVIDENCE_LIMIT);
 
 /** The course as the compiler reads it: authored sources with any accepted check patches applied. */
+const hasLessonBody = (node: Pick<AssembledNode, "source">) => node.source.material.trim() !== "";
+
+const hasInteractiveMaterial = (
+  node: Pick<AssembledNode, "checkSpec" | "fileCheck" | "visualCheck" | "source">,
+) =>
+  node.source.quiz !== undefined ||
+  node.checkSpec !== undefined ||
+  node.fileCheck !== undefined ||
+  (node.visualCheck !== undefined &&
+    (node.visualCheck.predicates.length > 0 ||
+      (node.visualCheck.rubric?.trim().length ?? 0) > 0)) ||
+  (node.source.steps?.length ?? 0) > 0 ||
+  node.source.wager !== undefined ||
+  (node.source.visualPrimitives?.length ?? 0) > 0;
+
+/**
+ * Separates file presence from markdown body: missing or blank files stay `planned`, articles need
+ * a prose body or interactive frontmatter, and non-blank quiz/hands-on files count as authored so
+ * the compiler validates them instead of masking errors as `planned`.
+ */
+const hasAuthoredMaterial = (
+  node: Pick<
+    AssembledNode,
+    "kind" | "hasMaterialFile" | "checkSpec" | "fileCheck" | "visualCheck" | "source"
+  >,
+) =>
+  node.hasMaterialFile &&
+  (hasLessonBody(node) || hasInteractiveMaterial(node) || node.kind !== "article");
+
 const compileAssembled = (
+  course: Pick<Course, "relationships" | "relationshipIssues">,
   nodes: ReadonlyArray<
     Pick<
       AssembledNode,
-      "slug" | "title" | "parentSlug" | "prerequisites" | "role" | "kind" | "handsOn" | "source"
+      | "slug"
+      | "title"
+      | "parentSlug"
+      | "prerequisites"
+      | "role"
+      | "kind"
+      | "cognitiveType"
+      | "handsOn"
+      | "hasMaterialFile"
+      | "fileCheck"
+      | "visualCheck"
+      | "source"
     > & { readonly checkSpec?: LearnCheckSpec | undefined; readonly isOverlaySplit: boolean }
   >,
 ): LearnCourseCompileReport =>
@@ -546,8 +611,11 @@ const compileAssembled = (
           prerequisites: node.prerequisites,
           role: node.role,
           kind: node.kind,
+          cognitiveType: node.cognitiveType,
           handsOn: node.handsOn,
         })),
+      relationships: course.relationships,
+      relationshipIssues: course.relationshipIssues,
     },
     new Map(
       nodes.map((node) => [
@@ -556,13 +624,54 @@ const compileAssembled = (
           ...node.source,
           checkSpec: node.checkSpec,
           kind: node.kind,
+          cognitiveType: node.cognitiveType,
           role: node.role,
           handsOn: node.handsOn,
           prerequisites: node.prerequisites,
+          materialPresent: hasAuthoredMaterial(node),
         },
       ]),
     ),
   );
+
+/**
+ * Study-readiness only: a node the compiler rejects for anything but missing material needs
+ * repair; one with no authored material yet is `planned`.
+ */
+const nodeReadiness = (
+  report: LearnCourseCompileReport,
+  node: Pick<
+    AssembledNode,
+    "slug" | "kind" | "hasMaterialFile" | "checkSpec" | "fileCheck" | "visualCheck" | "source"
+  >,
+): LearnNodeReadiness =>
+  report.errors.some((issue) => issue.nodeSlug === node.slug && issue.code !== "missing_material")
+    ? "needs-repair"
+    : hasAuthoredMaterial(node)
+      ? "ready"
+      : "planned";
+
+/**
+ * Readiness for certifying new mastery: both `planned` and `needs-repair` block new mastery;
+ * `core_depends_on_side` is ignored at runtime by design, so it does not mark a node `needs-repair`.
+ */
+const nodeMasteryReadiness = (
+  report: LearnCourseCompileReport,
+  node: Pick<
+    AssembledNode,
+    "slug" | "kind" | "hasMaterialFile" | "checkSpec" | "fileCheck" | "visualCheck" | "source"
+  >,
+): LearnNodeReadiness =>
+  report.errors.some(
+    (issue) =>
+      issue.nodeSlug === node.slug &&
+      issue.code !== "missing_material" &&
+      issue.code !== "core_depends_on_side",
+  )
+    ? "needs-repair"
+    : hasAuthoredMaterial(node)
+      ? "ready"
+      : "planned";
 
 const assemble = (
   course: Course,
@@ -648,6 +757,7 @@ const assemble = (
       patches: nodePatches,
     };
   });
+  const compileReport = compileAssembled(course, partial);
   const statuses = deriveLearnTreeStatuses(
     partial.map((node) => {
       const state = nodeProgress(progress, node.slug);
@@ -683,11 +793,13 @@ const assemble = (
   );
   const nodes = partial.map((node): AssembledNode => ({
     ...node,
+    readiness: nodeReadiness(compileReport, node),
+    masteryReadiness: nodeMasteryReadiness(compileReport, node),
     status: statuses.get(node.slug) ?? "active",
   }));
   return {
     course,
-    compileReport: compileAssembled(nodes),
+    compileReport,
     workspace,
     patches,
     progress,
@@ -720,6 +832,12 @@ const withoutTestedOut = <T extends { readonly testedOut?: unknown }>({
   testedOut: _testedOut,
   ...rest
 }: T): Omit<T, "testedOut"> => rest;
+
+// Clears a stale pending twin rep once a cold pass or test-out owns the node.
+const withoutTwinRep = <T extends { readonly twinRep?: unknown }>({
+  twinRep: _twinRep,
+  ...rest
+}: T): Omit<T, "twinRep"> => rest;
 
 const toDocument = (state: Assembled, node: AssembledNode, nowIso: string): LearnNodeDocument => {
   const progress = nodeProgress(state.progress, node.slug);
@@ -878,6 +996,36 @@ const defaultActiveSlug = (state: Assembled) =>
         recommendedGoal: state.course.recommendedGoal,
       }) ?? undefined);
 
+/** Saved routes with the steps the course no longer has; a choice that cannot apply is dropped. */
+const routesSnapshot = (
+  read: LearnOverlayService.LearnRoutesRead,
+  bySlug: ReadonlyMap<string, unknown>,
+): LearnRoutesSnapshot => {
+  if (read.status === "unreadable") {
+    return { saved: [] };
+  }
+  const routes = read.routes;
+  const active = routes.active;
+  const activeApplies =
+    active === undefined
+      ? false
+      : active.kind === "goal"
+        ? bySlug.has(active.goalSlug)
+        : routes.routes.some(
+            (route) =>
+              route.id === active.routeId &&
+              route.deactivatedAt === undefined &&
+              route.steps.some((slug) => bySlug.has(slug)),
+          );
+  return {
+    saved: routes.routes.map((route) => ({
+      ...route,
+      missingSteps: route.steps.filter((slug) => !bySlug.has(slug)),
+    })),
+    ...(active !== undefined && activeApplies ? { active } : {}),
+  };
+};
+
 /** Accepted patches whose anchor no longer resolves become orphaned, so they stay visible. */
 const markOrphans = (state: Assembled): ReadonlyArray<LearnPatchRecord> => {
   const orphaned = new Set(state.nodes.flatMap((node) => node.projection.orphanedPatchIds));
@@ -923,6 +1071,27 @@ const make = Effect.gen(function* () {
       }),
     );
 
+  /**
+   * An authored id wins, then the id pinned in `.t3learn`. Before anything is pinned the folder
+   * name decides, except that a course whose folder was renamed keeps the progress it already has:
+   * with no progress under the folder's name and exactly one progress file here, that id is kept.
+   */
+  const resolveCourseIdentity = Effect.fn("LearnService.resolveCourseIdentity")(function* (
+    workspace: LearnOverlayService.LearnWorkspace,
+    authoredId: string | undefined,
+  ) {
+    const authored = deriveLearnCourseId({ workspaceRoot: workspace.root, metadataId: authoredId });
+    if (authoredId !== undefined && authored === authoredId) {
+      return { id: authored, idSource: "authored" as const };
+    }
+    const pinned = yield* overlay.readPinnedCourseId(workspace);
+    if (pinned !== undefined) return { id: pinned, idSource: "pinned" as const };
+    const withProgress = yield* overlay.listProgressCourseIds(workspace);
+    const adopted =
+      !withProgress.includes(authored) && withProgress.length === 1 ? withProgress[0] : undefined;
+    return { id: adopted ?? authored, idSource: "folder" as const };
+  });
+
   const loadCourse = Effect.fn("LearnService.loadCourse")(function* (
     workspace: LearnOverlayService.LearnWorkspace,
     requestedCourseId: string | undefined,
@@ -930,6 +1099,13 @@ const make = Effect.gen(function* () {
     const treeJson = yield* readOptional(path.join(workspace.courseDir, "tree.json"));
     const treeMarkdown = yield* readOptional(path.join(workspace.courseDir, "LEARNING_TREE.md"));
     const glossaryMarkdown = yield* readOptional(path.join(workspace.courseDir, "glossary.md"));
+    const relationshipsJson = yield* readOptional(
+      path.join(workspace.courseDir, "relationships.json"),
+    );
+    const enrichment =
+      relationshipsJson === undefined
+        ? {}
+        : parseLearnRelationshipsJson(Option.getOrUndefined(decodeJson(relationshipsJson)));
     const fromJson =
       treeJson === undefined
         ? null
@@ -940,7 +1116,7 @@ const make = Effect.gen(function* () {
     if (tree === undefined) {
       return yield* new LearnCourseNotFoundError({ courseDir: workspace.courseDir });
     }
-    const id = deriveLearnCourseId({ workspaceRoot: workspace.root, metadataId: tree.courseId });
+    const { id, idSource } = yield* resolveCourseIdentity(workspace, tree.courseId);
     if (requestedCourseId !== undefined && requestedCourseId !== id) {
       return yield* new LearnCourseIdMismatchError({ requested: requestedCourseId, actual: id });
     }
@@ -961,8 +1137,9 @@ const make = Effect.gen(function* () {
       Effect.fnUntraced(function* (entry) {
         // Slugs are validated by the parser, so each one names a folder directly under nodes/.
         const nodeDir = path.join(workspace.courseDir, "nodes", entry.slug);
-        const material = (yield* readOptional(path.join(nodeDir, "material.md"))) ?? "";
-        const source = parseLearnNodeMarkdown(material, {
+        const rawMaterial = yield* readOptional(path.join(nodeDir, "material.md"));
+        const hasMaterialFile = rawMaterial !== undefined && rawMaterial.trim() !== "";
+        const source = parseLearnNodeMarkdown(rawMaterial ?? "", {
           sheet: yield* readOptional(path.join(nodeDir, "sheet.md")),
           cue: yield* readOptional(path.join(nodeDir, "cue.md")),
         });
@@ -1010,6 +1187,7 @@ const make = Effect.gen(function* () {
           ...(landmark === undefined ? {} : { landmark }),
           ...(companionOf === undefined || companionOf === entry.slug ? {} : { companionOf }),
           isOverlaySplit: false,
+          hasMaterialFile,
           source,
         } satisfies CourseNode;
       }),
@@ -1017,6 +1195,7 @@ const make = Effect.gen(function* () {
     );
     return {
       id,
+      idSource,
       title: tree.title ?? fromMarkdown?.title ?? id,
       ...(courseGoal === undefined ? {} : { goal: courseGoal }),
       ...(courseRecommendedGoal === undefined ? {} : { recommendedGoal: courseRecommendedGoal }),
@@ -1025,6 +1204,11 @@ const make = Effect.gen(function* () {
       ...(courseVerifierKind === undefined ? {} : { verifierKind: courseVerifierKind }),
       ...(courseHandsOn === undefined ? {} : { handsOn: courseHandsOn }),
       ...(tree.clusters === undefined ? {} : { clusters: tree.clusters }),
+      relationships: [...(tree.relationships ?? []), ...(enrichment.relationships ?? [])],
+      relationshipIssues: [
+        ...(tree.relationshipIssues ?? []),
+        ...(enrichment.relationshipIssues ?? []),
+      ],
       glossary: glossaryMarkdown === undefined ? [] : parseLearnGlossary(glossaryMarkdown),
       nodes,
     } satisfies Course;
@@ -1064,8 +1248,14 @@ const make = Effect.gen(function* () {
       (proposal) => proposal.status === "pending",
     );
     const blueprintId = findLearnBlueprint(state.course.id)?.id;
+    const routes = yield* overlay.readRoutes(state.workspace, state.course.id);
+    const { relationships } = resolveLearnRelationships(
+      new Set(state.course.nodes.map((node) => node.slug)),
+      state.course.relationships,
+    );
     return {
       courseId: state.course.id,
+      courseIdSource: state.course.idSource,
       title: state.course.title,
       workspaceRoot: state.workspace.root,
       courseDir: state.workspace.courseDir,
@@ -1118,6 +1308,7 @@ const make = Effect.gen(function* () {
         ...(doc.wager === undefined ? {} : { hasWager: true }),
         ...(doc.parentQuestion === undefined ? {} : { parentQuestion: doc.parentQuestion }),
         ...(doc.wholeTaskVersion === undefined ? {} : { wholeTaskVersion: doc.wholeTaskVersion }),
+        readiness: node.readiness,
       })),
       updatedAt,
       ...(state.course.goal === undefined ? {} : { goal: state.course.goal }),
@@ -1139,6 +1330,8 @@ const make = Effect.gen(function* () {
       ...(pendingJournalProposals.length === 0 ? {} : { pendingJournalProposals }),
       verificationTier: state.compileReport.verificationTier,
       ...(blueprintId === undefined ? {} : { blueprintId }),
+      routes: routesSnapshot(routes, state.bySlug),
+      ...(relationships.length === 0 ? {} : { relationships }),
     } satisfies LearnTreeSnapshot;
   });
 
@@ -1610,7 +1803,9 @@ const make = Effect.gen(function* () {
       );
       return { ...blockedDoc, lastCheck: result };
     }
-    const twinRep = nodeProgress(before.progress, slug).twinRep;
+    const beforeProgress = nodeProgress(before.progress, slug);
+    const twinRep =
+      beforeProgress.hintLevel >= ASSISTED_HINT_LEVEL ? beforeProgress.twinRep : undefined;
     // Rep 2 runs beside every node check so the learner sees its state, passing or not.
     // An upload runs no shell command, so a twin rep with its own command stays pending.
     const twinRun: LearnCheckResult | undefined =
@@ -1646,48 +1841,67 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const state = yield* load(input);
         const lockedNode = yield* requireNode(state, slug);
-        return yield* writeNodeProgress(state, slug, result.ranAt, (current) => {
+        const blockedByReadiness = !isLearnReadinessCertifiable(lockedNode.masteryReadiness);
+        const recordedResult: LearnCheckResult =
+          blockedByReadiness && result.passed
+            ? { ...result, outcomeStatus: "inconclusive" }
+            : result;
+        const recordedTwinCheck =
+          blockedByReadiness && twinCheck?.passed === true
+            ? { ...twinCheck, outcomeStatus: "inconclusive" as const }
+            : twinCheck;
+        const recordedTwinRun =
+          blockedByReadiness && twinRun?.passed === true
+            ? { ...twinRun, outcomeStatus: "inconclusive" as const }
+            : twinRun;
+        return yield* writeNodeProgress(state, slug, recordedResult.ranAt, (current) => {
           const settled =
             current.twinRep === undefined
               ? undefined
               : settleLearnTwinRep(current.twinRep, {
                   nodeCheckPassed:
-                    result.passed &&
+                    !blockedByReadiness &&
+                    recordedResult.passed &&
                     evidenceSatisfiesCognitiveType({
                       cognitiveType: lockedNode.cognitiveType,
-                      verifier: result.verifier,
-                      quizScore: result.score,
+                      verifier: recordedResult.verifier,
+                      quizScore: recordedResult.score,
+                      outcomeStatus: recordedResult.outcomeStatus,
+                      readiness: lockedNode.masteryReadiness,
                     }),
-                  twinCheck,
-                  ranAt: result.ranAt,
+                  twinCheck: recordedTwinCheck,
+                  ranAt: recordedResult.ranAt,
                   checkStartedAt,
                 });
           const twinFailure =
-            settled?.status === "pending" && twinCheck?.passed === false ? twinCheck : undefined;
+            settled?.status === "pending" && recordedTwinCheck?.passed === false
+              ? recordedTwinCheck
+              : undefined;
           const isCleanUnassistedPass = evaluateLearnMasteryGate({
             cognitiveType: lockedNode.cognitiveType,
             hasCheck: lockedNode.hasCheck,
             locked: false,
-            checkPassed: result.passed,
-            verifier: result.verifier,
+            checkPassed: recordedResult.passed,
+            verifier: recordedResult.verifier,
             hintLevel: current.hintLevel,
             twinRep: settled,
-            quizScore: result.score,
+            quizScore: recordedResult.score,
             testedOut: false,
-            outcomeStatus: result.outcomeStatus,
+            outcomeStatus: recordedResult.outcomeStatus,
+            readiness: lockedNode.masteryReadiness,
           }).satisfiesGate;
           const assistance = passAssistance({
             hintLevel: current.hintLevel,
-            assisted: result.assisted,
+            assisted: recordedResult.assisted,
             settledTwinRep: current.twinRep?.status === "pending" && settled?.status === "passed",
           });
           const fsrs = isCleanUnassistedPass
-            ? reviewFsrsCard(current.fsrs, 3, result.ranAt)
+            ? reviewFsrsCard(current.fsrs, 3, recordedResult.ranAt)
             : current.fsrs;
           const existingMistakes = state.progress.mistakes ?? [];
           const misconception =
-            !result.passed && result.misconceptionTag !== undefined
-              ? { run: result, tag: result.misconceptionTag }
+            !recordedResult.passed && recordedResult.misconceptionTag !== undefined
+              ? { run: recordedResult, tag: recordedResult.misconceptionTag }
               : twinFailure?.misconceptionTag === undefined
                 ? undefined
                 : { run: twinFailure, tag: twinFailure.misconceptionTag };
@@ -1702,19 +1916,21 @@ const make = Effect.gen(function* () {
                     misconception.run.output.trim() ? `\n${misconception.run.output.trim()}` : ""
                   }`,
                   matchTag: misconception.tag,
-                  nowIso: result.ranAt,
+                  nowIso: recordedResult.ranAt,
                 })
               : isCleanUnassistedPass && assistance === "none"
                 ? advanceNodeMistakesOnCleanPass(existingMistakes, state.progress.evidence ?? [], {
                     nodeSlug: slug,
-                    observedAt: result.ranAt,
+                    observedAt: recordedResult.ranAt,
                     challengeInstanceId,
                     detectableTags,
                   })
                 : existingMistakes;
-          const handoffSummary = !result.passed
+          const handoffSummary = !recordedResult.passed
             ? `Check failed on ${lockedNode.title}${
-                result.misconceptionTag === undefined ? "" : ` (${result.misconceptionTag})`
+                recordedResult.misconceptionTag === undefined
+                  ? ""
+                  : ` (${recordedResult.misconceptionTag})`
               }.`
             : twinFailure !== undefined
               ? `Passed check on ${lockedNode.title}, but Rep 2 (Twin-Rep) failed${
@@ -1723,55 +1939,71 @@ const make = Effect.gen(function* () {
                     : ` (${twinFailure.misconceptionTag})`
                 }.`
               : `Passed check on ${lockedNode.title}.`;
-          return {
-            node: {
-              ...withoutTestedOut(withoutCheckCriteria(current)),
-              lastCheck: result,
-              ...(fsrs === undefined ? {} : { fsrs }),
-              checkHistory: [
-                ...current.checkHistory,
-                {
-                  ranAt: result.ranAt,
-                  passed: result.passed,
-                  ...(result.reasonCode === undefined ? {} : { reasonCode: result.reasonCode }),
-                  ...(result.misconceptionTag === undefined
-                    ? {}
-                    : { misconceptionTag: result.misconceptionTag }),
-                  ...(result.outcomeStatus === undefined
-                    ? {}
-                    : { outcomeStatus: result.outcomeStatus }),
-                  ...(result.variant === undefined ? {} : { variant: result.variant }),
-                  ...(result.assessmentRevision === undefined
-                    ? {}
-                    : { assessmentRevision: result.assessmentRevision }),
-                  ...(result.sandboxed === undefined ? {} : { sandboxed: result.sandboxed }),
-                },
-              ].slice(-CHECK_HISTORY_LIMIT),
-              ...(settled === undefined ? {} : { twinRep: settled }),
+          const checkHistory = [
+            ...current.checkHistory,
+            {
+              ranAt: recordedResult.ranAt,
+              passed: recordedResult.passed,
+              ...(recordedResult.reasonCode === undefined
+                ? {}
+                : { reasonCode: recordedResult.reasonCode }),
+              ...(recordedResult.misconceptionTag === undefined
+                ? {}
+                : { misconceptionTag: recordedResult.misconceptionTag }),
+              ...(recordedResult.outcomeStatus === undefined
+                ? {}
+                : { outcomeStatus: recordedResult.outcomeStatus }),
+              ...(recordedResult.variant === undefined ? {} : { variant: recordedResult.variant }),
+              ...(recordedResult.assessmentRevision === undefined
+                ? {}
+                : { assessmentRevision: recordedResult.assessmentRevision }),
+              ...(recordedResult.sandboxed === undefined
+                ? {}
+                : { sandboxed: recordedResult.sandboxed }),
             },
+          ].slice(-CHECK_HISTORY_LIMIT);
+          const keepsGold =
+            lockedNode.status === "owned" &&
+            (blockedByReadiness || (recordedResult.passed && !isCleanUnassistedPass));
+          const nextTwinRep =
+            settled?.status === "pending" &&
+            current.hintLevel < ASSISTED_HINT_LEVEL &&
+            isCleanUnassistedPass
+              ? undefined
+              : settled;
+          return {
+            node: keepsGold
+              ? { ...current, checkHistory }
+              : {
+                  ...withoutTwinRep(withoutTestedOut(withoutCheckCriteria(current))),
+                  lastCheck: recordedResult,
+                  ...(fsrs === undefined ? {} : { fsrs }),
+                  checkHistory,
+                  ...(nextTwinRep === undefined ? {} : { twinRep: nextTwinRep }),
+                },
             mistakes,
             evidence: [
               checkEvidence({
                 id: evidenceId,
                 nodeSlug: slug,
-                result,
+                result: recordedResult,
                 assessor,
                 assistance,
                 challengeInstanceId,
               }),
-              ...(twinRun === undefined
+              ...(recordedTwinRun === undefined
                 ? []
                 : [
                     checkEvidence({
                       id: twinEvidenceId,
                       nodeSlug: slug,
-                      result: twinRun,
+                      result: recordedTwinRun,
                       assessor,
                       assistance: "none",
                       challengeInstanceId: hashParts([
                         "twin",
-                        twinRun.assessmentRevision ?? "",
-                        submission ?? twinRun.output,
+                        recordedTwinRun.assessmentRevision ?? "",
+                        submission ?? recordedTwinRun.output,
                       ]),
                     }),
                   ]),
@@ -1779,7 +2011,7 @@ const make = Effect.gen(function* () {
             lastSessionHandoff: {
               nodeSlug: slug,
               summary: handoffSummary.slice(0, 500),
-              updatedAt: result.ranAt,
+              updatedAt: recordedResult.ranAt,
             },
           };
         });
@@ -1839,6 +2071,157 @@ const make = Effect.gen(function* () {
     },
     locked,
   );
+
+  const updateRoutes: LearnService["Service"]["updateRoutes"] = Effect.fn(
+    "LearnService.updateRoutes",
+  )(function* (input) {
+    const state = yield* load(input);
+    const courseId = state.course.id;
+    const routesRead = yield* overlay.readRoutes(state.workspace, courseId);
+    if (routesRead.status === "unreadable") {
+      return yield* routesRead.error;
+    }
+    const current = routesRead.routes;
+    const nowIso = yield* now;
+    const findRoute = (routeId: string) => {
+      const route = current.routes.find((candidate) => candidate.id === routeId);
+      return route === undefined
+        ? Effect.fail(new LearnRouteNotFoundError({ courseId, routeId }))
+        : Effect.succeed(route);
+    };
+    const requireRoom = () =>
+      current.routes.length >= LEARN_SAVED_ROUTE_LIMIT
+        ? Effect.fail(new LearnInvalidRequestError({ reason: "route-limit" }))
+        : Effect.void;
+    const requireNodeSlug = (slug: string) =>
+      state.bySlug.has(slug)
+        ? Effect.void
+        : Effect.fail(
+            new LearnInvalidRequestError({ reason: "route-step-unknown", nodeSlug: slug }),
+          );
+    // A step the course lost may stay on a route that already had it, so editing never forces
+    // the learner to drop it; a new step must exist.
+    const validateSteps = Effect.fnUntraced(function* (
+      steps: ReadonlyArray<string>,
+      kept: ReadonlyArray<string>,
+    ) {
+      const seen = new Set<string>();
+      for (const slug of steps) {
+        if (seen.has(slug)) {
+          return yield* new LearnInvalidRequestError({
+            reason: "route-steps-repeat",
+            nodeSlug: slug,
+          });
+        }
+        seen.add(slug);
+        if (!kept.includes(slug)) yield* requireNodeSlug(slug);
+      }
+    });
+    const replace = (route: LearnSavedRoute) =>
+      current.routes.map((candidate) => (candidate.id === route.id ? route : candidate));
+    const { active: currentActive, ...withoutActive } = current;
+    const dropActiveIf = (routeId: string) =>
+      currentActive?.kind === "saved" && currentActive.routeId === routeId
+        ? withoutActive
+        : current;
+
+    const change = input.change;
+    let next: LearnOverlayService.LearnRoutes;
+    switch (change.action) {
+      case "create": {
+        yield* requireRoom();
+        yield* validateSteps(change.steps, []);
+        if (change.goalSlug !== undefined) yield* requireNodeSlug(change.goalSlug);
+        const route: LearnSavedRoute = {
+          id: `route-${yield* random.uuidV4()}`,
+          name: change.name,
+          steps: change.steps,
+          ...(change.goalSlug === undefined ? {} : { goalSlug: change.goalSlug }),
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        next = {
+          ...current,
+          routes: [...current.routes, route],
+          ...(change.activate === true ? { active: { kind: "saved", routeId: route.id } } : {}),
+        };
+        break;
+      }
+      case "update": {
+        const route = yield* findRoute(change.routeId);
+        if (change.steps !== undefined) yield* validateSteps(change.steps, route.steps);
+        next = {
+          ...current,
+          routes: replace({
+            ...route,
+            ...(change.name === undefined ? {} : { name: change.name }),
+            ...(change.steps === undefined ? {} : { steps: change.steps }),
+            updatedAt: nowIso,
+          }),
+        };
+        break;
+      }
+      case "fork": {
+        yield* requireRoom();
+        const source = yield* findRoute(change.routeId);
+        const fork: LearnSavedRoute = {
+          id: `route-${yield* random.uuidV4()}`,
+          name: change.name ?? source.name,
+          steps: source.steps,
+          ...(source.goalSlug === undefined ? {} : { goalSlug: source.goalSlug }),
+          forkedFrom: source.id,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        next = {
+          ...current,
+          routes: [...current.routes, fork],
+          ...(change.activate === true ? { active: { kind: "saved", routeId: fork.id } } : {}),
+        };
+        break;
+      }
+      case "deactivate":
+      case "reactivate": {
+        const { deactivatedAt: pausedAt, ...route } = yield* findRoute(change.routeId);
+        const base = change.action === "deactivate" ? dropActiveIf(route.id) : current;
+        next = {
+          ...base,
+          routes: replace({
+            ...route,
+            ...(change.action === "deactivate" ? { deactivatedAt: pausedAt ?? nowIso } : {}),
+            updatedAt: nowIso,
+          }),
+        };
+        break;
+      }
+      case "delete": {
+        const route = yield* findRoute(change.routeId);
+        next = {
+          ...dropActiveIf(route.id),
+          routes: current.routes.filter((candidate) => candidate.id !== route.id),
+        };
+        break;
+      }
+      case "select": {
+        const route = change.route;
+        if (route === null) {
+          next = withoutActive;
+        } else if (route.kind === "goal") {
+          yield* requireNodeSlug(route.goalSlug);
+          next = { ...current, active: route };
+        } else {
+          const saved = yield* findRoute(route.routeId);
+          if (saved.deactivatedAt !== undefined) {
+            return yield* new LearnInvalidRequestError({ reason: "route-inactive" });
+          }
+          next = { ...current, active: route };
+        }
+        break;
+      }
+    }
+    yield* overlay.writeRoutes(state.workspace, courseId, next);
+    return yield* snapshot(state);
+  }, locked);
 
   const recordReview: LearnService["Service"]["recordReview"] = Effect.fn(
     "LearnService.recordReview",
@@ -1927,6 +2310,7 @@ const make = Effect.gen(function* () {
     const ranAt = yield* now;
     const mistakeId = `mistake-${yield* random.uuidV4()}`;
     const evidenceId = `evidence-${yield* random.uuidV4()}`;
+    const blockedByReadiness = !isLearnReadinessCertifiable(node.masteryReadiness);
     const result: LearnCheckResult = {
       passed: input.passed,
       exitCode: input.passed ? 0 : 1,
@@ -1940,6 +2324,7 @@ const make = Effect.gen(function* () {
       verifier: input.verifier ?? "agent",
       ...(input.score === undefined ? {} : { score: input.score }),
       ...(input.assisted === true ? { assisted: true } : {}),
+      ...(blockedByReadiness && input.passed ? { outcomeStatus: "inconclusive" as const } : {}),
     };
     return yield* writeNodeProgress(state, node.slug, ranAt, (current) => {
       const settled =
@@ -1948,12 +2333,15 @@ const make = Effect.gen(function* () {
           : // An external verifier judges the work as it stands, Rep 2 included, in one verdict.
             settleLearnTwinRep(current.twinRep, {
               nodeCheckPassed:
+                !blockedByReadiness &&
                 input.passed &&
                 input.assisted !== true &&
                 evidenceSatisfiesCognitiveType({
                   cognitiveType: node.cognitiveType,
                   verifier: result.verifier,
                   quizScore: result.score,
+                  outcomeStatus: result.outcomeStatus,
+                  readiness: node.masteryReadiness,
                 }),
               twinCheck: result,
               ranAt,
@@ -1969,6 +2357,8 @@ const make = Effect.gen(function* () {
         twinRep: settled,
         quizScore: result.score,
         testedOut: false,
+        outcomeStatus: result.outcomeStatus,
+        readiness: node.masteryReadiness,
       }).satisfiesGate;
       const assistance = passAssistance({
         hintLevel: current.hintLevel,
@@ -2032,6 +2422,7 @@ const make = Effect.gen(function* () {
           ...(result.misconceptionTag === undefined
             ? {}
             : { misconceptionTag: result.misconceptionTag }),
+          ...(result.outcomeStatus === undefined ? {} : { outcomeStatus: result.outcomeStatus }),
         },
       ].slice(-CHECK_HISTORY_LIMIT);
       const quizAttempts =
@@ -2046,11 +2437,19 @@ const make = Effect.gen(function* () {
                 answers: input.quizAnswers,
               },
             ].slice(-QUIZ_ATTEMPT_LIMIT);
-      // Neither a retry with the answers shown nor a model's verdict costs a Gold earned cold.
+      // Neither a retry with answers shown, a model verdict, nor a non-certifying/unavailable
+      // check revokes Gold already earned with valid evidence.
       const keepsGold =
-        input.passed &&
         node.status === "owned" &&
-        (input.assisted === true || result.verifier === "agent");
+        (blockedByReadiness ||
+          (input.passed &&
+            (!isCleanUnassistedPass || input.assisted === true || result.verifier === "agent")));
+      const nextTwinRep =
+        settled?.status === "pending" &&
+        current.hintLevel < ASSISTED_HINT_LEVEL &&
+        isCleanUnassistedPass
+          ? undefined
+          : settled;
       return {
         evidence: [
           checkEvidence({
@@ -2065,13 +2464,13 @@ const make = Effect.gen(function* () {
         node: keepsGold
           ? { ...current, checkHistory, ...(quizAttempts === undefined ? {} : { quizAttempts }) }
           : {
-              ...withoutTestedOut(withoutCheckCriteria(current)),
+              ...withoutTwinRep(withoutTestedOut(withoutCheckCriteria(current))),
               lastCheck: result,
               ...(fsrs === undefined ? {} : { fsrs }),
               ...(input.criteria === undefined ? {} : { lastCheckCriteria: input.criteria }),
               checkHistory,
               ...(quizAttempts === undefined ? {} : { quizAttempts }),
-              ...(settled === undefined ? {} : { twinRep: settled }),
+              ...(nextTwinRep === undefined ? {} : { twinRep: nextTwinRep }),
             },
         mistakes,
         lastSessionHandoff: {
@@ -2111,6 +2510,7 @@ const make = Effect.gen(function* () {
     }
     const currentProgress = nodeProgress(state.progress, node.slug);
     const twinVisualCheck =
+      currentProgress.hintLevel >= ASSISTED_HINT_LEVEL &&
       currentProgress.twinRep?.status === "pending" &&
       currentProgress.twinRep.startedAt !== undefined
         ? currentProgress.twinRep.visualCheck
@@ -2126,6 +2526,7 @@ const make = Effect.gen(function* () {
     const evidenceId = `evidence-${yield* random.uuidV4()}`;
     const challengeInstanceId = hashParts(["uia", serialized, input.windowTitle ?? ""]);
     const passed = evaluation.verdict === "pass";
+    const blockedByReadiness = !isLearnReadinessCertifiable(node.masteryReadiness);
     const result: LearnCheckResult = {
       passed,
       exitCode: null,
@@ -2135,6 +2536,7 @@ const make = Effect.gen(function* () {
       usedDirenv: false,
       ranAt,
       verifier: "uia",
+      ...(blockedByReadiness && passed ? { outcomeStatus: "inconclusive" as const } : {}),
     };
     const updatedNode = yield* writeNodeProgress(state, node.slug, ranAt, (current) => {
       const settled =
@@ -2142,10 +2544,13 @@ const make = Effect.gen(function* () {
           ? undefined
           : settleLearnTwinRep(current.twinRep, {
               nodeCheckPassed:
+                !blockedByReadiness &&
                 passed &&
                 evidenceSatisfiesCognitiveType({
                   cognitiveType: node.cognitiveType,
                   verifier: result.verifier,
+                  outcomeStatus: result.outcomeStatus,
+                  readiness: node.masteryReadiness,
                 }),
               // An observation check never runs a shell twin rep; only pass twinCheck without one.
               ...(current.twinRep.checkSpec === undefined ? { twinCheck: result } : {}),
@@ -2161,6 +2566,8 @@ const make = Effect.gen(function* () {
         hintLevel: current.hintLevel,
         twinRep: settled,
         testedOut: false,
+        outcomeStatus: result.outcomeStatus,
+        readiness: node.masteryReadiness,
       }).satisfiesGate;
       const assistance = passAssistance({
         hintLevel: current.hintLevel,
@@ -2180,22 +2587,36 @@ const make = Effect.gen(function* () {
       const handoffSummary = passed
         ? `Passed UI check on ${node.title}.`
         : `UI check failed on ${node.title}.`;
-      return {
-        node: {
-          ...withoutTestedOut(withoutCheckCriteria(current)),
-          lastCheck: result,
-          ...(evaluation.criteria.length === 0 ? {} : { lastCheckCriteria: evaluation.criteria }),
-          ...(fsrs === undefined ? {} : { fsrs }),
-          checkHistory: [
-            ...current.checkHistory,
-            {
-              ranAt,
-              passed,
-              ...(result.reasonCode === undefined ? {} : { reasonCode: result.reasonCode }),
-            },
-          ].slice(-CHECK_HISTORY_LIMIT),
-          ...(settled === undefined ? {} : { twinRep: settled }),
+      const checkHistory = [
+        ...current.checkHistory,
+        {
+          ranAt,
+          passed,
+          ...(result.reasonCode === undefined ? {} : { reasonCode: result.reasonCode }),
+          ...(result.outcomeStatus === undefined ? {} : { outcomeStatus: result.outcomeStatus }),
         },
+      ].slice(-CHECK_HISTORY_LIMIT);
+      const keepsGold =
+        node.status === "owned" && (blockedByReadiness || (passed && !isCleanUnassistedPass));
+      const nextTwinRep =
+        settled?.status === "pending" &&
+        current.hintLevel < ASSISTED_HINT_LEVEL &&
+        isCleanUnassistedPass
+          ? undefined
+          : settled;
+      return {
+        node: keepsGold
+          ? { ...current, checkHistory }
+          : {
+              ...withoutTwinRep(withoutTestedOut(withoutCheckCriteria(current))),
+              lastCheck: result,
+              ...(evaluation.criteria.length === 0
+                ? {}
+                : { lastCheckCriteria: evaluation.criteria }),
+              ...(fsrs === undefined ? {} : { fsrs }),
+              checkHistory,
+              ...(nextTwinRep === undefined ? {} : { twinRep: nextTwinRep }),
+            },
         mistakes,
         evidence: [
           checkEvidence({
@@ -2448,7 +2869,12 @@ const make = Effect.gen(function* () {
     const state = yield* load(input);
     const cluster = yield* requireCluster(state, input.clusterId);
     const evaluation = evaluateClusterTestOut({
-      nodes: cluster.members,
+      nodes: cluster.members.map((node) => ({
+        slug: node.slug,
+        cognitiveType: node.cognitiveType,
+        kind: node.kind,
+        readiness: node.masteryReadiness,
+      })),
       score: input.score,
       unassisted: input.unassisted,
     });
@@ -2492,7 +2918,7 @@ const make = Effect.gen(function* () {
           score: input.score,
         };
         nextNodes[slug] = {
-          ...withoutCheckCriteria(nodeState),
+          ...withoutTwinRep(withoutCheckCriteria(nodeState)),
           hintLevel: 0,
           lastCheck: result,
           fsrs: reviewFsrsCard(nodeState.fsrs, 3, ranAt),
@@ -2775,6 +3201,7 @@ const make = Effect.gen(function* () {
     initStarterCourse,
     setDepth,
     markRead,
+    updateRoutes,
     recordReview,
     recordMistake,
     resolveMistake,

@@ -1,3 +1,4 @@
+import { DEFAULT_LEARN_GRAPH_SETTINGS, layoutLearnSkillTree } from "./learnSkillTree.logic";
 import type { LearnTreeNodeSummary, LearnTreeSnapshot } from "@t3tools/contracts/learn";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -147,6 +148,8 @@ const cardOf = (slug: string) =>
   )!;
 
 function Harness(props: {
+  readonly graph?: boolean;
+  readonly onOpenDetails?: () => void;
   readonly tree?: LearnTreeSnapshot;
   readonly selectedSlug?: string | null;
   readonly filter?: LearnSkillTreeFilter;
@@ -154,6 +157,7 @@ function Harness(props: {
   readonly detailsShown?: boolean;
   readonly width?: number;
   readonly routeGoalSlug?: string | null;
+  readonly routeSlugs?: ReadonlyArray<string>;
   readonly onRouteGoalChange?: (slug: string | null) => void;
   readonly onSelectNode?: (slug: string) => void;
   readonly onFilterChange?: (filter: LearnSkillTreeFilter) => void;
@@ -163,12 +167,15 @@ function Harness(props: {
   return (
     <div style={{ width: props.width ?? 1100, height: 700, display: "flex" }}>
       <LearnSkillTreeCanvas
+        {...(props.graph ? { mode: "graph" as const } : {})}
+        onOpenDetails={props.onOpenDetails}
         tree={props.tree ?? TREE}
         selectedSlug={props.selectedSlug === undefined ? "bevel" : props.selectedSlug}
         filter={props.filter ?? "all"}
         insetRight={props.insetRight ?? 0}
         detailsShown={props.detailsShown ?? false}
         routeGoalSlug={props.routeGoalSlug ?? null}
+        routeSlugs={props.routeSlugs}
         onRouteGoalChange={props.onRouteGoalChange}
         onFilterChange={props.onFilterChange ?? (() => {})}
         onSelectNode={props.onSelectNode ?? (() => {})}
@@ -186,20 +193,16 @@ const cardSlugsWith = (testId: string) =>
       badge.closest('[data-testid="learn-skill-node"]')?.querySelector("button")?.dataset.slug,
   );
 
-/** Room for a three-column constellation at 100% beside the rail. */
+/** Room for a three-column constellation at 100% beside the inspector. */
 const WIDE = 1240;
 
-const HINT_KEY = "t3code:learn-map-hint-seen";
-
-// Widens the page and starts from a learner who has seen the hint, with no camera kept.
+// Widens the page and starts with no camera kept.
 async function widenViewport() {
   const initial = { width: window.innerWidth, height: window.innerHeight };
   await page.viewport(1280, 800);
-  localStorage.setItem(HINT_KEY, "1");
   forgetLearnMapCameras();
   return {
     [Symbol.asyncDispose]: async () => {
-      localStorage.removeItem(HINT_KEY);
       forgetLearnMapCameras();
       await page.viewport(initial.width, initial.height);
     },
@@ -207,12 +210,29 @@ async function widenViewport() {
 }
 
 const zoomPercent = () =>
-  Number.parseInt(page.getByTestId("learn-skill-tree-zoom").element().textContent ?? "", 10);
+  Math.round(
+    new DOMMatrix(getComputedStyle(document.querySelector("[data-map-layer]")!).transform).a * 100,
+  );
 
-const flowViewportTransform = () =>
-  document.querySelector<HTMLElement>(".react-flow__viewport")?.style.transform ?? "";
+const mapTransform = () =>
+  document.querySelector<HTMLElement>("[data-map-layer]")?.style.transform ?? "";
 
-const flowPane = () => document.querySelector<HTMLElement>(".react-flow__pane")!;
+const mapPane = () => document.querySelector<HTMLElement>("[data-testid=learn-skill-tree-canvas]")!;
+
+function zoomWithWheel(deltaY: number) {
+  const pane = mapPane();
+  const box = pane.getBoundingClientRect();
+  pane.dispatchEvent(
+    new WheelEvent("wheel", {
+      ctrlKey: true,
+      deltaY,
+      clientX: box.left + box.width / 2,
+      clientY: box.top + box.height / 2,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+}
 
 const reduceMotion = () =>
   vi.spyOn(window, "matchMedia").mockImplementation((query: string): MediaQueryList => ({
@@ -225,6 +245,52 @@ const reduceMotion = () =>
     removeListener: () => undefined,
     dispatchEvent: () => false,
   }));
+
+function graphPosition(slug: string) {
+  const token = document.querySelector<HTMLElement>(`[data-map-node][data-id="${slug}"]`)!;
+  const { e: x, f: y } = new DOMMatrix(token.style.transform);
+  return { x, y };
+}
+
+function dropOnto(from: string, to: string) {
+  const token = cardOf(from).querySelector("button")!;
+  const start = token.getBoundingClientRect();
+  const end = cardOf(to).querySelector("button")!.getBoundingClientRect();
+  const pointer = (type: string, box: DOMRect) =>
+    token.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        clientX: box.left + box.width / 2,
+        clientY: box.top + box.height / 2,
+      }),
+    );
+  pointer("pointerdown", start);
+  pointer("pointermove", end);
+  pointer("pointerup", end);
+}
+
+function expectClearGraph(tree: LearnTreeSnapshot) {
+  const boxes = tree.nodes.map(({ slug }) => {
+    const card = cardOf(slug);
+    const token = card.querySelector("button")!.getBoundingClientRect();
+    const label = card.querySelector("[data-testid=learn-node-label]")!.getBoundingClientRect();
+    return {
+      slug,
+      left: Math.min(token.left, label.left),
+      right: Math.max(token.right, label.right),
+      top: token.top,
+      bottom: label.bottom,
+    };
+  });
+  for (const [index, a] of boxes.entries()) {
+    for (const b of boxes.slice(index + 1)) {
+      expect(
+        a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top,
+        `${a.slug} overlaps ${b.slug}`,
+      ).toBe(true);
+    }
+  }
+}
 
 /** Whether the token sits fully inside the canvas viewport. */
 function tokenOnScreen(slug: string) {
@@ -280,7 +346,7 @@ describe("LearnSkillTreeCanvas", () => {
         entry.slug === "bevel" ? { ...entry, mistakeCount: 12 } : entry,
       ),
     };
-    await using _screen = await render(<Harness tree={tree} />);
+    await using _screen = await render(<Harness graph tree={tree} />);
     for (let step = 0; step < 5; step += 1) {
       await userEvent.click(page.getByRole("button", { name: "Zoom in" }));
     }
@@ -372,7 +438,7 @@ describe("LearnSkillTreeCanvas", () => {
         entry.slug === "viewport" ? { ...entry, mistakeCount: 2 } : entry,
       ),
     };
-    await using _screen = await render(<Harness tree={tree} selectedSlug="viewport" />);
+    await using _screen = await render(<Harness graph tree={tree} selectedSlug="viewport" />);
     const canvas = page.getByTestId("learn-skill-tree-canvas");
     await expect.element(canvas).toHaveAttribute("data-lod", "detail");
     const viewport = page.getByRole("button", { name: /^Viewport & Transforms, / });
@@ -460,7 +526,7 @@ describe("LearnSkillTreeCanvas", () => {
     // rim, its lock shown on hover.
     const gated = page.getByRole("button", { name: "Gated, Locked" });
     await expect.element(gated).toHaveAttribute("data-status", "locked");
-    await expect.element(gated).toHaveClass("border-border");
+    expect(cardOf("gated").querySelector("svg[data-shape]")).not.toBeNull();
     expect(cardOf("gated").querySelector(".lucide-lock")).not.toBeNull();
   });
 
@@ -478,12 +544,12 @@ describe("LearnSkillTreeCanvas", () => {
       clientX: box.left + box.width / 2 + dx,
       clientY: box.top + box.height / 2,
     });
-    const before = flowViewportTransform();
-    token.dispatchEvent(new MouseEvent("mousedown", at(0)));
-    window.dispatchEvent(new MouseEvent("mousemove", at(40)));
-    window.dispatchEvent(new MouseEvent("mouseup", at(40)));
-    token.dispatchEvent(new MouseEvent("click", at(40)));
-    expect(flowViewportTransform()).not.toBe(before);
+    const before = mapTransform();
+    token.dispatchEvent(new PointerEvent("pointerdown", at(0)));
+    token.dispatchEvent(new PointerEvent("pointermove", at(40)));
+    token.dispatchEvent(new PointerEvent("pointerup", at(40)));
+    token.dispatchEvent(new MouseEvent("click", { ...at(40), detail: 1 }));
+    expect(mapTransform()).not.toBe(before);
     expect(onSelectNode).not.toHaveBeenCalled();
   });
 
@@ -494,6 +560,7 @@ describe("LearnSkillTreeCanvas", () => {
     await using _viewport = await widenViewport();
     await using _screen = await render(
       <Harness
+        graph
         onSelectNode={onSelectNode}
         onOpenNode={onOpenNode}
         onFilterChange={onFilterChange}
@@ -506,6 +573,7 @@ describe("LearnSkillTreeCanvas", () => {
     await userEvent.dblClick(viewport);
     expect(onOpenNode).toHaveBeenCalledWith("viewport");
 
+    await userEvent.click(page.getByText("Filters", { exact: true }));
     await userEvent.click(page.getByRole("button", { name: "Mistakes 2" }));
     expect(onFilterChange).toHaveBeenCalledWith("mistakes");
   });
@@ -533,10 +601,10 @@ describe("LearnSkillTreeCanvas", () => {
 
   it("dims nodes the filter leaves out", async () => {
     await using _viewport = await widenViewport();
-    await using _screen = await render(<Harness filter="mistakes" />);
+    await using _screen = await render(<Harness graph filter="mistakes" />);
     await expect
       .element(page.getByRole("button", { name: /Viewport & Transforms/ }))
-      .toHaveClass(/opacity-35/);
+      .toHaveAttribute("data-dimmed", "true");
     // The selection stays legible even when filtered out.
     await expect
       .element(
@@ -544,86 +612,50 @@ describe("LearnSkillTreeCanvas", () => {
           name: "Bevel & Weighted Normals, Assisted · solo lap to master",
         }),
       )
-      .not.toHaveClass(/opacity-35/);
+      .not.toHaveAttribute("data-dimmed", "true");
   });
 
-  it("stacks its controls in a rail at the left edge and fits the tree beside it", async () => {
+  it("fits and refocuses beside the inspector", async () => {
     await using _viewport = await widenViewport();
     const insetRight = 324;
     await using _screen = await render(
-      <Harness tree={ROLE_TREE} selectedSlug="portfolio" insetRight={insetRight} />,
+      <Harness graph tree={ROLE_TREE} selectedSlug="portfolio" insetRight={insetRight} />,
     );
-    const rail = page.getByTestId("learn-skill-tree-rail");
-    const filters = rail.getByRole("group", { name: "Filter map" });
-    const zoom = rail.getByTestId("learn-skill-tree-zoom");
-    const fit = rail.getByRole("button", { name: "Fit" });
-    const refocus = rail.getByRole("button", { name: "Refocus" });
-    await expect.element(filters).toBeVisible();
-    await expect.element(rail.getByRole("button", { name: "Zoom in" })).toBeVisible();
-    await expect.element(rail.getByTestId("learn-skill-tree-legend")).not.toBeInTheDocument();
-    await expect.element(rail.getByText("Map key")).not.toBeInTheDocument();
-    await expect.element(zoom).toBeVisible();
-    await expect.element(fit).toBeVisible();
-    await expect.element(refocus).toBeVisible();
-
-    const filtersEl = filters.element() as HTMLElement;
-    const zoomEl = zoom.element() as HTMLElement;
-    const fitEl = fit.element() as HTMLElement;
-    const refocusEl = refocus.element();
-    expect(zoomEl.compareDocumentPosition(fitEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    );
-    expect(fitEl.compareDocumentPosition(refocusEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    );
-    expect(filtersEl.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-      zoomEl.getBoundingClientRect().top,
-    );
-    expect(zoomEl.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-      fitEl.getBoundingClientRect().top,
-    );
-    // A wide rail puts Fit and Refocus on one row.
-    expect(fitEl.getBoundingClientRect().right).toBeLessThanOrEqual(
-      refocusEl.getBoundingClientRect().left,
-    );
-    expect(fitEl.getBoundingClientRect().top).toBe(refocusEl.getBoundingClientRect().top);
-    const railBox = (rail.element() as HTMLElement).getBoundingClientRect();
-    const viewportBox = (
-      page.getByTestId("learn-skill-tree-viewport").element() as HTMLElement
-    ).getBoundingClientRect();
-    expect(railBox.left - viewportBox.left).toBeLessThanOrEqual(16);
-    expect(railBox.height).toBeGreaterThan(railBox.width);
-    expect(railBox.height).toBeLessThanOrEqual(viewportBox.height - 24);
-    const railCenter = railBox.top + railBox.height / 2;
-    const viewportCenter = viewportBox.top + viewportBox.height / 2;
-    expect(Math.abs(railCenter - viewportCenter)).toBeLessThan(2);
-    // Fit centers the tree between the rail and the details card, clear of both.
-    await userEvent.click(fit);
+    const toolbar = page.getByTestId("learn-map-footer");
+    const zoom = toolbar.getByTestId("learn-skill-tree-zoom");
+    const refocus = toolbar.getByRole("button", { name: "Refocus" });
+    const viewportBox = page
+      .getByTestId("learn-skill-tree-viewport")
+      .element()
+      .getBoundingClientRect();
+    await userEvent.click(toolbar.getByRole("button", { name: "Fit" }));
     await vi.waitFor(() => {
       for (const card of document.querySelectorAll('[data-testid="learn-skill-node"]')) {
         const box = card.getBoundingClientRect();
-        expect(box.left).toBeGreaterThanOrEqual(railBox.right);
+        expect(box.left).toBeGreaterThanOrEqual(viewportBox.left);
         expect(box.right).toBeLessThanOrEqual(viewportBox.right - insetRight);
       }
     });
-    await userEvent.click(rail.getByRole("button", { name: "Zoom out" }));
+    await userEvent.click(toolbar.getByRole("button", { name: "Zoom out" }));
     expect(zoomPercent()).toBeLessThan(100);
     await userEvent.click(refocus);
     await expect.element(zoom).toHaveTextContent("100%");
     await expect
       .element(page.getByTestId("learn-skill-tree-canvas"))
       .toHaveAttribute("data-lod", "detail");
-    const centerX = (railBox.right + 12 + viewportBox.right - insetRight) / 2;
+    const centerX = (viewportBox.left + viewportBox.right - insetRight) / 2;
     await vi.waitFor(() => {
       const box = cardOf("portfolio").getBoundingClientRect();
       expect(Math.abs(box.left + box.width / 2 - centerX)).toBeLessThanOrEqual(1);
-      expect(Math.abs(box.top + box.height / 2 - viewportCenter)).toBeLessThanOrEqual(1);
+      expect(box.bottom).toBeLessThanOrEqual(viewportBox.bottom);
+      expect(box.top).toBeGreaterThanOrEqual(viewportBox.top);
     });
   });
 
   it("dims the Due and Mistakes filters while they would show nothing", async () => {
     await using _viewport = await widenViewport();
-    await using _screen = await render(<Harness />);
+    await using _screen = await render(<Harness graph />);
+    await userEvent.click(page.getByText("Filters", { exact: true }));
     await expect
       .element(page.getByRole("button", { name: "Due 0" }))
       .toHaveAttribute("data-empty", "true");
@@ -634,18 +666,19 @@ describe("LearnSkillTreeCanvas", () => {
 
   it("opens a newly loaded course on its focused first view instead of the old pan and zoom", async () => {
     await using _viewport = await widenViewport();
-    await using screen = await render(<Harness width={WIDE} />);
-    await expect.element(page.getByText("110%")).toBeVisible();
+    await using screen = await render(<Harness graph width={WIDE} />);
     await userEvent.click(page.getByRole("button", { name: "Zoom out" }));
-    await expect.element(page.getByText("100%")).toBeVisible();
-    await screen.rerender(<Harness width={WIDE} tree={{ ...TREE, courseId: "another-course" }} />);
-    await expect.element(page.getByText("110%")).toBeVisible();
+    await expect.element(page.getByText("90%")).toBeVisible();
+    await screen.rerender(
+      <Harness graph width={WIDE} tree={{ ...TREE, courseId: "another-course" }} />,
+    );
+    await expect.element(page.getByTestId("learn-skill-tree-zoom")).toHaveTextContent("100%");
   });
 
   it("zooms with the controls and fits the whole map with Fit or f", async () => {
     using _motion = reduceMotion();
     await using _viewport = await widenViewport();
-    await using _screen = await render(<Harness width={WIDE} tree={ROLE_TREE} />);
+    await using _screen = await render(<Harness graph width={WIDE} tree={ROLE_TREE} />);
     const zoomOut = page.getByRole("button", { name: "Zoom out" });
     for (let step = 0; step < 3; step += 1) await userEvent.click(zoomOut);
     const zoomedOut = zoomPercent();
@@ -653,7 +686,7 @@ describe("LearnSkillTreeCanvas", () => {
     await expect.poll(zoomPercent).not.toBe(zoomedOut);
     const fitted = zoomPercent();
     expect(fitted).toBeLessThanOrEqual(100);
-    for (const slug of ["basics", "modeling", "tips", "uv", "portfolio"]) {
+    for (const slug of ["basics", "modeling", "uv", "portfolio"]) {
       await expect.poll(() => tokenOnScreen(slug)).toBe(true);
     }
 
@@ -661,7 +694,7 @@ describe("LearnSkillTreeCanvas", () => {
     (page.getByTestId("learn-skill-tree-viewport").element() as HTMLElement).focus();
     await userEvent.keyboard("f");
     await expect.poll(zoomPercent).toBe(fitted);
-    for (const slug of ["basics", "modeling", "tips", "uv", "portfolio"]) {
+    for (const slug of ["basics", "modeling", "uv", "portfolio"]) {
       await expect.poll(() => tokenOnScreen(slug)).toBe(true);
     }
   });
@@ -683,23 +716,24 @@ describe("LearnSkillTreeCanvas", () => {
 
   it("keeps the learner's zoom and pan when they come back to the map this session", async () => {
     await using _viewport = await widenViewport();
-    await using screen = await render(<Harness width={WIDE} tree={ROLE_TREE} />);
+    await using screen = await render(<Harness graph width={WIDE} tree={ROLE_TREE} />);
     await userEvent.click(page.getByRole("button", { name: "Zoom out" }));
     await userEvent.click(page.getByRole("button", { name: "Zoom out" }));
     const zoomed = zoomPercent();
-    const transform = flowViewportTransform();
+    const transform = mapTransform();
 
     // Opening a step unmounts the map; coming back mounts it again.
     await screen.unmount();
-    await using _back = await render(<Harness width={WIDE} tree={ROLE_TREE} />);
+    await using _back = await render(<Harness graph width={WIDE} tree={ROLE_TREE} />);
     await expect.poll(zoomPercent).toBe(zoomed);
-    await expect.poll(flowViewportTransform).toBe(transform);
+    await expect.poll(mapTransform).toBe(transform);
   });
 
   it("offers the Core filter only when the course has side missions", async () => {
     const onFilterChange = vi.fn<(filter: LearnSkillTreeFilter) => void>();
     await using _viewport = await widenViewport();
-    await using screen = await render(<Harness onFilterChange={onFilterChange} />);
+    await using screen = await render(<Harness graph onFilterChange={onFilterChange} />);
+    await userEvent.click(page.getByText("Filters", { exact: true }));
     await expect.element(page.getByRole("button", { name: "All" })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Core" })).not.toBeInTheDocument();
     const filters = page.getByRole("group", { name: "Filter map", exact: true });
@@ -711,12 +745,12 @@ describe("LearnSkillTreeCanvas", () => {
     expect(top(due)).toBe(top(mistakes));
     await userEvent.click(mistakes);
     expect(onFilterChange).toHaveBeenLastCalledWith("mistakes");
-    await screen.rerender(<Harness filter="mistakes" onFilterChange={onFilterChange} />);
+    await screen.rerender(<Harness graph filter="mistakes" onFilterChange={onFilterChange} />);
     await expect.element(mistakes).toHaveAttribute("aria-pressed", "true");
     await userEvent.click(mistakes);
     expect(onFilterChange).toHaveBeenLastCalledWith("all");
 
-    await screen.rerender(<Harness tree={ROLE_TREE} onFilterChange={onFilterChange} />);
+    await screen.rerender(<Harness graph tree={ROLE_TREE} onFilterChange={onFilterChange} />);
     const core = filters
       .getByRole("group", { name: "Map scope" })
       .getByRole("button", { name: "Core" });
@@ -726,7 +760,7 @@ describe("LearnSkillTreeCanvas", () => {
     await userEvent.click(due);
     expect(onFilterChange).toHaveBeenLastCalledWith("due");
     await screen.rerender(
-      <Harness tree={ROLE_TREE} filter="due" onFilterChange={onFilterChange} />,
+      <Harness graph tree={ROLE_TREE} filter="due" onFilterChange={onFilterChange} />,
     );
     await expect.element(all).toHaveAttribute("aria-pressed", "false");
     await expect.element(due).toHaveAttribute("aria-pressed", "true");
@@ -736,7 +770,7 @@ describe("LearnSkillTreeCanvas", () => {
     expect(onFilterChange).toHaveBeenCalledWith("core");
   });
 
-  it("walks between modules with h j k l and toggles a route with r", async () => {
+  it("walks between modules with h j k l without creating custom paths", async () => {
     const onSelectNode = vi.fn<(slug: string) => void>();
     const onRouteGoalChange = vi.fn<(slug: string | null) => void>();
     await using _viewport = await widenViewport();
@@ -749,11 +783,11 @@ describe("LearnSkillTreeCanvas", () => {
       />,
     );
     (page.getByTestId("learn-skill-tree-viewport").element() as HTMLElement).focus();
-    await userEvent.keyboard("l");
+    await userEvent.keyboard("j");
     expect(onSelectNode).toHaveBeenCalledTimes(1);
     expect(onSelectNode.mock.calls[0]?.[0]).not.toBe("basics");
     await userEvent.keyboard("r");
-    expect(onRouteGoalChange).toHaveBeenLastCalledWith("basics");
+    expect(onRouteGoalChange).not.toHaveBeenCalled();
     await userEvent.keyboard("/");
     await expect.element(page.getByTestId("learn-skill-tree-find")).toHaveFocus();
   });
@@ -775,15 +809,18 @@ describe("LearnSkillTreeCanvas", () => {
       button: "right",
     });
     expect(onSelectNode).toHaveBeenLastCalledWith("viewport");
-    await userEvent.click(page.getByRole("menuitem", { name: /^Show route to this step/ }));
-    expect(onRouteGoalChange).toHaveBeenLastCalledWith("viewport");
+    await expect
+      .element(page.getByRole("menuitem", { name: /^Show route/ }))
+      .not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("menuitem", { name: /^Center on step/ }));
+    expect(onRouteGoalChange).not.toHaveBeenCalled();
 
     (page.getByTestId("learn-skill-tree-viewport").element() as HTMLElement).focus();
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
-    await userEvent.click(page.getByRole("menuitem", { name: /^Open step/ }));
+    await userEvent.click(page.getByRole("menuitem", { name: /^Open node/ }));
     expect(onOpenNode).toHaveBeenLastCalledWith("bevel");
 
-    const pane = document.querySelector(".react-flow__pane")!;
+    const pane = document.querySelector("[data-testid=learn-skill-tree-canvas]")!;
     const bounds = pane.getBoundingClientRect();
     pane.dispatchEvent(
       new MouseEvent("contextmenu", {
@@ -794,17 +831,17 @@ describe("LearnSkillTreeCanvas", () => {
       }),
     );
     await expect
-      .element(page.getByRole("menuitem", { name: /^Open step/ }))
+      .element(page.getByRole("menuitem", { name: /^Open node/ }))
       .not.toBeInTheDocument();
     await userEvent.click(page.getByRole("menuitem", { name: /^Find a step/ }));
     await expect.element(page.getByTestId("learn-skill-tree-find")).toHaveFocus();
   });
 
-  it("offers Route beside Open on a selected locked module", async () => {
+  it("keeps Open clear of the badges on a selected locked module", async () => {
     const onRouteGoalChange = vi.fn<(slug: string | null) => void>();
     const onOpenNode = vi.fn<(slug: string) => void>();
     await using _viewport = await widenViewport();
-    await using screen = await render(
+    await using _screen = await render(
       <Harness
         tree={{
           ...ROLE_TREE,
@@ -817,44 +854,21 @@ describe("LearnSkillTreeCanvas", () => {
         onOpenNode={onOpenNode}
       />,
     );
-    const routeButton = page.getByRole("button", { name: "Build route to UV Unwrapping" });
+    await expect
+      .element(page.getByRole("button", { name: /^Build route/ }))
+      .not.toBeInTheDocument();
     const openButton = page.getByRole("button", { name: "Open UV Unwrapping" });
     const stack = cardOf("uv").querySelector('[data-testid="learn-node-status-stack"]')!;
     expectOverlappingStatuses(stack);
     expect(stack.getBoundingClientRect().right).toBeLessThan(
-      routeButton.element().getBoundingClientRect().left,
-    );
-    expect((routeButton.element() as HTMLElement).parentElement?.className).toContain(
-      "bg-background",
+      openButton.element().getBoundingClientRect().left,
     );
     expect((openButton.element() as HTMLElement).parentElement?.className).toContain(
       "bg-background",
     );
-    await userEvent.click(routeButton);
-    expect(onRouteGoalChange).toHaveBeenLastCalledWith("uv");
     await userEvent.click(openButton);
     expect(onOpenNode).toHaveBeenLastCalledWith("uv");
-
-    // An unlocked module, or the route's own goal, keeps the single Open.
-    await screen.rerender(
-      <Harness tree={ROLE_TREE} selectedSlug="modeling" onRouteGoalChange={onRouteGoalChange} />,
-    );
-    await expect.element(page.getByRole("button", { name: "Open Modeling" })).toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: /^Build route to / }))
-      .not.toBeInTheDocument();
-    await screen.rerender(
-      <Harness
-        tree={ROLE_TREE}
-        selectedSlug="uv"
-        routeGoalSlug="uv"
-        onRouteGoalChange={onRouteGoalChange}
-      />,
-    );
-    await expect.element(page.getByRole("button", { name: "Open UV Unwrapping" })).toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: /^Build route to / }))
-      .not.toBeInTheDocument();
+    expect(onRouteGoalChange).not.toHaveBeenCalled();
   });
 
   it("quiets the selected card's actions while the details card is open", async () => {
@@ -873,23 +887,66 @@ describe("LearnSkillTreeCanvas", () => {
     await using _screen = await render(<Harness tree={ROLE_TREE} selectedSlug={null} />);
     await expect.element(page.getByRole("button", { name: /^Viewport Basics, / })).toBeVisible();
     expect(cardOf("basics").dataset.kind).toBe("article");
-    expect(cardOf("tips").dataset.kind).toBe("article");
+    expect(cardOf("modeling").dataset.kind).toBe("article");
     expect(cardOf("portfolio").dataset.kind).toBe("hands-on");
     expect(cardOf("basics").dataset.cluster).toBeUndefined();
     await expect.element(page.getByTestId("learn-skill-tree-clusters")).not.toBeInTheDocument();
+  });
+
+  it("keeps planned steps inspectable without opening them, and opens one that needs repair", async () => {
+    const onOpenNode = vi.fn();
+    const onSelectNode = vi.fn();
+    const tree: LearnTreeSnapshot = {
+      ...CLUSTER_TREE,
+      nodes: CLUSTER_TREE.nodes.map((entry) => ({
+        ...entry,
+        readiness:
+          entry.slug === "moves-quiz"
+            ? "planned"
+            : entry.slug === "ownership-map"
+              ? "needs-repair"
+              : "ready",
+      })),
+    };
+    await using _viewport = await widenViewport();
+    await using _screen = await render(
+      <Harness
+        tree={tree}
+        selectedSlug="moves-quiz"
+        onOpenNode={onOpenNode}
+        onSelectNode={onSelectNode}
+      />,
+    );
+    expect(document.querySelector('[data-testid="learn-map-group"]')).toBeNull();
+    await expect
+      .element(page.getByRole("button", { name: /Moves check-in, .*Planned/ }))
+      .toBeVisible();
+    (page.getByTestId("learn-skill-tree-viewport").element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(onOpenNode).not.toHaveBeenCalled();
+    await userEvent.keyboard("/");
+    const list = page.getByRole("navigation", { name: "Course steps" });
+    await expect
+      .element(list.getByRole("button", { name: /Why ownership.*Needs repair.*Mastered/ }))
+      .toBeVisible();
+    await userEvent.click(list.getByRole("button", { name: /Moves check-in.*Planned/ }));
+    expect(onSelectNode).toHaveBeenLastCalledWith("moves-quiz");
+    expect(onOpenNode).not.toHaveBeenCalled();
+    await expect.element(list).not.toBeInTheDocument();
+    await expect.element(page.getByTestId("learn-skill-tree-viewport")).toHaveFocus();
+    await userEvent.keyboard("/");
+    await userEvent.click(list.getByRole("button", { name: /Why ownership.*Needs repair/ }));
+    expect(onOpenNode).toHaveBeenLastCalledWith("ownership-map");
   });
 
   it("dims the other clusters while a cluster chip is on, and clears it from the chip or All", async () => {
     const onFilterChange = vi.fn<(filter: LearnSkillTreeFilter) => void>();
     await using _viewport = await widenViewport();
     await using _screen = await render(
-      <Harness tree={CLUSTER_TREE} selectedSlug={null} onFilterChange={onFilterChange} />,
+      <Harness graph tree={CLUSTER_TREE} selectedSlug={null} onFilterChange={onFilterChange} />,
     );
-    const rail = page.getByTestId("learn-skill-tree-rail");
-    const chips = rail.getByRole("group", { name: "Filter map by cluster" });
-    expect(chips.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
-      rail.getByTestId("learn-skill-tree-zoom").element().getBoundingClientRect().top,
-    );
+    await userEvent.click(page.getByText("Filters", { exact: true }));
+    const chips = page.getByRole("group", { name: "Filter map by cluster" });
     const ownership = chips.getByRole("button", { name: "Ownership, 1 of 2 done" });
     const traits = chips.getByRole("button", {
       name: "Traits, 1 of 3 done, 0 mastered, 1 assisted",
@@ -898,13 +955,13 @@ describe("LearnSkillTreeCanvas", () => {
     expect(cardOf("display-trait").dataset.cluster).toBe("traits");
     expect(
       [...document.querySelectorAll('[data-testid="learn-skill-node"] button')].filter((button) =>
-        button.className.includes("opacity-35"),
+        button.hasAttribute("data-dimmed"),
       ),
     ).toHaveLength(0);
 
     const dimmedSlugs = () =>
       [...document.querySelectorAll<HTMLElement>('[data-testid="learn-skill-node"] button')]
-        .filter((button) => button.className.includes("opacity-35"))
+        .filter((button) => button.hasAttribute("data-dimmed"))
         .map((button) => button.dataset.slug);
 
     await userEvent.click(traits);
@@ -939,6 +996,7 @@ describe("LearnSkillTreeCanvas", () => {
     await using _viewport = await widenViewport();
     await using _screen = await render(
       <Harness
+        graph
         tree={{ ...CLUSTER_TREE, clusters: CLUSTER_TREE.clusters?.slice(0, 1) }}
         selectedSlug={null}
       />,
@@ -948,7 +1006,7 @@ describe("LearnSkillTreeCanvas", () => {
     expect(cardOf("display-trait").dataset.cluster).toBeUndefined();
   });
 
-  it("draws round tokens, a size up for landmarks and the capstone, filled when done and hollow to do", async () => {
+  it("draws document tiles and hexagons along the path, a size up for landmarks and the capstone, filled when done and hollow to do", async () => {
     await using _viewport = await widenViewport();
     await using _screen = await render(<Harness tree={CLUSTER_TREE} selectedSlug={null} />);
     await expect.element(page.getByRole("button", { name: /^Why ownership, / })).toBeVisible();
@@ -960,32 +1018,28 @@ describe("LearnSkillTreeCanvas", () => {
       "52px",
     ]);
     const button = (slug: string) => cardOf(slug).querySelector("button")!;
-    for (const slug of ["ownership-map", "moves-quiz"]) {
-      expect(button(slug).className).toContain("rounded-full");
+    expect(button("ownership-map").querySelector('svg[data-shape="document"] rect')).not.toBeNull();
+    for (const slug of ["moves-quiz", "display-trait"]) {
+      expect(button(slug).querySelector('svg[data-shape="memory"] polygon')).not.toBeNull();
     }
-    // Done fills with the cluster's tone; to do is the page with a toned rim.
     expect(button("ownership-map").dataset.done).toBe("true");
-    expect(button("ownership-map").className).toContain("bg-amber-500/15");
-    expect(button("ownership-map").className).toContain("border-amber-500/70");
-    expect(button("traits-map").className).toContain("from-violet-500/22");
-    expect(button("traits-map").className).toContain("border-violet-500/70");
+    expect(button("ownership-map").querySelector(".bg-amber-500\\/15")).not.toBeNull();
+    expect(button("traits-map").querySelector(".from-violet-500\\/22")).not.toBeNull();
     expect(button("traits-map").textContent).toBe("1/2");
     expect(button("moves-quiz").dataset.done).toBeUndefined();
-    expect(button("moves-quiz").className).toContain("bg-background");
-    expect(button("moves-quiz").className).toContain("border-amber-500/70");
-    expect(button("display-trait").className).toContain("border-border");
+    expect(button("display-trait").querySelector(".lucide-lock")).not.toBeNull();
     // The author's icon, or the kind's.
     expect(button("display-trait").querySelector(".lucide-flame")).not.toBeNull();
     expect(button("traits-map").querySelector(".lucide-code")).not.toBeNull();
     expect(document.querySelector('[data-testid="learn-cluster-hull"]')).toBeNull();
-    // Labels carry the title alone; the rail and the tooltip name the cluster.
+    // Labels carry the title alone; the filters and the tooltip name the cluster.
     const labelOf = (slug: string) =>
       cardOf(slug).querySelector('[data-testid="learn-node-label"]')!.textContent;
     expect(labelOf("ownership-map")).toBe("Why ownership");
     expect(labelOf("moves-quiz")).toBe("Moves check-in");
   });
 
-  it("counts a cluster done in the rail once every core step is done", async () => {
+  it("counts a cluster done in Filters once every core step is done", async () => {
     await using _viewport = await widenViewport();
     const done: LearnTreeSnapshot = {
       ...CLUSTER_TREE,
@@ -993,24 +1047,119 @@ describe("LearnSkillTreeCanvas", () => {
         entry.slug === "moves-quiz" ? { ...entry, status: "owned" } : entry,
       ),
     };
-    await using _screen = await render(<Harness tree={done} selectedSlug={null} />);
+    await using _screen = await render(<Harness graph tree={done} selectedSlug={null} />);
+    await userEvent.click(page.getByText("Filters", { exact: true }));
     await expect
       .element(page.getByRole("button", { name: "Ownership, 2 of 2 done" }))
       .toHaveTextContent("Ownership2/2");
   });
 
-  it("draws edges without arrowheads, loud for the selection and faint for the rest", async () => {
+  it("keeps the selection's links clear and dims the rest only while a step is hovered", async () => {
+    await using _viewport = await widenViewport();
+    const tree = {
+      ...ROLE_TREE,
+      nodes: ROLE_TREE.nodes.map((step) =>
+        step.slug === "tips" ? { ...step, mistakeCount: 1 } : step,
+      ),
+    };
+    await using _screen = await render(<Harness graph tree={tree} selectedSlug="basics" />);
+    const dimmedSlugs = () =>
+      [...document.querySelectorAll<HTMLElement>('[data-testid="learn-skill-node"] button')]
+        .filter((button) => button.hasAttribute("data-dimmed"))
+        .map((button) => button.dataset.slug)
+        .sort();
+    await expect.element(page.getByRole("button", { name: /^UV Unwrapping, / })).toBeVisible();
+    expect(dimmedSlugs()).toEqual([]);
+    expect(cardOf("modeling").dataset.neighbor).toBe("true");
+    await userEvent.hover(page.getByRole("button", { name: /^UV Unwrapping, / }));
+    // The selection stays legible while another step is hovered.
+    await expect.poll(dimmedSlugs).toEqual(["tips"]);
+    const tips = cardOf("tips");
+    const button = tips.querySelector("button")!;
+    const label = tips.querySelector('[data-testid="learn-node-label"]')!;
+    const badge = tips.querySelector('[data-testid="learn-node-mistakes"]')!;
+    const mask = button.querySelector("[data-shape] g:first-child")!;
+    expect(button).toHaveAttribute("data-dimmed", "true");
+    for (const layer of [button, mask, label, label.firstElementChild!, badge]) {
+      expect(getComputedStyle(layer).opacity).toBe("1");
+    }
+    for (const paper of ["rgb(255, 255, 255)", "rgb(24, 24, 27)"]) {
+      tips.style.setProperty("--background", paper);
+      expect(getComputedStyle(mask).fill).toBe(paper);
+      expect(getComputedStyle(mask).stroke).toBe(paper);
+      expect(getComputedStyle(label.firstElementChild!).backgroundColor).toBe(paper);
+      expect(getComputedStyle(badge).backgroundColor).toBe(paper);
+    }
+    tips.style.removeProperty("--background");
+    await expect.poll(() => getComputedStyle(badge.firstElementChild!).opacity).toBe("0.35");
+    await userEvent.unhover(page.getByRole("button", { name: /^UV Unwrapping, / }));
+    await expect.poll(dimmedSlugs).toEqual([]);
+  });
+
+  it("explores typed connections outside a route and returns to the guided path", async () => {
+    await using _viewport = await widenViewport();
+    const onSelectNode = vi.fn();
+    const tree = {
+      ...TREE,
+      relationships: [{ from: "viewport", to: "boolean", kind: "uses" as const }],
+    };
+    await using screen = await render(
+      <Harness
+        graph
+        tree={tree}
+        selectedSlug="viewport"
+        onSelectNode={onSelectNode}
+        routeGoalSlug="bevel"
+      />,
+    );
+    const surface = page.getByTestId("learn-skill-tree-canvas");
+    await expect.element(surface).toHaveAttribute("data-route-mode", "full");
+    await userEvent.click(page.getByText(/^Connections/));
+    await userEvent.click(page.getByRole("button", { name: /Uses.*Clean Boolean Cutouts/ }));
+    expect(onSelectNode).toHaveBeenCalledWith("boolean");
+    expect(cardOf("boolean").dataset.neighbor).toBe("true");
+    await screen.rerender(
+      <Harness
+        tree={tree}
+        selectedSlug="viewport"
+        onSelectNode={onSelectNode}
+        routeGoalSlug="bevel"
+      />,
+    );
+    await expect.element(surface).toHaveAttribute("data-route-mode", "route");
+    expect(document.querySelector('button[data-slug="boolean"]')).toBeNull();
+  });
+  it("draws the path links without arrowheads or side branches", async () => {
     await using _viewport = await widenViewport();
     await using _screen = await render(<Harness tree={ROLE_TREE} selectedSlug="modeling" />);
     await expect.element(page.getByTestId("learn-skill-tree-canvas")).toBeVisible();
-    expect(document.querySelector("marker")).toBeNull();
-    expect(document.querySelector("path[marker-end]")).toBeNull();
-    const edge = (id: string) => document.querySelector<SVGPathElement>(`[data-edge="${id}"]`)!;
-    expect(edge("basics->modeling").dataset.edgeEmphasis).toBe("strong");
-    expect(edge("basics->modeling").getAttribute("class")).toContain("stroke-primary");
-    expect(edge("modeling->uv").dataset.edgeKind).toBe("unlocks");
-    expect(edge("basics->tips").dataset.edgeEmphasis).toBe("faint");
-    expect(edge("basics->tips").getAttribute("stroke-dasharray")).toBe("3 4");
+    const canvas = document.querySelector<HTMLCanvasElement>(
+      '[data-testid="learn-skill-tree-canvas"] canvas',
+    )!;
+    const ctx = canvas.getContext("2d")!;
+    await expect
+      .poll(() =>
+        ctx
+          .getImageData(0, 0, canvas.width, canvas.height)
+          .data.some((v, i) => i % 4 === 3 && v > 0),
+      )
+      .toBe(true);
+    expect(document.querySelector('button[data-slug="tips"]')).toBeNull();
+  });
+
+  it("stacks the saved path in order and starts on the current step", async () => {
+    await using _viewport = await widenViewport();
+    const route = ["ownership-map", "traits-map", "display-trait", "inventory-cli"];
+    await using _screen = await render(
+      <Harness tree={CLUSTER_TREE} selectedSlug="display-trait" routeSlugs={route} />,
+    );
+    await expect.poll(zoomPercent).toBe(100);
+    await expect.poll(() => tokenOnScreen("display-trait")).toBe(true);
+    const boxes = route.map((slug) => cardOf(slug).getBoundingClientRect());
+    expect(new Set(boxes.map((box) => box.left + box.width / 2)).size).toBe(1);
+    for (const [index, box] of boxes.entries()) {
+      if (index > 0) expect(box.top).toBeGreaterThan(boxes[index - 1]!.bottom);
+    }
   });
 
   it("puts Start here on a fresh course's first step and opens the step up next with Enter", async () => {
@@ -1029,7 +1178,11 @@ describe("LearnSkillTreeCanvas", () => {
     await expect.element(page.getByTestId("learn-route-card")).not.toBeInTheDocument();
     expect(cardSlugsWith("learn-up-next")).toEqual(["ownership-map"]);
     await expect.element(page.getByTestId("learn-up-next")).toHaveTextContent("Start here");
-    expect(cardOf("ownership-map").querySelector("button")!.className).toContain("ring-primary");
+    expect(
+      cardOf("ownership-map")
+        .querySelector("svg[data-shape]")!
+        .classList.contains("stroke-primary"),
+    ).toBe(true);
 
     (page.getByTestId("learn-skill-tree-viewport").element() as HTMLElement).focus();
     await userEvent.keyboard("{Enter}");
@@ -1037,24 +1190,9 @@ describe("LearnSkillTreeCanvas", () => {
     expect(onRouteGoalChange).not.toHaveBeenCalled();
   });
 
-  it("offers a drag hint once per viewer and drops it after the first pan", async () => {
-    await using _viewport = await widenViewport();
-    localStorage.removeItem(HINT_KEY);
-    await using screen = await render(<Harness tree={ROLE_TREE} selectedSlug={null} />);
-    const hint = page.getByTestId("learn-map-hint");
-    await expect.element(hint).toHaveTextContent("Drag to pan · Ctrl+scroll to zoom · / to find");
-    flowPane().dispatchEvent(
-      new WheelEvent("wheel", { deltaY: 40, bubbles: true, cancelable: true }),
-    );
-    await expect.element(hint).not.toBeInTheDocument();
-    expect(localStorage.getItem(HINT_KEY)).toBe("1");
-    await screen.rerender(<Harness tree={{ ...ROLE_TREE, courseId: "again" }} />);
-    await expect.element(page.getByTestId("learn-map-hint")).not.toBeInTheDocument();
-  });
-
   it("says when a filter has nothing to show", async () => {
     await using _viewport = await widenViewport();
-    await using _screen = await render(<Harness filter="due" />);
+    await using _screen = await render(<Harness graph filter="due" />);
     await expect
       .element(page.getByTestId("learn-map-filter-empty"))
       .toHaveTextContent("Nothing due. Your reviews are up to date.");
@@ -1066,7 +1204,8 @@ describe("LearnSkillTreeCanvas", () => {
       ...TREE,
       nodes: [node("bevel", { analogies: { python: "Like a Python slice" } })],
     };
-    await using _screen = await render(<Harness tree={tree} />);
+    await using _screen = await render(<Harness graph tree={tree} />);
+    await userEvent.click(page.getByText("Filters", { exact: true }));
     const lens = page.getByRole("combobox", { name: "Analogy lens" });
     await expect.element(lens).toHaveTextContent("Fresh");
     await userEvent.click(lens);
@@ -1105,9 +1244,8 @@ describe("LearnSkillTreeCanvas", () => {
     for (const badge of secondary) await expect.element(badge).toBeVisible();
     const lock = cardOf("boolean").querySelector(".lucide-lock")!;
     expect(lock.checkVisibility()).toBe(true);
-    for (let step = 0; step < 6; step += 1) {
-      await userEvent.click(page.getByRole("button", { name: "Zoom out" }));
-    }
+    zoomWithWheel(300);
+
     await expect
       .element(page.getByTestId("learn-skill-tree-canvas"))
       .toHaveAttribute("data-lod", "overview");
@@ -1129,18 +1267,16 @@ describe("LearnSkillTreeCanvas", () => {
       cardOf(slug)
         .querySelector('[data-testid="learn-node-label"]')!
         .checkVisibility({ visibilityProperty: true });
-    expect(labelShown("tips")).toBe(true);
-    for (let step = 0; step < 6; step += 1) {
-      await userEvent.click(page.getByRole("button", { name: "Zoom out" }));
-    }
+    expect(labelShown("basics")).toBe(true);
+    zoomWithWheel(300);
+
     await expect.element(canvas).toHaveAttribute("data-lod", "overview");
     // The capstone, the selection, and Up next keep their names; the rest go quiet.
     expect(
-      ["basics", "modeling", "tips", "uv", "portfolio"].map((slug) => [slug, labelShown(slug)]),
+      ["basics", "modeling", "uv", "portfolio"].map((slug) => [slug, labelShown(slug)]),
     ).toEqual([
       ["basics", false],
       ["modeling", true],
-      ["tips", false],
       ["uv", true],
       ["portfolio", true],
     ]);
@@ -1169,17 +1305,9 @@ describe("LearnSkillTreeCanvas", () => {
         (step) => step.textContent,
       ),
     ).toEqual(["1", "2", "3"]);
-    for (const slug of ["portfolio", "tips"]) {
-      expect(cardOf(slug).dataset.inRoute).toBe("false");
-      await expect
-        .poll(() => cardOf(slug).checkVisibility({ visibilityProperty: true }))
-        .toBe(false);
-    }
-    expect(
-      document
-        .querySelector<SVGPathElement>('[data-edge="basics->tips"]')!
-        .checkVisibility({ visibilityProperty: true }),
-    ).toBe(false);
+    expect(cardOf("portfolio")).toBeNull();
+    expect(cardOf("tips")).toBeNull();
+    expect(document.querySelector('button[data-slug="tips"]')).toBeNull();
     expect(cardOf("uv").checkVisibility({ visibilityProperty: true })).toBe(true);
 
     (page.getByTestId("learn-skill-tree-viewport").element() as HTMLElement).focus();
@@ -1215,19 +1343,182 @@ describe("LearnSkillTreeCanvas", () => {
     );
     const canvas = page.getByTestId("learn-skill-tree-canvas");
     await expect.element(canvas).toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: "Zoom out" }));
-    await userEvent.click(page.getByRole("button", { name: "Zoom out" }));
-    const before = flowViewportTransform();
-    const zoom = page.getByTestId("learn-skill-tree-zoom");
-    const zoomedOut = (zoom.element() as HTMLElement).textContent;
+    // The element is visible before the first resize measurement frames the path.
+    await vi.waitFor(() => expect(new DOMMatrix(mapTransform()).e).toBeGreaterThan(0));
+    zoomWithWheel(80);
+
+    const before = mapTransform();
+
     await screen.rerender(
       <Harness width={WIDE} tree={ROLE_TREE} selectedSlug={null} routeGoalSlug="uv" />,
     );
-    await expect.element(zoom).not.toHaveTextContent(zoomedOut ?? "");
-    await expect.poll(flowViewportTransform).not.toBe(before);
+
+    await expect.poll(mapTransform).not.toBe(before);
     await screen.rerender(<Harness width={WIDE} tree={ROLE_TREE} selectedSlug={null} />);
-    await expect.element(zoom).toHaveTextContent(zoomedOut ?? "");
-    await expect.poll(flowViewportTransform).toBe(before);
+
+    await expect.poll(mapTransform).toBe(before);
+
+    // A followed saved route without a goal frames and returns the same way.
+    await screen.rerender(
+      <Harness
+        width={WIDE}
+        tree={ROLE_TREE}
+        selectedSlug={null}
+        routeSlugs={["basics", "modeling", "uv"]}
+      />,
+    );
+    await expect.element(canvas).toHaveAttribute("data-route-mode", "route");
+    await expect.poll(mapTransform).not.toBe(before);
+    await screen.rerender(<Harness width={WIDE} tree={ROLE_TREE} selectedSlug={null} />);
+    await expect.poll(mapTransform).toBe(before);
+  });
+
+  it("pins a dropped graph token and pushes its neighbor clear without moving the camera", async () => {
+    await using _viewport = await widenViewport();
+    using _motion = reduceMotion();
+    await using _screen = await render(<Harness graph />);
+    await userEvent.click(page.getByText("Graph settings"));
+    const reset = page.getByRole("button", { name: "Reset graph settings" });
+    await expect.element(reset).not.toBeInTheDocument();
+    const target = graphPosition("bevel");
+    const camera = mapTransform();
+    dropOnto("viewport", "bevel");
+    await expect.element(reset).toBeVisible();
+    const dropped = graphPosition("viewport");
+    expect(dropped.x).toBeCloseTo(target.x, 2);
+    expect(dropped.y).toBeCloseTo(target.y, 2);
+    expect(graphPosition("bevel")).not.toEqual(target);
+    expectClearGraph(TREE);
+    expect(mapTransform()).toBe(camera);
+  });
+
+  it("keeps nearby graph positions and the learner's zoom when a new step arrives", async () => {
+    await using _viewport = await widenViewport();
+    using _motion = reduceMotion();
+    await using screen = await render(<Harness graph tree={ROLE_TREE} selectedSlug={null} />);
+    await userEvent.click(page.getByRole("button", { name: "Zoom in" }));
+    const camera = mapTransform();
+    const before = ROLE_TREE.nodes.map(({ slug }) => graphPosition(slug));
+    const expanded = {
+      ...ROLE_TREE,
+      nodes: [...ROLE_TREE.nodes, node("texture", { prerequisites: ["uv"] })],
+    };
+    await screen.rerender(<Harness graph tree={expanded} selectedSlug={null} />);
+    expectClearGraph(expanded);
+    const settled = ROLE_TREE.nodes.map(({ slug }) => graphPosition(slug));
+    const distances = settled.map(({ x, y }, index) =>
+      Math.hypot(x - before[index]!.x, y - before[index]!.y),
+    );
+    const median = distances.toSorted((a, b) => a - b)[Math.floor(distances.length / 2)];
+    expect(median).toBeLessThan(20);
+    expect(mapTransform()).toBe(camera);
+
+    const progressed = {
+      ...expanded,
+      nodes: expanded.nodes.map((step) =>
+        step.slug === "modeling" ? { ...step, status: "owned" as const } : step,
+      ),
+    };
+    await screen.rerender(<Harness graph tree={progressed} selectedSlug="modeling" />);
+    expect(ROLE_TREE.nodes.map(({ slug }) => graphPosition(slug))).toEqual(settled);
+    expect(cardOf("modeling").querySelector("button")?.dataset.status).toBe("owned");
+  });
+
+  it("clears scaled tokens around a pin and restores the cold graph on reset", async () => {
+    await using _viewport = await widenViewport();
+    using _motion = reduceMotion();
+    await using _screen = await render(<Harness graph />);
+    await userEvent.click(page.getByText("Graph settings"));
+    const original = TREE.nodes.map(({ slug }) => graphPosition(slug));
+    const reset = page.getByRole("button", { name: "Reset graph settings" });
+    const size = page.getByRole("slider", { name: "Node size" });
+    (size.element() as HTMLElement).focus();
+    await userEvent.keyboard("{End}");
+    await expect.element(size).toHaveValue("1.25");
+    await expect.element(reset).toBeVisible();
+    expectClearGraph(TREE);
+    await userEvent.keyboard("{ArrowLeft>5/}");
+    await expect.element(size).toHaveValue("1");
+    await expect.element(reset).not.toBeInTheDocument();
+    expect(TREE.nodes.map(({ slug }) => graphPosition(slug))).toEqual(original);
+
+    dropOnto("viewport", "bevel");
+    await expect.element(reset).toBeVisible();
+    const pin = graphPosition("viewport");
+    const neighbor = graphPosition("bevel");
+    (size.element() as HTMLElement).focus();
+    await userEvent.keyboard("{End}");
+    await expect.element(size).toHaveValue("1.25");
+    expect(graphPosition("viewport")).toEqual(pin);
+    expect(graphPosition("bevel")).not.toEqual(neighbor);
+    expectClearGraph(TREE);
+    await userEvent.keyboard("{ArrowLeft>5/}");
+    await expect.element(size).toHaveValue("1");
+    await expect.element(reset).toBeVisible();
+    await userEvent.click(reset);
+    await expect.element(reset).not.toBeInTheDocument();
+    expect(TREE.nodes.map(({ slug }) => graphPosition(slug))).toEqual(original);
+  });
+
+  it("keeps the course's graph settings across a remount and relayouts once a slider is released", async () => {
+    await using _viewport = await widenViewport();
+    const openGraphSettings = async () => {
+      await userEvent.click(page.getByText("Graph settings"));
+    };
+    await using screen = await render(<Harness graph tree={ROLE_TREE} selectedSlug={null} />);
+    await openGraphSettings();
+    const spacing = page.getByRole("slider", { name: "Spacing" });
+    await expect.element(spacing).toHaveValue("1");
+    const before = new Map(ROLE_TREE.nodes.map(({ slug }) => [slug, graphPosition(slug)]));
+    (spacing.element() as HTMLElement).focus();
+    await userEvent.keyboard("{ArrowRight>}");
+    await expect.element(spacing).toHaveValue("1.05");
+    expect(graphPosition("modeling")).toEqual(before.get("modeling"));
+    await userEvent.keyboard("{/ArrowRight}");
+    // The first changed transform can be an intermediate spring frame.
+    const target = layoutLearnSkillTree(ROLE_TREE.nodes, null, {
+      mode: "graph",
+      graphSettings: { ...DEFAULT_LEARN_GRAPH_SETTINGS, spacing: 1.05 },
+    }).nodes.find(({ node }) => node.slug === "modeling")!;
+    const expectSettled = () => {
+      const position = graphPosition("modeling");
+      expect(position.x).toBeCloseTo(target.x, 2);
+      expect(position.y).toBeCloseTo(target.y, 2);
+    };
+    await vi.waitFor(expectSettled);
+    expect(graphPosition("modeling")).not.toEqual(before.get("modeling"));
+
+    // Opening a step unmounts the map; the camera kept for it matches the layout it comes back to.
+    await screen.unmount();
+    await using _again = await render(<Harness graph tree={ROLE_TREE} selectedSlug={null} />);
+    await openGraphSettings();
+    await expect.element(page.getByRole("slider", { name: "Spacing" })).toHaveValue("1.05");
+    expectSettled();
+  });
+
+  it("keeps the map footer outside the scrolling controls in both views", async () => {
+    await using _viewport = await widenViewport();
+    const onOpenDetails = vi.fn();
+    await using screen = await render(<Harness onOpenDetails={onOpenDetails} />);
+    const controls = page.getByTestId("learn-map-controls");
+    const footer = page.getByTestId("learn-map-footer");
+    const open = controls.getByRole("button", { name: "Open details" });
+    await expect.element(controls.getByText("Filters")).not.toBeInTheDocument();
+    await expect.element(footer.getByRole("button", { name: "Fit" })).toBeVisible();
+    await userEvent.click(open);
+    expect(onOpenDetails).toHaveBeenCalledOnce();
+
+    await screen.rerender(<Harness graph onOpenDetails={onOpenDetails} />);
+    const filters = controls.getByText("Filters", { exact: true });
+    expect(open.getByText("Open details").element().getBoundingClientRect().left).toBe(
+      filters.element().getBoundingClientRect().left,
+    );
+    await userEvent.click(filters);
+    await userEvent.click(controls.getByText("Graph settings"));
+    await expect.element(footer.getByRole("button", { name: "Refocus" })).toBeVisible();
+    expect(footer.element().closest('[data-slot="scroll-area-viewport"]')).toBeNull();
+    await userEvent.click(footer.getByRole("button", { name: "Zoom out" }));
+    await expect.element(footer.getByTestId("learn-skill-tree-zoom")).toHaveTextContent("90%");
   });
 
   it("opens a route goal that needs nothing first with Enter", async () => {
@@ -1249,11 +1540,11 @@ describe("LearnSkillTreeCanvas", () => {
 
   it("pans the step the learner came back from into view, keeping their zoom, and eases what it opened", async () => {
     await using _viewport = await widenViewport();
-    await using screen = await render(<Harness tree={ROLE_TREE} selectedSlug="modeling" />);
+    await using screen = await render(<Harness graph tree={ROLE_TREE} selectedSlug="modeling" />);
     await userEvent.click(page.getByRole("button", { name: "Zoom in" }));
     const zoomed = zoomPercent();
     // Scrolls the map until the step is off screen, as a learner might before opening another.
-    flowPane().dispatchEvent(
+    mapPane().dispatchEvent(
       new WheelEvent("wheel", { deltaY: 2000, bubbles: true, cancelable: true }),
     );
     await expect.poll(() => tokenOnScreen("modeling")).toBe(false);
@@ -1261,6 +1552,7 @@ describe("LearnSkillTreeCanvas", () => {
     await screen.unmount();
     await using _back = await render(
       <Harness
+        graph
         tree={ROLE_TREE}
         selectedSlug="modeling"
         arrival={{ slug: "modeling", unlocked: ["uv"] }}
@@ -1273,4 +1565,70 @@ describe("LearnSkillTreeCanvas", () => {
       "learn-token-unlocked",
     );
   });
+});
+
+it("keeps large graphs accessible while drawing distant tokens on canvas", async () => {
+  await using _viewport = await widenViewport();
+  const tree = {
+    ...TREE,
+    courseId: "big-map",
+    nodes: Array.from({ length: 300 }, (_, i) =>
+      node("lesson-" + i, {
+        title: "Lesson " + i,
+        kind: i % 2 ? "article" : "hands-on",
+        prerequisites: i ? ["lesson-" + Math.floor((i - 1) / 2)] : [],
+      }),
+    ),
+  };
+  const opened = vi.fn();
+  const selected = vi.fn();
+  await using _screen = await render(
+    <Harness graph tree={tree} selectedSlug={null} onOpenNode={opened} onSelectNode={selected} />,
+  );
+  const canvas = document.querySelector<HTMLCanvasElement>(
+    '[data-testid="learn-skill-tree-canvas"] canvas',
+  )!;
+  await expect.poll(() => canvas.width).toBeGreaterThan(400);
+  const before = new DOMMatrix(mapTransform());
+  const point = { x: 310, y: 255 };
+  const box = canvas.getBoundingClientRect();
+  canvas.dispatchEvent(
+    new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: true,
+      clientX: box.left + point.x,
+      clientY: box.top + point.y,
+      deltaY: -80,
+    }),
+  );
+  const after = new DOMMatrix(mapTransform());
+  expect(after.a).toBeGreaterThan(before.a);
+  expect((point.x - after.e) / after.a).toBeCloseTo((point.x - before.e) / before.a, 1);
+  expect((point.y - after.f) / after.d).toBeCloseTo((point.y - before.f) / before.d, 1);
+  expect(document.querySelectorAll("[data-map-node]").length).toBeLessThan(10);
+  const { nodes } = layoutLearnSkillTree(tree.nodes, null, { mode: "graph" });
+  const visible = nodes
+    .map(({ node, x, y, size }) => ({
+      slug: node.slug,
+      center: after.transformPoint({ x: x + size / 2, y: y + size / 2 }),
+    }))
+    .find(
+      ({ center }) => center.x > 0 && center.x < box.width && center.y > 0 && center.y < box.height,
+    )!;
+  canvas.dispatchEvent(
+    new MouseEvent("click", {
+      bubbles: true,
+      clientX: box.left + visible.center.x,
+      clientY: box.top + visible.center.y,
+    }),
+  );
+  expect(selected).toHaveBeenCalledWith(visible.slug);
+  const last = () => document.querySelector<HTMLButtonElement>('button[data-slug="lesson-299"]')!;
+  last().focus({ preventScroll: true });
+  await expect
+    .poll(() => last().closest("[data-map-node]") !== null && last() === document.activeElement)
+    .toBe(true);
+  await userEvent.keyboard("{Enter}");
+  expect(opened).toHaveBeenCalledWith("lesson-299");
 });

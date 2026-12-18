@@ -1,3 +1,4 @@
+import { LearnSavedRoutes, learnFollowedRouteSlugs, learnRouteGoalOf } from "./LearnSavedRoutes";
 import { LearnPreflightBanner, learnEvidenceActions } from "./LearnReflection";
 import { LearnWagerCard } from "./LearnWagerCard";
 import { LearnVisualPrimitives } from "./LearnVisualPrimitives";
@@ -9,6 +10,7 @@ import { parseLearnBeats } from "@t3tools/shared/learnBeats";
 import { buildLearnContextRecord } from "@t3tools/shared/learnContext";
 import type {
   LearnJournalProposal,
+  LearnRouteChange,
   LearnNodeDocument,
   LearnPatchOp,
   LearnPatchRecord,
@@ -33,6 +35,7 @@ import {
   Minimize2Icon,
   PanelLeftIcon,
   RefreshCwIcon,
+  RouteIcon,
 } from "lucide-react";
 import {
   type CSSProperties,
@@ -59,6 +62,7 @@ import {
 } from "~/components/ui/empty";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Spinner } from "~/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import type { LearnTreeViewState } from "~/learnStudioStore";
@@ -94,6 +98,7 @@ import { openThreadInLearnStudio } from "./openLearnWorkspace";
 import { useLearnCourseFolder } from "./useLearnCourseFolder";
 import { useSyncHandsOnTutorThread } from "./useSyncHandsOnTutorThread";
 import { learnProviderStatus } from "./learnOnboarding.logic";
+import { learnStepNeedsRepair } from "./learnSkillTree.logic";
 import { LearnBeatLesson } from "./LearnBeatLesson";
 import { LearnMaterialCanvas } from "./LearnMaterialCanvas";
 import { celebrateLearnCheck } from "./learnRewards";
@@ -129,6 +134,7 @@ import {
 } from "./learnPane.logic";
 import { canCheckLearnNode, ungradedCheck, isLearnObservationCheck } from "./learnHandsOn.logic";
 import { tryLearnObservationVerify } from "./learnObservationCheck";
+import { LearnStagedBuildBar } from "./LearnStagedBuildBar";
 import {
   buildAskTutorSelectionPrompt,
   buildRewriteSelectionPrompt,
@@ -161,6 +167,7 @@ type LearnPaneClient = LearnRpcClient &
       | "recordExternalCheck"
       | "appendJournal"
       | "removeJournalEntry"
+      | "updateRoutes"
     >
   >;
 type LearnPanePermissions = LearnPermissions &
@@ -173,6 +180,7 @@ type LearnPanePermissions = LearnPermissions &
       | "canRecordExternalCheck"
       | "canAppendJournal"
       | "canRemoveJournalEntry"
+      | "canUpdateRoutes"
     >
   >;
 
@@ -328,6 +336,7 @@ export function LearnPaneView({
     environmentId: tutorEnabled ? environmentId : null,
     projectId: tutorEnabled ? projectId : null,
     workspaceRoot: tutorEnabled ? workspaceRoot : null,
+    courseId: tree?.courseId,
   });
   useSyncHandsOnTutorThread({
     environmentId: tutorEnabled ? (environmentId ?? null) : null,
@@ -599,8 +608,14 @@ export function LearnPaneView({
     return hostBridge.onFileSaved(handleHostFileSaved);
   }, [hostBridge]);
 
+  // The route saved with the course orders the pager here too, as on the workspace.
   const adjacentNodes = tree
-    ? findAdjacentLearnNodes(tree.nodes, hoistSlug, activeSlug)
+    ? findAdjacentLearnNodes(
+        tree.nodes,
+        hoistSlug,
+        activeSlug,
+        learnFollowedRouteSlugs(tree, learnRouteGoalOf(tree)),
+      )
     : { previous: null, next: null };
 
   const handleShortcutKeyDown = useEffectEvent((event: KeyboardEvent) => {
@@ -848,6 +863,19 @@ export function LearnPaneView({
       return;
     }
     applyTreeView({ tree: result.data });
+  };
+  const updateRoutes = client.updateRoutes;
+  const canUpdateRoutes = permissions.canUpdateRoutes === true && updateRoutes !== undefined;
+  const changeSavedRoutes = async (change: LearnRouteChange) => {
+    if (!workspaceRoot || !tree || !canUpdateRoutes) return false;
+    setActionError(null);
+    const result = await updateRoutes({ workspaceRoot, courseId: tree.courseId, change });
+    if (!result.ok) {
+      setActionError(result.message);
+      return false;
+    }
+    applyTreeView({ tree: result.data });
+    return true;
   };
   const acceptJournalProposal = (proposal: LearnJournalProposal) => {
     if (!workspaceRoot || !tree || !canResolveJournal || appendJournal === undefined) return;
@@ -1311,6 +1339,33 @@ export function LearnPaneView({
               </ToggleGroupItem>
             </ToggleGroup>
 
+            {tree ? (
+              <Popover>
+                <SharedTooltipTrigger
+                  label={gt`Your routes`}
+                  render={
+                    <PopoverTrigger
+                      render={
+                        <Button aria-label={gt`Your routes`} size="icon-xs" variant="ghost" />
+                      }
+                    >
+                      <RouteIcon />
+                    </PopoverTrigger>
+                  }
+                />
+                <PopoverPopup align="end" width="md">
+                  <LearnSavedRoutes
+                    tree={tree}
+                    goalSlug={learnRouteGoalOf(tree)}
+                    selectedSlug={activeSlug}
+                    canEdit={canUpdateRoutes}
+                    onChange={changeSavedRoutes}
+                    onOpenStep={selectNode}
+                  />
+                </PopoverPopup>
+              </Popover>
+            ) : null}
+
             {workspaceRoot ? (
               <SharedTooltipTrigger
                 label={gt`Refresh course`}
@@ -1329,6 +1384,15 @@ export function LearnPaneView({
             ) : null}
           </div>
         </header>
+
+        {tree && workspaceRoot !== null ? (
+          <LearnStagedBuildBar
+            environmentId={environmentId}
+            tree={tree}
+            tutor={tutor}
+            onStageSent={() => showTutor(true)}
+          />
+        ) : null}
 
         {actionError ? (
           <div className="shrink-0 px-3 pt-2">
@@ -1558,6 +1622,19 @@ export function LearnPaneView({
                                         : undefined
                                     }
                                   />
+                                ) : null}
+                                {tree?.nodes.some(
+                                  (node) =>
+                                    node.slug === nodeDoc.slug && learnStepNeedsRepair(node),
+                                ) ? (
+                                  <Alert variant="warning" data-testid="learn-needs-repair-banner">
+                                    <AlertDescription>
+                                      <T>
+                                        This lesson needs repair. You can read it, but parts may be
+                                        wrong until the course is fixed.
+                                      </T>
+                                    </AlertDescription>
+                                  </Alert>
                                 ) : null}
                                 {wager && nodeDoc.status !== "locked" ? (
                                   <LearnWagerCard

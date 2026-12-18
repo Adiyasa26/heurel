@@ -55,7 +55,6 @@ function LearnRouteViewContent({
           environmentId={environmentId}
           workspaceRoot={workspaceRoot}
           projectId={selectedProject?.id ?? null}
-          projectName={selectedProject?.title ?? null}
           background={background}
           courseId={search.course}
           nodeSlug={search.node}

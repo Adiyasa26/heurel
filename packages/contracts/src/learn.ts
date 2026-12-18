@@ -924,6 +924,13 @@ const LearnNodeShapeFields = {
   readAt: Schema.optional(IsoDateTime),
 };
 
+/**
+ * Whether a node can be studied yet: `planned` has no lesson body written, `needs-repair` has one
+ * the course compiler rejects, and `ready` has neither problem. Says nothing about mastery.
+ */
+export const LearnNodeReadiness = Schema.Literals(["planned", "ready", "needs-repair"]);
+export type LearnNodeReadiness = typeof LearnNodeReadiness.Type;
+
 export const LearnTreeNodeSummary = Schema.Struct({
   slug: LearnSlug,
   title: Schema.String,
@@ -965,6 +972,7 @@ export const LearnTreeNodeSummary = Schema.Struct({
   parentQuestion: Schema.optional(LearnParentQuestion),
   /** The smallest end-to-end version of the course's task this node can already complete. */
   wholeTaskVersion: Schema.optional(LearnWholeTaskVersion),
+  readiness: Schema.optional(LearnNodeReadiness),
   ...LearnNodeShapeFields,
 });
 export type LearnTreeNodeSummary = typeof LearnTreeNodeSummary.Type;
@@ -1050,8 +1058,94 @@ export const LearnNodeDocument = Schema.Struct({
 });
 export type LearnNodeDocument = typeof LearnNodeDocument.Type;
 
+/**
+ * Where a course's id came from: `authored` in `course/tree.json`, `pinned` in the workspace's
+ * `.t3learn/identity.json` (so moving or renaming the folder keeps progress), or `folder`, derived
+ * from the folder name until the first saved progress pins it.
+ */
+export const LearnCourseIdSource = Schema.Literals(["authored", "pinned", "folder"]);
+export type LearnCourseIdSource = typeof LearnCourseIdSource.Type;
+
+export const LEARN_SAVED_ROUTE_LIMIT = 50;
+export const LEARN_SAVED_ROUTE_STEP_LIMIT = 200;
+
+export const LearnSavedRouteId = TrimmedNonEmptyString.check(Schema.isMaxLength(64));
+export type LearnSavedRouteId = typeof LearnSavedRouteId.Type;
+
+const LearnSavedRouteName = TrimmedNonEmptyString.check(Schema.isMaxLength(80));
+const LearnSavedRouteSteps = Schema.Array(LearnSlug).check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(LEARN_SAVED_ROUTE_STEP_LIMIT),
+);
+
+/**
+ * A learner's own ordered path through a course, stored beside progress and never in `course/`.
+ * Routes order nodes only: they never unlock, lock or grade anything.
+ */
+export const LearnSavedRoute = Schema.Struct({
+  id: LearnSavedRouteId,
+  name: LearnSavedRouteName,
+  steps: LearnSavedRouteSteps,
+  /** The goal node it was built toward, kept so the learner can rebuild it. */
+  goalSlug: Schema.optional(LearnSlug),
+  forkedFrom: Schema.optional(LearnSavedRouteId),
+  /** Deactivated: kept and listed, but it cannot be the active route until reactivated. */
+  deactivatedAt: Schema.optional(IsoDateTime),
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+});
+export type LearnSavedRoute = typeof LearnSavedRoute.Type;
+
+/** The route the learner is following: a saved route, a goal's derived route, or none. */
+export const LearnActiveRoute = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("saved"), routeId: LearnSavedRouteId }),
+  Schema.Struct({ kind: Schema.Literal("goal"), goalSlug: LearnSlug }),
+]);
+export type LearnActiveRoute = typeof LearnActiveRoute.Type;
+
+export const LearnSavedRouteView = Schema.Struct({
+  ...LearnSavedRoute.fields,
+  /** Steps the course no longer has, such as a node renamed or removed after the route was saved. */
+  missingSteps: Schema.Array(LearnSlug),
+});
+export type LearnSavedRouteView = typeof LearnSavedRouteView.Type;
+
+export const LearnRoutesSnapshot = Schema.Struct({
+  saved: Schema.Array(LearnSavedRouteView),
+  /** Absent when no route is chosen; a choice naming a route that is gone or inactive is dropped. */
+  active: Schema.optional(LearnActiveRoute),
+});
+export type LearnRoutesSnapshot = typeof LearnRoutesSnapshot.Type;
+
+export const LEARN_RELATIONSHIP_LIMIT = 500;
+
+/**
+ * How two concepts relate beyond prerequisites. `related` and `alternative` read both ways;
+ * the rest read `from` → `to` (`from` applies to, uses, or combines `to`).
+ */
+export const LearnKnowledgeRelationshipKind = Schema.Literals([
+  "related",
+  "applies-to",
+  "alternative",
+  "uses",
+  "combines",
+]);
+export type LearnKnowledgeRelationshipKind = typeof LearnKnowledgeRelationshipKind.Type;
+
+/**
+ * An authored cross-concept link, from `course/tree.json` or `course/relationships.json`.
+ * Informational only: it never gates, routes, or grades, so cycles are allowed.
+ */
+export const LearnKnowledgeRelationship = Schema.Struct({
+  from: LearnSlug,
+  to: LearnSlug,
+  kind: LearnKnowledgeRelationshipKind,
+});
+export type LearnKnowledgeRelationship = typeof LearnKnowledgeRelationship.Type;
+
 export const LearnTreeSnapshot = Schema.Struct({
   courseId: LearnCourseId,
+  courseIdSource: Schema.optional(LearnCourseIdSource),
   title: Schema.String,
   workspaceRoot: Schema.String,
   courseDir: Schema.String,
@@ -1079,6 +1173,11 @@ export const LearnTreeSnapshot = Schema.Struct({
   /** The blueprint the course was generated from, when it came from one. */
   blueprintId: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
   compileReport: Schema.optional(LearnCourseCompileReport),
+  routes: Schema.optional(LearnRoutesSnapshot),
+  /** Valid, deduplicated links between course nodes; invalid ones surface in the compile report. */
+  relationships: Schema.optional(
+    Schema.Array(LearnKnowledgeRelationship).check(Schema.isMaxLength(LEARN_RELATIONSHIP_LIMIT)),
+  ),
 });
 export type LearnTreeSnapshot = typeof LearnTreeSnapshot.Type;
 
@@ -1186,6 +1285,44 @@ export const LearnMarkReadInput = Schema.Struct({
   nodeSlug: LearnSlug,
 });
 export type LearnMarkReadInput = typeof LearnMarkReadInput.Type;
+
+/** One change to the learner's saved routes or to which route is active. */
+export const LearnRouteChange = Schema.Union([
+  Schema.Struct({
+    action: Schema.Literal("create"),
+    name: LearnSavedRouteName,
+    steps: LearnSavedRouteSteps,
+    goalSlug: Schema.optional(LearnSlug),
+    /** Also makes the new route the active one. */
+    activate: Schema.optional(Schema.Boolean),
+  }),
+  Schema.Struct({
+    action: Schema.Literal("update"),
+    routeId: LearnSavedRouteId,
+    name: Schema.optional(LearnSavedRouteName),
+    steps: Schema.optional(LearnSavedRouteSteps),
+  }),
+  Schema.Struct({
+    action: Schema.Literal("fork"),
+    routeId: LearnSavedRouteId,
+    name: Schema.optional(LearnSavedRouteName),
+    activate: Schema.optional(Schema.Boolean),
+  }),
+  Schema.Struct({
+    action: Schema.Literals(["deactivate", "reactivate", "delete"]),
+    routeId: LearnSavedRouteId,
+  }),
+  /** `route` null follows no route; the course's recommended goal stays in the snapshot either way. */
+  Schema.Struct({ action: Schema.Literal("select"), route: Schema.NullOr(LearnActiveRoute) }),
+]);
+export type LearnRouteChange = typeof LearnRouteChange.Type;
+
+/** Input to `learn.updateRoutes`; it never changes the course or any mastery. */
+export const LearnUpdateRoutesInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  change: LearnRouteChange,
+});
+export type LearnUpdateRoutesInput = typeof LearnUpdateRoutesInput.Type;
 
 export const LearnRecordReviewInput = Schema.Struct({
   ...LearnWorkspaceFields,

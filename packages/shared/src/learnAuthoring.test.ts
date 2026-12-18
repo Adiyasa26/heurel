@@ -4,12 +4,17 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
 import { describe, expect, it } from "@effect/vitest";
-import { LearnNodeKind } from "@t3tools/contracts/learn";
+import { LearnKnowledgeRelationshipKind, LearnNodeKind } from "@t3tools/contracts/learn";
 
 import {
   buildLearnCourseAuthoringPrompt,
+  buildLearnEnrichRelationshipsPrompt,
+  LEARN_RELATIONSHIPS_FILE,
+  buildLearnStagedStagePrompt,
   LEARN_AUTHORING_PACK,
+  learnStagedProgress,
   type LearnGenerateCourseSpec,
+  type LearnStagedNode,
 } from "./learnAuthoring.ts";
 import { isSafeCheckCommandString } from "./learnCompiler.ts";
 import { measureLearnTreeShape, parseLearnNodeMarkdown, parseLearnTreeJson } from "./learnTree.ts";
@@ -256,5 +261,165 @@ describe("buildLearnCourseAuthoringPrompt", () => {
     expect(readingOnly).toContain("Leave out `exercise`, `check`, `hints`, and `twinRep`");
     expect(readingOnly).not.toContain("### Toolchain first");
     expect(readingOnly).not.toContain("`recordProgress: false`");
+  });
+});
+
+describe("staged course authoring", () => {
+  const clusters = [
+    { id: "basics", title: "Basics" },
+    { id: "borrowing", title: "Borrowing" },
+  ];
+  const nodes: ReadonlyArray<LearnStagedNode> = [
+    { slug: "moves", title: "Moves", kind: "article", cluster: "basics", readiness: "ready" },
+    { slug: "move-drill", kind: "hands-on", cluster: "basics", readiness: "ready" },
+    { slug: "borrows", kind: "article", cluster: "borrowing", readiness: "planned" },
+    { slug: "borrow-quiz", kind: "quiz", cluster: "borrowing", readiness: "planned" },
+    { slug: "capstone", kind: "hands-on", readiness: "planned" },
+  ];
+  const stageBrief = (progress: NonNullable<ReturnType<typeof learnStagedProgress>>) =>
+    buildLearnStagedStagePrompt({
+      workspaceRoot: "/work/rust",
+      courseTitle: "Rust ownership",
+      nodes,
+      progress,
+    }) ?? "";
+
+  it("plans the whole tree but writes only the first cluster when staged", () => {
+    const staged = buildLearnCourseAuthoringPrompt({ ...baseSpec, staged: true });
+    expect(staged).toContain("Do not add a `readiness` field");
+    expect(staged).toContain("Say plainly that the planned clusters are not written yet.");
+    expect(buildLearnCourseAuthoringPrompt({ ...baseSpec, mode: "expand", staged: true })).toBe(
+      buildLearnCourseAuthoringPrompt({ ...baseSpec, mode: "expand" }),
+    );
+    expect(buildLearnCourseAuthoringPrompt({ ...baseSpec, staged: false })).toBe(
+      buildLearnCourseAuthoringPrompt(baseSpec),
+    );
+  });
+
+  it("treats a course with nothing planned or flagged as finished", () => {
+    expect(learnStagedProgress(nodes.map(({ slug }) => ({ slug })))).toBeNull();
+    expect(learnStagedProgress(nodes.map((node) => ({ ...node, readiness: "ready" })))).toBeNull();
+  });
+
+  it("continues cluster by cluster in tree order, then sweeps up unclustered nodes", () => {
+    const first = learnStagedProgress(nodes, clusters);
+    expect(first).toMatchObject({ total: 5, ready: 2, planned: 3, publishable: false });
+    expect(first?.next).toEqual({
+      kind: "continue",
+      cluster: clusters[1],
+      slugs: ["borrows", "borrow-quiz"],
+      last: false,
+    });
+    const rest = learnStagedProgress(
+      nodes.map((node) => (node.cluster === "borrowing" ? { ...node, readiness: "ready" } : node)),
+      clusters,
+    );
+    expect(rest?.next).toEqual({
+      kind: "continue",
+      cluster: null,
+      slugs: ["capstone"],
+      last: true,
+    });
+    expect(stageBrief(rest!)).toContain("This is the last stage.");
+  });
+
+  it("repairs flagged nodes before writing the next cluster", () => {
+    const flagged = nodes.map((node) =>
+      node.slug === "move-drill" ? { ...node, readiness: "needs-repair" as const } : node,
+    );
+    const progress = learnStagedProgress(flagged, clusters);
+    expect(progress?.next).toEqual({ kind: "repair", slugs: ["move-drill"] });
+    expect(stageBrief(progress!)).toContain("Make the smallest fix that clears each issue.");
+    expect(stageBrief(progress!)).not.toContain("This is the last stage.");
+    const lastRepair = learnStagedProgress(
+      flagged.map((node) =>
+        node.readiness === "planned" ? { ...node, readiness: "ready" } : node,
+      ),
+      clusters,
+    );
+    expect(lastRepair?.next?.kind).toBe("repair");
+    expect(stageBrief(lastRepair!)).toContain("This is the last stage.");
+  });
+
+  it("briefs one stage with only its nodes and forms, far smaller than the first brief", () => {
+    const brief = stageBrief(learnStagedProgress(nodes, clusters)!);
+    expect(brief).toContain("- `borrows`, article");
+    expect(brief).toContain("- `borrow-quiz`, quiz");
+    expect(brief).not.toContain("`moves`");
+    expect(brief).toContain('file="forms/quiz.md"');
+    expect(brief).not.toContain('file="forms/hands-on.md"');
+    expect(brief).not.toContain('file="forms/tree.md"');
+    expect(brief).toContain("every existing file and relative path");
+    expect(brief).not.toContain("This is the last stage.");
+    expect(brief.length).toBeLessThan(buildLearnCourseAuthoringPrompt(baseSpec).length / 2);
+  });
+});
+
+describe("cross-concept relationships", () => {
+  const stagedNodes: ReadonlyArray<LearnStagedNode> = [
+    { slug: "moves", kind: "article", cluster: "basics", readiness: "ready" },
+    { slug: "borrows", kind: "article", cluster: "borrowing", readiness: "planned" },
+    { slug: "fix-borrows", kind: "hands-on", cluster: "borrowing", readiness: "needs-repair" },
+  ];
+  const stage = (nodes: ReadonlyArray<LearnStagedNode>) =>
+    buildLearnStagedStagePrompt({
+      workspaceRoot: "/work/rust",
+      courseTitle: "Rust ownership",
+      nodes,
+      progress: learnStagedProgress(nodes, [{ id: "borrowing" }])!,
+    }) ?? "";
+
+  it("asks every authoring prompt for meaningful connections without a quota", () => {
+    for (const prompt of [
+      buildLearnCourseAuthoringPrompt(baseSpec),
+      buildLearnCourseAuthoringPrompt({ ...baseSpec, staged: true }),
+      buildLearnCourseAuthoringPrompt({ ...baseSpec, mode: "expand" }),
+      stage(stagedNodes.map((node) => ({ ...node, readiness: "planned" as const }))),
+      buildLearnEnrichRelationshipsPrompt({
+        workspaceRoot: "/work/rust",
+        courseTitle: "Rust ownership",
+      }),
+    ]) {
+      for (const kind of LearnKnowledgeRelationshipKind.literals) {
+        expect(prompt).toContain(`\`${kind}\``);
+      }
+      expect(prompt).toContain("There is no quota");
+      expect(prompt).toContain("never a restatement of a `prerequisites` edge");
+    }
+    expect(buildLearnCourseAuthoringPrompt({ ...baseSpec, mode: "expand" })).toContain(
+      `Keep every existing entry in \`relationships\` of \`course/tree.json\` and in \`${LEARN_RELATIONSHIPS_FILE}\``,
+    );
+  });
+
+  it("sends a stage's connections to the additive file and keeps repairs scoped", () => {
+    const continued = stage(
+      stagedNodes.map((node) => ({ ...node, readiness: "planned" as const })),
+    );
+    expect(continued).toContain(`add the connection to \`${LEARN_RELATIONSHIPS_FILE}\``);
+    expect(continued).toContain("Leave `course/tree.json` unchanged");
+    expect(stage(stagedNodes)).not.toContain(LEARN_RELATIONSHIPS_FILE);
+  });
+
+  it("enriches an existing course by appending to the additive file only", () => {
+    const prompt = buildLearnEnrichRelationshipsPrompt({
+      workspaceRoot: "/work/rust",
+      courseTitle: "Rust ownership",
+    });
+    expect(prompt).toContain("or `course/LEARNING_TREE.md` if `course/tree.json` is missing");
+    expect(prompt).toContain(`Write only \`${LEARN_RELATIONSHIPS_FILE}\``);
+    expect(prompt).toContain(
+      `if you find none worth adding, leave all files unchanged and do not create or modify \`${LEARN_RELATIONSHIPS_FILE}\``,
+    );
+    expect(prompt).toContain("append, never remove, reorder, or rewrite one");
+    expect(prompt).toContain(
+      "Do not edit `course/tree.json`, `course/LEARNING_TREE.md`, any `material.md`",
+    );
+    expect(prompt).toContain("Never touch `.t3learn/`");
+    expect(prompt).toContain("zero is a fine answer");
+    expect(prompt).toContain(
+      `If you wrote \`${LEARN_RELATIONSHIPS_FILE}\`, parse it back as JSON and confirm every entry names two slugs from the course tree (\`course/tree.json\` or \`course/LEARNING_TREE.md\`)`,
+    );
+    expect(prompt).toContain(`say whether \`${LEARN_RELATIONSHIPS_FILE}\` existed before`);
+    expect(prompt).not.toContain("<t3-learn-author");
   });
 });

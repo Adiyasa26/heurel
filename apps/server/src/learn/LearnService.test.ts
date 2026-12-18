@@ -1440,10 +1440,12 @@ process.exit(failed ? 2 : 0);
         ],
       }),
     );
+    yield* writeWorkspaceFile(workspaceRoot, "course/nodes/moves/material.md", "# Moves\n");
+    yield* writeWorkspaceFile(workspaceRoot, "course/nodes/borrows/material.md", "# Borrows\n");
     yield* writeWorkspaceFile(
       workspaceRoot,
       "course/nodes/check-in/material.md",
-      "---\nquiz:\n  questions:\n    - prompt: Who owns it?\n      options: [One, Two]\n      correct: 0\n      explanation: One owner.\n---\n# Check-in\n",
+      "---\nquiz:\n  passThreshold: 0.8\n  questions:\n    - prompt: Who owns it?\n      options: [One, Two]\n      answer: 0\n      explanation: One owner.\n---\n# Check-in\n",
     );
   });
 
@@ -1480,6 +1482,276 @@ process.exit(failed ? 2 : 0);
       // Reading never counts as a check.
       expect(again.nodes.find((node) => node.slug === "moves")?.status).toBe("stub");
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  const writeFolderNamedCourse = Effect.fn("test.writeFolderNamedCourse")(function* (
+    workspaceRoot: string,
+    slugs: ReadonlyArray<string> = ["moves", "borrows"],
+  ) {
+    yield* writeWorkspaceFile(
+      workspaceRoot,
+      "course/tree.json",
+      JSON.stringify({
+        nodes: slugs.map((slug, index) => ({
+          slug,
+          kind: "article",
+          ...(index === 0 ? {} : { prerequisites: [slugs[index - 1]] }),
+        })),
+      }),
+    );
+  });
+
+  it.live("pins a folder-named course on first progress, so moving the folder keeps it", () =>
+    Effect.gen(function* () {
+      const learn = yield* LearnService.LearnService;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const parent = yield* makeWorkspace;
+      const before = path.join(parent, "rust-basics");
+      yield* writeFolderNamedCourse(before);
+
+      const fresh = yield* learn.getTree({ workspaceRoot: before });
+      expect([fresh.courseId, fresh.courseIdSource]).toEqual(["rust-basics", "folder"]);
+      yield* learn.markRead({ workspaceRoot: before, nodeSlug: "moves" });
+
+      const after = path.join(parent, "renamed-later");
+      yield* fileSystem.rename(before, after);
+      const moved = yield* learn.getTree({ workspaceRoot: after });
+      expect([moved.courseId, moved.courseIdSource]).toEqual(["rust-basics", "pinned"]);
+      expect(moved.nodes.find((node) => node.slug === "moves")?.readAt).toBeDefined();
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("keeps progress a legacy course saved under its old folder name, then pins it", () =>
+    Effect.gen(function* () {
+      const learn = yield* LearnService.LearnService;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const parent = yield* makeWorkspace;
+      const workspaceRoot = path.join(parent, "new-name");
+      yield* writeFolderNamedCourse(workspaceRoot);
+      yield* writeWorkspaceFile(
+        workspaceRoot,
+        ".t3learn/progress/old-name.json",
+        JSON.stringify({
+          version: 1,
+          nodes: { moves: { hintLevel: 0, checkHistory: [], readAt: "2026-01-01T00:00:00.000Z" } },
+        }),
+      );
+
+      const adopted = yield* learn.getTree({ workspaceRoot });
+      expect([adopted.courseId, adopted.courseIdSource]).toEqual(["old-name", "folder"]);
+      expect(adopted.nodes.find((node) => node.slug === "moves")?.readAt).toBe(
+        "2026-01-01T00:00:00.000Z",
+      );
+
+      yield* learn.markRead({ workspaceRoot, nodeSlug: "borrows" });
+      const identity = yield* fileSystem.readFileString(
+        path.join(workspaceRoot, ".t3learn", "identity.json"),
+      );
+      expect(JSON.parse(identity)).toEqual({ version: 1, courseId: "old-name" });
+      expect((yield* learn.getTree({ workspaceRoot })).courseIdSource).toBe("pinned");
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("keeps an authored course id over any pin", () =>
+    Effect.gen(function* () {
+      const learn = yield* LearnService.LearnService;
+      const workspaceRoot = yield* makeWorkspace;
+      yield* writeReadingCourse(workspaceRoot);
+      yield* writeWorkspaceFile(
+        workspaceRoot,
+        ".t3learn/identity.json",
+        JSON.stringify({ version: 1, courseId: "something-else" }),
+      );
+      const tree = yield* learn.getTree({ workspaceRoot });
+      expect([tree.courseId, tree.courseIdSource]).toEqual(["reading", "authored"]);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("says which nodes are planned, ready, or need repair", () =>
+    Effect.gen(function* () {
+      const learn = yield* LearnService.LearnService;
+      const workspaceRoot = yield* makeWorkspace;
+      yield* writeWorkspaceFile(
+        workspaceRoot,
+        "course/tree.json",
+        JSON.stringify({
+          id: "readiness",
+          nodes: [
+            { slug: "written", kind: "article" },
+            { slug: "outline", kind: "article" },
+            { slug: "broken", kind: "article", prerequisites: ["gone"] },
+          ],
+        }),
+      );
+      yield* writeWorkspaceFile(workspaceRoot, "course/nodes/written/material.md", "# Written\n");
+      yield* writeWorkspaceFile(workspaceRoot, "course/nodes/outline/material.md", "  \n");
+      yield* writeWorkspaceFile(workspaceRoot, "course/nodes/broken/material.md", "# Broken\n");
+      const tree = yield* learn.getTree({ workspaceRoot });
+      expect(tree.nodes.map((node) => [node.slug, node.readiness])).toEqual([
+        ["written", "ready"],
+        ["outline", "planned"],
+        ["broken", "needs-repair"],
+      ]);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("saves, edits, forks, selects and retires routes without touching progress", () =>
+    Effect.gen(function* () {
+      const learn = yield* LearnService.LearnService;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const workspaceRoot = yield* makeWorkspace;
+      yield* writeFolderNamedCourse(workspaceRoot, ["moves", "borrows", "lifetimes"]);
+      yield* learn.markRead({ workspaceRoot, nodeSlug: "moves" });
+      const progressPath = path.join(workspaceRoot, ".t3learn", "progress");
+      const progressBefore = yield* fileSystem.readDirectory(progressPath);
+      const readProgress = () =>
+        fileSystem.readFileString(path.join(progressPath, progressBefore[0] ?? ""));
+      const progressText = yield* readProgress();
+
+      const created = yield* learn.updateRoutes({
+        workspaceRoot,
+        change: {
+          action: "create",
+          name: "Quick start",
+          steps: ["moves", "borrows"],
+          activate: true,
+        },
+      });
+      const route = created.routes?.saved[0];
+      expect(route?.name).toBe("Quick start");
+      expect(created.routes?.active).toEqual({ kind: "saved", routeId: route?.id });
+
+      const unknown = yield* learn
+        .updateRoutes({
+          workspaceRoot,
+          change: { action: "update", routeId: route?.id ?? "", steps: ["moves", "nope"] },
+        })
+        .pipe(Effect.flip);
+      expect(unknown._tag).toBe("LearnInvalidRequestError");
+
+      const forked = yield* learn.updateRoutes({
+        workspaceRoot,
+        change: { action: "fork", routeId: route?.id ?? "", name: "Deeper" },
+      });
+      const fork = forked.routes?.saved[1];
+      expect([fork?.name, fork?.forkedFrom, fork?.steps]).toEqual([
+        "Deeper",
+        route?.id,
+        ["moves", "borrows"],
+      ]);
+      const edited = yield* learn.updateRoutes({
+        workspaceRoot,
+        change: { action: "update", routeId: fork?.id ?? "", steps: ["moves", "lifetimes"] },
+      });
+      expect(edited.routes?.saved.map((saved) => saved.steps)).toEqual([
+        ["moves", "borrows"],
+        ["moves", "lifetimes"],
+      ]);
+
+      const retired = yield* learn.updateRoutes({
+        workspaceRoot,
+        change: { action: "deactivate", routeId: route?.id ?? "" },
+      });
+      expect(retired.routes?.active).toBeUndefined();
+      expect(retired.routes?.saved[0]?.deactivatedAt).toBeDefined();
+      const inactive = yield* learn
+        .updateRoutes({
+          workspaceRoot,
+          change: { action: "select", route: { kind: "saved", routeId: route?.id ?? "" } },
+        })
+        .pipe(Effect.flip);
+      expect(inactive._tag).toBe("LearnInvalidRequestError");
+
+      const goal = yield* learn.updateRoutes({
+        workspaceRoot,
+        change: { action: "select", route: { kind: "goal", goalSlug: "lifetimes" } },
+      });
+      expect(goal.routes?.active).toEqual({ kind: "goal", goalSlug: "lifetimes" });
+
+      // A node the course drops stays on the route, flagged, and can still be edited around.
+      yield* writeFolderNamedCourse(workspaceRoot, ["moves", "lifetimes"]);
+      const changed = yield* learn.getTree({ workspaceRoot });
+      expect(changed.routes?.saved[0]?.missingSteps).toEqual(["borrows"]);
+      yield* learn.updateRoutes({
+        workspaceRoot,
+        change: { action: "update", routeId: route?.id ?? "", name: "Quick start (old)" },
+      });
+
+      const deleted = yield* learn.updateRoutes({
+        workspaceRoot,
+        change: { action: "delete", routeId: fork?.id ?? "" },
+      });
+      expect(deleted.routes?.saved.map((saved) => saved.name)).toEqual(["Quick start (old)"]);
+      expect(deleted.routes?.active).toEqual({ kind: "goal", goalSlug: "lifetimes" });
+
+      // Dropping every step of an active saved route clears active while keeping the route for repair.
+      yield* learn.updateRoutes({
+        workspaceRoot,
+        change: { action: "reactivate", routeId: route?.id ?? "" },
+      });
+      const followed = yield* learn.updateRoutes({
+        workspaceRoot,
+        change: { action: "select", route: { kind: "saved", routeId: route?.id ?? "" } },
+      });
+      expect(followed.routes?.active).toEqual({ kind: "saved", routeId: route?.id });
+      yield* writeFolderNamedCourse(workspaceRoot, ["lifetimes"]);
+      const emptied = yield* learn.getTree({ workspaceRoot });
+      expect(emptied.routes?.active).toBeUndefined();
+      expect(emptied.routes?.saved[0]?.missingSteps).toEqual(["moves", "borrows"]);
+      expect(yield* readProgress()).toBe(progressText);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "keeps opening a course when routes JSON is malformed while refusing to overwrite it",
+    () =>
+      Effect.gen(function* () {
+        const learn = yield* LearnService.LearnService;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const workspaceRoot = yield* makeWorkspace;
+        yield* writeFolderNamedCourse(workspaceRoot, ["moves", "borrows"]);
+        const initial = yield* learn.getTree({ workspaceRoot });
+        const relativeRoutesPath = `.t3learn/routes/${initial.courseId}.json`;
+        const routesPath = path.join(workspaceRoot, ...relativeRoutesPath.split("/"));
+        const malformed = '{"version":1,"routes":[broken\n';
+        yield* writeWorkspaceFile(workspaceRoot, relativeRoutesPath, malformed);
+
+        const reopened = yield* learn.getTree({ workspaceRoot });
+        expect(reopened.courseId).toBe(initial.courseId);
+        expect(reopened.nodes.map((node) => node.slug)).toEqual(["moves", "borrows"]);
+        expect(reopened.routes).toEqual({ saved: [] });
+        expect(reopened.routes?.active).toBeUndefined();
+
+        const createError = yield* learn
+          .updateRoutes({
+            workspaceRoot,
+            change: { action: "create", name: "Fresh", steps: ["moves"], activate: true },
+          })
+          .pipe(Effect.flip);
+        expect(createError).toMatchObject({
+          _tag: "LearnStorageError",
+          operation: "read",
+          path: routesPath,
+        });
+
+        const selectError = yield* learn
+          .updateRoutes({
+            workspaceRoot,
+            change: { action: "select", route: null },
+          })
+          .pipe(Effect.flip);
+        expect(selectError).toMatchObject({
+          _tag: "LearnStorageError",
+          operation: "read",
+          path: routesPath,
+        });
+
+        expect(yield* fileSystem.readFileString(routesPath)).toBe(malformed);
+      }).pipe(Effect.provide(layerTest)),
   );
 
   it.effect("records a quiz passed on a retry as Silver, and never takes back a cold Gold", () =>
@@ -1523,6 +1795,48 @@ process.exit(failed ? 2 : 0);
       ]);
       expect(practice.quizAttempts?.[0]?.answers).toEqual(quiz.quizAnswers);
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "merges relationships.json into the tree's relationships without touching prerequisites",
+    () =>
+      Effect.gen(function* () {
+        const learn = yield* LearnService.LearnService;
+        const workspaceRoot = yield* makeWorkspace;
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/tree.json",
+          JSON.stringify({
+            nodes: [{ slug: "borrowing" }, { slug: "lifetimes", prerequisites: ["borrowing"] }],
+            relationships: [{ from: "lifetimes", to: "borrowing", kind: "uses" }],
+          }),
+        );
+        const before = yield* learn.getTree({ workspaceRoot });
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/relationships.json",
+          JSON.stringify({
+            relationships: [
+              { from: "lifetimes", to: "borrowing", kind: "uses" },
+              { from: "borrowing", to: "lifetimes", kind: "related" },
+              { from: "borrowing", to: "missing", kind: "combines" },
+            ],
+          }),
+        );
+
+        const tree = yield* learn.getTree({ workspaceRoot });
+        expect(tree.relationships).toEqual([
+          { from: "lifetimes", to: "borrowing", kind: "uses" },
+          { from: "borrowing", to: "lifetimes", kind: "related" },
+        ]);
+        expect(tree.nodes.map((node) => [node.slug, node.prerequisites, node.status])).toEqual(
+          before.nodes.map((node) => [node.slug, node.prerequisites, node.status]),
+        );
+        const report = yield* learn.compileCourse({ workspaceRoot });
+        expect(report.warnings.map((issue) => issue.code)).toContain(
+          "unknown_relationship_endpoint",
+        );
+      }).pipe(Effect.provide(layerTest)),
   );
 
   it.effect(
@@ -2919,9 +3233,24 @@ process.exit(failed ? 2 : 0);
             slug === "bevel-procedure"
               ? 'visualCheck:\n  predicates: [{ kind: value, nameContains: Segments, equals: "3" }]\n'
               : "";
+          const quiz =
+            slug === "shortcuts-memory"
+              ? [
+                  "quiz:",
+                  "  passThreshold: 0.9",
+                  "  questions:",
+                  "    - id: q1",
+                  "      kind: single-choice",
+                  "      prompt: Which key frames the active selection?",
+                  "      options: [Numpad ., Shift+A]",
+                  "      correctIndices: [0]",
+                  "      explanation: Numpad . frames the active selection.",
+                  "",
+                ].join("\n")
+              : "";
           yield* fileSystem.writeFileString(
             path.join(dir, "material.md"),
-            `---\ntitle: ${title}\ncognitiveType: ${cognitiveType}\ncluster: mesh-basics\n${visualCheck}---\n\n# ${title}\n`,
+            `---\ntitle: ${title}\ncognitiveType: ${cognitiveType}\ncluster: mesh-basics\n${visualCheck}${quiz}---\n\n# ${title}\n`,
           );
         }
       });
@@ -3496,5 +3825,725 @@ describe("LearnService evidence ledger", () => {
       expect(report.valid).toBe(true);
       expect(yield* preflightWithoutGo).toMatchObject(missingGo);
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "preserves tree.json-only procedure/design cognitiveType when compiling quiz nodes",
+    () =>
+      Effect.gen(function* () {
+        const learn = yield* LearnService.LearnService;
+        const workspaceRoot = yield* makeWorkspace;
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/tree.json",
+          JSON.stringify({
+            id: "tree-only-cognitive-quiz",
+            title: "Tree-Only Cognitive Quiz",
+            nodes: [
+              {
+                slug: "proc-quiz",
+                title: "Procedure Quiz",
+                kind: "quiz",
+                cognitiveType: "procedure",
+              },
+              {
+                slug: "design-quiz",
+                title: "Design Quiz",
+                kind: "quiz",
+                cognitiveType: "design",
+              },
+              {
+                slug: "concept-quiz",
+                title: "Concept Quiz",
+                kind: "quiz",
+                cognitiveType: "concept",
+              },
+            ],
+          }),
+        );
+        const quizMaterial = (heading: string) =>
+          [
+            "---",
+            "quiz:",
+            "  passThreshold: 0.8",
+            "  questions:",
+            "    - id: q1",
+            "      kind: single-choice",
+            "      prompt: Which choice is right?",
+            "      options: [A, B]",
+            "      correctIndices: [0]",
+            "      explanation: A is right.",
+            "---",
+            `# ${heading}`,
+            "",
+          ].join("\n");
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/proc-quiz/material.md",
+          quizMaterial("Procedure Quiz"),
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/design-quiz/material.md",
+          quizMaterial("Design Quiz"),
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/concept-quiz/material.md",
+          quizMaterial("Concept Quiz"),
+        );
+
+        const report = yield* learn.compileCourse({ workspaceRoot });
+        expect(report.valid).toBe(false);
+        expect(report.errors.map((issue) => [issue.code, issue.nodeSlug])).toEqual([
+          ["quiz_incompatible_cognitive_type", "proc-quiz"],
+          ["quiz_incompatible_cognitive_type", "design-quiz"],
+        ]);
+
+        const tree = yield* learn.getTree({ workspaceRoot });
+        expect(tree.nodes.map((node) => [node.slug, node.readiness])).toEqual([
+          ["proc-quiz", "needs-repair"],
+          ["design-quiz", "needs-repair"],
+          ["concept-quiz", "ready"],
+        ]);
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "compiles frontmatter-only quiz and interactive material as ready while keeping missing or blank articles planned",
+    () =>
+      Effect.gen(function* () {
+        const learn = yield* LearnService.LearnService;
+        const workspaceRoot = yield* makeWorkspace;
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/tree.json",
+          JSON.stringify({
+            id: "frontmatter-readiness",
+            title: "Frontmatter Readiness",
+            nodes: [
+              { slug: "fm-quiz", kind: "quiz", cognitiveType: "memory" },
+              { slug: "fm-hands-on", kind: "hands-on" },
+              { slug: "fm-wager", kind: "article" },
+              { slug: "missing-article", kind: "article" },
+              { slug: "blank-article", kind: "article" },
+              { slug: "meta-only-article", kind: "article" },
+              { slug: "planned-quiz", kind: "quiz" },
+              { slug: "broken-fm-quiz", kind: "quiz" },
+            ],
+          }),
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/fm-quiz/material.md",
+          [
+            "---",
+            "quiz:",
+            "  passThreshold: 0.9",
+            "  questions:",
+            "    - id: q1",
+            "      kind: single-choice",
+            "      prompt: Which?",
+            "      options: [A, B]",
+            "      correctIndices: [0]",
+            "      explanation: A.",
+            "---",
+            "",
+          ].join("\n"),
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/fm-hands-on/material.md",
+          [
+            "---",
+            'check: node -e "process.exit(0)"',
+            "parentQuestion: Can you run the task?",
+            "---",
+            "",
+          ].join("\n"),
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/fm-wager/material.md",
+          [
+            "---",
+            "wager:",
+            "  id: w1",
+            "  prompt: Which branch runs?",
+            "  options: [{ id: a, label: A }, { id: b, label: B }]",
+            "  correctOptionId: a",
+            "  explanation: Branch A runs.",
+            "  verificationTier: tier2-causal-model",
+            "---",
+            "",
+          ].join("\n"),
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/blank-article/material.md",
+          "  \n\t\n",
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/meta-only-article/material.md",
+          "---\ntitle: Outline\nsummary: Written later.\n---\n",
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/broken-fm-quiz/material.md",
+          "---\nkind: quiz\nquiz:\n  questions: []\n---\n",
+        );
+
+        const report = yield* learn.compileCourse({ workspaceRoot });
+        expect(report.valid).toBe(false);
+        expect(report.errors.map((issue) => [issue.code, issue.nodeSlug])).toEqual([
+          ["missing_material", "missing-article"],
+          ["missing_material", "blank-article"],
+          ["missing_material", "meta-only-article"],
+          ["missing_material", "planned-quiz"],
+          ["missing_quiz", "broken-fm-quiz"],
+        ]);
+
+        const tree = yield* learn.getTree({ workspaceRoot });
+        expect(tree.nodes.map((node) => [node.slug, node.readiness])).toEqual([
+          ["fm-quiz", "ready"],
+          ["fm-hands-on", "ready"],
+          ["fm-wager", "ready"],
+          ["missing-article", "planned"],
+          ["blank-article", "planned"],
+          ["meta-only-article", "planned"],
+          ["planned-quiz", "planned"],
+          ["broken-fm-quiz", "needs-repair"],
+        ]);
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live(
+    "blocks needs-repair material from newly earning mastery while preserving valid owned evidence and cold passes",
+    () =>
+      Effect.gen(function* () {
+        const learn = yield* LearnService.LearnService;
+        const workspaceRoot = yield* makeWorkspace;
+        const validQuizMaterial = [
+          "---",
+          "quiz:",
+          "  passThreshold: 0.9",
+          "  questions:",
+          "    - id: q1",
+          "      kind: single-choice",
+          "      prompt: Which?",
+          "      options: [A, B]",
+          "      correctIndices: [0]",
+          "      explanation: A.",
+          "---",
+          "",
+        ].join("\n");
+        const selfOnlyQuizMaterial = [
+          "---",
+          "quiz:",
+          "  passThreshold: 1",
+          "  questions:",
+          "    - id: q1",
+          "      kind: short-answer",
+          "      prompt: Why?",
+          "      explanation: Because.",
+          "---",
+          "# Self-only quiz",
+          "",
+        ].join("\n");
+
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/tree.json",
+          JSON.stringify({
+            id: "repair-mastery",
+            title: "Repair Mastery",
+            clusters: [{ id: "basics", title: "Basics", color: "blue" }],
+            nodes: [
+              { slug: "broken-quiz", kind: "quiz", cognitiveType: "memory", cluster: "basics" },
+              { slug: "valid-quiz", kind: "quiz", cognitiveType: "memory", cluster: "basics" },
+              { slug: "cold-quiz", kind: "quiz", cognitiveType: "concept" },
+              { slug: "broken-check", kind: "hands-on" },
+              { slug: "broken-ui", kind: "hands-on", prerequisites: ["missing-node"] },
+            ],
+          }),
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/broken-quiz/material.md",
+          selfOnlyQuizMaterial,
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/valid-quiz/material.md",
+          validQuizMaterial,
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/cold-quiz/material.md",
+          validQuizMaterial,
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/broken-check/material.md",
+          [
+            "---",
+            'check: node -e "process.exit(0)"',
+            "parentQuestion: Verify task",
+            "twinRep:",
+            "  prompt: Same command",
+            '  check: node -e "process.exit(0)"',
+            "---",
+            "# Broken twin",
+            "",
+          ].join("\n"),
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/broken-ui/material.md",
+          [
+            "---",
+            "parentQuestion: Verify UI",
+            "visualCheck:",
+            '  predicates: [{ kind: value, nameContains: Segments, equals: "3" }]',
+            "---",
+            "# Broken UI",
+            "",
+          ].join("\n"),
+        );
+
+        // 1. Needs-repair quiz cannot earn mastery via external check or cluster test-out.
+        const invalidAttempt = yield* learn.recordExternalCheck({
+          workspaceRoot,
+          nodeSlug: "broken-quiz",
+          passed: true,
+          verifier: "quiz",
+          score: 1,
+          summary: "1/1",
+        });
+        expect(invalidAttempt.status).toBe("active");
+        expect(invalidAttempt.fsrs).toBeUndefined();
+        expect(invalidAttempt.lastCheck?.outcomeStatus).toBe("inconclusive");
+        expect(invalidAttempt.evidence?.at(-1)).toMatchObject({ verdict: "inconclusive" });
+
+        // 2. Needs-repair shell and UI nodes cannot newly earn mastery either.
+        const brokenShell = yield* learn.runCheck({ workspaceRoot, nodeSlug: "broken-check" });
+        expect(brokenShell.status).toBe("active");
+        expect(brokenShell.fsrs).toBeUndefined();
+        expect(brokenShell.lastCheck?.outcomeStatus).toBe("inconclusive");
+
+        const brokenUi = yield* learn.verifyObservation({
+          workspaceRoot,
+          nodeSlug: "broken-ui",
+          observation: {
+            format: "element-tree",
+            coordinateSpace: "captured-image",
+            imageSize: { width: 1280, height: 720 },
+            truncated: false,
+            root: {
+              role: "window",
+              name: "Blender",
+              bounds: { x: 0, y: 0, width: 1280, height: 720 },
+              children: [
+                {
+                  role: "spinbutton",
+                  name: "Segments",
+                  value: "3",
+                  bounds: { x: 20, y: 50, width: 100, height: 24 },
+                  children: [],
+                },
+              ],
+            },
+          },
+        });
+        expect(brokenUi.node?.status).toBe("active");
+        expect(brokenUi.node?.fsrs).toBeUndefined();
+        expect(brokenUi.node?.lastCheck?.outcomeStatus).toBe("inconclusive");
+
+        // 3. Earn valid ownership on valid-quiz, then break its material into needs-repair:
+        //    previously valid owned evidence stays preserved, even after a check against broken material.
+        const earned = yield* learn.recordExternalCheck({
+          workspaceRoot,
+          nodeSlug: "valid-quiz",
+          passed: true,
+          verifier: "quiz",
+          score: 1,
+          summary: "Valid pass.",
+        });
+        expect(earned.status).toBe("owned");
+        expect(earned.fsrs?.reps).toBe(1);
+
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/valid-quiz/material.md",
+          selfOnlyQuizMaterial,
+        );
+        const treeAfterBreak = yield* learn.getTree({ workspaceRoot });
+        expect(treeAfterBreak.nodes.find((node) => node.slug === "valid-quiz")).toMatchObject({
+          status: "owned",
+          readiness: "needs-repair",
+        });
+
+        const checkAfterBreak = yield* learn.recordExternalCheck({
+          workspaceRoot,
+          nodeSlug: "valid-quiz",
+          passed: true,
+          verifier: "quiz",
+          score: 1,
+          summary: "Attempt on broken quiz.",
+        });
+        expect(checkAfterBreak.status).toBe("owned");
+        expect(checkAfterBreak.lastCheck?.output).toBe("Valid pass.");
+        expect(checkAfterBreak.fsrs?.reps).toBe(1);
+
+        // 4. Cluster test-out excludes needs-repair nodes.
+        const clusterOut = yield* learn.testOutCluster({
+          workspaceRoot,
+          clusterId: "basics",
+          score: 1,
+          unassisted: true,
+        });
+        expect(clusterOut.testedOutSlugs).toEqual([]);
+        expect(clusterOut.excludedSlugs).toEqual(["broken-quiz", "valid-quiz"]);
+
+        // 5. Repairing broken-quiz never retroactively promotes its prior invalid pass; a fresh
+        //    valid pass after repair does.
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/broken-quiz/material.md",
+          validQuizMaterial,
+        );
+        const afterRepair = yield* learn.readNode({ workspaceRoot, nodeSlug: "broken-quiz" });
+        expect(afterRepair.status).toBe("active");
+        const earnedAfterRepair = yield* learn.recordExternalCheck({
+          workspaceRoot,
+          nodeSlug: "broken-quiz",
+          passed: true,
+          verifier: "quiz",
+          score: 1,
+          summary: "Passed repaired quiz.",
+        });
+        expect(earnedAfterRepair.status).toBe("owned");
+
+        // 6. A cold pass at hintLevel < 3 succeeds and clears a stale pending twin rep.
+        const progressFile = ".t3learn/progress/repair-mastery.json";
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const rawProgress = JSON.parse(
+          yield* fileSystem.readFileString(path.join(workspaceRoot, progressFile)),
+        ) as { nodes: Record<string, unknown> };
+        rawProgress.nodes["cold-quiz"] = {
+          hintLevel: 0,
+          checkHistory: [],
+          twinRep: {
+            id: "twin-stale",
+            nodeSlug: "cold-quiz",
+            conceptTag: "cold-quiz",
+            prompt: "Stale twin",
+            status: "pending",
+            createdAt: "2026-01-01T00:00:00.000Z",
+          },
+        };
+        yield* writeWorkspaceFile(workspaceRoot, progressFile, JSON.stringify(rawProgress));
+
+        const coldPass = yield* learn.recordExternalCheck({
+          workspaceRoot,
+          nodeSlug: "cold-quiz",
+          passed: true,
+          verifier: "quiz",
+          score: 0.95,
+          summary: "Cold pass.",
+        });
+        expect(coldPass.status).toBe("owned");
+        expect(coldPass.fsrs?.reps).toBe(1);
+        expect(coldPass.twinRep).toBeUndefined();
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live(
+    "blocks planned material from cluster test-out, direct checks, scheduling, and retroactive certification while preserving prior mastery",
+    () =>
+      Effect.gen(function* () {
+        const learn = yield* LearnService.LearnService;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const workspaceRoot = yield* makeWorkspace;
+        const validQuizMaterial = [
+          "---",
+          "quiz:",
+          "  passThreshold: 0.9",
+          "  questions:",
+          "    - id: q1",
+          "      kind: single-choice",
+          "      prompt: Which?",
+          "      options: [A, B]",
+          "      correctIndices: [0]",
+          "      explanation: A.",
+          "---",
+          "",
+        ].join("\n");
+        const validUiMaterial = [
+          "---",
+          "parentQuestion: Verify UI",
+          "visualCheck:",
+          '  predicates: [{ kind: value, nameContains: Segments, equals: "3" }]',
+          "twinRep:",
+          "  prompt: Set Segments to 4 from memory.",
+          "  visualCheck:",
+          '    predicates: [{ kind: value, nameContains: Segments, equals: "4" }]',
+          "---",
+          "# Bevel UI",
+          "",
+        ].join("\n");
+        const uiObservation = (segments: string): SnapShotAccessibility => ({
+          format: "element-tree",
+          coordinateSpace: "captured-image",
+          imageSize: { width: 1280, height: 720 },
+          truncated: false,
+          root: {
+            role: "window",
+            name: "Blender",
+            bounds: { x: 0, y: 0, width: 1280, height: 720 },
+            children: [
+              {
+                role: "spinbutton",
+                name: "Segments",
+                value: segments,
+                bounds: { x: 20, y: 50, width: 100, height: 24 },
+                children: [],
+              },
+            ],
+          },
+        });
+
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/tree.json",
+          JSON.stringify({
+            id: "planned-mastery",
+            title: "Planned Mastery",
+            clusters: [{ id: "basics", title: "Basics", color: "blue" }],
+            nodes: [
+              { slug: "planned-quiz", kind: "quiz", cognitiveType: "memory", cluster: "basics" },
+              { slug: "planned-concept", cognitiveType: "concept", cluster: "basics" },
+              { slug: "ready-quiz", kind: "quiz", cognitiveType: "memory", cluster: "basics" },
+              { slug: "earned-quiz", kind: "quiz", cognitiveType: "memory", cluster: "basics" },
+              { slug: "planned-shell", kind: "hands-on" },
+              { slug: "planned-ui", kind: "hands-on", verifierKind: "visual-uia" },
+            ],
+          }),
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/planned-concept/material.md",
+          "  \n\t\n",
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/ready-quiz/material.md",
+          validQuizMaterial,
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/earned-quiz/material.md",
+          validQuizMaterial,
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/planned-ui/material.md",
+          validUiMaterial,
+        );
+
+        // 1. Earn valid ownership on earned-quiz, then remove its material so it becomes planned.
+        const earned = yield* learn.recordExternalCheck({
+          workspaceRoot,
+          nodeSlug: "earned-quiz",
+          passed: true,
+          verifier: "quiz",
+          score: 1,
+          summary: "Valid earned pass.",
+        });
+        expect(earned.status).toBe("owned");
+        expect(earned.fsrs?.reps).toBe(1);
+        yield* fileSystem.remove(path.join(workspaceRoot, "course/nodes/earned-quiz/material.md"));
+
+        // 2. Cluster test-out excludes planned quizzes/concepts and preserves previously owned ones.
+        const clusterOut = yield* learn.testOutCluster({
+          workspaceRoot,
+          clusterId: "basics",
+          score: 1,
+          unassisted: true,
+        });
+        expect(clusterOut.passed).toBe(true);
+        expect(clusterOut.testedOutSlugs).toEqual(["ready-quiz"]);
+        expect(clusterOut.excludedSlugs).toEqual([
+          "planned-quiz",
+          "planned-concept",
+          "earned-quiz",
+        ]);
+        expect(clusterOut.tree.nodes.find((node) => node.slug === "planned-quiz")).toMatchObject({
+          status: "active",
+          readiness: "planned",
+        });
+        expect(
+          clusterOut.tree.nodes.find((node) => node.slug === "planned-quiz")?.testedOut,
+        ).toBeUndefined();
+        expect(clusterOut.tree.nodes.find((node) => node.slug === "planned-concept")).toMatchObject(
+          {
+            status: "active",
+            readiness: "planned",
+          },
+        );
+        expect(clusterOut.tree.nodes.find((node) => node.slug === "earned-quiz")).toMatchObject({
+          status: "owned",
+          readiness: "planned",
+        });
+        expect(
+          (yield* learn.readNode({ workspaceRoot, nodeSlug: "planned-quiz" })).fsrs,
+        ).toBeUndefined();
+        expect(
+          (yield* learn.readNode({ workspaceRoot, nodeSlug: "planned-concept" })).fsrs,
+        ).toBeUndefined();
+
+        // 3. Direct external checks on planned nodes cannot earn mastery, Silver, or FSRS, while
+        //    previously earned ownership stays intact.
+        const plannedQuizAttempt = yield* learn.recordExternalCheck({
+          workspaceRoot,
+          nodeSlug: "planned-quiz",
+          passed: true,
+          verifier: "quiz",
+          score: 1,
+          summary: "1/1",
+        });
+        expect(plannedQuizAttempt.status).toBe("active");
+        expect(plannedQuizAttempt.fsrs).toBeUndefined();
+        expect(plannedQuizAttempt.lastCheck?.outcomeStatus).toBe("inconclusive");
+        expect(plannedQuizAttempt.evidence?.at(-1)).toMatchObject({ verdict: "inconclusive" });
+
+        const plannedConceptAgent = yield* learn.recordExternalCheck({
+          workspaceRoot,
+          nodeSlug: "planned-concept",
+          passed: true,
+          verifier: "agent",
+          summary: "Looks good.",
+        });
+        expect(plannedConceptAgent.status).toBe("active");
+        expect(plannedConceptAgent.fsrs).toBeUndefined();
+        expect(plannedConceptAgent.lastCheck?.outcomeStatus).toBe("inconclusive");
+
+        const checkOnEarnedPlanned = yield* learn.recordExternalCheck({
+          workspaceRoot,
+          nodeSlug: "earned-quiz",
+          passed: true,
+          verifier: "quiz",
+          score: 1,
+          summary: "Attempt while planned.",
+        });
+        expect(checkOnEarnedPlanned.status).toBe("owned");
+        expect(checkOnEarnedPlanned.lastCheck?.output).toBe("Valid earned pass.");
+        expect(checkOnEarnedPlanned.fsrs?.reps).toBe(1);
+
+        // 4. A planned node with an attached shell check patch cannot earn mastery via runCheck.
+        const attachCheck = yield* learn.proposePatch({
+          workspaceRoot,
+          nodeSlug: "planned-shell",
+          op: {
+            op: "attach",
+            kind: "check",
+            title: "Attached check",
+            checkSpec: { command: 'node -e "process.exit(0)"' },
+          },
+          summary: "Attach shell check",
+        });
+        yield* learn.resolvePatch({ workspaceRoot, patchId: attachCheck.id, action: "accept" });
+        const plannedShellAttempt = yield* learn.runCheck({
+          workspaceRoot,
+          nodeSlug: "planned-shell",
+        });
+        expect(plannedShellAttempt.status).toBe("active");
+        expect(plannedShellAttempt.fsrs).toBeUndefined();
+        expect(plannedShellAttempt.lastCheck?.outcomeStatus).toBe("inconclusive");
+        expect(plannedShellAttempt.evidence?.at(-1)).toMatchObject({ verdict: "inconclusive" });
+
+        // 5. verifyObservation cannot settle Rep 2 or schedule FSRS once a node becomes planned.
+        for (let step = 0; step < 3; step += 1) {
+          yield* learn.requestHint({ workspaceRoot, nodeSlug: "planned-ui" });
+        }
+        const rep1 = yield* learn.verifyObservation({
+          workspaceRoot,
+          nodeSlug: "planned-ui",
+          observation: uiObservation("3"),
+        });
+        expect(rep1.node?.status).toBe("assisted");
+        yield* learn.startTwinRep({ workspaceRoot, nodeSlug: "planned-ui" });
+        yield* TestClock.adjust("1 second");
+        yield* writeWorkspaceFile(workspaceRoot, "course/nodes/planned-ui/material.md", "  \n");
+        const rep2WhilePlanned = yield* learn.verifyObservation({
+          workspaceRoot,
+          nodeSlug: "planned-ui",
+          observation: uiObservation("4"),
+        });
+        expect(rep2WhilePlanned.node).toMatchObject({
+          status: "assisted",
+          twinRep: { status: "pending" },
+          lastCheck: { outcomeStatus: "inconclusive" },
+        });
+        expect(rep2WhilePlanned.node?.fsrs).toBeUndefined();
+
+        // 6. Authoring material later never retroactively certifies prior inconclusive checks;
+        //    a fresh passing check after authoring does.
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/planned-quiz/material.md",
+          validQuizMaterial,
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/planned-shell/material.md",
+          '---\ncheck: node -e "process.exit(0)"\nparentQuestion: Run check\n---\n# Shell\n',
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/planned-ui/material.md",
+          validUiMaterial,
+        );
+        expect((yield* learn.readNode({ workspaceRoot, nodeSlug: "planned-quiz" })).status).toBe(
+          "active",
+        );
+        expect((yield* learn.readNode({ workspaceRoot, nodeSlug: "planned-shell" })).status).toBe(
+          "active",
+        );
+        expect(yield* learn.readNode({ workspaceRoot, nodeSlug: "planned-ui" })).toMatchObject({
+          status: "assisted",
+          twinRep: { status: "pending" },
+        });
+
+        const freshQuiz = yield* learn.recordExternalCheck({
+          workspaceRoot,
+          nodeSlug: "planned-quiz",
+          passed: true,
+          verifier: "quiz",
+          score: 1,
+          summary: "Passed after authoring.",
+        });
+        expect(freshQuiz.status).toBe("owned");
+        expect(freshQuiz.fsrs?.reps).toBe(1);
+
+        const freshShell = yield* learn.runCheck({ workspaceRoot, nodeSlug: "planned-shell" });
+        expect(freshShell.status).toBe("owned");
+        expect(freshShell.fsrs?.reps).toBe(1);
+
+        yield* TestClock.adjust("1 second");
+        const freshUi = yield* learn.verifyObservation({
+          workspaceRoot,
+          nodeSlug: "planned-ui",
+          observation: uiObservation("4"),
+        });
+        expect(freshUi.node).toMatchObject({
+          status: "owned",
+          twinRep: { status: "passed" },
+        });
+        expect(freshUi.node?.fsrs?.reps).toBe(1);
+      }).pipe(Effect.provide(Layer.merge(layerTest, TestClock.layer()))),
   );
 });

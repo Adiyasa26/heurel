@@ -8,6 +8,7 @@ import {
 import { cn } from "~/lib/utils";
 
 import { LearnTierBadge } from "./LearnWagerCard";
+import { focusOnMount, LearnDesignPractice, LearnDesignEntry } from "./LearnDesignPractice";
 import type { DesktopLearnTargetLockInput, LearnDiscoveredApp } from "@t3tools/contracts";
 
 import { T, useGT } from "gt-react";
@@ -110,7 +111,8 @@ export function LearnGenerateCourseDialog({
 }
 
 type FlowStep =
-  | { readonly kind: "outcomes" }
+  | { readonly kind: "outcomes"; readonly fromDesign?: boolean }
+  | { readonly kind: "design" }
   | {
       readonly kind: "starter";
       readonly plan: LearnStarterPlan;
@@ -152,6 +154,7 @@ function GenerateCourseFlow({
   const [mode, setMode] = useState<LearnCourseGenerateMode | "folder">("folder");
   const [size, setSize] = useState<LearnCourseSize>("standard");
   const [includeExercises, setIncludeExercises] = useState(true);
+  const [staged, setStaged] = useState(true);
   const id = useId();
   const intake = learnIntake(topic, background, weeklyHours);
   const matched = matchVerifiedBlueprint(intake);
@@ -240,6 +243,11 @@ function GenerateCourseFlow({
             </DialogTitle>
           </DialogHeader>
           <DialogPanel>
+            <LearnDesignEntry
+              disabled={launching}
+              autoFocus={step.fromDesign === true}
+              onStart={() => setStep({ kind: "design" })}
+            />
             <div className="flex flex-col gap-2">
               <Label htmlFor={id}>
                 <T>What do you want to master or build?</T>
@@ -341,6 +349,35 @@ function GenerateCourseFlow({
           </DialogFooter>
         </>
       );
+    case "design":
+      return (
+        <LearnDesignPractice
+          onBack={() => setStep({ kind: "outcomes", fromDesign: true })}
+          onDone={onClose}
+          // Connecting only helps when the provider is what's missing; otherwise Done ends practice.
+          onConnect={
+            providerStatus === "missing" && onConnectProvider
+              ? () => {
+                  onClose();
+                  onConnectProvider();
+                }
+              : undefined
+          }
+          onCourse={
+            providerCallout
+              ? undefined
+              : () => {
+                  setTopic(gt`Beginner UI/UX in Figma (design a mobile checkout screen)`);
+                  setBackground(
+                    gt`Complete beginner. Start with guided button design, then give me a new task to try on my own.`,
+                  );
+                  setAnswers({});
+                  setMode("folder");
+                  setStep({ kind: "custom" });
+                }
+          }
+        />
+      );
     case "starter":
       return (
         <>
@@ -428,6 +465,7 @@ function GenerateCourseFlow({
       );
 
     case "custom": {
+      const generateMode = !hasExistingCourse || mode === "folder" ? "create" : mode;
       const submit = (skip: boolean) => {
         if (!canGenerate || providerStatus === "missing" || !intake.goal) return;
         const summary = skip
@@ -446,7 +484,8 @@ function GenerateCourseFlow({
             weeklyHours,
             size,
             includeExercises,
-            mode: !hasExistingCourse || mode === "folder" ? "create" : mode,
+            mode: generateMode,
+            ...(staged && generateMode === "create" ? { staged: true } : {}),
             ...(intake.priorBackground ? { background: intake.priorBackground } : {}),
             ...(summary ? { diagnosticSummary: summary } : {}),
           },
@@ -457,7 +496,10 @@ function GenerateCourseFlow({
       return (
         <>
           <DialogHeader>
-            <DialogTitle>{intake.goal}</DialogTitle>
+            {/* The button that opened this step unmounted, so the title takes focus. */}
+            <DialogTitle ref={focusOnMount} tabIndex={-1}>
+              {intake.goal}
+            </DialogTitle>
           </DialogHeader>
           <DialogPanel>
             {probes.map((p) => (
@@ -522,6 +564,15 @@ function GenerateCourseFlow({
                     onCheckedChange={setIncludeExercises}
                   />
                 </div>
+
+                {generateMode === "create" ? (
+                  <div className="flex items-center justify-between gap-3">
+                    <Label htmlFor={`${id}-staged`}>
+                      <T>Start with the first part, then write the rest in stages</T>
+                    </Label>
+                    <Switch id={`${id}-staged`} checked={staged} onCheckedChange={setStaged} />
+                  </div>
+                ) : null}
               </div>
             </details>
             {hasExistingCourse ? (
