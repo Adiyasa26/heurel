@@ -1098,6 +1098,79 @@ export function getLearnAppFingerprint(appId: string): LearnAppFingerprint | und
   return REGISTRY_BY_ID.get(appId);
 }
 
+/** An Office format a Learn file check can grade from an export. */
+export type LearnGradableExport = "xlsx" | "docx" | "pptx";
+
+/** How to reach an app from a lesson, using only the vendor's own pages. */
+export interface LearnAppHandoff {
+  readonly appId: string;
+  /** Official URL that opens a new file in the browser; absent for desktop-only apps. */
+  readonly webNewFileUrl?: string | undefined;
+  /** Official URL listing the learner's existing files in the browser. */
+  readonly webFilesUrl?: string | undefined;
+  /** Official desktop download page. */
+  readonly desktopDownloadUrl?: string | undefined;
+  readonly docsUrl: string;
+  /** Formats the app exports that a Learn file check grades, so a browser-only learner can hand in work. */
+  readonly gradableExports: readonly LearnGradableExport[];
+}
+
+const LEARN_APP_HANDOFFS: readonly LearnAppHandoff[] = [
+  {
+    appId: "figma",
+    webNewFileUrl: "https://figma.new",
+    webFilesUrl: "https://www.figma.com/files",
+    desktopDownloadUrl: "https://www.figma.com/downloads/",
+    docsUrl: "https://help.figma.com/",
+    gradableExports: [],
+  },
+  {
+    appId: "google-sheets",
+    webNewFileUrl: "https://sheets.new",
+    webFilesUrl: "https://docs.google.com/spreadsheets/",
+    docsUrl: "https://support.google.com/docs/",
+    gradableExports: ["xlsx"],
+  },
+  {
+    appId: "excel",
+    webNewFileUrl: "https://excel.new",
+    docsUrl: "https://support.microsoft.com/excel",
+    gradableExports: ["xlsx"],
+  },
+  {
+    appId: "blender",
+    desktopDownloadUrl: "https://www.blender.org/download/",
+    docsUrl: "https://docs.blender.org/manual/en/latest/",
+    gradableExports: [],
+  },
+];
+
+const HANDOFF_BY_APP_ID = new Map(LEARN_APP_HANDOFFS.map((handoff) => [handoff.appId, handoff]));
+
+/**
+ * The handoff for the app a lesson names, by its normalized `appId` or else its display name
+ * ("Figma", "Google Sheets"); undefined for apps without official browser or download pages here.
+ */
+export function resolveLearnAppHandoff(input: {
+  readonly appId?: string | undefined;
+  readonly appName?: string | undefined;
+}): (LearnAppHandoff & { readonly fingerprint: LearnAppFingerprint }) | undefined {
+  const fingerprint =
+    (input.appId === undefined ? undefined : REGISTRY_BY_ID.get(input.appId)) ??
+    (input.appName === undefined
+      ? undefined
+      : (REGISTRY_BY_ID.get(normalizeExecutableName(input.appName)) ??
+        LEARN_APP_REGISTRY.find(
+          (candidate) =>
+            normalizeText(candidate.displayName) === normalizeText(input.appName ?? "") ||
+            candidate.aliases.includes(normalizeText(input.appName ?? "")),
+        )));
+  const handoff = fingerprint === undefined ? undefined : HANDOFF_BY_APP_ID.get(fingerprint.appId);
+  return handoff === undefined || fingerprint === undefined
+    ? undefined
+    : { ...handoff, fingerprint };
+}
+
 /**
  * Matches one OS-installed application record against {@link LEARN_APP_REGISTRY}.
  * Returns `undefined` for any unknown or unregistered software.

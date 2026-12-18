@@ -8,18 +8,18 @@ import { ChevronDownIcon, FolderIcon } from "lucide-react";
 import { createContext, use } from "react";
 
 import { openCommandPalette } from "~/commandPaletteBus";
+import { ThreadDetailsControl } from "~/components/chat/ThreadDetailsControl";
+import { THREAD_DETAILS_PANEL_LABEL_CLASS } from "~/components/chat/threadDetailsPanelStyles";
 import { Button } from "~/components/ui/button";
 import { ComboboxTrigger } from "~/components/ui/combobox";
 import { useClientSettings } from "~/hooks/useSettings";
-import { cn } from "~/lib/utils";
 import { useLearnStudioStore } from "~/learnStudioStore";
+import { cn } from "~/lib/utils";
 import { useProjects } from "~/state/entities";
 import { getSidebarProjectSettingsKey } from "~/sidebarProjectGrouping";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { primaryServerConfigAtom } from "~/state/server";
 
-import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
-import { THREAD_DETAILS_PANEL_LABEL_CLASS } from "../chat/threadDetailsPanelStyles";
 import { ProjectFavicon } from "../ProjectFavicon";
 import type { LearnWorkspaceSearch } from "../sidebar/mainAppLocation";
 import { ProjectPickerCombobox, useProjectPickerEntries } from "../ProjectPickerCombobox";
@@ -62,11 +62,8 @@ export function openLearnAddProject() {
   openCommandPalette({ open: "add-project" });
 }
 
-/**
- * Picks the workspace T3 Learn shows: a labelled button where no course is open yet, or the
- * course details card's first row.
- */
-export function LearnProjectPicker({ variant }: { readonly variant: "row" | "button" }) {
+export function LearnProjectPicker({ variant }: { readonly variant: "header" | "button" }) {
+  const header = variant === "header";
   const gt = useGT();
   const navigate = useNavigate();
   const { projects, selectedProject } = useLearnWorkspace();
@@ -87,7 +84,7 @@ export function LearnProjectPicker({ variant }: { readonly variant: "row" | "but
   return (
     <ProjectPickerCombobox
       picker={picker}
-      align={variant === "row" ? "start" : "center"}
+      align={header ? "start" : "center"}
       onAddProject={openLearnAddProject}
       onOpenProjectSettings={(group, projectRef) => {
         void navigate({
@@ -111,30 +108,40 @@ export function LearnProjectPicker({ variant }: { readonly variant: "row" | "but
         });
       }}
     >
-      {variant === "row" ? (
-        <ComboboxTrigger
-          render={
+      <ComboboxTrigger
+        render={
+          header ? (
             <ThreadDetailsControl
               part="select"
-              data-testid="learn-project-row"
+              className="w-auto max-w-full"
+              aria-label={label}
+              title={label}
+            />
+          ) : (
+            <Button
+              variant="outline"
+              size="default"
+              className="min-w-0 max-w-56"
               aria-label={label}
             />
+          )
+        }
+      >
+        {icon}
+        <span
+          className={
+            header
+              ? cn(
+                  "min-w-0 truncate @max-[13rem]/learn-header:hidden",
+                  THREAD_DETAILS_PANEL_LABEL_CLASS,
+                )
+              : "min-w-0 truncate"
           }
         >
-          {icon}
-          <span className={cn("min-w-0 flex-1 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-            {selectedProject?.title ?? gt`Select project`}
-          </span>
-        </ComboboxTrigger>
-      ) : (
-        <ComboboxTrigger
-          render={<Button variant="outline" className="min-w-0 max-w-56" aria-label={label} />}
-        >
-          {icon}
-          <span className="min-w-0 truncate">{selectedProject?.title ?? gt`Select project`}</span>
-          <ChevronDownIcon />
-        </ComboboxTrigger>
-      )}
+          {selectedProject?.title ?? gt`Select project`}
+        </span>
+        {header ? null : <ChevronDownIcon aria-hidden="true" />}
+      </ComboboxTrigger>
     </ProjectPickerCombobox>
   );
 }

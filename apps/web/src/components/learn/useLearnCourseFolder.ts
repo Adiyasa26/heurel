@@ -10,6 +10,7 @@ import { msg, useMessages } from "gt-react";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { useScratchProject } from "~/hooks/useScratchProject";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { useLearnCourseProbe } from "~/rpc/learn";
 import { projectEnvironment } from "~/state/projects";
 import { environmentServerConfigsAtom } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -19,11 +20,13 @@ import type { LearnTutorProjectTarget } from "./useLearnTutor";
 
 /**
  * A server-managed folder for a course started without a workspace: a new named project, so two
- * courses never overwrite each other, or the Scratch project on servers without named projects.
+ * courses never overwrite each other, or the Scratch project on servers without named projects
+ * while it holds no course yet.
  */
 export function useLearnCourseFolder() {
   const m = useMessages();
   const createNew = useAtomCommand(projectEnvironment.createNew, { reportFailure: false });
+  const probeCourse = useLearnCourseProbe();
   const { openScratchProject } = useScratchProject();
 
   return async (
@@ -34,9 +37,29 @@ export function useLearnCourseFolder() {
     const config = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId);
     if (config?.newProjectsRoot === undefined) {
       const scratch = await openScratchProject(environmentId, failureTitle);
-      return scratch === null
-        ? null
-        : { projectId: scratch.id, workspaceRoot: scratch.workspaceRoot };
+      if (scratch === null) return null;
+      // Scratch is one shared folder: only reuse it when the server confirms no course is there.
+      const probe = await probeCourse(environmentId, scratch.workspaceRoot);
+      if (probe.status !== "empty") {
+        if (probe.status !== "interrupted") {
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: failureTitle,
+              description:
+                probe.status === "present"
+                  ? m(
+                      msg(
+                        "Scratch already holds a course. Add a project folder to start another one without replacing it.",
+                      ),
+                    )
+                  : probe.message,
+            }),
+          );
+        }
+        return null;
+      }
+      return { projectId: scratch.id, workspaceRoot: scratch.workspaceRoot };
     }
     const created = await createNew({ environmentId, input: { name } });
     if (created._tag === "Failure") {

@@ -22,11 +22,24 @@ export function usePreviewPanelInlineSize(
     readonly enabled?: boolean | undefined;
     readonly widthStorageKey?: string | undefined;
     readonly defaultWidth?: number | undefined;
+    readonly maxWidth?: number | undefined;
+    readonly maxWidthFraction?: number | undefined;
+    readonly minSiblingWidth?: number | undefined;
     readonly container?: HTMLElement | null | undefined;
   } = {},
 ): PreviewPanelInlineSize {
   const enabled = options.enabled ?? true;
   const container = options.container;
+  const widthLimit = options.maxWidth ?? Infinity;
+  const maxWidthFraction = options.maxWidthFraction ?? PREVIEW_PANEL_MAX_WIDTH_FRACTION;
+  const minSiblingWidth = options.minSiblingWidth ?? SIBLING_COLUMN_MIN_WIDTH;
+  const getPreviewPanelMaxWidth = (viewportWidth: number, containerWidth?: number) => {
+    const fractionCap = Math.floor(viewportWidth * maxWidthFraction);
+    const containerCap =
+      containerWidth === undefined ? Infinity : Math.floor(containerWidth) - minSiblingWidth;
+    // Keep max >= min; an inverted clamp would overwrite the saved width on drag end.
+    return Math.max(PREVIEW_PANEL_MIN_WIDTH, Math.min(widthLimit, fractionCap, containerCap));
+  };
   const [maxWidth, setMaxWidth] = useState(() =>
     getPreviewPanelMaxWidth(typeof window === "undefined" ? 1280 : window.innerWidth),
   );
@@ -65,12 +78,4 @@ export function usePreviewPanelInlineSize(
     };
   };
   return { width, handlers, observeRow };
-}
-
-function getPreviewPanelMaxWidth(viewportWidth: number, containerWidth?: number): number {
-  const fractionCap = Math.floor(viewportWidth * PREVIEW_PANEL_MAX_WIDTH_FRACTION);
-  const containerCap =
-    containerWidth === undefined ? Infinity : Math.floor(containerWidth) - SIBLING_COLUMN_MIN_WIDTH;
-  // Keep max >= min; an inverted clamp would overwrite the saved width on drag end.
-  return Math.max(PREVIEW_PANEL_MIN_WIDTH, Math.min(fractionCap, containerCap));
 }

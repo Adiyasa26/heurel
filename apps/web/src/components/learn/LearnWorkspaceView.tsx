@@ -1,4 +1,10 @@
+import {
+  activeLearnSavedRoute,
+  learnFollowedRouteSlugs,
+  learnRouteGoalOf,
+} from "./LearnSavedRoutes";
 import { LearnPreflightBanner, LearnReflection, learnEvidenceActions } from "./LearnReflection";
+import { useLearnCourseWriting } from "./LearnStagedBuildBar";
 
 import { Dialog } from "~/components/ui/dialog";
 import { useLearnBlueprintLaunch } from "./useLearnBlueprintLaunch";
@@ -13,12 +19,14 @@ import type {
   LearnPatchOp,
   LearnRecordLessonCheckInput,
   LearnSelectionAnchor,
+  LearnRouteChange,
   LearnTreeSnapshot,
 } from "@t3tools/contracts/learn";
 import {
   buildLearnRouteSlugs,
   isLearnNodeDone,
   learnContinueSlug,
+  resolveLearnRecommendedGoal,
   resolveLearnNodeKind,
   resolveLearnNodeRole,
   unmetLearnPrerequisites,
@@ -33,10 +41,12 @@ import {
   FolderPlusIcon,
   GraduationCapIcon,
   LightbulbIcon,
+  NetworkIcon,
   PanelBottomIcon,
   PanelRightIcon,
   RefreshCwIcon,
   RocketIcon,
+  RouteIcon,
   SettingsIcon,
   SquareMenuIcon,
 } from "lucide-react";
@@ -70,6 +80,7 @@ import {
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
 import { Toggle } from "~/components/ui/toggle";
+import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import { isElectron } from "~/env";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { usePreviewPanelInlineSize } from "~/hooks/usePreviewPanelInlineSize";
@@ -128,8 +139,13 @@ import {
   useLearnQuickHelp,
 } from "./learnQuickHelpStore";
 import { matchLearnShortcut, useLearnShortcutOverrides } from "./learnShortcuts";
+import { LearnEnrichCourse, useLearnEnrichRun } from "./LearnEnrichCourse";
 import { LearnSkillTreeCanvas } from "./LearnSkillTreeCanvas";
-import { diffLearnUnlocks } from "./learnSkillTree.logic";
+import {
+  diffLearnUnlocks,
+  isLearnStepUnavailable,
+  learnStepNeedsRepair,
+} from "./learnSkillTree.logic";
 import {
   buildLearnTreeDisplayRows,
   isLiveLearnDraftTab,
@@ -162,6 +178,9 @@ const LearnThreadsSidebar = lazy(() =>
 
 const THREADS_PANEL_WIDTH_STORAGE_KEY = "t3code:learn-threads-panel-width";
 const THREADS_PANEL_DEFAULT_WIDTH = 480;
+const THREADS_PANEL_MAX_WIDTH = 600;
+const THREADS_PANEL_MAX_WIDTH_FRACTION = 0.5;
+const THREADS_PANEL_MIN_SIBLING_WIDTH = 560;
 const DETAILS_WIDTH = 288;
 const DETAILS_GAP = 12;
 
@@ -176,8 +195,6 @@ export interface LearnWorkspaceViewProps {
   readonly environmentId: EnvironmentId | null;
   readonly workspaceRoot: string | null;
   readonly projectId: ProjectId | null;
-  /** The breadcrumb's first crumb. */
-  readonly projectName: string | null;
   readonly courseId: string | undefined;
   readonly nodeSlug: string | undefined;
   readonly onNodeChange: (slug: string) => void;
@@ -190,7 +207,6 @@ export function LearnWorkspaceView({
   environmentId,
   workspaceRoot,
   projectId,
-  projectName,
   courseId,
   nodeSlug,
   onNodeChange,
@@ -201,7 +217,18 @@ export function LearnWorkspaceView({
   const client = useLearnRpcClient(environmentId);
   const permissions = useLearnPermissions(environmentId);
   const overlay = useDesktopLearnOverlayState();
-  const tutor = useLearnTutor({ environmentId, projectId, workspaceRoot });
+  const loadedCourseId = useLearnStudioStore((state) =>
+    state.environmentId === environmentId &&
+    isSameLearnWorkspaceRoot(state.workspaceRoot, workspaceRoot)
+      ? state.courseId
+      : undefined,
+  );
+  const tutor = useLearnTutor({
+    environmentId,
+    projectId,
+    workspaceRoot,
+    courseId: courseId ?? loadedCourseId,
+  });
   const learnCourseFolder = useLearnCourseFolder();
   useSyncHandsOnTutorThread({
     environmentId,
@@ -221,6 +248,11 @@ export function LearnWorkspaceView({
 
   const depth = useLearnStudioStore((state) => state.depth);
   const filter = useLearnStudioStore((state) => state.selectedFilter);
+  const [mapFooter, setMapFooter] = useState<HTMLDivElement | null>(null);
+  const [mapControls, setMapControls] = useState<HTMLDivElement | null>(null);
+  const [graphControls, setGraphControls] = useState<HTMLDivElement | null>(null);
+  const [mapMode, setMapMode] = useState<"path" | "graph">("path");
+  const [graphSelected, setGraphSelected] = useState(false);
   const detailsOpen = useLearnStudioStore((state) => state.detailsOpen);
   const lessonOpen = useLearnStudioStore((state) => state.lessonOpen);
   const mode = useLearnStudioStore((state) => state.studioMode);
@@ -240,15 +272,45 @@ export function LearnWorkspaceView({
       : null,
   );
   const routeGoalSlug = useLearnStudioStore((state) => state.activeRouteGoalSlug);
+  // Follow a goal chosen on another surface when the map is already mounted.
+  const [prevRouteGoalSlug, setPrevRouteGoalSlug] = useState(routeGoalSlug);
+  if (routeGoalSlug !== prevRouteGoalSlug) {
+    setPrevRouteGoalSlug(routeGoalSlug);
+    if (routeGoalSlug !== null) setMapMode("path");
+  }
   const shouldUseRightPanelSheet = useMediaQuery(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY);
-  const isNarrowLessonViewport = useMediaQuery("max-md");
-  const [narrowLessonDetailsOpen, setNarrowLessonDetailsOpen] = useState(false);
+  const isNarrowViewport = useMediaQuery("max-md");
+  const [narrowDetailsOpen, setNarrowDetailsOpen] = useState(false);
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
     usePanelAnimationSettings();
   const [workspaceLayoutElement, setWorkspaceLayoutElement] = useState<HTMLDivElement | null>(null);
   const [maximizeRequested, setMaximizeRequested] = useState(false);
 
   const [tree, setTree] = useState<LearnTreeSnapshot | null>(null);
+  const currentCourseId = tree?.courseId ?? null;
+  const [prevGraphCourseId, setPrevGraphCourseId] = useState(currentCourseId);
+  if (currentCourseId !== prevGraphCourseId) {
+    setPrevGraphCourseId(currentCourseId);
+    setGraphSelected(false);
+  }
+  const [prevNodeSlug, setPrevNodeSlug] = useState(nodeSlug);
+  if (nodeSlug !== prevNodeSlug) {
+    setPrevNodeSlug(nodeSlug);
+    if (nodeSlug !== undefined) setGraphSelected(true);
+  }
+  // A guided path can share a goal with a saved route but have different steps, even before the save lands.
+  const [leftSavedRouteId, setLeftSavedRouteId] = useState<string | null>(null);
+  const savedRoute = activeLearnSavedRoute(tree);
+  const followedSavedRoute =
+    savedRoute &&
+    savedRoute.id !== leftSavedRouteId &&
+    (savedRoute.goalSlug ?? null) === routeGoalSlug
+      ? savedRoute
+      : null;
+  const followedRouteSlugs =
+    tree === null
+      ? []
+      : learnFollowedRouteSlugs(followedSavedRoute ? tree : { nodes: tree.nodes }, routeGoalSlug);
   const [courseMissing, setCourseMissing] = useState(false);
   const [loadingTree, setLoadingTree] = useState(false);
   const [nodeDocs, setNodeDocs] = useState<Readonly<Record<string, LearnNodeDocument>>>({});
@@ -282,7 +344,26 @@ export function LearnWorkspaceView({
   const quizOpenSeq = useRef(0);
 
   const preferredSlug = nodeSlug ?? storeActiveSlug;
-  const activeSlug = tree ? pickInitialLearnNodeSlug(tree, preferredSlug) : preferredSlug;
+
+  const recommendedGoal =
+    tree && followedRouteSlugs.length === 0
+      ? resolveLearnRecommendedGoal(tree.nodes, tree.recommendedGoal)
+      : null;
+  const mapSteps =
+    tree && recommendedGoal
+      ? buildLearnRouteSlugs(tree.nodes, recommendedGoal)
+      : followedRouteSlugs;
+  const initialSlug = tree ? pickInitialLearnNodeSlug(tree, preferredSlug) : preferredSlug;
+  const activeSlug =
+    !lessonOpen && mapMode === "graph" && !graphSelected
+      ? null
+      : !lessonOpen &&
+          mapMode === "path" &&
+          tree &&
+          mapSteps.length &&
+          (!initialSlug || !mapSteps.includes(initialSlug))
+        ? (learnContinueSlug(tree, { routeSlugs: mapSteps }) ?? mapSteps[0]!)
+        : initialSlug;
   const selected = tree?.nodes.find((node) => node.slug === activeSlug) ?? null;
   const selectedSlug = selected?.slug ?? null;
   // Leaving the requested node any way (map, pager, URL) drops the request, so returning later
@@ -401,6 +482,12 @@ export function LearnWorkspaceView({
     }
     setError(null);
     applyTree(result.data, unlockFrom);
+    // A route chosen on another surface or in an earlier session comes back with the course.
+    const savedGoal = learnRouteGoalOf(result.data);
+    const studio = useLearnStudioStore.getState();
+    if (savedGoal !== null && studio.activeRouteGoalSlug === null) {
+      studio.setActiveRouteGoalSlug(savedGoal);
+    }
   };
 
   const refreshTree = async (targetCourseId: string, unlockFrom?: string) => {
@@ -450,6 +537,7 @@ export function LearnWorkspaceView({
   }, [selectedSlug, treeCourseId]);
 
   const selectNode = (slug: string) => {
+    setGraphSelected(true);
     clearQuickHelpOnNodeChange(slug);
     useLearnStudioStore.getState().setActiveSlug(slug);
     onNodeChange(slug);
@@ -873,6 +961,19 @@ export function LearnWorkspaceView({
     studio.setTutorOpen(true);
   };
 
+  const enrich = useLearnEnrichRun({
+    environmentId,
+    workspaceRoot,
+    courseId: tree?.courseId ?? null,
+    tutor,
+    onSent: openThreadChat,
+    onSettled: (run) => {
+      // Another course on show reloads itself when the learner returns to this one.
+      if (run.workspaceRoot !== workspaceRoot || run.courseId !== tree?.courseId) return;
+      void refreshTree(run.courseId);
+    },
+  });
+
   const quickHelp = useLearnQuickHelp({
     learnClient: client,
     canRequestHint: permissions.canRequestHint,
@@ -946,6 +1047,10 @@ export function LearnWorkspaceView({
   const openLesson = (slug: string) => {
     setMapArrival(null);
     selectNode(slug);
+    const node = tree?.nodes.find((entry) => entry.slug === slug);
+    // A planned step has no lesson yet: it stays selected on the map instead.
+    if (node !== undefined && isLearnStepUnavailable(node)) return;
+    setNarrowDetailsOpen(false);
     useLearnStudioStore.getState().setLessonOpen(true);
   };
 
@@ -962,23 +1067,68 @@ export function LearnWorkspaceView({
       ranAt,
       seq: quizOpenSeq.current,
     });
-    // On narrow windows the card covers the lesson it just opened.
-    setNarrowLessonDetailsOpen(false);
     openLesson(slug);
   };
 
-  const buildRoute = (slug: string) => {
+  // Route saves reach the server one at a time, and only the latest replaces the tree: an earlier
+  // response landing late would undo a quicker toggle.
+  const routeSaves = useRef<{ queue: Promise<unknown>; seq: number }>({
+    queue: Promise.resolve(),
+    seq: 0,
+  });
+  const rememberRouteGoal = (slug: string | null) => {
+    if (!workspaceRoot || !tree || !permissions.canUpdateRoutes) return;
+    const change: LearnRouteChange = {
+      action: "select",
+      route: slug === null ? null : { kind: "goal", goalSlug: slug },
+    };
+    const input = { workspaceRoot, courseId: tree.courseId, change };
+    const saves = routeSaves.current;
+    const courseSeq = treeSeq.current;
+    const seq = ++saves.seq;
+    const save = async () => {
+      const result = await client.updateRoutes(input);
+      if (seq !== saves.seq || courseSeq !== treeSeq.current) return;
+      if (result.ok) applyTree(result.data);
+      else setError(result.message);
+    };
+    saves.queue = saves.queue.then(save, save);
+  };
+
+  const followPath = (slug: string) => {
+    setMapMode("path");
     if (!tree) return;
+    setLeftSavedRouteId(savedRoute?.id ?? null);
     setQuizOpenRequest(null);
     const studio = useLearnStudioStore.getState();
     studio.setActiveRouteGoalSlug(slug);
     studio.setLessonOpen(false);
     selectNode(learnContinueSlug(tree, { routeGoal: slug }) ?? slug);
+    rememberRouteGoal(slug);
+  };
+
+  const changeMapMode = (next: "path" | "graph") => {
+    setMapMode(next);
+    if (next === "graph") {
+      setGraphSelected(false);
+      setMapArrival(null);
+    } else if (tree && mapSteps.length > 0) {
+      if (recommendedGoal) {
+        useLearnStudioStore.getState().setActiveRouteGoalSlug(recommendedGoal);
+      }
+      if (!activeSlug || !mapSteps.includes(activeSlug)) {
+        selectNode(learnContinueSlug(tree, { routeSlugs: mapSteps }) ?? mapSteps[0]!);
+      }
+    }
   };
 
   const changeRouteGoal = (slug: string | null) => {
-    if (slug === null) useLearnStudioStore.getState().setActiveRouteGoalSlug(null);
-    else buildRoute(slug);
+    if (slug !== null) return followPath(slug);
+    // Leaving the path returns to the whole graph rather than an empty path view.
+    changeMapMode("graph");
+    useLearnStudioStore.getState().setActiveRouteGoalSlug(null);
+    setLeftSavedRouteId(savedRoute?.id ?? null);
+    rememberRouteGoal(null);
   };
 
   const tutorNodeContext =
@@ -1087,7 +1237,15 @@ export function LearnWorkspaceView({
   };
 
   const handleRouteKey = (event: KeyboardEvent) => {
-    if (!tree || routeGoalSlug === null || (lessonOpen && workspaceRoot !== null)) return;
+    if (
+      event.defaultPrevented ||
+      mapMode === "graph" ||
+      !tree ||
+      (lessonOpen && workspaceRoot !== null)
+    )
+      return;
+    const followed = mapSteps;
+    if (followed.length === 0) return;
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (
       event.target instanceof Element &&
@@ -1097,11 +1255,14 @@ export function LearnWorkspaceView({
     }
     if (event.key === "Escape") {
       event.preventDefault();
-      useLearnStudioStore.getState().setActiveRouteGoalSlug(null);
+      changeRouteGoal(null);
       return;
     }
     if (event.key !== "[" && event.key !== "]") return;
-    const routeSlugs = buildLearnRouteSlugs(tree.nodes, routeGoalSlug);
+    const routeSlugs = followed.filter((slug) => {
+      const node = tree.nodes.find((entry) => entry.slug === slug);
+      return slug === activeSlug || (node !== undefined && !isLearnStepUnavailable(node));
+    });
     if (routeSlugs.length === 0) return;
     event.preventDefault();
     const index = activeSlug === null ? -1 : routeSlugs.indexOf(activeSlug);
@@ -1203,10 +1364,19 @@ export function LearnWorkspaceView({
   }, [overlay.active]);
 
   const lessonShown = lessonOpen && tree !== null && workspaceRoot !== null;
-  const effectiveDetailsOpen =
-    lessonShown && isNarrowLessonViewport ? narrowLessonDetailsOpen : detailsOpen;
+  const courseWriting = useLearnCourseWriting({
+    environmentId,
+    tree,
+    tutor,
+    onStageSent: openThreadChat,
+  });
+  const effectiveDetailsOpen = isNarrowViewport ? narrowDetailsOpen : detailsOpen;
+  const openDetails = () => {
+    if (isNarrowViewport) setNarrowDetailsOpen(true);
+    else useLearnStudioStore.getState().setDetailsOpen(true);
+  };
   const detailsShown = effectiveDetailsOpen && tree !== null && workspaceRoot !== null;
-  const detailsInset = detailsShown ? DETAILS_WIDTH + DETAILS_GAP * 2 : 0;
+  const detailsInset = detailsShown && !isNarrowViewport ? DETAILS_WIDTH + DETAILS_GAP * 2 : 0;
   const blockedNode =
     nodeDoc && ungradedCheck(nodeDoc) === "environment_blocked" ? nodeDoc.slug : undefined;
   const editablePath =
@@ -1223,13 +1393,15 @@ export function LearnWorkspaceView({
     tree && lessonShown && selected
       ? unmetLearnPrerequisites(selected, new Map(tree.nodes.map((node) => [node.slug, node])))
       : [];
-  const routeSlugs =
-    tree && routeGoalSlug !== null ? buildLearnRouteSlugs(tree.nodes, routeGoalSlug) : [];
+  const routeSlugs = mapMode === "path" ? followedRouteSlugs : [];
   const lessonStepSlugs =
     tree && lessonShown
-      ? routeSlugs.length > 0
-        ? routeSlugs
-        : buildLearnTreeDisplayRows(tree.nodes, null).map((row) => row.node.slug)
+      ? (routeSlugs.length > 0
+          ? routeSlugs.flatMap((slug) => tree.nodes.find((node) => node.slug === slug) ?? [])
+          : buildLearnTreeDisplayRows(tree.nodes, null).map((row) => row.node)
+        )
+          .filter((node) => node.slug === selected?.slug || !isLearnStepUnavailable(node))
+          .map((node) => node.slug)
       : [];
   const selectedKind = selected ? resolveLearnNodeKind(selected) : null;
   const lessonPractice =
@@ -1243,7 +1415,7 @@ export function LearnWorkspaceView({
   const lessonNextSlug =
     tree && lessonShown && selected
       ? learnContinueSlug(tree, {
-          routeGoal: routeGoalSlug,
+          routeSlugs,
           from: selected.slug,
           // The practice and Reread cards already offer these.
           skip: [lessonPractice?.slug, lessonCompanion?.slug].filter(
@@ -1326,6 +1498,8 @@ export function LearnWorkspaceView({
         : undefined,
   };
 
+  const pathLabel = <T context="a learning path through the course map">Path</T>;
+  const graphLabel = <T>Graph</T>;
   const threadsToggle = threadsAvailable ? (
     <SharedTooltipTrigger
       render={<span className="flex shrink-0" />}
@@ -1377,7 +1551,7 @@ export function LearnWorkspaceView({
             electron={isElectron}
             reserveNativeControls={isElectron && !inlineRightPanelOwnsTitleBar}
             hasSidebar={false}
-            className="relative justify-between"
+            className="@container/learn-topbar relative justify-between max-sm:gap-1"
           >
             {isElectron && rightPanelControlsAtRoot ? (
               <span
@@ -1386,54 +1560,60 @@ export function LearnWorkspaceView({
               />
             ) : null}
             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? titlebarControls : null}
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="@container/learn-heading flex min-w-0 flex-1 items-center gap-2 max-sm:gap-1">
               <LearnHeaderBrand
                 isElectron={isElectron}
                 onActivate={lessonShown ? backToMap : undefined}
               />
-              {projectName || tree ? (
-                <span aria-hidden="true" className="relative z-10 h-4 w-px shrink-0 bg-border/65" />
-              ) : null}
-              <nav
-                aria-label={gt`Breadcrumb`}
-                className="relative z-10 flex min-w-0 items-center gap-1.5 text-sm"
-              >
-                {projectName ? (
-                  <span className="max-w-48 shrink-0 truncate text-muted-foreground">
-                    {projectName}
-                  </span>
-                ) : null}
-                {tree ? (
-                  <>
-                    {projectName ? <Crumb /> : null}
-                    {lessonShown && selected ? (
-                      <>
-                        <button
-                          type="button"
-                          className="min-w-0 shrink truncate rounded-sm text-muted-foreground outline-none [-webkit-app-region:no-drag] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                          onClick={backToMap}
-                        >
-                          {tree.title}
-                        </button>
-                        <Crumb />
-                        <h1 className="min-w-0 truncate font-medium text-foreground">
-                          {selected.title}
-                        </h1>
-                      </>
-                    ) : (
-                      <h1 className="min-w-0 truncate font-medium text-foreground">{tree.title}</h1>
-                    )}
-                  </>
-                ) : null}
-              </nav>
+              <div className="@container/learn-header relative z-10 min-w-0 flex-1">
+                <div className="flex items-center gap-2 @max-[10rem]/learn-header:gap-1">
+                  <span
+                    aria-hidden="true"
+                    className="h-4 w-px shrink-0 bg-border/65 @max-[4rem]/learn-header:hidden"
+                  />
+                  <div className="flex min-w-0 max-w-56 [-webkit-app-region:no-drag] @max-[13rem]/learn-header:[&_[data-slot=select-icon]]:hidden @max-[13rem]/learn-header:[&_[data-slot=select-label]]:rounded-lg">
+                    <LearnProjectPicker variant="header" />
+                  </div>
+                </div>
+              </div>
             </div>
             <div
               className={cn(
-                "relative z-10 flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag]",
+                "relative z-10 flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag] max-sm:gap-0.5",
                 // Clears the panel toggle that floats over this header at the window's top right.
                 threadsAvailable && !inlineRightPanelOwnsTitleBar && "pr-9",
               )}
             >
+              {tree && !lessonShown ? (
+                <>
+                  <ToggleGroup
+                    aria-label={gt`Course view`}
+                    className="grid w-fit shrink-0 auto-cols-fr grid-flow-col"
+                    value={[mapMode]}
+                    onValueChange={([next]) => {
+                      if (next === "path" || next === "graph") changeMapMode(next);
+                    }}
+                  >
+                    <SharedTooltipTrigger
+                      side="bottom"
+                      label={pathLabel}
+                      render={<ToggleGroupItem value="path" />}
+                    >
+                      <RouteIcon aria-hidden="true" className="size-3.5" />
+                      <span className="@max-[38rem]/learn-topbar:sr-only">{pathLabel}</span>
+                    </SharedTooltipTrigger>
+                    <SharedTooltipTrigger
+                      side="bottom"
+                      label={graphLabel}
+                      render={<ToggleGroupItem value="graph" />}
+                    >
+                      <NetworkIcon aria-hidden="true" className="size-3.5" />
+                      <span className="@max-[38rem]/learn-topbar:sr-only">{graphLabel}</span>
+                    </SharedTooltipTrigger>
+                  </ToggleGroup>
+                  <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border/65" />
+                </>
+              ) : null}
               <SharedTooltipTrigger
                 side="bottom"
                 label={gt`Settings`}
@@ -1476,8 +1656,8 @@ export function LearnWorkspaceView({
                     className="relative shrink-0 [-webkit-app-region:no-drag]"
                     pressed={effectiveDetailsOpen}
                     onPressedChange={(pressed) => {
-                      if (lessonShown && isNarrowLessonViewport) {
-                        setNarrowLessonDetailsOpen(pressed);
+                      if (isNarrowViewport) {
+                        setNarrowDetailsOpen(pressed);
                       } else {
                         useLearnStudioStore.getState().setDetailsOpen(pressed);
                       }
@@ -1489,6 +1669,18 @@ export function LearnWorkspaceView({
                     size="sm"
                   >
                     <SquareMenuIcon className="size-4" />
+                    {!effectiveDetailsOpen && courseWriting !== null ? (
+                      <span
+                        aria-hidden="true"
+                        data-testid="learn-details-writing-dot"
+                        className={cn(
+                          "absolute top-1 right-1 size-1.5 rounded-full",
+                          courseWriting.progress.next.kind === "repair"
+                            ? "bg-warning"
+                            : "bg-primary",
+                        )}
+                      />
+                    ) : null}
                   </Toggle>
                 </SharedTooltipTrigger>
               ) : null}
@@ -1572,12 +1764,7 @@ export function LearnWorkspaceView({
                     onResolvePatch={(patchId, action) => void resolvePatch(patchId, action)}
                     onReanchorPatch={(patchId, anchor) => resolvePatch(patchId, "reanchor", anchor)}
                     unmetPrerequisites={lessonUnmet}
-                    routeStepCount={
-                      selected && lessonUnmet.length > 0
-                        ? buildLearnRouteSlugs(tree?.nodes ?? [], selected.slug).length
-                        : 0
-                    }
-                    onBuildRoute={routeGoalSlug === selected?.slug ? undefined : buildRoute}
+                    needsRepair={selected !== null && learnStepNeedsRepair(selected)}
                     insetRight={detailsInset}
                     clearInsetAtLg={editorOpen}
                     showMasteryRule={!detailsShown}
@@ -1779,17 +1966,29 @@ export function LearnWorkspaceView({
               </div>
             ) : tree ? (
               <LearnSkillTreeCanvas
+                controlsHost={detailsShown ? mapControls : null}
+                graphControlsHost={detailsShown ? graphControls : null}
+                mode={mapMode}
+                footerHost={detailsShown ? mapFooter : null}
+                onModeChange={changeMapMode}
                 tree={tree}
                 selectedSlug={activeSlug}
                 filter={filter}
                 insetRight={detailsInset}
                 detailsShown={detailsShown}
                 onFilterChange={(next) => useLearnStudioStore.getState().setSelectedFilter(next)}
-                onSelectNode={selectNode}
+                onSelectNode={(slug) => {
+                  selectNode(slug);
+                  if (mapMode === "graph" && !isNarrowViewport && !detailsOpen) {
+                    useLearnStudioStore.getState().setDetailsOpen(true);
+                  }
+                }}
                 onOpenNode={openLesson}
                 routeGoalSlug={routeGoalSlug}
+                routeSlugs={mapMode === "path" ? mapSteps : []}
                 onRouteGoalChange={changeRouteGoal}
                 arrival={mapArrival}
+                onOpenDetails={openDetails}
               />
             ) : (
               <div className="flex flex-1 items-center justify-center p-6">
@@ -1883,6 +2082,15 @@ export function LearnWorkspaceView({
             )}
             {detailsShown && tree ? (
               <CourseDetailsCard
+                mapMode={mapMode}
+                mapControlsRef={setMapControls}
+                mapFooterRef={setMapFooter}
+                graphControlsRef={setGraphControls}
+                enrichment={
+                  workspaceRoot !== null ? (
+                    <LearnEnrichCourse tree={tree} tutor={tutor} enrich={enrich} />
+                  ) : null
+                }
                 tree={tree}
                 selected={selected}
                 nodeDoc={nodeDoc}
@@ -1913,9 +2121,22 @@ export function LearnWorkspaceView({
                 onRemoveJournalEntry={(entryId) => void removeJournalEntry(entryId)}
                 canRedoCluster={permissions.canRedoCluster}
                 onRedoCluster={(clusterId) => void redoCluster(clusterId)}
-                routeGoalSlug={routeGoalSlug}
-                onRouteGoalChange={changeRouteGoal}
-                onShowDueReviews={() => useLearnStudioStore.getState().setSelectedFilter("due")}
+                routeGoalSlug={
+                  mapMode === "path" ? (recommendedGoal ?? routeGoalSlug) : routeGoalSlug
+                }
+                onRouteGoalChange={followPath}
+                savedRouteName={followedSavedRoute?.name ?? null}
+                onExploreSidePath={(slug) => {
+                  changeMapMode("graph");
+                  selectNode(slug);
+                }}
+                previewingRecommendation={mapMode === "path" && recommendedGoal !== null}
+                routeSlugs={mapMode === "path" ? mapSteps : followedRouteSlugs}
+                courseWriting={courseWriting}
+                onShowDueReviews={() => {
+                  changeMapMode("graph");
+                  useLearnStudioStore.getState().setSelectedFilter("due");
+                }}
                 handsOn={handsOnControls}
               />
             ) : null}
@@ -2019,6 +2240,9 @@ function LearnThreadsPanel(props: {
     container: props.workspaceLayoutElement,
     widthStorageKey: THREADS_PANEL_WIDTH_STORAGE_KEY,
     defaultWidth: THREADS_PANEL_DEFAULT_WIDTH,
+    maxWidth: THREADS_PANEL_MAX_WIDTH,
+    maxWidthFraction: THREADS_PANEL_MAX_WIDTH_FRACTION,
+    minSiblingWidth: THREADS_PANEL_MIN_SIBLING_WIDTH,
   });
   if (!props.sheet) {
     return (
@@ -2049,13 +2273,5 @@ function LearnThreadsPanel(props: {
         {props.children}
       </PreviewPanelShell>
     </RightPanelSheet>
-  );
-}
-
-function Crumb() {
-  return (
-    <span aria-hidden="true" className="shrink-0 text-muted-foreground">
-      {"/"}
-    </span>
   );
 }

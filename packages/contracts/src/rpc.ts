@@ -558,6 +558,7 @@ import {
   LearnSetDepthInput,
   LearnStartTwinRepInput,
   LearnTestOutClusterInput,
+  LearnUpdateRoutesInput,
   LearnTestOutClusterResult,
   LearnTreeSnapshot,
   LearnVerifyObservationInput,
@@ -826,6 +827,7 @@ export const WS_METHODS = {
   learnInitStarterCourse: "learn.initStarterCourse",
   learnSetDepth: "learn.setDepth",
   learnMarkRead: "learn.markRead",
+  learnUpdateRoutes: "learn.updateRoutes",
   learnRecordReview: "learn.recordReview",
   learnRecordMistake: "learn.recordMistake",
   learnResolveMistake: "learn.resolveMistake",
@@ -1794,6 +1796,12 @@ const WsLearnSetDepthRpc = Rpc.make(WS_METHODS.learnSetDepth, {
 
 const WsLearnMarkReadRpc = Rpc.make(WS_METHODS.learnMarkRead, {
   payload: LearnMarkReadInput,
+  success: LearnTreeSnapshot,
+  error: LearnRpcFailure,
+});
+
+const WsLearnUpdateRoutesRpc = Rpc.make(WS_METHODS.learnUpdateRoutes, {
+  payload: LearnUpdateRoutesInput,
   success: LearnTreeSnapshot,
   error: LearnRpcFailure,
 });
@@ -2992,6 +3000,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnInitStarterCourseRpc,
   WsLearnSetDepthRpc,
   WsLearnMarkReadRpc,
+  WsLearnUpdateRoutesRpc,
   WsLearnRecordReviewRpc,
   WsLearnRecordMistakeRpc,
   WsLearnResolveMistakeRpc,

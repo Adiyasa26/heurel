@@ -62,8 +62,8 @@ const tutor = vi.hoisted(() => ({
       readonly titleSeed: string;
       readonly forceNewThread?: boolean;
       readonly learnContext?: KnownComposerContextRecord | null;
-    }) => Promise<boolean>
-  >(async () => true),
+    }) => Promise<ThreadId | null>
+  >(async () => null),
   startNewTutorThread: vi.fn(async (): Promise<ThreadId | null> => null),
   selectTutorThread: vi.fn(),
   startTutorThreadIn: vi.fn(

@@ -1,13 +1,16 @@
-import type {
-  LearnCluster,
-  LearnNodeRole,
-  LearnTreeNodeSummary,
-  LearnTreeSnapshot,
+import {
+  LearnKnowledgeRelationshipKind,
+  type LearnCluster,
+  type LearnKnowledgeRelationship,
+  type LearnNodeRole,
+  type LearnTreeNodeSummary,
+  type LearnTreeSnapshot,
 } from "@t3tools/contracts/learn";
 import {
   buildLearnRouteSlugs,
   collectLearnTransitivePrerequisites,
   isLearnNodeDone,
+  isLearnNodeOpenable,
   learnNodeDirectPrerequisites,
   learnContinueSlug,
   resolveLearnNodeKind,
@@ -15,15 +18,27 @@ import {
   resolveLearnRecommendedGoal,
 } from "@t3tools/shared/learnTree";
 import {
+  forceCollide,
   forceLink,
+  forceManyBody,
   forceSimulation,
   forceX,
+  forceY,
   type SimulationLinkDatum,
   type SimulationNodeDatum,
 } from "d3-force";
 import { curveBumpY, line } from "d3-shape";
 
 import type { LearnSkillTreeFilter } from "~/learnStudioStore";
+
+/** A planned step has no lesson to open yet; a step that needs repair still opens, with a warning. */
+export function isLearnStepUnavailable(node: Pick<LearnTreeNodeSummary, "readiness">) {
+  return !isLearnNodeOpenable(node);
+}
+
+export function learnStepNeedsRepair(node: Pick<LearnTreeNodeSummary, "readiness">) {
+  return node.readiness === "needs-repair";
+}
 
 export type LearnNodeVisual = "owned" | "assisted" | "active" | "reading" | "locked";
 
@@ -274,6 +289,39 @@ function labelBox(
   };
 }
 
+export type LearnSkillTreeMode = "path" | "graph";
+
+export interface LearnGraphSettings {
+  readonly spacing: number;
+  readonly attraction: number;
+  readonly repulsion: number;
+}
+
+export interface LearnSkillTreeGeometryOptions {
+  readonly mode?: LearnSkillTreeMode | undefined;
+  readonly relationships?: ReadonlyArray<LearnKnowledgeRelationship> | undefined;
+  readonly graphSettings?: LearnGraphSettings | undefined;
+  readonly nodeScale?: number | undefined;
+  /** Previous token top-left coordinates keyed by slug (matching `LearnSkillTreeGeometryNode` `x`/`y`). */
+  readonly previousPositions?: ReadonlyMap<string, LearnSkillTreePoint> | undefined;
+  /** Slugs kept fixed during warm-start relaxation and weighted 0 during overlap resolution. */
+  readonly pinnedSlugs?: ReadonlySet<string> | undefined;
+  readonly routeGoalSlug?: string | null | undefined;
+  readonly recommendedGoal?: string | null | undefined;
+  /** A followed saved route's steps, in the learner's order; it wins over `routeGoalSlug`. */
+  readonly routeSlugs?: ReadonlyArray<string> | undefined;
+}
+
+export interface LearnSkillTreeLayoutOptions extends LearnSkillTreeGeometryOptions {
+  readonly clusters?: ReadonlyArray<LearnCluster> | undefined;
+}
+
+export const DEFAULT_LEARN_GRAPH_SETTINGS: LearnGraphSettings = {
+  spacing: 1,
+  attraction: 1,
+  repulsion: 1,
+};
+
 export type LearnSkillTreeEdgeHighlight = "prereq" | "unlocks" | "spine" | "none";
 /** How loud an edge draws: the selection or route, the suggested or walked path, the rest. */
 export type LearnSkillTreeEdgeEmphasis = "strong" | "normal" | "faint";
@@ -302,13 +350,21 @@ export interface LearnSkillTreeGeometryEdge {
   readonly id: string;
   readonly from: string;
   readonly to: string;
-  /** Source token's bottom center, each rank a long edge crosses, then the target's top center. */
+  /** Ranked paths visit intervening ranks. Spatial links connect the token centers. */
   readonly points: ReadonlyArray<LearnSkillTreePoint>;
-  /** SVG path data: a vertical-tangent curve through `points`. */
+  /** SVG path data through `points`. */
   readonly path: string;
+  /** Present only on typed knowledge cross-links; prerequisite edges omit it. */
+  readonly relationship?: LearnKnowledgeRelationshipKind | undefined;
+}
+
+export interface LearnMapGroup extends LearnSkillTreeRegion {
+  readonly cluster: LearnCluster;
 }
 
 export interface LearnSkillTreeGeometry {
+  readonly mode?: LearnSkillTreeMode | undefined;
+  readonly groups?: ReadonlyArray<LearnMapGroup>;
   readonly nodes: ReadonlyArray<LearnSkillTreeGeometryNode>;
   readonly edges: ReadonlyArray<LearnSkillTreeGeometryEdge>;
   readonly width: number;
@@ -458,19 +514,371 @@ function forceRankCollide(ranks: ReadonlyArray<ReadonlyArray<Vertex>>) {
   };
 }
 
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+const GRAPH_TICKS = 180;
+const GRAPH_WARM_TICKS = 70;
+const GRAPH_WARM_ALPHA = 0.35;
+const GRAPH_WARM_ANCHOR_STRENGTH = 0.14;
+const GRAPH_NODE_SCALE_MIN = 0.75;
+const GRAPH_NODE_SCALE_MAX = 1.25;
+const GRAPH_LABEL_MAX_WIDTH = 184;
+const GRAPH_LABEL_CHAR_WIDTH = 9.5;
+const GRAPH_LABEL_LINE = 18;
+const GRAPH_BADGE_CLEARANCE = 18;
+const GRAPH_TOKEN_SIDE_CLEARANCE = 12;
+const GRAPH_LABEL_BOTTOM_PAD = 4;
+const GRAPH_LABEL_PAD_X = 14;
+const GRAPH_LABEL_PAD_Y = 12;
+const GRAPH_DEOVERLAP_PASSES = 96;
+const GRAPH_DEOVERLAP_EPSILON = 0.5;
+const MAX_GEOMETRY_CACHE_SIZE = 12;
+
+const VALID_RELATIONSHIP_KINDS = new Set<LearnKnowledgeRelationshipKind>(
+  LearnKnowledgeRelationshipKind.literals,
+);
+
+const SYMMETRIC_RELATIONSHIP_KINDS = new Set<LearnKnowledgeRelationshipKind>([
+  "related",
+  "alternative",
+]);
+
+const geometryCache = new Map<string, LearnSkillTreeGeometry>();
+
+function normalizeGraphMultiplier(value: number | undefined): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return 1;
+  return Math.min(8, Math.max(0.1, value));
+}
+
+function normalizeGraphNodeScale(value: number | undefined): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return 1;
+  return Math.min(GRAPH_NODE_SCALE_MAX, Math.max(GRAPH_NODE_SCALE_MIN, value));
+}
+
+function slugHash01(slug: string): number {
+  let state = 2_166_136_261;
+  for (let index = 0; index < slug.length; index += 1) {
+    state = Math.imul(state ^ slug.charCodeAt(index), 16_777_619);
+  }
+  return (state >>> 0) / 4_294_967_296;
+}
+
+function graphLabelBox(
+  node: Pick<LearnTreeNodeSummary, "title">,
+  size: number,
+): { readonly width: number; readonly height: number } {
+  const oneLine = Math.ceil(node.title.length * GRAPH_LABEL_CHAR_WIDTH) + 12;
+  return {
+    width: Math.max(size, Math.min(GRAPH_LABEL_MAX_WIDTH, oneLine)),
+    height: 2 * GRAPH_LABEL_LINE,
+  };
+}
+
+interface GraphNodeFootprint {
+  readonly halfW: number;
+  readonly above: number;
+  readonly below: number;
+  readonly minRadius: number;
+}
+
 /**
- * The course as a top-to-bottom map: longest-path ranks, barycenter sweeps keeping each cluster in
- * one run per rank, then a seeded force relaxation along x. Long edges get their own room on each
- * rank they cross. Positions depend on node shape alone (never status, selection or route), so the
- * map never reshuffles as the learner moves through it.
+ * Visual extent around a graph token's center at `nodeScale`, reserving constant badge clearance
+ * above and corner-dot clearance on the sides so status/readiness changes never reflow the map.
+ */
+function graphNodeFootprint(
+  size: number,
+  labelWidth: number,
+  labelHeight: number,
+  nodeScale: number,
+): GraphNodeFootprint {
+  const halfToken = (size * nodeScale) / 2;
+  const halfW = Math.max(halfToken + GRAPH_TOKEN_SIDE_CLEARANCE, labelWidth / 2);
+  const above = halfToken + GRAPH_BADGE_CLEARANCE;
+  const below = halfToken + LEARN_SKILL_LABEL_GAP + labelHeight + GRAPH_LABEL_BOTTOM_PAD;
+  return {
+    halfW,
+    above,
+    below,
+    minRadius: Math.hypot(halfW, (above + below) / 2) + 10,
+  };
+}
+
+function normalizeGraphSettings(settings: LearnGraphSettings | undefined): LearnGraphSettings {
+  if (!settings) return DEFAULT_LEARN_GRAPH_SETTINGS;
+  return {
+    spacing: normalizeGraphMultiplier(settings.spacing),
+    attraction: normalizeGraphMultiplier(settings.attraction),
+    repulsion: normalizeGraphMultiplier(settings.repulsion),
+  };
+}
+
+function normalizeGraphRelationships(
+  relationships: ReadonlyArray<LearnKnowledgeRelationship> | undefined,
+  bySlug: ReadonlyMap<string, LearnTreeNodeSummary>,
+): ReadonlyArray<LearnKnowledgeRelationship> {
+  if (!relationships || relationships.length === 0) return [];
+  const seen = new Set<string>();
+  const result: LearnKnowledgeRelationship[] = [];
+  for (const rel of relationships) {
+    if (!rel || typeof rel.from !== "string" || typeof rel.to !== "string") continue;
+    if (!VALID_RELATIONSHIP_KINDS.has(rel.kind)) continue;
+    if (rel.from === rel.to) continue;
+    if (!bySlug.has(rel.from) || !bySlug.has(rel.to)) continue;
+    const key = SYMMETRIC_RELATIONSHIP_KINDS.has(rel.kind)
+      ? rel.from < rel.to
+        ? `${rel.from}\u001f${rel.to}\u001f${rel.kind}`
+        : `${rel.to}\u001f${rel.from}\u001f${rel.kind}`
+      : `${rel.from}\u001f${rel.to}\u001f${rel.kind}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({ from: rel.from, to: rel.to, kind: rel.kind });
+  }
+  return result;
+}
+
+function resolveLinearPathSlugs(
+  nodes: ReadonlyArray<LearnTreeNodeSummary>,
+  bySlug: ReadonlyMap<string, LearnTreeNodeSummary>,
+  options?: Pick<LearnSkillTreeGeometryOptions, "routeSlugs" | "routeGoalSlug" | "recommendedGoal">,
+): ReadonlyArray<string> {
+  if (nodes.length === 0) return [];
+  const savedSlugs: string[] = [];
+  const seen = new Set<string>();
+  for (const slug of options?.routeSlugs ?? []) {
+    if (!bySlug.has(slug) || seen.has(slug)) continue;
+    seen.add(slug);
+    savedSlugs.push(slug);
+  }
+  if (savedSlugs.length > 0) return savedSlugs;
+  if (options?.routeGoalSlug) {
+    const goalRoute = buildLearnRouteSlugs(nodes, options.routeGoalSlug);
+    if (goalRoute.length > 0) return goalRoute;
+  }
+  const recommendedGoal = resolveLearnRecommendedGoal(nodes, options?.recommendedGoal ?? undefined);
+  return recommendedGoal !== null ? buildLearnRouteSlugs(nodes, recommendedGoal) : [];
+}
+
+function buildGeometryCacheKey(
+  mode: LearnSkillTreeMode | undefined,
+  nodes: ReadonlyArray<LearnTreeNodeSummary>,
+  clusters: ReadonlyArray<LearnCluster> | undefined,
+  relationships: ReadonlyArray<LearnKnowledgeRelationship>,
+  graphSettings: LearnGraphSettings,
+  nodeScale: number,
+  pathSlugs: ReadonlyArray<string>,
+): string {
+  if (mode === "path") {
+    const bySlug = new Map(nodes.map((node) => [node.slug, node]));
+    const orderedShape = pathSlugs.flatMap((slug) => {
+      const node = bySlug.get(slug);
+      return node === undefined
+        ? []
+        : [
+            [
+              node.slug,
+              node.title,
+              node.landmark === true ? 1 : 0,
+              node.role ?? "",
+              node.isOverlaySplit ? 1 : 0,
+            ],
+          ];
+    });
+    return JSON.stringify(["path", orderedShape]);
+  }
+  const nodeShape = nodes.map((node) => [
+    node.slug,
+    node.title,
+    node.parentSlug ?? "",
+    node.prerequisites ?? [],
+    node.tier ?? "",
+    node.landmark === true ? 1 : 0,
+    node.role ?? "",
+    node.isOverlaySplit ? 1 : 0,
+    node.cluster ?? "",
+  ]);
+  if (mode === "graph") {
+    return JSON.stringify([
+      "graph",
+      nodeShape,
+      relationships.map((rel) => [rel.from, rel.to, rel.kind]),
+      [graphSettings.spacing, graphSettings.attraction, graphSettings.repulsion, nodeScale],
+    ]);
+  }
+  return JSON.stringify(["legacy", nodeShape, clusters?.map((cluster) => cluster.id) ?? []]);
+}
+
+function cacheGeometry(key: string, geometry: LearnSkillTreeGeometry): LearnSkillTreeGeometry {
+  if (geometryCache.has(key)) geometryCache.delete(key);
+  geometryCache.set(key, geometry);
+  if (geometryCache.size > MAX_GEOMETRY_CACHE_SIZE) {
+    const oldest = geometryCache.keys().next().value;
+    if (oldest !== undefined) geometryCache.delete(oldest);
+  }
+  return geometry;
+}
+
+function hydrateCachedGeometry(
+  cached: LearnSkillTreeGeometry,
+  bySlug: ReadonlyMap<string, LearnTreeNodeSummary>,
+  clusters: ReadonlyArray<LearnCluster> | undefined,
+): LearnSkillTreeGeometry {
+  let nodesChanged = false;
+  const hydratedNodes = cached.nodes.map((entry) => {
+    const current = bySlug.get(entry.node.slug);
+    if (current === undefined || current === entry.node) return entry;
+    nodesChanged = true;
+    return { ...entry, node: current };
+  });
+  let groupsChanged = false;
+  const clusterById =
+    cached.groups && clusters ? new Map(clusters.map((cluster) => [cluster.id, cluster])) : null;
+  const hydratedGroups = cached.groups?.map((group) => {
+    const current = clusterById?.get(group.cluster.id);
+    if (current === undefined || current === group.cluster) return group;
+    groupsChanged = true;
+    return { ...group, cluster: current };
+  });
+  if (!nodesChanged && !groupsChanged) return cached;
+  return {
+    ...cached,
+    nodes: hydratedNodes,
+    ...(hydratedGroups === undefined ? {} : { groups: hydratedGroups }),
+  };
+}
+
+/**
+ * Single centered top-to-bottom sequence with consecutive edges only (no branches or cross-links).
+ */
+function layoutLinearPath(
+  bySlug: ReadonlyMap<string, LearnTreeNodeSummary>,
+  pathSlugs: ReadonlyArray<string>,
+): LearnSkillTreeGeometry {
+  const sequence = pathSlugs.flatMap((slug) => {
+    const node = bySlug.get(slug);
+    if (node === undefined) return [];
+    const size = learnSkillTokenSize(node);
+    const label = labelBox(node, size);
+    return [{ node, size, label, halfWidth: Math.max(size, label.width) / 2 }];
+  });
+  if (sequence.length === 0) {
+    return {
+      mode: "path",
+      nodes: [],
+      edges: [],
+      width: PADDING * 2,
+      height: PADDING * 2,
+    };
+  }
+  const maxHalfWidth = Math.max(...sequence.map((entry) => entry.halfWidth));
+  const centerX = roundCoord(PADDING + maxHalfWidth);
+  const startCenterY = PADDING + LEARN_SKILL_LANDMARK_SIZE / 2;
+  let bottom = 0;
+  const placed: LearnSkillTreeGeometryNode[] = sequence.map((entry, index) => {
+    const cy = startCenterY + index * RANK_GAP;
+    const x = roundCoord(centerX - entry.size / 2);
+    const y = roundCoord(cy - entry.size / 2);
+    bottom = Math.max(bottom, y + entry.size + LEARN_SKILL_LABEL_GAP + entry.label.height);
+    return {
+      node: entry.node,
+      tier: index,
+      x,
+      y,
+      width: entry.size,
+      height: entry.size,
+      size: entry.size,
+      labelWidth: entry.label.width,
+      labelHeight: entry.label.height,
+      role: resolveLearnNodeRole(entry.node),
+    };
+  });
+
+  const edges: LearnSkillTreeGeometryEdge[] = [];
+  for (let index = 0; index < placed.length - 1; index += 1) {
+    const source = placed[index]!;
+    const target = placed[index + 1]!;
+    const id = `${source.node.slug}->${target.node.slug}`;
+    const labelBottom = source.y + source.size + LEARN_SKILL_LABEL_GAP + source.labelHeight;
+    const points: LearnSkillTreePoint[] = [
+      { x: centerX, y: roundCoord(source.y + source.size) },
+      ...(target.y > labelBottom ? [{ x: centerX, y: roundCoord(labelBottom) }] : []),
+      { x: centerX, y: target.y },
+    ];
+    edges.push({
+      id,
+      from: source.node.slug,
+      to: target.node.slug,
+      points,
+      path: edgePath(points) ?? "",
+    });
+  }
+
+  return {
+    mode: "path",
+    nodes: placed,
+    edges,
+    width: roundCoord(centerX + maxHalfWidth + PADDING),
+    height: roundCoord(bottom + PADDING),
+  };
+}
+
+/**
+ * The course as a linear Path, an organic force-directed Graph, or (when `mode` is omitted)
+ * the legacy ranked/grouped DAG map. Positions depend on structural shape alone, never status
+ * or selection, so cached geometry is reused across status and selection updates.
  */
 export function layoutLearnSkillTreeGeometry(
   nodes: ReadonlyArray<LearnTreeNodeSummary>,
+  clusters?: ReadonlyArray<LearnCluster>,
+  options?: LearnSkillTreeGeometryOptions,
 ): LearnSkillTreeGeometry {
+  const mode: LearnSkillTreeMode | undefined = options?.mode;
   if (nodes.length === 0) {
-    return { nodes: [], edges: [], width: PADDING * 2, height: PADDING * 2 };
+    return {
+      ...(mode === undefined ? {} : { mode }),
+      nodes: [],
+      edges: [],
+      width: PADDING * 2,
+      height: PADDING * 2,
+    };
   }
   const bySlug = new Map(nodes.map((node) => [node.slug, node]));
+  const pathSlugs = mode === "path" ? resolveLinearPathSlugs(nodes, bySlug, options) : [];
+  const graphSettings =
+    mode === "graph"
+      ? normalizeGraphSettings(options?.graphSettings)
+      : DEFAULT_LEARN_GRAPH_SETTINGS;
+  const nodeScale = mode === "graph" ? normalizeGraphNodeScale(options?.nodeScale) : 1;
+  const relationships =
+    mode === "graph" ? normalizeGraphRelationships(options?.relationships, bySlug) : [];
+  const previousPositions = mode === "graph" ? options?.previousPositions : undefined;
+  const isWarmGraph =
+    previousPositions !== undefined &&
+    previousPositions.size > 0 &&
+    nodes.some((node) => {
+      const point = previousPositions.get(node.slug);
+      return point !== undefined && Number.isFinite(point.x) && Number.isFinite(point.y);
+    });
+  const cacheKey = isWarmGraph
+    ? null
+    : buildGeometryCacheKey(
+        mode,
+        nodes,
+        clusters,
+        relationships,
+        graphSettings,
+        nodeScale,
+        pathSlugs,
+      );
+  if (cacheKey !== null) {
+    const cached = geometryCache.get(cacheKey);
+    if (cached !== undefined && cached.mode === mode) {
+      geometryCache.delete(cacheKey);
+      geometryCache.set(cacheKey, cached);
+      return hydrateCachedGeometry(cached, bySlug, clusters);
+    }
+  }
+  if (mode === "path") {
+    return cacheGeometry(cacheKey!, layoutLinearPath(bySlug, pathSlugs));
+  }
   const authored = new Map(nodes.map((node, index) => [node.slug, index]));
   const prereqsBySlug = new Map<string, ReadonlyArray<string>>();
   const dependents = new Map<string, string[]>();
@@ -484,6 +892,23 @@ export function layoutLearnSkillTreeGeometry(
     }
   }
   const tiers = computeTiers(nodes, bySlug, prereqsBySlug);
+  if (mode === "graph") {
+    const graphGeometry = layoutGraph(
+      nodes,
+      prereqsBySlug,
+      tiers,
+      relationships,
+      graphSettings,
+      nodeScale,
+      isWarmGraph ? previousPositions : undefined,
+      isWarmGraph ? options?.pinnedSlugs : undefined,
+    );
+    return cacheKey === null ? graphGeometry : cacheGeometry(cacheKey, graphGeometry);
+  }
+  if (clusters && clusters.length > 1) {
+    const grouped = layoutGroups(nodes, clusters, prereqsBySlug, tiers);
+    if (grouped) return cacheGeometry(cacheKey!, grouped);
+  }
   // A late foundation sits just above what needs it, not at the top with a long wire down.
   for (const node of nodes) {
     if (isValidPinnedTier(node.tier) || node.landmark === true) continue;
@@ -714,11 +1139,927 @@ export function layoutLearnSkillTreeGeometry(
     }
   }
 
-  return {
+  return cacheGeometry(cacheKey!, {
     nodes: placed,
     edges,
     width: roundCoord(right + PADDING),
     height: roundCoord(bottom + PADDING),
+  });
+}
+
+interface GraphOverlapItem {
+  readonly slug: string;
+  readonly pinned: boolean;
+  readonly halfW: number;
+  readonly above: number;
+  readonly below: number;
+  cx: number;
+  cy: number;
+  left: number;
+  right: number;
+  moved: boolean;
+}
+
+/**
+ * Separates overlapping graph nodes using X-axis sweep-and-prune over visual footprints, keeping
+ * pinned nodes stationary against unpinned neighbors and falling back to deterministic nearest free
+ * space if residual overlaps survive the pass cap.
+ */
+export function resolveGraphOverlaps(
+  entries: ReadonlyArray<LearnSkillTreeGeometryNode>,
+  options?: {
+    readonly spacing?: number | undefined;
+    readonly nodeScale?: number | undefined;
+    readonly pinnedSlugs?: ReadonlySet<string> | undefined;
+  },
+): ReadonlyArray<LearnSkillTreeGeometryNode> {
+  if (entries.length <= 1) return entries.map((entry) => ({ ...entry }));
+  const spacing = normalizeGraphMultiplier(options?.spacing);
+  const nodeScale = normalizeGraphNodeScale(options?.nodeScale);
+  const pinnedSlugs = options?.pinnedSlugs;
+  const padX = Math.max(8, Math.round(GRAPH_LABEL_PAD_X * Math.min(spacing, 2)));
+  const padY = Math.max(8, Math.round(GRAPH_LABEL_PAD_Y * Math.min(spacing, 2)));
+
+  const items: GraphOverlapItem[] = entries.map((entry) => {
+    const { halfW, above, below } = graphNodeFootprint(
+      entry.size,
+      entry.labelWidth,
+      entry.labelHeight,
+      nodeScale,
+    );
+    const cx = entry.x + entry.size / 2;
+    const cy = entry.y + entry.size / 2;
+    return {
+      slug: entry.node.slug,
+      pinned: pinnedSlugs?.has(entry.node.slug) ?? false,
+      halfW,
+      above,
+      below,
+      cx,
+      cy,
+      left: cx - halfW,
+      right: cx + halfW,
+      moved: false,
+    };
+  });
+
+  const order = items.map((_, index) => index);
+  let anyMoved = false;
+  let converged = false;
+  for (let pass = 0; pass < GRAPH_DEOVERLAP_PASSES; pass += 1) {
+    order.sort(
+      (leftIndex, rightIndex) =>
+        items[leftIndex]!.left - items[rightIndex]!.left ||
+        (items[leftIndex]!.slug < items[rightIndex]!.slug ? -1 : 1),
+    );
+    let moved = false;
+    for (let i = 0; i < order.length; i += 1) {
+      const a = items[order[i]!]!;
+      for (let j = i + 1; j < order.length; j += 1) {
+        const b = items[order[j]!]!;
+        if (b.left >= a.right + padX) break;
+        const dx = b.cx - a.cx;
+        const dy = b.cy - a.cy;
+        const overlapX = a.halfW + b.halfW + padX - Math.abs(dx);
+        if (overlapX <= 0) continue;
+        const pushDown = a.below + b.above + padY - dy;
+        const pushUp = b.below + a.above + padY + dy;
+        const overlapY = Math.min(pushDown, pushUp);
+        if (overlapY <= 0) continue;
+
+        moved = true;
+        anyMoved = true;
+        const weightA = a.pinned === b.pinned ? 0.5 : a.pinned ? 0 : 1;
+        const weightB = 1 - weightA;
+        const slugSign = a.slug < b.slug ? 1 : -1;
+        if (overlapX <= overlapY) {
+          const sign = dx === 0 ? slugSign : Math.sign(dx);
+          const delta = overlapX + GRAPH_DEOVERLAP_EPSILON;
+          if (weightA > 0) {
+            a.cx -= sign * delta * weightA;
+            a.left = a.cx - a.halfW;
+            a.right = a.cx + a.halfW;
+            a.moved = true;
+          }
+          if (weightB > 0) {
+            b.cx += sign * delta * weightB;
+            b.left = b.cx - b.halfW;
+            b.right = b.cx + b.halfW;
+            b.moved = true;
+          }
+        } else {
+          const sign = pushDown === pushUp ? slugSign : pushDown < pushUp ? 1 : -1;
+          const delta = overlapY + GRAPH_DEOVERLAP_EPSILON;
+          if (weightA > 0) {
+            a.cy -= sign * delta * weightA;
+            a.moved = true;
+          }
+          if (weightB > 0) {
+            b.cy += sign * delta * weightB;
+            b.moved = true;
+          }
+        }
+      }
+    }
+    if (!moved) {
+      converged = true;
+      break;
+    }
+  }
+
+  if (!converged) {
+    const collidesAt = (
+      cx: number,
+      cy: number,
+      halfW: number,
+      above: number,
+      below: number,
+      placed: ReadonlyArray<GraphOverlapItem>,
+      margin: number,
+    ): boolean => {
+      for (const other of placed) {
+        if (Math.abs(other.cx - cx) >= halfW + other.halfW + padX + margin) continue;
+        const dy = other.cy - cy;
+        if (
+          below + other.above + padY + margin - dy > 0 &&
+          other.below + above + padY + margin + dy > 0
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const remaining = items.toSorted(
+      (left, right) =>
+        Number(right.pinned) - Number(left.pinned) || (left.slug < right.slug ? -1 : 1),
+    );
+    const placed: GraphOverlapItem[] = [];
+    const ringDirections = 24;
+    for (const item of remaining) {
+      if (!collidesAt(item.cx, item.cy, item.halfW, item.above, item.below, placed, 0)) {
+        placed.push(item);
+        continue;
+      }
+      const originX = item.cx;
+      const originY = item.cy;
+      const step = Math.max(16, Math.min(item.halfW, (item.above + item.below) / 2) * 0.5);
+      const phase = slugHash01(item.slug) * ((Math.PI * 2) / ringDirections);
+      let found = false;
+      for (let ring = 1; ring <= 128 && !found; ring += 1) {
+        const radius = ring * step;
+        for (let dir = 0; dir < ringDirections; dir += 1) {
+          const angle = phase + (dir * Math.PI * 2) / ringDirections;
+          const candX = originX + Math.cos(angle) * radius;
+          const candY = originY + Math.sin(angle) * radius;
+          if (
+            !collidesAt(
+              candX,
+              candY,
+              item.halfW,
+              item.above,
+              item.below,
+              placed,
+              GRAPH_DEOVERLAP_EPSILON,
+            )
+          ) {
+            item.cx = candX;
+            item.cy = candY;
+            item.left = candX - item.halfW;
+            item.right = candX + item.halfW;
+            item.moved = true;
+            anyMoved = true;
+            found = true;
+            break;
+          }
+        }
+      }
+      if (!found) {
+        const maxRight = Math.max(...placed.map((other) => other.cx + other.halfW));
+        item.cx = maxRight + item.halfW + padX + GRAPH_DEOVERLAP_EPSILON;
+        item.left = item.cx - item.halfW;
+        item.right = item.cx + item.halfW;
+        item.moved = true;
+        anyMoved = true;
+      }
+      placed.push(item);
+    }
+  }
+
+  if (!anyMoved) return entries.map((entry) => ({ ...entry }));
+  return entries.map((entry, index) => {
+    const item = items[index]!;
+    if (!item.moved) return { ...entry };
+    return {
+      ...entry,
+      x: roundCoord(item.cx - entry.size / 2),
+      y: roundCoord(item.cy - entry.size / 2),
+    };
+  });
+}
+
+interface GraphSimNode extends SimulationNodeDatum {
+  readonly slug: string;
+  readonly node: LearnTreeNodeSummary;
+  readonly indexOrder: number;
+  readonly cluster: string;
+  readonly size: number;
+  readonly labelWidth: number;
+  readonly labelHeight: number;
+  readonly halfW: number;
+  readonly above: number;
+  readonly below: number;
+  readonly minRadius: number;
+  readonly collideRadius: number;
+  anchorX: number;
+  anchorY: number;
+  anchorStrength: number;
+  x: number;
+  y: number;
+}
+
+interface GraphSimLink extends SimulationLinkDatum<GraphSimNode> {
+  source: GraphSimNode;
+  target: GraphSimNode;
+  readonly distance: number;
+  readonly strength: number;
+}
+
+interface RawGraphEdge {
+  readonly id: string;
+  readonly from: string;
+  readonly to: string;
+  readonly relationship?: LearnKnowledgeRelationshipKind | undefined;
+}
+
+/**
+ * Bounded, seeded D3-force constellation combining prerequisites and typed cross-links with
+ * cluster cohesion and label-box separation. Works identically for single-cluster and multi-cluster courses.
+ */
+function layoutGraph(
+  nodes: ReadonlyArray<LearnTreeNodeSummary>,
+  prereqsBySlug: ReadonlyMap<string, ReadonlyArray<string>>,
+  tiers: ReadonlyMap<string, number>,
+  relationships: ReadonlyArray<LearnKnowledgeRelationship>,
+  settings: LearnGraphSettings,
+  nodeScale: number,
+  previousPositions: ReadonlyMap<string, LearnSkillTreePoint> | undefined,
+  pinnedSlugs: ReadonlySet<string> | undefined,
+): LearnSkillTreeGeometry {
+  const clusterIds = [
+    ...new Set(nodes.flatMap((node) => (node.cluster ? [node.cluster] : []))),
+  ].toSorted();
+  const hasMultiClusters = clusterIds.length >= 2;
+  const clusterIndexById = new Map(clusterIds.map((id, index) => [id, index]));
+  const clusterAnchor = new Map<string, LearnSkillTreePoint>();
+  if (hasMultiClusters) {
+    const avgClusterSize = nodes.length / clusterIds.length;
+    const clusterSpread = (240 + Math.sqrt(avgClusterSize) * 120) * settings.spacing;
+    const rawAnchors = clusterIds.map((id, index) => {
+      const angle = index * GOLDEN_ANGLE;
+      const radius = Math.sqrt(index + 0.5) * clusterSpread;
+      return { id, x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
+    });
+    const meanX = rawAnchors.reduce((sum, anchor) => sum + anchor.x, 0) / rawAnchors.length;
+    const meanY = rawAnchors.reduce((sum, anchor) => sum + anchor.y, 0) / rawAnchors.length;
+    for (const anchor of rawAnchors) {
+      clusterAnchor.set(anchor.id, { x: anchor.x - meanX, y: anchor.y - meanY });
+    }
+  }
+
+  const existingTopLeft = new Map<string, LearnSkillTreePoint>();
+  if (previousPositions !== undefined && previousPositions.size > 0) {
+    for (const node of nodes) {
+      const point = previousPositions.get(node.slug);
+      if (point !== undefined && Number.isFinite(point.x) && Number.isFinite(point.y)) {
+        existingTopLeft.set(node.slug, point);
+      }
+    }
+  }
+  const isWarmStart = existingTopLeft.size > 0;
+
+  const neighborsBySlug = new Map<string, Set<string>>();
+  const addUndirectedNeighbor = (a: string, b: string) => {
+    if (a === b) return;
+    let setA = neighborsBySlug.get(a);
+    if (!setA) {
+      setA = new Set();
+      neighborsBySlug.set(a, setA);
+    }
+    setA.add(b);
+    let setB = neighborsBySlug.get(b);
+    if (!setB) {
+      setB = new Set();
+      neighborsBySlug.set(b, setB);
+    }
+    setB.add(a);
+  };
+  for (const node of nodes) {
+    for (const prereq of prereqsBySlug.get(node.slug) ?? []) {
+      addUndirectedNeighbor(prereq, node.slug);
+    }
+  }
+  for (const rel of relationships) {
+    addUndirectedNeighbor(rel.from, rel.to);
+  }
+
+  const localCounts = new Map<string, number>();
+  const simNodeBySlug = new Map<string, GraphSimNode>();
+  const simNodes: GraphSimNode[] = nodes.map((node, indexOrder) => {
+    const size = learnSkillTokenSize(node);
+    const label = graphLabelBox(node, size);
+    const { halfW, above, below, minRadius } = graphNodeFootprint(
+      size,
+      label.width,
+      label.height,
+      nodeScale,
+    );
+    const collideRadius = (minRadius + 8) * Math.max(0.65, settings.spacing);
+    const cluster = node.cluster ?? "";
+    let x = 0;
+    let y = 0;
+    let fx: number | undefined;
+    let fy: number | undefined;
+
+    if (isWarmStart) {
+      const prev = existingTopLeft.get(node.slug);
+      if (prev !== undefined) {
+        x = prev.x + size / 2;
+        y = prev.y + size / 2;
+        if (pinnedSlugs?.has(node.slug)) {
+          fx = x;
+          fy = y;
+        }
+      }
+    } else {
+      const anchor = hasMultiClusters && cluster ? clusterAnchor.get(cluster) : undefined;
+      if (anchor !== undefined) {
+        const localIndex = localCounts.get(cluster) ?? 0;
+        localCounts.set(cluster, localIndex + 1);
+        const clusterOrdinal = clusterIndexById.get(cluster) ?? 0;
+        const phase = localIndex * GOLDEN_ANGLE + clusterOrdinal;
+        const radius = Math.sqrt(localIndex + 0.5) * 75 * settings.spacing;
+        x = anchor.x + Math.cos(phase) * radius;
+        y = anchor.y + Math.sin(phase) * radius;
+      } else {
+        const phase = indexOrder * GOLDEN_ANGLE;
+        const radius = Math.sqrt(indexOrder + 0.5) * 95 * settings.spacing;
+        x = Math.cos(phase) * radius;
+        y = Math.sin(phase) * radius;
+      }
+    }
+
+    const simNode: GraphSimNode = {
+      slug: node.slug,
+      node,
+      indexOrder,
+      cluster,
+      size,
+      labelWidth: label.width,
+      labelHeight: label.height,
+      halfW,
+      above,
+      below,
+      minRadius,
+      collideRadius,
+      anchorX: x,
+      anchorY: y,
+      anchorStrength: 0,
+      x,
+      y,
+      ...(fx === undefined ? {} : { fx }),
+      ...(fy === undefined ? {} : { fy }),
+    };
+    simNodeBySlug.set(node.slug, simNode);
+    return simNode;
+  });
+
+  let graphCenterX = 0;
+  let graphCenterY = 0;
+  let warmBoundingRadius = 0;
+  if (isWarmStart) {
+    const existingSimNodes = simNodes.filter((entry) => existingTopLeft.has(entry.slug));
+    for (const entry of existingSimNodes) {
+      graphCenterX += entry.x;
+      graphCenterY += entry.y;
+    }
+    graphCenterX /= existingSimNodes.length;
+    graphCenterY /= existingSimNodes.length;
+
+    const clusterAccum = new Map<string, { sumX: number; sumY: number; count: number }>();
+    for (const entry of existingSimNodes) {
+      warmBoundingRadius = Math.max(
+        warmBoundingRadius,
+        Math.hypot(entry.x - graphCenterX, entry.y - graphCenterY) + entry.minRadius,
+      );
+      if (entry.cluster) {
+        const acc = clusterAccum.get(entry.cluster);
+        if (acc) {
+          acc.sumX += entry.x;
+          acc.sumY += entry.y;
+          acc.count += 1;
+        } else {
+          clusterAccum.set(entry.cluster, { sumX: entry.x, sumY: entry.y, count: 1 });
+        }
+      }
+    }
+    warmBoundingRadius = Math.max(120, warmBoundingRadius);
+
+    const newSimNodes = simNodes.filter((entry) => !existingTopLeft.has(entry.slug));
+    const newSlugs = new Set(newSimNodes.map((entry) => entry.slug));
+    const oneHopExisting = new Set<string>();
+    for (const slug of newSlugs) {
+      for (const neighbor of neighborsBySlug.get(slug) ?? []) {
+        if (existingTopLeft.has(neighbor)) oneHopExisting.add(neighbor);
+      }
+    }
+    for (const entry of existingSimNodes) {
+      if (!oneHopExisting.has(entry.slug)) {
+        entry.anchorX = entry.x;
+        entry.anchorY = entry.y;
+        entry.anchorStrength = GRAPH_WARM_ANCHOR_STRENGTH;
+      }
+    }
+
+    const placedForSpawn = new Set(existingTopLeft.keys());
+    const fanCounts = new Map<string, number>();
+    let outerRingOrdinal = 0;
+    const nextFanOffset = (groupKey: string, slug: string) => {
+      const ordinal = fanCounts.get(groupKey) ?? 0;
+      fanCounts.set(groupKey, ordinal + 1);
+      const spread =
+        ordinal === 0 ? 0 : (ordinal % 2 === 1 ? 1 : -1) * Math.ceil(ordinal / 2) * 0.45;
+      return spread + (slugHash01(slug) - 0.5) * 0.25;
+    };
+
+    for (const entry of newSimNodes) {
+      const neighborSlugs = [...(neighborsBySlug.get(entry.slug) ?? [])].filter((slug) =>
+        placedForSpawn.has(slug),
+      );
+      if (neighborSlugs.length > 0) {
+        let sumX = 0;
+        let sumY = 0;
+        let sumRadius = 0;
+        for (const slug of neighborSlugs) {
+          const neighbor = simNodeBySlug.get(slug)!;
+          sumX += neighbor.x;
+          sumY += neighbor.y;
+          sumRadius += neighbor.minRadius;
+        }
+        const anchorX = sumX / neighborSlugs.length;
+        const anchorY = sumY / neighborSlugs.length;
+        const avgRadius = sumRadius / neighborSlugs.length;
+        const outDx = anchorX - graphCenterX;
+        const outDy = anchorY - graphCenterY;
+        const baseAngle =
+          Math.hypot(outDx, outDy) > 1e-3
+            ? Math.atan2(outDy, outDx)
+            : slugHash01(entry.slug) * Math.PI * 2;
+        const angle =
+          baseAngle + nextFanOffset(neighborSlugs.toSorted().join("\u001f"), entry.slug);
+        const dist = (entry.minRadius + avgRadius) * 0.95 * settings.spacing;
+        entry.x = anchorX + Math.cos(angle) * dist;
+        entry.y = anchorY + Math.sin(angle) * dist;
+      } else {
+        const clusterCenter = entry.cluster ? clusterAccum.get(entry.cluster) : undefined;
+        if (clusterCenter !== undefined) {
+          const anchorX = clusterCenter.sumX / clusterCenter.count;
+          const anchorY = clusterCenter.sumY / clusterCenter.count;
+          const outDx = anchorX - graphCenterX;
+          const outDy = anchorY - graphCenterY;
+          const baseAngle =
+            Math.hypot(outDx, outDy) > 1e-3
+              ? Math.atan2(outDy, outDx)
+              : slugHash01(entry.slug) * Math.PI * 2;
+          const angle = baseAngle + nextFanOffset(`cluster:${entry.cluster}`, entry.slug);
+          const dist = entry.minRadius * 2.2 * Math.max(0.75, settings.spacing);
+          entry.x = anchorX + Math.cos(angle) * dist;
+          entry.y = anchorY + Math.sin(angle) * dist;
+        } else {
+          const angle = outerRingOrdinal * GOLDEN_ANGLE + slugHash01(entry.slug) * 0.5;
+          outerRingOrdinal += 1;
+          const radius = warmBoundingRadius + entry.minRadius * Math.max(0.75, settings.spacing);
+          entry.x = graphCenterX + Math.cos(angle) * radius;
+          entry.y = graphCenterY + Math.sin(angle) * radius;
+        }
+      }
+      placedForSpawn.add(entry.slug);
+    }
+  }
+
+  const rawEdges: RawGraphEdge[] = [];
+  const pairSpec = new Map<
+    string,
+    {
+      readonly source: GraphSimNode;
+      readonly target: GraphSimNode;
+      hasPrereq: boolean;
+      hasTyped: boolean;
+    }
+  >();
+  const registerPair = (from: string, to: string, isPrereq: boolean) => {
+    const source = simNodeBySlug.get(from);
+    const target = simNodeBySlug.get(to);
+    if (!source || !target || source === target) return;
+    const key = from < to ? `${from}\u001f${to}` : `${to}\u001f${from}`;
+    const existing = pairSpec.get(key);
+    if (existing) {
+      if (isPrereq) existing.hasPrereq = true;
+      else existing.hasTyped = true;
+    } else {
+      pairSpec.set(key, { source, target, hasPrereq: isPrereq, hasTyped: !isPrereq });
+    }
+  };
+
+  for (const node of nodes) {
+    for (const prereq of prereqsBySlug.get(node.slug) ?? []) {
+      if (prereq === node.slug || !simNodeBySlug.has(prereq)) continue;
+      rawEdges.push({ id: `${prereq}->${node.slug}`, from: prereq, to: node.slug });
+      registerPair(prereq, node.slug, true);
+    }
+  }
+  for (const rel of relationships) {
+    rawEdges.push({
+      id: `${rel.from}->${rel.to}:${rel.kind}`,
+      from: rel.from,
+      to: rel.to,
+      relationship: rel.kind,
+    });
+    registerPair(rel.from, rel.to, false);
+  }
+
+  const simLinks: GraphSimLink[] = [...pairSpec.values()].map(
+    ({ source, target, hasPrereq, hasTyped }) => {
+      const sameCluster = source.cluster !== "" && source.cluster === target.cluster;
+      const baseSpan = source.minRadius + target.minRadius;
+      const distanceFactor = hasPrereq ? (sameCluster ? 0.95 : 1.15) : sameCluster ? 1.05 : 1.2;
+      const baseStrength = hasPrereq ? (sameCluster ? 0.48 : 0.34) : sameCluster ? 0.36 : 0.28;
+      const boostedStrength = hasPrereq && hasTyped ? baseStrength * 1.1 : baseStrength;
+      return {
+        source,
+        target,
+        distance: baseSpan * distanceFactor * settings.spacing,
+        strength: Math.min(0.95, Math.max(0.02, boostedStrength * settings.attraction)),
+      };
+    },
+  );
+
+  if (simNodes.length >= 2) {
+    const random = seededRandom(nodes.map((node) => node.slug));
+    const chargeStrength = -680 * settings.repulsion * Math.pow(settings.spacing, 1.15);
+    const chargeDistanceMax =
+      Math.max(720, Math.sqrt(simNodes.length) * 320) * Math.max(1, settings.spacing);
+    const coldMaxRadius =
+      Math.max(480, Math.sqrt(simNodes.length) * 280) *
+      Math.max(0.75, settings.spacing) *
+      Math.sqrt(Math.max(1, settings.repulsion));
+    const maxRadius = isWarmStart
+      ? Math.max(coldMaxRadius, warmBoundingRadius * 1.35 + 240)
+      : coldMaxRadius;
+    const clusteredGroups = hasMultiClusters
+      ? clusterIds
+          .map((id) => simNodes.filter((entry) => entry.cluster === id))
+          .filter((members) => members.length >= 2)
+      : [];
+
+    const forceCluster = (alpha: number) => {
+      const pull = Math.min(0.45, 0.14 * settings.attraction) * alpha;
+      for (const members of clusteredGroups) {
+        let cx = 0;
+        let cy = 0;
+        for (const member of members) {
+          cx += member.x;
+          cy += member.y;
+        }
+        cx /= members.length;
+        cy /= members.length;
+        for (const member of members) {
+          if (member.fx !== undefined && member.fy !== undefined) continue;
+          member.vx = (member.vx ?? 0) + (cx - member.x) * pull;
+          member.vy = (member.vy ?? 0) + (cy - member.y) * pull;
+        }
+      }
+    };
+
+    const forceBound = (alpha: number) => {
+      for (const entry of simNodes) {
+        if (entry.fx !== undefined && entry.fy !== undefined) continue;
+        const dx = entry.x - graphCenterX;
+        const dy = entry.y - graphCenterY;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= maxRadius) continue;
+        const pull = ((dist - maxRadius) / dist) * (0.28 + 0.12 * alpha);
+        entry.vx = (entry.vx ?? 0) - dx * pull;
+        entry.vy = (entry.vy ?? 0) - dy * pull;
+      }
+    };
+
+    const ticks = isWarmStart ? GRAPH_WARM_TICKS : GRAPH_TICKS;
+    const simulation = forceSimulation(simNodes)
+      .stop()
+      .randomSource(random)
+      .alpha(isWarmStart ? GRAPH_WARM_ALPHA : 1)
+      .alphaDecay(
+        isWarmStart ? 1 - (0.001 / GRAPH_WARM_ALPHA) ** (1 / ticks) : 1 - 0.001 ** (1 / ticks),
+      )
+      .force(
+        "charge",
+        forceManyBody<GraphSimNode>()
+          .strength(chargeStrength)
+          .distanceMin(36)
+          .distanceMax(chargeDistanceMax),
+      )
+      .force(
+        "link",
+        forceLink<GraphSimNode, GraphSimLink>(simLinks)
+          .distance((link) => link.distance)
+          .strength((link) => link.strength),
+      )
+      .force("collide", forceCollide<GraphSimNode>((entry) => entry.collideRadius).iterations(3))
+      .force(
+        "x",
+        forceX<GraphSimNode>(graphCenterX).strength(
+          Math.min(0.25, 0.055 * Math.sqrt(settings.attraction)),
+        ),
+      )
+      .force(
+        "y",
+        forceY<GraphSimNode>(graphCenterY).strength(
+          Math.min(0.32, 0.075 * Math.sqrt(settings.attraction)),
+        ),
+      )
+      .force("bound", forceBound);
+    if (isWarmStart) {
+      simulation
+        .force(
+          "anchorX",
+          forceX<GraphSimNode>((entry) => entry.anchorX).strength((entry) => entry.anchorStrength),
+        )
+        .force(
+          "anchorY",
+          forceY<GraphSimNode>((entry) => entry.anchorY).strength((entry) => entry.anchorStrength),
+        );
+    }
+    if (clusteredGroups.length > 0) {
+      simulation.force("cluster", forceCluster);
+    }
+    simulation.tick(ticks);
+  }
+
+  const rawPlaced: LearnSkillTreeGeometryNode[] = simNodes.map((entry) => {
+    const pinnedPrev =
+      isWarmStart && pinnedSlugs?.has(entry.slug) ? existingTopLeft.get(entry.slug) : undefined;
+    const x = pinnedPrev !== undefined ? pinnedPrev.x : roundCoord(entry.x - entry.size / 2);
+    const y = pinnedPrev !== undefined ? pinnedPrev.y : roundCoord(entry.y - entry.size / 2);
+    return {
+      node: entry.node,
+      tier: tiers.get(entry.slug) ?? 0,
+      x,
+      y,
+      width: entry.size,
+      height: entry.size,
+      size: entry.size,
+      labelWidth: entry.labelWidth,
+      labelHeight: entry.labelHeight,
+      role: resolveLearnNodeRole(entry.node),
+    };
+  });
+
+  const resolved = resolveGraphOverlaps(rawPlaced, {
+    spacing: settings.spacing,
+    nodeScale,
+    ...(isWarmStart && pinnedSlugs ? { pinnedSlugs } : {}),
+  });
+
+  let minLeft = Number.POSITIVE_INFINITY;
+  let minTop = Number.POSITIVE_INFINITY;
+  let maxRight = Number.NEGATIVE_INFINITY;
+  let maxBottom = Number.NEGATIVE_INFINITY;
+  for (const entry of resolved) {
+    const { halfW, above, below } = graphNodeFootprint(
+      entry.size,
+      entry.labelWidth,
+      entry.labelHeight,
+      nodeScale,
+    );
+    const cx = entry.x + entry.size / 2;
+    const cy = entry.y + entry.size / 2;
+    minLeft = Math.min(minLeft, cx - halfW);
+    minTop = Math.min(minTop, cy - above);
+    maxRight = Math.max(maxRight, cx + halfW);
+    maxBottom = Math.max(maxBottom, cy + below);
+  }
+
+  const shiftX = isWarmStart ? 0 : roundCoord(PADDING - minLeft);
+  const shiftY = isWarmStart ? 0 : roundCoord(PADDING - minTop);
+  const centerBySlug = new Map<string, LearnSkillTreePoint>();
+  const placed: LearnSkillTreeGeometryNode[] = resolved.map((entry) => {
+    const x = shiftX === 0 ? entry.x : roundCoord(entry.x + shiftX);
+    const y = shiftY === 0 ? entry.y : roundCoord(entry.y + shiftY);
+    centerBySlug.set(entry.node.slug, {
+      x: roundCoord(x + entry.size / 2),
+      y: roundCoord(y + entry.size / 2),
+    });
+    return shiftX === 0 && shiftY === 0 ? entry : { ...entry, x, y };
+  });
+
+  const pairCounts = new Map<string, number>();
+  const pairSeen = new Map<string, number>();
+  for (const raw of rawEdges) {
+    const key = raw.from < raw.to ? `${raw.from}\u001f${raw.to}` : `${raw.to}\u001f${raw.from}`;
+    pairCounts.set(key, (pairCounts.get(key) ?? 0) + 1);
+  }
+  const edges: LearnSkillTreeGeometryEdge[] = rawEdges.map((raw) => {
+    const a = centerBySlug.get(raw.from)!;
+    const b = centerBySlug.get(raw.to)!;
+    const pairKey = raw.from < raw.to ? `${raw.from}\u001f${raw.to}` : `${raw.to}\u001f${raw.from}`;
+    const count = pairCounts.get(pairKey) ?? 1;
+    const ordinal = pairSeen.get(pairKey) ?? 0;
+    pairSeen.set(pairKey, ordinal + 1);
+    let points: ReadonlyArray<LearnSkillTreePoint>;
+    let path: string;
+    if (count === 1) {
+      points = [a, b];
+      path = `M${a.x},${a.y}L${b.x},${b.y}`;
+    } else {
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const canonicalSign = raw.from < raw.to ? 1 : -1;
+      const offset = (ordinal - (count - 1) / 2) * 28 * canonicalSign;
+      const mx = roundCoord((a.x + b.x) / 2 - (dy / dist) * offset);
+      const my = roundCoord((a.y + b.y) / 2 + (dx / dist) * offset);
+      points = [a, { x: mx, y: my }, b];
+      path = `M${a.x},${a.y}Q${mx},${my} ${b.x},${b.y}`;
+    }
+    return raw.relationship === undefined
+      ? { id: raw.id, from: raw.from, to: raw.to, points, path }
+      : { id: raw.id, from: raw.from, to: raw.to, points, path, relationship: raw.relationship };
+  });
+
+  const width = isWarmStart
+    ? roundCoord(Math.max(maxRight - minLeft + PADDING * 2, maxRight + PADDING))
+    : roundCoord(maxRight + shiftX + PADDING);
+  const height = isWarmStart
+    ? roundCoord(Math.max(maxBottom - minTop + PADDING * 2, maxBottom + PADDING))
+    : roundCoord(maxBottom + shiftY + PADDING);
+
+  return {
+    mode: "graph",
+    nodes: placed,
+    edges,
+    width,
+    height,
+  };
+}
+
+interface MapPoint extends SimulationNodeDatum {
+  x: number;
+  y: number;
+  radius: number;
+}
+
+type MapLink = { source: MapPoint; target: MapPoint };
+
+function settle(points: MapPoint[], links: MapLink[], random: () => number) {
+  if (points.length < 2) return;
+  forceSimulation(points)
+    .stop()
+    .randomSource(random)
+    .force("x", forceX<MapPoint>(0).strength(0.05))
+    .force("y", forceY<MapPoint>(0).strength(0.08))
+    .force(
+      "links",
+      forceLink<MapPoint, MapLink>(links)
+        .distance(({ source, target }) => source.radius + target.radius + 12)
+        .strength(0.32),
+    )
+    .force("space", forceCollide<MapPoint>((point) => point.radius).iterations(2))
+    .alphaDecay(0.08)
+    .tick(96);
+}
+
+// Settle members locally first so a cross-group dependency pulls whole groups together
+// without dragging individual steps out of their group.
+function layoutGroups(
+  nodes: ReadonlyArray<LearnTreeNodeSummary>,
+  clusters: ReadonlyArray<LearnCluster>,
+  prerequisites: ReadonlyMap<string, ReadonlyArray<string>>,
+  tiers: ReadonlyMap<string, number>,
+): LearnSkillTreeGeometry | undefined {
+  const named = new Map(clusters.map((cluster) => [cluster.id, cluster]));
+  const members = new Map<string | undefined, LearnTreeNodeSummary[]>();
+  for (const node of nodes) {
+    const id = node.cluster && named.has(node.cluster) ? node.cluster : undefined;
+    const entries = members.get(id);
+    if (entries) entries.push(node);
+    else members.set(id, [node]);
+  }
+  if (members.size - Number(members.has(undefined)) < 2) return undefined;
+  const random = seededRandom(nodes.map((node) => node.slug));
+  const points = new Map<string, MapPoint>();
+  const centers = new Map<string, MapPoint>();
+  const groups = Array.from(members, ([id, entries], index) => {
+    const angle = index * 2.4;
+    const center = {
+      x: Math.cos(angle) * Math.sqrt(index) * 400,
+      y: Math.sin(angle) * Math.sqrt(index) * 400,
+      radius: 0,
+    };
+    const local = entries.map((node, i) => {
+      const phase = i * 2.4 + angle;
+      const point = {
+        x: Math.cos(phase) * Math.sqrt(i) * 120,
+        y: Math.sin(phase) * Math.sqrt(i) * 120,
+        radius: 105,
+      };
+      points.set(node.slug, point);
+      centers.set(node.slug, center);
+      return point;
+    });
+    return { cluster: id ? named.get(id) : undefined, center, local, links: [] as MapLink[] };
+  });
+  const byCenter = new Map(groups.map((group) => [group.center, group]));
+  const bridges: MapLink[] = [];
+  const connections: { from: string; to: string }[] = [];
+  for (const [to, parents] of prerequisites) {
+    const target = centers.get(to)!;
+    for (const from of parents) {
+      const source = centers.get(from);
+      if (!source || from === to) continue;
+      connections.push({ from, to });
+      if (source === target)
+        byCenter.get(target)!.links.push({ source: points.get(from)!, target: points.get(to)! });
+      else bridges.push({ source, target });
+    }
+  }
+  for (const { local, links, center } of groups) {
+    settle(local, links, random);
+    center.radius = Math.max(...local.map((point) => Math.hypot(point.x, point.y))) + 144;
+  }
+  settle(
+    groups.map((group) => group.center),
+    bridges,
+    random,
+  );
+  const left = Math.min(...groups.map(({ center }) => center.x - center.radius));
+  const top = Math.min(...groups.map(({ center }) => center.y - center.radius));
+  for (const { center } of groups) {
+    center.x -= left;
+    center.y -= top;
+  }
+  const placed = nodes.map((node) => {
+    const point = points.get(node.slug)!;
+    const center = centers.get(node.slug)!;
+    const size = learnSkillTokenSize(node);
+    const label = labelBox(node, size);
+    point.x = roundCoord(point.x + center.x);
+    point.y = roundCoord(point.y + center.y - 6);
+    return {
+      node,
+      tier: tiers.get(node.slug) ?? 0,
+      size,
+      width: size,
+      height: size,
+      labelWidth: label.width,
+      labelHeight: label.height,
+      role: resolveLearnNodeRole(node),
+      x: point.x - size / 2,
+      y: point.y - size / 2,
+    };
+  });
+  const edges = connections.map(({ from, to }) => {
+    const a = points.get(from)!;
+    const b = points.get(to)!;
+    return {
+      from,
+      to,
+      id: from + "->" + to,
+      points: [
+        { x: a.x, y: a.y },
+        { x: b.x, y: b.y },
+      ],
+      path: "M" + a.x + "," + a.y + "L" + b.x + "," + b.y,
+    };
+  });
+  return {
+    nodes: placed,
+    edges,
+    groups: groups.flatMap(({ cluster, center }) =>
+      cluster
+        ? [
+            {
+              cluster,
+              x: center.x - center.radius,
+              y: center.y - center.radius,
+              width: center.radius * 2,
+              height: center.radius * 2,
+            },
+          ]
+        : [],
+    ),
+    width: Math.max(...groups.map(({ center }) => center.x + center.radius)),
+    height: Math.max(...groups.map(({ center }) => center.y + center.radius)),
   };
 }
 
@@ -729,19 +2070,30 @@ const edgePath = line<LearnSkillTreePoint>()
   .curve(curveBumpY)
   .digits(1);
 
+function geometryMatchesPathSlugs(
+  geometry: LearnSkillTreeGeometry,
+  pathSlugs: ReadonlyArray<string>,
+): boolean {
+  return (
+    geometry.mode === "path" &&
+    geometry.nodes.length === pathSlugs.length &&
+    geometry.nodes.every((entry, index) => entry.node.slug === pathSlugs[index])
+  );
+}
+
 /**
  * Status, selection and route on top of the geometry, so selecting a node never lays the map out
- * again. Route focus keeps every position: the canvas hides what is off the route.
+ * again. Path mode renders one vertical linear sequence; Graph mode keeps the whole constellation
+ * visible and highlights the selection with its immediate neighbors; omitted mode preserves the
+ * legacy ranked/grouped DAG map.
  */
 export function layoutLearnSkillTree(
   nodes: ReadonlyArray<LearnTreeNodeSummary>,
   selectedSlug: string | null,
-  options?: {
-    readonly routeGoalSlug?: string | null | undefined;
-    readonly recommendedGoal?: string | null | undefined;
-  },
-  geometry: LearnSkillTreeGeometry = layoutLearnSkillTreeGeometry(nodes),
+  options?: LearnSkillTreeLayoutOptions,
+  geometry?: LearnSkillTreeGeometry,
 ): LearnSkillTreeLayout {
+  const mode: LearnSkillTreeMode | undefined = options?.mode;
   const bySlug = new Map(nodes.map((node) => [node.slug, node]));
   const recommendedGoalSlug = resolveLearnRecommendedGoal(
     nodes,
@@ -750,23 +2102,57 @@ export function layoutLearnSkillTree(
   const spineSlugs: ReadonlySet<string> = new Set(
     recommendedGoalSlug !== null ? buildLearnRouteSlugs(nodes, recommendedGoalSlug) : [],
   );
-  const routeSlugs: ReadonlyArray<string> = options?.routeGoalSlug
-    ? buildLearnRouteSlugs(nodes, options.routeGoalSlug)
-    : [];
+  const savedSlugs = options?.routeSlugs?.filter((slug) => bySlug.has(slug)) ?? [];
+  const routeSlugs: ReadonlyArray<string> =
+    mode === "graph"
+      ? []
+      : mode === "path"
+        ? resolveLinearPathSlugs(nodes, bySlug, options)
+        : savedSlugs.length > 0
+          ? savedSlugs
+          : options?.routeGoalSlug
+            ? buildLearnRouteSlugs(nodes, options.routeGoalSlug)
+            : [];
+  const canReuseGeometry =
+    geometry !== undefined &&
+    (mode === "path" ? geometryMatchesPathSlugs(geometry, routeSlugs) : geometry.mode === mode);
+  const resolvedGeometry = canReuseGeometry
+    ? geometry
+    : layoutLearnSkillTreeGeometry(nodes, options?.clusters, {
+        mode,
+        relationships: options?.relationships,
+        graphSettings: options?.graphSettings,
+        nodeScale: options?.nodeScale,
+        previousPositions: options?.previousPositions,
+        pinnedSlugs: options?.pinnedSlugs,
+        ...(mode === "path" ? { routeSlugs } : {}),
+      });
   const inRouteMode = routeSlugs.length > 0;
   const routeStepBySlug = new Map(routeSlugs.map((slug, index) => [slug, index + 1]));
+  const activeSelection = selectedSlug !== null && bySlug.has(selectedSlug) ? selectedSlug : null;
+  const selectedPathStep =
+    mode === "path" && activeSelection !== null ? routeStepBySlug.get(activeSelection) : undefined;
   const ancestorSlugs: ReadonlySet<string> =
-    selectedSlug !== null && bySlug.has(selectedSlug)
-      ? collectLearnTransitivePrerequisites(nodes, selectedSlug)
+    activeSelection !== null
+      ? collectLearnTransitivePrerequisites(nodes, activeSelection)
       : new Set();
-  // The same Continue as the reader's pager; a finished route has nothing next on it.
+  const selectedNeighborSlugs = new Set<string>();
+  if (mode === "graph" && activeSelection !== null) {
+    for (const edge of resolvedGeometry.edges) {
+      if (edge.from === activeSelection && bySlug.has(edge.to)) {
+        selectedNeighborSlugs.add(edge.to);
+      } else if (edge.to === activeSelection && bySlug.has(edge.from)) {
+        selectedNeighborSlugs.add(edge.from);
+      }
+    }
+  }
+  // The same Continue as the reader's pager: never a planned step, and nothing past a finished route.
   const upNextSlug = learnContinueSlug(
     { nodes, recommendedGoal: options?.recommendedGoal },
-    { routeGoal: inRouteMode ? options?.routeGoalSlug : null },
+    inRouteMode ? { routeSlugs } : {},
   );
-
   const placedBySlug = new Map<string, LearnSkillTreeLayoutNode>();
-  const placed = geometry.nodes.map((entry) => {
+  const placed = resolvedGeometry.nodes.map((entry) => {
     // The geometry may come from a cached layout; status and progress come from these nodes.
     const node = bySlug.get(entry.node.slug) ?? entry.node;
     const routeStep = routeStepBySlug.get(node.slug);
@@ -776,7 +2162,15 @@ export function layoutLearnSkillTree(
       done: isLearnNodeDone(node),
       onSpine: spineSlugs.has(node.slug),
       inSelectedRoute:
-        selectedSlug !== null && (node.slug === selectedSlug || ancestorSlugs.has(node.slug)),
+        mode === "path"
+          ? selectedPathStep !== undefined &&
+            routeStep !== undefined &&
+            routeStep <= selectedPathStep
+          : activeSelection !== null &&
+            (node.slug === activeSelection ||
+              (mode === "graph"
+                ? selectedNeighborSlugs.has(node.slug)
+                : ancestorSlugs.has(node.slug))),
       inRoute: !inRouteMode || routeStep !== undefined,
       ...(routeStep === undefined ? {} : { routeStep }),
     };
@@ -784,25 +2178,79 @@ export function layoutLearnSkillTree(
     return decorated;
   });
 
-  const edges = geometry.edges.flatMap((edge): ReadonlyArray<LearnSkillTreeLayoutEdge> => {
+  const edges = resolvedGeometry.edges.flatMap((edge): ReadonlyArray<LearnSkillTreeLayoutEdge> => {
     const source = placedBySlug.get(edge.from);
     const target = placedBySlug.get(edge.to);
     if (!source || !target) return [];
+    const walked = edge.relationship === undefined && source.done && target.done;
+    if (mode === "graph") {
+      const touchesSelection =
+        activeSelection !== null && (edge.from === activeSelection || edge.to === activeSelection);
+      const highlightKind: LearnSkillTreeEdgeHighlight = touchesSelection
+        ? edge.to === activeSelection
+          ? "prereq"
+          : "unlocks"
+        : "none";
+      return [
+        {
+          ...edge,
+          highlightKind,
+          highlighted: touchesSelection,
+          emphasis: touchesSelection
+            ? "strong"
+            : activeSelection === null && walked
+              ? "normal"
+              : "faint",
+          walked,
+          isSide: source.role === "side" || target.role === "side",
+          inRoute: true,
+        },
+      ];
+    }
+    if (mode === "path") {
+      const fromStep = source.routeStep;
+      const toStep = target.routeStep;
+      const highlightKind: LearnSkillTreeEdgeHighlight =
+        selectedPathStep !== undefined && fromStep !== undefined && toStep !== undefined
+          ? toStep <= selectedPathStep
+            ? "prereq"
+            : fromStep === selectedPathStep
+              ? "unlocks"
+              : spineSlugs.has(edge.from) && spineSlugs.has(edge.to)
+                ? "spine"
+                : "none"
+          : "prereq";
+      return [
+        {
+          ...edge,
+          highlightKind,
+          highlighted: highlightKind === "prereq" || highlightKind === "unlocks",
+          emphasis:
+            highlightKind === "prereq" || highlightKind === "unlocks"
+              ? "strong"
+              : highlightKind === "spine" || walked
+                ? "normal"
+                : "faint",
+          walked,
+          isSide: source.role === "side" || target.role === "side",
+          inRoute: true,
+        },
+      ];
+    }
     const isSelectedPrereq =
-      selectedSlug !== null &&
-      (edge.to === selectedSlug || ancestorSlugs.has(edge.to)) &&
+      activeSelection !== null &&
+      (edge.to === activeSelection || ancestorSlugs.has(edge.to)) &&
       ancestorSlugs.has(edge.from);
     const inRoute = source.inRoute && target.inRoute;
     const highlightKind: LearnSkillTreeEdgeHighlight = isSelectedPrereq
       ? "prereq"
-      : selectedSlug !== null && edge.from === selectedSlug
+      : activeSelection !== null && edge.from === activeSelection
         ? "unlocks"
         : inRouteMode && inRoute
           ? "prereq"
           : spineSlugs.has(edge.from) && spineSlugs.has(edge.to)
             ? "spine"
             : "none";
-    const walked = source.done && target.done;
     return [
       {
         ...edge,
@@ -824,8 +2272,8 @@ export function layoutLearnSkillTree(
   return {
     nodes: placed,
     edges,
-    width: geometry.width,
-    height: geometry.height,
+    width: resolvedGeometry.width,
+    height: resolvedGeometry.height,
     routeSlugs,
     ancestorSlugs,
     spineSlugs,
@@ -885,10 +2333,14 @@ export interface LearnSkillTreeRegion {
  * the viewport, never enlarging it past 100%.
  */
 export function fitLearnSkillTree(
-  layout: Pick<LearnSkillTreeLayout, "width" | "height">,
+  layout: Pick<LearnSkillTreeLayout, "width" | "height"> & {
+    readonly nodes?: ReadonlyArray<LearnSkillTreeGeometryNode> | undefined;
+  },
   viewport: { readonly width: number; readonly height: number },
   inset: { readonly left?: number; readonly right?: number } = {},
-  region: LearnSkillTreeRegion = { x: 0, y: 0, width: layout.width, height: layout.height },
+  region: LearnSkillTreeRegion = (layout.nodes && layout.nodes.length > 0
+    ? learnSkillTreeRegionAround(layout.nodes)
+    : undefined) ?? { x: 0, y: 0, width: layout.width, height: layout.height },
 ): LearnSkillTreeView {
   const left = Math.max(0, inset.left ?? 0);
   const width = viewport.width - left - Math.max(0, inset.right ?? 0);
@@ -905,10 +2357,10 @@ export function fitLearnSkillTree(
 
 /** The box around some tokens and their labels, with the tree's padding. */
 function learnSkillTreeRegionAround(
-  entries: ReadonlyArray<LearnSkillTreeLayoutNode>,
+  entries: ReadonlyArray<LearnSkillTreeGeometryNode>,
 ): LearnSkillTreeRegion | undefined {
   if (entries.length === 0) return undefined;
-  const half = (entry: LearnSkillTreeLayoutNode) => Math.max(entry.size, entry.labelWidth) / 2;
+  const half = (entry: LearnSkillTreeGeometryNode) => Math.max(entry.size, entry.labelWidth) / 2;
   const left =
     Math.min(...entries.map((entry) => entry.x + entry.size / 2 - half(entry))) - PADDING;
   const top = Math.min(...entries.map((entry) => entry.y)) - PADDING;
@@ -1062,4 +2514,95 @@ export function estimateLearnRouteMinutes(
     const kind = resolveLearnNodeKind(node);
     return sum + (kind === "article" ? 2 : kind === "quiz" ? 3 : 10);
   }, 0);
+}
+
+export interface LearnPathSuggestion {
+  readonly goalSlug: string;
+  readonly clusterTitle: string | null;
+  readonly steps: readonly string[];
+}
+
+/**
+ * Deterministic path choices for a course: the default recommended path first (`clusterTitle: null`),
+ * then distinct cluster-focused alternatives carrying each cluster target's prerequisite context.
+ */
+export function learnPathSuggestions(tree: LearnTreeSnapshot): readonly LearnPathSuggestion[] {
+  const { nodes } = tree;
+  if (nodes.length === 0) return [];
+  const recommendedGoal = resolveLearnRecommendedGoal(nodes, tree.recommendedGoal ?? undefined);
+  if (recommendedGoal === null) return [];
+  const recommendedSteps = buildLearnRouteSlugs(nodes, recommendedGoal);
+  if (recommendedSteps.length === 0) return [];
+
+  const suggestions: LearnPathSuggestion[] = [
+    { goalSlug: recommendedGoal, clusterTitle: null, steps: recommendedSteps },
+  ];
+  const clusters = tree.clusters ?? [];
+  if (clusters.length === 0) return suggestions;
+
+  const bySlug = new Map(nodes.map((node) => [node.slug, node]));
+  const authoredIndex = new Map(nodes.map((node, index) => [node.slug, index]));
+  const prereqsBySlug = new Map(
+    nodes.map((node) => [node.slug, learnNodeDirectPrerequisites(node, bySlug)]),
+  );
+  const tiers = computeTiers(nodes, bySlug, prereqsBySlug);
+  const seenGoals = new Set<string>([recommendedGoal]);
+  const seenStepKeys = new Set<string>([recommendedSteps.join("\u001f")]);
+  const seenClusters = new Set<string>();
+
+  for (const cluster of clusters) {
+    if (seenClusters.has(cluster.id)) continue;
+    seenClusters.add(cluster.id);
+    const members = nodes.filter((node) => node.cluster === cluster.id);
+    if (members.length === 0) continue;
+    const nonSide = members.filter((node) => resolveLearnNodeRole(node) !== "side");
+    const pool = nonSide.length > 0 ? nonSide : members;
+    const poolSlugs = new Set(pool.map((node) => node.slug));
+    const hasPoolDependent = new Set<string>();
+    for (const node of pool) {
+      for (const prereq of prereqsBySlug.get(node.slug) ?? []) {
+        if (poolSlugs.has(prereq)) hasPoolDependent.add(prereq);
+      }
+    }
+    const sinks = pool.filter((node) => !hasPoolDependent.has(node.slug));
+    const candidates = (sinks.length > 0 ? sinks : pool)
+      .map((node) => {
+        const steps = buildLearnRouteSlugs(nodes, node.slug);
+        const inCluster = steps.filter((slug) => poolSlugs.has(slug)).length;
+        return {
+          node,
+          steps,
+          inCluster,
+          external: steps.length - inCluster,
+          isCapstone: resolveLearnNodeRole(node) === "capstone" ? 1 : 0,
+          tier: tiers.get(node.slug) ?? 0,
+          isMilestone: node.hasCheck || resolveLearnNodeKind(node) !== "article" ? 1 : 0,
+          order: authoredIndex.get(node.slug) ?? 0,
+        };
+      })
+      .filter((candidate) => candidate.steps.length > 0);
+    if (candidates.length === 0) continue;
+
+    candidates.sort(
+      (left, right) =>
+        right.inCluster - left.inCluster ||
+        right.isCapstone - left.isCapstone ||
+        left.external - right.external ||
+        right.tier - left.tier ||
+        right.isMilestone - left.isMilestone ||
+        right.order - left.order,
+    );
+    const best = candidates[0]!;
+    const stepKey = best.steps.join("\u001f");
+    if (seenGoals.has(best.node.slug) || seenStepKeys.has(stepKey)) continue;
+    seenGoals.add(best.node.slug);
+    seenStepKeys.add(stepKey);
+    suggestions.push({
+      goalSlug: best.node.slug,
+      clusterTitle: cluster.title.trim() || cluster.id,
+      steps: best.steps,
+    });
+  }
+
+  return suggestions;
 }

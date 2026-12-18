@@ -4,7 +4,9 @@ import {
   LearnCheckReasonCode,
   LearnCheckResult,
   LearnCheckVariant,
+  LearnActiveRoute,
   LearnCourseDepth,
+  LearnCourseId,
   LearnDisputeEntry,
   LearnEvidenceEntry,
   LearnFsrsState,
@@ -15,6 +17,7 @@ import {
   LearnMistakeEntry,
   LearnPatchRecord,
   LearnQuizAttempt,
+  LearnSavedRoute,
   LearnSessionHandoff,
   LearnSlug,
   LearnTwinRep,
@@ -89,6 +92,30 @@ const LearnJournalProposalsFile = Schema.Struct({
   proposals: Schema.Array(LearnJournalProposal),
 });
 
+/** Pins a course's id to its workspace, so moving or renaming the folder keeps its progress. */
+const LearnIdentityFile = Schema.Struct({
+  version: Schema.Literal(1),
+  courseId: LearnCourseId,
+});
+
+const LearnRoutesFile = Schema.Struct({
+  version: Schema.Literal(1),
+  routes: Schema.Array(LearnSavedRoute),
+  active: Schema.optional(LearnActiveRoute),
+});
+export type LearnRoutes = typeof LearnRoutesFile.Type;
+
+export type LearnRoutesRead =
+  | { readonly status: "ok"; readonly routes: LearnRoutes }
+  | { readonly status: "unreadable"; readonly error: LearnStorageError };
+
+const EMPTY_LEARN_ROUTES: LearnRoutes = { version: 1, routes: [] };
+
+const isLearnCourseId = Schema.is(LearnCourseId);
+const decodeIdentity = Schema.decodeUnknownEffect(Schema.fromJsonString(LearnIdentityFile));
+const encodeIdentity = Schema.encodeEffect(Schema.fromJsonString(LearnIdentityFile));
+const decodeRoutes = Schema.decodeUnknownEffect(Schema.fromJsonString(LearnRoutesFile));
+const encodeRoutes = Schema.encodeEffect(Schema.fromJsonString(LearnRoutesFile));
 const decodeProgress = Schema.decodeUnknownEffect(Schema.fromJsonString(LearnProgressFile));
 const encodeProgress = Schema.encodeEffect(Schema.fromJsonString(LearnProgressFile));
 const decodePatches = Schema.decodeUnknownEffect(Schema.fromJsonString(LearnPatchesFile));
@@ -123,6 +150,23 @@ export class LearnOverlayService extends Context.Service<
     readonly resolveWorkspace: (
       workspaceRoot: string,
     ) => Effect.Effect<LearnWorkspace, LearnWorkspaceInvalidError | LearnStorageError>;
+    /** The id pinned to this workspace, or undefined before any progress was saved. */
+    readonly readPinnedCourseId: (
+      workspace: LearnWorkspace,
+    ) => Effect.Effect<string | undefined, LearnStorageError | LearnPathEscapeError>;
+    /** Course ids that have a progress file here, for adopting progress saved under an old name. */
+    readonly listProgressCourseIds: (
+      workspace: LearnWorkspace,
+    ) => Effect.Effect<ReadonlyArray<string>, LearnStorageError | LearnPathEscapeError>;
+    readonly readRoutes: (
+      workspace: LearnWorkspace,
+      courseId: string,
+    ) => Effect.Effect<LearnRoutesRead, LearnPathEscapeError>;
+    readonly writeRoutes: (
+      workspace: LearnWorkspace,
+      courseId: string,
+      routes: LearnRoutes,
+    ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
     readonly readPatches: (
       workspace: LearnWorkspace,
       courseId: string,
@@ -296,6 +340,8 @@ const make = Effect.gen(function* () {
   ];
   const journalPath = () => ["journal.md"];
   const progressPath = (courseId: string) => ["progress", `${courseId}.json`];
+  const routesPath = (courseId: string) => ["routes", `${courseId}.json`];
+  const identityPath = () => ["identity.json"];
 
   const corrupt =
     (workspace: LearnWorkspace, segments: ReadonlyArray<string>) => (cause: unknown) =>
@@ -304,6 +350,102 @@ const make = Effect.gen(function* () {
         path: path.join(workspace.dataDir, ...segments),
         cause,
       });
+
+  const readPinnedCourseId: LearnOverlayService["Service"]["readPinnedCourseId"] = Effect.fn(
+    "LearnOverlayService.readPinnedCourseId",
+  )(function* (workspace) {
+    const text = yield* readData(workspace, identityPath());
+    if (text === undefined) return undefined;
+    const file = yield* decodeIdentity(text).pipe(
+      Effect.mapError(corrupt(workspace, identityPath())),
+    );
+    return file.courseId;
+  });
+
+  // Every write of course data pins its id first, so the course keeps it wherever the folder goes.
+  const pinCourseId = Effect.fn("LearnOverlayService.pinCourseId")(function* (
+    workspace: LearnWorkspace,
+    courseId: string,
+  ) {
+    if ((yield* readPinnedCourseId(workspace)) !== undefined) return;
+    const text = yield* encodeIdentity({ version: 1, courseId }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new LearnStorageError({
+            operation: "write",
+            path: path.join(workspace.dataDir, ...identityPath()),
+            cause,
+          }),
+      ),
+    );
+    yield* writeData(workspace, identityPath(), text);
+  });
+
+  const listProgressCourseIds: LearnOverlayService["Service"]["listProgressCourseIds"] = Effect.fn(
+    "LearnOverlayService.listProgressCourseIds",
+  )(function* (workspace) {
+    const directory = path.join(workspace.dataDir, "progress");
+    yield* assertInsideData(workspace, directory);
+    const names = yield* fileSystem.readDirectory(directory).pipe(
+      Effect.catchTags({
+        PlatformError: (cause) =>
+          isNotFound(cause)
+            ? Effect.succeed<ReadonlyArray<string>>([])
+            : Effect.fail(new LearnStorageError({ operation: "read", path: directory, cause })),
+      }),
+    );
+    return names
+      .filter((name) => name.endsWith(".json"))
+      .map((name) => name.slice(0, -".json".length))
+      .filter(isLearnCourseId)
+      .toSorted();
+  });
+
+  // Untraced: called inside readRoutes/writeRoutes so one operation emits one span.
+  const readRoutesStrict = Effect.fnUntraced(function* (
+    workspace: LearnWorkspace,
+    courseId: string,
+  ) {
+    const text = yield* readData(workspace, routesPath(courseId));
+    if (text === undefined) return EMPTY_LEARN_ROUTES;
+    return yield* decodeRoutes(text).pipe(
+      Effect.mapError(corrupt(workspace, routesPath(courseId))),
+    );
+  });
+
+  const readRoutes: LearnOverlayService["Service"]["readRoutes"] = Effect.fn(
+    "LearnOverlayService.readRoutes",
+  )(function* (workspace, courseId) {
+    return yield* readRoutesStrict(workspace, courseId).pipe(
+      Effect.map((routes): LearnRoutesRead => ({ status: "ok", routes })),
+      Effect.catchTags({
+        LearnStorageError: (error) =>
+          Effect.logWarning("Ignoring unreadable Learn routes preferences.", {
+            courseId,
+            path: error.path,
+          }).pipe(Effect.as<LearnRoutesRead>({ status: "unreadable", error })),
+      }),
+    );
+  });
+
+  const writeRoutes: LearnOverlayService["Service"]["writeRoutes"] = Effect.fn(
+    "LearnOverlayService.writeRoutes",
+  )(function* (workspace, courseId, routes) {
+    // Refuse to overwrite an unreadable routes file instead of clobbering user data.
+    yield* readRoutesStrict(workspace, courseId);
+    const text = yield* encodeRoutes(routes).pipe(
+      Effect.mapError(
+        (cause) =>
+          new LearnStorageError({
+            operation: "write",
+            path: path.join(workspace.dataDir, ...routesPath(courseId)),
+            cause,
+          }),
+      ),
+    );
+    yield* pinCourseId(workspace, courseId);
+    yield* writeData(workspace, routesPath(courseId), text);
+  });
 
   const readPatches: LearnOverlayService["Service"]["readPatches"] = Effect.fn(
     "LearnOverlayService.readPatches",
@@ -329,6 +471,7 @@ const make = Effect.gen(function* () {
           }),
       ),
     );
+    yield* pinCourseId(workspace, courseId);
     yield* writeData(workspace, patchesPath(courseId), text);
   });
 
@@ -355,6 +498,7 @@ const make = Effect.gen(function* () {
           }),
       ),
     );
+    yield* pinCourseId(workspace, courseId);
     yield* writeData(workspace, progressPath(courseId), text);
   });
 
@@ -396,11 +540,16 @@ const make = Effect.gen(function* () {
           }),
       ),
     );
+    yield* pinCourseId(workspace, courseId);
     yield* writeData(workspace, journalProposalsPath(courseId), text);
   });
 
   return LearnOverlayService.of({
     resolveWorkspace,
+    readPinnedCourseId,
+    listProgressCourseIds,
+    readRoutes,
+    writeRoutes,
     readPatches,
     writePatches,
     readProgress,

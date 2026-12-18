@@ -1,9 +1,12 @@
 import {
+  LEARN_RELATIONSHIP_LIMIT,
   LEARN_SLUG_PATTERN,
   type LearnCheckResult,
   LearnCheckSpec,
   LearnCluster,
   LearnCognitiveType,
+  type LearnCourseCompileIssue,
+  LearnKnowledgeRelationship,
   LearnFileCheckSpec,
   type LearnHintLevel,
   type LearnHintStep,
@@ -12,6 +15,7 @@ import {
   LearnNodeAnalogies,
   LearnNodeIcon,
   LearnNodeKind,
+  type LearnNodeReadiness,
   LearnNodeRole,
   type LearnNodeStatus,
   type LearnPatchRecord,
@@ -106,6 +110,10 @@ export interface ParsedLearnTree {
   readonly verifierKind?: LearnVerifierKind | undefined;
   readonly handsOn?: boolean | undefined;
   readonly clusters?: ReadonlyArray<LearnCluster> | undefined;
+  /** Well-formed authored links, not yet checked against the course's nodes. */
+  readonly relationships?: ReadonlyArray<LearnKnowledgeRelationship> | undefined;
+  /** Authored links dropped for their shape; the compiler reports them. */
+  readonly relationshipIssues?: ReadonlyArray<LearnCourseCompileIssue> | undefined;
   readonly entries: ReadonlyArray<LearnTreeEntry>;
 }
 
@@ -212,7 +220,7 @@ export function parseLearningTreeMarkdown(markdown: string): ParsedLearnTree {
   };
 }
 
-/** `{ id?, title?, goal?, recommendedGoal?, target?, targetApp?, verifierKind?, handsOn?, clusters?, nodes: [{ slug, title?, prerequisites?, role?, kind?, landmark?, companionOf?, cluster?, icon?, tier?, targetApp?, verifierKind?, handsOn?, children? }] }`; null when it is not that shape. */
+/** `{ id?, title?, goal?, recommendedGoal?, target?, targetApp?, verifierKind?, handsOn?, clusters?, relationships?, nodes: [{ slug, title?, prerequisites?, role?, kind?, landmark?, companionOf?, cluster?, icon?, tier?, targetApp?, verifierKind?, handsOn?, children? }] }`; null when it is not that shape. */
 export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
@@ -269,9 +277,14 @@ export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
   const verifierKind = readVerifierKind(record.verifierKind);
   const handsOn = readBoolean(record.handsOn);
   const clusters = readClusters(record.clusters);
+  const relationships =
+    record.relationships === undefined
+      ? {}
+      : readLearnRelationships(record.relationships, "course/tree.json");
   return {
     courseId: typeof record.id === "string" ? record.id : undefined,
     title: typeof record.title === "string" ? record.title : undefined,
+    ...relationships,
     ...(goal === undefined ? {} : { goal }),
     ...(recommendedGoal === undefined ? {} : { recommendedGoal }),
     ...(targetApp === undefined ? {} : { targetApp }),
@@ -281,6 +294,133 @@ export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
     ...(clusters === undefined ? {} : { clusters }),
     entries,
   };
+}
+
+const decodeRelationship = Schema.decodeUnknownOption(LearnKnowledgeRelationship);
+
+type LearnRelationshipCandidates = Pick<ParsedLearnTree, "relationships" | "relationshipIssues">;
+
+/** Reads authored `[{ from, to, kind }]`, keeping well-formed links and reporting the rest once. */
+export function readLearnRelationships(
+  value: unknown,
+  source: string,
+): LearnRelationshipCandidates {
+  if (!Array.isArray(value)) {
+    return {
+      relationshipIssues: [
+        {
+          code: "malformed_relationships",
+          message: `${source} has relationships that are not a list of { from, to, kind }.`,
+        },
+      ],
+    };
+  }
+  const relationships: LearnKnowledgeRelationship[] = [];
+  const malformed: number[] = [];
+  value.forEach((item, index) => {
+    const decoded = Option.getOrUndefined(decodeRelationship(item));
+    if (decoded === undefined) malformed.push(index + 1);
+    else relationships.push({ from: decoded.from, to: decoded.to, kind: decoded.kind });
+  });
+  return {
+    ...(relationships.length === 0 ? {} : { relationships }),
+    ...(malformed.length === 0
+      ? {}
+      : {
+          relationshipIssues: [
+            {
+              code: "malformed_relationship",
+              message: `${malformed.length} relationship(s) in ${source} (#${malformed.slice(0, 10).join(", #")}${malformed.length > 10 ? ", …" : ""}) are not { from, to, kind } with node slugs and a kind of related, applies-to, alternative, uses, or combines.`,
+            },
+          ],
+        }),
+  };
+}
+
+/** `course/relationships.json`: `{ relationships: [{ from, to, kind }] }`, additive to the tree's. */
+export function parseLearnRelationshipsJson(value: unknown): LearnRelationshipCandidates {
+  const record =
+    typeof value === "object" && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : undefined;
+  if (!Array.isArray(record?.relationships)) {
+    return {
+      relationshipIssues: [
+        {
+          code: "malformed_relationships_file",
+          message:
+            "course/relationships.json is not JSON shaped { relationships: [{ from, to, kind }] }; its links were ignored.",
+        },
+      ],
+    };
+  }
+  return readLearnRelationships(record.relationships, "course/relationships.json");
+}
+
+const SYMMETRIC_RELATIONSHIPS: ReadonlySet<LearnKnowledgeRelationship["kind"]> = new Set([
+  "related",
+  "alternative",
+]);
+
+/**
+ * Keeps links whose ends are both course nodes, dropping self-links and repeats (either direction
+ * for `related` and `alternative`). Never touches prerequisites: links only inform.
+ */
+export function resolveLearnRelationships(
+  slugs: ReadonlySet<string>,
+  candidates: ReadonlyArray<LearnKnowledgeRelationship>,
+): {
+  readonly relationships: ReadonlyArray<LearnKnowledgeRelationship>;
+  readonly issues: ReadonlyArray<LearnCourseCompileIssue>;
+} {
+  const relationships: LearnKnowledgeRelationship[] = [];
+  const seen = new Set<string>();
+  const missing = new Map<string, number>();
+  const selfLinked = new Set<string>();
+  let overflow = 0;
+  for (const link of candidates) {
+    const unknown = [link.from, link.to].filter((slug) => !slugs.has(slug));
+    if (unknown.length > 0) {
+      for (const slug of new Set(unknown)) missing.set(slug, (missing.get(slug) ?? 0) + 1);
+      continue;
+    }
+    if (link.from === link.to) {
+      selfLinked.add(link.from);
+      continue;
+    }
+    const [a, b] =
+      SYMMETRIC_RELATIONSHIPS.has(link.kind) && link.to < link.from
+        ? [link.to, link.from]
+        : [link.from, link.to];
+    const key = `${link.kind} ${a} ${b}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (relationships.length >= LEARN_RELATIONSHIP_LIMIT) {
+      overflow += 1;
+      continue;
+    }
+    relationships.push(link);
+  }
+  const issues: LearnCourseCompileIssue[] = [
+    ...[...missing].map(([slug, count]) => ({
+      code: "unknown_relationship_endpoint",
+      message: `${count} relationship(s) name "${slug}", which is not in the course; they were dropped.`,
+    })),
+    ...[...selfLinked].map((slug) => ({
+      code: "self_relationship",
+      nodeSlug: slug,
+      message: `A relationship links "${slug}" to itself; it was dropped.`,
+    })),
+    ...(overflow === 0
+      ? []
+      : [
+          {
+            code: "relationship_limit_exceeded",
+            message: `The course has ${overflow} more relationship(s) than the ${LEARN_RELATIONSHIP_LIMIT} kept; they were dropped.`,
+          },
+        ]),
+  ];
+  return { relationships, issues };
 }
 
 export interface LearnNodeSource {
@@ -1452,13 +1592,20 @@ export function isLearnNodeDone(node: LearnDoneNode): boolean {
   );
 }
 
-export interface LearnContinueNode extends LearnRouteNode, LearnDoneNode {}
+/** Only a `planned` node, with no lesson written yet, cannot be opened; `needs-repair` still reads. */
+export const isLearnNodeOpenable = (node: {
+  readonly readiness?: LearnNodeReadiness | undefined;
+}) => node.readiness !== "planned";
+
+export interface LearnContinueNode extends LearnRouteNode, LearnDoneNode {
+  readonly readiness?: LearnNodeReadiness | undefined;
+}
 
 /**
  * The one next step everywhere (pager, quiz receipt, map, route): the first open node that is not
  * done, in the active route's order, else the recommended route's, then the dependents of `from`,
  * then core and side nodes in course order. A finished route has no next step. `from` (the node
- * being left) and `skip` count as done.
+ * being left) and `skip` count as done; a `planned` node is never next.
  */
 export function learnContinueSlug(
   tree: {
@@ -1467,6 +1614,8 @@ export function learnContinueSlug(
   },
   options: {
     readonly routeGoal?: string | null | undefined;
+    /** A learner's saved route, in its own order; it wins over `routeGoal`. */
+    readonly routeSlugs?: ReadonlyArray<string> | undefined;
     readonly from?: string | null | undefined;
     readonly skip?: ReadonlyArray<string> | undefined;
   } = {},
@@ -1475,6 +1624,7 @@ export function learnContinueSlug(
   const bySlug = new Map(nodes.map((node) => [node.slug, node]));
   const isOpen = (node: LearnContinueNode) =>
     node.status !== "locked" &&
+    isLearnNodeOpenable(node) &&
     node.slug !== options.from &&
     options.skip?.includes(node.slug) !== true &&
     !isLearnNodeDone(node);
@@ -1485,6 +1635,7 @@ export function learnContinueSlug(
     }
     return null;
   };
+  if (options.routeSlugs?.some((slug) => bySlug.has(slug))) return firstOpen(options.routeSlugs);
   if (options.routeGoal) {
     const route = buildLearnRouteSlugs(nodes, options.routeGoal);
     if (route.length > 0) return firstOpen(route);

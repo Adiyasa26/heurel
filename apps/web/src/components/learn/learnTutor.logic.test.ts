@@ -1,6 +1,9 @@
 import { LearnBriefContextRecord, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import { LearnNodeKind } from "@t3tools/contracts/learn";
-import { buildLearnCourseAuthoringPrompt } from "@t3tools/shared/learnAuthoring";
+import {
+  buildLearnCourseAuthoringPrompt,
+  learnStagedProgress,
+} from "@t3tools/shared/learnAuthoring";
 import { parseLearnNodeMarkdown, parseLearnTreeJson } from "@t3tools/shared/learnTree";
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
@@ -13,7 +16,9 @@ import {
   buildExplainNodePrompt,
   buildGenerateCoursePrompt,
   buildGenerateCourseTurn,
+  buildStagedCourseTurn,
   didLearnTutorTurnSettle,
+  learnFreshTutorRunOutcome,
   formatLearnSnapSourceTextFallback,
   isQuickHelpActive,
   learnCaptureToComposerImage,
@@ -199,6 +204,31 @@ describe("buildGenerateCoursePrompt", () => {
     expect(buildGenerateCourseTurn({ ...spec, mode: "expand" }).prompt).toBe(
       "Expand this T3 Learn course with: Effect-TS fundamentals",
     );
+  });
+
+  it("sends the next stage of a staged course as one line plus a valid brief record", () => {
+    const nodes = [
+      { slug: "intro", cluster: "basics", readiness: "ready" as const },
+      { slug: "layers", kind: "article", cluster: "services", readiness: "planned" as const },
+    ];
+    const clusters = [{ id: "services", title: "Services" }];
+    const progress = learnStagedProgress(nodes, clusters)!;
+    const turn = buildStagedCourseTurn({
+      workspaceRoot: "/work/learn",
+      courseTitle: "Effect-TS",
+      nodes,
+      progress,
+    });
+    expect(turn?.prompt).toBe("Continue the T3 Learn course Effect-TS: Services");
+    expect(turn && isLearnBriefRecord(turn.brief)).toBe(true);
+    expect(
+      buildStagedCourseTurn({
+        workspaceRoot: "/work/learn",
+        courseTitle: "Effect-TS",
+        nodes,
+        progress: { ...progress, next: null },
+      }),
+    ).toBeNull();
   });
 
   it("hands the agent the shared two-phase authoring contract", () => {
@@ -399,6 +429,22 @@ describe("didLearnTutorTurnSettle", () => {
     expect(didLearnTutorTurnSettle("idle", "completed")).toBe(false);
     expect(didLearnTutorTurnSettle(null, "idle")).toBe(false);
     expect(didLearnTutorTurnSettle("running", null)).toBe(false);
+  });
+});
+
+describe("learnFreshTutorRunOutcome", () => {
+  it("waits while the new thread has not shown up or not started its turn", () => {
+    expect(learnFreshTutorRunOutcome(null, false)).toBe("working");
+    expect(learnFreshTutorRunOutcome("idle", true)).toBe("working");
+    expect(learnFreshTutorRunOutcome("running", true)).toBe("working");
+  });
+
+  it("succeeds only on a completed run, even one that finished before it was seen working", () => {
+    expect(learnFreshTutorRunOutcome("completed", true)).toBe("completed");
+    for (const status of ["failed", "interrupted", "cancelled", "rolled_back"] as const) {
+      expect(learnFreshTutorRunOutcome(status, true)).toBe("failed");
+    }
+    expect(learnFreshTutorRunOutcome(null, true)).toBe("failed");
   });
 });
 
