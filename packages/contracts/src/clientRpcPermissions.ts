@@ -67,6 +67,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.learnInitStarterCourse]: AuthFilesystemWriteScope,
   [WS_METHODS.learnSetDepth]: AuthFilesystemWriteScope,
   [WS_METHODS.learnMarkRead]: AuthFilesystemWriteScope,
+  [WS_METHODS.learnUpdateRoutes]: AuthFilesystemWriteScope,
   [WS_METHODS.learnRecordReview]: AuthFilesystemWriteScope,
   [WS_METHODS.learnRecordMistake]: AuthFilesystemWriteScope,
   [WS_METHODS.learnResolveMistake]: AuthFilesystemWriteScope,

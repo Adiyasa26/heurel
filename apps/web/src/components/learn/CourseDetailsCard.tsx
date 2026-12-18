@@ -1,4 +1,10 @@
 import { LearnEvidenceLedger } from "./LearnReflection";
+import {
+  type LearnCourseWriting,
+  LearnCourseWritingIndicator,
+  LearnCourseWritingStatus,
+  LearnStepWritingStatus,
+} from "./LearnStagedBuildBar";
 import type {
   LearnCheckVerifier,
   LearnCognitiveType,
@@ -49,9 +55,8 @@ import {
   Trash2Icon,
   TriangleAlertIcon,
   XCircleIcon,
-  XIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 
 import { ThreadDetailsControl } from "~/components/chat/ThreadDetailsControl";
 import { ThreadDetailsSection } from "~/components/chat/ThreadDetailsSection";
@@ -65,7 +70,6 @@ import {
 } from "~/components/chat/threadDetailsPanelStyles";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
@@ -87,14 +91,15 @@ import {
 } from "./learnNodeMeta";
 import { LearnNodeStatus, LearnNodeStatusIcon } from "./LearnNodeStatus";
 import { LearnMasteryRule } from "./LearnMasteryRule";
-import { LearnProjectPicker } from "./LearnProjectSelect";
 import { useLearnShortcutLabel } from "./learnShortcuts";
 import {
   activeLearnMistakes,
   estimateLearnRouteMinutes,
   isLearnNodeDue,
+  isLearnStepUnavailable,
   learnDueSlugSet,
   learnNodeVisual,
+  learnPathSuggestions,
   summarizeLearnSkillTree,
 } from "./learnSkillTree.logic";
 
@@ -142,6 +147,11 @@ function readResume(tree: LearnTreeSnapshot, now: number) {
 }
 
 export interface CourseDetailsCardProps {
+  readonly mapMode: "path" | "graph";
+  readonly mapControlsRef?: Ref<HTMLDivElement>;
+  readonly mapFooterRef?: Ref<HTMLDivElement>;
+  readonly graphControlsRef?: Ref<HTMLDivElement>;
+  readonly enrichment?: ReactNode;
   readonly tree: LearnTreeSnapshot;
   readonly selected: LearnTreeNodeSummary | null;
   readonly nodeDoc: LearnNodeDocument | null;
@@ -168,10 +178,15 @@ export interface CourseDetailsCardProps {
   /** Reversible cluster test-out permissions and actions. */
   readonly canRedoCluster?: boolean | undefined;
   readonly onRedoCluster?: ((clusterId: string) => void) | undefined;
-  /** The goal Route Mode is narrowed to, if any. */
   readonly routeGoalSlug?: string | null;
-  /** Enters Route Mode toward a goal, or leaves it with null. Without it the card offers no routes. */
-  readonly onRouteGoalChange?: ((slug: string | null) => void) | undefined;
+  readonly savedRouteName: string | null;
+  readonly onRouteGoalChange?: ((slug: string) => void) | undefined;
+  readonly onExploreSidePath: (slug: string) => void;
+  /** The displayed path can preview a recommendation before the learner chooses it. */
+  readonly previewingRecommendation?: boolean;
+  readonly routeSlugs: ReadonlyArray<string>;
+  /** A course still being written in stages; null once every step is written. */
+  readonly courseWriting?: LearnCourseWriting | null | undefined;
   /** Filters the map to due reviews; without it the welcome back offers no reviews first. */
   readonly onShowDueReviews?: (() => void) | undefined;
   /** Live desktop Hands-On overlay toggle for the selected module. */
@@ -193,6 +208,11 @@ export interface CourseDetailsCardProps {
  * route, the selected module, its check list, and mastery.
  */
 export function CourseDetailsCard({
+  mapMode,
+  mapControlsRef,
+  mapFooterRef,
+  graphControlsRef,
+  enrichment,
   tree,
   selected,
   nodeDoc,
@@ -216,83 +236,89 @@ export function CourseDetailsCard({
   canRedoCluster = false,
   onRedoCluster,
   routeGoalSlug = null,
+  savedRouteName,
+  onExploreSidePath,
+  previewingRecommendation = false,
   onRouteGoalChange,
+  routeSlugs,
   onShowDueReviews,
   handsOn,
+  courseWriting = null,
 }: CourseDetailsCardProps) {
   const gt = useGT();
   const [projectOpen, setProjectOpen] = useState(false);
+  const [pathOpen, setPathOpen] = useState(true);
   const [moduleOpen, setModuleOpen] = useState(true);
-  const [prevRouteGoalSlug, setPrevRouteGoalSlug] = useState(routeGoalSlug);
-  if (routeGoalSlug !== prevRouteGoalSlug) {
-    setPrevRouteGoalSlug(routeGoalSlug);
-    if (routeGoalSlug !== null && !lessonOpen) setProjectOpen(true);
-  }
 
   const doc = nodeDoc !== null && nodeDoc.slug === selected?.slug ? nodeDoc : null;
   const unmet = selected ? unmetLearnPrerequisiteChain(tree.nodes, selected) : [];
-  const canBuildRoute =
-    selected !== null &&
-    selected.status === "locked" &&
-    unmet.length > 0 &&
-    onRouteGoalChange !== undefined &&
-    routeGoalSlug !== selected.slug;
 
   return (
     <aside
       aria-label={gt`Course details`}
       data-testid="learn-course-details"
-      className="dropdown-glass isolate contain-paint absolute top-3 right-3 z-10 grid max-h-[calc(100%-1.5rem)] w-[288px] max-w-[calc(100%-1.5rem)] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl"
+      className="dropdown-glass isolate contain-paint absolute top-3 right-3 z-10 grid max-h-[calc(100%-1.5rem)] w-[288px] max-w-[calc(100%-1.5rem)] grid-rows-[minmax(0,1fr)_auto] overflow-hidden rounded-2xl"
     >
       <ScrollArea scrollFade observeContent className="min-h-0">
         <div className="group/details-items">
           {!lessonOpen ? (
             <>
-              <ThreadDetailsSection
-                headingId="learn-details-project-picker-heading"
-                title={gt`Select project`}
-                separated={false}
-                showHeading={false}
-              >
-                <div className="flex flex-col">
-                  <LearnProjectPicker variant="row" />
-                </div>
-              </ThreadDetailsSection>
-
+              {mapMode === "graph" ? (
+                <div ref={mapControlsRef} className="border-b border-border/65 empty:hidden" />
+              ) : null}
               <ProjectSection
+                separated={mapMode === "graph"}
+                enrichment={enrichment}
                 tree={tree}
-                onSelectNode={onSelectNode}
                 onOpenLesson={onOpenLesson}
-                routeGoalSlug={routeGoalSlug}
+                routeSlugs={previewingRecommendation ? [] : routeSlugs}
                 onRouteGoalChange={onRouteGoalChange}
                 onShowDueReviews={onShowDueReviews}
+                courseWriting={courseWriting}
                 expanded={projectOpen}
                 onToggle={() => setProjectOpen((open) => !open)}
               />
+              {mapMode === "path" && onRouteGoalChange ? (
+                <PathSection
+                  tree={tree}
+                  onSelectNode={onSelectNode}
+                  routeGoalSlug={routeGoalSlug}
+                  routeSlugs={routeSlugs}
+                  savedRouteName={savedRouteName}
+                  previewingRecommendation={previewingRecommendation}
+                  onExploreSidePath={onExploreSidePath}
+                  onRouteGoalChange={onRouteGoalChange}
+                  expanded={pathOpen}
+                  onToggle={() => setPathOpen((open) => !open)}
+                />
+              ) : null}
             </>
           ) : null}
-          <ModuleSection
-            tree={tree}
-            selected={selected}
-            doc={doc}
-            unmet={unmet}
-            canBuildRoute={canBuildRoute}
-            lessonOpen={lessonOpen}
-            onBackToTree={onBackToTree}
-            onAskTutorAboutNode={onAskTutorAboutNode}
-            onSelectNode={onSelectNode}
-            onOpenLesson={onOpenLesson}
-            onRouteGoalChange={onRouteGoalChange}
-            handsOn={handsOn}
-            canRedoCluster={canRedoCluster}
-            busyId={busyId}
-            onRedoCluster={onRedoCluster}
-            expanded={lessonOpen || moduleOpen}
-            onToggle={() => setModuleOpen((open) => !open)}
-          />
+          {lessonOpen || mapMode === "path" || selected !== null ? (
+            <ModuleSection
+              tree={tree}
+              selected={selected}
+              doc={doc}
+              unmet={unmet}
+              lessonOpen={lessonOpen}
+              onBackToTree={onBackToTree}
+              onAskTutorAboutNode={onAskTutorAboutNode}
+              onSelectNode={onSelectNode}
+              onOpenLesson={onOpenLesson}
+              handsOn={handsOn}
+              canRedoCluster={canRedoCluster}
+              busyId={busyId}
+              onRedoCluster={onRedoCluster}
+              courseWriting={courseWriting}
+              expanded={lessonOpen || moduleOpen}
+              onToggle={() => setModuleOpen((open) => !open)}
+            />
+          ) : null}
           {!lessonOpen ? (
             <>
-              <LearnEvidenceLedger node={doc} onOpenQuizAttempt={onOpenQuizAttempt} />
+              {mapMode === "graph" ? (
+                <LearnEvidenceLedger node={doc} onOpenQuizAttempt={onOpenQuizAttempt} />
+              ) : null}
               <PracticeQueue
                 tree={tree}
                 nodeDoc={nodeDoc}
@@ -305,15 +331,21 @@ export function CourseDetailsCard({
                 onRecordReview={onRecordReview}
                 onResolveMistake={onResolveMistake}
               />
-              <LearningJournalSection
-                tree={tree}
-                canWriteJournal={canWriteJournal}
-                busyId={busyId}
-                onSelectNode={onSelectNode}
-                onAcceptJournalProposal={onAcceptJournalProposal}
-                onDiscardJournalProposal={onDiscardJournalProposal}
-                onRemoveJournalEntry={onRemoveJournalEntry}
-              />
+              {mapMode === "graph" ? (
+                <>
+                  {/* Graph settings and Connections land here, under the practice queue. */}
+                  <div ref={graphControlsRef} className="border-t border-border/65 empty:hidden" />
+                  <LearningJournalSection
+                    tree={tree}
+                    canWriteJournal={canWriteJournal}
+                    busyId={busyId}
+                    onSelectNode={onSelectNode}
+                    onAcceptJournalProposal={onAcceptJournalProposal}
+                    onDiscardJournalProposal={onDiscardJournalProposal}
+                    onRemoveJournalEntry={onRemoveJournalEntry}
+                  />
+                </>
+              ) : null}
             </>
           ) : null}
           {lessonOpen && selected !== null && stepSlugs.includes(selected.slug) ? (
@@ -333,29 +365,33 @@ export function CourseDetailsCard({
           ) : null}
         </div>
       </ScrollArea>
+      {!lessonOpen ? <div ref={mapFooterRef} /> : null}
     </aside>
   );
 }
 
 function ProjectSection({
+  separated,
+  enrichment,
   tree,
-  onSelectNode,
   onOpenLesson,
-  routeGoalSlug,
+  routeSlugs,
   onRouteGoalChange,
   onShowDueReviews,
+  courseWriting,
   expanded,
   onToggle,
 }: Pick<
   CourseDetailsCardProps,
-  "tree" | "onSelectNode" | "onOpenLesson" | "onRouteGoalChange" | "onShowDueReviews"
+  "enrichment" | "tree" | "onOpenLesson" | "onRouteGoalChange" | "onShowDueReviews"
 > & {
-  readonly routeGoalSlug: string | null;
+  readonly routeSlugs: ReadonlyArray<string>;
+  readonly courseWriting: LearnCourseWriting | null;
+  readonly separated: boolean;
   readonly expanded: boolean;
   readonly onToggle: () => void;
 }) {
   const gt = useGT();
-  const routeHudAnchorRef = useRef<HTMLDivElement | null>(null);
   const [resume, setResume] = useState(() => readResume(tree, Date.now()));
   const bySlug = new Map(tree.nodes.map((node) => [node.slug, node]));
   const nodesOf = (slugs: ReadonlyArray<string>) =>
@@ -363,32 +399,20 @@ function ProjectSection({
       const node = bySlug.get(slug);
       return node === undefined ? [] : [node];
     });
-  const titleOf = (slug: string) => bySlug.get(slug)?.title ?? slug;
-  const routeSteps =
-    routeGoalSlug === null ? [] : nodesOf(buildLearnRouteSlugs(tree.nodes, routeGoalSlug));
-  const routing = routeGoalSlug !== null && routeSteps.length > 0;
-  const routeDone = routeSteps.filter(isLearnNodeDone).length;
-  const routeComplete = routing && routeDone === routeSteps.length;
+  const routeSteps = nodesOf(routeSlugs);
+  const routing = routeSteps.length > 0;
+  const routeComplete = routing && routeSteps.every(isLearnNodeDone);
   const recommendedGoal = resolveLearnRecommendedGoal(tree.nodes, tree.recommendedGoal);
   const recommendedSteps =
     recommendedGoal === null ? [] : nodesOf(buildLearnRouteSlugs(tree.nodes, recommendedGoal));
   const recommendedLeft = recommendedSteps.filter((node) => !isLearnNodeDone(node));
-  const showRouteOptionsMenu = recommendedGoal !== null && routeGoalSlug !== recommendedGoal;
-  const nextSlug = learnContinueSlug(tree, { routeGoal: routing ? routeGoalSlug : null });
+  const nextSlug = learnContinueSlug(tree, { routeSlugs: routing ? routeSlugs : undefined });
   const next = nextSlug === null ? undefined : bySlug.get(nextSlug);
   const handoffNode = tree.lastSessionHandoff
     ? bySlug.get(tree.lastSessionHandoff.nodeSlug)
     : undefined;
   const lastNode = resume?.courseId === tree.courseId ? bySlug.get(resume.slug) : undefined;
   const dueCount = summarizeLearnSkillTree(tree).due;
-  const sidePaths = routeComplete
-    ? tree.nodes.filter(
-        (node) =>
-          resolveLearnNodeRole(node) === "side" &&
-          node.status !== "locked" &&
-          !isLearnNodeDone(node),
-      )
-    : [];
   const primary =
     next === undefined || routeComplete
       ? null
@@ -402,7 +426,8 @@ function ProjectSection({
   const takeNextStep = () => {
     if (next === undefined) return;
     setResume(null);
-    if (!routing && recommendedGoal !== null) onRouteGoalChange?.(recommendedGoal);
+    if (!routing && recommendedGoal !== null && !tree.routes?.active)
+      onRouteGoalChange?.(recommendedGoal);
     onOpenLesson(next.slug);
   };
 
@@ -413,6 +438,7 @@ function ProjectSection({
 
   return (
     <ThreadDetailsSection
+      separated={separated}
       headingId="learn-details-project-heading"
       title={gt`Project`}
       showHeading={false}
@@ -427,13 +453,8 @@ function ProjectSection({
           <span className={cn("min-w-0 flex-1 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
             <T>Project</T>
           </span>
-          {!expanded && routing ? (
-            <>
-              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
-              <span className="shrink-0 text-xs font-normal text-primary tabular-nums">
-                {`${routeDone} / ${routeSteps.length}`}
-              </span>
-            </>
+          {!expanded && courseWriting !== null ? (
+            <LearnCourseWritingIndicator writing={courseWriting} />
           ) : null}
           <ChevronDownIcon
             aria-hidden="true"
@@ -449,153 +470,7 @@ function ProjectSection({
             <h2 className="px-2.5 pt-2 pb-1 text-sm leading-snug font-semibold wrap-anywhere text-foreground">
               {tree.title}
             </h2>
-            {routing && routeGoalSlug !== null ? (
-              <div
-                ref={routeHudAnchorRef}
-                data-testid="learn-route-hud"
-                data-route-goal={routeGoalSlug}
-                className={cn(
-                  THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS,
-                  "my-0.5 overflow-hidden bg-primary/15 shadow-xs/5 ring-1 ring-inset ring-primary/40 hover:!bg-primary/20 has-[[data-popup-open]]:bg-primary/20 dark:bg-primary/18 dark:ring-primary/45 dark:hover:!bg-primary/24 dark:has-[[data-popup-open]]:bg-primary/24",
-                )}
-              >
-                <ThreadDetailsControl
-                  part="primary"
-                  multiline
-                  title={gt`Select the route goal`}
-                  onClick={() => onSelectNode(routeGoalSlug)}
-                >
-                  <span className={FIRST_LINE_ICON_CLASS}>
-                    <RouteIcon aria-hidden="true" className="size-4 text-primary" />
-                  </span>
-                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="truncate leading-5 font-semibold text-foreground">
-                      {gt`Route to ${{ title: titleOf(routeGoalSlug) }}`}
-                    </span>
-                    <span className="text-xs font-medium text-primary/90 tabular-nums">
-                      {gt`${{ done: routeDone }} of ${{ total: routeSteps.length }} done`}
-                    </span>
-                  </span>
-                </ThreadDetailsControl>
-                {onRouteGoalChange ? (
-                  <>
-                    <span
-                      aria-hidden="true"
-                      className={THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS}
-                    />
-                    {showRouteOptionsMenu ? (
-                      <Menu>
-                        <MenuTrigger
-                          render={
-                            <ThreadDetailsControl part="secondary" aria-label={gt`Route options`} />
-                          }
-                        >
-                          <ChevronDownIcon className="size-4 shrink-0 text-foreground/80" />
-                        </MenuTrigger>
-                        <MenuPopup
-                          align="end"
-                          anchor={routeHudAnchorRef}
-                          className="w-(--anchor-width)"
-                        >
-                          <MenuItem
-                            title={titleOf(recommendedGoal)}
-                            onClick={() => onRouteGoalChange(recommendedGoal)}
-                          >
-                            <RouteIcon className="size-4" />
-                            <MenuItemLabel>
-                              <T>Recommended path</T>
-                            </MenuItemLabel>
-                          </MenuItem>
-                          <MenuItem onClick={() => onRouteGoalChange(null)}>
-                            <XIcon className="size-4" />
-                            <MenuItemLabel>
-                              <T>Clear path</T>
-                            </MenuItemLabel>
-                          </MenuItem>
-                        </MenuPopup>
-                      </Menu>
-                    ) : (
-                      <ThreadDetailsControl
-                        part="secondary"
-                        aria-label={gt`Exit route`}
-                        onClick={() => onRouteGoalChange(null)}
-                      >
-                        <XIcon className="size-3.5 text-foreground/80" />
-                      </ThreadDetailsControl>
-                    )}
-                  </>
-                ) : null}
-              </div>
-            ) : recommendedGoal !== null && onRouteGoalChange ? (
-              <ThreadDetailsControl
-                data-testid="learn-route-hud"
-                multiline
-                onClick={() => onRouteGoalChange(recommendedGoal)}
-              >
-                <span className={FIRST_LINE_ICON_CLASS}>
-                  <RouteIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="truncate leading-5">
-                    <T>Recommended path</T>
-                  </span>
-                  <span className="truncate text-xs font-normal text-muted-foreground tabular-nums">
-                    {recommendedLeft.length > 0
-                      ? gt`to ${{ title: titleOf(recommendedGoal) }} · ${plural({ count: recommendedLeft.length }, { "=1": "1 step", other: part`${{ count: recommendedLeft.length }} steps` })} · about ${{ minutes: estimateLearnRouteMinutes(recommendedLeft) }} min`
-                      : gt`You reached ${{ goal: titleOf(recommendedGoal) }}.`}
-                  </span>
-                </span>
-              </ThreadDetailsControl>
-            ) : null}
-            {routing && !routeComplete ? (
-              <div
-                aria-hidden="true"
-                data-testid="learn-route-progress"
-                className="flex h-2 gap-0.5 px-2.5 pt-1"
-              >
-                {routeSteps.map((node) => (
-                  <span
-                    key={node.slug}
-                    data-done={isLearnNodeDone(node) || undefined}
-                    className={cn(
-                      "h-full flex-1 rounded-full",
-                      isLearnNodeDone(node) ? "bg-primary" : "bg-muted-foreground/25",
-                    )}
-                  />
-                ))}
-              </div>
-            ) : null}
-            {routeComplete && routeGoalSlug !== null ? (
-              <div
-                data-testid="learn-route-complete"
-                className="flex flex-col items-start gap-1.5 pt-1.5 pb-1 text-sm"
-              >
-                <span className="px-2.5 font-medium text-foreground">
-                  {gt`You reached ${{ goal: titleOf(routeGoalSlug) }}.`}
-                </span>
-                {onRouteGoalChange ? (
-                  <Button
-                    size="default"
-                    className="w-full justify-start"
-                    onClick={() => onRouteGoalChange(null)}
-                  >
-                    <T>Pick a new goal</T>
-                  </Button>
-                ) : null}
-                {onRouteGoalChange && sidePaths[0] !== undefined ? (
-                  <button
-                    type="button"
-                    className="px-2.5 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-                    onClick={() => {
-                      onRouteGoalChange(null);
-                      onSelectNode(sidePaths[0]!.slug);
-                    }}
-                  >
-                    {gt`Explore side paths (${{ count: sidePaths.length }})`}
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
+            {courseWriting !== null ? <LearnCourseWritingStatus writing={courseWriting} /> : null}
             {primary !== null ? (
               <div className="flex flex-col">
                 {lastNode !== undefined ? (
@@ -644,7 +519,251 @@ function ProjectSection({
               </div>
             ) : null}
             <MasteryRow tree={tree} />
+            {enrichment}
           </>
+        ) : null}
+      </div>
+    </ThreadDetailsSection>
+  );
+}
+
+const PATH_SUGGESTIONS_INITIAL_COUNT = 3;
+
+function PathSection({
+  tree,
+  onSelectNode,
+  routeGoalSlug,
+  routeSlugs,
+  savedRouteName,
+  previewingRecommendation,
+  onRouteGoalChange,
+  onExploreSidePath,
+  expanded,
+  onToggle,
+}: Pick<
+  CourseDetailsCardProps,
+  | "tree"
+  | "onSelectNode"
+  | "routeSlugs"
+  | "savedRouteName"
+  | "previewingRecommendation"
+  | "onExploreSidePath"
+> & {
+  readonly routeGoalSlug: string | null;
+  readonly onRouteGoalChange: (slug: string) => void;
+  readonly expanded: boolean;
+  readonly onToggle: () => void;
+}) {
+  const gt = useGT();
+  const [showAll, setShowAll] = useState(false);
+  const bySlug = new Map(tree.nodes.map((node) => [node.slug, node]));
+  const nodesOf = (slugs: ReadonlyArray<string>) =>
+    slugs.flatMap((slug) => {
+      const node = bySlug.get(slug);
+      return node === undefined ? [] : [node];
+    });
+  const titleOf = (slug: string) => bySlug.get(slug)?.title ?? slug;
+  const routeSteps = nodesOf(routeSlugs);
+  const routeFocusSlug = routeGoalSlug ?? routeSteps.at(-1)?.slug;
+  const routeDone = routeSteps.filter(isLearnNodeDone).length;
+  const routeComplete = routeSteps.length > 0 && routeDone === routeSteps.length;
+  const suggestions = expanded ? learnPathSuggestions(tree) : [];
+  const currentIndex =
+    savedRouteName === null
+      ? suggestions.findIndex(({ goalSlug }) => goalSlug === routeGoalSlug)
+      : -1;
+  const paths = suggestions.map(({ goalSlug, clusterTitle, steps }, index) => ({
+    key: goalSlug,
+    goalSlug,
+    goalTitle: titleOf(goalSlug),
+    steps,
+    current: index === currentIndex,
+    title:
+      clusterTitle === null ? <T>Recommended path</T> : gt`Focus on ${{ cluster: clusterTitle }}`,
+  }));
+  if (routeFocusSlug && currentIndex === -1) {
+    paths.unshift({
+      key: "active:" + routeFocusSlug,
+      goalSlug: routeFocusSlug,
+      goalTitle: savedRouteName && routeGoalSlug ? titleOf(routeGoalSlug) : "",
+      steps: routeSlugs,
+      current: true,
+      title: savedRouteName ?? gt`Route to ${{ title: titleOf(routeFocusSlug) }}`,
+    });
+  }
+  const initialCount =
+    currentIndex >= PATH_SUGGESTIONS_INITIAL_COUNT
+      ? PATH_SUGGESTIONS_INITIAL_COUNT - 1
+      : PATH_SUGGESTIONS_INITIAL_COUNT;
+  const visiblePaths = showAll
+    ? paths
+    : paths.filter((path, index) => index < initialCount || path.current);
+  const sidePaths = routeComplete
+    ? tree.nodes.filter(
+        (node) =>
+          resolveLearnNodeRole(node) === "side" &&
+          node.status !== "locked" &&
+          !isLearnNodeDone(node),
+      )
+    : [];
+  if (routeSteps.length === 0) return null;
+
+  return (
+    <ThreadDetailsSection
+      headingId="learn-details-path-heading"
+      title={gt({ context: "a learning path through the course map" })`Path`}
+      showHeading={false}
+    >
+      <div className="flex flex-col">
+        <ThreadDetailsControl
+          aria-expanded={expanded}
+          data-testid="learn-details-path-toggle"
+          onClick={onToggle}
+        >
+          <RouteIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+          <span className={cn("min-w-0 flex-1 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+            <T context="a learning path through the course map">Path</T>
+          </span>
+          {!expanded ? (
+            <>
+              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
+              <span className="shrink-0 text-xs font-normal text-primary tabular-nums">
+                {`${routeDone} / ${routeSteps.length}`}
+              </span>
+            </>
+          ) : null}
+          <ChevronDownIcon
+            aria-hidden="true"
+            className={cn(
+              THREAD_DETAILS_PANEL_CHEVRON_CLASS,
+              "transition-transform",
+              !expanded && "-rotate-90",
+            )}
+          />
+        </ThreadDetailsControl>
+        {expanded ? (
+          <div data-testid="learn-path-suggestions" className="flex flex-col gap-0.5">
+            {visiblePaths.map(({ key, goalSlug, goalTitle, steps, current, title }) => {
+              const left = current ? [] : nodesOf(steps).filter((node) => !isLearnNodeDone(node));
+              const completed = current ? routeComplete : left.length === 0;
+              const Icon = completed ? CircleCheckIcon : RouteIcon;
+              const focusGoal = current && !previewingRecommendation;
+              return (
+                <div key={key} className="flex flex-col">
+                  <div
+                    className={cn(
+                      "group/path flex rounded-lg",
+                      current &&
+                        "bg-primary/[0.07] ring-1 ring-inset ring-primary/25 dark:bg-primary/12 dark:ring-primary/35",
+                    )}
+                  >
+                    <SharedTooltipTrigger
+                      side="left"
+                      label={focusGoal ? gt`Select the route goal` : goalTitle}
+                      render={
+                        <ThreadDetailsControl
+                          data-testid="learn-path-suggestion"
+                          data-goal={goalSlug}
+                          aria-current={current || undefined}
+                          multiline
+                          onClick={() =>
+                            focusGoal ? onSelectNode(goalSlug) : onRouteGoalChange(goalSlug)
+                          }
+                        />
+                      }
+                    >
+                      <span className={FIRST_LINE_ICON_CLASS}>
+                        <Icon
+                          aria-hidden="true"
+                          className={cn(
+                            "size-4 transition-colors",
+                            current
+                              ? "text-primary"
+                              : "text-muted-foreground group-hover/path:text-foreground",
+                          )}
+                        />
+                      </span>
+                      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <span
+                          className={cn(
+                            "truncate leading-5",
+                            current && "font-semibold text-foreground",
+                          )}
+                        >
+                          {title}
+                        </span>
+                        {current ? (
+                          <>
+                            <span className="flex min-w-0 gap-2 text-xs font-normal tabular-nums">
+                              <span className="shrink-0 font-medium text-primary dark:text-foreground/85">
+                                {gt`${{ done: routeDone }} of ${{ total: routeSteps.length }} done`}
+                              </span>
+                              {goalTitle && !routeComplete ? (
+                                <span className="truncate text-muted-foreground">{goalTitle}</span>
+                              ) : null}
+                            </span>
+                            <span
+                              aria-hidden="true"
+                              data-testid="learn-route-progress"
+                              className="mt-1 mb-0.5 flex h-1 gap-0.5"
+                            >
+                              {routeSteps.map((node) => (
+                                <span
+                                  key={node.slug}
+                                  data-done={isLearnNodeDone(node) || undefined}
+                                  className={cn(
+                                    "flex-1 rounded-full",
+                                    isLearnNodeDone(node) ? "bg-primary" : "bg-muted-foreground/25",
+                                  )}
+                                />
+                              ))}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="text-xs font-normal text-pretty whitespace-normal text-muted-foreground tabular-nums">
+                            {completed
+                              ? gt`You reached ${{ goal: titleOf(goalSlug) }}.`
+                              : gt`to ${{ title: titleOf(goalSlug) }} · ${plural({ count: left.length }, { "=1": "1 step", other: part`${{ count: left.length }} steps` })} · about ${{ minutes: estimateLearnRouteMinutes(left) }} min`}
+                          </span>
+                        )}
+                      </span>
+                    </SharedTooltipTrigger>
+                  </div>
+                  {current && routeComplete ? (
+                    <div
+                      data-testid="learn-route-complete"
+                      className="flex flex-col pt-1.5 text-xs"
+                    >
+                      <span className="px-2.5 pb-1 font-medium wrap-anywhere text-foreground">
+                        {gt`You reached ${{ goal: titleOf(goalSlug) }}.`}
+                      </span>
+                      {sidePaths[0] ? (
+                        <ThreadDetailsControl onClick={() => onExploreSidePath(sidePaths[0]!.slug)}>
+                          <RouteIcon
+                            aria-hidden="true"
+                            className={THREAD_DETAILS_PANEL_ICON_CLASS}
+                          />
+                          <span className="truncate">{gt`Explore side paths (${{ count: sidePaths.length }})`}</span>
+                        </ThreadDetailsControl>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+            {paths.length > visiblePaths.length ? (
+              <ThreadDetailsControl onClick={() => setShowAll(true)}>
+                <span
+                  className={cn(
+                    "min-w-0 truncate ps-6.5 text-muted-foreground",
+                    THREAD_DETAILS_PANEL_LABEL_CLASS,
+                  )}
+                >
+                  <T>Show more</T>
+                </span>
+              </ThreadDetailsControl>
+            ) : null}
+          </div>
         ) : null}
       </div>
     </ThreadDetailsSection>
@@ -670,17 +789,16 @@ function ModuleSection({
   selected,
   doc,
   unmet,
-  canBuildRoute,
   lessonOpen,
   onBackToTree,
   onAskTutorAboutNode,
   onSelectNode,
   onOpenLesson,
-  onRouteGoalChange,
   handsOn,
   canRedoCluster,
   busyId,
   onRedoCluster,
+  courseWriting,
   expanded,
   onToggle,
 }: Pick<
@@ -692,7 +810,6 @@ function ModuleSection({
   | "onAskTutorAboutNode"
   | "onSelectNode"
   | "onOpenLesson"
-  | "onRouteGoalChange"
   | "handsOn"
   | "canRedoCluster"
   | "busyId"
@@ -700,7 +817,7 @@ function ModuleSection({
 > & {
   readonly doc: LearnNodeDocument | null;
   readonly unmet: ReadonlyArray<LearnTreeNodeSummary>;
-  readonly canBuildRoute: boolean;
+  readonly courseWriting: LearnCourseWriting | null;
   readonly expanded: boolean;
   readonly onToggle: () => void;
 }) {
@@ -709,7 +826,7 @@ function ModuleSection({
   return (
     <ThreadDetailsSection
       headingId="learn-details-module-heading"
-      title={gt({ context: "a step on the course map" })`Step`}
+      title={gt({ context: "a node on the course map" })`Node`}
       showHeading={false}
     >
       <div className="flex flex-col">
@@ -721,7 +838,7 @@ function ModuleSection({
           >
             <BoxIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
             <span className={cn("me-auto shrink-0", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-              <T context="a step on the course map">Step</T>
+              <T context="a node on the course map">Node</T>
             </span>
             <ChevronDownIcon
               aria-hidden="true"
@@ -740,17 +857,16 @@ function ModuleSection({
               selected={selected}
               doc={doc}
               unmet={unmet}
-              canBuildRoute={canBuildRoute}
               lessonOpen={lessonOpen}
               onBackToTree={onBackToTree}
               onAskTutorAboutNode={onAskTutorAboutNode}
               onSelectNode={onSelectNode}
               onOpenLesson={onOpenLesson}
-              onRouteGoalChange={onRouteGoalChange}
               handsOn={handsOn}
               canRedoCluster={canRedoCluster}
               busyId={busyId}
               onRedoCluster={onRedoCluster}
+              courseWriting={courseWriting}
             />
           ) : (
             <p className="px-2.5 pt-1 pb-1 text-xs text-muted-foreground">
@@ -768,17 +884,16 @@ function ExpandedModuleContent({
   selected,
   doc,
   unmet,
-  canBuildRoute,
   lessonOpen,
   onBackToTree,
   onAskTutorAboutNode,
   onSelectNode,
   onOpenLesson,
-  onRouteGoalChange,
   handsOn,
   canRedoCluster = false,
   busyId,
   onRedoCluster,
+  courseWriting,
 }: Pick<
   CourseDetailsCardProps,
   | "tree"
@@ -787,7 +902,6 @@ function ExpandedModuleContent({
   | "onAskTutorAboutNode"
   | "onSelectNode"
   | "onOpenLesson"
-  | "onRouteGoalChange"
   | "handsOn"
   | "canRedoCluster"
   | "busyId"
@@ -796,15 +910,17 @@ function ExpandedModuleContent({
   readonly selected: LearnTreeNodeSummary;
   readonly doc: LearnNodeDocument | null;
   readonly unmet: ReadonlyArray<LearnTreeNodeSummary>;
-  readonly canBuildRoute: boolean;
+  readonly courseWriting: LearnCourseWriting | null;
 }) {
   const gt = useGT();
   const m = useMessages();
   const visual = learnNodeVisual(selected.status);
   const locked = selected.status === "locked";
   const role = resolveLearnNodeRole(selected);
-  const canOpenLesson = !locked && !lessonOpen;
-  const canReadLockedLesson = locked && !lessonOpen;
+  // A planned step has no lesson to open yet; its writing status stands in for the action.
+  const unwritten = isLearnStepUnavailable(selected);
+  const canOpenLesson = !locked && !lessonOpen && !unwritten;
+  const canReadLockedLesson = locked && !lessonOpen && !unwritten;
   const canAskTutor = lessonOpen && onAskTutorAboutNode !== undefined;
   // Article and quiz modules have nothing to practise; a running session can always stop.
   const handsOnEligible = isLearnNodeHandsOnEligible(tree, selected, doc);
@@ -892,6 +1008,7 @@ function ExpandedModuleContent({
           />
         ) : null}
       </div>
+      {!lessonOpen ? <LearnStepWritingStatus writing={courseWriting} node={selected} /> : null}
       {cluster ? (
         <ClusterMasteryBlock
           lessonOpen={lessonOpen}
@@ -921,7 +1038,7 @@ function ExpandedModuleContent({
             <ThreadDetailsControl onClick={() => onOpenLesson(selected.slug)}>
               <BookOpenIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
               <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-                {visual === "owned" ? <T>Review step</T> : <T>Open step</T>}
+                {visual === "owned" ? <T>Review node</T> : <T>Open node</T>}
               </span>
             </ThreadDetailsControl>
           ) : null}
@@ -929,7 +1046,7 @@ function ExpandedModuleContent({
             <ThreadDetailsControl onClick={() => onOpenLesson(selected.slug)}>
               <BookOpenIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
               <span className={cn("min-w-0 flex-1 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-                <T>Open step</T>
+                <T>Open node</T>
               </span>
               <span className="shrink-0 text-xs text-muted-foreground">
                 <T>check locked</T>
@@ -952,7 +1069,6 @@ function ExpandedModuleContent({
           key={`needs:${tree.courseId}:${selected.slug}`}
           unmet={unmet}
           onSelectNode={onSelectNode}
-          onBuildRoute={canBuildRoute ? () => onRouteGoalChange?.(selected.slug) : undefined}
         />
       ) : null}
       {showCheckList ? (
@@ -1152,15 +1268,12 @@ function PrerequisiteStatusIcon({ status }: { readonly status: LearnTreeNodeSumm
   }
 }
 
-/** What blocks this module and its route builder inside the Module section. */
 function NeedsFirstBlock({
   unmet,
   onSelectNode,
-  onBuildRoute,
 }: {
   readonly unmet: ReadonlyArray<LearnTreeNodeSummary>;
   readonly onSelectNode: (slug: string) => void;
-  readonly onBuildRoute?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const [expanded, setExpanded] = useState(false);
@@ -1234,14 +1347,6 @@ function NeedsFirstBlock({
             </button>
           ) : null}
         </>
-      ) : null}
-      {onBuildRoute ? (
-        <ThreadDetailsControl onClick={onBuildRoute}>
-          <RouteIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-          <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-            <T>Build route here</T>
-          </span>
-        </ThreadDetailsControl>
       ) : null}
     </div>
   );

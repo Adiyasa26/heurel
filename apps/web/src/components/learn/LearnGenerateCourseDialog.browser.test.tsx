@@ -131,6 +131,74 @@ describe("LearnGenerateCourseDialog", () => {
   });
 });
 
+describe("LearnGenerateCourseDialog design practice", () => {
+  const practiceKey = "heurel.learn.designPractice.v1";
+  const freshPractice = () => {
+    localStorage.removeItem(practiceKey);
+    return { [Symbol.dispose]: () => localStorage.removeItem(practiceKey) };
+  };
+
+  const heading = (name: string) => page.getByRole("heading", { name, exact: true });
+
+  it("runs novice practice to Figma and Done without a provider", async () => {
+    using _practice = freshPractice();
+    const onConnectProvider = vi.fn();
+    await using screen = await render(
+      <Harness
+        onGenerate={vi.fn<OnGenerate>()}
+        canGenerate={false}
+        providerStatus="missing"
+        onConnectProvider={onConnectProvider}
+      />,
+    );
+
+    await userEvent.click(page.getByRole("button", { name: /New to UI\/UX or Figma\?/ }));
+    await expect.element(heading("Design your first button")).toHaveFocus();
+    await expect.element(page.getByText(/^“OK” doesn’t say what a tap will do/)).toBeVisible();
+
+    page.getByRole("button", { name: "Explore Figma" }).element().focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(heading("Try your design in Figma")).toHaveFocus();
+    expect(document.body.textContent).not.toContain("Plan a custom course");
+    await expect
+      .element(page.getByText(/A custom course needs a connected AI provider/))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Connect an AI provider" }))
+      .toBeVisible();
+
+    await userEvent.click(page.getByRole("button", { name: "Back to practice" }));
+    await expect.element(heading("Design your first button")).toHaveFocus();
+
+    await userEvent.click(page.getByRole("button", { name: "Explore Figma" }));
+    await userEvent.click(page.getByRole("button", { name: "Done", exact: true }));
+    await expect.element(screen.getByLabelText("Dialog state")).toHaveTextContent("closed");
+    expect(onConnectProvider).not.toHaveBeenCalled();
+  });
+
+  it("returns focus to the entry from All courses", async () => {
+    using _practice = freshPractice();
+    await using screen = await render(<Harness onGenerate={vi.fn<OnGenerate>()} />);
+    await userEvent.click(screen.getByRole("button", { name: /New to UI\/UX or Figma\?/ }));
+    await userEvent.click(page.getByRole("button", { name: "All courses" }));
+    await expect
+      .element(page.getByRole("button", { name: /Resume UI\/UX practice|New to UI\/UX/ }))
+      .toHaveFocus();
+  });
+
+  it("plans a custom course from Figma and focuses its title", async () => {
+    using _practice = freshPractice();
+    await using screen = await render(<Harness onGenerate={vi.fn<OnGenerate>()} />);
+    await userEvent.click(screen.getByRole("button", { name: /New to UI\/UX or Figma\?/ }));
+    await userEvent.click(page.getByRole("button", { name: "Explore Figma" }));
+    await userEvent.click(page.getByRole("button", { name: "Plan a custom course" }));
+    await expect
+      .element(heading("Beginner UI/UX in Figma (design a mobile checkout screen)"))
+      .toHaveFocus();
+    await expect.element(page.getByRole("button", { name: "Generate Course" })).toBeEnabled();
+  });
+});
+
 const EXCEL: LearnDiscoveredApp = {
   appId: "excel",
   displayName: "Microsoft Excel",

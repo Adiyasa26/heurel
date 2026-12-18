@@ -1,4 +1,9 @@
-import type { LearnLearnerClass, LearnTargetSurface } from "@t3tools/contracts/learn";
+import {
+  LearnKnowledgeRelationshipKind,
+  type LearnLearnerClass,
+  type LearnNodeReadiness,
+  type LearnTargetSurface,
+} from "@t3tools/contracts/learn";
 
 import { getLearnAppFingerprint } from "./learnApps.ts";
 
@@ -624,6 +629,11 @@ export interface LearnGenerateCourseSpec {
   readonly blueprintId?: string | undefined;
   /** Concise summary of adaptive intake probe results, used to skip or deepen generators. */
   readonly diagnosticSummary?: string | undefined;
+  /**
+   * A new course written in stages: this turn plans the whole tree and writes only the first
+   * playable cluster; `buildLearnStagedStagePrompt` writes the rest one cluster at a time.
+   */
+  readonly staged?: boolean | undefined;
 }
 
 const LEARNER_CLASS_GUIDANCE = {
@@ -689,16 +699,57 @@ const lines = (...parts: ReadonlyArray<string | false | null | undefined>) =>
 const packSection = (file: string, contents: string) =>
   lines(`<t3-learn-author file="${file}">`, contents.trimEnd(), "</t3-learn-author>", "");
 
+/** Additive file for connections written after the tree, merged with `tree.json`'s own. */
+export const LEARN_RELATIONSHIPS_FILE = "course/relationships.json";
+
+const RELATIONSHIP_KIND_GUIDANCE = {
+  uses: "from relies on to as a working part",
+  "applies-to": "from is a technique applied to to",
+  combines: "from merges to with another idea",
+  alternative: "from and to solve the same problem differently",
+  related: "a real link none of the others name",
+} satisfies Record<LearnKnowledgeRelationshipKind, string>;
+
+const RELATIONSHIP_KIND_SUMMARY = [
+  ...LearnKnowledgeRelationshipKind.literals.filter((kind) => kind !== "related"),
+  "related" as const,
+]
+  .map(
+    (kind, index, all) =>
+      `${index === all.length - 1 ? "or " : ""}\`${kind}\` (${RELATIONSHIP_KIND_GUIDANCE[kind]})`,
+  )
+  .join(", ");
+
+const RELATIONSHIP_RULES = [
+  `\`prerequisites\` say what must come first; \`relationships\` say how concepts connect beyond that order, so the learner sees one web of ideas instead of a list. Each entry is \`{ "from": "<slug>", "to": "<slug>", "kind": "<kind>" }\`: ${RELATIONSHIP_KIND_SUMMARY}.`,
+  "Add a connection only where you can say in one sentence why seeing it helps the learner, most of all across clusters. Both slugs must be nodes in the course tree, never a node to itself, never a duplicate, and never a restatement of a `prerequisites` edge. There is no quota: zero is a fine answer, and an invented or decorative link is worse than none. Connections are informational only and never gate progress.",
+] as const;
+
+const RELATIONSHIPS_IN_TREE = `- Cross-concept connections: top-level \`relationships\` in \`course/tree.json\`. ${RELATIONSHIP_RULES.join(" ")}`;
+
+const RELATIONSHIPS_KEEP = `- Keep every existing entry in \`relationships\` of \`course/tree.json\` and in \`${LEARN_RELATIONSHIPS_FILE}\`; add ones that connect the new nodes to existing nodes where they meet the rules above.`;
+
+const STAGED_PLAN_INTRO =
+  "Build it in stages. This turn plans the whole course and writes only its first cluster, so the learner can start playing while later clusters are written one at a time in later turns.";
+
+const STAGED_PLAN_TREE =
+  "- Staged: `course/tree.json` is the saved plan for the WHOLE course, every cluster and node through the final capstone, in the order they will be written. Do not add a `readiness` field: T3 Learn derives it, treating a node with no `material.md` body as planned and one the compiler rejects as needing repair. The first cluster must be playable on its own: its `landmark` article, the articles its practice needs, and at least one `hands-on` node or `quiz`. Write `material.md`, exercises, checks, and glossary terms only for the nodes of the first cluster; a planned node is only its tree entry until a later stage writes it.";
+
+const STAGED_PLAN_VERIFY =
+  "- Staged: `missing_material` on a node not written yet is expected until a later stage writes it. Every issue on a written node and every tree-wide issue (cycles, unknown prerequisites, `recommendedGoal`) must be fixed now. A written node you cannot make valid is flagged for repair from the compile report; name it in your reply.";
+
 /** The one course-generation prompt, embedding the authoring pack so no caller drifts from it. */
 export function buildLearnCourseAuthoringPrompt(spec: LearnGenerateCourseSpec): string {
   const topic = spec.topic.trim();
   const background = spec.background?.trim();
   const expand = spec.mode === "expand";
+  const staged = !expand && spec.staged === true;
   const root = spec.workspaceRoot;
   return lines(
     expand
       ? `Expand the T3 Learn course in \`${root}\` with new material on: ${topic}`
       : `Author a T3 Learn course in \`${root}\` on: ${topic}`,
+    staged ? STAGED_PLAN_INTRO : null,
     "",
     `Learner: ${LEVEL_GUIDANCE[spec.level]}.`,
     background ? `What they already know: ${background}` : null,
@@ -725,6 +776,9 @@ export function buildLearnCourseAuthoringPrompt(spec: LearnGenerateCourseSpec): 
     "",
     "## Phase 2: files T3 Learn reads",
     "- `course/tree.json` by `forms/tree.md`, written first and checked against the Discriminability Rule before writing any node. It wins over `course/LEARNING_TREE.md`; keep one tree. Set top-level `targetApp` to the real tool practitioners use. Slugs are lowercase kebab-case and unique. No numeric prefixes such as `01-`: order comes from the array.",
+    staged ? STAGED_PLAN_TREE : null,
+    RELATIONSHIPS_IN_TREE,
+    expand ? RELATIONSHIPS_KEEP : null,
     "- For every node, `course/nodes/<slug>/material.md`: YAML frontmatter, then the body starting with `# <Node title>`, matching the form for its `kind`. Repeat `kind`, `cluster`, and `icon` in the frontmatter; it overrides `tree.json`. Set honest `verificationTier`, `parentQuestion`, and `wholeTaskVersion`. Give every item in `steps:` an `id`, `title`, and concrete `detail` acceptance criteria.",
     "- `course/glossary.md` defining every term the course introduces, as `## Term` sections.",
     "- Keep `cue` and the optional `sheet` inline in `material.md` YAML frontmatter. Sibling `course/nodes/<slug>/sheet.md` and `course/nodes/<slug>/cue.md` files are optional overrides and not needed by default.",
@@ -748,14 +802,215 @@ export function buildLearnCourseAuthoringPrompt(spec: LearnGenerateCourseSpec): 
         ),
     "",
     "## Phase 3: verify, then report",
-    `- Call \`learn_compile_course\` and \`learn_read_node\` with workspaceRoot \`${root}\` and confirm the report has \`valid: true\` with zero errors or discriminability issues: an acyclic DAG where every node appears, every \`prerequisites\` slug exists, \`recommendedGoal\` names a real capstone, no \`core\` or \`capstone\` node depends on a \`side\` node, every node shows the \`kind\`, \`cluster\`, and honest \`verificationTier\` you intended, \`targetApp\` is set, and every step has a concrete \`detail\`.`,
+    staged ? STAGED_PLAN_VERIFY : null,
+    `- Call \`learn_compile_course\` and \`learn_read_node\` with workspaceRoot \`${root}\` and confirm the report has \`valid: true\` with zero errors or discriminability issues: an acyclic DAG where every node appears, every \`prerequisites\` slug exists, \`recommendedGoal\` names a real capstone, no \`core\` or \`capstone\` node depends on a \`side\` node, every \`relationships\` entry names two real slugs and a known \`kind\`, every node shows the \`kind\`, \`cluster\`, and honest \`verificationTier\` you intended, \`targetApp\` is set, and every step has a concrete \`detail\`.`,
     "- Confirm every `quiz:` block has a `passThreshold` and 3 or 4 questions with in-range `correctIndices`, every article is a concise Compiled Concept Card (under 420 words, 1 diagram/visual primitive, 3 invariants, no `steps`, `check`, or `exercise`), and every `hands-on` node has 2 to 4 steps and a check.",
     spec.includeExercises
       ? '- Dry-run BOTH `learn_run_check` with `variant: "main"` and `recordProgress: false` AND `learn_run_check` with `variant: "twin"` and `recordProgress: false` on every hands-on node; both must fail cleanly on the starter stubs without crashing or printing `misconception:<tag>`, leaving the learner\'s progress untouched. Fix anything that errors instead of failing.'
       : null,
-    "- Reply with a short summary: the course title, the nodes grouped by cluster, the `learn_compile_course` verdict, and anything I should know. Do not paste file contents.",
+    staged
+      ? "- Reply with a short summary: the course title, the starter cluster's nodes, the clusters still planned, the `learn_compile_course` verdict, and anything I should know. Say plainly that the planned clusters are not written yet. Do not paste file contents."
+      : "- Reply with a short summary: the course title, the nodes grouped by cluster, the `learn_compile_course` verdict, and anything I should know. Do not paste file contents.",
     "",
     "## Authoring pack",
     ...Object.entries(LEARN_AUTHORING_PACK).map(([file, contents]) => packSection(file, contents)),
+  ).trimEnd();
+}
+
+/** The tree fields staged authoring reads; a contract tree node summary satisfies it. */
+export interface LearnStagedNode {
+  readonly slug: string;
+  readonly title?: string | undefined;
+  readonly kind?: string | undefined;
+  readonly cluster?: string | undefined;
+  readonly readiness?: LearnNodeReadiness | undefined;
+}
+
+export interface LearnStagedCluster {
+  readonly id: string;
+  readonly title?: string | undefined;
+}
+
+/** What a staged course still needs: repairs come before the next cluster. */
+export interface LearnStagedProgress {
+  readonly total: number;
+  readonly ready: number;
+  readonly planned: number;
+  readonly needsRepair: number;
+  /** Every node is written and valid: the course is no longer a planned skeleton. */
+  readonly publishable: boolean;
+  readonly next:
+    | { readonly kind: "repair"; readonly slugs: ReadonlyArray<string> }
+    | {
+        readonly kind: "continue";
+        readonly cluster: LearnStagedCluster | null;
+        readonly slugs: ReadonlyArray<string>;
+        /** No planned node remains outside this cluster, so this stage also validates the course. */
+        readonly last: boolean;
+      }
+    | null;
+}
+
+/**
+ * Staged progress, or null for a course with no planned or repair-flagged node: a course written
+ * in one turn, or a staged one that is finished.
+ */
+export function learnStagedProgress(
+  nodes: ReadonlyArray<LearnStagedNode>,
+  clusters: ReadonlyArray<LearnStagedCluster> = [],
+): LearnStagedProgress | null {
+  const planned = nodes.filter((node) => node.readiness === "planned");
+  const repair = nodes.filter((node) => node.readiness === "needs-repair");
+  if (planned.length === 0 && repair.length === 0) return null;
+  const counts = {
+    total: nodes.length,
+    ready: nodes.length - planned.length - repair.length,
+    planned: planned.length,
+    needsRepair: repair.length,
+    publishable: false,
+  };
+  if (repair.length > 0) {
+    return { ...counts, next: { kind: "repair", slugs: repair.map((node) => node.slug) } };
+  }
+  const known = new Set(clusters.map((cluster) => cluster.id));
+  // Tree order wins; a planned node outside every named cluster is written in the first stage it
+  // reaches, so no node is left unwritable.
+  const first = planned[0]!;
+  const cluster =
+    first.cluster !== undefined && known.has(first.cluster)
+      ? (clusters.find((candidate) => candidate.id === first.cluster) ?? null)
+      : null;
+  const slugs = planned
+    .filter((node) =>
+      cluster === null
+        ? node.cluster === undefined || !known.has(node.cluster)
+        : node.cluster === cluster.id,
+    )
+    .map((node) => node.slug);
+  return {
+    ...counts,
+    next: { kind: "continue", cluster, slugs, last: slugs.length === planned.length },
+  };
+}
+
+/** A stable key for the stage `next` names, so a client can tell a retry from a new stage. */
+export function learnStagedStageKey(progress: LearnStagedProgress): string | null {
+  const next = progress.next;
+  if (next === null) return null;
+  return `${next.kind}:${next.slugs.join(",")}`;
+}
+
+export interface LearnStagedStageInput {
+  readonly workspaceRoot: string;
+  readonly courseTitle: string;
+  readonly nodes: ReadonlyArray<LearnStagedNode>;
+  readonly progress: LearnStagedProgress;
+}
+
+const STAGED_FORM_FILES = {
+  article: "forms/article.md",
+  quiz: "forms/quiz.md",
+  "hands-on": "forms/hands-on.md",
+} as const;
+
+/** SKILL.md plus only the forms this stage's kinds need; the tree form and taste page stay out. */
+function stagedPackSections(kinds: ReadonlySet<string>): ReadonlyArray<string> {
+  const pack: Readonly<Record<string, string>> = LEARN_AUTHORING_PACK;
+  const forms = Object.entries(STAGED_FORM_FILES)
+    .filter(([kind]) => kinds.size === 0 || kinds.has(kind))
+    .map(([, file]) => file);
+  return ["SKILL.md", ...forms].map((file) => packSection(file, pack[file] ?? ""));
+}
+
+const describeStagedNode = (node: LearnStagedNode) =>
+  `- \`${node.slug}\`${node.title ? ` (${node.title})` : ""}${node.kind ? `, ${node.kind}` : ""}`;
+
+const STAGED_SHARED_RULES = [
+  "Never touch `.t3learn/`: it holds the learner's progress and accepted patches. Never touch `AGENTS.md`.",
+  "Keep every other node, slug, cluster, the course id, and every existing file and relative path (`exercise`, `check`, twin rep) as they are. Leave `course/tree.json` unchanged unless a tree-wide compile error forces a fix, and never add a `readiness` field: T3 Learn derives it from the written lesson body and the compile report.",
+  "A node of this stage may already have files from an earlier attempt that stopped: read them and finish or fix them in place instead of starting over under new paths.",
+] as const;
+
+// A stage leaves `tree.json` alone, so its connections go to the additive file instead.
+const STAGED_RELATIONSHIPS = `If a node of this stage meaningfully connects to another node, add the connection to \`${LEARN_RELATIONSHIPS_FILE}\` as \`{ "relationships": [ ... ] }\`, keeping every entry already there and in \`course/tree.json\`. ${RELATIONSHIP_RULES.join(" ")}`;
+
+/**
+ * The next stage of a staged course: one planned cluster, or a scoped repair. It is much smaller
+ * than the first brief because the plan, taste page, and finished nodes already sit in the course.
+ */
+export function buildLearnStagedStagePrompt(input: LearnStagedStageInput): string | null {
+  const next = input.progress.next;
+  if (next === null) return null;
+  const root = input.workspaceRoot;
+  const bySlug = new Map(input.nodes.map((node) => [node.slug, node]));
+  const stageNodes = next.slugs.flatMap((slug) => {
+    const node = bySlug.get(slug);
+    return node ? [node] : [];
+  });
+  const kinds = new Set(stageNodes.flatMap((node) => (node.kind ? [node.kind] : [])));
+  const repair = next.kind === "repair";
+  // A repair with nothing left planned finishes the course, so it runs the final check too.
+  const finalStage = next.kind === "continue" ? next.last : input.progress.planned === 0;
+  return lines(
+    repair
+      ? `Repair the staged T3 Learn course "${input.courseTitle}" in \`${root}\`. Fix only these nodes, which the course compiler rejects:`
+      : `Continue the staged T3 Learn course "${input.courseTitle}" in \`${root}\`. Write the next planned cluster${next.cluster ? `, \`${next.cluster.id}\`${next.cluster.title ? ` (${next.cluster.title})` : ""}` : ""}, and only these nodes:`,
+    ...stageNodes.map(describeStagedNode),
+    "",
+    "## Before you write",
+    repair
+      ? "Call `learn_compile_course` with this workspaceRoot and read every issue that names these nodes. Read their `material.md`, exercises, and checks, plus `course/LEARNING_TASTE.md` and `course/glossary.md`."
+      : "Read `course/LEARNING_TASTE.md`, `course/tree.json`, and `course/glossary.md`, and call `learn_read_node` with this workspaceRoot on the nodes these build on, so the new cluster matches their voice, toolchain, exercise layout, and `v0 -> v4` arc.",
+    ...STAGED_SHARED_RULES,
+    "",
+    "## Write",
+    repair
+      ? "Make the smallest fix that clears each issue. Do not rewrite a node that only needs one field fixed."
+      : "For each node, write `course/nodes/<slug>/material.md` by the form for its `kind`, plus its starter exercise and check when the course has exercises, and add the terms it introduces to `course/glossary.md`.",
+    repair ? null : STAGED_RELATIONSHIPS,
+    "",
+    "## Verify, then report",
+    `- Call \`learn_compile_course\` with workspaceRoot \`${root}\`. Every issue on this stage's nodes must be gone; \`missing_material\` on a node not written yet is expected.`,
+    '- Dry-run `learn_run_check` with `variant: "main"` and with `variant: "twin"`, both with `recordProgress: false`, on every hands-on node of this stage that has a check; both must fail cleanly on the starter stubs.',
+    finalStage
+      ? "- This is the last stage. Validate the whole course: `valid: true` with zero errors or discriminability issues, every node written, `recommendedGoal` naming the converging capstone, and every `[[term]]` defined in the glossary."
+      : null,
+    finalStage
+      ? "- Reply with a short summary: what this stage wrote or fixed, the final `learn_compile_course` verdict, and anything I should know. Do not paste file contents."
+      : "- Reply with a short summary: what this stage wrote or fixed, the `learn_compile_course` verdict, and which clusters are still planned. Do not paste file contents.",
+    "",
+    "## Authoring pack",
+    ...stagedPackSections(kinds),
+  ).trimEnd();
+}
+
+export interface LearnEnrichRelationshipsInput {
+  readonly workspaceRoot: string;
+  readonly courseTitle: string;
+}
+
+/**
+ * Asks an agent to add cross-concept connections to an existing course. It may write only the
+ * additive relationships file, so lessons, tree, exercises, and progress stay as they are and
+ * removing what it added undoes the run.
+ */
+export function buildLearnEnrichRelationshipsPrompt(input: LearnEnrichRelationshipsInput): string {
+  const root = input.workspaceRoot;
+  const file = LEARN_RELATIONSHIPS_FILE;
+  return lines(
+    `Enrich the T3 Learn course "${input.courseTitle}" in \`${root}\` with cross-concept connections. Add connections only; change nothing else.`,
+    "",
+    "## Read",
+    `- Read \`course/tree.json\` (nodes, clusters, \`prerequisites\`, and any \`relationships\`), or \`course/LEARNING_TREE.md\` if \`course/tree.json\` is missing, plus \`course/glossary.md\` and \`${file}\` when they exist, and call \`learn_read_node\` with workspaceRoot \`${root}\` on the nodes you consider, so each connection rests on what the lessons actually teach.`,
+    "",
+    "## Write",
+    `- Write only \`${file}\`, shaped \`{ "relationships": [ ... ] }\`, and only when you have connections to add: if you find none worth adding, leave all files unchanged and do not create or modify \`${file}\`. If \`${file}\` already exists, read it again right before writing and keep every entry in it exactly as it is: append, never remove, reorder, or rewrite one. Never repeat an entry already in \`course/tree.json\` (when present).`,
+    ...RELATIONSHIP_RULES.map((rule) => `- ${rule}`),
+    "- Do not edit `course/tree.json`, `course/LEARNING_TREE.md`, any `material.md`, `course/glossary.md`, `course/LEARNING_TASTE.md`, or anything under `exercises/`. Never touch `.t3learn/`: it holds the learner's progress. Never touch `AGENTS.md`. Do not run checks or record progress.",
+    "",
+    "## Verify, then report",
+    `- If you wrote \`${file}\`, parse it back as JSON and confirm every entry names two slugs from the course tree (\`course/tree.json\` or \`course/LEARNING_TREE.md\`) and a known \`kind\`, with no duplicates.`,
+    `- Call \`learn_compile_course\` with workspaceRoot \`${root}\` and confirm its verdict is no worse than before.`,
+    `- Reply with a short summary: each connection you added with one line on why it helps, or that you found none worth adding and left all files unchanged. When you wrote \`${file}\`, say whether \`${file}\` existed before, so I know that deleting the added entries, or the file if it is new, undoes this. Do not paste file contents.`,
   ).trimEnd();
 }

@@ -1522,6 +1522,28 @@ describe("DAG routing helpers", () => {
       expect(learnContinueSlug(tree)).toBe("check-in");
     });
 
+    it("follows a saved route in the learner's own order, ignoring steps the course lost", () => {
+      const tree = course({ intro: { readAt: read } });
+      expect(learnContinueSlug(tree, { routeSlugs: ["gone", "drill", "practice"] })).toBe("drill");
+      expect(
+        learnContinueSlug(tree, { routeSlugs: ["drill", "practice"], routeGoal: "capstone" }),
+      ).toBe("drill");
+      // A route whose every step is gone falls back to the usual next step.
+      expect(learnContinueSlug(tree, { routeSlugs: ["gone"] })).toBe("practice");
+    });
+
+    it("never lands on a planned step, though a step that needs repair still opens", () => {
+      const tree = course({
+        intro: { readAt: read },
+        practice: { readiness: "planned" },
+        drill: { readiness: "needs-repair" },
+      });
+      expect(learnContinueSlug(tree)).toBe("drill");
+      expect(learnContinueSlug(tree, { routeSlugs: ["practice", "drill"] })).toBe("drill");
+      // A route with only planned steps left has no next step.
+      expect(learnContinueSlug(tree, { routeSlugs: ["practice"] })).toBeNull();
+    });
+
     it("follows an active route and ends with it", () => {
       expect(learnContinueSlug(course(), { routeGoal: "drill" })).toBe("intro");
       expect(learnContinueSlug(course({ intro: { readAt: read } }), { routeGoal: "drill" })).toBe(

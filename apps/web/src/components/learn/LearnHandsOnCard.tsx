@@ -1,12 +1,14 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { LearnCourseDepth, LearnNodeDocument } from "@t3tools/contracts/learn";
 import { T, useGT } from "gt-react";
+import { useState } from "react";
 import {
   AppWindowIcon,
   CameraIcon,
   CheckCircle2Icon,
   CircleCheckIcon,
   CircleDotIcon,
+  EyeIcon,
   PlayIcon,
   SquareIcon,
   TerminalIcon,
@@ -19,6 +21,12 @@ import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
 
+import {
+  deriveLearnGuidance,
+  deriveLearnTransferChallenge,
+  learnGuidanceShowsStepDetail,
+} from "./learnAdaptive.logic";
+import { LearnAppHandoff } from "./LearnAppHandoff";
 import { resolveLearnDepthPresentation, showLearnStepDetail } from "./learnDepth.logic";
 import {
   canCheckLearnNode,
@@ -31,6 +39,7 @@ import {
 import { LearnFileCheckControl, type LearnFileCheckControlProps } from "./LearnFileCheckControl";
 import { LEARN_NODE_ICONS, learnNodeKindMeta } from "./learnNodeMeta";
 import { useLearnShortcutLabel } from "./learnShortcuts";
+import { peekLearnTransfer, useLearnTransferMark } from "./learnTransferStore";
 import { LearnOpenExerciseButton } from "./notch/LearnHandsOnParts";
 
 export interface LearnHandsOnCardSession {
@@ -91,6 +100,22 @@ export function LearnHandsOnCard({
   const handsOnShortcut = useLearnShortcutLabel("toggle-hands-on");
   const checkShortcut = useLearnShortcutLabel("check");
   const KindIcon = LEARN_NODE_ICONS[node.icon ?? learnNodeKindMeta(node).icon];
+  const transferScope = { environmentId, workspaceRoot, courseId: node.courseId, slug: node.slug };
+  const transferMark = useLearnTransferMark(transferScope);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const transfer = deriveLearnTransferChallenge(node, transferMark);
+  // During a delayed challenge the steps stay hidden; opening them is recorded and makes a pass guided.
+  const stepsHidden =
+    transfer?.mode === "transfer" &&
+    transfer.state.phase === "in-progress" &&
+    transferMark?.peeked !== true;
+  const guidedDetail = learnGuidanceShowsStepDetail(deriveLearnGuidance(node).level);
+  // Folded guidance overrides depth both ways: the toggle opens every detail, even on Fast-Track.
+  const showDetail = (index: number) =>
+    guidedDetail === false
+      ? detailsOpen
+      : guidedDetail === true || showLearnStepDetail(presentation.stepDetail, index, activeIndex);
+  const hasDetails = steps.some((step) => step.detail);
 
   const checkStatus = checking ? (
     <Badge
@@ -156,6 +181,8 @@ export function LearnHandsOnCard({
         {checkStatus}
       </header>
 
+      <LearnAppHandoff node={node} targetApp={targetApp} />
+
       {node.exercisePath ? (
         <LearnOpenExerciseButton
           environmentId={environmentId}
@@ -165,7 +192,20 @@ export function LearnHandsOnCard({
         />
       ) : null}
 
-      {steps.length > 0 ? (
+      {steps.length > 0 && stepsHidden ? (
+        <div
+          data-testid="learn-hands-on-card-steps-hidden"
+          className="flex flex-wrap items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground"
+        >
+          <span className="min-w-0 flex-1">
+            <T>Steps are hidden for the challenge.</T>
+          </span>
+          <Button size="xs" variant="outline" onClick={() => peekLearnTransfer(transferScope)}>
+            <EyeIcon />
+            <T>Peek at steps (counts as guided)</T>
+          </Button>
+        </div>
+      ) : steps.length > 0 ? (
         <ol data-testid="learn-hands-on-card-steps" className="flex flex-col gap-1.5">
           {steps.map((step, index) => (
             <li key={step.id} className="flex items-start gap-2.5 text-sm">
@@ -179,13 +219,25 @@ export function LearnHandsOnCard({
               </span>
               <span className={cn("min-w-0", step.done && "text-muted-foreground line-through")}>
                 {step.title}
-                {step.detail && showLearnStepDetail(presentation.stepDetail, index, activeIndex) ? (
+                {step.detail && showDetail(index) ? (
                   <span className="block text-xs text-muted-foreground">{step.detail}</span>
                 ) : null}
               </span>
             </li>
           ))}
         </ol>
+      ) : null}
+      {steps.length > 0 && !stepsHidden && hasDetails && guidedDetail === false ? (
+        <Button
+          size="xs"
+          variant="ghost-muted"
+          className="self-start"
+          data-testid="learn-hands-on-card-details-toggle"
+          aria-expanded={detailsOpen}
+          onClick={() => setDetailsOpen((open) => !open)}
+        >
+          {detailsOpen ? <T>Fold step details</T> : <T>Show step details</T>}
+        </Button>
       ) : null}
 
       {criteria.length > 0 ? (

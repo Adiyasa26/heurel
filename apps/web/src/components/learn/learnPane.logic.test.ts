@@ -244,6 +244,25 @@ describe("learnPane.logic", () => {
       slugs(findAdjacentLearnNodes(SAMPLE_NODES, "discriminated-unions", "exhaustiveness")),
     ).toEqual([null, null]);
     expect(slugs(findAdjacentLearnNodes(SAMPLE_NODES, null, null))).toEqual([null, null]);
+
+    // Planned nodes have no lesson to land on; a followed route orders the steps on it.
+    const planned = SAMPLE_NODES.map((node) =>
+      node.slug === "tagged-errors" ? { ...node, readiness: "planned" as const } : node,
+    );
+    expect(slugs(findAdjacentLearnNodes(planned, null, "discriminated-unions"))).toEqual([
+      "type-narrowing",
+      "exhaustiveness",
+    ]);
+    const route = ["exhaustiveness", "tagged-errors", "type-narrowing"];
+    expect(slugs(findAdjacentLearnNodes(planned, null, "exhaustiveness", route))).toEqual([
+      null,
+      "type-narrowing",
+    ]);
+    // Off the route, the tree order applies.
+    expect(slugs(findAdjacentLearnNodes(planned, null, "discriminated-unions", route))).toEqual([
+      "type-narrowing",
+      "exhaustiveness",
+    ]);
   });
 
   it("builds ancestor breadcrumbs and picks initial node slugs", () => {

@@ -18,6 +18,8 @@ import { ScrollArea } from "~/components/ui/scroll-area";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { cn } from "~/lib/utils";
 
+import { learnReadinessLabel } from "./LearnSkillTreeNode";
+import { isLearnStepUnavailable, learnStepNeedsRepair } from "./learnSkillTree.logic";
 import { buildLearnTreeDisplayRows } from "./learnPane.logic";
 
 interface LearnTreeNodeListProps {
@@ -107,6 +109,9 @@ function LearnTreeNodeList({
           const isSelected = node.slug === activeSlug;
           const isHoistRoot = node.slug === hoistSlug;
           const isLocked = node.status === "locked";
+          const readiness = learnReadinessLabel(node, gt);
+          const unavailable = isLearnStepUnavailable(node);
+          const needsRepair = learnStepNeedsRepair(node);
           const indentPx = Math.min(depth, 5) * 14;
 
           return (
@@ -120,17 +125,36 @@ function LearnTreeNodeList({
               style={indentPx > 0 ? { paddingLeft: `${indentPx}px` } : undefined}
             >
               <SharedTooltipTrigger
-                label={statusTooltip(node.status)}
+                label={unavailable || needsRepair ? readiness : statusTooltip(node.status)}
                 side="right"
                 render={
                   <button
                     type="button"
                     aria-current={isSelected ? "page" : undefined}
                     className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                    onClick={() => onSelectNode(node.slug)}
+                    aria-disabled={unavailable || undefined}
+                    onClick={() => {
+                      if (!unavailable) onSelectNode(node.slug);
+                    }}
                   >
                     <NodeStatusIcon status={node.status} />
-                    <span className="min-w-0 flex-1 truncate font-medium">{node.title}</span>
+                    <span className="min-w-0 flex-1 font-medium">
+                      <span className="block truncate">{node.title}</span>
+                      {readiness ? (
+                        <span
+                          className={cn(
+                            "block text-2xs",
+                            unavailable
+                              ? "text-foreground"
+                              : needsRepair
+                                ? "text-warning-foreground"
+                                : "text-muted-foreground",
+                          )}
+                        >
+                          {readiness}
+                        </span>
+                      ) : null}
+                    </span>
                   </button>
                 }
               />

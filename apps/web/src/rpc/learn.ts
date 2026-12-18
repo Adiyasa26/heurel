@@ -31,6 +31,7 @@ import {
   type LearnTestOutClusterInput,
   type LearnTestOutClusterResult,
   type LearnTreeSnapshot,
+  type LearnUpdateRoutesInput,
   type LearnVerifyObservationInput,
   type LearnVerifyObservationResult,
   type ThreadId,
@@ -40,6 +41,7 @@ import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
+  isAtomCommandInterrupted,
   runAtomCommand,
   squashAtomCommandFailure,
   type AtomCommandResult,
@@ -118,6 +120,10 @@ const learnEnvironment = {
   setDepth: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:setDepth",
     tag: WS_METHODS.learnSetDepth,
+  }),
+  updateRoutes: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:updateRoutes",
+    tag: WS_METHODS.learnUpdateRoutes,
   }),
   markRead: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:markRead",
@@ -242,6 +248,7 @@ export interface LearnStudioPermissions extends LearnPermissions {
   readonly canDisputeEvidence: boolean;
   readonly canSetDepth: boolean;
   readonly canMarkRead: boolean;
+  readonly canUpdateRoutes: boolean;
   readonly canRecordReview: boolean;
   readonly canRecordMistake: boolean;
   readonly canResolveMistake: boolean;
@@ -274,6 +281,7 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
   );
   const canSetDepth = useAtomValue(learnEnvironment.setDepth.permissionAtom(environmentId));
   const canMarkRead = useAtomValue(learnEnvironment.markRead.permissionAtom(environmentId));
+  const canUpdateRoutes = useAtomValue(learnEnvironment.updateRoutes.permissionAtom(environmentId));
   const canRecordReview = useAtomValue(learnEnvironment.recordReview.permissionAtom(environmentId));
   const canRecordMistake = useAtomValue(
     learnEnvironment.recordMistake.permissionAtom(environmentId),
@@ -308,6 +316,7 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
     canDisputeEvidence,
     canSetDepth,
     canMarkRead,
+    canUpdateRoutes,
     canRecordReview,
     canRecordMistake,
     canResolveMistake,
@@ -387,6 +396,9 @@ export interface LearnStudioRpcClient extends LearnRpcClient {
   ) => Promise<LearnCallResult<LearnNodeDocument>>;
   readonly setDepth: (input: LearnSetDepthInput) => Promise<LearnCallResult<LearnTreeSnapshot>>;
   readonly markRead: (input: LearnMarkReadInput) => Promise<LearnCallResult<LearnTreeSnapshot>>;
+  readonly updateRoutes: (
+    input: LearnUpdateRoutesInput,
+  ) => Promise<LearnCallResult<LearnTreeSnapshot>>;
   readonly recordReview: (
     input: LearnRecordReviewInput,
   ) => Promise<LearnCallResult<LearnNodeDocument>>;
@@ -413,6 +425,30 @@ export interface LearnStudioRpcClient extends LearnRpcClient {
   ) => Promise<LearnCallResult<LearnTreeSnapshot>>;
 }
 
+type LearnCourseProbeResult =
+  | { readonly status: "present" }
+  | { readonly status: "empty" }
+  | { readonly status: "interrupted" }
+  | { readonly status: "error"; readonly message: string };
+
+/** Probes whether a folder on an environment holds a course; only explicit `not_found` is empty. */
+export function useLearnCourseProbe() {
+  const m = useMessages();
+  const runGetTree = useAtomCommand(learnEnvironment.getTree, { reportFailure: false });
+  return async (
+    environmentId: EnvironmentId,
+    workspaceRoot: string,
+  ): Promise<LearnCourseProbeResult> => {
+    const result = await runGetTree({ environmentId, input: { workspaceRoot } });
+    if (result._tag === "Success") return { status: "present" };
+    if (isAtomCommandInterrupted(result)) return { status: "interrupted" };
+    const call = toLearnCallResult(m, result, m(msg("Failed to load course tree.")));
+    if (call.ok) return { status: "present" };
+    if (call.code === "not_found") return { status: "empty" };
+    return { status: "error", message: call.message };
+  };
+}
+
 export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStudioRpcClient {
   const m = useMessages();
   const runGetTree = useAtomCommand(learnEnvironment.getTree, { reportFailure: false });
@@ -436,6 +472,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
   });
   const runSetDepth = useAtomCommand(learnEnvironment.setDepth, { reportFailure: false });
   const runMarkRead = useAtomCommand(learnEnvironment.markRead, { reportFailure: false });
+  const runUpdateRoutes = useAtomCommand(learnEnvironment.updateRoutes, { reportFailure: false });
   const runRecordReview = useAtomCommand(learnEnvironment.recordReview, { reportFailure: false });
   const runRecordMistake = useAtomCommand(learnEnvironment.recordMistake, {
     reportFailure: false,
@@ -584,6 +621,14 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
         m,
         await runMarkRead({ environmentId, input }),
         m(msg("Failed to save reading progress.")),
+      );
+    },
+    updateRoutes: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runUpdateRoutes({ environmentId, input }),
+        m(msg("Failed to save your route.")),
       );
     },
     recordReview: async (input) => {
