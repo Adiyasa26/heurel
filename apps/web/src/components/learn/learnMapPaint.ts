@@ -1,0 +1,356 @@
+import { resolveLearnNodeKind } from "@t3tools/shared/learnTree";
+import type { SkillTokenNodeData } from "./LearnSkillTreeNode";
+import { learnNodeKindMeta } from "./learnNodeMeta";
+import type { Viewport, XYPosition } from "./LearnMapSurface";
+import { learnSkillTreeLod } from "./learnSkillTree.logic";
+
+import type { LearnSkillTreeLayoutEdge } from "./learnSkillTree.logic";
+
+export interface SkillEdgeData extends Record<string, unknown> {
+  readonly edge: LearnSkillTreeLayoutEdge;
+  readonly graph: boolean;
+  readonly connected: boolean;
+
+  /** Outside the active route: hidden with the steps it joins. */
+  readonly offRoute: boolean;
+  readonly dimmed: boolean;
+}
+
+// Preserve parallel links' signed bend as their endpoints move or cross.
+function graphPath(
+  path: Path2D,
+  edge: LearnSkillTreeLayoutEdge,
+  x: number,
+  y: number,
+  tx: number,
+  ty: number,
+) {
+  path.moveTo(x, y);
+  const [a, control, b] = edge.points;
+  if (!a || !control || !b) {
+    path.lineTo(tx, ty);
+    return;
+  }
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const bend = (dx * (control.y - a.y) - dy * (control.x - a.x)) / (Math.hypot(dx, dy) || 1);
+  const scale = bend / (Math.hypot(tx - x, ty - y) || 1);
+  const cx = (x + tx) / 2 - (ty - y) * scale;
+  const cy = (y + ty) / 2 + (tx - x) * scale;
+  path.quadraticCurveTo(cx, cy, tx, ty);
+}
+
+// Match curveBumpY while keeping the label clearance attached to the source.
+function rankedPath(
+  path: Path2D,
+  edge: LearnSkillTreeLayoutEdge,
+  x: number,
+  y: number,
+  tx: number,
+  ty: number,
+) {
+  path.moveTo(x, y);
+  const source = edge.points[0]!;
+  for (let i = 1; i < edge.points.length; i++) {
+    const p = edge.points[i]!;
+    const last = i === edge.points.length - 1;
+    const label = i === 1 && p.x === source.x;
+    const nx = last ? tx : label ? x : p.x;
+    const ny = last ? ty : label ? y + (p.y - source.y) : p.y;
+    const mid = (y + ny) / 2;
+    path.bezierCurveTo(x, mid, nx, mid, nx, ny);
+    x = nx;
+    y = ny;
+  }
+}
+
+type Positions = ReadonlyMap<string, XYPosition>;
+const cell = 96;
+export function indexMap(nodes: readonly SkillTokenNodeData[]) {
+  const cells = new Map<string, SkillTokenNodeData[]>();
+  const byId = new Map(nodes.map((n) => [n.entry.node.slug, n]));
+  for (const n of nodes) {
+    const { x, y, size } = n.entry;
+    const radius = (size * n.nodeScale) / 2;
+    for (
+      let i = Math.floor((x + size / 2 - radius) / cell);
+      i <= Math.floor((x + size / 2 + radius) / cell);
+      i++
+    )
+      for (
+        let j = Math.floor((y + size / 2 - radius) / cell);
+        j <= Math.floor((y + size / 2 + radius) / cell);
+        j++
+      ) {
+        const key = i + "," + j;
+        const list = cells.get(key) ?? [];
+        list.push(n);
+        cells.set(key, list);
+      }
+  }
+  return {
+    byId,
+    hit(x: number, y: number, livePositions: Positions) {
+      const list = livePositions.size
+        ? nodes
+        : cells.get(Math.floor(x / cell) + "," + Math.floor(y / cell));
+      return list?.findLast(({ entry, nodeScale, offRoute }) => {
+        const pos = livePositions.get(entry.node.slug) ?? entry;
+        return (
+          !offRoute &&
+          Math.max(Math.abs(x - pos.x - entry.size / 2), Math.abs(y - pos.y - entry.size / 2)) <=
+            (entry.size * nodeScale) / 2
+        );
+      });
+    },
+  };
+}
+
+export function mapPalette(canvas: HTMLCanvasElement) {
+  const css = getComputedStyle(canvas);
+  const color = (name: string, fallback: string) =>
+    css.getPropertyValue("--" + name).trim() || fallback;
+  const colors = new Map<string, string>();
+  return {
+    ink: color("foreground", "#222"),
+    paper: color("background", "#fff"),
+    primary: color("primary", "#2563eb"),
+
+    font: css.fontFamily,
+    tone(name: string) {
+      let c = colors.get(name);
+      if (!c) {
+        c = color(
+          "color-" + name + "-500",
+          (
+            {
+              blue: "#3b82f6",
+              amber: "#f59e0b",
+              emerald: "#10b981",
+              violet: "#8b5cf6",
+              rose: "#f43f5e",
+              cyan: "#06b6d4",
+              orange: "#f97316",
+              teal: "#14b8a6",
+            } as Record<string, string>
+          )[name] ?? "#3b82f6",
+        );
+        colors.set(name, c);
+      }
+      return c;
+    },
+  };
+}
+export function paintMap(
+  ctx: CanvasRenderingContext2D,
+  view: Viewport,
+  size: { width: number; height: number },
+  nodes: readonly SkillTokenNodeData[],
+  edges: readonly SkillEdgeData[],
+  index: ReturnType<typeof indexMap>,
+  palette: ReturnType<typeof mapPalette>,
+  livePositions: Positions | null,
+  compact: boolean,
+  dragging?: string,
+) {
+  const { width, height } = size;
+  if (!width || !height) return;
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.round(width * dpr),
+    h = Math.round(height * dpr);
+  if (ctx.canvas.width !== w || ctx.canvas.height !== h) {
+    ctx.canvas.width = w;
+    ctx.canvas.height = h;
+  }
+  const z = view.zoom;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  ctx.setTransform(dpr * z, 0, 0, dpr * z, view.x * dpr, view.y * dpr);
+  const left = -view.x / z - 64,
+    top = -view.y / z - 64,
+    right = left + width / z + 128,
+    bottom = top + height / z + 128;
+  ctx.lineCap = "round";
+  const batches = new Map<
+    string,
+    { path: Path2D; color: string; alpha: number; weight: number; dash: boolean }
+  >();
+  for (const { edge, graph, connected, dimmed, offRoute } of edges) {
+    if (offRoute) continue;
+    const a = index.byId.get(edge.from)?.entry,
+      b = index.byId.get(edge.to)?.entry;
+    if (!a || !b) continue;
+    const start = livePositions?.get(edge.from) ?? a,
+      end = livePositions?.get(edge.to) ?? b;
+    const x = start.x + a.size / 2,
+      y = start.y + a.size / 2,
+      tx = end.x + b.size / 2,
+      ty = end.y + b.size / 2;
+    if (
+      Math.max(x, tx) < left ||
+      Math.min(x, tx) > right ||
+      Math.max(y, ty) < top ||
+      Math.min(y, ty) > bottom
+    )
+      continue;
+    const dash = !!edge.relationship;
+    const strong = graph ? connected : edge.highlightKind === "prereq";
+    const color = dash || (!graph && (strong || edge.walked)) ? palette.primary : palette.ink;
+    const weight = strong ? (dash ? 2.5 : 2) : dash ? 1.5 : graph ? 1.25 : 1.5;
+    const alpha =
+      (dimmed ? 0.2 : 1) *
+      (strong
+        ? dash || !graph
+          ? 1
+          : 0.8
+        : dash || edge.highlightKind === "unlocks"
+          ? 0.5
+          : edge.walked
+            ? 0.6
+            : 0.3);
+    const key = `${color}/${weight}/${alpha}/${dash}`;
+    let batch = batches.get(key);
+    if (!batch) {
+      batch = { path: new Path2D(), color, alpha, weight, dash };
+      batches.set(key, batch);
+    }
+    if (graph) graphPath(batch.path, edge, x, y, tx, ty);
+    else rankedPath(batch.path, edge, x, start.y + a.size, tx, end.y);
+  }
+  for (const { path, color, alpha, weight, dash } of batches.values()) {
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = alpha;
+    ctx.lineWidth = weight;
+    ctx.setLineDash(dash ? [5, 4] : []);
+    ctx.stroke(path);
+  }
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
+  if (!compact) return;
+  const overview = learnSkillTreeLod(z) === "overview";
+  const fontSize = overview && nodes[0]?.labels !== "all" ? Math.max(15, 9 / z) : 15;
+  ctx.font = "500 " + fontSize + "px " + palette.font;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  for (const data of nodes) {
+    const { entry, selected, spotlight, offRoute, dimmed, nodeScale, neighbor, labels } = data;
+    const { node, size: side } = entry;
+    if (selected || spotlight || offRoute || dragging === node.slug) continue;
+    const pos = livePositions?.get(node.slug) ?? entry;
+    const x = pos.x + side / 2,
+      y = pos.y + side / 2,
+      r = (side * nodeScale) / 2;
+    if (
+      x + entry.labelWidth / 2 < left ||
+      x - entry.labelWidth / 2 > right ||
+      y < top ||
+      y > bottom
+    )
+      continue;
+    const alpha = dimmed ? 0.35 : 1;
+    const tone = palette.tone(data.cluster?.color ?? learnNodeKindMeta(node).color);
+    ctx.beginPath();
+    const article = resolveLearnNodeKind(node) === "article";
+    if (article) ctx.roundRect(x - r, y - r, 2 * r, 2 * r, r * 0.3);
+    else {
+      ctx.moveTo(x, y - r);
+      ctx.lineTo(x + r * 0.85, y - r / 2);
+      ctx.lineTo(x + r * 0.85, y + r / 2);
+      ctx.lineTo(x, y + r);
+      ctx.lineTo(x - r * 0.85, y + r / 2);
+      ctx.lineTo(x - r * 0.85, y - r / 2);
+      ctx.closePath();
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = palette.paper;
+    ctx.fill();
+    ctx.lineWidth = Math.max(neighbor ? 2 : 1.5, 0.85 / z);
+    if (dimmed) {
+      ctx.strokeStyle = palette.paper;
+      ctx.stroke();
+    }
+    ctx.fillStyle = tone;
+    ctx.globalAlpha = alpha * (overview ? 0.34 : 0.18);
+    ctx.fill();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = tone;
+    ctx.stroke();
+    if (article && !overview) {
+      ctx.beginPath();
+      ctx.moveTo(x, y - 5);
+      ctx.lineTo(x - 7, y - 6);
+      ctx.lineTo(x - 7, y + 5);
+      ctx.lineTo(x, y + 6);
+      ctx.lineTo(x + 7, y + 5);
+      ctx.lineTo(x + 7, y - 6);
+      ctx.lineTo(x, y - 5);
+      ctx.lineTo(x, y + 6);
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+    if (
+      !overview &&
+      (node.status === "locked" ||
+        entry.done ||
+        data.due ||
+        node.mistakeCount ||
+        node.readiness === "needs-repair")
+    ) {
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = palette.paper;
+      ctx.beginPath();
+      ctx.arc(x + r * 0.7, y + r * 0.7, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = palette.ink;
+      const bx = x + r * 0.7,
+        by = y + r * 0.7;
+      if (node.status === "locked" && !data.due && !node.mistakeCount) {
+        ctx.strokeStyle = palette.ink;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(bx - 5, by - 1, 10, 7, 1);
+        ctx.moveTo(bx - 3, by - 1);
+        ctx.arc(bx, by - 2, 3, Math.PI, Math.PI * 2);
+        ctx.lineTo(bx + 3, by - 1);
+        ctx.stroke();
+      } else
+        ctx.fillText(
+          data.due
+            ? "\u25f7"
+            : node.mistakeCount || node.readiness === "needs-repair"
+              ? "!"
+              : "\u2713",
+          bx,
+          by,
+          14,
+        );
+    }
+    if (
+      (labels !== "focus" || neighbor) &&
+      (!overview || labels === "all" || neighbor || node.landmark || entry.role === "capstone")
+    ) {
+      const labelY = y + r + 8 + fontSize / 2;
+      const maxWidth = overview ? Math.max(entry.labelWidth, 72 / z) : entry.labelWidth;
+      const label = (text: string, cy: number) => {
+        const width = Math.min(maxWidth, ctx.measureText(text).width) + 6;
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = palette.paper;
+        ctx.fillRect(x - width / 2, cy - fontSize * 0.6, width, fontSize * 1.2);
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = palette.ink;
+        ctx.fillText(text, x, cy, maxWidth);
+      };
+      if (!overview && entry.labelHeight > 16) {
+        const mid = Math.floor(node.title.length / 2);
+        const split = node.title.lastIndexOf(" ", mid + 3);
+        const boundary = split > mid / 2 ? split : mid;
+        label(node.title.slice(0, boundary), labelY);
+        label(node.title.slice(boundary).trim(), labelY + 16);
+      } else label(node.title, labelY);
+      if (data.analogy && learnSkillTreeLod(z) === "cue")
+        label(data.analogy, labelY + entry.labelHeight + 2);
+    }
+  }
+  ctx.globalAlpha = 1;
+}

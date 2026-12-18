@@ -20,7 +20,10 @@ import { resolveLearnNodeRole } from "@t3tools/shared/learnTree";
 
 import {
   buildLearnCourseAuthoringPrompt,
+  buildLearnEnrichRelationshipsPrompt,
+  buildLearnStagedStagePrompt,
   type LearnGenerateCourseSpec as LearnAuthoringSpec,
+  type LearnStagedStageInput,
 } from "@t3tools/shared/learnAuthoring";
 
 import type { ComposerImageAttachment } from "~/composerDraftStore";
@@ -234,10 +237,64 @@ export function buildGenerateCourseTurn(input: LearnAuthoringSpec): {
   };
 }
 
+/**
+ * The next stage of a staged course as a turn, or null when nothing is left: the same one-line
+ * prompt plus collapsed brief shape as the first course request.
+ */
+export function buildStagedCourseTurn(input: LearnStagedStageInput): {
+  readonly prompt: string;
+  readonly brief: LearnBriefContextRecord;
+} | null {
+  const brief = buildLearnStagedStagePrompt(input);
+  const next = input.progress.next;
+  if (brief === null || next === null) return null;
+  const title = input.courseTitle.trim();
+  const cluster = next.kind === "continue" ? next.cluster : null;
+  const prompt =
+    next.kind === "repair"
+      ? `Repair the T3 Learn course ${title}`
+      : `Continue the T3 Learn course ${title}${cluster ? `: ${cluster.title ?? cluster.id}` : ""}`;
+  return {
+    prompt,
+    brief: {
+      version: 1,
+      kind: "learn-brief",
+      contextId: toKindScopedComposerContextId("learn-brief", randomUUID()),
+      label: sanitizeComposerContextLabel(title, "learn-brief"),
+      topic: title.slice(0, 200),
+      brief,
+    },
+  };
+}
+
+/** "Enrich existing course" as a turn: a one-line prompt plus the connections-only brief. */
+export function buildEnrichCourseTurn(input: {
+  readonly workspaceRoot: string;
+  readonly courseTitle: string;
+}): { readonly prompt: string; readonly brief: LearnBriefContextRecord } {
+  const title = input.courseTitle.trim();
+  return {
+    prompt: `Add cross-concept connections to the T3 Learn course ${title}`,
+    brief: {
+      version: 1,
+      kind: "learn-brief",
+      contextId: toKindScopedComposerContextId("learn-brief", randomUUID()),
+      label: sanitizeComposerContextLabel(title, "learn-brief"),
+      topic: title.slice(0, 200),
+      brief: buildLearnEnrichRelationshipsPrompt({ ...input, courseTitle: title }),
+    },
+  };
+}
+
 const TUTOR_THREADS_STORAGE_KEY = "t3code:learn-tutor-threads:v1";
 
 export function learnTutorWorkspaceKey(environmentId: string, workspaceRoot: string): string {
   return `${environmentId}\u0000${workspaceRoot}`;
+}
+
+/** The same memory keyed by the course's stable id, so a moved workspace finds its tutor again. */
+export function learnTutorCourseKey(environmentId: string, courseId: string): string {
+  return `${environmentId}\u0000course:${courseId}`;
 }
 
 type TutorThreadMap = Readonly<Record<string, ThreadId>>;
@@ -340,6 +397,10 @@ const WORKING_STATUSES: ReadonlySet<OrchestrationV2ShellThreadStatus> = new Set(
   "waiting",
 ]);
 
+/** The tutor thread is still preparing or running a turn. */
+export const isLearnTutorThreadWorking = (status: OrchestrationV2ShellThreadStatus | null) =>
+  status !== null && WORKING_STATUSES.has(status);
+
 /** A tutor run ended (completed, failed, or stopped), so the course files may have changed. */
 export function didLearnTutorTurnSettle(
   previous: OrchestrationV2ShellThreadStatus | null,
@@ -351,6 +412,20 @@ export function didLearnTutorTurnSettle(
     WORKING_STATUSES.has(previous) &&
     !WORKING_STATUSES.has(next)
   );
+}
+
+/**
+ * Where a run sent to a brand-new tutor thread stands, from the thread's latest-run status
+ * (`null` when its shell is absent or deleted). Only a completed run succeeded: a fresh thread
+ * sits idle until its turn starts, and one that disappears after showing up was deleted.
+ */
+export function learnFreshTutorRunOutcome(
+  status: OrchestrationV2ShellThreadStatus | null,
+  seenThread: boolean,
+): "working" | "completed" | "failed" {
+  if (status === null) return seenThread ? "failed" : "working";
+  if (status === "idle" || WORKING_STATUSES.has(status)) return "working";
+  return status === "completed" ? "completed" : "failed";
 }
 
 /** A snapped window as a composer image, or null when nothing was captured. */

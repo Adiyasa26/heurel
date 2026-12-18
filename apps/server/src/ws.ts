@@ -3642,6 +3642,8 @@ const layerWsRpc = (
             learn.setDepth(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnMarkRead]: (input) =>
             learn.markRead(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnUpdateRoutes]: (input) =>
+            learn.updateRoutes(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnRecordReview]: (input) =>
             learn.recordReview(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnRecordMistake]: (input) =>

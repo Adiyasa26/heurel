@@ -28,7 +28,7 @@ import type { LearnHandsOnSessionView } from "./LearnHandsOnParts";
 
 const tutor = vi.hoisted(() => ({
   activeTutorThreadId: null as ThreadId | null,
-  sendToTutor: async (): Promise<boolean> => true,
+  sendToTutor: async (): Promise<ThreadId | null> => null,
 }));
 // The tutor drives real threads; these tests cover the companion around it.
 vi.mock(import("../useLearnTutor"), async () => {
@@ -230,7 +230,7 @@ async function viewport(width: number, height: number) {
 
 async function reset() {
   tutor.activeTutorThreadId = REMEMBERED;
-  tutor.sendToTutor = async () => true;
+  tutor.sendToTutor = async () => null;
   chatProbe.Component = null;
   vi.mocked(useProjects).mockReturnValue([PROJECT_ROW]);
   await desktopLearnOverlay.startHandsOn({
@@ -319,7 +319,7 @@ describe("LearnCompanionView", () => {
   it("lands a header snap in the open chat's draft without sending it", async () => {
     using _drafts = await reset();
     await using _wide = await viewport(1000, 700);
-    const sendToTutor = vi.fn(async () => true);
+    const sendToTutor = vi.fn(async (): Promise<ThreadId | null> => null);
     tutor.sendToTutor = sendToTutor;
     using _capture = vi.spyOn(desktopLearnOverlay, "captureTargetContext").mockResolvedValue(SNAP);
     await using _screen = await render(<Harness snapGesture="unavailable" />);

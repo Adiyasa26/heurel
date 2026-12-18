@@ -12,6 +12,7 @@ import {
   type LearnNodeSource,
   type ParsedLearnTree,
   normalizeLearnNodeKind,
+  resolveLearnRelationships,
   resolveLearnNodeRole,
 } from "./learnTree.ts";
 
@@ -35,6 +36,7 @@ export type LearnCompilerNodeSource = Pick<
   | "steps"
   | "quiz"
   | "kind"
+  | "cognitiveType"
   | "role"
   | "handsOn"
   | "prerequisites"
@@ -43,7 +45,10 @@ export type LearnCompilerNodeSource = Pick<
   | "wholeTaskVersion"
   | "wager"
   | "visualPrimitives"
->;
+> & {
+  /** Whether the node's authored `material.md` exists and is non-empty; omitted by legacy callers. */
+  readonly materialPresent?: boolean | undefined;
+};
 
 const NO_SOURCE: LearnCompilerNodeSource = {};
 
@@ -56,50 +61,90 @@ const TIER_RANK: Record<LearnVerificationTier, number> = {
 /** Longest run of single-file nodes a course may have before a check must tie them together. */
 const MAX_UNINTEGRATED_CHAIN = 3;
 
-const hasExecutableCheck = (node: LearnCompilerNodeSource) =>
-  node.checkSpec !== undefined ||
-  node.fileCheck !== undefined ||
-  (node.visualCheck !== undefined && node.visualCheck.predicates.length > 0);
+const hasValidCheckSpec = (node: LearnCompilerNodeSource) =>
+  node.checkSpec !== undefined && isSafeCheckCommandString(node.checkSpec.command);
 
-const hasModelCheck = (node: LearnCompilerNodeSource) =>
-  node.quiz !== undefined ||
-  node.wager !== undefined ||
+const hasValidFileCheck = (node: LearnCompilerNodeSource) =>
+  node.fileCheck !== undefined &&
+  node.fileCheck.path.trim().length > 0 &&
+  node.fileCheck.assertions.length > 0;
+
+const hasDeterministicVisualCheck = (node: LearnCompilerNodeSource) =>
+  node.visualCheck !== undefined && node.visualCheck.predicates.length > 0;
+
+const hasRubricVisualCheck = (node: LearnCompilerNodeSource) =>
+  node.visualCheck !== undefined && (node.visualCheck.rubric?.trim().length ?? 0) > 0;
+
+const hasGradedWager = (node: LearnCompilerNodeSource) =>
+  node.wager !== undefined && node.wager.verificationTier !== "ungraded-study-aid";
+
+const hasExecutableCheck = (node: LearnCompilerNodeSource) =>
+  hasValidCheckSpec(node) || hasValidFileCheck(node) || hasDeterministicVisualCheck(node);
+
+const hasModelCheck = (node: LearnCompilerNodeSource, hasValidQuiz: boolean) =>
+  hasValidQuiz ||
+  hasGradedWager(node) ||
   (node.steps?.length ?? 0) > 0 ||
-  node.visualCheck !== undefined ||
+  hasRubricVisualCheck(node) ||
   (node.visualPrimitives ?? []).some(
     (primitive) =>
       primitive.kind === "causal-parameter-explorer" && (primitive.rules?.length ?? 0) > 0,
   );
 
-const nodeTier = (node: LearnCompilerNodeSource): LearnVerificationTier =>
+const nodeTier = (node: LearnCompilerNodeSource, hasValidQuiz: boolean): LearnVerificationTier =>
   hasExecutableCheck(node)
     ? "tier1-executable"
-    : hasModelCheck(node)
+    : hasModelCheck(node, hasValidQuiz)
       ? "tier2-causal-model"
       : "ungraded-study-aid";
 
 const quizProblem = (quiz: LearnQuizSpec): string | undefined => {
   if (quiz.passThreshold === undefined) return "has no passThreshold";
-  if (!(quiz.passThreshold > 0 && quiz.passThreshold <= 1)) {
+  if (
+    !Number.isFinite(quiz.passThreshold) ||
+    !(quiz.passThreshold > 0 && quiz.passThreshold <= 1)
+  ) {
     return `has passThreshold ${quiz.passThreshold}, outside (0, 1]`;
   }
   if (quiz.questions.length === 0) return "has no questions";
+
+  const seenIds = new Set<string>();
+  let objectiveCount = 0;
+
   for (const question of quiz.questions) {
+    const id = question.id.trim();
+    if (id.length === 0) return "contains a question with an empty id";
+    if (seenIds.has(id)) return `has duplicate question id "${id}"`;
+    seenIds.add(id);
+
+    if (question.prompt.trim().length === 0) return `question "${id}" has an empty prompt`;
+    if (question.explanation.trim().length === 0)
+      return `question "${id}" has an empty explanation`;
     if (question.kind === "short-answer") continue;
+
+    objectiveCount += 1;
     const options = question.options ?? [];
     const correct = question.correctIndices ?? [];
-    if (options.length < 2) return `question "${question.id}" has fewer than two options`;
+    if (options.length < 2) return `question "${id}" has fewer than two options`;
+    if (options.some((option) => option.trim().length === 0)) {
+      return `question "${id}" has an empty option`;
+    }
     if (
       correct.length === 0 ||
       new Set(correct).size !== correct.length ||
-      correct.some((index) => index >= options.length)
+      correct.some((index) => !Number.isInteger(index) || index < 0 || index >= options.length)
     ) {
-      return `question "${question.id}" has missing or out-of-range correctIndices`;
+      return `question "${id}" has missing or out-of-range correctIndices`;
     }
     if (question.kind === "single-choice" && correct.length !== 1) {
-      return `single-choice question "${question.id}" marks ${correct.length} answers correct`;
+      return `single-choice question "${id}" marks ${correct.length} answers correct`;
     }
   }
+
+  if (objectiveCount === 0) {
+    return "has only self-graded short-answer questions; add at least one single-choice or multi-choice question";
+  }
+
   return undefined;
 };
 
@@ -175,10 +220,11 @@ const sameCommand = (a: LearnCheckSpec | undefined, b: LearnCheckSpec | undefine
 /**
  * Checks that a course can verify what it claims: a sound prerequisite graph, a real check on
  * every practice node, safe commands, well-formed quizzes, and distinct twin reps. Warnings flag
- * what weakens evidence without making it wrong. The course tier is its weakest practice node's.
+ * what weakens evidence without making it wrong, including authored relationships that were
+ * dropped. The course tier is its weakest practice node's.
  */
 export function compileLearnCourseBlueprint(
-  tree: Pick<ParsedLearnTree, "entries">,
+  tree: Pick<ParsedLearnTree, "entries" | "relationships" | "relationshipIssues">,
   nodes: ReadonlyMap<string, LearnCompilerNodeSource>,
 ): LearnCourseCompileReport {
   const errors: LearnCourseCompileIssue[] = [];
@@ -193,6 +239,7 @@ export function compileLearnCourseBlueprint(
       slug: entry.slug,
       parentSlug: entry.parentSlug,
       kind: source.kind ?? entry.kind,
+      cognitiveType: source.cognitiveType ?? entry.cognitiveType,
       role: source.role ?? entry.role,
       handsOn: source.handsOn ?? entry.handsOn,
       prerequisites: source.prerequisites ?? entry.prerequisites,
@@ -233,6 +280,15 @@ export function compileLearnCourseBlueprint(
           : [],
     );
 
+    const materialMissing = node.materialPresent === false;
+    if (materialMissing) {
+      errors.push({
+        code: "missing_material",
+        nodeSlug: node.slug,
+        message: `Node "${node.slug}" has no authored material.md yet; write course/nodes/${node.slug}/material.md before treating it as ready.`,
+      });
+    }
+
     const { kind } = normalizeLearnNodeKind({
       kind: node.kind,
       role: node.role,
@@ -244,14 +300,17 @@ export function compileLearnCourseBlueprint(
         node.handsOn === true,
       hasQuiz: node.quiz !== undefined,
     });
-    const tier = nodeTier(node);
-    const hasCheck = hasExecutableCheck(node) || hasModelCheck(node);
+    const quizIssue = node.quiz === undefined ? undefined : quizProblem(node.quiz);
+    const hasValidQuiz = node.quiz !== undefined && quizIssue === undefined;
+    const tier = nodeTier(node, hasValidQuiz);
+    const hasCheck = hasExecutableCheck(node) || hasModelCheck(node, hasValidQuiz);
 
-    if (kind === "hands-on") {
+    if (kind === "hands-on" && !materialMissing) {
       if (
         node.checkSpec === undefined &&
-        node.fileCheck === undefined &&
-        node.visualCheck === undefined &&
+        !hasValidFileCheck(node) &&
+        !hasDeterministicVisualCheck(node) &&
+        !hasRubricVisualCheck(node) &&
         (node.steps?.length ?? 0) === 0
       ) {
         errors.push({
@@ -269,15 +328,33 @@ export function compileLearnCourseBlueprint(
       }
     }
 
-    if (node.quiz !== undefined) {
-      const problem = quizProblem(node.quiz);
-      if (problem !== undefined) {
-        errors.push({
-          code: "invalid_quiz",
-          nodeSlug: node.slug,
-          message: `The quiz on "${node.slug}" ${problem}.`,
-        });
-      }
+    if (kind === "quiz" && !materialMissing && node.quiz === undefined) {
+      errors.push({
+        code: "missing_quiz",
+        nodeSlug: node.slug,
+        message: `Quiz node "${node.slug}" has no valid quiz block in frontmatter; add a quiz with passThreshold and valid questions.`,
+      });
+    }
+
+    if (quizIssue !== undefined) {
+      errors.push({
+        code: "invalid_quiz",
+        nodeSlug: node.slug,
+        message: `The quiz on "${node.slug}" ${quizIssue}.`,
+      });
+    }
+
+    if (
+      kind === "quiz" &&
+      !materialMissing &&
+      (node.cognitiveType === "procedure" || node.cognitiveType === "design") &&
+      !hasExecutableCheck(node)
+    ) {
+      errors.push({
+        code: "quiz_incompatible_cognitive_type",
+        nodeSlug: node.slug,
+        message: `Quiz node "${node.slug}" declares cognitiveType "${node.cognitiveType}", which a quiz cannot certify; use a hands-on node with a deterministic check or set cognitiveType to memory or concept.`,
+      });
     }
 
     for (const spec of [node.checkSpec, node.twinRep?.checkSpec]) {
@@ -299,11 +376,9 @@ export function compileLearnCourseBlueprint(
           message: `The twin rep on "${node.slug}" has no prompt, so it is not a distinct task.`,
         });
       }
-      if (
-        twin.checkSpec === undefined &&
-        twin.visualCheck === undefined &&
-        !hasExecutableCheck(node)
-      ) {
+      const twinHasVisualCheck =
+        twin.visualCheck !== undefined && twin.visualCheck.predicates.length > 0;
+      if (twin.checkSpec === undefined && !twinHasVisualCheck && !hasExecutableCheck(node)) {
         errors.push({
           code: "twin_without_check",
           nodeSlug: node.slug,
@@ -320,11 +395,19 @@ export function compileLearnCourseBlueprint(
     }
 
     if (node.verificationTier !== undefined && node.verificationTier !== tier) {
-      warnings.push({
-        code: "verification_tier_mismatch",
-        nodeSlug: node.slug,
-        message: `"${node.slug}" claims ${node.verificationTier} but its verifiers support ${tier}.`,
-      });
+      if (TIER_RANK[node.verificationTier] > TIER_RANK[tier]) {
+        errors.push({
+          code: "verification_tier_overclaimed",
+          nodeSlug: node.slug,
+          message: `"${node.slug}" claims ${node.verificationTier}, but its authored verifiers only support ${tier}; add a matching check or lower verificationTier to ${tier}.`,
+        });
+      } else {
+        warnings.push({
+          code: "verification_tier_mismatch",
+          nodeSlug: node.slug,
+          message: `"${node.slug}" claims ${node.verificationTier} but its verifiers support ${tier}.`,
+        });
+      }
     }
 
     if (node.checkSpec !== undefined) {
@@ -370,6 +453,12 @@ export function compileLearnCourseBlueprint(
       });
     }
   }
+
+  // Relationships only inform, so a bad link warns but never invalidates the course.
+  warnings.push(
+    ...(tree.relationshipIssues ?? []),
+    ...resolveLearnRelationships(new Set(slugs), tree.relationships ?? []).issues,
+  );
 
   for (const [command, owners] of commandOwners) {
     if (owners.length > 1) {

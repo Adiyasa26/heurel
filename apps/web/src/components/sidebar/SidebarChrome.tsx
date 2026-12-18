@@ -130,7 +130,10 @@ export function LearnHeaderBrand({
   return (
     <div
       data-learn-header-brand=""
-      className={cn("relative flex shrink-0 items-center gap-1", onBackdrop && "pr-8")}
+      className={cn(
+        "relative flex shrink-0 items-center gap-1",
+        onBackdrop && "pr-8 @max-[14rem]/learn-heading:pr-3",
+      )}
     >
       {backdropVariant ? <HeaderStageBackdrop variant={backdropVariant} /> : null}
       <LearnMarkButton
@@ -275,7 +278,7 @@ function SidebarModeMark({ onBackdrop }: { onBackdrop: boolean }) {
       <T3Wordmark aria-label="T3" className="h-[1cap] w-auto shrink-0" />
       <span
         className={cn(
-          "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1",
+          "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1 @max-[14rem]/learn-heading:hidden",
           onBackdrop ? "text-white/80" : "text-primary",
         )}
       >

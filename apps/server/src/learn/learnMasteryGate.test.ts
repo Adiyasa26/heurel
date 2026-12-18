@@ -5,6 +5,7 @@ import {
   evaluateClusterTestOut,
   evaluateLearnMasteryGate,
   evidenceSatisfiesCognitiveType,
+  isLearnReadinessCertifiable,
   LEARN_MASTERY_QUIZ_THRESHOLD,
 } from "./learnMasteryGate.ts";
 
@@ -193,7 +194,7 @@ describe("learnMasteryGate", () => {
         verifier: "quiz",
         quizScore: 1,
       }),
-    ).toEqual({ status: "active", satisfiesGate: false, reason: "concept-explain-back-required" });
+    ).toEqual({ status: "active", satisfiesGate: false, reason: "design-real-check-required" });
 
     expect(
       evaluateLearnMasteryGate({
@@ -204,7 +205,190 @@ describe("learnMasteryGate", () => {
         quizScore: 1,
         testedOut: true,
       }),
-    ).toEqual({ status: "active", satisfiesGate: false, reason: "concept-explain-back-required" });
+    ).toEqual({ status: "active", satisfiesGate: false, reason: "design-real-check-required" });
+  });
+
+  it("blocks inconclusive, failed, assisted, or weak evidence from certifying design proficiency", () => {
+    const base = {
+      hasCheck: true,
+      locked: false,
+      cognitiveType: "design" as const,
+      hintLevel: 0 as const,
+    };
+
+    expect(
+      evaluateLearnMasteryGate({
+        ...base,
+        checkPassed: true,
+        verifier: "shell",
+        outcomeStatus: "inconclusive",
+      }),
+    ).toEqual({ status: "active", satisfiesGate: false, reason: "inconclusive-evidence" });
+
+    expect(
+      evaluateLearnMasteryGate({
+        ...base,
+        checkPassed: true,
+        verifier: "shell",
+        outcomeStatus: "failed",
+      }),
+    ).toEqual({ status: "active", satisfiesGate: false, reason: "not-passed" });
+
+    expect(
+      evaluateLearnMasteryGate({
+        ...base,
+        checkPassed: true,
+        verifier: "shell",
+        assistedPass: true,
+      }),
+    ).toEqual({ status: "assisted", satisfiesGate: false, reason: "assisted-needs-twin-rep" });
+
+    expect(
+      evaluateLearnMasteryGate({
+        ...base,
+        checkPassed: true,
+        verifier: "shell",
+        hintLevel: 3,
+        twinRep: { status: "pending" },
+      }),
+    ).toEqual({ status: "assisted", satisfiesGate: false, reason: "assisted-needs-twin-rep" });
+
+    // A cold pass at hintLevel < 3 succeeds even if a stale pending twin rep remains.
+    expect(
+      evaluateLearnMasteryGate({
+        ...base,
+        checkPassed: true,
+        verifier: "shell",
+        twinRep: { status: "pending" },
+      }),
+    ).toEqual({ status: "owned", satisfiesGate: true, reason: "owned" });
+
+    // Needs-repair and planned material can never newly certify mastery, while preserving prior Rep 1 credit.
+    expect(isLearnReadinessCertifiable(undefined)).toBe(true);
+    expect(isLearnReadinessCertifiable("ready")).toBe(true);
+    expect(isLearnReadinessCertifiable("planned")).toBe(false);
+    expect(isLearnReadinessCertifiable("needs-repair")).toBe(false);
+
+    expect(
+      evaluateLearnMasteryGate({
+        ...base,
+        checkPassed: true,
+        verifier: "shell",
+        readiness: "needs-repair",
+      }),
+    ).toEqual({ status: "active", satisfiesGate: false, reason: "material-needs-repair" });
+    expect(
+      evaluateLearnMasteryGate({
+        ...base,
+        checkPassed: true,
+        verifier: "shell",
+        readiness: "planned",
+      }),
+    ).toEqual({ status: "active", satisfiesGate: false, reason: "material-planned" });
+    expect(
+      evaluateLearnMasteryGate({
+        ...base,
+        checkPassed: true,
+        verifier: "agent",
+        readiness: "planned",
+      }),
+    ).toEqual({ status: "active", satisfiesGate: false, reason: "material-planned" });
+    expect(
+      evaluateLearnMasteryGate({
+        ...base,
+        checkPassed: true,
+        verifier: "shell",
+        readiness: "ready",
+      }),
+    ).toEqual({ status: "owned", satisfiesGate: true, reason: "owned" });
+    for (const readiness of ["needs-repair", "planned"] as const) {
+      expect(
+        evaluateLearnMasteryGate({
+          ...base,
+          checkPassed: true,
+          verifier: "shell",
+          hintLevel: 3,
+          twinRep: { status: "pending", assistedPassAt: "2026-12-07T00:00:00.000Z" },
+          readiness,
+        }),
+        readiness,
+      ).toEqual({ status: "assisted", satisfiesGate: false, reason: "assisted-needs-twin-rep" });
+      expect(
+        evidenceSatisfiesCognitiveType({
+          cognitiveType: "design",
+          verifier: "shell",
+          readiness,
+        }),
+        readiness,
+      ).toBe(false);
+    }
+    expect(
+      evidenceSatisfiesCognitiveType({
+        cognitiveType: "memory",
+        verifier: "quiz",
+        quizScore: 1,
+        readiness: "planned",
+      }),
+    ).toBe(false);
+    expect(
+      evidenceSatisfiesCognitiveType({
+        cognitiveType: "memory",
+        verifier: "quiz",
+        quizScore: 1,
+        readiness: "ready",
+      }),
+    ).toBe(true);
+
+    expect(
+      evaluateLearnMasteryGate({
+        ...base,
+        checkPassed: true,
+        verifier: undefined,
+      }),
+    ).toEqual({ status: "active", satisfiesGate: false, reason: "design-real-check-required" });
+
+    expect(
+      evidenceSatisfiesCognitiveType({
+        cognitiveType: "design",
+        verifier: "shell",
+        assistedPass: true,
+      }),
+    ).toBe(false);
+    expect(
+      evidenceSatisfiesCognitiveType({
+        cognitiveType: "design",
+        verifier: "shell",
+        outcomeStatus: "inconclusive",
+      }),
+    ).toBe(false);
+    expect(
+      evidenceSatisfiesCognitiveType({
+        cognitiveType: "memory",
+        verifier: "quiz",
+        testedOut: true,
+        quizScore: 0.5,
+      }),
+    ).toBe(false);
+
+    // Existing untyped diagnostic quizzes at authored thresholds stay allowed.
+    expect(
+      evaluateLearnMasteryGate({
+        hasCheck: true,
+        locked: false,
+        checkPassed: true,
+        verifier: "quiz",
+        quizScore: 0.75,
+        hintLevel: 0,
+      }),
+    ).toEqual({ status: "owned", satisfiesGate: true, reason: "owned" });
+
+    expect(
+      evaluateClusterTestOut({
+        nodes: [{ slug: "vocab", cognitiveType: "memory" as const }],
+        score: Number.POSITIVE_INFINITY,
+        unassisted: true,
+      }),
+    ).toEqual({ passed: false, eligibleSlugs: [], excludedSlugs: [] });
   });
 
   it("preserves legacy deriveLearnNodeStatus behavior, locked gates, stubs, and monotonic assisted credit", () => {
@@ -310,11 +494,23 @@ describe("learnMasteryGate", () => {
     expect(canTestOutNodeByQuiz({ cognitiveType: "procedure" })).toBe(false);
     expect(canTestOutNodeByQuiz({ cognitiveType: "design" })).toBe(false);
     expect(canTestOutNodeByQuiz({ kind: "quiz" })).toBe(true);
+    expect(canTestOutNodeByQuiz({ kind: "quiz", readiness: "ready" })).toBe(true);
+    expect(canTestOutNodeByQuiz({ kind: "quiz", readiness: "needs-repair" })).toBe(false);
+    expect(canTestOutNodeByQuiz({ kind: "quiz", readiness: "planned" })).toBe(false);
+    expect(canTestOutNodeByQuiz({ cognitiveType: "memory", readiness: "needs-repair" })).toBe(
+      false,
+    );
+    expect(canTestOutNodeByQuiz({ cognitiveType: "memory", readiness: "planned" })).toBe(false);
+    expect(canTestOutNodeByQuiz({ cognitiveType: "concept", readiness: "planned" })).toBe(false);
+    expect(canTestOutNodeByQuiz({ cognitiveType: "concept", readiness: "ready" })).toBe(true);
     expect(canTestOutNodeByQuiz({ kind: "hands-on" })).toBe(false);
 
     const nodes = [
       { slug: "vocab", cognitiveType: "memory" as const },
-      { slug: "mental-model", cognitiveType: "concept" as const },
+      { slug: "mental-model", cognitiveType: "concept" as const, readiness: "ready" as const },
+      { slug: "planned-quiz", kind: "quiz" as const, readiness: "planned" as const },
+      { slug: "planned-concept", cognitiveType: "concept" as const, readiness: "planned" as const },
+      { slug: "broken-quiz", cognitiveType: "memory" as const, readiness: "needs-repair" as const },
       { slug: "bevel-mesh", cognitiveType: "procedure" as const },
       { slug: "topology-plan", cognitiveType: "design" as const },
     ];
@@ -322,19 +518,37 @@ describe("learnMasteryGate", () => {
     expect(evaluateClusterTestOut({ nodes, score: 0.92, unassisted: true })).toEqual({
       passed: true,
       eligibleSlugs: ["vocab", "mental-model"],
-      excludedSlugs: ["bevel-mesh", "topology-plan"],
+      excludedSlugs: [
+        "planned-quiz",
+        "planned-concept",
+        "broken-quiz",
+        "bevel-mesh",
+        "topology-plan",
+      ],
     });
 
     expect(evaluateClusterTestOut({ nodes, score: 0.89, unassisted: true })).toEqual({
       passed: false,
       eligibleSlugs: [],
-      excludedSlugs: ["bevel-mesh", "topology-plan"],
+      excludedSlugs: [
+        "planned-quiz",
+        "planned-concept",
+        "broken-quiz",
+        "bevel-mesh",
+        "topology-plan",
+      ],
     });
 
     expect(evaluateClusterTestOut({ nodes, score: 1, unassisted: false })).toEqual({
       passed: false,
       eligibleSlugs: [],
-      excludedSlugs: ["bevel-mesh", "topology-plan"],
+      excludedSlugs: [
+        "planned-quiz",
+        "planned-concept",
+        "broken-quiz",
+        "bevel-mesh",
+        "topology-plan",
+      ],
     });
   });
 });

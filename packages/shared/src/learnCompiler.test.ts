@@ -5,7 +5,12 @@ import {
   isSafeCheckCommandString,
   type LearnCompilerNodeSource,
 } from "./learnCompiler.ts";
-import type { LearnTreeEntry } from "./learnTree.ts";
+import {
+  type LearnTreeEntry,
+  parseLearnRelationshipsJson,
+  parseLearnTreeJson,
+  resolveLearnRelationships,
+} from "./learnTree.ts";
 
 const check = (command: string) => ({ command });
 
@@ -162,7 +167,7 @@ describe("compileLearnCourseBlueprint", () => {
     expect(report.verificationTier).toBe("ungraded-study-aid");
   });
 
-  it("warns about floating parts, overclaimed tiers, long unintegrated chains, and shared checks", () => {
+  it("warns about floating parts, underclaimed tiers, long unintegrated chains, and shared checks", () => {
     const chain = ["one", "two", "three", "four"];
     const report = compile(
       chain.map((slug, index) => ({
@@ -197,5 +202,170 @@ describe("compileLearnCourseBlueprint", () => {
       { four: { wholeTaskVersion: "The whole CLI, one flag" } },
     );
     expect(integrated.discriminabilityIssues).toEqual([]);
+  });
+
+  it("catches missing material, false/invalid quizzes, and overclaimed tiers without breaking legacy callers", () => {
+    const choice = {
+      id: "q1",
+      kind: "single-choice" as const,
+      prompt: "Which?",
+      options: ["a", "b"],
+      correctIndices: [1],
+      explanation: "b",
+    };
+    const shortAnswer = {
+      id: "q2",
+      kind: "short-answer" as const,
+      prompt: "Why?",
+      sampleAnswer: "Because b.",
+      explanation: "b",
+    };
+    const report = compile(
+      [
+        { slug: "stub-article", title: "Stub article", kind: "article" },
+        { slug: "stub-hands-on", title: "Stub hands-on", kind: "hands-on" },
+        { slug: "missing-quiz", title: "Missing quiz", kind: "quiz" },
+        { slug: "self-only-quiz", title: "Self-only quiz", kind: "quiz" },
+        { slug: "dup-id-quiz", title: "Dup id quiz", kind: "quiz" },
+        { slug: "neg-index-quiz", title: "Neg index quiz", kind: "quiz" },
+        { slug: "design-quiz", title: "Design quiz", kind: "quiz", cognitiveType: "design" },
+        { slug: "overclaimed-article", title: "Overclaimed article", kind: "article" },
+        { slug: "overclaimed-steps", title: "Overclaimed steps", kind: "hands-on" },
+        { slug: "empty-visual", title: "Empty visual", kind: "hands-on" },
+        { slug: "mixed-quiz", title: "Mixed quiz", kind: "quiz" },
+      ],
+      {
+        "stub-article": { materialPresent: false },
+        "stub-hands-on": { materialPresent: false },
+        "missing-quiz": { materialPresent: true },
+        "self-only-quiz": {
+          materialPresent: true,
+          quiz: { passThreshold: 1, questions: [shortAnswer] },
+        },
+        "dup-id-quiz": {
+          quiz: { passThreshold: 0.8, questions: [choice, { ...choice }] },
+        },
+        "neg-index-quiz": {
+          quiz: { passThreshold: 0.8, questions: [{ ...choice, correctIndices: [-1] }] },
+        },
+        "design-quiz": {
+          quiz: { passThreshold: 0.9, questions: [choice] },
+        },
+        "overclaimed-article": {
+          materialPresent: true,
+          verificationTier: "tier2-causal-model",
+          wager: {
+            id: "w1",
+            prompt: "Guess?",
+            options: [
+              { id: "a", label: "A" },
+              { id: "b", label: "B" },
+            ],
+            correctOptionId: "a",
+            explanation: "A",
+            verificationTier: "ungraded-study-aid",
+          },
+        },
+        "overclaimed-steps": {
+          steps: [{ id: "s1", title: "Draft design", done: false }],
+          parentQuestion: "q",
+          verificationTier: "tier1-executable",
+        },
+        "empty-visual": {
+          visualCheck: { predicates: [] },
+          parentQuestion: "q",
+        },
+        "mixed-quiz": {
+          materialPresent: true,
+          verificationTier: "tier2-causal-model",
+          quiz: { passThreshold: 0.75, questions: [choice, shortAnswer] },
+        },
+      },
+    );
+
+    expect(report.valid).toBe(false);
+    expect(report.errors.map((issue) => [issue.code, issue.nodeSlug])).toEqual([
+      ["missing_material", "stub-article"],
+      ["missing_material", "stub-hands-on"],
+      ["missing_quiz", "missing-quiz"],
+      ["invalid_quiz", "self-only-quiz"],
+      ["invalid_quiz", "dup-id-quiz"],
+      ["invalid_quiz", "neg-index-quiz"],
+      ["quiz_incompatible_cognitive_type", "design-quiz"],
+      ["verification_tier_overclaimed", "overclaimed-article"],
+      ["verification_tier_overclaimed", "overclaimed-steps"],
+      ["hands_on_without_check", "empty-visual"],
+    ]);
+    // Missing material reports missing_material only, without cascading missing-context warnings.
+    expect(report.warnings).toEqual([]);
+
+    const bySlug = new Map(report.nodeReports.map((node) => [node.slug, node]));
+    expect(bySlug.get("missing-quiz")).toMatchObject({
+      hasCheck: false,
+      verificationTier: "ungraded-study-aid",
+    });
+    expect(bySlug.get("self-only-quiz")).toMatchObject({
+      hasCheck: false,
+      verificationTier: "ungraded-study-aid",
+    });
+    expect(bySlug.get("mixed-quiz")).toMatchObject({
+      hasCheck: true,
+      verificationTier: "tier2-causal-model",
+    });
+  });
+
+  it("keeps valid relationships from tree.json and relationships.json, and only warns about bad ones", () => {
+    const tree = parseLearnTreeJson({
+      nodes: [
+        { slug: "borrowing" },
+        { slug: "lifetimes", prerequisites: ["borrowing"] },
+        { slug: "smart-pointers" },
+      ],
+      relationships: [
+        { from: "lifetimes", to: "borrowing", kind: "uses" },
+        { from: "borrowing", to: "smart-pointers", kind: "alternative" },
+        { from: "borrowing", to: "ghost", kind: "related" },
+        { from: "borrowing", to: "borrowing", kind: "related" },
+        { from: "borrowing", to: "lifetimes", kind: "prerequisite" },
+      ],
+    })!;
+    const enrichment = parseLearnRelationshipsJson({
+      relationships: [
+        { from: "smart-pointers", to: "borrowing", kind: "alternative" },
+        { from: "lifetimes", to: "borrowing", kind: "uses" },
+        { from: "borrowing", to: "lifetimes", kind: "applies-to" },
+      ],
+    });
+    const candidates = [...(tree.relationships ?? []), ...(enrichment.relationships ?? [])];
+    const report = compileLearnCourseBlueprint(
+      {
+        entries: tree.entries,
+        relationships: candidates,
+        relationshipIssues: [
+          ...(tree.relationshipIssues ?? []),
+          ...(parseLearnRelationshipsJson({ links: [] }).relationshipIssues ?? []),
+        ],
+      },
+      new Map(),
+    );
+
+    expect(
+      resolveLearnRelationships(new Set(tree.entries.map((entry) => entry.slug)), candidates)
+        .relationships,
+    ).toEqual([
+      { from: "lifetimes", to: "borrowing", kind: "uses" },
+      { from: "borrowing", to: "smart-pointers", kind: "alternative" },
+      // A cycle with `uses` is fine: relationships never gate.
+      { from: "borrowing", to: "lifetimes", kind: "applies-to" },
+    ]);
+    expect(report.valid).toBe(true);
+    expect(tree.entries.find((entry) => entry.slug === "borrowing")?.prerequisites).toBeUndefined();
+    expect(codes(report.warnings).toSorted()).toEqual([
+      "malformed_relationship",
+      "malformed_relationships_file",
+      "self_relationship",
+      "unknown_relationship_endpoint",
+    ]);
+    expect(compile([{ slug: "legacy", title: "Legacy" }], {}).warnings).toEqual([]);
   });
 });

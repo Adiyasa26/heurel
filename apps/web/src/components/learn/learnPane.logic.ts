@@ -7,6 +7,7 @@ import {
   type LearnZoomLevel,
 } from "@t3tools/contracts/learn";
 import {
+  isLearnNodeOpenable,
   learnNodeDirectPrerequisites,
   resolveLearnNodeRole,
   resolveLearnSelectionAnchor,
@@ -251,7 +252,7 @@ export function pickInitialLearnNodeSlug(
   if (tree.activeNodeSlug && tree.nodes.some((node) => node.slug === tree.activeNodeSlug)) {
     return tree.activeNodeSlug;
   }
-  return tree.nodes[0]?.slug ?? null;
+  return (tree.nodes.find(isLearnNodeOpenable) ?? tree.nodes[0])?.slug ?? null;
 }
 
 export function learnPathBasename(filePath: string): string {
@@ -336,18 +337,27 @@ export interface LearnAdjacentNodes {
   readonly next: LearnTreeNodeSummary | null;
 }
 
-/** The nodes before and after `activeSlug` in the Living Tree's display order. */
+/**
+ * The openable nodes before and after `activeSlug`: in the followed route's order while the node
+ * is on it, else in the Living Tree's display order. Planned nodes have no lesson to land on.
+ */
 export function findAdjacentLearnNodes(
   nodes: ReadonlyArray<LearnTreeNodeSummary>,
   hoistSlug: string | null,
   activeSlug: string | null,
+  routeSlugs: ReadonlyArray<string> = [],
 ): LearnAdjacentNodes {
-  const rows = buildLearnTreeDisplayRows(nodes, hoistSlug);
-  const index = rows.findIndex((row) => row.node.slug === activeSlug);
+  const bySlug = new Map(nodes.map((node) => [node.slug, node]));
+  const onRoute = activeSlug !== null && routeSlugs.includes(activeSlug);
+  const order = onRoute
+    ? routeSlugs.flatMap((slug) => bySlug.get(slug) ?? [])
+    : buildLearnTreeDisplayRows(nodes, hoistSlug).map((row) => row.node);
+  const steps = order.filter((node) => node.slug === activeSlug || isLearnNodeOpenable(node));
+  const index = steps.findIndex((node) => node.slug === activeSlug);
   if (index === -1) return { previous: null, next: null };
   return {
-    previous: rows[index - 1]?.node ?? null,
-    next: rows[index + 1]?.node ?? null,
+    previous: steps[index - 1] ?? null,
+    next: steps[index + 1] ?? null,
   };
 }
 

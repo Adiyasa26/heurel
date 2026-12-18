@@ -1,5 +1,6 @@
 import {
   LEARN_OBSERVATION_MAX_BYTES,
+  LEARN_SAVED_ROUTE_LIMIT,
   LearnRpcError,
   type LearnRpcErrorCode,
 } from "@t3tools/contracts";
@@ -102,6 +103,15 @@ export class LearnClusterNotFoundError extends Schema.TaggedError<LearnClusterNo
   }
 }
 
+export class LearnRouteNotFoundError extends Schema.TaggedError<LearnRouteNotFoundError>()(
+  "LearnRouteNotFoundError",
+  { courseId: Schema.String, routeId: Schema.String },
+) {
+  override get message(): string {
+    return `Course ${this.courseId} has no saved route ${this.routeId}.`;
+  }
+}
+
 export class LearnPatchConflictError extends Schema.TaggedError<LearnPatchConflictError>()(
   "LearnPatchConflictError",
   {
@@ -134,6 +144,10 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
       "attachment-needs-file-check",
       "no-twin-check",
       "wager-mismatch",
+      "route-step-unknown",
+      "route-steps-repeat",
+      "route-inactive",
+      "route-limit",
     ]),
     nodeSlug: Schema.optional(Schema.String),
     cause: Schema.optional(Schema.Defect()),
@@ -169,6 +183,14 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
         return `Node ${this.nodeSlug ?? ""} has no twin rep check to run.`;
       case "wager-mismatch":
         return `Node ${this.nodeSlug ?? ""} has no wager with that id, or the chosen option is not one of its options.`;
+      case "route-step-unknown":
+        return `The course has no node ${this.nodeSlug ?? ""} to put on the route.`;
+      case "route-steps-repeat":
+        return `Node ${this.nodeSlug ?? ""} appears on the route more than once.`;
+      case "route-inactive":
+        return "That route is deactivated: reactivate it before following it.";
+      case "route-limit":
+        return `A course keeps at most ${LEARN_SAVED_ROUTE_LIMIT} saved routes; delete one first.`;
       case "quick-help-unavailable":
         return `Quick Help is off on node ${this.nodeSlug ?? ""}: it is locked, or a capstone that proves the course without help.`;
     }
@@ -198,6 +220,7 @@ export type LearnError =
   | LearnPatchNotFoundError
   | LearnJournalEntryNotFoundError
   | LearnClusterNotFoundError
+  | LearnRouteNotFoundError
   | LearnPatchConflictError
   | LearnInvalidRequestError
   | LearnStorageError;
@@ -212,6 +235,7 @@ const RPC_CODES = {
   LearnPatchNotFoundError: "not_found",
   LearnJournalEntryNotFoundError: "not_found",
   LearnClusterNotFoundError: "not_found",
+  LearnRouteNotFoundError: "not_found",
   LearnPatchConflictError: "conflict",
   LearnInvalidRequestError: "invalid_request",
   LearnStorageError: "unavailable",

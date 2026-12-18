@@ -1,0 +1,139 @@
+import type { LearnNodeDocument } from "@t3tools/contracts/learn";
+import { resolveLearnAppHandoff } from "@t3tools/shared/learnApps";
+import { T, useGT, Var } from "gt-react";
+import { BookOpenIcon, DownloadIcon, ExternalLinkIcon, FolderOpenIcon } from "lucide-react";
+
+import { Button } from "~/components/ui/button";
+import { isElectron } from "~/env";
+import { readLocalApi } from "~/localApi";
+
+import {
+  hasLearnFileCheck,
+  isLearnObservationCheck,
+  hasLearnVisualPredicates,
+} from "./learnHandsOn.logic";
+
+function openOfficialPage(url: string) {
+  const api = readLocalApi();
+  if (api) {
+    void api.shell.openExternal(url);
+    return;
+  }
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
+/**
+ * Opens the lesson's app on the vendor's own pages, browser first where the app runs there, and
+ * says plainly what will count as evidence and what to do when the app can't be reached.
+ */
+export function LearnAppHandoff({
+  node,
+  targetApp,
+}: {
+  readonly node: LearnNodeDocument;
+  readonly targetApp: string | undefined;
+}) {
+  const gt = useGT();
+  const handoff = resolveLearnAppHandoff({ appId: node.target?.appId, appName: targetApp });
+  if (handoff === undefined) return null;
+  const app = handoff.fingerprint.displayName;
+  const browserFirst = handoff.webNewFileUrl !== undefined;
+  const fileExport =
+    hasLearnFileCheck(node) && handoff.gradableExports.length > 0
+      ? handoff.gradableExports[0]
+      : undefined;
+  const observed = isLearnObservationCheck(node);
+  const windowCheck = observed && hasLearnVisualPredicates(node);
+  const tutorJudged = observed && !windowCheck;
+
+  return (
+    <div
+      data-testid="learn-app-handoff"
+      data-app={handoff.appId}
+      className="flex flex-col gap-2 rounded-lg border border-border px-3 py-2.5"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        {handoff.webNewFileUrl ? (
+          <Button
+            size="xs"
+            data-testid="learn-app-handoff-web"
+            onClick={() => openOfficialPage(handoff.webNewFileUrl!)}
+          >
+            <ExternalLinkIcon />
+            {gt`New ${{ app }} file in browser`}
+          </Button>
+        ) : null}
+        {handoff.webFilesUrl ? (
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => openOfficialPage(handoff.webFilesUrl!)}
+          >
+            <FolderOpenIcon />
+            <T>Your files</T>
+          </Button>
+        ) : null}
+        {handoff.desktopDownloadUrl ? (
+          <Button
+            size="xs"
+            variant={browserFirst ? "outline" : "default"}
+            data-testid="learn-app-handoff-desktop"
+            onClick={() => openOfficialPage(handoff.desktopDownloadUrl!)}
+          >
+            <DownloadIcon />
+            {gt`Get ${{ app }} desktop`}
+          </Button>
+        ) : null}
+        <Button size="xs" variant="ghost-muted" onClick={() => openOfficialPage(handoff.docsUrl)}>
+          <BookOpenIcon />
+          {gt({ context: "the app vendor's documentation" })`Official help`}
+        </Button>
+      </div>
+      <p data-testid="learn-app-handoff-evidence" className="text-xs text-muted-foreground">
+        {fileExport ? (
+          <T>
+            Counts when a check grades your saved file. In the browser, download it as{" "}
+            <code>
+              .<Var>{fileExport}</Var>
+            </code>{" "}
+            and use Check file.
+          </T>
+        ) : windowCheck ? (
+          <T>
+            Counts when the check reads <Var>{app}</Var>'s window on this computer through the T3
+            Code desktop app. If it can't, the tutor judges a snap, which shows as tutor-judged.
+          </T>
+        ) : tutorJudged ? (
+          <T>
+            You choose a window to snap and the tutor judges it. That shows as tutor-judged, never
+            as unaided mastery.
+          </T>
+        ) : !node.hasCheck ? (
+          <T>Nothing here records progress: practice freely.</T>
+        ) : (
+          <T>Counts only when the lesson's check passes; opening the app records nothing.</T>
+        )}
+      </p>
+      <p data-testid="learn-app-handoff-fallback" className="text-xs text-muted-foreground">
+        {!isElectron && (windowCheck || tutorJudged) ? (
+          <T>
+            Window checks and snaps need the T3 Code desktop app. Here, follow the steps in{" "}
+            <Var>{app}</Var> and ask the tutor when stuck.
+          </T>
+        ) : browserFirst && handoff.desktopDownloadUrl ? (
+          <T>
+            The browser and desktop app work alike, and Hands-On recognizes a <Var>{app}</Var> tab
+            as well as the app.
+          </T>
+        ) : browserFirst ? (
+          <T>Can't sign in? Read along and ask the tutor; nothing counts until a check passes.</T>
+        ) : (
+          <T>
+            <Var>{app}</Var> runs on your computer only. Without it, read along and ask the tutor;
+            nothing counts until a check passes.
+          </T>
+        )}
+      </p>
+    </div>
+  );
+}

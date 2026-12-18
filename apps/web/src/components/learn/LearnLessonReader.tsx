@@ -15,7 +15,7 @@ import {
 import { parseLearnBeats } from "@t3tools/shared/learnBeats";
 import { isLearnNodeDone, resolveLearnNodeKind } from "@t3tools/shared/learnTree";
 import { part, plural, T, useGT, useMessages } from "gt-react";
-import { ArrowRightIcon, BookOpenIcon, LockIcon, RouteIcon } from "lucide-react";
+import { ArrowRightIcon, BookOpenIcon, LockIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
@@ -26,6 +26,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 
+import { LearnAdaptivePractice } from "./LearnAdaptivePractice";
 import { LearnBeatLesson } from "./LearnBeatLesson";
 import { LearnHandsOnCard, type LearnHandsOnCardProps } from "./LearnHandsOnCard";
 import { LearnMasteryRule } from "./LearnMasteryRule";
@@ -93,9 +94,8 @@ export interface LearnLessonReaderProps extends LearnEvidenceActions {
   readonly practiceRunAfter?: string | undefined;
   /** What still blocks this lesson's check; reading it stays open. */
   readonly unmetPrerequisites?: ReadonlyArray<LearnTreeNodeSummary>;
-  /** Steps on the route to this lesson, counting the lesson itself. */
-  readonly routeStepCount?: number;
-  readonly onBuildRoute?: ((slug: string) => void) | undefined;
+  /** The course compiler rejected this lesson: it still reads, flagged until a repair lands. */
+  readonly needsRepair?: boolean;
   /** Room kept clear on the right for the floating details card. */
   readonly insetRight?: number;
   /** Drops the right inset at `lg+` when a side-by-side editor already clears the details card. */
@@ -162,8 +162,7 @@ export function LearnLessonReader({
   unlocked = [],
   practiceRunAfter,
   unmetPrerequisites = [],
-  routeStepCount = 0,
-  onBuildRoute,
+  needsRepair = false,
   insetRight = 0,
   clearInsetAtLg = false,
   showMasteryRule = true,
@@ -330,6 +329,19 @@ export function LearnLessonReader({
                       ) : null}
                     </header>
                   )}
+                  {needsRepair ? (
+                    <div
+                      role="note"
+                      data-testid="learn-needs-repair-banner"
+                      className="mx-auto flex w-full max-w-(--learn-measure) items-center gap-1.5 rounded-xl border border-warning/40 bg-warning/8 px-4 py-2.5 text-sm text-warning-foreground"
+                    >
+                      <TriangleAlertIcon aria-hidden="true" className="size-4 shrink-0" />
+                      <T>
+                        This lesson needs repair. You can read it, but parts may be wrong until the
+                        course is fixed.
+                      </T>
+                    </div>
+                  ) : null}
                   {blocked ? (
                     <div
                       role="note"
@@ -360,17 +372,6 @@ export function LearnLessonReader({
                           {prereq.title}
                         </Button>
                       ))}
-                      {onBuildRoute ? (
-                        // The details card, when shown, carries the primary Build route action.
-                        <Button
-                          size="xs"
-                          variant={insetRight > 0 ? "outline" : "default"}
-                          onClick={() => onBuildRoute(node.slug)}
-                        >
-                          <RouteIcon />
-                          {gt`Build route (${{ count: routeStepCount }} steps)`}
-                        </Button>
-                      ) : null}
                     </div>
                   ) : null}
                   {wager && node.status !== "locked" ? (
@@ -437,11 +438,20 @@ export function LearnLessonReader({
                         className="rounded-lg border border-border/70 bg-card/60 px-3 py-2"
                       />
                     ) : null}
+                    {kind !== "article" && node.hasCheck && node.status !== "locked" ? (
+                      <LearnAdaptivePractice
+                        node={node}
+                        courseTargetApp={handsOnCard?.courseTargetApp}
+                        environmentId={environmentId}
+                        workspaceRoot={workspaceRoot}
+                      />
+                    ) : null}
                     {kind !== "article" && twinRep && node.twinRep?.assistedPassAt !== undefined ? (
                       <LearnTwinRepPrompt node={node} session={twinRep} />
                     ) : null}
                     {kind === "hands-on" && handsOnCard ? (
                       <LearnHandsOnCard
+                        key={`${node.courseId}:${node.slug}`}
                         node={node}
                         workspaceRoot={workspaceRoot}
                         environmentId={environmentId}
