@@ -178,7 +178,7 @@ describe("SidebarUpdatePill update everything", () => {
     setup(null, { hasUpdates: true });
     setUpdateEverythingRun(() => ({
       localVersion: "0.0.50-nightly.2",
-      phase: "servers",
+      phase: "updating",
       restartAt: null,
       machines: [],
     }));

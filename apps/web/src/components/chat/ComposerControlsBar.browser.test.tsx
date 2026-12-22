@@ -128,7 +128,9 @@ it("keeps the popover picker and Permissions chip outside a sheet host", async (
 
   await userEvent.click(screen.getByRole("button", { name: "Fusion" }));
   await expect.poll(() => document.querySelector("[data-model-picker-content]")).not.toBeNull();
-  expect(page.getByRole("dialog", { name: "Choose model" }).elements()).toHaveLength(0);
+  // The popover opens over the page; only the sheet opens inside its host.
+  const host = screen.getByTestId("host");
+  expect(host.getByRole("dialog", { name: "Choose model" }).elements()).toHaveLength(0);
 });
 
 it("drops the Permissions chip and opens the sheet over its host instead", async () => {

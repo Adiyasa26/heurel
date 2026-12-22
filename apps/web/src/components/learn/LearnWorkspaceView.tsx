@@ -2146,6 +2146,8 @@ export function LearnWorkspaceView({
             activeTerminalOpen={terminal.open}
             composerHeight={0}
             launchContext={null}
+            onTerminalOpenChange={() => void terminal.toggle()}
+            toggleShortcutLabel={terminalShortcutLabel ?? undefined}
             splitShortcutLabel={undefined}
             splitVerticalShortcutLabel={undefined}
             newShortcutLabel={undefined}

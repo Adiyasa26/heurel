@@ -25,6 +25,8 @@ vi.mock(import("../files/projectFilesQueryState"), async (original) => ({
     readError: null,
     isNotFile: false,
     isFile: state.file !== null,
+    changedOnDisk: false,
+    isOverwriting: false,
     refresh: () => {},
   }),
 }));

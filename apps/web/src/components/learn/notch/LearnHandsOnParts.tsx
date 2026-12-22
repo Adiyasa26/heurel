@@ -68,7 +68,8 @@ import { desktopLearnOverlay } from "~/lib/desktopLearnOverlay";
 import { type MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { serverEnvironment } from "~/state/server";
-import { formatRelativeTimeLabel, formatShortTimestamp } from "~/timestampFormat";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
+import { formatShortTimestamp } from "~/timestampFormat";
 import type { LearnCallResult } from "~/rpc/learn";
 
 import { resolveLearnDepthPresentation, showLearnStepDetail } from "../learnDepth.logic";
@@ -1472,7 +1473,7 @@ export function LearnCheckPanel({
               {feedback ? ` · ${feedback}` : ""}
             </span>
             <span className="shrink-0 text-xs font-normal text-muted-foreground">
-              {gt`Last check · ${{ time: formatRelativeTimeLabel(lastCheck.ranAt, nowMs, resolve) }}`}
+              {gt`Last check · ${{ time: formatRelativeTimeLabel(lastCheck.ranAt, resolve, nowMs) }}`}
               {verifierLabel ? ` · ${verifierLabel}` : ""}
             </span>
           </div>

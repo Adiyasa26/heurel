@@ -471,11 +471,11 @@ const handlers: Record<string, (input: never) => unknown> = {
       dispatched.push(command);
       if (acceptCommands && !holdCommand(command)) {
         const created: FakeThread | null =
-          command.type === "thread.fork" && command.sideChat
+          command.type === "thread.fork"
             ? {
                 id: command.targetThreadId,
-                title: command.title ?? "Side chat",
-                sideChatOf: command.sourceThreadId,
+                title: command.title ?? (command.sideChat ? "Side chat" : "Fork"),
+                ...(command.sideChat ? { sideChatOf: command.sourceThreadId } : {}),
                 runs: [],
                 items: [],
               }
