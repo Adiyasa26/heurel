@@ -30,6 +30,16 @@ import {
   TranscriptionPostProcessingOutput,
 } from "@t3tools/provider-core/server/textGenerationOperations";
 import {
+  buildLearnIntakePrompt,
+  isLearnIntakeConversation,
+  buildLearnWarmupPrompt,
+  buildLearnWizardPrompt,
+  LearnWizardLenientRawOutput,
+  normalizeLearnWizardRawOutput,
+  validateLearnIntakeOutput,
+  validateLearnWarmupHtml,
+} from "@t3tools/provider-core/server/learnGenerationPrompts";
+import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
   buildPrContentPrompt,
@@ -397,6 +407,59 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     });
   const generateReviewGuide: ProviderTextGeneration["generateReviewGuide"] = () =>
     Effect.fail(investigationUnsupported("generateReviewGuide", "Muse Code"));
+  const generateLearnIntake: ProviderTextGeneration["generateLearnIntake"] = Effect.fn(
+    "MuseTextGeneration.generateLearnIntake",
+  )(function* (input) {
+    const generated = yield* runMuseJson({
+      operation: "generateLearnIntake",
+      ...buildLearnIntakePrompt({
+        goal: input.goal,
+        references: input.references,
+        background: input.background,
+        history: input.history,
+        intent: input.intent,
+      }),
+      modelSelection: input.modelSelection,
+    }).pipe(
+      timeoutResponse({ operation: "generateLearnIntake", responseTimeout: input.responseTimeout }),
+    );
+    return yield* validateLearnIntakeOutput(generated, {
+      conversational: isLearnIntakeConversation(input),
+      intent: input.intent,
+    });
+  });
+  const generateLearnWarmup: ProviderTextGeneration["generateLearnWarmup"] = Effect.fn(
+    "MuseTextGeneration.generateLearnWarmup",
+  )(function* (input) {
+    const generated = yield* runMuseJson({
+      operation: "generateLearnWarmup",
+      ...buildLearnWarmupPrompt({
+        goal: input.goal,
+        references: input.references,
+        language: input.language,
+        activity: input.activity,
+        answers: input.answers,
+      }),
+      modelSelection: input.modelSelection,
+    }).pipe(
+      timeoutResponse({ operation: "generateLearnWarmup", responseTimeout: input.responseTimeout }),
+    );
+    return yield* validateLearnWarmupHtml(generated.html, input.language);
+  });
+  const generateLearnWizard: ProviderTextGeneration["generateLearnWizard"] = Effect.fn(
+    "MuseTextGeneration.generateLearnWizard",
+  )(function* (input) {
+    // Muse is prompt-only, so its reply can drop null keys; decode leniently, then normalize.
+    const generated = yield* runMuseJson({
+      operation: "generateLearnWizard",
+      prompt: buildLearnWizardPrompt({ topic: input.topic }).prompt,
+      outputSchema: LearnWizardLenientRawOutput,
+      modelSelection: input.modelSelection,
+    }).pipe(
+      timeoutResponse({ operation: "generateLearnWizard", responseTimeout: input.responseTimeout }),
+    );
+    return normalizeLearnWizardRawOutput(generated);
+  });
   return {
     generateCommitMessage,
     generatePrContent,
@@ -404,5 +467,8 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     generateThreadTitle,
     generateReviewGuide,
     generateTranscriptionPostProcessing,
+    generateLearnIntake,
+    generateLearnWarmup,
+    generateLearnWizard,
   } satisfies ProviderTextGeneration;
 });

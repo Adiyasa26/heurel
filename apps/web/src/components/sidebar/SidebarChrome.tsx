@@ -17,6 +17,7 @@ import { hasMcpFailuresAtom } from "../../state/presentation";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { cn } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
+import { HeurelWordmark } from "../HeurelWordmark";
 import { T3Wordmark } from "../T3Wordmark";
 import {
   HeaderStageBackdrop,
@@ -39,7 +40,11 @@ import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPr
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { readRouteLearnWorkspace } from "../learn/learnRouteWorkspace";
-import { isSidebarUtilityPage, useNavigateToLearn, useNavigateToMainApp } from "./mainAppLocation";
+import {
+  isSidebarUtilityPage,
+  useNavigateToLibrary,
+  useNavigateToMainApp,
+} from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
@@ -107,16 +112,16 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
  * navigation. `onActivate` replaces the mark's default trip back to T3 Learn.
  */
 export function LearnHeaderBrand({
-  isElectron,
+  showHistory,
   onActivate,
 }: {
-  isElectron: boolean;
+  showHistory: boolean;
   onActivate?: (() => void) | undefined;
 }) {
   const stageLabel = useEnvironmentStageLabel();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
   const router = useRouter();
-  const navigateToLearn = useNavigateToLearn();
+  const navigateToLearn = useNavigateToLibrary();
   const backdropVariant = resolveSidebarStageBackdropVariant(
     stageLabel,
     environmentIdentificationMode,
@@ -131,24 +136,29 @@ export function LearnHeaderBrand({
     <div
       data-learn-header-brand=""
       className={cn(
-        "relative flex shrink-0 items-center gap-1",
+        "relative flex shrink-0 items-center gap-1 @max-[5rem]/learn-heading:hidden",
         onBackdrop && "pr-8 @max-[14rem]/learn-heading:pr-3",
       )}
     >
       {backdropVariant ? <HeaderStageBackdrop variant={backdropVariant} /> : null}
       <LearnMarkButton
         onBackdrop={onBackdrop}
-        {...(onBackdrop ? {} : { className: "hover:bg-accent" })}
-        onClick={onActivate ?? (() => void navigateToLearn(readRouteLearnWorkspace(router)))}
+        {...(onBackdrop ? {} : { className: "hover:bg-control-hover" })}
+        onClick={onActivate ?? (() => void navigateToLearn(readRouteLearnWorkspace(router)?.env))}
       />
-      {isElectron ? (
+      {showHistory ? (
         <div className="relative z-10 flex items-center">
           <HistoryNavigationButton direction="back" onBackdrop={onBackdrop} />
           <HistoryNavigationButton direction="forward" onBackdrop={onBackdrop} />
         </div>
       ) : null}
       {pillLabel ? (
-        <Badge data-environment-identification="pill" size="sm" variant="secondary">
+        <Badge
+          data-environment-identification="pill"
+          size="sm"
+          variant="secondary"
+          className="@max-[7rem]/learn-heading:hidden"
+        >
           {pillLabel}
         </Badge>
       ) : null}
@@ -231,7 +241,7 @@ function HistoryNavigationButton({
 
 function SidebarLearnMark({ onBackdrop }: { onBackdrop: boolean }) {
   const router = useRouter();
-  const navigateToLearn = useNavigateToLearn();
+  const navigateToLearn = useNavigateToLibrary();
   const { isMobile, setOpenMobile } = useSidebarMobile();
 
   return (
@@ -240,7 +250,7 @@ function SidebarLearnMark({ onBackdrop }: { onBackdrop: boolean }) {
       className="md:ml-[var(--workspace-titlebar-content-left)]"
       onClick={() => {
         if (isMobile) setOpenMobile(false);
-        void navigateToLearn(readRouteLearnWorkspace(router));
+        void navigateToLearn(readRouteLearnWorkspace(router)?.env);
       }}
     />
   );
@@ -259,7 +269,7 @@ function LearnMarkButton({
   return (
     <button
       type="button"
-      aria-label={gt`Open T3 Learn`}
+      aria-label={gt`Library`}
       onClick={onClick}
       className={cn(
         "relative z-10 flex h-7 w-fit min-w-0 shrink-0 cursor-pointer items-center overflow-hidden rounded-md px-1.5 outline-hidden ring-ring transition-colors [-webkit-app-region:no-drag] focus-visible:ring-2 focus-visible:ring-inset",
@@ -274,18 +284,24 @@ function LearnMarkButton({
 
 function SidebarModeMark({ onBackdrop }: { onBackdrop: boolean }) {
   return (
-    <span className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight">
-      <T3Wordmark aria-label="T3" className="h-[1cap] w-auto shrink-0" />
+    <>
+      <HeurelWordmark />
       <span
-        className={cn(
-          "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1 @max-[14rem]/learn-heading:hidden",
-          onBackdrop ? "text-white/80" : "text-primary",
-        )}
+        data-slot="learn-brand"
+        className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight"
       >
-        {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
-        {"Learn"}
+        <T3Wordmark aria-label="T3" className="h-[1cap] w-auto shrink-0" />
+        <span
+          className={cn(
+            "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1 @max-[14rem]/learn-heading:hidden",
+            onBackdrop ? "text-white/80" : "text-primary",
+          )}
+        >
+          {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
+          {"Learn"}
+        </span>
       </span>
-    </span>
+    </>
   );
 }
 
@@ -312,7 +328,7 @@ function SidebarUtilityItem({
   );
 }
 
-const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+const SidebarUtilityMenu = memo(function SidebarUtilityMenu({ learn }: { learn: boolean }) {
   const navigate = useNavigate();
   const navigateToMainApp = useNavigateToMainApp();
   const gt = useGT();
@@ -360,7 +376,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   return (
     // Keep room for undo and updates at the minimum sidebar width.
     <SidebarMenu className="flex-row items-center @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6">
-      {isOnUtilityPage ? (
+      {isOnUtilityPage && !learn ? (
         <SidebarMenuItem className="min-w-0 flex-1">
           <SidebarMenuButton onClick={handleBackClick}>
             <ArrowLeftIcon />
@@ -386,14 +402,14 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             label={gt`Settings`}
             onClick={handleSettingsClick}
           />
-          {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
+          {!learn && pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
             <SidebarUtilityItem
               icon={<PullRequestGlyph.pullRequest />}
               label={gt`Pull requests`}
               onClick={handlePullRequestsClick}
             />
           ) : null}
-          {issuesSupported && !hiddenEntries.includes("issues") ? (
+          {!learn && issuesSupported && !hiddenEntries.includes("issues") ? (
             <SidebarUtilityItem
               icon={<IssueGlyph.issue />}
               label={gt({ context: "sidebar link to the list of issues" })`Issues`}
@@ -418,8 +434,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
 
 export const SidebarChromeFooter = memo(function SidebarChromeFooter({
   isElectron,
+  learn = false,
 }: {
   isElectron: boolean;
+  /** T3 Learn keeps Settings, Usage, and updates here, without the thread and repository pages. */
+  learn?: boolean;
 }) {
   return (
     <SidebarFooter className="@container">
@@ -429,7 +448,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
         <SidebarUpdateArchitectureWarning />
       </div>
       <div className={cn(isElectron && "drag-region")}>
-        <SidebarUtilityMenu />
+        <SidebarUtilityMenu learn={learn} />
       </div>
     </SidebarFooter>
   );

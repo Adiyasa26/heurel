@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import {
   threadErrorText,
@@ -13,6 +14,7 @@ import { T, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
 
 import ChatView from "./ChatView";
+import { BoundLearnPlanningChat } from "./learn/LearnPlanningInChat";
 import { PoppedOutThreadState } from "./ThreadPopoutHost";
 import { WorkspacePageHeader } from "./WorkspacePageHeader";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
@@ -23,11 +25,12 @@ import { useComposerDraftStore } from "../composerDraftStore";
 import { isElectron } from "../env";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { useThreadPopout } from "../threadPopoutStore";
-import { useAnyEnvironmentHiding, useQuietThreadShell } from "../state/entities";
+import { useScratchProject } from "../hooks/useScratchProject";
+import { useAnyEnvironmentHiding, useProject, useQuietThreadShell } from "../state/entities";
 import { environmentUnreachableAtom } from "../state/presentation";
-import { appAtomRegistry } from "../rpc/atomRegistry";
+import { useOpenThreadFamily } from "~/hooks/useOpenThreadFamily";
 import { useEnvironmentShellStatus } from "../state/shell";
-import { environmentThreadShells, threadFamilies, useEnvironmentThread } from "../state/threads";
+import { environmentThreadShells, useEnvironmentThread } from "../state/threads";
 import {
   buildThreadRouteParams,
   isThreadRouteSnapshotAuthoritative,
@@ -36,23 +39,7 @@ import {
   type ThreadRouteTarget,
 } from "../threadRoutes";
 
-/**
- * Keeps the family of an open thread the shell leaves out (an older settled thread) in the shell
- * rows until the route leaves it, so every reader of its shell row finds it.
- */
-export function useOpenThreadFamily(threadRef: ScopedThreadRef | null, missing: boolean) {
-  const key = threadRef === null ? null : scopedThreadKey(threadRef);
-  // Sticks to the route thread, so the row the family brings in does not release it.
-  const [mountedKey, setMountedKey] = useState<string | null>(null);
-  const nextKey = missing || mountedKey === key ? key : null;
-  if (nextKey !== mountedKey) setMountedKey(nextKey);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds the open thread's family in the thread family registry until the route leaves it
-  useEffect(() => {
-    const ref = mountedKey === null ? null : parseScopedThreadKey(mountedKey);
-    if (ref === null) return;
-    return threadFamilies.mount(appAtomRegistry, ref.environmentId, ref.threadId);
-  }, [mountedKey]);
-}
+export { useOpenThreadFamily };
 
 /**
  * The load error of an unloaded thread, or null. Each retry clears the error while it runs, so
@@ -155,6 +142,23 @@ export function ThreadRouteView({
   );
   const hidingAnywhere = useAnyEnvironmentHiding();
   const draftRedirectShell = useQuietThreadShell(draftRedirect ?? null);
+  const { scratchWorkspaceRootFor } = useScratchProject();
+  const activeProjectRef = draftSession
+    ? scopeProjectRef(draftSession.environmentId, draftSession.projectId)
+    : draftRedirectShell
+      ? scopeProjectRef(draftRedirectShell.environmentId, draftRedirectShell.projectId)
+      : serverThreadShell
+        ? scopeProjectRef(serverThreadShell.environmentId, serverThreadShell.projectId)
+        : serverThreadRef && unlistedThread
+          ? scopeProjectRef(serverThreadRef.environmentId, unlistedThread.projectId)
+          : null;
+  const activeProject = useProject(activeProjectRef);
+  const isScratchThread =
+    activeProject !== null &&
+    isScratchProject(activeProject, scratchWorkspaceRootFor(activeProject.environmentId));
+  const planningThreadRef = draftSession
+    ? { environmentId: draftSession.environmentId, threadId: draftSession.threadId }
+    : (draftRedirect ?? serverThreadRef);
   const hiddenByTagFilter = serverThreadRef !== null && hiddenKeys.has(threadKey(serverThreadRef));
   // Cached detail can predate a tag or an archive, so while hiding an off-shell thread opens only
   // as the child of a loaded, visible parent (lineage never changes); anything else stays closed.
@@ -276,13 +280,27 @@ export function ThreadRouteView({
     );
   }
 
+  const renderedView =
+    isScratchThread && planningThreadRef !== null ? (
+      <BoundLearnPlanningChat
+        key={scopedThreadKey(planningThreadRef)}
+        lookup={!draftSession}
+        environmentId={planningThreadRef.environmentId}
+        threadId={planningThreadRef.threadId}
+      >
+        {view}
+      </BoundLearnPlanningChat>
+    ) : (
+      view
+    );
+
   return (
     <SidebarInset
       className="h-svh min-h-0 overflow-hidden overscroll-y-none md:h-dvh"
       inert={background}
     >
       <BackgroundThreadContext value={background}>
-        <HiddenThreadContext value={background}>{view}</HiddenThreadContext>
+        <HiddenThreadContext value={background}>{renderedView}</HiddenThreadContext>
       </BackgroundThreadContext>
       {background ? null : redirect}
     </SidebarInset>

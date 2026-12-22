@@ -1,0 +1,249 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { learnDraftStatus } from "@t3tools/client-runtime/state/learn";
+import type {
+  EnvironmentId,
+  LearnDraft,
+  LearnGenerationFailureReason,
+  ThreadId,
+} from "@t3tools/contracts";
+import { useNavigate } from "@tanstack/react-router";
+import { T } from "gt-react";
+import { createContext, lazy, Suspense, use, useState } from "react";
+import { Spinner } from "../ui/spinner";
+import { useQuietThreadShell } from "~/state/entities";
+import { Button } from "../ui/button";
+import { LearnBindingScene } from "./LearnBindingScene";
+import { courseEstimates } from "./LearnCoursePreview";
+import { learnDraftName } from "./learnLibrary.logic";
+import { useLearnAgent } from "./useLearnAgent";
+
+// Markdown renders planning cards in lightweight reading windows. Load the chat only for activity.
+const LearnTutorThread = lazy(() =>
+  import("./LearnTutorPane").then((module) => ({ default: module.LearnTutorThread })),
+);
+
+/** Set where the page header names and closes the activity; opens it for a course attempt. */
+export const LearnActivityContext = createContext<((threadId: ThreadId) => void) | null>(null);
+
+function CreationFailure({ reason }: { reason: LearnGenerationFailureReason | undefined }) {
+  switch (reason) {
+    case "timeout":
+      return <T>Course creation took too long. Try again with the same plan.</T>;
+    case "provider_unavailable":
+      return <T>Your tutor is unavailable. Check your tutor connection and try again.</T>;
+    case "auth_required":
+      return <T>Sign in again in Tutor connections, then try again.</T>;
+    case "invalid_course":
+      return <T>Some lessons were incomplete. Try creating the course again.</T>;
+    default:
+      return (
+        <T>Check your tutor connection. You can try again with the same plan and course folder.</T>
+      );
+  }
+}
+
+function OpenCourse({
+  environmentId,
+  destination,
+}: {
+  environmentId: EnvironmentId;
+  destination: NonNullable<LearnDraft["destination"]>;
+}) {
+  const navigate = useNavigate();
+  return (
+    <Button
+      onClick={() =>
+        void navigate({
+          to: "/learn",
+          search: {
+            env: environmentId,
+            course: destination.courseUid,
+            workspace: destination.workspaceRoot,
+            view: "map",
+          },
+        })
+      }
+    >
+      <T>Open course</T>
+    </Button>
+  );
+}
+
+export function LearnCreationActivity({
+  environmentId,
+  threadId,
+  destination,
+  header = true,
+  onClose,
+}: {
+  environmentId: EnvironmentId;
+  threadId: ThreadId;
+  destination?: LearnDraft["destination"];
+  /** Off where the page header already names and closes it. */
+  header?: boolean;
+  onClose: () => void;
+}) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {header && (
+        <header className="flex items-center justify-between border-b px-3 py-2 text-sm">
+          <T>Creation activity</T>
+          <Button size="sm" variant="ghost" onClick={onClose}>
+            <T>Close</T>
+          </Button>
+        </header>
+      )}
+      {destination && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 border-b bg-card p-3"
+        >
+          <T>Your course is ready</T>
+          <OpenCourse environmentId={environmentId} destination={destination} />
+        </div>
+      )}
+      <Suspense
+        fallback={
+          <div className="m-auto">
+            <Spinner />
+          </div>
+        }
+      >
+        <LearnTutorThread
+          readOnly
+          threadRef={scopeThreadRef(environmentId, threadId)}
+          embeddedHost={{ hostRef: null }}
+          onPickAnother={onClose}
+          onOpenWorkspaceFile={undefined}
+        />
+      </Suspense>
+    </div>
+  );
+}
+
+export function LearnCourseGeneration({
+  environmentId,
+  draft,
+  onRetry,
+  onReturn,
+  error,
+}: {
+  environmentId: EnvironmentId;
+  draft: LearnDraft;
+  onRetry: (() => void) | null;
+  onReturn: () => void;
+  error: string | null;
+}) {
+  const navigate = useNavigate();
+  const agentFor = useLearnAgent(environmentId);
+  const name = learnDraftName(draft);
+  const openActivity = use(LearnActivityContext);
+  const [activity, setActivity] = useState(false);
+  const attempt = draft.lastAttempt;
+  const shell = useQuietThreadShell(
+    attempt ? scopeThreadRef(environmentId, attempt.threadId) : null,
+  );
+  const destination = draft.destination;
+  const status = learnDraftStatus(draft);
+  if (activity && attempt)
+    return (
+      <>
+        <h1 className="sr-only">
+          <T>Creation activity</T>
+        </h1>
+        <LearnCreationActivity
+          environmentId={environmentId}
+          threadId={attempt.threadId}
+          destination={status === "ready" ? destination : undefined}
+          onClose={() => setActivity(false)}
+        />
+      </>
+    );
+  return (
+    <section className="m-auto flex w-full max-w-xl flex-col items-center gap-5 overflow-y-auto scrollbar-gutter-both p-6 text-center">
+      <LearnBindingScene
+        seed={draft.id}
+        bookSeed={destination?.courseUid ?? draft.id}
+        title={name}
+        total={courseEstimates[draft.brief?.depth ?? "standard"].steps}
+        agent={agentFor(draft.modelSelection)}
+        status={status === "ready" ? "ready" : status === "generating" ? "working" : "failed"}
+      />
+      {name && (
+        <p dir="auto" className="text-sm text-muted-foreground">
+          {name}
+        </p>
+      )}
+      <div role="status">
+        <h1
+          data-slot="learn-welcome-title"
+          className="font-serif text-2xl font-semibold tracking-tight"
+        >
+          {status === "ready" ? (
+            <T>Your course is ready</T>
+          ) : status === "generating" ? (
+            <T>Creating your course</T>
+          ) : status === "interrupted" ? (
+            <T>Course creation was interrupted</T>
+          ) : (
+            <T>Course creation failed</T>
+          )}
+        </h1>
+      </div>
+      {status === "generating" && (
+        <p className="text-sm text-muted-foreground">
+          <T>
+            You can leave this page and return to your draft while your tutor prepares the lessons.
+          </T>
+        </p>
+      )}
+      {status !== "ready" && status !== "generating" && (
+        <>
+          <p className="text-sm text-muted-foreground">
+            <CreationFailure reason={attempt?.failureReason} />
+          </p>
+          {attempt?.message && (
+            <details className="max-w-full text-left text-xs text-muted-foreground">
+              <summary className="cursor-pointer">
+                <T>Technical details</T>
+              </summary>
+              <p className="mt-2 wrap-anywhere">{attempt.message}</p>
+            </details>
+          )}
+        </>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap justify-center gap-2">
+        {status === "ready" && destination && (
+          <OpenCourse environmentId={environmentId} destination={destination} />
+        )}
+        {draft.phase === "drafting" && (
+          <Button disabled={!onRetry} onClick={() => onRetry?.()}>
+            <T>Try again</T>
+          </Button>
+        )}
+        {attempt && (shell || attempt.outcome !== "launch-failed") && (
+          <Button
+            variant="outline"
+            onClick={() => (openActivity ? openActivity(attempt.threadId) : setActivity(true))}
+          >
+            <T>View creation activity</T>
+          </Button>
+        )}
+        <Button variant="ghost" onClick={onReturn}>
+          <T>Return to draft</T>
+        </Button>
+        <Button
+          variant="ghost"
+          onClick={() => void navigate({ to: "/learn", search: { env: environmentId } })}
+        >
+          <T>Back to Library</T>
+        </Button>
+      </div>
+    </section>
+  );
+}

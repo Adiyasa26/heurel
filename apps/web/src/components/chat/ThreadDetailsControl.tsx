@@ -22,7 +22,7 @@ import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 const parts = {
   row: THREAD_DETAILS_PANEL_ROW_CLASS,
   backgroundAgent:
-    "group/subagent h-5.5 pointer-coarse:h-8 w-full min-w-0 justify-start gap-1.5 rounded-md border-transparent bg-transparent px-1.5 text-left text-xs font-normal text-muted-foreground shadow-none hover:!bg-black/[0.035] data-pressed:!bg-black/[0.035] dark:hover:!bg-white/[0.08] dark:data-pressed:!bg-white/[0.08] data-popup-open:bg-black/[0.035] dark:data-popup-open:bg-white/[0.08]",
+    "group/subagent h-5.5 pointer-coarse:h-8 w-full min-w-0 justify-start gap-1.5 rounded-md border-transparent bg-transparent px-1.5 text-left text-xs font-normal text-muted-foreground shadow-none hover:bg-control-hover data-pressed:bg-control-selected data-popup-open:bg-control-selected",
   inlinePrimary: cn(
     THREAD_DETAILS_PANEL_INLINE_CLASS,
     "flex-1 justify-start hover:text-foreground max-sm:h-auto max-sm:min-h-8 max-sm:py-1.5",
@@ -69,9 +69,7 @@ export function ThreadDetailsControl({
           parts[part],
           multiline && "h-auto min-h-8 py-1.5 disabled:opacity-100 sm:h-auto",
           tone === "muted" && "text-muted-foreground hover:text-foreground/80",
-          tone === "primary" &&
-            // The row surface forces a faint hover fill with !important; the pill keeps its own.
-            "bg-black/[0.035] text-foreground/80 hover:text-foreground hover:!bg-black/[0.06] data-pressed:!bg-black/[0.06] dark:bg-white/[0.08] dark:hover:!bg-white/[0.12] dark:data-pressed:!bg-white/[0.12]",
+          tone === "primary" && "bg-control-hover-layer text-foreground/80 hover:text-foreground",
           tone === "destructive" &&
             "text-destructive hover:text-destructive data-pressed:text-destructive",
           // Keep the inset focus ring clear of the 20px PR labels.
@@ -80,7 +78,7 @@ export function ThreadDetailsControl({
             "h-5 focus-visible:ring-1 focus-visible:ring-offset-0 pointer-coarse:h-8",
           part === "meta" &&
             tone === "destructive" &&
-            "bg-destructive/10 hover:!bg-destructive/16 data-pressed:!bg-destructive/16 dark:hover:!bg-destructive/16 dark:data-pressed:!bg-destructive/16",
+            "bg-destructive/10 hover:bg-destructive/16 data-pressed:bg-destructive/16 dark:hover:!bg-destructive/16 dark:data-pressed:!bg-destructive/16",
           className,
         ),
       },

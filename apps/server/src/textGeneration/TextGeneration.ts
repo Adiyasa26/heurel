@@ -27,6 +27,12 @@ export type {
   BranchNameGenerationResult,
   CommitMessageGenerationInput,
   CommitMessageGenerationResult,
+  LearnIntakeGenerationInput,
+  LearnIntakeGenerationResult,
+  LearnWarmupGenerationInput,
+  LearnWarmupGenerationResult,
+  LearnWizardGenerationInput,
+  LearnWizardGenerationResult,
   PrContentGenerationInput,
   PrContentGenerationResult,
   ReviewGuideGenerationInput,
@@ -47,7 +53,10 @@ type TextGenerationOp =
   | "generateBranchName"
   | "generateThreadTitle"
   | "generateReviewGuide"
-  | "generateTranscriptionPostProcessing";
+  | "generateTranscriptionPostProcessing"
+  | "generateLearnIntake"
+  | "generateLearnWarmup"
+  | "generateLearnWizard";
 
 const resolveInstance = (
   registry: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
@@ -215,6 +224,30 @@ export const make = Effect.gen(function* () {
         null,
         (service, modelSelection) =>
           service.generateTranscriptionPostProcessing({ ...input, modelSelection }),
+      );
+    }),
+    generateLearnIntake: Effect.fn("TextGeneration.generateLearnIntake")(function (input) {
+      return generate(
+        "generateLearnIntake",
+        input.modelSelection,
+        null,
+        (service, modelSelection) => service.generateLearnIntake({ ...input, modelSelection }),
+      );
+    }),
+    generateLearnWarmup: Effect.fn("TextGeneration.generateLearnWarmup")(function (input) {
+      return generate(
+        "generateLearnWarmup",
+        input.modelSelection,
+        null,
+        (service, modelSelection) => service.generateLearnWarmup({ ...input, modelSelection }),
+      );
+    }),
+    generateLearnWizard: Effect.fn("TextGeneration.generateLearnWizard")(function (input) {
+      return generate(
+        "generateLearnWizard",
+        input.modelSelection,
+        null,
+        (service, modelSelection) => service.generateLearnWizard({ ...input, modelSelection }),
       );
     }),
     generateThreadTitle: Effect.fn("TextGeneration.generateThreadTitle")(function (input) {

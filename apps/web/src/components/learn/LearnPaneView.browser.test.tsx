@@ -143,7 +143,6 @@ const FULL_PERMISSIONS: LearnPermissions = {
   canStartTwinRep: true,
   canRunCheck: true,
   canVerifyObservation: true,
-  canInitStarterCourse: true,
 };
 
 function makeTree(): LearnTreeSnapshot {
@@ -384,40 +383,28 @@ function createFakeClient(initial: {
       nodes.set(nodeSlug, updated);
       return { ok: true as const, data: updated };
     }),
-    initStarterCourse: vi.fn(async () => {
-      currentTree = makeTree();
-      nodes.set("type-narrowing", makeNarrowingNode());
-      nodes.set("exhaustiveness", makeExhaustivenessNode());
-      return { ok: true as const, data: currentTree };
-    }),
   };
 }
 
+vi.mock(import("../../rpc/learn"), async (original) => ({
+  ...(await original()),
+  planLearnIntake: vi.fn(async () => ({
+    offerWarmup: true,
+    proposal: {
+      summary: "Build something",
+      capstone: "Complete the project",
+      level: "Beginner",
+      pace: "Weekly",
+      approach: "Practice",
+      modules: ["First lesson"],
+    },
+    title: "Linear Functions",
+    questions: [],
+    activity: { title: "Change the slope", description: "Move a point." },
+  })),
+}));
+
 describe("LearnPaneView", () => {
-  it("shows empty starter onboarding and initializes the TypeScript starter course", async () => {
-    const client = createFakeClient({ tree: null });
-    await using screen = await render(
-      <SharedTooltipProvider>
-        <LearnPaneView
-          workspaceRoot="/workspace/ts-starter"
-          client={client}
-          permissions={FULL_PERMISSIONS}
-        />
-      </SharedTooltipProvider>,
-    );
-
-    const createButton = screen.getByRole("button", { name: "Create TypeScript Starter Course" });
-    await expect.element(createButton).toBeVisible();
-    await userEvent.click(createButton);
-
-    await expect
-      .element(screen.getByText("TypeScript narrows via control flow analysis."))
-      .toBeVisible();
-    expect(client.initStarterCourse).toHaveBeenCalledWith({
-      workspaceRoot: "/workspace/ts-starter",
-    });
-  });
-
   it("switches zoom levels, intercepts #learn/<slug> links, and supports hoist + Exit zoom", async () => {
     const client = createFakeClient({
       tree: makeTree(),
@@ -692,7 +679,6 @@ describe("LearnPaneView", () => {
             canStartTwinRep: false,
             canRunCheck: false,
             canVerifyObservation: false,
-            canInitStarterCourse: false,
           }}
         />
       </SharedTooltipProvider>,
@@ -1138,85 +1124,13 @@ describe("LearnPaneView AI tutor", () => {
     await expect.element(screen.getByRole("region", { name: "Tutor pane" })).toBeVisible();
   });
 
-  it("generates a course from the empty state in a fresh tutor chat", async () => {
+  it("navigates to /learn/new when New course is clicked", async () => {
     await using _viewport = await useViewport(1280, 800);
     resetTutor();
     await using screen = await render(tutorView(createFakeClient({ tree: null })));
 
-    await expect
-      .element(screen.getByRole("button", { name: "Create TypeScript Starter Course" }))
-      .toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Generate Course" }));
-    const dialog = page.getByRole("dialog");
-    await expect.element(dialog).toBeVisible();
-
-    await userEvent.fill(
-      dialog.getByLabelText("What do you want to master or build?"),
-      "TypeScript from JavaScript",
-    );
-    await userEvent.click(dialog.getByRole("button", { name: "Custom course" }));
-    await userEvent.click(dialog.getByRole("button", { name: "Generate Course" }));
-
-    await vi.waitFor(() => expect(tutor.sendToTutor).toHaveBeenCalledOnce());
-    const [request] = tutor.sendToTutor.mock.calls[0]!;
-    expect(request.forceNewThread).toBe(true);
-    // The chat shows one line; the authoring brief rides as a collapsed learn-brief chip.
-    expect(request.prompt).toBe("Create a T3 Learn course on: TypeScript from JavaScript");
-    expect(request.learnContext).toMatchObject({ kind: "learn-brief" });
-    expect(request.learnContext?.kind === "learn-brief" && request.learnContext.brief).toContain(
-      "Author a T3 Learn course in `/workspace/ts-starter` on: TypeScript from JavaScript",
-    );
-    await expect.element(dialog).not.toBeInTheDocument();
-    // The docked tutor offers the dialog again while the workspace has no course.
-    await expect.element(screen.getByRole("button", { name: "Generate a course" })).toBeVisible();
-  });
-
-  it("writes a course generated beside an open one into a new folder, never over it", async () => {
-    await using _viewport = await useViewport(1280, 800);
-    resetTutor();
-    tutor.startTutorThreadIn.mockReset();
-    courseFolder.open.mockReset();
-    const folderProject = ProjectId.make("course-project");
-    courseFolder.open.mockResolvedValue({
-      projectId: folderProject,
-      workspaceRoot: "/managed/slope",
-    });
-    await using screen = await render(
-      <SharedTooltipProvider>
-        <LearnPaneView
-          workspaceRoot="/workspace/ts-starter"
-          environmentId={STUDIO_ENVIRONMENT}
-          projectId={TUTOR_PROJECT}
-          client={createFakeClient({
-            tree: makeTree(),
-            nodes: { "type-narrowing": makeNarrowingNode() },
-          })}
-          permissions={FULL_PERMISSIONS}
-          enableTutor
-          generateCourseDialogOpen
-        />
-      </SharedTooltipProvider>,
-    );
-    await expect
-      .element(screen.getByText("TypeScript narrows via control flow analysis."))
-      .toBeInTheDocument();
-    const dialog = page.getByRole("dialog");
-    await userEvent.fill(
-      dialog.getByLabelText("What do you want to master or build?"),
-      "Slope, rates of change, and linear functions",
-    );
-    await userEvent.click(dialog.getByRole("button", { name: "Custom course" }));
-    await userEvent.click(dialog.getByRole("button", { name: "Just start" }));
-
-    await vi.waitFor(() => expect(tutor.startTutorThreadIn).toHaveBeenCalledOnce());
-    expect(courseFolder.open).toHaveBeenCalledOnce();
-    expect(courseFolder.open.mock.calls[0]?.[0]).toBe(STUDIO_ENVIRONMENT);
-    const [target, request] = tutor.startTutorThreadIn.mock.calls[0]!;
-    expect(target).toEqual({ projectId: folderProject, workspaceRoot: "/managed/slope" });
-    const brief = request.learnContext?.kind === "learn-brief" ? request.learnContext.brief : "";
-    expect(brief).toContain("Author a T3 Learn course in `/managed/slope`");
-    expect(brief).not.toContain("/workspace/ts-starter");
-    expect(tutor.sendToTutor).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "New course" }));
+    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/learn/new"));
   });
 
   it("leaves zoom keys alone while focus is inside the tutor", async () => {
@@ -1491,19 +1405,10 @@ describe("LearnPaneView node navigation", () => {
       </SharedTooltipProvider>
     );
     await using screen = await render(view(true));
-    const dialog = page.getByRole("dialog");
-    await expect.element(dialog).toBeVisible();
-    await expect
-      .element(screen.getByText("TypeScript narrows via control flow analysis."))
-      .toBeInTheDocument();
-    const dialogButton = dialog.element().querySelector("button")!;
-    for (const target of [dialogButton, document.body]) {
-      pressKey(target, "]");
-      pressKey(target, "2");
-    }
+    pressKey(document.body, "]");
+    pressKey(document.body, "2");
 
     await screen.rerender(view(false));
-    await expect.element(dialog).not.toBeInTheDocument();
     await expect
       .element(screen.getByRole("button", { name: "Sheet zoom (2)" }))
       .toHaveAttribute("aria-pressed", "false");

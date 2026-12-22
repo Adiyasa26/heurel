@@ -10,7 +10,6 @@ import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 
-import { DesktopSignInStep } from "../components/onboarding/DesktopSignInStep";
 import { WelcomePage } from "../components/onboarding/WelcomePage";
 import { readProject } from "../state/entities";
 import {
@@ -70,32 +69,30 @@ function WelcomeRouteView() {
   if (!isWelcomeRoute || dismissed) return null;
   if (environmentId === null) return <Navigate to="/learn" replace />;
   return (
-    // Plain first-run setup only: a shortcut into one part of setup goes straight there.
-    <DesktopSignInStep enabled={!reviewProjects && !resumeAgents && setupInstanceId === undefined}>
-      <WelcomePage
-        key={environmentId}
-        environmentId={environmentId}
-        reviewProjects={reviewProjects}
-        setupInstanceId={setupForEnvironment}
-        onCancel={
-          reviewProjects
-            ? () => void navigate({ to: "/settings/projects", replace: true })
-            : undefined
-        }
-        onDone={async (projectRef) => {
-          setDismissed(true);
-          const project = projectRef ? readProject(projectRef) : null;
-          await navigate(
-            project
-              ? {
-                  to: "/learn",
-                  search: { env: project.environmentId, workspace: project.workspaceRoot },
-                  replace: true,
-                }
-              : { to: "/learn", replace: true },
-          );
-        }}
-      />
-    </DesktopSignInStep>
+    <WelcomePage
+      key={JSON.stringify([environmentId, reviewProjects, resumeAgents, setupForEnvironment])}
+      resumeAgents={resumeAgents}
+      environmentId={environmentId}
+      reviewProjects={reviewProjects}
+      setupInstanceId={setupForEnvironment}
+      onCancel={
+        reviewProjects
+          ? () => void navigate({ to: "/settings/projects", replace: true })
+          : undefined
+      }
+      onDone={async (projectRef) => {
+        setDismissed(true);
+        const project = projectRef ? readProject(projectRef) : null;
+        await navigate(
+          project
+            ? {
+                to: "/learn",
+                search: { env: project.environmentId, workspace: project.workspaceRoot },
+                replace: true,
+              }
+            : { to: "/learn", replace: true },
+        );
+      }}
+    />
   );
 }

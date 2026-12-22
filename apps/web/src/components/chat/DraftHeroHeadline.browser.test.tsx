@@ -30,7 +30,7 @@ vi.mock(
   },
 );
 
-it("starting without a project moves focus to the newly mounted No project trigger", async () => {
+it("starting a new course switches to the Learn hero without a project picker", async () => {
   const scratchProjectId = ProjectId.make("project-scratch");
   using _environment = installFakeEnvironment([], {
     extraProjects: [{ id: scratchProjectId, title: "scratch" }],
@@ -47,20 +47,15 @@ it("starting without a project moves focus to the newly mounted No project trigg
 
   await using _app = await openApp(`/draft/${emptyDraft}`);
 
-  const startScratchButton = page.getByRole("button", { name: "or start without a project" });
+  const startScratchButton = page.getByRole("button", { name: "or start a new course" });
   await expect.element(startScratchButton).toBeVisible();
   startScratchButton.element().focus();
   await userEvent.keyboard("{Enter}");
 
   await expect
-    .element(page.getByRole("heading", { name: "What should we work on?" }))
+    .element(page.getByRole("heading", { name: "What do you want to learn?" }))
     .toBeVisible();
-  await vi.waitFor(() => {
-    const trigger = document.querySelector<HTMLElement>("[data-draft-project-trigger]");
-    expect(trigger?.textContent).toBe("No project");
-    expect(document.activeElement).toBe(trigger);
-  });
-  await expect.element(page.getByRole("combobox", { name: "No project" })).toHaveFocus();
+  expect(document.querySelector("[data-draft-project-trigger]")).toBeNull();
 });
 
 it("lays a right-to-left project name out right to left in the project tooltip", async () => {

@@ -632,7 +632,7 @@ function SidebarUpdateControl({ placement }: { readonly placement: SidebarUpdate
             topbar
               ? cn(
                   showUpdateIconState ? "bg-accent text-foreground" : "text-muted-foreground",
-                  !isInteractionDisabled && "hover:bg-accent hover:text-foreground",
+                  !isInteractionDisabled && "hover:bg-control-hover hover:text-foreground",
                 )
               : showUpdateIconState
                 ? cn(

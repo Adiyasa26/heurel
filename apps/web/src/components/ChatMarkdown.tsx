@@ -260,6 +260,13 @@ import {
 import { MarkdownExternalLinkContent } from "./chat/MarkdownExternalLink";
 import { MarkdownFileLink } from "./chat/MarkdownFileLink";
 import { LearnLookCard } from "./learn/LearnLookCard";
+import { LearnPlanningProposalCard, useLearnPlanningChat } from "./learn/LearnPlanningInChat";
+import {
+  LEARN_PROPOSAL_FENCE_LANGUAGE,
+  LEARN_QUESTION_FENCE_LANGUAGE,
+  parseLearnCourseProposal,
+  LEARN_CONTEXT_FENCE_LANGUAGE,
+} from "@t3tools/shared/learnPlanning";
 import { canUseMarkdownFileShellActions } from "./chat/MarkdownFileLink.logic";
 import { handleMarkdownFragmentClick } from "./chat/markdownFragments";
 import { hastHasText, hastPlainTextDeep, plainHastText } from "./chat/markdownHast.logic";
@@ -778,6 +785,7 @@ function useChatMarkdownState(
     environmentId: explicitEnvironmentId,
     onTaskListChange,
     isStreaming = false,
+    streamingId,
     previewMarkdownFences = false,
     skills = EMPTY_MARKDOWN_SKILLS,
     onUseArtifactTemplate,
@@ -1381,6 +1389,7 @@ function useChatMarkdownState(
   };
 
   const componentState = {
+    streamingId,
     allowInteractiveHtml,
     agentDirectories,
     canOperateHost,
@@ -2238,6 +2247,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
   pre: function MarkdownPre({ node, children, ...props }) {
     const gt = useGT();
     const {
+      streamingId,
       allowInteractiveHtml,
       resolvedTheme,
       diffThemeName,
@@ -2248,6 +2258,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       threadRef,
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
+    const planningChat = useLearnPlanningChat();
     const codeBlock = extractCodeBlock(children);
     if (!codeBlock) {
       return <pre {...props}>{children}</pre>;
@@ -2270,8 +2281,25 @@ const CHAT_MARKDOWN_COMPONENTS = {
         />
       );
     }
+    if (planningChat !== null) {
+      if (language === LEARN_QUESTION_FENCE_LANGUAGE || language === LEARN_CONTEXT_FENCE_LANGUAGE) {
+        return null;
+      }
+      if (language === LEARN_PROPOSAL_FENCE_LANGUAGE) {
+        if (
+          planningChat.draft.brief ||
+          !planningChat.draft.proposal ||
+          (isStreaming && !isClosedCodeFence(node, text, codeBlock.code))
+        )
+          return null;
+        const parsedProposal = parseLearnCourseProposal(codeBlock.code);
+        return parsedProposal ? (
+          <LearnPlanningProposalCard block={parsedProposal} messageId={streamingId} />
+        ) : null;
+      }
+    }
     if (
-      allowInteractiveHtml &&
+      (allowInteractiveHtml || planningChat !== null) &&
       !isStreaming &&
       isInteractiveHtmlFence(language, fenceMeta) &&
       codeBlock.code.trim().length > 0

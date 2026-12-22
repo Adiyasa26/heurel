@@ -300,6 +300,9 @@ it.effect(
             generateReviewGuide: () => unsupported("generateReviewGuide"),
             generateTranscriptionPostProcessing: () =>
               unsupported("generateTranscriptionPostProcessing"),
+            generateLearnIntake: () => unsupported("generateLearnIntake"),
+            generateLearnWarmup: () => unsupported("generateLearnWarmup"),
+            generateLearnWizard: () => unsupported("generateLearnWizard"),
           } satisfies ProviderTextGeneration;
         }),
       }).pipe(

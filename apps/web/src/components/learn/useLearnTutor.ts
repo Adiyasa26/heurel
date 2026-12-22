@@ -9,6 +9,7 @@ import {
   AuthOrchestrationOperateScope,
   DEFAULT_SERVER_SETTINGS,
   type ChatAttachment,
+  type ModelSelection,
   type EnvironmentId,
   type LearnBriefContextRecord,
   type LearnContextRecord,
@@ -16,7 +17,8 @@ import {
   type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
-import type { LearnSessionHandoff } from "@t3tools/contracts/learn";
+import { useLearnLibraryPermissions, useLearnLibraryRpcClient } from "~/rpc/learn";
+import type { LearnTreeSnapshot, LearnSessionHandoff } from "@t3tools/contracts/learn";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { msg, useMessages } from "gt-react";
@@ -39,6 +41,7 @@ import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { DEFAULT_INTERACTION_MODE } from "~/types";
 
+import { useOpenThreadFamily } from "~/hooks/useOpenThreadFamily";
 import { withAmbientContextReference } from "../chat/composerAmbientContext";
 
 import { selectRecentLearnWorkspaceThreads } from "./learnPane.logic";
@@ -101,13 +104,23 @@ export function useLearnTutor(input: {
   readonly workspaceRoot: string | null;
   /** The open course's stable id; a tutor remembered under it survives a moved workspace. */
   readonly courseId?: string | null | undefined;
+  readonly tree?: LearnTreeSnapshot | null;
 }) {
   const { environmentId, projectId, workspaceRoot } = input;
   const m = useMessages();
   const enabled = environmentId !== null && projectId !== null && workspaceRoot !== null;
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canUseTutor = enabled && canOperate;
-  const threads = useQuietThreadShells(false, enabled);
+  const { tree } = input;
+  const library = useLearnLibraryRpcClient(environmentId);
+  const { canRecordCourseOpened } = useLearnLibraryPermissions(environmentId);
+  const excluded = (id: ThreadId) =>
+    tree?.authoringThreadIds?.includes(id) || tree?.planningThreadId === id;
+  const allThreads = useQuietThreadShells(false, enabled);
+  const threads =
+    tree?.authoringThreadIds?.length || tree?.planningThreadId
+      ? allThreads.filter((thread) => !excluded(thread.id))
+      : allThreads;
   const createThread = useOrchestrationCommand(threadEnvironment.create, { reportFailure: false });
   const deleteThread = useOrchestrationCommand(threadEnvironment.delete, { reportFailure: false });
   const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
@@ -120,12 +133,16 @@ export function useLearnTutor(input: {
   const workspaceKey = enabled ? learnTutorWorkspaceKey(environmentId, workspaceRoot) : null;
   const courseKey =
     enabled && input.courseId ? learnTutorCourseKey(environmentId, input.courseId) : null;
-  // The workspace's own memory wins; the course's covers a workspace seen under another path.
-  const storeKey = workspaceKey === null ? null : `${workspaceKey}\u0001${courseKey ?? ""}`;
+  // A new server selection supersedes the previous local fallback, including after a move.
+  const storeKey =
+    workspaceKey === null
+      ? null
+      : `${workspaceKey}\u0001${courseKey ?? ""}\u0001${tree?.tutorThreadId ?? ""}`;
   const readStored = () =>
     workspaceKey === null
       ? null
-      : (readLearnTutorThreadId(workspaceKey) ??
+      : (tree?.tutorThreadId ??
+        readLearnTutorThreadId(workspaceKey) ??
         (courseKey === null ? null : readLearnTutorThreadId(courseKey)));
   const [stored, setStored] = useState(() => ({ key: storeKey, threadId: readStored() }));
   if (stored.key !== storeKey) {
@@ -143,14 +160,40 @@ export function useLearnTutor(input: {
   }, [workspaceKey, storeKey]);
 
   const rememberTutorThread = (threadId: ThreadId | null) => {
-    if (workspaceKey === null) return;
+    if (workspaceKey === null || (threadId && excluded(threadId))) return;
+    if (
+      threadId &&
+      tree &&
+      workspaceRoot &&
+      canRecordCourseOpened &&
+      stored.threadId !== threadId
+    ) {
+      void library
+        .recordCourseOpened({
+          workspaceRoot,
+          ...(tree.courseUid ? { courseUid: tree.courseUid } : {}),
+          tutorThreadId: threadId,
+        })
+        .then((result) => {
+          if (!result.ok) setError(result.message);
+        });
+    }
     setStored({ key: storeKey, threadId });
     writeLearnTutorThreadId(workspaceKey, threadId);
     if (courseKey !== null) writeLearnTutorThreadId(courseKey, threadId);
   };
 
+  const serverTutor =
+    enabled && tree?.tutorThreadId && !excluded(tree.tutorThreadId)
+      ? scopeThreadRef(environmentId, tree.tutorThreadId)
+      : null;
+  useOpenThreadFamily(
+    serverTutor,
+    serverTutor !== null &&
+      !threads.some((t) => t.environmentId === environmentId && t.id === serverTutor.threadId),
+  );
   const activeTutorThreadId =
-    enabled && stored.key === storeKey
+    enabled && tree !== null && stored.key === storeKey
       ? pickLiveLearnTutorThreadId({
           storedThreadId: stored.threadId,
           threads,
@@ -229,6 +272,7 @@ export function useLearnTutor(input: {
     readonly prompt?: string | undefined;
     readonly titleSeed?: string | undefined;
     readonly learnContext?: LearnTurnContext | null | undefined;
+    readonly modelSelection?: ModelSelection | undefined;
     readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
     readonly target?: LearnTutorProjectTarget | undefined;
   }): Promise<ThreadId | null> => {
@@ -239,9 +283,13 @@ export function useLearnTutor(input: {
         ? workspaceKey
         : learnTutorWorkspaceKey(environmentId, options.target.workspaceRoot);
     if (targetProjectId === null || targetKey === null) return null;
-    const { modelSelection, runtimeMode } = readTutorThreadSettings(environmentId, targetProjectId);
+    const { modelSelection: defaultSelection, runtimeMode } = readTutorThreadSettings(
+      environmentId,
+      targetProjectId,
+    );
+    const modelSelection = options.modelSelection ?? defaultSelection;
     if (modelSelection === null) {
-      setError(m(msg("No model is available for a tutor chat in this project.")));
+      setError(m(msg("No tutor is available for this course. Check your tutor connections.")));
       return null;
     }
     const threadId = newThreadId();
@@ -284,6 +332,7 @@ export function useLearnTutor(input: {
         return null;
       }
     }
+    if (options.learnContext?.kind === "learn-brief") return threadId;
     if (targetKey === workspaceKey) rememberTutorThread(threadId);
     else writeLearnTutorThreadId(targetKey, threadId);
     return threadId;
@@ -332,6 +381,7 @@ export function useLearnTutor(input: {
     readonly titleSeed: string;
     readonly forceNewThread?: boolean;
     readonly learnContext?: LearnTurnContext | null;
+    readonly modelSelection?: ModelSelection | undefined;
     readonly attachments?: ReadonlyArray<ChatAttachment>;
   }) =>
     exclusive<ThreadId | null>(null, async () => {
@@ -352,6 +402,7 @@ export function useLearnTutor(input: {
         prompt: request.prompt,
         titleSeed: request.titleSeed,
         learnContext,
+        modelSelection: request.modelSelection,
         attachments,
       });
     });
@@ -363,6 +414,7 @@ export function useLearnTutor(input: {
       readonly prompt: string;
       readonly titleSeed: string;
       readonly learnContext?: LearnTurnContext | null | undefined;
+      readonly modelSelection?: ModelSelection | undefined;
       readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
     },
   ) =>
@@ -373,6 +425,7 @@ export function useLearnTutor(input: {
           prompt: request.prompt,
           titleSeed: request.titleSeed,
           learnContext: request.learnContext,
+          modelSelection: request.modelSelection,
           attachments: request.attachments,
           target,
         }),

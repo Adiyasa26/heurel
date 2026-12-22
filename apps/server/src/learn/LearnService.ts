@@ -22,7 +22,6 @@ import {
   type LearnFsrsState,
   type LearnGetTreeInput,
   type LearnGlossaryEntry,
-  type LearnInitStarterCourseInput,
   type LearnJournalEntry,
   type LearnJournalProposal,
   type LearnKnowledgeRelationship,
@@ -70,14 +69,17 @@ import {
   type LearnVisualCheckSpec,
   type ThreadId,
 } from "@t3tools/contracts";
-import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import {
   collectLearnGlossaryTerms,
   parseLearnGlossary,
   resolveLearnGlossaryTerm,
 } from "@t3tools/shared/learnBeats";
-import { findLearnBlueprint } from "@t3tools/shared/learnBlueprints";
-import { compileLearnCourseBlueprint } from "@t3tools/shared/learnCompiler";
+import {
+  compileLearnCourseBlueprint,
+  extractCheckScriptPath,
+  normalizeLearnWorkspacePath,
+  parseSafeCheckArgv,
+} from "@t3tools/shared/learnCompiler";
 import { computeFsrsRetrievability, isFsrsDue, reviewFsrsCard } from "@t3tools/shared/learnFsrs";
 import {
   ASSISTED_HINT_LEVEL,
@@ -86,6 +88,9 @@ import {
   deriveLearnCue,
   deriveLearnSheet,
   deriveLearnTreeStatuses,
+  hasActionableLearnSteps,
+  hasSubstantiveLearnBody,
+  isMeaningfulLearnText,
   type LearnAuthoredNodeKind,
   learnHintCreatesTwinRep,
   type LearnNodeSource,
@@ -128,7 +133,6 @@ import {
 import * as ServerConfig from "../config.ts";
 import {
   LearnClusterNotFoundError,
-  LearnCourseExistsError,
   LearnCourseIdMismatchError,
   LearnCourseNotFoundError,
   type LearnError,
@@ -137,7 +141,6 @@ import {
   LearnNodeNotFoundError,
   LearnPatchConflictError,
   LearnPatchNotFoundError,
-  LearnPathEscapeError,
   LearnRouteNotFoundError,
   LearnStorageError,
 } from "./LearnErrors.ts";
@@ -148,12 +151,8 @@ import {
   isLearnReadinessCertifiable,
 } from "./learnMasteryGate.ts";
 import * as LearnOverlayService from "./LearnOverlayService.ts";
-import {
-  learnStarterCourseFiles,
-  learnStarterWorkspaceFiles,
-  materializeBlueprintWorkspaceFiles,
-} from "./LearnStarterCourse.ts";
 import * as LearnFileVerifier from "./LearnFileVerifier.ts";
+import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 import { evaluateLearnUiPredicates } from "./learnUiPredicates.ts";
 import * as LearnVerifierRunner from "./LearnVerifierRunner.ts";
 
@@ -198,10 +197,6 @@ export class LearnService extends Context.Service<
       input: LearnRunCheckInput,
       context?: { readonly callerThreadId?: ThreadId | undefined },
     ) => Effect.Effect<LearnNodeDocument, LearnError>;
-    /** Writes the starter course into a workspace with no `course/` yet. */
-    readonly initStarterCourse: (
-      input: LearnInitStarterCourseInput,
-    ) => Effect.Effect<LearnTreeSnapshot, LearnError>;
     readonly setDepth: (input: LearnSetDepthInput) => Effect.Effect<LearnTreeSnapshot, LearnError>;
     /** The learner moved on from an article; reading counts toward routes, never mastery. */
     readonly markRead: (input: LearnMarkReadInput) => Effect.Effect<LearnTreeSnapshot, LearnError>;
@@ -261,6 +256,15 @@ export class LearnService extends Context.Service<
     readonly disputeEvidence: (
       input: LearnDisputeEvidenceInput,
     ) => Effect.Effect<LearnNodeDocument, LearnError>;
+    /**
+     * The learner opened the course: stamps `lastActiveAt`, makes `nodeSlug` the active node when
+     * the course has it, and marks the introduction seen once.
+     */
+    readonly recordOpened: (input: {
+      readonly workspaceRoot: string;
+      readonly nodeSlug?: string | undefined;
+      readonly introSeen?: boolean | undefined;
+    }) => Effect.Effect<void, LearnError>;
   }
 >()("t3/learn/LearnService") {}
 
@@ -284,12 +288,15 @@ interface CourseNode {
   readonly isOverlaySplit: boolean;
   /** Whether `course/nodes/<slug>/material.md` exists on disk with non-whitespace content. */
   readonly hasMaterialFile: boolean;
+  /** Static workspace file issues (missing/empty starters or check scripts), gathered without executing course code. */
+  readonly workspaceIssues?: ReadonlyArray<LearnCourseCompileIssue> | undefined;
   readonly source: LearnNodeSource;
 }
 
 interface Course {
   readonly id: string;
   readonly idSource: LearnCourseIdSource;
+  readonly courseUid?: string | undefined;
   readonly title: string;
   readonly goal?: string | undefined;
   readonly recommendedGoal?: string | undefined;
@@ -551,7 +558,8 @@ const appendEvidence = (
   [...(progress.evidence ?? []), ...entries].slice(-EVIDENCE_LIMIT);
 
 /** The course as the compiler reads it: authored sources with any accepted check patches applied. */
-const hasLessonBody = (node: Pick<AssembledNode, "source">) => node.source.material.trim() !== "";
+const hasLessonBody = (node: Pick<AssembledNode, "source">) =>
+  hasSubstantiveLearnBody(node.source.material);
 
 const hasInteractiveMaterial = (
   node: Pick<AssembledNode, "checkSpec" | "fileCheck" | "visualCheck" | "source">,
@@ -560,16 +568,15 @@ const hasInteractiveMaterial = (
   node.checkSpec !== undefined ||
   node.fileCheck !== undefined ||
   (node.visualCheck !== undefined &&
-    (node.visualCheck.predicates.length > 0 ||
-      (node.visualCheck.rubric?.trim().length ?? 0) > 0)) ||
-  (node.source.steps?.length ?? 0) > 0 ||
+    (node.visualCheck.predicates.length > 0 || isMeaningfulLearnText(node.visualCheck.rubric))) ||
+  hasActionableLearnSteps(node.source.steps) ||
   node.source.wager !== undefined ||
   (node.source.visualPrimitives?.length ?? 0) > 0;
 
 /**
- * Separates file presence from markdown body: missing or blank files stay `planned`, articles need
- * a prose body or interactive frontmatter, and non-blank quiz/hands-on files count as authored so
- * the compiler validates them instead of masking errors as `planned`.
+ * Separates file presence from markdown body: missing, blank, or placeholder-only files stay
+ * `planned`, articles need a prose body or interactive frontmatter, and non-blank quiz/hands-on
+ * files count as authored so the compiler validates them instead of masking errors as `planned`.
  */
 const hasAuthoredMaterial = (
   node: Pick<
@@ -581,7 +588,16 @@ const hasAuthoredMaterial = (
   (hasLessonBody(node) || hasInteractiveMaterial(node) || node.kind !== "article");
 
 const compileAssembled = (
-  course: Pick<Course, "relationships" | "relationshipIssues">,
+  course: Pick<
+    Course,
+    | "relationships"
+    | "relationshipIssues"
+    | "recommendedGoal"
+    | "clusters"
+    | "target"
+    | "targetApp"
+    | "handsOn"
+  >,
   nodes: ReadonlyArray<
     Pick<
       AssembledNode,
@@ -592,8 +608,14 @@ const compileAssembled = (
       | "role"
       | "kind"
       | "cognitiveType"
+      | "cluster"
+      | "companionOf"
+      | "target"
+      | "targetApp"
+      | "verifierKind"
       | "handsOn"
       | "hasMaterialFile"
+      | "workspaceIssues"
       | "fileCheck"
       | "visualCheck"
       | "source"
@@ -612,8 +634,18 @@ const compileAssembled = (
           role: node.role,
           kind: node.kind,
           cognitiveType: node.cognitiveType,
+          cluster: node.cluster,
+          companionOf: node.companionOf,
+          target: node.target,
+          targetApp: node.targetApp,
+          verifierKind: node.verifierKind,
           handsOn: node.handsOn,
         })),
+      recommendedGoal: course.recommendedGoal,
+      clusters: course.clusters,
+      target: course.target,
+      targetApp: course.targetApp,
+      handsOn: course.handsOn,
       relationships: course.relationships,
       relationshipIssues: course.relationshipIssues,
     },
@@ -626,9 +658,16 @@ const compileAssembled = (
           kind: node.kind,
           cognitiveType: node.cognitiveType,
           role: node.role,
+          cluster: node.cluster,
+          companionOf: node.companionOf,
+          target: node.target,
+          targetApp: node.targetApp,
+          verifierKind: node.verifierKind,
           handsOn: node.handsOn,
           prerequisites: node.prerequisites,
           materialPresent: hasAuthoredMaterial(node),
+          hasBody: hasLessonBody(node),
+          workspaceIssues: node.workspaceIssues,
         },
       ]),
     ),
@@ -696,12 +735,14 @@ const assemble = (
     const checkSpec = projection.attachedCheckSpec ?? node.source.checkSpec;
     const fileCheck = node.source.fileCheck;
     const visualCheck = node.source.visualCheck;
-    const hasPractice =
+    const hasActionableSteps = hasActionableLearnSteps(node.source.steps);
+    const hasDirectPractice =
       checkSpec !== undefined ||
       fileCheck !== undefined ||
       visualCheck !== undefined ||
       node.source.exercise !== undefined ||
       node.explicitHandsOn === true;
+    const hasPractice = hasDirectPractice || (hasActionableSteps && node.explicitHandsOn !== false);
     const { kind, role, landmark } = normalizeLearnNodeKind({
       kind: node.kind,
       role: node.role,
@@ -710,7 +751,7 @@ const assemble = (
       hasQuiz: node.source.quiz !== undefined,
     });
     // Only practice nodes inherit the course's default verifier; reading articles stay unchecked.
-    const inheritsCourseVerifier = kind === "hands-on" || hasPractice;
+    const inheritsCourseVerifier = kind === "hands-on" || hasDirectPractice;
     const verifierKind =
       node.verifierKind ??
       (inheritsCourseVerifier ? course.verifierKind : undefined) ??
@@ -739,6 +780,7 @@ const assemble = (
       kind,
       hasExercise: node.source.exercise !== undefined,
       hasCommandCheck: checkSpec !== undefined,
+      hasSteps: hasActionableSteps,
       verifierKind,
     });
     return {
@@ -810,15 +852,27 @@ const assemble = (
   };
 };
 
-export const normalizeExercisePath = (raw: string | undefined): string | undefined => {
-  const normalized = raw
-    ?.trim()
-    .replaceAll("\\", "/")
-    .replace(/^(?:\.\/)+/, "");
-  if (!normalized || normalized.startsWith("/") || /^[a-zA-Z]:/.test(normalized)) return undefined;
-  const segments = normalized.split("/").filter((segment) => segment !== "" && segment !== ".");
-  if (segments.length === 0 || segments.includes("..")) return undefined;
-  return segments.join("/");
+export const normalizeExercisePath = (raw: string | undefined): string | undefined =>
+  normalizeLearnWorkspacePath(raw);
+
+const MAX_TEXT_EMPTY_PROBE_BYTES = 64 * 1024;
+
+const isAllWhitespaceBytes = (bytes: Uint8Array): boolean => {
+  for (let index = 0; index < bytes.byteLength; index += 1) {
+    if (
+      index === 0 &&
+      bytes.byteLength >= 3 &&
+      bytes[0] === 0xef &&
+      bytes[1] === 0xbb &&
+      bytes[2] === 0xbf
+    ) {
+      index = 2;
+      continue;
+    }
+    const byte = bytes[index]!;
+    if (byte !== 0x20 && byte !== 0x09 && byte !== 0x0a && byte !== 0x0d) return false;
+  }
+  return true;
 };
 
 // A new check result supersedes whatever criteria an earlier verifier reported.
@@ -1053,6 +1107,7 @@ const make = Effect.gen(function* () {
   const overlay = yield* LearnOverlayService.LearnOverlayService;
   const verifier = yield* LearnVerifierRunner.LearnVerifierRunner;
   const fileVerifier = yield* LearnFileVerifier.LearnFileVerifier;
+  const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
   // One writer at a time keeps read-modify-write of the overlay files whole across clients.
   const writes = yield* Semaphore.make(1);
   const locked = writes.withPermits(1);
@@ -1071,25 +1126,208 @@ const make = Effect.gen(function* () {
       }),
     );
 
+  // Untraced: called per authored node inside LearnService.loadCourse so one load emits one span.
+  const inspectWorkspacePath = Effect.fnUntraced(function* (
+    workspace: LearnOverlayService.LearnWorkspace,
+    targetPath: string,
+    expected: "file" | "directory",
+  ) {
+    const real = yield* fileSystem.realPath(targetPath).pipe(
+      Effect.map((resolved): string | undefined => resolved),
+      Effect.catchTags({
+        PlatformError: (cause) =>
+          isNotFound(cause) || cause.reason._tag === "BadArgument"
+            ? Effect.undefined
+            : Effect.fail(new LearnStorageError({ operation: "read", path: targetPath, cause })),
+      }),
+    );
+    if (real === undefined) return { status: "missing" as const };
+    const relative = path.relative(workspace.root, real);
+    const outside =
+      expected === "directory"
+        ? relative.startsWith("..") || path.isAbsolute(relative)
+        : relative === "" || relative.startsWith("..") || path.isAbsolute(relative);
+    if (outside) return { status: "escape" as const };
+    const info = yield* fileSystem.stat(real).pipe(
+      Effect.catchTags({
+        PlatformError: (cause) =>
+          isNotFound(cause)
+            ? Effect.undefined
+            : Effect.fail(new LearnStorageError({ operation: "read", path: real, cause })),
+      }),
+    );
+    if (info === undefined) return { status: "missing" as const };
+    if (expected === "directory") {
+      return info.type === "Directory"
+        ? { status: "ok" as const, realPath: real }
+        : { status: "wrong-type" as const };
+    }
+    if (info.type !== "File") return { status: "wrong-type" as const };
+    const size = Number(info.size);
+    if (size === 0) return { status: "empty" as const };
+    if (size <= MAX_TEXT_EMPTY_PROBE_BYTES) {
+      const bytes = yield* fileSystem.readFile(real).pipe(
+        Effect.catchTags({
+          PlatformError: () => Effect.undefined,
+        }),
+      );
+      if (bytes !== undefined && isAllWhitespaceBytes(bytes)) {
+        return { status: "empty" as const };
+      }
+    }
+    return { status: "ok" as const, realPath: real };
+  });
+
+  // Untraced: static filesystem checks for authored nodes; never executes model-generated code.
+  const collectNodeWorkspaceIssues = Effect.fnUntraced(function* (
+    workspace: LearnOverlayService.LearnWorkspace,
+    slug: string,
+    source: LearnNodeSource,
+  ) {
+    const issues: LearnCourseCompileIssue[] = [];
+    if (source.exercise !== undefined) {
+      const exerciseRel = normalizeLearnWorkspacePath(source.exercise);
+      if (exerciseRel !== undefined) {
+        const probe = yield* inspectWorkspacePath(
+          workspace,
+          path.join(workspace.root, ...exerciseRel.split("/")),
+          "file",
+        );
+        if (probe.status === "escape" || probe.status === "wrong-type") {
+          issues.push({
+            code: "invalid_exercise_path",
+            nodeSlug: slug,
+            message: `Starter exercise "${exerciseRel}" on "${slug}" must be a file inside the workspace.`,
+          });
+        } else if (probe.status === "missing") {
+          issues.push({
+            code: "missing_exercise_file",
+            nodeSlug: slug,
+            message: `Node "${slug}" names starter exercise "${exerciseRel}", which does not exist in the workspace.`,
+          });
+        } else if (probe.status === "empty") {
+          issues.push({
+            code: "empty_exercise_file",
+            nodeSlug: slug,
+            message: `Starter exercise "${exerciseRel}" on "${slug}" is empty; add starter code or stub content.`,
+          });
+        }
+      }
+    }
+
+    const specs = [
+      { label: "The check", spec: source.checkSpec },
+      { label: "The twin check", spec: source.twinRep?.checkSpec },
+    ];
+    for (const { label, spec } of specs) {
+      if (spec === undefined) continue;
+      let cwdDir = workspace.root;
+      if (spec.cwd !== undefined) {
+        const cwdRel = normalizeLearnWorkspacePath(spec.cwd, { allowRoot: true });
+        if (cwdRel === undefined) continue;
+        const cwdCandidate =
+          cwdRel === "." ? workspace.root : path.join(workspace.root, ...cwdRel.split("/"));
+        const cwdProbe = yield* inspectWorkspacePath(workspace, cwdCandidate, "directory");
+        if (cwdProbe.status === "escape") {
+          issues.push({
+            code: "invalid_check_cwd",
+            nodeSlug: slug,
+            message: `${label} on "${slug}" sets cwd "${spec.cwd}", which leaves the workspace.`,
+          });
+          continue;
+        }
+        if (cwdProbe.status !== "ok") {
+          issues.push({
+            code: "missing_check_cwd",
+            nodeSlug: slug,
+            message: `${label} on "${slug}" sets cwd "${spec.cwd}", which does not exist as a directory.`,
+          });
+          continue;
+        }
+        cwdDir = cwdProbe.realPath;
+      }
+
+      const parsed = parseSafeCheckArgv(spec.command);
+      if (!parsed.ok) continue;
+      const scriptArg = extractCheckScriptPath(parsed.argv);
+      if (scriptArg === undefined) continue;
+      if (scriptArg.includes("\0") || path.isAbsolute(scriptArg)) {
+        issues.push({
+          code: "invalid_check_path",
+          nodeSlug: slug,
+          message: `${label} on "${slug}" references "${scriptArg}", which leaves the workspace.`,
+        });
+        continue;
+      }
+      const scriptCandidate = path.resolve(cwdDir, scriptArg);
+      const relative = path.relative(workspace.root, scriptCandidate);
+      if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
+        issues.push({
+          code: "invalid_check_path",
+          nodeSlug: slug,
+          message: `${label} on "${slug}" references "${scriptArg}", which leaves the workspace.`,
+        });
+        continue;
+      }
+      const scriptProbe = yield* inspectWorkspacePath(workspace, scriptCandidate, "file");
+      if (scriptProbe.status === "escape" || scriptProbe.status === "wrong-type") {
+        issues.push({
+          code: "invalid_check_path",
+          nodeSlug: slug,
+          message: `${label} on "${slug}" references "${scriptArg}", which is not a file inside the workspace.`,
+        });
+      } else if (scriptProbe.status === "missing") {
+        issues.push({
+          code: relative.split(path.sep).includes("checks")
+            ? "missing_check_file"
+            : "missing_check_input",
+          nodeSlug: slug,
+          message: `${label} on "${slug}" runs "${scriptArg}", which does not exist in the workspace.`,
+        });
+      } else if (scriptProbe.status === "empty") {
+        issues.push({
+          code: relative.split(path.sep).includes("checks")
+            ? "empty_check_file"
+            : "empty_check_input",
+          nodeSlug: slug,
+          message: `${label} script "${scriptArg}" on "${slug}" is empty, so it cannot verify work.`,
+        });
+      }
+    }
+    return issues;
+  });
+
   /**
-   * An authored id wins, then the id pinned in `.t3learn`. Before anything is pinned the folder
+   * An identity v2 with a server-minted uid wins, since the server assigned that id. Otherwise an
+   * authored id wins, then the id pinned in `.t3learn`. Before anything is pinned the folder
    * name decides, except that a course whose folder was renamed keeps the progress it already has:
    * with no progress under the folder's name and exactly one progress file here, that id is kept.
    */
   const resolveCourseIdentity = Effect.fn("LearnService.resolveCourseIdentity")(function* (
     workspace: LearnOverlayService.LearnWorkspace,
     authoredId: string | undefined,
-  ) {
+  ): Effect.fn.Return<
+    {
+      readonly id: string;
+      readonly idSource: LearnCourseIdSource;
+      readonly courseUid?: string | undefined;
+    },
+    LearnError
+  > {
+    const identity = yield* overlay.readIdentity(workspace);
+    const courseUid = identity?.version === 2 ? identity.courseUid : undefined;
+    if (identity !== undefined && courseUid !== undefined) {
+      return { id: identity.courseId, idSource: "pinned", courseUid };
+    }
     const authored = deriveLearnCourseId({ workspaceRoot: workspace.root, metadataId: authoredId });
     if (authoredId !== undefined && authored === authoredId) {
-      return { id: authored, idSource: "authored" as const };
+      return { id: authored, idSource: "authored" };
     }
-    const pinned = yield* overlay.readPinnedCourseId(workspace);
-    if (pinned !== undefined) return { id: pinned, idSource: "pinned" as const };
+    if (identity !== undefined) return { id: identity.courseId, idSource: "pinned" };
     const withProgress = yield* overlay.listProgressCourseIds(workspace);
     const adopted =
       !withProgress.includes(authored) && withProgress.length === 1 ? withProgress[0] : undefined;
-    return { id: adopted ?? authored, idSource: "folder" as const };
+    return { id: adopted ?? authored, idSource: "folder" };
   });
 
   const loadCourse = Effect.fn("LearnService.loadCourse")(function* (
@@ -1116,7 +1354,7 @@ const make = Effect.gen(function* () {
     if (tree === undefined) {
       return yield* new LearnCourseNotFoundError({ courseDir: workspace.courseDir });
     }
-    const { id, idSource } = yield* resolveCourseIdentity(workspace, tree.courseId);
+    const { id, idSource, courseUid } = yield* resolveCourseIdentity(workspace, tree.courseId);
     if (requestedCourseId !== undefined && requestedCourseId !== id) {
       return yield* new LearnCourseIdMismatchError({ requested: requestedCourseId, actual: id });
     }
@@ -1169,6 +1407,9 @@ const make = Effect.gen(function* () {
               });
         // A node that names only `target` still needs `targetApp` for Hands-On to attach.
         const targetApp = ownTargetApp ?? target?.displayName ?? courseTargetApp;
+        const workspaceIssues = hasMaterialFile
+          ? yield* collectNodeWorkspaceIssues(workspace, entry.slug, source)
+          : [];
         return {
           slug: entry.slug,
           title: entry.title || source.title || entry.slug,
@@ -1188,6 +1429,7 @@ const make = Effect.gen(function* () {
           ...(companionOf === undefined || companionOf === entry.slug ? {} : { companionOf }),
           isOverlaySplit: false,
           hasMaterialFile,
+          ...(workspaceIssues.length === 0 ? {} : { workspaceIssues }),
           source,
         } satisfies CourseNode;
       }),
@@ -1196,6 +1438,7 @@ const make = Effect.gen(function* () {
     return {
       id,
       idSource,
+      ...(courseUid === undefined ? {} : { courseUid }),
       title: tree.title ?? fromMarkdown?.title ?? id,
       ...(courseGoal === undefined ? {} : { goal: courseGoal }),
       ...(courseRecommendedGoal === undefined ? {} : { recommendedGoal: courseRecommendedGoal }),
@@ -1247,7 +1490,6 @@ const make = Effect.gen(function* () {
     const pendingJournalProposals = state.journalProposals.filter(
       (proposal) => proposal.status === "pending",
     );
-    const blueprintId = findLearnBlueprint(state.course.id)?.id;
     const routes = yield* overlay.readRoutes(state.workspace, state.course.id);
     const { relationships } = resolveLearnRelationships(
       new Set(state.course.nodes.map((node) => node.slug)),
@@ -1329,10 +1571,40 @@ const make = Effect.gen(function* () {
       ...(state.journal.length === 0 ? {} : { journal: state.journal }),
       ...(pendingJournalProposals.length === 0 ? {} : { pendingJournalProposals }),
       verificationTier: state.compileReport.verificationTier,
-      ...(blueprintId === undefined ? {} : { blueprintId }),
       routes: routesSnapshot(routes, state.bySlug),
       ...(relationships.length === 0 ? {} : { relationships }),
+      ...(yield* courseRoles(state)),
+      ...(state.progress.introSeenAt === undefined
+        ? {}
+        : { introSeenAt: state.progress.introSeenAt }),
+      ...(state.progress.lastActiveAt === undefined
+        ? {}
+        : { lastActiveAt: state.progress.lastActiveAt }),
     } satisfies LearnTreeSnapshot;
+  });
+
+  // A copy at another path shares the identity's uid but not the original's registry entry.
+  const courseRoles = Effect.fnUntraced(function* (state: Assembled) {
+    const found = LearnRegistryRepository.findLearnRegistryEntryByWorkspace(
+      yield* registry.list,
+      state.workspace.root,
+    );
+    const entry =
+      found !== undefined &&
+      (state.course.courseUid === undefined || found.courseUid === state.course.courseUid)
+        ? found
+        : undefined;
+    const courseUid = state.course.courseUid ?? entry?.courseUid;
+    if (courseUid === undefined) return {};
+    return {
+      courseUid,
+      edition: entry?.edition ?? 1,
+      ...(entry?.planningThreadId === undefined
+        ? {}
+        : { planningThreadId: entry.planningThreadId }),
+      ...(entry?.tutorThreadId === undefined ? {} : { tutorThreadId: entry.tutorThreadId }),
+      authoringThreadIds: entry?.authoringThreadIds ?? [],
+    };
   });
 
   const getTree: LearnService["Service"]["getTree"] = Effect.fn("LearnService.getTree")(
@@ -1458,12 +1730,13 @@ const make = Effect.gen(function* () {
     slug: string,
     nowIso: string,
   ) {
-    yield* overlay.writeProgress(state.workspace, state.course.id, progress);
+    const active = { ...progress, lastActiveAt: nowIso };
+    yield* overlay.writeProgress(state.workspace, state.course.id, active);
     const final = assemble(
       state.course,
       state.workspace,
       state.patches,
-      progress,
+      active,
       state.journal,
       state.journalProposals,
     );
@@ -2053,9 +2326,11 @@ const make = Effect.gen(function* () {
         handsOn: node.handsOn,
       });
       if (current.readAt !== undefined || !completesOnRead) return yield* snapshot(state);
+      const readAt = yield* now;
       const progress: LearnOverlayService.LearnProgress = {
         ...state.progress,
-        nodes: { ...state.progress.nodes, [node.slug]: { ...current, readAt: yield* now } },
+        lastActiveAt: readAt,
+        nodes: { ...state.progress.nodes, [node.slug]: { ...current, readAt } },
       };
       yield* overlay.writeProgress(state.workspace, state.course.id, progress);
       return yield* snapshot(
@@ -2642,88 +2917,6 @@ const make = Effect.gen(function* () {
     } satisfies LearnVerifyObservationResult;
   }, locked);
 
-  const assertInsideRoot = Effect.fn("LearnService.assertInsideRoot")(function* (
-    workspace: LearnOverlayService.LearnWorkspace,
-    candidate: string,
-  ) {
-    const real = yield* fileSystem.realPath(candidate).pipe(
-      Effect.map((value): string | undefined => value),
-      Effect.catchTags({
-        PlatformError: (cause) =>
-          isNotFound(cause)
-            ? Effect.undefined
-            : Effect.fail(new LearnStorageError({ operation: "read", path: candidate, cause })),
-      }),
-    );
-    if (real === undefined) return false;
-    const relative = path.relative(workspace.root, real);
-    if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
-      return yield* new LearnPathEscapeError({ path: candidate, boundary: "workspace" });
-    }
-    return true;
-  });
-
-  const initStarterCourse: LearnService["Service"]["initStarterCourse"] = Effect.fn(
-    "LearnService.initStarterCourse",
-  )(function* (input) {
-    const workspace = yield* overlay.resolveWorkspace(input.workspaceRoot);
-    if (yield* assertInsideRoot(workspace, workspace.courseDir)) {
-      const entries = yield* fileSystem.readDirectory(workspace.courseDir).pipe(
-        Effect.catchTags({
-          PlatformError: (cause) =>
-            Effect.fail(
-              new LearnStorageError({ operation: "read", path: workspace.courseDir, cause }),
-            ),
-        }),
-      );
-      if (entries.length > 0) {
-        return yield* new LearnCourseExistsError({ path: workspace.courseDir });
-      }
-    }
-    const courseFiles = materializeBlueprintWorkspaceFiles(input.blueprintId);
-    const targets = courseFiles.map(([relative, contents]) => ({
-      filePath: path.join(workspace.root, ...relative.split("/")),
-      contents,
-    }));
-    // Every folder a file lands in is checked before the first write, so nothing is half-written.
-    for (const directory of new Set(targets.map(({ filePath }) => path.dirname(filePath)))) {
-      yield* assertInsideRoot(workspace, directory);
-    }
-    for (const { filePath } of targets) {
-      if (yield* assertInsideRoot(workspace, filePath)) {
-        return yield* new LearnCourseExistsError({ path: filePath });
-      }
-    }
-    // The root TypeScript configs only make sense beside the TypeScript starter's exercises.
-    const workspaceFiles =
-      courseFiles === learnStarterCourseFiles ? learnStarterWorkspaceFiles : [];
-    for (const [relative, contents] of workspaceFiles) {
-      const filePath = path.join(workspace.root, relative);
-      // A project's own root config, even an unreadable one, is never replaced.
-      const exists = yield* fileSystem.exists(filePath).pipe(Effect.orElseSucceed(() => true));
-      if (!exists) targets.push({ filePath, contents });
-    }
-    for (const { filePath, contents } of targets) {
-      const toWriteError = (cause: PlatformError.PlatformError) =>
-        new LearnStorageError({ operation: "write", path: filePath, cause });
-      yield* fileSystem
-        .makeDirectory(path.dirname(filePath), { recursive: true })
-        .pipe(Effect.catchTags({ PlatformError: (cause) => Effect.fail(toWriteError(cause)) }));
-      if (path.dirname(filePath) !== workspace.root) {
-        yield* assertInsideRoot(workspace, path.dirname(filePath));
-      }
-      yield* writeFileStringAtomically({ filePath, contents }).pipe(
-        Effect.provideService(FileSystem.FileSystem, fileSystem),
-        Effect.provideService(Path.Path, path),
-        Effect.catchTags({ PlatformError: (cause) => Effect.fail(toWriteError(cause)) }),
-      );
-    }
-    const tree = yield* snapshot(yield* load(input));
-    const blueprint =
-      input.blueprintId === undefined ? undefined : findLearnBlueprint(input.blueprintId);
-    return blueprint === undefined ? tree : { ...tree, blueprintId: blueprint.id };
-  }, locked);
-
   const proposeJournal: LearnService["Service"]["proposeJournal"] = Effect.fn(
     "LearnService.proposeJournal",
   )(function* (input) {
@@ -2945,6 +3138,7 @@ const make = Effect.gen(function* () {
     const progress: LearnOverlayService.LearnProgress = {
       ...state.progress,
       nodes: nextNodes,
+      lastActiveAt: ranAt,
       ...(testedOutSlugs.length === 0
         ? {}
         : {
@@ -2992,6 +3186,7 @@ const make = Effect.gen(function* () {
       const progress: LearnOverlayService.LearnProgress = {
         ...state.progress,
         nodes: nextNodes,
+        lastActiveAt: nowIso,
         ...(firstResetSlug === undefined
           ? {}
           : {
@@ -3035,12 +3230,7 @@ const make = Effect.gen(function* () {
           : state === undefined
             ? undefined
             : yield* requireNode(state, input.nodeSlug);
-      // A blueprint names the toolchain its checks drive, which their `node` wrapper scripts hide.
-      const runtime =
-        input.runtime ??
-        (input.blueprintId === undefined
-          ? undefined
-          : findLearnBlueprint(input.blueprintId)?.runtimeRequirement);
+      const runtime = input.runtime;
       return yield* verifier.preflight({
         ...(runtime === undefined ? { command: node?.checkSpec?.command } : {}),
         runtime,
@@ -3058,7 +3248,68 @@ const make = Effect.gen(function* () {
     const errors: LearnCourseCompileIssue[] = [...report.errors];
     const warnings: LearnCourseCompileIssue[] = [...report.warnings];
     // Dry runs record nothing: each check runs once against the workspace as it stands.
+    const staticCheckFailureCodes = new Set([
+      "unsafe_check_command",
+      "invalid_check_command",
+      "invalid_check_cwd",
+      "missing_check_cwd",
+      "invalid_check_path",
+      "missing_check_file",
+      "empty_check_file",
+    ]);
+    const staticFileCheckFailureCodes = new Set([
+      "invalid_file_check_path",
+      "unsupported_file_check_format",
+      "invalid_file_check",
+    ]);
     for (const node of state.nodes) {
+      if (!hasAuthoredMaterial(node)) continue;
+      const nodeErrorCodes = new Set(
+        report.errors.filter((issue) => issue.nodeSlug === node.slug).map((issue) => issue.code),
+      );
+      if (
+        node.checkSpec === undefined &&
+        node.fileCheck !== undefined &&
+        ![...staticFileCheckFailureCodes].some((code) => nodeErrorCodes.has(code))
+      ) {
+        const fileOutcome = yield* fileVerifier
+          .verify({ workspaceRoot: state.workspace.root, fileCheck: node.fileCheck })
+          .pipe(
+            Effect.map((outcome) => ({ ok: true as const, outcome })),
+            Effect.catch((error) => Effect.succeed({ ok: false as const, error })),
+          );
+        if (!fileOutcome.ok) {
+          errors.push({
+            code: "file_check_unreadable",
+            nodeSlug: node.slug,
+            message:
+              `The fileCheck on "${node.slug}" cannot run: ${fileOutcome.error.message}`.slice(
+                0,
+                1_000,
+              ),
+          });
+        } else if (
+          !fileOutcome.outcome.graded &&
+          fileOutcome.outcome.result.reasonCode !== "file_missing"
+        ) {
+          errors.push({
+            code: "file_check_unreadable",
+            nodeSlug: node.slug,
+            message:
+              `The starter fileCheck target on "${node.slug}" could not be read: ${fileOutcome.outcome.result.output}`.slice(
+                0,
+                1_000,
+              ),
+          });
+        } else if (fileOutcome.outcome.graded && fileOutcome.outcome.result.passed) {
+          warnings.push({
+            code: "check_passes_before_work",
+            nodeSlug: node.slug,
+            message: `The fileCheck on "${node.slug}" already passes on the starter file, so it may not tell finished work from unfinished.`,
+          });
+        }
+      }
+      if ([...staticCheckFailureCodes].some((code) => nodeErrorCodes.has(code))) continue;
       const specs = [
         { variant: "main" as const, spec: node.checkSpec },
         { variant: "twin" as const, spec: node.source.twinRep?.checkSpec },
@@ -3099,6 +3350,12 @@ const make = Effect.gen(function* () {
             code: "check_passes_before_work",
             nodeSlug: node.slug,
             message: `${label} already passes, so it may not tell finished work from unfinished.`,
+          });
+        } else if (outcome.result.misconceptionTag !== undefined) {
+          warnings.push({
+            code: "starter_triggers_misconception",
+            nodeSlug: node.slug,
+            message: `${label} triggered misconception "${outcome.result.misconceptionTag}" on the untouched starter; guard misconception rules so starter stubs fail cleanly.`,
           });
         }
       }
@@ -3190,7 +3447,27 @@ const make = Effect.gen(function* () {
     }));
   }, locked);
 
+  const recordOpened: LearnService["Service"]["recordOpened"] = Effect.fn(
+    "LearnService.recordOpened",
+  )(function* (input) {
+    const state = yield* load({ workspaceRoot: input.workspaceRoot });
+    const openedAt = yield* now;
+    const nodeSlug =
+      input.nodeSlug !== undefined && state.bySlug.has(input.nodeSlug) ? input.nodeSlug : undefined;
+    const progress: LearnOverlayService.LearnProgress = {
+      ...state.progress,
+      // Only looking at the course is not studying it, so it never becomes the lesson to resume.
+      ...(input.introSeen === true && nodeSlug === undefined ? {} : { lastActiveAt: openedAt }),
+      ...(nodeSlug === undefined ? {} : { activeNodeSlug: nodeSlug }),
+      ...(input.introSeen === true && state.progress.introSeenAt === undefined
+        ? { introSeenAt: openedAt }
+        : {}),
+    };
+    yield* overlay.writeProgress(state.workspace, state.course.id, progress);
+  }, locked);
+
   return LearnService.of({
+    recordOpened,
     getTree,
     readNode,
     proposePatch,
@@ -3198,7 +3475,6 @@ const make = Effect.gen(function* () {
     requestHint,
     startTwinRep,
     runCheck,
-    initStarterCourse,
     setDepth,
     markRead,
     updateRoutes,
@@ -3225,7 +3501,12 @@ export const layerWithFileVerifier = <E, R>(
 ) =>
   Layer.effect(LearnService, make).pipe(
     Layer.provide(
-      Layer.mergeAll(LearnOverlayService.layer, LearnVerifierRunner.layer, fileVerifier),
+      Layer.mergeAll(
+        LearnOverlayService.layer,
+        LearnRegistryRepository.layer,
+        LearnVerifierRunner.layer,
+        fileVerifier,
+      ),
     ),
   );
 

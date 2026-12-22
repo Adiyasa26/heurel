@@ -1,12 +1,36 @@
-import { LEARN_VERIFIED_BLUEPRINTS } from "@t3tools/shared/learnBlueprints";
+import type { LearnWagerSpec } from "@t3tools/contracts/learn";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { LearnWagerCard } from "./LearnWagerCard";
 
+const TS_TO_GO_STARTER_WAGER: LearnWagerSpec = {
+  id: "go-has-stock-zero-value",
+  prompt:
+    "This function is supposed to tell whether `item` exists in the catalog. A product exists, but its remaining quantity is `0`. What does `HasStock` return?",
+  codeSnippet: [
+    "func HasStock(stock map[string]int, item string) bool {",
+    "    return stock[item] != 0",
+    "}",
+  ].join("\n"),
+  language: "go",
+  options: [
+    { id: "true", label: "true" },
+    { id: "false", label: "false" },
+    { id: "panic", label: "panics with KeyError" },
+    { id: "compile-error", label: "compile error" },
+  ],
+  correctOptionId: "false",
+  explanation:
+    "Go maps return the zero value (0 for int) for missing keys, making a missing key indistinguishable from a real 0 quantity unless you use two-value comma-ok lookup `_, ok := stock[item]` (unlike TypeScript's `Map.has()` / `undefined`).",
+  verificationTier: "tier1-executable",
+  conceptTag: "go-zero-value-absence",
+  misconceptionTag: "map-zero-value-as-missing",
+};
+
 describe("LearnWagerCard", () => {
   it("waits for a saved prediction, then records a dispute against that wager", async () => {
-    const wager = LEARN_VERIFIED_BLUEPRINTS[0]!.starterWager;
+    const wager = TS_TO_GO_STARTER_WAGER;
     const save = vi.fn(async () => true).mockResolvedValueOnce(false);
     const dispute = vi.fn(async () => true);
     await using screen = await render(
@@ -46,7 +70,7 @@ describe("LearnWagerCard", () => {
   });
   it("never applies high-confidence correction to an ungraded example", async () => {
     const wager = {
-      ...LEARN_VERIFIED_BLUEPRINTS[0]!.starterWager,
+      ...TS_TO_GO_STARTER_WAGER,
       verificationTier: "ungraded-study-aid" as const,
     };
     await using screen = await render(

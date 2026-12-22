@@ -1114,7 +1114,7 @@ export function LearnSkillTreeCanvas({
                 <button
                   type="button"
                   key={edge.id}
-                  className="flex w-full flex-col rounded-md px-2.5 py-1.5 text-start text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                  className="flex w-full flex-col rounded-md px-2.5 py-1.5 text-start text-xs hover:bg-control-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                   onClick={() => {
                     travelTo(slug);
                     viewportRef.current?.focus();
@@ -1256,7 +1256,7 @@ export function LearnSkillTreeCanvas({
                           <button
                             type="button"
                             aria-current={selectedSlug === node.slug ? "step" : undefined}
-                            className="flex w-full flex-wrap items-center gap-1.5 rounded-md p-1.5 text-start text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-current:bg-accent"
+                            className="flex w-full flex-wrap items-center gap-1.5 rounded-md p-1.5 text-start text-xs hover:bg-control-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-current:bg-control-selected"
                             onClick={() => {
                               if (unavailable) selectResult(node.slug);
                               else onOpenNode(node.slug);

@@ -10,7 +10,11 @@ import type {
   LearnPreflightResult,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { isSafeCheckCommandString } from "@t3tools/shared/learnCompiler";
+import {
+  LEARN_CHECK_EXECUTABLES,
+  type LearnCheckArgvParse,
+  parseSafeCheckArgv,
+} from "@t3tools/shared/learnCompiler";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -35,93 +39,15 @@ export const LEARN_CHECK_OUTPUT_TAIL_BYTES = 16 * 1024;
 const FORCE_KILL_AFTER = "1 second";
 const MAX_REVISION_FILE_BYTES = 1024 * 1024;
 
-/** Toolchains a check may start. Anything else, a path included, is refused before it runs. */
-const LEARN_CHECK_EXECUTABLES: ReadonlySet<string> = new Set([
-  "node",
-  "go",
-  "cargo",
-  "python",
-  "python3",
-  "pytest",
-  "npx",
-  "pnpm",
-  "bun",
-  "deno",
-  "rustc",
-  "vitest",
-  "tsc",
-]);
-
 const WINDOWS_EXECUTABLE_SUFFIX = /\.(?:exe|cmd|bat|com)$/i;
 const WINDOWS_SHIM_SUFFIX = /\.(?:cmd|bat)$/i;
 /** cmd.exe still expands or escapes these inside quotes, so a shim never receives them. */
 const CMD_SHIM_UNSAFE = /["%^!]/;
 const TOOLCHAIN_BLOCKED = /^FAIL toolchain\b/m;
 
-export type LearnCheckArgvParse =
-  | { readonly ok: true; readonly argv: readonly [string, ...string[]] }
-  | {
-      readonly ok: false;
-      readonly reason: "empty" | "unsafe-metacharacter" | "unterminated-quote" | "not-allowed";
-    };
+export { type LearnCheckArgvParse, parseSafeCheckArgv };
 
 const executableBaseName = (name: string) => name.replace(WINDOWS_EXECUTABLE_SUFFIX, "");
-
-/**
- * Splits a check command into a program and its arguments, with no shell between them. Quotes
- * group words; inside double quotes `\"` and `\\` are escapes and every other backslash is
- * literal, so Windows paths survive. The program must be a bare allowlisted toolchain name.
- */
-export function parseSafeCheckArgv(command: string): LearnCheckArgvParse {
-  if (command.trim().length === 0) return { ok: false, reason: "empty" };
-  if (!isSafeCheckCommandString(command)) return { ok: false, reason: "unsafe-metacharacter" };
-  const argv: string[] = [];
-  let current = "";
-  let inWord = false;
-  let quote: "'" | '"' | undefined;
-  for (let index = 0; index < command.length; index += 1) {
-    const char = command[index]!;
-    if (quote === "'") {
-      if (char === "'") quote = undefined;
-      else current += char;
-      continue;
-    }
-    if (quote === '"') {
-      const next = command[index + 1];
-      if (char === "\\" && (next === '"' || next === "\\")) {
-        current += next;
-        index += 1;
-      } else if (char === '"') {
-        quote = undefined;
-      } else {
-        current += char;
-      }
-      continue;
-    }
-    if (char === "'" || char === '"') {
-      quote = char;
-      inWord = true;
-    } else if (/\s/.test(char)) {
-      if (inWord) argv.push(current);
-      current = "";
-      inWord = false;
-    } else {
-      current += char;
-      inWord = true;
-    }
-  }
-  if (quote !== undefined) return { ok: false, reason: "unterminated-quote" };
-  if (inWord) argv.push(current);
-  const [executable, ...args] = argv;
-  if (
-    executable === undefined ||
-    /[\\/]/.test(executable) ||
-    !LEARN_CHECK_EXECUTABLES.has(executableBaseName(executable).toLowerCase())
-  ) {
-    return { ok: false, reason: "not-allowed" };
-  }
-  return { ok: true, argv: [executable, ...args] };
-}
 
 /** Host variables a toolchain needs to start, copied as they are. Nothing else is inherited. */
 const PASSTHROUGH_ENV = ["PATH", "LANG", "LC_ALL", "NO_COLOR"] as const;

@@ -6,6 +6,7 @@ import type {
 } from "@t3tools/contracts/learn";
 import { describe, expect, it } from "vite-plus/test";
 
+import { DraftId } from "~/composerDraftStore";
 import { useLearnStudioStore } from "~/learnStudioStore";
 
 import { LEARN_AUTHORING_PACK } from "@t3tools/shared/learnAuthoring";
@@ -1013,7 +1014,7 @@ describe("route focus and Continue", () => {
     store.setActiveSlug("tokens-map");
     store.setSelectedFilter("core");
     store.setHandsOnPreviewOpen(true);
-    store.setGenerateCourseDialogOpen(true);
+    store.setActiveDraftId(DraftId.make("course-draft"));
     sync("/sheets", null);
     expect(useLearnStudioStore.getState()).toMatchObject({
       workspaceRoot: "/sheets",
@@ -1021,7 +1022,7 @@ describe("route focus and Continue", () => {
       lessonOpen: false,
       selectedFilter: "all",
       handsOnPreviewOpen: false,
-      generateCourseDialogOpen: true,
+      activeDraftId: null,
     });
 
     // Another course on the same workspace, and a slug missing from the tree, drop the selection.

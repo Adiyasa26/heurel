@@ -7341,5 +7341,6 @@
   "ad8a90fa8d2213c7": "Den här pekaren kunde inte visas.",
   "c505660f8d808d51": [["count", "plural", { "one": ["Använde Learn ", ["count"], " gång"], "other": ["Använde Learn ", ["count"], " gånger"] }]],
   "d5b4517bae37b577": "Exakt",
-  "d7e50f97e3122acd": [["count", "plural", { "one": ["Försökte använda Learn ", ["count"], " gång"], "other": ["Försökte använda Learn ", ["count"], " gånger"] }]]
+  "d7e50f97e3122acd": [["count", "plural", { "one": ["Försökte använda Learn ", ["count"], " gång"], "other": ["Försökte använda Learn ", ["count"], " gånger"] }]],
+  "819a4ddf4d01b205": "Ny kurs"
 }

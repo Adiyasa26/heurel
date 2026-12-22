@@ -191,7 +191,6 @@ export function LearnPreflightBanner({
     void probe({
       workspaceRoot: tree.workspaceRoot,
       courseId: tree.courseId,
-      ...(tree.blueprintId ? { blueprintId: tree.blueprintId } : {}),
       ...(blockedNode ? { nodeSlug: blockedNode } : {}),
     }).then((response) => {
       if (!current) return;
@@ -202,7 +201,7 @@ export function LearnPreflightBanner({
     return () => {
       current = false;
     };
-  }, [tree.workspaceRoot, tree.courseId, tree.blueprintId, blockedNode, attempt]);
+  }, [tree.workspaceRoot, tree.courseId, blockedNode, attempt]);
   if (!error && (!result || (!blockedNode && result.status === "ready"))) return null;
   return (
     <div

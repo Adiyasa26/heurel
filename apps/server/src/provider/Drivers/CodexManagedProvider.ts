@@ -45,6 +45,7 @@ import {
 import { codexContinuationIdentity } from "./CodexHomeLayout.ts";
 import { withInstanceIdentity } from "@t3tools/provider-core/server/instanceIdentity";
 import { HttpClient } from "effect/http";
+import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 const DRIVER = ProviderDriverKind.make("codex");
 const INSTALLING_PHASES: ReadonlySet<ProviderInstallState["phase"]> = new Set([
   "downloading",
@@ -379,7 +380,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
           }),
       ),
     );
-  const textGeneration: ProviderInstance["textGeneration"] = {
+  const textGeneration = {
     generateCommitMessage: (value) =>
       protect("generateCommitMessage", nativeGeneration.generateCommitMessage(value)),
     generatePrContent: (value) =>
@@ -395,7 +396,13 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
         "generateTranscriptionPostProcessing",
         nativeGeneration.generateTranscriptionPostProcessing(value),
       ),
-  };
+    generateLearnIntake: (value) =>
+      protect("generateLearnIntake", nativeGeneration.generateLearnIntake(value)),
+    generateLearnWarmup: (value) =>
+      protect("generateLearnWarmup", nativeGeneration.generateLearnWarmup(value)),
+    generateLearnWizard: (value) =>
+      protect("generateLearnWizard", nativeGeneration.generateLearnWizard(value)),
+  } satisfies ProviderTextGeneration;
   return {
     instanceId,
     driverKind: DRIVER,

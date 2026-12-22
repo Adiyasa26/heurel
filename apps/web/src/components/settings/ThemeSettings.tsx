@@ -16,6 +16,7 @@ import { cn } from "../../lib/utils";
 import { textDirection } from "../../textDirection";
 import {
   getThemeDefinition,
+  DEFAULT_THEME_ID,
   singleAppearanceOf,
   getThemeModes,
   removeCustomThemes,
@@ -23,11 +24,6 @@ import {
   type ThemeAppearance,
   type ThemeDefinition,
   type ThemeHalves,
-  T3_CHAT_THEME,
-  EMBER_THEME,
-  GROVE_THEME,
-  IRIS_THEME,
-  OCEAN_THEME,
 } from "../../themePalette";
 import {
   AlertDialog,
@@ -45,7 +41,8 @@ import { ThemeImportDialog } from "./ThemeImportDialog";
 import { useSearchableSetting } from "./settingsSearch";
 import { useThemeEditorStore } from "./themeEditorStore";
 import {
-  STANDARD_THEME_CARDS,
+  BUILT_IN_THEME_CARDS,
+  STANDARD_THEME_CARD,
   getThemeCardDefinition,
   previewColorsOf,
   ThemePreviewCircles,
@@ -55,14 +52,6 @@ import {
 } from "./ThemePreviewCircles";
 import { ThemeWireframe } from "./ThemeWireframe";
 import { T, useGT, plural, part } from "gt-react";
-
-const MAINTAINER_THEMES: ReadonlyArray<ThemeDefinition> = [
-  T3_CHAT_THEME,
-  GROVE_THEME,
-  OCEAN_THEME,
-  EMBER_THEME,
-  IRIS_THEME,
-];
 
 function collectionVariantLabels(themes: ReadonlyArray<ThemeDefinition>): ReadonlyArray<string> {
   if (themes.length === 0) return [];
@@ -105,7 +94,6 @@ function ThemeVariantTooltip({
 
 function ThemeLibraryCard({
   theme,
-  isActive,
   onUse,
   onUseMode,
   activeModes,
@@ -116,7 +104,6 @@ function ThemeLibraryCard({
   variantNavigation,
 }: {
   theme: ThemeCardDefinition;
-  isActive: boolean;
   onUse: () => void;
   onUseMode: (mode: ThemeMode) => void;
   activeModes: ReadonlyArray<ThemeMode>;
@@ -137,6 +124,7 @@ function ThemeLibraryCard({
 }) {
   const gt = useGT();
   const cardModes = theme.previews.map((preview) => preview.mode);
+  const isActive = cardModes.length > 0 && cardModes.every((mode) => activeModes.includes(mode));
   const [radialModeOpen, setRadialModeOpen] = useState<ThemeAppearance | null>(null);
   const radialModeGroups = (["light", "dark"] as const).map((mode) => {
     const options =
@@ -158,12 +146,13 @@ function ThemeLibraryCard({
       render={
         <div
           className={cn(
-            "cursor-pointer overflow-hidden rounded-xl border border-border/70 bg-card/60 transition-colors hover:bg-accent/10",
-            isActive && "bg-accent/30",
+            "cursor-pointer overflow-hidden rounded-xl border transition-colors",
+            isActive
+              ? "border-transparent bg-accent/30 ring-2 ring-inset ring-ring forced-colors:bg-[Highlight]"
+              : "border-border/70 bg-card/60 hover:bg-control-hover",
           )}
           data-theme-library-card={theme.id}
           onClick={onUse}
-          style={isActive ? { boxShadow: "inset 0 0 0 1px var(--ring)" } : undefined}
         >
           <div className="relative">
             {variantNavigation ? (
@@ -508,7 +497,6 @@ function CustomThemeCollectionCard({
   return (
     <ThemeLibraryCard
       activeModes={activeModesFor(theme.id)}
-      isActive={false}
       onDownload={() => onDownload(theme)}
       onDuplicate={() => onDuplicate(theme)}
       onEdit={() => onEdit(theme)}
@@ -626,7 +614,7 @@ export function ThemeLibrary({
     // Read raw halves before persistTheme clears them; themeHalves omits published themes not yet streamed
     // in.
     const storedHalves = readThemeHalvesRaw();
-    if (removesBase && !persistTheme(appearanceMode === "system" ? "system" : appearanceMode)) {
+    if (removesBase && !persistTheme(DEFAULT_THEME_ID)) {
       return;
     }
     for (const appearance of ["light", "dark"] as const) {
@@ -674,9 +662,9 @@ export function ThemeLibrary({
     getThemeDefinition((initialAppearance === "light" ? lightOwner : darkOwner) ?? "") ?? null;
 
   const cardDefById = (id: string | null): ThemeCardDefinition => {
-    if (id === null) return STANDARD_THEME_CARDS[0]!;
+    if (id === null) return STANDARD_THEME_CARD;
     const definition = getThemeDefinition(id);
-    return definition ? getThemeCardDefinition(definition) : STANDARD_THEME_CARDS[0]!;
+    return definition ? getThemeCardDefinition(definition) : STANDARD_THEME_CARD;
   };
 
   const pickColors = (id: string | null, appearance: ThemeAppearance) => {
@@ -736,7 +724,7 @@ export function ThemeLibrary({
               "flex cursor-pointer flex-col items-stretch gap-1.5 rounded-xl border p-2 outline-none transition-colors focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-7 focus-visible:outline-foreground/60",
               isActive
                 ? "border-transparent bg-accent/30 ring-2 ring-inset ring-ring forced-colors:bg-[Highlight]"
-                : "border-border/70 bg-card/60 hover:bg-accent/10",
+                : "border-border/70 bg-card/60 hover:bg-control-hover",
             )}
             key={mode}
             onClick={() => setMode(mode)}
@@ -773,44 +761,29 @@ export function ThemeLibrary({
 
   const renderPairGrid = () => (
     <div
-      className="grid w-full gap-2"
-      style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 16rem), 1fr))" }}
+      className="grid w-full gap-3"
+      style={{
+        gridTemplateColumns: customThemes.length
+          ? "repeat(auto-fit, minmax(min(100%, 16rem), 1fr))"
+          : "repeat(auto-fit, minmax(min(100%, 11.75rem), 1fr))",
+      }}
     >
-      {STANDARD_THEME_CARDS.map((standardTheme) => (
-        <ThemeLibraryCard
-          activeModes={pickedModesFor(null)}
-          isActive={false}
-          key={standardTheme.id}
-          onDuplicate={() =>
-            openThemeEditor({
-              editingThemeId: null,
-              seedThemeId: null,
-              seedName: gt`${{ label: standardTheme.label }} copy`,
-              initialAppearance,
-            })
-          }
-          onUse={() => persistTheme(appearanceMode === "system" ? "system" : appearanceMode)}
-          onUseMode={handlePairPick(null)}
-          theme={standardTheme}
-        />
-      ))}
-      {MAINTAINER_THEMES.map((maintainerTheme) => {
-        const card = getThemeCardDefinition(maintainerTheme);
+      {BUILT_IN_THEME_CARDS.map((card) => {
+        const id = card === STANDARD_THEME_CARD ? null : card.id;
         return (
           <ThemeLibraryCard
-            activeModes={pickedModesFor(maintainerTheme.id)}
-            isActive={false}
-            key={maintainerTheme.id}
+            activeModes={pickedModesFor(id)}
+            key={card.id}
             onDuplicate={() =>
               openThemeEditor({
                 editingThemeId: null,
-                seedThemeId: maintainerTheme.id,
-                seedName: gt`${{ label: maintainerTheme.label }} copy`,
+                seedThemeId: id,
+                seedName: gt`${{ label: card.label }} copy`,
                 initialAppearance,
               })
             }
-            onUse={() => persistTheme(maintainerTheme.id)}
-            onUseMode={handlePairPick(maintainerTheme.id)}
+            onUse={() => persistTheme(id ?? appearanceMode)}
+            onUseMode={handlePairPick(id)}
             theme={card}
           />
         );
@@ -823,7 +796,6 @@ export function ThemeLibrary({
         .map((environmentTheme) => (
           <ThemeLibraryCard
             activeModes={pickedModesFor(environmentTheme.id)}
-            isActive={false}
             key={environmentTheme.id}
             onDuplicate={() =>
               openThemeEditor({
@@ -986,7 +958,7 @@ export function ThemeLibrary({
                 const checkboxId = `remove-theme-${customTheme.id}`;
                 return (
                   <label
-                    className="group relative flex min-h-28 cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-border/70 bg-muted/25 p-3 has-checked:border-ring has-checked:bg-accent/20 hover:bg-muted/40"
+                    className="group relative flex min-h-28 cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-border/70 bg-muted/25 p-3 has-checked:border-ring has-checked:bg-control-selected hover:bg-control-hover"
                     htmlFor={checkboxId}
                     key={customTheme.id}
                   >

@@ -9,7 +9,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   courseTargetsDiscoveredApp,
   deriveLearnerClass,
-  learnIntake,
   learnProviderStatus,
   planFromDiscoveredApp,
   runLearnAppDiscovery,
@@ -57,14 +56,6 @@ const BLENDER: LearnDiscoveredApp = {
 const criteria = (...passed: ReadonlyArray<boolean>) =>
   passed.map((value, index) => ({ label: `criterion ${index}`, passed: value }));
 
-it("carries a switcher's stack and pace into the intake", () => {
-  expect(learnIntake("Go", " TypeScript ", 5)).toEqual({
-    goal: "Go",
-    priorBackground: "TypeScript",
-    weeklyHours: 5,
-    inferredLevel: "intermediate",
-  });
-});
 describe("deriveLearnerClass", () => {
   it("reads the starter's three criteria as explorer, switcher, or practitioner", () => {
     expect(deriveLearnerClass({ passed: true, criteria: criteria(true, true, true) })).toBe(
@@ -110,14 +101,13 @@ describe("discovered apps", () => {
     ]);
   });
 
-  it("plans a course from an app with its starter, version, and an optional window lock", () => {
+  it("plans a course from an app with its version, and an optional window lock", () => {
     expect(planFromDiscoveredApp(EXCEL, { lockWindow: true })).toEqual({
       topic: "Microsoft Excel",
       outcome: "Get productive in Microsoft Excel",
       surface: "desktop-app",
       appId: "excel",
       version: "16.0",
-      starterId: "budget-grid",
       targetLock: {
         windowId: "window:42",
         appName: "EXCEL",

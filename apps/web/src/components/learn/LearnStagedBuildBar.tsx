@@ -2,10 +2,12 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { LearnTreeNodeSummary, LearnTreeSnapshot } from "@t3tools/contracts/learn";
 import {
+  learnStagedLearnerEvidence,
   learnStagedProgress,
   learnStagedStageKey,
   type LearnStagedProgress,
 } from "@t3tools/shared/learnAuthoring";
+import { learnContinueSlug } from "@t3tools/shared/learnTree";
 import { T, useGT } from "gt-react";
 import { PenLineIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
@@ -25,7 +27,7 @@ import type { LearnTutorController } from "./useLearnTutor";
 
 type StagedTree = Pick<
   LearnTreeSnapshot,
-  "courseId" | "title" | "workspaceRoot" | "nodes" | "clusters"
+  "courseId" | "title" | "workspaceRoot" | "nodes" | "clusters" | "recommendedGoal" | "mistakes"
 >;
 
 /** A course still being written in stages, and the one action that writes its next part. */
@@ -41,6 +43,8 @@ export interface LearnCourseWriting {
   readonly blocked: "no-tutor" | "tutor-busy" | null;
   readonly label: string;
   readonly run: () => void;
+  /** The written step to play while the rest is written; null when none is open yet. */
+  readonly start: { readonly slug: string; readonly title: string } | null;
 }
 
 /**
@@ -83,6 +87,8 @@ export function useLearnCourseWriting({
   const retry = ownRun?.key === stageKey && !working;
   const clusterName =
     next.kind === "continue" && next.cluster ? (next.cluster.title ?? next.cluster.id) : null;
+  const startSlug = learnContinueSlug(tree);
+  const startNode = tree.nodes.find((node) => node.slug === startSlug);
 
   const run = async () => {
     const turn = buildStagedCourseTurn({
@@ -90,6 +96,7 @@ export function useLearnCourseWriting({
       courseTitle: tree.title,
       nodes: tree.nodes,
       progress,
+      learner: learnStagedLearnerEvidence(tree.nodes, tree.mistakes ?? [], next.slugs),
     });
     if (turn === null) return;
     setSending(true);
@@ -127,6 +134,7 @@ export function useLearnCourseWriting({
     blocked: working ? null : !tutor.canUseTutor ? "no-tutor" : tutor.busy ? "tutor-busy" : null,
     label,
     run: () => void run(),
+    start: startNode ? { slug: startNode.slug, title: startNode.title } : null,
   };
 }
 
@@ -282,16 +290,26 @@ export function LearnStagedBuildBar({
   tree,
   tutor,
   onStageSent,
+  activeSlug,
+  onStart,
 }: {
   readonly environmentId: EnvironmentId | null;
   readonly tree: StagedTree;
   readonly tutor: LearnTutorController;
   readonly onStageSent?: (() => void) | undefined;
+  /** The step already open, so the banner does not offer to open it again. */
+  readonly activeSlug?: string | null | undefined;
+  /** Opens a written step, so the learner plays while later parts are written. */
+  readonly onStart?: ((slug: string) => void) | undefined;
 }) {
   const gt = useGT();
   const writing = useLearnCourseWriting({ environmentId, tree, tutor, onStageSent });
   if (writing === null) return null;
   const { ready: written, total, next } = writing.progress;
+  const start =
+    onStart !== undefined && writing.start !== null && writing.start.slug !== activeSlug
+      ? writing.start
+      : null;
   return (
     <div
       role="status"
@@ -311,6 +329,15 @@ export function LearnStagedBuildBar({
           )}
         </p>
       </div>
+      {start !== null ? (
+        <Button
+          size="xs"
+          data-testid="learn-course-writing-start"
+          onClick={() => onStart?.(start.slug)}
+        >
+          {gt`Start ${{ step: start.title }}`}
+        </Button>
+      ) : null}
       <Button
         size="xs"
         variant="outline"

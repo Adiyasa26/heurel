@@ -41,7 +41,7 @@ import { useComposerModelPickerPresentation } from "./composerModelPickerPresent
  * expanded footer or the resting controls host.
  */
 // Model and effort share one trigger; it stays filled while its popup is open.
-const MODEL_TRIGGER_STATES = "data-popup-open:bg-accent data-popup-open:text-foreground";
+const MODEL_TRIGGER_STATES = "data-popup-open:bg-control-selected data-popup-open:text-foreground";
 const EMPTY_HOST_MENU_ITEMS: ReadonlyArray<ComposerAmbientMenuItem> = [];
 
 export function ComposerControlsBar(props: {

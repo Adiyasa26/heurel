@@ -232,7 +232,7 @@ export function DraftHeroHeadline({
             />
           }
         >
-          <T>or start without a project</T>
+          <T>or start a new course</T>
         </TooltipTrigger>
         {noProjectShortcut ? <TooltipPopup side="bottom">{noProjectShortcut}</TooltipPopup> : null}
       </Tooltip>
@@ -257,9 +257,12 @@ export function DraftHeroHeadline({
           {projectSelector}
         </DraftHeroProjectHeading>
       ) : (
-        <h1 className="w-full text-center font-normal text-2xl text-foreground tracking-tight sm:text-3xl">
+        <h1
+          data-slot={isScratchDraft ? "learn-welcome-title" : undefined}
+          className="w-full text-center font-normal text-2xl text-foreground tracking-tight sm:text-3xl"
+        >
           {isScratchDraft ? (
-            <T>What should we work on?</T>
+            <T>What do you want to learn?</T>
           ) : canChooseProject ? (
             <T>
               <Var>{projectSelector}</Var> to start
@@ -271,7 +274,13 @@ export function DraftHeroHeadline({
       )}
       {scratchWorkspaceRoot === null ? null : (
         <p className="mt-2 flex h-6 w-full items-center justify-center text-sm">
-          {isScratchDraft ? projectSelector : orStartWithoutProject}
+          {isScratchDraft ? (
+            <span className="text-muted-foreground/60">
+              <T>New course</T>
+            </span>
+          ) : (
+            orStartWithoutProject
+          )}
         </p>
       )}
       {groupName === null || !sendsToGroup ? null : (
@@ -313,7 +322,7 @@ function DraftHeroProjectPicker({
 }) {
   const gt = useGT();
   const triggerLabel = isScratchDraft
-    ? gt`No project`
+    ? gt`New course`
     : (resolvedProjectTitle ?? gt`Choose a project`);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [popupMounted, setPopupMounted] = useState(false);

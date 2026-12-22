@@ -7601,5 +7601,6 @@
   "ad8a90fa8d2213c7": "Impossible d’afficher ce repère.",
   "c505660f8d808d51": [["count", "plural", { "one": ["Learn utilisé ", ["count"], " fois"], "other": ["Learn utilisé ", ["count"], " fois"] }]],
   "d5b4517bae37b577": "Exact",
-  "d7e50f97e3122acd": [["count", "plural", { "one": ["Tentative d’utilisation de Learn ", ["count"], " fois"], "other": ["Tentative d’utilisation de Learn ", ["count"], " fois"] }]]
+  "d7e50f97e3122acd": [["count", "plural", { "one": ["Tentative d’utilisation de Learn ", ["count"], " fois"], "other": ["Tentative d’utilisation de Learn ", ["count"], " fois"] }]],
+  "819a4ddf4d01b205": "Nouveau cours"
 }

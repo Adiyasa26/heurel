@@ -6,6 +6,8 @@ import { useSyncExternalStore } from "react";
 import {
   applyThemePalette,
   CUSTOM_THEMES_STORAGE_KEY,
+  DEFAULT_THEME_ID,
+  followsSystemByDefault,
   invalidateCustomThemes,
   canonicalThemePreference,
   isKnownThemePreference,
@@ -41,7 +43,7 @@ type DesktopThemeBridge = Pick<DesktopBridge, "setTheme">;
 const STORAGE_KEY = "t3code:theme";
 const MEDIA_QUERY = "(prefers-color-scheme: dark)";
 const DEFAULT_THEME_SNAPSHOT: ThemeSnapshot = {
-  theme: "system",
+  theme: DEFAULT_THEME_ID,
   resolvedTheme: "light",
   systemDark: false,
   followSystem: true,
@@ -143,7 +145,8 @@ function getSystemDark() {
 }
 
 function readStoredFollowSystem(theme: Theme, onReadFailure?: () => void): boolean {
-  if (typeof window === "undefined") return theme === "system";
+  const defaultFollowSystem = followsSystemByDefault(theme);
+  if (typeof window === "undefined") return defaultFollowSystem;
 
   try {
     const raw = window.localStorage.getItem(THEME_FOLLOW_SYSTEM_STORAGE_KEY);
@@ -153,7 +156,7 @@ function readStoredFollowSystem(theme: Theme, onReadFailure?: () => void): boole
     onReadFailure?.();
   }
 
-  return theme === "system";
+  return defaultFollowSystem;
 }
 
 function isThemePreferenceMode(value: string | null): value is ThemePreferenceMode {

@@ -169,7 +169,7 @@ export default function PullRequestArtifactsTab({
           </>
         );
         const row =
-          "group flex w-full items-center gap-3 rounded-md px-2 py-2.5 text-left hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
+          "group flex w-full items-center gap-3 rounded-md px-2 py-2.5 text-left hover:bg-control-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
         return (
           <section key={item.number} className="border-b border-border/60 py-1">
             {expandable ? (

@@ -280,7 +280,7 @@ export function LearnOverlayTutorChats({
                 <button
                   type="button"
                   onClick={showList}
-                  className="relative block cursor-pointer rounded-sm px-0.5 text-left text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  className="relative block cursor-pointer rounded-sm px-0.5 text-left text-muted-foreground outline-none hover:bg-control-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 >
                   <T>Threads</T>
                 </button>

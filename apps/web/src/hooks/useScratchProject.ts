@@ -64,7 +64,7 @@ export function createScratchProjectActions(input: {
 
   const openScratchProject = async (
     environmentId: EnvironmentId,
-    failureTitle?: string,
+    failureTitle?: string | null,
   ): Promise<EnvironmentProject | null> => {
     const command = projectEnvironment.openScratch;
     const result = await runAtomCommand(
@@ -74,7 +74,7 @@ export function createScratchProjectActions(input: {
       { label: command.label, reportFailure: false, reportDefect: true },
     );
     if (result._tag === "Success") return result.value;
-    if (!isAtomCommandInterrupted(result)) {
+    if (failureTitle !== null && !isAtomCommandInterrupted(result)) {
       await reportScratchFailure(squashAtomCommandFailure(result), failureTitle);
     }
     return null;

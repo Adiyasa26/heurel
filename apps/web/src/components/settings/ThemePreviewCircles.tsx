@@ -7,6 +7,8 @@ import {
 } from "@t3tools/shared/themePreview";
 import { cn } from "../../lib/utils";
 import {
+  BUILT_IN_THEMES,
+  DEFAULT_THEME_ID,
   getThemeColorsForMode,
   getThemeModes,
   type ThemeAppearance,
@@ -56,16 +58,14 @@ const STANDARD_THEME_PREVIEW_COLORS: Record<
   },
 };
 
-export const STANDARD_THEME_CARDS: ReadonlyArray<ThemeCardDefinition> = [
-  {
-    id: "default",
-    label: "T3 Code",
-    previews: (["light", "dark"] as const).map((mode) => ({
-      mode,
-      colors: STANDARD_THEME_PREVIEW_COLORS[mode],
-    })),
-  },
-];
+export const STANDARD_THEME_CARD: ThemeCardDefinition = {
+  id: "default",
+  label: "T3 Code",
+  previews: (["light", "dark"] as const).map((mode) => ({
+    mode,
+    colors: STANDARD_THEME_PREVIEW_COLORS[mode],
+  })),
+};
 
 export function previewColorsOf(
   card: ThemeCardDefinition,
@@ -95,6 +95,11 @@ export function getThemeCardDefinition(theme: ThemeDefinition): ThemeCardDefinit
     }),
   };
 }
+
+export const BUILT_IN_THEME_CARDS = [
+  STANDARD_THEME_CARD,
+  ...BUILT_IN_THEMES.map(getThemeCardDefinition),
+].sort((a, b) => Number(b.id === DEFAULT_THEME_ID) - Number(a.id === DEFAULT_THEME_ID));
 
 function getThemePreviewStyle(
   colors: ThemeCardPreviewColors,

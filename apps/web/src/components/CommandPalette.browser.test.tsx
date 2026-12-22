@@ -571,7 +571,7 @@ describe("CommandPalette open intents", () => {
         });
         openCommandPalette({});
         await userEvent.fill(search, "Learn");
-        await expect.element(page.getByRole("option", { name: /Open T3 Learn/ })).toBeVisible();
+        await expect.element(page.getByRole("option", { name: /Library/ })).toBeVisible();
         expect(hideOption.query()).toBeNull();
       }
 

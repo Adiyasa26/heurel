@@ -321,6 +321,20 @@ function createTextGeneration(
     generateReviewGuide: () => Effect.succeed({ stops: [] }),
     generateTranscriptionPostProcessing: () =>
       Effect.succeed({ transcription: "processed transcript" }),
+    generateLearnIntake: () =>
+      Effect.succeed({
+        title: "Sample topic",
+        questions: [],
+        activity: { title: "Quick check", description: "Try one example." },
+      }),
+    generateLearnWarmup: () =>
+      Effect.succeed({
+        html: '<!doctype html><script>parent.postMessage({type:"t3-learn:result",passed:true,summary:"ok"},"*");</script>',
+      }),
+    generateLearnWizard: () =>
+      Effect.fail(
+        new TextGenerationError({ operation: "generateLearnWizard", detail: "Not used." }),
+      ),
     ...overrides,
   };
 
@@ -372,6 +386,9 @@ function createTextGeneration(
     generateReviewGuide: (input) => implementation.generateReviewGuide(input),
     generateTranscriptionPostProcessing: (input) =>
       implementation.generateTranscriptionPostProcessing(input),
+    generateLearnIntake: (input) => implementation.generateLearnIntake(input),
+    generateLearnWarmup: (input) => implementation.generateLearnWarmup(input),
+    generateLearnWizard: (input) => implementation.generateLearnWizard(input),
   };
 }
 

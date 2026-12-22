@@ -6640,5 +6640,6 @@
   "ad8a90fa8d2213c7": "无法显示此位置提示。",
   "c505660f8d808d51": [["count", "plural", { "other": ["已使用 Learn ", ["count"], " 次"] }]],
   "d5b4517bae37b577": "精确",
-  "d7e50f97e3122acd": [["count", "plural", { "other": ["尝试使用 Learn ", ["count"], " 次"] }]]
+  "d7e50f97e3122acd": [["count", "plural", { "other": ["尝试使用 Learn ", ["count"], " 次"] }]],
+  "819a4ddf4d01b205": "新建课程"
 }

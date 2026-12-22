@@ -8198,5 +8198,6 @@
   "ad8a90fa8d2213c7": "This pointer could not be shown.",
   "c505660f8d808d51": [["count", "plural", { "one": ["Użyto Learn ", ["count"], " raz"], "few": ["Użyto Learn ", ["count"], " razy"], "many": ["Użyto Learn ", ["count"], " razy"], "other": ["Użyto Learn ", ["count"], " razy"] }]],
   "d5b4517bae37b577": "Exact",
-  "d7e50f97e3122acd": [["count", "plural", { "one": ["Próbowano użyć Learn ", ["count"], " raz"], "few": ["Próbowano użyć Learn ", ["count"], " razy"], "many": ["Próbowano użyć Learn ", ["count"], " razy"], "other": ["Próbowano użyć Learn ", ["count"], " razy"] }]]
+  "d7e50f97e3122acd": [["count", "plural", { "one": ["Próbowano użyć Learn ", ["count"], " raz"], "few": ["Próbowano użyć Learn ", ["count"], " razy"], "many": ["Próbowano użyć Learn ", ["count"], " razy"], "other": ["Próbowano użyć Learn ", ["count"], " razy"] }]],
+  "819a4ddf4d01b205": "Nowy kurs"
 }

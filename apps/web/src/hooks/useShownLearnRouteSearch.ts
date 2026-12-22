@@ -16,8 +16,14 @@ export function useShownLearnRouteSearch() {
   // A string projection, so search params of other pages never re-render the Learn page.
   const routeLearnSearchKey = useMatches({
     select: (matches) => {
-      const learnMatch = matches.find((match) => match.pathname === "/learn");
-      return learnMatch ? learnStudioSearchKey(parseLearnStudioSearch(learnMatch.search)) : null;
+      const planning = matches.find((match) => match.pathname === "/learn/new");
+      const learnMatch = planning ?? matches.find((match) => match.pathname === "/learn");
+      return learnMatch
+        ? learnStudioSearchKey({
+            ...parseLearnStudioSearch(learnMatch.search),
+            ...(planning ? { planning: true } : {}),
+          })
+        : null;
     },
   });
   const modalOpen = useMatches({

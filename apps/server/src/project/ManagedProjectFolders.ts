@@ -25,6 +25,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
+import * as LearnGitHistory from "../learn/LearnGitHistory.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProjectService from "./ProjectService.ts";
@@ -136,6 +137,23 @@ export class ManagedProjectFolders extends Context.Service<
       },
       NamedProjectError
     >;
+    /**
+     * One Learn-only folder per course, named from the course title, with its own Git history.
+     * A history failure leaves the course usable and comes back as `historyError`.
+     */
+    readonly createLearnCourse: (input: { readonly title: string }) => Effect.Effect<
+      {
+        readonly projectId: ProjectId;
+        readonly workspaceRoot: string;
+        readonly historyError?: string;
+      },
+      NamedProjectError
+    >;
+    /** Commits outside changes in a Learn course folder in the background; other folders are left alone. */
+    readonly recordLearnCourseChanges: (input: {
+      readonly workspaceRoot: string;
+      readonly trigger: "check" | "resume";
+    }) => Effect.Effect<void>;
   }
 >()("t3/project/ManagedProjectFolders") {}
 
@@ -244,6 +262,7 @@ const make = Effect.gen(function* () {
   const git = yield* GitVcsDriver.GitVcsDriver;
   const projects = yield* ProjectService.ProjectService;
   const random = yield* SecureRandom.SecureRandom;
+  const learnHistory = yield* LearnGitHistory.LearnGitHistory;
 
   // Non-recursive mkdir atomically claims a name; racers move on after AlreadyExists.
   const claimFreeFolder = Effect.fnUntraced(function* <E>(
@@ -414,14 +433,11 @@ const make = Effect.gen(function* () {
 
   const claimNamedFolder = Effect.fn("ManagedProjectFolders.claimNamedFolder")(function* (
     name: string,
+    parent: string = namedProjectsRoot,
   ) {
     yield* fileSystem
-      .makeDirectory(namedProjectsRoot, { recursive: true })
-      .pipe(
-        Effect.mapError(
-          (cause) => new NamedProjectFolderError({ folder: namedProjectsRoot, cause }),
-        ),
-      );
+      .makeDirectory(parent, { recursive: true })
+      .pipe(Effect.mapError((cause) => new NamedProjectFolderError({ folder: parent, cause })));
     const folderName = newProjectFolderName(name);
     const claimed = yield* claimFreeFolder(
       (attempt) =>
@@ -429,17 +445,14 @@ const make = Effect.gen(function* () {
           attempt > MAX_NAMED_FOLDER_ATTEMPTS
             ? Option.none()
             : Option.some(
-                path.join(
-                  namedProjectsRoot,
-                  attempt === 1 ? folderName : `${folderName}-${attempt}`,
-                ),
+                path.join(parent, attempt === 1 ? folderName : `${folderName}-${attempt}`),
               ),
         ),
       (folder, cause) => new NamedProjectFolderError({ folder, cause }),
     );
     if (Option.isSome(claimed)) return claimed.value;
     return yield* new NamedProjectFolderError({
-      folder: path.join(namedProjectsRoot, folderName),
+      folder: path.join(parent, folderName),
       cause: `Every folder name for "${folderName}" is taken.`,
     });
   });
@@ -504,11 +517,31 @@ const make = Effect.gen(function* () {
         .pipe(Effect.mapError((cause) => new NamedProjectCreateError({ workspaceRoot, cause }))),
     ]).pipe(Effect.onError(() => removeFolder));
     const [commitError, id] = prepared;
-    const project = yield* projects
+    const project = yield* createProjectAt({
+      id,
+      title: input.name,
+      workspaceRoot,
+      ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
+    });
+    return {
+      projectId: project.id,
+      workspaceRoot,
+      ...(commitError === undefined ? {} : { commitError }),
+    };
+  });
+
+  const createProjectAt = (input: {
+    readonly id: string;
+    readonly title: string;
+    readonly workspaceRoot: string;
+    readonly scripts?: readonly ProjectScript[];
+  }) => {
+    const { workspaceRoot } = input;
+    return projects
       .create({
-        commandId: CommandId.make(`named-project:${id}`),
-        projectId: ProjectId.make(id),
-        title: input.name,
+        commandId: CommandId.make(`named-project:${input.id}`),
+        projectId: ProjectId.make(input.id),
+        title: input.title,
         workspaceRoot,
         ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
       })
@@ -522,16 +555,43 @@ const make = Effect.gen(function* () {
           )
             ? Effect.void
             : projects.getByWorkspaceRoot(workspaceRoot, { includeDeleted: true }).pipe(
-                Effect.flatMap((owner) => (Option.isNone(owner) ? removeFolder : Effect.void)),
+                Effect.flatMap((owner) =>
+                  Option.isNone(owner)
+                    ? fileSystem.remove(workspaceRoot, { recursive: true })
+                    : Effect.void,
+                ),
                 Effect.ignoreCause,
               ),
         ),
         Effect.mapError((cause) => new NamedProjectCreateError({ workspaceRoot, cause })),
       );
+  };
+
+  const createLearnCourse: ManagedProjectFolders["Service"]["createLearnCourse"] = Effect.fn(
+    "ManagedProjectFolders.createLearnCourse",
+  )(function* (input) {
+    const title = input.title.trim() || "Course";
+    // No shared fallback: a name that cannot be claimed fails instead of mixing two courses.
+    const workspaceRoot = yield* claimNamedFolder(title, learnHistory.coursesRoot);
+    const id = yield* random.uuidV4().pipe(
+      Effect.mapError((cause) => new NamedProjectCreateError({ workspaceRoot, cause })),
+      Effect.onError(() =>
+        fileSystem.remove(workspaceRoot, { recursive: true }).pipe(Effect.ignoreCause),
+      ),
+    );
+    const historyError = yield* learnHistory.initCourse({ workspaceRoot, title }).pipe(
+      Effect.as(undefined),
+      Effect.catch((error) =>
+        Effect.logWarning("learn course history init failed", { workspaceRoot, error }).pipe(
+          Effect.as(error.message),
+        ),
+      ),
+    );
+    const project = yield* createProjectAt({ id, title, workspaceRoot });
     return {
       projectId: project.id,
       workspaceRoot,
-      ...(commitError === undefined ? {} : { commitError }),
+      ...(historyError === undefined ? {} : { historyError }),
     };
   });
 
@@ -543,7 +603,11 @@ const make = Effect.gen(function* () {
     folderForThread,
     namedProjectsRoot,
     createNamedProject,
+    createLearnCourse,
+    recordLearnCourseChanges: learnHistory.commitInBackground,
   });
 });
 
-export const layer = Layer.effect(ManagedProjectFolders, make);
+export const layer = Layer.effect(ManagedProjectFolders, make).pipe(
+  Layer.provide(LearnGitHistory.layer),
+);

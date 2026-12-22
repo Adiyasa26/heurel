@@ -7545,5 +7545,6 @@
   "ad8a90fa8d2213c7": "Não foi possível mostrar este indicador.",
   "c505660f8d808d51": [["count", "plural", { "one": ["Learn usado ", ["count"], " vez"], "other": ["Learn usado ", ["count"], " vezes"] }]],
   "d5b4517bae37b577": "Exato",
-  "d7e50f97e3122acd": [["count", "plural", { "one": ["Tentou usar o Learn ", ["count"], " vez"], "other": ["Tentou usar o Learn ", ["count"], " vezes"] }]]
+  "d7e50f97e3122acd": [["count", "plural", { "one": ["Tentou usar o Learn ", ["count"], " vez"], "other": ["Tentou usar o Learn ", ["count"], " vezes"] }]],
+  "819a4ddf4d01b205": "Novo curso"
 }

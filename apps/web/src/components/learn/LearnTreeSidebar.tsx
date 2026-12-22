@@ -119,7 +119,7 @@ function LearnTreeNodeList({
               key={node.slug}
               className={cn(
                 "group flex items-center gap-1 rounded-md pr-1 transition-colors",
-                isSelected ? "bg-accent text-accent-foreground" : "hover:bg-accent/50",
+                isSelected ? "bg-accent text-accent-foreground" : "hover:bg-control-hover",
                 isLocked && "opacity-60",
               )}
               style={indentPx > 0 ? { paddingLeft: `${indentPx}px` } : undefined}

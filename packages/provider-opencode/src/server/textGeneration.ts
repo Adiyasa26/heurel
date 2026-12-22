@@ -26,6 +26,9 @@ const OpenCodeTextGenerationOperation = Schema.Literals([
   "generateThreadTitle",
   "generateReviewGuide",
   "generateTranscriptionPostProcessing",
+  "generateLearnIntake",
+  "generateLearnWarmup",
+  "generateLearnWizard",
 ]);
 
 const openCodeTextGenerationErrorContext = {

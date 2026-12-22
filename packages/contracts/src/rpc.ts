@@ -544,13 +544,18 @@ import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 import {
   LearnAppendJournalInput,
   LearnCompileCourseInput,
+  LearnCreateCourseFolderInput,
+  LearnCreateCourseFolderResult,
   LearnCourseCompileReport,
   LearnDisputeEvidenceInput,
+  LearnGenerateWarmupInput,
+  LearnGenerateWarmupResult,
   LearnGetTreeInput,
-  LearnInitStarterCourseInput,
   LearnMarkReadInput,
   LearnNodeDocument,
   LearnPatchRecord,
+  LearnPlanIntakeInput,
+  LearnPlanIntakeResult,
   LearnPreflightInput,
   LearnPreflightResult,
   LearnProposePatchInput,
@@ -574,6 +579,29 @@ import {
   LearnTreeSnapshot,
   LearnVerifyObservationInput,
   LearnVerifyObservationResult,
+  LearnDeleteDraftInput,
+  LearnDraft,
+  LearnDraftStreamEvent,
+  LearnDraftWriteResult,
+  LearnEnsureDraftInput,
+  LearnGenerateDraftInput,
+  LearnGetDraftInput,
+  LearnLibraryCourse,
+  LearnLibrarySnapshot,
+  LearnListLibraryInput,
+  LearnRecordCourseOpenedInput,
+  LearnDeleteCourseInput,
+  LearnRegenerateTitleInput,
+  LearnRegenerateTitleResult,
+  LearnRenameCourseInput,
+  LearnShelf,
+  LearnUpdateShelfInput,
+  LearnSeparateDuplicateCourseInput,
+  LearnSetCourseArchivedInput,
+  LearnSetDraftArchivedInput,
+  LearnSubscribeDraftsInput,
+  LearnUpdateDraftInput,
+  LearnPlanDraftWizardInput,
 } from "./learn.ts";
 import {
   LearnObservationRequestEvent,
@@ -839,7 +867,7 @@ export const WS_METHODS = {
   learnRequestHint: "learn.requestHint",
   learnStartTwinRep: "learn.startTwinRep",
   learnRunCheck: "learn.runCheck",
-  learnInitStarterCourse: "learn.initStarterCourse",
+  learnCreateCourseFolder: "learn.createCourseFolder",
   learnSetDepth: "learn.setDepth",
   learnMarkRead: "learn.markRead",
   learnUpdateRoutes: "learn.updateRoutes",
@@ -858,6 +886,24 @@ export const WS_METHODS = {
   learnDisputeEvidence: "learn.disputeEvidence",
   learnSubscribeObservationRequests: "learn.subscribeObservationRequests",
   learnRespondObservationRequest: "learn.respondObservationRequest",
+  learnPlanIntake: "learn.planIntake",
+  learnGenerateWarmup: "learn.generateWarmup",
+  learnListLibrary: "learn.listLibrary",
+  learnGetDraft: "learn.getDraft",
+  learnSubscribeDrafts: "learn.subscribeDrafts",
+  learnEnsureDraft: "learn.ensureDraft",
+  learnUpdateDraft: "learn.updateDraft",
+  learnGenerateDraft: "learn.generateDraft",
+  learnPlanDraftWizard: "learn.planDraftWizard",
+  learnSetDraftArchived: "learn.setDraftArchived",
+  learnDeleteDraft: "learn.deleteDraft",
+  learnSetCourseArchived: "learn.setCourseArchived",
+  learnRecordCourseOpened: "learn.recordCourseOpened",
+  learnSeparateDuplicateCourse: "learn.separateDuplicateCourse",
+  learnUpdateShelf: "learn.updateShelf",
+  learnRenameCourse: "learn.renameCourse",
+  learnDeleteCourse: "learn.deleteCourse",
+  learnRegenerateTitle: "learn.regenerateTitle",
 
   sourceControlLookupRepository: "sourceControl.lookupRepository",
   sourceControlCloneRepository: "sourceControl.cloneRepository",
@@ -1819,10 +1865,10 @@ const WsLearnRunCheckRpc = Rpc.make(WS_METHODS.learnRunCheck, {
   error: LearnRpcFailure,
 });
 
-const WsLearnInitStarterCourseRpc = Rpc.make(WS_METHODS.learnInitStarterCourse, {
-  payload: LearnInitStarterCourseInput,
-  success: LearnTreeSnapshot,
-  error: LearnRpcFailure,
+const WsLearnCreateCourseFolderRpc = Rpc.make(WS_METHODS.learnCreateCourseFolder, {
+  payload: LearnCreateCourseFolderInput,
+  success: LearnCreateCourseFolderResult,
+  error: Schema.Union([OrchestrationDispatchCommandError, EnvironmentAuthorizationError]),
 });
 
 const WsLearnSetDepthRpc = Rpc.make(WS_METHODS.learnSetDepth, {
@@ -1935,6 +1981,115 @@ const WsLearnRespondObservationRequestRpc = Rpc.make(WS_METHODS.learnRespondObse
   payload: LearnObservationResponseInput,
   success: Schema.Void,
   error: EnvironmentAuthorizationError,
+});
+
+const WsLearnPlanIntakeRpc = Rpc.make(WS_METHODS.learnPlanIntake, {
+  payload: LearnPlanIntakeInput,
+  success: LearnPlanIntakeResult,
+  error: LearnRpcFailure,
+});
+
+const WsLearnGenerateWarmupRpc = Rpc.make(WS_METHODS.learnGenerateWarmup, {
+  payload: LearnGenerateWarmupInput,
+  success: LearnGenerateWarmupResult,
+  error: LearnRpcFailure,
+});
+
+const WsLearnListLibraryRpc = Rpc.make(WS_METHODS.learnListLibrary, {
+  payload: LearnListLibraryInput,
+  success: LearnLibrarySnapshot,
+  error: LearnRpcFailure,
+});
+
+const WsLearnGetDraftRpc = Rpc.make(WS_METHODS.learnGetDraft, {
+  payload: LearnGetDraftInput,
+  success: Schema.NullOr(LearnDraft),
+  error: LearnRpcFailure,
+});
+
+const WsLearnSubscribeDraftsRpc = Rpc.make(WS_METHODS.learnSubscribeDrafts, {
+  payload: LearnSubscribeDraftsInput,
+  success: LearnDraftStreamEvent,
+  error: LearnRpcFailure,
+  stream: true,
+});
+
+const WsLearnEnsureDraftRpc = Rpc.make(WS_METHODS.learnEnsureDraft, {
+  payload: LearnEnsureDraftInput,
+  success: LearnDraft,
+  error: LearnRpcFailure,
+});
+
+const WsLearnUpdateDraftRpc = Rpc.make(WS_METHODS.learnUpdateDraft, {
+  payload: LearnUpdateDraftInput,
+  success: LearnDraftWriteResult,
+  error: LearnRpcFailure,
+});
+
+const WsLearnGenerateDraftRpc = Rpc.make(WS_METHODS.learnGenerateDraft, {
+  payload: LearnGenerateDraftInput,
+  success: LearnDraftWriteResult,
+  error: LearnRpcFailure,
+});
+
+const WsLearnPlanDraftWizardRpc = Rpc.make(WS_METHODS.learnPlanDraftWizard, {
+  payload: LearnPlanDraftWizardInput,
+  success: LearnDraft,
+  error: LearnRpcFailure,
+});
+
+const WsLearnSetDraftArchivedRpc = Rpc.make(WS_METHODS.learnSetDraftArchived, {
+  payload: LearnSetDraftArchivedInput,
+  success: LearnDraft,
+  error: LearnRpcFailure,
+});
+
+const WsLearnDeleteDraftRpc = Rpc.make(WS_METHODS.learnDeleteDraft, {
+  payload: LearnDeleteDraftInput,
+  success: Schema.Void,
+  error: LearnRpcFailure,
+});
+
+const WsLearnSetCourseArchivedRpc = Rpc.make(WS_METHODS.learnSetCourseArchived, {
+  payload: LearnSetCourseArchivedInput,
+  success: LearnLibraryCourse,
+  error: LearnRpcFailure,
+});
+
+const WsLearnRecordCourseOpenedRpc = Rpc.make(WS_METHODS.learnRecordCourseOpened, {
+  payload: LearnRecordCourseOpenedInput,
+  success: Schema.Void,
+  error: LearnRpcFailure,
+});
+
+const WsLearnSeparateDuplicateCourseRpc = Rpc.make(WS_METHODS.learnSeparateDuplicateCourse, {
+  payload: LearnSeparateDuplicateCourseInput,
+  success: LearnLibraryCourse,
+  error: LearnRpcFailure,
+});
+
+const WsLearnUpdateShelfRpc = Rpc.make(WS_METHODS.learnUpdateShelf, {
+  payload: LearnUpdateShelfInput,
+  success: LearnShelf,
+  error: LearnRpcFailure,
+});
+
+const WsLearnRenameCourseRpc = Rpc.make(WS_METHODS.learnRenameCourse, {
+  payload: LearnRenameCourseInput,
+  success: LearnLibraryCourse,
+  error: LearnRpcFailure,
+});
+
+const WsLearnDeleteCourseRpc = Rpc.make(WS_METHODS.learnDeleteCourse, {
+  payload: LearnDeleteCourseInput,
+  success: Schema.Void,
+  error: LearnRpcFailure,
+});
+
+const WsLearnRegenerateTitleRpc = Rpc.make(WS_METHODS.learnRegenerateTitle, {
+  payload: LearnRegenerateTitleInput,
+  success: LearnRegenerateTitleResult,
+  error: LearnRpcFailure,
 });
 
 const IssueTrackerRpcError = Schema.Union([
@@ -3046,7 +3201,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnRequestHintRpc,
   WsLearnStartTwinRepRpc,
   WsLearnRunCheckRpc,
-  WsLearnInitStarterCourseRpc,
+  WsLearnCreateCourseFolderRpc,
   WsLearnSetDepthRpc,
   WsLearnMarkReadRpc,
   WsLearnUpdateRoutesRpc,
@@ -3065,6 +3220,24 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnDisputeEvidenceRpc,
   WsLearnSubscribeObservationRequestsRpc,
   WsLearnRespondObservationRequestRpc,
+  WsLearnPlanIntakeRpc,
+  WsLearnGenerateWarmupRpc,
+  WsLearnListLibraryRpc,
+  WsLearnGetDraftRpc,
+  WsLearnSubscribeDraftsRpc,
+  WsLearnEnsureDraftRpc,
+  WsLearnUpdateDraftRpc,
+  WsLearnGenerateDraftRpc,
+  WsLearnPlanDraftWizardRpc,
+  WsLearnSetDraftArchivedRpc,
+  WsLearnDeleteDraftRpc,
+  WsLearnSetCourseArchivedRpc,
+  WsLearnRecordCourseOpenedRpc,
+  WsLearnSeparateDuplicateCourseRpc,
+  WsLearnUpdateShelfRpc,
+  WsLearnRenameCourseRpc,
+  WsLearnDeleteCourseRpc,
+  WsLearnRegenerateTitleRpc,
   WsGuestShareCreateRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,

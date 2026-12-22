@@ -1,0 +1,164 @@
+import type { CommandId, ProjectId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+
+import * as ServerConfig from "../config.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import { LearnCourseConflictError, LearnStorageError } from "./LearnErrors.ts";
+import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
+
+export type LearnCourseFolderStatus =
+  | { readonly status: "deletable"; readonly realPath: string }
+  | { readonly status: "outside"; readonly realPath: string }
+  | { readonly status: "missing" };
+
+export const isStrictlyInside = (path: Path.Path, boundary: string, candidate: string) => {
+  const relative = path.relative(boundary, candidate);
+  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+};
+
+/**
+ * Resolves `workspaceRoot` and checks whether its real path lies strictly inside
+ * `<config.baseDir>/learn`. Symlinks escaping the courses folder report `"outside"`.
+ */
+export const classifyLearnCourseFolder = Effect.fn("learnCourseCleanup.classifyLearnCourseFolder")(
+  function* (
+    workspaceRoot: string,
+  ): Effect.fn.Return<
+    LearnCourseFolderStatus,
+    LearnStorageError,
+    ServerConfig.ServerConfig | FileSystem.FileSystem | Path.Path
+  > {
+    const config = yield* ServerConfig.ServerConfig;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const folder = yield* fileSystem.realPath(workspaceRoot).pipe(
+      Effect.map((real): string | undefined => real),
+      Effect.catchTags({
+        PlatformError: (cause) =>
+          cause.reason._tag === "NotFound"
+            ? Effect.undefined
+            : Effect.fail(new LearnStorageError({ operation: "read", path: workspaceRoot, cause })),
+      }),
+    );
+    if (folder === undefined) return { status: "missing" };
+    const coursesRoot = yield* fileSystem
+      .realPath(path.resolve(config.baseDir, "learn"))
+      .pipe(Effect.option);
+    if (Option.isNone(coursesRoot)) return { status: "outside", realPath: folder };
+    return isStrictlyInside(path, coursesRoot.value, folder)
+      ? { status: "deletable", realPath: folder }
+      : { status: "outside", realPath: folder };
+  },
+);
+
+/**
+ * Removes a Learn-managed course folder (strictly inside `<config.baseDir>/learn`), its T3
+ * project, and its registry entry. Removes the folder before the project and registry so a failed
+ * folder delete never hides an undeletable course from the library.
+ */
+export const removeLearnCourseStorage = Effect.fn("learnCourseCleanup.removeLearnCourseStorage")(
+  function* (input: {
+    readonly courseUid: string;
+    readonly workspaceRoot: string;
+    readonly projectId?: ProjectId | undefined;
+    readonly commandId: CommandId;
+    /** `strict` fails on refusal or mid-way error; `best-effort` warns and continues cleanup. */
+    readonly mode: "strict" | "best-effort";
+    readonly logLabel: string;
+    readonly logContext: Record<string, unknown>;
+  }): Effect.fn.Return<
+    void,
+    LearnCourseConflictError | LearnStorageError,
+    | ServerConfig.ServerConfig
+    | FileSystem.FileSystem
+    | Path.Path
+    | ProjectService.ProjectService
+    | LearnRegistryRepository.LearnRegistryRepository
+  > {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const projects = yield* ProjectService.ProjectService;
+    const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
+    const warn = (step: string) => (cause: unknown) =>
+      Effect.logWarning(`${input.logLabel} could not ${step}`, { ...input.logContext, cause });
+
+    const folderStatus = yield* classifyLearnCourseFolder(input.workspaceRoot).pipe(
+      input.mode === "best-effort"
+        ? Effect.catch((cause) =>
+            warn("inspect its folder")(cause).pipe(
+              Effect.as<LearnCourseFolderStatus>({ status: "missing" }),
+            ),
+          )
+        : (effect) => effect,
+    );
+
+    if (folderStatus.status === "outside") {
+      if (input.mode === "strict") {
+        return yield* new LearnCourseConflictError({
+          courseUid: input.courseUid,
+          reason: "not-deletable",
+        });
+      }
+      yield* Effect.logWarning(`${input.logLabel} kept a folder outside the courses folder`, {
+        ...input.logContext,
+        workspaceRoot: folderStatus.realPath,
+      });
+    } else if (folderStatus.status === "deletable") {
+      const removeFolder = fileSystem.remove(folderStatus.realPath, {
+        recursive: true,
+        force: true,
+      });
+      yield* input.mode === "strict"
+        ? removeFolder.pipe(
+            Effect.mapError(
+              (cause) =>
+                new LearnStorageError({ operation: "write", path: folderStatus.realPath, cause }),
+            ),
+          )
+        : removeFolder.pipe(Effect.catch(warn("remove its folder")));
+    }
+
+    const resolvedProjectId =
+      input.projectId ??
+      Option.getOrUndefined(
+        yield* projects
+          .getByWorkspaceRoot(input.workspaceRoot)
+          .pipe(Effect.orElseSucceed(() => Option.none())),
+      )?.id;
+
+    if (resolvedProjectId !== undefined) {
+      const deleteProject = projects
+        .delete({
+          commandId: input.commandId,
+          projectId: resolvedProjectId,
+          force: true,
+        })
+        .pipe(Effect.catchTags({ ProjectNotFoundError: () => Effect.void }));
+      yield* input.mode === "strict"
+        ? deleteProject.pipe(
+            Effect.mapError(
+              (cause) =>
+                new LearnStorageError({
+                  operation: "write",
+                  path: resolvedProjectId,
+                  cause,
+                }),
+            ),
+          )
+        : deleteProject.pipe(Effect.catch(warn("delete its project")));
+    }
+
+    const forgetRegistry = registry.modify((entries) => {
+      const next = entries.filter((entry) => entry.courseUid !== input.courseUid);
+      return Effect.succeed({
+        next: next.length === entries.length ? entries : next,
+        result: undefined,
+      });
+    });
+    yield* input.mode === "strict"
+      ? forgetRegistry
+      : forgetRegistry.pipe(Effect.catch(warn("forget its course")));
+  },
+);

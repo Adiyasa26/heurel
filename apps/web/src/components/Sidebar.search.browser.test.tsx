@@ -4,6 +4,8 @@ import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
+// The shared chat layout loads Learn lazily. Keep its first transform outside the search timeout.
+import "./learn/LearnRouteView";
 import * as primaryAuth from "~/environments/primary/auth";
 import { useSearchQueryHistoryStore } from "~/searchQueryHistoryStore";
 import {

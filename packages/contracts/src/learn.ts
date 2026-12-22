@@ -1,8 +1,14 @@
+import { ModelSelection } from "./modelSelection.ts";
 import * as Schema from "effect/Schema";
 
 import {
+  CommandId,
   IsoDateTime,
+  MessageId,
   NonNegativeInt,
+  PositiveInt,
+  ProjectId,
+  ThreadId,
   TrimmedNonEmptyString,
   TrimmedString,
 } from "./baseSchemas.ts";
@@ -22,6 +28,23 @@ export const LearnCourseId = Schema.String.check(
   Schema.isPattern(LEARN_SLUG_PATTERN),
 );
 export type LearnCourseId = typeof LearnCourseId.Type;
+
+/** A course's opaque, server-minted identity, which survives renames, moves and edits to its id. */
+export const LearnCourseUid = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(64),
+  Schema.isPattern(/^[A-Za-z0-9-]+$/),
+);
+export type LearnCourseUid = typeof LearnCourseUid.Type;
+
+/**
+ * Names a file on the server, so only the characters a minted UUID uses, lowercase: on a
+ * case-insensitive file system `Draft-A` and `draft-a` would be one file.
+ */
+export const LearnDraftId = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(64),
+  Schema.isPattern(/^[a-z0-9-]+$/),
+);
+export type LearnDraftId = typeof LearnDraftId.Type;
 
 export const LearnZoomLevel = Schema.Literals(["material", "sheet", "cue"]);
 export type LearnZoomLevel = typeof LearnZoomLevel.Type;
@@ -1170,14 +1193,23 @@ export const LearnTreeSnapshot = Schema.Struct({
   pendingJournalProposals: Schema.optional(Schema.Array(LearnJournalProposal)),
   /** The weakest tier any graded node relies on; see {@link LearnVerificationTier}. */
   verificationTier: Schema.optional(LearnVerificationTier),
-  /** The blueprint the course was generated from, when it came from one. */
-  blueprintId: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
   compileReport: Schema.optional(LearnCourseCompileReport),
   routes: Schema.optional(LearnRoutesSnapshot),
   /** Valid, deduplicated links between course nodes; invalid ones surface in the compile report. */
   relationships: Schema.optional(
     Schema.Array(LearnKnowledgeRelationship).check(Schema.isMaxLength(LEARN_RELATIONSHIP_LIMIT)),
   ),
+  /** Absent until the course is registered with this server or pinned with an identity v2. */
+  courseUid: Schema.optional(LearnCourseUid),
+  edition: Schema.optional(PositiveInt),
+  /** The Scratch conversation the course was planned in. */
+  planningThreadId: Schema.optional(ThreadId),
+  /** The learner's Tutor conversation; never one of `authoringThreadIds`. */
+  tutorThreadId: Schema.optional(ThreadId),
+  /** Conversations that wrote the course, shown as creation activity rather than as Tutor chats. */
+  authoringThreadIds: Schema.optional(Schema.Array(ThreadId)),
+  introSeenAt: Schema.optional(IsoDateTime),
+  lastActiveAt: Schema.optional(IsoDateTime),
 });
 export type LearnTreeSnapshot = typeof LearnTreeSnapshot.Type;
 
@@ -1251,27 +1283,6 @@ export const LearnRunCheckInput = Schema.Struct({
   variant: Schema.optional(LearnCheckVariant),
 });
 export type LearnRunCheckInput = typeof LearnRunCheckInput.Type;
-
-const LearnBlueprintId = TrimmedNonEmptyString.check(Schema.isMaxLength(80));
-
-/** What the learner said before a course was generated, used to pick and pace a blueprint. */
-export const LearnCourseIntake = Schema.Struct({
-  goal: Schema.optional(Schema.String.check(Schema.isMaxLength(1_000))),
-  priorBackground: Schema.optional(Schema.String.check(Schema.isMaxLength(1_000))),
-  weeklyHours: Schema.optional(
-    Schema.Number.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(168)),
-  ),
-  inferredLevel: Schema.optional(Schema.Literals(["beginner", "intermediate", "advanced"])),
-});
-export type LearnCourseIntake = typeof LearnCourseIntake.Type;
-
-export const LearnInitStarterCourseInput = Schema.Struct({
-  workspaceRoot: LearnWorkspaceFields.workspaceRoot,
-  /** Defaults to the built-in starter course. */
-  blueprintId: Schema.optional(LearnBlueprintId),
-  intake: Schema.optional(LearnCourseIntake),
-});
-export type LearnInitStarterCourseInput = typeof LearnInitStarterCourseInput.Type;
 
 export const LearnSetDepthInput = Schema.Struct({
   ...LearnWorkspaceFields,
@@ -1495,7 +1506,6 @@ export const LearnPreflightInput = Schema.Struct({
   ...LearnWorkspaceFields,
   /** A runtime to probe, such as `node` or `python`; defaults to the one the course's checks use. */
   runtime: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
-  blueprintId: Schema.optional(LearnBlueprintId),
   nodeSlug: Schema.optional(LearnSlug),
 });
 export type LearnPreflightInput = typeof LearnPreflightInput.Type;
@@ -1537,6 +1547,705 @@ export const LearnDisputeEvidenceInput = Schema.Struct({
   learnerClaim: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)),
 });
 export type LearnDisputeEvidenceInput = typeof LearnDisputeEvidenceInput.Type;
+
+/** Input to `learn.createCourseFolder`: a new Learn-only folder named from the course title. */
+export const LearnCreateCourseFolderInput = Schema.Struct({
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+});
+export type LearnCreateCourseFolderInput = typeof LearnCreateCourseFolderInput.Type;
+
+export const LearnCreateCourseFolderResult = Schema.Struct({
+  projectId: ProjectId,
+  workspaceRoot: TrimmedNonEmptyString,
+  /** The folder and its project exist either way; only its Git history is missing. */
+  historyError: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type LearnCreateCourseFolderResult = typeof LearnCreateCourseFolderResult.Type;
+
+export const LEARN_INTAKE_MAX_QUESTIONS = 2;
+export const LEARN_WARMUP_HTML_MAX_BYTES = 48 * 1024;
+
+export const LearnIntakeQuestion = Schema.Struct({
+  question: TrimmedNonEmptyString.check(Schema.isMaxLength(300)),
+  options: Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(160))).check(
+    Schema.isMinLength(2),
+    Schema.isMaxLength(5),
+  ),
+});
+export type LearnIntakeQuestion = typeof LearnIntakeQuestion.Type;
+
+const LearnActivityLanguage = Schema.optional(
+  Schema.String.check(
+    Schema.isPattern(/^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/),
+    Schema.isMaxLength(35),
+  ),
+);
+export const LearnIntakeActivity = Schema.Struct({
+  language: LearnActivityLanguage,
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
+  description: TrimmedNonEmptyString.check(Schema.isMaxLength(400)),
+});
+export type LearnIntakeActivity = typeof LearnIntakeActivity.Type;
+
+export const LEARN_INTAKE_MAX_HISTORY_TURNS = 24;
+
+export const LearnIntakeHistoryTurn = Schema.Struct({
+  role: Schema.Literals(["user", "assistant"]),
+  text: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)),
+});
+export type LearnIntakeHistoryTurn = typeof LearnIntakeHistoryTurn.Type;
+
+/** `chat` keeps exploring; `propose` asks for a complete course proposal now. */
+export const LearnIntakeIntent = Schema.Literals(["chat", "propose"]);
+export type LearnIntakeIntent = typeof LearnIntakeIntent.Type;
+
+export const LearnIntakeQuestionKind = Schema.Literals([
+  "single",
+  "multi",
+  "skill",
+  "time",
+  "tool",
+]);
+export type LearnIntakeQuestionKind = typeof LearnIntakeQuestionKind.Type;
+
+export const LearnIntakeProposal = Schema.Struct({
+  summary: TrimmedNonEmptyString.check(Schema.isMaxLength(600)),
+  capstone: TrimmedNonEmptyString.check(Schema.isMaxLength(400)),
+  pace: TrimmedNonEmptyString.check(Schema.isMaxLength(160)),
+  level: TrimmedNonEmptyString.check(Schema.isMaxLength(160)),
+  approach: TrimmedNonEmptyString.check(Schema.isMaxLength(400)),
+  modules: Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(160))).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(12),
+  ),
+});
+export type LearnIntakeProposal = typeof LearnIntakeProposal.Type;
+
+/**
+ * Input to `learn.planIntake`: turns a learner's goal into a title, optional questions, and a custom warm-up proposal.
+ * With `history` or `intent` it becomes one turn of a projectless planning conversation.
+ * @deprecated The New Course wizard plans with `learn.planDraftWizard`; kept for older clients.
+ */
+export const LearnPlanIntakeInput = Schema.Struct({
+  modelSelection: Schema.optional(ModelSelection),
+  references: Schema.optional(Schema.String.check(Schema.isMaxLength(6000))),
+  goal: TrimmedNonEmptyString.check(Schema.isMaxLength(1_000)),
+  background: Schema.optional(Schema.String.check(Schema.isMaxLength(2_000))),
+  history: Schema.optional(
+    Schema.Array(LearnIntakeHistoryTurn).check(Schema.isMaxLength(LEARN_INTAKE_MAX_HISTORY_TURNS)),
+  ),
+  intent: Schema.optional(LearnIntakeIntent),
+});
+export type LearnPlanIntakeInput = typeof LearnPlanIntakeInput.Type;
+
+export const LearnPlanIntakeResult = Schema.Struct({
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
+  questions: Schema.Array(LearnIntakeQuestion).check(
+    Schema.isMaxLength(LEARN_INTAKE_MAX_QUESTIONS),
+  ),
+  activity: LearnIntakeActivity,
+  reply: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(1_200))),
+  proposal: Schema.optionalKey(LearnIntakeProposal),
+  offerWarmup: Schema.optionalKey(Schema.Boolean),
+  questionKind: Schema.optionalKey(LearnIntakeQuestionKind),
+});
+export type LearnPlanIntakeResult = typeof LearnPlanIntakeResult.Type;
+
+/**
+ * Input to `learn.generateWarmup`: builds a bounded self-contained HTML warm-up widget on demand.
+ * @deprecated The New Course wizard no longer offers warm-ups; kept for older clients.
+ */
+export const LearnGenerateWarmupInput = Schema.Struct({
+  modelSelection: Schema.optional(ModelSelection),
+  references: Schema.optional(Schema.String.check(Schema.isMaxLength(6000))),
+  language: LearnActivityLanguage,
+  goal: TrimmedNonEmptyString.check(Schema.isMaxLength(1_000)),
+  activity: TrimmedNonEmptyString.check(Schema.isMaxLength(1_000)),
+  answers: Schema.Array(Schema.String.check(Schema.isMaxLength(500))).check(Schema.isMaxLength(10)),
+});
+export type LearnGenerateWarmupInput = typeof LearnGenerateWarmupInput.Type;
+
+export const LearnGenerateWarmupResult = Schema.Struct({
+  html: TrimmedNonEmptyString.check(Schema.isMaxLength(LEARN_WARMUP_HTML_MAX_BYTES)),
+});
+export type LearnGenerateWarmupResult = typeof LearnGenerateWarmupResult.Type;
+
+/** A course as other courses refer to it; `edition` counts fresh runs of the same course. */
+export const LearnCourseRef = Schema.Struct({
+  courseUid: Schema.optional(LearnCourseUid),
+  courseId: LearnCourseId,
+  edition: PositiveInt,
+});
+export type LearnCourseRef = typeof LearnCourseRef.Type;
+
+export const LearnCourseSize = Schema.Literals(["quick", "standard", "deep"]);
+export type LearnCourseSize = typeof LearnCourseSize.Type;
+
+const LearnDraftTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(200));
+const LearnDraftTopic = TrimmedNonEmptyString.check(Schema.isMaxLength(300));
+const LearnWorkspaceRoot = TrimmedNonEmptyString.check(Schema.isMaxLength(4_096));
+
+/** The one plan a draft generates from: the `learn-course-proposal` block, as edited. */
+export const LearnDraftProposal = Schema.Struct({
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
+  topic: LearnDraftTopic,
+  language: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(64))),
+  background: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(1_000))),
+  weeklyHours: Schema.optional(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(80)),
+  ),
+  size: LearnCourseSize,
+  includeExercises: Schema.Boolean,
+  staged: Schema.Boolean,
+  learnerClass: Schema.optional(LearnLearnerClass),
+  proposal: LearnIntakeProposal,
+});
+export type LearnDraftProposal = typeof LearnDraftProposal.Type;
+
+/** Which part of the learner brief an onboarding question fills. */
+export const LearnDraftBriefField = Schema.Literals([
+  "goal",
+  "outcome",
+  "background",
+  "depth",
+  "pace",
+  "style",
+  "constraints",
+  "other",
+]);
+export type LearnDraftBriefField = typeof LearnDraftBriefField.Type;
+
+export const LEARN_DRAFT_MAX_ANSWERS = 24;
+const LearnDraftQuestionId = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
+const LearnDraftBriefListItem = TrimmedNonEmptyString.check(Schema.isMaxLength(200));
+const LearnDraftBriefList = Schema.Array(LearnDraftBriefListItem).check(Schema.isMaxLength(8));
+const LearnDraftWeeklyHours = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(1),
+  Schema.isLessThanOrEqualTo(80),
+);
+
+/** How well the learner already knows the tool the course is practiced in. */
+export const LearnDraftToolFamiliarity = Schema.Literals(["never", "some", "regular"]);
+export type LearnDraftToolFamiliarity = typeof LearnDraftToolFamiliarity.Type;
+
+/** One onboarding answer, kept verbatim so authoring never loses what the learner said. */
+export const LearnDraftAnswer = Schema.Struct({
+  questionId: LearnDraftQuestionId,
+  field: LearnDraftBriefField,
+  question: TrimmedNonEmptyString.check(Schema.isMaxLength(300)),
+  answer: Schema.String.check(Schema.isMaxLength(2_000)),
+  skipped: Schema.optional(Schema.Boolean),
+  answeredAt: IsoDateTime,
+});
+export type LearnDraftAnswer = typeof LearnDraftAnswer.Type;
+
+const LearnDraftTool = TrimmedNonEmptyString.check(Schema.isMaxLength(160));
+
+const LearnDraftBriefPatchFields = {
+  title: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(120))),
+  goal: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(1_000))),
+  outcome: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(400))),
+  background: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(1_000))),
+  depth: Schema.optional(LearnCourseSize),
+  weeklyHours: Schema.optional(LearnDraftWeeklyHours),
+  deadline: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(160))),
+  includeExercises: Schema.optional(Schema.Boolean),
+  learnerClass: Schema.optional(LearnLearnerClass),
+  language: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(64))),
+  summary: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(400))),
+  preferences: Schema.optional(LearnDraftBriefList),
+  include: Schema.optional(LearnDraftBriefList),
+  exclude: Schema.optional(LearnDraftBriefList),
+  /** The app or tool the learner practices in, such as `VS Code`, `Figma`, or `Excel`. */
+  tool: Schema.optional(LearnDraftTool),
+  toolFamiliarity: Schema.optional(LearnDraftToolFamiliarity),
+  toolInstalled: Schema.optional(Schema.Boolean),
+  ready: Schema.optional(Schema.Boolean),
+};
+
+/**
+ * Brief fields a learner, a tutor tool, or an answer may set; answers are recorded separately.
+ * `null` clears a tool field, so skipping or switching the tool leaves nothing stale behind.
+ */
+export const LearnDraftBriefPatch = Schema.Struct({
+  ...LearnDraftBriefPatchFields,
+  tool: Schema.optional(Schema.NullOr(LearnDraftTool)),
+  toolFamiliarity: Schema.optional(Schema.NullOr(LearnDraftToolFamiliarity)),
+  toolInstalled: Schema.optional(Schema.NullOr(Schema.Boolean)),
+});
+export type LearnDraftBriefPatch = typeof LearnDraftBriefPatch.Type;
+
+export const LearnDraftBriefEditableField = Schema.Literals([
+  "title",
+  "goal",
+  "outcome",
+  "background",
+  "depth",
+  "weeklyHours",
+  "deadline",
+  "includeExercises",
+  "learnerClass",
+  "language",
+  "summary",
+  "preferences",
+  "include",
+  "exclude",
+  "tool",
+  "toolFamiliarity",
+  "toolInstalled",
+]);
+export type LearnDraftBriefEditableField = typeof LearnDraftBriefEditableField.Type;
+
+/** What the wizard has learned so far; authoring designs the course from it. */
+export const LearnDraftBrief = Schema.Struct({
+  ...LearnDraftBriefPatchFields,
+  /** Fields the learner set themselves; generated facts never overwrite them. */
+  learnerFields: Schema.optional(
+    Schema.Array(LearnDraftBriefEditableField).check(
+      Schema.isMaxLength(LearnDraftBriefEditableField.literals.length),
+    ),
+  ),
+  answers: Schema.optional(
+    Schema.Array(LearnDraftAnswer).check(Schema.isMaxLength(LEARN_DRAFT_MAX_ANSWERS)),
+  ),
+});
+export type LearnDraftBrief = typeof LearnDraftBrief.Type;
+
+/** Every wizard question offers exactly this many generated options; the UI adds a custom one. */
+export const LEARN_WIZARD_OPTION_COUNT = 3;
+export const LEARN_WIZARD_MAX_STEPS = 4;
+
+const LearnWizardText160 = TrimmedNonEmptyString.check(Schema.isMaxLength(160));
+const LearnWizardText300 = TrimmedNonEmptyString.check(Schema.isMaxLength(300));
+const LearnWizardStepId = TrimmedNonEmptyString.check(Schema.isMaxLength(64));
+
+export const LearnDraftWizardOption = Schema.Struct({
+  value: LearnWizardText160,
+  label: LearnWizardText160,
+  description: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
+});
+export type LearnDraftWizardOption = typeof LearnDraftWizardOption.Type;
+
+const LearnWizardOptions = Schema.Array(LearnDraftWizardOption).check(
+  Schema.isMinLength(LEARN_WIZARD_OPTION_COUNT),
+  Schema.isMaxLength(LEARN_WIZARD_OPTION_COUNT),
+);
+
+/** The brief field a wizard step fills; `constraints` adds a preference, `other` is kept as an answer only. */
+export const LearnDraftWizardStepField = Schema.Literals([
+  "background",
+  "outcome",
+  "constraints",
+  "other",
+]);
+export type LearnDraftWizardStepField = typeof LearnDraftWizardStepField.Type;
+
+export const LearnDraftWizardStep = Schema.Struct({
+  stepId: LearnWizardStepId,
+  field: LearnDraftWizardStepField,
+  question: LearnWizardText300,
+  description: Schema.optional(LearnWizardText300),
+  options: LearnWizardOptions,
+  customPlaceholder: Schema.optional(LearnWizardText160),
+  multi: Schema.optional(Schema.Boolean),
+  skippable: Schema.Boolean,
+});
+export type LearnDraftWizardStep = typeof LearnDraftWizardStep.Type;
+
+/** Which app the course is practiced in; the UI follows it with familiarity and install steps. */
+export const LearnDraftWizardTool = Schema.Struct({
+  question: LearnWizardText300,
+  description: Schema.optional(LearnWizardText300),
+  options: LearnWizardOptions,
+  customPlaceholder: Schema.optional(LearnWizardText160),
+});
+export type LearnDraftWizardTool = typeof LearnDraftWizardTool.Type;
+
+/**
+ * The questions a new course asks after its topic, generated once from that topic. `steps` skips
+ * what the topic already said; `tool` is present only when the subject is practiced in software.
+ */
+export const LearnDraftWizard = Schema.Struct({
+  topic: LearnWizardText300,
+  steps: Schema.Array(LearnDraftWizardStep).check(Schema.isMaxLength(LEARN_WIZARD_MAX_STEPS)),
+  tool: Schema.optional(LearnDraftWizardTool),
+  generatedAt: IsoDateTime,
+  source: Schema.Literals(["ai", "fallback"]),
+});
+export type LearnDraftWizard = typeof LearnDraftWizard.Type;
+
+/** The learner's reply to one wizard step; the server reads its question and field from the step. */
+export const LearnDraftWizardAnswer = Schema.Struct({
+  stepId: LearnWizardStepId,
+  answer: Schema.optional(Schema.String.check(Schema.isMaxLength(2_000))),
+  skipped: Schema.optional(Schema.Boolean),
+});
+export type LearnDraftWizardAnswer = typeof LearnDraftWizardAnswer.Type;
+
+/** Material a draft builds on. Phase 1 drafts carry none or attached references only. */
+export const LearnDraftSourceRef = Schema.Struct({
+  sourceId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  kind: Schema.Literals(["file", "url", "note", "attachment"]),
+  uri: TrimmedNonEmptyString.check(Schema.isMaxLength(4_096)),
+  label: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
+  contentHash: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  privacy: Schema.Literals(["course", "private"]),
+});
+export type LearnDraftSourceRef = typeof LearnDraftSourceRef.Type;
+
+/** Another course a draft draws context from. Context only: it never gates the new course. */
+export const LearnDraftLinkedCourse = Schema.Struct({
+  course: LearnCourseRef,
+  role: Schema.Literal("context"),
+  note: Schema.optional(Schema.String.check(Schema.isMaxLength(500))),
+});
+export type LearnDraftLinkedCourse = typeof LearnDraftLinkedCourse.Type;
+
+export const LearnGenerationOutcome = Schema.Literals([
+  "succeeded",
+  "failed",
+  "interrupted",
+  "launch-failed",
+]);
+export type LearnGenerationOutcome = typeof LearnGenerationOutcome.Type;
+
+export const LearnGenerationFailureReason = Schema.Literals([
+  "timeout",
+  "provider_unavailable",
+  "auth_required",
+  "invalid_course",
+  "failed",
+]);
+export type LearnGenerationFailureReason = typeof LearnGenerationFailureReason.Type;
+
+/** One try at writing a draft's course; `outcome` is absent while it runs. */
+export const LearnGenerationAttempt = Schema.Struct({
+  attemptId: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+  attemptNumber: PositiveInt,
+  /** The draft revision whose plan this attempt writes. */
+  revision: PositiveInt,
+  threadId: ThreadId,
+  commandId: CommandId,
+  startedAt: IsoDateTime,
+  endedAt: Schema.optional(IsoDateTime),
+  outcome: Schema.optional(LearnGenerationOutcome),
+  failureReason: Schema.optional(LearnGenerationFailureReason),
+  message: Schema.optional(Schema.String.check(Schema.isMaxLength(1_000))),
+});
+export type LearnGenerationAttempt = typeof LearnGenerationAttempt.Type;
+
+/** `drafting` is editable; `generating` writes the course; `ready` has a loadable course. */
+export const LearnDraftPhase = Schema.Literals(["drafting", "generating", "ready"]);
+export type LearnDraftPhase = typeof LearnDraftPhase.Type;
+
+export const LearnDraftDestination = Schema.Struct({
+  courseUid: LearnCourseUid,
+  courseId: LearnCourseId,
+  projectId: ProjectId,
+  workspaceRoot: LearnWorkspaceRoot,
+});
+export type LearnDraftDestination = typeof LearnDraftDestination.Type;
+
+/**
+ * A course being planned, kept by the server so every tab and device sees one plan. Each write
+ * raises `revision`; a learner write names the revision it read and is refused when stale.
+ */
+export const LearnDraft = Schema.Struct({
+  id: LearnDraftId,
+  revision: PositiveInt,
+  phase: LearnDraftPhase,
+  /** Only drafts planned in a chat thread, before the wizard, have one. */
+  planningThreadId: Schema.optional(ThreadId),
+  title: Schema.optional(LearnDraftTitle),
+  topic: Schema.optional(LearnDraftTopic),
+  /**
+   * What the learner typed but has not sent. Present only until the topic is sent, and never read as
+   * a topic: nothing plans or generates from it.
+   */
+  unsentTopic: Schema.optional(LearnDraftTopic),
+  proposal: Schema.optional(LearnDraftProposal),
+  /** Where `proposal` came from; a learner edit keeps the assistant message it started from. */
+  proposalBasis: Schema.optional(
+    Schema.Struct({
+      messageId: Schema.optional(MessageId),
+      origin: Schema.Literals(["assistant", "learner"]),
+    }),
+  ),
+  /** A tutor plan that arrived after the learner edited; the learner keeps or takes it. */
+  pendingAssistantProposal: Schema.optional(
+    Schema.Struct({ messageId: MessageId, proposal: LearnDraftProposal }),
+  ),
+  /** What the wizard collected; a course generates from it without a proposal. */
+  brief: Schema.optional(LearnDraftBrief),
+  wizard: Schema.optional(LearnDraftWizard),
+  /** The agent the learner picked with the topic: it plans the wizard, then writes the course. */
+  modelSelection: Schema.optional(ModelSelection),
+  sources: Schema.Array(LearnDraftSourceRef).check(Schema.isMaxLength(100)),
+  linkedCourses: Schema.Array(LearnDraftLinkedCourse).check(Schema.isMaxLength(50)),
+  /** Claimed by the first generation attempt and reused by every retry. */
+  destination: Schema.optional(LearnDraftDestination),
+  frozenPlanningSummary: Schema.optional(Schema.String.check(Schema.isMaxLength(8_000))),
+  lastAttempt: Schema.optional(LearnGenerationAttempt),
+  archivedAt: Schema.optional(IsoDateTime),
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+});
+export type LearnDraft = typeof LearnDraft.Type;
+
+/** `Stale` carries the draft as it is now, so the client can show what changed. */
+export const LearnDraftWriteResult = Schema.Union([
+  Schema.TaggedStruct("Written", { draft: LearnDraft }),
+  Schema.TaggedStruct("Stale", { current: LearnDraft }),
+]);
+export type LearnDraftWriteResult = typeof LearnDraftWriteResult.Type;
+
+export const LearnLibraryCourseStatus = Schema.Literals(["active", "completed", "archived"]);
+export type LearnLibraryCourseStatus = typeof LearnLibraryCourseStatus.Type;
+
+/**
+ * `duplicate`: another live folder holds the same course (a copy); `missing_folder`: the folder
+ * is gone and was not found elsewhere; `unreadable`: the folder is there but the course won't load.
+ */
+export const LearnLibraryCourseIssue = Schema.Literals([
+  "duplicate",
+  "missing_folder",
+  "unreadable",
+]);
+export type LearnLibraryCourseIssue = typeof LearnLibraryCourseIssue.Type;
+
+/** One course on Library Home. Two copies of a course share `courseUid`: key rows by `workspaceRoot`. */
+export const LearnLibraryCourse = Schema.Struct({
+  courseUid: LearnCourseUid,
+  courseId: LearnCourseId,
+  courseIdSource: LearnCourseIdSource,
+  projectId: Schema.optional(ProjectId),
+  workspaceRoot: Schema.String,
+  title: Schema.String,
+  goal: Schema.optional(Schema.String),
+  edition: PositiveInt,
+  status: LearnLibraryCourseStatus,
+  progress: Schema.Struct({ mastered: NonNegativeInt, total: NonNegativeInt }),
+  nextNodeSlug: Schema.optional(LearnSlug),
+  nextNodeTitle: Schema.optional(Schema.String),
+  activeNodeSlug: Schema.optional(LearnSlug),
+  activeNodeTitle: Schema.optional(Schema.String),
+  lastActiveAt: Schema.optional(IsoDateTime),
+  introSeenAt: Schema.optional(IsoDateTime),
+  lastSessionHandoff: Schema.optional(LearnSessionHandoff),
+  planningThreadId: Schema.optional(ThreadId),
+  tutorThreadId: Schema.optional(ThreadId),
+  authoringThreadIds: Schema.Array(ThreadId),
+  archivedAt: Schema.optional(IsoDateTime),
+  issue: Schema.optional(LearnLibraryCourseIssue),
+  /** `learn.deleteCourse` would accept this row: Learn made its folder, or the folder is gone. */
+  canDelete: Schema.optional(Schema.Boolean),
+});
+export type LearnLibraryCourse = typeof LearnLibraryCourse.Type;
+
+/** The lesson Library Home offers to resume: the most recently active course that is not archived. */
+export const LearnLibraryResumeTarget = Schema.Struct({
+  courseUid: LearnCourseUid,
+  courseId: LearnCourseId,
+  projectId: Schema.optional(ProjectId),
+  workspaceRoot: Schema.String,
+  courseTitle: Schema.String,
+  nodeSlug: LearnSlug,
+  nodeTitle: Schema.optional(Schema.String),
+  handoffSummary: Schema.optional(Schema.String),
+  lastActiveAt: IsoDateTime,
+});
+export type LearnLibraryResumeTarget = typeof LearnLibraryResumeTarget.Type;
+
+/** One item on the learner's shelves: a draft's id, or a course's `courseUid`. */
+export const LearnShelfKey = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
+export type LearnShelfKey = typeof LearnShelfKey.Type;
+
+/**
+ * How the learner arranged their library. Drafts and courses share one `order`; only the relative
+ * order of keys in the same section matters, and an item missing from it is newer than the rest.
+ */
+export const LearnShelf = Schema.Struct({
+  pinned: Schema.Array(LearnShelfKey),
+  order: Schema.Array(LearnShelfKey),
+});
+export type LearnShelf = typeof LearnShelf.Type;
+
+/** `drafts` leaves out drafts whose course is ready, which `courses` already lists. */
+export const LearnLibrarySnapshot = Schema.Struct({
+  courses: Schema.Array(LearnLibraryCourse),
+  drafts: Schema.Array(LearnDraft),
+  resume: Schema.optional(LearnLibraryResumeTarget),
+  shelf: Schema.optional(LearnShelf),
+});
+export type LearnLibrarySnapshot = typeof LearnLibrarySnapshot.Type;
+
+export const LearnListLibraryInput = Schema.Struct({});
+export type LearnListLibraryInput = typeof LearnListLibraryInput.Type;
+
+export const LearnGetDraftInput = Schema.Struct({
+  draftId: Schema.optional(LearnDraftId),
+  planningThreadId: Schema.optional(ThreadId),
+}).check(
+  Schema.makeFilter(
+    (input) =>
+      input.draftId !== undefined ||
+      input.planningThreadId !== undefined ||
+      "Name the draft by draftId or planningThreadId.",
+  ),
+);
+export type LearnGetDraftInput = typeof LearnGetDraftInput.Type;
+
+export const LearnSubscribeDraftsInput = Schema.Struct({});
+export type LearnSubscribeDraftsInput = typeof LearnSubscribeDraftsInput.Type;
+
+/** `Snapshot` comes first on every subscription, then one event per change. */
+export const LearnDraftStreamEvent = Schema.Union([
+  Schema.TaggedStruct("Snapshot", { drafts: Schema.Array(LearnDraft) }),
+  Schema.TaggedStruct("Upsert", { draft: LearnDraft }),
+  Schema.TaggedStruct("Removed", { draftId: LearnDraftId }),
+]);
+export type LearnDraftStreamEvent = typeof LearnDraftStreamEvent.Type;
+
+/**
+ * Idempotent on `draftId` (client-minted for wizard drafts), else on a legacy `planningThreadId`:
+ * a second call returns the draft the first made. `brief` counts as the learner's own words.
+ */
+export const LearnEnsureDraftInput = Schema.Struct({
+  draftId: Schema.optional(LearnDraftId),
+  planningThreadId: Schema.optional(ThreadId),
+  title: Schema.optional(LearnDraftTitle),
+  topic: Schema.optional(LearnDraftTopic),
+  /** Saves typed text as an unsent draft; ignored beside a `topic`. */
+  unsentTopic: Schema.optional(LearnDraftTopic),
+  brief: Schema.optional(LearnDraftBriefPatch),
+  proposal: Schema.optional(LearnDraftProposal),
+  modelSelection: Schema.optional(ModelSelection),
+}).check(
+  Schema.makeFilter(
+    (input) =>
+      input.draftId !== undefined ||
+      input.planningThreadId !== undefined ||
+      "Name the draft by draftId or planningThreadId.",
+  ),
+);
+export type LearnEnsureDraftInput = typeof LearnEnsureDraftInput.Type;
+
+/** A learner edit; a `proposal` here becomes the learner's own plan. */
+export const LearnUpdateDraftInput = Schema.Struct({
+  draftId: LearnDraftId,
+  expectedRevision: PositiveInt,
+  title: Schema.optional(LearnDraftTitle),
+  topic: Schema.optional(LearnDraftTopic),
+  /** Newer typed text for an unsent draft; ignored once the draft was sent. */
+  unsentTopic: Schema.optional(LearnDraftTopic),
+  proposal: Schema.optional(LearnDraftProposal),
+  acceptPendingProposal: Schema.optional(Schema.Boolean),
+  discardPendingProposal: Schema.optional(Schema.Boolean),
+  /** Merged into the draft's brief; list fields replace, other fields left out are kept. */
+  brief: Schema.optional(LearnDraftBriefPatch),
+  /** Replies to `draft.wizard` steps, kept verbatim; `outcome` and `background` steps also fill the brief. */
+  wizardAnswers: Schema.optional(
+    Schema.Array(LearnDraftWizardAnswer).check(Schema.isMaxLength(LEARN_WIZARD_MAX_STEPS)),
+  ),
+  modelSelection: Schema.optional(ModelSelection),
+}).check(
+  Schema.makeFilter(
+    (input) =>
+      input.acceptPendingProposal !== true ||
+      input.discardPendingProposal !== true ||
+      "Accept or discard the pending proposal, not both.",
+  ),
+);
+export type LearnUpdateDraftInput = typeof LearnUpdateDraftInput.Type;
+
+/**
+ * Generates the wizard's questions from the learner's topic and keeps what the topic already said
+ * in the brief. A slow, unavailable, or confused provider yields fallback questions, never an error.
+ */
+export const LearnPlanDraftWizardInput = Schema.Struct({
+  draftId: LearnDraftId,
+  topic: LearnDraftTopic,
+  modelSelection: Schema.optional(ModelSelection),
+});
+export type LearnPlanDraftWizardInput = typeof LearnPlanDraftWizardInput.Type;
+
+/** Starts, or on a failed draft retries, writing the course; repeat calls return the running attempt. */
+export const LearnGenerateDraftInput = Schema.Struct({
+  draftId: LearnDraftId,
+  expectedRevision: PositiveInt,
+  modelSelection: Schema.optional(ModelSelection),
+});
+export type LearnGenerateDraftInput = typeof LearnGenerateDraftInput.Type;
+
+export const LearnSetDraftArchivedInput = Schema.Struct({
+  draftId: LearnDraftId,
+  archived: Schema.Boolean,
+});
+export type LearnSetDraftArchivedInput = typeof LearnSetDraftArchivedInput.Type;
+
+export const LearnDeleteDraftInput = Schema.Struct({
+  draftId: LearnDraftId,
+  /** Also removes the course folder a failed attempt left, when no ready course lives there. */
+  removePartialFolder: Schema.optional(Schema.Boolean),
+});
+export type LearnDeleteDraftInput = typeof LearnDeleteDraftInput.Type;
+
+export const LearnSetCourseArchivedInput = Schema.Struct({
+  courseUid: LearnCourseUid,
+  archived: Schema.Boolean,
+});
+export type LearnSetCourseArchivedInput = typeof LearnSetCourseArchivedInput.Type;
+
+/** The learner opened a course: saves where they are, so Library Home can offer to resume it. */
+export const LearnRecordCourseOpenedInput = Schema.Struct({
+  workspaceRoot: LearnWorkspaceRoot,
+  courseUid: Schema.optional(LearnCourseUid),
+  nodeSlug: Schema.optional(LearnSlug),
+  /** The learner has seen the course. Without a `nodeSlug` it leaves the resume lesson alone. */
+  introSeen: Schema.optional(Schema.Boolean),
+  tutorThreadId: Schema.optional(ThreadId),
+});
+export type LearnRecordCourseOpenedInput = typeof LearnRecordCourseOpenedInput.Type;
+
+/** Gives the copy at `workspaceRoot` its own identity, keeping its progress. */
+export const LearnSeparateDuplicateCourseInput = Schema.Struct({
+  workspaceRoot: LearnWorkspaceRoot,
+  courseUid: LearnCourseUid,
+});
+export type LearnSeparateDuplicateCourseInput = typeof LearnSeparateDuplicateCourseInput.Type;
+
+/**
+ * `Arrange` names one section's items in their new order and leaves every other item's relative
+ * order alone, so two devices arranging different sections never undo each other.
+ */
+export const LearnUpdateShelfInput = Schema.Union([
+  Schema.TaggedStruct("Pin", { key: LearnShelfKey, pinned: Schema.Boolean }),
+  Schema.TaggedStruct("Arrange", {
+    keys: Schema.Array(LearnShelfKey).check(Schema.isMinLength(1), Schema.isMaxLength(2_000)),
+  }),
+]);
+export type LearnUpdateShelfInput = typeof LearnUpdateShelfInput.Type;
+
+/** Renames the course itself, so its map and lessons show the new name too. */
+export const LearnRenameCourseInput = Schema.Struct({
+  courseUid: LearnCourseUid,
+  title: LearnDraftTitle,
+});
+export type LearnRenameCourseInput = typeof LearnRenameCourseInput.Type;
+
+/** Removes a course, its folder and its progress; refused unless the row says `canDelete`. */
+export const LearnDeleteCourseInput = Schema.Struct({ courseUid: LearnCourseUid });
+export type LearnDeleteCourseInput = typeof LearnDeleteCourseInput.Type;
+
+/** Has a model name a draft or course again from what it is about, and saves the new name. */
+export const LearnRegenerateTitleInput = Schema.Union([
+  Schema.TaggedStruct("Draft", { draftId: LearnDraftId }),
+  Schema.TaggedStruct("Course", { courseUid: LearnCourseUid }),
+]);
+export type LearnRegenerateTitleInput = typeof LearnRegenerateTitleInput.Type;
+
+export const LearnRegenerateTitleResult = Schema.Struct({ title: LearnDraftTitle });
+export type LearnRegenerateTitleResult = typeof LearnRegenerateTitleResult.Type;
 
 export const LearnRpcErrorCode = Schema.Literals([
   "invalid_request",
