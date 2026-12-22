@@ -72,7 +72,7 @@ describe("LearnProjectPicker", () => {
       visited.push(history.location.pathname);
     });
 
-    await userEvent.click(page.getByLabelText("Select project"));
+    await userEvent.click(page.getByRole("combobox", { name: "Select course" }));
     const row = page.getByRole("option", { name: /blender/ });
     await expect.element(row).toBeVisible();
     await userEvent.hover(row);

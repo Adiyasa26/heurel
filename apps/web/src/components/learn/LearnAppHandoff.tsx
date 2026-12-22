@@ -6,6 +6,7 @@ import { BookOpenIcon, DownloadIcon, ExternalLinkIcon, FolderOpenIcon } from "lu
 import { Button } from "~/components/ui/button";
 import { isElectron } from "~/env";
 import { readLocalApi } from "~/localApi";
+import { FigmaWorkspaceMap } from "./LearnFigmaHandoff";
 
 import {
   hasLearnFileCheck,
@@ -29,14 +30,17 @@ function openOfficialPage(url: string) {
 export function LearnAppHandoff({
   node,
   targetApp,
+  introduction = false,
 }: {
   readonly node: LearnNodeDocument;
   readonly targetApp: string | undefined;
+  readonly introduction?: boolean;
 }) {
   const gt = useGT();
   const handoff = resolveLearnAppHandoff({ appId: node.target?.appId, appName: targetApp });
   if (handoff === undefined) return null;
   const app = handoff.fingerprint.displayName;
+  const assignedSheet = /\.(?:csv|xlsx?|xlsm|ods)$/i.test(node.exercisePath ?? "");
   const browserFirst = handoff.webNewFileUrl !== undefined;
   const fileExport =
     hasLearnFileCheck(node) && handoff.gradableExports.length > 0
@@ -45,6 +49,8 @@ export function LearnAppHandoff({
   const observed = isLearnObservationCheck(node);
   const windowCheck = observed && hasLearnVisualPredicates(node);
   const tutorJudged = observed && !windowCheck;
+  const firstStep = (node.prerequisites?.length ?? 0) === 0;
+  const isFigma = handoff.appId === "figma";
 
   return (
     <div
@@ -52,8 +58,21 @@ export function LearnAppHandoff({
       data-app={handoff.appId}
       className="flex flex-col gap-2 rounded-lg border border-border px-3 py-2.5"
     >
+      {firstStep && isFigma ? (
+        <p className="text-sm">
+          <T>Sign in or create a free account. In Drafts, create a new Figma Design file.</T>
+        </p>
+      ) : null}
+      {firstStep && isFigma ? (
+        <details className="text-sm">
+          <summary className="cursor-pointer py-1 font-medium">
+            <T>Explore the Figma workspace</T>
+          </summary>
+          <FigmaWorkspaceMap />
+        </details>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        {handoff.webNewFileUrl ? (
+        {handoff.webNewFileUrl && !assignedSheet ? (
           <Button
             size="xs"
             data-testid="learn-app-handoff-web"
@@ -89,51 +108,55 @@ export function LearnAppHandoff({
           {gt({ context: "the app vendor's documentation" })`Official help`}
         </Button>
       </div>
-      <p data-testid="learn-app-handoff-evidence" className="text-xs text-muted-foreground">
-        {fileExport ? (
-          <T>
-            Counts when a check grades your saved file. In the browser, download it as{" "}
-            <code>
-              .<Var>{fileExport}</Var>
-            </code>{" "}
-            and use Check file.
-          </T>
-        ) : windowCheck ? (
-          <T>
-            Counts when the check reads <Var>{app}</Var>'s window on this computer through the T3
-            Code desktop app. If it can't, the tutor judges a snap, which shows as tutor-judged.
-          </T>
-        ) : tutorJudged ? (
-          <T>
-            You choose a window to snap and the tutor judges it. That shows as tutor-judged, never
-            as unaided mastery.
-          </T>
-        ) : !node.hasCheck ? (
-          <T>Nothing here records progress: practice freely.</T>
-        ) : (
-          <T>Counts only when the lesson's check passes; opening the app records nothing.</T>
-        )}
-      </p>
-      <p data-testid="learn-app-handoff-fallback" className="text-xs text-muted-foreground">
-        {!isElectron && (windowCheck || tutorJudged) ? (
-          <T>
-            Window checks and snaps need the T3 Code desktop app. Here, follow the steps in{" "}
-            <Var>{app}</Var> and ask the tutor when stuck.
-          </T>
-        ) : browserFirst && handoff.desktopDownloadUrl ? (
-          <T>
-            The browser and desktop app work alike, and Hands-On recognizes a <Var>{app}</Var> tab
-            as well as the app.
-          </T>
-        ) : browserFirst ? (
-          <T>Can't sign in? Read along and ask the tutor; nothing counts until a check passes.</T>
-        ) : (
-          <T>
-            <Var>{app}</Var> runs on your computer only. Without it, read along and ask the tutor;
-            nothing counts until a check passes.
-          </T>
-        )}
-      </p>
+      {!introduction ? (
+        <p data-testid="learn-app-handoff-evidence" className="text-xs text-muted-foreground">
+          {fileExport ? (
+            <T>
+              Counts when a check grades your saved file. In the browser, download it as{" "}
+              <code>
+                .<Var>{fileExport}</Var>
+              </code>{" "}
+              and use Check file.
+            </T>
+          ) : windowCheck ? (
+            <T>
+              Counts when the check reads <Var>{app}</Var>'s window on this computer through the T3
+              Code desktop app. If it can't, the tutor judges a snap, which shows as tutor-judged.
+            </T>
+          ) : tutorJudged ? (
+            <T>
+              You choose a window to snap and the tutor judges it. That shows as tutor-judged, never
+              as unaided mastery.
+            </T>
+          ) : !node.hasCheck ? (
+            <T>Nothing here records progress: practice freely.</T>
+          ) : (
+            <T>Counts only when the lesson's check passes; opening the app records nothing.</T>
+          )}
+        </p>
+      ) : null}
+      {!introduction ? (
+        <p data-testid="learn-app-handoff-fallback" className="text-xs text-muted-foreground">
+          {!isElectron && (windowCheck || tutorJudged) ? (
+            <T>
+              Window checks and snaps need the T3 Code desktop app. Here, follow the steps in{" "}
+              <Var>{app}</Var> and ask the tutor when stuck.
+            </T>
+          ) : browserFirst && handoff.desktopDownloadUrl ? (
+            <T>
+              The browser and desktop app work alike, and Hands-On recognizes a <Var>{app}</Var> tab
+              as well as the app.
+            </T>
+          ) : browserFirst ? (
+            <T>Can't sign in? Read along and ask the tutor; nothing counts until a check passes.</T>
+          ) : (
+            <T>
+              <Var>{app}</Var> runs on your computer only. Without it, read along and ask the tutor;
+              nothing counts until a check passes.
+            </T>
+          )}
+        </p>
+      ) : null}
     </div>
   );
 }

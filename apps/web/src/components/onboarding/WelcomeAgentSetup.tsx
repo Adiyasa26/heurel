@@ -6,7 +6,6 @@ import type {
   ServerProvider,
   ServerSettings,
 } from "@t3tools/contracts";
-import { resolveProviderInstanceDisplayName as agentName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
@@ -36,7 +35,11 @@ import {
   type AgentSetupStep,
   type WelcomeSetupStep,
 } from "../../onboarding/welcomeSetup.logic";
-import { isFirstClassAgentDriver, welcomeAgentState } from "../../onboarding/welcomePage.logic";
+import {
+  hasWelcomeInstaller,
+  tutorName,
+  welcomeAgentState,
+} from "../../onboarding/welcomePage.logic";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -89,27 +92,23 @@ export function AgentRowLayout({
   provider,
   detail,
   trailing,
-  compact = false,
 }: {
   readonly provider: ServerProvider;
   readonly detail: ReactNode;
   readonly trailing: ReactNode;
-  readonly compact?: boolean;
 }) {
-  const name = agentName(provider);
+  const name = tutorName(provider);
   return (
-    <div className={cn("flex items-center gap-3", compact ? "min-h-9" : "min-h-10 py-1")}>
+    <div className="flex min-h-12 items-center gap-3 py-2">
       <RowIcon>
         <ProviderInstanceIcon
           driverKind={provider.driver}
           displayName={name}
-          iconClassName={compact ? "size-4" : "size-[18px]"}
+          iconClassName="size-5"
         />
       </RowIcon>
       <div className="min-w-0 flex-1">
-        <span className={cn("block truncate text-sm text-foreground", !compact && "font-medium")}>
-          {name}
-        </span>
+        <span className="block truncate text-sm font-medium text-foreground">{name}</span>
         {detail ? (
           <div className="line-clamp-2 text-xs leading-relaxed break-words text-muted-foreground">
             {detail}
@@ -404,7 +403,7 @@ export function useWelcomeSetup({
     if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
     const message =
       commandFailureMessage(result, m) ??
-      gt`Could not start sign-in to ${{ agent: agentName(provider) }}.`;
+      gt`Could not start sign-in to ${{ agent: tutorName(provider) }}.`;
     setSignInErrors((current) => withEntry(current, instanceId, message));
   };
 
@@ -562,15 +561,15 @@ export function SetupAgentRow({
   const started = setup.installs.get(instanceId);
   const install = started === undefined ? null : ownInstallState(started, installQuery.data);
   const auth = authQuery.data;
-  const name = agentName(provider);
+  const name = tutorName(provider);
   const state = welcomeAgentState(provider, settings);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the server's sign-in flow when its step becomes current, so the vendor's link is ready before the user presses Open
   useEffect(() => {
-    if (open && phase === "signIn" && authQuery.isSuccess && !isAuthRunning(auth)) {
+    if (canSetUp && open && phase === "signIn" && authQuery.isSuccess && !isAuthRunning(auth)) {
       setup.beginSignIn(provider);
     }
-  }, [open, phase, authQuery.isSuccess, auth, setup, provider]);
+  }, [canSetUp, open, phase, authQuery.isSuccess, auth, setup, provider]);
 
   if (!open) {
     const installing = isInstallRunning(install);
@@ -674,13 +673,14 @@ function OpenAgentSetup({
 }) {
   const gt = useGT();
   const instanceId = provider.instanceId;
-  const name = agentName(provider);
+  const name = tutorName(provider);
   const [marks, setMarks] = useState<AgentSetupMarks>(NO_SETUP_MARKS);
   const { steps, current } = agentSetupSteps({
     phase,
     auth,
     marks,
     canAuthenticate: provider.setup?.canAuthenticate === true,
+    skipInstall: provider.installed && !provider.setup?.canInstall,
   });
   const shown = Math.min(current, steps.length - 1);
   return (
@@ -835,7 +835,7 @@ function StepBody({
   const m = useMessages();
   const gt = useGT();
   const instanceId = provider.instanceId;
-  const name = agentName(provider);
+  const name = tutorName(provider);
   const respond = useAtomCommand(serverEnvironment.respondProviderAuth, QUIET);
   const complete = useAtomCommand(serverEnvironment.completeProviderAuth, QUIET);
   const [error, setError] = useState<string | null>(null);
@@ -931,7 +931,13 @@ function StepBody({
           </StepTitle>
         );
       }
-      const title = <StepTitle done={false}>{gt`Install ${{ agent: name }}`}</StepTitle>;
+      const installer =
+        provider.driver === "codex"
+          ? "Codex CLI"
+          : provider.driver === "claudeAgent"
+            ? "Claude Code"
+            : name;
+      const title = <StepTitle done={false}>{gt`Install ${{ agent: installer }}`}</StepTitle>;
       if (!current) return title;
       if (step.kind === "terminalInstall") {
         return (
@@ -951,7 +957,7 @@ function StepBody({
       const running = isInstallRunning(install);
       const startError = setup.installErrors.get(instanceId) ?? null;
       const failed = startError !== null || install?.phase === "failed";
-      const command = isFirstClassAgentDriver(provider.driver)
+      const command = hasWelcomeInstaller(provider.driver)
         ? vendorCliInstallCommand(provider.driver, platform)
         : null;
       return (

@@ -59,19 +59,21 @@ async function settled(router: AnyRouter, navigation: Promise<void>) {
 }
 
 describe("main app return location", () => {
-  it("always hides T3 Code's left sidebar across routes", () => {
+  it("hides T3 Code's left sidebar on the index redirect, Learn Studio and planning while showing it on regular drafts and threads", () => {
     expect({
       root: isLearnSidebarPage("/"),
       learn: isLearnSidebarPage("/learn"),
-      t3code: isLearnSidebarPage("/t3code"),
+      learnNew: isLearnSidebarPage("/learn/new"),
+      draft: isLearnSidebarPage("/draft/draft-one"),
       thread: isLearnSidebarPage("/environment-one/thread-one"),
       settings: isLearnSidebarPage("/settings/general"),
       usage: isLearnSidebarPage("/usage"),
     }).toEqual({
       root: true,
       learn: true,
-      t3code: true,
-      thread: true,
+      learnNew: true,
+      draft: false,
+      thread: false,
       settings: true,
       usage: true,
     });
@@ -316,10 +318,24 @@ describe("main app return location", () => {
       learn: await returnStateAt(LEARN_REPO_HREF),
       settingsFromLearn: await returnStateAt("/settings/general"),
       usageFromSettings: await returnStateAt("/usage"),
+      planning: await returnStateAt("/learn/new?env=remote&draft=plan-1"),
+      settingsFromPlanning: await returnStateAt("/settings/general"),
+      library: await returnStateAt("/learn?env=remote"),
+      usageFromLibrary: await returnStateAt("/usage"),
     }).toEqual({
       learn: { pathname: "/learn", search: learnSearch },
       settingsFromLearn: { pathname: "/learn", search: learnSearch },
       usageFromSettings: { pathname: "/learn", search: learnSearch },
+      planning: {
+        pathname: "/learn/new",
+        search: { env: "remote", draft: "plan-1", planning: true },
+      },
+      settingsFromPlanning: {
+        pathname: "/learn/new",
+        search: { env: "remote", draft: "plan-1", planning: true },
+      },
+      library: { pathname: "/learn", search: { env: "remote" } },
+      usageFromLibrary: { pathname: "/learn", search: { env: "remote" } },
     });
   });
 });

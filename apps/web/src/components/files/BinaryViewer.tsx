@@ -421,7 +421,7 @@ export default function BinaryViewer(props: {
               {archiveRows.map((item) => (
                 <tr
                   key={item.directory ? `d:${item.path}` : `f:${item.entryPath}`}
-                  className="hover:bg-muted/40"
+                  className="hover:bg-control-hover"
                 >
                   <td className="max-w-0 border-b border-border/60">
                     <button

@@ -8,6 +8,16 @@ import { extractJsonObject } from "@t3tools/shared/schemaJson";
 
 import type { ProviderTextGeneration } from "./textGeneration.ts";
 import {
+  buildLearnIntakePrompt,
+  isLearnIntakeConversation,
+  buildLearnWarmupPrompt,
+  buildLearnWizardPrompt,
+  LearnWizardLenientRawOutput,
+  normalizeLearnWizardRawOutput,
+  validateLearnIntakeOutput,
+  validateLearnWarmupHtml,
+} from "./learnGenerationPrompts.ts";
+import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
   buildPrContentPrompt,
@@ -244,6 +254,64 @@ export function fromRunner(
     });
   });
 
+  const generateLearnIntake: ProviderTextGeneration["generateLearnIntake"] = Effect.fn(
+    `${name}.generateLearnIntake`,
+  )(function* (input) {
+    const generated = yield* run({
+      operation: "generateLearnIntake",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      responseTimeout: input.responseTimeout,
+      ...buildLearnIntakePrompt({
+        references: input.references,
+        goal: input.goal,
+        background: input.background,
+        history: input.history,
+        intent: input.intent,
+      }),
+    });
+    return yield* validateLearnIntakeOutput(generated, {
+      conversational: isLearnIntakeConversation(input),
+      intent: input.intent,
+    });
+  });
+
+  const generateLearnWarmup: ProviderTextGeneration["generateLearnWarmup"] = Effect.fn(
+    `${name}.generateLearnWarmup`,
+  )(function* (input) {
+    const generated = yield* run({
+      operation: "generateLearnWarmup",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      responseTimeout: input.responseTimeout,
+      ...buildLearnWarmupPrompt({
+        references: input.references,
+        goal: input.goal,
+        language: input.language,
+        activity: input.activity,
+        answers: input.answers,
+      }),
+    });
+    return yield* validateLearnWarmupHtml(generated.html, input.language);
+  });
+
+  const generateLearnWizard: ProviderTextGeneration["generateLearnWizard"] = Effect.fn(
+    `${name}.generateLearnWizard`,
+  )(function* (input) {
+    const { prompt, outputSchema } = buildLearnWizardPrompt({ topic: input.topic });
+    const request = {
+      operation: "generateLearnWizard",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      responseTimeout: input.responseTimeout,
+      prompt,
+    } as const;
+    if (options?.enforcesOutputSchema) return yield* run({ ...request, outputSchema });
+    // Prompt-only models drop null keys; decode leniently and let the server normalize the rest.
+    const generated = yield* run({ ...request, outputSchema: LearnWizardLenientRawOutput });
+    return normalizeLearnWizardRawOutput(generated);
+  });
+
   return {
     generateCommitMessage,
     generatePrContent,
@@ -251,5 +319,8 @@ export function fromRunner(
     generateThreadTitle,
     generateReviewGuide,
     generateTranscriptionPostProcessing,
+    generateLearnIntake,
+    generateLearnWarmup,
+    generateLearnWizard,
   } satisfies ProviderTextGeneration;
 }

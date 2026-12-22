@@ -1,6 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
 import {
   AuthOrchestrationOperateScope,
+  AuthProvidersManageScope,
   AuthOrchestrationReadScope,
   AuthTerminalOperateScope,
   EnvironmentId,
@@ -320,7 +321,7 @@ async function mountWelcome({ findProjects = true } = {}) {
   const screen = stack.use(
     await render(
       <RegistryContext.Provider value={appAtomRegistry}>
-        <WelcomePage environmentId={primaryId} onDone={state.onDone} />
+        <WelcomePage resumeAgents environmentId={primaryId} onDone={state.onDone} />
       </RegistryContext.Provider>,
     ),
   );
@@ -448,7 +449,7 @@ it("leaves the Settings import with Back or Escape without importing or finishin
   expect(state.onDone).not.toHaveBeenCalled();
 });
 
-it("waits for a ready agent to start, and Start without an agent still finishes setup", async () => {
+it("waits for a ready agent to start, and Continue without a tutor still finishes setup", async () => {
   using _now = setup();
   appAtomRegistry.set(state.providers as Atom.Writable<ReadonlyArray<ServerProvider>>, []);
   await using _screen = await mountWelcome();
@@ -457,7 +458,7 @@ it("waits for a ready agent to start, and Start without an agent still finishes 
   expect(pageText()).not.toContain("Find my projects");
   expect(state.scan).not.toHaveBeenCalled();
 
-  await click("Start without an agent");
+  await click("Continue without a tutor");
   await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
   expect(state.createProject).not.toHaveBeenCalled();
 });
@@ -507,4 +508,66 @@ it("passes vertical scrolling over the import list on to the Welcome page", asyn
   const list = document.querySelector("fieldset [data-slot=scroll-area-viewport]");
   if (!(list instanceof HTMLElement)) throw new Error("Missing import list");
   expect(getComputedStyle(list).overscrollBehaviorY).toBe("auto");
+});
+
+it("previews a lesson without contacting a tutor or importing history, then finishes without a tutor", async () => {
+  using _now = setup();
+  appAtomRegistry.set(state.providers as Atom.Writable<ReadonlyArray<ServerProvider>>, []);
+  await using screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <WelcomePage environmentId={primaryId} onDone={state.onDone} />
+    </RegistryContext.Provider>,
+  );
+  await screen.getByRole("button", { name: "See how it works" }).click();
+  await screen.getByRole("button", { name: "Why are sunsets red?" }).click();
+  await screen.getByRole("button", { name: "Open lesson" }).click();
+  await screen.getByRole("button", { name: /Air scatters/ }).click();
+  await expect.element(screen.getByText("In the margin")).toBeVisible();
+  await screen.getByRole("button", { name: "Close" }).click();
+  expect(state.refreshProviders).not.toHaveBeenCalled();
+  expect(state.completeOnboarding).not.toHaveBeenCalled();
+  await click("Get started");
+  await click("Continue without a tutor");
+  await click("Dark");
+  expect(button("Dark").getAttribute("aria-pressed")).toBe("true");
+  await click("System");
+  await click("Open my library");
+  await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
+  expect(state.completeOnboarding).toHaveBeenCalledOnce();
+  expect(state.scan).not.toHaveBeenCalled();
+  expect(state.createProject).not.toHaveBeenCalled();
+});
+
+it("explains missing tutor management access while allowing an OpenCode connection check", async () => {
+  using _now = setup();
+  setGrant(primaryId, false);
+  appAtomRegistry.set(state.config as Atom.Writable<unknown>, {
+    environment: { platform: { os: "darwin" } },
+    settings: { providerInstances: {}, projectSettingsOverrides: {} },
+  });
+  appAtomRegistry.set(state.providers as Atom.Writable<ReadonlyArray<ServerProvider>>, [
+    { ...readyClaude, installed: false, status: "error", auth: { status: "unknown" } },
+    {
+      ...readyClaude,
+      driver: ProviderDriverKind.make("opencode"),
+      instanceId: ProviderInstanceId.make("opencode"),
+      installed: false,
+      status: "error",
+      auth: { status: "unknown" },
+    },
+  ]);
+  await using _screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <WelcomePage environmentId={primaryId} onDone={state.onDone} />
+    </RegistryContext.Provider>,
+  );
+  await click("Get started");
+  expect(button("Set up").disabled).toBe(true);
+  expect(pageText()).toContain(AuthProvidersManageScope);
+  await click("Check connection");
+  expect(state.refreshProviders).toHaveBeenCalledWith({
+    environmentId: primaryId,
+    input: { instanceId: "opencode" },
+  });
+  expect(state.mutateProviderInstance).not.toHaveBeenCalled();
 });

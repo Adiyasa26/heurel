@@ -54,10 +54,12 @@ import {
   SquareIcon,
   Trash2Icon,
   TriangleAlertIcon,
+  SquareArrowOutUpRightIcon,
   XCircleIcon,
 } from "lucide-react";
 import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 
+import type { EnvironmentId } from "@t3tools/contracts";
 import { ThreadDetailsControl } from "~/components/chat/ThreadDetailsControl";
 import { ThreadDetailsSection } from "~/components/chat/ThreadDetailsSection";
 import {
@@ -80,6 +82,8 @@ import {
   isLearnCheckPassing,
   ungradedCheck,
   isLearnNodeHandsOnEligible,
+  isFigmaSvgExportExercise,
+  isLearnNativeAppExercise,
   learnCheckCriteria,
   learnTwinRepCheckCriteria,
 } from "./learnHandsOn.logic";
@@ -92,6 +96,7 @@ import {
 import { LearnNodeStatus, LearnNodeStatusIcon } from "./LearnNodeStatus";
 import { LearnMasteryRule } from "./LearnMasteryRule";
 import { useLearnShortcutLabel } from "./learnShortcuts";
+import { LearnNativeAppOpenLabel, useOpenLearnExercise } from "./notch/LearnHandsOnParts";
 import {
   activeLearnMistakes,
   estimateLearnRouteMinutes,
@@ -161,6 +166,10 @@ export interface CourseDetailsCardProps {
   readonly stepSlugs?: ReadonlyArray<string>;
   readonly onBackToTree?: (() => void) | undefined;
   readonly onAskTutorAboutNode: (() => void) | undefined;
+  /** Where "Open in" opens the selected node: its exercise file, else the course folder. */
+  readonly openIn?:
+    | { readonly environmentId: EnvironmentId; readonly workspaceRoot: string }
+    | undefined;
   readonly onOpenQuizAttempt?: ((nodeSlug: string, ranAt: string) => void) | undefined;
   readonly onRetakeQuiz?: ((slug: string) => void) | undefined;
   readonly canRecordReview: boolean;
@@ -220,6 +229,7 @@ export function CourseDetailsCard({
   stepSlugs = [],
   onBackToTree,
   onAskTutorAboutNode,
+  openIn,
   onOpenQuizAttempt,
   onRetakeQuiz,
   canRecordReview,
@@ -256,6 +266,7 @@ export function CourseDetailsCard({
   return (
     <aside
       aria-label={gt`Course details`}
+      data-slot="learn-course-details"
       data-testid="learn-course-details"
       className="dropdown-glass isolate contain-paint absolute top-3 right-3 z-10 grid max-h-[calc(100%-1.5rem)] w-[288px] max-w-[calc(100%-1.5rem)] grid-rows-[minmax(0,1fr)_auto] overflow-hidden rounded-2xl"
     >
@@ -303,6 +314,7 @@ export function CourseDetailsCard({
               lessonOpen={lessonOpen}
               onBackToTree={onBackToTree}
               onAskTutorAboutNode={onAskTutorAboutNode}
+              openIn={openIn}
               onSelectNode={onSelectNode}
               onOpenLesson={onOpenLesson}
               handsOn={handsOn}
@@ -792,6 +804,7 @@ function ModuleSection({
   lessonOpen,
   onBackToTree,
   onAskTutorAboutNode,
+  openIn,
   onSelectNode,
   onOpenLesson,
   handsOn,
@@ -808,6 +821,7 @@ function ModuleSection({
   | "lessonOpen"
   | "onBackToTree"
   | "onAskTutorAboutNode"
+  | "openIn"
   | "onSelectNode"
   | "onOpenLesson"
   | "handsOn"
@@ -860,6 +874,7 @@ function ModuleSection({
               lessonOpen={lessonOpen}
               onBackToTree={onBackToTree}
               onAskTutorAboutNode={onAskTutorAboutNode}
+              openIn={openIn}
               onSelectNode={onSelectNode}
               onOpenLesson={onOpenLesson}
               handsOn={handsOn}
@@ -887,6 +902,7 @@ function ExpandedModuleContent({
   lessonOpen,
   onBackToTree,
   onAskTutorAboutNode,
+  openIn,
   onSelectNode,
   onOpenLesson,
   handsOn,
@@ -900,6 +916,7 @@ function ExpandedModuleContent({
   | "lessonOpen"
   | "onBackToTree"
   | "onAskTutorAboutNode"
+  | "openIn"
   | "onSelectNode"
   | "onOpenLesson"
   | "handsOn"
@@ -926,7 +943,17 @@ function ExpandedModuleContent({
   const handsOnEligible = isLearnNodeHandsOnEligible(tree, selected, doc);
   const showHandsOn = handsOn !== undefined && (handsOn.active || (lessonOpen && handsOnEligible));
   const showCheckList = lessonOpen && (selected.hasCheck || doc?.lastCheck !== undefined);
-  const hasActions = canOpenLesson || canReadLockedLesson || canAskTutor;
+  const exerciseApp = doc?.targetApp ?? tree.targetApp;
+  // A Figma export has no file until the learner saves it, so the course folder opens instead.
+  const exercisePath =
+    doc?.exercisePath && !isFigmaSvgExportExercise(exerciseApp, doc.exercisePath)
+      ? doc.exercisePath
+      : undefined;
+  const canOpenNativeApp =
+    openIn !== undefined &&
+    exercisePath !== undefined &&
+    isLearnNativeAppExercise({ exercisePath });
+  const hasActions = canOpenNativeApp || canOpenLesson || canReadLockedLesson || canAskTutor;
   const cue = doc?.zoomContent.cue ?? selected.cue;
   const kindMeta = learnNodeKindMeta(selected);
   const KindIcon = LEARN_NODE_ICONS[selected.icon ?? kindMeta.icon];
@@ -1034,6 +1061,14 @@ function ExpandedModuleContent({
       ) : null}
       {hasActions ? (
         <div className="mt-1 flex flex-col">
+          {canOpenNativeApp && openIn !== undefined && exercisePath ? (
+            <LearnOpenInNativeApp
+              environmentId={openIn.environmentId}
+              workspaceRoot={openIn.workspaceRoot}
+              exercisePath={exercisePath}
+              targetApp={exerciseApp}
+            />
+          ) : null}
           {canOpenLesson ? (
             <ThreadDetailsControl onClick={() => onOpenLesson(selected.slug)}>
               <BookOpenIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
@@ -1084,6 +1119,36 @@ function ExpandedModuleContent({
           ).map((prereq) => prereq.title)}
         />
       ) : null}
+    </>
+  );
+}
+
+/** A native exercise, such as a spreadsheet or a .blend file, opens in its own app. */
+function LearnOpenInNativeApp({
+  environmentId,
+  workspaceRoot,
+  exercisePath,
+  targetApp,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly workspaceRoot: string;
+  readonly exercisePath: string;
+  readonly targetApp: string | undefined;
+}) {
+  const { error, open, canOpen } = useOpenLearnExercise(environmentId, workspaceRoot, exercisePath);
+  return (
+    <>
+      <ThreadDetailsControl
+        data-testid="learn-open-native-app"
+        disabled={!canOpen}
+        onClick={() => void open()}
+      >
+        <SquareArrowOutUpRightIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+        <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+          <LearnNativeAppOpenLabel targetApp={targetApp} />
+        </span>
+      </ThreadDetailsControl>
+      {error ? <p className="px-2.5 text-xs text-destructive">{error}</p> : null}
     </>
   );
 }
@@ -1338,7 +1403,7 @@ function NeedsFirstBlock({
             <button
               type="button"
               onClick={showMore}
-              className={`flex h-8 w-full cursor-pointer items-center rounded-lg ${THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS} text-sm font-medium text-muted-foreground/70 hover:bg-black/[0.055] hover:text-foreground/80 dark:hover:bg-white/[0.075]`}
+              className={`flex h-8 w-full cursor-pointer items-center rounded-lg ${THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS} text-sm font-medium text-muted-foreground/70 hover:bg-control-hover hover:text-foreground/80`}
             >
               <PlusIcon aria-hidden className="size-4 shrink-0" />
               <T>
@@ -1563,7 +1628,7 @@ function CheckListBlock({
             <button
               type="button"
               onClick={showMore}
-              className={`flex h-8 w-full cursor-pointer items-center rounded-lg ${THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS} text-sm font-medium text-muted-foreground/70 hover:bg-black/[0.055] hover:text-foreground/80 dark:hover:bg-white/[0.075]`}
+              className={`flex h-8 w-full cursor-pointer items-center rounded-lg ${THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS} text-sm font-medium text-muted-foreground/70 hover:bg-control-hover hover:text-foreground/80`}
             >
               <PlusIcon aria-hidden className="size-4 shrink-0" />
               <T>
@@ -2222,7 +2287,7 @@ function MasteryRow({ tree }: { readonly tree: LearnTreeSnapshot }) {
               tabIndex={0}
               data-testid="learn-details-mastery"
               aria-label={gt`Course mastery: ${{ detail }}`}
-              className="group col-span-3 grid h-6 cursor-default grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]"
+              className="group col-span-3 grid h-6 cursor-default grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-control-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-control-selected"
             />
           }
         >

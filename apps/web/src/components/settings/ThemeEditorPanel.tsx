@@ -138,7 +138,13 @@ const THEME_EDITOR_ROLE_GROUPS: ReadonlyArray<{
         id: "highlight-surface",
         label: msg("Highlight surface"),
         role: "accentSurface",
-        roles: ["accentSurface", "accentSurfaceForeground", "toolbarControlHover"],
+        roles: ["accentSurface", "accentSurfaceForeground"],
+      },
+      {
+        id: "control-hover",
+        label: msg("Toolbar control hover"),
+        role: "toolbarControlHover",
+        roles: ["toolbarControlHover"],
       },
       {
         id: "accent",

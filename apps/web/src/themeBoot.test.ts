@@ -3,19 +3,21 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import indexHtml from "../index.html?raw";
 import {
   CUSTOM_THEMES_STORAGE_KEY,
+  DEFAULT_THEME_ID,
+  THEME_HALVES_STORAGE_KEY,
   getThemeColorsForMode,
   invalidateCustomThemes,
-  isKnownThemePreference,
   resolveThemeAppearance,
-  T3_CHAT_THEME,
-  EMBER_THEME,
-  GROVE_THEME,
-  IRIS_THEME,
-  OCEAN_THEME,
+  BUILT_IN_THEMES,
   THEME_APPEARANCE_MODE_STORAGE_KEY,
   THEME_FOLLOW_SYSTEM_STORAGE_KEY,
   toCanonicalThemeColor,
 } from "./themePalette";
+import {
+  readAppearanceModePreference,
+  readThemeHalves,
+  readThemePreference,
+} from "./hooks/useTheme";
 
 const THEME_STORAGE_KEY = "t3code:theme";
 
@@ -107,22 +109,15 @@ function runtimeResolvedAppearance(
   });
   invalidateCustomThemes();
   try {
-    const raw = storage[THEME_STORAGE_KEY] ?? null;
-    const theme = raw !== null && isKnownThemePreference(raw) ? raw : "system";
-    const followRaw = storage[THEME_FOLLOW_SYSTEM_STORAGE_KEY] ?? null;
-    const appearanceRaw = storage[THEME_APPEARANCE_MODE_STORAGE_KEY] ?? null;
-    const appearanceMode =
-      appearanceRaw === "light" || appearanceRaw === "dark" || appearanceRaw === "system"
-        ? appearanceRaw
-        : followRaw === "true"
-          ? "system"
-          : followRaw === "false"
-            ? null
-            : theme === "system"
-              ? "system"
-              : null;
-    const followSystem = appearanceMode === "system";
-    return resolveThemeAppearance(theme, prefersDark, followSystem, appearanceMode ?? undefined);
+    const theme = readThemePreference();
+    const appearanceMode = readAppearanceModePreference(theme);
+    return resolveThemeAppearance(
+      theme,
+      prefersDark,
+      appearanceMode === "system",
+      appearanceMode,
+      readThemeHalves(),
+    );
   } finally {
     vi.unstubAllGlobals();
     invalidateCustomThemes();
@@ -150,6 +145,19 @@ describe("index.html boot script", () => {
     prefersDark: boolean;
   }> = [
     { name: "no stored preference on a dark OS", storage: {}, prefersDark: true },
+    {
+      name: "a retired theme with an explicit mode",
+      storage: {
+        [THEME_STORAGE_KEY]: "heurel-nightfall",
+        [THEME_APPEARANCE_MODE_STORAGE_KEY]: "dark",
+      },
+      prefersDark: false,
+    },
+    {
+      name: "a missing theme on a dark OS",
+      storage: { [THEME_STORAGE_KEY]: "removed" },
+      prefersDark: true,
+    },
     {
       name: "T3 Chat follows a dark OS",
       storage: { [THEME_STORAGE_KEY]: "t3-chat", [THEME_FOLLOW_SYSTEM_STORAGE_KEY]: "true" },
@@ -199,9 +207,46 @@ describe("index.html boot script", () => {
     expect(boot.isDark).toBe(runtimeResolvedAppearance(storage, prefersDark) === "dark");
   });
 
+  it.each([false, true])(
+    "boots Daybreak with system dark = %s until a theme is chosen",
+    (prefersDark) => {
+      const mode = prefersDark ? "dark" : "light";
+      const selected = runBootScript({
+        storage: {
+          [THEME_STORAGE_KEY]: "heurel-daybreak",
+          [THEME_APPEARANCE_MODE_STORAGE_KEY]: mode,
+        },
+        prefersDark,
+      });
+      expect(selected.themeId).toBe("heurel-daybreak");
+      expect(runBootScript({ prefersDark })).toEqual(selected);
+      expect(runBootScript({ prefersDark, storageThrows: true })).toEqual(selected);
+      const standard = runBootScript({ prefersDark, storage: { [THEME_STORAGE_KEY]: "system" } });
+      expect(standard.themeId).toBeUndefined();
+      expect(standard.isDark).toBe(prefersDark);
+    },
+  );
+
+  it("moves retired Daybreak alternatives to the matching mode without losing the other half", () => {
+    const storage = {
+      [THEME_STORAGE_KEY]: "heurel-nightfall",
+      [THEME_HALVES_STORAGE_KEY]: JSON.stringify({ light: "t3-chat", dark: "heurel-blueprint" }),
+      [THEME_APPEARANCE_MODE_STORAGE_KEY]: "system",
+    };
+    expect(runBootScript({ storage, prefersDark: true }).themeId).toBe(DEFAULT_THEME_ID);
+    expect(runBootScript({ storage, prefersDark: false }).themeId).toBe("t3-chat");
+    expect(
+      runBootScript({ storage: { [THEME_STORAGE_KEY]: "heurel-nightfall" }, prefersDark: true })
+        .themeId,
+    ).toBe(DEFAULT_THEME_ID);
+  });
+
   it("keeps every built-in boot splash in sync with the real palettes", () => {
-    for (const theme of [T3_CHAT_THEME, GROVE_THEME, OCEAN_THEME, EMBER_THEME, IRIS_THEME]) {
-      expect(theme.appearance).toBe("light");
+    for (const theme of BUILT_IN_THEMES) {
+      const storage = { [THEME_STORAGE_KEY]: theme.id };
+      const prefersDark = theme.appearance === "light";
+      const initial = runBootScript({ storage, prefersDark });
+      expect(initial.isDark).toBe(runtimeResolvedAppearance(storage, prefersDark) === "dark");
       for (const mode of ["light", "dark"] as const) {
         const colors = getThemeColorsForMode(theme, mode);
         expect(colors).not.toBeNull();

@@ -5079,6 +5079,9 @@ const layerScratchPromotionTest = ThreadWorkspaceService.layer.pipe(
       folderForThread: () => Effect.succeedNone,
       namedProjectsRoot: "/projects",
       createNamedProject: () => Effect.die("unused createNamedProject"),
+      createLearnCourse: () =>
+        Effect.succeed({ projectId: SCRATCH_PROJECT_ID, workspaceRoot: SCRATCH_ROOT }),
+      recordLearnCourseChanges: () => Effect.void,
     }),
   ),
   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),

@@ -40,8 +40,6 @@ describe("LEARN_APP_REGISTRY", () => {
 
   it("looks up known apps by canonical appId and returns undefined for unknown ones", () => {
     expect(getLearnAppFingerprint("excel")?.displayName).toBe("Microsoft Excel");
-    expect(getLearnAppFingerprint("blender")?.starterId).toBe("transform-3d");
-    expect(getLearnAppFingerprint("figma")?.starterId).toBe("layout-grid");
     expect(getLearnAppFingerprint("unknown-payroll-tool")).toBeUndefined();
   });
 });

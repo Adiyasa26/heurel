@@ -34,6 +34,8 @@ export function LearnOverlayTutor({
     environmentId,
     projectId,
     workspaceRoot: overlay.workspaceRoot,
+    tree,
+    courseId: tree?.courseId,
   });
   const deltaPack = useLearnVersionDriftDeltaPack({
     target: node?.target ?? tree?.target,

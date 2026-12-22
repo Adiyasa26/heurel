@@ -66,63 +66,22 @@
               chrome: "oklch(0.22813 0.020366 307.469)",
             },
           },
-          grove: {
+          "heurel-daybreak": {
             light: {
-              background: "oklch(0.972369 0.005497 157.15)",
-              foreground: "oklch(0.222003 0.03479 328.979)",
-              accent: "oklch(0.523295 0.112292 158.089)",
-              chrome: "oklch(0.972369 0.005497 157.15)",
+              background: "#F3ECDB",
+              foreground: "#292318",
+              accent: "#A4381D",
+              chrome: "#EAE0CC",
             },
             dark: {
-              background: "oklch(0.260865 0.02152 162.75)",
-              foreground: "oklch(0.990339 0.008411 325.64)",
-              accent: "oklch(0.796228 0.133058 157.319)",
-              chrome: "oklch(0.260865 0.02152 162.75)",
-            },
-          },
-          ocean: {
-            light: {
-              background: "oklch(0.974199 0.002856 241.597)",
-              foreground: "oklch(0.222003 0.03479 328.979)",
-              accent: "oklch(0.536684 0.120219 247.01)",
-              chrome: "oklch(0.974199 0.002856 241.597)",
-            },
-            dark: {
-              background: "oklch(0.242641 0.024125 250.573)",
-              foreground: "oklch(0.990339 0.008411 325.64)",
-              accent: "oklch(0.758933 0.105833 241.548)",
-              chrome: "oklch(0.242641 0.024125 250.573)",
-            },
-          },
-          ember: {
-            light: {
-              background: "oklch(0.976527 0.002685 60.725)",
-              foreground: "oklch(0.222003 0.03479 328.979)",
-              accent: "oklch(0.552831 0.129438 44.656)",
-              chrome: "oklch(0.976527 0.002685 60.725)",
-            },
-            dark: {
-              background: "oklch(0.245899 0.019144 42.044)",
-              foreground: "oklch(0.990339 0.008411 325.64)",
-              accent: "oklch(0.762174 0.124117 52.082)",
-              chrome: "oklch(0.245899 0.019144 42.044)",
-            },
-          },
-          iris: {
-            light: {
-              background: "oklch(0.976531 0.003855 303.226)",
-              foreground: "oklch(0.222003 0.03479 328.979)",
-              accent: "oklch(0.525348 0.15373 294.176)",
-              chrome: "oklch(0.976531 0.003855 303.226)",
-            },
-            dark: {
-              background: "oklch(0.225975 0.031062 293.741)",
-              foreground: "oklch(0.990339 0.008411 325.64)",
-              accent: "oklch(0.671712 0.169136 293.929)",
-              chrome: "oklch(0.225975 0.031062 293.741)",
+              background: "#211C19",
+              foreground: "#F9F0E2",
+              accent: "#FF9D70",
+              chrome: "#1B1715",
             },
           },
         };
+        const DEFAULT_THEME_ID = "heurel-daybreak";
         const BUILT_IN_THEME_MODES = Object.fromEntries(
           Object.entries(BUILT_IN_THEME_PALETTES).map(([id, palettes]) => [
             id,
@@ -133,7 +92,9 @@
           "system",
           "light",
           "dark",
-          "t3-chat",
+          ...Object.keys(BUILT_IN_THEME_PALETTES),
+          "heurel-blueprint",
+          "heurel-nightfall",
           "grove",
           "ocean",
           "ember",
@@ -198,9 +159,16 @@
               (appearance === value.appearance || isRecord(colors)),
           );
         };
+        const readPreference = (key) => {
+          try {
+            return window.localStorage.getItem(key);
+          } catch {
+            return null;
+          }
+        };
         const findStoredTheme = (storageKey, themeId) => {
           try {
-            const parsed = JSON.parse(window.localStorage.getItem(storageKey) ?? "null");
+            const parsed = JSON.parse(readPreference(storageKey) ?? "null");
             if (!Array.isArray(parsed)) return null;
             return (
               parsed.find((value) => isStoredCustomTheme(value) && value.id === themeId) ?? null
@@ -219,21 +187,25 @@
         };
 
         try {
-          const storedTheme = window.localStorage.getItem("t3code:theme");
+          const storedTheme = readPreference("t3code:theme");
           const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
           const LEGACY_THEME_IDS = {
             "t3-chat-dark": "t3-chat",
-            "t3-grove": "grove",
-            "t3-ocean": "ocean",
-            "t3-ember": "ember",
-            "t3-iris": "iris",
+            "heurel-blueprint": DEFAULT_THEME_ID,
+            "heurel-nightfall": DEFAULT_THEME_ID,
           };
-          const isLegacyT3ChatDark = storedTheme === "t3-chat-dark";
+          const requestedId = LEGACY_THEME_IDS[storedTheme] ?? storedTheme;
+          const legacyMode = storedTheme === "t3-chat-dark" ? "dark" : null;
+          const isStandard = isThemePreferenceMode(requestedId);
+          const customTheme =
+            requestedId && !isStandard && !BUILT_IN_THEME_MODES[requestedId]
+              ? findCustomTheme(requestedId)
+              : null;
           const themeId =
-            storedTheme === null ? "" : (LEGACY_THEME_IDS[storedTheme] ?? storedTheme);
-          const legacyMode = isLegacyT3ChatDark ? "dark" : null;
+            isStandard || customTheme || BUILT_IN_THEME_MODES[requestedId]
+              ? requestedId
+              : DEFAULT_THEME_ID;
           const builtInModes = BUILT_IN_THEME_MODES[themeId] ?? null;
-          const customTheme = builtInModes ? null : findCustomTheme(themeId);
           const themeModes =
             builtInModes ??
             (customTheme
@@ -241,28 +213,20 @@
                   (mode) => mode === customTheme.appearance || customTheme.variants?.[mode],
                 )
               : null);
-          const isKnownTheme =
-            storedTheme === "light" ||
-            storedTheme === "dark" ||
-            storedTheme === "system" ||
-            themeModes !== null;
-          const theme = isKnownTheme && storedTheme ? storedTheme : "system";
-          const isThemed = isKnownTheme && themeModes !== null;
-          const baseAppearance = customTheme ? customTheme.appearance : "light";
+          const isThemed = themeModes !== null;
+          const baseAppearance = customTheme?.appearance ?? builtInModes?.[0] ?? "light";
           const systemMode = prefersDark ? "dark" : "light";
-          const storedAppearanceMode = window.localStorage.getItem(
-            THEME_APPEARANCE_MODE_STORAGE_KEY,
-          );
-          const storedFollowSystem = window.localStorage.getItem(THEME_FOLLOW_SYSTEM_STORAGE_KEY);
+          const storedAppearanceMode = readPreference(THEME_APPEARANCE_MODE_STORAGE_KEY);
+          const storedFollowSystem = readPreference(THEME_FOLLOW_SYSTEM_STORAGE_KEY);
           const preferenceMode =
-            theme === "light" || theme === "dark" ? theme : (legacyMode ?? baseAppearance);
+            themeId === "light" || themeId === "dark" ? themeId : (legacyMode ?? baseAppearance);
           const appearanceMode = isThemePreferenceMode(storedAppearanceMode)
             ? storedAppearanceMode
             : storedFollowSystem === "true"
               ? "system"
               : storedFollowSystem === "false"
                 ? preferenceMode
-                : theme === "system"
+                : themeId === "system" || themeId === DEFAULT_THEME_ID
                   ? "system"
                   : preferenceMode;
           // A valid mix half for the wanted appearance takes over: it decides
@@ -272,9 +236,7 @@
           let halfThemeId = null;
           let halfCustomTheme = null;
           try {
-            const halvesRaw = JSON.parse(
-              window.localStorage.getItem(THEME_HALVES_STORAGE_KEY) ?? "null",
-            );
+            const halvesRaw = JSON.parse(readPreference(THEME_HALVES_STORAGE_KEY) ?? "null");
             const candidate = isRecord(halvesRaw) ? halvesRaw[wantedMode] : null;
             if (typeof candidate === "string") {
               const halfId = LEGACY_THEME_IDS[candidate] ?? candidate;
@@ -352,14 +314,7 @@
           } else {
             delete document.documentElement.dataset.themeId;
           }
-          // A resolved half is a selection even when the base theme is gone
-          // (deleting the base leaves the mix pointing at a real theme).
-          const hasSelection = halfThemeId !== null || (isKnownTheme && storedTheme !== null);
-          if (hasSelection) {
-            document.documentElement.dataset.themeSelected = "true";
-          } else {
-            delete document.documentElement.dataset.themeSelected;
-          }
+          document.documentElement.dataset.themeSelected = "true";
           document.documentElement.classList.toggle("dark", isDark);
           const chromeColor = customColors
             ? isThemeColor(customColors.chrome)
@@ -371,11 +326,9 @@
                 ? DARK_BACKGROUND
                 : LIGHT_BACKGROUND;
           document.documentElement.style.backgroundColor = chromeColor;
-          if (hasSelection) {
-            const splashColors = customSplash ?? builtInSplash ?? fallbackSplash;
-            for (const [name, value] of Object.entries(splashColors)) {
-              document.documentElement.style.setProperty(`--boot-${name}`, value);
-            }
+          const splashColors = customSplash ?? builtInSplash ?? fallbackSplash;
+          for (const [name, value] of Object.entries(splashColors)) {
+            document.documentElement.style.setProperty(`--boot-${name}`, value);
           }
           setThemeColor(chromeColor);
         } catch {
@@ -443,6 +396,17 @@
         width: 64px;
         height: 64px;
         object-fit: contain;
+      }
+
+      html[data-theme-id="heurel-daybreak"] #boot-shell-logo,
+      html:not([data-theme-id="heurel-daybreak"]) #boot-daybreak-logo {
+        display: none;
+      }
+
+      #boot-daybreak-logo {
+        width: 64px;
+        height: 64px;
+        border-radius: 4px;
       }
 
       #boot-shell-progress {
@@ -742,6 +706,7 @@
       <div id="boot-shell">
         <div id="boot-shell-card" aria-label="T3 Code splash screen">
           <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="T3 Code" />
+          <img id="boot-daybreak-logo" src="./src/assets/heurel/heurel.svg" alt="Heurel" />
           <div id="boot-shell-progress" hidden>
             <p id="boot-shell-progress-title">Finishing update</p>
             <div id="boot-shell-progress-track" aria-hidden="true">

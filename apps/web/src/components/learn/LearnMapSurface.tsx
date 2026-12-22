@@ -450,6 +450,7 @@ export function MapSurface({
   return (
     <div
       className="group/canvas absolute inset-0 touch-none overflow-hidden bg-background"
+      data-slot="learn-map"
       data-testid="learn-skill-tree-canvas"
       data-lod={learnSkillTreeLod(zoom)}
       data-route-mode={routeActive ? "route" : "full"}

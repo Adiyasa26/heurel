@@ -197,7 +197,7 @@ function LinkRowImpl({
     actionEntry !== null && pullRequestQuickActions(actionEntry, linkHostActions).length > 0;
   return (
     <div
-      className={cn(PULL_REQUEST_ROW_CLASS, "relative hover:bg-accent/60")}
+      className={cn(PULL_REQUEST_ROW_CLASS, "relative hover:bg-control-hover")}
       onPointerEnter={() => {
         preloadPullRequestDetailPanel();
         onIntent(link);

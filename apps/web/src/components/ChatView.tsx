@@ -525,6 +525,7 @@ type ChatViewProps =
       /** A side chat in its parent's right panel; the parent keeps the keyboard and workspace UI. */
       embedded?: SideChatParentPanel;
       routeKind: "server";
+      readOnly?: boolean;
       draftId?: never;
     }
   | {
@@ -628,7 +629,9 @@ export default function ChatView(props: ChatViewProps) {
     parentPanel?.hostRef ?? null,
     selectShellWorktreePath,
   );
-  const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const readOnly = props.routeKind === "server" && props.readOnly === true;
+  const canOperateThread =
+    useEnvironmentScope(environmentId, AuthOrchestrationOperateScope) && !readOnly;
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const draftId = routeKind === "draft" ? props.draftId : null;
   const handleNewThread = useNewThreadHandler();
@@ -2142,7 +2145,7 @@ export default function ChatView(props: ChatViewProps) {
     turnDiffSummaries.some((summary) => summary.repositories !== undefined);
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
   const showProviderSubagentBar = isProviderSubagent;
-  const composerMounted = !showProviderSubagentBar;
+  const composerMounted = !showProviderSubagentBar && !readOnly;
   const providerSubagentModels = selectedProviderEntry?.models ?? EMPTY_PROVIDER_MODELS;
   // Providers can report dated model ids or aliases.
   const providerSubagentModelSlug = selectedProviderEntry
@@ -3552,7 +3555,9 @@ export default function ChatView(props: ChatViewProps) {
       composerDraftTarget,
       setThreadError,
     });
-  const canForkInView = !embedded || sideThreadKind === "side-chat";
+  // Forking opens the thread page, so a host without a chat of its own, such as Learn, hides it.
+  const canForkInView =
+    !embedded || (sideThreadKind === "side-chat" && parentPanel?.hostRef != null);
   const forkEnabled = Boolean(
     activeThread &&
     canRunThreadCommand &&
@@ -4414,6 +4419,7 @@ export default function ChatView(props: ChatViewProps) {
                 attachFollowComposerOverlay(overlay);
               }}
               inert={isRevertingCheckpoint}
+              hidden={readOnly}
               data-chat-composer-overlay="true"
               className={cn(
                 TIMELINE_SELECTION_DRAG_LOCK_CLASS,

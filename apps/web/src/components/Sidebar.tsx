@@ -144,6 +144,7 @@ import {
   useThreadActions,
 } from "../hooks/useThreadActions";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
+import { useScratchProject } from "../hooks/useScratchProject";
 import { useProjectPin } from "../hooks/useProjectGroupUpdate";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
@@ -1020,6 +1021,7 @@ function readRouteThreadKey(router: AnyRouter): string | null {
 
 /** Hosts the thread list inside another surface, such as T3 Learn, instead of the app sidebar. */
 export interface SidebarEmbedding {
+  readonly excludedThreadIds?: readonly ThreadId[] | undefined;
   /** The one project the list shows, without touching the app sidebar's project scope. */
   readonly projectRef: ScopedProjectRef;
   /** Highlighted as the open thread in place of the route's. */
@@ -1148,6 +1150,14 @@ export default function Sidebar({
   // Row callbacks capture only the handler; the rest of the context changes with the route.
   const { handleNewThread } = newThreadContext;
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const { scratchEnvironmentId, startScratchThread } = useScratchProject();
+  const preferredScratchEnvironmentId = scratchEnvironmentId(primaryEnvironmentId);
+  // A new thread on a filtered-out environment would not show in this list.
+  const defaultScratchEnvironmentId =
+    preferredScratchEnvironmentId !== null &&
+    excludedEnvironmentIds.has(preferredScratchEnvironmentId)
+      ? null
+      : preferredScratchEnvironmentId;
   const clearSelection = useThreadSelectionStore((s) => s.clearSelection);
   const toggleThreadSelection = useThreadSelectionStore((s) => s.toggleThread);
   const rangeSelectTo = useThreadSelectionStore((s) => s.rangeSelectTo);
@@ -1286,10 +1296,15 @@ export default function Sidebar({
   const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
   const showThreadList = !isSearchingThreads && !showRecentSearches;
   const allThreads = useQuietThreadShells(isSearchingThreads);
+  const excludedThreadIds = embedded?.excludedThreadIds;
   const threads =
-    excludedEnvironmentIds.size === 0
+    excludedEnvironmentIds.size === 0 && !excludedThreadIds?.length
       ? allThreads
-      : allThreads.filter((thread) => !excludedEnvironmentIds.has(thread.environmentId));
+      : allThreads.filter(
+          (thread) =>
+            !excludedEnvironmentIds.has(thread.environmentId) &&
+            !excludedThreadIds?.includes(thread.id),
+        );
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -3807,6 +3822,11 @@ export default function Sidebar({
       void handleNewThread(readNewThreadProjectRef(scopedProjectRef));
       return;
     }
+    if (!event?.shiftKey && defaultScratchEnvironmentId !== null) {
+      if (isMobile) setOpenMobile(false);
+      void startScratchThread(defaultScratchEnvironmentId);
+      return;
+    }
     if (event?.shiftKey || canReuseCurrentProject) {
       if (isMobile) setOpenMobile(false);
       // With no current or open project, such as when every project is archived, pick one.
@@ -3862,7 +3882,10 @@ export default function Sidebar({
           >
             <SidebarThreadHeader
               // The embedded list keeps to its project, so it offers no project picker.
-              hasProjects={!isEmbedded && (projects.length > 0 || excludedIds.length > 0)}
+              hasProjects={
+                !isEmbedded &&
+                (projects.length > 0 || excludedIds.length > 0 || scopeGroups.length > 0)
+              }
               projectScope={
                 <SidebarProjectScopeMenu
                   environments={environments}
@@ -3882,7 +3905,10 @@ export default function Sidebar({
                 />
               }
               onNewThread={handleNewThreadClick}
-              newThreadDisabled={embedded?.newThreadDisabled ?? projects.length === 0}
+              newThreadDisabled={
+                embedded?.newThreadDisabled ??
+                (projects.length === 0 && defaultScratchEnvironmentId === null)
+              }
               newThreadShortcutLabel={newThreadShortcutLabel}
               newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}
               showNewThreadInProjectHint={!isEmbedded && !canReuseCurrentProject}

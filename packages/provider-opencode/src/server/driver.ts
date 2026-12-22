@@ -249,6 +249,21 @@ function selectOpenCodeRuntimeTextGeneration(
         v1: v1.generateTranscriptionPostProcessing(input),
         v2: v2.generateTranscriptionPostProcessing(input),
       }),
+    generateLearnIntake: (input) =>
+      byOpenCodeRuntime(resolve, {
+        v1: v1.generateLearnIntake(input),
+        v2: v2.generateLearnIntake(input),
+      }),
+    generateLearnWarmup: (input) =>
+      byOpenCodeRuntime(resolve, {
+        v1: v1.generateLearnWarmup(input),
+        v2: v2.generateLearnWarmup(input),
+      }),
+    generateLearnWizard: (input) =>
+      byOpenCodeRuntime(resolve, {
+        v1: v1.generateLearnWizard(input),
+        v2: v2.generateLearnWizard(input),
+      }),
   };
 }
 

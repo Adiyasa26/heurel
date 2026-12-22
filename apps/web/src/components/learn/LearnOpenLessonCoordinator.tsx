@@ -26,6 +26,7 @@ export function LearnOpenLessonCoordinator() {
           search: {
             ...(request.environmentId === null ? {} : { env: request.environmentId }),
             workspace: request.workspaceRoot,
+            view: "lesson",
             ...(request.courseId === null ? {} : { course: request.courseId }),
             ...(request.nodeSlug === null ? {} : { node: request.nodeSlug }),
           },

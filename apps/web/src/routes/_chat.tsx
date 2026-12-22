@@ -1,18 +1,32 @@
 import { Outlet, createFileRoute, redirect } from "@tanstack/react-router";
 
 import { LearnRouteView } from "../components/learn/LearnRouteView";
+import { ThreadRouteView } from "../components/ThreadRouteView";
 import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
+import { ThreadLinkPrompt } from "../components/promptLinks/ThreadLinkPrompt";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
+import { SidebarInset } from "../components/ui/sidebar";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 import { retainThreadFindForRoute } from "../components/chat/threadFindStore";
 import { useShownLearnRouteSearch } from "../hooks/useShownLearnRouteSearch";
+import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 
 function ChatRouteLayout() {
+  // Render both Learn Studio and full-page threads here so draft promotion keeps the same ChatView
+  // mounted and Settings/Usage overlays keep the underlying surface alive.
   const { shownLearnSearch, modalOpen } = useShownLearnRouteSearch();
+  const { shownTarget } = useShownThreadRouteTarget();
   return (
     <>
-      {shownLearnSearch !== null || modalOpen ? (
-        <LearnRouteView search={shownLearnSearch ?? {}} background={modalOpen} />
+      {shownLearnSearch === null && shownTarget?.kind === "server" && !modalOpen ? (
+        <ThreadLinkPrompt threadRef={shownTarget.threadRef} />
+      ) : null}
+      {shownLearnSearch !== null ? (
+        <LearnRouteView search={shownLearnSearch} background={modalOpen} />
+      ) : shownTarget ? (
+        <ThreadRouteView target={shownTarget} background={modalOpen} />
+      ) : modalOpen ? (
+        <SidebarInset className="h-dvh" />
       ) : (
         <Outlet />
       )}

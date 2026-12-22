@@ -3,7 +3,7 @@ import { resolveEnvironmentMachineKind, type ScopedProjectRef } from "@t3tools/c
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import { T, useGT } from "gt-react";
-import { FolderPlusIcon, SettingsIcon } from "lucide-react";
+import { FolderPlusIcon, PlusIcon, SettingsIcon } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 
 import { useOrderWhileOpen } from "~/hooks/useOrderWhileOpen";
@@ -87,6 +87,8 @@ export interface ProjectPickerComboboxProps {
   readonly picker: ProjectPickerEntries;
   readonly onSelectProject: (project: SidebarProjectGroupMember) => void;
   readonly onAddProject: () => void;
+  readonly addLabel?: string;
+  readonly searchLabel?: string;
   readonly onOpenProjectSettings?: (
     group: SidebarProjectSnapshot,
     projectRef?: ScopedProjectRef,
@@ -102,6 +104,8 @@ export function ProjectPickerCombobox({
   picker,
   onSelectProject,
   onAddProject,
+  addLabel,
+  searchLabel,
   onOpenProjectSettings,
   includeEntry,
   align = "center",
@@ -124,7 +128,7 @@ export function ProjectPickerCombobox({
   const items: readonly PickerItem[] = useOrderWhileOpen(
     [
       ...entries.map(({ group }) => ({ value: group.projectKey, label: group.displayName })),
-      { value: ADD_PROJECT_VALUE, label: gt`Add project` },
+      { value: ADD_PROJECT_VALUE, label: addLabel ?? gt`Add project` },
     ],
     (item) => item.value,
     open,
@@ -185,8 +189,8 @@ export function ProjectPickerCombobox({
         render={<TooltipScrollDismissArea holdPositionOnExit />}
       >
         <ComboboxSearchInput
-          aria-label={gt`Search projects`}
-          placeholder={gt`Search projects...`}
+          aria-label={searchLabel ?? gt`Search projects`}
+          placeholder={searchLabel ?? gt`Search projects...`}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
@@ -233,7 +237,11 @@ export function ProjectPickerCombobox({
                 }
               >
                 {item.value === ADD_PROJECT_VALUE ? (
-                  <FolderPlusIcon className="size-4 shrink-0" />
+                  addLabel ? (
+                    <PlusIcon className="size-4 shrink-0" />
+                  ) : (
+                    <FolderPlusIcon className="size-4 shrink-0" />
+                  )
                 ) : entry ? (
                   <ProjectFavicon project={entry.group} className="size-4 shrink-0" />
                 ) : null}

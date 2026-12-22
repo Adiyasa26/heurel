@@ -61,8 +61,8 @@ interface LearnStudioState extends LearnTreeViewState {
   readonly projectId: ProjectId | null;
   readonly hoistSlug: string | null;
   readonly activeRouteGoalSlug: string | null;
-  /** The sidebar opens the page's Generate course dialog through this. */
-  readonly generateCourseDialogOpen: boolean;
+  readonly sheet: "details" | null;
+  setSheet: (sheet: LearnStudioState["sheet"]) => void;
   /** Whether the page shows its threads sidebar; the command palette toggles it too. */
   readonly tutorOpen: boolean;
   readonly threadsView: LearnThreadsView;
@@ -86,7 +86,6 @@ interface LearnStudioState extends LearnTreeViewState {
   setActiveSlug: (slug: string | null) => void;
   setHoistSlug: (slug: string | null) => void;
   setActiveRouteGoalSlug: (slug: string | null) => void;
-  setGenerateCourseDialogOpen: (open: boolean) => void;
   setTutorOpen: (open: boolean) => void;
   setThreadsView: (view: LearnThreadsView) => void;
   setThreadTabs: (tabs: ReadonlyArray<LearnThreadTab>) => void;
@@ -111,7 +110,7 @@ const INITIAL_STATE = {
   activeSlug: null,
   hoistSlug: null,
   activeRouteGoalSlug: null,
-  generateCourseDialogOpen: false,
+  sheet: null,
   tutorOpen: false,
   threadsView: "list",
   threadTabs: NO_THREAD_TABS,
@@ -190,14 +189,11 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
     set((state) =>
       state.activeRouteGoalSlug === activeRouteGoalSlug ? state : { activeRouteGoalSlug },
     ),
-  setGenerateCourseDialogOpen: (generateCourseDialogOpen) =>
-    set((state) =>
-      state.generateCourseDialogOpen === generateCourseDialogOpen
-        ? state
-        : { generateCourseDialogOpen },
-    ),
+  setSheet: (sheet) => set({ sheet, ...(sheet ? { tutorOpen: false } : {}) }),
   setTutorOpen: (tutorOpen) =>
-    set((state) => (state.tutorOpen === tutorOpen ? state : { tutorOpen })),
+    set((state) =>
+      state.tutorOpen === tutorOpen ? state : { tutorOpen, ...(tutorOpen ? { sheet: null } : {}) },
+    ),
   setThreadsView: (threadsView) =>
     set((state) => (state.threadsView === threadsView ? state : { threadsView })),
   setThreadTabs: (threadTabs) =>

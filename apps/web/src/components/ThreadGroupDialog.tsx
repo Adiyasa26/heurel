@@ -267,7 +267,7 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
                       type="button"
                       disabled={busy}
                       onClick={() => void apply(g)}
-                      className="flex h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-accent"
+                      className="flex h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-control-hover"
                     >
                       <ThreadGroupIcon
                         icon={g.icon}

@@ -12,6 +12,8 @@ import { AppRoot } from "~/AppRoot";
 // The route loads ChatView lazily, and its first transform takes seconds; importing it here
 // keeps that out of the test's timeout.
 import "~/components/ChatView";
+import "./LearnRouteView";
+import "./LearnThreadsSidebar";
 import { ComposerAttachButton } from "~/components/chat/ComposerAttachmentStrip";
 import { SharedTooltipProvider } from "~/components/ui/shared-tooltip";
 import { useComposerDraftStore } from "~/composerDraftStore";
@@ -150,24 +152,28 @@ async function openTutorChat(threadId: string) {
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
+  await using stack = new AsyncDisposableStack();
+  stack.use(answerRpc(WS_METHODS.learnGetDraft, () => Effect.succeed(null)));
+  stack.use(
+    answerRpc(WS_METHODS.learnListLibrary, () => Effect.succeed({ courses: [], drafts: [] })),
+  );
   const router = getRouter(
-    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${threadId}`] }),
+    createMemoryHistory({ initialEntries: [`/threads/${ENVIRONMENT_ID}/${threadId}`] }),
   );
   await router.load();
-  await using stack = new AsyncDisposableStack();
   stack.use(await render(<AppRoot router={router} />, { router: false }));
-  // The thread link lands in T3 Learn, beside the module; the chat opens from its thread list.
+  // The thread link opens the conversation directly. Its messages can arrive after the sidebar.
   await expect
     .element(page.getByRole("heading", { name: "Hard Surface Modeling", level: 1 }))
     .toBeVisible();
-  const threads = page.getByRole("complementary", { name: "Threads" });
-  const showThreads = page.getByRole("button", { name: "Show threads" });
-  await expect.element(page.getByRole("button", { name: /^(Show|Hide) threads$/ })).toBeVisible();
+  const threads = page.getByRole("complementary", { name: "Conversations" });
+  const showThreads = page.getByRole("button", { name: "Show conversations" });
+  await expect
+    .element(page.getByRole("button", { name: /^(Show|Hide) conversations$/ }))
+    .toBeVisible();
   if (showThreads.query()) await userEvent.click(showThreads);
   await expect.element(threads).toBeVisible();
   const answer = page.getByText(`Answer 0 for ${threadId}.`);
-  if (answer.query() === null)
-    await userEvent.click(threads.getByRole("button", { name: `Thread ${threadId}`, exact: true }));
   await expect.element(answer).toBeVisible();
   return stack.move();
 }
@@ -375,7 +381,8 @@ it("offers Snap window in the tutor attach menu on web, lands the JPEG without s
 
   const threadRef = scopeThreadRef(ENVIRONMENT_ID, BROWSER_SNAP_THREAD.id);
   const images = () => useComposerDraftStore.getState().getComposerDraft(threadRef)?.images ?? [];
-  await vi.waitFor(() => expect(images()).toHaveLength(1));
+  await expect.element(page.getByRole("button", { name: "Remove window-snap.jpg" })).toBeVisible();
+  expect(images()).toHaveLength(1);
   expect(images()[0]).toMatchObject({
     name: "window-snap.jpg",
     mimeType: "image/jpeg",
@@ -425,7 +432,8 @@ it("hides Snap window in the desktop Electron shell and on insecure LAN HTTP", a
     const attach = page.getByRole("button", { name: "Attach files" });
     await expect.element(attach).toHaveAttribute("aria-haspopup", "menu");
 
-    await userEvent.click(page.getByRole("button", { name: "Hide threads" }));
+    await userEvent.click(page.getByRole("button", { name: "Hide conversations" }));
+    await expect.element(page.getByTestId("learn-threads-sidebar")).not.toBeInTheDocument();
     await expect.element(attach).not.toBeInTheDocument();
     Reflect.set(window, "desktopBridge", {
       getLocalEnvironmentEnabled: () => false,
@@ -435,7 +443,11 @@ it("hides Snap window in the desktop Electron shell and on insecure LAN HTTP", a
       onMenuAction: () => () => {},
       onQuitShortcut: () => () => {},
     });
-    await userEvent.click(page.getByRole("button", { name: "Show threads" }));
+    const reopen = page.getByRole("button", { name: "Show conversations" });
+    await expect.element(reopen).toBeEnabled();
+    reopen.element().focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByTestId("learn-threads-sidebar")).toBeVisible();
     await expect.element(attach).toBeVisible();
     await expect.element(attach).not.toHaveAttribute("aria-haspopup", "menu");
   } finally {

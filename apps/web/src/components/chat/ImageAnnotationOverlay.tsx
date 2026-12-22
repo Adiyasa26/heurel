@@ -680,7 +680,7 @@ export function ImageAnnotationOverlay({
                   });
                 }}
                 className={cn(
-                  "flex size-7 items-center justify-center rounded-md outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                  "flex size-7 items-center justify-center rounded-md outline-none hover:bg-control-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
                   color === swatch &&
                     "bg-accent forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
                 )}

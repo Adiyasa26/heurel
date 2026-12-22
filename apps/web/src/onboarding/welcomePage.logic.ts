@@ -3,8 +3,7 @@ import {
   managedCapabilityDenial,
   type ManagedPolicySummary,
   type ProviderInstanceConfig,
-  ProviderDriverKind,
-  ProviderInstanceId,
+  type ProviderInstanceId,
   resolveProjectProviderInstanceEnabled,
   type ServerProvider,
   type ServerSettings,
@@ -14,16 +13,27 @@ import { getOnboardingProviderState } from "./providerReadiness.logic";
 
 type ComputerSettings = Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">;
 
-// Ready agents first, then ones that need a sign-in or a look. Never ranked by vendor.
-const FOUND_ORDER = { ready: 0, signIn: 1, attention: 2 } as const;
-type FoundState = keyof typeof FOUND_ORDER;
+export const HEUREL_TUTOR_DRIVERS = [
+  "codex",
+  "claudeAgent",
+  "antigravity",
+  "cursor",
+  "opencode",
+] as const;
+type TutorDriver = (typeof HEUREL_TUTOR_DRIVERS)[number];
 
-const isFoundState = (state: string): state is FoundState => state in FOUND_ORDER;
+const TUTOR_NAMES: Record<TutorDriver, string> = {
+  codex: "ChatGPT",
+  claudeAgent: "Claude",
+  antigravity: "Antigravity",
+  cursor: "Grok Build",
+  opencode: "OpenCode",
+};
 
-const ACP_REGISTRY_DRIVER = ProviderDriverKind.make("acpRegistry");
-// Dev servers register this free agent (see ProviderInstanceRegistryHydration.ts). It is always
-// ready, so it would tell a new machine it is set up; it waits under More agents instead.
-const DEV_REPLAY_INSTANCE_ID = ProviderInstanceId.make("devReplay");
+export function tutorName(provider: ServerProvider) {
+  const driver = HEUREL_TUTOR_DRIVERS.find((kind) => kind === provider.driver);
+  return driver ? TUTOR_NAMES[driver] : (provider.displayName ?? provider.driver);
+}
 
 /**
  * An agent's state for new threads on this computer. The server also lists agents that only some
@@ -40,73 +50,50 @@ export function welcomeAgentState(
   }
   const state = getOnboardingProviderState(provider);
   if (state === "ready" && provider.compatibilityAdvisory?.status === "broken") return "attention";
-  // An ACP agent that is not prepared reports the same fields as one still being checked.
-  return state === "checking" && provider.driver === ACP_REGISTRY_DRIVER ? "attention" : state;
+  return state === "checking" && provider.driver === "acpRegistry" ? "attention" : state;
 }
 
-/** Claude Code, Codex, and Antigravity head the Welcome page in this order, whatever their state. */
-const FIRST_CLASS_AGENT_DRIVERS = ["claudeAgent", "codex", "antigravity"] as const;
-export type FirstClassAgentDriver = (typeof FIRST_CLASS_AGENT_DRIVERS)[number];
-export const isFirstClassAgentDriver = (driver: string): driver is FirstClassAgentDriver =>
-  (FIRST_CLASS_AGENT_DRIVERS as ReadonlyArray<string>).includes(driver);
+export function hasWelcomeInstaller(
+  driver: string,
+): driver is "codex" | "claudeAgent" | "antigravity" {
+  return driver === "codex" || driver === "claudeAgent" || driver === "antigravity";
+}
 
-const firstClassAgents = (allowed: ReadonlyArray<ServerProvider>) =>
-  FIRST_CLASS_AGENT_DRIVERS.flatMap((driver) => {
-    const pick =
-      allowed.find((provider) => provider.instanceId === driver && provider.driver === driver) ??
-      allowed.find((provider) => provider.driver === driver);
-    return pick === undefined ? [] : [pick];
-  });
-
-/**
- * Whether the Welcome page guides this instance's setup. It guides only the first-class rows, so
- * a second account of the same agent, such as `codex-work`, is set up in Settings instead.
- */
-export const welcomeGuidesInstance = (
-  allowed: ReadonlyArray<ServerProvider>,
-  instanceId: ProviderInstanceId,
-) => firstClassAgents(allowed).some((provider) => provider.instanceId === instanceId);
-
-/**
- * Splits allowed providers into first-class agents (each driver's default instance, else its
- * first), other agents already on the computer, and agents to add. Other groups sort by state,
- * then name. Agents still being checked go with the ones to add, so a slow check drops none.
- * `readyCount` leaves out the dev-only replay agent, which goes with the ones to add.
- */
 export function groupWelcomeAgents(
   providers: ReadonlyArray<ServerProvider> | null | undefined,
   settings: ComputerSettings | null | undefined,
-  nameOf: (provider: ServerProvider) => string,
   isAllowed: (provider: ServerProvider) => boolean,
+  requested?: ProviderInstanceId,
 ) {
-  const found: Array<{ readonly provider: ServerProvider; readonly state: FoundState }> = [];
-  const available: ServerProvider[] = [];
   const allowed = (providers ?? []).filter(isAllowed);
-  const firstClass = firstClassAgents(allowed);
-  let checking = providers == null;
-  let readyCount = 0;
-  for (const provider of allowed) {
-    const state = welcomeAgentState(provider, settings);
-    const devReplay = provider.instanceId === DEV_REPLAY_INSTANCE_ID;
-    if (state === "ready" && !devReplay) readyCount += 1;
-    if (state === "checking") checking = true;
-    if (firstClass.includes(provider)) continue;
-    if (isFoundState(state) && !devReplay) found.push({ provider, state });
-    else available.push(provider);
-  }
-  const byName = (a: ServerProvider, b: ServerProvider) => nameOf(a).localeCompare(nameOf(b));
-  found.sort(
-    (a, b) => FOUND_ORDER[a.state] - FOUND_ORDER[b.state] || byName(a.provider, b.provider),
-  );
-  available.sort(byName);
+  const ready = (provider: ServerProvider) => welcomeAgentState(provider, settings) === "ready";
+  const tutors = HEUREL_TUTOR_DRIVERS.flatMap((driver) => {
+    const matches = allowed.filter((provider) => provider.driver === driver);
+    const defaultInstance = matches.find((provider) => provider.instanceId === driver);
+    const preferred =
+      matches.find((provider) => provider.instanceId === requested) ??
+      (defaultInstance && ready(defaultInstance) ? defaultInstance : matches.find(ready)) ??
+      defaultInstance ??
+      matches[0];
+    return preferred ? [preferred] : [];
+  });
+  const connected = tutors.filter(ready);
   return {
-    checking,
-    readyCount,
-    firstClass,
-    found: found.map((entry) => entry.provider),
-    available,
+    tutors: [...connected, ...tutors.filter((provider) => !ready(provider))],
+    readyCount: connected.length,
+    checking:
+      providers == null ||
+      tutors.some((provider) => welcomeAgentState(provider, settings) === "checking"),
   };
 }
+
+export const welcomeGuidesInstance = (
+  allowed: ReadonlyArray<ServerProvider>,
+  instanceId: ProviderInstanceId,
+) =>
+  groupWelcomeAgents(allowed, undefined, () => true, instanceId).tutors.some(
+    (provider) => provider.instanceId === instanceId,
+  );
 
 /** Older settings can also keep `enabled: false` inside `config`, which still turns the agent off. */
 export function turnedOnInstance(instance: ProviderInstanceConfig): ProviderInstanceConfig {
