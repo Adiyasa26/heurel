@@ -64,11 +64,15 @@ import {
   resolveLearnThreadTabs,
   sameLearnThreadTab,
 } from "./learnPane.logic";
+import { LearnCreationActivity } from "./LearnCourseGeneration";
+import { BoundLearnPlanningChat } from "./LearnPlanningInChat";
 import { LearnLookBeaconActions } from "./LearnLookBeaconActions";
 import { LearnTutorThread, useLearnTutorTurnSettled } from "./LearnTutorPane";
 import type { LearnTutorController } from "./useLearnTutor";
 
 export interface LearnThreadsSidebarProps {
+  readonly planningThreadId?: ThreadId | undefined;
+  readonly authoringThreadIds?: readonly ThreadId[] | undefined;
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
   readonly tutor: LearnTutorController;
@@ -97,14 +101,14 @@ function preventMiddleButtonDefault(event: ReactMouseEvent) {
   if (event.button === 1) event.preventDefault();
 }
 
-/** A draft's title as the app sidebar lists it, or New thread while it is empty. */
+/** A draft's title as the app sidebar lists it, or New conversation while it is empty. */
 function useLearnDraftTitle(draftId: DraftId | null): string {
   const gt = useGT();
   const composer = useComposerDraftStore((store) =>
     draftId === null ? null : (store.draftsByThreadKey[draftId] ?? null),
   );
   const preview = useSidebarDraftPreview(composer, null);
-  return composerDraftHasUserContent(composer) ? preview : gt`New thread`;
+  return composerDraftHasUserContent(composer) ? preview : gt`New conversation`;
 }
 
 function LearnThreadTabButton(props: {
@@ -121,7 +125,7 @@ function LearnThreadTabButton(props: {
     tab.kind === "thread" ? scopeThreadRef(props.environmentId, tab.threadId) : null,
   );
   const draftTitle = useLearnDraftTitle(tab.kind === "draft" ? tab.draftId : null);
-  const title = tab.kind === "draft" ? draftTitle : (shell?.title ?? gt`New thread`);
+  const title = tab.kind === "draft" ? draftTitle : (shell?.title ?? gt`New conversation`);
   return (
     <div
       data-active-tab={props.active}
@@ -141,7 +145,7 @@ function LearnThreadTabButton(props: {
         props.ownsDesktopTitleBar && "[-webkit-app-region:no-drag]",
         props.active
           ? "bg-accent text-foreground"
-          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+          : "text-muted-foreground hover:bg-control-hover hover:text-foreground",
       )}
     >
       <PanelTabCloseButton label={gt`Close ${{ title }}`} onClick={() => onClose(tab)}>
@@ -170,6 +174,8 @@ function LearnThreadTabButton(props: {
 
 /** T3 Learn's right sidebar: the project's threads and drafts, and the ones open as tabs as chats. */
 export function LearnThreadsSidebar({
+  planningThreadId,
+  authoringThreadIds,
   environmentId,
   projectId,
   tutor,
@@ -184,6 +190,7 @@ export function LearnThreadsSidebar({
 }: LearnThreadsSidebarProps) {
   const gt = useGT();
   const handleNewThread = useNewThreadHandler();
+  const [history, setHistory] = useState<ThreadId | null>(null);
   const activeDraftId = useLearnStudioStore((state) => state.activeDraftId);
   const storedTabs = useLearnStudioStore((state) => state.threadTabs);
   const draftSession = useComposerDraftStore((store) =>
@@ -233,7 +240,8 @@ export function LearnThreadsSidebar({
     chat !== null && chat.draftId === null ? chat.threadRef : null,
   );
   const chatDraftTitle = useLearnDraftTitle(chat?.draftId ?? null);
-  const chatTitle = chat?.draftId != null ? chatDraftTitle : (chatShell?.title ?? gt`New thread`);
+  const chatTitle =
+    chat?.draftId != null ? chatDraftTitle : (chatShell?.title ?? gt`New conversation`);
 
   const draftTabIds = [
     ...new Set([
@@ -337,6 +345,11 @@ export function LearnThreadsSidebar({
     );
 
   const openThread = (threadId: ThreadId) => {
+    if (authoringThreadIds?.includes(threadId) || threadId === planningThreadId) {
+      setHistory(threadId);
+      return;
+    }
+    setHistory(null);
     keepTabsWith({ kind: "thread", threadId });
     useLearnStudioStore.getState().setActiveDraftId(null);
     tutor.selectTutorThread(threadId);
@@ -344,6 +357,7 @@ export function LearnThreadsSidebar({
   };
 
   const openDraft = (draftId: DraftId) => {
+    setHistory(null);
     keepTabsWith({ kind: "draft", draftId });
     useLearnStudioStore.getState().setActiveDraftId(draftId);
     onViewChange("chat");
@@ -374,6 +388,7 @@ export function LearnThreadsSidebar({
   };
 
   const showList = () => {
+    setHistory(null);
     keepTabs(keptTabs);
     onViewChange("list");
   };
@@ -403,7 +418,7 @@ export function LearnThreadsSidebar({
 
   return (
     <aside
-      aria-label={gt`Threads`}
+      aria-label={gt`Conversations`}
       data-side-chat-pane={chat?.threadRef.threadId ?? "learn-threads"}
       data-testid="learn-threads-sidebar"
       className="flex h-full min-h-0 flex-col bg-background"
@@ -431,7 +446,7 @@ export function LearnThreadsSidebar({
         >
           <div
             role="group"
-            aria-label={gt`Thread tabs`}
+            aria-label={gt`Conversation tabs`}
             className="flex h-full w-max min-w-full items-center gap-1"
           >
             {tabs.map((tab) => (
@@ -446,11 +461,11 @@ export function LearnThreadsSidebar({
               />
             ))}
             <SharedTooltipTrigger
-              label={gt`New thread`}
+              label={gt`New conversation`}
               side="bottom"
               render={
                 <Button
-                  aria-label={gt`New thread`}
+                  aria-label={gt`New conversation`}
                   className={cn("shrink-0", ownsDesktopTitleBar && "[-webkit-app-region:no-drag]")}
                   disabled={!tutor.canUseTutor || tutor.busy || onEmptyNewThread}
                   size="icon-xs"
@@ -477,97 +492,161 @@ export function LearnThreadsSidebar({
         ) : null}
       </div>
 
-      {chat !== null ? (
-        <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader>
-          <nav
-            aria-label={gt`Thread breadcrumb`}
-            className="flex h-full min-w-0 flex-1 items-center text-xs"
+      {view === "list" && history && history === planningThreadId ? (
+        <>
+          <div className="flex items-center justify-between border-b px-3 py-2 text-sm">
+            <T>Course planning</T>
+            <Button variant="ghost" size="xs" onClick={() => setHistory(null)}>
+              <T>Back to tutor</T>
+            </Button>
+          </div>
+          <BoundLearnPlanningChat
+            key={history}
+            environmentId={environmentId}
+            threadId={history}
+            history
           >
-            <ol className="flex min-w-0 items-center">
-              <li className="flex shrink-0 items-center">
-                <button
-                  type="button"
-                  onClick={showList}
-                  className="relative block cursor-pointer rounded-sm px-0.5 text-left text-muted-foreground outline-none pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-3 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                >
-                  <T>Threads</T>
-                </button>
-                <ChevronRightIcon
-                  aria-hidden
-                  className="mx-1 size-3.5 shrink-0 text-muted-foreground/60"
-                />
-              </li>
-              <li className="flex min-w-0 items-center">
-                <span
-                  aria-current="page"
-                  className="block truncate rounded-sm px-0.5 font-medium text-foreground"
-                >
-                  {chatTitle}
-                </span>
-              </li>
-            </ol>
-          </nav>
-        </div>
-      ) : null}
-
-      {tutor.error ? (
-        <div className="shrink-0 px-3 pt-2">
-          <Alert variant="error">
-            <AlertCircleIcon />
-            <AlertDescription>{tutor.error}</AlertDescription>
-            <AlertAction>
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label={gt`Dismiss tutor error`}
-                onClick={tutor.clearError}
-              >
-                <XIcon />
-              </Button>
-            </AlertAction>
-          </Alert>
-        </div>
-      ) : null}
-
-      {chat !== null ? (
-        <LearnLookBeaconActions autoFire={false}>
-          <LearnTutorThread
-            key={chatKey}
-            threadRef={chat.threadRef}
-            draftId={chat.draftId}
-            embeddedHost={embeddedHost}
-            onOpenWorkspaceFile={undefined}
-            onPickAnother={showList}
-            readLearnContext={readLearnContext}
-            freshTutorChat={{
-              busy: tutor.busy,
-              start: () =>
-                void tutor.startFreshTutorThread({
-                  handoff: readSessionHandoff(),
-                  learnContext: readLearnContext?.() ?? null,
-                }),
-            }}
-          />
-        </LearnLookBeaconActions>
+            <LearnTutorThread
+              readOnly
+              threadRef={scopeThreadRef(environmentId, history)}
+              embeddedHost={{ hostRef: null }}
+              onOpenWorkspaceFile={undefined}
+              onPickAnother={() => setHistory(null)}
+            />
+          </BoundLearnPlanningChat>
+        </>
+      ) : view === "list" && history && authoringThreadIds?.includes(history) ? (
+        <LearnCreationActivity
+          environmentId={environmentId}
+          threadId={history}
+          onClose={() => setHistory(null)}
+        />
       ) : (
-        // The list is the app sidebar's own, so it sits on the sidebar's surface.
-        <div
-          data-app-sidebar=""
-          className="flex min-h-0 flex-1 flex-col bg-sidebar surface-grain text-sidebar-foreground"
-        >
-          <Sidebar
-            routeReveal={listReveal}
-            embedded={{
-              projectRef: scopeProjectRef(environmentId, projectId),
-              activeThreadRef: activeDraftId === null ? threadRef : null,
-              activeDraftId,
-              onSelectThread: (selected) => openThread(selected.threadId),
-              onSelectDraft: openDraft,
-              onNewThread: startThread,
-              newThreadDisabled: !tutor.canUseTutor || tutor.busy,
-            }}
-          />
-        </div>
+        <>
+          {chat !== null ? (
+            <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader>
+              <nav
+                aria-label={gt`Conversation breadcrumb`}
+                className="flex h-full min-w-0 flex-1 items-center text-xs"
+              >
+                <ol className="flex min-w-0 items-center">
+                  <li className="flex shrink-0 items-center">
+                    <button
+                      type="button"
+                      onClick={showList}
+                      className="relative block cursor-pointer rounded-sm px-0.5 text-left text-muted-foreground outline-none pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-3 hover:bg-control-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    >
+                      <T>Conversations</T>
+                    </button>
+                    <ChevronRightIcon
+                      aria-hidden
+                      className="mx-1 size-3.5 shrink-0 text-muted-foreground/60"
+                    />
+                  </li>
+                  <li className="flex min-w-0 items-center">
+                    <span
+                      aria-current="page"
+                      className="block truncate rounded-sm px-0.5 font-medium text-foreground"
+                    >
+                      {chatTitle}
+                    </span>
+                  </li>
+                </ol>
+              </nav>
+            </div>
+          ) : null}
+
+          {tutor.error ? (
+            <div className="shrink-0 px-3 pt-2">
+              <Alert variant="error">
+                <AlertCircleIcon />
+                <AlertDescription>{tutor.error}</AlertDescription>
+                <AlertAction>
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label={gt`Dismiss tutor error`}
+                    onClick={tutor.clearError}
+                  >
+                    <XIcon />
+                  </Button>
+                </AlertAction>
+              </Alert>
+            </div>
+          ) : null}
+
+          {chat !== null ? (
+            <LearnLookBeaconActions autoFire={false}>
+              <LearnTutorThread
+                key={chatKey}
+                threadRef={chat.threadRef}
+                draftId={chat.draftId}
+                embeddedHost={embeddedHost}
+                onOpenWorkspaceFile={undefined}
+                onPickAnother={showList}
+                readLearnContext={readLearnContext}
+                freshTutorChat={{
+                  busy: tutor.busy,
+                  start: () =>
+                    void tutor.startFreshTutorThread({
+                      handoff: readSessionHandoff(),
+                      learnContext: readLearnContext?.() ?? null,
+                    }),
+                }}
+              />
+            </LearnLookBeaconActions>
+          ) : (
+            // The list is the app sidebar's own, so it sits on the sidebar's surface.
+            <div
+              data-app-sidebar=""
+              className="flex min-h-0 flex-1 flex-col bg-sidebar surface-grain text-sidebar-foreground"
+            >
+              {planningThreadId || authoringThreadIds?.length ? (
+                <div className="grid gap-1 border-b p-2">
+                  {planningThreadId && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setHistory(planningThreadId)}
+                    >
+                      <T>Course planning</T>
+                    </Button>
+                  )}
+                  {authoringThreadIds?.length ? (
+                    <details className="px-2 py-1 text-xs text-muted-foreground">
+                      <summary className="cursor-pointer">
+                        <T>Creation activity</T>
+                      </summary>
+                      {authoringThreadIds.map((id, index) => (
+                        <Button
+                          key={id}
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => setHistory(id)}
+                        >{gt`View creation activity · ${{ attempt: index + 1 }}`}</Button>
+                      ))}
+                    </details>
+                  ) : null}
+                </div>
+              ) : null}
+              <Sidebar
+                routeReveal={listReveal}
+                embedded={{
+                  projectRef: scopeProjectRef(environmentId, projectId),
+                  excludedThreadIds: planningThreadId
+                    ? [...(authoringThreadIds ?? []), planningThreadId]
+                    : authoringThreadIds,
+                  activeThreadRef: activeDraftId === null ? threadRef : null,
+                  activeDraftId,
+                  onSelectThread: (selected) => openThread(selected.threadId),
+                  onSelectDraft: openDraft,
+                  onNewThread: startThread,
+                  newThreadDisabled: !tutor.canUseTutor || tutor.busy,
+                }}
+              />
+            </div>
+          )}
+        </>
       )}
     </aside>
   );

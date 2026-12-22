@@ -594,7 +594,7 @@ export function LearnMaterialCanvas({
           // An article's cheat sheet follows its explanation, folded away.
           defaultOpen={defaultSheetOpen && !editorial}
         >
-          <CollapsibleTrigger className="group/quick-ref flex w-full items-center gap-2 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-foreground outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+          <CollapsibleTrigger className="group/quick-ref flex w-full items-center gap-2 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-foreground outline-none hover:bg-control-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
             <BookmarkIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
             <span className="min-w-0 flex-1 truncate">
               <T>Quick reference</T>

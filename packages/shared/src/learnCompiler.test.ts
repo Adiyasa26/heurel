@@ -2,11 +2,14 @@ import { describe, expect, it } from "@effect/vitest";
 
 import {
   compileLearnCourseBlueprint,
+  extractCheckScriptPath,
   isSafeCheckCommandString,
   type LearnCompilerNodeSource,
+  parseSafeCheckArgv,
 } from "./learnCompiler.ts";
 import {
   type LearnTreeEntry,
+  parseLearnNodeMarkdown,
   parseLearnRelationshipsJson,
   parseLearnTreeJson,
   resolveLearnRelationships,
@@ -367,5 +370,290 @@ describe("compileLearnCourseBlueprint", () => {
       "unknown_relationship_endpoint",
     ]);
     expect(compile([{ slug: "legacy", title: "Legacy" }], {}).warnings).toEqual([]);
+  });
+
+  it("recognizes a legacy Figma hub with actionable steps as hands-on while rejecting hollow rubrics and invalid specs", () => {
+    const figmaReport = compile(
+      [
+        { slug: "frames-hub", title: "Frames", kind: "hub" },
+        { slug: "plain-hub", title: "Overview", kind: "hub" },
+        { slug: "hollow-steps", title: "Hollow", kind: "hands-on" },
+        { slug: "hollow-rubric", title: "Hollow rubric", kind: "hands-on" },
+        { slug: "bad-exec", title: "Bad exec", kind: "hands-on" },
+        { slug: "bad-file", title: "Bad file", kind: "hands-on" },
+        { slug: "mismatch-file", title: "Mismatch file", kind: "hands-on" },
+        { slug: "dup-options-quiz", title: "Dup options", kind: "quiz" },
+        { slug: "dropped-q-quiz", title: "Dropped q", kind: "quiz" },
+        { slug: "broken-yaml", title: "Broken yaml", kind: "article" },
+        { slug: "same-visual-twin", title: "Same visual", kind: "hands-on" },
+      ],
+      {
+        "frames-hub": {
+          steps: [{ id: "s1", title: "Press F and draw a 390x844 frame", done: false }],
+          parentQuestion: "How do frames constrain responsive layouts?",
+        },
+        "plain-hub": {},
+        "hollow-steps": {
+          steps: [{ id: "s1", title: "TODO", done: false }],
+          parentQuestion: "q",
+        },
+        "hollow-rubric": {
+          visualCheck: { predicates: [], rubric: "TBD" },
+          parentQuestion: "q",
+        },
+        "bad-exec": {
+          checkSpec: { command: "bash checks/run.sh", cwd: "../outside" },
+          parentQuestion: "q",
+        },
+        "bad-file": {
+          fileCheck: {
+            path: "exercises/design.fig",
+            assertions: [{ kind: "text-contains", text: "Frame" }],
+          },
+          parentQuestion: "q",
+        },
+        "mismatch-file": {
+          fileCheck: {
+            path: "exercises/report.docx",
+            assertions: [{ kind: "xlsx-cell", cell: "A1", valueEquals: 10 }],
+          },
+          parentQuestion: "q",
+        },
+        "dup-options-quiz": {
+          quiz: {
+            passThreshold: 0.8,
+            questions: [
+              {
+                id: "q1",
+                kind: "single-choice",
+                prompt: "Which?",
+                options: ["Auto Layout", "auto layout"],
+                correctIndices: [0],
+                explanation: "Distinct choices are required.",
+              },
+            ],
+          },
+        },
+        "dropped-q-quiz": parseLearnNodeMarkdown(
+          [
+            "---",
+            "quiz:",
+            "  passThreshold: 0.8",
+            "  questions:",
+            "    - id: q1",
+            "      prompt: Valid question?",
+            "      options: [Yes, No]",
+            "      correctIndices: [0]",
+            "      explanation: Yes is right.",
+            "    - id: q2",
+            "      kind: single-choice",
+            "      prompt: Broken question?",
+            "      options: [Only one]",
+            "      correctIndices: [0]",
+            "      explanation: Dropped.",
+            "---",
+            "# Quiz",
+          ].join("\n"),
+        ),
+        "broken-yaml": parseLearnNodeMarkdown("---\ntitle: [unclosed\n---\n# Broken\n"),
+        "same-visual-twin": {
+          parentQuestion: "q",
+          visualCheck: { predicates: [{ kind: "title", contains: "Figma" }] },
+          twinRep: {
+            prompt: "Repeat on a second frame",
+            visualCheck: { predicates: [{ kind: "title", contains: "figma" }] },
+          },
+        },
+      },
+    );
+
+    const reportBySlug = new Map(figmaReport.nodeReports.map((node) => [node.slug, node]));
+    expect(reportBySlug.get("frames-hub")).toMatchObject({
+      hasCheck: true,
+      verificationTier: "tier2-causal-model",
+    });
+    expect(reportBySlug.get("plain-hub")).toMatchObject({
+      hasCheck: false,
+      verificationTier: "ungraded-study-aid",
+    });
+    expect(figmaReport.errors.map((issue) => [issue.code, issue.nodeSlug])).toEqual([
+      ["hands_on_without_check", "hollow-steps"],
+      ["hands_on_without_check", "hollow-rubric"],
+      ["invalid_check_command", "bad-exec"],
+      ["invalid_check_cwd", "bad-exec"],
+      ["unsupported_file_check_format", "bad-file"],
+      ["invalid_file_check", "mismatch-file"],
+      ["invalid_quiz", "dup-options-quiz"],
+      ["invalid_quiz", "dropped-q-quiz"],
+      ["invalid_frontmatter", "broken-yaml"],
+      ["twin_not_distinct", "same-visual-twin"],
+    ]);
+  });
+
+  it("distinguishes actionable advice warnings from blocking errors consistently with staged planned nodes", () => {
+    const validStaged = compileLearnCourseBlueprint(
+      {
+        recommendedGoal: "capstone",
+        clusters: [
+          { id: "basics", title: "Basics", color: "blue" },
+          { id: "systems", title: "Systems", color: "violet" },
+        ],
+        entries: [
+          { slug: "intro", title: "Intro", kind: "article", cluster: "basics" },
+          {
+            slug: "practice",
+            title: "Practice",
+            kind: "hands-on",
+            cluster: "basics",
+            prerequisites: ["intro"],
+          },
+          {
+            slug: "tokens",
+            title: "Tokens",
+            kind: "article",
+            cluster: "systems",
+            prerequisites: ["practice"],
+          },
+          {
+            slug: "capstone",
+            title: "Capstone",
+            kind: "hands-on",
+            role: "capstone",
+            cluster: "systems",
+            prerequisites: ["tokens"],
+          },
+        ],
+      },
+      new Map<string, LearnCompilerNodeSource>([
+        ["intro", { materialPresent: true, hasBody: true }],
+        [
+          "practice",
+          {
+            materialPresent: true,
+            hasBody: true,
+            parentQuestion: "How do frames resize?",
+            steps: [{ id: "s1", title: "Apply Auto Layout with Shift+A", done: false }],
+          },
+        ],
+        ["tokens", { materialPresent: false }],
+        ["capstone", { materialPresent: false }],
+      ]),
+    );
+    expect(validStaged.errors.map((issue) => [issue.code, issue.nodeSlug])).toEqual([
+      ["missing_material", "tokens"],
+      ["missing_material", "capstone"],
+    ]);
+    expect(validStaged.warnings).toEqual([]);
+
+    const advised = compileLearnCourseBlueprint(
+      {
+        recommendedGoal: "missing-goal",
+        clusters: [{ id: "basics", title: "Basics", color: "blue" }],
+        entries: [
+          { slug: "entry", title: "Entry", kind: "article", cluster: "basics" },
+          {
+            slug: "written-after-planned",
+            title: "Written",
+            kind: "hands-on",
+            cognitiveType: "procedure",
+            cluster: "ghost-cluster",
+            companionOf: "ghost-article",
+            prerequisites: ["entry"],
+          },
+          {
+            slug: "article-with-steps",
+            title: "Impure article",
+            kind: "article",
+            cluster: "basics",
+          },
+          {
+            slug: "low-threshold-quiz",
+            title: "Memory quiz",
+            kind: "quiz",
+            cognitiveType: "memory",
+            cluster: "basics",
+          },
+        ],
+      },
+      new Map<string, LearnCompilerNodeSource>([
+        ["entry", { materialPresent: false }],
+        [
+          "written-after-planned",
+          {
+            materialPresent: true,
+            hasBody: true,
+            parentQuestion: "q",
+            steps: [{ id: "s1", title: "Create Auto Layout frame", done: false }],
+          },
+        ],
+        [
+          "article-with-steps",
+          {
+            materialPresent: true,
+            hasBody: true,
+            steps: [{ id: "s1", title: "Draw a frame", done: false }],
+          },
+        ],
+        [
+          "low-threshold-quiz",
+          {
+            materialPresent: true,
+            hasBody: true,
+            quiz: {
+              passThreshold: 0.75,
+              questions: [
+                {
+                  id: "q1",
+                  kind: "single-choice",
+                  prompt: "Which shortcut creates a frame?",
+                  options: ["F", "R"],
+                  correctIndices: [0],
+                  explanation: "F creates a frame.",
+                },
+                {
+                  id: "q2",
+                  kind: "short-answer",
+                  prompt: "Why use Auto Layout?",
+                  explanation: "It keeps spacing consistent.",
+                },
+              ],
+            },
+          },
+        ],
+      ]),
+    );
+
+    expect(advised.errors.map((issue) => [issue.code, issue.nodeSlug])).toEqual([
+      ["missing_material", "entry"],
+      ["invalid_recommended_goal", undefined],
+    ]);
+    expect(advised.warnings.map((issue) => [issue.code, issue.nodeSlug])).toEqual([
+      ["hands_on_without_deterministic_check", "written-after-planned"],
+      ["unknown_companion_of", "written-after-planned"],
+      ["unknown_cluster", "written-after-planned"],
+      ["article_has_practice_fields", "article-with-steps"],
+      ["quiz_threshold_below_mastery", "low-threshold-quiz"],
+      ["quiz_short_answer_without_sample", "low-threshold-quiz"],
+      ["ready_depends_on_planned", "written-after-planned"],
+      ["first_lesson_not_ready", "entry"],
+    ]);
+  });
+
+  it("extracts explicit check script paths without flagging inline evals or module invocations", () => {
+    const scriptOf = (command: string) => {
+      const parsed = parseSafeCheckArgv(command);
+      expect(parsed.ok, command).toBe(true);
+      return parsed.ok ? extractCheckScriptPath(parsed.argv) : undefined;
+    };
+    expect(scriptOf("node exercises/checks/parse.mjs --twin")).toBe("exercises/checks/parse.mjs");
+    expect(scriptOf('node -e "process.exit(0)"')).toBeUndefined();
+    expect(scriptOf("python3 exercises/checks/verify.py --strict")).toBe(
+      "exercises/checks/verify.py",
+    );
+    expect(scriptOf("python -m pytest -q")).toBeUndefined();
+    expect(scriptOf("pytest -q exercises/tests/test_budget.py::test_sum")).toBe(
+      "exercises/tests/test_budget.py",
+    );
+    expect(scriptOf("cargo test --offline --quiet")).toBeUndefined();
   });
 });

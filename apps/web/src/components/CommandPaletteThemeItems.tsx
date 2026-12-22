@@ -1,4 +1,3 @@
-import { BUILT_IN_THEMES } from "@t3tools/shared/themePalettes";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { MonitorIcon, MoonIcon, PaletteIcon, SunIcon } from "lucide-react";
 
@@ -15,7 +14,8 @@ import {
 } from "./CommandPalette.logic";
 import { toggleThemeEditorForTheme } from "./settings/themeEditorStore";
 import {
-  STANDARD_THEME_CARDS,
+  BUILT_IN_THEME_CARDS,
+  STANDARD_THEME_CARD,
   getThemeCardDefinition,
   ThemePreviewCircle,
 } from "./settings/ThemePreviewCircles";
@@ -44,8 +44,10 @@ function useThemeCards() {
   const environmentThemes = useEnvironmentThemeDefinitions();
   const seen = new Set<string>();
   return [
-    ...STANDARD_THEME_CARDS.map((card) => ({ ...card, id: null })),
-    ...[...BUILT_IN_THEMES, ...customThemes, ...environmentThemes]
+    ...BUILT_IN_THEME_CARDS.map((card) =>
+      card === STANDARD_THEME_CARD ? { ...card, id: null } : card,
+    ),
+    ...[...customThemes, ...environmentThemes]
       .filter((definition) => {
         if (seen.has(definition.id)) return false;
         seen.add(definition.id);

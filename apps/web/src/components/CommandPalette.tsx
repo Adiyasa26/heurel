@@ -63,7 +63,9 @@ import {
 } from "@t3tools/contracts";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
-import { readRouteLearnWorkspace } from "./learn/learnRouteWorkspace";
+import { learnLibraryQuery } from "~/rpc/learn";
+import { learnDraftDisplayTitle } from "./learn/learnLibrary.logic";
+import { resumeSearch } from "./learn/useLearnLibrary";
 import { setLearnSoundsEnabled } from "./learn/learnRewards";
 import { learnShortcutLabel, useLearnShortcutOverrides } from "./learn/learnShortcuts";
 import {
@@ -72,7 +74,7 @@ import {
   resolveLearnProject,
 } from "./learn/openLearnWorkspace";
 import { useLearnStudioStore } from "../learnStudioStore";
-import { useNavigateToLearn } from "./sidebar/mainAppLocation";
+import { useNavigateToLibrary } from "./sidebar/mainAppLocation";
 import { Kbd } from "./ui/kbd";
 import {
   desktopLearnOverlay,
@@ -101,6 +103,7 @@ import {
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  PlusIcon,
   GraduationCapIcon,
   LifeBuoyIcon,
   LightbulbIcon,
@@ -518,12 +521,14 @@ function OpenCommandPaletteDialog(props: {
   const messages = useMessages();
   const navigate = useNavigate();
   const router = useRouter();
-  const navigateToLearn = useNavigateToLearn();
+  const navigateToLibrary = useNavigateToLibrary();
   const pathname = useLocation({ select: (location) => location.pathname });
   const learnTutorOpen = useLearnStudioStore((state) => state.tutorOpen);
   const learnEnvironmentId = useLearnStudioStore((state) => state.environmentId);
   const learnProjectId = useLearnStudioStore((state) => state.projectId);
-  const learnWorkspaceRoot = useLearnStudioStore((state) => state.workspaceRoot);
+  const courseSelected = useLocation({
+    select: (location) => Boolean(location.search.course || location.search.workspace),
+  });
   const learnWorkspaceActions = useLearnStudioStore((state) => state.workspaceActions);
   const learnHandsOnPreviewOpen = useLearnStudioStore((state) => state.handsOnPreviewOpen);
   const learnOverlay = useDesktopLearnOverlayState();
@@ -651,6 +656,16 @@ function OpenCommandPaletteDialog(props: {
             : null;
   const activeCopyThreadOrDraft =
     activeThread ?? (paletteRouteTarget?.kind === "draft" ? activeDraftThread : null);
+  const learnEnv = useLocation({ select: (location) => location.search.env });
+  const libraryEnv =
+    environments.find((e) => e.environmentId === learnEnv)?.environmentId ??
+    activeCopyThreadOrDraft?.environmentId ??
+    primaryEnvironmentId;
+  const { data: library } = useEnvironmentQuery(
+    libraryEnv && (pathname === "/learn" || pathname.startsWith("/learn/") || query.trim())
+      ? learnLibraryQuery({ environmentId: libraryEnv, input: {} })
+      : null,
+  );
   const activeCopyProject = activeCopyThreadOrDraft
     ? projects.find(
         (project) =>
@@ -1194,8 +1209,8 @@ function OpenCommandPaletteDialog(props: {
         {
           kind: "action" as const,
           value: NEW_THREAD_NO_PROJECT_VALUE,
-          searchTerms: ["no project", "without project", "none"],
-          title: gt`No project`,
+          searchTerms: ["new thread", "no project", "without project", "none"],
+          title: gt`New thread without a project`,
           icon: <MessageSquareDashedIcon className={ITEM_ICON_CLASS} />,
           shortcutCommand: "chat.newWithoutProject" as const,
           run: () => startScratchThread(scratchTargetEnvironmentId),
@@ -2159,13 +2174,61 @@ function OpenCommandPaletteDialog(props: {
     kind: "action",
     value: "action:learn",
     searchTerms: ["learn", "course", "study", "tutorial", "tree", "lesson", "t3 learn"],
-    title: gt`Open T3 Learn`,
+    title: gt`Library`,
     icon: <BookOpenIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
-      await navigateToLearn(readRouteLearnWorkspace(router));
+      await navigateToLibrary(libraryEnv ?? undefined);
     },
   });
 
+  const resume = library?.resume;
+  if (libraryEnv && resume)
+    actionItems.push({
+      kind: "action",
+      value: "action:resume-lesson",
+      title: gt`Resume lesson`,
+      searchTerms: ["learn", resume.courseTitle, resume.nodeTitle ?? resume.nodeSlug],
+      icon: <BookOpenIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/learn", search: resumeSearch(libraryEnv, resume) });
+      },
+    });
+  if (libraryEnv && library && deferredQuery.trim()) {
+    for (const course of library.courses) {
+      if (course.issue && course.issue !== "duplicate") continue;
+      actionItems.push({
+        kind: "action",
+        value: "course:" + course.workspaceRoot,
+        title: course.title,
+        searchTerms: ["course", course.goal ?? ""],
+        icon: <BookOpenIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          await navigate({
+            to: "/learn",
+            search: {
+              env: libraryEnv,
+              course: course.courseUid,
+              view: "map",
+              ...(course.issue === "duplicate" ? { workspace: course.workspaceRoot } : {}),
+            },
+          });
+        },
+      });
+    }
+    for (const draft of library.drafts) {
+      if (draft.archivedAt) continue;
+      actionItems.push({
+        kind: "action",
+        value: "course-draft:" + draft.id,
+        title: learnDraftDisplayTitle(draft, gt`Course draft`),
+        searchTerms: ["draft", draft.topic ?? ""],
+        icon: <BookOpenIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          await navigate({ to: "/learn/new", search: { env: libraryEnv, draft: draft.id } });
+        },
+      });
+    }
+  }
   actionItems.push({
     kind: "action",
     value: "action:learn-generate-course",
@@ -2179,15 +2242,14 @@ function OpenCommandPaletteDialog(props: {
       "ai tutor",
       "onboarding",
     ],
-    title: gt`Start learning…`,
-    icon: <BotIcon className={ITEM_ICON_CLASS} />,
+    title: gt`New course`,
+    icon: <PlusIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
-      await navigateToLearn(readRouteLearnWorkspace(router));
-      useLearnStudioStore.getState().setGenerateCourseDialogOpen(true);
+      await navigate({ to: "/learn/new", search: libraryEnv ? { env: libraryEnv } : {} });
     },
   });
 
-  if (pathname === "/learn" && learnWorkspaceRoot !== null) {
+  if (pathname === "/learn" && courseSelected) {
     actionItems.push({
       kind: "action",
       value: "action:learn-toggle-tutor",

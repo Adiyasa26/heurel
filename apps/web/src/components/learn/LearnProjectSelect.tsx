@@ -7,9 +7,7 @@ import { useGT } from "gt-react";
 import { ChevronDownIcon, FolderIcon } from "lucide-react";
 import { createContext, use } from "react";
 
-import { openCommandPalette } from "~/commandPaletteBus";
 import { ThreadDetailsControl } from "~/components/chat/ThreadDetailsControl";
-import { THREAD_DETAILS_PANEL_LABEL_CLASS } from "~/components/chat/threadDetailsPanelStyles";
 import { Button } from "~/components/ui/button";
 import { ComboboxTrigger } from "~/components/ui/combobox";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -58,10 +56,6 @@ export function useLearnWorkspace() {
   return { projects, selectedProject, environmentId, workspaceRoot };
 }
 
-export function openLearnAddProject() {
-  openCommandPalette({ open: "add-project" });
-}
-
 export function LearnProjectPicker({ variant }: { readonly variant: "header" | "button" }) {
   const header = variant === "header";
   const gt = useGT();
@@ -73,8 +67,8 @@ export function LearnProjectPicker({ variant }: { readonly variant: "header" | "
   );
   const activeGroup = picker.activeEntry?.group ?? null;
   const label = selectedProject
-    ? gt`Project: ${{ project: selectedProject.title }}`
-    : gt`Select project`;
+    ? gt`Course: ${{ project: selectedProject.title }}`
+    : gt`Select course`;
   const icon = activeGroup ? (
     <ProjectFavicon project={activeGroup} className="size-4 shrink-0" />
   ) : (
@@ -85,7 +79,9 @@ export function LearnProjectPicker({ variant }: { readonly variant: "header" | "
     <ProjectPickerCombobox
       picker={picker}
       align={header ? "start" : "center"}
-      onAddProject={openLearnAddProject}
+      addLabel={gt`New course`}
+      searchLabel={gt`Search courses`}
+      onAddProject={() => void navigate({ to: "/learn/new", search: true })}
       onOpenProjectSettings={(group, projectRef) => {
         void navigate({
           to: "/projects/$projectKey",
@@ -113,32 +109,18 @@ export function LearnProjectPicker({ variant }: { readonly variant: "header" | "
           header ? (
             <ThreadDetailsControl
               part="select"
-              className="w-auto max-w-full"
+              className="w-auto max-w-full sm:h-7"
               aria-label={label}
               title={label}
             />
           ) : (
-            <Button
-              variant="outline"
-              size="default"
-              className="min-w-0 max-w-56"
-              aria-label={label}
-            />
+            <Button variant="outline" className="min-w-0 max-w-56" aria-label={label} />
           )
         }
       >
         {icon}
-        <span
-          className={
-            header
-              ? cn(
-                  "min-w-0 truncate @max-[13rem]/learn-header:hidden",
-                  THREAD_DETAILS_PANEL_LABEL_CLASS,
-                )
-              : "min-w-0 truncate"
-          }
-        >
-          {selectedProject?.title ?? gt`Select project`}
+        <span className={cn("min-w-0 truncate", header && "@max-[13rem]/learn-header:hidden")}>
+          {selectedProject?.title ?? gt`Select course`}
         </span>
         {header ? null : <ChevronDownIcon aria-hidden="true" />}
       </ComboboxTrigger>

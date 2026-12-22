@@ -2,9 +2,7 @@ import { LearnSavedRoutes, learnFollowedRouteSlugs, learnRouteGoalOf } from "./L
 import { LearnPreflightBanner, learnEvidenceActions } from "./LearnReflection";
 import { LearnWagerCard } from "./LearnWagerCard";
 import { LearnVisualPrimitives } from "./LearnVisualPrimitives";
-import { useLearnBlueprintLaunch } from "./useLearnBlueprintLaunch";
 
-import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { parseLearnBeats } from "@t3tools/shared/learnBeats";
 import { buildLearnContextRecord } from "@t3tools/shared/learnContext";
@@ -27,7 +25,7 @@ import {
   ArrowRightIcon,
   BookOpenIcon,
   BookPlusIcon,
-  BotIcon,
+  PlusIcon,
   Code2Icon,
   FileCode2Icon,
   GraduationCapIcon,
@@ -67,15 +65,10 @@ import { Spinner } from "~/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import type { LearnTreeViewState } from "~/learnStudioStore";
 import { canSnapWindow } from "~/lib/browserCapabilities";
-import {
-  desktopLearnOverlay,
-  hasDesktopLearnOverlay,
-  readDesktopLearnOverlayState,
-} from "~/lib/desktopLearnOverlay";
+import { desktopLearnOverlay, readDesktopLearnOverlayState } from "~/lib/desktopLearnOverlay";
 import { cn } from "~/lib/utils";
 import type { LearnHostBridge, LearnHostBridgeState } from "~/lib/learnHostBridge";
 import { isInSideChatPane } from "~/lib/sideChatPane";
-import { environmentServerConfigsAtom } from "~/state/server";
 import {
   useLearnPermissions,
   useLearnRpcClient,
@@ -89,20 +82,13 @@ import {
 import { LearnChallengeBar } from "./LearnChallengeBar";
 import { LearnFileCheckControl } from "./LearnFileCheckControl";
 import { LearnExerciseEditor } from "./LearnExerciseEditor";
-import {
-  LearnGenerateCourseDialog,
-  type LearnGenerateCourseOptions,
-} from "./LearnGenerateCourseDialog";
-import { attachLearnCourseTarget, uploadLearnSnapImage } from "./learnSeedSnap.logic";
-import { openThreadInLearnStudio } from "./openLearnWorkspace";
-import { useLearnCourseFolder } from "./useLearnCourseFolder";
 import { useSyncHandsOnTutorThread } from "./useSyncHandsOnTutorThread";
-import { learnProviderStatus } from "./learnOnboarding.logic";
 import { learnStepNeedsRepair } from "./learnSkillTree.logic";
 import { LearnBeatLesson } from "./LearnBeatLesson";
 import { LearnMaterialCanvas } from "./LearnMaterialCanvas";
 import { celebrateLearnCheck } from "./learnRewards";
 import { LearnPatchProposalCard } from "./LearnPatchProposalCard";
+import { LearnLessonTools } from "./LearnLessonTools";
 import { type LearnWidgetCheck, LearnWidgetResultContext } from "./learnWidgetResult";
 import {
   LEARN_STUDIO_RATIO_PROPERTY,
@@ -140,10 +126,8 @@ import {
   buildRewriteSelectionPrompt,
   buildExplainCheckFailurePrompt,
   buildExplainNodePrompt,
-  buildGenerateCourseTurn,
   buildGuideExercisePrompt,
   LEARN_SNAP_PROMPTS,
-  type LearnGenerateCourseSpec,
 } from "./learnTutor.logic";
 import { useLearnTutor } from "./useLearnTutor";
 import { useLearnVersionDriftDeltaPack } from "./useLearnVersionDriftDeltaPack";
@@ -260,7 +244,6 @@ export function LearnPaneView({
 }: LearnPaneViewProps) {
   const gt = useGT();
   const navigate = useNavigate();
-  const learnCourseFolder = useLearnCourseFolder();
   const defaultClient = useLearnRpcClient(environmentId);
   const defaultPermissions = useLearnPermissions(environmentId);
   const client: LearnPaneClient = clientOverride ?? defaultClient;
@@ -287,7 +270,6 @@ export function LearnPaneView({
   const [nodeError, setNodeError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const [initializingCourse, setInitializingCourse] = useState(false);
   const [runningCheck, setRunningCheck] = useState(false);
   const [requestingHint, setRequestingHint] = useState(false);
   const [startingTwinRep, setStartingTwinRep] = useState(false);
@@ -337,17 +319,13 @@ export function LearnPaneView({
     projectId: tutorEnabled ? projectId : null,
     workspaceRoot: tutorEnabled ? workspaceRoot : null,
     courseId: tree?.courseId,
+    tree,
   });
   useSyncHandsOnTutorThread({
     environmentId: tutorEnabled ? (environmentId ?? null) : null,
     workspaceRoot,
     threadId: tutor.activeTutorThreadId,
   });
-  const serverConfigs = useAtomValue(environmentServerConfigsAtom);
-  const serverConfig =
-    environmentId === null || environmentId === undefined
-      ? undefined
-      : serverConfigs.get(environmentId);
   const [internalTutorOpen, setInternalTutorOpen] = useState(false);
   const tutorOpen = controlledTutorOpen ?? internalTutorOpen;
   // The command palette opens the tutor from outside, so it comes forward on narrow screens too.
@@ -361,12 +339,10 @@ export function LearnPaneView({
     (mobilePane === "code" && !editorVisible) || (mobilePane === "tutor" && !tutorShown)
       ? "lesson"
       : mobilePane;
-  const [internalGenerateOpen, setInternalGenerateOpen] = useState(false);
-  const canStartCourse = tutorEnabled || permissions.canInitStarterCourse;
-  const generateDialogOpen = canStartCourse && (controlledGenerateOpen ?? internalGenerateOpen);
-  const setGenerateDialogOpen = (open: boolean) => {
-    setInternalGenerateOpen(open);
-    onGenerateCourseDialogOpenChange?.(open);
+  const canStartCourse = tutorEnabled;
+  const openNewCourse = () => {
+    onGenerateCourseDialogOpenChange?.(true);
+    void navigate({ to: "/learn/new", search: environmentId ? { env: environmentId } : {} });
   };
 
   const treeRequestSeq = useRef(0);
@@ -619,6 +595,7 @@ export function LearnPaneView({
     : { previous: null, next: null };
 
   const handleShortcutKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (controlledGenerateOpen) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (
       isEditableEventTarget(event.target) ||
@@ -648,22 +625,6 @@ export function LearnPaneView({
     return () => window.removeEventListener("keydown", handleShortcutKeyDown);
   }, [zoomShortcutsEnabled]);
 
-  const { launch: launchBlueprint, launchError } = useLearnBlueprintLaunch({
-    environmentId,
-    workspaceRoot,
-    projectId,
-    hasCourse: tree !== null,
-    client,
-    createFolder: learnCourseFolder,
-    onOpen: (next, first) => {
-      setActionError(null);
-      applyTreeView({ tree: next, courseMissing: false, activeSlug: first });
-      if (first) {
-        onNodeChange?.(first);
-        void loadNode(next.workspaceRoot, first, next.courseId);
-      }
-    },
-  });
   const wager = nodeDoc?.wager ?? nodeDoc?.assessmentCapability?.wager;
   const evidenceActions = learnEvidenceActions(
     client,
@@ -676,28 +637,6 @@ export function LearnPaneView({
       ),
     setActionError,
   );
-  const handleInitStarterCourse = async () => {
-    if (!workspaceRoot || !permissions.canInitStarterCourse || initializingCourse) return;
-    setInitializingCourse(true);
-    setActionError(null);
-    const result = await client.initStarterCourse({ workspaceRoot });
-    setInitializingCourse(false);
-    if (!result.ok) {
-      setActionError(result.message);
-      return;
-    }
-    const firstSlug = pickInitialLearnNodeSlug(result.data);
-    applyTreeView({
-      tree: result.data,
-      courseMissing: false,
-      ...(firstSlug !== null ? { activeSlug: firstSlug } : {}),
-    });
-    if (firstSlug !== null) {
-      onNodeChange?.(firstSlug);
-      await loadNode(workspaceRoot, firstSlug, result.data.courseId);
-    }
-  };
-
   const handleProposePatch = async (input: {
     readonly op: LearnPatchOp;
     readonly anchor: LearnSelectionAnchor;
@@ -1099,51 +1038,6 @@ export function LearnPaneView({
     });
   };
 
-  const generateCourse = async (
-    spec: LearnGenerateCourseSpec,
-    options?: LearnGenerateCourseOptions,
-  ) => {
-    const attachments = await attachLearnCourseTarget({
-      targetLock: options?.targetLock,
-      canCapture: hasDesktopLearnOverlay() && environmentId !== null,
-      attach: (lock) => desktopLearnOverlay.setTargetLock(lock),
-      capture: () => desktopLearnOverlay.captureTargetContext(),
-      upload: (image) =>
-        environmentId === null ? Promise.resolve(null) : uploadLearnSnapImage(environmentId, image),
-    });
-    const titleSeed = `Course: ${spec.topic}`;
-    // A new folder keeps the course already in this workspace; writing here would overwrite it.
-    if (workspaceRoot !== null && projectId !== null && options?.newFolder !== true) {
-      if (!tutorEnabled) return;
-      showTutor(true);
-      const turn = buildGenerateCourseTurn({ ...spec, workspaceRoot });
-      void tutor.sendToTutor({
-        prompt: turn.prompt,
-        titleSeed,
-        forceNewThread: true,
-        learnContext: turn.brief,
-        attachments,
-      });
-      return;
-    }
-    if (environmentId === null) return;
-    const folder = await learnCourseFolder(environmentId, spec.topic.slice(0, 80));
-    if (folder === null) return;
-    const turn = buildGenerateCourseTurn({ ...spec, workspaceRoot: folder.workspaceRoot });
-    const threadId = await tutor.startTutorThreadIn(folder, {
-      prompt: turn.prompt,
-      titleSeed,
-      learnContext: turn.brief,
-      attachments,
-    });
-    if (threadId === null) return;
-    openThreadInLearnStudio({ environmentId, workspaceRoot: folder.workspaceRoot }, threadId);
-    void navigate({
-      to: "/learn",
-      search: { env: environmentId, workspace: folder.workspaceRoot },
-    });
-  };
-
   // The tutor's agent writes course files and patches outside this pane.
   const reloadCourseAfterTutor = () => {
     if (workspaceRoot) void loadTree(workspaceRoot, activeSlug, courseId);
@@ -1391,6 +1285,8 @@ export function LearnPaneView({
             tree={tree}
             tutor={tutor}
             onStageSent={() => showTutor(true)}
+            activeSlug={activeSlug}
+            onStart={selectNode}
           />
         ) : null}
 
@@ -1495,42 +1391,17 @@ export function LearnPaneView({
                         <T>No course in this workspace yet</T>
                       </EmptyTitle>
                       <EmptyDescription>
-                        <T>
-                          Start with a hands-on TypeScript starter course in <code>course/</code>.
-                          You can adapt every node inline with overlay patches.
-                        </T>
+                        <T>Describe a goal or try a short activity to get started.</T>
                       </EmptyDescription>
                     </EmptyHeader>
                     <EmptyContent>
                       <div className="flex flex-wrap justify-center gap-2">
                         {canStartCourse ? (
-                          <Button
-                            disabled={!tutor.canUseTutor && !permissions.canInitStarterCourse}
-                            onClick={() => setGenerateDialogOpen(true)}
-                          >
-                            <BotIcon />
-                            <T>Generate Course</T>
+                          <Button disabled={!tutor.canUseTutor} onClick={openNewCourse}>
+                            <PlusIcon />
+                            <T>New course</T>
                           </Button>
                         ) : null}
-                        <SharedTooltipTrigger
-                          label={
-                            permissions.canInitStarterCourse
-                              ? gt`Create a TypeScript starter course in course/`
-                              : gt`Your connection does not have filesystem write permission.`
-                          }
-                          render={
-                            <span>
-                              <Button
-                                variant={tutorEnabled ? "outline" : "default"}
-                                disabled={!permissions.canInitStarterCourse || initializingCourse}
-                                onClick={() => void handleInitStarterCourse()}
-                              >
-                                {initializingCourse ? <Spinner size="xs" /> : <BookPlusIcon />}
-                                <T>Create TypeScript Starter Course</T>
-                              </Button>
-                            </span>
-                          }
-                        />
                       </div>
                     </EmptyContent>
                   </Empty>
@@ -1611,8 +1482,7 @@ export function LearnPaneView({
                                 {tree &&
                                 permissions.canPreflight &&
                                 client.preflight &&
-                                (tree.blueprintId ||
-                                  ungradedCheck(nodeDoc) === "environment_blocked") ? (
+                                ungradedCheck(nodeDoc) === "environment_blocked" ? (
                                   <LearnPreflightBanner
                                     tree={tree}
                                     client={{ preflight: client.preflight }}
@@ -1636,6 +1506,15 @@ export function LearnPaneView({
                                     </AlertDescription>
                                   </Alert>
                                 ) : null}
+                                <LearnLessonTools
+                                  key={nodeDoc.courseId + ":" + nodeDoc.slug}
+                                  node={nodeDoc}
+                                  courseTargetApp={tree?.targetApp}
+                                  environmentId={environmentId}
+                                  tutor={tutor}
+                                  readLearnContext={readLearnContext}
+                                  onOpenTutor={() => showTutor(true)}
+                                />
                                 {wager && nodeDoc.status !== "locked" ? (
                                   <LearnWagerCard
                                     key={nodeDoc.slug + wager.id}
@@ -1834,9 +1713,7 @@ export function LearnPaneView({
                       onExplainFailure={
                         tutorNodeContext && failedCheck ? askTutorAboutFailure : undefined
                       }
-                      onGenerateCourse={
-                        courseMissing ? () => setGenerateDialogOpen(true) : undefined
-                      }
+                      onGenerateCourse={courseMissing ? openNewCourse : undefined}
                       onTutorTurnSettled={reloadCourseAfterTutor}
                       onOpenWorkspaceFile={handleOpenWorkspaceFile}
                       readLearnContext={readLearnContext}
@@ -1849,22 +1726,6 @@ export function LearnPaneView({
             </div>
           </div>
         </div>
-
-        {canStartCourse ? (
-          <LearnGenerateCourseDialog
-            open={generateDialogOpen}
-            onOpenChange={setGenerateDialogOpen}
-            hasExistingCourse={tree !== null}
-            canGenerate={tutorEnabled && tutor.canUseTutor}
-            launchError={launchError}
-            onLaunchBlueprint={permissions.canInitStarterCourse ? launchBlueprint : undefined}
-            onGenerate={(spec, options) => void generateCourse(spec, options)}
-            providerStatus={learnProviderStatus(serverConfig?.providers, serverConfig?.settings)}
-            onConnectProvider={() => void navigate({ to: "/settings/providers" })}
-            existingCourse={tree === null ? null : { title: tree.title, targetApp: tree.targetApp }}
-            onResumeCourse={() => setGenerateDialogOpen(false)}
-          />
-        ) : null}
       </div>
     </LearnQuickHelpContext>
   );

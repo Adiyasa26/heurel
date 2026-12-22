@@ -124,21 +124,30 @@ const FRONTMATTER =
 export function splitLearnFrontmatter(markdown: string): {
   readonly data: Record<string, unknown>;
   readonly body: string;
+  readonly error?: string | undefined;
 } {
   const match = FRONTMATTER.exec(markdown);
   if (match === null) return { data: {}, body: markdown.replace(/^﻿/, "") };
   const body = markdown.slice(match[0].length).replace(/^(?:\r\n|\r|\n)+/, "");
   try {
     const parsed: unknown = parseYaml(match[1] ?? "");
+    if (parsed === null || parsed === undefined) {
+      return { data: {}, body };
+    }
+    if (typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { data: {}, body, error: "frontmatter must be a YAML mapping of key-value pairs" };
+    }
     return {
-      data:
-        typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
-          ? (parsed as Record<string, unknown>)
-          : {},
+      data: parsed as Record<string, unknown>,
       body,
     };
-  } catch {
-    return { data: {}, body };
+  } catch (cause) {
+    const detail = cause instanceof Error ? cause.message.split(/\r?\n/, 1)[0]?.trim() : undefined;
+    return {
+      data: {},
+      body,
+      error: detail && detail.length > 0 ? detail.slice(0, 300) : "malformed YAML syntax",
+    };
   }
 }
 
@@ -472,6 +481,16 @@ export interface LearnNodeSource {
   readonly wholeTaskVersion?: string | undefined;
   readonly wager?: LearnWagerSpec | undefined;
   readonly visualPrimitives?: ReadonlyArray<LearnVisualPrimitiveSpec> | undefined;
+  /** Non-empty when YAML frontmatter failed to parse, so the compiler flags it instead of treating the node as ready. */
+  readonly frontmatterError?: string | undefined;
+  /** Authored verification specs present in frontmatter that failed schema decoding. */
+  readonly specIssues?: ReadonlyArray<LearnCourseCompileIssue> | undefined;
+  /** Non-fatal authoring warnings from parsing optional frontmatter blocks (such as skipped visual primitives). */
+  readonly specWarnings?: ReadonlyArray<LearnCourseCompileIssue> | undefined;
+  /** 1-based indices of malformed quiz questions skipped while reading `quiz.questions`. */
+  readonly droppedQuizQuestionIndices?: ReadonlyArray<number> | undefined;
+  /** Whether a raw `quiz` field was present in frontmatter even if it failed to decode. */
+  readonly hasAuthoredQuiz?: boolean | undefined;
 }
 
 const decodeCheckSpec = Schema.decodeUnknownOption(LearnCheckSpec);
@@ -496,19 +515,82 @@ const decodeVisualPrimitive = Schema.decodeUnknownOption(LearnVisualPrimitiveSpe
 
 const MAX_VISUAL_PRIMITIVES = 8;
 
+const PLACEHOLDER_TEXT =
+  /^(?:todo|tbd|wip|fixme|xxx|n\/a|none|placeholder|coming\s+soon|to\s+be\s+(?:written|added|determined|filled)|step\s*\d+|item\s*\d+|task\s*\d+)(?:\s*[:.\-!?…]*|\s*[:-]\s*(?:write|fill|add|todo|tbd)[\w\s]*)$/i;
+
+/** True when `text` has real alphanumeric content and is not a bare placeholder marker. */
+export function isMeaningfulLearnText(text: string | undefined): boolean {
+  const trimmed = text?.trim() ?? "";
+  if (trimmed.length === 0) return false;
+  if (!/[\p{L}\p{N}]/u.test(trimmed)) return false;
+  return !PLACEHOLDER_TEXT.test(trimmed);
+}
+
+const hasStepShortcuts = (shortcuts: LearnStepShortcuts | undefined): boolean =>
+  shortcuts !== undefined &&
+  Object.values(shortcuts).some((value) => typeof value === "string" && value.trim().length > 0);
+
+const isActionableLearnStep = (step: LearnStepItem): boolean =>
+  step.title.trim().length > 0 &&
+  (isMeaningfulLearnText(step.title) ||
+    isMeaningfulLearnText(step.detail) ||
+    isMeaningfulLearnText(step.intent) ||
+    isMeaningfulLearnText(step.command) ||
+    hasStepShortcuts(step.shortcuts) ||
+    (step.locate !== undefined && step.locate.labels.length > 0));
+
+/** True when at least one step carries a real, non-placeholder instruction. */
+export function hasActionableLearnSteps(steps: ReadonlyArray<LearnStepItem> | undefined): boolean {
+  return steps !== undefined && steps.some(isActionableLearnStep);
+}
+
+/**
+ * True when markdown outside frontmatter carries real content rather than empty lines, HTML
+ * comments, or placeholder stubs such as `Coming soon` or stub markers.
+ */
+export function hasSubstantiveLearnBody(material: string): boolean {
+  const uncommented = material.replace(/<!--[\s\S]*?-->/g, "").trim();
+  if (uncommented.length === 0) return false;
+  const lines = uncommented
+    .split(/\r\n|\r|\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  const nonHeadingLines = lines.filter((line) => !/^#{1,6}\s+/.test(line));
+  if (nonHeadingLines.length > 0) {
+    return nonHeadingLines.some((line) =>
+      isMeaningfulLearnText(line.replace(/^(?:[-*+]|\d+[.)]|>)\s+/, "")),
+    );
+  }
+  return lines.some((line) => isMeaningfulLearnText(line.replace(/^#{1,6}\s+/, "")));
+}
+
 /** Invalid primitives are skipped, not fatal, so one typo hides one visual rather than the node. */
 const readVisualPrimitives = (
   value: unknown,
-): ReadonlyArray<LearnVisualPrimitiveSpec> | undefined => {
-  if (!Array.isArray(value)) return undefined;
+): {
+  readonly primitives?: ReadonlyArray<LearnVisualPrimitiveSpec> | undefined;
+  readonly skippedCount: number;
+  readonly invalidContainer: boolean;
+} => {
+  if (value === undefined) return { skippedCount: 0, invalidContainer: false };
+  if (!Array.isArray(value)) return { skippedCount: 0, invalidContainer: true };
   const seen = new Set<string>();
-  const primitives = value.flatMap((raw) => {
+  const primitives: LearnVisualPrimitiveSpec[] = [];
+  let skippedCount = 0;
+  for (const raw of value) {
     const primitive = Option.getOrUndefined(decodeVisualPrimitive(raw));
-    if (primitive === undefined || seen.has(primitive.id)) return [];
+    if (primitive === undefined || seen.has(primitive.id)) {
+      skippedCount += 1;
+      continue;
+    }
     seen.add(primitive.id);
-    return [primitive];
-  });
-  return primitives.length > 0 ? primitives.slice(0, MAX_VISUAL_PRIMITIVES) : undefined;
+    primitives.push(primitive);
+  }
+  return {
+    ...(primitives.length > 0 ? { primitives: primitives.slice(0, MAX_VISUAL_PRIMITIVES) } : {}),
+    skippedCount,
+    invalidContainer: false,
+  };
 };
 
 const readTarget = (value: unknown): LearnTarget | undefined =>
@@ -674,23 +756,35 @@ const readQuizQuestion = (raw: unknown, fallbackId: string): LearnQuizQuestion |
 };
 
 /** Malformed questions are skipped, not fatal; a quiz with none left is no quiz. */
-const readQuizSpec = (value: unknown): LearnQuizSpec | undefined => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+const readQuizSpec = (
+  value: unknown,
+): {
+  readonly quiz?: LearnQuizSpec | undefined;
+  readonly droppedIndices: ReadonlyArray<number>;
+} => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return { droppedIndices: [] };
+  }
   const record = value as Record<string, unknown>;
-  if (!Array.isArray(record.questions)) return undefined;
+  if (!Array.isArray(record.questions)) return { droppedIndices: [] };
   const usedIds = new Set<string>();
+  const droppedIndices: number[] = [];
   const questions = record.questions.flatMap((raw, index) => {
     const question = readQuizQuestion(raw, `q${index + 1}`);
-    if (question === undefined) return [];
+    if (question === undefined) {
+      droppedIndices.push(index + 1);
+      return [];
+    }
     const id = usedIds.has(question.id) ? `${question.id}-${index + 1}` : question.id;
     usedIds.add(id);
     return [{ ...question, id }];
   });
-  if (questions.length === 0) return undefined;
+  if (questions.length === 0) return { droppedIndices };
   const passThreshold = readPassThreshold(record.passThreshold);
-  return Option.getOrUndefined(
+  const quiz = Option.getOrUndefined(
     decodeQuizSpec({ ...(passThreshold === undefined ? {} : { passThreshold }), questions }),
   );
+  return { ...(quiz === undefined ? {} : { quiz }), droppedIndices };
 };
 
 const readCheckSpec = (value: unknown): LearnCheckSpec | undefined =>
@@ -777,15 +871,26 @@ const readStepLocate = (value: unknown): LearnStepLocate | undefined => {
   };
 };
 
-const readSteps = (value: unknown): ReadonlyArray<LearnStepItem> | undefined => {
-  if (!Array.isArray(value)) return undefined;
+const readSteps = (
+  value: unknown,
+): {
+  readonly steps?: ReadonlyArray<LearnStepItem> | undefined;
+  readonly droppedCount: number;
+  readonly invalidContainer: boolean;
+} => {
+  if (value === undefined) return { droppedCount: 0, invalidContainer: false };
+  if (!Array.isArray(value)) return { droppedCount: 0, invalidContainer: true };
   const steps: LearnStepItem[] = [];
   const usedIds = new Set<string>();
+  let droppedCount = 0;
   for (let index = 0; index < value.length; index += 1) {
     const raw = value[index];
     if (typeof raw === "string") {
       const title = raw.trim().slice(0, 200);
-      if (!title) continue;
+      if (!title) {
+        droppedCount += 1;
+        continue;
+      }
       const id = `step-${index + 1}`;
       usedIds.add(id);
       steps.push({ id, title, done: false });
@@ -794,7 +899,10 @@ const readSteps = (value: unknown): ReadonlyArray<LearnStepItem> | undefined => 
     if (typeof raw === "object" && raw !== null) {
       const item = raw as Record<string, unknown>;
       const title = readString(item.title)?.slice(0, 200);
-      if (title === undefined) continue;
+      if (title === undefined) {
+        droppedCount += 1;
+        continue;
+      }
       const preferredId = readString(item.id) ?? `step-${index + 1}`;
       const id = usedIds.has(preferredId) ? `${preferredId}-${index + 1}` : preferredId;
       usedIds.add(id);
@@ -815,9 +923,15 @@ const readSteps = (value: unknown): ReadonlyArray<LearnStepItem> | undefined => 
         ...(locate === undefined ? {} : { locate }),
         ...(versionRange === undefined ? {} : { versionRange }),
       });
+      continue;
     }
+    droppedCount += 1;
   }
-  return steps.length > 0 ? steps : undefined;
+  return {
+    ...(steps.length > 0 ? { steps } : {}),
+    droppedCount,
+    invalidContainer: false,
+  };
 };
 
 /**
@@ -828,34 +942,73 @@ export function parseLearnNodeMarkdown(
   markdown: string,
   siblings: { readonly sheet?: string | undefined; readonly cue?: string | undefined } = {},
 ): LearnNodeSource {
-  const { data, body } = splitLearnFrontmatter(markdown);
+  const { data, body, error: frontmatterError } = splitLearnFrontmatter(markdown);
   const title = readString(data.title) ?? firstHeading(body);
+  const specIssues: LearnCourseCompileIssue[] = [];
+  const specWarnings: LearnCourseCompileIssue[] = [];
   const twin = data.twinRep;
-  const twinVisualCheck =
-    typeof twin === "object" && twin !== null
-      ? Option.getOrUndefined(
-          decodeVisualCheckSpec((twin as { visualCheck?: unknown }).visualCheck),
-        )
+  const twinObject =
+    typeof twin === "object" && twin !== null && !Array.isArray(twin)
+      ? (twin as {
+          prompt?: unknown;
+          conceptTag?: unknown;
+          check?: unknown;
+          visualCheck?: unknown;
+        })
       : undefined;
+  const twinVisualCheck =
+    twinObject === undefined
+      ? undefined
+      : Option.getOrUndefined(decodeVisualCheckSpec(twinObject.visualCheck));
+  const twinCheckSpec = twinObject === undefined ? undefined : readCheckSpec(twinObject.check);
   const twinRep =
     typeof twin === "string"
       ? readString(twin) === undefined
         ? undefined
         : { prompt: twin.trim() }
-      : typeof twin === "object" &&
-          twin !== null &&
-          readString((twin as { prompt?: unknown }).prompt)
+      : twinObject !== undefined && readString(twinObject.prompt)
         ? {
-            prompt: readString((twin as { prompt?: unknown }).prompt) ?? "",
-            conceptTag: readString((twin as { conceptTag?: unknown }).conceptTag),
-            checkSpec: readCheckSpec((twin as { check?: unknown }).check),
+            prompt: readString(twinObject.prompt) ?? "",
+            conceptTag: readString(twinObject.conceptTag),
+            checkSpec: twinCheckSpec,
             ...(twinVisualCheck === undefined ? {} : { visualCheck: twinVisualCheck }),
           }
         : undefined;
+  if (twin !== undefined && twinRep === undefined) {
+    specIssues.push({
+      code: "invalid_twin_rep",
+      message: "Frontmatter twinRep is malformed or has an empty prompt.",
+    });
+  } else if (twinObject !== undefined) {
+    if (twinObject.check !== undefined && twinCheckSpec === undefined) {
+      specIssues.push({
+        code: "invalid_check_command",
+        message: "Frontmatter twinRep.check is malformed or has an empty command.",
+      });
+    }
+    if (twinObject.visualCheck !== undefined && twinVisualCheck === undefined) {
+      specIssues.push({
+        code: "invalid_visual_check",
+        message: "Frontmatter twinRep.visualCheck has malformed predicates or rubric.",
+      });
+    }
+  }
   const prerequisites = readPrerequisites(data.prerequisites);
   const role = readNodeRole(data.role);
   const tier = readNonNegativeInt(data.tier);
-  const steps = readSteps(data.steps);
+  const parsedSteps = readSteps(data.steps);
+  const steps = parsedSteps.steps;
+  if (parsedSteps.invalidContainer) {
+    specWarnings.push({
+      code: "invalid_step",
+      message: "Frontmatter steps must be a list of step titles or step objects.",
+    });
+  } else if (parsedSteps.droppedCount > 0) {
+    specWarnings.push({
+      code: "invalid_step",
+      message: `${parsedSteps.droppedCount} malformed step(s) in frontmatter had no title and were ignored.`,
+    });
+  }
   const targetApp = readString(data.targetApp);
   const target = readTarget(data.target);
   const verifierKind = readVerifierKind(data.verifierKind);
@@ -864,10 +1017,32 @@ export function parseLearnNodeMarkdown(
   const cluster = readSlug(data.cluster);
   const icon = readNodeIcon(data.icon);
   const handsOn = readBoolean(data.handsOn);
-  const quiz = readQuizSpec(data.quiz);
+  const parsedQuiz = readQuizSpec(data.quiz);
+  const quiz = parsedQuiz.quiz;
   const format = Option.getOrUndefined(decodeLessonFormat(data.format));
+  const checkSpec = readCheckSpec(data.check);
+  if (data.check !== undefined && checkSpec === undefined) {
+    specIssues.push({
+      code: "invalid_check_command",
+      message: "Frontmatter check is malformed or has an empty command.",
+    });
+  }
   const fileCheck = Option.getOrUndefined(decodeFileCheckSpec(data.fileCheck));
+  if (data.fileCheck !== undefined && fileCheck === undefined) {
+    specIssues.push({
+      code: "invalid_file_check",
+      message:
+        "Frontmatter fileCheck is malformed; specify path and at least one valid Office assertion.",
+    });
+  }
   const visualCheck = Option.getOrUndefined(decodeVisualCheckSpec(data.visualCheck));
+  if (data.visualCheck !== undefined && visualCheck === undefined) {
+    specIssues.push({
+      code: "invalid_visual_check",
+      message:
+        "Frontmatter visualCheck is malformed; check predicates (value predicates need equals or contains) and rubric.",
+    });
+  }
   const analogies = Option.getOrUndefined(decodeAnalogies(data.analogies));
   const landmark = readBoolean(data.landmark);
   const summary = readString(data.summary)?.slice(0, 500);
@@ -876,7 +1051,26 @@ export function parseLearnNodeMarkdown(
   const parentQuestion = readString(data.parentQuestion)?.slice(0, 500);
   const wholeTaskVersion = readString(data.wholeTaskVersion)?.slice(0, 500);
   const wager = Option.getOrUndefined(decodeWager(data.wager));
-  const visualPrimitives = readVisualPrimitives(data.visualPrimitives);
+  if (data.wager !== undefined && wager === undefined) {
+    specIssues.push({
+      code: "invalid_wager",
+      message:
+        "Frontmatter wager is malformed; provide id, prompt, explanation, verificationTier, at least two options, and a matching correctOptionId.",
+    });
+  }
+  const parsedVisuals = readVisualPrimitives(data.visualPrimitives);
+  const visualPrimitives = parsedVisuals.primitives;
+  if (parsedVisuals.invalidContainer) {
+    specWarnings.push({
+      code: "invalid_visual_primitive",
+      message: "Frontmatter visualPrimitives must be a list of visual primitive specs.",
+    });
+  } else if (parsedVisuals.skippedCount > 0) {
+    specWarnings.push({
+      code: "invalid_visual_primitive",
+      message: `${parsedVisuals.skippedCount} malformed or duplicate visualPrimitive(s) were skipped.`,
+    });
+  }
   const explicitSheet = readString(siblings.sheet) ?? readString(data.sheet);
   return {
     title,
@@ -887,7 +1081,7 @@ export function parseLearnNodeMarkdown(
     hints: Array.isArray(data.hints)
       ? data.hints.flatMap((hint) => (typeof hint === "string" && hint.trim() ? [hint.trim()] : []))
       : [],
-    checkSpec: readCheckSpec(data.check),
+    checkSpec,
     twinRep,
     exercise: readString(data.exercise),
     ...(prerequisites === undefined ? {} : { prerequisites }),
@@ -915,6 +1109,13 @@ export function parseLearnNodeMarkdown(
     ...(wholeTaskVersion === undefined ? {} : { wholeTaskVersion }),
     ...(wager === undefined ? {} : { wager }),
     ...(visualPrimitives === undefined ? {} : { visualPrimitives }),
+    ...(frontmatterError === undefined ? {} : { frontmatterError }),
+    ...(specIssues.length === 0 ? {} : { specIssues }),
+    ...(specWarnings.length === 0 ? {} : { specWarnings }),
+    ...(parsedQuiz.droppedIndices.length === 0
+      ? {}
+      : { droppedQuizQuestionIndices: parsedQuiz.droppedIndices }),
+    ...(data.quiz === undefined ? {} : { hasAuthoredQuiz: true }),
   };
 }
 
@@ -1242,6 +1443,7 @@ export function resolveLearnNodeHandsOn(input: {
   readonly kind?: LearnNodeKind | undefined;
   readonly hasExercise?: boolean | undefined;
   readonly hasCommandCheck?: boolean | undefined;
+  readonly hasSteps?: boolean | undefined;
   readonly verifierKind?: LearnVerifierKind | undefined;
 }): boolean {
   if (input.nodeHandsOn !== undefined) return input.nodeHandsOn;
@@ -1251,6 +1453,7 @@ export function resolveLearnNodeHandsOn(input: {
   if (
     input.hasExercise === true ||
     input.hasCommandCheck === true ||
+    (input.kind !== "article" && input.hasSteps === true) ||
     input.verifierKind === "shell" ||
     input.verifierKind === "file" ||
     input.verifierKind === "visual-uia" ||

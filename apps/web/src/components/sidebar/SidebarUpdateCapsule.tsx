@@ -148,7 +148,7 @@ export function SidebarUpdateCapsule({
               }
               className={cn(
                 "absolute inset-0 cursor-pointer rounded-full outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset",
-                topbar ? "hover:bg-foreground/[0.06]" : "hover:bg-sidebar-row-hover",
+                topbar ? "hover:bg-control-hover" : "hover:bg-sidebar-row-hover",
               )}
             />
           }

@@ -21,7 +21,7 @@ const badgeVariants = cva(
         micro:
           "h-5 min-w-5 rounded-sm px-[calc(--spacing(1.5)-1px)] text-[11px] leading-none [&_svg:not([class*='size-'])]:size-3 sm:[&_svg:not([class*='size-'])]:size-3",
         // Fractional leading rounds font metrics and raises fixed-height labels, especially under zoom.
-        sm: "h-5 min-w-5 rounded-[.25rem] px-[calc(--spacing(1)-1px)] text-xs leading-none sm:h-4 sm:min-w-4 sm:text-[.625rem]",
+        sm: "h-5 min-w-5 px-[calc(--spacing(1)-1px)] text-xs leading-none sm:h-4 sm:min-w-4 sm:text-[.625rem]",
       },
       variant: {
         default:
@@ -32,9 +32,9 @@ const badgeVariants = cva(
           "border-destructive/32 bg-destructive/8 text-destructive-foreground dark:bg-destructive/16",
         info: "border-info/32 bg-info/8 text-info-foreground dark:bg-info/16",
         outline:
-          "border-input bg-background text-foreground dark:bg-input/32 [button&,a&]:hover:bg-accent/50 dark:[button&,a&]:hover:bg-input/48",
+          "border-input bg-background text-foreground dark:bg-input/32 [button&,a&]:hover:bg-control-hover",
         secondary:
-          "border-input bg-secondary text-secondary-foreground [button&,a&]:hover:bg-secondary/90",
+          "border-input bg-secondary text-secondary-foreground [button&,a&]:hover:bg-control-hover-strong",
         success: "border-success/32 bg-success/8 text-success-foreground dark:bg-success/16",
         warning: "border-warning/32 bg-warning/8 text-warning-foreground dark:bg-warning/16",
         label:

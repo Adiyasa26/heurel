@@ -1,0 +1,156 @@
+import {
+  IsoDateTime,
+  LearnCourseId,
+  LearnCourseUid,
+  PositiveInt,
+  ProjectId,
+  ThreadId,
+} from "@t3tools/contracts";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+
+import * as ServerConfig from "../config.ts";
+import { LearnStorageError } from "./LearnErrors.ts";
+
+/** What this server knows about a course beyond its folder: identity, project and thread roles. */
+export const LearnRegistryEntry = Schema.Struct({
+  courseUid: LearnCourseUid,
+  courseId: LearnCourseId,
+  /** The course folder's real path when last seen. */
+  workspaceRoot: Schema.String,
+  projectId: Schema.optional(ProjectId),
+  title: Schema.optional(Schema.String),
+  edition: PositiveInt,
+  planningThreadId: Schema.optional(ThreadId),
+  tutorThreadId: Schema.optional(ThreadId),
+  authoringThreadIds: Schema.Array(ThreadId),
+  forkedFrom: Schema.optional(LearnCourseUid),
+  archivedAt: Schema.optional(IsoDateTime),
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+});
+export type LearnRegistryEntry = typeof LearnRegistryEntry.Type;
+
+const LearnRegistryFile = Schema.Struct({
+  version: Schema.Literal(1),
+  courses: Schema.Array(LearnRegistryEntry),
+});
+const LearnRegistryJson = Schema.fromJsonString(LearnRegistryFile);
+const decodeRegistry = Schema.decodeUnknownEffect(LearnRegistryJson);
+const encodeRegistry = Schema.encodeEffect(LearnRegistryJson);
+
+export const learnRegistryPathKey = normalizeProjectPathForComparison;
+
+export const findLearnRegistryEntryByWorkspace = (
+  entries: ReadonlyArray<LearnRegistryEntry>,
+  workspaceRoot: string,
+): LearnRegistryEntry | undefined => {
+  const key = learnRegistryPathKey(workspaceRoot);
+  return entries.find((entry) => learnRegistryPathKey(entry.workspaceRoot) === key);
+};
+
+/**
+ * `<stateDir>/learn-state/registry.json`, outside the course folders and the database, so Learn
+ * adds no migration. One writer at a time; reads come from memory.
+ */
+export class LearnRegistryRepository extends Context.Service<
+  LearnRegistryRepository,
+  {
+    readonly list: Effect.Effect<ReadonlyArray<LearnRegistryEntry>>;
+    /** Replaces the whole registry with `next` when it differs from what `update` was given. */
+    readonly modify: <A, E, R>(
+      update: (
+        entries: ReadonlyArray<LearnRegistryEntry>,
+      ) => Effect.Effect<
+        { readonly next: ReadonlyArray<LearnRegistryEntry>; readonly result: A },
+        E,
+        R
+      >,
+    ) => Effect.Effect<A, E | LearnStorageError, R>;
+  }
+>()("t3/learn/LearnRegistryRepository") {}
+
+const make = Effect.gen(function* () {
+  const config = yield* ServerConfig.ServerConfig;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const filePath = path.join(config.stateDir, "learn-state", "registry.json");
+
+  // The library rebuilds the registry from course folders, so a corrupt file must not stop boot.
+  const setAsideCorrupt = Effect.fnUntraced(function* (cause: unknown) {
+    const stamp = (yield* DateTime.now).epochMilliseconds;
+    const backup = path.join(path.dirname(filePath), `registry.corrupt.${stamp}.json`);
+    yield* Effect.logError("Learn registry is unreadable; starting from an empty registry.", {
+      path: filePath,
+      backup,
+      cause,
+    });
+    yield* fileSystem.rename(filePath, backup).pipe(
+      Effect.catch((renameCause) =>
+        Effect.logWarning("Could not set the unreadable Learn registry aside.", {
+          path: filePath,
+          cause: renameCause,
+        }),
+      ),
+    );
+    return [] as ReadonlyArray<LearnRegistryEntry>;
+  });
+
+  const initial = yield* fileSystem.readFileString(filePath).pipe(
+    Effect.flatMap(decodeRegistry),
+    Effect.map((file) => file.courses),
+    Effect.catchTags({
+      PlatformError: (cause) =>
+        cause.reason._tag === "NotFound"
+          ? Effect.succeed<ReadonlyArray<LearnRegistryEntry>>([])
+          : Effect.fail(new LearnStorageError({ operation: "read", path: filePath, cause })),
+      SchemaError: setAsideCorrupt,
+    }),
+  );
+  const entries = yield* Ref.make(initial);
+  const writes = yield* Semaphore.make(1);
+
+  const persist = Effect.fn("LearnRegistryRepository.persist")(function* (
+    next: ReadonlyArray<LearnRegistryEntry>,
+  ) {
+    const toError = (cause: unknown) =>
+      new LearnStorageError({ operation: "write", path: filePath, cause });
+    const text = yield* encodeRegistry({ version: 1, courses: next }).pipe(
+      Effect.mapError(toError),
+    );
+    yield* fileSystem
+      .makeDirectory(path.dirname(filePath), { recursive: true })
+      .pipe(Effect.mapError(toError));
+    yield* writeFileStringAtomically({ filePath, contents: text }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+      Effect.mapError(toError),
+    );
+  });
+
+  const modify: LearnRegistryRepository["Service"]["modify"] = (update) =>
+    writes.withPermits(1)(
+      Effect.gen(function* () {
+        const current = yield* Ref.get(entries);
+        const { next, result } = yield* update(current);
+        if (next !== current) {
+          yield* persist(next);
+          yield* Ref.set(entries, next);
+        }
+        return result;
+      }),
+    );
+
+  return LearnRegistryRepository.of({ list: Ref.get(entries), modify });
+});
+
+export const layer = Layer.effect(LearnRegistryRepository, make);

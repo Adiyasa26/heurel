@@ -7597,5 +7597,6 @@
   "ad8a90fa8d2213c7": "この位置の案内を表示できませんでした。",
   "c505660f8d808d51": [["count", "plural", { "other": ["Learn を ", ["count"], " 回使用しました"] }]],
   "d5b4517bae37b577": "正確",
-  "d7e50f97e3122acd": [["count", "plural", { "other": ["Learn を ", ["count"], " 回使用しようとしました"] }]]
+  "d7e50f97e3122acd": [["count", "plural", { "other": ["Learn を ", ["count"], " 回使用しようとしました"] }]],
+  "819a4ddf4d01b205": "新規コース"
 }

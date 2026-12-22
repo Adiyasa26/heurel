@@ -1697,7 +1697,7 @@ function TerminalSidebarGroup({
           className={`flex h-[22px] w-full cursor-pointer items-center gap-1 rounded px-1.5 text-2xs ${
             isGroupActive
               ? "bg-accent/50 text-foreground"
-              : "text-muted-foreground hover:bg-accent/40 hover:text-foreground"
+              : "text-muted-foreground hover:bg-control-hover hover:text-foreground"
           }`}
           onClick={() => onActiveTerminalChange(groupActiveTerminalId)}
         >
@@ -1725,7 +1725,7 @@ function TerminalSidebarGroup({
                 "group/tab flex h-6 w-full cursor-pointer items-center gap-0.5 rounded-md pl-1.5 text-xs",
                 isActive
                   ? "bg-accent text-foreground forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
-                  : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                  : "text-muted-foreground hover:bg-control-hover hover:text-foreground",
               )}
             >
               {canOperateTerminal ? (
@@ -1965,8 +1965,8 @@ export default function ThreadTerminalDrawer({
     <TerminalActionButton
       className={
         hasTerminalSidebar
-          ? "inline-flex h-full items-center border-l border-border/70 px-1 text-foreground/90 transition-colors hover:bg-accent/70"
-          : "p-1 text-foreground/90 transition-colors hover:bg-accent"
+          ? "inline-flex h-full items-center border-l border-border/70 px-1 text-foreground/90 transition-colors hover:bg-control-hover"
+          : "p-1 text-foreground/90 transition-colors hover:bg-control-hover"
       }
       onClick={onHideTerminal}
       label={
@@ -2158,7 +2158,7 @@ export default function ThreadTerminalDrawer({
             className={`p-1 text-foreground/90 transition-colors ${
               hasReachedSplitLimit
                 ? "cursor-not-allowed opacity-64 hover:bg-transparent"
-                : "hover:bg-accent"
+                : "hover:bg-control-hover"
             }`}
             onClick={onSplitTerminalAction}
             label={splitTerminalActionLabel}
@@ -2171,7 +2171,7 @@ export default function ThreadTerminalDrawer({
             className={`p-1 text-foreground/90 transition-colors ${
               hasReachedSplitLimit
                 ? "cursor-not-allowed opacity-64 hover:bg-transparent"
-                : "hover:bg-accent"
+                : "hover:bg-control-hover"
             }`}
             onClick={onSplitTerminalVerticalAction}
             label={splitTerminalVerticalActionLabel}
@@ -2181,7 +2181,7 @@ export default function ThreadTerminalDrawer({
           <div className="h-4 w-px bg-border/80" />
           <TerminalActionButton
             disabled={!canOperateTerminal}
-            className="p-1 text-foreground/90 transition-colors hover:bg-accent"
+            className="p-1 text-foreground/90 transition-colors hover:bg-control-hover"
             onClick={onNewTerminalAction}
             label={newTerminalActionLabel}
           >
@@ -2190,7 +2190,7 @@ export default function ThreadTerminalDrawer({
           <div className="h-4 w-px bg-border/80" />
           <TerminalActionButton
             disabled={!canOperateTerminal}
-            className="p-1 text-foreground/90 transition-colors hover:bg-accent"
+            className="p-1 text-foreground/90 transition-colors hover:bg-control-hover"
             onClick={() => confirmCloseTerminal(resolvedActiveTerminalId)}
             label={closeTerminalActionLabel}
           >
@@ -2236,7 +2236,7 @@ export default function ThreadTerminalDrawer({
                     className={`inline-flex h-full items-center px-1 text-foreground/90 transition-colors ${
                       hasReachedSplitLimit
                         ? "cursor-not-allowed opacity-64 hover:bg-transparent"
-                        : "hover:bg-accent/70"
+                        : "hover:bg-control-hover"
                     }`}
                     onClick={onSplitTerminalAction}
                     label={splitTerminalActionLabel}
@@ -2248,7 +2248,7 @@ export default function ThreadTerminalDrawer({
                     className={`inline-flex h-full items-center border-l border-border/70 px-1 text-foreground/90 transition-colors ${
                       hasReachedSplitLimit
                         ? "cursor-not-allowed opacity-64 hover:bg-transparent"
-                        : "hover:bg-accent/70"
+                        : "hover:bg-control-hover"
                     }`}
                     onClick={onSplitTerminalVerticalAction}
                     label={splitTerminalVerticalActionLabel}
@@ -2257,7 +2257,7 @@ export default function ThreadTerminalDrawer({
                   </TerminalActionButton>
                   <TerminalActionButton
                     disabled={!canOperateTerminal}
-                    className="inline-flex h-full items-center border-l border-border/70 px-1 text-foreground/90 transition-colors hover:bg-accent/70"
+                    className="inline-flex h-full items-center border-l border-border/70 px-1 text-foreground/90 transition-colors hover:bg-control-hover"
                     onClick={onNewTerminalAction}
                     label={newTerminalActionLabel}
                   >
@@ -2265,7 +2265,7 @@ export default function ThreadTerminalDrawer({
                   </TerminalActionButton>
                   <TerminalActionButton
                     disabled={!canOperateTerminal}
-                    className="inline-flex h-full items-center border-l border-border/70 px-1 text-foreground/90 transition-colors hover:bg-accent/70"
+                    className="inline-flex h-full items-center border-l border-border/70 px-1 text-foreground/90 transition-colors hover:bg-control-hover"
                     onClick={() => confirmCloseTerminal(resolvedActiveTerminalId)}
                     label={closeTerminalActionLabel}
                   >

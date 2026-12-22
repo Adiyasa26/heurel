@@ -1,0 +1,363 @@
+import { canGenerateLearnDraft, learnDraftStatus } from "@t3tools/client-runtime/state/learn";
+import type {
+  EnvironmentId,
+  LearnDraft,
+  LearnDraftWizardStep,
+  LearnDraftWizardTool,
+  LearnUpdateDraftInput,
+  ModelSelection,
+} from "@t3tools/contracts";
+import { useGT } from "gt-react";
+import { useEffect, useEffectEvent, useState } from "react";
+import { useEnvironmentSettings } from "~/hooks/useSettings";
+import { getCustomModelOptionsByInstance } from "~/modelSelection";
+import {
+  providerInstanceEntriesFor,
+  resolveProjectDefaultProviderModelSelection,
+} from "~/providerInstances";
+import type { LearnLibraryPermissions, LearnLibraryRpcClient } from "~/rpc/learn";
+import { useEnvironmentProvidersIgnoringCheckedAt } from "~/state/environments";
+import { EMPTY_SERVER_PROVIDERS } from "~/state/server";
+import { ProviderModelPicker } from "../chat/ProviderModelPicker";
+import { LearnCourseGeneration } from "./LearnCourseGeneration";
+import { LearnWizardDesk } from "./LearnWizardDesk";
+import { createUnsentTopicSaver } from "./learnUnsentTopic";
+import { useLearnAgent } from "./useLearnAgent";
+import { learnRequestError } from "./useLearnLibrary";
+
+export type WizardStep =
+  | { kind: "topic" | "depth-pace" | "tool-familiarity" | "tool-installed" | "ready" }
+  | { kind: "choice-cards"; question: LearnDraftWizardStep }
+  | { kind: "tool-pick"; question: LearnDraftWizardTool };
+
+export type WizardPatch = Pick<
+  LearnUpdateDraftInput,
+  "topic" | "brief" | "wizardAnswers" | "modelSelection"
+>;
+
+interface Props {
+  environmentId: EnvironmentId;
+  /** The id a draft made here gets. */
+  draftId: string;
+  draft: LearnDraft | null;
+  starter?: string | undefined;
+  actions: Pick<
+    LearnLibraryRpcClient,
+    "ensureDraft" | "updateDraft" | "deleteDraft" | "planDraftWizard" | "generateDraft"
+  >;
+  permissions: Pick<
+    LearnLibraryPermissions,
+    "canEnsureDraft" | "canUpdateDraft" | "canPlanDraftWizard" | "canGenerateDraft"
+  >;
+  background: boolean;
+  onCreated: (draft: LearnDraft) => void;
+}
+
+function courseSteps(draft: LearnDraft | null, topic: string, planning: boolean) {
+  const steps: WizardStep[] = [{ kind: "topic" }];
+  const brief = draft?.brief;
+  const wizard = draft?.wizard?.topic === topic ? draft.wizard : undefined;
+  // Every later step comes from the plan, so the topic stands alone until the tutor has read it.
+  if (!wizard && (planning || !draft)) return { steps, resume: 0 };
+  steps.push({ kind: "depth-pace" });
+  for (const question of wizard?.steps ?? []) steps.push({ kind: "choice-cards", question });
+  if (wizard?.tool) steps.push({ kind: "tool-pick", question: wizard.tool });
+  if (brief?.tool) steps.push({ kind: "tool-familiarity" }, { kind: "tool-installed" });
+  steps.push({ kind: "ready" });
+  if (!wizard) return { steps, resume: steps.length - 1 };
+  const resume = steps.findIndex((step) => {
+    switch (step.kind) {
+      case "topic":
+        return !topic;
+      case "depth-pace":
+        return !brief?.depth || !brief.weeklyHours;
+      case "choice-cards":
+        return !brief?.answers?.some(
+          (item) =>
+            item.questionId === step.question.stepId && item.question === step.question.question,
+        );
+      case "tool-pick":
+        return !brief?.tool && !brief?.ready;
+      case "tool-familiarity":
+        return !brief?.toolFamiliarity;
+      case "tool-installed":
+        return brief?.toolInstalled === undefined;
+      default:
+        return true;
+    }
+  });
+  return { steps, resume };
+}
+
+// A route remount can ask for the same plan while the server is still preparing it.
+const plans = new Map<
+  string,
+  { topic: string; result: ReturnType<LearnLibraryRpcClient["planDraftWizard"]> }
+>();
+function planOnce(
+  key: string,
+  topic: string,
+  request: () => ReturnType<LearnLibraryRpcClient["planDraftWizard"]>,
+) {
+  const pending = plans.get(key);
+  if (pending?.topic === topic) return pending.result;
+  const result = request();
+  plans.set(key, { topic, result });
+  void result.then(() => {
+    if (plans.get(key)?.result === result) plans.delete(key);
+  });
+  return result;
+}
+
+export function LearnCourseWizard({
+  environmentId,
+  draftId,
+  draft: remote,
+  starter,
+  actions,
+  permissions,
+  background,
+  onCreated,
+}: Props) {
+  const gt = useGT();
+  const settings = useEnvironmentSettings(environmentId);
+  const providers =
+    useEnvironmentProvidersIgnoringCheckedAt().get(environmentId) ?? EMPTY_SERVER_PROVIDERS;
+  const [written, setWritten] = useState<LearnDraft | null>(null);
+  const draft = written && (!remote || written.revision > remote.revision) ? written : remote;
+  const [model, setModel] = useState<ModelSelection>();
+  const agentFor = useLearnAgent(environmentId);
+  const instanceEntries = providerInstanceEntriesFor(providers, settings, null);
+  const modelOptionsByInstance = getCustomModelOptionsByInstance(settings, providers);
+  const selectable = (selection: ModelSelection | null | undefined) =>
+    selection &&
+    instanceEntries.some(
+      (entry) => entry.instanceId === selection.instanceId && entry.enabled && entry.isAvailable,
+    ) &&
+    modelOptionsByInstance
+      .get(selection.instanceId)
+      ?.some((option) => option.slug === selection.model && !option.isUnavailable)
+      ? selection
+      : null;
+  const modelSelection =
+    selectable(model) ??
+    selectable(draft?.modelSelection) ??
+    selectable(settings.defaultModelSelection) ??
+    selectable(resolveProjectDefaultProviderModelSelection(providers, settings, null));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [planFailed, setPlanFailed] = useState<string | null>(null);
+  const [returned, setReturned] = useState<string | null>(null);
+  const status = draft && learnDraftStatus(draft);
+  const recovery =
+    status === "failed" ||
+    status === "interrupted" ||
+    status === "ready" ||
+    status === "generating";
+  const attempt = draft?.phase + ":" + draft?.lastAttempt?.attemptId;
+  const showStatus = recovery && returned !== attempt;
+  const editable = !draft?.archivedAt && (!draft || draft.phase === "drafting");
+  const topic = (draft?.topic ?? draft?.brief?.goal ?? draft?.wizard?.topic ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 300);
+  const sent = !!draft && status !== "unsent" && status !== "needs-plan";
+  const canPlan = permissions.canPlanDraftWizard && permissions.canUpdateDraft && editable;
+  const needsPlan = canPlan && topic && draft?.wizard?.topic !== topic;
+  const planId =
+    !background && !showStatus && needsPlan && planFailed !== topic ? draft?.id : undefined;
+  const { steps, resume } = courseSteps(sent ? draft : null, topic, canPlan);
+  const [position, setPosition] = useState(() => resume);
+  const index = Math.min(position, steps.length - 1);
+  const step = steps[index]!;
+  const remember = (next: LearnDraft) =>
+    setWritten((previous) => (previous && previous.revision > next.revision ? previous : next));
+  const rememberPlan = useEffectEvent(remember);
+  const [saver] = useState(() =>
+    createUnsentTopicSaver({
+      draftId,
+      draft: remote,
+      actions,
+      onSaved: (next, created) => {
+        setError(null);
+        if (created) onCreated(next);
+        else remember(next);
+      },
+      onError: (code) => setError(learnRequestError(gt, code)),
+    }),
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- text typed just before leaving still has to reach the server
+  useEffect(() => {
+    saver.enter();
+    return saver.leave;
+  }, [saver]);
+  const plan = useEffectEvent((draftId: string, goal: string) =>
+    planOnce(JSON.stringify([environmentId, draftId]), goal, () =>
+      actions.planDraftWizard({ draftId, topic: goal }),
+    ),
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resume server planning after reload and ignore completions for an older topic
+  useEffect(() => {
+    if (!planId) return;
+    let current = true;
+    void plan(planId, topic).then((result) => {
+      if (!current) return;
+      if (result.ok && result.data.wizard?.topic === topic) rememberPlan(result.data);
+      else setPlanFailed(topic);
+    });
+    return () => {
+      current = false;
+    };
+  }, [planId, topic]);
+
+  const move = (next: number) => {
+    setError(null);
+    setPosition(next);
+  };
+  const generate = async (target: LearnDraft) => {
+    setBusy(true);
+    setError(null);
+    const result = await actions.generateDraft({
+      draftId: target.id,
+      expectedRevision: target.revision,
+      ...(modelSelection ? { modelSelection } : {}),
+    });
+    setBusy(false);
+    if (!result.ok) {
+      setError(learnRequestError(gt, result.code));
+    } else if (result.data._tag === "Stale") {
+      remember(result.data.current);
+      setError(gt`Your course changed. Check the details and try again.`);
+    } else {
+      remember(result.data.draft);
+      setReturned(null);
+    }
+  };
+  const canGenerate =
+    !!draft && permissions.canGenerateDraft && canGenerateLearnDraft(draft) && !busy;
+  if (draft && showStatus)
+    return (
+      <LearnCourseGeneration
+        environmentId={environmentId}
+        draft={draft}
+        onRetry={canGenerate ? () => void generate(draft) : null}
+        onReturn={() => {
+          setReturned(attempt);
+          move(draft.phase === "drafting" ? resume : steps.length - 1);
+        }}
+        error={error}
+      />
+    );
+
+  const write = async (patch: WizardPatch, saved: LearnDraft | null) => {
+    let base = saved;
+    if (!base) {
+      if (!patch.topic || !permissions.canEnsureDraft) return null;
+      const result = await actions.ensureDraft({
+        draftId,
+        topic: patch.topic,
+        brief: { goal: patch.topic },
+        ...(modelSelection ? { modelSelection } : {}),
+      });
+      if (!result.ok) {
+        setError(learnRequestError(gt, result.code));
+        return null;
+      }
+      base = result.data;
+      onCreated(base);
+      if (base.unsentTopic === undefined) return base;
+    }
+    if (!editable || !permissions.canUpdateDraft) return null;
+    const edit =
+      base.unsentTopic !== undefined && patch.topic && modelSelection
+        ? { ...patch, modelSelection }
+        : patch;
+    const { id } = base;
+    const update = (expectedRevision: number) =>
+      actions.updateDraft({ draftId: id, expectedRevision, ...edit });
+    let result = await update(base.revision);
+    if (result.ok && result.data._tag === "Stale") {
+      const latest = result.data.current;
+      remember(latest);
+      if (
+        latest.phase === "drafting" &&
+        !latest.archivedAt &&
+        (!patch.wizardAnswers || latest.wizard?.topic === base.wizard?.topic)
+      )
+        result = await update(latest.revision);
+    }
+    if (!result.ok) {
+      setError(learnRequestError(gt, result.code));
+      return null;
+    }
+    if (result.data._tag === "Stale") {
+      remember(result.data.current);
+      setError(gt`Your course changed. Check the details and try again.`);
+      return null;
+    }
+    remember(result.data.draft);
+    return result.data.draft;
+  };
+  const save = async (patch: WizardPatch) => {
+    if (busy) return false;
+    setError(null);
+    setBusy(true);
+    const autosaved = await saver.hold();
+    const saved = await write(
+      patch,
+      draft && (!autosaved || draft.revision > autosaved.revision) ? draft : autosaved,
+    );
+    saver.release(saved);
+    setBusy(false);
+    if (!saved) return false;
+    if (patch.topic) setPlanFailed(null);
+    else if (!patch.modelSelection) move(index + 1);
+    return true;
+  };
+  const readOnly = !editable || !(draft ? permissions.canUpdateDraft : permissions.canEnsureDraft);
+  const picker = modelSelection && (
+    <ProviderModelPicker
+      environmentId={environmentId}
+      activeInstanceId={modelSelection.instanceId}
+      model={modelSelection.model}
+      lockedProvider={null}
+      instanceEntries={instanceEntries}
+      modelOptionsByInstance={modelOptionsByInstance}
+      onInstanceModelChange={(instanceId, model) => {
+        const next = { instanceId, model };
+        setModel(next);
+        if (draft) void save({ modelSelection: next });
+      }}
+      disabled={busy || readOnly || !!planId}
+    />
+  );
+  return (
+    <LearnWizardDesk
+      key={step.kind === "choice-cards" ? "choice:" + step.question.stepId : step.kind}
+      seed={draftId}
+      draft={draft}
+      topic={topic || draft?.unsentTopic || starter || ""}
+      sent={sent}
+      steps={steps}
+      index={index}
+      visited={Math.max(index, resume)}
+      step={step}
+      busy={busy}
+      readOnly={readOnly}
+      planning={!!planId}
+      picker={picker}
+      agent={agentFor(modelSelection)}
+      error={error}
+      planFailed={planFailed === topic}
+      onRetry={() => setPlanFailed(null)}
+      onType={(text) => {
+        if (permissions.canEnsureDraft && permissions.canUpdateDraft)
+          saver.type(text, modelSelection);
+      }}
+      onMove={move}
+      onSave={save}
+      onGenerate={canGenerate ? () => void generate(draft) : null}
+      onStatus={recovery ? () => setReturned(null) : null}
+    />
+  );
+}

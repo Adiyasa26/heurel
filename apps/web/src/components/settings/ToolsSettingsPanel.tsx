@@ -891,7 +891,7 @@ function McpGatewayServerRow({
     <>
       <div
         className={cn(
-          "grid min-h-10.5 items-center gap-y-0.5 px-4 py-2 transition-colors last:rounded-b-xl hover:bg-muted/25 @min-[42rem]/tools-table:py-1.5",
+          "grid min-h-10.5 items-center gap-y-0.5 px-4 py-2 transition-colors last:rounded-b-xl hover:bg-control-hover @min-[42rem]/tools-table:py-1.5",
           canManage ? "grid-cols-[minmax(0,1fr)_auto] gap-x-3" : "grid-cols-1",
           SUBGRID_ROW,
           divided && "border-t border-border/50",
@@ -1236,7 +1236,7 @@ function AgentMcpServerRows({
             <div
               key={`${server.name}\n${server.sources.map((source) => `${source.file}:${source.project ?? ""}`).join("\n")}`}
               className={cn(
-                "grid min-h-10.5 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-4 py-2 transition-colors last:rounded-b-xl hover:bg-muted/25 @min-[42rem]/tools-table:py-1.5",
+                "grid min-h-10.5 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-4 py-2 transition-colors last:rounded-b-xl hover:bg-control-hover @min-[42rem]/tools-table:py-1.5",
                 SUBGRID_ROW,
                 index > 0 ? "border-t border-border/50" : "@max-[42rem]/tools-table:rounded-t-xl",
               )}

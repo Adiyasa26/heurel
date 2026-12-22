@@ -47,6 +47,7 @@ export function welcomeSetupStep(
   setupModeLocked: boolean,
 ): WelcomeSetupStep {
   const state = welcomeAgentState(provider, settings);
+  if (provider.driver === "opencode") return "done";
   if (state === "disabled") return "turnOn";
   if (state === "checking") return "wait";
   // A ChatGPT account instance that is not ready and not signed in moves to the CLI unless policy
@@ -123,7 +124,7 @@ function signInHost(url: string | null | undefined) {
 type CredentialFields = Extract<ProviderAuthInteraction, { type: "credentials" }>["fields"];
 
 /**
- * One numbered step in an open agent's setup list. Install always comes first; the sign-in steps
+ * One numbered step in an open agent's setup list. For CLI tutors, install comes first; the sign-in steps
  * follow the interaction the server sends once the sign-in starts.
  */
 export type AgentSetupStep =
@@ -176,6 +177,7 @@ export function agentSetupSteps(input: {
   readonly auth: ProviderAuthState | null;
   readonly marks: AgentSetupMarks;
   readonly canAuthenticate: boolean;
+  readonly skipInstall: boolean;
 }): { readonly steps: ReadonlyArray<AgentSetupStep>; readonly current: number } {
   const { phase, auth, marks } = input;
   const installing =
@@ -187,14 +189,14 @@ export function agentSetupSteps(input: {
     phase === "terminalSignIn" || (installing && !input.canAuthenticate)
       ? [{ kind: "terminalSignIn" } as const]
       : signInSteps(auth);
-  const steps = [install, ...signIn];
+  const steps = input.skipInstall ? signIn : [install, ...signIn];
   if (phase === "done") return { steps, current: steps.length };
   if (installing) return { steps, current: 0 };
   const [first, second] = signIn;
   const advanced =
     second !== undefined &&
     ((first?.kind === "openPage" && marks.opened) || (first?.kind === "copyCode" && marks.copied));
-  return { steps, current: advanced ? 2 : 1 };
+  return { steps, current: (input.skipInstall ? 0 : 1) + Number(advanced) };
 }
 
 function signInSteps(auth: ProviderAuthState | null): ReadonlyArray<AgentSetupStep> {

@@ -86,6 +86,7 @@ import {
   isLearnCheckPassing,
   ungradedCheck,
   latestLearnCheck,
+  isFigmaSvgExportExercise,
   isLearnNativeAppExercise,
   joinLearnWorkspacePath,
   type LearnHintRung,
@@ -717,7 +718,7 @@ function LessonText({
 }
 
 /** "Open in Blender", or the OS default app when the course names no native app. */
-function LearnNativeAppOpenLabel({ targetApp }: { readonly targetApp: string | undefined }) {
+export function LearnNativeAppOpenLabel({ targetApp }: { readonly targetApp: string | undefined }) {
   const app = learnNativeAppName(targetApp);
   return app ? (
     <T>
@@ -732,7 +733,7 @@ function LearnNativeAppOpenLabel({ targetApp }: { readonly targetApp: string | u
  * Opens an exercise file so the work starts in one click: code in the learner's editor with the
  * workspace as its project, a native file such as a spreadsheet in the OS default app.
  */
-function useOpenLearnExercise(
+export function useOpenLearnExercise(
   environmentId: EnvironmentId | null,
   workspaceRoot: string,
   exercisePath: string,
@@ -792,6 +793,21 @@ export function LearnOpenExerciseButton({
     workspaceRoot,
     exercisePath,
   );
+
+  if (isFigmaSvgExportExercise(targetApp, exercisePath)) {
+    const destination = `${workspaceRoot.replace(/[\\/]$/, "")}/${exercisePath}`;
+    return (
+      <p className="break-all text-xs text-muted-foreground">
+        <T>
+          In Figma, select your frame and export it as SVG. Save it to{" "}
+          <code>
+            <Var>{destination}</Var>
+          </code>{" "}
+          before checking.
+        </T>
+      </p>
+    );
+  }
 
   return (
     <div className="flex min-w-0 flex-col gap-1">
@@ -1105,7 +1121,7 @@ export function LearnStepPanel({
                     type="button"
                     aria-expanded={step.detail === undefined ? undefined : detailShown}
                     onClick={() => toggleStepFocus(step.id, detailShown)}
-                    className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 rounded-md px-1.5 py-1 text-left text-sm outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                    className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 rounded-md px-1.5 py-1 text-left text-sm outline-none hover:bg-control-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                   >
                     <span
                       className={cn(

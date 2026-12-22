@@ -20,7 +20,10 @@ import { type RefObject, use, useEffect, useEffectEvent, useRef, useState } from
 import ChatView from "~/components/ChatView";
 import { BackgroundThreadContext } from "~/components/chat/backgroundThread";
 import type { ChatComposerHandle } from "~/components/chat/ChatComposer";
-import type { ComposerBannerStackItem } from "~/components/chat/ComposerBannerStack";
+import {
+  ComposerBannerStack,
+  type ComposerBannerStackItem,
+} from "~/components/chat/ComposerBannerStack";
 import {
   ComposerAmbientContext,
   type ComposerAmbientContextValue,
@@ -30,7 +33,7 @@ import {
   WorkspaceFileOpenContext,
   type WorkspaceFileOpenHandler,
 } from "~/components/chat/workspaceFileOpenContext";
-import { useOpenThreadFamily } from "~/components/ThreadRouteView";
+import { useOpenThreadFamily } from "~/hooks/useOpenThreadFamily";
 import { Alert, AlertAction, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import {
@@ -140,7 +143,7 @@ export function LearnTutorPane({
                 <MenuSeparator />
                 <MenuGroup>
                   <MenuGroupLabel>
-                    <T>Workspace chats</T>
+                    <T>Course conversations</T>
                   </MenuGroupLabel>
                   {recentProjectThreads.map((thread) => (
                     <MenuItem key={thread.id} onClick={() => tutor.selectTutorThread(thread.id)}>
@@ -437,6 +440,7 @@ const LEARN_EMBEDDED_CHAT_HOST: SideChatParentPanel = { hostRef: null };
 export function LearnTutorThread({
   threadRef,
   draftId = null,
+  readOnly = false,
   embeddedHost,
   onOpenWorkspaceFile,
   onPickAnother,
@@ -445,6 +449,7 @@ export function LearnTutorThread({
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly draftId?: DraftId | null;
+  readonly readOnly?: boolean;
   readonly embeddedHost: SideChatParentPanel;
   readonly onOpenWorkspaceFile: WorkspaceFileOpenHandler | undefined;
   readonly onPickAnother: () => void;
@@ -454,6 +459,7 @@ export function LearnTutorThread({
   readonly freshTutorChat?: LearnFreshTutorChat | undefined;
 }) {
   const composerRef = useRef<ChatComposerHandle | null>(null);
+  const parentAmbient = use(ComposerAmbientContext);
   const isDraft = draftId !== null;
   const rotation = useLearnTutorRotationBanner(isDraft ? null : threadRef, freshTutorChat);
   const ambientContext = useLearnAmbientContext(
@@ -501,9 +507,14 @@ export function LearnTutorThread({
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {readOnly && parentAmbient?.bannerItems && (
+        <div className="shrink-0 px-3 pt-2">
+          <ComposerBannerStack items={parentAmbient.bannerItems} detached />
+        </div>
+      )}
       <BackgroundThreadContext value>
         <ComposerHandleContext value={composerRef}>
-          <ComposerAmbientContext value={ambientContext}>
+          <ComposerAmbientContext value={parentAmbient ?? ambientContext}>
             <WorkspaceFileOpenContext value={onOpenWorkspaceFile ?? null}>
               {isDraft ? (
                 <ChatView
@@ -518,6 +529,7 @@ export function LearnTutorThread({
                   environmentId={threadRef.environmentId}
                   threadId={threadRef.threadId}
                   routeKind="server"
+                  readOnly={readOnly}
                   embedded={embeddedHost}
                 />
               )}
@@ -560,13 +572,12 @@ function LearnTutorStarter({
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
       <div className="flex flex-col gap-1.5">
         <p className="text-sm font-medium text-foreground">
-          <T>Your tutor for this workspace</T>
+          <T>Your tutor for this course</T>
         </p>
         <p className="text-xs text-muted-foreground">
           <T>
-            Ask about any passage you highlight, get help with a failing check, have it propose
-            inline notes you can accept, or generate and expand a course. It is a regular chat in
-            this project, so it can read and edit your workspace.
+            Ask about a passage, get help with an exercise, or ask for notes you can review. Your
+            tutor can read and edit your course files.
           </T>
         </p>
       </div>
@@ -578,7 +589,7 @@ function LearnTutorStarter({
         </Button>
         {!tutor.canUseTutor ? (
           <p className="text-2xs text-muted-foreground">
-            <T>This connection cannot start chats in this project.</T>
+            <T>This connection cannot start conversations for this course.</T>
           </p>
         ) : null}
       </div>
@@ -602,14 +613,14 @@ function LearnTutorStarter({
       {tutor.recentProjectThreads.length > 0 ? (
         <div className="flex flex-col gap-1">
           <p className="text-2xs font-medium text-muted-foreground">
-            <T>Or continue a workspace chat</T>
+            <T>Or continue a course conversation</T>
           </p>
           <ul className="flex flex-col">
             {tutor.recentProjectThreads.map((thread) => (
               <li key={thread.id}>
                 <button
                   type="button"
-                  className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-foreground hover:bg-accent"
+                  className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-foreground hover:bg-control-hover"
                   onClick={() => tutor.selectTutorThread(thread.id)}
                 >
                   <MessageSquareIcon

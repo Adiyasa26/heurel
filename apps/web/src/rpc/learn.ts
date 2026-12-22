@@ -6,10 +6,29 @@ import {
   type LearnCompileCourseInput,
   type LearnRecordWagerInput,
   type LearnDisputeEvidenceInput,
+  type LearnDeleteDraftInput,
+  type LearnDraft,
+  type LearnDraftWriteResult,
+  type LearnEnsureDraftInput,
+  type LearnGenerateDraftInput,
+  type LearnGetDraftInput,
+  type LearnPlanDraftWizardInput,
+  type LearnLibraryCourse,
+  type LearnLibrarySnapshot,
+  type LearnRecordCourseOpenedInput,
+  type LearnDeleteCourseInput,
+  type LearnRegenerateTitleInput,
+  type LearnRegenerateTitleResult,
+  type LearnRenameCourseInput,
+  type LearnShelf,
+  type LearnUpdateShelfInput,
+  type LearnSeparateDuplicateCourseInput,
+  type LearnSetCourseArchivedInput,
+  type LearnSetDraftArchivedInput,
+  type LearnUpdateDraftInput,
   type LearnPreflightResult,
   type LearnCourseCompileReport,
   type LearnGetTreeInput,
-  type LearnInitStarterCourseInput,
   type LearnMarkReadInput,
   type LearnNodeDocument,
   type LearnObservationRequestEvent,
@@ -41,12 +60,16 @@ import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
-  isAtomCommandInterrupted,
   runAtomCommand,
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import {
+  applyLearnDraftStreamEvent,
+  EMPTY_LEARN_DRAFTS,
+  type LearnDraftsState,
+} from "@t3tools/client-runtime/state/learn";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { AsyncResult } from "effect/reactivity";
@@ -113,10 +136,6 @@ const learnEnvironment = {
     label: "environment-data:learn:runCheck",
     tag: WS_METHODS.learnRunCheck,
   }),
-  initStarterCourse: createEnvironmentRpcCommand(connectionAtomRuntime, {
-    label: "environment-data:learn:initStarterCourse",
-    tag: WS_METHODS.learnInitStarterCourse,
-  }),
   setDepth: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:setDepth",
     tag: WS_METHODS.learnSetDepth,
@@ -177,7 +196,121 @@ const learnEnvironment = {
     label: "environment-data:learn:respondObservationRequest",
     tag: WS_METHODS.learnRespondObservationRequest,
   }),
+  planIntake: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:planIntake",
+    tag: WS_METHODS.learnPlanIntake,
+  }),
+  generateWarmup: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:generateWarmup",
+    tag: WS_METHODS.learnGenerateWarmup,
+  }),
+  listLibraryQuery: createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+    label: "environment-data:learn:listLibrary",
+    tag: WS_METHODS.learnListLibrary,
+    staleTimeMs: 10_000,
+  }),
+  listLibrary: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:listLibrary",
+    tag: WS_METHODS.learnListLibrary,
+  }),
+  getDraft: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:getDraft",
+    tag: WS_METHODS.learnGetDraft,
+  }),
+  drafts: createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
+    label: "environment-data:learn:drafts",
+    tag: WS_METHODS.learnSubscribeDrafts,
+    idleTtlMs: 0,
+    // Folded here, so the shared atom holds every draft and a later subscriber starts complete.
+    transform: (stream) =>
+      stream.pipe(
+        Stream.scan(
+          (): LearnDraftsState | null => null,
+          (state, event) =>
+            state === null && event._tag !== "Snapshot"
+              ? null
+              : applyLearnDraftStreamEvent(state ?? EMPTY_LEARN_DRAFTS, event),
+        ),
+        Stream.filter((state): state is LearnDraftsState => state !== null),
+      ),
+  }),
+  ensureDraft: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:ensureDraft",
+    tag: WS_METHODS.learnEnsureDraft,
+  }),
+  updateDraft: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:updateDraft",
+    tag: WS_METHODS.learnUpdateDraft,
+  }),
+  generateDraft: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:generateDraft",
+    tag: WS_METHODS.learnGenerateDraft,
+  }),
+  planDraftWizard: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:planDraftWizard",
+    tag: WS_METHODS.learnPlanDraftWizard,
+  }),
+  setDraftArchived: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:setDraftArchived",
+    tag: WS_METHODS.learnSetDraftArchived,
+  }),
+  deleteDraft: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:deleteDraft",
+    tag: WS_METHODS.learnDeleteDraft,
+  }),
+  setCourseArchived: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:setCourseArchived",
+    tag: WS_METHODS.learnSetCourseArchived,
+  }),
+  recordCourseOpened: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:recordCourseOpened",
+    tag: WS_METHODS.learnRecordCourseOpened,
+  }),
+  separateDuplicateCourse: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:separateDuplicateCourse",
+    tag: WS_METHODS.learnSeparateDuplicateCourse,
+  }),
+  updateShelf: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:updateShelf",
+    tag: WS_METHODS.learnUpdateShelf,
+  }),
+  renameCourse: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:renameCourse",
+    tag: WS_METHODS.learnRenameCourse,
+  }),
+  deleteCourse: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:deleteCourse",
+    tag: WS_METHODS.learnDeleteCourse,
+  }),
+  regenerateTitle: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:regenerateTitle",
+    tag: WS_METHODS.learnRegenerateTitle,
+  }),
 };
+
+/** Library Home's snapshot query atom, keyed `{ environmentId, input: {} }`. */
+export const learnLibraryQuery = learnEnvironment.listLibraryQuery;
+
+/**
+ * Follows every draft on an environment's server, calling `onChange` with the whole set after
+ * each event. Disposes immediately on cleanup (`idleTtlMs: 0`).
+ */
+export function subscribeLearnDrafts(input: {
+  readonly environmentId: EnvironmentId;
+  readonly onChange: (drafts: LearnDraftsState) => void;
+}): () => void {
+  const atom = learnEnvironment.drafts({ environmentId: input.environmentId, input: {} });
+  let state: LearnDraftsState | null = null;
+  return appAtomRegistry.subscribe(
+    atom,
+    (result) => {
+      if (!AsyncResult.isSuccess(result) || result.value === state) return;
+      state = result.value;
+      input.onChange(state);
+    },
+    { immediate: true },
+  );
+}
 
 /**
  * Subscribes the desktop Hands-On host to server observation requests for one tutor thread.
@@ -230,6 +363,39 @@ export async function respondLearnObservationRequest(input: {
   );
 }
 
+function unwrapLearnCommand<A>(result: AtomCommandResult<A, unknown>, fallbackMessage: string): A {
+  if (result._tag === "Success") return result.value;
+  const failure = squashAtomCommandFailure(result);
+  if (failure instanceof Error) throw failure;
+  throw new Error(fallbackMessage);
+}
+
+export async function planLearnIntake(
+  environmentId: EnvironmentId,
+  input: import("@t3tools/contracts/learn").LearnPlanIntakeInput,
+): Promise<import("@t3tools/contracts/learn").LearnPlanIntakeResult> {
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    learnEnvironment.planIntake,
+    { environmentId, input },
+    { reportFailure: false },
+  );
+  return unwrapLearnCommand(result, "Failed to plan course intake.");
+}
+
+export async function generateLearnWarmup(
+  environmentId: EnvironmentId,
+  input: import("@t3tools/contracts/learn").LearnGenerateWarmupInput,
+): Promise<{ readonly html: string }> {
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    learnEnvironment.generateWarmup,
+    { environmentId, input },
+    { reportFailure: false },
+  );
+  return unwrapLearnCommand(result, "Failed to build warm-up activity.");
+}
+
 export interface LearnPermissions {
   readonly canProposePatch: boolean;
   readonly canResolvePatch: boolean;
@@ -237,7 +403,6 @@ export interface LearnPermissions {
   readonly canStartTwinRep: boolean;
   readonly canRunCheck: boolean;
   readonly canVerifyObservation: boolean;
-  readonly canInitStarterCourse: boolean;
 }
 
 /** The pane's permissions plus the progress writes the workspace and hands-on overlay make. */
@@ -267,9 +432,6 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
   const canRunCheck = useAtomValue(learnEnvironment.runCheck.permissionAtom(environmentId));
   const canVerifyObservation = useAtomValue(
     learnEnvironment.verifyObservation.permissionAtom(environmentId),
-  );
-  const canInitStarterCourse = useAtomValue(
-    learnEnvironment.initStarterCourse.permissionAtom(environmentId),
   );
   const canPreflight = useAtomValue(learnEnvironment.preflight.permissionAtom(environmentId));
   const canCompileCourse = useAtomValue(
@@ -309,7 +471,6 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
     canStartTwinRep,
     canRunCheck,
     canVerifyObservation,
-    canInitStarterCourse,
     canPreflight,
     canCompileCourse,
     canRecordWager,
@@ -325,6 +486,69 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
     canRemoveJournalEntry,
     canTestOutCluster,
     canRedoCluster,
+  };
+}
+
+export interface LearnLibraryPermissions {
+  readonly canEnsureDraft: boolean;
+  readonly canUpdateDraft: boolean;
+  readonly canGenerateDraft: boolean;
+  readonly canPlanDraftWizard: boolean;
+  readonly canSetDraftArchived: boolean;
+  readonly canDeleteDraft: boolean;
+  readonly canSetCourseArchived: boolean;
+  readonly canRecordCourseOpened: boolean;
+  readonly canSeparateDuplicateCourse: boolean;
+  readonly canUpdateShelf: boolean;
+  readonly canRenameCourse: boolean;
+  readonly canDeleteCourse: boolean;
+  readonly canRegenerateTitle: boolean;
+}
+
+export function useLearnLibraryPermissions(
+  environmentId: EnvironmentId | null,
+): LearnLibraryPermissions {
+  const canEnsureDraft = useAtomValue(learnEnvironment.ensureDraft.permissionAtom(environmentId));
+  const canUpdateDraft = useAtomValue(learnEnvironment.updateDraft.permissionAtom(environmentId));
+  const canGenerateDraft = useAtomValue(
+    learnEnvironment.generateDraft.permissionAtom(environmentId),
+  );
+  const canPlanDraftWizard = useAtomValue(
+    learnEnvironment.planDraftWizard.permissionAtom(environmentId),
+  );
+  const canSetDraftArchived = useAtomValue(
+    learnEnvironment.setDraftArchived.permissionAtom(environmentId),
+  );
+  const canDeleteDraft = useAtomValue(learnEnvironment.deleteDraft.permissionAtom(environmentId));
+  const canSetCourseArchived = useAtomValue(
+    learnEnvironment.setCourseArchived.permissionAtom(environmentId),
+  );
+  const canRecordCourseOpened = useAtomValue(
+    learnEnvironment.recordCourseOpened.permissionAtom(environmentId),
+  );
+  const canSeparateDuplicateCourse = useAtomValue(
+    learnEnvironment.separateDuplicateCourse.permissionAtom(environmentId),
+  );
+  const canUpdateShelf = useAtomValue(learnEnvironment.updateShelf.permissionAtom(environmentId));
+  const canRenameCourse = useAtomValue(learnEnvironment.renameCourse.permissionAtom(environmentId));
+  const canDeleteCourse = useAtomValue(learnEnvironment.deleteCourse.permissionAtom(environmentId));
+  const canRegenerateTitle = useAtomValue(
+    learnEnvironment.regenerateTitle.permissionAtom(environmentId),
+  );
+  return {
+    canEnsureDraft,
+    canUpdateDraft,
+    canGenerateDraft,
+    canPlanDraftWizard,
+    canSetDraftArchived,
+    canDeleteDraft,
+    canSetCourseArchived,
+    canRecordCourseOpened,
+    canSeparateDuplicateCourse,
+    canUpdateShelf,
+    canRenameCourse,
+    canDeleteCourse,
+    canRegenerateTitle,
   };
 }
 
@@ -376,9 +600,6 @@ export interface LearnRpcClient {
   readonly verifyObservation: (
     input: LearnVerifyObservationInput,
   ) => Promise<LearnCallResult<LearnVerifyObservationResult>>;
-  readonly initStarterCourse: (
-    input: LearnInitStarterCourseInput,
-  ) => Promise<LearnCallResult<LearnTreeSnapshot>>;
 }
 
 export interface LearnStudioRpcClient extends LearnRpcClient {
@@ -425,29 +646,109 @@ export interface LearnStudioRpcClient extends LearnRpcClient {
   ) => Promise<LearnCallResult<LearnTreeSnapshot>>;
 }
 
-type LearnCourseProbeResult =
-  | { readonly status: "present" }
-  | { readonly status: "empty" }
-  | { readonly status: "interrupted" }
-  | { readonly status: "error"; readonly message: string };
+export interface LearnLibraryRpcClient {
+  readonly listLibrary: () => Promise<LearnCallResult<LearnLibrarySnapshot>>;
+  readonly getDraft: (input: LearnGetDraftInput) => Promise<LearnCallResult<LearnDraft | null>>;
+  readonly ensureDraft: (input: LearnEnsureDraftInput) => Promise<LearnCallResult<LearnDraft>>;
+  readonly updateDraft: (
+    input: LearnUpdateDraftInput,
+  ) => Promise<LearnCallResult<LearnDraftWriteResult>>;
+  readonly generateDraft: (
+    input: LearnGenerateDraftInput,
+  ) => Promise<LearnCallResult<LearnDraftWriteResult>>;
+  /** Fills `draft.wizard` from the topic; resolves with fallback questions when no model answers. */
+  readonly planDraftWizard: (
+    input: LearnPlanDraftWizardInput,
+  ) => Promise<LearnCallResult<LearnDraft>>;
+  readonly setDraftArchived: (
+    input: LearnSetDraftArchivedInput,
+  ) => Promise<LearnCallResult<LearnDraft>>;
+  readonly deleteDraft: (input: LearnDeleteDraftInput) => Promise<LearnCallResult<void>>;
+  readonly setCourseArchived: (
+    input: LearnSetCourseArchivedInput,
+  ) => Promise<LearnCallResult<LearnLibraryCourse>>;
+  readonly recordCourseOpened: (
+    input: LearnRecordCourseOpenedInput,
+  ) => Promise<LearnCallResult<void>>;
+  readonly separateDuplicateCourse: (
+    input: LearnSeparateDuplicateCourseInput,
+  ) => Promise<LearnCallResult<LearnLibraryCourse>>;
+  readonly updateShelf: (input: LearnUpdateShelfInput) => Promise<LearnCallResult<LearnShelf>>;
+  readonly renameCourse: (
+    input: LearnRenameCourseInput,
+  ) => Promise<LearnCallResult<LearnLibraryCourse>>;
+  readonly deleteCourse: (input: LearnDeleteCourseInput) => Promise<LearnCallResult<void>>;
+  readonly regenerateTitle: (
+    input: LearnRegenerateTitleInput,
+  ) => Promise<LearnCallResult<LearnRegenerateTitleResult>>;
+}
 
-/** Probes whether a folder on an environment holds a course; only explicit `not_found` is empty. */
-export function useLearnCourseProbe() {
+/** Library Home and course drafts: every call answers with a {@link LearnCallResult}. */
+export function useLearnLibraryRpcClient(
+  environmentId: EnvironmentId | null,
+): LearnLibraryRpcClient {
   const m = useMessages();
-  const runGetTree = useAtomCommand(learnEnvironment.getTree, { reportFailure: false });
-  return async (
-    environmentId: EnvironmentId,
-    workspaceRoot: string,
-  ): Promise<LearnCourseProbeResult> => {
-    const result = await runGetTree({ environmentId, input: { workspaceRoot } });
-    if (result._tag === "Success") return { status: "present" };
-    if (isAtomCommandInterrupted(result)) return { status: "interrupted" };
-    const call = toLearnCallResult(m, result, m(msg("Failed to load course tree.")));
-    if (call.ok) return { status: "present" };
-    if (call.code === "not_found") return { status: "empty" };
-    return { status: "error", message: call.message };
+  const options = { reportFailure: false };
+  const runListLibrary = useAtomCommand(learnEnvironment.listLibrary, options);
+  const runGetDraft = useAtomCommand(learnEnvironment.getDraft, options);
+  const runEnsureDraft = useAtomCommand(learnEnvironment.ensureDraft, options);
+  const runUpdateDraft = useAtomCommand(learnEnvironment.updateDraft, options);
+  const runGenerateDraft = useAtomCommand(learnEnvironment.generateDraft, options);
+  const runPlanDraftWizard = useAtomCommand(learnEnvironment.planDraftWizard, options);
+  const runSetDraftArchived = useAtomCommand(learnEnvironment.setDraftArchived, options);
+  const runDeleteDraft = useAtomCommand(learnEnvironment.deleteDraft, options);
+  const runSetCourseArchived = useAtomCommand(learnEnvironment.setCourseArchived, options);
+  const runRecordCourseOpened = useAtomCommand(learnEnvironment.recordCourseOpened, options);
+  const runSeparateDuplicateCourse = useAtomCommand(
+    learnEnvironment.separateDuplicateCourse,
+    options,
+  );
+  const runUpdateShelf = useAtomCommand(learnEnvironment.updateShelf, options);
+  const runRenameCourse = useAtomCommand(learnEnvironment.renameCourse, options);
+  const runDeleteCourse = useAtomCommand(learnEnvironment.deleteCourse, options);
+  const runRegenerateTitle = useAtomCommand(learnEnvironment.regenerateTitle, options);
+  const call = async <A>(
+    run: (environmentId: EnvironmentId) => Promise<AtomCommandResult<A, unknown>>,
+  ): Promise<LearnCallResult<A>> => {
+    if (environmentId === null) {
+      return {
+        ok: false,
+        code: "unavailable",
+        message: m(msg("No connected environment is available.")),
+      };
+    }
+    return toLearnCallResult(m, await run(environmentId), m(msg("Learn request failed.")));
+  };
+  return {
+    listLibrary: () => call((environmentId) => runListLibrary({ environmentId, input: {} })),
+    getDraft: (input) => call((environmentId) => runGetDraft({ environmentId, input })),
+    ensureDraft: (input) => call((environmentId) => runEnsureDraft({ environmentId, input })),
+    updateDraft: (input) => call((environmentId) => runUpdateDraft({ environmentId, input })),
+    generateDraft: (input) => call((environmentId) => runGenerateDraft({ environmentId, input })),
+    planDraftWizard: (input) =>
+      call((environmentId) => runPlanDraftWizard({ environmentId, input })),
+    setDraftArchived: (input) =>
+      call((environmentId) => runSetDraftArchived({ environmentId, input })),
+    deleteDraft: (input) => call((environmentId) => runDeleteDraft({ environmentId, input })),
+    setCourseArchived: (input) =>
+      call((environmentId) => runSetCourseArchived({ environmentId, input })),
+    recordCourseOpened: (input) =>
+      call((environmentId) => runRecordCourseOpened({ environmentId, input })),
+    separateDuplicateCourse: (input) =>
+      call((environmentId) => runSeparateDuplicateCourse({ environmentId, input })),
+    updateShelf: (input) => call((environmentId) => runUpdateShelf({ environmentId, input })),
+    renameCourse: (input) => call((environmentId) => runRenameCourse({ environmentId, input })),
+    deleteCourse: (input) => call((environmentId) => runDeleteCourse({ environmentId, input })),
+    regenerateTitle: (input) =>
+      call((environmentId) => runRegenerateTitle({ environmentId, input })),
   };
 }
+
+/** Creates a Learn-only course folder with its own Git history on the environment's server. */
+export const learnCreateCourseFolder = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:learn:createCourseFolder",
+  tag: WS_METHODS.learnCreateCourseFolder,
+});
 
 export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStudioRpcClient {
   const m = useMessages();
@@ -459,9 +760,6 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
   const runStartTwinRep = useAtomCommand(learnEnvironment.startTwinRep, { reportFailure: false });
   const runCheckCommand = useAtomCommand(learnEnvironment.runCheck, { reportFailure: false });
   const runVerifyObservation = useAtomCommand(learnEnvironment.verifyObservation, {
-    reportFailure: false,
-  });
-  const runInitStarterCourse = useAtomCommand(learnEnvironment.initStarterCourse, {
     reportFailure: false,
   });
   const runPreflight = useAtomCommand(learnEnvironment.preflight, { reportFailure: false });
@@ -565,14 +863,6 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
         m,
         await runVerifyObservation({ environmentId, input }),
         m(msg("Failed to run verification check.")),
-      );
-    },
-    initStarterCourse: async (input) => {
-      if (environmentId === null) return requireEnvironment();
-      return toLearnCallResult(
-        m,
-        await runInitStarterCourse({ environmentId, input }),
-        m(msg("Failed to initialize starter course.")),
       );
     },
     preflight: async (input) => {

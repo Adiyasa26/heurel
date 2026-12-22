@@ -93,6 +93,7 @@ describe("welcomeSetupStep", () => {
     expect(step({ ...signedOut, setup: CAN_SET_UP })).toBe("signIn");
     // An older server does not report the capabilities.
     expect(step(notInstalled)).toBe("terminalInstall");
+    expect(step({ ...signedOut, driver: ProviderDriverKind.make("opencode") })).toBe("done");
     expect(step(signedOut)).toBe("terminalSignIn");
     // A custom binary path the server cannot install is fixed in Settings, not by the default CLI.
     expect(step({ ...notInstalled, setup: { canInstall: false, canAuthenticate: true } })).toBe(
@@ -207,9 +208,24 @@ describe("agentSetupSteps", () => {
       auth: live,
       marks: { ...NO_SETUP_MARKS, ...marks },
       canAuthenticate,
+      skipInstall: false,
     });
     return { kinds: result.steps.map((step) => step.kind), current: result.current };
   };
+
+  it("starts an SDK sign-in at the first interaction and advances without an install step", () => {
+    const input = {
+      phase: "signIn",
+      auth: browser(true),
+      canAuthenticate: true,
+      skipInstall: true,
+      marks: NO_SETUP_MARKS,
+    } as const;
+    const result = agentSetupSteps(input);
+    expect(result.steps.map((step) => step.kind)).toEqual(["openPage", "pasteCode"]);
+    expect(result.current).toBe(0);
+    expect(agentSetupSteps({ ...input, marks: { opened: true, copied: false } }).current).toBe(1);
+  });
 
   it("pastes a code after opening the page when the page gives one", () => {
     // Claude from another machine.
@@ -228,8 +244,13 @@ describe("agentSetupSteps", () => {
       current: 2,
     });
     expect(
-      agentSetupSteps({ phase: "signIn", auth: form, marks: NO_SETUP_MARKS, canAuthenticate: true })
-        .steps[2],
+      agentSetupSteps({
+        phase: "signIn",
+        auth: form,
+        marks: NO_SETUP_MARKS,
+        canAuthenticate: true,
+        skipInstall: false,
+      }).steps[2],
     ).toEqual({
       kind: "pasteCode",
       host: "accounts.google.com",

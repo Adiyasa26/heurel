@@ -648,7 +648,7 @@ function ProcessTable({
               </tr>
             ) : null}
             {visible.map((process) => (
-              <tr key={processIdentityKey(process)} className="hover:bg-muted/20">
+              <tr key={processIdentityKey(process)} className="hover:bg-control-hover">
                 <td className="px-4 py-2 sm:pl-5">
                   <ProcessTreeName
                     process={process}
@@ -769,7 +769,7 @@ function HistoryProcessTable({
               </tr>
             ) : null}
             {processes?.map((process) => (
-              <tr key={processIdentityKey(process)} className="hover:bg-muted/20">
+              <tr key={processIdentityKey(process)} className="hover:bg-control-hover">
                 <td className="px-4 py-2 sm:pl-5">
                   <SharedTooltipTrigger
                     render={
@@ -861,7 +861,7 @@ function AttributionTable({
             </tr>
           ) : null}
           {entries?.map((entry) => (
-            <tr key={`${entry.component}:${entry.operation}`} className="hover:bg-muted/20">
+            <tr key={`${entry.component}:${entry.operation}`} className="hover:bg-control-hover">
               <td className="truncate px-4 py-2 font-medium text-foreground sm:pl-5">
                 {entry.component}
               </td>

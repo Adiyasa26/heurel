@@ -400,7 +400,7 @@ export function AddEnvironmentDialog({
           "group flex min-h-24 items-start gap-3 rounded-lg border p-4 text-left",
           selected
             ? "border-primary/50 bg-primary/5 forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2 forced-colors:focus-visible:outline-4 forced-colors:focus-visible:-outline-offset-4"
-            : "border-border/60 hover:bg-muted/40",
+            : "border-border/60 hover:bg-control-hover",
         )}
         disabled={isAddingSavedBackend}
         onClick={() => {

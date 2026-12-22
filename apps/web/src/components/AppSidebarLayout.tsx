@@ -44,7 +44,11 @@ import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
 import ThreadSidebar from "./Sidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
-import { isAppModalPage, isLearnSidebarPage } from "./sidebar/mainAppLocation";
+import {
+  isAppModalPage,
+  isLearnSidebarPage,
+  isLearnStudioSidebarPage,
+} from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
 import {
@@ -341,6 +345,8 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
     if (!showSidebar) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
+      // Settings and Usage cover the sidebar, so toggling it behind them would be invisible.
+      if (isAppModalPage(router.state.location.pathname)) return;
       if (
         event.target instanceof HTMLElement &&
         event.target.closest("[data-keybinding-capture]")
@@ -432,8 +438,11 @@ export function AppSidebarLayout({
 }) {
   const gt = useGT();
   const pathname = useLocation({ select: (location) => location.pathname });
-  // T3 Learn's header carries its own chrome, so it and the modals over it go without a sidebar.
+  // T3 Learn draws its own left sidebar beside its page, so the thread sidebar stays out of it
+  // and the modals over it. The toggle stays for every Learn page, including course planning.
   const effectiveShowSidebar = showSidebar && !isLearnSidebarPage(pathname);
+  const showSidebarControl =
+    effectiveShowSidebar || (showSidebar && isLearnStudioSidebarPage(pathname));
   const sidebarLabel = gt`Threads`;
   const sidebarArea = workspaceAreaProps("sidebar", 0, sidebarLabel);
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
@@ -520,7 +529,7 @@ export function AppSidebarLayout({
         {children}
         <BackgroundThreadAnnouncer />
         <RecentThreadSwitcher />
-        <SidebarControl showSidebar={effectiveShowSidebar} />
+        <SidebarControl showSidebar={showSidebarControl} />
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>

@@ -7,14 +7,6 @@ import type {
 /** Domain category for a learnable application in {@link LEARN_APP_REGISTRY}. */
 export type LearnAppCategory = "code" | "office" | "3d" | "design" | "media" | "knowledge" | "math";
 
-/** Optional interactive starter challenge associated with an app's domain. */
-export type LearnAppStarterId =
-  | "budget-grid"
-  | "layout-grid"
-  | "transform-3d"
-  | "sql-basics"
-  | "slope";
-
 /** Data-only fingerprint used to recognize one known learnable app across OS records and windows. */
 export interface LearnAppFingerprint {
   /** Canonical slug identifying the application (for example `"excel"`, `"blender"`). */
@@ -23,7 +15,7 @@ export interface LearnAppFingerprint {
   readonly displayName: string;
   /** Surface where the app's skill is practiced. */
   readonly surface: LearnTargetSurface;
-  /** Broad skill domain for grouping and starter selection. */
+  /** Broad skill domain for grouping. */
   readonly category: LearnAppCategory;
   /** Normalized alias tokens accepted when matching desktop app names. */
   readonly aliases: readonly string[];
@@ -37,8 +29,6 @@ export interface LearnAppFingerprint {
   readonly macAppNames: readonly string[];
   /** Normalized tab-title markers matched only inside recognized browser windows. */
   readonly webTitlePatterns: readonly string[];
-  /** Optional starter challenge identifier for beginners picking this app. */
-  readonly starterId?: LearnAppStarterId | undefined;
 }
 
 /** One raw installed application record read from the OS before fingerprint filtering. */
@@ -261,7 +251,6 @@ export const LEARN_APP_REGISTRY: readonly LearnAppFingerprint[] = [
     macBundleIds: ["com.tinyapp.TablePlus", "com.tinyapp.TablePlus-setapp"],
     macAppNames: ["TablePlus"],
     webTitlePatterns: [],
-    starterId: "sql-basics",
   },
   {
     appId: "pgadmin",
@@ -274,7 +263,6 @@ export const LEARN_APP_REGISTRY: readonly LearnAppFingerprint[] = [
     macBundleIds: ["org.pgadmin.pgadmin4"],
     macAppNames: ["pgAdmin 4", "pgAdmin"],
     webTitlePatterns: ["pgadmin 4", "pgadmin"],
-    starterId: "sql-basics",
   },
   {
     appId: "github-desktop",
@@ -301,7 +289,6 @@ export const LEARN_APP_REGISTRY: readonly LearnAppFingerprint[] = [
     macBundleIds: ["com.microsoft.Excel"],
     macAppNames: ["Microsoft Excel", "Excel"],
     webTitlePatterns: ["microsoft excel", "excel"],
-    starterId: "budget-grid",
   },
   {
     appId: "word",
@@ -338,7 +325,6 @@ export const LEARN_APP_REGISTRY: readonly LearnAppFingerprint[] = [
     macBundleIds: [],
     macAppNames: ["LibreOffice Calc"],
     webTitlePatterns: [],
-    starterId: "budget-grid",
   },
   {
     appId: "libreoffice-writer",
@@ -363,7 +349,6 @@ export const LEARN_APP_REGISTRY: readonly LearnAppFingerprint[] = [
     macBundleIds: ["com.apple.iWork.Numbers"],
     macAppNames: ["Numbers"],
     webTitlePatterns: [],
-    starterId: "budget-grid",
   },
   {
     appId: "google-sheets",
@@ -376,7 +361,6 @@ export const LEARN_APP_REGISTRY: readonly LearnAppFingerprint[] = [
     macBundleIds: [],
     macAppNames: [],
     webTitlePatterns: ["google sheets"],
-    starterId: "budget-grid",
   },
   {
     appId: "google-docs",
@@ -401,7 +385,6 @@ export const LEARN_APP_REGISTRY: readonly LearnAppFingerprint[] = [
     macBundleIds: ["com.airtable.airtable"],
     macAppNames: ["Airtable"],
     webTitlePatterns: ["airtable"],
-    starterId: "budget-grid",
   },
 
   // 3D / CAD ("desktop-app")
@@ -416,7 +399,6 @@ export const LEARN_APP_REGISTRY: readonly LearnAppFingerprint[] = [
     macBundleIds: ["org.blenderfoundation.blender"],
     macAppNames: ["Blender"],
     webTitlePatterns: [],
-    starterId: "transform-3d",
   },
   {
     appId: "unity",
@@ -429,7 +411,6 @@ export const LEARN_APP_REGISTRY: readonly LearnAppFingerprint[] = [
     macBundleIds: ["com.unity3d.UnityEditor5.x", "com.unity3d.unityhub"],
     macAppNames: ["Unity", "Unity Hub"],
     webTitlePatterns: [],
-    starterId: "transform-3d",
   },
   {
     appId: "unreal-engine",
@@ -442,7 +423,6 @@ export const LEARN_APP_REGISTRY: readonly LearnAppFingerprint[] = [
     macBundleIds: ["com.epicgames.UnrealEditor"],
     macAppNames: ["UnrealEditor", "Unreal Engine"],
     webTitlePatterns: [],
-    starterId: "transform-3d",
   },
   {
     appId: "godot",
@@ -455,7 +435,6 @@ export const LEARN_APP_REGISTRY: readonly LearnAppFingerprint[] = [
     macBundleIds: ["org.godotengine.godot"],
     macAppNames: ["Godot"],
     webTitlePatterns: [],
-    starterId: "transform-3d",
   },
   {
     appId: "fusion-360",
@@ -468,7 +447,6 @@ export const LEARN_APP_REGISTRY: readonly LearnAppFingerprint[] = [
     macBundleIds: ["com.autodesk.fusion360", "com.autodesk.mas.fusion360"],
     macAppNames: ["Autodesk Fusion", "Autodesk Fusion 360", "Fusion"],
     webTitlePatterns: [],
-    starterId: "transform-3d",
   },
   {
     appId: "rhino",
@@ -481,7 +459,6 @@ export const LEARN_APP_REGISTRY: readonly LearnAppFingerprint[] = [
     macBundleIds: ["com.mcneel.rhinoceros", "com.mcneel.rhinoceros.8", "com.mcneel.rhinoceros.7"],
     macAppNames: ["Rhino", "Rhinoceros"],
     webTitlePatterns: [],
-    starterId: "transform-3d",
   },
   {
     appId: "sketchup",
@@ -494,7 +471,6 @@ export const LEARN_APP_REGISTRY: readonly LearnAppFingerprint[] = [
     macBundleIds: ["com.sketchup.SketchUp"],
     macAppNames: ["SketchUp"],
     webTitlePatterns: ["sketchup"],
-    starterId: "transform-3d",
   },
   {
     appId: "cinema-4d",
@@ -507,7 +483,6 @@ export const LEARN_APP_REGISTRY: readonly LearnAppFingerprint[] = [
     macBundleIds: ["net.maxon.cinema4d"],
     macAppNames: ["Cinema 4D"],
     webTitlePatterns: [],
-    starterId: "transform-3d",
   },
 
   // Design ("desktop-app" / "web-app")
@@ -522,7 +497,6 @@ export const LEARN_APP_REGISTRY: readonly LearnAppFingerprint[] = [
     macBundleIds: ["com.figma.Desktop"],
     macAppNames: ["Figma"],
     webTitlePatterns: ["figma", "figjam"],
-    starterId: "layout-grid",
   },
   {
     appId: "photoshop",
@@ -535,7 +509,6 @@ export const LEARN_APP_REGISTRY: readonly LearnAppFingerprint[] = [
     macBundleIds: ["com.adobe.Photoshop"],
     macAppNames: ["Adobe Photoshop", "Photoshop"],
     webTitlePatterns: ["adobe photoshop"],
-    starterId: "layout-grid",
   },
   {
     appId: "illustrator",
@@ -548,7 +521,6 @@ export const LEARN_APP_REGISTRY: readonly LearnAppFingerprint[] = [
     macBundleIds: ["com.adobe.illustrator"],
     macAppNames: ["Adobe Illustrator", "Illustrator"],
     webTitlePatterns: [],
-    starterId: "layout-grid",
   },
   {
     appId: "canva",
@@ -561,7 +533,6 @@ export const LEARN_APP_REGISTRY: readonly LearnAppFingerprint[] = [
     macBundleIds: ["com.canva.CanvaDesktop"],
     macAppNames: ["Canva"],
     webTitlePatterns: ["canva"],
-    starterId: "layout-grid",
   },
   {
     appId: "sketch",
@@ -574,7 +545,6 @@ export const LEARN_APP_REGISTRY: readonly LearnAppFingerprint[] = [
     macBundleIds: ["com.bohemiancoding.sketch3"],
     macAppNames: ["Sketch"],
     webTitlePatterns: [],
-    starterId: "layout-grid",
   },
   {
     appId: "affinity-designer",
@@ -587,7 +557,6 @@ export const LEARN_APP_REGISTRY: readonly LearnAppFingerprint[] = [
     macBundleIds: ["com.seriflabs.affinitydesigner", "com.seriflabs.affinitydesigner2"],
     macAppNames: ["Affinity Designer", "Affinity Designer 2"],
     webTitlePatterns: [],
-    starterId: "layout-grid",
   },
   {
     appId: "affinity-photo",
@@ -612,7 +581,6 @@ export const LEARN_APP_REGISTRY: readonly LearnAppFingerprint[] = [
     macBundleIds: ["org.inkscape.Inkscape"],
     macAppNames: ["Inkscape"],
     webTitlePatterns: [],
-    starterId: "layout-grid",
   },
   {
     appId: "gimp",
@@ -788,7 +756,6 @@ export const LEARN_APP_REGISTRY: readonly LearnAppFingerprint[] = [
     macBundleIds: ["com.electron.realtimeboard"],
     macAppNames: ["Miro"],
     webTitlePatterns: ["miro"],
-    starterId: "layout-grid",
   },
   {
     appId: "geogebra",
@@ -801,7 +768,6 @@ export const LEARN_APP_REGISTRY: readonly LearnAppFingerprint[] = [
     macBundleIds: ["org.geogebra.mac", "org.geogebra.classic"],
     macAppNames: ["GeoGebra", "GeoGebra Classic", "GeoGebra Calculator Suite"],
     webTitlePatterns: ["geogebra", "geogebra classic", "geogebra calculator suite"],
-    starterId: "slope",
   },
   {
     appId: "desmos",
@@ -814,7 +780,6 @@ export const LEARN_APP_REGISTRY: readonly LearnAppFingerprint[] = [
     macBundleIds: [],
     macAppNames: [],
     webTitlePatterns: ["desmos", "desmos graphing calculator", "desmos scientific calculator"],
-    starterId: "slope",
   },
   {
     appId: "matlab",
@@ -827,7 +792,6 @@ export const LEARN_APP_REGISTRY: readonly LearnAppFingerprint[] = [
     macBundleIds: ["com.mathworks.matlab"],
     macAppNames: ["MATLAB"],
     webTitlePatterns: ["matlab online"],
-    starterId: "slope",
   },
   {
     appId: "rstudio",

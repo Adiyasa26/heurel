@@ -10,7 +10,10 @@ import {
   deriveLearnNodeStatus,
   deriveLearnSheet,
   deriveLearnTreeStatuses,
+  hasActionableLearnSteps,
+  hasSubstantiveLearnBody,
   isLearnNodeDone,
+  isMeaningfulLearnText,
   LEARN_TREE_QUOTAS,
   learnContinueSlug,
   learnNodeDirectPrerequisites,
@@ -931,10 +934,85 @@ describe("handsOn parsing and resolution", () => {
       expect(resolveLearnNodeHandsOn({ kind: "article", verifierKind }), verifierKind).toBe(true);
     }
 
-    // 6. Reading articles and bare nodes default to false.
+    // 6. Reading articles and bare nodes default to false; actionable steps only promote non-articles.
     expect(resolveLearnNodeHandsOn({ kind: "article" })).toBe(false);
     expect(resolveLearnNodeHandsOn({ courseHandsOn: true, kind: "article" })).toBe(false);
+    expect(resolveLearnNodeHandsOn({ kind: "article", hasSteps: true })).toBe(false);
+    expect(resolveLearnNodeHandsOn({ hasSteps: true })).toBe(true);
+    expect(resolveLearnNodeHandsOn({ courseHandsOn: false, hasSteps: true })).toBe(false);
     expect(resolveLearnNodeHandsOn({})).toBe(false);
+  });
+
+  it("distinguishes meaningful text, actionable steps, and substantive bodies from placeholder stubs", () => {
+    expect(isMeaningfulLearnText("Draw a 1440px desktop frame")).toBe(true);
+    expect(isMeaningfulLearnText("Ship it")).toBe(true);
+    for (const stub of [undefined, "", "   ", "...", "TODO", "TBD", "Coming soon...", "Step 1"]) {
+      expect(isMeaningfulLearnText(stub), String(stub)).toBe(false);
+    }
+
+    expect(
+      hasActionableLearnSteps([{ id: "s1", title: "Press F to draw a frame", done: false }]),
+    ).toBe(true);
+    expect(
+      hasActionableLearnSteps([
+        { id: "s1", title: "Step 1", detail: "Select the card and press Shift+A", done: false },
+      ]),
+    ).toBe(true);
+    expect(hasActionableLearnSteps([{ id: "s1", title: "TODO", done: false }])).toBe(false);
+    expect(hasActionableLearnSteps([{ id: "s1", title: "Step 1", done: false }])).toBe(false);
+
+    expect(hasSubstantiveLearnBody("# Written\n")).toBe(true);
+    expect(hasSubstantiveLearnBody("# Intro\n\nEvery value has one owner.\n")).toBe(true);
+    expect(hasSubstantiveLearnBody("<!-- planned -->\n")).toBe(false);
+    expect(hasSubstantiveLearnBody("# Intro\n\nTODO\n")).toBe(false);
+    expect(hasSubstantiveLearnBody("# TODO\n")).toBe(false);
+    expect(hasSubstantiveLearnBody("Coming soon...\n")).toBe(false);
+  });
+
+  it("records frontmatter, spec, and dropped quiz diagnostics without crashing reads", () => {
+    const brokenYaml = parseLearnNodeMarkdown("---\ntitle: [unclosed\n---\n# Body\n");
+    expect(brokenYaml.frontmatterError).toBeDefined();
+    expect(brokenYaml.material).toBe("# Body\n");
+
+    const brokenSpecs = parseLearnNodeMarkdown(
+      [
+        "---",
+        "fileCheck:",
+        "  path: exercises/budget.xlsx",
+        "  assertions: [{ kind: xlsx-cell, cell: C0 }]",
+        "wager:",
+        "  id: w1",
+        "quiz:",
+        "  passThreshold: 0.8",
+        "  questions:",
+        "    - id: q1",
+        "      prompt: Valid?",
+        "      options: [A, B]",
+        "      correctIndices: [0]",
+        "      explanation: A is right.",
+        "    - id: q2",
+        "      prompt: Missing options",
+        "      kind: single-choice",
+        "      options: [Only one]",
+        "      correctIndices: [0]",
+        "      explanation: Dropped.",
+        "visualPrimitives:",
+        "  - { kind: execution-timeline, id: empty, title: Empty, steps: [] }",
+        "---",
+        "# Broken specs",
+      ].join("\n"),
+    );
+    expect(brokenSpecs.fileCheck).toBeUndefined();
+    expect(brokenSpecs.wager).toBeUndefined();
+    expect(brokenSpecs.quiz?.questions).toHaveLength(1);
+    expect(brokenSpecs.droppedQuizQuestionIndices).toEqual([2]);
+    expect(brokenSpecs.specIssues?.map((issue) => issue.code)).toEqual([
+      "invalid_file_check",
+      "invalid_wager",
+    ]);
+    expect(brokenSpecs.specWarnings?.map((issue) => issue.code)).toEqual([
+      "invalid_visual_primitive",
+    ]);
   });
 });
 

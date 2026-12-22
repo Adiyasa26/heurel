@@ -321,6 +321,9 @@ import * as TriageService from "./triage/TriageService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import { toLearnRpcError } from "./learn/LearnErrors.ts";
+import * as LearnDraftService from "./learn/LearnDraftService.ts";
+import * as LearnIntakeService from "./learn/LearnIntakeService.ts";
+import * as LearnLibraryService from "./learn/LearnLibraryService.ts";
 import * as LearnService from "./learn/LearnService.ts";
 import * as LearnObservationBroker from "./mcp/LearnObservationBroker.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
@@ -3466,6 +3469,9 @@ const layerWsRpc = (
         const threadIssues = yield* ThreadIssueService.ThreadIssueService;
         const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
         const learn = yield* LearnService.LearnService;
+        const learnIntake = yield* LearnIntakeService.LearnIntakeService;
+        const learnDrafts = yield* LearnDraftService.LearnDraftService;
+        const learnLibrary = yield* LearnLibraryService.LearnLibraryService;
         const learnObservationBroker = yield* LearnObservationBroker.LearnObservationBroker;
         const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
         const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
@@ -3715,7 +3721,18 @@ const layerWsRpc = (
           [WS_METHODS.issueTrackersConnect]: (input) => issueTrackers.connect(input),
           [WS_METHODS.issueTrackersBindProject]: (input) => issueTrackers.bindProject(input),
           [WS_METHODS.learnGetTree]: (input) =>
-            learn.getTree(input).pipe(Effect.mapError(toLearnRpcError)),
+            learn.getTree(input).pipe(
+              Effect.mapError(toLearnRpcError),
+              // Opening a course is a resume: save what changed outside T3 Code since last time.
+              Effect.tap(() =>
+                currentSession.scopes.includes(AuthTerminalOperateScope)
+                  ? managedFolders.recordLearnCourseChanges({
+                      workspaceRoot: input.workspaceRoot,
+                      trigger: "resume",
+                    })
+                  : Effect.void,
+              ),
+            ),
           [WS_METHODS.learnReadNode]: (input) =>
             learn.readNode(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnProposePatch]: (input) =>
@@ -3726,10 +3743,19 @@ const layerWsRpc = (
             learn.requestHint(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnStartTwinRep]: (input) =>
             learn.startTwinRep(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnCreateCourseFolder]: (input) =>
+            managedFolders
+              .createLearnCourse(input)
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new OrchestrationDispatchCommandError({ message: cause.message, cause }),
+                ),
+              ),
           [WS_METHODS.learnRunCheck]: (input) =>
-            learn.runCheck(input).pipe(Effect.mapError(toLearnRpcError)),
-          [WS_METHODS.learnInitStarterCourse]: (input) =>
-            learn.initStarterCourse(input).pipe(Effect.mapError(toLearnRpcError)),
+            managedFolders
+              .recordLearnCourseChanges({ workspaceRoot: input.workspaceRoot, trigger: "check" })
+              .pipe(Effect.andThen(learn.runCheck(input)), Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnSetDepth]: (input) =>
             learn.setDepth(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnMarkRead]: (input) =>
@@ -3766,6 +3792,40 @@ const layerWsRpc = (
             Stream.unwrap(learnObservationBroker.connect({ ...input, ...learnObservationOwner })),
           [WS_METHODS.learnRespondObservationRequest]: (input) =>
             learnObservationBroker.respond(input, learnObservationOwner),
+          [WS_METHODS.learnPlanIntake]: (input) =>
+            learnIntake.planIntake(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnGenerateWarmup]: (input) =>
+            learnIntake.generateWarmup(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnListLibrary]: (input) =>
+            learnLibrary.listLibrary(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnGetDraft]: (input) => learnDrafts.get(input),
+          [WS_METHODS.learnSubscribeDrafts]: () => learnDrafts.stream,
+          [WS_METHODS.learnEnsureDraft]: (input) =>
+            learnDrafts.ensureDraft(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnUpdateDraft]: (input) =>
+            learnDrafts.updateDraft(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnGenerateDraft]: (input) =>
+            learnDrafts.generateDraft(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnPlanDraftWizard]: (input) =>
+            learnDrafts.planDraftWizard(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnSetDraftArchived]: (input) =>
+            learnDrafts.setDraftArchived(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnDeleteDraft]: (input) =>
+            learnDrafts.deleteDraft(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnSetCourseArchived]: (input) =>
+            learnLibrary.setCourseArchived(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnRecordCourseOpened]: (input) =>
+            learnLibrary.recordCourseOpened(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnSeparateDuplicateCourse]: (input) =>
+            learnLibrary.separateDuplicateCourse(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnUpdateShelf]: (input) =>
+            learnLibrary.updateShelf(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnRenameCourse]: (input) =>
+            learnLibrary.renameCourse(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnDeleteCourse]: (input) =>
+            learnLibrary.deleteCourse(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnRegenerateTitle]: (input) =>
+            learnLibrary.regenerateTitle(input).pipe(Effect.mapError(toLearnRpcError)),
           [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: (input) =>
             threadManagement.stopWorkflow(input),
           [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: (input) =>
@@ -5328,6 +5388,8 @@ export const layer = Layer.unwrap(
     const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
     const learn = yield* LearnService.LearnService;
     const learnObservationBroker = yield* LearnObservationBroker.LearnObservationBroker;
+    const learnDrafts = yield* LearnDraftService.LearnDraftService;
+    const learnLibrary = yield* LearnLibraryService.LearnLibraryService;
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
@@ -5381,6 +5443,9 @@ export const layer = Layer.unwrap(
                     LearnObservationBroker.LearnObservationBroker,
                     learnObservationBroker,
                   ),
+                  Layer.succeed(LearnDraftService.LearnDraftService, learnDrafts),
+                  Layer.succeed(LearnLibraryService.LearnLibraryService, learnLibrary),
+                  LearnIntakeService.layer,
                 ),
               ),
               Layer.provide(OtlpEndpointCheck.layer),

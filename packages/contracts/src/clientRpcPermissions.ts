@@ -65,8 +65,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.learnResolvePatch]: AuthFilesystemWriteScope,
   [WS_METHODS.learnRequestHint]: AuthFilesystemWriteScope,
   [WS_METHODS.learnStartTwinRep]: AuthFilesystemWriteScope,
-  [WS_METHODS.learnInitStarterCourse]: AuthFilesystemWriteScope,
   [WS_METHODS.learnSetDepth]: AuthFilesystemWriteScope,
+  // Creates a project, as projects.createNew does.
+  [WS_METHODS.learnCreateCourseFolder]: AuthOrchestrationOperateScope,
   [WS_METHODS.learnMarkRead]: AuthFilesystemWriteScope,
   [WS_METHODS.learnUpdateRoutes]: AuthFilesystemWriteScope,
   [WS_METHODS.learnRecordReview]: AuthFilesystemWriteScope,
@@ -83,6 +84,23 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Supplying a live desktop observation settles a tutor turn's request on the active thread.
   [WS_METHODS.learnSubscribeObservationRequests]: AuthOrchestrationOperateScope,
   [WS_METHODS.learnRespondObservationRequest]: AuthOrchestrationOperateScope,
+  // Intake planning and warm-up generation run a model on this environment's providers.
+  [WS_METHODS.learnPlanIntake]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnGenerateWarmup]: AuthOrchestrationOperateScope,
+  // Drafts and the course registry are server state; generating also starts an authoring agent.
+  [WS_METHODS.learnEnsureDraft]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnUpdateDraft]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnGenerateDraft]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnPlanDraftWizard]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnSetDraftArchived]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnDeleteDraft]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnSetCourseArchived]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnRecordCourseOpened]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnSeparateDuplicateCourse]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnUpdateShelf]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnRenameCourse]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnDeleteCourse]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnRegenerateTitle]: AuthOrchestrationOperateScope,
   // A check runs the course's command in the workspace, as a terminal does.
   [WS_METHODS.learnRunCheck]: AuthTerminalOperateScope,
   // Preflight probes the toolchain and compiling may dry-run checks, both as a terminal does.

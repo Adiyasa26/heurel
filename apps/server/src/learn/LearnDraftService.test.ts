@@ -1,0 +1,1325 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- a junction links folders on Windows without Developer Mode
+import * as NodeFS from "node:fs";
+
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { describe, expect, it } from "@effect/vitest";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  type LearnDraftProposal,
+  type LearnDraftWizard,
+  type LearnDraftWriteResult,
+  type ModelSelection,
+  type OrchestrationV2DomainEvent,
+  type Project,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
+import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import { buildWizardFallback, type LearnWizardPlan } from "@t3tools/shared/learnPlanning";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+
+import * as ServerConfig from "../config.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as LearnDraftReactor from "./LearnDraftReactor.ts";
+import * as LearnDraftService from "./LearnDraftService.ts";
+import * as LearnIntakeService from "./LearnIntakeService.ts";
+import * as LearnLibraryService from "./LearnLibraryService.ts";
+import * as LearnService from "./LearnService.ts";
+
+const platformLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
+
+const modelSelection: ModelSelection = {
+  instanceId: ProviderInstanceId.make("codex"),
+  model: "gpt-test",
+};
+
+const defaultModelSelection: ModelSelection = {
+  instanceId: ProviderInstanceId.make("claudeAgent"),
+  model: "claude-default",
+};
+
+const proposal = (title: string): LearnDraftProposal => ({
+  title,
+  topic: `${title} from the ground up`,
+  size: "quick",
+  includeExercises: true,
+  staged: false,
+  proposal: {
+    summary: "A short course.",
+    capstone: "Build a small tool.",
+    pace: "Two hours a week",
+    level: "Beginner",
+    approach: "Hands-on",
+    modules: ["Basics"],
+  },
+});
+
+const options = (...labels: string[]) => labels.map((label) => ({ value: label, label }));
+
+const figmaWizard: LearnDraftWizard = {
+  topic: "Figma for UI design",
+  steps: [
+    {
+      stepId: "outcome",
+      field: "outcome",
+      question: "What do you want to design?",
+      options: options("A mobile app", "A website", "A design system"),
+      skippable: true,
+    },
+    {
+      stepId: "constraints",
+      field: "constraints",
+      question: "Anything to work around?",
+      options: options("Weekends only", "No paid plugins", "Team library"),
+      skippable: true,
+    },
+  ],
+  tool: { question: "Which app?", options: options("Figma", "Sketch", "Penpot") },
+  generatedAt: "2026-12-21T00:00:00.000Z",
+  source: "ai",
+};
+
+interface AgentStub {
+  readonly instanceId: string;
+  readonly driver: string;
+  readonly models: ReadonlyArray<string>;
+  readonly ready?: boolean;
+}
+
+/** Signed-in, installed coding agents; `ready: false` stands for one that is signed out. */
+const agentInstance = (agent: AgentStub) =>
+  ({
+    instanceId: ProviderInstanceId.make(agent.instanceId),
+    driverKind: agent.driver,
+    enabled: true,
+    snapshot: {
+      getSnapshot: Effect.succeed({
+        instanceId: agent.instanceId,
+        enabled: true,
+        installed: true,
+        status: "ready",
+        auth: { status: agent.ready === false ? "unauthenticated" : "authenticated" },
+        models: agent.models.map((slug) => ({ slug })),
+      }),
+    },
+  }) as unknown as ProviderInstance;
+
+const defaultAgents: ReadonlyArray<AgentStub> = [
+  { instanceId: "claudeAgent", driver: "claudeAgent", models: ["claude-default"] },
+  { instanceId: "codex", driver: "codex", models: ["gpt-test"] },
+];
+
+interface LaunchRecord {
+  readonly threadId: string;
+  readonly projectId: string;
+  readonly modelSelection: ModelSelection;
+  /** The initial message with its brief, as sent. */
+  readonly message: string;
+}
+
+/**
+ * Stands in for the orchestration services a draft drives; it records what it was asked. With
+ * `resolveRoots: false` new course folders are reported through `baseDir` as given, symlinks and all.
+ */
+const makeHarness = (
+  baseDir: string,
+  options: {
+    readonly resolveRoots?: boolean;
+    readonly planWizard?: LearnIntakeService.LearnIntakeService["Service"]["planWizard"];
+    readonly agents?: ReadonlyArray<AgentStub>;
+    readonly defaultModelSelection?: ModelSelection;
+  } = {},
+) => {
+  const launches: Array<LaunchRecord> = [];
+  const wizardRequests: Array<{ readonly topic: string; readonly model?: string }> = [];
+  const coursesCreated: Array<string> = [];
+  const projects = new Map<string, string>();
+  let courseCount = 0;
+
+  // In-memory stand-ins for the orchestration services: only the calls a draft makes.
+  const folders = Layer.succeed(ManagedProjectFolders.ManagedProjectFolders, {
+    isScratchProject: () => Effect.succeed(false),
+    createLearnCourse: () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        courseCount += 1;
+        const workspaceRoot = path.join(baseDir, "learn", `course-${courseCount}`);
+        yield* fileSystem.makeDirectory(workspaceRoot, { recursive: true }).pipe(Effect.orDie);
+        const projectId = ProjectId.make(`project-${courseCount}`);
+        const reported =
+          options.resolveRoots === false
+            ? workspaceRoot
+            : yield* fileSystem.realPath(workspaceRoot).pipe(Effect.orDie);
+        projects.set(projectId, reported);
+        coursesCreated.push(workspaceRoot);
+        return { projectId, workspaceRoot: reported };
+      }).pipe(Effect.provide(platformLayer)),
+  } as unknown as ManagedProjectFolders.ManagedProjectFolders["Service"]);
+  const projectService = Layer.succeed(ProjectService.ProjectService, {
+    getById: (projectId: string) =>
+      Effect.succeed(
+        projects.has(projectId)
+          ? Option.some({ id: projectId } as unknown as Project)
+          : Option.none(),
+      ),
+    getByWorkspaceRoot: () => Effect.succeedNone,
+    create: (input: { readonly projectId: ProjectId; readonly workspaceRoot: string }) =>
+      Effect.sync(() => {
+        projects.set(input.projectId, input.workspaceRoot);
+        return { id: input.projectId } as unknown as Project;
+      }),
+    delete: (input: { readonly projectId: ProjectId }) =>
+      projects.delete(input.projectId)
+        ? Effect.succeed({ id: input.projectId } as unknown as Project)
+        : Effect.fail(new ProjectService.ProjectNotFoundError({ projectId: input.projectId })),
+    listPage: () =>
+      Effect.succeed({
+        projects: [...projects].map(
+          ([id, workspaceRoot]) => ({ id, workspaceRoot }) as unknown as Project,
+        ),
+        nextCursor: null,
+      }),
+  } as unknown as ProjectService.ProjectService["Service"]);
+  const threadLaunch = Layer.succeed(ThreadLaunchService.ThreadLaunchService, {
+    launch: (input: ThreadLaunchService.ThreadLaunchInput) =>
+      Effect.sync(() => {
+        launches.push({
+          threadId: input.threadId ?? "",
+          projectId: input.projectId,
+          modelSelection: input.modelSelection,
+          message: JSON.stringify(input.initialMessage ?? null),
+        });
+        return { threadId: input.threadId, resumed: false };
+      }),
+  } as unknown as ThreadLaunchService.ThreadLaunchService["Service"]);
+  const projections = Layer.succeed(ProjectionStore.ProjectionStoreV2, {
+    findThread: () => Effect.succeed(null),
+    getThreadRecords: () => Effect.succeed({ messages: [], runs: [], turnItems: [] }),
+    getShellSnapshot: () => Effect.succeed({ threads: [], archivedThreads: [] }),
+  } as unknown as ProjectionStore.ProjectionStoreV2["Service"]);
+  const textGeneration = Layer.succeed(TextGeneration.TextGeneration, {
+    generateThreadTitle: () => Effect.succeed({ title: "Generated Title" }),
+  } as unknown as TextGeneration.TextGeneration["Service"]);
+  const git = Layer.succeed(GitVcsDriver.GitVcsDriver, {
+    execute: () => Effect.succeed({ exitCode: 0, stdout: "", stderr: "" }),
+  } as unknown as GitVcsDriver.GitVcsDriver["Service"]);
+  // Drafts only plan wizards through intake; its other operations stay out of reach.
+  const intake = Layer.succeed(LearnIntakeService.LearnIntakeService, {
+    planWizard: (input: { readonly topic: string; readonly modelSelection?: ModelSelection }) => {
+      wizardRequests.push({
+        topic: input.topic,
+        ...(input.modelSelection === undefined ? {} : { model: input.modelSelection.model }),
+      });
+      return (
+        options.planWizard?.(input) ??
+        Effect.succeed<LearnWizardPlan>({ extractedBrief: {}, wizard: figmaWizard })
+      );
+    },
+  } as unknown as LearnIntakeService.LearnIntakeService["Service"]);
+  const settings = ServerSettings.layerTest({
+    ...DEFAULT_SERVER_SETTINGS,
+    defaultModelSelection: options.defaultModelSelection ?? defaultModelSelection,
+  });
+  const agents = (options.agents ?? defaultAgents).map(agentInstance);
+  const providers = Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
+    getInstance: (instanceId: string) =>
+      Effect.succeed(agents.find((agent) => agent.instanceId === instanceId)),
+    listInstances: Effect.succeed(agents),
+  } as unknown as ProviderInstanceRegistry.ProviderInstanceRegistry["Service"]);
+
+  const layer = Layer.mergeAll(LearnDraftService.layer, LearnLibraryService.layer).pipe(
+    Layer.provideMerge(LearnService.layer),
+    Layer.provide(
+      Layer.mergeAll(
+        folders,
+        projectService,
+        threadLaunch,
+        projections,
+        intake,
+        settings,
+        providers,
+        textGeneration,
+        git,
+      ),
+    ),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), baseDir)),
+    Layer.provideMerge(platformLayer),
+  );
+  return { layer, launches, wizardRequests, coursesCreated, projects };
+};
+
+const withBaseDir = <A, E, R>(use: (baseDir: string) => Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const baseDir = yield* fileSystem.realPath(
+      yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-learn-drafts-" }),
+    );
+    return yield* use(baseDir);
+  }).pipe(Effect.scoped, Effect.provide(platformLayer));
+
+const written = (result: LearnDraftWriteResult) => {
+  if (result._tag !== "Written") throw new Error("expected Written, got Stale");
+  return result.draft;
+};
+
+const writeCourse = Effect.fn("test.writeCourse")(function* (workspaceRoot: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  yield* fileSystem.makeDirectory(path.join(workspaceRoot, "course", "nodes", "intro"), {
+    recursive: true,
+  });
+  yield* fileSystem.writeFileString(
+    path.join(workspaceRoot, "course", "tree.json"),
+    JSON.stringify({ title: "Rust Basics", goal: "Learn Rust", nodes: [{ slug: "intro" }] }),
+  );
+  yield* fileSystem.writeFileString(
+    path.join(workspaceRoot, "course", "nodes", "intro", "material.md"),
+    '---\n{"title":"Intro"}\n---\n# Intro\nHello.',
+  );
+});
+
+const planningThread = ThreadId.make("planning-thread-1");
+
+describe("LearnDraftService", () => {
+  it.effect("keeps one draft per planning thread across a restart", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const first = makeHarness(baseDir);
+        const ids = yield* Effect.gen(function* () {
+          const drafts = yield* LearnDraftService.LearnDraftService;
+          const a = yield* drafts.ensureDraft({ planningThreadId: planningThread });
+          const again = yield* drafts.ensureDraft({ planningThreadId: planningThread });
+          const b = yield* drafts.ensureDraft({
+            planningThreadId: ThreadId.make("planning-thread-2"),
+            proposal: proposal("Go"),
+          });
+          expect(again.id).toBe(a.id);
+          expect(b.proposalBasis).toEqual({ origin: "learner" });
+          return [a.id, b.id];
+        }).pipe(Effect.provide(first.layer));
+
+        const restarted = makeHarness(baseDir);
+        const listed = yield* Effect.gen(function* () {
+          const drafts = yield* LearnDraftService.LearnDraftService;
+          return (yield* drafts.list).map((draft) => draft.id);
+        }).pipe(Effect.provide(restarted.layer));
+        expect(listed.toSorted()).toEqual(ids.toSorted());
+      }),
+    ),
+  );
+
+  it.effect("answers an edit based on an older revision with the current draft", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const draft = yield* drafts.ensureDraft({ planningThreadId: planningThread });
+        const edited = written(
+          yield* drafts.updateDraft({
+            draftId: draft.id,
+            expectedRevision: draft.revision,
+            title: "Rust",
+          }),
+        );
+        const late = yield* drafts.updateDraft({
+          draftId: draft.id,
+          expectedRevision: draft.revision,
+          title: "Go",
+        });
+        expect(late).toEqual({ _tag: "Stale", current: edited });
+      }).pipe(Effect.provide(makeHarness(baseDir).layer)),
+    ),
+  );
+
+  it.effect("starts one attempt however often generate is pressed", () =>
+    withBaseDir((baseDir) => {
+      const harness = makeHarness(baseDir);
+      return Effect.gen(function* () {
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const draft = yield* drafts.ensureDraft({
+          planningThreadId: planningThread,
+          proposal: proposal("Rust"),
+        });
+        const input = { draftId: draft.id, expectedRevision: draft.revision, modelSelection };
+        const results = yield* Effect.all(
+          [drafts.generateDraft(input), drafts.generateDraft(input)],
+          { concurrency: "unbounded" },
+        );
+        const [a, b] = results.map(written);
+        expect(harness.launches).toHaveLength(1);
+        expect(a!.phase).toBe("generating");
+        expect(b!.lastAttempt?.attemptId).toBe(a!.lastAttempt?.attemptId);
+        expect(b!.destination).toEqual(a!.destination);
+        expect(harness.launches[0]!.threadId).toBe(a!.lastAttempt?.threadId);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect(
+    "retries an interrupted attempt into the same folder, ready once the course loads",
+    () =>
+      withBaseDir((baseDir) => {
+        const harness = makeHarness(baseDir);
+        return Effect.gen(function* () {
+          const drafts = yield* LearnDraftService.LearnDraftService;
+          const learn = yield* LearnService.LearnService;
+          const draft = yield* drafts.ensureDraft({
+            planningThreadId: planningThread,
+            proposal: proposal("Rust"),
+          });
+          const first = written(
+            yield* drafts.generateDraft({
+              draftId: draft.id,
+              expectedRevision: draft.revision,
+              modelSelection,
+            }),
+          );
+          const destination = first.destination!;
+          yield* drafts.settleAttempt({
+            threadId: first.lastAttempt!.threadId,
+            status: "interrupted",
+          });
+          const interrupted = (yield* drafts.get({ draftId: draft.id }))!;
+          expect(interrupted.phase).toBe("drafting");
+          expect(interrupted.lastAttempt?.outcome).toBe("interrupted");
+
+          const retry = written(
+            yield* drafts.generateDraft({
+              draftId: draft.id,
+              expectedRevision: interrupted.revision,
+              modelSelection,
+            }),
+          );
+          expect(retry.destination).toEqual(destination);
+          expect(retry.lastAttempt?.attemptNumber).toBe(2);
+          expect(harness.coursesCreated).toHaveLength(1);
+          expect(harness.launches).toHaveLength(2);
+          expect(harness.launches[1]!.message).toContain("This is a retry");
+          expect(harness.launches[1]!.threadId).not.toBe(harness.launches[0]!.threadId);
+
+          // The tutor finished without a course that loads.
+          yield* drafts.settleAttempt({
+            threadId: retry.lastAttempt!.threadId,
+            status: "completed",
+          });
+          const invalid = (yield* drafts.get({ draftId: draft.id }))!;
+          expect(invalid.phase).toBe("drafting");
+          expect(invalid.lastAttempt?.failureReason).toBe("invalid_course");
+
+          const third = written(
+            yield* drafts.generateDraft({
+              draftId: draft.id,
+              expectedRevision: invalid.revision,
+              modelSelection,
+            }),
+          );
+          yield* writeCourse(destination.workspaceRoot);
+          yield* drafts.settleAttempt({
+            threadId: third.lastAttempt!.threadId,
+            status: "completed",
+          });
+          const ready = (yield* drafts.get({ draftId: draft.id }))!;
+          expect(ready.phase).toBe("ready");
+          expect(ready.lastAttempt?.outcome).toBe("succeeded");
+
+          const tree = yield* learn.getTree({ workspaceRoot: destination.workspaceRoot });
+          expect(tree.courseUid).toBe(destination.courseUid);
+          expect(tree.courseId).toBe(destination.courseId);
+          expect(tree.planningThreadId).toBe(planningThread);
+          expect(tree.tutorThreadId).toBeUndefined();
+          expect(tree.authoringThreadIds).toEqual(
+            harness.launches.map((launch) => ThreadId.make(launch.threadId)),
+          );
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.effect("settles a draft left generating when its authoring thread is gone", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const draft = yield* drafts.ensureDraft({
+          planningThreadId: planningThread,
+          proposal: proposal("Rust"),
+        });
+        yield* drafts.generateDraft({
+          draftId: draft.id,
+          expectedRevision: draft.revision,
+          modelSelection,
+        });
+        yield* drafts.reconcileOnStart;
+        const settled = (yield* drafts.get({ draftId: draft.id }))!;
+        expect(settled.phase).toBe("drafting");
+        expect(settled.lastAttempt?.outcome).toBe("interrupted");
+      }).pipe(Effect.provide(makeHarness(baseDir).layer)),
+    ),
+  );
+  it.effect("refuses to delete a draft while its course is being written", () =>
+    withBaseDir((baseDir) => {
+      const harness = makeHarness(baseDir);
+      return Effect.gen(function* () {
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const draft = yield* drafts.ensureDraft({
+          planningThreadId: planningThread,
+          proposal: proposal("Rust"),
+        });
+        const generating = written(
+          yield* drafts.generateDraft({
+            draftId: draft.id,
+            expectedRevision: draft.revision,
+            modelSelection,
+          }),
+        );
+        const folder = generating.destination!.workspaceRoot;
+        expect(
+          yield* drafts
+            .deleteDraft({ draftId: draft.id, removePartialFolder: true })
+            .pipe(Effect.flip),
+        ).toMatchObject({ _tag: "LearnDraftConflictError", reason: "not-editable" });
+        expect(yield* fileSystem.exists(folder)).toBe(true);
+
+        // Once the attempt ends the folder goes, even when its project is already gone.
+        yield* drafts.settleAttempt({
+          threadId: generating.lastAttempt!.threadId,
+          status: "interrupted",
+        });
+        harness.projects.delete(generating.destination!.projectId);
+        yield* drafts.deleteDraft({ draftId: draft.id, removePartialFolder: true });
+        expect(yield* fileSystem.exists(folder)).toBe(false);
+        expect(yield* drafts.get({ draftId: draft.id })).toBeNull();
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("never takes a course's planning or authoring thread as its tutor", () =>
+    withBaseDir((baseDir) => {
+      const harness = makeHarness(baseDir);
+      return Effect.gen(function* () {
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const library = yield* LearnLibraryService.LearnLibraryService;
+        const draft = yield* drafts.ensureDraft({
+          planningThreadId: planningThread,
+          proposal: proposal("Rust"),
+        });
+        const generating = written(
+          yield* drafts.generateDraft({
+            draftId: draft.id,
+            expectedRevision: draft.revision,
+            modelSelection,
+          }),
+        );
+        const { workspaceRoot, courseUid } = generating.destination!;
+        yield* writeCourse(workspaceRoot);
+        yield* drafts.settleAttempt({
+          threadId: generating.lastAttempt!.threadId,
+          status: "completed",
+        });
+        for (const tutorThreadId of [planningThread, generating.lastAttempt!.threadId]) {
+          yield* library.recordCourseOpened({ workspaceRoot, courseUid, tutorThreadId });
+        }
+        const [course] = (yield* library.listLibrary({})).courses;
+        expect(course?.tutorThreadId).toBeUndefined();
+        expect(harness.launches).toHaveLength(1);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("keeps a course created through a symlinked folder as one course, not a copy", () =>
+    withBaseDir((realBase) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const target = path.join(realBase, "real");
+        yield* fileSystem.makeDirectory(target);
+        const baseDir = path.join(realBase, "link");
+        NodeFS.symlinkSync(target, baseDir, "junction");
+        const harness = makeHarness(baseDir, { resolveRoots: false });
+        yield* Effect.gen(function* () {
+          const drafts = yield* LearnDraftService.LearnDraftService;
+          const library = yield* LearnLibraryService.LearnLibraryService;
+          const draft = yield* drafts.ensureDraft({
+            planningThreadId: planningThread,
+            proposal: proposal("Rust"),
+          });
+          const generating = written(
+            yield* drafts.generateDraft({
+              draftId: draft.id,
+              expectedRevision: draft.revision,
+              modelSelection,
+            }),
+          );
+          const destination = generating.destination!;
+          expect(destination.workspaceRoot).toBe(
+            yield* fileSystem.realPath(harness.coursesCreated[0]!),
+          );
+          yield* writeCourse(destination.workspaceRoot);
+          yield* drafts.settleAttempt({
+            threadId: generating.lastAttempt!.threadId,
+            status: "completed",
+          });
+          const { courses } = yield* library.listLibrary({});
+          expect(courses).toHaveLength(1);
+          expect(courses[0]).toMatchObject({ courseUid: destination.courseUid });
+          expect(courses[0]!.issue).toBeUndefined();
+        }).pipe(Effect.provide(harness.layer));
+      }),
+    ),
+  );
+});
+
+describe("LearnDraftService wizard", () => {
+  it.effect("creates a threadless draft by its client-minted id, once, across a restart", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const created = yield* Effect.gen(function* () {
+          const drafts = yield* LearnDraftService.LearnDraftService;
+          const first = yield* drafts.ensureDraft({
+            draftId: "client-draft-1",
+            topic: "Figma for UI design",
+            brief: { tool: "Sketch" },
+          });
+          const again = yield* drafts.ensureDraft({
+            draftId: "client-draft-1",
+            topic: "Something else",
+          });
+          expect(again).toEqual(first);
+          return first;
+        }).pipe(Effect.provide(makeHarness(baseDir).layer));
+        expect(created).toMatchObject({
+          id: "client-draft-1",
+          revision: 1,
+          phase: "drafting",
+          topic: "Figma for UI design",
+          brief: { tool: "Sketch", learnerFields: ["tool"] },
+        });
+        expect(created.planningThreadId).toBeUndefined();
+
+        const restarted = yield* Effect.gen(function* () {
+          const drafts = yield* LearnDraftService.LearnDraftService;
+          return yield* drafts.get({ draftId: "client-draft-1" });
+        }).pipe(Effect.provide(makeHarness(baseDir).layer));
+        expect(restarted).toEqual(created);
+      }),
+    ),
+  );
+
+  it.effect("plans the wizard from the topic without overwriting what the learner set", () =>
+    withBaseDir((baseDir) => {
+      const harness = makeHarness(baseDir, {
+        planWizard: () =>
+          Effect.succeed({
+            extractedBrief: {
+              title: "Figma for print designers",
+              background: "Five years as a print designer",
+              tool: "Figma",
+              include: ["Auto layout"],
+            },
+            wizard: figmaWizard,
+          }),
+      });
+      return Effect.gen(function* () {
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const draft = yield* drafts.ensureDraft({
+          draftId: "client-draft-2",
+          brief: { tool: "Penpot" },
+        });
+        const planned = yield* drafts.planDraftWizard({
+          draftId: draft.id,
+          topic: "Figma UI design, I did print design for 5 years",
+          modelSelection,
+        });
+        expect(harness.wizardRequests).toEqual([
+          { topic: "Figma UI design, I did print design for 5 years", model: "gpt-test" },
+        ]);
+        expect(planned.revision).toBe(draft.revision + 1);
+        expect(planned.wizard).toEqual(figmaWizard);
+        expect(planned.topic).toBe("Figma UI design, I did print design for 5 years");
+        expect(planned.title).toBe("Figma for print designers");
+        expect(planned.brief).toMatchObject({
+          tool: "Penpot",
+          background: "Five years as a print designer",
+          include: ["Auto layout"],
+          learnerFields: ["tool"],
+        });
+
+        // A title the learner typed stays theirs when the wizard is planned again.
+        const titled = written(
+          yield* drafts.updateDraft({
+            draftId: draft.id,
+            expectedRevision: planned.revision,
+            brief: { title: "My Figma course" },
+          }),
+        );
+        const replanned = yield* drafts.planDraftWizard({ draftId: draft.id, topic: "Figma" });
+        expect(replanned.title).toBe("My Figma course");
+        expect(replanned.brief?.title).toBe("My Figma course");
+        expect(replanned.revision).toBe(titled.revision + 1);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("refuses to plan a draft whose course is being written", () =>
+    withBaseDir((baseDir) => {
+      const harness = makeHarness(baseDir);
+      return Effect.gen(function* () {
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const draft = yield* drafts.ensureDraft({ draftId: "client-draft-3", topic: "Rust" });
+        written(
+          yield* drafts.generateDraft({
+            draftId: draft.id,
+            expectedRevision: draft.revision,
+            modelSelection,
+          }),
+        );
+        expect(
+          yield* drafts.planDraftWizard({ draftId: draft.id, topic: "Rust" }).pipe(Effect.flip),
+        ).toMatchObject({ _tag: "LearnDraftConflictError", reason: "not-editable" });
+        expect(harness.wizardRequests).toEqual([]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("keeps typed text apart from the topic until the learner sends it", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const draft = yield* drafts.ensureDraft({ draftId: "unsent-1", unsentTopic: "i want fig" });
+        expect(draft).toMatchObject({ unsentTopic: "i want fig" });
+        expect(draft.topic).toBeUndefined();
+        const renamed = written(
+          yield* drafts.updateDraft({
+            draftId: draft.id,
+            expectedRevision: draft.revision,
+            title: "Mine",
+          }),
+        );
+        expect(
+          yield* drafts
+            .generateDraft({ draftId: draft.id, expectedRevision: renamed.revision })
+            .pipe(Effect.flip),
+        ).toMatchObject({ _tag: "LearnDraftConflictError", reason: "no-proposal" });
+        const sent = written(
+          yield* drafts.updateDraft({
+            draftId: draft.id,
+            expectedRevision: renamed.revision,
+            topic: "Figma for UI design",
+          }),
+        );
+        expect(sent.unsentTopic).toBeUndefined();
+        const late = written(
+          yield* drafts.updateDraft({
+            draftId: draft.id,
+            expectedRevision: sent.revision,
+            unsentTopic: "i want figma",
+          }),
+        );
+        expect(late).toEqual(sent);
+      }).pipe(Effect.provide(makeHarness(baseDir).layer)),
+    ),
+  );
+
+  it.effect("keeps wizard answers verbatim and folds them into the brief", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const draft = yield* drafts.ensureDraft({ draftId: "client-draft-4" });
+        const planned = yield* drafts.planDraftWizard({
+          draftId: draft.id,
+          topic: "Figma for UI design",
+        });
+        const answered = written(
+          yield* drafts.updateDraft({
+            draftId: draft.id,
+            expectedRevision: planned.revision,
+            wizardAnswers: [
+              { stepId: "outcome", answer: "A mobile app" },
+              { stepId: "constraints", skipped: true },
+            ],
+            brief: { tool: "Figma", toolFamiliarity: "never", toolInstalled: false },
+          }),
+        );
+        expect(answered.brief).toMatchObject({
+          outcome: "A mobile app",
+          tool: "Figma",
+          toolFamiliarity: "never",
+          toolInstalled: false,
+        });
+        expect(answered.brief?.learnerFields).toEqual(
+          expect.arrayContaining(["outcome", "tool", "toolFamiliarity", "toolInstalled"]),
+        );
+        expect(
+          answered.brief?.answers?.map((answer) => [answer.questionId, answer.answer]),
+        ).toEqual([
+          ["outcome", "A mobile app"],
+          ["constraints", ""],
+        ]);
+      }).pipe(Effect.provide(makeHarness(baseDir).layer)),
+    ),
+  );
+
+  it.effect(
+    "writes a threadless draft's course with the default model and its tool readiness",
+    () =>
+      withBaseDir((baseDir) => {
+        const harness = makeHarness(baseDir);
+        return Effect.gen(function* () {
+          const drafts = yield* LearnDraftService.LearnDraftService;
+          const learn = yield* LearnService.LearnService;
+          const draft = yield* drafts.ensureDraft({ draftId: "client-draft-5" });
+          expect(
+            yield* drafts
+              .generateDraft({ draftId: draft.id, expectedRevision: draft.revision })
+              .pipe(Effect.flip),
+          ).toMatchObject({ _tag: "LearnDraftConflictError", reason: "no-proposal" });
+
+          const planned = yield* drafts.planDraftWizard({
+            draftId: draft.id,
+            topic: "Figma for UI design",
+          });
+          const briefed = written(
+            yield* drafts.updateDraft({
+              draftId: draft.id,
+              expectedRevision: planned.revision,
+              brief: {
+                depth: "deep",
+                exclude: ["Prototyping"],
+                tool: "Figma",
+                toolFamiliarity: "some",
+                toolInstalled: false,
+              },
+            }),
+          );
+          const generating = written(
+            yield* drafts.generateDraft({ draftId: draft.id, expectedRevision: briefed.revision }),
+          );
+          expect(generating.phase).toBe("generating");
+          expect(generating.frozenPlanningSummary).toContain('"exclude":["Prototyping"]');
+          expect(harness.launches).toHaveLength(1);
+          const launch = harness.launches[0]!;
+          expect(launch.modelSelection).toEqual(defaultModelSelection);
+          expect(launch.message).toContain("Create a T3 Learn course on: Figma for UI design");
+          expect(launch.message).toContain("design the optimal learning path yourself");
+          expect(launch.message).toContain("Tool: the learner chose Figma.");
+          expect(launch.message).toContain("Figma is not installed yet");
+          expect(launch.message).toContain("give a quick refresher");
+          expect(launch.message).toContain("`target.appId` to `figma`");
+
+          yield* writeCourse(generating.destination!.workspaceRoot);
+          yield* drafts.settleAttempt({
+            threadId: generating.lastAttempt!.threadId,
+            status: "completed",
+          });
+          expect((yield* drafts.get({ draftId: draft.id }))?.phase).toBe("ready");
+          const tree = yield* learn.getTree({
+            workspaceRoot: generating.destination!.workspaceRoot,
+          });
+          expect(tree.planningThreadId).toBeUndefined();
+          expect(tree.authoringThreadIds).toEqual([generating.lastAttempt!.threadId]);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.effect(
+    "loads a legacy chat-planned draft, dropping its pending question, and writes its plan",
+    () =>
+      withBaseDir((baseDir) =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const harness = makeHarness(baseDir);
+          const directory = yield* Effect.gen(function* () {
+            const config = yield* ServerConfig.ServerConfig;
+            return path.join(config.stateDir, "learn-state", "drafts");
+          }).pipe(Effect.provide(harness.layer));
+          yield* fileSystem.makeDirectory(directory, { recursive: true });
+          const at = "2026-12-01T00:00:00.000Z";
+          yield* fileSystem.writeFileString(
+            path.join(directory, "legacy-draft.json"),
+            JSON.stringify({
+              id: "legacy-draft",
+              revision: 4,
+              phase: "drafting",
+              planningThreadId: planningThread,
+              proposal: proposal("Rust, my way"),
+              proposalBasis: { origin: "learner" },
+              pendingAssistantProposal: { messageId: "message-2", proposal: proposal("Rust") },
+              brief: { goal: "Something else entirely" },
+              pendingQuestion: { questionId: "q1", field: "depth", question: "How deep?" },
+              sources: [],
+              linkedCourses: [],
+              createdAt: at,
+              updatedAt: at,
+            }),
+          );
+
+          const restarted = makeHarness(baseDir);
+          yield* Effect.gen(function* () {
+            const drafts = yield* LearnDraftService.LearnDraftService;
+            const legacy = (yield* drafts.get({ planningThreadId: planningThread }))!;
+            expect(legacy.id).toBe("legacy-draft");
+            expect(legacy).not.toHaveProperty("pendingQuestion");
+            expect(
+              yield* drafts
+                .generateDraft({ draftId: legacy.id, expectedRevision: legacy.revision })
+                .pipe(Effect.flip),
+            ).toMatchObject({ _tag: "LearnDraftConflictError", reason: "pending-proposal" });
+            const accepted = written(
+              yield* drafts.updateDraft({
+                draftId: legacy.id,
+                expectedRevision: legacy.revision,
+                acceptPendingProposal: true,
+              }),
+            );
+            expect(accepted.proposal?.title).toBe("Rust");
+            written(
+              yield* drafts.generateDraft({
+                draftId: legacy.id,
+                expectedRevision: accepted.revision,
+                modelSelection,
+              }),
+            );
+            expect(restarted.launches[0]?.message).toContain("Approved course plan");
+            expect(restarted.launches[0]?.message).toContain("Rust from the ground up");
+          }).pipe(Effect.provide(restarted.layer));
+        }),
+      ),
+  );
+});
+
+describe("LearnDraftService wizard races", () => {
+  const plan = (topic: string, extractedBrief: LearnWizardPlan["extractedBrief"] = {}) =>
+    ({
+      extractedBrief,
+      wizard: buildWizardFallback(topic, "2026-12-21T00:00:00.000Z"),
+    }) satisfies LearnWizardPlan;
+
+  it.effect("keeps one draft per planning thread whatever draft ids race for it", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const [a, b] = yield* Effect.all(
+          [
+            drafts.ensureDraft({ draftId: "race-a", planningThreadId: planningThread }),
+            drafts.ensureDraft({ draftId: "race-b", planningThreadId: planningThread }),
+          ],
+          { concurrency: "unbounded" },
+        );
+        expect(a!.id).toBe(b!.id);
+        expect(yield* drafts.list).toHaveLength(1);
+      }).pipe(Effect.provide(makeHarness(baseDir).layer)),
+    ),
+  );
+
+  it.effect("lets the newest wizard request win when an older one answers last", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const slow = yield* Deferred.make<void>();
+        const started = yield* Deferred.make<void>();
+        const harness = makeHarness(baseDir, {
+          planWizard: (input) =>
+            input.topic === "Figma UI design"
+              ? Deferred.succeed(started, undefined).pipe(
+                  Effect.andThen(Deferred.await(slow)),
+                  Effect.as(plan(input.topic, { tool: "Figma", title: "Figma UI" })),
+                )
+              : Effect.succeed(plan(input.topic)),
+        });
+        yield* Effect.gen(function* () {
+          const drafts = yield* LearnDraftService.LearnDraftService;
+          const draft = yield* drafts.ensureDraft({ draftId: "race-1" });
+          const older = yield* drafts
+            .planDraftWizard({ draftId: draft.id, topic: "Figma UI design" })
+            .pipe(Effect.forkChild);
+          // The older request has reserved its turn before the newer one starts.
+          yield* Deferred.await(started);
+          const newer = yield* drafts.planDraftWizard({
+            draftId: draft.id,
+            topic: "Speak Spanish",
+          });
+          yield* Deferred.succeed(slow, undefined);
+          const stale = yield* Fiber.join(older);
+          expect(stale).toEqual(newer);
+          const current = (yield* drafts.get({ draftId: draft.id }))!;
+          expect(current.topic).toBe("Speak Spanish");
+          expect(current.wizard?.topic).toBe("Speak Spanish");
+          expect(current.brief?.tool).toBeUndefined();
+          expect(current.title).toBe("Speak Spanish");
+        }).pipe(Effect.provide(harness.layer));
+      }),
+    ),
+  );
+
+  it.effect("drops a wizard answer whose topic the learner changed meanwhile", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const slow = yield* Deferred.make<void>();
+        const started = yield* Deferred.make<void>();
+        const harness = makeHarness(baseDir, {
+          planWizard: (input) =>
+            Deferred.succeed(started, undefined).pipe(
+              Effect.andThen(Deferred.await(slow)),
+              Effect.as(plan(input.topic)),
+            ),
+        });
+        yield* Effect.gen(function* () {
+          const drafts = yield* LearnDraftService.LearnDraftService;
+          const draft = yield* drafts.ensureDraft({ draftId: "race-2", topic: "Figma" });
+          const planning = yield* drafts
+            .planDraftWizard({ draftId: draft.id, topic: "Figma" })
+            .pipe(Effect.forkChild);
+          yield* Deferred.await(started);
+          const edited = written(
+            yield* drafts.updateDraft({
+              draftId: draft.id,
+              expectedRevision: draft.revision,
+              topic: "Blender",
+              title: "My 3D course",
+            }),
+          );
+          yield* Deferred.succeed(slow, undefined);
+          expect(yield* Fiber.join(planning)).toEqual(edited);
+          expect(edited.brief?.learnerFields).toContain("title");
+        }).pipe(Effect.provide(harness.layer));
+      }),
+    ),
+  );
+
+  it.effect("never retitles a draft the learner renamed while the wizard was planned", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const slow = yield* Deferred.make<void>();
+        const started = yield* Deferred.make<void>();
+        const harness = makeHarness(baseDir, {
+          planWizard: (input) =>
+            Deferred.succeed(started, undefined).pipe(
+              Effect.andThen(Deferred.await(slow)),
+              Effect.as(plan(input.topic, { title: "Generated title" })),
+            ),
+        });
+        yield* Effect.gen(function* () {
+          const drafts = yield* LearnDraftService.LearnDraftService;
+          const draft = yield* drafts.ensureDraft({ draftId: "race-3" });
+          const planning = yield* drafts
+            .planDraftWizard({ draftId: draft.id, topic: "Figma" })
+            .pipe(Effect.forkChild);
+          yield* Deferred.await(started);
+          written(
+            yield* drafts.updateDraft({
+              draftId: draft.id,
+              expectedRevision: draft.revision,
+              title: "Mine",
+            }),
+          );
+          yield* Deferred.succeed(slow, undefined);
+          const planned = yield* Fiber.join(planning);
+          expect(planned.wizard?.topic).toBe("Figma");
+          expect(planned.title).toBe("Mine");
+          expect(planned.brief?.title).toBe("Mine");
+        }).pipe(Effect.provide(harness.layer));
+      }),
+    ),
+  );
+
+  it.effect("forgets an old topic's extracted facts and answers when the topic changes", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const harness = makeHarness(baseDir, {
+          planWizard: (input) =>
+            Effect.succeed(
+              input.topic === "Figma UI design"
+                ? plan(input.topic, { tool: "Figma", goal: "Design apps", title: "Figma UI" })
+                : plan(input.topic, { language: "es" }),
+            ),
+        });
+        yield* Effect.gen(function* () {
+          const drafts = yield* LearnDraftService.LearnDraftService;
+          const draft = yield* drafts.ensureDraft({ draftId: "topic-1" });
+          const figma = yield* drafts.planDraftWizard({
+            draftId: draft.id,
+            topic: "Figma UI design",
+          });
+          expect(figma.title).toBe("Figma UI");
+          const answered = written(
+            yield* drafts.updateDraft({
+              draftId: draft.id,
+              expectedRevision: figma.revision,
+              wizardAnswers: [
+                { stepId: "background", answer: "Print designer" },
+                { stepId: "outcome", answer: "A design system" },
+              ],
+              brief: { depth: "deep" },
+            }),
+          );
+          expect(answered.brief).toMatchObject({ tool: "Figma", outcome: "A design system" });
+
+          const spanish = yield* drafts.planDraftWizard({
+            draftId: draft.id,
+            topic: "Speak Spanish",
+          });
+          expect(spanish.title).toBe("Speak Spanish");
+          expect(spanish.brief).toEqual({
+            title: "Speak Spanish",
+            depth: "deep",
+            language: "es",
+            learnerFields: ["depth"],
+          });
+        }).pipe(Effect.provide(harness.layer));
+      }),
+    ),
+  );
+
+  it.effect("clears a background answer the learner goes back and skips", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const draft = yield* drafts.ensureDraft({ draftId: "skip-1" });
+        const planned = yield* drafts.planDraftWizard({ draftId: draft.id, topic: "Figma" });
+        const answered = written(
+          yield* drafts.updateDraft({
+            draftId: draft.id,
+            expectedRevision: planned.revision,
+            wizardAnswers: [
+              { stepId: "outcome", answer: "A website" },
+              { stepId: "constraints", answer: "Weekends only" },
+            ],
+          }),
+        );
+        const skipped = written(
+          yield* drafts.updateDraft({
+            draftId: draft.id,
+            expectedRevision: answered.revision,
+            wizardAnswers: [
+              { stepId: "outcome", skipped: true },
+              { stepId: "constraints", answer: "Evenings only" },
+            ],
+          }),
+        );
+        expect(skipped.brief?.outcome).toBeUndefined();
+        expect(skipped.brief?.preferences).toEqual(["Evenings only"]);
+      }).pipe(Effect.provide(makeHarness(baseDir).layer)),
+    ),
+  );
+});
+
+describe("LearnDraftService authoring agent", () => {
+  const generateThreadless = (harness: ReturnType<typeof makeHarness>, draftId: string) =>
+    Effect.gen(function* () {
+      const drafts = yield* LearnDraftService.LearnDraftService;
+      const draft = yield* drafts.ensureDraft({ draftId, topic: "Rust" });
+      return written(
+        yield* drafts.generateDraft({ draftId: draft.id, expectedRevision: draft.revision }),
+      );
+    }).pipe(Effect.provide(harness.layer));
+
+  it.effect("passes over a default that names a text generator for a coding agent", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const harness = makeHarness(baseDir, {
+          defaultModelSelection: {
+            instanceId: ProviderInstanceId.make("openai-api"),
+            model: "gpt-api",
+          },
+          agents: [
+            { instanceId: "claudeAgent", driver: "claudeAgent", models: [], ready: false },
+            { instanceId: "codex", driver: "codex", models: ["gpt-test", "gpt-other"] },
+          ],
+        });
+        const generating = yield* generateThreadless(harness, "agent-1");
+        expect(generating.phase).toBe("generating");
+        expect(harness.launches.map((launch) => launch.modelSelection)).toEqual([
+          { instanceId: "codex", model: "gpt-test" },
+        ]);
+      }),
+    ),
+  );
+
+  it.effect("fails cleanly when no coding agent can write the course", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const harness = makeHarness(baseDir, { agents: [] });
+        const failed = yield* generateThreadless(harness, "agent-2");
+        expect(harness.launches).toEqual([]);
+        expect(failed.phase).toBe("drafting");
+        expect(failed.lastAttempt).toMatchObject({
+          outcome: "launch-failed",
+          failureReason: "provider_unavailable",
+        });
+      }),
+    ),
+  );
+
+  it.effect(
+    "stores draft modelSelection, keeps wizard on agent change, and falls through if removed",
+    () =>
+      withBaseDir((baseDir) =>
+        Effect.gen(function* () {
+          const removedSelection: ModelSelection = {
+            instanceId: ProviderInstanceId.make("removed-agent"),
+            model: "gone-model",
+          };
+          const harness = makeHarness(baseDir);
+          yield* Effect.gen(function* () {
+            const drafts = yield* LearnDraftService.LearnDraftService;
+            const created = yield* drafts.ensureDraft({
+              draftId: "agent-draft-1",
+              topic: "I want to learn Rust ownership",
+              modelSelection,
+            });
+            expect(created.modelSelection).toEqual(modelSelection);
+
+            const planned = yield* drafts.planDraftWizard({
+              draftId: created.id,
+              topic: "I want to learn Rust ownership",
+            });
+            expect(harness.wizardRequests).toEqual([
+              { topic: "I want to learn Rust ownership", model: "gpt-test" },
+            ]);
+            expect(planned.title).toBe("Rust ownership");
+
+            const answered = written(
+              yield* drafts.updateDraft({
+                draftId: created.id,
+                expectedRevision: planned.revision,
+                wizardAnswers: [{ stepId: "outcome", answer: "Build a CLI" }],
+              }),
+            );
+            const switched = written(
+              yield* drafts.updateDraft({
+                draftId: created.id,
+                expectedRevision: answered.revision,
+                modelSelection: removedSelection,
+              }),
+            );
+            expect(switched.revision).toBe(answered.revision + 1);
+            expect(switched.modelSelection).toEqual(removedSelection);
+            expect(switched.wizard).toEqual(answered.wizard);
+            expect(switched.brief?.answers).toEqual(answered.brief?.answers);
+
+            // Saved selection pointing at a removed provider falls through to defaultAgentSelection.
+            const generating = written(
+              yield* drafts.generateDraft({
+                draftId: created.id,
+                expectedRevision: switched.revision,
+              }),
+            );
+            expect(harness.launches[0]!.modelSelection).toEqual(defaultModelSelection);
+            expect(generating.modelSelection).toEqual(defaultModelSelection);
+
+            // Changing modelSelection is refused while generating.
+            expect(
+              yield* drafts
+                .updateDraft({
+                  draftId: created.id,
+                  expectedRevision: generating.revision,
+                  modelSelection,
+                })
+                .pipe(Effect.flip),
+            ).toMatchObject({ _tag: "LearnDraftConflictError", reason: "not-editable" });
+          }).pipe(Effect.provide(harness.layer));
+        }),
+      ),
+  );
+
+  it.effect("transfers a draft's shelf pin and order when its course becomes ready", () =>
+    withBaseDir((baseDir) => {
+      const harness = makeHarness(baseDir);
+      return Effect.gen(function* () {
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const library = yield* LearnLibraryService.LearnLibraryService;
+        const draft = yield* drafts.ensureDraft({
+          draftId: "shelf-draft-1",
+          topic: "Rust",
+        });
+        yield* library.updateShelf({ _tag: "Pin", key: draft.id, pinned: true });
+        yield* library.updateShelf({ _tag: "Arrange", keys: ["other-1", draft.id, "other-2"] });
+
+        const generating = written(
+          yield* drafts.generateDraft({
+            draftId: draft.id,
+            expectedRevision: draft.revision,
+            modelSelection,
+          }),
+        );
+        const courseUid = generating.destination!.courseUid;
+        yield* writeCourse(generating.destination!.workspaceRoot);
+        yield* drafts.settleAttempt({
+          threadId: generating.lastAttempt!.threadId,
+          status: "completed",
+        });
+
+        const snapshot = yield* library.listLibrary({});
+        expect(snapshot.shelf).toEqual({
+          pinned: [courseUid],
+          order: ["other-1", courseUid, "other-2"],
+        });
+
+        // Deleting a separate draft removes its shelf key too.
+        const doomed = yield* drafts.ensureDraft({ draftId: "shelf-draft-2", topic: "Go" });
+        yield* library.updateShelf({ _tag: "Pin", key: doomed.id, pinned: true });
+        yield* drafts.deleteDraft({ draftId: doomed.id });
+        const afterDelete = yield* library.listLibrary({});
+        expect(afterDelete.shelf?.pinned).toEqual([courseUid]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("settles a threadless draft when the reactor sees its authoring run end", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const harness = makeHarness(baseDir);
+        const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+        const engine = Layer.succeed(Orchestrator.OrchestratorV2, {
+          streamDomainEvents: Stream.fromQueue(events),
+          streamDomainEventsFrom: () => Stream.fromQueue(events),
+        } as unknown as Orchestrator.OrchestratorV2["Service"]);
+        const sink = Layer.succeed(EventSink.EventSinkV2, {
+          latestSequence: () => Effect.succeed(0),
+        } as unknown as EventSink.EventSinkV2["Service"]);
+        const layer = LearnDraftReactor.layer.pipe(
+          Layer.provideMerge(harness.layer),
+          Layer.provide(Layer.merge(engine, sink)),
+        );
+        yield* Effect.gen(function* () {
+          const drafts = yield* LearnDraftService.LearnDraftService;
+          const draft = yield* drafts.ensureDraft({ draftId: "reactor-1", topic: "Rust" });
+          const generating = written(
+            yield* drafts.generateDraft({ draftId: draft.id, expectedRevision: draft.revision }),
+          );
+          expect(generating.planningThreadId).toBeUndefined();
+          yield* writeCourse(generating.destination!.workspaceRoot);
+          const ready = yield* drafts.stream.pipe(
+            Stream.filter((event) => event._tag === "Upsert" && event.draft.phase === "ready"),
+            Stream.runHead,
+            Effect.forkChild,
+          );
+          yield* Queue.offer(events, {
+            type: "run.updated",
+            threadId: generating.lastAttempt!.threadId,
+            payload: { status: "completed" },
+          } as unknown as OrchestrationV2DomainEvent);
+          expect(Option.isSome(yield* Fiber.join(ready))).toBe(true);
+        }).pipe(Effect.provide(layer));
+      }),
+    ),
+  );
+});

@@ -15,6 +15,7 @@ import { Route as ChatThreadRoute } from "./routes/_chat.$environmentId.$threadI
 import { Route as ChatDraftRoute } from "./routes/_chat.draft.$draftId";
 import { Route as ChatIndexRoute } from "./routes/_chat.index";
 import { Route as ChatIssuesRoute } from "./routes/_chat.issues";
+import { Route as ChatLearnNewRoute } from "./routes/_chat.learn.new";
 import { Route as ChatLearnRoute } from "./routes/_chat.learn";
 import { Route as ChatLinkedRoute } from "./routes/_chat.linked.$viaEnvironmentId.$linkedEnvironmentId.$linkedThreadId";
 import { Route as ChatNewRoute } from "./routes/_chat.new";
@@ -30,12 +31,39 @@ const entities = vi.hoisted(() => ({
   threads: [] as ReadonlyArray<Thread>,
   environmentBootstrapped: true,
 }));
+vi.mock(import("./state/environments"), async (original) => ({
+  ...(await original()),
+  useEnvironments: () => ({
+    environments: [],
+    isReady: true,
+    networkStatus: "online" as const,
+    presentationById: new Map(),
+  }),
+}));
+vi.mock("./rpc/learn", () => ({
+  useLearnLibraryRpcClient: () => ({
+    getDraft: async ({ planningThreadId }: { planningThreadId: string }) => ({
+      ok: true,
+      data: planningThreadId === "planning" ? { id: "plan-1" } : null,
+    }),
+    listLibrary: async () => ({
+      ok: true,
+      data: {
+        courses: [{ courseUid: "music", workspaceRoot: "/music", authoringThreadIds: ["writer"] }],
+      },
+    }),
+  }),
+}));
 vi.mock("./state/entities", async (original) => ({
   ...(await original<typeof import("./state/entities")>()),
   useProjects: () => entities.projects,
   useVisibleThreadShells: () => entities.threads,
   useAllEnvironmentShellsBootstrapped: () => true,
   useEnvironmentShellBootstrapped: () => entities.environmentBootstrapped,
+  useThreadShell: (ref: { threadId: ThreadId }) =>
+    entities.threads.find((t) => t.id === ref.threadId) ?? null,
+  useProject: (ref: { projectId: ProjectId } | null) =>
+    entities.projects.find((p) => p.id === ref?.projectId) ?? null,
   readProject: (ref: { environmentId: EnvironmentId; projectId: ProjectId }) =>
     entities.projects.find(
       (candidate) =>
@@ -46,6 +74,12 @@ vi.mock("./state/entities", async (original) => ({
       (candidate) => candidate.environmentId === ref.environmentId && candidate.id === ref.threadId,
     ) ?? null,
 }));
+vi.mock("./components/ThreadRouteView", () => ({
+  ThreadRouteView: ({ target }: { target: { kind: string } }) => (
+    <div data-testid="thread-route">{target.kind}</div>
+  ),
+}));
+vi.mock("./components/promptLinks/ThreadLinkPrompt", () => ({ ThreadLinkPrompt: () => null }));
 vi.mock("./components/learn/LearnRouteView", () => ({
   LearnRouteView: ({
     search,
@@ -56,6 +90,9 @@ vi.mock("./components/learn/LearnRouteView", () => ({
   }) => (
     <div
       data-testid="learn-route-view"
+      data-planning={search.planning ? "true" : "false"}
+      data-draft={search.draft}
+      data-view={search.view}
       data-background={background ? "true" : "false"}
       data-workspace={typeof search.workspace === "string" ? search.workspace : ""}
     >
@@ -101,6 +138,11 @@ async function renderLanding(path: string) {
     path: "usage",
     component: () => <div data-testid="usage-modal">Usage page</div>,
   });
+  const learnRoute = ChatLearnRoute.update({
+    id: "/_chat/learn",
+    path: "learn",
+    getParentRoute: () => chatRoute,
+  } as never);
   router.update({
     ...router.options,
     routeTree: rootRoute.addChildren([
@@ -115,11 +157,13 @@ async function renderLanding(path: string) {
           path: "/",
           getParentRoute: () => chatRoute,
         } as never),
-        ChatLearnRoute.update({
-          id: "/_chat/learn",
-          path: "learn",
-          getParentRoute: () => chatRoute,
-        } as never),
+        learnRoute.addChildren([
+          ChatLearnNewRoute.update({
+            id: "/_chat/learn/new",
+            path: "new",
+            getParentRoute: () => learnRoute,
+          } as never),
+        ]),
         ChatT3codeRoute.update({
           id: "/_chat/t3code",
           path: "t3code",
@@ -176,9 +220,6 @@ describe("landing routes", () => {
     "/pull-requests",
     "/issues",
     "/workflows",
-    "/new",
-    "/draft/missing-draft",
-    "/local/missing-thread",
     "/threads/local/missing-thread",
     "/linked/via-env/remote-env/thread-1",
   ])("redirects %s to T3 Learn", async (path) => {
@@ -191,7 +232,7 @@ describe("landing routes", () => {
     expect(screen.router!.state.location.pathname).toBe("/learn");
   });
 
-  it.each(["/local/unsynced-thread", "/threads/local/unsynced-thread"])(
+  it.each(["/threads/local/unsynced-thread"])(
     "holds a cold-loaded %s link on a spinner until its environment's shell syncs",
     async (path) => {
       entities.projects = [];
@@ -211,7 +252,7 @@ describe("landing routes", () => {
     },
   );
 
-  it("redirects /draft/$draftId to the draft's workspace in T3 Learn", async () => {
+  it("keeps ordinary chat drafts on their own route", async () => {
     const draftId = DraftId.make("draft-acme");
     entities.projects = [project];
     entities.threads = [];
@@ -227,16 +268,55 @@ describe("landing routes", () => {
     };
 
     await using screen = await renderLanding(`/draft/${draftId}`);
-
-    await expect.element(page.getByText("Learn page")).toBeInTheDocument();
-    expect(screen.router!.state.location.pathname).toBe("/learn");
-    expect(screen.router!.state.location.search).toEqual({
-      env: project.environmentId,
-      workspace: project.workspaceRoot,
-    });
+    await expect.element(screen.getByTestId("thread-route")).toHaveTextContent("draft");
   });
 
-  it("redirects /$environmentId/$threadId to T3 Learn and opens the thread in the docked sidebar", async () => {
+  it("keeps regular server conversations outside course planning", async () => {
+    entities.projects = [project];
+    entities.threads = [];
+    await using screen = await renderLanding("/local/regular");
+    await expect.element(screen.getByTestId("thread-route")).toHaveTextContent("server");
+  });
+
+  it("opens the empty planner from /new", async () => {
+    await using screen = await renderLanding("/new");
+    await expect
+      .element(screen.getByTestId("learn-route-view"))
+      .toHaveAttribute("data-planning", "true");
+    expect(screen.router!.state.location.pathname).toBe("/learn/new");
+  });
+
+  it("preserves the exact planning draft while settings are open", async () => {
+    await using screen = await renderLanding("/learn/new?env=remote&draft=first");
+    const planner = screen.getByTestId("learn-route-view");
+    await expect.element(planner).toHaveAttribute("data-planning", "true");
+    await screen.router!.navigate({ href: "/settings/general" });
+    await expect.element(planner).toHaveAttribute("data-background", "true");
+    await expect.element(planner).toHaveAttribute("data-draft", "first");
+  });
+
+  it.each([
+    ["planning", "/learn/new", { env: "local", draft: "plan-1" }],
+    ["writer", "/learn", { env: "local", course: "music", workspace: "/music" }],
+  ] as const)("routes a %s link without opening it as a tutor", async (id, path, search) => {
+    entities.environmentBootstrapped = true;
+    entities.projects = [project];
+    entities.threads = [
+      makeThreadFixture({
+        id: ThreadId.make(id),
+        environmentId: project.environmentId,
+        projectId: project.id,
+      }),
+    ];
+    useLearnStudioStore.getState().reset();
+    await using screen = await renderLanding("/threads/local/" + id);
+    await expect.element(page.getByText("Learn page")).toBeInTheDocument();
+    expect(screen.router!.state.location.pathname).toBe(path);
+    expect(screen.router!.state.location.search).toMatchObject(search);
+    expect(useLearnStudioStore.getState().tutorOpen).toBe(false);
+  });
+
+  it("redirects /threads/$environmentId/$threadId to T3 Learn and opens the thread in the docked sidebar", async () => {
     const threadId = ThreadId.make("thread-acme");
     entities.projects = [project];
     entities.threads = [
@@ -248,7 +328,7 @@ describe("landing routes", () => {
     ];
     useLearnStudioStore.getState().reset();
 
-    await using screen = await renderLanding(`/${project.environmentId}/${threadId}`);
+    await using screen = await renderLanding(`/threads/${project.environmentId}/${threadId}`);
 
     await expect.element(page.getByText("Learn page")).toBeInTheDocument();
     expect(screen.router!.state.location.pathname).toBe("/learn");

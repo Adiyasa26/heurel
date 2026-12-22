@@ -49,15 +49,6 @@ export class LearnCourseNotFoundError extends Schema.TaggedError<LearnCourseNotF
   }
 }
 
-export class LearnCourseExistsError extends Schema.TaggedError<LearnCourseExistsError>()(
-  "LearnCourseExistsError",
-  { path: Schema.String },
-) {
-  override get message(): string {
-    return `${this.path} already exists, so the starter course was not written.`;
-  }
-}
-
 export class LearnCourseIdMismatchError extends Schema.TaggedError<LearnCourseIdMismatchError>()(
   "LearnCourseIdMismatchError",
   { requested: Schema.String, actual: Schema.String },
@@ -148,6 +139,7 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
       "route-steps-repeat",
       "route-inactive",
       "route-limit",
+      "course-not-duplicate",
     ]),
     nodeSlug: Schema.optional(Schema.String),
     cause: Schema.optional(Schema.Defect()),
@@ -193,6 +185,64 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
         return `A course keeps at most ${LEARN_SAVED_ROUTE_LIMIT} saved routes; delete one first.`;
       case "quick-help-unavailable":
         return `Quick Help is off on node ${this.nodeSlug ?? ""}: it is locked, or a capstone that proves the course without help.`;
+      case "course-not-duplicate":
+        return "That folder holds the only copy of this course, so there is nothing to separate.";
+    }
+  }
+}
+
+export class LearnDraftNotFoundError extends Schema.TaggedError<LearnDraftNotFoundError>()(
+  "LearnDraftNotFoundError",
+  { draftId: Schema.String },
+) {
+  override get message(): string {
+    return `There is no course draft ${this.draftId}.`;
+  }
+}
+
+export class LearnDraftConflictError extends Schema.TaggedError<LearnDraftConflictError>()(
+  "LearnDraftConflictError",
+  {
+    draftId: Schema.String,
+    reason: Schema.Literals(["not-editable", "pending-proposal", "no-proposal"]),
+  },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "not-editable":
+        return "This course is being created or is ready, so its plan can no longer change.";
+      case "pending-proposal":
+        return "Your tutor suggested an updated plan. Keep your edits or use the new plan first.";
+      case "no-proposal":
+        return "This draft has no course goal to generate from yet.";
+    }
+  }
+}
+
+export class LearnLibraryCourseNotFoundError extends Schema.TaggedError<LearnLibraryCourseNotFoundError>()(
+  "LearnLibraryCourseNotFoundError",
+  { courseUid: Schema.String },
+) {
+  override get message(): string {
+    return `There is no course ${this.courseUid} in the library.`;
+  }
+}
+
+export class LearnCourseConflictError extends Schema.TaggedError<LearnCourseConflictError>()(
+  "LearnCourseConflictError",
+  {
+    courseUid: Schema.String,
+    reason: Schema.Literals(["not-deletable", "duplicate", "live-run"]),
+  },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "not-deletable":
+        return "This course lives outside Heurel's courses folder and cannot be deleted here.";
+      case "duplicate":
+        return "Separate this duplicate course before deleting it.";
+      case "live-run":
+        return "A tutor or authoring run is still active on this course. Stop it before deleting.";
     }
   }
 }
@@ -210,11 +260,48 @@ export class LearnStorageError extends Schema.TaggedError<LearnStorageError>()(
   }
 }
 
+export class LearnGenerationError extends Schema.TaggedError<LearnGenerationError>()(
+  "LearnGenerationError",
+  {
+    operation: Schema.Literals(["planIntake", "generateWarmup", "regenerateTitle"]),
+    reason: Schema.Literals(["provider_unavailable", "invalid_output", "timeout", "failed"]),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "provider_unavailable":
+        return this.operation === "planIntake"
+          ? "No text generation provider is available to plan this course. Enable a provider in Settings."
+          : this.operation === "regenerateTitle"
+            ? "No text generation provider is available to name this course. Enable a provider in Settings."
+            : "No text generation provider is available to build this warm-up. Enable a provider in Settings.";
+      case "timeout":
+        return this.operation === "planIntake"
+          ? "Planning took too long. Try again."
+          : this.operation === "regenerateTitle"
+            ? "Generating a title took too long. Try again."
+            : "Building the warm-up took too long. Try again.";
+      case "invalid_output":
+        return this.operation === "planIntake"
+          ? "The model returned an unusable intake plan. Try again."
+          : this.operation === "regenerateTitle"
+            ? "The model returned an unusable course title. Try again."
+            : "The model returned an unsafe or invalid warm-up widget. Try again.";
+      case "failed":
+        return this.operation === "planIntake"
+          ? "Failed to plan this course intake. Try again."
+          : this.operation === "regenerateTitle"
+            ? "Failed to generate a new course title. Try again."
+            : "Failed to build the warm-up activity. Try again.";
+    }
+  }
+}
+
 export type LearnError =
   | LearnWorkspaceInvalidError
   | LearnPathEscapeError
   | LearnCourseNotFoundError
-  | LearnCourseExistsError
   | LearnCourseIdMismatchError
   | LearnNodeNotFoundError
   | LearnPatchNotFoundError
@@ -223,13 +310,17 @@ export type LearnError =
   | LearnRouteNotFoundError
   | LearnPatchConflictError
   | LearnInvalidRequestError
-  | LearnStorageError;
+  | LearnStorageError
+  | LearnGenerationError
+  | LearnDraftNotFoundError
+  | LearnDraftConflictError
+  | LearnLibraryCourseNotFoundError
+  | LearnCourseConflictError;
 
 const RPC_CODES = {
   LearnWorkspaceInvalidError: "invalid_request",
   LearnPathEscapeError: "invalid_request",
   LearnCourseNotFoundError: "not_found",
-  LearnCourseExistsError: "conflict",
   LearnCourseIdMismatchError: "invalid_request",
   LearnNodeNotFoundError: "not_found",
   LearnPatchNotFoundError: "not_found",
@@ -239,6 +330,11 @@ const RPC_CODES = {
   LearnPatchConflictError: "conflict",
   LearnInvalidRequestError: "invalid_request",
   LearnStorageError: "unavailable",
+  LearnGenerationError: "unavailable",
+  LearnDraftNotFoundError: "not_found",
+  LearnDraftConflictError: "conflict",
+  LearnLibraryCourseNotFoundError: "not_found",
+  LearnCourseConflictError: "conflict",
 } as const satisfies Record<LearnError["_tag"], LearnRpcErrorCode>;
 
 /** Messages are built from each error's own attributes, never its cause, so clients may see them. */

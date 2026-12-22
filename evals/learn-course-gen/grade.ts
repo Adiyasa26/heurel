@@ -281,6 +281,28 @@ function isValidSlug(value: string, maxLength = 64): boolean {
   return value.length > 0 && value.length <= maxLength && LEARN_SLUG_PATTERN.test(value);
 }
 
+/** A mention of the node alone is insufficient. Require a filled row in the authoring form. */
+function readExperiencePlan(learningTaste: string): ReadonlySet<string> {
+  const heading = /^#{2,3}\s+Experience plan\b.*$/im.exec(learningTaste);
+  if (heading === null) return new Set();
+  const rest = learningTaste.slice(heading.index + heading[0].length);
+  const end = rest.search(/^#{1,3}\s/m);
+  const section = (end === -1 ? rest : rest.slice(0, end)).toLowerCase();
+  const planned = new Set<string>();
+  for (const line of section.split("\n")) {
+    const cells = line
+      .trim()
+      .replace(/^\||\|$/g, "")
+      .split("|")
+      .map((cell) => cell.replaceAll("`", "").trim());
+    const slug = cells[0];
+    if (!slug || slug === "node" || cells.length !== 6) continue;
+    if (cells.every((cell) => /[\p{L}\p{N}]/u.test(cell) && !/^(?:todo|tbd|n\/a)$/i.test(cell)))
+      planned.add(slug);
+  }
+  return planned;
+}
+
 function countWords(text: string): number {
   const cleaned = text.trim();
   if (cleaned.length === 0) return 0;
@@ -2534,7 +2556,28 @@ export async function gradeGeneratedCourse(
         : `${analogyNodes.length} node(s) with analogies.${lens}`,
   });
 
-  const dim8 = makeDimension("learn-v3-mechanics", "Learn v3 Mechanics", 4, dim8Checks);
+  // 8c. LEARNING_TASTE.md plans each practice node's environment and evidence (2 pts)
+  const experiencePlan = readExperiencePlan(learningTasteText);
+  const practiceNodes = nodes.filter((node) => node.kind === "quiz" || node.kind === "hands-on");
+  const plannedPractice = practiceNodes.filter((node) => experiencePlan.has(node.slug));
+  const planRatio = practiceNodes.length === 0 ? 0 : plannedPractice.length / practiceNodes.length;
+  if (planRatio < 1) {
+    warnings.push(
+      `course/LEARNING_TASTE.md has no Experience plan row for: ${practiceNodes
+        .filter((node) => !plannedPractice.includes(node))
+        .map((node) => node.slug)
+        .join(", ")}`,
+    );
+  }
+  dim8Checks.push({
+    name: "Experience plan names every practice node's environment and evidence",
+    passed: planRatio === 1,
+    points: roundScore(2 * planRatio),
+    maxPoints: 2,
+    detail: `${plannedPractice.length}/${practiceNodes.length} quiz or hands-on node(s) planned`,
+  });
+
+  const dim8 = makeDimension("learn-v3-mechanics", "Learn v3 Mechanics", 6, dim8Checks);
 
   const dimensions: ReadonlyArray<LearnCourseEvalDimension> = [
     dim1,

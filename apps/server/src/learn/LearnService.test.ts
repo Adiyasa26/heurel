@@ -7,13 +7,11 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   LEARN_CHECK_MAX_FILE_BYTES,
   LEARN_OBSERVATION_MAX_BYTES,
-  LearnPreflightResult,
   LearnRunCheckInput,
   type LearnSelectionAnchor,
   type SnapShotAccessibility,
   ThreadId,
 } from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -35,104 +33,12 @@ import * as LearnService from "./LearnService.ts";
 
 const platformLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
 const decodeRunCheckInput = Schema.decodeUnknownEffect(LearnRunCheckInput);
-const isLearnPreflightResult = Schema.is(LearnPreflightResult);
 const configLayer = ServerConfig.layerTest(process.cwd(), { prefix: "t3-learn-service-" });
 
 const layerTest = LearnService.layer.pipe(
   Layer.provideMerge(configLayer),
   Layer.provideMerge(platformLayer),
 );
-
-const SOLUTIONS = {
-  "exercises/type-narrowing.ts": `export function describe(value: string | number | string[]): string {
-  if (Array.isArray(value)) return \`list(\${value.length})\`;
-  if (typeof value === "string") return \`text(\${value.length})\`;
-  return \`number(\${Number(value.toFixed(2))})\`;
-}
-export function label(value: boolean | Date | undefined): string {
-  if (value === undefined) return "missing";
-  if (typeof value === "boolean") return value ? "flag(on)" : "flag(off)";
-  return \`date(\${value.toISOString().slice(0, 10)})\`;
-}
-`,
-  "exercises/discriminated-unions.ts": `export type Event =
-  | { kind: "click"; x: number; y: number }
-  | { kind: "key"; key: string }
-  | { kind: "scroll"; deltaY: number };
-export function summarize(event: Event): string {
-  switch (event.kind) {
-    case "click":
-      return \`click@\${event.x},\${event.y}\`;
-    case "key":
-      return \`key:\${event.key}\`;
-    case "scroll":
-      return event.deltaY > 0 ? "scroll:down" : "scroll:up";
-    default: {
-      const unreachable: never = event;
-      return unreachable;
-    }
-  }
-}
-export type Result = { ok: true; value: number } | { ok: false; error: string };
-export function render(result: Result): string {
-  return result.ok ? \`ok:\${result.value}\` : \`error:\${result.error}\`;
-}
-`,
-  "exercises/unwrap.ts": `export type Maybe<T> = { tag: "some"; value: T } | { tag: "none" };
-export const some = <T>(value: T): Maybe<T> => ({ tag: "some", value });
-export const none = <T>(): Maybe<T> => ({ tag: "none" });
-export function unwrapOr<T>(maybe: Maybe<T>, fallback: T): T {
-  return maybe.tag === "some" ? maybe.value : fallback;
-}
-export function unwrapAll<T>(maybes: ReadonlyArray<Maybe<T>>): T[] {
-  return [];
-}
-`,
-  "exercises/event-pipeline.ts": `export type Maybe<T> = { tag: "some"; value: T } | { tag: "none" };
-export type PipelineEvent =
-  | { kind: "metric"; value: number | string }
-  | { kind: "batch"; items: ReadonlyArray<number> }
-  | { kind: "ignore"; reason: string };
-export function extractScore(event: PipelineEvent): Maybe<number> {
-  switch (event.kind) {
-    case "metric": {
-      const numeric =
-        typeof event.value === "number"
-          ? event.value
-          : event.value.trim() === ""
-            ? Number.NaN
-            : Number(event.value);
-      return Number.isFinite(numeric) ? { tag: "some", value: numeric } : { tag: "none" };
-    }
-    case "batch":
-      return event.items.length === 0
-        ? { tag: "none" }
-        : { tag: "some", value: event.items.reduce((sum, item) => sum + item, 0) };
-    case "ignore":
-      return { tag: "none" };
-    default: {
-      const unreachable: never = event;
-      return unreachable;
-    }
-  }
-}
-export function collectScores(events: ReadonlyArray<PipelineEvent>): number[] {
-  const scores: number[] = [];
-  for (const event of events) {
-    const result = extractScore(event);
-    if (result.tag === "some") scores.push(result.value);
-  }
-  return scores;
-}
-export function firstScoreOr(events: ReadonlyArray<PipelineEvent>, fallback: number): number {
-  for (const event of events) {
-    const result = extractScore(event);
-    if (result.tag === "some") return result.value;
-  }
-  return fallback;
-}
-`,
-} as const;
 
 const makeWorkspace = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -151,6 +57,79 @@ const writeWorkspaceFile = Effect.fn("test.writeWorkspaceFile")(function* (
   const filePath = path.join(workspaceRoot, ...relative.split("/"));
   yield* fileSystem.makeDirectory(path.dirname(filePath), { recursive: true });
   yield* fileSystem.writeFileString(filePath, contents);
+});
+
+const writePracticeFixture = Effect.fn("test.writePracticeFixture")(function* ({
+  workspaceRoot,
+}: {
+  workspaceRoot: string;
+}) {
+  const learn = yield* LearnService.LearnService;
+  const slugs = [
+    "type-narrowing",
+    "discriminated-unions",
+    "generic-unwrap",
+    "typed-event-pipeline",
+  ];
+  yield* writeWorkspaceFile(
+    workspaceRoot,
+    "course/tree.json",
+    JSON.stringify({
+      id: "ts-practice",
+      title: "Practice",
+      goal: "Practice checks",
+      targetApp: "VS Code",
+      verifierKind: "shell",
+      recommendedGoal: "typed-event-pipeline",
+      nodes: [
+        {
+          slug: slugs[0],
+          children: [
+            { slug: slugs[1], prerequisites: [slugs[0]] },
+            { slug: slugs[2], prerequisites: [slugs[0]], title: "Generic unwrap" },
+          ],
+        },
+        { slug: slugs[3], role: "capstone", prerequisites: [slugs[1], slugs[2]] },
+      ],
+    }),
+  );
+  for (const slug of slugs) {
+    const file = slug.replace("generic-", "").replace("typed-", "");
+    const command = "node exercises/checks/" + file + ".mjs";
+    const meta = {
+      title: slug === "generic-unwrap" ? "Generic unwrap" : slug,
+      exercise: "exercises/" + file + ".ts",
+      hints: ["Observe", "Think", "Fragment: use a guard", "Reveal: use the discriminant"],
+      check: command,
+      twinRep: {
+        conceptTag: slug,
+        prompt: "Solve another example of " + slug,
+        check: command + " --twin",
+      },
+    };
+    yield* writeWorkspaceFile(
+      workspaceRoot,
+      "course/nodes/" + slug + "/material.md",
+      "---\n" +
+        JSON.stringify(meta) +
+        "\n---\n# " +
+        slug +
+        "\nThat\nproof is called **narrowing**. One trap: `typeof []` returns object.",
+    );
+    yield* writeWorkspaceFile(workspaceRoot, meta.exercise, "pending");
+    yield* writeWorkspaceFile(
+      workspaceRoot,
+      "exercises/checks/" + file + ".mjs",
+      [
+        'import { readFileSync } from "node:fs"',
+        "const answer = readFileSync(" + JSON.stringify(meta.exercise) + ', "utf8")',
+        'const ok = answer === "both" || (answer === "main" && !process.argv.includes("--twin"))',
+        'console.log(ok ? "PASS case" : "FAIL case")',
+        "process.exitCode = ok ? 0 : 1",
+      ].join("\n"),
+    );
+  }
+  return yield* learn.getTree({ workspaceRoot });
 });
 
 const readCourse = Effect.fn("test.readCourse")(function* (workspaceRoot: string) {
@@ -180,158 +159,6 @@ const anchorOn = (material: string, text: string): LearnSelectionAnchor => {
 };
 
 describe("LearnService", () => {
-  it.live("ships a starter course whose checks fail until solved, without rewriting course/", () =>
-    Effect.gen(function* () {
-      const learn = yield* LearnService.LearnService;
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const workspaceRoot = yield* makeWorkspace;
-
-      const tree = yield* learn.initStarterCourse({ workspaceRoot });
-      expect(tree.title).toBe("TypeScript Foundations");
-      expect(tree.recommendedGoal).toBe("typed-event-pipeline");
-      expect(
-        tree.nodes.map((node) => [node.slug, node.parentSlug, node.role, node.tier, node.status]),
-      ).toEqual([
-        ["type-narrowing", undefined, "core", 0, "active"],
-        ["discriminated-unions", "type-narrowing", "core", 1, "locked"],
-        ["generic-unwrap", "type-narrowing", "core", 1, "locked"],
-        ["typed-event-pipeline", undefined, "capstone", 2, "locked"],
-      ]);
-      expect(tree.activeNodeSlug).toBe("type-narrowing");
-      for (const node of (yield* learn.getTree({ workspaceRoot })).nodes) {
-        const { zoomContent } = yield* learn.readNode({ workspaceRoot, nodeSlug: node.slug });
-        expect(zoomContent.cue).not.toBe("");
-        expect(node.cue).toBe(zoomContent.cue);
-      }
-      const flagship = yield* learn.readNode({ workspaceRoot, nodeSlug: "type-narrowing" });
-      expect(flagship.exercisePath).toBe("exercises/type-narrowing.ts");
-      expect(flagship).toMatchObject({ format: "beats", cluster: "narrowing" });
-      expect(flagship.glossary?.map((entry) => entry.term).toSorted()).toEqual([
-        "Type guard",
-        "Union type",
-      ]);
-      expect(tree.clusters?.map((cluster) => cluster.id)).toEqual([
-        "narrowing",
-        "generics",
-        "pipelines",
-      ]);
-      expect(tree.nodes[0]?.analogies?.python).toContain("isinstance");
-      const course = yield* readCourse(workspaceRoot);
-      expect((yield* learn.initStarterCourse({ workspaceRoot }).pipe(Effect.flip))._tag).toBe(
-        "LearnCourseExistsError",
-      );
-
-      const shipped = yield* learn.runCheck({ workspaceRoot, nodeSlug: "type-narrowing" });
-      expect(shipped.lastCheck).toMatchObject({ passed: false, reasonCode: "exit_nonzero" });
-      expect(shipped.lastCheck?.output).toContain("FAIL describe");
-      expect(shipped.lastCheck?.misconceptionTag).toBeUndefined();
-
-      yield* writeWorkspaceFile(
-        workspaceRoot,
-        "exercises/type-narrowing.ts",
-        `export function describe(value: string | number | string[]): string {
-  if (typeof value === "number") return \`number(\${value})\`;
-  return \`text(\${value.length})\`;
-}
-export function label() { return ""; }
-`,
-      );
-      const confused = yield* learn.runCheck({ workspaceRoot, nodeSlug: "type-narrowing" });
-      expect(confused.lastCheck).toMatchObject({ passed: false, misconceptionTag: "typeof-array" });
-
-      for (const [relative, contents] of Object.entries(SOLUTIONS)) {
-        yield* writeWorkspaceFile(workspaceRoot, relative, contents);
-      }
-      const narrowed = yield* learn.runCheck({
-        workspaceRoot,
-        filePath: path.join(workspaceRoot, "exercises", "type-narrowing.ts"),
-      });
-      expect(narrowed).toMatchObject({ slug: "type-narrowing", status: "owned" });
-      expect(narrowed.lastCheck?.output).toContain("All 5 cases passed.");
-
-      const unlocked = yield* learn.getTree({ workspaceRoot, courseId: tree.courseId });
-      expect(unlocked.nodes.find((node) => node.slug === "discriminated-unions")?.status).toBe(
-        "active",
-      );
-      expect(unlocked.nodes.find((node) => node.slug === "generic-unwrap")?.status).toBe("active");
-      expect(unlocked.nodes.find((node) => node.slug === "typed-event-pipeline")?.status).toBe(
-        "locked",
-      );
-      expect(
-        (yield* learn.runCheck({ workspaceRoot, nodeSlug: "discriminated-unions" })).status,
-      ).toBe("owned");
-      expect(
-        (yield* learn.getTree({ workspaceRoot })).nodes.find(
-          (node) => node.slug === "typed-event-pipeline",
-        )?.status,
-      ).toBe("locked");
-      const unwrapped = yield* learn.runCheck({ workspaceRoot, filePath: "exercises/unwrap.ts" });
-      expect(unwrapped).toMatchObject({ slug: "generic-unwrap", status: "owned" });
-      expect(
-        (yield* learn.getTree({ workspaceRoot })).nodes.find(
-          (node) => node.slug === "typed-event-pipeline",
-        )?.status,
-      ).toBe("active");
-      const capstone = yield* learn.runCheck({
-        workspaceRoot,
-        filePath: "exercises/event-pipeline.ts",
-      });
-      expect(capstone).toMatchObject({
-        slug: "typed-event-pipeline",
-        role: "capstone",
-        status: "owned",
-      });
-      expect(capstone.lastCheck?.output).toContain("All 8 cases passed.");
-
-      expect(yield* readCourse(workspaceRoot)).toEqual(course);
-      expect(
-        yield* fileSystem.readFileString(path.join(workspaceRoot, ".t3learn", ".gitignore")),
-      ).toBe("*\n");
-      expect(
-        yield* fileSystem.exists(
-          path.join(workspaceRoot, ".t3learn", "progress", `${tree.courseId}.json`),
-        ),
-      ).toBe(true);
-    }).pipe(Effect.provide(layerTest)),
-  );
-
-  it.effect("ships strict TypeScript configs, keeping a project's own root files", () =>
-    Effect.gen(function* () {
-      const learn = yield* LearnService.LearnService;
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const readJson = (root: string, relative: string) =>
-        fileSystem
-          .readFileString(path.join(root, ...relative.split("/")))
-          .pipe(Effect.map((text): unknown => JSON.parse(text)));
-
-      const fresh = yield* makeWorkspace;
-      yield* learn.initStarterCourse({ workspaceRoot: fresh });
-      expect(yield* readJson(fresh, "exercises/tsconfig.json")).toMatchObject({
-        compilerOptions: { strict: true, noEmit: true, module: "NodeNext" },
-        include: ["**/*.ts"],
-      });
-      expect(yield* readJson(fresh, "tsconfig.json")).toEqual({
-        extends: "./exercises/tsconfig.json",
-      });
-      expect(yield* readJson(fresh, "package.json")).toMatchObject({
-        type: "module",
-        scripts: { typecheck: "tsc --noEmit" },
-      });
-
-      const project = yield* makeWorkspace;
-      yield* writeWorkspaceFile(project, "package.json", '{ "name": "mine" }\n');
-      yield* learn.initStarterCourse({ workspaceRoot: project });
-      expect(yield* fileSystem.readFileString(path.join(project, "package.json"))).toBe(
-        '{ "name": "mine" }\n',
-      );
-      expect(yield* readJson(project, "tsconfig.json")).toEqual({
-        extends: "./exercises/tsconfig.json",
-      });
-    }).pipe(Effect.provide(layerTest)),
-  );
-
   it.effect("sends a beat lesson its format and only the glossary entries it references", () =>
     Effect.gen(function* () {
       const learn = yield* LearnService.LearnService;
@@ -372,65 +199,13 @@ export function label() { return ""; }
     }).pipe(Effect.provide(layerTest)),
   );
 
-  it.live("fails a check on type errors in its own exercise once TypeScript is installed", () =>
-    Effect.gen(function* () {
-      const learn = yield* LearnService.LearnService;
-      const workspaceRoot = yield* makeWorkspace;
-      yield* learn.initStarterCourse({ workspaceRoot });
-      // Stands in for tsc: reports an error in each exercise that contains the marker.
-      yield* writeWorkspaceFile(
-        workspaceRoot,
-        "node_modules/typescript/package.json",
-        '{ "name": "typescript" }\n',
-      );
-      yield* writeWorkspaceFile(
-        workspaceRoot,
-        "node_modules/typescript/bin/tsc",
-        `const fs = require("node:fs");
-let failed = false;
-for (const name of fs.readdirSync(".").filter((entry) => entry.endsWith(".ts"))) {
-  if (!fs.readFileSync(name, "utf8").includes("TYPE_ERROR")) continue;
-  failed = true;
-  console.log(name + "(1,1): error TS2322: Type 'string' is not assignable to type 'number'.");
-}
-process.exit(failed ? 2 : 0);
-`,
-      );
-      yield* writeWorkspaceFile(
-        workspaceRoot,
-        "exercises/type-narrowing.ts",
-        `${SOLUTIONS["exercises/type-narrowing.ts"]}// TYPE_ERROR\n`,
-      );
-      yield* writeWorkspaceFile(
-        workspaceRoot,
-        "exercises/unwrap.ts",
-        SOLUTIONS["exercises/unwrap.ts"],
-      );
-
-      const typeError = yield* learn.runCheck({ workspaceRoot, nodeSlug: "type-narrowing" });
-      expect(typeError.lastCheck?.passed).toBe(false);
-      expect(typeError.lastCheck?.output).toContain("FAIL tsc --noEmit");
-      expect(typeError.lastCheck?.output).toContain("type-narrowing.ts(1,1): error TS2322");
-      expect(typeError.lastCheck?.output).toContain("PASS describe([])");
-
-      // Another exercise's type error never fails this one.
-      const unwrapped = yield* learn.runCheck({
-        workspaceRoot,
-        nodeSlug: "generic-unwrap",
-        recordProgress: false,
-      });
-      expect(unwrapped.lastCheck?.passed).toBe(true);
-      expect(unwrapped.lastCheck?.output).toContain("PASS tsc --noEmit");
-    }).pipe(Effect.provide(layerTest)),
-  );
-
   it.live(
     "climbs the hint ladder one rung at a time and owns an assisted node only after its twin rep",
     () =>
       Effect.gen(function* () {
         const learn = yield* LearnService.LearnService;
         const workspaceRoot = yield* makeWorkspace;
-        yield* learn.initStarterCourse({ workspaceRoot });
+        yield* writePracticeFixture({ workspaceRoot });
         yield* learn.recordExternalCheck({
           workspaceRoot,
           nodeSlug: "type-narrowing",
@@ -482,13 +257,9 @@ process.exit(failed ? 2 : 0);
           lastCheck: { passed: false },
           twinRep: { status: "pending", lastCheck: { passed: false } },
         });
-        expect(unsolved.twinRep?.lastCheck?.output).toContain("FAIL unwrapAll mixed");
+        expect(unsolved.twinRep?.lastCheck?.output).toContain("FAIL case");
 
-        yield* writeWorkspaceFile(
-          workspaceRoot,
-          "exercises/unwrap.ts",
-          SOLUTIONS["exercises/unwrap.ts"],
-        );
+        yield* writeWorkspaceFile(workspaceRoot, "exercises/unwrap.ts", "main");
         const repOne = yield* learn.runCheck({ workspaceRoot, nodeSlug });
         expect(repOne).toMatchObject({
           status: "assisted",
@@ -503,14 +274,7 @@ process.exit(failed ? 2 : 0);
           )?.status,
         ).toBe("active");
 
-        yield* writeWorkspaceFile(
-          workspaceRoot,
-          "exercises/unwrap.ts",
-          SOLUTIONS["exercises/unwrap.ts"].replace(
-            "  return [];",
-            '  return maybes.flatMap((maybe) => (maybe.tag === "some" ? [maybe.value] : []));',
-          ),
-        );
+        yield* writeWorkspaceFile(workspaceRoot, "exercises/unwrap.ts", "both");
         // Both checks passing before Start Twin Rep is still Rep 1, and checking again proves nothing.
         const bothPass = yield* learn.runCheck({ workspaceRoot, nodeSlug });
         expect(bothPass).toMatchObject({
@@ -553,7 +317,7 @@ process.exit(failed ? 2 : 0);
   const assistedTwinRepNode = Effect.fn("test.assistedTwinRepNode")(function* () {
     const learn = yield* LearnService.LearnService;
     const workspaceRoot = yield* makeWorkspace;
-    yield* learn.initStarterCourse({ workspaceRoot });
+    yield* writePracticeFixture({ workspaceRoot });
     yield* learn.recordExternalCheck({
       workspaceRoot,
       nodeSlug: "type-narrowing",
@@ -681,7 +445,7 @@ process.exit(failed ? 2 : 0);
     Effect.gen(function* () {
       const learn = yield* LearnService.LearnService;
       const workspaceRoot = yield* makeWorkspace;
-      yield* learn.initStarterCourse({ workspaceRoot });
+      yield* writePracticeFixture({ workspaceRoot });
       const nodeSlug = "type-narrowing";
       yield* learn.requestHint({ workspaceRoot, nodeSlug });
       yield* learn.requestHint({ workspaceRoot, nodeSlug });
@@ -730,7 +494,7 @@ process.exit(failed ? 2 : 0);
   const unlockedHintNode = Effect.fn("test.unlockedHintNode")(function* (plainHints: number) {
     const learn = yield* LearnService.LearnService;
     const workspaceRoot = yield* makeWorkspace;
-    yield* learn.initStarterCourse({ workspaceRoot });
+    yield* writePracticeFixture({ workspaceRoot });
     yield* learn.recordExternalCheck({
       workspaceRoot,
       nodeSlug: "type-narrowing",
@@ -807,7 +571,7 @@ process.exit(failed ? 2 : 0);
     Effect.gen(function* () {
       const learn = yield* LearnService.LearnService;
       const workspaceRoot = yield* makeWorkspace;
-      yield* learn.initStarterCourse({ workspaceRoot });
+      yield* writePracticeFixture({ workspaceRoot });
       const quickHelp = (nodeSlug: string) =>
         learn.requestHint({ workspaceRoot, nodeSlug, mode: "quick-help" }).pipe(Effect.flip);
 
@@ -839,7 +603,7 @@ process.exit(failed ? 2 : 0);
       Effect.gen(function* () {
         const learn = yield* LearnService.LearnService;
         const workspaceRoot = yield* makeWorkspace;
-        yield* learn.initStarterCourse({ workspaceRoot });
+        yield* writePracticeFixture({ workspaceRoot });
         const course = yield* readCourse(workspaceRoot);
         const nodeSlug = "type-narrowing";
         const base = (yield* learn.readNode({ workspaceRoot, nodeSlug })).baseMaterial;
@@ -958,7 +722,7 @@ process.exit(failed ? 2 : 0);
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const workspaceRoot = yield* makeWorkspace;
-        const tree = yield* learn.initStarterCourse({ workspaceRoot });
+        const tree = yield* writePracticeFixture({ workspaceRoot });
         const progressFile = path.join(
           workspaceRoot,
           ".t3learn",
@@ -973,11 +737,7 @@ process.exit(failed ? 2 : 0);
           nodeSlug,
         });
 
-        yield* writeWorkspaceFile(
-          workspaceRoot,
-          "exercises/discriminated-unions.ts",
-          SOLUTIONS["exercises/discriminated-unions.ts"],
-        );
+        yield* writeWorkspaceFile(workspaceRoot, "exercises/discriminated-unions.ts", "both");
         const dryRun = yield* learn.runCheck({ workspaceRoot, nodeSlug, recordProgress: false });
         expect(dryRun).toMatchObject({ status: "locked", lastCheck: { passed: true } });
         expect(dryRun.fsrs).toBeUndefined();
@@ -1011,7 +771,7 @@ process.exit(failed ? 2 : 0);
         "LearnCourseNotFoundError",
       );
 
-      yield* learn.initStarterCourse({ workspaceRoot });
+      yield* writePracticeFixture({ workspaceRoot });
       expect(
         yield* learn.getTree({ workspaceRoot, courseId: "other-course" }).pipe(Effect.flip),
       ).toMatchObject({ _tag: "LearnCourseIdMismatchError" });
@@ -1051,7 +811,7 @@ process.exit(failed ? 2 : 0);
       Effect.gen(function* () {
         const learn = yield* LearnService.LearnService;
         const workspaceRoot = yield* makeWorkspace;
-        const initial = yield* learn.initStarterCourse({ workspaceRoot });
+        const initial = yield* writePracticeFixture({ workspaceRoot });
         expect(initial.goal).toBeDefined();
         expect(initial.targetApp).toBe("VS Code");
         expect(initial.target).toEqual({
@@ -2004,7 +1764,7 @@ process.exit(failed ? 2 : 0);
     Effect.gen(function* () {
       const learn = yield* LearnService.LearnService;
       const workspaceRoot = yield* makeWorkspace;
-      yield* learn.initStarterCourse({ workspaceRoot });
+      yield* writePracticeFixture({ workspaceRoot });
 
       for (const nodeSlug of ["type-narrowing", "discriminated-unions", "generic-unwrap"]) {
         yield* learn.recordExternalCheck({
@@ -2025,18 +1785,14 @@ process.exit(failed ? 2 : 0);
         twinRep: { status: "pending", lastCheck: { passed: false } },
       });
 
-      yield* writeWorkspaceFile(
-        workspaceRoot,
-        "exercises/event-pipeline.ts",
-        SOLUTIONS["exercises/event-pipeline.ts"],
-      );
+      yield* writeWorkspaceFile(workspaceRoot, "exercises/event-pipeline.ts", "both");
       const repOne = yield* learn.runCheck({ workspaceRoot, nodeSlug: "typed-event-pipeline" });
       expect(repOne).toMatchObject({
         status: "assisted",
         lastCheck: { passed: true },
         twinRep: { status: "pending", lastCheck: { passed: true } },
       });
-      expect(repOne.twinRep?.lastCheck?.output).toContain("All 4 cases passed.");
+      expect(repOne.twinRep?.lastCheck?.output).toContain("PASS case");
 
       yield* learn.startTwinRep({ workspaceRoot, nodeSlug: "typed-event-pipeline" });
       yield* TestClock.adjust("1 second");
@@ -3086,7 +2842,7 @@ process.exit(failed ? 2 : 0);
           const fileSystem = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
           const workspaceRoot = yield* makeWorkspace;
-          yield* learn.initStarterCourse({ workspaceRoot });
+          yield* writePracticeFixture({ workspaceRoot });
 
           const journalFile = path.join(workspaceRoot, ".t3learn", "journal.md");
 
@@ -3529,7 +3285,7 @@ process.exit(failed ? 2 : 0);
       Effect.gen(function* () {
         const learn = yield* LearnService.LearnService;
         const workspaceRoot = yield* makeWorkspace;
-        yield* learn.initStarterCourse({ workspaceRoot });
+        yield* writePracticeFixture({ workspaceRoot });
         const proposal = yield* learn.proposeJournal({
           workspaceRoot,
           kind: "insight",
@@ -3557,7 +3313,7 @@ process.exit(failed ? 2 : 0);
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const workspaceRoot = yield* makeWorkspace;
-        yield* learn.initStarterCourse({ workspaceRoot });
+        yield* writePracticeFixture({ workspaceRoot });
         const journalFile = path.join(workspaceRoot, ".t3learn", "journal.md");
         const preamble = "# Learning Journal\n\nMy own notes: revisit generics on Friday.";
         yield* fileSystem.makeDirectory(path.dirname(journalFile), { recursive: true });
@@ -3668,7 +3424,7 @@ describe("LearnService evidence ledger", () => {
     Effect.gen(function* () {
       const learn = yield* LearnService.LearnService;
       const workspaceRoot = yield* makeWorkspace;
-      yield* learn.initStarterCourse({ workspaceRoot });
+      yield* writePracticeFixture({ workspaceRoot });
       const nodeSlug = "generic-unwrap";
       const twin = yield* learn.runCheck({
         workspaceRoot,
@@ -3677,7 +3433,7 @@ describe("LearnService evidence ledger", () => {
         variant: "twin",
       });
       expect(twin.lastCheck).toMatchObject({ passed: false, variant: "twin", verifier: "shell" });
-      expect(twin.lastCheck?.output).toContain("FAIL unwrapAll mixed");
+      expect(twin.lastCheck?.output).toContain("FAIL case");
       const main = yield* learn.runCheck({ workspaceRoot, nodeSlug, recordProgress: false });
       expect(main.lastCheck).toMatchObject({ variant: "main" });
       expect(main.lastCheck?.assessmentRevision).not.toBe(twin.lastCheck?.assessmentRevision);
@@ -3759,11 +3515,11 @@ describe("LearnService evidence ledger", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
-  it.live("compiles and preflights the starter course", () =>
+  it.live("compiles and preflights executable practice", () =>
     Effect.gen(function* () {
       const learn = yield* LearnService.LearnService;
       const workspaceRoot = yield* makeWorkspace;
-      yield* learn.initStarterCourse({ workspaceRoot });
+      yield* writePracticeFixture({ workspaceRoot });
       const report = yield* learn.compileCourse({ workspaceRoot, dryRunChecks: true });
       expect(report.errors).toEqual([]);
       expect(report.valid).toBe(true);
@@ -3779,51 +3535,6 @@ describe("LearnService evidence ledger", () => {
       const untouched = yield* learn.readNode({ workspaceRoot, nodeSlug: "generic-unwrap" });
       expect(untouched.evidence).toBeUndefined();
       expect(untouched.lastCheck).toBeUndefined();
-    }).pipe(Effect.provide(layerTest)),
-  );
-
-  it.live("materializes, compiles and preflights the TypeScript to Go blueprint", () =>
-    Effect.gen(function* () {
-      const learn = yield* LearnService.LearnService;
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const workspaceRoot = yield* makeWorkspace;
-      const blueprintId = "ts-to-go-ai-review";
-      // Only Node on PATH, so Go reads as missing on every machine and the Node fallback shows.
-      const preflightWithoutGo = learn.preflight({ workspaceRoot, blueprintId }).pipe(
-        Effect.provideService(HostProcess.Environment, {
-          PATH: path.dirname(process.execPath),
-        }),
-      );
-      const missingGo = {
-        ready: false,
-        status: "missing_toolchain",
-        runtime: "go",
-        fallbackAvailable: true,
-      };
-
-      const beforeInit = yield* preflightWithoutGo;
-      expect(isLearnPreflightResult(beforeInit)).toBe(true);
-      expect(beforeInit).toMatchObject(missingGo);
-
-      const tree = yield* learn.initStarterCourse({ workspaceRoot, blueprintId });
-      expect(tree).toMatchObject({
-        courseId: blueprintId,
-        blueprintId,
-        verificationTier: "tier1-executable",
-      });
-      expect((yield* learn.getTree({ workspaceRoot })).blueprintId).toBe(blueprintId);
-      expect(yield* fileSystem.exists(path.join(workspaceRoot, "exercises", "go.mod"))).toBe(true);
-      expect(yield* fileSystem.exists(path.join(workspaceRoot, "tsconfig.json"))).toBe(false);
-
-      const flagship = yield* learn.readNode({ workspaceRoot, nodeSlug: "v0-zero-value-absence" });
-      expect(flagship.wager?.id).toBe("go-has-stock-zero-value");
-      expect(flagship.visualPrimitives?.length).toBeGreaterThan(0);
-
-      const report = yield* learn.compileCourse({ workspaceRoot });
-      expect(report.errors).toEqual([]);
-      expect(report.valid).toBe(true);
-      expect(yield* preflightWithoutGo).toMatchObject(missingGo);
     }).pipe(Effect.provide(layerTest)),
   );
 
@@ -4545,5 +4256,427 @@ describe("LearnService evidence ledger", () => {
         });
         expect(freshUi.node?.fsrs?.reps).toBe(1);
       }).pipe(Effect.provide(Layer.merge(layerTest, TestClock.layer()))),
+  );
+
+  it.effect(
+    "recognizes a legacy Figma hub carrying actionable steps as hands-on while preserving reading hubs and canonical articles",
+    () =>
+      Effect.gen(function* () {
+        const learn = yield* LearnService.LearnService;
+        const workspaceRoot = yield* makeWorkspace;
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/tree.json",
+          JSON.stringify({
+            id: "legacy-figma",
+            title: "Legacy Figma",
+            targetApp: "Figma",
+            nodes: [
+              { slug: "frames-hub", title: "Frames & Auto Layout", kind: "hub" },
+              { slug: "overview-hub", title: "Design Systems Map", kind: "hub" },
+              { slug: "opted-out-hub", title: "Concept Hub", kind: "hub", handsOn: false },
+              { slug: "pure-article", title: "Constraints", kind: "article" },
+            ],
+          }),
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/frames-hub/material.md",
+          [
+            "---",
+            "parentQuestion: How do frames keep card spacing consistent when labels grow?",
+            "steps:",
+            "  - id: draw-frame",
+            "    title: Press F and draw a 390x844 frame",
+            "    detail: Name the frame Card in the Layers panel.",
+            "    shortcuts: F",
+            "  - id: add-auto-layout",
+            "    title: Enable Auto Layout",
+            "    detail: Select the frame and press Shift+A.",
+            "    shortcuts: Shift+A",
+            "---",
+            "# Frames & Auto Layout",
+            "",
+            "Build a responsive card frame directly in Figma.",
+            "",
+          ].join("\n"),
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/overview-hub/material.md",
+          "# Design Systems Map\n\nOrientation reading only.\n",
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/opted-out-hub/material.md",
+          [
+            "---",
+            "steps:",
+            "  - Review the spacing tokens",
+            "---",
+            "# Concept Hub",
+            "",
+            "Explicitly opted out of hands-on.",
+            "",
+          ].join("\n"),
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/pure-article/material.md",
+          [
+            "---",
+            "steps:",
+            "  - Draw a frame in Figma",
+            "---",
+            "# Constraints",
+            "",
+            "Canonical articles stay articles even if steps were left in frontmatter.",
+            "",
+          ].join("\n"),
+        );
+
+        const tree = yield* learn.getTree({ workspaceRoot });
+        expect(
+          tree.nodes.map((node) => ({
+            slug: node.slug,
+            kind: node.kind,
+            handsOn: node.handsOn,
+            landmark: node.landmark,
+            readiness: node.readiness,
+            stepCount: node.stepCount,
+          })),
+        ).toEqual([
+          {
+            slug: "frames-hub",
+            kind: "hands-on",
+            handsOn: true,
+            landmark: true,
+            readiness: "ready",
+            stepCount: 2,
+          },
+          {
+            slug: "overview-hub",
+            kind: "article",
+            handsOn: false,
+            landmark: true,
+            readiness: "ready",
+            stepCount: undefined,
+          },
+          {
+            slug: "opted-out-hub",
+            kind: "article",
+            handsOn: false,
+            landmark: true,
+            readiness: "ready",
+            stepCount: 1,
+          },
+          {
+            slug: "pure-article",
+            kind: "article",
+            handsOn: false,
+            landmark: undefined,
+            readiness: "ready",
+            stepCount: 1,
+          },
+        ]);
+
+        const figmaDoc = yield* learn.readNode({ workspaceRoot, nodeSlug: "frames-hub" });
+        expect(figmaDoc).toMatchObject({
+          kind: "hands-on",
+          handsOn: true,
+          landmark: true,
+          targetApp: "Figma",
+          target: { surface: "desktop-app", appId: "figma", displayName: "Figma" },
+        });
+        expect(figmaDoc.steps).toHaveLength(2);
+
+        // Hands-on practice never completes by reading; reading hubs and articles still do.
+        const afterHubRead = yield* learn.markRead({ workspaceRoot, nodeSlug: "frames-hub" });
+        expect(
+          afterHubRead.nodes.find((node) => node.slug === "frames-hub")?.readAt,
+        ).toBeUndefined();
+        const afterOverviewRead = yield* learn.markRead({
+          workspaceRoot,
+          nodeSlug: "overview-hub",
+        });
+        expect(
+          afterOverviewRead.nodes.find((node) => node.slug === "overview-hub")?.readAt,
+        ).toBeDefined();
+
+        const report = yield* learn.compileCourse({ workspaceRoot });
+        expect(report.valid).toBe(true);
+        expect(report.errors).toEqual([]);
+        expect(report.warnings.map((issue) => [issue.code, issue.nodeSlug])).toContainEqual([
+          "article_has_practice_fields",
+          "pure-article",
+        ]);
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "statically flags missing or empty starters, broken checks, malformed frontmatter, and placeholder stubs without executing course code",
+    () =>
+      Effect.gen(function* () {
+        const learn = yield* LearnService.LearnService;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const workspaceRoot = yield* makeWorkspace;
+
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/tree.json",
+          JSON.stringify({
+            id: "static-validation",
+            title: "Static Validation",
+            recommendedGoal: "planned-capstone",
+            clusters: [
+              { id: "basics", title: "Basics", color: "blue" },
+              { id: "later", title: "Later", color: "violet" },
+            ],
+            nodes: [
+              { slug: "ready-shell", kind: "hands-on", cluster: "basics" },
+              { slug: "missing-starter", kind: "hands-on", cluster: "basics" },
+              { slug: "empty-check", kind: "hands-on", cluster: "basics" },
+              { slug: "broken-yaml", kind: "article", cluster: "basics" },
+              { slug: "todo-article", kind: "article", cluster: "basics" },
+              { slug: "dropped-quiz", kind: "quiz", cognitiveType: "memory", cluster: "basics" },
+              {
+                slug: "planned-capstone",
+                kind: "hands-on",
+                role: "capstone",
+                cluster: "later",
+                prerequisites: ["ready-shell"],
+              },
+            ],
+          }),
+        );
+        // Side-effecting check script: static reads and compileCourse (without dryRunChecks) must never run it.
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "exercises/ready.ts",
+          "export const answer = 42;\n",
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "exercises/checks/ready.mjs",
+          'import fs from "node:fs"; fs.writeFileSync("side-effect.txt", "ran");\n',
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/ready-shell/material.md",
+          [
+            "---",
+            "exercise: exercises/ready.ts",
+            "check: node exercises/checks/ready.mjs",
+            "parentQuestion: Does static validation avoid running check scripts?",
+            "---",
+            "# Ready shell",
+            "",
+          ].join("\n"),
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/missing-starter/material.md",
+          [
+            "---",
+            "exercise: exercises/missing.ts",
+            "check: node exercises/checks/missing.mjs",
+            "parentQuestion: Are missing files caught?",
+            "---",
+            "# Missing starter",
+            "",
+          ].join("\n"),
+        );
+        yield* writeWorkspaceFile(workspaceRoot, "exercises/empty-starter.ts", "   \n\t\n");
+        yield* writeWorkspaceFile(workspaceRoot, "exercises/checks/empty.mjs", "\n");
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/empty-check/material.md",
+          [
+            "---",
+            "exercise: exercises/empty-starter.ts",
+            "check: node exercises/checks/empty.mjs",
+            "parentQuestion: Are empty files caught?",
+            "---",
+            "# Empty check",
+            "",
+          ].join("\n"),
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/broken-yaml/material.md",
+          "---\ntitle: [unclosed\n---\n# Broken YAML\n",
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/todo-article/material.md",
+          "---\ntitle: Outline\n---\n# Outline\n\nTODO\n",
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/dropped-quiz/material.md",
+          [
+            "---",
+            "quiz:",
+            "  passThreshold: 0.9",
+            "  questions:",
+            "    - id: q1",
+            "      prompt: Valid?",
+            "      options: [A, B]",
+            "      correctIndices: [0]",
+            "      explanation: A.",
+            "    - id: q2",
+            "      kind: single-choice",
+            "      prompt: Out of bounds?",
+            "      options: [A, B]",
+            "      correctIndices: [9]",
+            "      explanation: Dropped.",
+            "---",
+            "# Dropped quiz",
+            "",
+          ].join("\n"),
+        );
+
+        const tree = yield* learn.getTree({ workspaceRoot });
+        expect(tree.nodes.map((node) => [node.slug, node.readiness])).toEqual([
+          ["ready-shell", "ready"],
+          ["missing-starter", "needs-repair"],
+          ["empty-check", "needs-repair"],
+          ["broken-yaml", "needs-repair"],
+          ["todo-article", "planned"],
+          ["dropped-quiz", "needs-repair"],
+          ["planned-capstone", "planned"],
+        ]);
+
+        const report = yield* learn.compileCourse({ workspaceRoot });
+        expect(report.valid).toBe(false);
+        expect(report.errors.map((issue) => [issue.code, issue.nodeSlug])).toEqual([
+          ["missing_check_file", "missing-starter"],
+          ["empty_check_file", "empty-check"],
+          ["invalid_frontmatter", "broken-yaml"],
+          ["missing_material", "todo-article"],
+          ["invalid_quiz", "dropped-quiz"],
+          ["missing_material", "planned-capstone"],
+        ]);
+
+        expect(report.warnings.map((issue) => issue.code)).toEqual(
+          expect.arrayContaining(["missing_exercise_file", "empty_exercise_file"]),
+        );
+
+        // Reads and non-dry-run compiles never execute model-generated check scripts.
+        yield* learn.readNode({ workspaceRoot, nodeSlug: "ready-shell" });
+        expect(yield* fileSystem.exists(path.join(workspaceRoot, "side-effect.txt"))).toBe(false);
+
+        // False-readiness guard: a quiz with dropped questions cannot newly certify mastery.
+        const blockedQuiz = yield* learn.recordExternalCheck({
+          workspaceRoot,
+          nodeSlug: "dropped-quiz",
+          passed: true,
+          verifier: "quiz",
+          score: 1,
+          summary: "1/1",
+        });
+        expect(blockedQuiz.status).toBe("active");
+        expect(blockedQuiz.lastCheck?.outcomeStatus).toBe("inconclusive");
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live(
+    "dry-runs starter file checks and misconception guards in compileCourse without touching progress",
+    () =>
+      Effect.gen(function* () {
+        const learn = yield* LearnService.LearnService;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const workspaceRoot = yield* makeWorkspace;
+
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/tree.json",
+          JSON.stringify({
+            id: "dry-run-starters",
+            title: "Dry Run Starters",
+            nodes: [
+              { slug: "pre-solved-sheet", kind: "hands-on" },
+              { slug: "corrupt-sheet", kind: "hands-on" },
+              { slug: "noisy-starter", kind: "hands-on" },
+            ],
+          }),
+        );
+        yield* fileSystem.makeDirectory(path.join(workspaceRoot, "exercises"), { recursive: true });
+        yield* fileSystem.writeFile(
+          path.join(workspaceRoot, "exercises", "solved.xlsx"),
+          Fixtures.excelWorkbook(),
+        );
+        yield* fileSystem.writeFile(
+          path.join(workspaceRoot, "exercises", "corrupt.xlsx"),
+          Fixtures.bombWorkbook(),
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "exercises/checks/noisy.mjs",
+          'console.log("misconception:false-alarm"); process.exit(1);\n',
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/pre-solved-sheet/material.md",
+          [
+            "---",
+            "parentQuestion: Can learners verify totals?",
+            "fileCheck:",
+            "  path: exercises/solved.xlsx",
+            "  assertions:",
+            "    - { kind: xlsx-cell, cell: C4, formulaEquals: A4*B4 }",
+            "---",
+            "# Pre-solved sheet",
+            "",
+          ].join("\n"),
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/corrupt-sheet/material.md",
+          [
+            "---",
+            "parentQuestion: Can learners open the workbook?",
+            "fileCheck:",
+            "  path: exercises/corrupt.xlsx",
+            "  assertions:",
+            "    - { kind: xlsx-cell, cell: C4, formulaEquals: A4*B4 }",
+            "---",
+            "# Corrupt sheet",
+            "",
+          ].join("\n"),
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/noisy-starter/material.md",
+          [
+            "---",
+            "parentQuestion: Does the starter fail cleanly?",
+            "check:",
+            "  command: node exercises/checks/noisy.mjs",
+            "  misconceptionRules:",
+            "    - pattern: misconception:false-alarm",
+            "      tag: false-alarm",
+            "      feedback: Starter should not trigger a misconception.",
+            "---",
+            "# Noisy starter",
+            "",
+          ].join("\n"),
+        );
+
+        const report = yield* learn.compileCourse({ workspaceRoot, dryRunChecks: true });
+        expect(report.valid).toBe(false);
+        expect(report.errors.map((issue) => [issue.code, issue.nodeSlug])).toEqual([
+          ["file_check_unreadable", "corrupt-sheet"],
+        ]);
+        expect(report.warnings.map((issue) => [issue.code, issue.nodeSlug])).toEqual([
+          ["check_passes_before_work", "pre-solved-sheet"],
+          ["starter_triggers_misconception", "noisy-starter"],
+        ]);
+        expect(
+          (yield* learn.readNode({ workspaceRoot, nodeSlug: "pre-solved-sheet" })).lastCheck,
+        ).toBeUndefined();
+      }).pipe(Effect.provide(layerTest)),
   );
 });

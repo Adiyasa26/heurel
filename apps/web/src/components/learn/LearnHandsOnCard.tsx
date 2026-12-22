@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { LearnCourseDepth, LearnNodeDocument } from "@t3tools/contracts/learn";
 import { T, useGT } from "gt-react";
-import { useState } from "react";
+import { type Ref, useState } from "react";
 import {
   AppWindowIcon,
   CameraIcon,
@@ -53,6 +53,7 @@ export interface LearnHandsOnCardSession {
 }
 
 export interface LearnHandsOnCardProps {
+  readonly ref?: Ref<HTMLElement> | undefined;
   readonly node: LearnNodeDocument;
   /** The course's app, when the module names none of its own. */
   readonly courseTargetApp: string | undefined;
@@ -71,6 +72,7 @@ export interface LearnHandsOnCardProps {
 
 /** The lesson's way into practice: what to do in the target app, and the session and check controls. */
 export function LearnHandsOnCard({
+  ref,
   node,
   courseTargetApp,
   depth,
@@ -158,6 +160,7 @@ export function LearnHandsOnCard({
 
   return (
     <section
+      ref={ref}
       aria-label={gt`Hands-On Practice`}
       data-testid="learn-hands-on-card"
       className="flex flex-col gap-4 rounded-2xl border border-border/80 bg-card/60 p-5 sm:p-6"
@@ -181,8 +184,6 @@ export function LearnHandsOnCard({
         {checkStatus}
       </header>
 
-      <LearnAppHandoff node={node} targetApp={targetApp} />
-
       {node.exercisePath ? (
         <LearnOpenExerciseButton
           environmentId={environmentId}
@@ -192,6 +193,7 @@ export function LearnHandsOnCard({
         />
       ) : null}
 
+      <LearnAppHandoff node={node} targetApp={targetApp} />
       {steps.length > 0 && stepsHidden ? (
         <div
           data-testid="learn-hands-on-card-steps-hidden"

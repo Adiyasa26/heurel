@@ -28,6 +28,21 @@ Every core generator passes through this loop:
 4. **Error diagnosis:** a check that recognizes a specific wrong mental model prints `misconception:<tag>` and corrects it in one sentence. Missing toolchains report `environment_blocked`, never a learner failure.
 5. **Twin transfer & spaced review:** a pass after the fragment rung requires a distinct `twinRep` check (`variant: "twin"`). Write cues and sheets that support 30-second spaced reviews.
 
+## Experience plan: environment and evidence per node
+
+Plan backwards from the capstone: write what the learner does unaided in the real tool at `v4`, then for each prerequisite ask what they must already be able to do. Record one row per `quiz` and `hands-on` node under `## Experience plan` in `course/LEARNING_TASTE.md`; later stages read it to stay continuous.
+
+| Node         | Objective                  | Environment (practice -> transfer; fallback)    | First action              | Evidence                | Wrong answers rejected             |
+| ------------ | -------------------------- | ----------------------------------------------- | ------------------------- | ----------------------- | ---------------------------------- |
+| `fix-a-move` | Pass owned data, no clones | starter file -> VS Code project; worked example | Predict the compile error | `cargo test` + `--twin` | `.clone()` everywhere, the starter |
+
+- **Environments:** built-in first (`quiz`, `wager`, `visualPrimitives`, deterministic checks). A generated `html-interactive` widget only when its behavior can be computed and checked independently; it models the concept and never mocks the real app's UI. The real tool wherever operating it is the skill, and for every transfer and capstone.
+- **Sited guidance and fallback:** real-tool steps say where the control is (`intent`, `locate`, `shortcuts`) and name a fallback for a missing tool (a sample file to inspect, a worked example), reporting `environment_blocked` instead of pretending.
+- **Checkpoints connect:** each `wholeTaskVersion` starts from the artifact the previous one produced, so the capstone assembles work the learner already did.
+- **Evidence, not claims:** only a check, quiz answer, wager, or saved file counts. "I did it", an opened app, or a read page is a claim and never passes a step.
+- **Reject wrong answers:** every check fails the untouched starter and at least one named plausible wrong answer (a hardcoded result, a common misconception).
+- **Levels:** a wager or quiz shows understood, a hands-on check practiced, a real-tool check applied, a passing `twinRep` transferred.
+
 ## Verification Tiers
 
 Declare `verificationTier` honestly on every node:

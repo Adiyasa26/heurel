@@ -9,6 +9,8 @@ import * as StorageCleanup from "./storageCleanup.ts";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
 import * as PullRequestWatchReactor from "./orchestration-v2/PullRequestWatchReactor.ts";
 import * as DelegatedTaskQuestionReactor from "./orchestration-v2/DelegatedTaskQuestionReactor.ts";
+import * as LearnGitHistory from "./learn/LearnGitHistory.ts";
+import * as LearnHistoryReactor from "./learn/LearnHistoryReactor.ts";
 import * as MilestoneHub from "./milestones/MilestoneHub.ts";
 import * as OrchestrationMilestones from "./milestones/OrchestrationMilestones.ts";
 // Effect wraps this raw Node HTTP server after its startup and write-error guards attach.
@@ -75,6 +77,10 @@ import * as SpeechSynthesisStreams from "./speech/synthesisStreams.ts";
 import * as PullRequestProviderRegistry from "./pullRequest/PullRequestProviderRegistry.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
+import * as LearnDraftReactor from "./learn/LearnDraftReactor.ts";
+import * as LearnDraftService from "./learn/LearnDraftService.ts";
+import * as LearnIntakeService from "./learn/LearnIntakeService.ts";
+import * as LearnLibraryService from "./learn/LearnLibraryService.ts";
 import * as LearnService from "./learn/LearnService.ts";
 import * as LearnObservationBroker from "./mcp/LearnObservationBroker.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
@@ -845,6 +851,16 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ).pipe(Layer.provide(DelegatedTaskQuestionReactor.layer), Layer.provide(ProjectionStoreV2.layer)),
   Layer.effectDiscard(
     Effect.gen(function* () {
+      yield* (yield* LearnHistoryReactor.LearnHistoryReactor).start();
+    }),
+  ).pipe(
+    Layer.provide(LearnHistoryReactor.layer),
+    Layer.provide(LearnGitHistory.layer),
+    Layer.provide(ProjectionStoreV2.layer),
+    Layer.provide(RuntimeLayer.layerProjectService),
+  ),
+  Layer.effectDiscard(
+    Effect.gen(function* () {
       yield* (yield* OrchestrationMilestones.OrchestrationMilestones).start();
     }),
   ).pipe(Layer.provide(OrchestrationMilestones.layer), Layer.provide(ProjectionStoreV2.layer)),
@@ -1097,8 +1113,19 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(layerThreadIssueService),
   Layer.provide(layerIssueService),
   // One LearnService serves WebSocket clients and /mcp, so its write lock covers both. The
-  // broker connects desktop Hands-On hosts over WS to MCP learn_request_snapshot calls.
-  Layer.provide(LearnObservationBroker.layer.pipe(Layer.provideMerge(LearnService.layer))),
+  // broker connects desktop Hands-On hosts over WS to MCP learn_request_snapshot calls. Drafts
+  // and the library share its registry and draft store by layer memoization.
+  Layer.provide(
+    Layer.mergeAll(
+      LearnObservationBroker.layer,
+      LearnLibraryService.layer,
+      LearnDraftReactor.layer,
+    ).pipe(
+      Layer.provideMerge(LearnDraftService.layer.pipe(Layer.provide(LearnIntakeService.layer))),
+      Layer.provideMerge(LearnService.layer),
+      Layer.provide(Layer.merge(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink)),
+    ),
+  ),
   // The same activity instance RunExecutionService reports to, by layer memoization.
   Layer.provide(
     ServerBrowser.layer.pipe(

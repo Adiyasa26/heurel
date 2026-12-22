@@ -418,6 +418,11 @@ export function isLearnNativeAppExercise(node: Pick<LearnNodeDocument, "exercise
   return dot > 0 && NATIVE_APP_EXTENSIONS.has(name.slice(dot + 1).toLowerCase());
 }
 
+/** A Figma exercise is an .svg the learner exports from Figma, so it has no file to open yet. */
+export function isFigmaSvgExportExercise(targetApp: string | undefined, exercisePath: string) {
+  return /\bfigma\b/i.test(targetApp ?? "") && /\.svg$/i.test(exercisePath);
+}
+
 const EDITOR_NAMES = new Set(EDITORS.flatMap((editor) => [editor.id, editor.label.toLowerCase()]));
 
 /** The course's target app when it names one other than a code editor, for "Open in <app>". */

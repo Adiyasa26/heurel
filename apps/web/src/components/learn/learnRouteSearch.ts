@@ -1,6 +1,19 @@
-import type { LearnZoomLevel } from "@t3tools/contracts/learn";
+import * as Schema from "effect/Schema";
+import {
+  LearnCourseId,
+  LearnCourseUid,
+  LearnDraftId,
+  LearnSlug,
+  type LearnZoomLevel,
+} from "@t3tools/contracts/learn";
 
+export type LearnView = "map" | "lesson";
 export interface LearnStudioSearch {
+  readonly view?: LearnView;
+  readonly draft?: LearnDraftId;
+  readonly starter?: "language" | "data" | "music";
+  /** Derived from the route path, never trusted as a search parameter. */
+  readonly planning?: true;
   readonly env?: string;
   readonly workspace?: string;
   readonly course?: string;
@@ -14,6 +27,10 @@ const VALID_ZOOM_LEVELS: ReadonlySet<string> = new Set<LearnZoomLevel>([
   "cue",
 ]);
 
+const isLearnCourseId = Schema.is(LearnCourseId);
+const isLearnCourseUid = Schema.is(LearnCourseUid);
+const isLearnSlug = Schema.is(LearnSlug);
+const isLearnDraftId = Schema.is(LearnDraftId);
 const readTrimmed = (value: unknown) =>
   typeof value === "string" && value.trim() ? value.trim() : undefined;
 
@@ -26,11 +43,17 @@ export function parseLearnStudioSearch(raw: unknown): LearnStudioSearch {
   const workspace = readTrimmed(record.workspace);
   const course = readTrimmed(record.course);
   const node = readTrimmed(record.node);
+  const draft = readTrimmed(record.draft);
+  const { starter } = record;
+  const view = record.view === "intro" ? "map" : record.view;
   return {
+    ...(view === "map" || view === "lesson" ? { view } : {}),
+    ...(starter === "language" || starter === "data" || starter === "music" ? { starter } : {}),
+    ...(isLearnDraftId(draft) ? { draft } : {}),
     ...(env ? { env } : {}),
-    ...(workspace ? { workspace } : {}),
-    ...(course ? { course } : {}),
-    ...(node ? { node } : {}),
+    ...(workspace && workspace.length <= 4096 ? { workspace } : {}),
+    ...(isLearnCourseUid(course) || isLearnCourseId(course) ? { course } : {}),
+    ...(isLearnSlug(node) ? { node } : {}),
     ...(isLearnZoomLevel(record.zoom) ? { zoom: record.zoom } : {}),
   };
 }
@@ -43,6 +66,10 @@ export function learnStudioSearchKey(search: LearnStudioSearch | null): string |
     search.course ?? "",
     search.node ?? "",
     search.zoom ?? "",
+    search.view,
+    search.draft,
+    search.planning,
+    search.starter,
   ]);
 }
 
@@ -55,6 +82,19 @@ export function parseLearnStudioSearchKey(key: string): LearnStudioSearch {
     return {};
   }
   if (!Array.isArray(parsed)) return {};
-  const [env, workspace, course, node, zoom]: ReadonlyArray<unknown> = parsed;
-  return parseLearnStudioSearch({ env, workspace, course, node, zoom });
+  const [
+    env,
+    workspace,
+    course,
+    node,
+    zoom,
+    view,
+    draft,
+    planning,
+    starter,
+  ]: ReadonlyArray<unknown> = parsed;
+  return {
+    ...parseLearnStudioSearch({ env, workspace, course, node, zoom, view, draft, starter }),
+    ...(planning === true ? { planning: true } : {}),
+  };
 }
