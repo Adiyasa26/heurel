@@ -48,7 +48,7 @@ import {
   resolveSelectionToolbarPosition,
 } from "~/lib/selectionActions";
 import { cn } from "~/lib/utils";
-import { mathWrapperOf } from "~/markdown-clipboard";
+import { mathWrapperOf } from "@t3tools/shared/markdownClipboard";
 
 import { buildLearnSelectionAnchor, parseLearnNodeHref } from "./learnPane.logic";
 

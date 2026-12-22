@@ -16,7 +16,9 @@ import { projectFileCacheKey } from "~/components/files/fileContentRevision";
 import { resolveCenteredFileLineScrollTop } from "~/components/files/fileLineReveal";
 import {
   changeFileSaveSession,
+  dropFileDraft,
   flushFileSaveSession,
+  saveOverChangedFile,
   useFileSaveSession,
 } from "~/components/files/fileSaveSessions";
 import {
@@ -193,9 +195,10 @@ function EditableExerciseSurface({
   const revealLineOnRender = useExerciseLineReveal(revealLine, revealRequestId);
 
   const handleEditChange = ({ file }: EditorChangeEvent<"file", undefined, undefined>) => {
-    if (file.contents === getProjectFileContents(environmentId, cwd, relativePath)) return;
+    const shown = getProjectFileContents(environmentId, cwd, relativePath) ?? contents;
+    if (file.contents === shown) return;
     setEditedContents(file.contents);
-    setProjectFileQueryData(environmentId, cwd, relativePath, file.contents);
+    setProjectFileQueryData(environmentId, cwd, relativePath, file.contents, shown);
     changeFileSaveSession(saveTarget, file.contents);
   };
 
@@ -368,6 +371,39 @@ export function LearnExerciseEditor({
           </FileSurfaceAction>
         </div>
       </div>
+
+      {file.changedOnDisk ? (
+        <div
+          role="status"
+          className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5 text-xs"
+        >
+          <span className="min-w-48 flex-1 text-muted-foreground">
+            <T>The file changed on disk while you were editing. Saving replaces that change.</T>
+          </span>
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={!canWriteFiles || file.isOverwriting}
+            onClick={() =>
+              saveOverChangedFile({ environmentId, cwd, relativePath }, handlePendingChange)
+            }
+          >
+            <T>Save</T>
+          </Button>
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={file.isOverwriting}
+            onClick={() => {
+              dropFileDraft({ environmentId, cwd, relativePath });
+              handlePendingChange(relativePath, false);
+              file.refresh();
+            }}
+          >
+            <T>Load the file and drop my changes</T>
+          </Button>
+        </div>
+      ) : null}
 
       {file.isPending && data === null ? (
         <FileSurfaceLoading />

@@ -14,6 +14,7 @@ import {
   FileIcon,
   FolderIcon,
   ImageIcon,
+  KeyRoundIcon,
   PaperclipIcon,
   PlayIcon,
   XIcon,
@@ -850,11 +851,14 @@ export function ComposerAttachInput({
 export function ComposerAttachButton({
   onOpenPicker,
   onPickFolder,
+  onAddSecret,
   extraItems,
 }: {
   readonly onOpenPicker: () => void;
-  /** Present when a folder can be attached; the button then opens a Files / Folder menu. */
+  /** Present when a folder can be attached; the button then opens a menu. */
   readonly onPickFolder?: (() => void) | undefined;
+  /** Present when the environment can keep a key out of chat; the button then opens a menu. */
+  readonly onAddSecret?: (() => void) | undefined;
   /** Host actions, such as T3 Learn's, listed after the attach items. */
   readonly extraItems?: ReadonlyArray<ComposerAmbientMenuItem> | undefined;
 }) {
@@ -863,7 +867,7 @@ export function ComposerAttachButton({
   // The clip's weight sits in its upper loop; 1px down reads as centered on the row.
   const icon = <PaperclipIcon className="translate-y-px" />;
   const hasExtraItems = extraItems !== undefined && extraItems.length > 0;
-  if (onPickFolder === undefined && !hasExtraItems) {
+  if (onPickFolder === undefined && onAddSecret === undefined && !hasExtraItems) {
     return (
       <SharedTooltipTrigger
         render={
@@ -886,24 +890,23 @@ export function ComposerAttachButton({
       </SharedTooltipTrigger>
     );
   }
+  const label =
+    onAddSecret === undefined
+      ? onPickFolder === undefined
+        ? gt`Attach files`
+        : gt`Attach files or a folder`
+      : onPickFolder === undefined
+        ? gt`Attach files or a secret`
+        : gt`Attach`;
   return (
     <Menu>
       <SharedTooltipTrigger
         render={
           <MenuTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={
-                  onPickFolder === undefined ? gt`Attach files` : gt`Attach files or a folder`
-                }
-              />
-            }
+            render={<Button type="button" variant="ghost" size="icon-sm" aria-label={label} />}
           />
         }
-        label={onPickFolder === undefined ? <T>Attach files</T> : <T>Attach files or a folder</T>}
+        label={label}
       >
         {icon}
       </SharedTooltipTrigger>
@@ -912,12 +915,20 @@ export function ComposerAttachButton({
           <FileIcon />
           <T context="attach menu item, opens a file picker">Files…</T>
         </MenuItem>
-        {onPickFolder === undefined ? null : (
+        {onPickFolder ? (
           <MenuItem onClick={onPickFolder}>
             <FolderIcon />
             <T context="attach menu item, opens a folder picker">Folder…</T>
           </MenuItem>
-        )}
+        ) : null}
+        {onAddSecret ? (
+          <MenuItem onClick={onAddSecret}>
+            <KeyRoundIcon />
+            <T context="attach menu item, opens a dialog to add an API key or password to the message">
+              Secret…
+            </T>
+          </MenuItem>
+        ) : null}
         {extraItems?.map((item) => (
           <MenuItem key={item.id} disabled={item.disabled} onClick={item.onSelect}>
             {item.icon}
