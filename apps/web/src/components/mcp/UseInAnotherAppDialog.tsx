@@ -539,7 +539,7 @@ function AppStep({
             type="button"
             aria-pressed={choice === app}
             onClick={() => onChoose(app)}
-            className="flex min-w-0 flex-col items-center gap-2 rounded-lg border border-transparent px-1 py-3 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:border-primary aria-pressed:bg-primary/8"
+            className="flex min-w-0 flex-col items-center gap-2 rounded-lg border border-transparent px-1 py-3 outline-none hover:bg-control-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:border-primary aria-pressed:bg-control-selected"
           >
             <img
               src={app.logo}
@@ -556,7 +556,7 @@ function AppStep({
         type="button"
         aria-pressed={choice === "other"}
         onClick={() => onChoose("other")}
-        className="w-full rounded-lg border border-border px-3 py-2.5 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:border-primary aria-pressed:bg-primary/8"
+        className="w-full rounded-lg border border-border px-3 py-2.5 text-sm font-medium outline-none hover:bg-control-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:border-primary aria-pressed:bg-control-selected"
       >
         <T>Something else…</T>
       </button>

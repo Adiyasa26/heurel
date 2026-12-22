@@ -81,6 +81,12 @@ function dismissAppModalEntries(keys: readonly string[]) {
 }
 
 const LEARN_PATH = "/learn";
+const isStudio = (pathname: string) => pathname === LEARN_PATH || pathname === "/learn/new";
+
+export function useNavigateToLibrary() {
+  const navigate = useNavigate();
+  return (env?: string) => navigate({ to: LEARN_PATH, search: env ? { env } : {} });
+}
 
 export interface LearnWorkspaceSearch {
   readonly env?: string;
@@ -145,11 +151,15 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
       historyIndex,
       isHistoryEntry: href === router.state.location.href,
       threadTarget: resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {}),
-      learnSearch:
-        pathname === LEARN_PATH ? parseLearnStudioSearch(router.state.location.search) : null,
+      learnSearch: isStudio(pathname)
+        ? {
+            ...parseLearnStudioSearch(router.state.location.search),
+            ...(pathname === "/learn/new" ? { planning: true } : {}),
+          }
+        : null,
       isImporterOverAppModal: isOverAppModal && isImporterPage(pathname),
     });
-    if (pathname === LEARN_PATH) {
+    if (isStudio(pathname)) {
       lastLearnHref = href;
       lastLearnSearch = readLearnWorkspaceSearch(router.state.location.search);
     }
@@ -184,9 +194,23 @@ export function getAppModalReturnPathname() {
   return appModalReturnLocations.at(-1)?.pathname ?? null;
 }
 
-/** T3 Learn is the sole workspace surface, so the app shell never renders T3 Code's left sidebar. */
-export function isLearnSidebarPage(_pathname: string) {
-  return true;
+// The index route redirects straight to Learn, so it never flashes the thread sidebar.
+const isLearnRoute = (pathname: string) => pathname === "/" || isStudio(pathname);
+
+export function isLearnSidebarPage(pathname: string) {
+  if (isLearnRoute(pathname)) return true;
+  if (isAppModalPage(pathname)) {
+    const returnPath = getAppModalReturnPathname();
+    return returnPath === null || isLearnRoute(returnPath);
+  }
+  return false;
+}
+
+/** T3 Learn pages that carry Learn's own left sidebar (library, courses, and course planning). */
+export function isLearnStudioSidebarPage(pathname: string) {
+  if (!isLearnSidebarPage(pathname)) return false;
+  const shownPath = isAppModalPage(pathname) ? getAppModalReturnPathname() : pathname;
+  return shownPath !== null && isStudio(shownPath);
 }
 
 /** Returns to T3 Learn at the last workspace the user had open. */
@@ -213,16 +237,13 @@ export function useNavigateToLearn() {
   };
 }
 
-/** Leaves Settings or Usage for the T3 Learn view that opened it. */
+/** Leaves Settings or Usage for the page that opened it. */
 export function useCloseAppModal() {
   const navigate = useNavigate();
   const router = useRouter();
   return () => {
     const returnLocation = appModalReturnLocations.at(-1);
-    const directReturnLocation =
-      returnLocation?.pathname === LEARN_PATH || returnLocation?.isImporterOverAppModal
-        ? returnLocation
-        : null;
+    const directReturnLocation = returnLocation ?? null;
     const href = directReturnLocation?.href ?? lastLearnHref ?? LEARN_PATH;
     // Only a T3 Learn page (or the project importer opened over Settings) can be stepped back to;
     // anything else navigates to Learn directly.

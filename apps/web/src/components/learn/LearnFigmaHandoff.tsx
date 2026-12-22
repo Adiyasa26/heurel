@@ -10,7 +10,7 @@ export const designButtonSwatches = {
   plain: { fill: "#E5E7EB", text: "#374151", className: "bg-[#E5E7EB] text-[#374151]" },
 } as const;
 
-function WorkspaceMap() {
+export function FigmaWorkspaceMap() {
   const gt = useGT();
   const [selected, setSelected] = useState("canvas");
   const zones = [
@@ -93,7 +93,7 @@ export function LearnFigmaHandoff({
   const swatch = designButtonSwatches[strong ? "strong" : "plain"];
   return (
     <>
-      <WorkspaceMap />
+      <FigmaWorkspaceMap />
       <section className="grid gap-2 rounded-xl border p-3 text-sm">
         <h3 className="font-semibold">
           <T>Your button recipe</T>

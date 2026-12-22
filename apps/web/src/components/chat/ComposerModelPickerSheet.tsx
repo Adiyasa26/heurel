@@ -73,7 +73,7 @@ type SelectDescriptor = Extract<ProviderOptionDescriptor, { type: "select" }>;
 const GROUPED_CARD =
   "overflow-hidden rounded-xl border border-border/70 bg-card divide-y divide-border/50";
 const CARD_ROW =
-  "flex min-h-11 w-full cursor-pointer items-center gap-3 px-3 py-2 text-left text-sm outline-none hover:bg-accent/60 focus-visible:bg-accent/60 disabled:cursor-not-allowed disabled:opacity-64";
+  "flex min-h-11 w-full cursor-pointer items-center gap-3 px-3 py-2 text-left text-sm outline-none hover:bg-control-hover focus-visible:bg-control-hover disabled:cursor-not-allowed disabled:opacity-64";
 
 interface ComposerModelPickerSheetModelProps {
   readonly environmentId: EnvironmentId | null;
@@ -464,7 +464,7 @@ function ComposerModelPickerSheet(props: ComposerModelPickerSheetProps) {
                   <button
                     type="button"
                     aria-expanded={open}
-                    className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-left text-sm font-medium outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-left text-sm font-medium outline-none hover:bg-control-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                     onClick={() => toggleGroup(entry.instanceId)}
                   >
                     <ProviderInstanceIcon

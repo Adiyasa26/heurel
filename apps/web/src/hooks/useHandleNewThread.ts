@@ -115,6 +115,8 @@ export function createNewThreadHandler(router: AnyRouter) {
       replace?: boolean;
       /** Composer text for the draft, set before it shows. A draft with user text keeps it. */
       prompt?: string;
+      /** Reopens the project's unsent draft even with text in it, for a host that continues it. */
+      resumeText?: boolean;
       /** Opens the draft in a host that is not the router, such as T3 Learn, instead of navigating. */
       onOpenDraft?: (opened: { readonly draftId: DraftId; readonly threadId: ThreadId }) => void;
       /** What the host shows in place of the route, for carrying its model and mode over. */
@@ -296,8 +298,9 @@ export function createNewThreadHandler(router: AnyRouter) {
     if (storedDraftThreadRef && reusableStoredDraftThread === null) {
       markPromotedDraftThreadByRef(storedDraftThreadRef);
     }
-    const emptyStoredDraftThread =
-      reusableStoredDraftThread && !hasContent(reusableStoredDraftThread.draftId)
+    const reopenedStoredDraftThread =
+      reusableStoredDraftThread &&
+      (options?.resumeText === true || !hasContent(reusableStoredDraftThread.draftId))
         ? reusableStoredDraftThread
         : null;
     const latestActiveDraftThread: DraftThreadState | null = currentRouteTarget
@@ -305,11 +308,11 @@ export function createNewThreadHandler(router: AnyRouter) {
         ? getDraftThread(currentRouteTarget.threadRef)
         : getDraftSession(currentRouteTarget.draftId)
       : null;
-    if (emptyStoredDraftThread) {
+    if (reopenedStoredDraftThread) {
       return (async () => {
         const isDraftAlreadyOpen =
           currentRouteTarget?.kind === "draft" &&
-          currentRouteTarget.draftId === emptyStoredDraftThread.draftId;
+          currentRouteTarget.draftId === reopenedStoredDraftThread.draftId;
         const hasExplicitWorkspaceOption =
           hasBranchOption || hasWorktreePathOption || hasEnvModeOption || hasStartFromOriginOption;
         let workspaceContext: NewThreadWorkspaceOptions | null = null;
@@ -328,7 +331,7 @@ export function createNewThreadHandler(router: AnyRouter) {
           };
         }
         if (workspaceContext) {
-          setDraftThreadContext(emptyStoredDraftThread.draftId, {
+          setDraftThreadContext(reopenedStoredDraftThread.draftId, {
             ...workspaceContext,
             ...(!isDraftAlreadyOpen ? { runtimeMode: defaultRuntimeMode } : {}),
             ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
@@ -336,14 +339,14 @@ export function createNewThreadHandler(router: AnyRouter) {
         }
         if (
           !isDraftAlreadyOpen ||
-          !hasExplicitComposerModelSelection(getComposerDraft(emptyStoredDraftThread.draftId))
+          !hasExplicitComposerModelSelection(getComposerDraft(reopenedStoredDraftThread.draftId))
         ) {
-          applyStickyState(emptyStoredDraftThread.draftId);
+          applyStickyState(reopenedStoredDraftThread.draftId);
           const modelSelectionOverride = resolveModelSelectionOverride(
-            emptyStoredDraftThread.draftId,
+            reopenedStoredDraftThread.draftId,
           );
           if (modelSelectionOverride) {
-            setModelSelection(emptyStoredDraftThread.draftId, modelSelectionOverride, {
+            setModelSelection(reopenedStoredDraftThread.draftId, modelSelectionOverride, {
               replaceOptions: true,
             });
           }
@@ -352,9 +355,9 @@ export function createNewThreadHandler(router: AnyRouter) {
         setLogicalProjectDraftThreadId(
           logicalProjectKey,
           projectRef,
-          emptyStoredDraftThread.draftId,
+          reopenedStoredDraftThread.draftId,
           {
-            threadId: emptyStoredDraftThread.threadId,
+            threadId: reopenedStoredDraftThread.threadId,
             ...workspaceContext,
             ...(!isDraftAlreadyOpen ? { runtimeMode: defaultRuntimeMode } : {}),
             ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
@@ -363,11 +366,11 @@ export function createNewThreadHandler(router: AnyRouter) {
           },
         );
         const opened = {
-          draftId: emptyStoredDraftThread.draftId,
-          threadId: emptyStoredDraftThread.threadId,
+          draftId: reopenedStoredDraftThread.draftId,
+          threadId: reopenedStoredDraftThread.threadId,
         };
-        seedPrompt(emptyStoredDraftThread.draftId);
-        applyProjectFile?.(emptyStoredDraftThread.draftId);
+        seedPrompt(reopenedStoredDraftThread.draftId);
+        applyProjectFile?.(reopenedStoredDraftThread.draftId);
         if (options?.onOpenDraft) {
           options.onOpenDraft(opened);
           return opened;
@@ -375,13 +378,13 @@ export function createNewThreadHandler(router: AnyRouter) {
         const routeTargetAfterWrites = getCurrentRouteTarget();
         if (
           routeTargetAfterWrites?.kind === "draft" &&
-          routeTargetAfterWrites.draftId === emptyStoredDraftThread.draftId
+          routeTargetAfterWrites.draftId === reopenedStoredDraftThread.draftId
         ) {
           return opened;
         }
         await router.navigate({
           to: "/draft/$draftId",
-          params: { draftId: emptyStoredDraftThread.draftId },
+          params: { draftId: reopenedStoredDraftThread.draftId },
           replace: options?.replace ?? false,
         });
         return opened;

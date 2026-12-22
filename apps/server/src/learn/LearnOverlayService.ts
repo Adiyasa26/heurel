@@ -7,6 +7,7 @@ import {
   LearnActiveRoute,
   LearnCourseDepth,
   LearnCourseId,
+  LearnCourseUid,
   LearnDisputeEntry,
   LearnEvidenceEntry,
   LearnFsrsState,
@@ -79,6 +80,9 @@ const LearnProgressFile = Schema.Struct({
   /** Append-only observations; files from before evidence was kept have none. */
   evidence: Schema.optional(Schema.Array(LearnEvidenceEntry)),
   disputes: Schema.optional(Schema.Array(LearnDisputeEntry)),
+  /** The learner's last open, read or check here; Library Home resumes the latest course. */
+  lastActiveAt: Schema.optional(IsoDateTime),
+  introSeenAt: Schema.optional(IsoDateTime),
 });
 export type LearnProgress = typeof LearnProgressFile.Type;
 
@@ -92,11 +96,34 @@ const LearnJournalProposalsFile = Schema.Struct({
   proposals: Schema.Array(LearnJournalProposal),
 });
 
-/** Pins a course's id to its workspace, so moving or renaming the folder keeps its progress. */
-const LearnIdentityFile = Schema.Struct({
+/**
+ * Pins a course's id to its workspace, so moving or renaming the folder keeps its progress.
+ * Version 2 adds the server-minted `courseUid`, which tells a moved folder from a copied one, and
+ * wins over an id authored in `course/tree.json`. Only explicit pins, archives and forks write it.
+ */
+const LearnIdentityV1 = Schema.Struct({
   version: Schema.Literal(1),
   courseId: LearnCourseId,
 });
+
+const LearnIdentityV2 = Schema.Struct({
+  version: Schema.Literal(2),
+  courseId: LearnCourseId,
+  courseUid: Schema.optional(LearnCourseUid),
+  createdAt: Schema.optional(IsoDateTime),
+  forkedFrom: Schema.optional(
+    Schema.Struct({
+      courseUid: Schema.optional(LearnCourseUid),
+      courseId: LearnCourseId,
+      workspaceRoot: Schema.String,
+    }),
+  ),
+  archivedAt: Schema.optional(IsoDateTime),
+});
+export type LearnIdentityV2 = typeof LearnIdentityV2.Type;
+
+const LearnIdentityFile = Schema.Union([LearnIdentityV1, LearnIdentityV2]);
+export type LearnIdentity = typeof LearnIdentityFile.Type;
 
 const LearnRoutesFile = Schema.Struct({
   version: Schema.Literal(1),
@@ -154,6 +181,23 @@ export class LearnOverlayService extends Context.Service<
     readonly readPinnedCourseId: (
       workspace: LearnWorkspace,
     ) => Effect.Effect<string | undefined, LearnStorageError | LearnPathEscapeError>;
+    /** The whole `.t3learn/identity.json`, or undefined when none was pinned. Never writes. */
+    readonly readIdentity: (
+      workspace: LearnWorkspace,
+    ) => Effect.Effect<LearnIdentity | undefined, LearnStorageError | LearnPathEscapeError>;
+    readonly writeIdentity: (
+      workspace: LearnWorkspace,
+      identity: LearnIdentityV2,
+    ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
+    /**
+     * Copies one course id's progress, routes and overlay files to another id in the same
+     * workspace, leaving the originals and any file the new id already has.
+     */
+    readonly copyCourseData: (
+      workspace: LearnWorkspace,
+      fromCourseId: string,
+      toCourseId: string,
+    ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
     /** Course ids that have a progress file here, for adopting progress saved under an old name. */
     readonly listProgressCourseIds: (
       workspace: LearnWorkspace,
@@ -351,15 +395,76 @@ const make = Effect.gen(function* () {
         cause,
       });
 
-  const readPinnedCourseId: LearnOverlayService["Service"]["readPinnedCourseId"] = Effect.fn(
-    "LearnOverlayService.readPinnedCourseId",
+  const readIdentity: LearnOverlayService["Service"]["readIdentity"] = Effect.fn(
+    "LearnOverlayService.readIdentity",
   )(function* (workspace) {
     const text = yield* readData(workspace, identityPath());
     if (text === undefined) return undefined;
-    const file = yield* decodeIdentity(text).pipe(
-      Effect.mapError(corrupt(workspace, identityPath())),
+    return yield* decodeIdentity(text).pipe(Effect.mapError(corrupt(workspace, identityPath())));
+  });
+
+  const readPinnedCourseId: LearnOverlayService["Service"]["readPinnedCourseId"] = Effect.fn(
+    "LearnOverlayService.readPinnedCourseId",
+  )(function* (workspace) {
+    return (yield* readIdentity(workspace))?.courseId;
+  });
+
+  const writeIdentity: LearnOverlayService["Service"]["writeIdentity"] = Effect.fn(
+    "LearnOverlayService.writeIdentity",
+  )(function* (workspace, identity) {
+    const text = yield* encodeIdentity(identity).pipe(
+      Effect.mapError(
+        (cause) =>
+          new LearnStorageError({
+            operation: "write",
+            path: path.join(workspace.dataDir, ...identityPath()),
+            cause,
+          }),
+      ),
     );
-    return file.courseId;
+    yield* writeData(workspace, identityPath(), text);
+  });
+
+  const copyCourseData: LearnOverlayService["Service"]["copyCourseData"] = Effect.fn(
+    "LearnOverlayService.copyCourseData",
+  )(function* (workspace, fromCourseId, toCourseId) {
+    if (fromCourseId === toCourseId) return;
+    const copy = Effect.fnUntraced(function* (
+      from: ReadonlyArray<string>,
+      to: ReadonlyArray<string>,
+      rewrite: (text: string) => Effect.Effect<string, Schema.SchemaError> = Effect.succeed,
+    ) {
+      const text = yield* readData(workspace, from);
+      if (text === undefined || (yield* readData(workspace, to)) !== undefined) return;
+      yield* writeData(
+        workspace,
+        to,
+        yield* rewrite(text).pipe(Effect.mapError(corrupt(workspace, from))),
+      );
+    });
+    yield* copy(progressPath(fromCourseId), progressPath(toCourseId));
+    yield* copy(routesPath(fromCourseId), routesPath(toCourseId));
+    // Patches and journal proposals name their course, so the copies take the new id.
+    yield* copy(patchesPath(fromCourseId), patchesPath(toCourseId), (text) =>
+      decodePatches(text).pipe(
+        Effect.flatMap((file) =>
+          encodePatches({
+            ...file,
+            patches: file.patches.map((patch) => ({ ...patch, courseId: toCourseId })),
+          }),
+        ),
+      ),
+    );
+    yield* copy(journalProposalsPath(fromCourseId), journalProposalsPath(toCourseId), (text) =>
+      decodeJournalProposals(text).pipe(
+        Effect.flatMap((file) =>
+          encodeJournalProposals({
+            ...file,
+            proposals: file.proposals.map((proposal) => ({ ...proposal, courseId: toCourseId })),
+          }),
+        ),
+      ),
+    );
   });
 
   // Every write of course data pins its id first, so the course keeps it wherever the folder goes.
@@ -547,6 +652,9 @@ const make = Effect.gen(function* () {
   return LearnOverlayService.of({
     resolveWorkspace,
     readPinnedCourseId,
+    readIdentity,
+    writeIdentity,
+    copyCourseData,
     listProgressCourseIds,
     readRoutes,
     writeRoutes,

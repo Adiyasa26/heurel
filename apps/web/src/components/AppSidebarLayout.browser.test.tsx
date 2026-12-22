@@ -54,38 +54,45 @@ async function renderedSidebar(path: string, modalPath?: string) {
 }
 
 describe("app sidebar mode", () => {
-  it("never mounts T3 Code's left sidebar or toggle on Learn or modal routes", async () => {
+  it("keeps T3 Code's left sidebar off Learn while keeping the toggle on Learn and course planning", async () => {
     const hidden = { label: null, threads: false, toggle: false };
+    // Learn renders its own sidebar beside the page, so the shell keeps only the toggle.
+    const learnSidebar = { label: null, threads: false, toggle: true };
+    const threadSidebar = { label: "Threads", threads: true, toggle: true };
 
     expect({
       index: await renderedSidebar("/"),
       learn: await renderedSidebar("/learn"),
+      learnPlanning: await renderedSidebar("/learn/new"),
       t3code: await renderedSidebar("/t3code"),
       thread: await renderedSidebar("/environment-one/thread-one"),
       settingsFromLearn: await renderedSidebar("/learn", "/settings/general"),
+      settingsFromPlanning: await renderedSidebar("/learn/new", "/settings/general"),
       usageFromIndex: await renderedSidebar("/", "/usage"),
       settingsFromT3Code: await renderedSidebar("/t3code", "/settings/general"),
       settingsFromThread: await renderedSidebar("/environment-one/thread-one", "/settings/general"),
     }).toEqual({
       index: hidden,
-      learn: hidden,
-      t3code: hidden,
-      thread: hidden,
-      settingsFromLearn: hidden,
+      learn: learnSidebar,
+      learnPlanning: learnSidebar,
+      t3code: threadSidebar,
+      thread: threadSidebar,
+      settingsFromLearn: learnSidebar,
+      settingsFromPlanning: learnSidebar,
       usageFromIndex: hidden,
-      settingsFromT3Code: hidden,
-      settingsFromThread: hidden,
+      settingsFromT3Code: threadSidebar,
+      settingsFromThread: threadSidebar,
     });
   });
 
-  it("leaves the stored sidebar state alone when its shortcut is pressed", async () => {
+  it("leaves the stored sidebar state alone when its shortcut is pressed without a sidebar", async () => {
     await page.viewport(1280, 800);
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
     await using screen = await render(
       <AppSidebarLayout>
         <button type="button">Learn page</button>
       </AppSidebarLayout>,
-      { router: "/learn" },
+      { router: "/" },
     );
     const wrapper = screen.container.querySelector('[data-slot="sidebar-wrapper"]')!;
     const before = wrapper.getAttribute("data-sidebar-state");
@@ -116,17 +123,18 @@ describe("app sidebar mode", () => {
             </SidebarFooter>
           </div>
         </AppSidebarLayout>,
+        { router: "/t3code" },
       );
 
-      const triggerIcon = screen.container.querySelector<SVGElement>(
-        '[data-sidebar="trigger"] svg',
-      )!;
+      // The trigger swaps its icon at the mobile breakpoint, so each read queries it afresh.
+      const triggerIcon = () =>
+        screen.container.querySelector<SVGElement>('[data-sidebar="trigger"] svg')!;
       const footerIcon = screen.container.querySelector<SVGElement>('[data-testid="footer-icon"]')!;
 
       for (const fontSize of [16, 18]) {
         document.documentElement.style.fontSize = `${fontSize}px`;
         await vi.waitFor(() => {
-          const triggerRect = triggerIcon.getBoundingClientRect();
+          const triggerRect = triggerIcon().getBoundingClientRect();
           const footerRect = footerIcon.getBoundingClientRect();
           expect(triggerRect.left + triggerRect.width / 2).toBeCloseTo(
             footerRect.left + footerRect.width / 2,
@@ -138,7 +146,7 @@ describe("app sidebar mode", () => {
       document.documentElement.style.fontSize = "16px";
       await page.viewport(375, 800);
       await vi.waitFor(() => {
-        const mobileTriggerRect = triggerIcon.getBoundingClientRect();
+        const mobileTriggerRect = triggerIcon().getBoundingClientRect();
         const mobileFooterRect = footerIcon.getBoundingClientRect();
         expect(mobileTriggerRect.left + mobileTriggerRect.width / 2).toBeCloseTo(
           mobileFooterRect.left + mobileFooterRect.width / 2,

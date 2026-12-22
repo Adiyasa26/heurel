@@ -637,7 +637,6 @@ export function updateThemeColorFamily(
         ...colors,
         accentSurface: normalized,
         accentSurfaceForeground: foregroundOn(selectedOnCanvas),
-        toolbarControlHover: normalized,
       };
     case "accent": {
       const updateSurface = mixThemeRgbColors(canvas, selectedOnCanvas, canvasIsDark ? 0.32 : 0.16);

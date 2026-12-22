@@ -42,14 +42,9 @@ import {
   type ThemeFile,
 } from "@t3tools/shared/themeFile";
 import {
-  BUILT_IN_THEMES,
-  EMBER_THEME,
-  GROVE_THEME,
-  IRIS_THEME,
-  OCEAN_THEME,
   T3_CHAT_THEME,
-  RESERVED_THEME_IDS,
   APP_THEME_VARIABLES,
+  RESERVED_THEME_IDS,
   THEME_COLOR_ROLES,
   type ThemeAppearance,
   type ThemeColorRole,
@@ -70,11 +65,12 @@ import {
   type MarkedText,
 } from "@t3tools/client-runtime/errors";
 import { appAtomRegistry, subscribeAtomChanges } from "./rpc/atomRegistry";
+import { DAYBREAK_THEME } from "./assets/heurel/themes";
 import { applyThemeBackground } from "./themeBackground";
 import { applyThemeCss } from "./themeCss";
 import { themeServerEnvironmentThemesAtom } from "./state/server";
 
-export { EMBER_THEME, GROVE_THEME, IRIS_THEME, OCEAN_THEME, T3_CHAT_THEME, THEME_COLOR_ROLES };
+export { T3_CHAT_THEME, THEME_COLOR_ROLES };
 export type { ThemeAppearance, ThemeColorRole, ThemeColors, ThemeDefinition, ThemeVariants };
 export {
   createVividThemeColors,
@@ -99,10 +95,8 @@ export type {
 } from "@t3tools/shared/themeFile";
 
 const T3_CHAT_THEME_ID = "t3-chat" as const;
-const GROVE_THEME_ID = "grove" as const;
-const OCEAN_THEME_ID = "ocean" as const;
-const EMBER_THEME_ID = "ember" as const;
-const IRIS_THEME_ID = "iris" as const;
+export const DEFAULT_THEME_ID = DAYBREAK_THEME.id;
+export const BUILT_IN_THEMES: readonly ThemeDefinition[] = [DAYBREAK_THEME, T3_CHAT_THEME];
 export const CUSTOM_THEMES_STORAGE_KEY = "t3code:themes:v1";
 export const THEME_FOLLOW_SYSTEM_STORAGE_KEY = "t3code:theme-follow-system";
 export const THEME_APPEARANCE_MODE_STORAGE_KEY = "t3code:theme-appearance-mode";
@@ -339,7 +333,7 @@ function environmentThemeDefinition(theme: EnvironmentTheme): ThemeDefinition {
 
 /**
  * Published palettes this client can render. Reserved ids are dropped here rather
- * than rendered: a published `t3-iris.json` would show this palette on its
+ * than rendered: a published `t3-chat.json` would show this palette on its
  * card while "Use" resolved the built-in, and a published `dark.json` would
  * capture everyone whose stored preference is the stock `"dark"`.
  */
@@ -439,10 +433,8 @@ export function subscribeToCustomThemes(listener: () => void): () => void {
 
 const LEGACY_THEME_ID_ALIASES: Readonly<Record<string, string>> = {
   [LEGACY_T3_CHAT_DARK_THEME_ID]: T3_CHAT_THEME_ID,
-  "t3-grove": GROVE_THEME_ID,
-  "t3-ocean": OCEAN_THEME_ID,
-  "t3-ember": EMBER_THEME_ID,
-  "t3-iris": IRIS_THEME_ID,
+  "heurel-blueprint": DEFAULT_THEME_ID,
+  "heurel-nightfall": DEFAULT_THEME_ID,
 };
 
 function normalizeThemeId(themeId: string): string {
@@ -536,12 +528,10 @@ function applyContextChipVariables(root: HTMLElement, colors: ThemeColors): void
   }
 }
 
-const BUILT_IN_THEME_DEFINITIONS: ReadonlyArray<ThemeDefinition> = BUILT_IN_THEMES;
-
 export function getThemeDefinition(theme: ThemePreference): ThemeDefinition | null {
   const themeId = themeIdFromPreference(theme);
   return (
-    BUILT_IN_THEME_DEFINITIONS.find((definition) => definition.id === themeId) ??
+    BUILT_IN_THEMES.find((definition) => definition.id === themeId) ??
     getCustomThemes().find((definition) => definition.id === themeId) ??
     getEnvironmentThemes().find((definition) => definition.id === themeId) ??
     null
@@ -550,10 +540,7 @@ export function getThemeDefinition(theme: ThemePreference): ThemeDefinition | nu
 
 export function themeAllowsSidebarArtwork(theme: ThemePreference): boolean {
   const themeId = themeIdFromPreference(theme);
-  return (
-    BUILT_IN_THEME_DEFINITIONS.find((definition) => definition.id === themeId)?.sidebarArtwork ===
-    true
-  );
+  return BUILT_IN_THEMES.find((definition) => definition.id === themeId)?.sidebarArtwork === true;
 }
 
 /** Every selection path must check single-appearance themes to keep mix and appearance tiles in sync. */
@@ -654,7 +641,7 @@ export function installCustomTheme(theme: ThemeDefinition): ThemeDefinition {
   }
   const library = getWritableCustomThemeLibrary();
   if (
-    BUILT_IN_THEME_DEFINITIONS.some((existing) => existing.id === theme.id) ||
+    BUILT_IN_THEMES.some((existing) => existing.id === theme.id) ||
     library.storedThemes.some((storedTheme) => storedThemeHasId(storedTheme, theme.id))
   ) {
     throw translatableError(msg`A theme named "${{ label: theme.label }}" is already installed.`);
@@ -721,7 +708,7 @@ export function replaceCustomThemeCollection(
       msg("Your installed themes changed while this package was downloading. Try again."),
     );
   }
-  const occupiedIds = new Set(BUILT_IN_THEME_DEFINITIONS.map((theme) => theme.id));
+  const occupiedIds = new Set(BUILT_IN_THEMES.map((theme) => theme.id));
   for (const storedTheme of library.storedThemes) {
     if (
       !storedThemeHasCollectionId(storedTheme, collectionId) &&
@@ -867,6 +854,10 @@ export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppe
   applyContextChipVariables(root, getStandardPaintedThemeColors(appearance ?? "light"));
 }
 
+export function followsSystemByDefault(theme: ThemePreference) {
+  return theme === "system" || theme === DEFAULT_THEME_ID;
+}
+
 export function resolveThemeAppearance(
   theme: ThemePreference,
   systemDark: boolean,
@@ -875,7 +866,8 @@ export function resolveThemeAppearance(
   halves?: ThemeHalves | null,
 ): "light" | "dark" {
   const systemAppearance = systemDark ? "dark" : "light";
-  const mode = appearanceMode ?? ((followSystem ?? theme === "system") ? "system" : null);
+  const mode =
+    appearanceMode ?? ((followSystem ?? followsSystemByDefault(theme)) ? "system" : null);
   if (mode === "system") {
     if (halves?.[systemAppearance]) return systemAppearance;
     const definition = getThemeDefinition(theme);
@@ -899,7 +891,8 @@ export function resolveDesktopTheme(
   appearanceMode?: ThemePreferenceMode,
   halves?: ThemeHalves | null,
 ): "light" | "dark" | "system" {
-  const mode = appearanceMode ?? ((followSystem ?? theme === "system") ? "system" : null);
+  const mode =
+    appearanceMode ?? ((followSystem ?? followsSystemByDefault(theme)) ? "system" : null);
   if (mode === "system") {
     const definition = getThemeDefinition(theme);
     const hasLightMode =

@@ -16,7 +16,7 @@ import { parseLearnBeats } from "@t3tools/shared/learnBeats";
 import { isLearnNodeDone, resolveLearnNodeKind } from "@t3tools/shared/learnTree";
 import { part, plural, T, useGT, useMessages } from "gt-react";
 import { ArrowRightIcon, BookOpenIcon, LockIcon, TriangleAlertIcon } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type ReactNode, type CSSProperties } from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { Button } from "~/components/ui/button";
@@ -45,6 +45,7 @@ import { LearnWidgetResultContext, type LearnWidgetResultHandler } from "./learn
 import { type LearnHandsOnSessionView, LearnTwinRepPrompt } from "./notch/LearnHandsOnParts";
 
 export interface LearnLessonReaderProps extends LearnEvidenceActions {
+  readonly lessonTools?: ReactNode;
   readonly node: LearnNodeDocument | null;
   readonly loading: boolean;
   readonly workspaceRoot: string;
@@ -133,6 +134,7 @@ export interface LearnLessonReaderProps extends LearnEvidenceActions {
  * quiz, and a hands-on node adds its practice card. The exercise itself happens in the target app.
  */
 export function LearnLessonReader({
+  lessonTools,
   node,
   loading,
   workspaceRoot,
@@ -250,6 +252,7 @@ export function LearnLessonReader({
   return (
     <section
       aria-label={node?.title ?? gt`Lesson`}
+      data-slot="learn-reader"
       data-testid="learn-lesson-reader"
       data-kind={kind ?? undefined}
       className="relative flex min-h-0 flex-1 flex-col bg-background"
@@ -277,6 +280,7 @@ export function LearnLessonReader({
             }
           >
             <div
+              data-slot="learn-page"
               className={cn(
                 "mx-auto flex w-full flex-col gap-4 px-6 pt-5 pb-8",
                 // Prose keeps a ~68-character measure at its 16.5px body; figures break out to the full column.
@@ -374,6 +378,7 @@ export function LearnLessonReader({
                       ))}
                     </div>
                   ) : null}
+                  {lessonTools}
                   {wager && node.status !== "locked" ? (
                     <LearnWagerCard
                       key={wager.id}
@@ -625,7 +630,7 @@ function PagerLink({
         "group/pager flex min-w-0 flex-1 items-center gap-3 rounded-xl border px-4 py-3 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
         primary
           ? "border-primary/40 bg-primary/6 hover:bg-primary/10"
-          : "border-border bg-card/60 hover:bg-accent/40",
+          : "border-border bg-card/60 hover:bg-control-hover",
       )}
       onClick={onClick}
     >

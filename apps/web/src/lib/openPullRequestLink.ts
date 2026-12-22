@@ -153,6 +153,8 @@ export function useOpenChangeRequestLink(
             to: "/pull-requests",
             search: (previous) => ({
               ...previous,
+              draft:
+                previous.draft === "hide" || previous.draft === "only" ? previous.draft : undefined,
               involvement: previous.involvement ?? "all",
               state: previous.state ?? "all",
               ...pullRequestsSearch,

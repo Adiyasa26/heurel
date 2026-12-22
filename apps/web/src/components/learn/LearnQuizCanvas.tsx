@@ -814,7 +814,7 @@ function QuizAttemptList({
               data-testid="learn-quiz-attempt-row"
               data-passed={attempt.passed}
               onClick={() => onOpen(attempt.ranAt)}
-              className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-border bg-background/40 px-3.5 py-3 text-start text-sm outline-none hover:border-foreground/20 hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+              className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-border bg-background/40 px-3.5 py-3 text-start text-sm outline-none hover:border-foreground/20 hover:bg-control-hover focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
             >
               {attempt.passed ? (
                 <CircleCheckIcon aria-hidden="true" className="size-4 shrink-0 text-success" />
@@ -1173,7 +1173,7 @@ function OptionRow({
         !graded &&
           (picked
             ? "border-primary/60 bg-primary/8"
-            : "border-border bg-background/40 hover:border-foreground/20 hover:bg-accent/40"),
+            : "border-border bg-background/40 hover:border-foreground/20 hover:bg-control-hover"),
         graded && expected && "border-success/60 bg-success/8",
         graded && picked && !expected && "border-destructive/60 bg-destructive/8",
         graded && !picked && !expected && "border-border opacity-60",

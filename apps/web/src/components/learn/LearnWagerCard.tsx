@@ -182,7 +182,7 @@ export function LearnWagerCard({
             key={o.id}
             className={cn(
               "flex min-w-0 items-center gap-2 rounded-lg border px-3 py-2 wrap-anywhere",
-              !verdict && "cursor-pointer hover:bg-muted",
+              !verdict && "cursor-pointer hover:bg-control-hover",
               verdict && o.id === wager.correctOptionId
                 ? "border-success bg-success/10"
                 : selected === o.id && "border-primary",

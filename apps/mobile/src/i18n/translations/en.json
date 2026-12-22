@@ -7089,5 +7089,6 @@
   "ad8a90fa8d2213c7": "This pointer could not be shown.",
   "c505660f8d808d51": [["count", "plural", { "one": ["Used Learn ", ["count"], " time"], "other": ["Used Learn ", ["count"], " times"] }]],
   "d5b4517bae37b577": "Exact",
-  "d7e50f97e3122acd": [["count", "plural", { "one": ["Tried to use Learn ", ["count"], " time"], "other": ["Tried to use Learn ", ["count"], " times"] }]]
+  "d7e50f97e3122acd": [["count", "plural", { "one": ["Tried to use Learn ", ["count"], " time"], "other": ["Tried to use Learn ", ["count"], " times"] }]],
+  "819a4ddf4d01b205": "New course"
 }

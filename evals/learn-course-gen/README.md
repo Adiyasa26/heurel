@@ -1,6 +1,6 @@
 # Learn Course Generation Eval
 
-Deterministically grades generated T3 Learn Mode course workspaces on a **100-point** rubric across 8 quality dimensions (112 raw points, scaled to 100). A run passes when `totalScore >= 90` and `criticalFailures.length === 0`.
+Deterministically grades generated T3 Learn Mode course workspaces on a **100-point** rubric across 8 quality dimensions (114 raw points, scaled to 100). A run passes when `totalScore >= 90` and `criticalFailures.length === 0`.
 
 ## Benchmark Domains
 
@@ -26,7 +26,7 @@ Deterministically grades generated T3 Learn Mode course workspaces on a **100-po
 5. **Pedagogical Depth & Domain Fidelity (15 pts)** — domain-authentic `targetApp` and `verifierKind`, deep domain keyword coverage, misconception-specific `[!WARNING]` traps and diagnostic tags/rules, progressive 4-rung hints, and distinct near-transfer `twinRep` prompts.
 6. **Interactive Quiz Quality (10 pts)** — at least 1 `quiz` node with `>= 3` schema-valid questions (`id`, `kind|type`, `prompt`, valid `options` + in-bounds answer indices or `sampleAnswer`, `explanation`, `misconceptionTag`), valid `passThreshold`, and question kind variety.
 7. **Verifier & Execution Hygiene (10 pts)** — declared `exercise` paths exist inside `courseRoot` without traversal, shell check commands reference existing files (and with `--dry-run-checks`, starter stubs fail cleanly within a bounded timeout without crashes or premature `misconception:` output; dry runs start one allowlisted program with no shell and none of the grader's environment, as the app does), and non-shell practical nodes define concrete step acceptance criteria.
-8. **Learn v3 Mechanics (4 pts)** — `course/glossary.md` with >= 3 terms defining every `[[term]]` link, and `analogies` on >= 2 nodes for a case with an `analogyLens`.
+8. **Learn v3 Mechanics (6 pts)** — `course/glossary.md` with >= 3 terms defining every `[[term]]` link, `analogies` on >= 2 nodes for a case with an `analogyLens`, and a `## Experience plan` in `course/LEARNING_TASTE.md` naming every `quiz` and `hands-on` node (its environment, evidence, and the wrong answers its check rejects).
 
 ## Run
 

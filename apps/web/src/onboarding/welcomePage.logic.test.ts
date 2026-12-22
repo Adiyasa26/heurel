@@ -1,7 +1,7 @@
 import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { groupWelcomeAgents } from "./welcomePage.logic";
+import { groupWelcomeAgents, tutorName, welcomeGuidesInstance } from "./welcomePage.logic";
 
 function provider(name: string, overrides: Partial<ServerProvider> = {}): ServerProvider {
   return {
@@ -21,59 +21,45 @@ function provider(name: string, overrides: Partial<ServerProvider> = {}): Server
   };
 }
 
-const nameOf = (entry: ServerProvider) => entry.displayName ?? entry.driver;
-const names = (entries: ReadonlyArray<ServerProvider>) => entries.map(nameOf);
-const allowAll = () => true;
-
+const claude = provider("Claude", { driver: ProviderDriverKind.make("claudeAgent") });
 describe("groupWelcomeAgents", () => {
-  it("lists agents on the computer by state, then name, and everything else by name", () => {
-    const groups = groupWelcomeAgents(
-      [
-        provider("Zeta", { auth: { status: "unauthenticated" }, status: "error" }),
-        provider("Kiro"),
-        provider("Pi", { enabled: false, status: "disabled" }),
-        provider("Grok", { installed: false, status: "error", auth: { status: "unknown" } }),
-        provider("Claude"),
-        provider("Cursor", { installed: false, status: "warning", auth: { status: "unknown" } }),
-        // Dev servers always have this one ready; it must not count as a set-up agent.
-        { ...provider("Replay"), instanceId: ProviderInstanceId.make("devReplay") },
-      ],
+  it("shows only eligible tutors, leads with connected tutors, and respects policy", () => {
+    const providers = [
+      provider("Kiro"),
+      provider("Grok"),
+      provider("Pi"),
+      provider("Replay"),
+      provider("Cursor"),
+      provider("OpenCode"),
+      claude,
+      provider("Antigravity"),
+      provider("Codex", { auth: { status: "unauthenticated" } }),
+    ];
+    const groups = groupWelcomeAgents(providers, undefined, () => true);
+    expect(groups.tutors.map(tutorName)).toEqual([
+      "Claude",
+      "Antigravity",
+      "Grok Build",
+      "OpenCode",
+      "ChatGPT",
+    ]);
+    expect(groups.readyCount).toBe(4);
+    const restricted = groupWelcomeAgents(
+      providers,
       undefined,
-      nameOf,
-      allowAll,
+      (entry) => entry.driver !== "cursor",
     );
-
-    expect(names(groups.found)).toEqual(["Claude", "Kiro", "Zeta"]);
-    // Cursor is still being checked; it stays listed instead of disappearing.
-    expect(names(groups.available)).toEqual(["Cursor", "Grok", "Pi", "Replay"]);
-    expect(groups.checking).toBe(true);
-    expect(groups.readyCount).toBe(2);
+    expect(restricted.tutors.map(tutorName)).not.toContain("Grok Build");
+    expect(welcomeGuidesInstance(providers, ProviderInstanceId.make("grok"))).toBe(false);
   });
 
-  it("puts Claude Code, Codex, and Antigravity first in that order, whatever their state", () => {
-    const named = (name: string, driver: string, overrides: Partial<ServerProvider> = {}) =>
-      provider(name, { driver: ProviderDriverKind.make(driver), ...overrides });
-    const groups = groupWelcomeAgents(
-      [
-        named("Antigravity", "antigravity", { enabled: false, status: "disabled" }),
-        // A second Codex account is listed like any other agent; the default instance leads.
-        named("Codex_Work", "codex"),
-        named("Codex", "codex", {
-          instanceId: ProviderInstanceId.make("codex"),
-          installed: false,
-          status: "error",
-          auth: { status: "unknown" },
-        }),
-        named("Claude", "claudeAgent", { instanceId: ProviderInstanceId.make("claudeAgent") }),
-        provider("Pi"),
-      ],
-      undefined,
-      nameOf,
-      allowAll,
+  it("uses one connected account per tutor and honors a shortcut to a specific instance", () => {
+    const work = provider("Work", { driver: ProviderDriverKind.make("codex") });
+    const personal = provider("Codex", { enabled: false });
+    const accounts = [personal, work];
+    expect(groupWelcomeAgents(accounts, undefined, () => true).tutors).toEqual([work]);
+    expect(groupWelcomeAgents(accounts, undefined, () => true, personal.instanceId).tutors).toEqual(
+      [personal],
     );
-
-    expect(names(groups.firstClass)).toEqual(["Claude", "Codex", "Antigravity"]);
-    expect(names(groups.found)).toEqual(["Codex_Work", "Pi"]);
-    expect(groups.readyCount).toBe(3);
   });
 });

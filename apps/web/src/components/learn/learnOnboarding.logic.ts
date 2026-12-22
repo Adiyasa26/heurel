@@ -5,23 +5,14 @@ import type {
   ServerSettings,
 } from "@t3tools/contracts";
 import type { LearnLearnerClass, LearnTargetSurface } from "@t3tools/contracts/learn";
-import { getLearnAppFingerprint, type LearnAppStarterId } from "@t3tools/shared/learnApps";
-
+import { getLearnAppFingerprint } from "@t3tools/shared/learnApps";
 import { welcomeAgentState } from "~/onboarding/welcomePage.logic";
 
 import type { LearnWidgetCheck } from "./learnWidgetResult";
 
-import { inferLearnerLevel } from "@t3tools/shared/learnBlueprints";
-export function learnIntake(goal: string, priorBackground: string, weeklyHours: number) {
-  const intake = { goal: goal.trim(), priorBackground: priorBackground.trim(), weeklyHours };
-  return { ...intake, inferredLevel: inferLearnerLevel(intake) };
-}
-
-/** What the dialog will generate once the learner has played (or skipped) a starter. */
-export interface LearnStarterPlan {
+export interface LearnAppPlan {
   readonly topic: string;
   readonly outcome: string;
-  readonly starterId?: LearnAppStarterId | undefined;
   readonly surface?: LearnTargetSurface | undefined;
   readonly appId?: string | undefined;
   readonly version?: string | undefined;
@@ -46,8 +37,7 @@ function targetLockForDiscoveredApp(
 export function planFromDiscoveredApp(
   app: LearnDiscoveredApp,
   options: { readonly lockWindow: boolean },
-): LearnStarterPlan {
-  const starterId = getLearnAppFingerprint(app.appId)?.starterId;
+): LearnAppPlan {
   const targetLock = options.lockWindow ? targetLockForDiscoveredApp(app) : undefined;
   return {
     topic: app.displayName,
@@ -55,7 +45,6 @@ export function planFromDiscoveredApp(
     surface: app.surface,
     appId: app.appId,
     ...(app.version === undefined ? {} : { version: app.version }),
-    ...(starterId === undefined ? {} : { starterId }),
     ...(targetLock === undefined ? {} : { targetLock }),
   };
 }
@@ -101,10 +90,6 @@ export function courseTargetsDiscoveredApp(
   return names.some((name) => target === name || target.includes(name));
 }
 
-/**
- * Starters post "Solved it", "First try" and "No hint needed": all three is a practitioner, a solve
- * with one of the others a switcher, and anything less an explorer.
- */
 export function deriveLearnerClass(
   check: Pick<LearnWidgetCheck, "passed" | "criteria">,
 ): LearnLearnerClass {

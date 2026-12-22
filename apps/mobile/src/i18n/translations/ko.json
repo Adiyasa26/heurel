@@ -6861,5 +6861,6 @@
   "ad8a90fa8d2213c7": "이 위치 안내를 표시할 수 없습니다.",
   "c505660f8d808d51": [["count", "plural", { "other": ["Learn을 ", ["count"], "회 사용함"] }]],
   "d5b4517bae37b577": "정확",
-  "d7e50f97e3122acd": [["count", "plural", { "other": ["Learn을 ", ["count"], "회 사용하려고 함"] }]]
+  "d7e50f97e3122acd": [["count", "plural", { "other": ["Learn을 ", ["count"], "회 사용하려고 함"] }]],
+  "819a4ddf4d01b205": "새 강좌"
 }

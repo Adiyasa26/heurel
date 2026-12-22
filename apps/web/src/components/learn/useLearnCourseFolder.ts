@@ -8,66 +8,31 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { msg, useMessages } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
-import { useScratchProject } from "~/hooks/useScratchProject";
-import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { useLearnCourseProbe } from "~/rpc/learn";
-import { projectEnvironment } from "~/state/projects";
-import { environmentServerConfigsAtom } from "~/state/server";
+import { learnCreateCourseFolder } from "~/rpc/learn";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { resolveLearnProject } from "./openLearnWorkspace";
 import type { LearnTutorProjectTarget } from "./useLearnTutor";
 
 /**
- * A server-managed folder for a course started without a workspace: a new named project, so two
- * courses never overwrite each other, or the Scratch project on servers without named projects
- * while it holds no course yet.
+ * A new server-managed Learn folder for one course, named from its title, with its own Git
+ * history. Two courses never share a folder, so there is no shared fallback.
  */
 export function useLearnCourseFolder() {
   const m = useMessages();
-  const createNew = useAtomCommand(projectEnvironment.createNew, { reportFailure: false });
-  const probeCourse = useLearnCourseProbe();
-  const { openScratchProject } = useScratchProject();
+  const createFolder = useAtomCommand(learnCreateCourseFolder, { reportFailure: false });
 
   return async (
     environmentId: EnvironmentId,
-    name: string,
+    title: string,
   ): Promise<LearnTutorProjectTarget | null> => {
-    const failureTitle = m(msg("Could not create a folder for the course"));
-    const config = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId);
-    if (config?.newProjectsRoot === undefined) {
-      const scratch = await openScratchProject(environmentId, failureTitle);
-      if (scratch === null) return null;
-      // Scratch is one shared folder: only reuse it when the server confirms no course is there.
-      const probe = await probeCourse(environmentId, scratch.workspaceRoot);
-      if (probe.status !== "empty") {
-        if (probe.status !== "interrupted") {
-          toastManager.add(
-            stackedThreadToast({
-              type: "error",
-              title: failureTitle,
-              description:
-                probe.status === "present"
-                  ? m(
-                      msg(
-                        "Scratch already holds a course. Add a project folder to start another one without replacing it.",
-                      ),
-                    )
-                  : probe.message,
-            }),
-          );
-        }
-        return null;
-      }
-      return { projectId: scratch.id, workspaceRoot: scratch.workspaceRoot };
-    }
-    const created = await createNew({ environmentId, input: { name } });
+    const created = await createFolder({ environmentId, input: { title } });
     if (created._tag === "Failure") {
       if (!isAtomCommandInterrupted(created)) {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: failureTitle,
+            title: m(msg("Could not create a folder for the course")),
             description:
               thrownErrorMessage(squashAtomCommandFailure(created), m) ??
               m(msg("An error occurred.")),
@@ -76,8 +41,18 @@ export function useLearnCourseFolder() {
       }
       return null;
     }
+    const { projectId, workspaceRoot, historyError } = created.value;
+    if (historyError !== undefined) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "warning",
+          title: m(msg("Course history is off")),
+          description: historyError,
+        }),
+      );
+    }
     // The Learn page finds its workspace among synced projects, so wait for this one to arrive.
-    await resolveLearnProject(scopeProjectRef(environmentId, created.value.projectId));
-    return { projectId: created.value.projectId, workspaceRoot: created.value.workspaceRoot };
+    await resolveLearnProject(scopeProjectRef(environmentId, projectId));
+    return { projectId, workspaceRoot };
   };
 }

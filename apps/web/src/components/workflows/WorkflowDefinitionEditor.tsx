@@ -571,7 +571,7 @@ export default function WorkflowDefinitionEditor({
                 <li key={candidate.name}>
                   <button
                     type="button"
-                    className="flex w-full items-center gap-3 px-3 py-2.5 text-start hover:bg-accent/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    className="flex w-full items-center gap-3 px-3 py-2.5 text-start hover:bg-control-hover focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                     onClick={() => open(candidate.name)}
                   >
                     <FileCode2Icon className="size-4 shrink-0 text-muted-foreground" />

@@ -1,6 +1,10 @@
 import type {
   BranchNamingOptions,
   ChatAttachment,
+  LearnGenerateWarmupResult,
+  LearnIntakeHistoryTurn,
+  LearnIntakeIntent,
+  LearnPlanIntakeResult,
   ModelSelection,
   ProjectId,
   PullRequestReviewGuide,
@@ -9,6 +13,7 @@ import type {
 import type * as Duration from "effect/Duration";
 import type * as Effect from "effect/Effect";
 
+import type { LearnWizardRawOutput } from "./learnGenerationPrompts.ts";
 import type { TextGenerationPolicy } from "./textGenerationPolicy.ts";
 import type { ChangeProducer, ThreadTitleForkSource } from "./textGenerationPrompts.ts";
 
@@ -121,6 +126,42 @@ export interface TranscriptionPostProcessingResult {
   transcription: string;
 }
 
+export interface LearnIntakeGenerationInput {
+  references?: string | undefined;
+  cwd: string;
+  goal: string;
+  background?: string | undefined;
+  history?: ReadonlyArray<LearnIntakeHistoryTurn> | undefined;
+  intent?: LearnIntakeIntent | undefined;
+  modelSelection: ModelSelection;
+  responseTimeout?: `${number} ${Duration.Unit}` | undefined;
+}
+
+export type LearnIntakeGenerationResult = LearnPlanIntakeResult;
+
+export interface LearnWarmupGenerationInput {
+  references?: string | undefined;
+  cwd: string;
+  goal: string;
+  language?: string | undefined;
+  activity: string;
+  answers: ReadonlyArray<string>;
+  modelSelection: ModelSelection;
+  responseTimeout?: `${number} ${Duration.Unit}` | undefined;
+}
+
+export type LearnWarmupGenerationResult = LearnGenerateWarmupResult;
+
+export interface LearnWizardGenerationInput {
+  cwd: string;
+  topic: string;
+  modelSelection: ModelSelection;
+  responseTimeout?: `${number} ${Duration.Unit}` | undefined;
+}
+
+/** The model's plan as it answered; the server normalizes it and falls back when unusable. */
+export type LearnWizardGenerationResult = LearnWizardRawOutput;
+
 export interface ProviderTextGeneration {
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
@@ -145,4 +186,16 @@ export interface ProviderTextGeneration {
   readonly generateReviewGuide: (
     input: ReviewGuideGenerationInput,
   ) => Effect.Effect<ReviewGuideGenerationResult, TextGenerationError>;
+
+  readonly generateLearnIntake: (
+    input: LearnIntakeGenerationInput,
+  ) => Effect.Effect<LearnIntakeGenerationResult, TextGenerationError>;
+
+  readonly generateLearnWarmup: (
+    input: LearnWarmupGenerationInput,
+  ) => Effect.Effect<LearnWarmupGenerationResult, TextGenerationError>;
+
+  readonly generateLearnWizard: (
+    input: LearnWizardGenerationInput,
+  ) => Effect.Effect<LearnWizardGenerationResult, TextGenerationError>;
 }

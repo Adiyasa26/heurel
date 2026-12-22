@@ -12,7 +12,6 @@ import {
 import { useId, useState } from "react";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { Button } from "~/components/ui/button";
-import { DialogFooter, DialogHeader, DialogPanel, DialogTitle } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { Switch } from "~/components/ui/switch";
@@ -175,13 +174,18 @@ export function LearnDesignPractice({
           : gt`The larger, high-contrast button draws the eye. Would someone know they’re spending money from your words alone?`;
   return (
     <>
-      <DialogHeader>
+      <header>
         {/* Keyed so each step mounts its title, which takes focus from the button that left. */}
-        <DialogTitle key={state.handoff ? "handoff" : "edit"} ref={focusOnMount} tabIndex={-1}>
+        <h1
+          className="text-2xl font-semibold"
+          key={state.handoff ? "handoff" : "edit"}
+          ref={focusOnMount}
+          tabIndex={-1}
+        >
           {state.handoff ? gt`Try your design in Figma` : gt`Design your first button`}
-        </DialogTitle>
-      </DialogHeader>
-      <DialogPanel key={state.handoff ? "handoff" : "edit"}>
+        </h1>
+      </header>
+      <section className="flex flex-col gap-4" key={state.handoff ? "handoff" : "edit"}>
         {state.handoff ? (
           <LearnFigmaHandoff
             label={words || example}
@@ -315,8 +319,8 @@ export function LearnDesignPractice({
             </T>
           </p>
         ) : null}
-      </DialogPanel>
-      <DialogFooter>
+      </section>
+      <footer className="flex flex-wrap items-center justify-end gap-2">
         <Button variant="ghost" onClick={state.handoff ? () => update({ handoff: false }) : onBack}>
           <ArrowLeftIcon />
           {state.handoff ? gt`Back to practice` : gt`All courses`}
@@ -343,7 +347,7 @@ export function LearnDesignPractice({
             </Button>
           </>
         )}
-      </DialogFooter>
+      </footer>
     </>
   );
 }

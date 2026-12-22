@@ -219,6 +219,18 @@ function writeMicroArticle(root: string, article: MicroArticle): void {
   );
 }
 
+const EXPERIENCE_PLAN = [
+  "## Experience plan",
+  "",
+  "| Node | Objective | Environment | First action | Evidence | Wrong answers rejected |",
+  "| --- | --- | --- | --- | --- | --- |",
+  "| `geometry-quiz` | length | quiz | estimate | answers | sum-of-lengths |",
+  "| `projection-challenge` | projection | starter script -> node terminal; worked example | normalize | check + twin | unnormalized basis |",
+  "| `matrix-transform-challenge` | transform | starter script -> node terminal | multiply | check + twin | row-major order |",
+  "| `numerical-stability-playbook` | stability | starter script -> node terminal | compare | check + twin | exact float equality |",
+  "| `eigen-capstone` | eigenvalue | node terminal | solve | check + twin | hardcoded eigenvalue |",
+].join("\n");
+
 /** Builds a rich, valid standard-size Linear Algebra course across all three node kinds. */
 function buildStrongMathCourseFixture(root: string): void {
   const learningTaste = [
@@ -234,6 +246,8 @@ function buildStrongMathCourseFixture(root: string): void {
     "- Misconception traps highlight classic traps such as confusing matrix multiplication order, assuming a zero determinant only means an all-zero row, or normalizing eigenvectors with the wrong norm.",
     "- Hints progress strictly from a gentle geometric nudge, to the governing algebraic concept, to a partial formula fragment, to the full reveal followed by a fresh near-transfer twin repetition.",
     "- Every check script exits cleanly with actionable numeric feedback on untouched starter stubs and only emits misconception tags when the learner submits a recognizable conceptual mistake.",
+    "",
+    EXPERIENCE_PLAN,
   ].join("\n");
   writeFile(root, "course/LEARNING_TASTE.md", learningTaste);
 
@@ -821,8 +835,8 @@ describe("gradeGeneratedCourse", () => {
     expect(result.totalScore).toBeGreaterThanOrEqual(92);
     expect(result.passed).toBe(true);
     expect(result.maxScore).toBe(100);
-    expect(result.dimensions.reduce((sum, d) => sum + d.maxScore, 0)).toBe(112);
-    expect(result.dimensions.find((d) => d.id === "learn-v3-mechanics")?.score).toBe(4);
+    expect(result.dimensions.reduce((sum, d) => sum + d.maxScore, 0)).toBe(114);
+    expect(result.dimensions.find((d) => d.id === "learn-v3-mechanics")?.score).toBe(6);
     for (const id of ["dag-and-graph", "node-variety-and-pacing"] as const) {
       const dimension = result.dimensions.find((d) => d.id === id)!;
       expect(dimension.checks.filter((check) => !check.passed)).toEqual([]);
@@ -1177,6 +1191,32 @@ describe("Learn v3 mechanics", () => {
     buildStrongMathCourseFixture(root);
     const after = await gradeGeneratedCourse(root, MATH_CASE);
     expect(v3Check(after, "course/glossary.md")?.passed).toBe(true);
+    expect(after.totalScore).toBeGreaterThan(before.totalScore);
+  });
+
+  it("fails a course whose taste page plans no practice node, and passes once it does", async () => {
+    const root = createTempDir("t3-learn-v3-");
+    buildStrongMathCourseFixture(root);
+    const tastePath = NodePath.join(root, "course/LEARNING_TASTE.md");
+    const planned = NodeFS.readFileSync(tastePath, "utf8");
+    NodeFS.writeFileSync(tastePath, planned.replace(EXPERIENCE_PLAN, ""));
+
+    const before = await gradeGeneratedCourse(root, MATH_CASE);
+    expect(v3Check(before, "Experience plan")?.passed).toBe(false);
+
+    const namesOnly = EXPERIENCE_PLAN.replace(/^(\| `[^`]+`).*$/gm, "$1 | | | | | |");
+    NodeFS.writeFileSync(tastePath, planned.replace(EXPERIENCE_PLAN, namesOnly));
+    expect(v3Check(await gradeGeneratedCourse(root, MATH_CASE), "Experience plan")?.passed).toBe(
+      false,
+    );
+
+    NodeFS.writeFileSync(tastePath, planned.replace("| `eigen-capstone`", "| `eigen`"));
+    const partial = await gradeGeneratedCourse(root, MATH_CASE);
+    expect(v3Check(partial, "Experience plan")?.passed).toBe(false);
+
+    NodeFS.writeFileSync(tastePath, planned);
+    const after = await gradeGeneratedCourse(root, MATH_CASE);
+    expect(v3Check(after, "Experience plan")?.passed).toBe(true);
     expect(after.totalScore).toBeGreaterThan(before.totalScore);
   });
 

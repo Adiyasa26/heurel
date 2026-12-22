@@ -27,7 +27,13 @@ import {
   LearnCheckResult,
   LearnCourseCompileReport,
   LearnDisputeEvidenceInput,
-  LearnInitStarterCourseInput,
+  LearnDraft,
+  LearnDraftBrief,
+  LearnDraftBriefPatch,
+  LearnEnsureDraftInput,
+  LearnGetDraftInput,
+  LearnPlanDraftWizardInput,
+  LearnUpdateDraftInput,
   LearnPreflightResult,
   LearnRecordWagerInput,
   LearnVisualPrimitiveSpec,
@@ -1152,7 +1158,6 @@ describe("learn mastery evidence contracts", () => {
         nodes: [],
         updatedAt: now,
         verificationTier: "ungraded-study-aid",
-        blueprintId: "rust-cli",
         compileReport: {
           valid: false,
           verificationTier: "ungraded-study-aid",
@@ -1257,16 +1262,6 @@ describe("learn mastery evidence contracts", () => {
       }),
     ).toBe(true);
     expect(
-      accepts(Schema.decodeUnknownExit(LearnInitStarterCourseInput), { workspaceRoot: "/w" }),
-    ).toBe(true);
-    expect(
-      accepts(Schema.decodeUnknownExit(LearnInitStarterCourseInput), {
-        workspaceRoot: "/w",
-        blueprintId: "rust-cli",
-        intake: { weeklyHours: 200 },
-      }),
-    ).toBe(false);
-    expect(
       accepts(Schema.decodeUnknownExit(LearnRunCheckInput), {
         workspaceRoot: "/w",
         variant: "twin",
@@ -1289,5 +1284,188 @@ describe("learn mastery evidence contracts", () => {
         nodeReports: [],
       }),
     ).toBe(true);
+  });
+});
+
+const decodeLearnDraftSync = Schema.decodeUnknownSync(LearnDraft);
+
+describe("learn draft contracts", () => {
+  const draft = {
+    id: "draft-1",
+    revision: 3,
+    phase: "drafting",
+    planningThreadId: "thread-1",
+    sources: [],
+    linkedCourses: [],
+    createdAt: "2026-12-21T00:00:00.000Z",
+    updatedAt: "2026-12-21T00:00:00.000Z",
+  };
+
+  it("decodes a fresh draft and one whose last attempt failed", () => {
+    expect(accepts(Schema.decodeUnknownExit(LearnDraft), draft)).toBe(true);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnDraft), {
+        ...draft,
+        lastAttempt: {
+          attemptId: "attempt-1",
+          attemptNumber: 1,
+          revision: 2,
+          threadId: "thread-2",
+          commandId: "learn-generate:attempt-1",
+          startedAt: "2026-12-21T00:00:00.000Z",
+          endedAt: "2026-12-21T00:01:00.000Z",
+          outcome: "failed",
+          failureReason: "invalid_course",
+        },
+      }),
+    ).toBe(true);
+    expect(accepts(Schema.decodeUnknownExit(LearnDraft), { ...draft, phase: "done" })).toBe(false);
+  });
+
+  it("lets a brief patch clear tool fields that a saved brief cannot hold as null", () => {
+    const cleared = { tool: null, toolFamiliarity: null, toolInstalled: null };
+    expect(accepts(Schema.decodeUnknownExit(LearnDraftBriefPatch), cleared)).toBe(true);
+    expect(accepts(Schema.decodeUnknownExit(LearnDraftBriefPatch), { depth: null })).toBe(false);
+    expect(accepts(Schema.decodeUnknownExit(LearnDraftBrief), { tool: null })).toBe(false);
+  });
+
+  it("names a draft by id or planning thread", () => {
+    expect(accepts(Schema.decodeUnknownExit(LearnGetDraftInput), { draftId: "draft-1" })).toBe(
+      true,
+    );
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnGetDraftInput), { planningThreadId: "thread-1" }),
+    ).toBe(true);
+    expect(accepts(Schema.decodeUnknownExit(LearnGetDraftInput), {})).toBe(false);
+  });
+
+  it("names drafts only in lowercase, so no two draft files collide on a case-insensitive disk", () => {
+    const decode = Schema.decodeUnknownExit(LearnGetDraftInput);
+    expect(accepts(decode, { draftId: "0f8fad5b-d9cb-469f-a165-70867728950e" })).toBe(true);
+    expect(accepts(decode, { draftId: "0F8FAD5B-D9CB-469F-A165-70867728950E" })).toBe(false);
+    expect(accepts(decode, { draftId: "Draft-1" })).toBe(false);
+    expect(accepts(Schema.decodeUnknownExit(LearnDraft), { ...draft, id: "Draft-1" })).toBe(false);
+  });
+
+  it("decodes a wizard brief beside a legacy proposal, and drops a legacy pending question", () => {
+    const decode = Schema.decodeUnknownExit(LearnDraft);
+    const legacy = {
+      ...draft,
+      proposal: {
+        title: "Go",
+        topic: "Go",
+        size: "standard",
+        includeExercises: true,
+        staged: true,
+        proposal: {
+          summary: "Go.",
+          capstone: "An API.",
+          pace: "Weekly",
+          level: "Beginner",
+          approach: "Hands-on",
+          modules: ["Basics"],
+        },
+      },
+      brief: {
+        goal: "Build HTTP services in Go",
+        depth: "deep",
+        weeklyHours: 5,
+        exclude: ["gRPC"],
+        tool: "VS Code",
+        toolFamiliarity: "some",
+        toolInstalled: false,
+        learnerFields: ["depth", "tool", "toolFamiliarity", "toolInstalled"],
+        answers: [
+          {
+            questionId: "q1",
+            field: "depth",
+            question: "How deep?",
+            answer: "",
+            skipped: true,
+            answeredAt: "2026-12-21T00:00:00.000Z",
+          },
+        ],
+      },
+      pendingQuestion: { questionId: "q2", question: "How many hours a week?" },
+    };
+    expect(accepts(decode, legacy)).toBe(true);
+    expect(decodeLearnDraftSync(legacy)).not.toHaveProperty("pendingQuestion");
+    expect(accepts(decode, { ...legacy, brief: { weeklyHours: 0 } })).toBe(false);
+    expect(accepts(decode, { ...legacy, brief: { depth: "huge" } })).toBe(false);
+    expect(accepts(decode, { ...legacy, brief: { toolFamiliarity: "expert" } })).toBe(false);
+  });
+
+  it("decodes a threadless wizard draft with exactly three options per question", () => {
+    const decode = Schema.decodeUnknownExit(LearnDraft);
+    const options = [
+      { value: "new", label: "Brand new" },
+      { value: "some", label: "Tried a bit", description: "A tutorial or two." },
+      { value: "pro", label: "Use it at work" },
+    ];
+    const step = {
+      stepId: "background",
+      field: "background",
+      question: "Where are you starting from?",
+      options,
+      skippable: true,
+    };
+    const { planningThreadId: _none, ...threadless } = draft;
+    const wizardDraft = {
+      ...threadless,
+      wizard: {
+        topic: "Learn Figma",
+        steps: [step],
+        tool: { question: "Which app?", options },
+        generatedAt: "2026-12-21T00:00:00.000Z",
+        source: "ai",
+      },
+    };
+    expect(accepts(decode, wizardDraft)).toBe(true);
+    expect(accepts(decode, { ...wizardDraft, wizard: { ...wizardDraft.wizard, steps: [] } })).toBe(
+      true,
+    );
+    const withStep = (patch: object) => ({
+      ...wizardDraft,
+      wizard: { ...wizardDraft.wizard, steps: [{ ...step, ...patch }] },
+    });
+    expect(accepts(decode, withStep({ options: options.slice(0, 2) }))).toBe(false);
+    expect(accepts(decode, withStep({ options: [...options, options[0]] }))).toBe(false);
+    expect(accepts(decode, withStep({ field: "depth" }))).toBe(false);
+    expect(
+      accepts(decode, {
+        ...wizardDraft,
+        wizard: { ...wizardDraft.wizard, steps: [step, step, step, step, step] },
+      }),
+    ).toBe(false);
+  });
+
+  it("ensures a draft by a client-minted id or a legacy planning thread", () => {
+    const decode = Schema.decodeUnknownExit(LearnEnsureDraftInput);
+    expect(accepts(decode, { draftId: "draft-1", brief: { tool: "Figma" } })).toBe(true);
+    expect(accepts(decode, { planningThreadId: "thread-1" })).toBe(true);
+    expect(accepts(decode, { topic: "Go" })).toBe(false);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnUpdateDraftInput), {
+        draftId: "draft-1",
+        expectedRevision: 3,
+        brief: { include: ["SQLite"], toolInstalled: true },
+        wizardAnswers: [
+          { stepId: "background", answer: "Brand new" },
+          { stepId: "goal", skipped: true },
+        ],
+      }),
+    ).toBe(true);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnPlanDraftWizardInput), {
+        draftId: "draft-1",
+        topic: "Learn Figma for UI design",
+      }),
+    ).toBe(true);
+    expect(
+      accepts(Schema.decodeUnknownExit(LearnPlanDraftWizardInput), {
+        draftId: "draft-1",
+        topic: " ",
+      }),
+    ).toBe(false);
   });
 });

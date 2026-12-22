@@ -718,7 +718,7 @@ export function LearnHandsOnTabList({
               "relative flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-sm outline-none transition-colors [&_svg]:size-4",
               selected
                 ? "bg-muted font-medium text-foreground"
-                : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                : "text-muted-foreground hover:bg-control-hover hover:text-foreground",
             )}
           >
             {entry.icon}

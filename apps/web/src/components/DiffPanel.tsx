@@ -1466,7 +1466,7 @@ export default function DiffPanel({
                         <div
                           key={commit.sha}
                           className={cn(
-                            "flex items-center rounded-sm hover:bg-accent has-data-highlighted:bg-accent has-focus-visible:bg-accent [&_[data-checked]]:bg-transparent [&_[data-highlighted]]:bg-transparent",
+                            "flex items-center rounded-sm hover:bg-control-hover has-data-highlighted:bg-control-hover has-focus-visible:bg-control-hover [&_[data-checked]]:bg-transparent [&_[data-highlighted]]:bg-transparent",
                             selectedCommitSha === commit.sha && "bg-foreground/[0.08]",
                           )}
                         >

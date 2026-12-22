@@ -1987,7 +1987,7 @@ const FleetScene = memo(function FleetScene({
                 left: face.x + face.width - 28,
                 top: face.y + (face.height - partialBand) / 2 - 11,
               }}
-              className="absolute flex size-5.5 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+              className="absolute flex size-5.5 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-control-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
               onClick={() => onToggleStack(stack.id)}
             >
               <ToggleIcon aria-hidden className="size-3.5" />

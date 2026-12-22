@@ -43,6 +43,9 @@ const THEME_UTILITY_ROLES: Readonly<Partial<Record<string, ThemeColorRole>>> = {
   placeholder: "placeholder",
   "secondary-label": "secondaryLabel",
   "icon-muted": "iconMuted",
+  "control-hover": "toolbarControlHover",
+  "control-hover-strong": "toolbarControlHover",
+  "control-selected": "accentSurface",
   accent: "accentSurface",
   "accent-foreground": "accentSurfaceForeground",
   destructive: "error",
@@ -353,9 +356,9 @@ function themeInspectorCandidates(): ReadonlyArray<Element> {
   );
 }
 
-// One leading dark:, light:, focus-visible:, data-* or aria-* variant, optionally not-.
+// One leading dark:, light:, hover:, focus-visible:, data-* or aria-* variant, optionally not-.
 const THEME_VARIANT_PREFIX =
-  /^(not-)?(dark|light|focus-visible|(?:data|aria)-(?:([\w-]+)|\[([\w-]+)(?:=([\w-]+))?\])):/;
+  /^(not-)?(dark|light|hover|focus-visible|(?:data|aria)-(?:([\w-]+)|\[([\w-]+)(?:=([\w-]+))?\])):/;
 // Ring and outline colors paint nothing without a non-zero width utility beside them.
 const THEME_PAINT_WIDTH_UTILITY = /^(ring|outline)(?:-[1-9]\d*|-\[\d[^\]]*\])?$/;
 // Palette, keyword and arbitrary colors; widths, sides and clips (ring-2, border-l, bg-clip-*) are not.
@@ -375,6 +378,7 @@ function activeVariantUtilities(element: Element): ReadonlyArray<string> {
   const isDark = element.closest(".dark") !== null;
   const isActive = (variant: string, attribute: string, value: string | undefined) => {
     if (variant === "dark" || variant === "light") return (variant === "dark") === isDark;
+    if (variant === "hover") return element.matches(":hover");
     if (variant === "focus-visible") return element.matches(":focus-visible");
     const isAria = variant.startsWith("aria-");
     const attributeValue = element.getAttribute(`${isAria ? "aria" : "data"}-${attribute}`);
@@ -391,7 +395,7 @@ function activeVariantUtilities(element: Element): ReadonlyArray<string> {
       active &&=
         (negated !== undefined) !== isActive(variant, bareAttribute ?? attribute ?? "", value);
     }
-    // Any variant left (hover:, in-data-*:, [&...]:) is one the inspector cannot evaluate.
+    // Any variant left (in-data-*:, [&...]:) is one the inspector cannot evaluate.
     return active && utility !== className && !utility.includes(":") ? [utility] : [];
   });
 }

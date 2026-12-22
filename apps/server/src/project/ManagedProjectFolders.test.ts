@@ -36,6 +36,7 @@ import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "./ProjectFaviconResolver.ts";
 import * as ProjectService from "./ProjectService.ts";
 import * as RepositoryIdentityResolver from "./RepositoryIdentityResolver.ts";
+import * as LearnGitHistory from "../learn/LearnGitHistory.ts";
 import * as ManagedProjectFolders from "./ManagedProjectFolders.ts";
 
 const layerGitWorkflow = (vcsProcess?: Layer.Layer<VcsProcess.VcsProcess>) =>
@@ -77,6 +78,7 @@ const layer = (baseDir: string, options?: HarnessOptions) =>
           ),
     ),
     Layer.provideMerge(RuntimeLayer.layerProjectService),
+    Layer.provideMerge(LearnGitHistory.layer),
     Layer.provideMerge(layerEnrichment),
     Layer.provideMerge(WorkspacePaths.layer),
     Layer.provideMerge(layerGitWorkflow(options?.vcsProcess)),
@@ -94,6 +96,7 @@ const withScratch = <A, E>(
     A,
     E,
     | ManagedProjectFolders.ManagedProjectFolders
+    | LearnGitHistory.LearnGitHistory
     | ProjectService.ProjectService
     | GitWorkflow.GitWorkflowService
     | NodeServices.NodeServices
@@ -538,4 +541,104 @@ it.effect("preserves an owned named project folder when interrupted after commit
       },
     );
   }),
+);
+
+it.effect("gives each Learn course its own folder and commits its history as Heurel", () =>
+  withScratch(({ baseDir }) =>
+    withGitEnv(
+      TEST_IDENTITY,
+      Effect.gen(function* () {
+        const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+        const projects = yield* ProjectService.ProjectService;
+        const history = yield* LearnGitHistory.LearnGitHistory;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = path.resolve(baseDir, "learn");
+
+        const first = yield* folders.createLearnCourse({ title: "Rust Ownership Basics" });
+        const second = yield* folders.createLearnCourse({ title: "rust ownership basics" });
+        assert.equal(first.workspaceRoot, path.join(root, "rust-ownership-basics"));
+        assert.equal(second.workspaceRoot, path.join(root, "rust-ownership-basics-2"));
+        assert.isUndefined(first.historyError);
+        const project = Option.getOrThrow(yield* projects.getById(first.projectId));
+        assert.equal(project.title, "Rust Ownership Basics");
+
+        const course = first.workspaceRoot;
+        const log = () => gitOutput(course, ["log", "--format=%s|%an <%ae>|%cn <%ce>"]);
+        assert.equal(yield* gitOutput(course, ["rev-parse", "--abbrev-ref", "HEAD"]), "master");
+        assert.equal(
+          yield* log(),
+          "learn(init): Rust Ownership Basics|Heurel <heurel@local>|Heurel <heurel@local>",
+        );
+
+        const write = (relative: string, text: string) =>
+          Effect.gen(function* () {
+            const file = path.join(course, ...relative.split("/"));
+            yield* fileSystem.makeDirectory(path.dirname(file), { recursive: true });
+            yield* fileSystem.writeFileString(file, text);
+          });
+        yield* write(
+          "course/tree.json",
+          JSON.stringify({ nodes: [{ slug: "moves", kind: "article" }] }),
+        );
+        yield* write("course/nodes/moves/material.md", "# Moves\n");
+        yield* write(".t3learn/progress.json", "{}");
+        yield* write(".env", "TOKEN=secret\n");
+        yield* write("screenshots/check.png", "png");
+        yield* write("draft.tmp", "temp");
+
+        const planned = yield* history.commitChanges({ workspaceRoot: course, trigger: "turn" });
+        assert.deepStrictEqual(planned, {
+          _tag: "Committed",
+          kind: "plan",
+          message: "learn(plan): moves, tree",
+        });
+        assert.equal(
+          yield* gitOutput(course, ["ls-files"]),
+          [".gitignore", "course/nodes/moves/material.md", "course/tree.json"].join("\n"),
+        );
+
+        yield* write("course/nodes/moves/material.md", "# Moves, fixed\n");
+        assert.deepStrictEqual(
+          yield* history.commitChanges({ workspaceRoot: course, trigger: "turn" }),
+          { _tag: "Committed", kind: "repair", message: "learn(repair): moves" },
+        );
+        yield* write("notes.md", "my notes\n");
+        assert.deepStrictEqual(
+          yield* history.commitChanges({ workspaceRoot: course, trigger: "check" }),
+          { _tag: "Committed", kind: "progress", message: "learn(progress): notes.md" },
+        );
+        assert.deepStrictEqual(
+          yield* history.commitChanges({ workspaceRoot: course, trigger: "resume" }),
+          { _tag: "Clean" },
+        );
+
+        yield* git(course, ["switch", "-c", "manual"]);
+        yield* write("notes.md", "manual edit");
+        const offBranch = yield* Effect.flip(
+          history.commitChanges({ workspaceRoot: course, trigger: "turn" }),
+        );
+        assert.equal(offBranch._tag, "LearnHistoryError");
+        assert.equal(yield* gitOutput(course, ["branch", "--show-current"]), "manual");
+        yield* git(course, ["switch", "master"]);
+
+        // Work the learner staged is theirs to commit.
+        yield* write("staged.md", "mine\n");
+        yield* git(course, ["add", "staged.md"]);
+        const refused = yield* Effect.flip(
+          history.commitChanges({ workspaceRoot: course, trigger: "check" }),
+        );
+        assert.equal(refused._tag, "LearnHistoryError");
+        assert.equal(yield* gitOutput(course, ["diff", "--cached", "--name-only"]), "staged.md");
+
+        const named = yield* folders.createNamedProject({ name: "Not A Course" });
+        yield* fileSystem.writeFileString(path.join(named.workspaceRoot, "extra.md"), "x");
+        assert.deepStrictEqual(
+          yield* history.commitChanges({ workspaceRoot: named.workspaceRoot, trigger: "turn" }),
+          { _tag: "Unmanaged" },
+        );
+        assert.equal(yield* gitOutput(course, ["rev-list", "--count", "HEAD"]), "4");
+      }),
+    ),
+  ),
 );

@@ -221,6 +221,15 @@ describe("buildGenerateCoursePrompt", () => {
     });
     expect(turn?.prompt).toBe("Continue the T3 Learn course Effect-TS: Services");
     expect(turn && isLearnBriefRecord(turn.brief)).toBe(true);
+    const adapted = buildStagedCourseTurn({
+      workspaceRoot: "/work/learn",
+      courseTitle: "Effect-TS",
+      nodes,
+      progress,
+      learner: { passed: ["intro"], assisted: [], mistakes: [] },
+    });
+    expect(adapted && isLearnBriefRecord(adapted.brief)).toBe(true);
+    expect(adapted?.brief.brief).toContain("- Passed unaided: `intro`");
     expect(
       buildStagedCourseTurn({
         workspaceRoot: "/work/learn",

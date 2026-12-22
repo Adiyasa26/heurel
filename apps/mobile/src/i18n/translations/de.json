@@ -7741,5 +7741,6 @@
   "ad8a90fa8d2213c7": "Dieser Hinweis konnte nicht angezeigt werden.",
   "c505660f8d808d51": [["count", "plural", { "one": ["Learn ", ["count"], " Mal verwendet"], "other": ["Learn ", ["count"], " Mal verwendet"] }]],
   "d5b4517bae37b577": "Exakt",
-  "d7e50f97e3122acd": [["count", "plural", { "one": ["Versucht, Learn ", ["count"], " Mal zu verwenden"], "other": ["Versucht, Learn ", ["count"], " Mal zu verwenden"] }]]
+  "d7e50f97e3122acd": [["count", "plural", { "one": ["Versucht, Learn ", ["count"], " Mal zu verwenden"], "other": ["Versucht, Learn ", ["count"], " Mal zu verwenden"] }]],
+  "819a4ddf4d01b205": "Neuer Kurs"
 }
