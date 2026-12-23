@@ -1,5 +1,5 @@
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { scopeProjectRef, scopeThreadRef } from "@heurel/client-runtime/environment";
+import { EnvironmentId, ThreadId } from "@heurel/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useEffectEvent } from "react";
 import { useLearnLibraryRpcClient } from "~/rpc/learn";
@@ -53,7 +53,7 @@ export function LearnThreadLinkLanding(params: ThreadLinkParams) {
       }
     },
   );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resolve the link after shell sync, cancelling navigation if the link changes
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- resolve the link after shell sync, cancelling navigation if the link changes
   useEffect(() => {
     if (!bootstrapped && !workspaceRoot) return;
     const controller = new AbortController();

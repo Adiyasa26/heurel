@@ -6,8 +6,8 @@ import {
   type ServerSelfUpdateProgressEvent,
   type ServerSelfUpdateProgressStage,
   type ServerSelfUpdateResult,
-} from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+} from "@heurel/contracts";
+import * as HostProcess from "@heurel/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -24,9 +24,10 @@ import { HttpClient } from "effect/http";
 
 import {
   CLI_RELEASE_BASE_URL_ENV,
+  cliReleaseRepository,
   cliReleaseChannelOf,
   crossesReleaseTrack,
-} from "@t3tools/shared/cliRelease";
+} from "@heurel/shared/cliRelease";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -81,12 +82,12 @@ export class ServerSelfUpdate extends Context.Service<
       onHandoffAccepted?: () => Effect.Effect<void>,
     ) => Effect.Effect<never, ServerSelfUpdateError>;
   }
->()("t3/cloud/selfUpdate/ServerSelfUpdate") {}
+>()("heurel/cloud/selfUpdate/ServerSelfUpdate") {}
 
 /**
  * A server starting from the runtime its launcher settled on means runtimes left by earlier
  * updates can go. The boot service says so through its IPC context. The SSH launcher and the
- * install script's `t3` start this home's pinned runtime directly, without one.
+ * install script's `heurel` start this home's pinned runtime directly, without one.
  */
 export const pruneRuntimes = Effect.fn("cloud.server_self_update.prune")(function* (input: {
   readonly baseDir: string;
@@ -98,7 +99,7 @@ export const pruneRuntimes = Effect.fn("cloud.server_self_update.prune")(functio
   const platform = yield* HostProcess.Platform;
   const executablePath = yield* HostProcess.ExecutablePath;
   const { entryPath } = pinnedRuntimePaths(path, input.baseDir, packageJson.version, platform);
-  // The executable path is resolved, so it names the real path of a symlinked T3 home.
+  // The executable path is resolved, so it names the real path of a symlinked Heurel home.
   const realEntryPath = yield* fs.realPath(entryPath).pipe(Effect.orElseSucceed(() => entryPath));
   if (!input.managed && executablePath !== entryPath && executablePath !== realEntryPath) {
     return [];
@@ -110,7 +111,7 @@ export const pruneRuntimes = Effect.fn("cloud.server_self_update.prune")(functio
       ? Option.none<string>()
       : yield* fs.readFile(unitPath).pipe(Effect.map(decodeServiceUnit), Effect.option);
   const program = Option.flatMapNullishOr(unit, bootServiceProgramOf);
-  // The unit may name it through another spelling of a symlinked T3 home.
+  // The unit may name it through another spelling of a symlinked Heurel home.
   const references = Option.isNone(program)
     ? []
     : [
@@ -126,7 +127,7 @@ export const pruneRuntimes = Effect.fn("cloud.server_self_update.prune")(functio
     references,
   });
   if (removed.length > 0) {
-    yield* Effect.logInfo("Removed unused t3 runtimes.", { versions: removed });
+    yield* Effect.logInfo("Removed unused heurel runtimes.", { versions: removed });
   }
   return removed;
 });
@@ -144,10 +145,10 @@ export function trackSwitchBlockReason(input: {
   if (!crossesReleaseTrack(input.serverVersion, input.targetVersion)) return null;
   const databaseMigration = input.databaseMigration();
   if (input.targetDatabaseMigration === undefined || databaseMigration === undefined) {
-    return `Cannot confirm this database works with t3@${input.targetVersion}. Switch tracks from Settings → About → Update track, which checks it first.`;
+    return `Cannot confirm this database works with heurel@${input.targetVersion}. Switch tracks from Settings → About → Update track, which checks it first.`;
   }
   return input.targetDatabaseMigration < databaseMigration
-    ? `This database has changes t3@${input.targetVersion} does not support yet; it stays on this release.`
+    ? `This database has changes heurel@${input.targetVersion} does not support yet; it stays on this release.`
     : null;
 }
 
@@ -208,14 +209,14 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         });
       }
       return yield* failWith(
-        "This server is managed by the T3 Code desktop app on its machine; update the desktop app to update it.",
+        "This server is managed by the Heurel desktop app on its machine; update the desktop app to update it.",
       );
     }
     // The target must accept the launcher that will run it, which can be older than this server.
     const launcherProtocol = launcher.protocol;
     if (capability === null || launcherProtocol === undefined) {
       return yield* failWith(
-        "Remote updates require the T3 Code background service. Run `t3 service install` on the server machine.",
+        "Remote updates require the Heurel background service. Run `heurel service install` on the server machine.",
       );
     }
 
@@ -223,7 +224,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     if (unsafeCrossing !== null) return yield* failWith(unsafeCrossing);
     const targetVersion = input.targetVersion.trim();
     if (!isExactServiceVersion(targetVersion)) {
-      return yield* failWith(`'${targetVersion}' is not an exact t3 version.`);
+      return yield* failWith(`'${targetVersion}' is not an exact heurel version.`);
     }
     // The pinned runtime lock serializes preparation. A click can wait for staging, but only
     // one request may hand off to the launcher.
@@ -260,7 +261,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
           }
           if (mirror !== undefined && isUnpublishedRelease(error)) {
             return failWith(
-              `${mirror.organization}'s update mirror has no t3@${targetVersion} for this machine.`,
+              `${mirror.organization}'s update mirror has no heurel@${targetVersion} for this machine.`,
               error,
             );
           }
@@ -271,7 +272,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
             .filter((part) => part !== undefined)
             .join(" ");
           return failWith(
-            `Could not prepare t3@${targetVersion} while ${error.step}${downloadFailure ? ` (${downloadFailure})` : ""}.`,
+            `Could not prepare heurel@${targetVersion} while ${error.step}${downloadFailure ? ` (${downloadFailure})` : ""}.`,
             error,
           );
         }),
@@ -317,7 +318,8 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     launcher.protocol !== undefined &&
     serverConfig.devUrl === undefined &&
     channel !== "preview" &&
-    managedUpdateRefusal(policy.document, channel) === undefined
+    managedUpdateRefusal(policy.document, channel) === undefined &&
+    (mirror !== undefined || cliReleaseRepository() !== undefined)
   ) {
     let staged: string | undefined;
     // A refused runtime is deleted, so staging it again would download it every hour.

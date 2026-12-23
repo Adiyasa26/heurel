@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "heurelplatform"],
+  "apple": {
+    "moduleName": "HeurelPlatform"
+  },
+  "android": {
+    "namespace": ["app", "heurelplatform"],
+    "cxxLibName": "HeurelPlatform"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm"]
+}

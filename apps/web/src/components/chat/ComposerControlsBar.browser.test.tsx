@@ -1,12 +1,12 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef } from "@heurel/client-runtime/environment";
 import {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
   type ModelSelection,
   ThreadId,
-} from "@t3tools/contracts";
-import { compileResolvedKeybindingsConfig } from "@t3tools/shared/keybindings";
+} from "@heurel/contracts";
+import { compileResolvedKeybindingsConfig } from "@heurel/shared/keybindings";
 import { type ComponentProps, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

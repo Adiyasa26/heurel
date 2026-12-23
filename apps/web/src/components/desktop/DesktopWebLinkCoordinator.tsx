@@ -1,14 +1,14 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { thrownErrorMessage } from "@heurel/client-runtime/errors";
 
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@heurel/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { promptLinkAppPath } from "@t3tools/shared/promptLinks";
-import { readPairingAppLink, resolveRemotePairingTarget } from "@t3tools/shared/remote";
+} from "@heurel/client-runtime/state/runtime";
+import type { EnvironmentId, ScopedThreadRef } from "@heurel/contracts";
+import { sourceControlClients } from "@heurel/client-runtime/source-control-clients";
+import { promptLinkAppPath } from "@heurel/shared/promptLinks";
+import { readPairingAppLink, resolveRemotePairingTarget } from "@heurel/shared/remote";
 import { useRouter } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
 import { AtomRegistry } from "effect/reactivity";
@@ -80,7 +80,7 @@ function threadShowingBrowser(
   return surface?.kind === "preview" ? threadRef : null;
 }
 
-/** Keeps T3 Learn and modal links intact; redirects any other prompt links to T3 Learn. */
+/** Keeps Heurel and modal links intact; redirects any other prompt links to Heurel. */
 function sanitizeDesktopAppPath(appPath: string): string {
   const pathname = appPath.split(/[?#]/, 1)[0] ?? "";
   if (
@@ -249,7 +249,7 @@ export function DesktopWebLinkCoordinator() {
     });
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to desktop web link opens over the bridge and marks the renderer ready
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- subscribes to desktop web link opens over the bridge and marks the renderer ready
   useEffect(() => {
     if (!ready || webLinks === undefined) return;
     let subscribed = true;

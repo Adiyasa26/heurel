@@ -10,7 +10,7 @@ import * as Base64Url from "effect/encoding/Base64Url";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import { RelayT3ChatLink } from "@t3tools/contracts/relay";
+import { RelayT3ChatLink } from "@heurel/contracts/relay";
 
 import * as IdentityProvider from "../auth/IdentityProvider.ts";
 import * as RelayConfiguration from "../Config.ts";
@@ -70,7 +70,7 @@ export class T3ChatAccounts extends Context.Service<
       readonly userId: string;
     }) => Effect.Effect<void, T3ChatNotConfigured | T3ChatRequestFailed>;
   }
->()("t3code-relay/t3chat/T3ChatAccounts") {}
+>()("heurel-relay/t3chat/T3ChatAccounts") {}
 
 /** Token format shared with T3 Chat: `<base64url JSON payload>.<base64url HMAC-SHA256>`. */
 export const signLinkToken = (
@@ -150,19 +150,19 @@ export const make = Effect.gen(function* () {
         email,
         exp: Math.floor(now.epochMilliseconds / 1_000) + LINK_TOKEN_TTL_SECONDS,
       });
-      const url = new URL("/link/t3code", baseUrl);
+      const url = new URL("/link/heurel", baseUrl);
       url.searchParams.set("token", token);
       return url.toString();
     }),
     getLink: Effect.fn("relay.t3chat.get_link")(function* (input) {
-      const body = yield* post("get-link", "/api/t3code/link", input.userId);
+      const body = yield* post("get-link", "/api/heurel/link", input.userId);
       const decoded = yield* decodeLinkResponse(body).pipe(
         Effect.mapError((cause) => new T3ChatRequestFailed({ operation: "get-link", cause })),
       );
       return decoded.link;
     }),
     unlink: Effect.fn("relay.t3chat.unlink")(function* (input) {
-      yield* post("unlink", "/api/t3code/unlink", input.userId);
+      yield* post("unlink", "/api/heurel/unlink", input.userId);
     }),
   });
 });

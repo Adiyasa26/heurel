@@ -1,10 +1,10 @@
 import { LearnVisualPrimitives } from "./LearnVisualPrimitives";
-import type { EnvironmentId } from "@t3tools/contracts";
-import type { LearnNodeDocument } from "@t3tools/contracts/learn";
+import type { EnvironmentId } from "@heurel/contracts";
+import type { LearnNodeDocument } from "@heurel/contracts/learn";
 import {
   formatComposerContextHref,
   toComposerContextId,
-} from "@t3tools/shared/composerContextReferences";
+} from "@heurel/shared/composerContextReferences";
 import {
   type LearnBeatLesson as LearnBeatLessonModel,
   type LearnBeatStage,
@@ -12,7 +12,7 @@ import {
   mapLearnGlossaryRefs,
   normalizeLearnGlossaryTerm,
   resolveLearnGlossaryTerm,
-} from "@t3tools/shared/learnBeats";
+} from "@heurel/shared/learnBeats";
 import { T, useGT } from "gt-react";
 import {
   ChevronDownIcon,
@@ -114,7 +114,7 @@ export function LearnBeatLesson({ node, lesson, cwd, environmentId }: LearnBeatL
   };
 
   const stableNextBeat = useStableCallback(nextBeat);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this lesson's Next beat with the command palette while mounted
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- registers this lesson's Next beat with the command palette while mounted
   useEffect(() => {
     useLearnStudioStore.getState().setBeatLesson({ nextBeat: stableNextBeat });
     return () => useLearnStudioStore.getState().setBeatLesson(null);

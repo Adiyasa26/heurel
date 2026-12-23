@@ -31,46 +31,46 @@ describe("mergeLegacyLocalStorage", () => {
   it("copies V1 keys into an empty profile, except the per-install client id", () => {
     const storage = memoryStorage();
     mergeLegacyLocalStorage(storage, {
-      "t3code:theme": "dark",
-      "t3code:prompt-stash:v2": stash("a"),
-      "t3.backgroundActivity.clientId": "v1-client",
+      "heurel:theme": "dark",
+      "heurel:prompt-stash:v2": stash("a"),
+      "heurel.backgroundActivity.clientId": "v1-client",
     });
-    assert.equal(storage.getItem("t3code:theme"), "dark");
-    assert.equal(storage.getItem("t3code:prompt-stash:v2"), stash("a"));
-    assert.equal(storage.getItem("t3.backgroundActivity.clientId"), null);
+    assert.equal(storage.getItem("heurel:theme"), "dark");
+    assert.equal(storage.getItem("heurel:prompt-stash:v2"), stash("a"));
+    assert.equal(storage.getItem("heurel.backgroundActivity.clientId"), null);
   });
 
   it("keeps V2 values for plain keys", () => {
-    const storage = memoryStorage({ "t3code:theme": "light" });
-    mergeLegacyLocalStorage(storage, { "t3code:theme": "dark" });
-    assert.equal(storage.getItem("t3code:theme"), "light");
+    const storage = memoryStorage({ "heurel:theme": "light" });
+    mergeLegacyLocalStorage(storage, { "heurel:theme": "dark" });
+    assert.equal(storage.getItem("heurel:theme"), "light");
   });
 
   it("adds V1 drafts for other threads and keeps V2's draft for the same thread", () => {
     const storage = memoryStorage({
-      "t3code:composer-drafts:v1": drafts(9, "env:shared", "v2 text"),
+      "heurel:composer-drafts:v1": drafts(9, "env:shared", "v2 text"),
     });
     const legacy = JSON.parse(drafts(9, "env:shared", "v1 text"));
     legacy.state.draftsByThreadKey["env:old"] = { prompt: "v1 only" };
-    mergeLegacyLocalStorage(storage, { "t3code:composer-drafts:v1": JSON.stringify(legacy) });
-    const merged = JSON.parse(storage.getItem("t3code:composer-drafts:v1")!);
+    mergeLegacyLocalStorage(storage, { "heurel:composer-drafts:v1": JSON.stringify(legacy) });
+    const merged = JSON.parse(storage.getItem("heurel:composer-drafts:v1")!);
     assert.equal(merged.state.draftsByThreadKey["env:shared"].prompt, "v2 text");
     assert.equal(merged.state.draftsByThreadKey["env:old"].prompt, "v1 only");
   });
 
   it("leaves V2 drafts alone when the stored shapes differ in version", () => {
     const current = drafts(10, "env:a", "v2");
-    const storage = memoryStorage({ "t3code:composer-drafts:v1": current });
-    mergeLegacyLocalStorage(storage, { "t3code:composer-drafts:v1": drafts(9, "env:b", "v1") });
-    assert.equal(storage.getItem("t3code:composer-drafts:v1"), current);
+    const storage = memoryStorage({ "heurel:composer-drafts:v1": current });
+    mergeLegacyLocalStorage(storage, { "heurel:composer-drafts:v1": drafts(9, "env:b", "v1") });
+    assert.equal(storage.getItem("heurel:composer-drafts:v1"), current);
   });
 
   it("keeps up to 100 stashed prompts", () => {
     const v2Ids = Array.from({ length: 60 }, (_, index) => `v2-${index}`);
     const v1Ids = Array.from({ length: 45 }, (_, index) => `v1-${index}`);
-    const storage = memoryStorage({ "t3code:prompt-stash:v2": stash(...v2Ids) });
-    mergeLegacyLocalStorage(storage, { "t3code:prompt-stash:v2": stash(...v1Ids) });
-    const merged = JSON.parse(storage.getItem("t3code:prompt-stash:v2")!);
+    const storage = memoryStorage({ "heurel:prompt-stash:v2": stash(...v2Ids) });
+    mergeLegacyLocalStorage(storage, { "heurel:prompt-stash:v2": stash(...v1Ids) });
+    const merged = JSON.parse(storage.getItem("heurel:prompt-stash:v2")!);
     assert.deepEqual(
       merged.state.entries.map((entry: { id: string }) => entry.id),
       [...v2Ids, ...v1Ids.slice(0, 40)],

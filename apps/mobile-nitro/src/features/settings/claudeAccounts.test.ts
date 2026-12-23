@@ -3,7 +3,7 @@ import {
   ProviderInstanceId,
   type ManagedPolicySummary,
   type ServerSettings,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import { mSource } from "gt-i18n";
 

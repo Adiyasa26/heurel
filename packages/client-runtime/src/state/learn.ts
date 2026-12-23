@@ -1,8 +1,8 @@
-import type { LearnDraft, LearnDraftStreamEvent } from "@t3tools/contracts";
+import type { LearnDraft, LearnDraftStreamEvent } from "@heurel/contracts";
 import {
   isLearnProposalDraft as isProposalDraft,
   learnDraftBriefHasGoal,
-} from "@t3tools/shared/learnPlanning";
+} from "@heurel/shared/learnPlanning";
 
 /** Drafts by id, as `learn.subscribeDrafts` last described them. */
 export type LearnDraftsState = ReadonlyMap<string, LearnDraft>;

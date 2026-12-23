@@ -1,6 +1,6 @@
-import type { EnvironmentId } from "@t3tools/contracts";
-import type { LearnNodeDocument } from "@t3tools/contracts/learn";
-import { getLearnAppFingerprint, resolveLearnAppHandoff } from "@t3tools/shared/learnApps";
+import type { EnvironmentId } from "@heurel/contracts";
+import type { LearnNodeDocument } from "@heurel/contracts/learn";
+import { getLearnAppFingerprint, resolveLearnAppHandoff } from "@heurel/shared/learnApps";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { GaugeIcon, RepeatIcon } from "lucide-react";
 

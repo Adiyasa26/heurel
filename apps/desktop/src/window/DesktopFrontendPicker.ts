@@ -1,4 +1,4 @@
-import { isLocalLoopbackHost, isTailnetHost } from "@t3tools/shared/hostClassification";
+import { isLocalLoopbackHost, isTailnetHost } from "@heurel/shared/hostClassification";
 import * as Effect from "effect/Effect";
 import * as FiberHandle from "effect/FiberHandle";
 import * as Option from "effect/Option";
@@ -109,7 +109,7 @@ export const pickCustomFrontend = Effect.fn("desktop.menu.pickCustomFrontend")(f
     picker.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     picker.webContents.on("will-navigate", (event, url) => {
       event.preventDefault();
-      if (url === Pages.GUIDE || url === Pages.TERMS) {
+      if (url === Pages.GUIDE || url === Pages.LICENSE) {
         runFork(shell.openExternal(url));
         return;
       }

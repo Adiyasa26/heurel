@@ -7,10 +7,10 @@ import {
   type ProjectMutation,
   type ProjectSnapshot,
   ProjectId,
-} from "@t3tools/contracts";
-import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { normalizeFileMetadataPath } from "@t3tools/shared/path";
+} from "@heurel/contracts";
+import { expandHomePath } from "@heurel/provider-core/server/pathExpansion";
+import * as HostProcess from "@heurel/shared/HostProcess";
+import { normalizeFileMetadataPath } from "@heurel/shared/path";
 import * as Console from "effect/Console";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -33,9 +33,9 @@ import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.t
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as ProjectService from "../project/ProjectService.ts";
-import { graphemePrefix } from "@t3tools/shared/graphemes";
+import { graphemePrefix } from "@heurel/shared/graphemes";
 import { projectMutationOperation } from "../project/ProjectMutation.ts";
-import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
+import * as HeurelProjectFileLoader from "../project/HeurelProjectFileLoader.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { discoverFolders, mergeProjectFolders } from "../workspace/WorkspaceFolders.ts";
@@ -261,14 +261,16 @@ const projectCommandUuid = SecureRandom.SecureRandom.pipe(
   ),
 );
 
-const makeProjectCliRuntimeLayer = (layerProjectService: typeof RuntimeLayer.layerProjectService) =>
+export const makeProjectCliRuntimeLayer = (
+  layerProjectService: typeof RuntimeLayer.layerProjectService,
+) =>
   layerProjectService.pipe(
     Layer.provideMerge(ProjectEnrichmentService.layer),
     Layer.provideMerge(RepositoryIdentityResolver.layer),
     Layer.provideMerge(
       ProjectFaviconResolver.layer.pipe(
         Layer.provide(WorkspacePaths.layer),
-        Layer.provide(T3ProjectFileLoader.layer),
+        Layer.provide(HeurelProjectFileLoader.layer),
       ),
     ),
     Layer.provideMerge(WorkspacePaths.layer),

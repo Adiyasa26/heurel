@@ -11,10 +11,10 @@ import {
   ProviderInstanceId,
   TrimmedNonEmptyString,
   VcsProcessSpawnError,
-} from "@t3tools/contracts";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
-import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
+} from "@heurel/contracts";
+import * as McpProviderSessions from "@heurel/provider-core/server/McpProviderSessions";
+import * as ProviderContinuationRequests from "@heurel/provider-core/server/ProviderContinuationRequests";
+import * as TestSourceControlHost from "@heurel/source-control-testing/TestSourceControlHost";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -112,7 +112,7 @@ const layerGitVcsDriver = (overrides: Partial<GitVcsDriver.GitVcsDriver["Service
     Layer.provide(GitVcsDriver.layer),
     Layer.provide(layerUnusedVcsProcess),
     Layer.provide(
-      ServerConfig.layerTest(process.cwd(), { prefix: "t3code-startup-git-test-" }).pipe(
+      ServerConfig.layerTest(process.cwd(), { prefix: "heurel-startup-git-test-" }).pipe(
         Layer.provideMerge(NodeServices.layer),
         Layer.provideMerge(NodeCrypto.layer),
       ),
@@ -214,7 +214,7 @@ const layerStartupDependencies = (options: {
     })),
   ).pipe(
     Layer.provide(
-      ServerConfig.layerTest(options.cwd, { prefix: "t3code-startup-test-" }).pipe(
+      ServerConfig.layerTest(options.cwd, { prefix: "heurel-startup-test-" }).pipe(
         Layer.provide(NodeServices.layer),
       ),
     ),
@@ -449,7 +449,7 @@ it.effect.each([
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const workspaceRoot = yield* fs.makeTempDirectoryScoped({
-      prefix: "t3code-startup-bootstrap-",
+      prefix: "heurel-startup-bootstrap-",
     });
     const instanceId = ProviderInstanceId.make(
       scenario === "disabled-default" ? "custom" : "codex",
@@ -550,7 +550,7 @@ it.effect.each([
 it.effect("parks automatic pull until activation without delaying command readiness", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-auto-pull-project-" });
+    const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "heurel-auto-pull-project-" });
     const activation = yield* Deferred.make<void>();
     const prepared = yield* Deferred.make<void>();
     const commitTrial = yield* Deferred.make<void>();

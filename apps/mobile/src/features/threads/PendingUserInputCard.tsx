@@ -1,13 +1,13 @@
 import { Button } from "../../components/ui/Button";
 import { QuestionAttachments } from "./QuestionAttachments";
-import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
-import type { ThreadUserInputQuestion } from "@t3tools/client-runtime/state/thread-requests";
+import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@heurel/contracts";
+import type { ThreadUserInputQuestion } from "@heurel/client-runtime/state/thread-requests";
 import {
   markdownFieldsDirection,
   markdownProseDirection,
   textDirection,
   type TextDirection,
-} from "@t3tools/shared/textDirection";
+} from "@heurel/shared/textDirection";
 import { useNavigation } from "@react-navigation/native";
 import { T, useGT, plural, part } from "gt-react-native";
 import { useRef } from "react";
@@ -41,8 +41,8 @@ import { serverEnvironment } from "../../state/server";
 import {
   isPendingUserInputOptionSelected,
   type PendingUserInputDraftAnswer,
-} from "@t3tools/client-runtime/state/pending-user-input";
-import type { PendingUserInput } from "@t3tools/client-runtime/work-log/thread-feed";
+} from "@heurel/client-runtime/state/pending-user-input";
+import type { PendingUserInput } from "@heurel/client-runtime/work-log/thread-feed";
 
 export interface PendingUserInputCardProps {
   readonly environmentId: EnvironmentId;
@@ -269,7 +269,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
               {question.header.trim() && question.header.trim() !== question.question.trim() ? (
                 <Text
                   textRole="footnote"
-                  className="font-t3-medium text-foreground-secondary"
+                  className="font-heurel-medium text-foreground-secondary"
                   style={proseDirectionStyle(question.header, setDirection)}
                 >
                   {question.header}

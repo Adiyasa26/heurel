@@ -4,7 +4,7 @@ import type {
   LearnUiPredicate,
   SnapShotAccessibility,
   SnapShotAccessibilityNode,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 
 /** Result of evaluating deterministic UIA/AX predicates against one window observation. */
 export interface LearnUiPredicateEvaluation {

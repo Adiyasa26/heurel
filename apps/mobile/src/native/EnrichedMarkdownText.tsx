@@ -1,5 +1,5 @@
-import { decodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
-import { LEARN_LOOK_FENCE_LANGUAGE } from "@t3tools/shared/learnLook";
+import { decodeComposerContextFragment } from "@heurel/shared/composerContextClipboard";
+import { LEARN_LOOK_FENCE_LANGUAGE } from "@heurel/shared/learnLook";
 import { nativeMarkdown } from "../lib/nativeMarkdownStream";
 import { useGT } from "gt-react-native";
 import { isValidElement, useMemo, useState, type ReactElement, type ReactNode } from "react";
@@ -22,7 +22,7 @@ import type { SelectableMarkdownTextProps } from "./SelectableMarkdownText.types
 
 import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
 import { Menu } from "../components/ui/Menu";
-import { inlineCodeFileLinkRegexFor } from "@t3tools/shared/markdownLinks";
+import { inlineCodeFileLinkRegexFor } from "@heurel/shared/markdownLinks";
 import { useEnrichedLinkVariants } from "./useEnrichedLinkVariants";
 import { useRetryingImageSource } from "./useRetryingImageSource";
 import * as Dialog from "../components/ui/Dialog";

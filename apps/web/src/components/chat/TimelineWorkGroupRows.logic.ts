@@ -1,6 +1,6 @@
-import { toServerClock } from "@t3tools/client-runtime/clock";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
+import { toServerClock } from "@heurel/client-runtime/clock";
+import type { EnvironmentId } from "@heurel/contracts";
+import { formatDuration } from "@heurel/shared/orchestrationTimingCopy";
 import { type M, msg } from "gt-react";
 
 export function formatWorkingTimerNow(

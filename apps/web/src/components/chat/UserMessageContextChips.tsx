@@ -2,15 +2,15 @@ import { getFiletypeFromFileName } from "@pierre/diffs/utils/getFiletypeFromFile
 import { msg, T, useGT, useMessages } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
 import { useNativeFileDrag } from "../../useNativeFileDrag";
-import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+import { resolvePathLinkTarget } from "@heurel/shared/fileLinks";
 import { documentChipKindForFileName } from "~/pierre-icons";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { ReadOnlySourcePreview } from "../files/AttachmentFilePreview";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { readThreadShell } from "~/state/entities";
-import { COMPOSER_CONTEXT_KINDS } from "@t3tools/contracts";
-import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
-import { fileQuotePreview } from "@t3tools/client-runtime/user-message";
+import { COMPOSER_CONTEXT_KINDS } from "@heurel/contracts";
+import { formatAttachmentSize } from "@heurel/client-runtime/state/attachments";
+import { fileQuotePreview } from "@heurel/client-runtime/user-message";
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { lazy, Suspense, use, type ReactNode } from "react";
@@ -33,14 +33,14 @@ import {
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
-import { isFileQuoteReviewComment } from "@t3tools/shared/reviewCommentFormat";
+import { isFileQuoteReviewComment } from "@heurel/shared/reviewCommentFormat";
 import {
   GraduationCapIcon,
   MessageCircleIcon,
   MousePointerClickIcon,
   PaintbrushIcon,
 } from "lucide-react";
-import type { ComposerContextId, KnownComposerContextRecord } from "@t3tools/contracts";
+import type { ComposerContextId, KnownComposerContextRecord } from "@heurel/contracts";
 import { buildExpandedImagePreview } from "./ExpandedImagePreview";
 import { WorkspaceEntryIcon, WorkspaceEntryTooltip } from "./WorkspaceEntryIcon";
 import { TerminalContextInlineChip } from "./TerminalContextInlineChip";
@@ -59,7 +59,7 @@ import {
   pullRequestContextKindLabel,
   reviewCommentContextLabel,
 } from "~/lib/composerContextRecords";
-import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import { formatComposerContextReference } from "@heurel/shared/composerContextReferences";
 import { ContextChip, ContextChipLabel, type ContextChipKind } from "../ContextChip";
 import { createContextPresentationRegistry } from "../contextPresentationRegistry";
 import type { ChatMarkdownContextReference } from "../ChatMarkdown";
@@ -73,7 +73,7 @@ import { TimelineRowCtx } from "./timelineRowContext";
 import { userMessageFileLabel } from "./TimelineUserMessageRow.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
-/** The T3 Learn module and hint rung a tutor turn was sent with. */
+/** The Heurel module and hint rung a tutor turn was sent with. */
 function UserMessageLearnChip(props: {
   record: Extract<KnownComposerContextRecord, { kind: "learn" }>;
   copyMarkdown: string;
@@ -88,12 +88,12 @@ function UserMessageLearnChip(props: {
           <ContextChipLabel>{label}</ContextChipLabel>
         </ContextChip>
       }
-      label={props.record.stepIntent ?? gt`T3 Learn context`}
+      label={props.record.stepIntent ?? gt`Heurel context`}
     />
   );
 }
 
-/** The brief behind a T3 Learn request: collapsed in the chat, readable on demand. */
+/** The brief behind a Heurel request: collapsed in the chat, readable on demand. */
 function UserMessageLearnBriefChip(props: {
   record: Extract<KnownComposerContextRecord, { kind: "learn-brief" }>;
   copyMarkdown: string;
@@ -111,7 +111,7 @@ function UserMessageLearnBriefChip(props: {
       <div className="space-y-2 p-2 text-sm">
         <p className="font-medium">{props.record.topic}</p>
         <p className="text-muted-foreground">
-          <T>The instructions T3 Learn sent to the agent with this request.</T>
+          <T>The instructions Heurel sent to the agent with this request.</T>
         </p>
         <pre className="max-h-80 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap">
           {props.record.brief}

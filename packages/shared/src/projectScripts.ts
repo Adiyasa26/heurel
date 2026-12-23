@@ -1,4 +1,6 @@
-import type { ProjectId, ProjectScript, ServerSettings } from "@t3tools/contracts";
+import type { ProjectId, ProjectScript, ServerSettings } from "@heurel/contracts";
+
+import { withLegacyScriptVariables } from "./legacyNames.ts";
 
 type ProjectScriptSettings = Pick<
   ServerSettings,
@@ -41,15 +43,12 @@ export function projectScriptRuntimeEnv(
   input: ProjectScriptRuntimeEnvInput,
 ): Record<string, string> {
   const env: Record<string, string> = {
-    T3CODE_PROJECT_ROOT: input.project.cwd,
+    HEUREL_PROJECT_ROOT: input.project.cwd,
   };
   if (input.worktreePath) {
-    env.T3CODE_WORKTREE_PATH = input.worktreePath;
+    env.HEUREL_WORKTREE_PATH = input.worktreePath;
   }
-  if (input.extraEnv) {
-    return { ...env, ...input.extraEnv };
-  }
-  return env;
+  return { ...withLegacyScriptVariables(env), ...input.extraEnv };
 }
 
 export function setupProjectScript(scripts: readonly ProjectScript[]): ProjectScript | null {

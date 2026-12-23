@@ -1,13 +1,13 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import type { LearnTreeNodeSummary, LearnTreeSnapshot } from "@t3tools/contracts/learn";
+import { scopeThreadRef } from "@heurel/client-runtime/environment";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts";
+import type { LearnTreeNodeSummary, LearnTreeSnapshot } from "@heurel/contracts/learn";
 import {
   learnStagedLearnerEvidence,
   learnStagedProgress,
   learnStagedStageKey,
   type LearnStagedProgress,
-} from "@t3tools/shared/learnAuthoring";
-import { learnContinueSlug } from "@t3tools/shared/learnTree";
+} from "@heurel/shared/learnAuthoring";
+import { learnContinueSlug } from "@heurel/shared/learnTree";
 import { T, useGT } from "gt-react";
 import { PenLineIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";

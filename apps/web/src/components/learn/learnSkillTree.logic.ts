@@ -5,7 +5,7 @@ import {
   type LearnNodeRole,
   type LearnTreeNodeSummary,
   type LearnTreeSnapshot,
-} from "@t3tools/contracts/learn";
+} from "@heurel/contracts/learn";
 import {
   buildLearnRouteSlugs,
   collectLearnTransitivePrerequisites,
@@ -16,7 +16,7 @@ import {
   resolveLearnNodeKind,
   resolveLearnNodeRole,
   resolveLearnRecommendedGoal,
-} from "@t3tools/shared/learnTree";
+} from "@heurel/shared/learnTree";
 import {
   forceCollide,
   forceLink,

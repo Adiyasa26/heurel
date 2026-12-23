@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { McpServerFormMode } from "@t3tools/client-runtime/mcp-server-form";
+import type { McpServerFormMode } from "@heurel/client-runtime/mcp-server-form";
 import {
   agentMcpServerList,
   ALL_AGENTS,
@@ -8,7 +8,7 @@ import {
   GATEWAY_OFF_MESSAGES,
   gatewayOffImpact,
   groupMcpServers,
-  isAgentMcpServerInT3,
+  isAgentMcpServerInHeurel,
   configOf,
   MCP_SERVER_GROUP_LABELS,
   mcpFailureKey,
@@ -25,14 +25,14 @@ import {
   removeMcpServerCopy,
   type McpServerFailure,
   type McpServerSource,
-} from "@t3tools/client-runtime/tools-settings";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+} from "@heurel/client-runtime/tools-settings";
+import { errorDisplayMessage } from "@heurel/client-runtime/errors";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import { writeAgentMcpServerOff } from "@t3tools/client-runtime/state/server";
+} from "@heurel/client-runtime/state/runtime";
+import { writeAgentMcpServerOff } from "@heurel/client-runtime/state/server";
 import {
   type AgentMcpServer,
   AuthSettingsWriteScope,
@@ -42,8 +42,8 @@ import {
   type McpServerConfig,
   type ProjectId,
   suggestMcpServerName,
-} from "@t3tools/contracts";
-import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
+} from "@heurel/contracts";
+import { isAgentMcpServerOff } from "@heurel/shared/agentTools";
 import { useGT, useMessages } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -73,7 +73,7 @@ import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-en
 import { pushSettingsPage } from "./settings-navigation";
 
 /**
- * Settings → Tools, as on web: each environment's own MCP servers with the sign-ins T3 holds for
+ * Settings → Tools, as on web: each environment's own MCP servers with the sign-ins Heurel holds for
  * them, and the servers its agents load from their own configs, ready to add. With a project
  * selected, the servers that project adds come first.
  */
@@ -412,7 +412,7 @@ function McpFailureRow(props: {
     actions.push({
       id: "remove",
       label: gt`Remove`,
-      accessibilityLabel: gt`Remove ${{ server: name }} from T3 Code`,
+      accessibilityLabel: gt`Remove ${{ server: name }} from Heurel`,
       destructive: true,
       disabled: removing || !props.canRemove,
       onPress: () => remove(name, source, props.projectLabel),
@@ -466,7 +466,7 @@ function McpServerSection(props: {
   const added = query.data?.servers.find((server) => server.name === props.signInNext);
   const signInAdded = added !== undefined && canManage && offersMcpSignIn(added);
   const addedName = added?.name;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the sign-in a save asked for starts once the environment reports the new server's status
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- the sign-in a save asked for starts once the environment reports the new server's status
   useEffect(() => {
     if (addedName === undefined) return;
     onSignInNextHandled?.();
@@ -672,7 +672,7 @@ function McpServerRow(props: {
       actions.push({
         id: "turn-on",
         label: gt({ context: "lets agents load an MCP server again" })`Turn on`,
-        accessibilityLabel: gt`Turn ${{ server: server.name }} back on for agents in T3 Code`,
+        accessibilityLabel: gt`Turn ${{ server: server.name }} back on for agents in Heurel`,
         disabled: busy || !props.canEdit,
         onPress: () =>
           void run(() =>
@@ -688,7 +688,7 @@ function McpServerRow(props: {
       actions.push({
         id: "remove",
         label: gt`Remove`,
-        accessibilityLabel: gt`Remove ${{ server: server.name }} from T3 Code`,
+        accessibilityLabel: gt`Remove ${{ server: server.name }} from Heurel`,
         destructive: true,
         disabled: busy || !props.canEdit,
         onPress: () =>
@@ -779,13 +779,13 @@ function AgentMcpServerSection(props: {
   const turnOnAction = (name: string) => (
     <RowAction
       label={gt({ context: "lets agents load an MCP server again" })`Turn on`}
-      accessibilityLabel={gt`Turn ${{ server: name }} back on for agents in T3 Code`}
+      accessibilityLabel={gt`Turn ${{ server: name }} back on for agents in Heurel`}
       disabled={!props.canSwitch}
       onPress={() => void turnOn(name)}
     />
   );
   const footer = [
-    gt`Servers from your agents' own configs. Adding one copies it to T3 Code without changing their files.`,
+    gt`Servers from your agents' own configs. Adding one copies it to Heurel without changing their files.`,
     props.lockedReason,
   ]
     .filter((line) => line !== undefined)
@@ -836,7 +836,7 @@ function AgentMcpServerSection(props: {
           hitSlop={12}
           className="flex-row items-center gap-1 px-2 active:opacity-60"
         >
-          <Text textRole="footnote" className="font-t3-medium text-primary-text">
+          <Text textRole="footnote" className="font-heurel-medium text-primary-text">
             {shownLabel}
           </Text>
           <SymbolView
@@ -857,7 +857,7 @@ function AgentMcpServerSection(props: {
         />
       ) : null}
       {servers.map((server) => {
-        const added = isAgentMcpServerInT3(server, settings.mcpServers);
+        const added = isAgentMcpServerInHeurel(server, settings.mcpServers);
         const off = isOff(server.name);
         const summary =
           server.transport === undefined
@@ -878,7 +878,7 @@ function AgentMcpServerSection(props: {
               off
                 ? undefined
                 : added
-                  ? gt({ context: "agent MCP server already added to T3 Code" })`Added`
+                  ? gt({ context: "agent MCP server already added to Heurel" })`Added`
                   : server.transport === undefined
                     ? gt({ context: "agent MCP server uses unsupported transport" })`Unsupported`
                     : undefined
@@ -888,8 +888,8 @@ function AgentMcpServerSection(props: {
                 turnOnAction(server.name)
               ) : added || server.transport === undefined ? undefined : (
                 <RowAction
-                  label={gt({ context: "verb, adds an agent's MCP server to T3 Code" })`Add`}
-                  accessibilityLabel={gt`Add ${{ server: server.name }} to T3 Code`}
+                  label={gt({ context: "verb, adds an agent's MCP server to Heurel" })`Add`}
+                  accessibilityLabel={gt`Add ${{ server: server.name }} to Heurel`}
                   disabled={!props.canAdd}
                   onPress={() => props.onImport(server)}
                 />
@@ -1077,7 +1077,7 @@ function RowAction(props: {
       onPress={props.onPress}
     >
       <Text
-        className={`text-sm font-t3-medium ${props.tone === "danger" ? "text-danger-foreground" : "text-primary-text"}`}
+        className={`text-sm font-heurel-medium ${props.tone === "danger" ? "text-danger-foreground" : "text-primary-text"}`}
       >
         {props.label}
       </Text>

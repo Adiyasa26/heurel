@@ -1,6 +1,6 @@
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
-import type { LearnCourseDepth, LearnTreeSnapshot } from "@t3tools/contracts/learn";
-import { resolveLearnNodeRole } from "@t3tools/shared/learnTree";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts";
+import type { LearnCourseDepth, LearnTreeSnapshot } from "@heurel/contracts/learn";
+import { resolveLearnNodeRole } from "@heurel/shared/learnTree";
 import { create } from "zustand";
 
 import {
@@ -10,7 +10,7 @@ import {
 } from "./components/learn/learnPane.logic";
 import type { DraftId } from "./composerDraftStore";
 
-/** What the T3 Learn page has loaded. */
+/** What the Heurel page has loaded. */
 export interface LearnTreeViewState {
   readonly tree: LearnTreeSnapshot | null;
   readonly activeSlug: string | null;

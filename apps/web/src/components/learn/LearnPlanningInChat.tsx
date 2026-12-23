@@ -1,5 +1,5 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { canGenerateLearnDraft, learnDraftStatus } from "@t3tools/client-runtime/state/learn";
+import { scopeThreadRef } from "@heurel/client-runtime/environment";
+import { canGenerateLearnDraft, learnDraftStatus } from "@heurel/client-runtime/state/learn";
 import {
   type EnvironmentId,
   type ThreadId,
@@ -7,7 +7,7 @@ import {
   type LearnDraftProposal,
   type LearnDraftWriteResult,
   type LearnUpdateDraftInput,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import { T, useGT } from "gt-react";
 import { BookOpenIcon } from "lucide-react";
 import { createContext, type ReactNode, use, useRef, useState } from "react";

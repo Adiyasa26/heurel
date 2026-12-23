@@ -36,14 +36,14 @@ import {
   injectMcpAppDocumentBootstrap,
   injectMcpAppThemeBootstrap,
   MCP_APP_MAX_HTML_BYTES,
-} from "@t3tools/shared/mcpApp";
-import { AuthOrchestrationOperateScope, ORCHESTRATION_PROTOCOL_HEADER } from "@t3tools/contracts";
-import { layerOtlpSerialization } from "@t3tools/shared/observability";
+} from "@heurel/shared/mcpApp";
+import { AuthOrchestrationOperateScope, ORCHESTRATION_PROTOCOL_HEADER } from "@heurel/contracts";
+import { layerOtlpSerialization } from "@heurel/shared/observability";
 import {
   DESKTOP_READINESS_PROOF_PATH,
   isValidDesktopReadinessProof,
-} from "@t3tools/shared/desktopReadinessProof";
-import { FILE_PREVIEW_SCROLL_SCRIPT } from "@t3tools/shared/htmlRender";
+} from "@heurel/shared/desktopReadinessProof";
+import { FILE_PREVIEW_SCROLL_SCRIPT } from "@heurel/shared/htmlRender";
 
 import { openMediaFile } from "./assets/MediaFile.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
@@ -64,7 +64,7 @@ describe("MCP app asset responses", () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-mcp-theme-" });
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: "heurel-mcp-theme-" });
         const file = path.join(directory, "app.html");
         const html = injectMcpAppCsp(
           "<html><head><script>vendor()</script></head><body>☃</body></html>",
@@ -123,7 +123,7 @@ describe("workspace page preview responses", () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-file-preview-" });
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "heurel-file-preview-" });
       const page = path.join(directory, "report.html");
       const style = path.join(directory, "report.css");
       const html = "<!doctype html><html><body>☃</body></html>";
@@ -170,7 +170,7 @@ describe("browser API CORS", () => {
         new Request("https://backend.example/api/environment", {
           method: "OPTIONS",
           headers: {
-            origin: "https://app.t3.codes",
+            origin: "https://app.heurel.invalid",
             "access-control-request-method": "GET",
             "access-control-request-headers": [
               ORCHESTRATION_PROTOCOL_HEADER,
@@ -199,7 +199,7 @@ describe("browser API CORS", () => {
       const getResponse = await handler(
         new Request("https://backend.example/api/environment", {
           method: "GET",
-          headers: { origin: "https://app.t3.codes" },
+          headers: { origin: "https://app.heurel.invalid" },
         }),
       );
       const exposedHeaders = getResponse.headers
@@ -495,7 +495,7 @@ const makeStaticRequest = Effect.fn("HttpTest.makeStaticRequest")(function* (
 });
 
 it.layer(
-  ServerConfig.layerTest(process.cwd(), { prefix: "t3-static-http-test-" }).pipe(
+  ServerConfig.layerTest(process.cwd(), { prefix: "heurel-static-http-test-" }).pipe(
     Layer.provideMerge(NodeServices.layer),
   ),
 )("static HTTP responses", (it) => {
@@ -503,7 +503,7 @@ it.layer(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const staticDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-static-favicon-" });
+      const staticDir = yield* fs.makeTempDirectoryScoped({ prefix: "heurel-static-favicon-" });
       yield* fs.writeFile(path.join(staticDir, "favicon.ico"), new Uint8Array([0, 0, 1, 0]));
       const request = yield* makeStaticRequest(staticDir);
 
@@ -517,7 +517,7 @@ it.layer(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const staticDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-static-cache-" });
+      const staticDir = yield* fs.makeTempDirectoryScoped({ prefix: "heurel-static-cache-" });
       const assetPath = path.join(staticDir, "app.js");
       yield* fs.writeFileString(assetPath, 'export const build = "first";');
       const request = yield* makeStaticRequest(staticDir);
@@ -560,7 +560,7 @@ it.layer(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const staticDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-static-no-open-" });
+      const staticDir = yield* fs.makeTempDirectoryScoped({ prefix: "heurel-static-no-open-" });
       const filePath = path.join(staticDir, "app.txt");
       const body = "packaged asset";
       yield* fs.writeFileString(filePath, body);
@@ -635,7 +635,7 @@ it.layer(
       const firstBuild = "export const value = 1;\n".repeat(3000);
       const nextBuild = "export const value = 2;\n".repeat(3000);
       for (const withHandle of [true, false]) {
-        const staticDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-static-immutable-" });
+        const staticDir = yield* fs.makeTempDirectoryScoped({ prefix: "heurel-static-immutable-" });
         const assetPath = path.join(staticDir, "assets", "app-12345678.js");
         yield* fs.makeDirectory(path.join(staticDir, ".vite"));
         yield* fs.makeDirectory(path.join(staticDir, "assets"));
@@ -694,7 +694,7 @@ it.layer(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const staticDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-static-html-" });
+      const staticDir = yield* fs.makeTempDirectoryScoped({ prefix: "heurel-static-html-" });
       const indexPath = path.join(staticDir, "index.html");
       const modifiedAt = DateTime.toDateUtc(DateTime.makeUnsafe("1985-10-26T08:15:00.000Z"));
       yield* fs.writeFileString(indexPath, "<html>old build</html>");
@@ -735,7 +735,7 @@ it.layer(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const staticDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-static-frame-" });
+      const staticDir = yield* fs.makeTempDirectoryScoped({ prefix: "heurel-static-frame-" });
       yield* fs.writeFileString(path.join(staticDir, "index.html"), "<html>app</html>");
       const request = yield* makeStaticRequest(staticDir);
 
@@ -761,7 +761,7 @@ it.layer(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const staticDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-static-close-" });
+      const staticDir = yield* fs.makeTempDirectoryScoped({ prefix: "heurel-static-close-" });
       const filePath = path.join(staticDir, "app.txt");
       const body = "file content\n".repeat(1024);
       yield* fs.writeFileString(filePath, body);
@@ -855,7 +855,7 @@ describe("video asset byte ranges", () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-video-range-" });
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "heurel-video-range-" });
       const file = path.join(directory, "clip.mp4");
       yield* fs.writeFileString(file, "0123456789");
       const asset = { path: file, mimeType: "video/mp4" };
@@ -923,7 +923,7 @@ describe("asset conditional requests", () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-asset-304-" });
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "heurel-asset-304-" });
       const filePath = path.join(directory, "photo.png");
       const firstModified = DateTime.toDateUtc(DateTime.makeUnsafe("2026-01-10T00:00:00.000Z"));
       const sameSecondModified = DateTime.toDateUtc(
@@ -1034,7 +1034,7 @@ describe("asset conditional requests", () => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const digest = yield* Digest.Digest;
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-file-preview-304-" });
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: "heurel-file-preview-304-" });
         const page = path.join(directory, "report.html");
         const firstModified = DateTime.toDateUtc(DateTime.makeUnsafe("2026-02-01T00:00:00.000Z"));
         const expectedEtag = (html: string, script = FILE_PREVIEW_SCROLL_SCRIPT) =>
@@ -1205,7 +1205,7 @@ describe("asset conditional requests", () => {
         const path = yield* Path.Path;
         const digest = yield* Digest.Digest;
         const directory = yield* fs.makeTempDirectoryScoped({
-          prefix: "t3-file-preview-dep-304-",
+          prefix: "heurel-file-preview-dep-304-",
         });
         const style = path.join(directory, "report.css");
         const firstModified = DateTime.toDateUtc(DateTime.makeUnsafe("2026-02-01T00:00:00.000Z"));
@@ -1475,7 +1475,7 @@ describe("asset conditional requests", () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-media-no-304-" });
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "heurel-media-no-304-" });
       const filePath = path.join(directory, "clip.mp4");
       yield* fs.writeFileString(filePath, "video-bytes");
       const canonicalPath = yield* fs.realPath(filePath);
@@ -1502,7 +1502,7 @@ describe("asset conditional requests", () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-asset-no-mtime-" });
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "heurel-asset-no-mtime-" });
       const filePath = path.join(directory, "photo.png");
       yield* fs.writeFileString(filePath, "png-without-mtime");
       const noMtimeFs = FileSystem.FileSystem.of({
@@ -1534,7 +1534,9 @@ describe("asset conditional requests", () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
-          const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-preview-head-gzip-" });
+          const directory = yield* fs.makeTempDirectoryScoped({
+            prefix: "heurel-preview-head-gzip-",
+          });
           const largeCss = "body{color:red;margin:0;padding:0;}\n".repeat(40);
           const smallCss = "body{color:red}";
           const largePng = new Uint8Array(1024).fill(0x41);

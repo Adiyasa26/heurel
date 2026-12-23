@@ -2,15 +2,15 @@
 import { expect } from "e2e";
 
 import { run } from "./shell.ts";
-import { runPromise, test, WEB } from "./t3.ts";
+import { runPromise, test, WEB } from "./heurel.ts";
 
 test(
   "A late branch checkout leaves the draft in the project chosen while it was pending",
   WEB,
-  async ({ t3, app, browser, screen }) => {
-    const settings = { "t3.json": JSON.stringify({ defaultThreadEnvMode: "local" }) };
-    const project = await t3.project("demo", settings);
-    await t3.project("other-project", settings);
+  async ({ heurel, app, browser, screen }) => {
+    const settings = { "heurel.json": JSON.stringify({ defaultThreadEnvMode: "local" }) };
+    const project = await heurel.project("demo", settings);
+    await heurel.project("other-project", settings);
     await runPromise(run("git", ["branch", "feature"], { cwd: project }));
     await browser.addInitScript(() => {
       const starts = new WeakMap<WebSocket, string>();
@@ -66,7 +66,7 @@ test(
       } as typeof WebSocket.prototype.addEventListener;
     });
 
-    await t3.open("/");
+    await heurel.open("/");
     const projectPicker = browser.locator("[data-draft-project-trigger]");
     await projectPicker.waitFor();
     if ((await projectPicker.textContent())?.trim() !== "demo") {

@@ -1,5 +1,5 @@
-import type { LinkedThreadTarget } from "@t3tools/client-runtime/linked-thread";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { LinkedThreadTarget } from "@heurel/client-runtime/linked-thread";
+import { EnvironmentId, ThreadId } from "@heurel/contracts";
 
 /** A linked environment's thread as a right panel tab, read through `viaEnvironmentId`. */
 export type LinkedThreadSurface = {

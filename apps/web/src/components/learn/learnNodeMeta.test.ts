@@ -1,4 +1,4 @@
-import type { LearnTreeNodeSummary } from "@t3tools/contracts/learn";
+import type { LearnTreeNodeSummary } from "@heurel/contracts/learn";
 import { describe, expect, it } from "vite-plus/test";
 
 import { findLearnPracticeNode, learnReadingMinutes } from "./learnNodeMeta";

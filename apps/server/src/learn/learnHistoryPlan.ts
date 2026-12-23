@@ -1,3 +1,5 @@
+import { LEGACY_LEARN_DATA_DIR } from "@heurel/shared/legacyNames";
+
 export type LearnHistoryKind =
   | "init"
   | "plan"
@@ -37,7 +39,8 @@ export const LEARN_HISTORY_AUTHOR = {
 /** Written at init so `git status` already hides what Learn never commits. */
 export const LEARN_COURSE_GITIGNORE = [
   "# Learn progress and private learner data",
-  ".t3learn/",
+  ".heurel-learn/",
+  `${LEGACY_LEARN_DATA_DIR}/`,
   "# Secrets",
   ".env",
   ".env.*",
@@ -67,7 +70,8 @@ export const LEARN_COURSE_GITIGNORE = [
 ].join("\n");
 
 const EXCLUDED_DIRECTORIES = new Set([
-  ".t3learn",
+  ".heurel-learn",
+  LEGACY_LEARN_DATA_DIR,
   ".git",
   "secrets",
   ".secrets",

@@ -10,12 +10,12 @@ import {
   type LearnUpdateDraftInput,
   type LearnEnsureDraftInput,
   type ServerProvider,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import {
   applyLearnWizardAnswers,
   buildWizardFallback,
   mergeLearnDraftBrief,
-} from "@t3tools/shared/learnPlanning";
+} from "@heurel/shared/learnPlanning";
 import { useRouterState } from "@tanstack/react-router";
 import { AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";

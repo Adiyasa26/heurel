@@ -1,29 +1,29 @@
 /// <reference lib="dom" />
 import { expect } from "e2e";
 
-import { test, WEB } from "./t3.ts";
+import { test, WEB } from "./heurel.ts";
 
 test(
   "A pasted thread link after a carriage-return blank line becomes a chip",
   WEB,
-  async ({ t3, app, browser, screen }) => {
-    const project = await t3.project("demo");
-    const linked = await t3.thread({
+  async ({ heurel, app, browser, screen }) => {
+    const project = await heurel.project("demo");
+    const linked = await heurel.thread({
       project,
       title: "Release notes",
       messages: ["Draft the notes"],
     });
-    const thread = await t3.thread({
+    const thread = await heurel.thread({
       project,
       title: "Follow-up",
       messages: ["Start a follow-up"],
     });
-    await t3.open(thread);
+    await heurel.open(thread);
     const composer = screen.getByRole("textbox");
     await composer.tap();
     await browser.evaluate((threadId: string) => {
       const environmentId = decodeURIComponent(window.location.pathname.split("/")[1]!);
-      const href = `t3-thread://v2/${environmentId}/${threadId}`;
+      const href = `heurel-thread://v2/${environmentId}/${threadId}`;
       const clipboardData = new DataTransfer();
       clipboardData.setData("text/plain", `First paragraph \`\r\r<${href}>\rSecond paragraph \``);
       const editor = document.activeElement;

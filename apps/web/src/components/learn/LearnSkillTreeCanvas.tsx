@@ -1,7 +1,7 @@
 import { observeResize } from "~/lib/observeResize";
-import type { ContextMenuItem } from "@t3tools/contracts";
-import type { LearnAnalogyLens, LearnTreeSnapshot } from "@t3tools/contracts/learn";
-import { isLearnNodeDone, unmetLearnPrerequisites } from "@t3tools/shared/learnTree";
+import type { ContextMenuItem } from "@heurel/contracts";
+import type { LearnAnalogyLens, LearnTreeSnapshot } from "@heurel/contracts/learn";
+import { isLearnNodeDone, unmetLearnPrerequisites } from "@heurel/shared/learnTree";
 import {
   createMapCamera,
   MapSurface,
@@ -283,7 +283,7 @@ export function LearnSkillTreeCanvas({
   if (ownGraphView.courseId !== tree.courseId || graphView !== previousView) {
     setOwnGraphView({ courseId: tree.courseId, view: graphView });
   }
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- persist only committed graph layouts alongside the session camera
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- persist only committed graph layouts alongside the session camera
   useLayoutEffect(() => {
     if (graph) learnGraphViews.set(tree.courseId, graphView);
   }, [graph, tree.courseId, graphView]);
@@ -389,7 +389,7 @@ export function LearnSkillTreeCanvas({
   };
 
   const [camera] = useState(() => createMapCamera(learnMapCameras.get(cameraKey)));
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- track the available map area and release pending camera frames on unmount
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- track the available map area and release pending camera frames on unmount
   useLayoutEffect(() => {
     const element = viewportRef.current;
     if (!element) return;
@@ -504,7 +504,7 @@ export function LearnSkillTreeCanvas({
     return y === view.y ? view : { ...view, y };
   };
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drives the map camera on mount, course switch, route focus, arrival reveal, and auto-framing
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- drives the map camera on mount, course switch, route focus, arrival reveal, and auto-framing
   useEffect(() => {
     if (viewportSize.width <= 0 || viewportSize.height <= 0) {
       return;
@@ -858,7 +858,7 @@ export function LearnSkillTreeCanvas({
     if (filtersRef.current) filtersRef.current.open = true;
     findRef.current?.focus();
   };
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focus search once Graph's filters mount in their final host
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- focus search once Graph's filters mount in their final host
   useEffect(() => {
     if (!graph || !searchRequested.current || (detailsShown && !controlsHost)) return;
     searchRequested.current = false;
@@ -1558,7 +1558,7 @@ function lensLabel(lens: LearnAnalogyLens, gt: ReturnType<typeof useGT>): string
     case "python":
       return "Python";
     case "excel":
-      // oxlint-disable-next-line t3code/no-untranslated-copy -- a product name, which stays English
+      // oxlint-disable-next-line heurel/no-untranslated-copy -- a product name, which stays English
       return "Excel";
   }
 }

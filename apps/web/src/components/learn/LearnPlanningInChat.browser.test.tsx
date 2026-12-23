@@ -1,11 +1,11 @@
-import { findLatestLearnCourseProposal } from "@t3tools/shared/learnPlanning";
+import { findLatestLearnCourseProposal } from "@heurel/shared/learnPlanning";
 import {
   EnvironmentId,
   MessageId,
   ThreadId,
   type LearnDraft,
   type LearnDraftProposal,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

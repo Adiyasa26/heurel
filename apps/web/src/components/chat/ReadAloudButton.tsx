@@ -1,9 +1,9 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useGT } from "gt-react";
 import { Volume2Icon } from "lucide-react";
-import type { EnvironmentId, ReadAloudSettings } from "@t3tools/contracts";
+import type { EnvironmentId, ReadAloudSettings } from "@heurel/contracts";
 import { useClientSettings } from "../../hooks/useSettings";
-import { readAloudButtonAction } from "@t3tools/client-runtime/read-aloud";
+import { readAloudButtonAction } from "@heurel/client-runtime/read-aloud";
 import { readAloudController, warmReadAloud } from "../../speech/readAloud";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -45,7 +45,7 @@ function EnabledReadAloudButton({
     const state = readAloudController.getSnapshot();
     return state.id === id ? state.error : undefined;
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Loading the environment's local model while replies are on screen hides its startup from the first click.
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- Loading the environment's local model while replies are on screen hides its startup from the first click.
   useEffect(() => warmReadAloud(settings), [settings]);
   const gt = useGT();
   const reading = action !== "read";

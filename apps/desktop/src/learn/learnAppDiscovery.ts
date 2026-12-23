@@ -9,12 +9,12 @@ import type {
   DesktopLearnDiscoverAppsInput,
   DesktopLearnTargetWindow,
   LearnDiscoveredApp,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import {
   matchInstalledAppFingerprints,
   mergeDiscoveredLearnApps,
   type InstalledAppRecord,
-} from "@t3tools/shared/learnApps";
+} from "@heurel/shared/learnApps";
 
 // (HKEY)(LONG)0x80000001 and 0x80000002, sign-extended to 64 bits for ffi-rs DataType.BigInt.
 /** Win32 predefined `HKEY_CURRENT_USER` root handle. */
@@ -70,7 +70,7 @@ function loadWindowsUninstallRegistryApi(): Promise<WindowsUninstallRegistryApi>
     return Promise.reject(new Error(`Unsupported Windows architecture: ${NodeProcess.arch}`));
   }
   windowsUninstallRegistryApiPromise ??= import("ffi-rs").then(({ DataType, load, open }) => {
-    const advapi32 = "t3-learn-advapi32";
+    const advapi32 = "heurel-learn-advapi32";
     open({ library: advapi32, path: "advapi32.dll" });
     const { BigInt: Handle, U32, U8Array: Out, WString } = DataType;
     const call = (

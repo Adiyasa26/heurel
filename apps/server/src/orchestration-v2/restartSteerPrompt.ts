@@ -2,9 +2,9 @@ import {
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2RunAttempt,
   withMessageSenderNote,
-} from "@t3tools/contracts";
-import type { ProviderAdapterSessionRuntime } from "@t3tools/provider-core/server/ProviderAdapter";
-import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
+} from "@heurel/contracts";
+import type { ProviderAdapterSessionRuntime } from "@heurel/provider-core/server/ProviderAdapter";
+import { projectComposerContextForProvider } from "@heurel/shared/composerContextReferences";
 import * as Effect from "effect/Effect";
 
 import { isSlashCommandMessage } from "./ContextHandoffDelivery.ts";

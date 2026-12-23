@@ -7,8 +7,8 @@ import {
   type LearnCheckResult,
   type LearnFileAssertion,
   type LearnFileCheckSpec,
-} from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+} from "@heurel/contracts";
+import * as HostProcess from "@heurel/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -78,7 +78,7 @@ export class LearnFileVerifier extends Context.Service<
       readonly assertions: ReadonlyArray<LearnFileAssertion>;
     }) => Effect.Effect<LearnFileCheckOutcome>;
   }
->()("t3/learn/LearnFileVerifier") {}
+>()("heurel/learn/LearnFileVerifier") {}
 
 const WORKER_TIMEOUT_MS = 15_000;
 

@@ -34,7 +34,7 @@ import {
   LearnVisualCheckSpec,
   LearnVisualPrimitiveSpec,
   LearnWagerSpec,
-} from "@t3tools/contracts/learn";
+} from "@heurel/contracts/learn";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { parse as parseYaml } from "yaml";

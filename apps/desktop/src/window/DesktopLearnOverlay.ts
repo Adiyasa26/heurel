@@ -13,7 +13,7 @@ import {
   showsLearnObservationChrome,
   showsLearnTutor,
   toggleLearnTutorUpdate,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import type {
   DesktopLearnCaptureTargetResult,
   DesktopLearnDiscoverAppsInput,
@@ -45,8 +45,8 @@ import type {
   DesktopLearnTargetWindow,
   LearnDiscoveredApp,
   SnapShotSource,
-} from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+} from "@heurel/contracts";
+import * as HostProcess from "@heurel/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -207,8 +207,8 @@ export function resolveLearnOverlayAccelerators(
 
 export const LEARN_OVERLAY_SHORTCUTS = resolveLearnOverlayAccelerators(undefined);
 
-const LEARN_COMPANION_WINDOW_TITLE = "T3 Learn";
-const LEARN_TUTOR_WINDOW_TITLE = "T3 Learn Tutor";
+const LEARN_COMPANION_WINDOW_TITLE = "Heurel";
+const LEARN_TUTOR_WINDOW_TITLE = "Heurel Tutor";
 // Resizing reports a size every frame; the settings file is written once it rests.
 const COMPANION_SIZE_SAVE_DEBOUNCE = Duration.millis(300);
 
@@ -298,7 +298,7 @@ export class DesktopLearnOverlay extends Context.Service<
     ) => Effect.Effect<DesktopLearnShowBeaconResult>;
     readonly shutdown: Effect.Effect<void>;
   }
->()("@t3tools/desktop/window/DesktopLearnOverlay") {}
+>()("@heurel/desktop/window/DesktopLearnOverlay") {}
 
 const { logWarning: logLearnWarning } = makeComponentLogger("desktop-learn-overlay");
 
@@ -376,7 +376,7 @@ function fullscreenOwnerOf(
   if (foreground === 0n) return "other";
   if (targetHandle !== null && foreground === targetHandle) return "target";
   const { processId } = api.getWindowThreadAndProcessId(foreground);
-  // T3 Code's own full-screen window is where the learner reads the lesson, not a reason to hide.
+  // Heurel's own full-screen window is where the learner reads the lesson, not a reason to hide.
   if (processId === selfProcessId) return "none";
   if (lock === null) return "other";
   if (lock.processId !== undefined) return lock.processId === processId ? "target" : "other";
@@ -1566,7 +1566,7 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
     if (next !== current) {
       yield* broadcastState(next);
     }
-    // Only the session's first start steps aside; once restored, T3 Code stays put.
+    // Only the session's first start steps aside; once restored, Heurel stays put.
     if (
       !current.active &&
       platformCapabilities.canShowFloatingNotch &&
@@ -2374,7 +2374,7 @@ const makeWithOptions = Effect.fn("DesktopLearnOverlay.make")(function* (
               regionSnapSequence += 1;
               const tempPath = NodePath.join(
                 NodeOS.tmpdir(),
-                `t3-learn-region-${NodeProcess.pid}-${regionSnapSequence}.png`,
+                `heurel-learn-region-${NodeProcess.pid}-${regionSnapSequence}.png`,
               );
               return await captureMacRegionSnapshot(physicalRect, tempPath);
             }

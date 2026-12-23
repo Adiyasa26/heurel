@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@heurel/contracts";
 import { createRootRoute, createRoute, Outlet } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -20,7 +20,7 @@ import { Route as ChatLearnRoute } from "./routes/_chat.learn";
 import { Route as ChatLinkedRoute } from "./routes/_chat.linked.$viaEnvironmentId.$linkedEnvironmentId.$linkedThreadId";
 import { Route as ChatNewRoute } from "./routes/_chat.new";
 import { Route as ChatPullRequestsRoute } from "./routes/_chat.pull-requests";
-import { Route as ChatT3codeRoute } from "./routes/_chat.t3code";
+import { Route as ChatHeurelRoute } from "./routes/_chat.heurel";
 import { Route as ChatWorkflowsRoute } from "./routes/_chat.workflows";
 import { Route as LegacyThreadRoute } from "./routes/threads.$environmentId.$threadId";
 import { makeThreadFixture } from "./test-fixtures";
@@ -164,9 +164,9 @@ async function renderLanding(path: string) {
             getParentRoute: () => learnRoute,
           } as never),
         ]),
-        ChatT3codeRoute.update({
-          id: "/_chat/t3code",
-          path: "t3code",
+        ChatHeurelRoute.update({
+          id: "/_chat/heurel",
+          path: "heurel",
           getParentRoute: () => chatRoute,
         } as never),
         ChatDraftRoute.update({
@@ -216,13 +216,13 @@ async function renderLanding(path: string) {
 describe("landing routes", () => {
   it.each([
     "/",
-    "/t3code",
+    "/heurel",
     "/pull-requests",
     "/issues",
     "/workflows",
     "/threads/local/missing-thread",
     "/linked/via-env/remote-env/thread-1",
-  ])("redirects %s to T3 Learn", async (path) => {
+  ])("redirects %s to Heurel", async (path) => {
     entities.projects = [];
     entities.threads = [];
     useLearnStudioStore.getState().reset();
@@ -316,7 +316,7 @@ describe("landing routes", () => {
     expect(useLearnStudioStore.getState().tutorOpen).toBe(false);
   });
 
-  it("redirects /threads/$environmentId/$threadId to T3 Learn and opens the thread in the docked sidebar", async () => {
+  it("redirects /threads/$environmentId/$threadId to Heurel and opens the thread in the docked sidebar", async () => {
     const threadId = ThreadId.make("thread-acme");
     entities.projects = [project];
     entities.threads = [
@@ -349,7 +349,7 @@ describe("landing routes", () => {
   it.each([
     { path: "/settings/general", modalTestId: "settings-modal" },
     { path: "/usage", modalTestId: "usage-modal" },
-  ])("keeps T3 Learn mounted behind $path", async ({ path, modalTestId }) => {
+  ])("keeps Heurel mounted behind $path", async ({ path, modalTestId }) => {
     entities.projects = [project];
     entities.threads = [];
     await using screen = await renderLanding("/learn?env=local&workspace=%2Fwork%2Facme");

@@ -2,7 +2,7 @@ import type {
   LearnUiPredicate,
   SnapShotAccessibility,
   SnapShotAccessibilityNode,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { evaluateLearnUiPredicates } from "./learnUiPredicates.ts";

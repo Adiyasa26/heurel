@@ -1,6 +1,6 @@
-import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
+import { DEFAULT_HOSTED_APP_URL } from "@heurel/shared/connectAuth";
 
-import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@t3tools/shared/remote";
+import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@heurel/shared/remote";
 
 export interface HostedPairingRequest {
   readonly host: string;
@@ -9,6 +9,11 @@ export interface HostedPairingRequest {
 }
 
 export type HostedAppChannel = "latest" | "nightly";
+
+/** Without a hosted app of its own, a build shares direct links to the server. */
+export function hasConfiguredHostedApp(): boolean {
+  return Boolean(import.meta.env.VITE_HOSTED_APP_URL?.trim());
+}
 
 export function configuredHostedAppUrl(): string {
   return import.meta.env.VITE_HOSTED_APP_URL?.trim() || DEFAULT_HOSTED_APP_URL;
@@ -87,7 +92,7 @@ export function buildHostedPairingUrl(input: {
 export function buildHostedChannelSelectionUrl(input: {
   readonly channel: HostedAppChannel;
 }): string {
-  const url = new URL("/__t3code/channel", configuredHostedAppUrl());
+  const url = new URL("/__heurel/channel", configuredHostedAppUrl());
   url.searchParams.set("channel", input.channel);
   return url.toString();
 }

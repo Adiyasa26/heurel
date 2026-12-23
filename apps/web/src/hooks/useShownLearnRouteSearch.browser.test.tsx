@@ -60,7 +60,7 @@ function createAppRouter(initialPath: string) {
 }
 
 describe("useShownLearnRouteSearch", () => {
-  it("keeps the T3 Learn page that opened Settings or Usage shown until the user leaves it", async () => {
+  it("keeps the Heurel page that opened Settings or Usage shown until the user leaves it", async () => {
     const router = createAppRouter(LEARN_HREF);
     await router.load();
     // The hook reads the Learn search and modal paths from real routes, which the default router lacks.
@@ -92,7 +92,7 @@ describe("useShownLearnRouteSearch", () => {
     await expect.element(shown).toHaveTextContent("none");
   });
 
-  it("shows the T3 Learn page behind Settings when it mounts while Settings is already open", async () => {
+  it("shows the Heurel page behind Settings when it mounts while Settings is already open", async () => {
     const router = createAppRouter(LEARN_HREF);
     await router.load();
     using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };

@@ -1,5 +1,5 @@
 import type { AnyRouter } from "@tanstack/react-router";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@heurel/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { Atom, AtomRegistry } from "effect/reactivity";
@@ -275,7 +275,7 @@ function setup() {
     changeSettings: () => {
       for (const listener of state.settingsListeners) listener();
     },
-    /** Shows a thread as T3 Learn's docked chat, whose URL names no thread. */
+    /** Shows a thread as Heurel's docked chat, whose URL names no thread. */
     openLearnChat: (environmentId: string, threadId: string) => {
       location.pathname = "/learn";
       route.params = {};
@@ -571,7 +571,7 @@ it("notifies like the sidebar when the filtered project has not loaded", async (
   expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Thread completed"]);
 });
 
-it("shows no completion toast for the thread T3 Learn has open as its chat", async () => {
+it("shows no completion toast for the thread Heurel has open as its chat", async () => {
   await using app = setup();
   state.inApp = true;
   focused = true;

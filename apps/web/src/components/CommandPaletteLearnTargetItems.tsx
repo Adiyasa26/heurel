@@ -2,7 +2,7 @@ import {
   type DesktopLearnOverlayState,
   type DesktopLearnTargetWindow,
   showsLearnObservationChrome,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import { useGT } from "gt-react";
 import { AppWindowIcon, UnlinkIcon } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -35,7 +35,7 @@ export function useCommandPaletteLearnTargetItems(input: {
   const enabled = hasDesktopLearnOverlay() && input.overlay.active;
   const [windows, setWindows] = useState<readonly DesktopLearnTargetWindow[] | null>(null);
   const listing = enabled && input.listing;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the desktop host's open windows when the learner enters the attach submenu
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- reads the desktop host's open windows when the learner enters the attach submenu
   useEffect(() => {
     if (!listing) return;
     let cancelled = false;

@@ -19,42 +19,55 @@ describe("loadRepoEnv", () => {
     const repoRoot = makeTemporaryDirectory();
     NodeFS.writeFileSync(
       NodePath.join(repoRoot, ".env"),
-      "T3CODE_CLERK_PUBLISHABLE_KEY=pk_root\nT3CODE_CLERK_JWT_TEMPLATE=template_root\nT3CODE_CLERK_CLI_OAUTH_CLIENT_ID=oauth_root\nT3CODE_RELAY_URL=https://root.example.test\n",
+      "HEUREL_CONNECT_ENABLED=1\nHEUREL_CLERK_PUBLISHABLE_KEY=pk_root\nHEUREL_CLERK_JWT_TEMPLATE=template_root\nHEUREL_CLERK_CLI_OAUTH_CLIENT_ID=oauth_root\nHEUREL_RELAY_URL=https://root.example.test\n",
     );
     NodeFS.writeFileSync(
       NodePath.join(repoRoot, ".env.local"),
-      "T3CODE_CLERK_PUBLISHABLE_KEY=pk_local\nT3CODE_CLERK_JWT_TEMPLATE=template_local\nT3CODE_CLERK_CLI_OAUTH_CLIENT_ID=oauth_local\nT3CODE_RELAY_URL=https://local.example.test\n",
+      "HEUREL_CLERK_PUBLISHABLE_KEY=pk_local\nHEUREL_CLERK_JWT_TEMPLATE=template_local\nHEUREL_CLERK_CLI_OAUTH_CLIENT_ID=oauth_local\nHEUREL_RELAY_URL=https://local.example.test\n",
     );
 
-    expect(loadRepoEnv({ baseEnv: {}, repoRoot }).T3CODE_RELAY_URL).toBe(
+    expect(loadRepoEnv({ baseEnv: {}, repoRoot }).HEUREL_RELAY_URL).toBe(
       "https://local.example.test",
     );
     expect(
       loadRepoEnv({
         baseEnv: {
-          T3CODE_CLERK_PUBLISHABLE_KEY: "pk_ci",
-          T3CODE_CLERK_JWT_TEMPLATE: "template_ci",
-          T3CODE_CLERK_CLI_OAUTH_CLIENT_ID: "oauth_ci",
-          T3CODE_RELAY_URL: "https://ci.example.test",
+          HEUREL_CLERK_PUBLISHABLE_KEY: "pk_ci",
+          HEUREL_CLERK_JWT_TEMPLATE: "template_ci",
+          HEUREL_CLERK_CLI_OAUTH_CLIENT_ID: "oauth_ci",
+          HEUREL_RELAY_URL: "https://ci.example.test",
         },
         repoRoot,
       }),
     ).toMatchObject({
-      T3CODE_CLERK_PUBLISHABLE_KEY: "pk_ci",
-      T3CODE_CLERK_CLI_OAUTH_CLIENT_ID: "oauth_ci",
+      HEUREL_CLERK_PUBLISHABLE_KEY: "pk_ci",
+      HEUREL_CLERK_CLI_OAUTH_CLIENT_ID: "oauth_ci",
       VITE_CLERK_PUBLISHABLE_KEY: "pk_ci",
       EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_ci",
-      T3CODE_CLERK_JWT_TEMPLATE: "template_ci",
+      HEUREL_CLERK_JWT_TEMPLATE: "template_ci",
       VITE_CLERK_JWT_TEMPLATE: "template_ci",
       EXPO_PUBLIC_CLERK_JWT_TEMPLATE: "template_ci",
-      T3CODE_RELAY_URL: "https://ci.example.test",
-      VITE_T3CODE_RELAY_URL: "https://ci.example.test",
+      HEUREL_RELAY_URL: "https://ci.example.test",
+      VITE_HEUREL_RELAY_URL: "https://ci.example.test",
     });
+  });
+
+  it("leaves Connect out of a build that does not turn it on", () => {
+    const env = loadRepoEnv({
+      baseEnv: {
+        HEUREL_CLERK_PUBLISHABLE_KEY: "pk_ci",
+        VITE_CLERK_JWT_TEMPLATE: "template_ci",
+        HEUREL_RELAY_URL: "https://ci.example.test",
+        HEUREL_HOME: "/kept",
+      },
+      repoRoot: makeTemporaryDirectory(),
+    });
+    expect(env).toEqual({ HEUREL_HOME: "/kept" });
   });
 });
 
 function makeTemporaryDirectory() {
-  const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3code-public-config-"));
+  const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "heurel-public-config-"));
   temporaryDirectories.push(directory);
   return directory;
 }

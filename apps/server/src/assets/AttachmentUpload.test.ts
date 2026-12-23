@@ -9,7 +9,7 @@ import {
   ChatAttachmentId,
   LEARN_CHECK_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -44,7 +44,9 @@ import {
 
 const layerTest = AssetSigner.layer.pipe(
   Layer.provideMerge(ServerSecretStore.layer),
-  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-attachment-upload-" })),
+  Layer.provideMerge(
+    ServerConfig.layerTest(process.cwd(), { prefix: "heurel-attachment-upload-" }),
+  ),
   Layer.provideMerge(
     DocumentText.layer.pipe(
       Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),

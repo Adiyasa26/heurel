@@ -1,5 +1,5 @@
-import type { EnvironmentId } from "@t3tools/contracts";
-import type { LearnCourseDepth, LearnNodeDocument } from "@t3tools/contracts/learn";
+import type { EnvironmentId } from "@heurel/contracts";
+import type { LearnCourseDepth, LearnNodeDocument } from "@heurel/contracts/learn";
 import { T, useGT } from "gt-react";
 import { type Ref, useState } from "react";
 import {

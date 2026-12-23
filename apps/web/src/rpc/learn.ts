@@ -55,7 +55,7 @@ import {
   type LearnVerifyObservationResult,
   type ThreadId,
   WS_METHODS,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
@@ -63,17 +63,17 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
   type AtomCommandResult,
-} from "@t3tools/client-runtime/state/runtime";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+} from "@heurel/client-runtime/state/runtime";
+import { thrownErrorMessage } from "@heurel/client-runtime/errors";
 import {
   applyLearnDraftStreamEvent,
   EMPTY_LEARN_DRAFTS,
   type LearnDraftsState,
-} from "@t3tools/client-runtime/state/learn";
+} from "@heurel/client-runtime/state/learn";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { AsyncResult } from "effect/reactivity";
-import { LearnRpcError } from "@t3tools/contracts/learn";
+import { LearnRpcError } from "@heurel/contracts/learn";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import type { MessageResolver } from "../i18n/messages";
@@ -372,8 +372,8 @@ function unwrapLearnCommand<A>(result: AtomCommandResult<A, unknown>, fallbackMe
 
 export async function planLearnIntake(
   environmentId: EnvironmentId,
-  input: import("@t3tools/contracts/learn").LearnPlanIntakeInput,
-): Promise<import("@t3tools/contracts/learn").LearnPlanIntakeResult> {
+  input: import("@heurel/contracts/learn").LearnPlanIntakeInput,
+): Promise<import("@heurel/contracts/learn").LearnPlanIntakeResult> {
   const result = await runAtomCommand(
     appAtomRegistry,
     learnEnvironment.planIntake,
@@ -385,7 +385,7 @@ export async function planLearnIntake(
 
 export async function generateLearnWarmup(
   environmentId: EnvironmentId,
-  input: import("@t3tools/contracts/learn").LearnGenerateWarmupInput,
+  input: import("@heurel/contracts/learn").LearnGenerateWarmupInput,
 ): Promise<{ readonly html: string }> {
   const result = await runAtomCommand(
     appAtomRegistry,

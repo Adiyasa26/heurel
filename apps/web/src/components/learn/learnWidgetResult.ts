@@ -1,13 +1,17 @@
-import { LearnCheckCriterion, type LearnRecordExternalCheckInput } from "@t3tools/contracts/learn";
+import { LearnCheckCriterion, type LearnRecordExternalCheckInput } from "@heurel/contracts/learn";
+import {
+  LEGACY_LEARN_WIDGET_RESULT_TYPE,
+  LEGACY_LEARN_WIDGET_SEED_TYPE,
+} from "@heurel/shared/legacyNames";
 import { Option, Schema } from "effect";
 import { createContext } from "react";
 
-const LEARN_WIDGET_RESULT_TYPE = "t3-learn:result";
-const LEARN_WIDGET_SEED_TYPE = "t3-learn:seed";
+const LEARN_WIDGET_RESULT_TYPE = "heurel-learn:result";
+const LEARN_WIDGET_SEED_TYPE = "heurel-learn:seed";
 export const LEARN_WIDGET_RESULT_MAX_BYTES = 2_048;
 
 const LearnWidgetResultMessage = Schema.Struct({
-  type: Schema.Literal(LEARN_WIDGET_RESULT_TYPE),
+  type: Schema.Literals([LEARN_WIDGET_RESULT_TYPE, LEGACY_LEARN_WIDGET_RESULT_TYPE]),
   passed: Schema.Boolean,
   summary: Schema.String.check(Schema.isMaxLength(500)),
   criteria: Schema.optional(Schema.Array(LearnCheckCriterion)),
@@ -24,12 +28,15 @@ export type LearnWidgetCheck = Pick<
 > & { readonly verifier: "widget" };
 
 /**
- * Reads a `t3-learn:result` a widget posted. The widget is untrusted, so anything but a small,
+ * Reads a `heurel-learn:result` a widget posted. The widget is untrusted, so anything but a small,
  * well-formed JSON result is dropped, and the learner still confirms it before it is recorded.
  */
 export function readLearnWidgetResult(data: unknown): LearnWidgetCheck | undefined {
   if (typeof data !== "object" || data === null) return undefined;
-  if ((data as { readonly type?: unknown }).type !== LEARN_WIDGET_RESULT_TYPE) return undefined;
+  const type = (data as { readonly type?: unknown }).type;
+  if (type !== LEARN_WIDGET_RESULT_TYPE && type !== LEGACY_LEARN_WIDGET_RESULT_TYPE) {
+    return undefined;
+  }
   let json: string;
   try {
     json = JSON.stringify(data);
@@ -52,8 +59,9 @@ export function readLearnWidgetResult(data: unknown): LearnWidgetCheck | undefin
 /** Exercise parameters posted down to a widget after it loads. */
 export type LearnWidgetSeed = { readonly [key: string]: unknown };
 
-export function learnWidgetSeedMessage(seed: LearnWidgetSeed) {
-  return { type: LEARN_WIDGET_SEED_TYPE, seed };
+/** One message per name, since a widget only listens for the one it was written with. */
+export function learnWidgetSeedMessages(seed: LearnWidgetSeed) {
+  return [LEARN_WIDGET_SEED_TYPE, LEGACY_LEARN_WIDGET_SEED_TYPE].map((type) => ({ type, seed }));
 }
 
 /** Records a confirmed widget result; resolves false when it was not recorded. */

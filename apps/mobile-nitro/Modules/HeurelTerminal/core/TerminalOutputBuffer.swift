@@ -1,0 +1,1 @@
+../../../../mobile/modules/heurel-terminal/ios/TerminalOutputBuffer.swift

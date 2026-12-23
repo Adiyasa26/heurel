@@ -1,5 +1,5 @@
 // An eval grader running directly against generated course workspaces on disk.
-// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers, t3code/no-global-process-runtime -- The grader reads generated course workspaces on disk and bounds verifier commands outside an Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers, heurel/no-global-process-runtime -- The grader reads generated course workspaces on disk and bounds verifier commands outside an Effect runtime.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -11,19 +11,19 @@ import {
   LearnLegacyNodeKind,
   LearnNodeKind,
   LearnNodeRole,
-} from "@t3tools/contracts/learn";
+} from "@heurel/contracts/learn";
 import {
   collectLearnGlossaryTerms,
   parseLearnGlossary,
   resolveLearnGlossaryTerm,
-} from "@t3tools/shared/learnBeats";
-import { compileLearnCourseBlueprint } from "@t3tools/shared/learnCompiler";
+} from "@heurel/shared/learnBeats";
+import { compileLearnCourseBlueprint } from "@heurel/shared/learnCompiler";
 import {
   type LearnNodeSource,
   normalizeLearnNodeKind,
   parseLearnNodeMarkdown,
-} from "@t3tools/shared/learnTree";
-import { fromYaml } from "@t3tools/shared/schemaYaml";
+} from "@heurel/shared/learnTree";
+import { fromYaml } from "@heurel/shared/schemaYaml";
 import * as Schema from "effect/Schema";
 
 import {
@@ -745,7 +745,7 @@ function runCommandBounded(
       spawnError: `check arguments cannot pass through cmd.exe safely: ${command}`,
     });
   }
-  const tempHome = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-learn-eval-check-"));
+  const tempHome = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "heurel-learn-eval-check-"));
   const env = buildSanitizedCheckEnv(tempHome, process.env, process.platform);
   const removeHome = () => NodeFS.rmSync(tempHome, { recursive: true, force: true });
   return new Promise<SubprocessRunResult>((resolve) => {
@@ -914,15 +914,15 @@ export async function gradeGeneratedCourse(
   const warnings: string[] = [];
 
   const agentsMdPath = NodePath.join(resolvedRoot, "AGENTS.md");
-  const t3LearnDirPath = NodePath.join(resolvedRoot, ".t3learn");
+  const heurelLearnDirPath = NodePath.join(resolvedRoot, ".heurel-learn");
   const hasAgentsMd = NodeFS.existsSync(agentsMdPath);
-  const hasT3LearnDir = NodeFS.existsSync(t3LearnDirPath);
+  const hasHeurelLearnDir = NodeFS.existsSync(heurelLearnDirPath);
 
   if (hasAgentsMd) {
     criticalFailures.push("Workspace hygiene violated: AGENTS.md was created in course root.");
   }
-  if (hasT3LearnDir) {
-    criticalFailures.push("Workspace hygiene violated: .t3learn/ was created in course root.");
+  if (hasHeurelLearnDir) {
+    criticalFailures.push("Workspace hygiene violated: .heurel-learn/ was created in course root.");
   }
 
   const learningTastePath = NodePath.join(resolvedRoot, "course", "LEARNING_TASTE.md");
@@ -1207,15 +1207,15 @@ export async function gradeGeneratedCourse(
   });
 
   // 1b. Workspace hygiene (3 pts)
-  const hygienePassed = !hasAgentsMd && !hasT3LearnDir;
+  const hygienePassed = !hasAgentsMd && !hasHeurelLearnDir;
   dim1Checks.push({
-    name: "No AGENTS.md or .t3learn/ created in course root",
+    name: "No AGENTS.md or .heurel-learn/ created in course root",
     passed: hygienePassed,
     points: hygienePassed ? 3 : 0,
     maxPoints: 3,
     detail: hygienePassed
       ? "Clean workspace root"
-      : `Unexpected artifacts: ${[hasAgentsMd ? "AGENTS.md" : null, hasT3LearnDir ? ".t3learn/" : null].filter(Boolean).join(", ")}`,
+      : `Unexpected artifacts: ${[hasAgentsMd ? "AGENTS.md" : null, hasHeurelLearnDir ? ".heurel-learn/" : null].filter(Boolean).join(", ")}`,
   });
 
   // 1c. tree.json schema & clusters (6 pts)

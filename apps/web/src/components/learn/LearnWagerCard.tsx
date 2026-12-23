@@ -5,7 +5,7 @@ import type {
   LearnVerificationTier,
   LearnDisputeEvidenceInput,
   LearnRecordWagerInput,
-} from "@t3tools/contracts/learn";
+} from "@heurel/contracts/learn";
 import { T, useGT } from "gt-react";
 import { useState, useId } from "react";
 import { Badge } from "~/components/ui/badge";

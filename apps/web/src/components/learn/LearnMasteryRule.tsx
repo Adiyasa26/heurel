@@ -1,4 +1,4 @@
-import type { LearnCognitiveType, LearnNodeStatus } from "@t3tools/contracts/learn";
+import type { LearnCognitiveType, LearnNodeStatus } from "@heurel/contracts/learn";
 import { useGT } from "gt-react";
 
 import { cn } from "~/lib/utils";

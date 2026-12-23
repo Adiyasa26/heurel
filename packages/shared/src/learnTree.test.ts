@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { LearnPatchRecord, LearnTwinRep } from "@t3tools/contracts/learn";
+import type { LearnPatchRecord, LearnTwinRep } from "@heurel/contracts/learn";
 
 import {
   buildLearnHintLadder,

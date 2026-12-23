@@ -1,11 +1,11 @@
-import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-labels";
+import { managedRuntimeModeDenial } from "@heurel/client-runtime/contract-labels";
 import {
   DEFAULT_SERVER_SETTINGS,
   type ModelSelection,
   type WorktreeSubmodules,
-} from "@t3tools/contracts";
-import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+} from "@heurel/contracts";
+import { createModelSelection, pickModelSelection } from "@heurel/shared/model";
+import { resolveProjectSettings } from "@heurel/shared/projectSettings";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 
@@ -241,7 +241,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
       description={
         isProjectScope
           ? gt`Where new threads in this project start.`
-          : gt`Where new threads start. Projects and their t3.json can override it.`
+          : gt`Where new threads start. Projects and their heurel.json can override it.`
       }
       resetAction={
         !isProjectScope && settings.defaultThreadEnvMode !== null ? (
@@ -599,7 +599,7 @@ export function WorktreeSubmodulesRow() {
       description={
         isProjectScope
           ? gt`How new worktrees in this project populate git submodules.`
-          : gt`How new worktrees populate git submodules. Projects and their t3.json can override it.`
+          : gt`How new worktrees populate git submodules. Projects and their heurel.json can override it.`
       }
       resetAction={
         !isProjectScope && settings.worktreeSubmodules !== null ? (

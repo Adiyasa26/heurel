@@ -2,7 +2,7 @@ import {
   isNumericLearnTargetWindowId,
   learnTargetAppNamesMatch,
   type DesktopLearnObservationAskReason,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 
 /**
  * The client host surface running the overlay (Electron desktop shell, web browser, or mobile
@@ -42,7 +42,7 @@ export interface EvaluateObservationGrantInput {
   readonly grant: LearnObservationGrant | null;
   readonly liveTarget: LiveObservationTarget | null;
   readonly foregroundWindowId: string | null;
-  /** Native IDs of Learn notch and TutorPopup windows ONLY — never the main T3 window. */
+  /** Native IDs of Learn notch and TutorPopup windows ONLY — never the main Heurel window. */
   readonly learnOverlayWindowIds: readonly string[];
   readonly minimized: boolean;
   readonly foregroundKnown: boolean;

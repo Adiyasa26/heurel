@@ -84,17 +84,17 @@ export type LearnCognitiveType = typeof LearnCognitiveType.Type;
 /** Minimum unassisted score (0..1) required for memory mastery and cluster diagnostic test-out. */
 export const LEARN_MASTERY_QUIZ_THRESHOLD = 0.9;
 
-/** Entry categories stored in `.t3learn/journal.md`. */
+/** Entry categories stored in `.heurel-learn/journal.md`. */
 export const LearnJournalEntryKind = Schema.Literals(["mission", "handoff", "insight"]);
-/** Entry categories stored in `.t3learn/journal.md`. */
+/** Entry categories stored in `.heurel-learn/journal.md`. */
 export type LearnJournalEntryKind = typeof LearnJournalEntryKind.Type;
 
-/** Lifecycle of a journal entry proposed by the tutor before it reaches `.t3learn/journal.md`. */
+/** Lifecycle of a journal entry proposed by the tutor before it reaches `.heurel-learn/journal.md`. */
 export const LearnJournalProposalStatus = Schema.Literals(["pending", "accepted", "discarded"]);
-/** Lifecycle of a journal entry proposed by the tutor before it reaches `.t3learn/journal.md`. */
+/** Lifecycle of a journal entry proposed by the tutor before it reaches `.heurel-learn/journal.md`. */
 export type LearnJournalProposalStatus = typeof LearnJournalProposalStatus.Type;
 
-/** One learner-confirmed entry stored in the course's human-editable `.t3learn/journal.md`. */
+/** One learner-confirmed entry stored in the course's human-editable `.heurel-learn/journal.md`. */
 export const LearnJournalEntry = Schema.Struct({
   id: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
   kind: LearnJournalEntryKind,
@@ -102,7 +102,7 @@ export const LearnJournalEntry = Schema.Struct({
   nodeSlug: Schema.optional(LearnSlug),
   createdAt: IsoDateTime,
 });
-/** One learner-confirmed entry stored in the course's human-editable `.t3learn/journal.md`. */
+/** One learner-confirmed entry stored in the course's human-editable `.heurel-learn/journal.md`. */
 export type LearnJournalEntry = typeof LearnJournalEntry.Type;
 
 /** A tutor-proposed journal entry awaiting the learner's Accept or Discard. */
@@ -1083,7 +1083,7 @@ export type LearnNodeDocument = typeof LearnNodeDocument.Type;
 
 /**
  * Where a course's id came from: `authored` in `course/tree.json`, `pinned` in the workspace's
- * `.t3learn/identity.json` (so moving or renaming the folder keeps progress), or `folder`, derived
+ * `.heurel-learn/identity.json` (so moving or renaming the folder keeps progress), or `folder`, derived
  * from the folder name until the first saved progress pins it.
  */
 export const LearnCourseIdSource = Schema.Literals(["authored", "pinned", "folder"]);
@@ -1187,7 +1187,7 @@ export const LearnTreeSnapshot = Schema.Struct({
   lastSessionHandoff: Schema.optional(LearnSessionHandoff),
   clusters: Schema.optional(Schema.Array(LearnCluster)),
   handsOn: Schema.optional(Schema.Boolean),
-  /** Parsed entries from the course's human-editable `.t3learn/journal.md`. */
+  /** Parsed entries from the course's human-editable `.heurel-learn/journal.md`. */
   journal: Schema.optional(Schema.Array(LearnJournalEntry)),
   /** Tutor-proposed journal entries awaiting learner Accept or Discard. */
   pendingJournalProposals: Schema.optional(Schema.Array(LearnJournalProposal)),
@@ -1430,7 +1430,7 @@ export const LearnVerifyObservationResult = Schema.Struct({
 /** Result of `learn.verifyObservation`; `node` is present only when a verdict was recorded. */
 export type LearnVerifyObservationResult = typeof LearnVerifyObservationResult.Type;
 
-/** Input to MCP `learn_journal_append`: creates a pending proposal without editing `.t3learn/journal.md`. */
+/** Input to MCP `learn_journal_append`: creates a pending proposal without editing `.heurel-learn/journal.md`. */
 export const LearnProposeJournalInput = Schema.Struct({
   ...LearnWorkspaceFields,
   kind: LearnJournalEntryKind,
@@ -1438,10 +1438,10 @@ export const LearnProposeJournalInput = Schema.Struct({
   summary: Schema.optional(TrimmedString.check(Schema.isMaxLength(500))),
   nodeSlug: Schema.optional(LearnSlug),
 });
-/** Input to MCP `learn_journal_append`: creates a pending proposal without editing `.t3learn/journal.md`. */
+/** Input to MCP `learn_journal_append`: creates a pending proposal without editing `.heurel-learn/journal.md`. */
 export type LearnProposeJournalInput = typeof LearnProposeJournalInput.Type;
 
-/** Input to `learn.appendJournal`: appends a confirmed entry to `.t3learn/journal.md`, optionally accepting a proposal. */
+/** Input to `learn.appendJournal`: appends a confirmed entry to `.heurel-learn/journal.md`, optionally accepting a proposal. */
 export const LearnAppendJournalInput = Schema.Struct({
   ...LearnWorkspaceFields,
   kind: LearnJournalEntryKind,
@@ -1450,15 +1450,15 @@ export const LearnAppendJournalInput = Schema.Struct({
   /** When set, marks this pending proposal accepted as the entry is appended. */
   proposalId: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
 });
-/** Input to `learn.appendJournal`: appends a confirmed entry to `.t3learn/journal.md`, optionally accepting a proposal. */
+/** Input to `learn.appendJournal`: appends a confirmed entry to `.heurel-learn/journal.md`, optionally accepting a proposal. */
 export type LearnAppendJournalInput = typeof LearnAppendJournalInput.Type;
 
-/** Input to `learn.removeJournalEntry`: removes an entry from `.t3learn/journal.md` or discards a pending journal proposal. */
+/** Input to `learn.removeJournalEntry`: removes an entry from `.heurel-learn/journal.md` or discards a pending journal proposal. */
 export const LearnRemoveJournalEntryInput = Schema.Struct({
   ...LearnWorkspaceFields,
   entryId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
 });
-/** Input to `learn.removeJournalEntry`: removes an entry from `.t3learn/journal.md` or discards a pending journal proposal. */
+/** Input to `learn.removeJournalEntry`: removes an entry from `.heurel-learn/journal.md` or discards a pending journal proposal. */
 export type LearnRemoveJournalEntryInput = typeof LearnRemoveJournalEntryInput.Type;
 
 /** Input to `learn.testOutCluster`: grades an unassisted cluster diagnostic and tests out eligible memory/concept nodes. */

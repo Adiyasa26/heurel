@@ -5,13 +5,13 @@ import {
   type AssetResource,
   EnvironmentId,
   type ProjectCloneSnapshot,
-} from "@t3tools/contracts";
-import { mediaMimeTypeFromExtension } from "@t3tools/shared/mediaPreview";
-import { isWindowsAbsolutePath } from "@t3tools/shared/path";
+} from "@heurel/contracts";
+import { mediaMimeTypeFromExtension } from "@heurel/shared/mediaPreview";
+import { isWindowsAbsolutePath } from "@heurel/shared/path";
 import {
   getProjectFaviconResourceKey,
   isProjectFaviconFallbackUrl,
-} from "@t3tools/shared/projectFavicon";
+} from "@heurel/shared/projectFavicon";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

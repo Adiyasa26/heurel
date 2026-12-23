@@ -8,13 +8,13 @@ import type {
   LearnCheckVariant,
   LearnMisconceptionRule,
   LearnPreflightResult,
-} from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+} from "@heurel/contracts";
+import * as HostProcess from "@heurel/shared/HostProcess";
 import {
   LEARN_CHECK_EXECUTABLES,
   type LearnCheckArgvParse,
   parseSafeCheckArgv,
-} from "@t3tools/shared/learnCompiler";
+} from "@heurel/shared/learnCompiler";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -121,15 +121,15 @@ const rustToolchainEnv = (
 });
 
 const RUNTIME_GUIDANCE: Readonly<Record<string, string>> = {
-  node: "Install Node.js from https://nodejs.org and restart T3 Code so it is on PATH.",
-  go: "Install Go from https://go.dev/dl and restart T3 Code so `go` is on PATH.",
-  cargo: "Install Rust with rustup (https://rustup.rs) and restart T3 Code.",
-  rustc: "Install Rust with rustup (https://rustup.rs) and restart T3 Code.",
-  python: "Install Python 3 from https://python.org and restart T3 Code.",
-  python3: "Install Python 3 from https://python.org and restart T3 Code.",
-  pytest: "Install pytest (`python -m pip install pytest`) and restart T3 Code.",
-  bun: "Install Bun from https://bun.sh and restart T3 Code.",
-  deno: "Install Deno from https://deno.com and restart T3 Code.",
+  node: "Install Node.js from https://nodejs.org and restart Heurel so it is on PATH.",
+  go: "Install Go from https://go.dev/dl and restart Heurel so `go` is on PATH.",
+  cargo: "Install Rust with rustup (https://rustup.rs) and restart Heurel.",
+  rustc: "Install Rust with rustup (https://rustup.rs) and restart Heurel.",
+  python: "Install Python 3 from https://python.org and restart Heurel.",
+  python3: "Install Python 3 from https://python.org and restart Heurel.",
+  pytest: "Install pytest (`python -m pip install pytest`) and restart Heurel.",
+  bun: "Install Bun from https://bun.sh and restart Heurel.",
+  deno: "Install Deno from https://deno.com and restart Heurel.",
 };
 
 export class LearnVerifierRunner extends Context.Service<
@@ -151,7 +151,7 @@ export class LearnVerifierRunner extends Context.Service<
       readonly cwd: string;
     }) => Effect.Effect<LearnPreflightResult>;
   }
->()("t3/learn/LearnVerifierRunner") {}
+>()("heurel/learn/LearnVerifierRunner") {}
 
 /** Keeps the last `limit` bytes of everything pushed. */
 const makeTail = (limit: number) => {
@@ -396,7 +396,7 @@ const make = Effect.gen(function* () {
 
   /** A scratch home for one check, removed when the check ends, however it ends. */
   const scratchHome = Effect.acquireRelease(
-    fileSystem.makeTempDirectory({ prefix: "t3-learn-check-" }),
+    fileSystem.makeTempDirectory({ prefix: "heurel-learn-check-" }),
     (directory) => fileSystem.remove(directory, { recursive: true }).pipe(Effect.ignore),
   ).pipe(
     Effect.flatMap((directory) => fileSystem.realPath(directory)),
@@ -491,7 +491,7 @@ const make = Effect.gen(function* () {
           outcome.kind === "missing"
             ? `"${outcome.executable}" is not installed or not on PATH. ${
                 RUNTIME_GUIDANCE[executableBaseName(outcome.executable).toLowerCase()] ??
-                "Install it and restart T3 Code."
+                "Install it and restart Heurel."
               }`
             : outcome.message;
         return {
@@ -573,7 +573,7 @@ const make = Effect.gen(function* () {
       status: "missing_toolchain",
       runtime,
       message: `${runtime} is not installed or not on PATH, so this course's checks cannot run yet.`,
-      guidance: RUNTIME_GUIDANCE[base] ?? `Install ${runtime} and restart T3 Code.`,
+      guidance: RUNTIME_GUIDANCE[base] ?? `Install ${runtime} and restart Heurel.`,
       fallbackAvailable: nodeFallback,
     } satisfies LearnPreflightResult;
   });

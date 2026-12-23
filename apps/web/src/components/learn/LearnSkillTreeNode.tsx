@@ -1,5 +1,5 @@
-import type { LearnCluster, LearnTreeNodeSummary } from "@t3tools/contracts/learn";
-import { resolveLearnNodeKind } from "@t3tools/shared/learnTree";
+import type { LearnCluster, LearnTreeNodeSummary } from "@heurel/contracts/learn";
+import { resolveLearnNodeKind } from "@heurel/shared/learnTree";
 import { part, plural, T, useGT, useMessages } from "gt-react";
 import { BookOpenIcon, TriangleAlertIcon } from "lucide-react";
 

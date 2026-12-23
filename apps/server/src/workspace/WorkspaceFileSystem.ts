@@ -2,20 +2,22 @@
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 
-import type {
-  FilesystemEntryMetadata,
-  FilesystemGetMetadataInput,
-  FilesystemGetMetadataResult,
-  ProjectReadFileInput,
-  ProjectReadFileResult,
-  ProjectWriteFileInput,
-  ProjectWriteFileResult,
-} from "@t3tools/contracts";
-import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
-import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
-import { isNetworkPath } from "@t3tools/shared/path";
+import {
+  type FilesystemEntryMetadata,
+  type FilesystemGetMetadataInput,
+  type FilesystemGetMetadataResult,
+  HEUREL_PROJECT_FILE_NAME,
+  type ProjectReadFileInput,
+  type ProjectReadFileResult,
+  type ProjectWriteFileInput,
+  type ProjectWriteFileResult,
+} from "@heurel/contracts";
+import { expandHomePath } from "@heurel/provider-core/server/pathExpansion";
+import { fileContentRevision } from "@heurel/shared/fileContentRevision";
+import * as HostProcess from "@heurel/shared/HostProcess";
+import * as KeyedLock from "@heurel/shared/KeyedLock";
+import { LEGACY_PROJECT_FILE_NAME } from "@heurel/shared/legacyNames";
+import { isNetworkPath } from "@heurel/shared/path";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -59,7 +61,7 @@ const realpathWithFallback = (target: string) =>
   });
 
 export const Realpath = Context.Reference<(target: string) => Promise<string>>(
-  "t3/workspace/WorkspaceFileSystem/Realpath",
+  "heurel/workspace/WorkspaceFileSystem/Realpath",
   {
     defaultValue: () => realpathWithFallback,
   },
@@ -175,7 +177,7 @@ export class WorkspaceFileSystem extends Context.Service<
       | KnownWorkspaces.UnknownWorkspaceError
     >;
   }
->()("t3/workspace/WorkspaceFileSystem") {}
+>()("heurel/workspace/WorkspaceFileSystem") {}
 
 const UTF8_BOM = "\uFEFF";
 
@@ -587,7 +589,14 @@ export const make = Effect.gen(function* () {
     "WorkspaceFileSystem.readFile",
   )(function* (input) {
     const target = yield* resolveReadTarget(input);
-    return yield* readTarget(input, target, PROJECT_READ_FILE_MAX_BYTES);
+    const result = yield* readTarget(input, target, PROJECT_READ_FILE_MAX_BYTES);
+    if (!("exists" in result) || result.exists || input.relativePath !== HEUREL_PROJECT_FILE_NAME)
+      return result;
+    // Clients ask for the project file by its present name only.
+    const legacyInput = { ...input, relativePath: LEGACY_PROJECT_FILE_NAME };
+    const legacyTarget = yield* resolveReadTarget(legacyInput);
+    const legacy = yield* readTarget(legacyInput, legacyTarget, PROJECT_READ_FILE_MAX_BYTES);
+    return { ...legacy, relativePath: result.relativePath };
   });
 
   // Resolve existing ancestors and reject dangling links so creation cannot follow symlinks outside root.

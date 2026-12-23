@@ -6,7 +6,7 @@ import {
   useNavigate,
 } from "@tanstack/react-router";
 import { useState } from "react";
-import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import { EnvironmentId, ProviderInstanceId } from "@heurel/contracts";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 
@@ -65,7 +65,7 @@ function WelcomeRouteView() {
   const isWelcomeRoute = useLocation({ select: ({ pathname }) => /^\/welcome\/?$/.test(pathname) });
   const [dismissed, setDismissed] = useState(false);
   if (waitingForCatalog) return null;
-  // T3 Learn is the app's only landing page, so setup with no computer to set up goes there.
+  // Heurel is the app's only landing page, so setup with no computer to set up goes there.
   if (!isWelcomeRoute || dismissed) return null;
   if (environmentId === null) return <Navigate to="/learn" replace />;
   return (

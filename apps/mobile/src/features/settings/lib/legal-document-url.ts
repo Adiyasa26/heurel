@@ -1,4 +1,6 @@
-const DEFAULT_MARKETING_SITE_URL = "https://t3.codes";
+// Heurel has no legal pages of its own yet, so the Legal row stays hidden until a site is configured.
+const DEFAULT_MARKETING_SITE_URL = "https://heurel.invalid";
+export const HAS_LEGAL_PAGES = Boolean(process.env.EXPO_PUBLIC_MARKETING_SITE_URL?.trim());
 
 function resolveMarketingSiteUrl(override: string | undefined): URL {
   try {

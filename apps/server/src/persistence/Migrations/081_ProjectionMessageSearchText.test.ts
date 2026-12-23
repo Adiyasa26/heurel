@@ -1,14 +1,18 @@
 import { assert, it } from "@effect/vitest";
-import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
-import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { EnvironmentId, MessageId, ThreadId } from "@heurel/contracts";
+import { serializeAssistantCitation } from "@heurel/shared/assistantCitations";
+import { LEGACY_CITATION_PROTOCOL } from "@heurel/shared/legacyNames";
+import * as NodeSqliteClient from "@heurel/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { runMigrations } from "../Migrations.ts";
 
 const createdAt = "2026-10-01T00:00:00.000Z";
-const quote = serializeAssistantCitation({
+// Messages from before migration 81 hold the old scheme.
+const storedCitation = (citation: Parameters<typeof serializeAssistantCitation>[0]) =>
+  serializeAssistantCitation(citation).replace("heurel-citation:", LEGACY_CITATION_PROTOCOL);
+const quote = storedCitation({
   version: 1,
   environmentId: EnvironmentId.make("environment:local"),
   threadId: ThreadId.make("thread:quoted"),
@@ -48,11 +52,14 @@ it.layer(NodeSqliteClient.layer({ filename: ":memory:" }))(
         `;
         yield* insertMessage("quoted", `${quote} quiet silver lantern`);
         yield* insertMessage("plain", "quiet silver lantern");
-        yield* insertMessage("invalid", "[Assistant quote](t3-citation://v1/not-a-citation)");
+        yield* insertMessage(
+          "invalid",
+          `[Assistant quote](${LEGACY_CITATION_PROTOCOL}//v1/not-a-citation)`,
+        );
         yield* insertMessage("unreadable", 20261001);
         yield* insertMessage(
           "accented",
-          serializeAssistantCitation({
+          storedCitation({
             version: 1,
             environmentId: EnvironmentId.make("environment:local"),
             threadId: ThreadId.make("thread:quoted"),

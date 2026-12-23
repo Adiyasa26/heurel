@@ -1,4 +1,4 @@
-import type { SnapShotAccessibilityNode, SnapShotSource } from "@t3tools/contracts";
+import type { SnapShotAccessibilityNode, SnapShotSource } from "@heurel/contracts";
 
 /** The fence language a tutor uses to point at a region of an image attachment. */
 export const LEARN_LOOK_FENCE_LANGUAGE = "learn-look";

@@ -13,17 +13,17 @@ import * as Result from "effect/Result";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Schema from "effect/Schema";
 
-export const RELAY_LINK_PROOF_TYP = "t3-env-link+jwt";
-export const RELAY_MINT_REQUEST_TYP = "t3-cloud-mint+jwt";
-export const RELAY_HEALTH_REQUEST_TYP = "t3-cloud-health+jwt";
-export const RELAY_MINT_RESPONSE_TYP = "t3-env-mint+jwt";
-export const RELAY_HEALTH_RESPONSE_TYP = "t3-env-health+jwt";
-export const RELAY_ACTIVITY_PUBLISH_TYP = "t3-env-activity+jwt";
-export const RELAY_MANAGED_TUNNEL_RECOVERY_TYP = "t3-env-managed-tunnel-recovery+jwt";
-export const RELAY_HOOK_DELIVERY_TYP = "t3-relay-hook-delivery+jwt";
-export const RELAY_HOST_REQUEST_TYP = "t3-env-host-request+jwt";
-export const RELAY_HOOK_DELIVERY_HEADER = "x-t3-relay-delivery";
-const RELAY_KEY_MANIFEST_TYP = "t3-relay-key-manifest+jwt";
+export const RELAY_LINK_PROOF_TYP = "heurel-env-link+jwt";
+export const RELAY_MINT_REQUEST_TYP = "heurel-cloud-mint+jwt";
+export const RELAY_HEALTH_REQUEST_TYP = "heurel-cloud-health+jwt";
+export const RELAY_MINT_RESPONSE_TYP = "heurel-env-mint+jwt";
+export const RELAY_HEALTH_RESPONSE_TYP = "heurel-env-health+jwt";
+export const RELAY_ACTIVITY_PUBLISH_TYP = "heurel-env-activity+jwt";
+export const RELAY_MANAGED_TUNNEL_RECOVERY_TYP = "heurel-env-managed-tunnel-recovery+jwt";
+export const RELAY_HOOK_DELIVERY_TYP = "heurel-relay-hook-delivery+jwt";
+export const RELAY_HOST_REQUEST_TYP = "heurel-env-host-request+jwt";
+export const RELAY_HOOK_DELIVERY_HEADER = "x-heurel-relay-delivery";
+const RELAY_KEY_MANIFEST_TYP = "heurel-relay-key-manifest+jwt";
 
 export class RelayJwtError extends Schema.TaggedError<RelayJwtError>()("RelayJwtError", {
   operation: Schema.Literals(["sign", "verify", "decode"]),

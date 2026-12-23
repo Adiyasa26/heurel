@@ -3,7 +3,7 @@ import {
   LEARN_SAVED_ROUTE_LIMIT,
   LearnRpcError,
   type LearnRpcErrorCode,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import * as Schema from "effect/Schema";
 
 export class LearnWorkspaceInvalidError extends Schema.TaggedError<LearnWorkspaceInvalidError>()(
@@ -32,7 +32,7 @@ export class LearnPathEscapeError extends Schema.TaggedError<LearnPathEscapeErro
   override get message(): string {
     const boundary =
       this.boundary === "learn-data"
-        ? "the workspace's .t3learn folder"
+        ? "the workspace's Learn data folder"
         : this.boundary === "course"
           ? "the course folder"
           : "the workspace";

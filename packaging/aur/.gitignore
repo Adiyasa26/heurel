@@ -3,7 +3,7 @@ pkg/
 *.AppImage
 *.pkg.tar.zst
 .SRCINFO
-t3code-bin-*.png
-t3code-bin-*-LICENSE
-t3code-nightly-bin-*.png
-t3code-nightly-bin-*-LICENSE
+heurel-bin-*.png
+heurel-bin-*-LICENSE
+heurel-nightly-bin-*.png
+heurel-nightly-bin-*-LICENSE

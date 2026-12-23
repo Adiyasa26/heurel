@@ -9,7 +9,7 @@ import {
 
 process.once("disconnect", () => process.exit(0));
 
-// oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone child worker runs outside an Effect runtime.
+// oxlint-disable-next-line heurel/no-global-process-runtime -- Standalone child worker runs outside an Effect runtime.
 const IS_WINDOWS = process.platform === "win32";
 
 let dwmApiPromise: Promise<(() => void) | null> | undefined;
@@ -18,7 +18,7 @@ function loadDwmFlush(): Promise<(() => void) | null> {
   if (!IS_WINDOWS) return Promise.resolve(null);
   dwmApiPromise ??= import("ffi-rs")
     .then(({ DataType, load, open }) => {
-      const dwmapi = "t3-region-dwmapi";
+      const dwmapi = "heurel-region-dwmapi";
       open({ library: dwmapi, path: "dwmapi.dll" });
       return () => {
         load({

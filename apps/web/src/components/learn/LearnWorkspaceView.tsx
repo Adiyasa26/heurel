@@ -11,8 +11,8 @@ import type { LearnView } from "./learnRouteSearch";
 import { refreshLearnLibrary } from "./useLearnLibrary";
 import { useLearnLibraryPermissions, useLearnLibraryRpcClient } from "~/rpc/learn";
 import { useAtomValue } from "@effect/atom-react";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { scopedThreadKey } from "@heurel/client-runtime/environment";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts";
 import type {
   LearnFsrsRating,
   LearnJournalProposal,
@@ -23,7 +23,7 @@ import type {
   LearnSelectionAnchor,
   LearnRouteChange,
   LearnTreeSnapshot,
-} from "@t3tools/contracts/learn";
+} from "@heurel/contracts/learn";
 import {
   buildLearnRouteSlugs,
   isLearnNodeDone,
@@ -32,8 +32,8 @@ import {
   resolveLearnNodeKind,
   resolveLearnNodeRole,
   unmetLearnPrerequisites,
-} from "@t3tools/shared/learnTree";
-import { buildLearnContextRecord } from "@t3tools/shared/learnContext";
+} from "@heurel/shared/learnTree";
+import { buildLearnContextRecord } from "@heurel/shared/learnContext";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import {
@@ -166,7 +166,7 @@ const LearnThreadsSidebar = lazy(() =>
   import("./LearnThreadsSidebar").then((module) => ({ default: module.LearnThreadsSidebar })),
 );
 
-const THREADS_PANEL_WIDTH_STORAGE_KEY = "t3code:learn-threads-panel-width";
+const THREADS_PANEL_WIDTH_STORAGE_KEY = "heurel:learn-threads-panel-width";
 const THREADS_PANEL_DEFAULT_WIDTH = 480;
 const THREADS_PANEL_MAX_WIDTH = 600;
 const THREADS_PANEL_MAX_WIDTH_FRACTION = 0.5;
@@ -194,7 +194,7 @@ export interface LearnWorkspaceViewProps {
   readonly background?: boolean;
 }
 
-/** T3 Learn's main view: the skill tree or a lesson, with the work itself done hands-on. */
+/** Heurel's main view: the skill tree or a lesson, with the work itself done hands-on. */
 export function LearnWorkspaceView({
   environmentId,
   workspaceRoot,
@@ -404,7 +404,7 @@ export function LearnWorkspaceView({
   const cacheNodeDoc = (doc: LearnNodeDocument) =>
     setNodeDocs((prev) => ({ ...prev, [nodeDocumentKey(doc.courseId, doc.slug)]: doc }));
   const activeSlugRef = useRef(activeSlug);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tree refreshes land after awaits, so cache pruning must keep the slug on screen now, not the one their closure captured
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- tree refreshes land after awaits, so cache pruning must keep the slug on screen now, not the one their closure captured
   useEffect(() => {
     activeSlugRef.current = activeSlug;
   }, [activeSlug]);
@@ -498,7 +498,7 @@ export function LearnWorkspaceView({
       void loadTree(seq, root, course),
   );
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the course tree from the environment RPC when the workspace or course changes
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- loads the course tree from the environment RPC when the workspace or course changes
   useEffect(() => {
     const seq = ++treeSeq.current;
     loadTreeForEffect(seq, workspaceRoot, courseId);
@@ -523,7 +523,7 @@ export function LearnWorkspaceView({
   });
 
   const treeCourseId = tree?.courseId ?? null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the selected node's document from the environment RPC when the selection changes
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- reads the selected node's document from the environment RPC when the selection changes
   useEffect(() => {
     if (!selectedSlug || !treeCourseId) return;
     const seq = ++nodeSeq.current;
@@ -1245,7 +1245,7 @@ export function LearnWorkspaceView({
     }
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the workspace's actions with the command palette and binds its keyboard shortcuts
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- registers the workspace's actions with the command palette and binds its keyboard shortcuts
   useEffect(() => {
     if (background) return;
     useLearnStudioStore.getState().setWorkspaceActions({
@@ -1288,7 +1288,7 @@ export function LearnWorkspaceView({
     }
   });
   const wasHandsOnRef = useRef(overlay.active);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- re-reads the course once a Hands-On session ends, so progress earned in the overlay shows on the tree
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- re-reads the course once a Hands-On session ends, so progress earned in the overlay shows on the tree
   useEffect(() => {
     const ended = wasHandsOnRef.current && !overlay.active;
     wasHandsOnRef.current = overlay.active;
@@ -1310,7 +1310,7 @@ export function LearnWorkspaceView({
     lessonShown && selected && !isLearnStepUnavailable(selected) && nodeDoc?.slug === selected.slug
       ? selected.slug
       : null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- persist the lesson actually opened, including direct links and browser history
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- persist the lesson actually opened, including direct links and browser history
   useEffect(() => {
     if (openedLesson && canRecordCourseOpened)
       void rememberLesson(openedLesson).then((result) => {
@@ -1326,7 +1326,7 @@ export function LearnWorkspaceView({
     const result = await library.recordCourseOpened({ workspaceRoot, introSeen: true });
     if (result.ok) refreshLearnLibrary(environmentId);
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the server clears the New tag once the course is on screen, however it was reached
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- the server clears the New tag once the course is on screen, however it was reached
   useEffect(() => {
     if (unseenRoot) void rememberSeen();
   }, [unseenRoot]);

@@ -1,6 +1,6 @@
-import { ThreadId } from "@t3tools/contracts";
-import type { LearnTreeNodeSummary, LearnTreeSnapshot } from "@t3tools/contracts/learn";
-import { resolveLearnSelectionAnchor } from "@t3tools/shared/learnTree";
+import { ThreadId } from "@heurel/contracts";
+import type { LearnTreeNodeSummary, LearnTreeSnapshot } from "@heurel/contracts/learn";
+import { resolveLearnSelectionAnchor } from "@heurel/shared/learnTree";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

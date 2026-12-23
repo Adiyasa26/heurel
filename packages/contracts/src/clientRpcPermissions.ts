@@ -60,7 +60,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // A tracker credential and a project's binding are settings, saved under the same grant.
   [WS_METHODS.issueTrackersConnect]: AuthSettingsWriteScope,
   [WS_METHODS.issueTrackersBindProject]: AuthSettingsWriteScope,
-  // Learn writes land in the workspace's .t3learn folder; only a starter course creates course/.
+  // Learn writes land in the workspace's .heurel-learn folder; only a starter course creates course/.
   [WS_METHODS.learnProposePatch]: AuthFilesystemWriteScope,
   [WS_METHODS.learnResolvePatch]: AuthFilesystemWriteScope,
   [WS_METHODS.learnRequestHint]: AuthFilesystemWriteScope,

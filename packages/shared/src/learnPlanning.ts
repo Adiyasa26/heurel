@@ -1,4 +1,4 @@
-import type { LearnBriefContextRecord } from "@t3tools/contracts";
+import type { LearnBriefContextRecord } from "@heurel/contracts";
 import type {
   LearnCourseSize,
   LearnDraft,
@@ -17,7 +17,7 @@ import type {
   LearnIntakeQuestion,
   LearnIntakeQuestionKind,
   LearnLearnerClass,
-} from "@t3tools/contracts/learn";
+} from "@heurel/contracts/learn";
 
 import {
   sanitizeComposerContextLabel,
@@ -1035,7 +1035,7 @@ export function buildCourseSpecFromBrief(input: {
 }
 
 const PINNED_COURSE_ID_RULE =
-  "The course's id is already pinned in `.t3learn/identity.json`. Do not write `id` or `courseId` in `course/tree.json`.";
+  "The course's id is already pinned in `.heurel-learn/identity.json`. Do not write `id` or `courseId` in `course/tree.json`.";
 
 const RETRY_RULE =
   "This is a retry: an earlier attempt may have left partial `course/` files here. Reconcile them to the approved plan: keep files that already match it, fix or rewrite the rest, and remove nodes the plan no longer has. Do not start a second course beside them.";
@@ -1062,8 +1062,8 @@ export function buildGenerateCourseTurn(
     .join("\n\n");
   return {
     prompt: expand
-      ? `Expand this T3 Learn course with: ${topic}`
-      : `Create a T3 Learn course on: ${topic}`,
+      ? `Expand this Heurel course with: ${topic}`
+      : `Create a Heurel course on: ${topic}`,
     brief: {
       version: 1,
       kind: "learn-brief",

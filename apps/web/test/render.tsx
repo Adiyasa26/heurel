@@ -1,4 +1,4 @@
-import { minuteTick, secondTick, type ClockStore } from "@t3tools/client-runtime/clock";
+import { minuteTick, secondTick, type ClockStore } from "@heurel/client-runtime/clock";
 import {
   createMemoryHistory,
   createRootRoute,

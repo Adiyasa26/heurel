@@ -1,5 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@heurel/shared/HostProcess";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -13,7 +13,7 @@ const layerTest = LearnVerifierRunner.layer.pipe(Layer.provideMerge(NodeServices
 const workspace = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   return yield* fileSystem.realPath(
-    yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-learn-verify-" }),
+    yield* fileSystem.makeTempDirectoryScoped({ prefix: "heurel-learn-verify-" }),
   );
 });
 
@@ -83,7 +83,7 @@ describe("buildSanitizedCheckEnv", () => {
         OPENAI_API_KEY: "k",
         AWS_SECRET_ACCESS_KEY: "k",
         GITHUB_TOKEN: "k",
-        T3_AUTH_TOKEN: "k",
+        HEUREL_AUTH_TOKEN: "k",
         NPM_TOKEN: "k",
       },
       "linux",
@@ -100,7 +100,7 @@ describe("buildSanitizedCheckEnv", () => {
       NPM_CONFIG_OFFLINE: "true",
     });
     expect(
-      Object.keys(env).filter((key) => /KEY|TOKEN|SECRET|^T3_|^AWS_|^GITHUB_/.test(key)),
+      Object.keys(env).filter((key) => /KEY|TOKEN|SECRET|^HEUREL_|^AWS_|^GITHUB_/.test(key)),
     ).toEqual([]);
   });
 
@@ -241,7 +241,7 @@ describe("LearnVerifierRunner.run", () => {
         ...process.env,
         LEARN_TEST_SECRET_TOKEN: "do-not-leak",
         ANTHROPIC_API_KEY: "do-not-leak",
-        T3_LEARN_TEST: "do-not-leak",
+        HEUREL_LEARN_TEST: "do-not-leak",
       };
       const result = yield* runner
         .run({ workspaceRoot, checkSpec: { command: "node env.mjs" } })
@@ -249,11 +249,11 @@ describe("LearnVerifierRunner.run", () => {
       expect(result.passed).toBe(true);
       expect(result.output).not.toContain("do-not-leak");
       const seen: { keys: ReadonlyArray<string>; home: string } = JSON.parse(result.output);
-      for (const name of ["LEARN_TEST_SECRET_TOKEN", "ANTHROPIC_API_KEY", "T3_LEARN_TEST"]) {
+      for (const name of ["LEARN_TEST_SECRET_TOKEN", "ANTHROPIC_API_KEY", "HEUREL_LEARN_TEST"]) {
         expect(seen.keys.map((key) => key.toUpperCase())).not.toContain(name);
       }
       expect(seen.home).not.toBe(hostEnv.HOME ?? hostEnv.USERPROFILE);
-      expect(seen.home).toContain("t3-learn-check-");
+      expect(seen.home).toContain("heurel-learn-check-");
       const fileSystem = yield* FileSystem.FileSystem;
       expect(yield* fileSystem.exists(seen.home)).toBe(false);
     }).pipe(Effect.provide(layerTest)),
@@ -320,7 +320,7 @@ describe("LearnVerifierRunner.run", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
-  // oxlint-disable-next-line t3code/no-global-process-runtime -- only a Windows host has cmd.exe
+  // oxlint-disable-next-line heurel/no-global-process-runtime -- only a Windows host has cmd.exe
   it.live.skipIf(process.platform !== "win32")(
     "starts an allowlisted .cmd shim on Windows from parsed arguments",
     () =>

@@ -1,13 +1,13 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@heurel/contracts";
 import { T, useGT } from "gt-react";
 import { ArrowRightIcon, BookOpenIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
-import daybreak from "../../assets/heurel/daybreak.webp";
 import { isElectron } from "../../env";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { completeOnboarding } from "../../onboarding/firstRun";
 import { HeurelLogo } from "../HeurelLogo";
+import { LearnPaperStack } from "../learn/LearnPaperStack";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { Button, InlineButton } from "../ui/button";
 import { SidebarInset } from "../ui/sidebar";
@@ -84,13 +84,14 @@ export function HeurelWelcome({
           </header>
           {step === 1 ? (
             <section className="my-auto grid items-center gap-8 md:grid-cols-2 lg:gap-14">
-              <img
-                className="aspect-video h-auto w-full rounded-2xl object-cover md:order-last md:aspect-square lg:aspect-[5/4]"
-                src={daybreak}
-                alt=""
-                width={1200}
-                height={760}
-              />
+              <div aria-hidden="true" className="mx-auto w-52 md:order-last md:w-80">
+                <LearnPaperStack
+                  seed="first-course"
+                  title={gt`New course`}
+                  status="draft"
+                  size="desk"
+                />
+              </div>
               <div>
                 <h1
                   ref={focusHeading}

@@ -1,5 +1,5 @@
-import { threadKey } from "@t3tools/client-runtime/state/entities";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { threadKey } from "@heurel/client-runtime/state/entities";
+import { EnvironmentId, ProjectId, ThreadId } from "@heurel/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -40,8 +40,8 @@ vi.mock("./chat/rightPanelSurfacePreload", async (original) => ({
 vi.mock("../state/server", async (original) => {
   const actual = await original<typeof import("../state/server")>();
   const { Atom } = await import("effect/reactivity");
-  const { compileResolvedKeybindingsConfig } = await import("@t3tools/shared/keybindings");
-  const { THREAD_JUMP_KEYBINDING_COMMANDS } = await import("@t3tools/contracts");
+  const { compileResolvedKeybindingsConfig } = await import("@heurel/shared/keybindings");
+  const { THREAD_JUMP_KEYBINDING_COMMANDS } = await import("@heurel/contracts");
   // The default jump bindings are desktop-only; these hold in the browser too.
   const jumpBindings = compileResolvedKeybindingsConfig(
     THREAD_JUMP_KEYBINDING_COMMANDS.map((command, index) => ({
@@ -133,7 +133,7 @@ describe("CommandPalette open intents", () => {
         <div
           data-thread-context-drop="true"
           ref={(node) => {
-            node?.addEventListener("t3-thread-context-drop", onDrop);
+            node?.addEventListener("heurel-thread-context-drop", onDrop);
           }}
           style={{ position: "fixed", bottom: 0, width: 300, height: 100 }}
         >
@@ -282,7 +282,7 @@ describe("CommandPalette open intents", () => {
     await desktopLearnOverlay.endHandsOn();
   });
 
-  it("does not offer removed T3 Code homepage or thread-creation actions", async () => {
+  it("does not offer removed Heurel homepage or thread-creation actions", async () => {
     setup();
     await using _screen = await render(<CommandPalette>{null}</CommandPalette>, {
       router: "/learn",
@@ -299,7 +299,7 @@ describe("CommandPalette open intents", () => {
     await expect.element(page.getByText("Open workflows")).not.toBeInTheDocument();
   });
 
-  it("opens a searched project in T3 Learn instead of a standalone thread route", async () => {
+  it("opens a searched project in Heurel instead of a standalone thread route", async () => {
     const environmentId = EnvironmentId.make("local");
     const projectId = ProjectId.make("acme");
     const parentId = ThreadId.make("parent");
@@ -360,7 +360,7 @@ describe("CommandPalette open intents", () => {
     expect(entities.handleNewThread).not.toHaveBeenCalled();
   });
 
-  it("opens an unarchived copy in T3 Learn when another copy is archived", async () => {
+  it("opens an unarchived copy in Heurel when another copy is archived", async () => {
     const repositoryIdentity = {
       canonicalKey: "github.com/example/acme",
       locator: {
@@ -401,7 +401,7 @@ describe("CommandPalette open intents", () => {
     expect(entities.handleNewThread).not.toHaveBeenCalled();
   });
 
-  it("opens a searched thread inside T3 Learn's docked threads sidebar", async () => {
+  it("opens a searched thread inside Heurel's docked threads sidebar", async () => {
     const environmentId = EnvironmentId.make("local");
     const project = makeProject("acme");
     const threadId = ThreadId.make("searched-thread");

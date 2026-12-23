@@ -1,4 +1,4 @@
-import type { LearnNodeStatus } from "@t3tools/contracts/learn";
+import type { LearnNodeStatus } from "@heurel/contracts/learn";
 import { describe, expect, it } from "vite-plus/test";
 
 import { type LearnRewardContext, learnConfettiOrigin, rewardFor } from "./learnRewards";

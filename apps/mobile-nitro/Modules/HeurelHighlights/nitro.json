@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "heurelhighlights"],
+  "apple": {
+    "moduleName": "HeurelHighlights"
+  },
+  "android": {
+    "namespace": ["app", "heurelhighlights"],
+    "cxxLibName": "HeurelHighlights"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm", "**/lexer"]
+}

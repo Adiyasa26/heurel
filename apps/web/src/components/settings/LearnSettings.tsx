@@ -2,8 +2,8 @@ import {
   DESKTOP_LEARN_SHORTCUTS,
   type DesktopLearnShortcutAction,
   type DesktopLearnShortcutOverrides,
-} from "@t3tools/contracts";
-import { parseKeybindingShortcut } from "@t3tools/shared/keybindings";
+} from "@heurel/contracts";
+import { parseKeybindingShortcut } from "@heurel/shared/keybindings";
 import { T, useGT, useMessages } from "gt-react";
 import { msg } from "gt-react";
 import { useState, type KeyboardEvent } from "react";

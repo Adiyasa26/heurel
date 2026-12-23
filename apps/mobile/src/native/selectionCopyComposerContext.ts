@@ -1,12 +1,12 @@
-import type { ComposerContextClipboardFragment } from "@t3tools/contracts";
+import type { ComposerContextClipboardFragment } from "@heurel/contracts";
 import {
   formatComposerContextReference,
   replaceComposerContextReferences,
-} from "@t3tools/shared/composerContextReferences";
+} from "@heurel/shared/composerContextReferences";
 import type { SelectionCopyEvent } from "react-native-enriched-markdown";
 
 /**
- * Attaches T3 context metadata when a copied selection includes a context reference backed by
+ * Attaches Heurel context metadata when a copied selection includes a context reference backed by
  * `fragment`, canonicalizing matched link labels to their record labels. Selections without
  * matching records leave the native clipboard untouched.
  */

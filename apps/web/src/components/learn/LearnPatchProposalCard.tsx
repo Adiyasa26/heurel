@@ -3,7 +3,7 @@ import type {
   LearnJournalProposal,
   LearnNodeDocument,
   LearnPatchRecord,
-} from "@t3tools/contracts/learn";
+} from "@heurel/contracts/learn";
 import { T, useGT, Var } from "gt-react";
 import {
   AlertTriangleIcon,

@@ -2,7 +2,6 @@ import { useNavigate } from "@tanstack/react-router";
 import { part, plural, T, useGT } from "gt-react";
 import { ArrowRightIcon, PlusIcon, SearchIcon } from "lucide-react";
 import { use, useState } from "react";
-import daybreak from "~/assets/heurel/daybreak.webp";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { Spinner } from "../ui/spinner";
@@ -10,6 +9,7 @@ import { LearnBookCover } from "./LearnBookSpine";
 import { LearnLibraryCollection, navigateLibraryBooks } from "./LearnLibraryCollection";
 import { LearnLibraryCrumb } from "./LearnLibraryCrumb";
 import { LearnPageHeader } from "./LearnPageHeader";
+import { LearnPaperStack } from "./LearnPaperStack";
 import { LearnLibraryContext, resumeSearch } from "./useLearnLibrary";
 import { useLearnStarters } from "./LearnPlanningView";
 
@@ -64,7 +64,14 @@ export function LearnLibraryView() {
           ) : null}
           {empty && (
             <section className="mx-auto flex max-w-2xl flex-col items-center gap-6 py-6 text-center">
-              <img src={daybreak} alt="" className="aspect-[2/1] w-full rounded-3xl object-cover" />
+              <div aria-hidden="true" className="w-52 sm:w-72">
+                <LearnPaperStack
+                  seed="first-course"
+                  title={gt`New course`}
+                  status="draft"
+                  size="desk"
+                />
+              </div>
               <h1
                 data-slot="learn-welcome-title"
                 className="font-serif max-w-lg text-4xl font-medium tracking-tight text-balance sm:text-5xl"

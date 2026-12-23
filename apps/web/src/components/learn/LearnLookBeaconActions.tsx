@@ -1,4 +1,4 @@
-import type { DesktopLearnShowBeaconInput } from "@t3tools/contracts";
+import type { DesktopLearnShowBeaconInput } from "@heurel/contracts";
 import { T } from "gt-react";
 import { LocateFixedIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
@@ -42,7 +42,7 @@ function LearnShowMeWhere({
       ? JSON.stringify([target.look.attachmentId, target.look.label, request])
       : null;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- flashes the desktop beacon, an outside window, once per exact pointer
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- flashes the desktop beacon, an outside window, once per exact pointer
   useEffect(() => {
     if (autoKey === null || request === null || autoFiredBeacons.has(autoKey)) return;
     autoFiredBeacons.add(autoKey);

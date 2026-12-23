@@ -5,17 +5,17 @@ import {
   type KeybindingShortcut,
   MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
   THREAD_JUMP_KEYBINDING_COMMANDS,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import {
   type HtmlRenderShortcut,
   htmlRenderShortcutsMessage,
   readHtmlRenderKeyDown,
-} from "@t3tools/shared/htmlRender";
+} from "@heurel/shared/htmlRender";
 import {
   isMacPlatform,
   matchesKeybindingShortcut,
   normalizeEventKey,
-} from "@t3tools/shared/keybindings";
+} from "@heurel/shared/keybindings";
 import { type RefObject, useEffect } from "react";
 
 import { shortcutConflictKey } from "~/keybindings";
@@ -87,7 +87,7 @@ export function useHtmlRenderShortcuts(
       "*",
     );
   };
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts allowed and blocked shortcuts to the sandboxed iframe's window
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- posts allowed and blocked shortcuts to the sandboxed iframe's window
   useEffect(postShortcuts, [blocked, shortcuts]);
   // Pages can forge key/code pairs; reject pairs matching other bindings and require named keys to match the
   // shortcut.

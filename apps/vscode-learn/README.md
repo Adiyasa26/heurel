@@ -1,14 +1,14 @@
-# T3 Learn for VS Code
+# Heurel for VS Code
 
-A thin editor shell for T3 Learn. It hosts the `/learn-pane` page from your T3 Code server in a webview and bridges editor context (active file, selection, diagnostics, saves) to it over the `@t3tools/contracts/hostBridge` postMessage protocol. Works in VS Code and Open VSX editors (Cursor, Windsurf, VSCodium, and others) on 1.85 or newer.
+A thin editor shell for Heurel. It hosts the `/learn-pane` page from your Heurel server in a webview and bridges editor context (active file, selection, diagnostics, saves) to it over the `@heurel/contracts/hostBridge` postMessage protocol. Works in VS Code and Open VSX editors (Cursor, Windsurf, VSCodium, and others) on 1.85 or newer.
 
 ## Use
 
-1. Start a T3 Code server and set `t3Learn.serverUrl` if it is not `http://localhost:3773`.
-2. Run **T3 Learn: Set Pairing Token** and paste a pairing token. It is kept in the editor's secret storage and handed to the pane only after it reports ready; it never goes into settings, URLs, or logs.
-3. Run **T3 Learn: Open Learn Pane**. To keep it beside your code, drag the **Learn** view into the Secondary Sidebar (View → Appearance → Secondary Side Bar).
+1. Start a Heurel server and set `heurelLearn.serverUrl` if it is not `http://localhost:3773`.
+2. Run **Heurel: Set Pairing Token** and paste a pairing token. It is kept in the editor's secret storage and handed to the pane only after it reports ready; it never goes into settings, URLs, or logs.
+3. Run **Heurel: Open Learn Pane**. To keep it beside your code, drag the **Learn** view into the Secondary Sidebar (View → Appearance → Secondary Side Bar).
 
-With `t3Learn.autoCheckOnSave` on, saving a workspace file asks the pane to re-run its checks. **T3 Learn: Run Check for Active File** does the same on demand.
+With `heurelLearn.autoCheckOnSave` on, saving a workspace file asks the pane to re-run its checks. **Heurel: Run Check for Active File** does the same on demand.
 
 Remote workspaces (SSH, WSL, dev containers, Codespaces) work because the server URL is resolved with `vscode.env.asExternalUri`.
 
@@ -21,8 +21,8 @@ Remote workspaces (SSH, WSL, dev containers, Codespaces) work because the server
 ## Develop
 
 ```sh
-vp run --filter @t3tools/vscode-learn build      # dist/extension.cjs
-vp run --filter @t3tools/vscode-learn typecheck
+vp run --filter @heurel/vscode-learn build      # dist/extension.cjs
+vp run --filter @heurel/vscode-learn typecheck
 vp test run apps/vscode-learn/src/HostBridgeAdapter.test.ts
 ```
 

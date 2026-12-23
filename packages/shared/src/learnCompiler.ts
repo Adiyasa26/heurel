@@ -12,7 +12,7 @@ import {
   type LearnVerificationTier,
   type LearnVisualCheckSpec,
   type LearnWagerSpec,
-} from "@t3tools/contracts/learn";
+} from "@heurel/contracts/learn";
 
 import {
   buildLearnRouteSlugs,

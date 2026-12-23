@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Tests the extension-host adapter, which runs outside an Effect runtime.
 import * as NodePath from "node:path";
 
-import type { HostBridgeDiagnostic, HostToPaneMessage } from "@t3tools/contracts/hostBridge";
+import type { HostBridgeDiagnostic, HostToPaneMessage } from "@heurel/contracts/hostBridge";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -34,9 +34,9 @@ const setup = ({ token, confirm = false }: { token?: string; confirm?: boolean }
 
 describe("pane endpoint and origin", () => {
   it("accepts only http(s) server URLs and keeps a path prefix", () => {
-    expect(resolvePaneEndpoint("https://host.example/t3/")).toEqual({
+    expect(resolvePaneEndpoint("https://host.example/heurel/")).toEqual({
       origin: "https://host.example",
-      base: "https://host.example/t3",
+      base: "https://host.example/heurel",
     });
     for (const raw of ["file:///etc", "javascript:alert(1)", "not a url"]) {
       expect(resolvePaneEndpoint(raw), raw).toBeUndefined();
@@ -51,8 +51,8 @@ describe("pane endpoint and origin", () => {
   });
 
   it("encodes the workspace into the query and nothing else", () => {
-    const url = new URL(buildLearnPaneIframeUrl("http://localhost:3773/t3", "/a b/#c?&d"));
-    expect(url.pathname).toBe("/t3/learn-pane");
+    const url = new URL(buildLearnPaneIframeUrl("http://localhost:3773/heurel", "/a b/#c?&d"));
+    expect(url.pathname).toBe("/heurel/learn-pane");
     expect(url.searchParams.get("workspace")).toBe("/a b/#c?&d");
     expect(url.hash).toBe("");
   });

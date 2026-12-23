@@ -1,6 +1,6 @@
-import type { ChatImageAttachment, DesktopBridge } from "@t3tools/contracts";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { parseLearnLook } from "@t3tools/shared/learnLook";
+import type { ChatImageAttachment, DesktopBridge } from "@heurel/contracts";
+import { EnvironmentId, ThreadId } from "@heurel/contracts";
+import { parseLearnLook } from "@heurel/shared/learnLook";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";

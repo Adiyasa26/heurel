@@ -5,7 +5,7 @@ import {
   type ProjectId,
   type ServerConfig,
   type ServerProvider,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 
 import type { EnvironmentProject } from "./models.ts";
 import {

@@ -1,8 +1,8 @@
-import { type DesktopLearnOverlayState, showsLearnObservationChrome } from "@t3tools/contracts";
+import { type DesktopLearnOverlayState, showsLearnObservationChrome } from "@heurel/contracts";
 import { T, useGT } from "gt-react";
 import { ArrowUpLeftIcon, CropIcon, EyeIcon, EyeOffIcon, SquareIcon, XIcon } from "lucide-react";
 
-import { T3Wordmark } from "~/components/T3Wordmark";
+import { HeurelWordmark } from "~/components/HeurelWordmark";
 import { Button } from "~/components/ui/button";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { updateClientSettings, useClientSettings } from "~/hooks/useSettings";
@@ -61,7 +61,7 @@ export function LearnCompanionView({
           tutorOnly ? "min-h-12 flex-wrap py-2" : "h-12",
         )}
       >
-        <T3Wordmark aria-hidden="true" className="h-3.5 w-auto shrink-0" />
+        <HeurelWordmark aria-hidden="true" className="h-3.5 w-auto shrink-0" />
         <span className="text-sm font-semibold text-primary">
           {tutorOnly ? <T>Tutor</T> : <T>Learn</T>}
         </span>
@@ -113,12 +113,12 @@ export function LearnCompanionView({
             {learnHideFromRecordings ? <EyeOffIcon /> : <EyeIcon />}
           </SharedTooltipTrigger>
           <SharedTooltipTrigger
-            label={gt`Return to T3 Learn`}
+            label={gt`Return to Heurel`}
             render={
               <Button
                 size="icon-xs"
                 variant="ghost"
-                aria-label={gt`Return to T3 Learn`}
+                aria-label={gt`Return to Heurel`}
                 onClick={onReturnToApp}
               />
             }

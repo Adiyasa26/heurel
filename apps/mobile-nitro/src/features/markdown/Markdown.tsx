@@ -1,5 +1,5 @@
 import { msg } from "gt-i18n";
-import { T3MarkdownView } from "app-t3markdown";
+import { HeurelMarkdownView } from "app-heurelmarkdown";
 import { memo, type ReactNode, useCallback, useLayoutEffect, useState } from "react";
 import { Platform } from "nitro-ui-core";
 import { registerView, type SharedViewProps, View, viewPropsSetters } from "nitro-ui-renderer";
@@ -32,11 +32,11 @@ interface NativeMarkdownProps extends SharedViewProps {
 
 declare module "nitro-ui-renderer" {
   interface ViewDefinitionMap {
-    T3MarkdownView: { view: T3MarkdownView; props: NativeMarkdownProps };
+    HeurelMarkdownView: { view: HeurelMarkdownView; props: NativeMarkdownProps };
   }
 }
 
-const NativeMarkdown = registerView("T3MarkdownView", () => new T3MarkdownView(), {
+const NativeMarkdown = registerView("HeurelMarkdownView", () => new HeurelMarkdownView(), {
   ...viewPropsSetters,
   styleJson: (view, styleJson) => {
     view.styleJson = styleJson ?? "";
@@ -71,7 +71,7 @@ const NativeMarkdown = registerView("T3MarkdownView", () => new T3MarkdownView()
 const preparedForRenderer = (text: string, windowsDrivePaths: boolean | undefined) =>
   preparedMarkdown(text, Platform.OS === "ios", windowsDrivePaths);
 
-let prewarmHost: T3MarkdownView | null = null;
+let prewarmHost: HeurelMarkdownView | null = null;
 
 /** Pre-parses and pre-lays out non-streaming markdown off the scroll critical path. */
 export function prewarmMarkdown(
@@ -85,7 +85,7 @@ export function prewarmMarkdown(
   },
 ): void {
   if (text.trim().length === 0) return;
-  prewarmHost ??= new T3MarkdownView();
+  prewarmHost ??= new HeurelMarkdownView();
   const typography = appAtomRegistry.get(appearanceTypographyAtom);
   const windowsDrivePaths = options?.windowsDrivePaths;
   const styleJson = markdownStyleJson(theme, m, typography, undefined, windowsDrivePaths);
@@ -146,7 +146,7 @@ const IMAGE_PART_LAYOUT = { alignItems: "flex-start" } as const;
  * rebinds no native listener.
  */
 interface CitationGroup {
-  readonly views: Map<number, T3MarkdownView>;
+  readonly views: Map<number, HeurelMarkdownView>;
   parts: ReturnType<typeof markdownParts>;
   cite: MarkdownProps["onCite"];
 }
@@ -256,7 +256,7 @@ const MarkdownText = memo(function MarkdownText(props: {
   } = props;
   const imagePress = onImagePress ?? onLinkPress;
   const bind = useCallback(
-    (view: T3MarkdownView | null) => {
+    (view: HeurelMarkdownView | null) => {
       if (view === null) return;
       citationGroup?.views.set(citationIndex, view);
       const cite = citationGroup

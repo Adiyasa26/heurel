@@ -1,4 +1,4 @@
-import { canGenerateLearnDraft, learnDraftStatus } from "@t3tools/client-runtime/state/learn";
+import { canGenerateLearnDraft, learnDraftStatus } from "@heurel/client-runtime/state/learn";
 import type {
   EnvironmentId,
   LearnDraft,
@@ -6,7 +6,7 @@ import type {
   LearnDraftWizardTool,
   LearnUpdateDraftInput,
   ModelSelection,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import { useGT } from "gt-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
@@ -186,7 +186,7 @@ export function LearnCourseWizard({
       onError: (code) => setError(learnRequestError(gt, code)),
     }),
   );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- text typed just before leaving still has to reach the server
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- text typed just before leaving still has to reach the server
   useEffect(() => {
     saver.enter();
     return saver.leave;
@@ -196,7 +196,7 @@ export function LearnCourseWizard({
       actions.planDraftWizard({ draftId, topic: goal }),
     ),
   );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resume server planning after reload and ignore completions for an older topic
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- resume server planning after reload and ignore completions for an older topic
   useEffect(() => {
     if (!planId) return;
     let current = true;

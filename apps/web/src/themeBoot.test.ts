@@ -1,3 +1,4 @@
+import { LEGACY_STORAGE_PREFIX } from "@heurel/shared/legacyNames";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import indexHtml from "../index.html?raw";
@@ -19,7 +20,7 @@ import {
   readThemePreference,
 } from "./hooks/useTheme";
 
-const THEME_STORAGE_KEY = "t3code:theme";
+const THEME_STORAGE_KEY = "heurel:theme";
 
 const bootScript = (() => {
   const match = indexHtml.match(/<script>([\s\S]*?)<\/script>/);
@@ -77,6 +78,9 @@ function runBootScript(options: {
       getItem: (key: string): string | null => {
         if (options.storageThrows) throw new Error("storage blocked");
         return options.storage?.[key] ?? null;
+      },
+      setItem: (key: string, value: string) => {
+        if (options.storage) options.storage[key] = value;
       },
     },
     matchMedia: () => ({ matches: options.prefersDark }),
@@ -239,6 +243,22 @@ describe("index.html boot script", () => {
       runBootScript({ storage: { [THEME_STORAGE_KEY]: "heurel-nightfall" }, prefersDark: true })
         .themeId,
     ).toBe(DEFAULT_THEME_ID);
+  });
+
+  it("copies a look chosen before the rename, without replacing a newer choice", () => {
+    const legacyKey = (key: string) => key.replace("heurel:", LEGACY_STORAGE_PREFIX);
+    const storage: Record<string, string> = {
+      [legacyKey(THEME_STORAGE_KEY)]: "t3-chat",
+      [legacyKey(THEME_HALVES_STORAGE_KEY)]: JSON.stringify({ dark: "t3-chat" }),
+      [legacyKey(THEME_APPEARANCE_MODE_STORAGE_KEY)]: "dark",
+      [THEME_APPEARANCE_MODE_STORAGE_KEY]: "light",
+    };
+    expect(runBootScript({ storage, prefersDark: true })).toMatchObject({
+      themeId: "t3-chat",
+      isDark: false,
+    });
+    expect(storage[legacyKey(THEME_STORAGE_KEY)]).toBe("t3-chat");
+    expect(storage[THEME_HALVES_STORAGE_KEY]).toBe(JSON.stringify({ dark: "t3-chat" }));
   });
 
   it("keeps every built-in boot splash in sync with the real palettes", () => {

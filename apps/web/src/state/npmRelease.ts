@@ -1,8 +1,9 @@
-import { type ServerConfig, ServerNpmReleaseError } from "@t3tools/contracts";
+import { type ServerConfig, ServerNpmReleaseError } from "@heurel/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { cliReleaseRepository } from "@heurel/shared/cliRelease";
 import { Atom } from "effect/reactivity";
 import { mSource, msg } from "gt-react";
 
@@ -15,6 +16,9 @@ import { serverEnvironment } from "./server";
 const isServerNpmReleaseError = Schema.is(ServerNpmReleaseError);
 
 function unsupportedLookup(config: ServerConfig | null): ServerNpmReleaseError | null {
+  if (cliReleaseRepository() === undefined) {
+    return new ServerNpmReleaseError({ reason: msg("This build of Heurel has no update source.") });
+  }
   if (config === null) {
     return new ServerNpmReleaseError({
       reason: msg("Connect to this server to check releases."),

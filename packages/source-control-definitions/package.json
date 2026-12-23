@@ -1,19 +1,19 @@
 {
-  "name": "@t3tools/source-control-definitions",
+  "name": "@heurel/source-control-definitions",
   "private": true,
   "type": "module",
   "exports": {
     "./registry": "./src/registry.ts"
   },
   "dependencies": {
-    "@t3tools/source-control-azure-devops": "workspace:*",
-    "@t3tools/source-control-bitbucket": "workspace:*",
-    "@t3tools/source-control-core": "workspace:*",
-    "@t3tools/source-control-cursor-origin": "workspace:*",
-    "@t3tools/source-control-forgejo": "workspace:*",
-    "@t3tools/source-control-gitcafe": "workspace:*",
-    "@t3tools/source-control-github": "workspace:*",
-    "@t3tools/source-control-gitlab": "workspace:*",
-    "@t3tools/source-control-tanstack-source": "workspace:*"
+    "@heurel/source-control-azure-devops": "workspace:*",
+    "@heurel/source-control-bitbucket": "workspace:*",
+    "@heurel/source-control-core": "workspace:*",
+    "@heurel/source-control-cursor-origin": "workspace:*",
+    "@heurel/source-control-forgejo": "workspace:*",
+    "@heurel/source-control-gitcafe": "workspace:*",
+    "@heurel/source-control-github": "workspace:*",
+    "@heurel/source-control-gitlab": "workspace:*",
+    "@heurel/source-control-tanstack-source": "workspace:*"
   }
 }

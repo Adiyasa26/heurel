@@ -19,8 +19,8 @@ import { LearnLibraryCollection } from "./LearnLibraryCollection";
 import { LearnLibraryContext } from "./useLearnLibrary";
 
 /**
- * T3 Learn's left sidebar: the app's own offcanvas sidebar, with the course shelf and drafts
- * between the T3 header and footer.
+ * Heurel's left sidebar: the app's own offcanvas sidebar, with the course shelf and drafts
+ * between the Heurel header and footer.
  */
 export function LearnStudioSidebar({
   activeWorkspaceRoot,

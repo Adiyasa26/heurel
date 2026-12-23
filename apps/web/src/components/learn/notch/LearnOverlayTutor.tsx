@@ -1,7 +1,7 @@
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
-import type { DesktopLearnOverlayState } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@heurel/contracts";
+import type { DesktopLearnOverlayState } from "@heurel/contracts";
 import { T } from "gt-react";
-import { buildLearnContextRecord } from "@t3tools/shared/learnContext";
+import { buildLearnContextRecord } from "@heurel/shared/learnContext";
 import { lazy, Suspense } from "react";
 
 import { Spinner } from "~/components/ui/spinner";
@@ -45,7 +45,7 @@ export function LearnOverlayTutor({
   if (environmentId === null || projectId === null) {
     return (
       <div className="flex flex-1 items-center justify-center px-4 text-center text-sm text-muted-foreground">
-        <T>Open a project in T3 Learn to talk to the tutor.</T>
+        <T>Open a project in Heurel to talk to the tutor.</T>
       </div>
     );
   }

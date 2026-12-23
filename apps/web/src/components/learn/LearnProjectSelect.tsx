@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
-import { EnvironmentId } from "@t3tools/contracts";
+import { scopeProjectRef } from "@heurel/client-runtime/environment";
+import { selectProjectGroupingSettings } from "@heurel/client-runtime/state/project-grouping";
+import { EnvironmentId } from "@heurel/contracts";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { ChevronDownIcon, FolderIcon } from "lucide-react";
@@ -23,10 +23,10 @@ import type { LearnWorkspaceSearch } from "../sidebar/mainAppLocation";
 import { ProjectPickerCombobox, useProjectPickerEntries } from "../ProjectPickerCombobox";
 import { resolveLearnWorkspaceProject } from "./learnPane.logic";
 
-/** Pins T3 Learn to the workspace it shows while Settings or Usage, with their own URL, open over it. */
+/** Pins Heurel to the workspace it shows while Settings or Usage, with their own URL, open over it. */
 export const LearnWorkspaceSearchContext = createContext<LearnWorkspaceSearch | null>(null);
 
-/** The project T3 Learn shows, read from the `/learn` URL. */
+/** The project Heurel shows, read from the `/learn` URL. */
 export function useLearnWorkspace() {
   // Primitive projections, so other pages' search params (Settings scopes) never re-render this.
   const routeEnv = useSearch({

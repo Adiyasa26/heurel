@@ -1,0 +1,20 @@
+{
+  "$schema": "https://nitro.margelo.com/nitro.schema.json",
+  "cxxNamespace": ["heurelhighlights"],
+  "ios": {
+    "iosModuleName": "HeurelHighlightsNative"
+  },
+  "android": {
+    "androidNamespace": ["heurelhighlights"],
+    "androidCxxLibName": "heurelhighlights"
+  },
+  "autolinking": {
+    "HeurelHighlights": {
+      "all": {
+        "language": "c++",
+        "implementationClassName": "HybridHeurelHighlights"
+      }
+    }
+  },
+  "ignorePaths": ["node_modules", "Vendor"]
+}

@@ -2,7 +2,7 @@ import {
   resolveOfficialAcpRegistryIconUrl,
   type EnvironmentId,
   type ProviderDriverKind,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 
 import type { EnvironmentThreadShell } from "./models.ts";
 import {

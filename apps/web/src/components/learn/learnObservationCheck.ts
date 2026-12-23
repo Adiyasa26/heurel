@@ -1,5 +1,5 @@
-import type { DesktopLearnCaptureTargetResult } from "@t3tools/contracts";
-import type { LearnNodeDocument } from "@t3tools/contracts/learn";
+import type { DesktopLearnCaptureTargetResult } from "@heurel/contracts";
+import type { LearnNodeDocument } from "@heurel/contracts/learn";
 
 import type { LearnRpcClient } from "~/rpc/learn";
 

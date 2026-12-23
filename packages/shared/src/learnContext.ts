@@ -1,5 +1,5 @@
-import { LEARN_CONTEXT_LIMITS, type LearnContextRecord } from "@t3tools/contracts";
-import type { LearnNodeDocument } from "@t3tools/contracts/learn";
+import { LEARN_CONTEXT_LIMITS, type LearnContextRecord } from "@heurel/contracts";
+import type { LearnNodeDocument } from "@heurel/contracts/learn";
 
 import { resolveLearnNodeKind, resolveLearnNodeRole } from "./learnTree.ts";
 

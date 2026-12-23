@@ -13,8 +13,8 @@ import {
   ProviderInstanceId,
   TextGenerationError,
   ThreadId,
-} from "@t3tools/contracts";
-import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+} from "@heurel/contracts";
+import type { ProviderInstance } from "@heurel/provider-core/server/driver";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -194,7 +194,7 @@ const withBaseDir = <A, E, R>(use: (baseDir: string) => Effect.Effect<A, E, R>) 
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const baseDir = yield* fileSystem.realPath(
-      yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-learn-library-" }),
+      yield* fileSystem.makeTempDirectoryScoped({ prefix: "heurel-learn-library-" }),
     );
     return yield* use(baseDir);
   }).pipe(Effect.scoped, Effect.provide(platformLayer));

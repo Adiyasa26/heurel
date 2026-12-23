@@ -68,19 +68,19 @@ import {
   type LearnVerifyObservationResult,
   type LearnVisualCheckSpec,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import {
   collectLearnGlossaryTerms,
   parseLearnGlossary,
   resolveLearnGlossaryTerm,
-} from "@t3tools/shared/learnBeats";
+} from "@heurel/shared/learnBeats";
 import {
   compileLearnCourseBlueprint,
   extractCheckScriptPath,
   normalizeLearnWorkspacePath,
   parseSafeCheckArgv,
-} from "@t3tools/shared/learnCompiler";
-import { computeFsrsRetrievability, isFsrsDue, reviewFsrsCard } from "@t3tools/shared/learnFsrs";
+} from "@heurel/shared/learnCompiler";
+import { computeFsrsRetrievability, isFsrsDue, reviewFsrsCard } from "@heurel/shared/learnFsrs";
 import {
   ASSISTED_HINT_LEVEL,
   buildLearnHintLadder,
@@ -110,7 +110,7 @@ import {
   resolveLearnRecommendedGoal,
   resolveLearnRelationships,
   settleLearnTwinRep,
-} from "@t3tools/shared/learnTree";
+} from "@heurel/shared/learnTree";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -220,15 +220,15 @@ export class LearnService extends Context.Service<
     readonly verifyObservation: (
       input: LearnVerifyObservationInput,
     ) => Effect.Effect<LearnVerifyObservationResult, LearnError>;
-    /** Records a pending journal proposal; `.t3learn/journal.md` is untouched until accepted. */
+    /** Records a pending journal proposal; `.heurel-learn/journal.md` is untouched until accepted. */
     readonly proposeJournal: (
       input: LearnProposeJournalInput,
     ) => Effect.Effect<LearnJournalProposal, LearnError>;
-    /** Appends a learner-confirmed entry to `.t3learn/journal.md`, optionally accepting a proposal. */
+    /** Appends a learner-confirmed entry to `.heurel-learn/journal.md`, optionally accepting a proposal. */
     readonly appendJournal: (
       input: LearnAppendJournalInput,
     ) => Effect.Effect<LearnTreeSnapshot, LearnError>;
-    /** Removes a saved entry from `.t3learn/journal.md` or discards a pending journal proposal. */
+    /** Removes a saved entry from `.heurel-learn/journal.md` or discards a pending journal proposal. */
     readonly removeJournalEntry: (
       input: LearnRemoveJournalEntryInput,
     ) => Effect.Effect<LearnTreeSnapshot, LearnError>;
@@ -266,7 +266,7 @@ export class LearnService extends Context.Service<
       readonly introSeen?: boolean | undefined;
     }) => Effect.Effect<void, LearnError>;
   }
->()("t3/learn/LearnService") {}
+>()("heurel/learn/LearnService") {}
 
 interface CourseNode {
   readonly slug: string;
@@ -1299,7 +1299,7 @@ const make = Effect.gen(function* () {
 
   /**
    * An identity v2 with a server-minted uid wins, since the server assigned that id. Otherwise an
-   * authored id wins, then the id pinned in `.t3learn`. Before anything is pinned the folder
+   * authored id wins, then the id pinned in `.heurel-learn`. Before anything is pinned the folder
    * name decides, except that a course whose folder was renamed keeps the progress it already has:
    * with no progress under the folder's name and exactly one progress file here, that id is kept.
    */

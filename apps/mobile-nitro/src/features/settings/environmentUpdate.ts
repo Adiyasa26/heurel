@@ -1,9 +1,9 @@
-import { createRuntimeCommand } from "@t3tools/client-runtime/state/runtime";
+import { createRuntimeCommand } from "@heurel/client-runtime/state/runtime";
 import {
-  CLI_RELEASES_PAGE_URL,
   cliReleaseChannelOf,
   cliReleaseIndexPageUrl,
-} from "@t3tools/shared/cliRelease";
+  cliReleaseRepository,
+} from "@heurel/shared/cliRelease";
 import * as Effect from "effect/Effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as Schema from "effect/Schema";
@@ -22,6 +22,15 @@ export class ReleaseNotFoundError extends Schema.TaggedError<ReleaseNotFoundErro
   }
 }
 
+export class NoReleaseSourceError extends Schema.TaggedError<NoReleaseSourceError>()(
+  "NoReleaseSourceError",
+  {},
+) {
+  override get message() {
+    return m(msg("This build of Heurel has no update source."));
+  }
+}
+
 const get = (url: string, accept: string) =>
   HttpClient.get(url, { headers: { Accept: accept } }).pipe(
     Effect.flatMap(HttpClientResponse.filterStatusOk),
@@ -34,23 +43,27 @@ const get = (url: string, accept: string) =>
 const findEnvironmentUpdate = Effect.fn("NitroSettings.findEnvironmentUpdate")(function* (
   currentVersion: string,
 ) {
+  const repository = cliReleaseRepository();
+  if (repository === undefined) return yield* new NoReleaseSourceError();
+  const releasesPage = `https://github.com/${repository}/releases`;
   const stable = cliReleaseChannelOf(currentVersion) === "stable";
   const first = stable
     ? [
-        yield* get(`${CLI_RELEASES_PAGE_URL}/latest`, "application/json").pipe(
+        yield* get(`${releasesPage}/latest`, "application/json").pipe(
           Effect.flatMap(HttpClientResponse.schemaBodyJson(Release)),
         ),
       ]
     : releasesFromFeed(
-        yield* get(`${CLI_RELEASES_PAGE_URL}.atom`, "application/atom+xml").pipe(
+        yield* get(`${releasesPage}.atom`, "application/atom+xml").pipe(
           Effect.flatMap((response) => response.text),
         ),
       );
   let result = newerRelease(currentVersion, first);
   for (let page = 1; result === undefined; page++) {
-    const releases = yield* get(cliReleaseIndexPageUrl(page), "application/vnd.github+json").pipe(
-      Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Array(Release))),
-    );
+    const releases = yield* get(
+      cliReleaseIndexPageUrl(repository, page),
+      "application/vnd.github+json",
+    ).pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Array(Release))));
     result = newerRelease(currentVersion, releases);
     if (releases.length < 100) break;
   }

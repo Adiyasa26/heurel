@@ -1,9 +1,5 @@
-import type {
-  ModelSelection,
-  OrchestrationV2ThreadShell,
-  ServerProvider,
-} from "@t3tools/contracts";
-import { scrubModelId } from "@t3tools/shared/telemetryScrub";
+import type { ModelSelection, OrchestrationV2ThreadShell, ServerProvider } from "@heurel/contracts";
+import { scrubModelId } from "@heurel/shared/telemetryScrub";
 
 import { BUNDLED_MODEL_MANIFEST } from "../provider/ModelManifest.ts";
 
@@ -180,7 +176,7 @@ export function handoffSettings(tool: string, args: unknown, result: unknown): F
         targetChosen: threads.some((thread) => asFields(thread).target !== undefined),
       };
     }
-    case "t3_thread_launch":
+    case "heurel_thread_launch":
       return defined({
         targetChosen: input.modelSelection !== undefined,
         workspace:
@@ -192,7 +188,7 @@ export function handoffSettings(tool: string, args: unknown, result: unknown): F
                 "existing_worktree",
               ]) ?? "root"),
       });
-    case "t3_thread_send":
+    case "heurel_thread_send":
       return defined({
         delivery: oneOf(stringField(output, "delivery"), [
           "started",
@@ -201,7 +197,7 @@ export function handoffSettings(tool: string, args: unknown, result: unknown): F
           "restarted",
         ]),
       });
-    case "t3_thread_send_attachments":
+    case "heurel_thread_send_attachments":
       return { delivery: "auto" };
     case "schedule_task": {
       // Omitting the input lets the server decide, so read the saved task.

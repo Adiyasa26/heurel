@@ -4,29 +4,29 @@ import {
   type LearnLearnerClass,
   type LearnNodeReadiness,
   type LearnTargetSurface,
-} from "@t3tools/contracts/learn";
+} from "@heurel/contracts/learn";
 
 import { getLearnAppFingerprint } from "./learnApps.ts";
 
 /**
- * Mirrors `skills/t3-learn-author/` byte for byte (a test enforces it), so the skill, the web
+ * Mirrors `skills/heurel-author/` byte for byte (a test enforces it), so the skill, the web
  * client, the server, and evals all hand agents the same course-authoring rules.
  */
 export const LEARN_AUTHORING_PACK = {
   "SKILL.md": `---
-name: t3-learn-author
-description: Author or expand a Heurel / T3 Learn course (\`course/tree.json\` plus \`course/nodes/<slug>/material.md\`) using the Discriminability Rule, 4C/ID progressive whole tasks (v0 -> v4), Compiled Concept Cards, verifiable wagers, and deterministic checks. Use when asked to generate, expand, or restructure a T3 Learn course on any topic.
+name: heurel-author
+description: Author or expand a Heurel / Heurel course (\`course/tree.json\` plus \`course/nodes/<slug>/material.md\`) using the Discriminability Rule, 4C/ID progressive whole tasks (v0 -> v4), Compiled Concept Cards, verifiable wagers, and deterministic checks. Use when asked to generate, expand, or restructure a Heurel course on any topic.
 ---
 
-# T3 Learn course authoring
+# Heurel course authoring
 
-A T3 Learn course is structured across a clear **5-layer separation** (never rely on prompt secrecy):
+A Heurel course is structured across a clear **5-layer separation** (never rely on prompt secrecy):
 
 1. **Policy:** runtime tutoring and mastery rules enforced by the host.
 2. **Blueprint:** \`course/tree.json\`, \`course/LEARNING_TASTE.md\`, \`course/glossary.md\`, and \`course/nodes/<slug>/material.md\`.
 3. **Workspace:** starter files and authentic project configs under \`exercises/\`.
 4. **Isolated Assessment:** deterministic checks and twin reps whose runner commands stay separated from tutor chat hints.
-5. **Evidence:** learner progress, wagers, disputes, and accepted patches in \`.t3learn/\`. Never touch \`.t3learn/\`. Never touch \`AGENTS.md\`.
+5. **Evidence:** learner progress, wagers, disputes, and accepted patches in \`.heurel-learn/\`. Never touch \`.heurel-learn/\` (\`.t3learn/\` in an older course). Never touch \`AGENTS.md\`.
 
 Every node is one of three kinds:
 
@@ -74,7 +74,7 @@ Write \`course/tree.json\` by \`forms/tree.md\`, then validate its structure bef
 - **Frontmatter:** each \`material.md\` opens with YAML that parses. Quote strings containing \`: \` or starting with a backtick.
 - **Glossary:** \`course/glossary.md\` exists and defines every \`[[term]]\` an article links.
 - **Diagrams:** each \`mermaid\` block parses: quoted labels wherever they contain \`&\`, \`()\`, \`[]\`, or \`:\`, and no hardcoded fills or theme colors.
-- **Interactive widgets:** every \` \`\`\`html-interactive title="..." \` block is self-contained inline HTML/CSS/JS with zero external network or CDN URLs (CSP blocks network), uses T3 theme CSS variables, fluid width, no \`100vh\` or \`height: 100%\`, and a compact vertical footprint (~220–440px).
+- **Interactive widgets:** every \` \`\`\`html-interactive title="..." \` block is self-contained inline HTML/CSS/JS with zero external network or CDN URLs (CSP blocks network), uses Heurel theme CSS variables, fluid width, no \`100vh\` or \`height: 100%\`, and a compact vertical footprint (~220–440px).
 - **Quizzes & wagers:** each \`quiz:\` block has \`passThreshold\`; every choice question has 2 or more \`options\` and in-range \`correctIndices\`; every \`wager:\` has a valid \`correctOptionId\` and honest \`verificationTier\`.
 - **Checks (main & twin):** dry-run BOTH \`learn_run_check(variant: "main", recordProgress: false)\` AND \`learn_run_check(variant: "twin", recordProgress: false)\` on every hands-on node that has a check. Untouched starter stubs must fail cleanly (or emit \`FAIL toolchain:\` when a runtime is absent), without crashing and without printing \`misconception:<tag>\`; a correct solution passes.
 - **Independent validation:** end with a separate, cold review pass: recompute every number a widget, wager, or check asserts; confirm each check fails the untouched starter and the wrong answers its plan row names; and confirm no step passes on the learner's say-so. If your harness can start subagents, you may brief a specialist on one hard widget or check with only its plan row, form, and file paths, and have a fresh-context reviewer run this pass; otherwise run it yourself. Use only tools and providers this machine offers.
@@ -83,7 +83,7 @@ Reply with the course title, the node list grouped by cluster, the \`learn_compi
 `,
   "LEARNING_TASTE.md": `# Learning taste
 
-How a Heurel / T3 Learn course should feel, whatever the topic.
+How a Heurel / Heurel course should feel, whatever the topic.
 
 ## Five-layer separation
 
@@ -93,7 +93,7 @@ Never pretend hidden prompts protect mastery. Keep responsibilities cleanly sepa
 2. **Blueprint:** \`course/\` describes the graph, compiled concept cards, wagers, and visual primitives.
 3. **Workspace:** \`exercises/\` holds the authentic files the learner edits.
 4. **Isolated Assessment:** check commands and twin-rep verifiers run through \`learn_run_check\` with redacted command specs when isolated.
-5. **Evidence:** \`.t3learn/\` stores append-only evidence (wagers, check outcomes, disputes, mastery state).
+5. **Evidence:** \`.heurel-learn/\` (\`.t3learn/\` in an older course) stores append-only evidence (wagers, check outcomes, disputes, mastery state).
 
 ## Graph shape: Discriminability Rule & 4C/ID whole tasks
 
@@ -147,11 +147,11 @@ Tag each checked node's dominant cognitive type in \`course/LEARNING_TASTE.md\` 
 
 ## Markdown craft
 
-Articles render as editorial pages from T3 Code's Markdown.
+Articles render as editorial pages from Heurel's Markdown.
 
 - **Callouts:** GitHub alerts, never bold-prefixed blockquotes: \`> [!WARNING]\` for traps, \`> [!IMPORTANT]\` for invariants, \`> [!TIP]\` for idioms, \`> [!NOTE]\` for background, \`> [!CAUTION]\` for hazards.
 - **Visual primitives & diagrams:** prefer declarative \`visualPrimitives\` (\`state-memory-diff\`, \`execution-timeline\`, \`causal-parameter-explorer\`) and \`mermaid\` over ASCII boxes. Quote mermaid labels containing \`&\`, \`()\`, \`[]\`, or \`:\`. Never hardcode fills, colors, or themes.
-- **Interactive widgets:** use \` \`\`\`html-interactive title="Widget Title" \` only when a custom manipulative adds clarity beyond \`visualPrimitives\`. Keep each widget self-contained inline HTML/CSS/JS with zero external network or CDN URLs (CSP blocks network), styled with T3 theme CSS variables (\`--background\`, \`--foreground\`, \`--card\`, \`--muted\`, \`--muted-foreground\`, \`--border\`, \`--primary\`, \`--primary-foreground\`, \`--accent\`, \`--success\`, \`--warning\`, \`--destructive\`, \`--chart-1\`..\`--chart-6\`, \`--radius\`, \`--font-sans\`, \`--font-mono\`), fluid width, no \`100vh\` or \`height: 100%\`, and a compact vertical footprint (~220–440px).
+- **Interactive widgets:** use \` \`\`\`html-interactive title="Widget Title" \` only when a custom manipulative adds clarity beyond \`visualPrimitives\`. Keep each widget self-contained inline HTML/CSS/JS with zero external network or CDN URLs (CSP blocks network), styled with Heurel theme CSS variables (\`--background\`, \`--foreground\`, \`--card\`, \`--muted\`, \`--muted-foreground\`, \`--border\`, \`--primary\`, \`--primary-foreground\`, \`--accent\`, \`--success\`, \`--warning\`, \`--destructive\`, \`--chart-1\`..\`--chart-6\`, \`--radius\`, \`--font-sans\`, \`--font-mono\`), fluid width, no \`100vh\` or \`height: 100%\`, and a compact vertical footprint (~220–440px).
 - **Code:** give every fence a title in its metadata (\`title="v0/stock.go"\`) and show fixes as \`diff\` fences.
 - **Math:** \`$$\` blocks for formulas wherever a formula is the clearest statement.
 - **Active recall:** \`<details><summary>Question</summary>Answer</details>\`, with blank lines around the Markdown inside.
@@ -171,7 +171,7 @@ Articles render as editorial pages from T3 Code's Markdown.
 
 When a topic spans rows, pick the row of the activity the learner practices, not the subject's label.
 
-A math or theory course with no app to practice in sets \`"target": { "surface": "concept" }\`. T3 Learn then attaches no window and offers no screen Snap until the learner attaches one themselves.
+A math or theory course with no app to practice in sets \`"target": { "surface": "concept" }\`. Heurel then attaches no window and offers no screen Snap until the learner attaches one themselves.
 `,
   "forms/tree.md": `# Form: \`course/tree.json\`
 
@@ -345,7 +345,7 @@ Write \`course/tree.json\` first and validate it against the **Discriminability 
 ## Fields
 
 - \`id\`: kebab-case course id. \`title\`: the course name. \`goal\`: one concrete sentence describing what the learner can build, audit, or do at the end. \`recommendedGoal\`: the final capstone's slug. \`targetApp\`: **required** course-level app or tool practitioners use (\`Blender\`, \`Figma\`, \`Microsoft Excel / Google Sheets\`, \`Google Analytics 4\`, \`VS Code\`); nodes inherit it unless overridden. Optional \`verifierKind\`: default verifier for hands-on nodes (\`shell\`, \`file\`, \`visual-uia\`, or \`hybrid\`). Optional \`handsOn\`: set \`"handsOn": false\` on conceptual or reading-only courses.
-- \`target\`: where the course is practiced, as \`{ "surface", "appId"?, "displayName"?, "versionRange"?, "tier0"? }\`. \`surface\` is \`desktop-app\`, \`web-app\`, \`code\`, or \`concept\` (no app: T3 Learn attaches no window until the learner picks one). Keep \`targetApp\` as well for legacy clients.
+- \`target\`: where the course is practiced, as \`{ "surface", "appId"?, "displayName"?, "versionRange"?, "tier0"? }\`. \`surface\` is \`desktop-app\`, \`web-app\`, \`code\`, or \`concept\` (no app: Heurel attaches no window until the learner picks one). Keep \`targetApp\` as well for legacy clients.
 - \`clusters[]\`: \`id\` (kebab-case slug), \`title\` (at most 120 characters), \`color\`, and optional \`description\` (at most 300 characters) and \`icon\`.
 - \`nodes[]\`, in topological order: \`slug\`, \`title\`, \`kind\`, \`cluster\`, \`prerequisites\` (direct ones only), and when they apply \`role\` (default \`core\`), \`landmark: true\`, \`companionOf\` (the article a \`hands-on\` node practices), \`icon\`, and \`handsOn\`.
 - Slugs are lowercase kebab-case, at most 64 characters, and unique. No numeric prefixes such as \`01-\`: order comes from the array.
@@ -387,7 +387,7 @@ Do **not** pad graphs to hit rigid node-count, depth, or fan-out quotas. Size th
 - **Keep leaf chains <= 3:** never run more than 3 nodes single-file without branching, merging, or reaching a whole-task milestone (\`wholeTaskVersion\` or \`capstone\`).
 - **Convergence:** end in a \`hands-on\` node with \`"role": "capstone"\` and 2 or more prerequisites from different branches or clusters.
 - **Side nodes:** \`"role": "side"\` nodes hang off one prerequisite and are never listed in any \`core\` or \`capstone\` node's \`prerequisites\`.
-- **Older kinds:** legacy courses used \`hub\`, \`lesson\`, \`challenge\`, \`capstone\`, and \`playbook\`. T3 Learn still reads them; author only \`article\`, \`quiz\`, and \`hands-on\`.
+- **Older kinds:** legacy courses used \`hub\`, \`lesson\`, \`challenge\`, \`capstone\`, and \`playbook\`. Heurel still reads them; author only \`article\`, \`quiz\`, and \`hands-on\`.
 `,
   "forms/article.md": `# Form: \`article\` (Compiled Concept Card)
 
@@ -408,7 +408,7 @@ One failure-bearing concept as a **Compiled Concept Card**: 1 diagram or declara
 - \`sheet\`: optional, at most 80 words, only when it beats the derived one.
 - \`analogies\`: optional \`{ typescript?, python?, excel? }\`, one line each (at most 240 characters). Bridge from the learner's stated background when the counterpart is true; omit misleading lenses.
 - Never set \`cognitiveType\` on an article. Put it on the quiz or hands-on node that checks the idea.
-- Any \`html-interactive\` block must be self-contained inline HTML/CSS/JS with zero external network or CDN URLs (CSP blocks network), styled with T3 theme CSS variables, fluid width, no \`100vh\` or \`height: 100%\`, and a compact vertical footprint (~220–440px).
+- Any \`html-interactive\` block must be self-contained inline HTML/CSS/JS with zero external network or CDN URLs (CSP blocks network), styled with Heurel theme CSS variables, fluid width, no \`100vh\` or \`height: 100%\`, and a compact vertical footprint (~220–440px).
 
 ## Landmark and side articles
 
@@ -488,7 +488,7 @@ Yes. \`Vec\` owns heap memory and is not \`Copy\`, even though its elements are.
 `,
   "forms/quiz.md": `# Form: \`quiz\`
 
-A diagnostic checkpoint where branches meet. T3 Learn renders the \`quiz:\` block as an interactive quiz, grades it in the client, and records the result as the node's check, so a quiz needs no \`exercise\`, no shell \`check\`, and no \`steps\`.
+A diagnostic checkpoint where branches meet. Heurel renders the \`quiz:\` block as an interactive quiz, grades it in the client, and records the result as the node's check, so a quiz needs no \`exercise\`, no shell \`check\`, and no \`steps\`.
 
 ## Contract
 
@@ -759,7 +759,7 @@ const lines = (...parts: ReadonlyArray<string | false | null | undefined>) =>
   parts.filter((part): part is string => typeof part === "string").join("\n");
 
 const packSection = (file: string, contents: string) =>
-  lines(`<t3-learn-author file="${file}">`, contents.trimEnd(), "</t3-learn-author>", "");
+  lines(`<heurel-author file="${file}">`, contents.trimEnd(), "</heurel-author>", "");
 
 /** Additive file for connections written after the tree, merged with `tree.json`'s own. */
 export const LEARN_RELATIONSHIPS_FILE = "course/relationships.json";
@@ -795,7 +795,7 @@ const STAGED_PLAN_INTRO =
   "Build it in stages. This turn plans the whole course and writes only its first cluster, so the learner can start playing while later clusters are written one at a time in later turns.";
 
 const STAGED_PLAN_TREE =
-  "- Staged: `course/tree.json` is the saved plan for the WHOLE course, every cluster and node through the final capstone, in the order they will be written. Do not add a `readiness` field: T3 Learn derives it, treating a node with no `material.md` body as planned and one the compiler rejects as needing repair. The first cluster must be playable on its own: its `landmark` article, the articles its practice needs, and at least one `hands-on` node or `quiz`. Its first lesson gives the learner something to do within a minute with nothing this machine lacks: a wager, a quiz, a visual primitive, or a check on a toolchain `learn_preflight` found; a missing target app moves the real-tool step later, with its fallback. Write `material.md`, exercises, checks, and glossary terms only for the nodes of the first cluster; a planned node is only its tree entry until a later stage writes it.";
+  "- Staged: `course/tree.json` is the saved plan for the WHOLE course, every cluster and node through the final capstone, in the order they will be written. Do not add a `readiness` field: Heurel derives it, treating a node with no `material.md` body as planned and one the compiler rejects as needing repair. The first cluster must be playable on its own: its `landmark` article, the articles its practice needs, and at least one `hands-on` node or `quiz`. Its first lesson gives the learner something to do within a minute with nothing this machine lacks: a wager, a quiz, a visual primitive, or a check on a toolchain `learn_preflight` found; a missing target app moves the real-tool step later, with its fallback. Write `material.md`, exercises, checks, and glossary terms only for the nodes of the first cluster; a planned node is only its tree entry until a later stage writes it.";
 
 const STAGED_PLAN_VERIFY =
   "- Staged: `missing_material` on a node not written yet is expected until a later stage writes it. Every issue on a written node and every tree-wide issue (cycles, unknown prerequisites, `recommendedGoal`) must be fixed now. A written node you cannot make valid is flagged for repair from the compile report; name it in your reply.";
@@ -812,8 +812,8 @@ export function buildLearnCourseAuthoringPrompt(spec: LearnGenerateCourseSpec): 
   const root = spec.workspaceRoot;
   return lines(
     expand
-      ? `Expand the T3 Learn course in \`${root}\` with new material on: ${topic}`
-      : `Author a T3 Learn course in \`${root}\` on: ${topic}`,
+      ? `Expand the Heurel course in \`${root}\` with new material on: ${topic}`
+      : `Author a Heurel course in \`${root}\` on: ${topic}`,
     staged ? STAGED_PLAN_INTRO : null,
     "",
     approvedLevel
@@ -828,7 +828,7 @@ export function buildLearnCourseAuthoringPrompt(spec: LearnGenerateCourseSpec): 
       ? "Exercises: on. Every `hands-on` node gets a starter `exercise`, a `parentQuestion` + `wholeTaskVersion` (`v0 -> v4`), and a deterministic single-command `check` (or File/API-first `fileCheck`/rubric steps when practicing in a GUI app without a CLI)."
       : "Exercises: off. This course is Compiled Concept Cards with verifiable wagers plus diagnostic quizzes.",
     "",
-    "Follow the `t3-learn-author` pack at the end of this message: its `SKILL.md` workflow, its `LEARNING_TASTE.md`, and the form for each node's `kind` (`article`, `quiz`, `hands-on`). Where its examples or general rules ask for more than this brief (exercises, every node at once), this brief's scope and exercise policy win; its rules on files and verification never bend.",
+    "Follow the `heurel-author` pack at the end of this message: its `SKILL.md` workflow, its `LEARNING_TASTE.md`, and the form for each node's `kind` (`article`, `quiz`, `hands-on`). Where its examples or general rules ask for more than this brief (exercises, every node at once), this brief's scope and exercise policy win; its rules on files and verification never bend.",
     LEARNER_DATA_RULE,
     spec.hasApprovedPlan === true ? APPROVED_PLAN_RULE : expand ? null : DESIGN_PATH_RULE,
     "",
@@ -836,14 +836,14 @@ export function buildLearnCourseAuthoringPrompt(spec: LearnGenerateCourseSpec): 
     expand
       ? "Read the existing `course/` folder, including `course/LEARNING_TASTE.md` when present, and call `learn_read_node` with this workspaceRoot to see the current tree. Keep existing nodes, slugs, clusters, and the course id. Attach new nodes to the existing DAG (inside an existing cluster, as a new cluster opened by a `landmark` article, as a `side` node, or as a new converging capstone), never as detached roots."
       : "If `course/` already exists, replace its tree and node files with the new course.",
-    "Never touch `.t3learn/`: it holds the learner's progress and accepted patches. Never touch `AGENTS.md`.",
+    "Never touch `.heurel-learn/` (`.t3learn/` in an older course): it holds the learner's progress and accepted patches. Never touch `AGENTS.md`.",
     "",
     "## Phase 1: taste",
     expand
       ? "Update `course/LEARNING_TASTE.md` for the new material, creating it if it is missing, before writing any node, and add the new practice nodes to its `## Experience plan`."
       : "Write `course/LEARNING_TASTE.md` for this topic, level, core generators, and toolchain before writing any node, ending with its `## Experience plan`, planned backwards from the capstone.",
     "",
-    "## Phase 2: files T3 Learn reads",
+    "## Phase 2: files Heurel reads",
     staged
       ? `For later stages, record in \`course/LEARNING_TASTE.md\` the line "Exercises: ${spec.includeExercises ? "enabled" : "disabled"}" and, when this brief carries an approved plan, its capstone, modules, starting level, and pace under \`## Approved plan\`.`
       : null,
@@ -865,12 +865,12 @@ export function buildLearnCourseAuthoringPrompt(spec: LearnGenerateCourseSpec): 
           "- Starter files live under `exercises/` with TODO stubs, named by the node's `exercise` frontmatter. Checks live under `exercises/checks/`, run ONE program with arguments (NO shell chaining `&&`, `;`, `|`, redirects, or `$(...)`), print one `PASS <case>` or `FAIL <case>: <why>` line per case, and exit non-zero on any failure, with no network and well under `timeoutMs`.",
           "- Guard every `misconception:<tag>` line so untouched starter stubs fail cleanly without printing it.",
           "- `hints` has exactly four rungs: nudge, concept, fragment, reveal. The `twinRep` stub sits in the same exercise file under a `// Twin rep:` comment and is tested under a distinct `--twin` check command.",
-          "- `quiz` nodes need no exercise or check: T3 Learn grades the `quiz:` block itself.",
+          "- `quiz` nodes need no exercise or check: Heurel grades the `quiz:` block itself.",
         )
       : lines(
           "",
           "### No exercises",
-          "Leave out `exercise`, `check`, `hints`, and `twinRep`. Keep `quiz` nodes and verifiable `wager` / `causal-parameter-explorer` primitives: T3 Learn grades them itself. Write `hands-on` work as rubric `steps` with `verifierKind: hybrid`.",
+          "Leave out `exercise`, `check`, `hints`, and `twinRep`. Keep `quiz` nodes and verifiable `wager` / `causal-parameter-explorer` primitives: Heurel grades them itself. Write `hands-on` work as rubric `steps` with `verifierKind: hybrid`.",
         ),
     "",
     "## Phase 3: verify, then report",
@@ -1061,7 +1061,7 @@ function learnerEvidenceLines(evidence: LearnStagedLearnerEvidence): ReadonlyArr
     ...evidence.mistakes.map(
       (mistake) => `- Open mistake on \`${mistake.slug}\` (${mistake.category})`,
     ),
-    "Use this only to shape the new nodes: where one builds on a node passed with help or with an open mistake, open with a quick retrieval of that idea and aim a wager or quiz question at the logged mistake; spend less time re-explaining what they passed unaided. It describes the learner and asks for no change to finished work: never edit, reset, or regrade completed nodes, their exercises, or `.t3learn/`.",
+    "Use this only to shape the new nodes: where one builds on a node passed with help or with an open mistake, open with a quick retrieval of that idea and aim a wager or quiz question at the logged mistake; spend less time re-explaining what they passed unaided. It describes the learner and asks for no change to finished work: never edit, reset, or regrade completed nodes, their exercises, or `.heurel-learn/`.",
     "",
   ].filter((line): line is string => line !== null);
 }
@@ -1086,8 +1086,8 @@ const describeStagedNode = (node: LearnStagedNode) =>
 
 const STAGED_SHARED_RULES = [
   "This stage's scope and exercise policy override the authoring pack's examples; its rules on files and verification still hold. Read the Exercises line in course/LEARNING_TASTE.md. If disabled, omit exercise, check, hints and twinRep, use rubric steps with verifierKind: hybrid and skip shell checks. If absent, continue the preceding lessons' exercise policy.",
-  "Never touch `.t3learn/`: it holds the learner's progress and accepted patches. Never touch `AGENTS.md`.",
-  "Keep every other node, slug, cluster, the course id, and every existing file and relative path (`exercise`, `check`, twin rep) as they are. Leave `course/tree.json` unchanged unless a tree-wide compile error forces a fix, and never add a `readiness` field: T3 Learn derives it from the written lesson body and the compile report.",
+  "Never touch `.heurel-learn/` (`.t3learn/` in an older course): it holds the learner's progress and accepted patches. Never touch `AGENTS.md`.",
+  "Keep every other node, slug, cluster, the course id, and every existing file and relative path (`exercise`, `check`, twin rep) as they are. Leave `course/tree.json` unchanged unless a tree-wide compile error forces a fix, and never add a `readiness` field: Heurel derives it from the written lesson body and the compile report.",
   "A node of this stage may already have files from an earlier attempt that stopped: read them and finish or fix them in place instead of starting over under new paths.",
   "An exercise file the learner has already changed is their work: never overwrite or reset it. Fix the check or the lesson around it instead.",
 ] as const;
@@ -1117,8 +1117,8 @@ export function buildLearnStagedStagePrompt(input: LearnStagedStageInput): strin
   const finalStage = next.kind === "continue" ? next.last : input.progress.planned === 0;
   return lines(
     repair
-      ? `Repair the staged T3 Learn course "${input.courseTitle}" in \`${root}\`. Fix only these nodes, which the course compiler rejects:`
-      : `Continue the staged T3 Learn course "${input.courseTitle}" in \`${root}\`. Write the next planned cluster${next.cluster ? `, \`${next.cluster.id}\`${next.cluster.title ? ` (${next.cluster.title})` : ""}` : ""}, and only these nodes:`,
+      ? `Repair the staged Heurel course "${input.courseTitle}" in \`${root}\`. Fix only these nodes, which the course compiler rejects:`
+      : `Continue the staged Heurel course "${input.courseTitle}" in \`${root}\`. Write the next planned cluster${next.cluster ? `, \`${next.cluster.id}\`${next.cluster.title ? ` (${next.cluster.title})` : ""}` : ""}, and only these nodes:`,
     ...stageNodes.map(describeStagedNode),
     "",
     ...(!repair && input.learner ? learnerEvidenceLines(input.learner) : []),
@@ -1164,7 +1164,7 @@ export function buildLearnEnrichRelationshipsPrompt(input: LearnEnrichRelationsh
   const root = input.workspaceRoot;
   const file = LEARN_RELATIONSHIPS_FILE;
   return lines(
-    `Enrich the T3 Learn course "${input.courseTitle}" in \`${root}\` with cross-concept connections. Add connections only; change nothing else.`,
+    `Enrich the Heurel course "${input.courseTitle}" in \`${root}\` with cross-concept connections. Add connections only; change nothing else.`,
     "",
     "## Read",
     `- Read \`course/tree.json\` (nodes, clusters, \`prerequisites\`, and any \`relationships\`), or \`course/LEARNING_TREE.md\` if \`course/tree.json\` is missing, plus \`course/glossary.md\` and \`${file}\` when they exist, and call \`learn_read_node\` with workspaceRoot \`${root}\` on the nodes you consider, so each connection rests on what the lessons actually teach.`,
@@ -1172,7 +1172,7 @@ export function buildLearnEnrichRelationshipsPrompt(input: LearnEnrichRelationsh
     "## Write",
     `- Write only \`${file}\`, shaped \`{ "relationships": [ ... ] }\`, and only when you have connections to add: if you find none worth adding, leave all files unchanged and do not create or modify \`${file}\`. If \`${file}\` already exists, read it again right before writing and keep every entry in it exactly as it is: append, never remove, reorder, or rewrite one. Never repeat an entry already in \`course/tree.json\` (when present).`,
     ...RELATIONSHIP_RULES.map((rule) => `- ${rule}`),
-    "- Do not edit `course/tree.json`, `course/LEARNING_TREE.md`, any `material.md`, `course/glossary.md`, `course/LEARNING_TASTE.md`, or anything under `exercises/`. Never touch `.t3learn/`: it holds the learner's progress. Never touch `AGENTS.md`. Do not run checks or record progress.",
+    "- Do not edit `course/tree.json`, `course/LEARNING_TREE.md`, any `material.md`, `course/glossary.md`, `course/LEARNING_TASTE.md`, or anything under `exercises/`. Never touch `.heurel-learn/` (`.t3learn/` in an older course): it holds the learner's progress. Never touch `AGENTS.md`. Do not run checks or record progress.",
     "",
     "## Verify, then report",
     `- If you wrote \`${file}\`, parse it back as JSON and confirm every entry names two slugs from the course tree (\`course/tree.json\` or \`course/LEARNING_TREE.md\`) and a known \`kind\`, with no duplicates.`,
