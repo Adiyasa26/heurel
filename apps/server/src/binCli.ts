@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@heurel/shared/HostProcess";
+import { LEGACY_APP_NAME } from "@heurel/shared/legacyNames";
 import * as NetService from "@heurel/shared/Net";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -23,6 +24,7 @@ import type { mcpCommand } from "./cli/connect.ts";
 import type { doctorCommand } from "./cli/doctor.ts";
 import type { environmentCommand } from "./cli/environment.ts";
 import type { feedbackCommand } from "./cli/feedback.ts";
+import type { importCommand } from "./cli/import.ts";
 import type { installCommand } from "./cli/install.ts";
 import type { pairCommand } from "./cli/pair.ts";
 import type { policyCommand } from "./cli/policy.ts";
@@ -138,6 +140,7 @@ type LoadedCliSubcommand =
   | typeof statusCommand
   | typeof serviceCommand
   | typeof updateCommand
+  | typeof importCommand
   | typeof installCommand
   | typeof uninstallCommand
   | typeof serviceLauncherCommand
@@ -228,6 +231,11 @@ function makeSubcommandEntries(
       name: "project",
       description: "Manage projects.",
       load: () => import("./cli/project.ts").then((m) => m.projectCommand),
+    },
+    {
+      name: "import",
+      description: `Copy your courses, progress, and course plans from ${LEGACY_APP_NAME}.`,
+      load: () => import("./cli/import.ts").then((m) => m.importCommand),
     },
     {
       name: "thread",
