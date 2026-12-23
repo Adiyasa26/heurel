@@ -157,7 +157,7 @@ describe("learnObservationGrant", () => {
       });
     });
 
-    it("asks with not-foreground when the main T3 window or another app is in front", () => {
+    it("asks with not-foreground when the main Heurel window or another app is in front", () => {
       assert.deepEqual(evaluateObservationGrant({ ...baseInput, foregroundWindowId: "hwnd:777" }), {
         decision: "ask",
         reason: "not-foreground",

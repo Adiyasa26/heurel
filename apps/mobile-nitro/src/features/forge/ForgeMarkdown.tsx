@@ -1,18 +1,18 @@
-import { videoMimeType } from "@t3tools/shared/video";
+import { videoMimeType } from "@heurel/shared/video";
 import { useAtomValue } from "@effect/atom-react";
-import { mediaReferenceFileName } from "@t3tools/client-runtime/media-reference";
+import { mediaReferenceFileName } from "@heurel/client-runtime/media-reference";
 import {
   expandGithubEmojiAliases,
   makePullRequestMediaKindAtom,
   splitPullRequestBody,
   type PullRequestBodySegment,
-} from "@t3tools/client-runtime/pull-request-markdown";
+} from "@heurel/client-runtime/pull-request-markdown";
 import {
   resolveChangeRequestMediaUrl,
   resolveRelativeArtifactLink,
-} from "@t3tools/client-runtime/pull-request-references";
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
-import { normalizeMarkdownLinkDestination } from "@t3tools/shared/markdownLinks";
+} from "@heurel/client-runtime/pull-request-references";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts";
+import { normalizeMarkdownLinkDestination } from "@heurel/shared/markdownLinks";
 import { msg } from "gt-i18n";
 import {
   createContext,

@@ -5,7 +5,7 @@ import {
   type DesktopLearnOverlayState,
   showsLearnObservationChrome,
   toggleLearnTutorUpdate,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import { T, useGT, Var } from "gt-react";
 import {
   ArrowRightIcon,
@@ -110,9 +110,9 @@ type ExpandedLayerState = "open" | "closing";
 export interface LearnNotchViewProps {
   readonly overlay: DesktopLearnOverlayState;
   readonly session: LearnHandsOnSessionView;
-  /** The browser preview closes itself; the desktop host raises T3 Code. */
+  /** The browser preview closes itself; the desktop host raises Heurel. */
   readonly onReturnToApp: () => void;
-  /** Opens the session's current module as a lesson in T3 Learn; defaults to returning there. */
+  /** Opens the session's current module as a lesson in Heurel; defaults to returning there. */
   readonly onOpenFullLesson?: (() => void) | undefined;
   readonly onEndHandsOn: () => void;
 }
@@ -149,7 +149,7 @@ export function LearnNotchView({
   const hovered = useRef(false);
   const collapseTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears a pending collapse timeout when the notch unmounts
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- clears a pending collapse timeout when the notch unmounts
   useEffect(() => () => clearTimeout(collapseTimer.current), []);
 
   const cancelCollapse = () => {
@@ -361,7 +361,7 @@ function RestingPill({
     hoverTimer.current = setTimeout(() => open(overlay.notchTab), overlay.notchHoverDelayMs);
   };
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears a pending hover-to-open timeout when the pill unmounts
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- clears a pending hover-to-open timeout when the pill unmounts
   useEffect(() => () => clearTimeout(hoverTimer.current), []);
 
   const checkShortcut = useLearnShortcutLabel("check");
@@ -394,7 +394,7 @@ function RestingPill({
         <>
           <BoxIcon aria-hidden="true" className="size-4 shrink-0" />
           <span className="min-w-0 truncate font-medium">
-            {stepLabel && node ? `${stepLabel} · ${node.title}` : (node?.title ?? gt`T3 Learn`)}
+            {stepLabel && node ? `${stepLabel} · ${node.title}` : (node?.title ?? gt`Heurel`)}
           </span>
         </>
       );
@@ -556,7 +556,7 @@ function RestingPill({
     >
       <button
         type="button"
-        aria-label={gt`Open T3 Learn notch`}
+        aria-label={gt`Open Heurel notch`}
         onClick={() => open(overlay.notchTab)}
         onPointerEnter={(event) => waitToOpen(event.clientX, event.clientY)}
         onPointerMove={(event) => {
@@ -651,7 +651,7 @@ function AsideStrip() {
     <button
       type="button"
       data-testid="learn-notch-aside"
-      aria-label={gt`Bring the T3 Learn notch back`}
+      aria-label={gt`Bring the Heurel notch back`}
       className="learn-notch-layer absolute inset-0 flex items-center justify-center outline-none"
       onClick={() => void desktopLearnOverlay.updateNotch({ aside: false })}
     >
@@ -838,7 +838,7 @@ function ExpandedNotch({
     if (fraction !== undefined) void desktopLearnOverlay.setNotchPosition(fraction);
   };
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels a queued drag frame so it cannot move the notch after it closes
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- cancels a queued drag frame so it cannot move the notch after it closes
   useEffect(
     () => () => {
       if (positionFrame.current !== null) window.cancelAnimationFrame(positionFrame.current);
@@ -1048,12 +1048,12 @@ function ExpandedNotch({
         {overlay.notchPinned ? <PinOffIcon /> : <PinIcon />}
       </SharedTooltipTrigger>
       <SharedTooltipTrigger
-        label={gt`Return to T3 Learn`}
+        label={gt`Return to Heurel`}
         render={
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label={gt`Return to T3 Learn`}
+            aria-label={gt`Return to Heurel`}
             onClick={onReturnToApp}
           />
         }

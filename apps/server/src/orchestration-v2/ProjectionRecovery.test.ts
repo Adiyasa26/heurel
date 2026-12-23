@@ -18,16 +18,16 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import * as DateTime from "effect/DateTime";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import { ServerActivation } from "../serverActivation.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
-import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
+import * as ProviderContinuationRequests from "@heurel/provider-core/server/ProviderContinuationRequests";
 import * as Option from "effect/Option";
 import * as Deferred from "effect/Deferred";
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import type * as ProviderAdapter from "@heurel/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
@@ -41,7 +41,7 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as IdAllocator from "@heurel/provider-core/server/IdAllocator";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
 import { restartContinuationRun } from "./RestartContinuation.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";

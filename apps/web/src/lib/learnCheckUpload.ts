@@ -1,8 +1,8 @@
-import type { EnvironmentId } from "@t3tools/contracts";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
-import { attachmentUploadError } from "@t3tools/client-runtime/state/attachment-uploads";
-import { runAttachmentUploadCycle } from "@t3tools/client-runtime/state/attachments";
+import type { EnvironmentId } from "@heurel/contracts";
+import { errorDisplayMessage } from "@heurel/client-runtime/errors";
+import { resolveAssetUrl } from "@heurel/client-runtime/state/assets";
+import { attachmentUploadError } from "@heurel/client-runtime/state/attachment-uploads";
+import { runAttachmentUploadCycle } from "@heurel/client-runtime/state/attachments";
 import * as Effect from "effect/Effect";
 import { getMessages, msg } from "gt-react";
 

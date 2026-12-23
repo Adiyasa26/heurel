@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import type { LearnFileCheckSpec } from "@t3tools/contracts";
+import type { LearnFileCheckSpec } from "@heurel/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -17,7 +17,7 @@ const layerTest = LearnFileVerifier.layer.pipe(Layer.provideMerge(NodeServices.l
 const workspace = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   return yield* fileSystem.realPath(
-    yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-learn-file-check-" }),
+    yield* fileSystem.makeTempDirectoryScoped({ prefix: "heurel-learn-file-check-" }),
   );
 });
 

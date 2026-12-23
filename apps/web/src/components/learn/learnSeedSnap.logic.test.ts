@@ -1,4 +1,4 @@
-import type { ChatAttachment, DesktopLearnCaptureTargetResult } from "@t3tools/contracts";
+import type { ChatAttachment, DesktopLearnCaptureTargetResult } from "@heurel/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { ComposerImageAttachment } from "~/composerDraftStore";

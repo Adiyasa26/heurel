@@ -9,7 +9,7 @@ import {
 } from "./LearnPaneViewProvider.ts";
 
 const autoCheckOnSave = () =>
-  vscode.workspace.getConfiguration("t3Learn").get("autoCheckOnSave", true);
+  vscode.workspace.getConfiguration("heurelLearn").get("autoCheckOnSave", true);
 
 export function activate(context: vscode.ExtensionContext) {
   const provider = new LearnPaneViewProvider(context.secrets);
@@ -29,13 +29,13 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.window.registerWebviewViewProvider(LEARN_PANE_VIEW_ID, provider, {
       webviewOptions: { retainContextWhenHidden: true },
     }),
-    vscode.commands.registerCommand("t3Learn.openPane", () =>
+    vscode.commands.registerCommand("heurelLearn.openPane", () =>
       vscode.commands.executeCommand(`${LEARN_PANE_VIEW_ID}.focus`),
     ),
-    vscode.commands.registerCommand("t3Learn.pairServer", async () => {
+    vscode.commands.registerCommand("heurelLearn.pairServer", async () => {
       const token = await vscode.window.showInputBox({
-        title: "T3 Learn: Set Pairing Token",
-        prompt: "Paste the pairing token from your T3 Code server.",
+        title: "Heurel: Set Pairing Token",
+        prompt: "Paste the pairing token from your Heurel server.",
         password: true,
         ignoreFocusOut: true,
       });
@@ -43,15 +43,15 @@ export function activate(context: vscode.ExtensionContext) {
       await context.secrets.store(PAIRING_TOKEN_KEY, token.trim());
       await provider.render();
     }),
-    vscode.commands.registerCommand("t3Learn.disconnectServer", async () => {
+    vscode.commands.registerCommand("heurelLearn.disconnectServer", async () => {
       await context.secrets.delete(PAIRING_TOKEN_KEY);
       await provider.render();
-      void vscode.window.showInformationMessage("T3 Learn pairing token cleared.");
+      void vscode.window.showInformationMessage("Heurel pairing token cleared.");
     }),
-    vscode.commands.registerCommand("t3Learn.runCheck", async () => {
+    vscode.commands.registerCommand("heurelLearn.runCheck", async () => {
       const document = vscode.window.activeTextEditor?.document;
       if (!document) {
-        void vscode.window.showWarningMessage("T3 Learn: open a file to check.");
+        void vscode.window.showWarningMessage("Heurel: open a file to check.");
         return;
       }
       const savedNow = document.isDirty && (await document.save());
@@ -61,7 +61,7 @@ export function activate(context: vscode.ExtensionContext) {
       if (autoCheckOnSave()) postSaved(document);
     }),
     vscode.workspace.onDidChangeConfiguration((event) => {
-      if (event.affectsConfiguration("t3Learn.serverUrl")) void provider.render();
+      if (event.affectsConfiguration("heurelLearn.serverUrl")) void provider.render();
     }),
     vscode.window.onDidChangeActiveTextEditor(() => provider.scheduleContextPush()),
     vscode.window.onDidChangeTextEditorSelection(() => provider.scheduleContextPush()),

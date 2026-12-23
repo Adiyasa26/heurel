@@ -6,9 +6,9 @@ import {
   type McpServerFormMode,
   saveServerDraft,
   takenServerNames,
-} from "@t3tools/client-runtime/mcp-server-form";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, McpServerConfig } from "@t3tools/contracts";
+} from "@heurel/client-runtime/mcp-server-form";
+import { runAtomCommand } from "@heurel/client-runtime/state/runtime";
+import type { EnvironmentId, McpServerConfig } from "@heurel/contracts";
 import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "../../state/registry.ts";

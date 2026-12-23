@@ -3,10 +3,10 @@ import {
   issueAssigneesAfterPicks,
   issueLabelsAfterPicks,
   matchingIssueLabels,
-} from "@t3tools/client-runtime/issue-selection";
-import { isSelected, toggleSelection } from "@t3tools/client-runtime/pull-request-selection";
-import { foldSearchText } from "@t3tools/shared/path";
-import { withTextDirectionMark } from "@t3tools/shared/textDirection";
+} from "@heurel/client-runtime/issue-selection";
+import { isSelected, toggleSelection } from "@heurel/client-runtime/pull-request-selection";
+import { foldSearchText } from "@heurel/shared/path";
+import { withTextDirectionMark } from "@heurel/shared/textDirection";
 import { msg } from "gt-i18n";
 import { useState } from "react";
 import { useRoute } from "nitro-ui-navigation";

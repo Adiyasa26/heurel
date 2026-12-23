@@ -2,14 +2,14 @@ import {
   RelayAgentActivityPublishProofPayload,
   RelayAgentActivityPublishProofInvalidReason,
   type RelayAgentActivityPublishRequest,
-} from "@t3tools/contracts/relay";
+} from "@heurel/contracts/relay";
 import {
   decodeRelayJwt,
   normalizeRelayIssuer,
   RELAY_ACTIVITY_PUBLISH_TYP,
   verifyRelayJwt,
-} from "@t3tools/shared/relayJwt";
-import { stableStringify } from "@t3tools/shared/relaySigning";
+} from "@heurel/shared/relayJwt";
+import { stableStringify } from "@heurel/shared/relaySigning";
 import * as Context from "effect/Context";
 import * as Signature from "effect/crypto/Signature";
 import * as DateTime from "effect/DateTime";
@@ -62,7 +62,7 @@ export class EnvironmentPublishSignatures extends Context.Service<
       readonly request: RelayAgentActivityPublishRequest;
     }) => Effect.Effect<{ readonly jti: string }, EnvironmentPublishSignatureError>;
   }
->()("t3code-relay/environments/EnvironmentPublishSignatures") {}
+>()("heurel-relay/environments/EnvironmentPublishSignatures") {}
 
 // The activity row stores each recent `jti`; hosts send UUIDs.
 const MAX_PROOF_JTI_LENGTH = 255;
@@ -104,7 +104,7 @@ const make = Effect.gen(function* () {
         publicKey: input.environmentPublicKey,
         token: input.request.proof,
         typ: RELAY_ACTIVITY_PUBLISH_TYP,
-        issuer: `t3-env:${input.environmentId}`,
+        issuer: `heurel-env:${input.environmentId}`,
         audience: normalizeRelayIssuer(config.relayIssuer),
       }).pipe(
         Effect.provideService(Signature.Signature, signature),

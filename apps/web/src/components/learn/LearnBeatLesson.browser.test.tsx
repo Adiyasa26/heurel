@@ -1,5 +1,5 @@
-import type { LearnNodeDocument } from "@t3tools/contracts/learn";
-import { parseLearnBeats } from "@t3tools/shared/learnBeats";
+import type { LearnNodeDocument } from "@heurel/contracts/learn";
+import { parseLearnBeats } from "@heurel/shared/learnBeats";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -360,7 +360,7 @@ describe("LearnBeatLesson", () => {
       window.dispatchEvent(
         new MessageEvent("message", {
           source: frameElement.contentWindow,
-          data: { type: "t3-learn:result", passed: true, summary: "Budget balances." },
+          data: { type: "heurel-learn:result", passed: true, summary: "Budget balances." },
         }),
       );
     });

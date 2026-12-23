@@ -1,6 +1,6 @@
-import type { RelayAgentActivityAggregateState } from "@t3tools/contracts/relay";
-import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
-import { hashTelemetryId } from "@t3tools/shared/telemetryId";
+import type { RelayAgentActivityAggregateState } from "@heurel/contracts/relay";
+import { compareSemverVersions, parseSemver } from "@heurel/shared/semver";
+import { hashTelemetryId } from "@heurel/shared/telemetryId";
 import { activityPhasePriority, aggregateExpiresAt } from "./agentActivityAggregate.ts";
 
 /**

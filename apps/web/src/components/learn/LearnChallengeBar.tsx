@@ -1,4 +1,4 @@
-import type { LearnHintStep, LearnNodeDocument } from "@t3tools/contracts/learn";
+import type { LearnHintStep, LearnNodeDocument } from "@heurel/contracts/learn";
 import type { ReactNode } from "react";
 import { T, useGT, Var } from "gt-react";
 import {

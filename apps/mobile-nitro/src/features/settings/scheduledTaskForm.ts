@@ -7,15 +7,15 @@ import {
   webhookFilterDraftsChanged,
   type WebhookDedupeDraft,
   type WebhookFilterDraft,
-} from "@t3tools/client-runtime/scheduled-task-webhook";
-import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
-import { weekdayShortLabel } from "@t3tools/client-runtime/weekday-label";
+} from "@heurel/client-runtime/scheduled-task-webhook";
+import { scheduleTimeZoneLabel } from "@heurel/client-runtime/scheduled-task-time-zone";
+import { weekdayShortLabel } from "@heurel/client-runtime/weekday-label";
 import {
   isWebhookDedupeTemplate,
   type ScheduledTask,
   type ScheduledTaskUpsertSchedule,
   type ScheduledTaskWebhookSignature,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import { msg, part, plural, select } from "gt-i18n";
 
 import type { MessageResolver } from "../../i18n/messages.ts";

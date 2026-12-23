@@ -1,3 +1,13 @@
+# Heurel and T3 Code
+
+**Heurel is an unofficial fork based on the T3 Code source code. It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.**
+
+Heurel uses its own name, logo, and application ids. "T3 Code" appears in this project only where it names the original project, its license, or its owner, and as the name of a color theme that came with the original source. The "T3 Chat" theme is the same. Report problems with Heurel to [this repository](https://github.com/Adiyasa26/heurel/issues), not to T3 Tools.
+
+The policy below is the original project's, kept unchanged. It describes T3 Tools' marks, not Heurel's.
+
+---
+
 # Trademark and Branding Policy
 
 The [MIT License](./LICENSE) in this repository applies **only to the source code**. It does not grant any rights to T3 Tools, Inc.'s trademarks, service marks, trade names, trade dress, or branding.

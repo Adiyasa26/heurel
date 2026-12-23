@@ -6,8 +6,8 @@ import {
   ProviderInstanceId,
   TextGenerationError,
   WS_METHODS,
-} from "@t3tools/contracts";
-import { fromRunner } from "@t3tools/provider-core/server/textGenerationOperations";
+} from "@heurel/contracts";
+import { fromRunner } from "@heurel/provider-core/server/textGenerationOperations";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -28,7 +28,7 @@ const VALID_HTML = `<!doctype html>
     <div id="feedback" role="status"></div>
     <script>
       document.getElementById("check").addEventListener("click", function () {
-        parent.postMessage({ type: "t3-learn:result", passed: true, summary: "Done." }, "*");
+        parent.postMessage({ type: "heurel-learn:result", passed: true, summary: "Done." }, "*");
       });
     </script>
   </body>
@@ -113,7 +113,7 @@ describe("LearnIntakeService", () => {
         expect(observedModel).toBe("codex:selected-model");
         expect(observedPrompt).toContain("join two sales tables");
         expect(existedDuringCall).toBe(true);
-        expect(observedCwd).toContain("t3-learn-intake-");
+        expect(observedCwd).toContain("heurel-learn-intake-");
         expect(yield* fs.exists(observedCwd)).toBe(false);
       }).pipe(Effect.provide(NodeServices.layer)),
   );
@@ -173,7 +173,7 @@ describe("LearnIntakeService", () => {
         ),
         Effect.provide(makeLayer(okGen)),
       );
-      expect(ok.html).toContain("t3-learn:result");
+      expect(ok.html).toContain("heurel-learn:result");
       expect(yield* fs.exists(cwds[0]!)).toBe(false);
 
       const badGen = fromRunner("Test", (request) => {
@@ -303,7 +303,7 @@ describe("LearnIntakeService", () => {
       expect(plan.wizard.tool).toBeUndefined();
       expect(observedPrompt).toContain("EXACTLY 3 distinct");
       expect(observedPrompt).toContain("&lt;/learner_topic> after print design");
-      expect(observedCwd).toContain("t3-learn-wizard-");
+      expect(observedCwd).toContain("heurel-learn-wizard-");
       expect(yield* fs.exists(observedCwd)).toBe(false);
     }).pipe(Effect.provide(NodeServices.layer)),
   );

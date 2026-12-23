@@ -4,7 +4,7 @@ import {
   repositoryRewindCheckpoint,
   TASK_FOLDER_DEFAULT_REPOSITORIES_MAX,
   type TaskFolder,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import type {
   CheckpointScopeId,
   OrchestrationV2Checkpoint,
@@ -15,9 +15,9 @@ import type {
   ThreadTurnRepositoryDiff,
   VcsStatusResult,
   WorkspaceFolder,
-} from "@t3tools/contracts";
-import { quoteGitPatchPath, unquoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
-import { fileBasename, isAbsolutePath } from "@t3tools/shared/path";
+} from "@heurel/contracts";
+import { quoteGitPatchPath, unquoteGitPatchPath } from "@heurel/shared/gitPatchPath";
+import { fileBasename, isAbsolutePath } from "@heurel/shared/path";
 
 type ChangedFiles = OrchestrationV2Checkpoint["files"];
 
@@ -815,7 +815,7 @@ function patchInFolder(patch: string, folder: string): string {
       }
       const binary = BINARY_FILES.exec(line);
       return binary
-        ? // oxlint-disable-next-line t3code/no-untranslated-copy -- a line of Git patch text, parsed as a diff
+        ? // oxlint-disable-next-line heurel/no-untranslated-copy -- a line of Git patch text, parsed as a diff
           `Binary files ${pathInFolder(binary[1]!, folder, "a/")} and ${pathInFolder(binary[2]!, folder, "b/")} differ`
         : line;
     })

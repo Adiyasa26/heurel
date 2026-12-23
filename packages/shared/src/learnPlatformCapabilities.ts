@@ -1,4 +1,4 @@
-import type { DesktopLearnPlatformCapabilities } from "@t3tools/contracts";
+import type { DesktopLearnPlatformCapabilities } from "@heurel/contracts";
 
 /**
  * Assumed when a host reports no capabilities: nothing outside the app can be reached, so every

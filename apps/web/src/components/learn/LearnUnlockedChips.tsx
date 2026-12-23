@@ -1,4 +1,4 @@
-import type { LearnTreeNodeSummary } from "@t3tools/contracts/learn";
+import type { LearnTreeNodeSummary } from "@heurel/contracts/learn";
 import { useGT } from "gt-react";
 import { LockOpenIcon } from "lucide-react";
 

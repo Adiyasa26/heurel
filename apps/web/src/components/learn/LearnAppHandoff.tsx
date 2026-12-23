@@ -1,5 +1,5 @@
-import type { LearnNodeDocument } from "@t3tools/contracts/learn";
-import { resolveLearnAppHandoff } from "@t3tools/shared/learnApps";
+import type { LearnNodeDocument } from "@heurel/contracts/learn";
+import { resolveLearnAppHandoff } from "@heurel/shared/learnApps";
 import { T, useGT, Var } from "gt-react";
 import { BookOpenIcon, DownloadIcon, ExternalLinkIcon, FolderOpenIcon } from "lucide-react";
 
@@ -120,8 +120,8 @@ export function LearnAppHandoff({
             </T>
           ) : windowCheck ? (
             <T>
-              Counts when the check reads <Var>{app}</Var>'s window on this computer through the T3
-              Code desktop app. If it can't, the tutor judges a snap, which shows as tutor-judged.
+              Counts when the check reads <Var>{app}</Var>'s window on this computer through the
+              Heurel desktop app. If it can't, the tutor judges a snap, which shows as tutor-judged.
             </T>
           ) : tutorJudged ? (
             <T>
@@ -139,7 +139,7 @@ export function LearnAppHandoff({
         <p data-testid="learn-app-handoff-fallback" className="text-xs text-muted-foreground">
           {!isElectron && (windowCheck || tutorJudged) ? (
             <T>
-              Window checks and snaps need the T3 Code desktop app. Here, follow the steps in{" "}
+              Window checks and snaps need the Heurel desktop app. Here, follow the steps in{" "}
               <Var>{app}</Var> and ask the tutor when stuck.
             </T>
           ) : browserFirst && handoff.desktopDownloadUrl ? (

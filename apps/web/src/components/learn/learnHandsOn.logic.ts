@@ -5,7 +5,7 @@ import {
   type DesktopLearnTargetLock,
   type DesktopLearnTargetLockInput,
   type DesktopLearnTargetWindow,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import type {
   LearnCheckCriterion,
   LearnCheckResult,
@@ -15,13 +15,13 @@ import type {
   LearnStepItem,
   LearnTreeNodeSummary,
   LearnTreeSnapshot,
-} from "@t3tools/contracts/learn";
-import { isLearnAppBrowserTab } from "@t3tools/shared/learnApps";
+} from "@heurel/contracts/learn";
+import { isLearnAppBrowserTab } from "@heurel/shared/learnApps";
 import {
   learnContinueSlug,
   resolveLearnNodeHandsOn,
   resolveLearnNodeKind,
-} from "@t3tools/shared/learnTree";
+} from "@heurel/shared/learnTree";
 
 import { isMacPlatform, isWindowsPlatform } from "~/lib/utils";
 

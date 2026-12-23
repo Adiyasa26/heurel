@@ -1,4 +1,4 @@
-import type { LearnDraft } from "@t3tools/contracts";
+import type { LearnDraft } from "@heurel/contracts";
 import { T, useGT } from "gt-react";
 import { type ReactNode, use } from "react";
 import { LearnShelfPlank } from "./LearnBookSpine";

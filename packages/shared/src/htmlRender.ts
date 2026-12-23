@@ -1,6 +1,6 @@
 import {
-  T3_CODE_DARK_THEME_COLORS,
-  T3_CODE_LIGHT_THEME_COLORS,
+  HEUREL_DARK_THEME_COLORS,
+  HEUREL_LIGHT_THEME_COLORS,
   type ThemeAppearance,
   type ThemeColors,
 } from "./themePalettes.ts";
@@ -299,12 +299,12 @@ export const HTML_RENDER_THEME_GUIDE = [
 export const HTML_RENDER_LAYOUT_GUIDE = [
   `Frame width is reply width (${HTML_RENDER_COLUMN_WIDTH}px desktop, ~360px phones), on the thread background.`,
   "Leave html, body, and the outer element with no background color, no outer card, border, banner title, or side padding. This wins over any rule that sets a page background.",
-  "T3 adds an overridable 8px html gutter for selection rings and shadows. Use fluid widths; wrap wide tables in overflow-x:auto divs.",
+  "Heurel adds an overridable 8px html gutter for selection rings and shadows. Use fluid widths; wrap wide tables in overflow-x:auto divs.",
   "A box that needs its own background gets 16px padding and var(--radius) corners. Give charts fixed pixel heights.",
   "Let content set height; vh or height:100% on html/body is rejected or loops.",
 ].join(" ");
 
-export const HTML_RENDER_FULLSCREEN_PARAM = "t3-fullscreen";
+export const HTML_RENDER_FULLSCREEN_PARAM = "heurel-fullscreen";
 
 // Served with the fullscreen document so previously published pages get the bridge too.
 export const HTML_RENDER_ESCAPE_SCRIPT = `<script>${escape}</script>`;
@@ -540,11 +540,11 @@ function bootstrapMarkup(markup: string, options?: HtmlRenderBootstrapOptions): 
   const defaultCss =
     options?.theme !== undefined
       ? rootRule(options.theme)
-      : `${rootRule(htmlRenderTheme(T3_CODE_DARK_THEME_COLORS, "dark"))}@media (prefers-color-scheme: light){${rootRule(htmlRenderTheme(T3_CODE_LIGHT_THEME_COLORS, "light"))}}`;
+      : `${rootRule(htmlRenderTheme(HEUREL_DARK_THEME_COLORS, "dark"))}@media (prefers-color-scheme: light){${rootRule(htmlRenderTheme(HEUREL_LIGHT_THEME_COLORS, "light"))}}`;
   const styleAttrs =
     options?.containScroll === true
-      ? ' id="t3-theme" data-contain-scroll="true"'
-      : ' id="t3-theme"';
+      ? ' id="heurel-theme" data-contain-scroll="true"'
+      : ' id="heurel-theme"';
   return [
     /<meta\s[^<>]*charset/i.test(markup.slice(0, 4096)) ? "" : '<meta charset="utf-8">',
     options?.csp

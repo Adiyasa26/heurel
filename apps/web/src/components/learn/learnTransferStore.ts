@@ -5,7 +5,7 @@ import type { LearnTransferMark } from "./learnAdaptive.logic";
 // Only the start of a challenge lives here; the schedule (FSRS) and every result are server state.
 // A mark is per device: starting on one device and checking on another still records the check,
 // it just reads as a regular attempt there.
-const STORAGE_KEY = "t3code:learn-transfer-marks:v2";
+const STORAGE_KEY = "heurel:learn-transfer-marks:v2";
 
 type Marks = Readonly<Record<string, LearnTransferMark>>;
 

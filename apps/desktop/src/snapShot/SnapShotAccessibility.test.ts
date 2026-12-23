@@ -21,7 +21,7 @@ function makeApp() {
     ],
   };
   const byPid = vi.fn(async () => ({ children: async () => [window] }));
-  // T3 Code's overlay holds the foreground while the learner presses Check.
+  // Heurel's overlay holds the foreground while the learner presses Check.
   const foreground = vi.fn(async () => ({ pid: 1, children: async () => [] }));
   const App = { byPid, foreground, list: vi.fn(async () => []) } as unknown as Parameters<
     typeof readAccessibleWindowContextWithApp

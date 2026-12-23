@@ -1,7 +1,7 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { scopeThreadRef } from "@heurel/client-runtime/environment";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts";
 import { getMessages, msg } from "gt-react";
-import { thrownErrorMessage, translatableError } from "@t3tools/client-runtime/errors";
+import { thrownErrorMessage, translatableError } from "@heurel/client-runtime/errors";
 import { create } from "zustand";
 
 import { toastManager } from "~/components/ui/toast";

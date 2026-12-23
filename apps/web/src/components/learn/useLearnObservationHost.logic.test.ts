@@ -2,7 +2,7 @@ import {
   type DesktopLearnRequestObservationSnapshotResult,
   LearnObservationResponseInput,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import * as Schema from "effect/Schema";
 import { describe, expect, it, vi } from "vite-plus/test";
 

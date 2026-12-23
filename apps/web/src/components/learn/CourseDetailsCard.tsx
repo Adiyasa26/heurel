@@ -15,7 +15,7 @@ import type {
   LearnNodeDocument,
   LearnTreeNodeSummary,
   LearnTreeSnapshot,
-} from "@t3tools/contracts/learn";
+} from "@heurel/contracts/learn";
 import {
   buildLearnRouteSlugs,
   isLearnNodeDone,
@@ -25,7 +25,7 @@ import {
   resolveLearnRecommendedGoal,
   unmetLearnPrerequisiteChain,
   unmetLearnPrerequisites,
-} from "@t3tools/shared/learnTree";
+} from "@heurel/shared/learnTree";
 import { msg, type Msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import {
   AppWindowIcon,
@@ -59,7 +59,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@heurel/contracts";
 import { ThreadDetailsControl } from "~/components/chat/ThreadDetailsControl";
 import { ThreadDetailsSection } from "~/components/chat/ThreadDetailsSection";
 import {
@@ -114,7 +114,7 @@ const CHECK_LIST_PAGE_COUNT = 12;
 const NEEDS_FIRST_INITIAL_COUNT = 2;
 const NEEDS_FIRST_PAGE_COUNT = 6;
 const RESUME_AFTER_MS = 8 * 60 * 60 * 1000;
-const GREETED_STORAGE_KEY = "t3code:learn-map-greeted";
+const GREETED_STORAGE_KEY = "heurel:learn-map-greeted";
 const FIRST_LINE_ICON_CLASS = "flex h-5 shrink-0 items-center self-start";
 
 const RATINGS: ReadonlyArray<{ readonly value: LearnFsrsRating; readonly label: string | Msg }> = [
@@ -179,7 +179,7 @@ export interface CourseDetailsCardProps {
   readonly onOpenLesson: (slug: string) => void;
   readonly onRecordReview: (slug: string, rating: LearnFsrsRating) => void;
   readonly onResolveMistake: (mistake: LearnMistakeEntry) => void;
-  /** Soft Learning Journal permissions and actions (`.t3learn/journal.md`). */
+  /** Soft Learning Journal permissions and actions (`.heurel-learn/journal.md`). */
   readonly canWriteJournal?: boolean | undefined;
   readonly onAcceptJournalProposal?: ((proposal: LearnJournalProposal) => void) | undefined;
   readonly onDiscardJournalProposal?: ((proposalId: string) => void) | undefined;
@@ -443,7 +443,7 @@ function ProjectSection({
     onOpenLesson(next.slug);
   };
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- remembers in this viewer's storage that the welcome back was shown, so it greets once per break
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- remembers in this viewer's storage that the welcome back was shown, so it greets once per break
   useEffect(() => {
     if (resume !== null && expanded) writeGreeted(resume.key);
   }, [resume, expanded]);

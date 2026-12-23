@@ -1,5 +1,5 @@
-import type { LearnDiscoveredApp } from "@t3tools/contracts";
-import type { LearnStepItem, LearnTarget } from "@t3tools/contracts/learn";
+import type { LearnDiscoveredApp } from "@heurel/contracts";
+import type { LearnStepItem, LearnTarget } from "@heurel/contracts/learn";
 
 const versionParts = (version: string): ReadonlyArray<number> | undefined => {
   const match = /\d+(?:\.\d+)*/.exec(version);

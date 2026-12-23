@@ -6,7 +6,7 @@ import { getLocalStorageItem, setLocalStorageItem } from "~/hooks/useLocalStorag
 
 import { clampLearnSplitRatio, LEARN_SPLIT_RATIO_DEFAULT } from "./learnPane.logic";
 
-const LEARN_STUDIO_RATIO_STORAGE_KEY = "t3code:learn-studio-editor-ratio";
+const LEARN_STUDIO_RATIO_STORAGE_KEY = "heurel:learn-studio-editor-ratio";
 /** The studio row sizes its lesson column from this custom property. */
 export const LEARN_STUDIO_RATIO_PROPERTY = "--learn-lesson-ratio";
 const KEYBOARD_STEP = 0.05;

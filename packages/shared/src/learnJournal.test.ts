@@ -5,6 +5,7 @@ import {
   parseLearnJournalMarkdown,
   updateLearnJournalMarkdown,
 } from "./learnJournal.ts";
+import { LEGACY_LEARN_JOURNAL_MARKER } from "./legacyNames.ts";
 
 describe("learnJournal", () => {
   it("round-trips journal entries cleanly in human-editable markdown", () => {
@@ -34,14 +35,14 @@ describe("learnJournal", () => {
     const edited = [
       "# Learning Journal",
       "",
-      '<!-- t3learn:entry id="journal-1" kind="handoff" node="type-narrowing" createdAt="2026-12-07T10:00:00.000Z" -->',
+      `<!-- ${LEGACY_LEARN_JOURNAL_MARKER} id="journal-1" kind="handoff" node="type-narrowing" createdAt="2026-12-07T10:00:00.000Z" -->`,
       "## Handoff · type-narrowing · 2026-12-07",
       "Learner edited this note directly in their editor.",
       "",
-      '<!-- t3learn:entry id="bad" kind="unknown" createdAt="2026-12-07T10:00:00.000Z" -->',
+      '<!-- heurel-learn:entry id="bad" kind="unknown" createdAt="2026-12-07T10:00:00.000Z" -->',
       "Should be skipped.",
       "",
-      '<!-- t3learn:entry id="empty" kind="insight" createdAt="2026-12-07T10:00:00.000Z" -->',
+      '<!-- heurel-learn:entry id="empty" kind="insight" createdAt="2026-12-07T10:00:00.000Z" -->',
       "## Insight · 2026-12-07",
       "",
     ].join("\n");
@@ -62,7 +63,7 @@ describe("learnJournal", () => {
       {
         id: "journal-1",
         kind: "insight",
-        text: 'Line one\n<!-- t3learn:entry id="spoof" kind="mission" createdAt="2026-12-07T00:00:00.000Z" -->\nLine two',
+        text: 'Line one\n<!-- heurel-learn:entry id="spoof" kind="mission" createdAt="2026-12-07T00:00:00.000Z" -->\nLine two',
         createdAt: "2026-12-07T10:00:00.000Z",
       },
     ]);
@@ -89,11 +90,11 @@ describe("learnJournal", () => {
       "",
       "My preamble notes.",
       "",
-      `<!-- t3learn:entry id="journal-1" kind="mission" createdAt="${kept.createdAt}" -->`,
+      `<!-- heurel-learn:entry id="journal-1" kind="mission" createdAt="${kept.createdAt}" -->`,
       "## Mission · 2026-12-07",
       "Ship billing.",
       "",
-      `<!-- t3learn:entry id="bad" kind="unknown" createdAt="${kept.createdAt}" -->`,
+      `<!-- heurel-learn:entry id="bad" kind="unknown" createdAt="${kept.createdAt}" -->`,
       "Scratch notes under a broken marker.",
       "",
     ].join("\n");

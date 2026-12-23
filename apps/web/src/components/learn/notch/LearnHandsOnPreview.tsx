@@ -1,4 +1,4 @@
-import { showsLearnObservationChrome } from "@t3tools/contracts";
+import { showsLearnObservationChrome } from "@heurel/contracts";
 import { T, useGT, Var } from "gt-react";
 import { AppWindowIcon, XIcon } from "lucide-react";
 import { useEffect, useEffectEvent } from "react";
@@ -74,7 +74,7 @@ export function LearnHandsOnPreview({
     else desktopLearnOverlay.dispatchShortcut(action);
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stands in for the desktop host's global hands-on shortcuts while the preview is open
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- stands in for the desktop host's global hands-on shortcuts while the preview is open
   useEffect(() => {
     if (background) return;
     window.addEventListener("keydown", handleKeyDown);

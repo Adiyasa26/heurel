@@ -1,4 +1,4 @@
-import type { LearnNodeStatus } from "@t3tools/contracts/learn";
+import type { LearnNodeStatus } from "@heurel/contracts/learn";
 
 import learnChimeUrl from "~/assets/learn-chime.wav";
 import { getClientSettings, updateClientSettings } from "~/hooks/useSettings";

@@ -1,1 +1,1 @@
-export * from "@t3tools/shared/textDirection";
+export * from "@heurel/shared/textDirection";

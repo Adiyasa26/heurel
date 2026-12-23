@@ -1,9 +1,6 @@
 // oxlint-disable effecttsgo/global-timers -- Accessibility timeouts run outside Effect fibers.
 
-import {
-  SNAP_SHOT_ACCESSIBLE_TEXT_MAX_CHARS,
-  type SnapShotAccessibility,
-} from "@t3tools/contracts";
+import { SNAP_SHOT_ACCESSIBLE_TEXT_MAX_CHARS, type SnapShotAccessibility } from "@heurel/contracts";
 import type * as Electron from "electron";
 
 import {
@@ -37,7 +34,7 @@ export type SnapShotAccessibilityRequest = {
   readonly imageSize: Electron.Size;
   /**
    * SnapShot reads the foreground window so a focus change mid-capture cannot swap windows.
-   * Learn reads a locked window that is usually behind T3 Code's overlay, so it looks it up by pid.
+   * Learn reads a locked window that is usually behind Heurel's overlay, so it looks it up by pid.
    */
   readonly windowLookup?: "foreground" | "pid";
 };

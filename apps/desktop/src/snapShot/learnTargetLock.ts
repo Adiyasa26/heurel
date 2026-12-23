@@ -13,9 +13,9 @@ import {
   type DesktopLearnTargetWindow,
   type LearnTargetSurface,
   type SnapShotSource,
-} from "@t3tools/contracts";
-import { isLearnAppBrowserTab } from "@t3tools/shared/learnApps";
-import { resolveLearnPlatformCapabilities } from "@t3tools/shared/learnPlatformCapabilities";
+} from "@heurel/contracts";
+import { isLearnAppBrowserTab } from "@heurel/shared/learnApps";
+import { resolveLearnPlatformCapabilities } from "@heurel/shared/learnPlatformCapabilities";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -38,7 +38,7 @@ export const CAPTURE_MAX_EDGE = { ac: 1_600, battery: 1_280 } as const;
 const CAPTURE_JPEG_QUALITY = 80;
 const SNAP_SHOT_ICON_DATA_URL_MAX_CHARS = 100_000;
 
-const SELF_WINDOW_TOKENS = ["t3 code", "t3-learn-pane", "t3code"];
+const SELF_WINDOW_TOKENS = ["heurel", "heurel-learn-pane", "heurel"];
 
 /** Shell and overlay windows Windows reports as visible top-level windows that nobody works in. */
 const WINDOWS_NOISE_TITLES = new Set(["program manager", "discord overlay"]);
@@ -113,13 +113,13 @@ function run() {
 
 const WIN_LIST_POWERSHELL = `
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$selfPid = [int]$env:T3_SELF_PID
+$selfPid = [int]$env:HEUREL_SELF_PID
 Add-Type @"
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
-public class T3LearnWinEnum {
+public class HeurelLearnWinEnum {
   public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
   [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
@@ -155,14 +155,14 @@ public class T3LearnWinEnum {
   }
 }
 "@
-[T3LearnWinEnum]::List($selfPid) | ConvertTo-Json -Compress
+[HeurelLearnWinEnum]::List($selfPid) | ConvertTo-Json -Compress
 `;
 
 /** Each listed window's executable or app bundle, kept beside the window so the IPC shape stays lean. */
 const targetWindowIconPaths = new WeakMap<DesktopLearnTargetWindow, string>();
 /**
  * Windows whose title is the app name standing in for an unreadable one. macOS hides window
- * titles until T3 Code holds Screen Recording, and such a title cannot identify a document.
+ * titles until Heurel holds Screen Recording, and such a title cannot identify a document.
  */
 const fallbackTitleWindows = new WeakSet<DesktopLearnTargetWindow>();
 const appIconDataUrls = new Map<string, string | null>();
@@ -777,7 +777,7 @@ const scanTargetWindows = Effect.fn("learnTargetLock.scanTargetWindows")(functio
       ["-NoProfile", "-NonInteractive", "-Command", WIN_LIST_POWERSHELL],
       {
         timeoutMs: 5_000,
-        env: { ...input.env, T3_SELF_PID: String(selfPid) },
+        env: { ...input.env, HEUREL_SELF_PID: String(selfPid) },
       },
     );
     if (stdout) {
@@ -943,7 +943,7 @@ export const captureTargetContext = Effect.fn("learnTargetLock.captureTargetCont
           reason === "target-not-found"
             ? `Locked target window "${input.lock!.appName}" was not found.`
             : input.platform === "darwin"
-              ? "Could not capture the target window. Check that T3 Code has Screen Recording permission in System Settings > Privacy & Security."
+              ? "Could not capture the target window. Check that Heurel has Screen Recording permission in System Settings > Privacy & Security."
               : "Could not capture the target window.",
       };
     }

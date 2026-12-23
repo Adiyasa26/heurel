@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "heurelreviewdiff"],
+  "apple": {
+    "moduleName": "HeurelReviewDiff"
+  },
+  "android": {
+    "namespace": ["app", "heurelreviewdiff"],
+    "cxxLibName": "HeurelReviewDiff"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm"]
+}

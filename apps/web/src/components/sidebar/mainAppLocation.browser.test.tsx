@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@heurel/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -59,7 +59,7 @@ async function settled(router: AnyRouter, navigation: Promise<void>) {
 }
 
 describe("main app return location", () => {
-  it("hides T3 Code's left sidebar on the index redirect, Learn Studio and planning while showing it on regular drafts and threads", () => {
+  it("hides Heurel's left sidebar on the index redirect, Learn Studio and planning while showing it on regular drafts and threads", () => {
     expect({
       root: isLearnSidebarPage("/"),
       learn: isLearnSidebarPage("/learn"),
@@ -79,7 +79,7 @@ describe("main app return location", () => {
     });
   });
 
-  it("closes Usage back to T3 Learn without leaving the current document when the app started with history", async () => {
+  it("closes Usage back to Heurel without leaving the current document when the app started with history", async () => {
     await using screen = await render(<ReturnControls />, { router: "/" });
     const router = screen.router!;
     await settled(router, router.navigate({ href: LEARN_REPO_HREF }));
@@ -93,7 +93,7 @@ describe("main app return location", () => {
     expect(go.mock.calls).toEqual([[-1]]);
   });
 
-  it("falls back to T3 Learn when closing a modal or returning to main app without a prior Learn page", async () => {
+  it("falls back to Heurel when closing a modal or returning to main app without a prior Learn page", async () => {
     await using screen = await render(<ReturnControls />, { router: "/settings/general" });
     const router = screen.router!;
     await settled(router, Promise.resolve());
@@ -224,7 +224,7 @@ describe("main app return location", () => {
     await vi.waitFor(() => expect(router.state.location.href).toBe(LEARN_OTHER_HREF));
   });
 
-  it("returns to the last T3 Learn workspace from Settings and Usage", async () => {
+  it("returns to the last Heurel workspace from Settings and Usage", async () => {
     await using screen = await render(<ReturnControls />, { router: "/learn" });
     const router = screen.router!;
     using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
@@ -300,7 +300,7 @@ describe("main app return location", () => {
     });
   });
 
-  it("remembers which T3 Learn page Settings and Usage opened over", async () => {
+  it("remembers which Heurel page Settings and Usage opened over", async () => {
     await using screen = await render(<ReturnControls />, { router: "/learn" });
     const router = screen.router!;
     await settled(router, Promise.resolve());

@@ -241,7 +241,7 @@ export function MapSurface({
   const paletteRef = useRef<ReturnType<typeof mapPalette> | null>(null);
   const [range, setRange] = useState({ min: -512, max: 1536 });
   const virtual = large && !compact;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refresh canvas palette on theme changes without re-running on node hover/selection
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- refresh canvas palette on theme changes without re-running on node hover/selection
   useLayoutEffect(() => {
     const el = canvas.current;
     if (!el) return;
@@ -261,7 +261,7 @@ export function MapSurface({
       window.removeEventListener("resize", refresh);
     };
   }, []);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronize the backing store and the interactive layer with the camera
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- synchronize the backing store and the interactive layer with the camera
   useLayoutEffect(() => {
     const el = canvas.current,
       overlay = layer.current;
@@ -375,7 +375,7 @@ export function MapSurface({
       zoom: z,
     });
   };
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- wheel needs a non-passive listener to prevent native page zoom
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- wheel needs a non-passive listener to prevent native page zoom
   useLayoutEffect(() => {
     const el = canvas.current?.parentElement;
     if (!el) return;

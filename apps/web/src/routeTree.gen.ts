@@ -23,12 +23,12 @@ import { Route as ChatIndexRouteImport } from './routes/_chat.index'
 import { Route as ProjectsProjectKeyRouteImport } from './routes/projects.$projectKey'
 import { Route as ChatWorkflowsRouteImport } from './routes/_chat.workflows'
 import { Route as ChatUsageRouteImport } from './routes/_chat.usage'
-import { Route as ChatT3codeRouteImport } from './routes/_chat.t3code'
 import { Route as ChatSettingsRouteImport } from './routes/_chat.settings'
 import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-requests'
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as ChatLearnRouteImport } from './routes/_chat.learn'
 import { Route as ChatIssuesRouteImport } from './routes/_chat.issues'
+import { Route as ChatHeurelRouteImport } from './routes/_chat.heurel'
 import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
 import { Route as ChatSettingsWorktreesRouteImport } from './routes/_chat.settings.worktrees'
 import { Route as ChatSettingsVoiceRouteImport } from './routes/_chat.settings.voice'
@@ -133,11 +133,6 @@ const ChatUsageRoute = ChatUsageRouteImport.update({
   path: '/usage',
   getParentRoute: () => ChatRoute,
 } as any)
-const ChatT3codeRoute = ChatT3codeRouteImport.update({
-  id: '/t3code',
-  path: '/t3code',
-  getParentRoute: () => ChatRoute,
-} as any)
 const ChatSettingsRoute = ChatSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -161,6 +156,11 @@ const ChatLearnRoute = ChatLearnRouteImport.update({
 const ChatIssuesRoute = ChatIssuesRouteImport.update({
   id: '/issues',
   path: '/issues',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatHeurelRoute = ChatHeurelRouteImport.update({
+  id: '/heurel',
+  path: '/heurel',
   getParentRoute: () => ChatRoute,
 } as any)
 const ThreadsEnvironmentIdThreadIdRoute =
@@ -354,12 +354,12 @@ export interface FileRoutesByFullPath {
   '/learn-pane': typeof LearnPaneRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
+  '/heurel': typeof ChatHeurelRoute
   '/issues': typeof ChatIssuesRoute
   '/learn': typeof ChatLearnRouteWithChildren
   '/new': typeof ChatNewRoute
   '/pull-requests': typeof ChatPullRequestsRoute
   '/settings': typeof ChatSettingsRouteWithChildren
-  '/t3code': typeof ChatT3codeRoute
   '/usage': typeof ChatUsageRoute
   '/workflows': typeof ChatWorkflowsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
@@ -408,12 +408,12 @@ export interface FileRoutesByTo {
   '/learn-pane': typeof LearnPaneRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
+  '/heurel': typeof ChatHeurelRoute
   '/issues': typeof ChatIssuesRoute
   '/learn': typeof ChatLearnRouteWithChildren
   '/new': typeof ChatNewRoute
   '/pull-requests': typeof ChatPullRequestsRoute
   '/settings': typeof ChatSettingsRouteWithChildren
-  '/t3code': typeof ChatT3codeRoute
   '/usage': typeof ChatUsageRoute
   '/workflows': typeof ChatWorkflowsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
@@ -465,12 +465,12 @@ export interface FileRoutesById {
   '/learn-pane': typeof LearnPaneRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
+  '/_chat/heurel': typeof ChatHeurelRoute
   '/_chat/issues': typeof ChatIssuesRoute
   '/_chat/learn': typeof ChatLearnRouteWithChildren
   '/_chat/new': typeof ChatNewRoute
   '/_chat/pull-requests': typeof ChatPullRequestsRoute
   '/_chat/settings': typeof ChatSettingsRouteWithChildren
-  '/_chat/t3code': typeof ChatT3codeRoute
   '/_chat/usage': typeof ChatUsageRoute
   '/_chat/workflows': typeof ChatWorkflowsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
@@ -523,12 +523,12 @@ export interface FileRouteTypes {
     | '/learn-pane'
     | '/pair'
     | '/welcome'
+    | '/heurel'
     | '/issues'
     | '/learn'
     | '/new'
     | '/pull-requests'
     | '/settings'
-    | '/t3code'
     | '/usage'
     | '/workflows'
     | '/projects/$projectKey'
@@ -577,12 +577,12 @@ export interface FileRouteTypes {
     | '/learn-pane'
     | '/pair'
     | '/welcome'
+    | '/heurel'
     | '/issues'
     | '/learn'
     | '/new'
     | '/pull-requests'
     | '/settings'
-    | '/t3code'
     | '/usage'
     | '/workflows'
     | '/projects/$projectKey'
@@ -633,12 +633,12 @@ export interface FileRouteTypes {
     | '/learn-pane'
     | '/pair'
     | '/welcome'
+    | '/_chat/heurel'
     | '/_chat/issues'
     | '/_chat/learn'
     | '/_chat/new'
     | '/_chat/pull-requests'
     | '/_chat/settings'
-    | '/_chat/t3code'
     | '/_chat/usage'
     | '/_chat/workflows'
     | '/projects/$projectKey'
@@ -794,13 +794,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatUsageRouteImport
       parentRoute: typeof ChatRoute
     }
-    '/_chat/t3code': {
-      id: '/_chat/t3code'
-      path: '/t3code'
-      fullPath: '/t3code'
-      preLoaderRoute: typeof ChatT3codeRouteImport
-      parentRoute: typeof ChatRoute
-    }
     '/_chat/settings': {
       id: '/_chat/settings'
       path: '/settings'
@@ -834,6 +827,13 @@ declare module '@tanstack/react-router' {
       path: '/issues'
       fullPath: '/issues'
       preLoaderRoute: typeof ChatIssuesRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/heurel': {
+      id: '/_chat/heurel'
+      path: '/heurel'
+      fullPath: '/heurel'
+      preLoaderRoute: typeof ChatHeurelRouteImport
       parentRoute: typeof ChatRoute
     }
     '/threads/$environmentId/$threadId': {
@@ -1158,12 +1158,12 @@ const ChatSettingsRouteWithChildren = ChatSettingsRoute._addFileChildren(
 )
 
 interface ChatRouteChildren {
+  ChatHeurelRoute: typeof ChatHeurelRoute
   ChatIssuesRoute: typeof ChatIssuesRoute
   ChatLearnRoute: typeof ChatLearnRouteWithChildren
   ChatNewRoute: typeof ChatNewRoute
   ChatPullRequestsRoute: typeof ChatPullRequestsRoute
   ChatSettingsRoute: typeof ChatSettingsRouteWithChildren
-  ChatT3codeRoute: typeof ChatT3codeRoute
   ChatUsageRoute: typeof ChatUsageRoute
   ChatWorkflowsRoute: typeof ChatWorkflowsRoute
   ChatIndexRoute: typeof ChatIndexRoute
@@ -1173,12 +1173,12 @@ interface ChatRouteChildren {
 }
 
 const ChatRouteChildren: ChatRouteChildren = {
+  ChatHeurelRoute: ChatHeurelRoute,
   ChatIssuesRoute: ChatIssuesRoute,
   ChatLearnRoute: ChatLearnRouteWithChildren,
   ChatNewRoute: ChatNewRoute,
   ChatPullRequestsRoute: ChatPullRequestsRoute,
   ChatSettingsRoute: ChatSettingsRouteWithChildren,
-  ChatT3codeRoute: ChatT3codeRoute,
   ChatUsageRoute: ChatUsageRoute,
   ChatWorkflowsRoute: ChatWorkflowsRoute,
   ChatIndexRoute: ChatIndexRoute,

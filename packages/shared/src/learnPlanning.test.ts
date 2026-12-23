@@ -128,7 +128,7 @@ describe("learnPlanning", () => {
     const first = buildGenerateCourseTurn(spec);
     const retry = buildGenerateCourseTurn({ ...spec, isRetry: true });
     expect(first.prompt).toBe(
-      "Create a T3 Learn course on: Go backend APIs for a TypeScript developer",
+      "Create a Heurel course on: Go backend APIs for a TypeScript developer",
     );
     expect(first.brief.contextId).toBe("learn-brief_attempt-1");
     expect(first.brief.brief).toContain("Do not write `id` or `courseId` in `course/tree.json`");

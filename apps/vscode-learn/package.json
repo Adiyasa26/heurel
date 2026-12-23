@@ -1,16 +1,16 @@
 {
-  "name": "@t3tools/vscode-learn",
-  "displayName": "T3 Learn",
+  "name": "@heurel/vscode-learn",
+  "displayName": "Heurel",
   "version": "0.1.0",
   "private": true,
-  "description": "Interactive T3 Learn living tree, material, and deterministic checks inside VS Code Secondary Sidebar",
+  "description": "Interactive Heurel living tree, material, and deterministic checks inside VS Code Secondary Sidebar",
   "categories": [
     "Education",
     "Other",
     "Programming Languages"
   ],
   "license": "MIT",
-  "publisher": "t3tools",
+  "publisher": "heurel",
   "type": "module",
   "main": "./dist/extension.cjs",
   "scripts": {
@@ -18,7 +18,7 @@
     "test": "vp test run --config ../../vite.config.ts --dir ."
   },
   "devDependencies": {
-    "@t3tools/contracts": "workspace:*",
+    "@heurel/contracts": "workspace:*",
     "@types/node": "catalog:",
     "effect": "catalog:",
     "esbuild": "0.28.2",
@@ -27,31 +27,31 @@
   "contributes": {
     "commands": [
       {
-        "command": "t3Learn.openPane",
-        "title": "T3 Learn: Open Learn Pane"
+        "command": "heurelLearn.openPane",
+        "title": "Heurel: Open Learn Pane"
       },
       {
-        "command": "t3Learn.pairServer",
-        "title": "T3 Learn: Set Pairing Token"
+        "command": "heurelLearn.pairServer",
+        "title": "Heurel: Set Pairing Token"
       },
       {
-        "command": "t3Learn.disconnectServer",
-        "title": "T3 Learn: Clear Pairing Token"
+        "command": "heurelLearn.disconnectServer",
+        "title": "Heurel: Clear Pairing Token"
       },
       {
-        "command": "t3Learn.runCheck",
-        "title": "T3 Learn: Run Check for Active File"
+        "command": "heurelLearn.runCheck",
+        "title": "Heurel: Run Check for Active File"
       }
     ],
     "configuration": {
-      "title": "T3 Learn",
+      "title": "Heurel",
       "properties": {
-        "t3Learn.serverUrl": {
+        "heurelLearn.serverUrl": {
           "type": "string",
           "default": "http://localhost:3773",
-          "description": "Base URL of the T3 Code server that serves the Learn pane."
+          "description": "Base URL of the Heurel server that serves the Learn pane."
         },
-        "t3Learn.autoCheckOnSave": {
+        "heurelLearn.autoCheckOnSave": {
           "type": "boolean",
           "default": true,
           "description": "Tell the Learn pane to re-run checks when a workspace file is saved."
@@ -59,9 +59,9 @@
       }
     },
     "views": {
-      "t3-learn": [
+      "heurel-learn": [
         {
-          "id": "t3Learn.pane",
+          "id": "heurelLearn.pane",
           "type": "webview",
           "name": "Learn"
         }
@@ -70,16 +70,16 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "t3-learn",
-          "title": "T3 Learn",
-          "icon": "media/t3-learn.svg"
+          "id": "heurel-learn",
+          "title": "Heurel",
+          "icon": "media/heurel-learn.svg"
         }
       ]
     }
   },
   "activationEvents": [
-    "onCommand:t3Learn.openPane",
-    "onView:t3Learn.pane"
+    "onCommand:heurelLearn.openPane",
+    "onView:heurelLearn.pane"
   ],
   "engines": {
     "vscode": "^1.85.0"

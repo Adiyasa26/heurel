@@ -24,11 +24,11 @@ import {
   resolveProjectProviderInstanceEnabled,
   type ServerSettings as ServerSettingsValue,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import {
   formatComposerContextReference,
   replaceComposerContextReferences,
-} from "@t3tools/shared/composerContextReferences";
+} from "@heurel/shared/composerContextReferences";
 import {
   applyLearnWizardAnswers,
   briefForReplannedWizard,
@@ -37,9 +37,9 @@ import {
   deriveLearnTitleFromTopic,
   isLearnProposalDraft,
   mergeLearnDraftBrief,
-} from "@t3tools/shared/learnPlanning";
-import { deriveLearnCourseId } from "@t3tools/shared/learnTree";
-import { latestRootProviderFailure } from "@t3tools/shared/orchestrationV2ThreadError";
+} from "@heurel/shared/learnPlanning";
+import { deriveLearnCourseId } from "@heurel/shared/learnTree";
+import { latestRootProviderFailure } from "@heurel/shared/orchestrationV2ThreadError";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -124,7 +124,7 @@ export class LearnDraftService extends Context.Service<
     /** Settles drafts left `generating` by a stopped server whose authoring run has ended. */
     readonly reconcileOnStart: Effect.Effect<void, LearnError>;
   }
->()("t3/learn/LearnDraftService") {}
+>()("heurel/learn/LearnDraftService") {}
 
 const clip = (text: string, max: number) => (text.length > max ? text.slice(0, max) : text);
 

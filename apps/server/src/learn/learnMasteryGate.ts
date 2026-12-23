@@ -8,8 +8,8 @@ import {
   type LearnNodeReadiness,
   type LearnNodeStatus,
   type LearnTwinRep,
-} from "@t3tools/contracts/learn";
-import { deriveLearnNodeStatus } from "@t3tools/shared/learnTree";
+} from "@heurel/contracts/learn";
+import { deriveLearnNodeStatus } from "@heurel/shared/learnTree";
 
 export { LEARN_MASTERY_QUIZ_THRESHOLD };
 

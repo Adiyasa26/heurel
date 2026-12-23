@@ -3,14 +3,14 @@ import {
   scopedThreadKey,
   scopeProjectRef,
   scopeThreadRef,
-} from "@t3tools/client-runtime/environment";
+} from "@heurel/client-runtime/environment";
 import {
   EnvironmentId,
   type KnownComposerContextRecord,
   ProjectId,
   ThreadId,
   type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import type {
   LearnCourseDepth,
   LearnDraft,
@@ -18,9 +18,9 @@ import type {
   LearnNodeDocument,
   LearnPatchRecord,
   LearnTreeSnapshot,
-} from "@t3tools/contracts/learn";
-import { isMacPlatform } from "@t3tools/shared/keybindings";
-import { AuthTerminalOperateScope, AuthTerminalReadScope } from "@t3tools/contracts";
+} from "@heurel/contracts/learn";
+import { isMacPlatform } from "@heurel/shared/keybindings";
+import { AuthTerminalOperateScope, AuthTerminalReadScope } from "@heurel/contracts";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -263,7 +263,7 @@ vi.mock(import("./LearnTutorPane"), async () => {
   const [{ use, useState }, { LearnLookActionsContext }, { parseLearnLook }] = await Promise.all([
     import("react"),
     import("./LearnLookCard"),
-    import("@t3tools/shared/learnLook"),
+    import("@heurel/shared/learnLook"),
   ]);
   // An exact, live rung-3 pointer: the strongest case for a beacon firing by itself.
   const look = parseLearnLook(
@@ -1367,7 +1367,7 @@ describe("LearnWorkspaceView", () => {
     const preview = page.getByTestId("learn-hands-on-preview");
     await userEvent.click(card.getByRole("button", { name: /Start Hands-On/ }));
     await expect.element(preview).toBeInTheDocument();
-    await userEvent.click(preview.getByRole("button", { name: "Open T3 Learn notch" }));
+    await userEvent.click(preview.getByRole("button", { name: "Open Heurel notch" }));
     await userEvent.click(preview.getByRole("button", { name: "Ask tutor", exact: true }));
     await expect.element(preview.getByTestId("learn-notch-pill")).toBeVisible();
     await expect.element(preview.getByTestId("learn-tutor-card")).toBeVisible();
@@ -1976,7 +1976,7 @@ describe("LearnWorkspaceView", () => {
   });
 
   it("welcomes the learner back once after a long break, with reviews optional", async () => {
-    const greetedKey = "t3code:learn-map-greeted";
+    const greetedKey = "heurel:learn-map-greeted";
     localStorage.removeItem(greetedKey);
     const away: LearnTreeSnapshot = {
       ...makeRouteTree(),
@@ -2891,7 +2891,7 @@ describe("LearnWorkspaceView", () => {
       window.dispatchEvent(
         new MessageEvent("message", {
           source: frameElement.contentWindow,
-          data: { type: "t3-learn:result", passed: true, summary: "Chamfer is even." },
+          data: { type: "heurel-learn:result", passed: true, summary: "Chamfer is even." },
         }),
       );
     });
@@ -3589,7 +3589,7 @@ describe("LearnWorkspaceView", () => {
   it("clamps an oversized saved threads panel and remembers a drag from its visible edge", async () => {
     await reset();
     tutor.canUseTutor = true;
-    const storageKey = "t3code:learn-threads-panel-width";
+    const storageKey = "heurel:learn-threads-panel-width";
     localStorage.setItem(storageKey, "920");
     useLearnStudioStore.getState().setTutorOpen(true);
     await using _viewport = await widenViewport();

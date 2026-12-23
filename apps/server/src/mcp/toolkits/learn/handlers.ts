@@ -1,4 +1,4 @@
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { OrchestratorMcpFailure } from "@heurel/contracts";
 import * as Effect from "effect/Effect";
 
 import type {
@@ -7,7 +7,7 @@ import type {
   LearnObservationResponseInput,
   LearnRunCheckInput,
   LearnTwinRep,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 
 import type { LearnError } from "../../../learn/LearnErrors.ts";
 import * as LearnService from "../../../learn/LearnService.ts";

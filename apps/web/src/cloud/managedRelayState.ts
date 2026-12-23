@@ -11,13 +11,13 @@ import {
   managedRelaySessionAtom,
   readManagedRelaySnapshotState,
   unlinkManagedRelayT3Chat,
-} from "@t3tools/client-runtime/relay";
+} from "@heurel/client-runtime/relay";
 import {
   createAtomCommandScheduler,
   createRuntimeCommand,
   revalidateOnMount,
   runAtomCommand,
-} from "@t3tools/client-runtime/state/runtime";
+} from "@heurel/client-runtime/state/runtime";
 import {
   DEFAULT_MANAGED_TUNNEL_LIMIT,
   T3CHAT_PLAN_TUNNEL_LIMITS,
@@ -25,9 +25,9 @@ import {
   type RelayClientEnvironmentRecord,
   type RelayHostRequest,
   type RelayT3ChatLinkResponse,
-} from "@t3tools/contracts/relay";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { deadlineAfter, secondTick } from "@t3tools/client-runtime/clock";
+} from "@heurel/contracts/relay";
+import type { EnvironmentId } from "@heurel/contracts";
+import { deadlineAfter, secondTick } from "@heurel/client-runtime/clock";
 import * as Schema from "effect/Schema";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -97,7 +97,7 @@ export const unlinkManagedRelayT3ChatCommand = createRuntimeCommand(managedRelay
     unlinkManagedRelayT3Chat(registry, input),
 });
 
-const muteKey = (accountId: string) => `t3code:host-request-mute-until:${accountId}`;
+const muteKey = (accountId: string) => `heurel:host-request-mute-until:${accountId}`;
 const noticeState = Atom.family((accountId: string) =>
   Atom.make<HostRequestNoticeState>({
     mutedUntil: readLocalStorageValue(muteKey(accountId), 0, Schema.Finite),

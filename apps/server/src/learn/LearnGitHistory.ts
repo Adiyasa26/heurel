@@ -1,4 +1,4 @@
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import * as KeyedLock from "@heurel/shared/KeyedLock";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -65,7 +65,7 @@ export class LearnGitHistory extends Context.Service<
       readonly trigger: LearnHistoryTrigger;
     }) => Effect.Effect<void>;
   }
->()("t3/learn/LearnGitHistory") {}
+>()("heurel/learn/LearnGitHistory") {}
 
 const historyEnv = {
   GIT_AUTHOR_NAME: LEARN_HISTORY_AUTHOR.name,

@@ -1,4 +1,4 @@
-import type { DesktopLearnOverlayState } from "@t3tools/contracts";
+import type { DesktopLearnOverlayState } from "@heurel/contracts";
 import { useGT } from "gt-react";
 import { useState } from "react";
 

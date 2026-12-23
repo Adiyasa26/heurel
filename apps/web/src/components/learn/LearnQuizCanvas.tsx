@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@heurel/contracts";
 import {
   LEARN_MASTERY_QUIZ_THRESHOLD,
   LEARN_QUIZ_ANSWER_MAX_LENGTH,
@@ -10,7 +10,7 @@ import {
   type LearnQuizQuestion,
   type LearnQuizSpec,
   type LearnTreeNodeSummary,
-} from "@t3tools/contracts/learn";
+} from "@heurel/contracts/learn";
 import { part, plural, T, useGT, Var } from "gt-react";
 import {
   ArrowLeftIcon,
@@ -167,7 +167,7 @@ function gradeLearnQuiz(
       ...(correct ? {} : { detail: clip(question.explanation, CRITERION_DETAIL_LIMIT) }),
     })),
     misconceptionTag: graded.find((entry) => !entry.correct)?.question.misconceptionTag,
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- recorded as the node's check output, which the Tutor reads in English
+    // oxlint-disable-next-line heurel/no-untranslated-copy -- recorded as the node's check output, which the Tutor reads in English
     summary: `Quiz: ${correctCount}/${total} correct (${Math.round(score * 100)}%), pass mark ${Math.round(threshold * 100)}%.${assisted ? " Retried after the answers were shown." : ""}`,
     assisted,
     answers: graded
@@ -273,7 +273,7 @@ export function LearnQuizCanvas({
   const [positionState, setPosition] = useState(0);
   const [result, setResult] = useState<LearnQuizResult | null>(null);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves DOM focus into the quiz on arrival so its number keys work without a click
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- moves DOM focus into the quiz on arrival so its number keys work without a click
   useEffect(() => {
     if (autoFocus) stageRef.current?.focus({ preventScroll: true });
   }, [autoFocus]);
@@ -296,7 +296,7 @@ export function LearnQuizCanvas({
     onOpenRequestHandled?.(seq);
   });
   const requestedSeq = openRequest?.seq;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an evidence row outside the quiz asked for an attempt; the stage must be mounted to scroll to it and take focus
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- an evidence row outside the quiz asked for an attempt; the stage must be mounted to scroll to it and take focus
   useEffect(() => {
     if (requestedSeq !== undefined) revealRequestedAttempt(requestedSeq);
   }, [requestedSeq]);

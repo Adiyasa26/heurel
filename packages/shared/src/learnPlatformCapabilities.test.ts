@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { DesktopLearnPlatformCapabilities } from "@t3tools/contracts";
+import { DesktopLearnPlatformCapabilities } from "@heurel/contracts";
 import * as Schema from "effect/Schema";
 
 import {

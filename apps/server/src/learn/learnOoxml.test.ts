@@ -2,7 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import type { LearnFileAssertion } from "@t3tools/contracts";
+import type { LearnFileAssertion } from "@heurel/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import * as Fixtures from "./__fixtures__/ooxmlFixtures.ts";
@@ -25,7 +25,7 @@ const write = async (name: string, bytes: Buffer) => {
 };
 
 beforeAll(async () => {
-  folder = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-learn-ooxml-"));
+  folder = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "heurel-learn-ooxml-"));
 });
 afterAll(async () => {
   await NodeFSP.rm(folder, { recursive: true, force: true });

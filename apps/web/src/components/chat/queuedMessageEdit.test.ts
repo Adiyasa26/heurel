@@ -4,12 +4,12 @@ import {
   ProviderInstanceId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+} from "@heurel/contracts";
+import { scopeThreadRef } from "@heurel/client-runtime/environment";
 import {
   environmentContextRecord,
   threadContextRecord,
-} from "@t3tools/shared/composerContextReferences";
+} from "@heurel/shared/composerContextReferences";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import {
   DraftId,

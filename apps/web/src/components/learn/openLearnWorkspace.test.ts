@@ -1,5 +1,5 @@
-import { EnvironmentId } from "@t3tools/contracts";
-import type { LearnTreeSnapshot } from "@t3tools/contracts/learn";
+import { EnvironmentId } from "@heurel/contracts";
+import type { LearnTreeSnapshot } from "@heurel/contracts/learn";
 import { describe, expect, it } from "vite-plus/test";
 
 import { useLearnStudioStore } from "../../learnStudioStore";

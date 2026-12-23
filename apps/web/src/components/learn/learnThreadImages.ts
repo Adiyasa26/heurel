@@ -1,5 +1,5 @@
-import type { ThreadStructure } from "@t3tools/client-runtime/state/models";
-import type { ChatAttachment, ChatImageAttachment } from "@t3tools/contracts";
+import type { ThreadStructure } from "@heurel/client-runtime/state/models";
+import type { ChatAttachment, ChatImageAttachment } from "@heurel/contracts";
 
 import { isImageAttachment } from "~/types";
 

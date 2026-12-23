@@ -1,11 +1,11 @@
-import type { ManagedPolicySummary, TelemetryTier } from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import type { ManagedPolicySummary, TelemetryTier } from "@heurel/contracts";
+import * as HostProcess from "@heurel/shared/HostProcess";
 import {
   nodeProcessRuntimeAttributes,
   processServiceInstanceId,
-} from "@t3tools/shared/observability";
-import { isRelayTracingEnabled } from "@t3tools/shared/otelEnvironment";
-import * as RelayTracing from "@t3tools/shared/relayTracing";
+} from "@heurel/shared/observability";
+import { isRelayTracingEnabled } from "@heurel/shared/otelEnvironment";
+import * as RelayTracing from "@heurel/shared/relayTracing";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -27,7 +27,7 @@ export const allowedFor = (
   configuredTier?: TelemetryTier,
 ) =>
   policy?.limits?.telemetry !== false &&
-  env.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING !== "1" &&
+  env.HEUREL_DESKTOP_SHELL_DISCOVERY_PENDING !== "1" &&
   isRelayTracingEnabled(env, { configuredTier });
 
 /** Gives `set` the saved tier now and after each settings change. Unreadable settings read `off`. */
@@ -52,7 +52,7 @@ const followSavedTier = Effect.fn("RelayTracing.followSavedTier")(function* (
 const readSavedTier = (set: (tier: TelemetryTier) => void) =>
   Effect.map(ServerSettings.readServerSettingsFromDisk, (saved) => set(saved.telemetryTier));
 
-/** Relay traces leave the machine for T3 Connect, so a policy or the `off` tier stops them. */
+/** Relay traces leave the machine for Heurel Connect, so a policy or the `off` tier stops them. */
 export const relayLayer = <E, R>(
   resource: Omit<RelayTracing.RelayClientTracingResource, "serviceInstanceId">,
   savedTier: (set: (tier: TelemetryTier) => void) => Effect.Effect<void, E, R>,
@@ -82,7 +82,7 @@ export const relayLayer = <E, R>(
 
 export const layerHeadlessRelayClient = relayLayer(
   {
-    serviceName: "t3code-server",
+    serviceName: "heurel-server",
     runtime: "node",
     attributes: nodeProcessRuntimeAttributes(),
     client: "headless-cli",
@@ -92,7 +92,7 @@ export const layerHeadlessRelayClient = relayLayer(
 
 export const layerServerRelayBroker = relayLayer(
   {
-    serviceName: "t3code-server",
+    serviceName: "heurel-server",
     runtime: "node",
     attributes: nodeProcessRuntimeAttributes(),
     client: "environment-server",

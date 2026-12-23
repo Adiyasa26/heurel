@@ -1,4 +1,4 @@
-import type { LearnZoomLevel } from "@t3tools/contracts/learn";
+import type { LearnZoomLevel } from "@heurel/contracts/learn";
 import { createFileRoute, Link, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { LockIcon } from "lucide-react";
@@ -94,7 +94,7 @@ function LearnPaneRouteView() {
     );
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- consumes in-memory host:authBootstrap credential from the embedding editor
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- consumes in-memory host:authBootstrap credential from the embedding editor
   useEffect(() => {
     if (!bridge || isAuthenticated) return;
     return bridge.onAuthBootstrap(handleAuthToken);
@@ -109,7 +109,7 @@ function LearnPaneRouteView() {
           </EmptyMedia>
           <EmptyHeader>
             <EmptyTitle>
-              {bootstrappingAuth ? <T>Connecting to T3 Code…</T> : <T>Authentication required</T>}
+              {bootstrappingAuth ? <T>Connecting to Heurel…</T> : <T>Authentication required</T>}
             </EmptyTitle>
             <EmptyDescription>
               {authBootstrapError ? (
@@ -117,7 +117,7 @@ function LearnPaneRouteView() {
               ) : bridgeState.embedded ? (
                 <T>Waiting for host authentication bootstrap…</T>
               ) : (
-                <T>Pair this browser with your T3 Code server to open T3 Learn.</T>
+                <T>Pair this browser with your Heurel server to open Heurel.</T>
               )}
             </EmptyDescription>
           </EmptyHeader>

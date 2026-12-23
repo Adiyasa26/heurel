@@ -1,18 +1,18 @@
 import { useAtomValue } from "@effect/atom-react";
-import { minuteTick, secondTick } from "@t3tools/client-runtime/clock";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { minuteTick, secondTick } from "@heurel/client-runtime/clock";
+import { thrownErrorMessage } from "@heurel/client-runtime/errors";
+import { squashAtomCommandFailure } from "@heurel/client-runtime/state/runtime";
 import {
   type DesktopLearnOverlayState,
   type EnvironmentId,
   showsLearnObservationChrome,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import type {
   LearnNodeDocument,
   LearnStepItem,
   LearnTreeNodeSummary,
   LearnTreeSnapshot,
-} from "@t3tools/contracts/learn";
+} from "@heurel/contracts/learn";
 import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import {
   AppWindowIcon,
@@ -68,7 +68,7 @@ import { desktopLearnOverlay } from "~/lib/desktopLearnOverlay";
 import { type MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { serverEnvironment } from "~/state/server";
-import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
+import { formatRelativeTimeLabel } from "@heurel/client-runtime/relative-time";
 import { formatShortTimestamp } from "~/timestampFormat";
 import type { LearnCallResult } from "~/rpc/learn";
 
@@ -941,7 +941,7 @@ export function useLearnStepPanelState({
   }
   const releasePin =
     state.pinnedForReading && notchPinned && (!shown || !state.sheetOpen || lostQuickReference);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- unpins the desktop notch the Quick reference pinned once the step panel is left
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- unpins the desktop notch the Quick reference pinned once the step panel is left
   useEffect(() => {
     if (releasePin) void desktopLearnOverlay.updateNotch({ pinned: false });
   }, [releasePin]);

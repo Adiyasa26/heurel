@@ -1,9 +1,9 @@
-import { type KnownTerminalSession } from "@t3tools/client-runtime/state/terminal";
-import { DEFAULT_TERMINAL_ID, type ProjectScript } from "@t3tools/contracts";
-import { fileBasename, isWindowsAbsolutePath } from "@t3tools/shared/path";
-import { projectScriptMenuLabel } from "@t3tools/shared/projectScriptsCopy";
-import { nextTerminalId } from "@t3tools/shared/terminalLabels";
-import { resolveTerminalSessionLabel } from "@t3tools/shared/terminalLabelsCopy";
+import { type KnownTerminalSession } from "@heurel/client-runtime/state/terminal";
+import { DEFAULT_TERMINAL_ID, type ProjectScript } from "@heurel/contracts";
+import { fileBasename, isWindowsAbsolutePath } from "@heurel/shared/path";
+import { projectScriptMenuLabel } from "@heurel/shared/projectScriptsCopy";
+import { nextTerminalId } from "@heurel/shared/terminalLabels";
+import { resolveTerminalSessionLabel } from "@heurel/shared/terminalLabelsCopy";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 import { mSource, msg } from "gt-react-native";
@@ -11,7 +11,7 @@ import { mSource, msg } from "gt-react-native";
 import type { AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import type { MessageResolver } from "../../i18n/messages";
 
-export { resolveTerminalSessionLabel } from "@t3tools/shared/terminalLabelsCopy";
+export { resolveTerminalSessionLabel } from "@heurel/shared/terminalLabelsCopy";
 
 export interface TerminalMenuSession {
   readonly terminalId: string;

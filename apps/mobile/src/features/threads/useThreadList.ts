@@ -1,14 +1,14 @@
-import { foldSearchText } from "@t3tools/shared/path";
+import { foldSearchText } from "@heurel/shared/path";
 import {
   buildBoringProjectFolderScopes,
   resolveProjectFolderNewThreadProject,
   toProjectFolderGroups,
   type HomeProjectScope,
-} from "@t3tools/client-runtime/state/home-project-scopes";
+} from "@heurel/client-runtime/state/home-project-scopes";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/shell";
+} from "@heurel/client-runtime/state/shell";
 import {
   buildThreadListItems,
   buildThreadListRowItems,
@@ -19,9 +19,9 @@ import {
   threadListMinute,
   type ThreadListItem,
   type ThreadListProjectFolders,
-} from "@t3tools/client-runtime/state/thread-list";
-import type { EnvironmentId } from "@t3tools/contracts";
-import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
+} from "@heurel/client-runtime/state/thread-list";
+import type { EnvironmentId } from "@heurel/contracts";
+import type { SnoozePresetSetting } from "@heurel/contracts/settings";
 import { useLocale, useMessages } from "gt-react-native";
 import { useMemo, useState, useSyncExternalStore } from "react";
 

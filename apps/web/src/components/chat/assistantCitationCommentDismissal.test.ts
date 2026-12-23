@@ -3,11 +3,11 @@ import {
   EnvironmentId,
   MessageId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import {
   serializeAssistantCitation,
   withAssistantCitationComment,
-} from "@t3tools/shared/assistantCitations";
+} from "@heurel/shared/assistantCitations";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

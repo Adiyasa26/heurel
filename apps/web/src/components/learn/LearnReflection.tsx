@@ -2,7 +2,7 @@ import type {
   LearnNodeDocument,
   LearnPreflightResult,
   LearnTreeSnapshot,
-} from "@t3tools/contracts/learn";
+} from "@heurel/contracts/learn";
 import { T, useGT } from "gt-react";
 import { ChevronDownIcon, ClipboardListIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
@@ -184,7 +184,7 @@ export function LearnPreflightBanner({
   const probe = useEffectEvent((input: Parameters<LearnStudioRpcClient["preflight"]>[0]) =>
     client.preflight(input),
   );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- checks the remote toolchain on course entry and after a setup retry
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- checks the remote toolchain on course entry and after a setup retry
   useEffect(() => {
     let current = true;
 

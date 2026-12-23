@@ -15,7 +15,7 @@ import * as LearnGitHistory from "./LearnGitHistory.ts";
 export class LearnHistoryReactor extends Context.Service<
   LearnHistoryReactor,
   { readonly start: () => Effect.Effect<void, never, Scope.Scope> }
->()("t3/learn/LearnHistoryReactor") {}
+>()("heurel/learn/LearnHistoryReactor") {}
 
 const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;

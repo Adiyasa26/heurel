@@ -13,7 +13,7 @@ interface DevToolsHook {
     root: { current: Fiber & { readonly actualDuration?: number } },
     ...rest: unknown[]
   ) => unknown;
-  __t3BehaviorProbe?: true;
+  __heurelBehaviorProbe?: true;
 }
 interface ListState {
   readonly scroll: number;
@@ -45,8 +45,8 @@ function installCommitHook() {
     setTimeout(installCommitHook, 50);
     return;
   }
-  if (hook.__t3BehaviorProbe) return;
-  hook.__t3BehaviorProbe = true;
+  if (hook.__heurelBehaviorProbe) return;
+  hook.__heurelBehaviorProbe = true;
   const original = hook.onCommitFiberRoot.bind(hook);
   hook.onCommitFiberRoot = (id, next, ...rest) => {
     roots.add(next);
@@ -69,7 +69,7 @@ const perfInput = (kind: string) => perf?.inputs.push({ kind, at: performance.no
 
 // The app's input points (see perf-probe-hooks.ts); they record only inside a window.
 Object.assign(globalThis, {
-  __t3PerfProbe: {
+  __heurelPerfProbe: {
     touchStart: () => perfInput("touch-start"),
     touchEnd: () => perfInput("touch-end"),
     menuAction: () => perfInput("menu-action"),
@@ -153,10 +153,9 @@ function scanTree() {
         expanded?: boolean;
       }>;
       if (data.some((entry) => entry?.type?.startsWith("list-"))) {
-        const { resolveThreadListStatus } =
-          require("@t3tools/client-runtime/state/thread-list") as {
-            resolveThreadListStatus: (thread: unknown) => string;
-          };
+        const { resolveThreadListStatus } = require("@heurel/client-runtime/state/thread-list") as {
+          resolveThreadListStatus: (thread: unknown) => string;
+        };
         homeList = data.map((entry) => ({
           type: String(entry.type),
           ...(entry.item?.thread?.id
@@ -240,7 +239,7 @@ function snapshot() {
   const { environmentThreadShells } = require("../../state/threads") as {
     environmentThreadShells: { threadShellsAtom: Atom };
   };
-  const { resolveThreadListStatus } = require("@t3tools/client-runtime/state/thread-list") as {
+  const { resolveThreadListStatus } = require("@heurel/client-runtime/state/thread-list") as {
     resolveThreadListStatus: (thread: unknown) => string;
   };
   const shells = readAtom<ReadonlyArray<{ id: string; environmentId: string }>>(
@@ -278,12 +277,12 @@ function jsFrame(time: number) {
 
 function uiFramesStart() {
   "worklet";
-  const ui = globalThis as { __t3UiFrames?: number[]; __t3UiFramesOn?: boolean };
-  ui.__t3UiFrames = [];
-  ui.__t3UiFramesOn = true;
+  const ui = globalThis as { __heurelUiFrames?: number[]; __heurelUiFramesOn?: boolean };
+  ui.__heurelUiFrames = [];
+  ui.__heurelUiFramesOn = true;
   const tick = (time: number) => {
-    if (!ui.__t3UiFramesOn) return;
-    ui.__t3UiFrames!.push(time);
+    if (!ui.__heurelUiFramesOn) return;
+    ui.__heurelUiFrames!.push(time);
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
@@ -291,9 +290,9 @@ function uiFramesStart() {
 
 function uiFramesStop() {
   "worklet";
-  const ui = globalThis as { __t3UiFrames?: number[]; __t3UiFramesOn?: boolean };
-  ui.__t3UiFramesOn = false;
-  return ui.__t3UiFrames ?? [];
+  const ui = globalThis as { __heurelUiFrames?: number[]; __heurelUiFramesOn?: boolean };
+  ui.__heurelUiFramesOn = false;
+  return ui.__heurelUiFrames ?? [];
 }
 
 let samples: Array<Record<string, unknown>> = [];
@@ -315,7 +314,7 @@ function visibleFeed(feeds: ReadonlyArray<Feed>) {
 installCommitHook();
 
 Object.assign(globalThis, {
-  __t3Behavior: {
+  __heurelBehavior: {
     open(url: string) {
       const { Linking } = require("react-native") as typeof import("react-native");
       void Linking.openURL(url);
@@ -330,7 +329,7 @@ Object.assign(globalThis, {
     state: () => JSON.stringify(snapshot()),
     /** Removes these saved environments (and their cached threads) through the app's own command. */
     async forgetEnvironments(ids: ReadonlyArray<string>) {
-      const { runAtomCommand } = require("@t3tools/client-runtime/state/runtime") as {
+      const { runAtomCommand } = require("@heurel/client-runtime/state/runtime") as {
         runAtomCommand: (
           registry: unknown,
           command: unknown,
@@ -373,8 +372,8 @@ Object.assign(globalThis, {
     /** Opens a perf window: inputs, commits, timeline content and frames until `perfStop`. */
     perfStart() {
       perf = { startedAt: performance.now(), inputs: [], commits: [], content: [], keys: [] };
-      const counter = globalThis as { __t3RenderCounterStart?: () => boolean };
-      counter.__t3RenderCounterStart?.();
+      const counter = globalThis as { __heurelRenderCounterStart?: () => boolean };
+      counter.__heurelRenderCounterStart?.();
       return this.recordStart(false);
     },
     /** Cheap progress of the open window, so the harness can wait for quiet without a tree walk. */
@@ -395,7 +394,7 @@ Object.assign(globalThis, {
     perfStop() {
       const window = perf;
       perf = null;
-      const counter = globalThis as { __t3RenderCounterStop?: () => unknown };
+      const counter = globalThis as { __heurelRenderCounterStop?: () => unknown };
       const { js, ui } = JSON.parse(this.recordStop()) as { js: number[]; ui: number[] };
       const hermes = (
         globalThis as { HermesInternal?: { getInstrumentedStats?: () => Record<string, number> } }
@@ -404,7 +403,7 @@ Object.assign(globalThis, {
         ...window,
         js,
         ui,
-        renders: counter.__t3RenderCounterStop?.() ?? null,
+        renders: counter.__heurelRenderCounterStop?.() ?? null,
         heapBytes: hermes?.js_heapSize ?? null,
       });
     },

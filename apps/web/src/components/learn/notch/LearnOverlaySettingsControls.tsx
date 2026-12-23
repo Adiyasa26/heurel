@@ -3,7 +3,7 @@ import {
   type DesktopLearnNotchMotionPreset,
   type DesktopLearnNotchTheme,
   type DesktopLearnOverlayPreferences,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import { T, useGT } from "gt-react";
 import { AlignCenterHorizontalIcon } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";

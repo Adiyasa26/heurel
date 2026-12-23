@@ -2,7 +2,7 @@ import type {
   LearnObservationRequestEvent,
   LearnObservationResponseInput,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import type * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -49,7 +49,7 @@ export class LearnObservationBroker extends Context.Service<
       input: LearnObservationRequestSnapshotInput,
     ) => Effect.Effect<LearnObservationResponseInput>;
   }
->()("t3/mcp/LearnObservationBroker") {}
+>()("heurel/mcp/LearnObservationBroker") {}
 
 interface HostConnection {
   readonly threadId: ThreadId;

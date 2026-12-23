@@ -246,7 +246,7 @@ export const ThreadContextRecord = Schema.Struct({
 export type ThreadContextRecord = typeof ThreadContextRecord.Type;
 
 /**
- * One of the user's machines (a T3 Code environment), mentioned so the agent
+ * One of the user's machines (a Heurel environment), mentioned so the agent
  * links it or works there. Only identity travels: the agent links it by id,
  * and the user's client supplies its addresses.
  */
@@ -294,7 +294,7 @@ export const LEARN_CONTEXT_LIMITS = {
 } as const;
 
 /**
- * The T3 Learn step a tutor turn is about, attached to every turn a Learn tutor sends. The hint
+ * The Heurel step a tutor turn is about, attached to every turn a Learn tutor sends. The hint
  * rung caps what the agent may reveal; the other fields ground it in the step the learner is on.
  */
 export const LearnContextRecord = Schema.Struct({
@@ -334,11 +334,11 @@ export const LearnContextRecord = Schema.Struct({
 /** A decoded `learn` context record. */
 export type LearnContextRecord = typeof LearnContextRecord.Type;
 
-/** Room for the course-authoring brief, which embeds the whole `t3-learn-author` pack. */
+/** Room for the course-authoring brief, which embeds the whole `heurel-author` pack. */
 const LEARN_BRIEF_MAX_CHARS = 200_000;
 
 /**
- * The instructions behind a T3 Learn request such as "create a course". The chat shows a short
+ * The instructions behind a Heurel request such as "create a course". The chat shows a short
  * line and this chip; the agent reads the full brief from the envelope.
  */
 export const LearnBriefContextRecord = Schema.Struct({

@@ -1,5 +1,5 @@
-import { LEARN_CHECK_MAX_FILE_BYTES } from "@t3tools/contracts";
-import type { LearnNodeDocument } from "@t3tools/contracts/learn";
+import { LEARN_CHECK_MAX_FILE_BYTES } from "@heurel/contracts";
+import type { LearnNodeDocument } from "@heurel/contracts/learn";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { BoundFileHandle } from "~/lib/browserCapabilities";

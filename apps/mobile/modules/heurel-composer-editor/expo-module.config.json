@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["HeurelComposerEditorModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.heurelcomposereditor.HeurelComposerEditorModule"]
+  }
+}

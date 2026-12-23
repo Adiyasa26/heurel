@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { DesktopLearnTargetWindow } from "@t3tools/contracts";
+import type { DesktopLearnTargetWindow } from "@heurel/contracts";
 
 import {
   getLearnAppFingerprint,
@@ -198,7 +198,7 @@ describe("matchOpenWindowFingerprint", () => {
     ).toBe("excel");
     expect(
       matchOpenWindowFingerprint(
-        makeWindow({ appName: "Code.exe", title: "learnApps.ts - t3code - Visual Studio Code" }),
+        makeWindow({ appName: "Code.exe", title: "learnApps.ts - heurel - Visual Studio Code" }),
       )?.appId,
     ).toBe("vscode");
     expect(

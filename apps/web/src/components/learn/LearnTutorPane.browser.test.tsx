@@ -1,8 +1,8 @@
 import { createMemoryHistory } from "@tanstack/react-router";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { ChatAttachmentId, WS_METHODS } from "@t3tools/contracts";
-import type { LearnNodeDocument, LearnTreeSnapshot } from "@t3tools/contracts/learn";
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { scopeThreadRef } from "@heurel/client-runtime/environment";
+import { ChatAttachmentId, WS_METHODS } from "@heurel/contracts";
+import type { LearnNodeDocument, LearnTreeSnapshot } from "@heurel/contracts/learn";
+import { DEFAULT_CLIENT_SETTINGS } from "@heurel/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
@@ -143,7 +143,7 @@ function withSnaps(thread: FakeThread, count: number): FakeThread {
     ),
   };
 }
-const LEARN_HREF = "t3-context://v1/learn/";
+const LEARN_HREF = "heurel-context://v1/learn/";
 const insertText = (text: string) => cdp().send("Input.insertText", { text });
 
 async function openTutorChat(threadId: string) {

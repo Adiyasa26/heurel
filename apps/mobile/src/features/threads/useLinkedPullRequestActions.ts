@@ -1,24 +1,24 @@
 import {
   pullRequestLinkProject,
   resolveLinkPullRequestInput,
-} from "@t3tools/client-runtime/pull-request-link-input";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+} from "@heurel/client-runtime/pull-request-link-input";
+import { errorDisplayMessage } from "@heurel/client-runtime/errors";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/shell";
+} from "@heurel/client-runtime/state/shell";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
   type AtomCommandResult,
-} from "@t3tools/client-runtime/state/runtime";
+} from "@heurel/client-runtime/state/runtime";
 import {
   canStartThreadPullRequestWatch,
   planThreadPullRequestMutation,
-} from "@t3tools/client-runtime/thread-pull-request-compatibility";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+} from "@heurel/client-runtime/thread-pull-request-compatibility";
+import { sourceControlClients } from "@heurel/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
-import { AuthOrchestrationOperateScope, type ThreadPullRequestLink } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, type ThreadPullRequestLink } from "@heurel/contracts";
 import * as Clipboard from "expo-clipboard";
 import { useMessages, useGT, select } from "gt-react-native";
 

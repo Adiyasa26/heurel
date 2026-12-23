@@ -1,11 +1,11 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { learnDraftStatus } from "@t3tools/client-runtime/state/learn";
+import { scopeThreadRef } from "@heurel/client-runtime/environment";
+import { learnDraftStatus } from "@heurel/client-runtime/state/learn";
 import type {
   EnvironmentId,
   LearnDraft,
   LearnGenerationFailureReason,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { T } from "gt-react";
 import { createContext, lazy, Suspense, use, useState } from "react";

@@ -1,7 +1,7 @@
 ---
 import { messagesFor } from "../../i18n";
 import type { Locale } from "../../i18n/locales";
-import { GITHUB_REPOSITORY_URL } from "../../lib/site";
+import { GITHUB_REPOSITORY_URL, SHOW_UPSTREAM_PRAISE } from "../../lib/site";
 import { tweetBy } from "../../lib/tweets";
 import GithubMark from "./GithubMark.astro";
 import TweetLink from "./TweetLink.astro";
@@ -14,13 +14,13 @@ const { locale } = Astro.props;
 const t = messagesFor(locale).home;
 ---
 <section class="fork">
-  <div class="loud tilt"><TweetLink tweet={tweetBy("VicVijayakumar")} /></div>
+  {SHOW_UPSTREAM_PRAISE && <div class="loud tilt"><TweetLink tweet={tweetBy("VicVijayakumar")} /></div>}
   <div class="copy">
     <h2>{t.openTitle}</h2>
     <p class="lead">{t.openLead}</p>
     <p>{t.openPoints.map((point) => <Fragment><strong>{point.lead}</strong> {point.rest}{" "}</Fragment>)}</p>
     <a class="source" href={GITHUB_REPOSITORY_URL} target="_blank" rel="noopener noreferrer"><GithubMark />{t.sourceLink}</a>
-    <div class="quote"><TweetLink tweet={tweetBy("ryanflorence", "2129248790091870421")} /></div>
+    {SHOW_UPSTREAM_PRAISE && <div class="quote"><TweetLink tweet={tweetBy("ryanflorence", "2129248790091870421")} /></div>}
   </div>
 </section>
 <style>

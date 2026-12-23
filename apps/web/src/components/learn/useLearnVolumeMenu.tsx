@@ -3,8 +3,8 @@ import type {
   ContextMenuSource,
   LearnDraft,
   LearnLibraryCourse,
-} from "@t3tools/contracts";
-import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
+} from "@heurel/contracts";
+import { DEFAULT_HOSTED_APP_URL } from "@heurel/shared/connectAuth";
 import { msg, T, useGT } from "gt-react";
 import { EllipsisIcon, HourglassIcon, XIcon } from "lucide-react";
 import { useState } from "react";

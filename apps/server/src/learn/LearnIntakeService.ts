@@ -5,13 +5,13 @@ import {
   type LearnPlanIntakeResult,
   type ModelSelection,
   TextGenerationError,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import {
   buildWizardFallback,
   deriveLearnTitleFromTopic,
   type LearnWizardPlan,
   parseLearnWizardPlan,
-} from "@t3tools/shared/learnPlanning";
+} from "@heurel/shared/learnPlanning";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Cause from "effect/Cause";
@@ -36,7 +36,7 @@ const TIMEOUT_DETAIL = /\b(?:timed out|took too long|did not answer in time)\b/i
 const UNAVAILABLE_DETAIL =
   /\b(?:no text generation provider|no provider instance|is off|not available on path|does not provide application text generation|sign in|unauthenticated|rejected the api key)\b/iu;
 const INVALID_OUTPUT_DETAIL =
-  /\b(?:invalid structured output|invalid learn intake|placeholder title|warm-up|t3-learn:result)\b/iu;
+  /\b(?:invalid structured output|invalid learn intake|placeholder title|warm-up|heurel-learn:result)\b/iu;
 
 const failureReason = (cause: unknown): LearnGenerationError["reason"] =>
   !isTextGenerationError(cause)
@@ -73,7 +73,7 @@ export class LearnIntakeService extends Context.Service<
       readonly modelSelection?: ModelSelection | undefined;
     }) => Effect.Effect<LearnWizardPlan>;
   }
->()("t3/learn/LearnIntakeService") {}
+>()("heurel/learn/LearnIntakeService") {}
 
 const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
@@ -86,7 +86,7 @@ const make = Effect.gen(function* () {
     function* (input) {
       const settings = yield* serverSettings.getSettings;
       // Providers spawn in a working directory; intake planning must never read a checkout.
-      const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-learn-intake-" });
+      const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "heurel-learn-intake-" });
       return yield* textGeneration.generateLearnIntake({
         cwd,
         goal: input.goal,
@@ -115,7 +115,7 @@ const make = Effect.gen(function* () {
     function* (input) {
       const settings = yield* serverSettings.getSettings;
       // Providers spawn in a working directory; warm-up generation must never read a checkout.
-      const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-learn-warmup-" });
+      const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "heurel-learn-warmup-" });
       return yield* textGeneration.generateLearnWarmup({
         cwd,
         goal: input.goal,
@@ -145,7 +145,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const settings = yield* serverSettings.getSettings;
         // Providers spawn in a working directory; wizard planning must never read a checkout.
-        const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-learn-wizard-" });
+        const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "heurel-learn-wizard-" });
         return yield* textGeneration.generateLearnWizard({
           cwd,
           topic: input.topic,

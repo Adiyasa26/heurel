@@ -3,9 +3,9 @@ import {
   type DesktopLearnQuickHelp,
   type DesktopLearnTargetLock,
   showsLearnObservationChrome,
-} from "@t3tools/contracts";
-import type { LearnTwinRep } from "@t3tools/contracts/learn";
-import { deriveLearnNodeStatus, settleLearnTwinRep } from "@t3tools/shared/learnTree";
+} from "@heurel/contracts";
+import type { LearnTwinRep } from "@heurel/contracts/learn";
+import { deriveLearnNodeStatus, settleLearnTwinRep } from "@heurel/shared/learnTree";
 import { describe, expect, it } from "vite-plus/test";
 
 import { rewardFor, type LearnRewardContext } from "./learnRewards";

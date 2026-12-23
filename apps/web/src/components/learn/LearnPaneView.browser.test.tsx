@@ -3,12 +3,12 @@ import {
   type KnownComposerContextRecord,
   ProjectId,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import type {
   LearnNodeDocument,
   LearnPatchRecord,
   LearnTreeSnapshot,
-} from "@t3tools/contracts/learn";
+} from "@heurel/contracts/learn";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -1532,7 +1532,7 @@ describe("LearnPaneView lesson surfaces", () => {
       window.dispatchEvent(
         new MessageEvent("message", {
           source: frame.contentWindow,
-          data: { type: "t3-learn:result", passed: true, summary: "Narrowed every case." },
+          data: { type: "heurel-learn:result", passed: true, summary: "Narrowed every case." },
         }),
       );
     });

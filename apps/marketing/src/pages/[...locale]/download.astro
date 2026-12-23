@@ -30,7 +30,7 @@ const imageProps = {
   jsonLd={[
     softwareJsonLd(messagesFor(locale).layout.defaultDescription),
     breadcrumbJsonLd([
-      { name: "T3 Code", path: localizedHref(locale, "/") },
+      { name: "Heurel", path: localizedHref(locale, "/") },
       { name: t.breadcrumb, path: localizedHref(locale, "/download") },
     ]),
   ]}
@@ -144,8 +144,8 @@ const imageProps = {
         <p class="linux-note">{t.linuxNote}</p>
       </section>
 
-      <!-- Mobile has no nightly build. -->
-      <section class="platform-section platform-section--mobile" data-rise style="--d:420ms">
+      {/* Mobile has no nightly build. */}
+      {IOS_APP_STORE_URL && ANDROID_PLAY_STORE_URL && <section class="platform-section platform-section--mobile" data-rise style="--d:420ms">
         <div class="platform-header">
           <svg class="platform-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18.5h2"/></svg>
           <h2 class="platform-name">{t.mobile}</h2>
@@ -164,20 +164,17 @@ const imageProps = {
             </span>
           </a>
         </div>
-      </section>
+      </section>}
 
       <section class="platform-section platform-section--cli" data-rise style="--d:420ms">
         <div class="platform-header">
           <svg class="platform-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7l5 5-5 5M12 17h7"/></svg>
           <h2 class="platform-name">{t.terminal}</h2>
         </div>
-        <code class="cli-line cli-line--stable">curl -fsSL https://t3.codes/install.sh | sh</code>
-        <code class="cli-line cli-line--stable">irm https://t3.codes/install.ps1 | iex</code>
-        <code class="cli-line cli-line--nightly">curl -fsSL https://t3.codes/install.sh | T3CODE_CHANNEL=nightly sh</code>
-        <code class="cli-line cli-line--nightly">$env:T3CODE_CHANNEL="nightly"; irm https://t3.codes/install.ps1 | iex</code>
-        <p class="cli-note">{t.tryOnce}</p>
-        <code class="cli-line cli-line--stable">npx t3@latest</code>
-        <code class="cli-line cli-line--nightly">npx t3@nightly</code>
+        <code class="cli-line cli-line--stable">curl -fsSL https://raw.githubusercontent.com/Adiyasa26/heurel/master/scripts/install.sh | sh</code>
+        <code class="cli-line cli-line--stable">irm https://raw.githubusercontent.com/Adiyasa26/heurel/master/scripts/install.ps1 | iex</code>
+        <code class="cli-line cli-line--nightly">curl -fsSL https://raw.githubusercontent.com/Adiyasa26/heurel/master/scripts/install.sh | HEUREL_CHANNEL=nightly sh</code>
+        <code class="cli-line cli-line--nightly">$env:HEUREL_CHANNEL="nightly"; irm https://raw.githubusercontent.com/Adiyasa26/heurel/master/scripts/install.ps1 | iex</code>
       </section>
     </div>
 

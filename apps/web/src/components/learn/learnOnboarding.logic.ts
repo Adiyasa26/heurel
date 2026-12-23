@@ -3,9 +3,9 @@ import type {
   LearnDiscoveredApp,
   ServerProvider,
   ServerSettings,
-} from "@t3tools/contracts";
-import type { LearnLearnerClass, LearnTargetSurface } from "@t3tools/contracts/learn";
-import { getLearnAppFingerprint } from "@t3tools/shared/learnApps";
+} from "@heurel/contracts";
+import type { LearnLearnerClass, LearnTargetSurface } from "@heurel/contracts/learn";
+import { getLearnAppFingerprint } from "@heurel/shared/learnApps";
 import { welcomeAgentState } from "~/onboarding/welcomePage.logic";
 
 import type { LearnWidgetCheck } from "./learnWidgetResult";

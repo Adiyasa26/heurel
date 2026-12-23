@@ -1,5 +1,5 @@
-import { parseScopedProjectKey, scopedProjectKey } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, ProjectCloneSnapshot, ProjectId } from "@t3tools/contracts";
+import { parseScopedProjectKey, scopedProjectKey } from "@heurel/client-runtime/environment";
+import type { EnvironmentId, ProjectCloneSnapshot, ProjectId } from "@heurel/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "./registry.ts";

@@ -236,7 +236,7 @@ const MODIFIER_KEYS = new Set(["Alt", "Control", "Meta", "Shift"]);
 let heldUndoKey: string | null = null;
 
 // Undoes the thread actions in the sidebar's notice. Settings and Usage own
-// mod+z while open, and T3 Learn has no thread sidebar. Captured so mod+z
+// mod+z while open, and Heurel has no thread sidebar. Captured so mod+z
 // reaches it before the composer's own undo handler consumes the key.
 function registerThreadUndoCommands(
   router: AnyRouter,
@@ -339,7 +339,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
     context: { usagePageOpen },
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keydown listener that toggles the sidebar on its shortcut
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- window keydown listener that toggles the sidebar on its shortcut
   useEffect(() => {
     // A hidden sidebar would still save the toggle, so the shortcut does nothing without one.
     if (!showSidebar) return;
@@ -438,7 +438,7 @@ export function AppSidebarLayout({
 }) {
   const gt = useGT();
   const pathname = useLocation({ select: (location) => location.pathname });
-  // T3 Learn draws its own left sidebar beside its page, so the thread sidebar stays out of it
+  // Heurel draws its own left sidebar beside its page, so the thread sidebar stays out of it
   // and the modals over it. The toggle stays for every Learn page, including course planning.
   const effectiveShowSidebar = showSidebar && !isLearnSidebarPage(pathname);
   const showSidebarControl =

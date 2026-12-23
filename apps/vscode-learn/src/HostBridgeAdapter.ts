@@ -6,7 +6,7 @@ import {
   type HostBridgeDiagnostic,
   type HostToPaneMessage,
   PaneToHostMessage,
-} from "@t3tools/contracts/hostBridge";
+} from "@heurel/contracts/hostBridge";
 import * as Schema from "effect/Schema";
 
 const MAX_DIAGNOSTICS = 100;

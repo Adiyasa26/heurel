@@ -1,10 +1,10 @@
-import { LearnBriefContextRecord, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
-import { LearnNodeKind } from "@t3tools/contracts/learn";
+import { LearnBriefContextRecord, ProviderInstanceId, ThreadId } from "@heurel/contracts";
+import { LearnNodeKind } from "@heurel/contracts/learn";
 import {
   buildLearnCourseAuthoringPrompt,
   learnStagedProgress,
-} from "@t3tools/shared/learnAuthoring";
-import { parseLearnNodeMarkdown, parseLearnTreeJson } from "@t3tools/shared/learnTree";
+} from "@heurel/shared/learnAuthoring";
+import { parseLearnNodeMarkdown, parseLearnTreeJson } from "@heurel/shared/learnTree";
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
@@ -184,15 +184,15 @@ describe("buildGenerateCoursePrompt", () => {
   };
 
   const templateOf = (prompt: string, kind: string) => {
-    const open = `<t3-learn-author file="forms/${kind}.md">`;
+    const open = `<heurel-author file="forms/${kind}.md">`;
     const start = prompt.indexOf(open);
-    const form = prompt.slice(start, prompt.indexOf("</t3-learn-author>", start));
+    const form = prompt.slice(start, prompt.indexOf("</heurel-author>", start));
     return /^## Template\n\n(`{3,4})markdown[^\n]*\n([\s\S]*?)\n\1$/m.exec(form)?.[2] ?? "";
   };
 
   it("shows one line in the chat and carries the full brief as a learn-brief record", () => {
     const turn = buildGenerateCourseTurn(spec);
-    expect(turn.prompt).toBe("Create a T3 Learn course on: Effect-TS fundamentals");
+    expect(turn.prompt).toBe("Create a Heurel course on: Effect-TS fundamentals");
     expect(turn.brief).toMatchObject({
       kind: "learn-brief",
       topic: "Effect-TS fundamentals",
@@ -202,7 +202,7 @@ describe("buildGenerateCoursePrompt", () => {
     expect(turn.brief.contextId.startsWith("learn-brief_")).toBe(true);
     expect(isLearnBriefRecord(turn.brief)).toBe(true);
     expect(buildGenerateCourseTurn({ ...spec, mode: "expand" }).prompt).toBe(
-      "Expand this T3 Learn course with: Effect-TS fundamentals",
+      "Expand this Heurel course with: Effect-TS fundamentals",
     );
   });
 
@@ -219,7 +219,7 @@ describe("buildGenerateCoursePrompt", () => {
       nodes,
       progress,
     });
-    expect(turn?.prompt).toBe("Continue the T3 Learn course Effect-TS: Services");
+    expect(turn?.prompt).toBe("Continue the Heurel course Effect-TS: Services");
     expect(turn && isLearnBriefRecord(turn.brief)).toBe(true);
     const adapted = buildStagedCourseTurn({
       workspaceRoot: "/work/learn",
@@ -244,24 +244,24 @@ describe("buildGenerateCoursePrompt", () => {
     const prompt = buildGenerateCoursePrompt(spec);
     expect(prompt).toBe(buildLearnCourseAuthoringPrompt(spec));
     expect(
-      prompt.startsWith("Author a T3 Learn course in `/work/learn` on: Effect-TS fundamentals"),
+      prompt.startsWith("Author a Heurel course in `/work/learn` on: Effect-TS fundamentals"),
     ).toBe(true);
     expect(prompt).toContain("What they already know: Knows TypeScript");
     expect(prompt).toContain("Learner: a beginner: define every term");
 
     const taste = prompt.indexOf("## Phase 1: taste");
-    const files = prompt.indexOf("## Phase 2: files T3 Learn reads");
+    const files = prompt.indexOf("## Phase 2: files Heurel reads");
     const verify = prompt.indexOf("## Phase 3: verify, then report");
     expect(taste).toBeGreaterThan(-1);
     expect(files).toBeGreaterThan(taste);
     expect(verify).toBeGreaterThan(files);
     expect(prompt).toContain("Write `course/LEARNING_TASTE.md` for this topic");
-    expect(prompt).toContain("Never touch `.t3learn/`");
+    expect(prompt).toContain("Never touch `.heurel-learn/`");
     expect(prompt).toContain("Never touch `AGENTS.md`");
     expect(prompt).toContain("workspaceRoot `/work/learn`");
   });
 
-  it("asks for a deep, branching DAG that T3 Learn parses with every kind", () => {
+  it("asks for a deep, branching DAG that Heurel parses with every kind", () => {
     const prompt = buildGenerateCoursePrompt({ ...spec, size: "standard" });
     expect(prompt).toContain("`standard`: focus on 4 to 5 core generators");
     expect(prompt).toContain("each opened by a `landmark` article");
@@ -282,7 +282,7 @@ describe("buildGenerateCoursePrompt", () => {
     const prompt = buildGenerateCoursePrompt(spec);
     expect(LearnNodeKind.literals).toHaveLength(3);
     for (const kind of LearnNodeKind.literals) {
-      expect(prompt).toContain(`<t3-learn-author file="forms/${kind}.md">`);
+      expect(prompt).toContain(`<heurel-author file="forms/${kind}.md">`);
       const node = parseLearnNodeMarkdown(templateOf(prompt, kind));
       expect(node.kind, kind).toBe(kind);
       expect(node.cue, kind).not.toBe("");
@@ -291,7 +291,7 @@ describe("buildGenerateCoursePrompt", () => {
     expect(prompt).toContain("No numeric prefixes such as `01-`");
   });
 
-  it("verifies quizzes, which T3 Learn grades itself", () => {
+  it("verifies quizzes, which Heurel grades itself", () => {
     const prompt = buildGenerateCoursePrompt(spec);
     expect(prompt).toContain(
       "Confirm every `quiz:` block has a `passThreshold` and 3 or 4 questions with in-range `correctIndices`",
@@ -338,7 +338,7 @@ describe("buildGenerateCoursePrompt", () => {
     const readingOnly = buildGenerateCoursePrompt({ ...spec, includeExercises: false });
     expect(readingOnly).toContain("### No exercises");
     expect(readingOnly).toContain(
-      "Keep `quiz` nodes and verifiable `wager` / `causal-parameter-explorer` primitives: T3 Learn grades them itself.",
+      "Keep `quiz` nodes and verifiable `wager` / `causal-parameter-explorer` primitives: Heurel grades them itself.",
     );
     expect(readingOnly).not.toContain("### Toolchain first");
     expect(readingOnly).not.toContain(
@@ -349,12 +349,12 @@ describe("buildGenerateCoursePrompt", () => {
   it("extends an existing course by attaching to its DAG without touching progress", () => {
     const prompt = buildGenerateCoursePrompt({ ...spec, mode: "expand" });
     expect(
-      prompt.startsWith("Expand the T3 Learn course in `/work/learn` with new material on:"),
+      prompt.startsWith("Expand the Heurel course in `/work/learn` with new material on:"),
     ).toBe(true);
     expect(prompt).toContain("Update `course/LEARNING_TASTE.md`");
     expect(prompt).toContain("Keep existing nodes, slugs, clusters, and the course id");
     expect(prompt).toContain("never as detached roots");
-    expect(prompt).toContain("Never touch `.t3learn/`");
+    expect(prompt).toContain("Never touch `.heurel-learn/`");
     expect(prompt).not.toContain("replace its tree and node files");
   });
 });
@@ -382,9 +382,9 @@ describe("tutor thread storage", () => {
 
   it("survives corrupt data, failed writes, and no storage", () => {
     const storage = new MemoryStorage();
-    storage.setItem("t3code:learn-tutor-threads:v1", "{not json");
+    storage.setItem("heurel:learn-tutor-threads:v1", "{not json");
     expect(readLearnTutorThreadId(key, storage)).toBeNull();
-    storage.setItem("t3code:learn-tutor-threads:v1", JSON.stringify({ [key]: 42 }));
+    storage.setItem("heurel:learn-tutor-threads:v1", JSON.stringify({ [key]: 42 }));
     expect(readLearnTutorThreadId(key, storage)).toBeNull();
     storage.failWrites = true;
     expect(() => writeLearnTutorThreadId(key, threadId, storage)).not.toThrow();

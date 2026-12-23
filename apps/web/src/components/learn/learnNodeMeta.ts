@@ -5,8 +5,8 @@ import type {
   LearnNodeKind,
   LearnTreeNodeSummary,
   LearnTreeSnapshot,
-} from "@t3tools/contracts/learn";
-import { resolveLearnNodeKind } from "@t3tools/shared/learnTree";
+} from "@heurel/contracts/learn";
+import { resolveLearnNodeKind } from "@heurel/shared/learnTree";
 import { msg, type Msg } from "gt-react";
 import {
   BookOpenIcon,
@@ -22,7 +22,7 @@ import {
   type LucideIcon,
   PenLineIcon,
   SigmaIcon,
-  // oxlint-disable-next-line t3code/no-sparkles-icon -- renders the course contract's `sparkles` node icon, which authors pick; it labels no control
+  // oxlint-disable-next-line heurel/no-sparkles-icon -- renders the course contract's `sparkles` node icon, which authors pick; it labels no control
   SparklesIcon,
   TableIcon,
   TerminalIcon,

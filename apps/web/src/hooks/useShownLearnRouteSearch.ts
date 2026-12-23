@@ -11,7 +11,7 @@ import {
   isAppModalPage,
 } from "../components/sidebar/mainAppLocation";
 
-/** Settings and Usage render over the T3 Learn page that opened them; it stays the shown one. */
+/** Settings and Usage render over the Heurel page that opened them; it stays the shown one. */
 export function useShownLearnRouteSearch() {
   // A string projection, so search params of other pages never re-render the Learn page.
   const routeLearnSearchKey = useMatches({

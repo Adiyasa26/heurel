@@ -1,4 +1,4 @@
-import type { LearnCourseDepth } from "@t3tools/contracts/learn";
+import type { LearnCourseDepth } from "@heurel/contracts/learn";
 
 export const LEARN_DEPTHS: ReadonlyArray<LearnCourseDepth> = ["guided", "standard", "fast-track"];
 
@@ -71,13 +71,13 @@ export function showLearnStepDetail(
 export function learnDepthTutorGuidance(depth: LearnCourseDepth): string {
   switch (depth) {
     case "guided":
-      // oxlint-disable-next-line t3code/no-untranslated-copy -- agent prompt, sent to the Tutor in English
+      // oxlint-disable-next-line heurel/no-untranslated-copy -- agent prompt, sent to the Tutor in English
       return "Depth: Guided. Scaffold heavily: explain each step, define terms, and check my understanding before moving on.";
     case "standard":
-      // oxlint-disable-next-line t3code/no-untranslated-copy -- agent prompt, sent to the Tutor in English
+      // oxlint-disable-next-line heurel/no-untranslated-copy -- agent prompt, sent to the Tutor in English
       return "Depth: Standard. Balance explanation with practice: explain the key idea, then let me try.";
     case "fast-track":
-      // oxlint-disable-next-line t3code/no-untranslated-copy -- agent prompt, sent to the Tutor in English
+      // oxlint-disable-next-line heurel/no-untranslated-copy -- agent prompt, sent to the Tutor in English
       return "Depth: Fast-Track. Be brief: skip basics, focus on what the check verifies, and only expand when I ask.";
   }
 }

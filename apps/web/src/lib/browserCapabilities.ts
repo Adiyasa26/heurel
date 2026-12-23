@@ -22,7 +22,7 @@ function readShowOpenFilePicker(): ShowOpenFilePicker | undefined {
   return typeof picker === "function" ? (picker as ShowOpenFilePicker) : undefined;
 }
 
-/** Whether the page runs inside T3 Code's Electron desktop shell, which has native capture. */
+/** Whether the page runs inside Heurel's Electron desktop shell, which has native capture. */
 export const isDesktopShell = (): boolean =>
   (typeof window !== "undefined" && window.desktopBridge !== undefined) ||
   Reflect.get(globalThis, "desktopBridge") !== undefined;

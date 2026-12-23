@@ -1,12 +1,12 @@
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
-import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { offersLinkedEnvironments } from "@heurel/client-runtime/link-request";
+import type { EnvironmentThreadShell } from "@heurel/client-runtime/state/shell";
 import {
   deriveWorkflowGroups,
   isActiveSubagentStatus,
   projectedSubagentsToRuntime,
   type SubagentWorkflowGroup,
-} from "@t3tools/client-runtime/state/subagentRuntime";
+} from "@heurel/client-runtime/state/subagentRuntime";
 import {
   deriveThreadSubagentsOverview,
   deriveThreadTurnSubagents,
@@ -16,8 +16,8 @@ import {
   subagentThreadTarget,
   type ThreadSubagentOverviewRow,
   type ThreadTurnSubagents,
-} from "@t3tools/client-runtime/state/thread-subagents";
-import { threadFamilyRead } from "@t3tools/client-runtime/state/threads";
+} from "@heurel/client-runtime/state/thread-subagents";
+import { threadFamilyRead } from "@heurel/client-runtime/state/threads";
 import type {
   EnvironmentId,
   OrchestrationProjectShell,
@@ -27,7 +27,7 @@ import type {
   ProjectId,
   ScopedThreadRef,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import * as DateTime from "effect/DateTime";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg, part, plural } from "gt-i18n";

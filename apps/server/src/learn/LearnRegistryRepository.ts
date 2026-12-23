@@ -5,9 +5,9 @@ import {
   PositiveInt,
   ProjectId,
   ThreadId,
-} from "@t3tools/contracts";
-import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
-import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
+} from "@heurel/contracts";
+import { writeFileStringAtomically } from "@heurel/shared/atomicWrite";
+import { normalizeProjectPathForComparison } from "@heurel/shared/path";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -77,7 +77,7 @@ export class LearnRegistryRepository extends Context.Service<
       >,
     ) => Effect.Effect<A, E | LearnStorageError, R>;
   }
->()("t3/learn/LearnRegistryRepository") {}
+>()("heurel/learn/LearnRegistryRepository") {}
 
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;

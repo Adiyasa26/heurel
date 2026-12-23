@@ -1,4 +1,4 @@
-import { type DesktopLearnTargetWindow, learnTargetAppNamesMatch } from "@t3tools/contracts";
+import { type DesktopLearnTargetWindow, learnTargetAppNamesMatch } from "@heurel/contracts";
 import { T } from "gt-react";
 import { AppWindowIcon, CheckIcon, RefreshCwIcon } from "lucide-react";
 import { type ReactElement, type ReactNode, useRef, useState } from "react";

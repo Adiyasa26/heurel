@@ -1,6 +1,6 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, LearnContextRecord, ScopedThreadRef } from "@t3tools/contracts";
-import type { LearnSessionHandoff } from "@t3tools/contracts/learn";
+import { scopeThreadRef } from "@heurel/client-runtime/environment";
+import type { EnvironmentId, LearnContextRecord, ScopedThreadRef } from "@heurel/contracts";
+import type { LearnSessionHandoff } from "@heurel/contracts/learn";
 import { T, useGT } from "gt-react";
 import {
   AlertCircleIcon,
@@ -93,7 +93,7 @@ export interface LearnTutorPaneProps {
   readonly onClose: () => void;
 }
 
-/** T3 Learn's docked tutor: a real project thread in an embedded chat, beside the lesson. */
+/** Heurel's docked tutor: a real project thread in an embedded chat, beside the lesson. */
 export function LearnTutorPane({
   environmentId,
   tutor,
@@ -222,7 +222,7 @@ export function useLearnTutorTurnSettled(
   const status = shell?.source.status ?? null;
   const lastStatusRef = useRef({ threadId, status });
   const notifySettled = useEffectEvent(onSettled);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the tutor's agent edits course files outside React, so a finished run tells the page to read the course again
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- the tutor's agent edits course files outside React, so a finished run tells the page to read the course again
   useEffect(() => {
     const previous = lastStatusRef.current;
     lastStatusRef.current = { threadId, status };
@@ -430,7 +430,7 @@ function useLearnTutorRotationBanner(
   };
 }
 
-/** T3 Learn keeps tutor chats embedded rather than navigating out to standalone thread routes. */
+/** Heurel keeps tutor chats embedded rather than navigating out to standalone thread routes. */
 const LEARN_EMBEDDED_CHAT_HOST: SideChatParentPanel = { hostRef: null };
 
 /**

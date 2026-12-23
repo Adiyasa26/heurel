@@ -1,4 +1,4 @@
-import type { LearnNodeStatus } from "@t3tools/contracts/learn";
+import type { LearnNodeStatus } from "@heurel/contracts/learn";
 import * as Haptics from "expo-haptics";
 import { AccessibilityInfo } from "react-native";
 

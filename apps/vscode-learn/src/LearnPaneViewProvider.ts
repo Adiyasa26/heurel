@@ -6,7 +6,7 @@ import type {
   HostBridgeContext,
   HostBridgeDiagnostic,
   HostToPaneMessage,
-} from "@t3tools/contracts/hostBridge";
+} from "@heurel/contracts/hostBridge";
 import * as vscode from "vscode";
 
 import {
@@ -19,8 +19,8 @@ import {
   resolveWithinWorkspace,
 } from "./HostBridgeAdapter.ts";
 
-export const LEARN_PANE_VIEW_ID = "t3Learn.pane";
-export const PAIRING_TOKEN_KEY = "t3Learn.pairingToken";
+export const LEARN_PANE_VIEW_ID = "heurelLearn.pane";
+export const PAIRING_TOKEN_KEY = "heurelLearn.pairingToken";
 const MAX_SELECTION_CHARS = 100_000;
 const MAX_MESSAGE_CHARS = 10_000;
 
@@ -123,14 +123,14 @@ export class LearnPaneViewProvider implements vscode.WebviewViewProvider {
     if (!view) return;
     this.ready = false;
     const rawUrl = vscode.workspace
-      .getConfiguration("t3Learn")
+      .getConfiguration("heurelLearn")
       .get("serverUrl", "http://localhost:3773");
     const configured = resolvePaneEndpoint(rawUrl);
     const external =
       configured && (await vscode.env.asExternalUri(vscode.Uri.parse(configured.base)));
     const endpoint = external && resolvePaneEndpoint(external.toString());
     if (!endpoint) {
-      view.webview.html = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'"><p>T3 Learn: set <code>t3Learn.serverUrl</code> to an http(s) URL.</p>`;
+      view.webview.html = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'"><p>Heurel: set <code>heurelLearn.serverUrl</code> to an http(s) URL.</p>`;
       return;
     }
     view.webview.html = renderLearnPaneHtml({
@@ -173,7 +173,7 @@ export class LearnPaneViewProvider implements vscode.WebviewViewProvider {
       },
       confirmApplyPatch: async (filePath, summary) =>
         (await vscode.window.showInformationMessage(
-          `Apply the T3 Learn change to ${root ? NodePath.relative(root, filePath) : filePath}?`,
+          `Apply the Heurel change to ${root ? NodePath.relative(root, filePath) : filePath}?`,
           { modal: true, detail: summary },
           "Apply",
         )) === "Apply",

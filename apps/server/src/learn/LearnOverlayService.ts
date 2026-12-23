@@ -23,12 +23,10 @@ import {
   LearnSlug,
   LearnTwinRep,
   TrimmedNonEmptyString,
-} from "@t3tools/contracts";
-import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
-import {
-  parseLearnJournalMarkdown,
-  updateLearnJournalMarkdown,
-} from "@t3tools/shared/learnJournal";
+} from "@heurel/contracts";
+import { writeFileStringAtomically } from "@heurel/shared/atomicWrite";
+import { parseLearnJournalMarkdown, updateLearnJournalMarkdown } from "@heurel/shared/learnJournal";
+import { LEGACY_LEARN_DATA_DIR } from "@heurel/shared/legacyNames";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -163,13 +161,13 @@ export interface LearnWorkspace {
   readonly dataDir: string;
 }
 
-const LEARN_DATA_DIR = ".t3learn";
+const LEARN_DATA_DIR = ".heurel-learn";
 const LEARN_DATA_GITIGNORE = "*\n";
 
 /**
- * Everything Learn writes lives under `<workspace>/.t3learn`: patch overlays and progress per
- * course. Nothing here writes to `course/`, and every write checks its real path first, so a
- * symlink planted in the workspace cannot redirect a write outside `.t3learn`.
+ * Everything Learn writes lives under `<workspace>/.heurel-learn`, or the folder's older name in a
+ * course that already has it: patch overlays and progress per course. Nothing here writes to `course/`, and every write checks its real path first, so a
+ * symlink planted in the workspace cannot redirect a write outside `.heurel-learn`.
  */
 export class LearnOverlayService extends Context.Service<
   LearnOverlayService,
@@ -181,7 +179,7 @@ export class LearnOverlayService extends Context.Service<
     readonly readPinnedCourseId: (
       workspace: LearnWorkspace,
     ) => Effect.Effect<string | undefined, LearnStorageError | LearnPathEscapeError>;
-    /** The whole `.t3learn/identity.json`, or undefined when none was pinned. Never writes. */
+    /** The whole `.heurel-learn/identity.json`, or undefined when none was pinned. Never writes. */
     readonly readIdentity: (
       workspace: LearnWorkspace,
     ) => Effect.Effect<LearnIdentity | undefined, LearnStorageError | LearnPathEscapeError>;
@@ -249,7 +247,7 @@ export class LearnOverlayService extends Context.Service<
       proposals: ReadonlyArray<LearnJournalProposal>,
     ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
   }
->()("t3/learn/LearnOverlayService") {}
+>()("heurel/learn/LearnOverlayService") {}
 
 const isNotFound = (error: PlatformError.PlatformError) => error.reason._tag === "NotFound";
 
@@ -261,6 +259,18 @@ const make = Effect.gen(function* () {
     const relative = path.relative(boundary, candidate);
     return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
   };
+
+  /** The real path of `candidate`, or undefined when nothing is there yet. */
+  const realPathIfPresent = (candidate: string) =>
+    fileSystem.realPath(candidate).pipe(
+      Effect.map((real): string | undefined => real),
+      Effect.catchTags({
+        PlatformError: (cause) =>
+          isNotFound(cause)
+            ? Effect.undefined
+            : Effect.fail(new LearnStorageError({ operation: "read", path: candidate, cause })),
+      }),
+    );
 
   const resolveWorkspace: LearnOverlayService["Service"]["resolveWorkspace"] = Effect.fn(
     "LearnOverlayService.resolveWorkspace",
@@ -289,24 +299,17 @@ const make = Effect.gen(function* () {
     if (info.type !== "Directory") {
       return yield* new LearnWorkspaceInvalidError({ workspaceRoot, reason: "not-directory" });
     }
+    const dataDir = path.join(root, LEARN_DATA_DIR);
+    const legacyDataDir = path.join(root, LEGACY_LEARN_DATA_DIR);
+    const usesLegacyDir =
+      (yield* realPathIfPresent(dataDir)) === undefined &&
+      (yield* realPathIfPresent(legacyDataDir)) !== undefined;
     return {
       root,
       courseDir: path.join(root, "course"),
-      dataDir: path.join(root, LEARN_DATA_DIR),
+      dataDir: usesLegacyDir ? legacyDataDir : dataDir,
     };
   });
-
-  /** The real path of `candidate`, or undefined when nothing is there yet. */
-  const realPathIfPresent = (candidate: string) =>
-    fileSystem.realPath(candidate).pipe(
-      Effect.map((real): string | undefined => real),
-      Effect.catchTags({
-        PlatformError: (cause) =>
-          isNotFound(cause)
-            ? Effect.undefined
-            : Effect.fail(new LearnStorageError({ operation: "read", path: candidate, cause })),
-      }),
-    );
 
   const assertInsideData = Effect.fn("LearnOverlayService.assertInsideData")(function* (
     workspace: LearnWorkspace,

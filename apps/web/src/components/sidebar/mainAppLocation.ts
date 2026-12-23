@@ -60,7 +60,7 @@ let initialHistoryIndex = 0;
 let appModalEntryKeys: string[] = [];
 // Modal entries left as forward history when a modal closed on the document's first entry. Kept
 // in session storage because going Back past that entry and Forward again reloads the document.
-const DISMISSED_APP_MODAL_ENTRIES_KEY = "t3code:dismissed-app-modal-entries";
+const DISMISSED_APP_MODAL_ENTRIES_KEY = "heurel:dismissed-app-modal-entries";
 
 function readDismissedAppModalEntryKeys(): string[] {
   try {
@@ -101,7 +101,7 @@ function readLearnWorkspaceSearch(search: unknown): LearnWorkspaceSearch {
   };
 }
 
-/** Remembers where Settings, Usage, and T3 Learn lead back to. */
+/** Remembers where Settings, Usage, and Heurel lead back to. */
 export function startMainAppLocationTracking(router: AnyRouter): () => void {
   initialHistoryIndex = router.state.location.state.__TSR_index;
   lastLearnHref = null;
@@ -184,7 +184,7 @@ export function getAppModalReturnThreadTarget() {
   return appModalReturnLocations.at(-1)?.threadTarget ?? null;
 }
 
-/** The T3 Learn page Settings or Usage opened over, for views mounted while the modal is open. */
+/** The Heurel page Settings or Usage opened over, for views mounted while the modal is open. */
 export function getAppModalReturnLearnSearch() {
   return appModalReturnLocations.at(-1)?.learnSearch ?? null;
 }
@@ -206,21 +206,21 @@ export function isLearnSidebarPage(pathname: string) {
   return false;
 }
 
-/** T3 Learn pages that carry Learn's own left sidebar (library, courses, and course planning). */
+/** Heurel pages that carry Learn's own left sidebar (library, courses, and course planning). */
 export function isLearnStudioSidebarPage(pathname: string) {
   if (!isLearnSidebarPage(pathname)) return false;
   const shownPath = isAppModalPage(pathname) ? getAppModalReturnPathname() : pathname;
   return shownPath !== null && isStudio(shownPath);
 }
 
-/** Returns to T3 Learn at the last workspace the user had open. */
+/** Returns to Heurel at the last workspace the user had open. */
 export function useNavigateToMainApp() {
   const navigate = useNavigate();
   return () => navigate({ href: lastLearnHref ?? LEARN_PATH });
 }
 
 /**
- * Returns to T3 Learn where the user left it. A workspace from the current thread wins unless the
+ * Returns to Heurel where the user left it. A workspace from the current thread wins unless the
  * last Learn page was already on that workspace.
  */
 export function useNavigateToLearn() {
@@ -245,7 +245,7 @@ export function useCloseAppModal() {
     const returnLocation = appModalReturnLocations.at(-1);
     const directReturnLocation = returnLocation ?? null;
     const href = directReturnLocation?.href ?? lastLearnHref ?? LEARN_PATH;
-    // Only a T3 Learn page (or the project importer opened over Settings) can be stepped back to;
+    // Only a Heurel page (or the project importer opened over Settings) can be stepped back to;
     // anything else navigates to Learn directly.
     const returnIndex = directReturnLocation?.isHistoryEntry
       ? directReturnLocation.historyIndex

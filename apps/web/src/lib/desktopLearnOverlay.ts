@@ -26,7 +26,7 @@ import {
   type DesktopLearnTargetLockInput,
   type DesktopLearnTargetWindow,
   type LearnDiscoveredApp,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import * as Schema from "effect/Schema";
 import { getMessages, msg } from "gt-react";
 import { useEffect } from "react";
@@ -45,7 +45,7 @@ import { readLocalStorageValue, writeLocalStorageValue } from "../hooks/useLocal
 import { canSnapWindow } from "./browserCapabilities";
 
 /** The browser preview keeps the overlay preferences the desktop app saves in its settings file. */
-const PREFERENCES_STORAGE_KEY = "t3code.learnOverlayPreferences.v1";
+const PREFERENCES_STORAGE_KEY = "heurel.learnOverlayPreferences.v1";
 
 function readStoredPreferences(): DesktopLearnOverlayPreferences {
   return sanitizeDesktopLearnOverlayPreferences(
@@ -254,7 +254,7 @@ async function captureTargetContext(): Promise<DesktopLearnCaptureTargetResult> 
   return {
     captured: false,
     ...(lock ? { appName: lock.appName } : {}),
-    error: m(msg("Screen capture needs the T3 Code desktop app.")),
+    error: m(msg("Screen capture needs the Heurel desktop app.")),
   };
 }
 
@@ -461,7 +461,7 @@ export const desktopLearnOverlay = {
       captured: false,
       ...(lock ? { appName: lock.appName } : {}),
       reason: "capture-failed",
-      error: m(msg("Region capture needs the T3 Code desktop app.")),
+      error: m(msg("Region capture needs the Heurel desktop app.")),
       ...(input?.checkStep === true ? { checkStep: true } : {}),
     };
     pendingBrowserSnap = capture;
@@ -542,7 +542,7 @@ function retainBridgeState(): () => void {
 
 /** The overlay as the desktop host reports it, or the browser preview's own copy. */
 export function useDesktopLearnOverlayState(): DesktopLearnOverlayState {
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the desktop host's overlay state over IPC
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- subscribes to the desktop host's overlay state over IPC
   useEffect(() => retainBridgeState(), []);
   return useOverlayStore((store) => store.state);
 }

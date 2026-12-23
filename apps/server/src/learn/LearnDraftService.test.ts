@@ -15,9 +15,9 @@ import {
   ProjectId,
   ProviderInstanceId,
   ThreadId,
-} from "@t3tools/contracts";
-import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
-import { buildWizardFallback, type LearnWizardPlan } from "@t3tools/shared/learnPlanning";
+} from "@heurel/contracts";
+import type { ProviderInstance } from "@heurel/provider-core/server/driver";
+import { buildWizardFallback, type LearnWizardPlan } from "@heurel/shared/learnPlanning";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -272,7 +272,7 @@ const withBaseDir = <A, E, R>(use: (baseDir: string) => Effect.Effect<A, E, R>) 
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const baseDir = yield* fileSystem.realPath(
-      yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-learn-drafts-" }),
+      yield* fileSystem.makeTempDirectoryScoped({ prefix: "heurel-learn-drafts-" }),
     );
     return yield* use(baseDir);
   }).pipe(Effect.scoped, Effect.provide(platformLayer));
@@ -817,7 +817,7 @@ describe("LearnDraftService wizard", () => {
           expect(harness.launches).toHaveLength(1);
           const launch = harness.launches[0]!;
           expect(launch.modelSelection).toEqual(defaultModelSelection);
-          expect(launch.message).toContain("Create a T3 Learn course on: Figma for UI design");
+          expect(launch.message).toContain("Create a Heurel course on: Figma for UI design");
           expect(launch.message).toContain("design the optimal learning path yourself");
           expect(launch.message).toContain("Tool: the learner chose Figma.");
           expect(launch.message).toContain("Figma is not installed yet");

@@ -1,11 +1,11 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { SourceControlProviderKind } from "@t3tools/contracts";
-import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
-import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
-import { fakeSourceControlDriverInstance } from "@t3tools/source-control-testing/fakeSourceControlDriver";
-import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
+import { SourceControlProviderKind } from "@heurel/contracts";
+import * as SourceControlRateLimit from "@heurel/source-control-core/server/SourceControlRateLimit";
+import * as TestSourceControlHost from "@heurel/source-control-testing/TestSourceControlHost";
+import { fakeSourceControlDriverInstance } from "@heurel/source-control-testing/fakeSourceControlDriver";
+import * as FeatureFlags from "@heurel/shared/FeatureFlags";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";

@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import { resolveEnvironmentMachineKind, type ScopedProjectRef } from "@t3tools/contracts";
-import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
+import { resolveEnvironmentMachineKind, type ScopedProjectRef } from "@heurel/contracts";
+import { scopedProjectKey, scopeProjectRef } from "@heurel/client-runtime/environment";
+import { pickableProjectGroups } from "@heurel/client-runtime/state/project-grouping";
 import { T, useGT } from "gt-react";
 import { FolderPlusIcon, PlusIcon, SettingsIcon } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";

@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "heurelvoice"],
+  "apple": {
+    "moduleName": "HeurelVoice"
+  },
+  "android": {
+    "namespace": ["app", "heurelvoice"],
+    "cxxLibName": "HeurelVoice"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm"]
+}

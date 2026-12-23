@@ -1,9 +1,6 @@
-import { HTML_RENDER_DEFAULT_FONTS, htmlRenderTheme } from "@t3tools/shared/htmlRender";
-import {
-  T3_CODE_DARK_THEME_COLORS,
-  T3_CODE_LIGHT_THEME_COLORS,
-} from "@t3tools/shared/themePalettes";
-import { isMacPlatform } from "@t3tools/shared/keybindings";
+import { HTML_RENDER_DEFAULT_FONTS, htmlRenderTheme } from "@heurel/shared/htmlRender";
+import { HEUREL_DARK_THEME_COLORS, HEUREL_LIGHT_THEME_COLORS } from "@heurel/shared/themePalettes";
+import { isMacPlatform } from "@heurel/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -17,8 +14,8 @@ const themes = vi.hoisted(() => ({
 }));
 vi.mock(import("~/hooks/useHtmlRenderTheme"), async (original) => {
   const { useSyncExternalStore } = await import("react");
-  const light = htmlRenderTheme(T3_CODE_LIGHT_THEME_COLORS, "light", HTML_RENDER_DEFAULT_FONTS);
-  const dark = htmlRenderTheme(T3_CODE_DARK_THEME_COLORS, "dark", HTML_RENDER_DEFAULT_FONTS);
+  const light = htmlRenderTheme(HEUREL_LIGHT_THEME_COLORS, "light", HTML_RENDER_DEFAULT_FONTS);
+  const dark = htmlRenderTheme(HEUREL_DARK_THEME_COLORS, "dark", HTML_RENDER_DEFAULT_FONTS);
   const subscribe = (listener: () => void) => {
     themes.listeners.add(listener);
     return () => themes.listeners.delete(listener);
@@ -55,7 +52,7 @@ addEventListener("message", function (event) {
   if (data && data.method === "ui/notifications/host-context-changed") {
     parent.postMessage({ probe: "theme", theme: data.params.theme }, "*");
   }
-  if (data && data.type === "t3-learn:seed") {
+  if (data && data.type === "heurel-learn:seed") {
     parent.postMessage({ probe: "seed", seed: data.seed }, "*");
   }
 });
@@ -263,7 +260,7 @@ describe("MarkdownInteractiveHtmlCodeBlock", () => {
             source: target.contentWindow,
             data: {
               jsonrpc: "2.0",
-              method: "t3/notifications/keydown",
+              method: "heurel/notifications/keydown",
               params: {
                 key,
                 code,
@@ -332,7 +329,7 @@ describe("MarkdownInteractiveHtmlCodeBlock", () => {
 });
 
 const RESULT = {
-  type: "t3-learn:result",
+  type: "heurel-learn:result",
   passed: true,
   summary: "All three rows balance.",
   criteria: [{ label: "Row totals match", passed: true }],
@@ -427,7 +424,7 @@ describe("MarkdownInteractiveHtmlCodeBlock Learn result bridge", () => {
     await postFromFrame({ ...RESULT, passed: "yes" });
     await postFromFrame({ ...RESULT, summary: "   " });
     await postFromFrame({ ...RESULT, summary: "x".repeat(501) });
-    await postFromFrame({ ...RESULT, type: "t3-learn:results" });
+    await postFromFrame({ ...RESULT, type: "heurel-learn:results" });
     expect(resultChip()).toBeNull();
 
     // Each field is in bounds, but the whole message is over 2 KB.

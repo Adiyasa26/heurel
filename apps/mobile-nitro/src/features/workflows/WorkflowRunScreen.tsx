@@ -3,8 +3,8 @@ import {
   askedAgo,
   formatRelativeTimeSentence,
   workflowStartedAgo,
-} from "@t3tools/client-runtime/relative-time";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+} from "@heurel/client-runtime/relative-time";
+import { runAtomCommand } from "@heurel/client-runtime/state/runtime";
 import {
   allWorkflowRunNodes,
   groupWorkflowRuns,
@@ -17,8 +17,8 @@ import {
   type WorkflowQuestionChoice,
   type WorkflowRunNode,
   withWorkflowRun,
-} from "@t3tools/client-runtime/workflows";
-import type { EnvironmentId, WorkflowQuestion } from "@t3tools/contracts";
+} from "@heurel/client-runtime/workflows";
+import type { EnvironmentId, WorkflowQuestion } from "@heurel/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import { useRef, useState } from "react";

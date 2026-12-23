@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@heurel/contracts";
 import {
   RelayAccessTokenType,
   type RelayAgentActivityState,
@@ -11,8 +11,8 @@ import {
   RelayMobileRegistrationScope,
   type RelayPublicClientId,
   type RelayT3ChatLink,
-} from "@t3tools/contracts/relay";
-import { hostKeyThumbprint } from "@t3tools/shared/hostRequest";
+} from "@heurel/contracts/relay";
+import { hostKeyThumbprint } from "@heurel/shared/hostRequest";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -365,7 +365,7 @@ export const User = {
       readonly endpoint?: {
         readonly httpBaseUrl: string;
         readonly wsBaseUrl: string;
-        readonly providerKind: "manual" | "cloudflare_tunnel" | "t3_relay";
+        readonly providerKind: "manual" | "cloudflare_tunnel" | "heurel_relay";
       };
       readonly registerResponder?: boolean;
     },
@@ -433,7 +433,7 @@ export const User = {
       readonly endpoint?: {
         readonly httpBaseUrl: string;
         readonly wsBaseUrl: string;
-        readonly providerKind: "manual" | "cloudflare_tunnel" | "t3_relay";
+        readonly providerKind: "manual" | "cloudflare_tunnel" | "heurel_relay";
       };
       readonly registerResponder?: boolean;
     },
@@ -1304,7 +1304,7 @@ export const Cloudflare = {
   ): Runner.StoryStep =>
     step("cloudflare", label ?? `seed ${specs.length} managed tunnels`, (state) =>
       Effect.gen(function* () {
-        const prefix = `t3coderelay-managedendpoint-${Crypto.TEST_NAMESPACE}-`;
+        const prefix = `heurelrelay-managedendpoint-${Crypto.TEST_NAMESPACE}-`;
         const nowIso = DateTime.formatIso(yield* DateTime.now);
         const linkRows: Array<typeof RelaySchema.relayEnvironmentLinks.$inferInsert> = [];
         const allocationRows: Array<

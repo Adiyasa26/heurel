@@ -4,7 +4,7 @@ import {
   buildCourseSpecFromProposal,
   parseLearnCourseProposal,
   parseLearnPlanningQuestion,
-} from "@t3tools/shared/learnPlanning";
+} from "@heurel/shared/learnPlanning";
 
 describe("learnPlanningBlocks", () => {
   it("parses single-question and multi-question learn-question blocks", () => {

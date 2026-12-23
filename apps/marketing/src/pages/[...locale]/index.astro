@@ -12,6 +12,7 @@ import { messagesFor } from "../../i18n";
 import { localeStaticPaths } from "../../i18n/locales";
 import Layout from "../../layouts/Layout.astro";
 import { softwareJsonLd } from "../../lib/seo";
+import { SHOW_UPSTREAM_PRAISE } from "../../lib/site";
 
 export const getStaticPaths = localeStaticPaths;
 
@@ -31,8 +32,8 @@ const t = messagesFor(locale);
   <BringYourOwn locale={locale} />
   <Relay locale={locale} />
   <Phones locale={locale} />
-  <Praise locale={locale} />
-  <Wall locale={locale} />
+  {SHOW_UPSTREAM_PRAISE && <Praise locale={locale} />}
+  {SHOW_UPSTREAM_PRAISE && <Wall locale={locale} />}
   <Fork locale={locale} />
   <Cta locale={locale} />
 </Layout>

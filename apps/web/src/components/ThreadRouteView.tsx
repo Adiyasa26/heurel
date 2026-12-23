@@ -1,13 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { isScratchProject } from "@t3tools/client-runtime/state/projects";
-import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
+import { scopedThreadKey, scopeProjectRef } from "@heurel/client-runtime/environment";
+import { isScratchProject } from "@heurel/client-runtime/state/projects";
+import { parseThreadKey, threadKey } from "@heurel/client-runtime/state/entities";
 import {
   threadErrorText,
   type ThreadSyncError,
   visibilityParentKey,
-} from "@t3tools/client-runtime/state/threads";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+} from "@heurel/client-runtime/state/threads";
+import type { ScopedThreadRef } from "@heurel/contracts";
 import * as Option from "effect/Option";
 import { Link, Navigate, useNavigate, useRouterState } from "@tanstack/react-router";
 import { T, useMessages } from "gt-react";
@@ -184,7 +184,7 @@ export function ThreadRouteView({
     unlistedThreadDetail.error,
   );
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears pending file drops and navigates the router home once a server thread is confirmed missing
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- clears pending file drops and navigates the router home once a server thread is confirmed missing
   useEffect(() => {
     if (target.kind !== "server" || !bootstrapComplete) {
       return;

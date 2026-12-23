@@ -2,7 +2,7 @@ import type {
   LearnEvidenceEntry,
   LearnFsrsState,
   LearnNodeDocument,
-} from "@t3tools/contracts/learn";
+} from "@heurel/contracts/learn";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

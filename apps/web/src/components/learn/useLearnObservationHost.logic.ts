@@ -4,7 +4,7 @@ import type {
   LearnObservationRequestEvent,
   LearnObservationResponseInput,
   LearnObservationScreenshotPayload,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 
 const JPEG_DATA_URL_PREFIX = /^data:image\/jpeg;base64,/i;
 const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;

@@ -23,7 +23,7 @@ function learnRegionPickerWindowOptions(
     maximizable: false,
     fullscreenable: false,
     hasShadow: false,
-    title: "T3 Learn region picker",
+    title: "Heurel region picker",
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,

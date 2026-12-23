@@ -1,5 +1,5 @@
-import { EnvironmentId } from "@t3tools/contracts";
-import type { LearnNodeDocument, LearnTreeSnapshot } from "@t3tools/contracts/learn";
+import { EnvironmentId } from "@heurel/contracts";
+import type { LearnNodeDocument, LearnTreeSnapshot } from "@heurel/contracts/learn";
 import { msg, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -98,7 +98,7 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
       void load(seq, root, course, slug),
   );
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the session's course and node from the environment RPC when the session target or its connection changes
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- loads the session's course and node from the environment RPC when the session target or its connection changes
   useEffect(() => {
     if (awaitingConnection) return;
     const seq = ++requestSeq.current;
