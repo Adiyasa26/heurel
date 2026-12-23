@@ -8,9 +8,9 @@ import {
   type ThreadLinkedPullRequest,
   type ThreadId,
   type ThreadPullRequestLink,
-} from "@t3tools/contracts";
-import { canonicalRepositoryPath } from "@t3tools/shared/git";
-import { resolveSelectableModel, type SelectableModelOption } from "@t3tools/shared/model";
+} from "@heurel/contracts";
+import { canonicalRepositoryPath } from "@heurel/shared/git";
+import { resolveSelectableModel, type SelectableModelOption } from "@heurel/shared/model";
 import type { AsyncResult } from "effect/reactivity";
 import type {
   NewThreadLink,
@@ -18,11 +18,11 @@ import type {
   PromptLinkRepository,
   PromptLinkResult,
   PromptLinkSourceControl,
-} from "@t3tools/shared/promptLinks";
+} from "@heurel/shared/promptLinks";
 import {
   type PromptLinkFormatOptions,
   parseNewThreadLink as parseNewThreadLinkWith,
-} from "@t3tools/shared/promptLinksCopy";
+} from "@heurel/shared/promptLinksCopy";
 import { mSource, type M } from "gt-i18n";
 import { sourceControlClients } from "./sourceControlClients.ts";
 import {
@@ -83,7 +83,7 @@ function readRepository(value: string): PromptLinkRepository | null {
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
   if (url.hostname.toLowerCase() === "www.github.com") url.hostname = "github.com";
-  // A link may only clone from a host T3 Code knows.
+  // A link may only clone from a host Heurel knows.
   const kind = sourceControlClients.recognizeRemote(url.href)?.kind ?? "unknown";
   if (kind === "unknown") return null;
   const written = url.pathname.replace(/\/+$/u, "").replace(/^\/+/u, "");

@@ -1,5 +1,5 @@
 {
-  "name": "@t3tools/shared",
+  "name": "@heurel/shared",
   "private": true,
   "type": "module",
   "exports": {
@@ -75,7 +75,7 @@
     "./String": "./src/String.ts",
     "./projectScripts": "./src/projectScripts.ts",
     "./projectSettings": "./src/projectSettings.ts",
-    "./t3ProjectFile": "./src/t3ProjectFile.ts",
+    "./heurelProjectFile": "./src/heurelProjectFile.ts",
     "./orchestrationTiming": "./src/orchestrationTiming.ts",
     "./remote": "./src/remote.ts",
     "./relaySigning": "./src/relaySigning.ts",
@@ -151,8 +151,8 @@
     "./orchestrationV2BoundedSnapshot": "./src/orchestrationV2BoundedSnapshot.ts",
     "./orchestrationV2DedupedBodies": "./src/orchestrationV2DedupedBodies.ts",
     "./orchestrationV2Timeline": "./src/orchestrationV2Timeline.ts",
-    "./t3McpToolPresentation": "./src/t3McpToolPresentation.ts",
-    "./t3McpToolPresentationCopy": "./src/t3McpToolPresentationCopy.ts",
+    "./heurelMcpToolPresentation": "./src/heurelMcpToolPresentation.ts",
+    "./heurelMcpToolPresentationCopy": "./src/heurelMcpToolPresentationCopy.ts",
     "./Array": "./src/Array.ts",
     "./orchestrationV2PendingBackgroundWork": "./src/orchestrationV2PendingBackgroundWork.ts",
     "./orchestrationV2ManualContinuation": "./src/orchestrationV2ManualContinuation.ts",
@@ -218,9 +218,9 @@
     "test": "vp test run --config ../../vite.config.ts --dir ."
   },
   "dependencies": {
+    "@heurel/contracts": "workspace:*",
     "@noble/curves": "catalog:",
     "@noble/hashes": "catalog:",
-    "@t3tools/contracts": "workspace:*",
     "culori": "catalog:",
     "effect": "catalog:",
     "ffi-rs": "1.3.2",

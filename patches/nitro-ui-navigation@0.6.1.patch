@@ -291,7 +291,7 @@ index c226d16550bdb66acfe23c318cd2719a58445beb..4eb3acfb3baf67ba314eb9a0cea211be
 +    syncDuoSplitBehavior()
 +    syncInspectorWidth()
 +    NotificationCenter.default.post(
-+      name: Notification.Name("T3SplitDisplayModeChanged"), object: splitController)
++      name: Notification.Name("HeurelSplitDisplayModeChanged"), object: splitController)
      let currentListeners = Array(collapsedListeners.values)
      for listener in currentListeners {
        do {
@@ -686,7 +686,7 @@ index c226d16550bdb66acfe23c318cd2719a58445beb..4eb3acfb3baf67ba314eb9a0cea211be
 +    if width.isFinite, abs(width - lastReportedPrimaryWidth) >= 0.5 {
 +      lastReportedPrimaryWidth = width
 +      NotificationCenter.default.post(
-+        name: Notification.Name("T3SplitDisplayModeChanged"), object: splitController)
++        name: Notification.Name("HeurelSplitDisplayModeChanged"), object: splitController)
 +    }
      reportDisplayModeSoon()
    }
@@ -756,7 +756,7 @@ index c226d16550bdb66acfe23c318cd2719a58445beb..4eb3acfb3baf67ba314eb9a0cea211be
      guard !isCollapsed, let mode = SplitDisplayMode(splitController.displayMode), mode != displayMode else { return }
      displayMode = mode
 +    NotificationCenter.default.post(
-+      name: Notification.Name("T3SplitDisplayModeChanged"), object: splitController)
++      name: Notification.Name("HeurelSplitDisplayModeChanged"), object: splitController)
      let currentListeners = Array(displayModeListeners.values)
      for listener in currentListeners {
        do {
@@ -832,7 +832,7 @@ index 261bc62209f17ba4ab25d13182aa0fde731b2ac1..45b05c36a1fb943c33f4b8358cdd56d8
  
    func attachTo(parent: any HybridViewControllerSpec) throws {
      let parentController = parent.viewController
-+    // T3 Code draws its own tab bar on iPad (T3UIKit's ComposeTab) and hides this one, but only
++    // Heurel draws its own tab bar on iPad (HeurelUIKit's ComposeTab) and hides this one, but only
 +    // once it finds the controller. A split view that appears under the bar first keeps the bar's
 +    // height in its columns' safe area, and tabs remounted on screen appear before that.
 +    if #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .pad {
@@ -871,7 +871,7 @@ index 0000000000000000000000000000000000000000..fb2f48b4b0fbce4379b35fe084d11269
 +}
 +
 +/**
-+ * Shared Android chrome state bridging T3UIKit theme/navigation preferences and nitro-ui-navigation
++ * Shared Android chrome state bridging HeurelUIKit theme/navigation preferences and nitro-ui-navigation
 + * native containers (tabs, split columns, and screen cards).
 + */
 +object AndroidNavigationChrome {
@@ -3488,7 +3488,7 @@ index 22f0b321ab2f55a6f9f1837c7004ed74c6985786..cf147fd22a171bb20e7fa460a401d8c2
 +        }
 +        composeFab.background = RippleDrawable(ColorStateList.valueOf((palette.actionFg and 0x00FFFFFF) or 0x33000000), fabBg, null)
 +        composeFab.elevation = dp(6).toFloat()
-+        val resId = composeFabIconResId ?: context.resources.getIdentifier("ic_t3_compose", "drawable", context.packageName).also {
++        val resId = composeFabIconResId ?: context.resources.getIdentifier("ic_heurel_compose", "drawable", context.packageName).also {
 +          composeFabIconResId = it
 +          if (it != 0) composeFabIcon.setImageResource(it)
 +        }
@@ -4139,7 +4139,7 @@ index effd689d515c635b6acb4899d56199d7b12f768f..83fe821e7cf10a468dcfc890c49ebc0b
 +    get() {
 +      val title = toolbar.title?.toString()
 +      return (0 until toolbar.childCount).map(toolbar::getChildAt).filter { child ->
-+        child.tag == "t3_custom_title" ||
++        child.tag == "heurel_custom_title" ||
 +          (child is android.widget.TextView && title != null && child.text?.toString() == title)
 +      }
 +    }
@@ -4277,7 +4277,7 @@ index effd689d515c635b6acb4899d56199d7b12f768f..83fe821e7cf10a468dcfc890c49ebc0b
 +    backListener = onBack
 +
 +    hasCustomToolbarTitle = (0 until toolbar.childCount).any { idx ->
-+      toolbar.getChildAt(idx).tag == "t3_custom_title"
++      toolbar.getChildAt(idx).tag == "heurel_custom_title"
 +    }
 +    if (!hasCustomToolbarTitle) {
 +      toolbar.title = headerTitle(title.orEmpty(), tint)
@@ -4308,7 +4308,7 @@ index effd689d515c635b6acb4899d56199d7b12f768f..83fe821e7cf10a468dcfc890c49ebc0b
 +    when {
 +      canGoBackState -> {
 +        // The app's Pierre back arrow, when it ships one; Nitro UI's own otherwise.
-+        val backId = context.resources.getIdentifier("ic_t3_arrow_back", "drawable", context.packageName)
++        val backId = context.resources.getIdentifier("ic_heurel_arrow_back", "drawable", context.packageName)
 +        toolbar.setNavigationIcon(if (backId != 0) backId else com.margelo.nitroui.runtime.R.drawable.nitro_arrow_back)
 +        toolbar.navigationIcon?.mutate()?.setTint(tint)
 +        toolbar.navigationContentDescription = "Navigate up"
@@ -4316,7 +4316,7 @@ index effd689d515c635b6acb4899d56199d7b12f768f..83fe821e7cf10a468dcfc890c49ebc0b
 +      }
 +      showToggle -> {
 +        val sidebarVisible = sidebarToggleState == true
-+        val iconName = if (sidebarVisible) "ic_t3_expand" else "ic_t3_sidebar_left"
++        val iconName = if (sidebarVisible) "ic_heurel_expand" else "ic_heurel_sidebar_left"
 +        val resId = context.resources.getIdentifier(iconName, "drawable", context.packageName)
 +        if (resId != 0) {
 +          toolbar.setNavigationIcon(resId)
@@ -4338,7 +4338,7 @@ index effd689d515c635b6acb4899d56199d7b12f768f..83fe821e7cf10a468dcfc890c49ebc0b
 +  }
 +
 +  // Claude's leading button: the icon on a 40dp circle in the header buttons' fill, the screen color
-+  // on light and the header lifted toward the foreground on dark (T3UIKit's splitSegmentColor).
++  // on light and the header lifted toward the foreground on dark (HeurelUIKit's splitSegmentColor).
 +  private fun lift(base: Int, toward: Int, amount: Float): Int {
 +    fun channel(shift: Int) =
 +      (((base shr shift) and 0xFF) * (1f - amount) + ((toward shr shift) and 0xFF) * amount).roundToInt()
@@ -4377,7 +4377,7 @@ index effd689d515c635b6acb4899d56199d7b12f768f..83fe821e7cf10a468dcfc890c49ebc0b
 +    toolbar.setTitleTextColor(fg)
 +    toolbar.setSubtitleTextColor(palette.headerMuted)
 +    toolbar.navigationIcon?.mutate()?.setTint(fg)
-+    val moreId = context.resources.getIdentifier("ic_t3_more", "drawable", context.packageName)
++    val moreId = context.resources.getIdentifier("ic_heurel_more", "drawable", context.packageName)
 +    if (moreId != 0) toolbar.overflowIcon = context.getDrawable(moreId)
 +    toolbar.overflowIcon?.mutate()?.setTint(fg)
 +    styleNavigationButton(palette)
@@ -4392,7 +4392,7 @@ index effd689d515c635b6acb4899d56199d7b12f768f..83fe821e7cf10a468dcfc890c49ebc0b
 +    val hasSubtitle = !currentSubtitle.isNullOrEmpty()
 +    for (i in 0 until toolbar.childCount) {
 +      val child = toolbar.getChildAt(i)
-+      if (child is TextView && child.tag != "t3_custom_title") {
++      if (child is TextView && child.tag != "heurel_custom_title") {
 +        if (hasSubtitle && child.text == currentSubtitle) {
 +          child.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
 +          child.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
@@ -5527,7 +5527,7 @@ index 7172c64a884fa4a2a4fc9e09fa18da6716f00a50..63ed8351c647b9d5f01107adc2c12e0d
  export type { TabBarIcon, TabBarSymbol, TabNavigationOptions } from './TabNavigationOptions'
  export type { TabNavigationProp } from './TabNavigationProp'
  export { useSplitView, type SplitView } from './useSplitView'
-+// T3 Code: the stack and split parts, for apps/mobile-nitro's navigators that present routes as sheets.
++// Heurel: the stack and split parts, for apps/mobile-nitro's navigators that present routes as sheets.
 +export { createNavigatorFactory, NavigationProvider, useNavigationBuilder, type DefaultNavigatorOptions, type ParamListBase, type TypedNavigator } from '@react-navigation/core'
 +export { StackActions, StackRouter, type StackActionHelpers, type StackNavigationState, type StackRouterOptions } from '@react-navigation/routers'
 +export { NativeStackHost } from './NativeStackHost'

@@ -1,4 +1,4 @@
-import type { DesktopBridge, DesktopCliCommandState } from "@t3tools/contracts";
+import type { DesktopBridge, DesktopCliCommandState } from "@heurel/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { type BootErrorEnvironment, buildErrorReport, resolveTriageCommand } from "./bootError";
@@ -14,16 +14,18 @@ const notOnPath = (launcherPath: string | null): DesktopCliCommandState => ({
 });
 
 describe("resolveTriageCommand", () => {
-  it("prefers t3 on PATH, then the desktop launcher", async () => {
-    const onPath = { ...notOnPath("/home/me/.t3/bin/t3"), onPath: true };
-    await expect(resolveTriageCommand(desktopWith(async () => onPath))).resolves.toBe("t3 triage");
+  it("prefers heurel on PATH, then the desktop launcher", async () => {
+    const onPath = { ...notOnPath("/home/me/.heurel/bin/heurel"), onPath: true };
+    await expect(resolveTriageCommand(desktopWith(async () => onPath))).resolves.toBe(
+      "heurel triage",
+    );
     await expect(
-      resolveTriageCommand(desktopWith(async () => notOnPath("/home/me/.t3/bin/t3"))),
-    ).resolves.toBe("/home/me/.t3/bin/t3 triage");
+      resolveTriageCommand(desktopWith(async () => notOnPath("/home/me/.heurel/bin/heurel"))),
+    ).resolves.toBe("/home/me/.heurel/bin/heurel triage");
   });
 
   it("in WSL-only mode runs the Windows launcher whatever the distro's PATH says", async () => {
-    const launcher = "C:\\Users\\me\\.t3\\bin\\t3.cmd";
+    const launcher = "C:\\Users\\me\\.heurel\\bin\\heurel.cmd";
     for (const onPath of [false, true]) {
       const state = { ...notOnPath(launcher), onPath, wslDistro: "Ubuntu" };
       await expect(resolveTriageCommand(desktopWith(async () => state))).resolves.toBe(

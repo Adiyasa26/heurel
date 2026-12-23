@@ -1,9 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { ProjectId, ScopedThreadRef } from "@t3tools/contracts";
-import { foldSearchText } from "@t3tools/shared/path";
+import { errorDisplayMessage } from "@heurel/client-runtime/errors";
+import { scopeProjectRef } from "@heurel/client-runtime/environment";
+import { squashAtomCommandFailure } from "@heurel/client-runtime/state/runtime";
+import type { ProjectId, ScopedThreadRef } from "@heurel/contracts";
+import { foldSearchText } from "@heurel/shared/path";
 import { useMessages, T, useGT } from "gt-react";
 import { FolderXIcon, MessageSquareDashedIcon, SearchIcon } from "lucide-react";
 import { useRef, useState } from "react";

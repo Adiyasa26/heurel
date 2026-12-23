@@ -349,7 +349,7 @@ describe("Spec: Managed Tunnels, Connect, Limits, T3 Chat, and Reaper", () => {
           Effect.gen(function* () {
             expect(res.status).toBe(200);
             const url = new URL((res.body as { readonly url: string }).url);
-            expect(`${url.origin}${url.pathname}`).toBe("https://t3.chat/link/t3code");
+            expect(`${url.origin}${url.pathname}`).toBe("https://t3.chat/link/heurel");
             const [payloadB64 = "", sigB64 = ""] = (url.searchParams.get("token") ?? "").split(".");
             expect(
               yield* Crypto.verifyHmacSha256Base64Url(
@@ -451,7 +451,7 @@ describe("Spec: Managed Tunnels, Connect, Limits, T3 Chat, and Reaper", () => {
           status: "down",
           timestamp: "2026-08-25T10:00:00.000Z",
           recoveryEnabled: true,
-          nameOverride: "t3coderelay-managedendpoint-other-0000000000000004",
+          nameOverride: "heurelrelay-managedendpoint-other-0000000000000004",
         }),
         Story.Cloudflare.seedManagedTunnel({
           id: "tun-legacy-skipped",

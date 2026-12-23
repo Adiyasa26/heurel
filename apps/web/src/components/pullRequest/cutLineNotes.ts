@@ -1,6 +1,6 @@
-import { cutLineNoteStart } from "@t3tools/shared/diffCutLines";
+import { cutLineNoteStart } from "@heurel/shared/diffCutLines";
 
-const HIGHLIGHT_NAME = "t3-cut-line-note";
+const HIGHLIGHT_NAME = "heurel-cut-line-note";
 
 let highlight: Highlight | null = null;
 

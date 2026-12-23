@@ -1,23 +1,23 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { thrownErrorMessage } from "@heurel/client-runtime/errors";
+import { scopeThreadRef } from "@heurel/client-runtime/environment";
+import { formatFilePathForClipboard } from "@heurel/client-runtime/media-actions";
+import { sourceControlClients } from "@heurel/client-runtime/source-control-clients";
 import {
   resolveThreadReferenceCopyTarget,
   threadChipCopyTarget,
   type ThreadReferenceCopyTarget,
-} from "@t3tools/client-runtime/thread-reference";
+} from "@heurel/client-runtime/thread-reference";
 import type {
   ComposerContextClipboardFragment,
   EnvironmentId,
   ScopedThreadRef,
   ThreadPullRequestLink,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   encodeComposerContextFragment,
-} from "@t3tools/shared/composerContextClipboard";
-import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+} from "@heurel/shared/composerContextClipboard";
+import { resolvePathLinkTarget } from "@heurel/shared/fileLinks";
 import { mSource, getMessages, msg, select } from "gt-react";
 
 import { changeRequestTermKind } from "../components/pullRequest/changeRequestTerm";

@@ -3,8 +3,8 @@ import {
   COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS,
   EnvironmentId,
   ThreadId,
-} from "@t3tools/contracts";
-import type { ReviewCommentTarget } from "@t3tools/shared/reviewCommentFormat";
+} from "@heurel/contracts";
+import type { ReviewCommentTarget } from "@heurel/shared/reviewCommentFormat";
 import { AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -37,7 +37,7 @@ const storage = vi.hoisted(() => {
 vi.mock("../connection/environmentOwnedData.ts", () => ({ clearWhenEnvironmentRemoved: () => {} }));
 vi.mock("../platform/native.ts", () => ({
   randomUUID: storage.nextUuid,
-  t3Platform: () => ({
+  heurelPlatform: () => ({
     readCacheFile: storage.readCacheFile,
     writeCacheFile: storage.writeCacheFile,
   }),

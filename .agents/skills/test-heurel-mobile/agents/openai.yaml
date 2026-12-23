@@ -1,0 +1,4 @@
+interface:
+  display_name: "Test Heurel Mobile"
+  short_description: "Test iOS and Android in Heurel's Device panel"
+  default_prompt: "Use $test-heurel-mobile to verify the affected native mobile flow through Heurel's Device panel and AgentDevice."

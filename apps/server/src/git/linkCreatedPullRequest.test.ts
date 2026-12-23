@@ -8,7 +8,7 @@ import {
   ThreadId,
   type GitRunStackedActionResult,
   type RepositoryIdentity,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -132,7 +132,7 @@ describe("linkCreatedPullRequest", () => {
         result: prResult({
           status: "created",
           number: 42,
-          url: "https://github.com/t3tools/t3code/pull/42",
+          url: "https://github.com/heurel/heurel/pull/42",
         }),
         cwd: "/work/project",
         commandId: Effect.succeed(CommandId.make("server:pr-created-link:1")),
@@ -146,12 +146,12 @@ describe("linkCreatedPullRequest", () => {
       });
 
       const linked = (yield* orchestrator.getThreadShell(THREAD_ID))?.pullRequests ?? [];
-      expect(linked.map((pr) => pr.repository)).toEqual(["t3tools/t3code", "platform/tracked"]);
+      expect(linked.map((pr) => pr.repository)).toEqual(["heurel/heurel", "platform/tracked"]);
       expect(linked[0]).toMatchObject({
         host: "github.com",
-        repository: "t3tools/t3code",
+        repository: "heurel/heurel",
         number: 42,
-        url: "https://github.com/t3tools/t3code/pull/42",
+        url: "https://github.com/heurel/heurel/pull/42",
         source: "created",
       });
       expect(linked[1]).toMatchObject({
@@ -229,7 +229,7 @@ describe("linkCreatedPullRequest", () => {
       expect(lookups).toEqual({ thread: 0, identity: 0 });
 
       yield* link(
-        { status: "created", number: 42, url: "https://github.com/t3tools/t3code/pull/42" },
+        { status: "created", number: 42, url: "https://github.com/heurel/heurel/pull/42" },
         "/work/tracked",
       );
       expect(lookups).toEqual({ thread: 1, identity: 0 });
@@ -242,7 +242,7 @@ describe("linkCreatedPullRequest", () => {
 
       const linked = (yield* orchestrator.getThreadShell(THREAD_ID))?.pullRequests ?? [];
       expect(linked.map((pr) => [pr.repository, pr.number])).toEqual([
-        ["t3tools/t3code", 42],
+        ["heurel/heurel", 42],
         ["platform/tracked", 7],
       ]);
     }).pipe(Effect.provide(makeTestLayer())),

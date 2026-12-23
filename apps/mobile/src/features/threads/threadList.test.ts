@@ -1,4 +1,4 @@
-import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
+import { threadSearchMatchKey } from "@heurel/client-runtime/state/thread-search";
 import {
   areAllVisibleThreadsSelected,
   beginThreadSelectionDelete,
@@ -11,11 +11,11 @@ import {
   threadSelectionKey,
   toggleSelectAllThreads,
   toggleThreadSelection,
-} from "@t3tools/client-runtime/state/thread-selection";
-import { presentThreadShell } from "@t3tools/client-runtime/state/models";
+} from "@heurel/client-runtime/state/thread-selection";
+import { presentThreadShell } from "@heurel/client-runtime/state/models";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
-import { planPinnedReorder } from "@t3tools/client-runtime/state/thread-sort";
+import { planPinnedReorder } from "@heurel/client-runtime/state/thread-sort";
 import {
   createPendingThreadOrder,
   createThreadMovePlanner,
@@ -24,7 +24,7 @@ import {
   reconcilePendingThreadOrder,
   type PendingThreadOrder,
 } from "./threadOrder";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import type { EnvironmentThreadShell } from "@heurel/client-runtime/state/shell";
 import {
   CommandId,
   EnvironmentId,
@@ -34,7 +34,7 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import type { MenuAction } from "@react-native-menu/menu";
 import { mSource } from "gt-react-native";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -52,7 +52,7 @@ import {
   resolveThreadListWokeAt,
   threadListRowsAreEqual,
   threadHasUnseenCompletion,
-} from "@t3tools/client-runtime/state/thread-list";
+} from "@heurel/client-runtime/state/thread-list";
 
 const environmentId = EnvironmentId.make("environment-1");
 const decodeThreadShell = Schema.decodeUnknownSync(OrchestrationV2ThreadShell);
@@ -1408,7 +1408,7 @@ describe("thread list search filtering and multi-environment metadata", () => {
       environmentId: null,
       searchQuery: "beebox compaction",
       now: NOW,
-      projectTitleByKey: new Map([[`${envBee}:${listed.projectId}`, "t3code"]]),
+      projectTitleByKey: new Map([[`${envBee}:${listed.projectId}`, "heurel"]]),
       environmentLabelById: new Map([
         [environmentId, "MacBook"],
         [envBee, "BeeBox"],

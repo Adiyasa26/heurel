@@ -1,0 +1,20 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["HeurelNativeControlsModule", "HeurelKeyboardCommandsModule"],
+    "appDelegateSubscribers": [
+      "HeurelWorkspaceOrientationSubscriber",
+      "HeurelMenuDismissTouchGateSubscriber",
+      "HeurelBackgroundGraceSubscriber"
+    ]
+  },
+  "android": {
+    "modules": [
+      "expo.modules.heurelnativecontrols.HeurelNativeControlsModule",
+      "expo.modules.heurelnativecontrols.HeurelWorkspaceNavigationModule",
+      "expo.modules.heurelnativecontrols.HeurelKeyboardCommandsModule",
+      "expo.modules.heurelnativecontrols.HeurelFoldPostureModule",
+      "expo.modules.heurelnativecontrols.HeurelSecretInputModule"
+    ]
+  }
+}

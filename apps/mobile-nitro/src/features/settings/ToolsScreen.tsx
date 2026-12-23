@@ -4,10 +4,10 @@ import {
   isAtomCommandInterrupted,
   runAtomCommand,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import type { McpServerFormMode } from "@t3tools/client-runtime/mcp-server-form";
-import { writeAgentMcpServerOff } from "@t3tools/client-runtime/state/server";
+} from "@heurel/client-runtime/state/runtime";
+import { errorDisplayMessage } from "@heurel/client-runtime/errors";
+import type { McpServerFormMode } from "@heurel/client-runtime/mcp-server-form";
+import { writeAgentMcpServerOff } from "@heurel/client-runtime/state/server";
 import {
   agentMcpServerList,
   ALL_AGENTS,
@@ -17,7 +17,7 @@ import {
   GATEWAY_OFF_MESSAGES,
   gatewayOffImpact,
   groupMcpServers,
-  isAgentMcpServerInT3,
+  isAgentMcpServerInHeurel,
   MCP_SERVER_GROUP_LABELS,
   mcpFailureKey,
   mcpFailureSettingPath,
@@ -34,7 +34,7 @@ import {
   type McpServerCommands,
   type McpServerFailure,
   type McpServerSource,
-} from "@t3tools/client-runtime/tools-settings";
+} from "@heurel/client-runtime/tools-settings";
 import {
   type AgentMcpServer,
   AuthSettingsWriteScope,
@@ -46,8 +46,8 @@ import {
   type ProjectId,
   type ServerSettingsPatch,
   suggestMcpServerName,
-} from "@t3tools/contracts";
-import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
+} from "@heurel/contracts";
+import { isAgentMcpServerOff } from "@heurel/shared/agentTools";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import { useNavigation } from "nitro-ui-navigation";
@@ -105,7 +105,7 @@ const quiet = { reportFailure: false, reportDefect: false } as const;
 
 /**
  * apps/mobile's Settings → Tools, as on web: each environment's own MCP servers with the sign-ins
- * T3 holds for them, and the servers its agents load from their own configs, ready to add. With a
+ * Heurel holds for them, and the servers its agents load from their own configs, ready to add. With a
  * project selected, the servers that project adds come first.
  */
 export function ToolsScreen() {
@@ -776,7 +776,7 @@ function AgentMcpServerSection(props: {
   const footer = [
     m(
       msg(
-        "Servers from your agents' own configs. Adding one copies it to T3 Code without changing their files.",
+        "Servers from your agents' own configs. Adding one copies it to Heurel without changing their files.",
       ),
     ),
     props.lockedReason,
@@ -828,7 +828,7 @@ function AgentMcpServerSection(props: {
     <GroupedSection separated title={props.title} footer={footer}>
       {[
         ...servers.map((server) => {
-          const added = isAgentMcpServerInT3(server, settings.mcpServers);
+          const added = isAgentMcpServerInHeurel(server, settings.mcpServers);
           const off = isAgentMcpServerOff(settings, server.name);
           return (
             <ToolRow
@@ -848,7 +848,7 @@ function AgentMcpServerSection(props: {
                 off
                   ? undefined
                   : added
-                    ? m(msg({ context: "agent MCP server already added to T3 Code" })`Added`)
+                    ? m(msg({ context: "agent MCP server already added to Heurel" })`Added`)
                     : server.transport === undefined
                       ? m(
                           msg({
@@ -867,7 +867,7 @@ function AgentMcpServerSection(props: {
                           key="add"
                           label={m(
                             msg({
-                              context: "verb, adds an agent's MCP server to T3 Code",
+                              context: "verb, adds an agent's MCP server to Heurel",
                             })`Add`,
                           )}
                           disabled={!props.canAdd}

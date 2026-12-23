@@ -6,10 +6,10 @@ import {
   type IssueDetail,
   type IssueListInput,
   type IssueListResult,
-} from "@t3tools/contracts";
-import type { WorkspaceEnvironment } from "@t3tools/client-runtime/state/workspace";
+} from "@heurel/contracts";
+import type { WorkspaceEnvironment } from "@heurel/client-runtime/state/workspace";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
+import { DEFAULT_RESOLVED_KEYBINDINGS } from "@heurel/shared/keybindings";
 import { Profiler } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 

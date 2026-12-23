@@ -5,15 +5,15 @@ import {
   RelayConnectionTarget,
   SshConnectionTarget,
   type ConnectionCatalogEntry,
-} from "@t3tools/client-runtime/connection";
-import type { EnvironmentCatalogState } from "@t3tools/client-runtime/state/connections";
-import { presentThreadShell } from "@t3tools/client-runtime/state/models";
-import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
+} from "@heurel/client-runtime/connection";
+import type { EnvironmentCatalogState } from "@heurel/client-runtime/state/connections";
+import { presentThreadShell } from "@heurel/client-runtime/state/models";
+import { resolveThreadListStatus } from "@heurel/client-runtime/state/thread-status";
 import {
   EMPTY_ENVIRONMENT_THREAD_STATE,
   type EnvironmentThreadState,
   ThreadSyncError,
-} from "@t3tools/client-runtime/state/threads";
+} from "@heurel/client-runtime/state/threads";
 import {
   EnvironmentId,
   MessageId,
@@ -24,7 +24,7 @@ import {
   ThreadId,
   type OrchestrationV2PendingRuntimeRequestSummary,
   type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";

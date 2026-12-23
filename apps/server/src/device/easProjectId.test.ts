@@ -7,14 +7,14 @@ import * as Path from "effect/Path";
 
 import { findEasProjectId } from "./easProjectId.ts";
 
-const ID_A = "d763fcb8-d37c-41ea-a773-b54a0ab4a454";
+const ID_A = "00000000-0000-4000-8000-000000000001";
 const ID_B = "54d70eaf-b0a3-477a-a9cd-2cf81a5c84c9";
 
 const workspace = (files: Record<string, string>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-eas-project-" });
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "heurel-eas-project-" });
     for (const [file, content] of Object.entries(files)) {
       yield* fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true });
       yield* fs.writeFileString(path.join(root, file), content);

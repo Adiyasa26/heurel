@@ -1,5 +1,5 @@
-import { speechLanguageLabel } from "@t3tools/client-runtime/speech-model-search";
-import type { EnvironmentSpeechModel, SpeechBenchmarkTier } from "@t3tools/contracts";
+import { speechLanguageLabel } from "@heurel/client-runtime/speech-model-search";
+import type { EnvironmentSpeechModel, SpeechBenchmarkTier } from "@heurel/contracts";
 import { T, useLocale, Var } from "gt-react";
 
 import { useFormattingLocale } from "../../i18n/I18nProvider";

@@ -13,13 +13,13 @@ import * as TestClock from "effect/testing/TestClock";
 import * as HttpClient from "effect/http/HttpClient";
 import type * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@heurel/shared/HostProcess";
 
 import {
   sendingTelemetryTier,
   type ManagedPolicyDocument,
   type ServerSettings as Settings,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 
 import * as ServerConfig from "../config.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
@@ -78,10 +78,10 @@ const sentBy = <E>(
         AnalyticsService.layer.pipe(
           Layer.provide(
             Layer.mergeAll(
-              ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "t3-telemetry-" }),
+              ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "heurel-telemetry-" }),
               ConfigProvider.layer(
                 ConfigProvider.fromUnknown({
-                  T3CODE_TELEMETRY_HOST: "http://localhost",
+                  HEUREL_TELEMETRY_HOST: "http://localhost",
                   // A name its user chose; only the family may leave the machine.
                   WSL_DISTRO_NAME: "Acme-Client-Secret-Ubuntu",
                 }),
@@ -114,7 +114,7 @@ const TURN = {
   model: "custom:codex",
   rawModel: "acme-internal-model",
   commandExecutionCount: 3,
-  toolNameCounts: { Read: 2, "t3.delegate_task": 1, "mcp__acme-internal__deploy": 4 },
+  toolNameCounts: { Read: 2, "heurel.delegate_task": 1, "mcp__acme-internal__deploy": 4 },
   providerCliVersion: "2.1.34",
   repo: "never listed, so never sent",
   prompt: "never listed, so never sent",
@@ -215,7 +215,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         rawModel: "acme-internal-model",
         commandExecutionCount: 3,
         // A tool name outside the closed list never leaves the device.
-        toolNameCounts: { Read: 2, "t3.delegate_task": 1 },
+        toolNameCounts: { Read: 2, "heurel.delegate_task": 1 },
         providerCliVersion: "2.1.34",
       });
       assert.isUndefined(turn?.properties.repo);
@@ -389,8 +389,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
     (cached) =>
       Effect.gen(function* () {
         const env: NodeJS.ProcessEnv = {
-          T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1",
-          ...(cached === undefined ? {} : { T3CODE_TELEMETRY_ENABLED: cached }),
+          HEUREL_DESKTOP_SHELL_DISCOVERY_PENDING: "1",
+          ...(cached === undefined ? {} : { HEUREL_TELEMETRY_ENABLED: cached }),
         };
         const feature = (name: string) => ({ feature: name });
         const batches = yield* sentBy(
@@ -400,11 +400,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
               assert.equal(sendingTelemetryTier(yield* analytics.status), "off");
               yield* analytics.record("feature.used", feature("before_discovery"));
               yield* analytics.flush;
-              env.T3CODE_TELEMETRY_ENABLED = "false";
-              delete env.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING;
+              env.HEUREL_TELEMETRY_ENABLED = "false";
+              delete env.HEUREL_DESKTOP_SHELL_DISCOVERY_PENDING;
               yield* analytics.record("feature.used", feature("opted_out"));
               yield* analytics.flush;
-              delete env.T3CODE_TELEMETRY_ENABLED;
+              delete env.HEUREL_TELEMETRY_ENABLED;
               yield* analytics.record("feature.used", feature("allowed"));
               yield* analytics.flush;
             }),
@@ -460,14 +460,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
           .record("feature.used", { feature: "terminal.open" })
           .pipe(Effect.andThen(analytics.flush));
       const denied = yield* sentBy(record, {
-        env: { T3CODE_TELEMETRY_ENABLED: "true" },
+        env: { HEUREL_TELEMETRY_ENABLED: "true" },
         policy: { schemaVersion: 1, organization: "Example Corp", limits: { telemetry: false } },
       });
       assert.deepEqual(denied, []);
       const ci = yield* sentBy(record, { env: { CI: "true" } });
       assert.deepEqual(ci, []);
       assert.lengthOf(
-        yield* sentBy(record, { env: { CI: "true", T3CODE_TELEMETRY_TIER: "full" } }),
+        yield* sentBy(record, { env: { CI: "true", HEUREL_TELEMETRY_TIER: "full" } }),
         1,
       );
     }),
@@ -494,7 +494,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         AnalyticsService.layer.pipe(
           Layer.provide(
             Layer.mergeAll(
-              ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "t3-telemetry-" }),
+              ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "heurel-telemetry-" }),
               Layer.succeed(HostProcess.Environment, {}),
               Layer.succeed(
                 HttpClient.HttpClient,

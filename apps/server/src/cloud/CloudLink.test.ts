@@ -1,7 +1,7 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto has no generateKeyPairSync.
 import * as NodeCrypto from "node:crypto";
-import { EnvironmentId, type ManagedPolicyDocument } from "@t3tools/contracts";
-import { RELAY_MINT_REQUEST_TYP, signRelayJwt } from "@t3tools/shared/relayJwt";
+import { EnvironmentId, type ManagedPolicyDocument } from "@heurel/contracts";
+import { RELAY_MINT_REQUEST_TYP, signRelayJwt } from "@heurel/shared/relayJwt";
 import { assert, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -89,7 +89,7 @@ const makeEndpointRuntimeLayer = (appliedConfigs: Array<unknown>) =>
   );
 
 const makeBaseLayer = (policy?: ManagedPolicyDocument) => {
-  const layerConfig = ServerConfig.layerTest(process.cwd(), { prefix: "t3-cloud-link-" }).pipe(
+  const layerConfig = ServerConfig.layerTest(process.cwd(), { prefix: "heurel-cloud-link-" }).pipe(
     Layer.provide(NodeServices.layer),
   );
   return Layer.mergeAll(
@@ -306,7 +306,7 @@ it.effect("keeps both settings unchanged when the relay refuses the hold change"
   ),
 );
 
-it.effect("mints a T3 Connect credential under the host's device approval setting", () =>
+it.effect("mints a Heurel Connect credential under the host's device approval setting", () =>
   withService({}, ({ link, connectCredentialRequests, listSecretNames }) =>
     Effect.gen(function* () {
       const before = new Set(yield* listSecretNames());
@@ -315,7 +315,7 @@ it.effect("mints a T3 Connect credential under the host's device approval settin
         typ: RELAY_MINT_REQUEST_TYP,
         payload: {
           iss: "https://relay.test",
-          aud: "t3-env:environment-1",
+          aud: "heurel-env:environment-1",
           sub: "cloud-user-1",
           // Longer than a file name can be, and not one: the marker is named by a digest.
           jti: "../mint-jti-1".padEnd(300, "x"),
@@ -365,7 +365,7 @@ it.effect("unlinks on startup and refuses to link when the policy turns Connect 
           })
           .pipe(Effect.flip);
         const mintError = yield* link.mintCredential({ proof: "unused-proof" }).pipe(Effect.flip);
-        assert.equal(applyError.message, "Example Corp's policy does not allow T3 Connect.");
+        assert.equal(applyError.message, "Example Corp's policy does not allow Heurel Connect.");
         assert.equal(mintError._tag, "ManagedPolicyRefusedError");
       }),
   ),
@@ -379,7 +379,7 @@ it.effect("clears and cancels pending host enrollment on unlink and skips stale 
         Effect.gen(function* () {
           seenUrls.push(url);
           if (url.endsWith("/link")) {
-            // Simulate CLI `t3 connect unlink` removing the request while `/link` is in flight.
+            // Simulate CLI `heurel connect unlink` removing the request while `/link` is in flight.
             yield* secrets.remove(CLOUD_HOST_REQUEST_SECRET);
             return Response.json({
               ok: true,
@@ -392,7 +392,7 @@ it.effect("clears and cancels pending host enrollment on unlink and skips stale 
               },
               endpointRuntime: null,
               relayIssuer: "https://relay.test",
-              environmentCredential: "t3env_new_credential",
+              environmentCredential: "heurelenv_new_credential",
               cloudMintPublicKey: cloudMintKeys.publicKey,
             });
           }
@@ -462,7 +462,7 @@ it.effect("keeps a new link retryable when the tunnel config cannot be saved", (
         .applyRelayConfig({
           relayUrl: "https://relay.test",
           cloudUserId: "cloud-user-2",
-          environmentCredential: "t3env_new_credential",
+          environmentCredential: "heurelenv_new_credential",
           cloudMintPublicKey: cloudMintKeys.publicKey,
           endpointRuntime: { providerKind: "cloudflare_tunnel", connectorToken: "test-token" },
         })

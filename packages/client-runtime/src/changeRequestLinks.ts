@@ -4,9 +4,9 @@ import type {
   PullRequestRef,
   RepositoryIdentity,
   SourceControlProviderKind,
-} from "@t3tools/contracts";
-import { canonicalRepositoryPath } from "@t3tools/shared/git";
-import type { ChangeRequestLink } from "@t3tools/source-control-core/shared/definition";
+} from "@heurel/contracts";
+import { canonicalRepositoryPath } from "@heurel/shared/git";
+import type { ChangeRequestLink } from "@heurel/source-control-core/shared/definition";
 
 import { sourceControlClients } from "./sourceControlClients.ts";
 

@@ -1,4 +1,4 @@
-import { recognizeRemoteWith } from "@t3tools/source-control-core/shared/definition";
+import { recognizeRemoteWith } from "@heurel/source-control-core/shared/definition";
 import { describe, expect, it } from "vite-plus/test";
 
 import { definition } from "./definition.ts";
@@ -7,11 +7,11 @@ const parse = (url: string) => definition.parseChangeRequestUrl(new URL(url));
 
 describe("GitHub change request URLs", () => {
   it("reads a pull request on any host, lower-casing host and repository", () => {
-    expect(parse("https://github.com/T3Tools/T3Code/pull/123/files?w=1#diff")).toEqual({
+    expect(parse("https://github.com/Heurel/Heurel/pull/123/files?w=1#diff")).toEqual({
       host: "github.com",
-      repository: "t3tools/t3code",
+      repository: "heurel/heurel",
       number: 123,
-      repositoryUrl: "https://github.com/T3Tools/T3Code",
+      repositoryUrl: "https://github.com/Heurel/Heurel",
     });
     expect(parse("https://GHE.Example.com:8443/acme/web/pull/42/")).toEqual({
       host: "ghe.example.com",
@@ -58,13 +58,13 @@ describe("GitHub change request URLs", () => {
   it("turns GitHub's shared issue route into a pull request candidate", () => {
     const candidate = (url: string) =>
       definition.changeRequestUrlFromReferenceAutolink(new URL(url));
-    expect(candidate("https://github.com/pingdotgg/t3code/issues/8600#issuecomment-1")).toBe(
-      "https://github.com/pingdotgg/t3code/pull/8600#issuecomment-1",
+    expect(candidate("https://github.com/adiyasa26/heurel/issues/8600#issuecomment-1")).toBe(
+      "https://github.com/adiyasa26/heurel/pull/8600#issuecomment-1",
     );
     expect(candidate("https://code.github.example.com/acme/web/issues/42")).toBe(
       "https://code.github.example.com/acme/web/pull/42",
     );
-    expect(candidate("https://github.com/pingdotgg/t3code/issues/not-a-number")).toBeNull();
+    expect(candidate("https://github.com/adiyasa26/heurel/issues/not-a-number")).toBeNull();
     expect(candidate("https://code.example.test/acme/web/issues/42")).toBeNull();
   });
 });
@@ -74,14 +74,14 @@ describe("GitHub commit URLs", () => {
 
   it("reads pull request changes commit URLs and rejects ranges or files paths", () => {
     const sha = "0123456789abcdef0123456789abcdef01234567";
-    expect(parseCommit(`https://github.com/t3tools/t3code/pull/42/changes/${sha}`)).toEqual({
+    expect(parseCommit(`https://github.com/heurel/heurel/pull/42/changes/${sha}`)).toEqual({
       host: "github.com",
-      repository: "t3tools/t3code",
+      repository: "heurel/heurel",
       sha,
     });
     for (const url of [
-      `https://github.com/t3tools/t3code/pull/42/changes/${sha}..${sha}`,
-      `https://github.com/t3tools/t3code/pull/42/files/${sha}`,
+      `https://github.com/heurel/heurel/pull/42/changes/${sha}..${sha}`,
+      `https://github.com/heurel/heurel/pull/42/files/${sha}`,
     ]) {
       expect(parseCommit(url), url).toBeNull();
     }
@@ -173,7 +173,7 @@ describe("GitHub repository page URLs", () => {
       "https://token@acme.ghe.com:8443/o/r",
     );
     for (const url of [
-      "https://github.com/orgs/pingdotgg/discussions",
+      "https://github.com/orgs/adiyasa26/discussions",
       "https://github.com/pulls/review-requested?query=foo",
       "https://github.com/o/r/commit-list",
     ]) {

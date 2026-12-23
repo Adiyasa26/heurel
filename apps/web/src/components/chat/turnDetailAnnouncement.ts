@@ -1,8 +1,8 @@
-import { graphemePrefixByCodePoints } from "@t3tools/shared/graphemes";
-import type { RunId, ScreenReaderAnnouncements } from "@t3tools/contracts";
+import { graphemePrefixByCodePoints } from "@heurel/shared/graphemes";
+import type { RunId, ScreenReaderAnnouncements } from "@heurel/contracts";
 import * as DateTime from "effect/DateTime";
-import { workEntryFileAction } from "@t3tools/client-runtime/work-log/presentation";
-import { searchToolLabelParts } from "@t3tools/shared/toolActivity";
+import { workEntryFileAction } from "@heurel/client-runtime/work-log/presentation";
+import { searchToolLabelParts } from "@heurel/shared/toolActivity";
 import { type M, mSource, msg } from "gt-react";
 
 import type { TimelineEntry, WorkLogEntry } from "../../session-logic";
@@ -196,7 +196,7 @@ export interface TurnDetailMemory {
 }
 
 /** The heading every agent message has in the timeline. */
-const MESSAGE_AUTHOR = "T3 Code";
+const MESSAGE_AUTHOR = "Heurel";
 
 /**
  * Decides which of the turn's messages and steps a screen reader hears next.

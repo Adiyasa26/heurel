@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@t3tools/contracts";
+import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@heurel/contracts";
 import type { ImagePickerAsset } from "expo-image-picker";
 
 // Bytes of image files the tests create, so stored attachments can be read back and measured.
@@ -108,7 +108,7 @@ import {
 } from "./composerImages";
 import { isForegroundHandoffActive } from "./foreground-handoff";
 
-const STORED = "file:///documents/t3-composer-attachments/attachment-id";
+const STORED = "file:///documents/heurel-composer-attachments/attachment-id";
 const ONE_PIXEL_PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a+XQAAAAASUVORK5CYII=";
 
@@ -326,14 +326,14 @@ describe("composer file attachments", () => {
             name: "clip.mov",
             mimeType: "video/quicktime",
             sizeBytes: video.fileSize,
-            fileUri: "file:///documents/t3-composer-attachments/attachment-id-clip.mov",
+            fileUri: "file:///documents/heurel-composer-attachments/attachment-id-clip.mov",
           },
         ],
         error: null,
       });
       expect(mocks.copy).toHaveBeenCalledWith(
         video.uri,
-        "file:///documents/t3-composer-attachments/attachment-id-clip.mov",
+        "file:///documents/heurel-composer-attachments/attachment-id-clip.mov",
       );
       expect(mocks.delete).not.toHaveBeenCalled();
     });
@@ -363,7 +363,7 @@ describe("composer file attachments", () => {
         });
         if (stored === 0) {
           expect(mocks.delete).toHaveBeenCalledWith(
-            "file:///documents/t3-composer-attachments/attachment-id-clip.mov",
+            "file:///documents/heurel-composer-attachments/attachment-id-clip.mov",
           );
         }
       },
@@ -579,14 +579,14 @@ describe("composer file attachments", () => {
           name: "report.pdf",
           mimeType: "application/pdf",
           sizeBytes: 42,
-          fileUri: "file:///documents/t3-composer-attachments/attachment-id-report.pdf",
+          fileUri: "file:///documents/heurel-composer-attachments/attachment-id-report.pdf",
         },
       ],
       error: null,
     });
     expect(mocks.copy).toHaveBeenCalledWith(
       "file:///downloads/report.pdf",
-      "file:///documents/t3-composer-attachments/attachment-id-report.pdf",
+      "file:///documents/heurel-composer-attachments/attachment-id-report.pdf",
     );
   });
 
@@ -614,7 +614,7 @@ describe("composer file attachments", () => {
           name: "preview-h264.mp4",
           mimeType: "video/mp4",
           sizeBytes: 620_992,
-          fileUri: "file:///documents/t3-composer-attachments/attachment-id-preview-h264.mp4",
+          fileUri: "file:///documents/heurel-composer-attachments/attachment-id-preview-h264.mp4",
         },
       ],
       error: null,
@@ -622,7 +622,7 @@ describe("composer file attachments", () => {
     expect(mocks.pickFile).toHaveBeenCalledWith({ multiple: true, copyToCacheDirectory: true });
     expect(mocks.copy).toHaveBeenCalledWith(
       uri,
-      "file:///documents/t3-composer-attachments/attachment-id-preview-h264.mp4",
+      "file:///documents/heurel-composer-attachments/attachment-id-preview-h264.mp4",
     );
     expect(mocks.delete).not.toHaveBeenCalled();
   });
@@ -694,7 +694,7 @@ describe("composer file attachments", () => {
           name: "report.pdf",
           mimeType: "application/pdf",
           sizeBytes: 42,
-          fileUri: "file:///documents/t3-composer-attachments/attachment-id-report.pdf",
+          fileUri: "file:///documents/heurel-composer-attachments/attachment-id-report.pdf",
         },
       ],
       error: null,
@@ -703,32 +703,32 @@ describe("composer file attachments", () => {
 
   it("deletes app-owned attachments without touching user-owned files", async () => {
     await removePersistedComposerAttachmentFile(
-      "file:///documents/t3-composer-attachments/report.pdf",
+      "file:///documents/heurel-composer-attachments/report.pdf",
     );
     await removePersistedComposerAttachmentFile("file:///downloads/report.pdf");
 
     expect(mocks.delete).toHaveBeenCalledOnce();
     expect(mocks.delete).toHaveBeenCalledWith(
-      "file:///documents/t3-composer-attachments/report.pdf",
+      "file:///documents/heurel-composer-attachments/report.pdf",
     );
   });
 
   it("removes a restored attachment from the current iOS document container", async () => {
     const fileName = "33333333-3333-4333-8333-333333333333-report%20%23.pdf";
-    const oldUri = `file:///private/var/mobile/Containers/Data/Application/11111111-1111-4111-8111-111111111111/Documents/t3-composer-attachments/${fileName}`;
+    const oldUri = `file:///private/var/mobile/Containers/Data/Application/11111111-1111-4111-8111-111111111111/Documents/heurel-composer-attachments/${fileName}`;
     mocks.documentUri =
       "file:///var/mobile/Containers/Data/Application/22222222-2222-4222-8222-222222222222/Documents";
 
     await removePersistedComposerAttachmentFile(oldUri);
     await removePersistedComposerAttachmentFile(
-      `file:///var/mobile/Containers/Shared/FileProvider/other/Documents/t3-composer-attachments/${fileName}`,
+      `file:///var/mobile/Containers/Shared/FileProvider/other/Documents/heurel-composer-attachments/${fileName}`,
     );
     await removePersistedComposerAttachmentFile(
-      `${mocks.documentUri}/t3-composer-attachments/..%2F..%2Fsender.pdf`,
+      `${mocks.documentUri}/heurel-composer-attachments/..%2F..%2Fsender.pdf`,
     );
 
     expect(mocks.delete.mock.calls).toEqual([
-      [`${mocks.documentUri}/t3-composer-attachments/${fileName}`],
+      [`${mocks.documentUri}/heurel-composer-attachments/${fileName}`],
     ]);
   });
 });
@@ -736,7 +736,7 @@ describe("composer file attachments", () => {
 describe("pasted files", () => {
   it("attaches a file staged by the iOS composer under its original name", async () => {
     sizeOtherFilesAs(5);
-    const directory = "file:///tmp/t3-composer-paste";
+    const directory = "file:///tmp/heurel-composer-paste";
     const id = "0F4C2A52-9A31-4F0E-8C55-1B2D3E4F5A6B";
     const uri = `${directory}/${id}-Q3%20report%20100%25.pdf`;
     expect([uri, `${directory}/${id}.png`].map(isPastedFileUri)).toEqual([true, false]);

@@ -1,8 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { createIssueCommentPager } from "@t3tools/client-runtime/state/issues";
-import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import { workflowRunsAboutIssue } from "@t3tools/client-runtime/workflows";
+import { sourceControlClients } from "@heurel/client-runtime/source-control-clients";
+import { createIssueCommentPager } from "@heurel/client-runtime/state/issues";
+import { executeAtomQuery, runAtomCommand } from "@heurel/client-runtime/state/runtime";
+import { workflowRunsAboutIssue } from "@heurel/client-runtime/workflows";
 import type {
   IssueActor,
   IssueComment,
@@ -11,7 +11,7 @@ import type {
   IssueEventReference,
   IssueReaction,
   IssueState,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { msg, plural, part } from "gt-i18n";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
@@ -52,7 +52,7 @@ import {
   formatCompactRelativeTime,
   formatRelativeTimeSentence,
   openedAgo,
-} from "@t3tools/client-runtime/relative-time";
+} from "@heurel/client-runtime/relative-time";
 import { pullRequestStatus, toneColor } from "../pull-requests/pullRequestPresentation.ts";
 import {
   type IssueParams,

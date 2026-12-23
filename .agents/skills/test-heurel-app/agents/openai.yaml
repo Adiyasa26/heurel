@@ -1,0 +1,4 @@
+interface:
+  display_name: "Heurel App Testing"
+  short_description: "Test web and desktop in Heurel's Browser panel"
+  default_prompt: "Use $test-heurel-app to verify the affected web or desktop flow through Heurel's Browser panel."
