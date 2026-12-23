@@ -17,8 +17,7 @@ import { hasMcpFailuresAtom } from "../../state/presentation";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { cn } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
-import { HeurelWordmark } from "../HeurelWordmark";
-import { T3Wordmark } from "../T3Wordmark";
+import { HeurelBrand } from "../HeurelBrand";
 import {
   HeaderStageBackdrop,
   resolveEnvironmentIdentificationPillLabel,
@@ -108,8 +107,8 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
 });
 
 /**
- * T3 Learn's brand for a page header that has no sidebar: the stage art, the mark, and history
- * navigation. `onActivate` replaces the mark's default trip back to T3 Learn.
+ * Heurel's brand for a page header that has no sidebar: the stage art, the mark, and history
+ * navigation. `onActivate` replaces the mark's default trip back to Heurel.
  */
 export function LearnHeaderBrand({
   showHistory,
@@ -187,7 +186,7 @@ export function SidebarBrandWidthProbe({
     >
       <div className="ml-[var(--workspace-titlebar-content-left)] flex gap-1">
         <span className="flex px-1.5">
-          <SidebarModeMark onBackdrop={false} />
+          <HeurelBrand />
         </span>
         {isElectron ? <div className="w-[calc(2*var(--workspace-titlebar-control-size))]" /> : null}
       </div>
@@ -277,31 +276,8 @@ function LearnMarkButton({
         className,
       )}
     >
-      <SidebarModeMark onBackdrop={onBackdrop} />
+      <HeurelBrand />
     </button>
-  );
-}
-
-function SidebarModeMark({ onBackdrop }: { onBackdrop: boolean }) {
-  return (
-    <>
-      <HeurelWordmark />
-      <span
-        data-slot="learn-brand"
-        className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight"
-      >
-        <T3Wordmark aria-label="T3" className="h-[1cap] w-auto shrink-0" />
-        <span
-          className={cn(
-            "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1 @max-[14rem]/learn-heading:hidden",
-            onBackdrop ? "text-white/80" : "text-primary",
-          )}
-        >
-          {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
-          {"Learn"}
-        </span>
-      </span>
-    </>
   );
 }
 
@@ -437,7 +413,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
   learn = false,
 }: {
   isElectron: boolean;
-  /** T3 Learn keeps Settings, Usage, and updates here, without the thread and repository pages. */
+  /** Heurel keeps Settings, Usage, and updates here, without the thread and repository pages. */
   learn?: boolean;
 }) {
   return (

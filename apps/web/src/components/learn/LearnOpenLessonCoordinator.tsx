@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@heurel/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 
@@ -9,7 +9,7 @@ import { prepareLearnWorkspaceSwitch } from "./openLearnWorkspace";
 /** Opens the module a desktop Hands-On overlay asked for as a lesson in this, the main window. */
 export function LearnOpenLessonCoordinator() {
   const navigate = useNavigate();
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for the desktop host's open-lesson requests over IPC
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- listens for the desktop host's open-lesson requests over IPC
   useEffect(
     () =>
       subscribeDesktopLearnOpenLesson((request) => {

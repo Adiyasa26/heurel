@@ -1,5 +1,5 @@
-import type { OrchestrationV2DomainEvent, ThreadId } from "@t3tools/contracts";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import type { OrchestrationV2DomainEvent, ThreadId } from "@heurel/contracts";
+import * as KeyedLock from "@heurel/shared/KeyedLock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

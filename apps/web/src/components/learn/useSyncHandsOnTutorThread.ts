@@ -25,7 +25,7 @@ export function useSyncHandsOnTutorThread(input: {
     void desktopLearnOverlay.updateNotch({ tutorThreadId: next });
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the Hands-On session lives in the desktop host; it follows the tutor chat this surface shows
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- the Hands-On session lives in the desktop host; it follows the tutor chat this surface shows
   useEffect(() => {
     if (sessionHere && threadId !== null) push(threadId);
   }, [sessionHere, threadId]);

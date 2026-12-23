@@ -21,26 +21,26 @@ const RUNS_EVERYTHING = [
 // Includes cross-package reads absent from package.json dependencies.
 const EXTRA_OWNERS = [
   // Vite configs and tsconfigs of these apps import scripts/lib directly.
-  [/^scripts\/lib\//, ["@t3tools/desktop", "@t3tools/mobile", "@t3tools/web", "t3"]],
+  [/^scripts\/lib\//, ["@heurel/desktop", "@heurel/mobile", "@heurel/web", "heurel"]],
   // scripts/build-desktop-artifact.ts reads the GNOME extension manifest.
-  [/^apps\/desktop\/gnome-extension\//, ["@t3tools/scripts"]],
-  [/^native\/browser-secret\//, ["@t3tools/desktop"]],
-  [/^native\/kde-snap-shot\//, ["@t3tools/desktop"]],
-  [/^native\/libghostty-vt\//, ["@t3tools/web", "@t3tools/mobile-nitro"]],
+  [/^apps\/desktop\/gnome-extension\//, ["@heurel/scripts"]],
+  [/^native\/browser-secret\//, ["@heurel/desktop"]],
+  [/^native\/kde-snap-shot\//, ["@heurel/desktop"]],
+  [/^native\/libghostty-vt\//, ["@heurel/web", "@heurel/mobile-nitro"]],
   // apps/server/src/cloud/ConnectReachability.test.ts checks the guide's headings.
-  [/^docs\/user\/t3-connect-troubleshooting\.md$/, ["t3"]],
+  [/^docs\/user\/heurel-connect-troubleshooting\.md$/, ["heurel"]],
   // apps/mobile-nitro imports/bundles/symlinks shared catalogs, assets, browser streams, and native sources from apps/mobile.
-  [/^apps\/mobile\/gt\.config\.json$/, ["@t3tools/mobile-nitro"]],
-  [/^apps\/mobile\/src\/i18n\/translations\//, ["@t3tools/mobile-nitro"]],
-  [/^apps\/mobile\/assets\//, ["@t3tools/mobile-nitro"]],
+  [/^apps\/mobile\/gt\.config\.json$/, ["@heurel/mobile-nitro"]],
+  [/^apps\/mobile\/src\/i18n\/translations\//, ["@heurel/mobile-nitro"]],
+  [/^apps\/mobile\/assets\//, ["@heurel/mobile-nitro"]],
   [
     /^apps\/mobile\/src\/features\/(browser\/preview-stream|devices\/device-stream)\.browser\.ts$/,
-    ["@t3tools/mobile-nitro"],
+    ["@heurel/mobile-nitro"],
   ],
-  [/^apps\/mobile\/modules\/(t3-highlights|t3-terminal)\//, ["@t3tools/mobile-nitro"]],
+  [/^apps\/mobile\/modules\/(heurel-highlights|heurel-terminal)\//, ["@heurel/mobile-nitro"]],
   [
-    /^apps\/mobile\/modules\/t3-preview-tunnel\/ios\/T3SocksListener\.swift$/,
-    ["@t3tools/mobile-nitro"],
+    /^apps\/mobile\/modules\/heurel-preview-tunnel\/ios\/HeurelSocksListener\.swift$/,
+    ["@heurel/mobile-nitro"],
   ],
 ];
 const RUST = /^native\/(resource-monitor|kde-snap-shot|hyprland-snap-shot)\//;
@@ -48,18 +48,18 @@ const RUST = /^native\/(resource-monitor|kde-snap-shot|hyprland-snap-shot)\//;
 // These tests read other packages without declaring dependencies.
 const TEST_ONLY_DEPS = {
   // Evals import the server's source to test its real model-facing text.
-  "@t3tools/evals": ["t3"],
-  "@t3tools/provider-pi": ["@t3tools/client-runtime"],
-  "@t3tools/scripts": [
-    "@t3tools/desktop",
-    "@t3tools/mobile",
-    "@t3tools/web",
-    "t3",
-    "@t3tools/provider-cursor",
+  "@heurel/evals": ["heurel"],
+  "@heurel/provider-pi": ["@heurel/client-runtime"],
+  "@heurel/scripts": [
+    "@heurel/desktop",
+    "@heurel/mobile",
+    "@heurel/web",
+    "heurel",
+    "@heurel/provider-cursor",
   ],
 };
 // The server bundles the web build without importing it.
-const BUILD_ONLY_DEPS = { t3: ["@t3tools/web"] };
+const BUILD_ONLY_DEPS = { heurel: ["@heurel/web"] };
 
 const MOBILE_NATIVE =
   /^apps\/mobile\/.*\.(swift|kt|kts)$|^apps\/mobile\/(\.swiftlint\.yml|detekt\.yml|\.editorconfig|Brewfile)$|^scripts\/mobile-native-static-check\.ts$|^package\.json$|^\.github\/workflows\/ci\.yml$|^\.github\/scripts\/ci-changes\.cjs$|^\.github\/actions\/ci-changes\//s;
@@ -79,9 +79,9 @@ const DESKTOP_LAUNCH = [
   /^scripts\/(smoke-desktop-app\.ts|fixtures\/desktop-launch\/)/,
 ];
 
-const OWN_TEST_JOB = new Set(["t3", "@t3tools/web", "@t3tools/monorepo"]);
+const OWN_TEST_JOB = new Set(["heurel", "@heurel/web", "@heurel/monorepo"]);
 // Packages whose `test` task lives in vite.config.ts (for Vite+ caching) rather than package.json scripts.
-const VITE_TASK_TEST_PACKAGES = new Set(["@t3tools/mobile"]);
+const VITE_TASK_TEST_PACKAGES = new Set(["@heurel/mobile"]);
 
 function readWorkspace() {
   const patterns = [];
@@ -130,7 +130,7 @@ function ownersOf(file, roots) {
   if (path.posix.basename(file) === "package.json") return null;
   if (RUNS_EVERYTHING.some((pattern) => pattern.test(file))) return null;
   // scripts/build-desktop-artifact.test.ts reads the crates' sources.
-  if (RUST.test(file)) return ["@t3tools/scripts", ...extra];
+  if (RUST.test(file)) return ["@heurel/scripts", ...extra];
 
   let end = file.lastIndexOf("/");
   while (end > 0) {
@@ -174,7 +174,7 @@ function decide(files, packages, full) {
         }
       }
     }
-    scriptsChanged = affected.has("@t3tools/scripts");
+    scriptsChanged = affected.has("@heurel/scripts");
     for (const [name, deps] of Object.entries(TEST_ONLY_DEPS)) {
       if (deps.some((dep) => affected.has(dep))) affected.add(name);
     }
@@ -193,13 +193,13 @@ function decide(files, packages, full) {
   return {
     affected: [...affected].sort(),
     outputs: {
-      build: has("@t3tools/desktop") || has("t3") || has("@t3tools/web") || desktopLaunch,
+      build: has("@heurel/desktop") || has("heurel") || has("@heurel/web") || desktopLaunch,
       desktop_launch: desktopLaunch,
       test: tested.length > 0,
       // Empty means every package the Test job covers.
       test_packages: everything ? "" : tested.map((pkg) => pkg.name).join(" "),
-      test_web: has("@t3tools/web"),
-      test_server: has("t3"),
+      test_web: has("@heurel/web"),
+      test_server: has("heurel"),
       rust: everything || rust,
       release_smoke: scriptsChanged,
       mobile_native: files === null || files.some((file) => MOBILE_NATIVE.test(file)),

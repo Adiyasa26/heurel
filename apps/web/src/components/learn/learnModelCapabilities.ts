@@ -4,7 +4,7 @@ import type {
   ServerProviderModel,
   SnapShotAccessibilityNode,
   SnapShotSource,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 
 const lines = (...parts: ReadonlyArray<string | false | null | undefined>) =>
   parts.filter((part): part is string => typeof part === "string").join("\n");

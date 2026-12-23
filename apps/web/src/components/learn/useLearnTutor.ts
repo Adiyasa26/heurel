@@ -1,10 +1,10 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { scopeThreadRef } from "@heurel/client-runtime/environment";
+import { thrownErrorMessage } from "@heurel/client-runtime/errors";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+} from "@heurel/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
   DEFAULT_SERVER_SETTINGS,
@@ -16,11 +16,11 @@ import {
   type ProjectId,
   type ScopedThreadRef,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import { useLearnLibraryPermissions, useLearnLibraryRpcClient } from "~/rpc/learn";
-import type { LearnTreeSnapshot, LearnSessionHandoff } from "@t3tools/contracts/learn";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
+import type { LearnTreeSnapshot, LearnSessionHandoff } from "@heurel/contracts/learn";
+import { resolveProjectSettings } from "@heurel/shared/projectSettings";
+import { resolveNewThreadModelSelection } from "@heurel/shared/usageLimits";
 import { msg, useMessages } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -94,7 +94,7 @@ function readTutorThreadSettings(environmentId: EnvironmentId, projectId: Projec
 }
 
 /**
- * The AI Tutor of a T3 Learn workspace: an ordinary thread of the project, remembered per
+ * The AI Tutor of a Heurel workspace: an ordinary thread of the project, remembered per
  * workspace in this browser, that the lesson sends prompts to. Any recent thread of the
  * project can be picked as the tutor instead.
  */
@@ -149,7 +149,7 @@ export function useLearnTutor(input: {
     setStored({ key: storeKey, threadId: readStored() });
   }
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs tutor thread selections written outside this workspace view (command palette or route redirects)
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- syncs tutor thread selections written outside this workspace view (command palette or route redirects)
   useEffect(() => {
     if (workspaceKey === null) return;
     return subscribeLearnTutorThreadSelection((changedKey, threadId) => {

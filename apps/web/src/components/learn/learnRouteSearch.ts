@@ -5,7 +5,7 @@ import {
   LearnDraftId,
   LearnSlug,
   type LearnZoomLevel,
-} from "@t3tools/contracts/learn";
+} from "@heurel/contracts/learn";
 
 export type LearnView = "map" | "lesson";
 export interface LearnStudioSearch {

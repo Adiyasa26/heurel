@@ -3,7 +3,7 @@ import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { HostedEmptyState } from "../components/HostedEmptyState";
 import { useEnvironments } from "../state/environments";
 
-/** T3 Learn is the landing page; thread links keep their own routes. */
+/** Heurel is the landing page; thread links keep their own routes. */
 function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
   const { environments, isReady } = useEnvironments();

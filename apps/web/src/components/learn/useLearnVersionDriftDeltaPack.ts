@@ -1,6 +1,6 @@
-import type { LearnDiscoveredApp } from "@t3tools/contracts";
-import type { LearnStepItem, LearnTarget } from "@t3tools/contracts/learn";
-import { buildLearnVersionDeltaPack } from "@t3tools/shared/learnVersionDrift";
+import type { LearnDiscoveredApp } from "@heurel/contracts";
+import type { LearnStepItem, LearnTarget } from "@heurel/contracts/learn";
+import { buildLearnVersionDeltaPack } from "@heurel/shared/learnVersionDrift";
 import { useEffect, useState } from "react";
 
 import { discoverLearnApps, hasDesktopLearnDiscovery } from "~/lib/desktopLearnOverlay";
@@ -33,7 +33,7 @@ export function useLearnVersionDriftDeltaPack(input: {
     readonly appId: string;
     readonly app: LearnDiscoveredApp | undefined;
   } | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the installed app version from the desktop host once the course names a versioned app
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- reads the installed app version from the desktop host once the course names a versioned app
   useEffect(() => {
     if (!wantsVersion || appId === undefined) return;
     let cancelled = false;

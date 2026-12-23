@@ -24,7 +24,7 @@ import {
   LearnTwinRep,
   OrchestratorMcpFailure,
   TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import * as Schema from "effect/Schema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
@@ -47,7 +47,7 @@ const shared = {
 const LearnReadNodeTool = Tool.make("learn_read_node", {
   ...shared,
   description:
-    "Read a T3 Learn tree and, with nodeSlug, its material, pending proposals, hints, and last check.",
+    "Read a Heurel tree and, with nodeSlug, its material, pending proposals, hints, and last check.",
   parameters: Schema.Struct({
     workspaceRoot: TrimmedNonEmptyString.annotate({
       description: "Folder holding course/.",
@@ -66,7 +66,7 @@ const LearnReadNodeTool = Tool.make("learn_read_node", {
 const LearnProposePatchTool = Tool.make("learn_propose_patch", {
   ...shared,
   description:
-    "Propose an anchored node patch (answer, rewrite, insert, split, attach) in .t3learn; never edits course/.",
+    "Propose an anchored node patch (answer, rewrite, insert, split, attach) in .heurel-learn; never edits course/.",
   parameters: LearnProposePatchInput,
   success: LearnPatchRecord,
 }).annotate(Tool.Destructive, false);
@@ -133,7 +133,7 @@ const LearnRecordMistakeTool = Tool.make("learn_record_mistake", {
 const LearnJournalAppendTool = Tool.make("learn_journal_append", {
   ...shared,
   description:
-    "Propose a pending journal entry (mission, handoff, or insight) for learner review; never writes .t3learn/journal.md directly.",
+    "Propose a pending journal entry (mission, handoff, or insight) for learner review; never writes .heurel-learn/journal.md directly.",
   parameters: LearnProposeJournalInput,
   success: LearnJournalProposal,
 }).annotate(Tool.Destructive, false);

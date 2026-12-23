@@ -17,8 +17,8 @@ import {
   type ResolvedMcpServer,
   RunId,
   ThreadId,
-} from "@t3tools/contracts";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+} from "@heurel/contracts";
+import * as IdAllocator from "@heurel/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -257,7 +257,7 @@ const makeShared = () => {
     McpGateway.layer.pipe(
       Layer.provideMerge(McpClientOAuth.layer),
       Layer.provide(ServerSecretStore.layer),
-      Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-gateway-test-" })),
+      Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "heurel-mcp-gateway-test-" })),
       Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer)),
     ),
     layerEventSink,
@@ -432,7 +432,7 @@ const call = (
 ) =>
   Effect.promise(() =>
     handler(
-      new Request(`http://t3.local${path}`, {
+      new Request(`http://heurel.local${path}`, {
         method: "POST",
         body: init.body ?? rpc("initialize"),
         // A streamed body has no Content-Length, which is what the size cap must not rely on.
@@ -480,7 +480,7 @@ it.live("points every agent at the gateway while Labs is on", () =>
       for (const secret of ["first", "client-secret", upstream.base, "X-Team"]) {
         assert.notInclude(config, secret);
       }
-      // Servers T3 holds no sign-in for keep their own; stdio servers stay direct.
+      // Servers Heurel holds no sign-in for keep their own; stdio servers stay direct.
       const docs = tools.servers.find((server) => server.name === "docs")?.transport;
       assert.strictEqual(docs?.type === "http" ? docs.url : undefined, `${upstream.base}/mcp`);
       assert.strictEqual(
@@ -488,7 +488,7 @@ it.live("points every agent at the gateway while Labs is on", () =>
         "stdio",
       );
     }
-    // A server T3 hasn't signed in to keeps its client, but never the secret from settings.
+    // A server Heurel hasn't signed in to keeps its client, but never the secret from settings.
     const unrouted = yield* gateway.route({
       enabled: true,
       providerInstanceId: claude,
@@ -512,7 +512,7 @@ it.live("points every agent at the gateway while Labs is on", () =>
       ),
     });
     assert.notInclude(JSON.stringify(unrouted), "mail-secret");
-    // Nor one T3 can't relay at all, such as plain HTTP off this machine.
+    // Nor one Heurel can't relay at all, such as plain HTTP off this machine.
     const unrelayable = yield* gateway.route({
       enabled: true,
       providerInstanceId: claude,
@@ -541,7 +541,7 @@ it.live("points every agent at the gateway while Labs is on", () =>
   }).pipe(Effect.scoped),
 );
 
-it.live("relays a routed session to its upstream with T3's token added only there", () =>
+it.live("relays a routed session to its upstream with Heurel's token added only there", () =>
   Effect.gen(function* () {
     const { route, services, upstream, servers } = yield* setup;
     yield* route();
@@ -549,7 +549,7 @@ it.live("relays a routed session to its upstream with T3's token added only ther
 
     const initialized = yield* call(handler, "/mcp/up/logs", {
       bearer: "session-a",
-      headers: { cookie: "t3=session", "mcp-protocol-version": "2025-06-18" },
+      headers: { cookie: "heurel=session", "mcp-protocol-version": "2025-06-18" },
     });
     assert.strictEqual(initialized.status, 200);
     assert.strictEqual(initialized.headers.get("mcp-session-id"), "upstream-session");
@@ -803,7 +803,7 @@ it.live("asks for a sign-in when a routed grant is lost, and recovers without a 
       mcpSignIn: { server: "logs" },
     });
 
-    // Signing in again through T3 serves the same routed session on its next request.
+    // Signing in again through Heurel serves the same routed session on its next request.
     upstream.refused.clear();
     yield* signIn(logs).pipe(Effect.provide(services));
     const recovered = yield* call(handler, "/mcp/up/logs", { bearer: "session-a" });

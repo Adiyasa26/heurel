@@ -1,16 +1,17 @@
-import { HOSTED_APP_CHANNEL } from "~/branding";
+import { ANDROID_APP_URL, HOSTED_APP_CHANNEL, IOS_APP_URL } from "~/branding";
 import { isElectron } from "~/env";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
-import { STATIC_KEYBINDING_COMMANDS, type KeybindingCommand } from "@t3tools/contracts";
-import type { EnvironmentId } from "@t3tools/contracts";
-import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
+import { STATIC_KEYBINDING_COMMANDS, type KeybindingCommand } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentConnectionPhase } from "@heurel/client-runtime/connection";
 import {
   sourceControlClients,
   type SourceControlDefinition,
-} from "@t3tools/client-runtime/source-control-clients";
-import { DEFAULT_KEYBINDINGS } from "@t3tools/shared/keybindings";
+} from "@heurel/client-runtime/source-control-clients";
+import { DEFAULT_KEYBINDINGS } from "@heurel/shared/keybindings";
 import * as Schema from "effect/Schema";
 import { mSource, msg, useMessages, type Msg } from "gt-react";
+import { PRIVACY_POLICY_URL } from "../../legalLinks";
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import type { MessageResolver } from "../../i18n/messages";
@@ -686,7 +687,8 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Guest links"),
     to: "/settings/labs",
     scope: "environment-defaults",
-    searchTerms: [msg("beta share guest invite link teammate watch t3 connect tunnel")],
+    searchTerms: [msg("beta share guest invite link teammate watch heurel connect tunnel")],
+    cloudOnly: true,
   },
   {
     id: "workflows-beta",
@@ -932,10 +934,11 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "host-request-notifications",
-    title: msg("T3 Connect join requests"),
+    title: msg("Heurel Connect join requests"),
     to: "/settings/general",
     desktopOnly: true,
     searchTerms: [msg("Notifications"), msg("Add machine")],
+    cloudOnly: true,
   },
   {
     id: "in-app-notifications",
@@ -1107,7 +1110,7 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "project-defaults",
     searchTerms: [
       msg({ context: "settings section about creating worktrees" })`Creation`,
-      msg("git submodule init recursive top-level none worktree t3.json"),
+      msg("git submodule init recursive top-level none worktree heurel.json"),
     ],
   },
   {
@@ -1211,7 +1214,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "cli-command",
-    title: msg("t3 command"),
+    title: msg("heurel command"),
     to: "/settings/about",
     searchTerms: [msg("cli terminal shell path install command line")],
     desktopOnly: true,
@@ -1229,12 +1232,16 @@ const SETTINGS_SEARCH_ITEMS = [
     primaryEnvironmentOnly: true,
     searchTerms: [msg("onboarding setup first run getting started agents import projects")],
   },
-  {
-    id: "privacy-policy",
-    title: msg("Privacy policy"),
-    to: "/settings/about",
-    searchTerms: [msg("Legal"), msg("telemetry analytics usage data tracking legal opt out")],
-  },
+  ...(PRIVACY_POLICY_URL === null
+    ? []
+    : [
+        {
+          id: "privacy-policy",
+          title: msg("Privacy policy"),
+          to: "/settings/about",
+          searchTerms: [msg("Legal"), msg("telemetry analytics usage data tracking legal opt out")],
+        } as const,
+      ]),
   {
     id: "telemetry-export",
     title: msg("OpenTelemetry export"),
@@ -1268,7 +1275,7 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
     agentFeedbackOnly: true,
     searchTerms: [
-      msg("report bug problem t3 team send feedback agents tools automatic when i ask"),
+      msg("report bug problem heurel team send feedback agents tools automatic when i ask"),
     ],
   },
   {
@@ -1489,7 +1496,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "pull-request-links-open-in-app",
-    title: msg("Open pull requests in T3 Code"),
+    title: msg("Open pull requests in Heurel"),
     to: "/settings/diffs",
     searchTerms: [
       `pr commit links ${SOURCE_CONTROL_HOST_LABELS} browser external click default pull request view panel`,
@@ -1634,7 +1641,9 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Actions"),
     to: "/settings/projects",
     scope: "project-defaults",
-    searchTerms: [msg("commands scripts setup run dev server checkout worktree t3.json import")],
+    searchTerms: [
+      msg("commands scripts setup run dev server checkout worktree heurel.json import"),
+    ],
   },
   {
     id: "project-repositories",
@@ -1688,12 +1697,12 @@ const SETTINGS_SEARCH_ITEMS = [
     wslAvailableOnly: true,
   },
   {
-    id: "t3-connect",
+    id: "heurel-connect",
     localEnvironmentOnly: true,
-    title: msg("T3 Connect"),
+    title: msg("Heurel Connect"),
     to: "/settings/access",
     targetId: "connections-environment",
-    searchTerms: [msg("managed tunnel cloud other devices remote tunnels limit t3 chat")],
+    searchTerms: [msg("managed tunnel cloud other devices remote tunnels limit heurel chat")],
     desktopOnly: true,
     cloudOnly: true,
   },
@@ -1711,7 +1720,7 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/access",
     targetId: "connections-environment",
     searchTerms: [
-      msg("t3 connect devices approve deny trust revoke pairing code security account"),
+      msg("heurel connect devices approve deny trust revoke pairing code security account"),
     ],
     cloudOnly: true,
     managedTunnelOnly: true,
@@ -1722,7 +1731,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Hold webhooks while offline"),
     to: "/settings/access",
     targetId: "connections-environment",
-    searchTerms: [msg("webhook automations offline queue mailbox t3 connect")],
+    searchTerms: [msg("webhook automations offline queue mailbox heurel connect")],
     cloudOnly: true,
     managedTunnelOnly: true,
   },
@@ -1766,7 +1775,7 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "remote-environments",
     title: msg("Environments"),
     to: "/settings/connections",
-    searchTerms: [msg("add pair backend host code ssh config agent tunnel saved t3 connect")],
+    searchTerms: [msg("add pair backend host code ssh config agent tunnel saved heurel connect")],
   },
   {
     id: "load-balancing",
@@ -1990,6 +1999,7 @@ export function settingsForThisPlatform(
   return items.filter(
     (item) =>
       (isElectron || item.desktopOnly !== true) &&
+      (item.id !== "mobile-app" || IOS_APP_URL !== null || ANDROID_APP_URL !== null) &&
       (!item.releaseChannelOnly || isElectron || HOSTED_APP_CHANNEL !== null) &&
       (!item.macOnly || isMacPlatform(platform)) &&
       (!item.windowsOnly || isWindowsPlatform(platform)),

@@ -1,5 +1,5 @@
-import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
-import type { LearnDraft } from "@t3tools/contracts";
+import * as ThreadUndo from "@heurel/client-runtime/state/thread-undo";
+import type { LearnDraft } from "@heurel/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { getMessages, msg } from "gt-react";
 import { showThreadUndoNotice } from "~/hooks/showThreadUndoNotice";

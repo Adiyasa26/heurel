@@ -1,4 +1,4 @@
-import type { DesktopLearnOverlayState } from "@t3tools/contracts";
+import type { DesktopLearnOverlayState } from "@heurel/contracts";
 
 /** Lets an overlay route open straight onto a lesson, e.g. in a browser preview without the desktop host. */
 export interface LearnOverlaySearch {

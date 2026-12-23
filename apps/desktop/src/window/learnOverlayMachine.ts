@@ -6,7 +6,7 @@ import {
   sanitizeDesktopLearnOverlayPreferences,
   showsLearnObservationChrome,
   type DesktopLearnOverlayPreferences,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import type {
   DesktopLearnFocusTimerActionInput,
   DesktopLearnFocusTimerState,
@@ -24,7 +24,7 @@ import type {
   DesktopLearnStartHandsOnInput,
   DesktopLearnTargetLock,
   DesktopLearnTargetLockInput,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 
 export type LearnRect = DesktopLearnRect;
 
@@ -288,7 +288,7 @@ export function resolvePresentationMode(platform: NodeJS.Platform): DesktopLearn
 
 /**
  * On Windows the notch never takes focus from the target app, except while the learner types to
- * the tutor in it; elsewhere it is a panel that takes keys without raising T3 Code.
+ * the tutor in it; elsewhere it is a panel that takes keys without raising Heurel.
  */
 export function resolveNotchFocusable(
   platform: NodeJS.Platform,

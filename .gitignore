@@ -15,7 +15,9 @@ build/
 .logs/
 release/
 release-mock/
-.t3
+.heurel
+# Development data of a checkout made before the rename.
+/.t3/
 .idea/
 apps/web/.playwright
 apps/web/playwright-report

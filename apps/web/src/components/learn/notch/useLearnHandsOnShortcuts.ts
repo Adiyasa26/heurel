@@ -4,7 +4,7 @@ import {
   type DesktopLearnShortcutAction,
   showsLearnObservationChrome,
   toggleLearnTutorUpdate,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import { useEffect, useEffectEvent } from "react";
 
 import {
@@ -66,6 +66,6 @@ export function useLearnHandsOnShortcuts(
     }
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for global shortcuts the desktop host captures while the target app has focus
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- listens for global shortcuts the desktop host captures while the target app has focus
   useEffect(() => subscribeDesktopLearnShortcuts(handle), []);
 }

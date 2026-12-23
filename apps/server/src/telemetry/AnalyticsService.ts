@@ -1,8 +1,8 @@
-// T3 ingest retains events and deduplicates retries by UUID.
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { resolveTelemetryStatus } from "@t3tools/shared/otelEnvironment";
-import { hashTelemetryId } from "@t3tools/shared/telemetryId";
-import { scrubErrorTag, scrubModelId } from "@t3tools/shared/telemetryScrub";
+// Heurel ingest retains events and deduplicates retries by UUID.
+import * as HostProcess from "@heurel/shared/HostProcess";
+import { resolveTelemetryStatus } from "@heurel/shared/otelEnvironment";
+import { hashTelemetryId } from "@heurel/shared/telemetryId";
+import { scrubErrorTag, scrubModelId } from "@heurel/shared/telemetryScrub";
 import {
   type ClientOs,
   isTelemetryTierBelow,
@@ -12,7 +12,7 @@ import {
   type ServerTelemetryStatus,
   TelemetryLockedError,
   type TelemetryTier,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -112,11 +112,10 @@ function retryDelayMs(failures: number, random: number): number {
 }
 
 const TelemetryEnvConfig = Config.all({
-  ingestHost: Config.String("T3CODE_TELEMETRY_HOST").pipe(
-    Config.withDefault("https://ingest.t3.codes"),
-  ),
-  flushBatchSize: Config.Number("T3CODE_TELEMETRY_FLUSH_BATCH_SIZE").pipe(Config.withDefault(20)),
-  maxBufferedEvents: Config.Number("T3CODE_TELEMETRY_MAX_BUFFERED_EVENTS").pipe(
+  // Heurel runs no ingest service, so without an address there is nowhere to send events.
+  ingestHost: Config.NonEmptyString("HEUREL_TELEMETRY_HOST").pipe(Config.option),
+  flushBatchSize: Config.Number("HEUREL_TELEMETRY_FLUSH_BATCH_SIZE").pipe(Config.withDefault(20)),
+  maxBufferedEvents: Config.Number("HEUREL_TELEMETRY_MAX_BUFFERED_EVENTS").pipe(
     Config.withDefault(1_000),
   ),
   wslDistroName: Config.String("WSL_DISTRO_NAME").pipe(Config.option),
@@ -197,7 +196,7 @@ export class AnalyticsService extends Context.Service<
       observedBy: "server" | "client",
     ) => Effect.Effect<void, never, Scope.Scope>;
   }
->()("t3/telemetry/AnalyticsService") {}
+>()("heurel/telemetry/AnalyticsService") {}
 
 function serverOsFromNodePlatform(platform: string): ClientOs {
   switch (platform) {
@@ -217,6 +216,7 @@ function serverOsFromNodePlatform(platform: string): ClientOs {
 /** @public */
 export const make = Effect.gen(function* () {
   const telemetryConfig = yield* TelemetryEnvConfig;
+  const ingestHost = Option.getOrUndefined(telemetryConfig.ingestHost);
   // Desktop shell discovery updates this record in place, so it is read again for each status.
   const hostEnvironment = yield* HostProcess.Environment;
   // A managed policy can switch analytics off over the environment, never on.
@@ -233,8 +233,16 @@ export const make = Effect.gen(function* () {
   });
   const resolveStatus = (configuredTier: TelemetryTier | undefined): ServerTelemetryStatus => {
     const status = resolveTelemetryStatus({ env: hostEnvironment, configuredTier, deniedByPolicy });
+    if (ingestHost === undefined && status.lockedBy === undefined) {
+      return {
+        effectiveTier: "off",
+        configuredTier: status.configuredTier,
+        lockedBy: "environment",
+        lockDetail: "HEUREL_TELEMETRY_HOST (not set)",
+      };
+    }
     // A cached PATH does not establish consent from the current login shell.
-    return hostEnvironment.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING === "1" &&
+    return hostEnvironment.HEUREL_DESKTOP_SHELL_DISCOVERY_PENDING === "1" &&
       status.effectiveTier !== "off"
       ? { ...status, paused: true }
       : status;
@@ -356,7 +364,7 @@ export const make = Effect.gen(function* () {
 
   const postEvents = (tier: SendingTier, events: ReadonlyArray<BufferedAnalyticsEvent>) => {
     const installId = events[0]?.installId ?? null;
-    return HttpClientRequest.post(`${telemetryConfig.ingestHost}/v2/events`).pipe(
+    return HttpClientRequest.post(`${ingestHost}/v2/events`).pipe(
       HttpClientRequest.bodyJson({
         schemaVersion: 2,
         tier,

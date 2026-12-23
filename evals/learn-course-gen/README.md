@@ -1,6 +1,6 @@
 # Learn Course Generation Eval
 
-Deterministically grades generated T3 Learn Mode course workspaces on a **100-point** rubric across 8 quality dimensions (114 raw points, scaled to 100). A run passes when `totalScore >= 90` and `criticalFailures.length === 0`.
+Deterministically grades generated Heurel Mode course workspaces on a **100-point** rubric across 8 quality dimensions (114 raw points, scaled to 100). A run passes when `totalScore >= 90` and `criticalFailures.length === 0`.
 
 ## Benchmark Domains
 
@@ -19,7 +19,7 @@ Deterministically grades generated T3 Learn Mode course workspaces on a **100-po
 
 ## 100-Point Rubric
 
-1. **Schema & Parser Integrity (20 pts)** — `course/LEARNING_TASTE.md` (>= 150 words, domain-adapted), clean workspace root (no `AGENTS.md` or `.t3learn/`), valid `course/tree.json` (`id`, `title`, `goal`, `recommendedGoal`, allowed cluster colors), strict YAML frontmatter in every `course/nodes/<slug>/material.md`, and an H1 heading per node.
+1. **Schema & Parser Integrity (20 pts)** — `course/LEARNING_TASTE.md` (>= 150 words, domain-adapted), clean workspace root (no `AGENTS.md` or `.heurel-learn/`), valid `course/tree.json` (`id`, `title`, `goal`, `recommendedGoal`, allowed cluster colors), strict YAML frontmatter in every `course/nodes/<slug>/material.md`, and an H1 heading per node.
 2. **DAG & NixMap Graph Quality (20 pts)** — acyclic prerequisite graph, valid prerequisite slugs, 1–2 root nodes, zero transitive-reduction redundancies, zero `side` nodes in `core`/`capstone` prerequisites, cluster coverage, non-linear branching converging into a capstone, and a clean `compileLearnCourseBlueprint` report: every practice node verifiable, safe check commands, valid quizzes, distinct twin reps, and no long uncheckable chains or shared check commands. Node count is not graded.
 3. **Node Kind Variety & Pacing (18 pts)** — all three kinds (`article | quiz | hands-on`; older kinds read through `normalizeLearnNodeKind` but cost purity points), type purity (articles and quizzes carry no `steps`, `check`, or `exercise`; `hands-on` nodes have 2–4 steps and a check or `hybrid` rubric), quizzes with 3–4 questions, `hands-on` steps with detail + 4-rung hints + a `twinRep` wherever the node has a check to rerun + a 40–250 word brief, article pacing (median 120–320 words, penalizing stubs `< 60` and anything over 420), and one idea per node (titles of at most 32 characters without "and", at most 2 `##` sections per article).
 4. **Rich Formatting & Visual Craft (15 pts)** — GFM alerts with 0 plain `> **...:**` trap blockquotes, `>= 2` valid Mermaid diagrams verified via `pele` plus syntax hygiene (no HTML tags, no hardcoded hex colors, no unquoted special characters in node labels), 0 ASCII box-drawing diagrams, titled code fences (`title="..."`), balanced `<details><summary>` quick-checks on articles, `$$` math blocks when `requiresMath` is true, and 0 chrome-duplication anti-patterns (`Next: [` footers, verbatim `## Your task`, bare/broken URLs).

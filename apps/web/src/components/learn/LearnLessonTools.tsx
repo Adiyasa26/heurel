@@ -1,6 +1,6 @@
-import { type EnvironmentId, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@t3tools/contracts";
-import type { LearnNodeDocument } from "@t3tools/contracts/learn";
-import { resolveLearnNodeKind } from "@t3tools/shared/learnTree";
+import { type EnvironmentId, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@heurel/contracts";
+import type { LearnNodeDocument } from "@heurel/contracts/learn";
+import { resolveLearnNodeKind } from "@heurel/shared/learnTree";
 import { T, useGT } from "gt-react";
 import { CameraIcon, ImagePlusIcon } from "lucide-react";
 import { useRef, useState } from "react";

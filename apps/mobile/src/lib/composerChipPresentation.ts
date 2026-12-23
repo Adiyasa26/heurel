@@ -1,6 +1,6 @@
-import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
-import { imageMimeType } from "@t3tools/shared/image";
-import { videoMimeType } from "@t3tools/shared/video";
+import { formatAttachmentSize } from "@heurel/client-runtime/state/attachments";
+import { imageMimeType } from "@heurel/shared/image";
+import { videoMimeType } from "@heurel/shared/video";
 import { mSource, msg } from "gt-react-native";
 
 import type { MessageResolver } from "../i18n/messages";
@@ -54,7 +54,7 @@ const CONTEXT_CHIP_PRESENTATIONS = {
   environment: { accent: "#3f9a4f", icon: "server" },
   // An earlier response the message replies to. Mobile shows it as a plain labelled chip.
   response: { accent: "#7f8793", icon: null },
-  // The brief behind a T3 Learn request, such as creating a course.
+  // The brief behind a Heurel request, such as creating a course.
   "learn-brief": { accent: "#b261be", icon: "skill" },
 } as const satisfies Record<string, ContextChipPresentation>;
 

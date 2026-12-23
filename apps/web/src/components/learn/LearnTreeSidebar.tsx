@@ -1,4 +1,4 @@
-import type { LearnNodeStatus, LearnTreeSnapshot } from "@t3tools/contracts/learn";
+import type { LearnNodeStatus, LearnTreeSnapshot } from "@heurel/contracts/learn";
 import { part, plural, T, useGT, Var } from "gt-react";
 import {
   CheckCircle2Icon,
@@ -57,7 +57,7 @@ function NodeStatusIcon({ status }: { readonly status: LearnNodeStatus }) {
   }
 }
 
-/** The Living Tree rows: shared by the in-pane tree and the T3 Learn app sidebar. */
+/** The Living Tree rows: shared by the in-pane tree and the Heurel app sidebar. */
 function LearnTreeNodeList({
   tree,
   activeSlug,

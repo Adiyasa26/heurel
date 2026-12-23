@@ -1,10 +1,10 @@
-import type { EnvironmentId } from "@t3tools/contracts";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@heurel/contracts";
+import { errorDisplayMessage } from "@heurel/client-runtime/errors";
+import type { AtomCommandResult } from "@heurel/client-runtime/state/runtime";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+} from "@heurel/client-runtime/state/runtime";
 import { type M, msg } from "gt-react-native";
 
 type RefreshProvidersTarget = {

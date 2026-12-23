@@ -1,4 +1,4 @@
-import type { LearnGlossaryEntry } from "@t3tools/contracts/learn";
+import type { LearnGlossaryEntry } from "@heurel/contracts/learn";
 
 import { splitLearnFrontmatter } from "./learnTree.ts";
 

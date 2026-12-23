@@ -1,4 +1,4 @@
-import type { LearnFsrsRating, LearnFsrsState } from "@t3tools/contracts/learn";
+import type { LearnFsrsRating, LearnFsrsState } from "@heurel/contracts/learn";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 

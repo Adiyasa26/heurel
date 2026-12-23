@@ -5,6 +5,7 @@ import { messagesFor } from "../../i18n";
 import { type Locale, templateParts } from "../../i18n/locales";
 import { fitLines } from "../../lib/fitLines";
 import { MACSTORIES_AWARD } from "../../lib/macstories";
+import { SHOW_UPSTREAM_PRAISE } from "../../lib/site";
 import DownloadButtons from "./DownloadButtons.astro";
 import FloatingLogos from "./FloatingLogos.astro";
 import Laurel from "./Laurel.astro";
@@ -27,7 +28,7 @@ const t = messagesFor(locale).home;
     <p data-rise style="--d:90ms">{templateParts(t.heroSub).map((part) => (typeof part === "string" ? part : <strong>{t.heroSubs}</strong>))}</p>
     <div class="actions">
       <div data-rise style="--d:180ms"><DownloadButtons locale={locale} withSource /></div>
-      <div class="award" data-rise style="--d:240ms">
+      {SHOW_UPSTREAM_PRAISE && <div class="award" data-rise style="--d:240ms">
         <span class="wreath">
           <Laurel side="left" />
           <span>
@@ -43,7 +44,7 @@ const t = messagesFor(locale).home;
             Federico Viticci, MacStories
           </a>
         </span>
-      </div>
+      </div>}
     </div>
   </div>
   <div class="hero-stage">

@@ -3,12 +3,12 @@ import {
   resolveDesktopLearnShortcuts,
   type DesktopLearnShortcutAction,
   type DesktopLearnShortcutOverrides,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import {
   matchesKeybindingShortcut,
   parseKeybindingShortcut,
   type ShortcutEventLike,
-} from "@t3tools/shared/keybindings";
+} from "@heurel/shared/keybindings";
 
 import { useClientSettings } from "~/hooks/useSettings";
 import { formatShortcutLabel, shortcutConflictKey } from "~/keybindings";

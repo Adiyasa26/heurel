@@ -4,8 +4,8 @@ import type {
   EnvironmentId,
   ReviewDiffPreviewInput,
   ReviewDiffPreviewSource,
-} from "@t3tools/contracts";
-import { reviewFileGroupSize, reviewFilePatchQueries } from "@t3tools/client-runtime/state/review";
+} from "@heurel/contracts";
+import { reviewFileGroupSize, reviewFilePatchQueries } from "@heurel/client-runtime/state/review";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";

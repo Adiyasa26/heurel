@@ -7,9 +7,9 @@ import {
   TextGeneratorConfig,
   type TextGeneratorModel,
   type TextGeneratorUpdate,
-} from "@t3tools/contracts";
-import { pickModelSelection } from "@t3tools/shared/model";
-import { foldSearchText } from "@t3tools/shared/path";
+} from "@heurel/contracts";
+import { pickModelSelection } from "@heurel/shared/model";
+import { foldSearchText } from "@heurel/shared/path";
 import { AsyncResult } from "effect/reactivity";
 import { formatEnvironmentQueryError } from "~/state/query";
 import * as Option from "effect/Option";

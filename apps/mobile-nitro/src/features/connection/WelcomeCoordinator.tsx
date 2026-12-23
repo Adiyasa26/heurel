@@ -16,13 +16,15 @@ import type { SettingsRoutes } from "../../routes.ts";
 import { cloudAccountAtom, cloudAccountLoadedAtom } from "../../state/cloud.ts";
 import { environmentCatalog } from "../../state/environmentCatalog.ts";
 import { AddEnvironmentScreen } from "../settings/AddEnvironmentScreen.tsx";
-import { accountSheetOpenAtom, openAccount } from "../settings/T3ConnectProfilePage.tsx";
+import { accountSheetOpenAtom, openAccount } from "../settings/HeurelConnectProfilePage.tsx";
+import { connectConfigured } from "../../cloud/config.ts";
 import { WelcomeScreen } from "./WelcomeScreen.tsx";
 
 type WelcomeRoutes = { Welcome: undefined; AddEnvironment: SettingsRoutes["AddEnvironment"] };
 const Stack = createStackNavigator<WelcomeRoutes>();
 
 const welcomeDecisionAtom = Atom.make((get) => {
+  if (!connectConfigured) return false;
   // Keep the presenter alive until the native sign-in sheet finishes dismissing.
   if (get(accountSheetOpenAtom)) return undefined;
   const route = get(activeNavigationRouteAtom).name;

@@ -1,8 +1,8 @@
 import type {
   PullRequestReviewerCandidate,
   PullRequestReviewerCandidateList,
-} from "@t3tools/contracts";
-import { foldPullRequestCompletionSearch } from "@t3tools/shared/pullRequestComposerTrigger";
+} from "@heurel/contracts";
+import { foldPullRequestCompletionSearch } from "@heurel/shared/pullRequestComposerTrigger";
 
 // Loaded rows retain the request state updated by mutations.
 export function mergeReviewerCandidates(

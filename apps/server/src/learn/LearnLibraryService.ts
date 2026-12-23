@@ -24,11 +24,11 @@ import {
   resolveProjectProviderInstanceEnabled,
   type ServerSettings as ServerSettingsValue,
   type ThreadId,
-} from "@t3tools/contracts";
-import { timeoutResponse } from "@t3tools/provider-core/server/textGenerationOperations";
-import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
-import { mergeLearnDraftBrief } from "@t3tools/shared/learnPlanning";
-import { deriveLearnCourseId, learnContinueSlug } from "@t3tools/shared/learnTree";
+} from "@heurel/contracts";
+import { timeoutResponse } from "@heurel/provider-core/server/textGenerationOperations";
+import { writeFileStringAtomically } from "@heurel/shared/atomicWrite";
+import { mergeLearnDraftBrief } from "@heurel/shared/learnPlanning";
+import { deriveLearnCourseId, learnContinueSlug } from "@heurel/shared/learnTree";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -107,7 +107,7 @@ export class LearnLibraryService extends Context.Service<
       input: LearnRegenerateTitleInput,
     ) => Effect.Effect<LearnRegenerateTitleResult, LearnError>;
   }
->()("t3/learn/LearnLibraryService") {}
+>()("heurel/learn/LearnLibraryService") {}
 
 const PROJECT_PAGE_SIZE = 200;
 
@@ -1086,7 +1086,7 @@ const make = Effect.gen(function* () {
     readonly modelSelection: ModelSelection;
   }) {
     const result = yield* Effect.gen(function* () {
-      const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-learn-title-" });
+      const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "heurel-learn-title-" });
       return yield* textGeneration.generateThreadTitle({
         cwd,
         message: input.subject,

@@ -1,5 +1,5 @@
-import { learnDraftStatus } from "@t3tools/client-runtime/state/learn";
-import type { EnvironmentId, LearnDraft, ThreadId } from "@t3tools/contracts";
+import { learnDraftStatus } from "@heurel/client-runtime/state/learn";
+import type { EnvironmentId, LearnDraft, ThreadId } from "@heurel/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { Activity, use, useState } from "react";

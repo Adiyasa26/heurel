@@ -1,13 +1,13 @@
-import { backgroundCompactionDescription } from "@t3tools/client-runtime/contract-labels";
+import { backgroundCompactionDescription } from "@heurel/client-runtime/contract-labels";
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentServerConfig } from "@heurel/client-runtime/connection";
+import { runAtomCommand } from "@heurel/client-runtime/state/runtime";
 import {
   AuthSettingsWriteScope,
   type EnvironmentId,
   isManagedSettingPath,
   type ServerSettingsPatch,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import { msg } from "gt-i18n";
 import { Platform } from "nitro-ui-core";
 import { Text, View } from "nitro-ui-renderer";
@@ -213,7 +213,7 @@ function LabsSettings() {
           title={m(msg`Beta: ${{ feature: m(msg("Fast worktree checkout")) }}`)}
           footer={m(
             msg(
-              "On a Mac, clone new worktrees from a checkout cached in the T3 home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
+              "On a Mac, clone new worktrees from a checkout cached in the Heurel home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
             ),
           )}
         >
@@ -247,7 +247,7 @@ function LabsSettings() {
           title={m(msg`Beta: ${{ feature: m(msg("MCP gateway")) }}`)}
           footer={m(
             msg(
-              "T3 Code handles HTTP MCP sign-in. Sign in again here if you signed in elsewhere. Once T3 Code knows the tools, Claude starts command servers on first use. To start a server every session, use Settings → Tools. Changes apply when the agent restarts.",
+              "Heurel handles HTTP MCP sign-in. Sign in again here if you signed in elsewhere. Once Heurel knows the tools, Claude starts command servers on first use. To start a server every session, use Settings → Tools. Changes apply when the agent restarts.",
             ),
           )}
         >

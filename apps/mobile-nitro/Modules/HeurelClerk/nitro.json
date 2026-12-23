@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "heurelclerk"],
+  "apple": {
+    "moduleName": "HeurelClerk"
+  },
+  "android": {
+    "namespace": ["app", "heurelclerk"],
+    "cxxLibName": "HeurelClerk"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm"]
+}

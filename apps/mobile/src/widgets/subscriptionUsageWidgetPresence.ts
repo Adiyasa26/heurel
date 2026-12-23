@@ -27,11 +27,11 @@ async function checkSubscriptionUsageWidgetInstalled(): Promise<boolean> {
   const hasExpoWidgets = requireOptionalNativeModule("ExpoWidgets") !== null;
   const androidModule =
     Platform.OS === "android"
-      ? requireOptionalNativeModule<AndroidWidgetExpiryNativeModule>("T3WidgetExpiry")
+      ? requireOptionalNativeModule<AndroidWidgetExpiryNativeModule>("HeurelWidgetExpiry")
       : null;
   const iosModule =
     Platform.OS === "ios"
-      ? requireOptionalNativeModule<IosNativeControlsWidgetModule>("T3NativeControls")
+      ? requireOptionalNativeModule<IosNativeControlsWidgetModule>("HeurelNativeControls")
       : null;
   const hasAndroidCheck = typeof androidModule?.hasInstalledWidget === "function";
   const hasIosCheck = typeof iosModule?.hasInstalledWidget === "function";

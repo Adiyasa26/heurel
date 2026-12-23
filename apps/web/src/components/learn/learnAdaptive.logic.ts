@@ -1,5 +1,5 @@
-import type { LearnEvidenceEntry, LearnNodeDocument } from "@t3tools/contracts/learn";
-import { resolveLearnNodeKind } from "@t3tools/shared/learnTree";
+import type { LearnEvidenceEntry, LearnNodeDocument } from "@heurel/contracts/learn";
+import { resolveLearnNodeKind } from "@heurel/shared/learnTree";
 
 /**
  * How much scaffolding a step shows, from the learner's own record on it:

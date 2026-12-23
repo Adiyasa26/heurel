@@ -18,7 +18,7 @@ import {
 
 const tempDirs: string[] = [];
 
-function createTempDir(prefix = "t3-learn-course-eval-"): string {
+function createTempDir(prefix = "heurel-learn-course-eval-"): string {
   const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), prefix));
   tempDirs.push(dir);
   return dir;
@@ -823,7 +823,7 @@ describe("learn-course-gen cases", () => {
 
 describe("gradeGeneratedCourse", () => {
   it("scores a rich standard-size course fixture >= 92/100 with dry-run starter checks", async () => {
-    const root = createTempDir("t3-learn-good-");
+    const root = createTempDir("heurel-learn-good-");
     buildStrongMathCourseFixture(root);
 
     const result = await gradeGeneratedCourse(root, MATH_CASE, {
@@ -848,7 +848,7 @@ describe("gradeGeneratedCourse", () => {
   });
 
   it("grades legacy kinds and practice mixed into articles, not tree size", async () => {
-    const root = createTempDir("t3-learn-shape-");
+    const root = createTempDir("heurel-learn-shape-");
     buildStrongMathCourseFixture(root);
     const lengthPath = NodePath.join(root, "course/nodes/vector-length/material.md");
     NodeFS.writeFileSync(
@@ -883,7 +883,7 @@ describe("gradeGeneratedCourse", () => {
   });
 
   it("refuses chained check commands and never shows a check the grader's secrets", async () => {
-    const root = createTempDir("t3-learn-unsafe-check-");
+    const root = createTempDir("heurel-learn-unsafe-check-");
     buildStrongMathCourseFixture(root);
     const projectionPath = NodePath.join(root, "course/nodes/projection-challenge/material.md");
     NodeFS.writeFileSync(
@@ -922,7 +922,7 @@ describe("gradeGeneratedCourse", () => {
   });
 
   it("flags an article with a cognitiveType, no summary, or a summary that repeats its cue", async () => {
-    const root = createTempDir("t3-learn-article-lede-");
+    const root = createTempDir("heurel-learn-article-lede-");
     buildStrongMathCourseFixture(root);
     const edit = (slug: string, from: RegExp, to: string) => {
       const path = NodePath.join(root, `course/nodes/${slug}/material.md`);
@@ -947,25 +947,25 @@ describe("gradeGeneratedCourse", () => {
     expect(issues).toContain("basis-span-lesson(summary=cue)");
   });
 
-  it("flags missing LEARNING_TASTE.md and polluted AGENTS.md / .t3learn/", async () => {
-    const root = createTempDir("t3-learn-hygiene-");
+  it("flags missing LEARNING_TASTE.md and polluted AGENTS.md / .heurel-learn/", async () => {
+    const root = createTempDir("heurel-learn-hygiene-");
     buildStrongMathCourseFixture(root);
     NodeFS.rmSync(NodePath.join(root, "course", "LEARNING_TASTE.md"));
     writeFile(root, "AGENTS.md", "# Polluted instructions\n");
-    writeFile(root, ".t3learn/state.json", "{}\n");
+    writeFile(root, ".heurel-learn/state.json", "{}\n");
 
     const result = await gradeGeneratedCourse(root, MATH_CASE);
 
     expect(result.passed).toBe(false);
     expect(result.criticalFailures.some((f) => f.includes("LEARNING_TASTE.md"))).toBe(true);
     expect(result.criticalFailures.some((f) => f.includes("AGENTS.md"))).toBe(true);
-    expect(result.criticalFailures.some((f) => f.includes(".t3learn/"))).toBe(true);
+    expect(result.criticalFailures.some((f) => f.includes(".heurel-learn/"))).toBe(true);
     const dim1 = result.dimensions.find((d) => d.id === "schema-and-parser")!;
     expect(dim1.score).toBeLessThanOrEqual(13);
   });
 
   it("catches broken YAML frontmatter strictly instead of falling back silently", async () => {
-    const root = createTempDir("t3-learn-bad-yaml-");
+    const root = createTempDir("heurel-learn-bad-yaml-");
     buildStrongMathCourseFixture(root);
     writeFile(
       root,
@@ -992,7 +992,7 @@ describe("gradeGeneratedCourse", () => {
   });
 
   it("catches DAG cycles, transitive redundancies, and side nodes in core prerequisites", async () => {
-    const root = createTempDir("t3-learn-bad-dag-");
+    const root = createTempDir("heurel-learn-bad-dag-");
     buildStrongMathCourseFixture(root);
 
     const treePath = NodePath.join(root, "course", "tree.json");
@@ -1030,7 +1030,7 @@ describe("gradeGeneratedCourse", () => {
   });
 
   it("catches ASCII box diagrams, invalid Mermaid, Next: footers, and plain trap blockquotes", async () => {
-    const root = createTempDir("t3-learn-bad-format-");
+    const root = createTempDir("heurel-learn-bad-format-");
     buildStrongMathCourseFixture(root);
 
     writeFile(
@@ -1079,7 +1079,7 @@ describe("gradeGeneratedCourse", () => {
   });
 
   it("catches broken quizzes (missing options, out-of-bounds correctIndices, <3 questions)", async () => {
-    const root = createTempDir("t3-learn-bad-quiz-");
+    const root = createTempDir("heurel-learn-bad-quiz-");
     buildStrongMathCourseFixture(root);
 
     writeFile(
@@ -1131,7 +1131,7 @@ describe("gradeGeneratedCourse", () => {
   });
 
   it("catches missing exercise files, path traversal, and premature misconception emission on starter stubs", async () => {
-    const root = createTempDir("t3-learn-bad-exec-");
+    const root = createTempDir("heurel-learn-bad-exec-");
     buildStrongMathCourseFixture(root);
 
     // 1) Missing exercise file on projection-challenge
@@ -1181,7 +1181,7 @@ describe("Learn v3 mechanics", () => {
       ?.checks.find((check) => check.name.startsWith(name));
 
   it("fails a course without a glossary, and passes once it has one", async () => {
-    const root = createTempDir("t3-learn-v3-");
+    const root = createTempDir("heurel-learn-v3-");
     buildStrongMathCourseFixture(root);
     NodeFS.rmSync(NodePath.join(root, "course/glossary.md"));
 
@@ -1195,7 +1195,7 @@ describe("Learn v3 mechanics", () => {
   });
 
   it("fails a course whose taste page plans no practice node, and passes once it does", async () => {
-    const root = createTempDir("t3-learn-v3-");
+    const root = createTempDir("heurel-learn-v3-");
     buildStrongMathCourseFixture(root);
     const tastePath = NodePath.join(root, "course/LEARNING_TASTE.md");
     const planned = NodeFS.readFileSync(tastePath, "utf8");
@@ -1221,7 +1221,7 @@ describe("Learn v3 mechanics", () => {
   });
 
   it("flags [[term]] links the glossary does not define", async () => {
-    const root = createTempDir("t3-learn-v3-");
+    const root = createTempDir("heurel-learn-v3-");
     buildStrongMathCourseFixture(root);
     writeFile(
       root,
@@ -1234,7 +1234,7 @@ describe("Learn v3 mechanics", () => {
   });
 
   it("asks for analogies only when the learner's background maps onto a lens", async () => {
-    const root = createTempDir("t3-learn-v3-");
+    const root = createTempDir("heurel-learn-v3-");
     buildStrongMathCourseFixture(root);
     const tsCase = { ...MATH_CASE, id: "ts", analogyLens: "typescript" as const };
     expect(
@@ -1263,7 +1263,7 @@ describe("Learn v3 mechanics", () => {
 
 describe("batch runner and baseline delta reporting", () => {
   it("computes baseline deltas and formats summary markdown cleanly", async () => {
-    const runsDir = createTempDir("t3-learn-runs-");
+    const runsDir = createTempDir("heurel-learn-runs-");
     const runSubdir = NodePath.join(runsDir, "math__model-v2");
     buildStrongMathCourseFixture(runSubdir);
 
@@ -1307,7 +1307,7 @@ describe("batch runner and baseline delta reporting", () => {
   });
 
   it("supports eval-meta.json overrides when scanning runs directories", async () => {
-    const runsDir = createTempDir("t3-learn-meta-");
+    const runsDir = createTempDir("heurel-learn-meta-");
     const customDir = NodePath.join(runsDir, "custom-run-01");
     buildStrongMathCourseFixture(NodePath.join(customDir, "workspace"));
     writeFile(

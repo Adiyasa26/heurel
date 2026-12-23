@@ -1,20 +1,17 @@
 import { useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage } from "@heurel/client-runtime/errors";
 import {
   deriveProjectGroupLabel,
   pickableProjectGroups,
   type ProjectGroup,
-} from "@t3tools/client-runtime/state/project-grouping";
-import { planProjectRemoval } from "@t3tools/client-runtime/state/projects";
+} from "@heurel/client-runtime/state/project-grouping";
+import { planProjectRemoval } from "@heurel/client-runtime/state/projects";
 import {
   runAtomCommand,
   squashAtomCommandFailure,
   type AtomCommandResult,
-} from "@t3tools/client-runtime/state/runtime";
-import {
-  type EnvironmentProject,
-  shellSnapshotSequence,
-} from "@t3tools/client-runtime/state/shell";
+} from "@heurel/client-runtime/state/runtime";
+import { type EnvironmentProject, shellSnapshotSequence } from "@heurel/client-runtime/state/shell";
 import { msg, plural, part } from "gt-i18n";
 import { useRef, useState } from "react";
 import { useNavigation, useRoute } from "nitro-ui-navigation";

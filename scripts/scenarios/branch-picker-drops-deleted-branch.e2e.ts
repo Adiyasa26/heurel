@@ -2,13 +2,13 @@
 import { expect } from "e2e";
 
 import { run } from "./shell.ts";
-import { runPromise, test, WEB } from "./t3.ts";
+import { runPromise, test, WEB } from "./heurel.ts";
 
 test(
-  "Reopening the branch picker drops a branch deleted outside T3 Code",
+  "Reopening the branch picker drops a branch deleted outside Heurel",
   WEB,
-  async ({ t3, app, browser, screen }) => {
-    const project = await t3.project("demo");
+  async ({ heurel, app, browser, screen }) => {
+    const project = await heurel.project("demo");
     const git = (...args: string[]) => runPromise(run("git", args, { cwd: project }));
     await git("branch", "old-feature");
 
@@ -43,7 +43,7 @@ test(
       };
     });
 
-    await t3.open("/");
+    await heurel.open("/");
     const picker = browser
       .locator('[data-slot="combobox-trigger"][aria-label="Branch: main"]:visible')
       .first();

@@ -1,5 +1,5 @@
-import type { ThreadActivitySnapshot } from "@t3tools/client-runtime/state/thread-activity-announcement";
-import type { RunId, OrchestrationV2RunStatus } from "@t3tools/contracts";
+import type { ThreadActivitySnapshot } from "@heurel/client-runtime/state/thread-activity-announcement";
+import type { RunId, OrchestrationV2RunStatus } from "@heurel/contracts";
 
 export interface ThreadActivityInput {
   readonly approvalRequestId: string | null;

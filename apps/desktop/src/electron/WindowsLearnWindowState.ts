@@ -56,9 +56,9 @@ export function loadWindowsLearnWindowStateApi(): Promise<WindowsLearnWindowStat
     import("ffi-rs"),
     loadWindowsForegroundApi(),
   ]).then(([{ DataType, load, open }, foreground]) => {
-    const shell32 = "t3-learn-shell32";
-    const user32 = "t3-learn-user32";
-    const dwmapi = "t3-learn-dwmapi";
+    const shell32 = "heurel-learn-shell32";
+    const user32 = "heurel-learn-user32";
+    const dwmapi = "heurel-learn-dwmapi";
     open({ library: shell32, path: "shell32.dll" });
     open({ library: user32, path: "user32.dll" });
     open({ library: dwmapi, path: "dwmapi.dll" });

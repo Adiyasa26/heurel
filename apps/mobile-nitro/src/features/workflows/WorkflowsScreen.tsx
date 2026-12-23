@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
+import { formatCompactRelativeTime } from "@heurel/client-runtime/relative-time";
 import {
   defaultWorkflowListTab,
   groupWorkflowRuns,
@@ -11,8 +11,8 @@ import {
   workflowRunState,
   type WorkflowListTab,
   type WorkflowRunNode,
-} from "@t3tools/client-runtime/workflows";
-import type { EnvironmentId, WorkflowRunsSnapshot } from "@t3tools/contracts";
+} from "@heurel/client-runtime/workflows";
+import type { EnvironmentId, WorkflowRunsSnapshot } from "@heurel/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { msg, type Msg } from "gt-i18n";

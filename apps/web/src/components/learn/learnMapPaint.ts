@@ -1,4 +1,4 @@
-import { resolveLearnNodeKind } from "@t3tools/shared/learnTree";
+import { resolveLearnNodeKind } from "@heurel/shared/learnTree";
 import type { SkillTokenNodeData } from "./LearnSkillTreeNode";
 import { learnNodeKindMeta } from "./learnNodeMeta";
 import type { Viewport, XYPosition } from "./LearnMapSurface";

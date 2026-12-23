@@ -1,4 +1,4 @@
-import type { CommandId, ProjectId } from "@t3tools/contracts";
+import type { CommandId, ProjectId } from "@heurel/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -55,7 +55,7 @@ export const classifyLearnCourseFolder = Effect.fn("learnCourseCleanup.classifyL
 );
 
 /**
- * Removes a Learn-managed course folder (strictly inside `<config.baseDir>/learn`), its T3
+ * Removes a Learn-managed course folder (strictly inside `<config.baseDir>/learn`), its Heurel
  * project, and its registry entry. Removes the folder before the project and registry so a failed
  * folder delete never hides an undeletable course from the library.
  */

@@ -2,6 +2,8 @@ import * as NodeModule from "node:module";
 import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it, describe, expect } from "@effect/vitest";
+import { HEUREL_PROJECT_FILE_NAME } from "@heurel/contracts";
+import { LEGACY_PROJECT_FILE_NAME } from "@heurel/shared/legacyNames";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -14,16 +16,16 @@ import * as KnownWorkspaces from "./KnownWorkspaces.ts";
 import * as WorkspaceEntries from "./WorkspaceEntries.ts";
 import * as WorkspaceFileSystem from "./WorkspaceFileSystem.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";
-import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
+import { fileContentRevision } from "@heurel/shared/fileContentRevision";
+import * as HostProcess from "@heurel/shared/HostProcess";
+import { symlinksSupported } from "@heurel/shared/testing/symlinks";
 
 const whitespaceFilePaths =
   HostProcess.Platform.defaultValue() === "win32"
     ? [" report.txt"]
     : [" report.txt", "report.txt ", "\treport.txt\t", " "];
 
-const UNKNOWN_WORKSPACE_PREFIX = "t3code-unknown-workspace-";
+const UNKNOWN_WORKSPACE_PREFIX = "heurel-unknown-workspace-";
 const layerKnownWorkspacesTest = Layer.succeed(
   KnownWorkspaces.KnownWorkspaces,
   KnownWorkspaces.KnownWorkspaces.of({
@@ -41,7 +43,7 @@ const layerTest = WorkspaceFileSystem.layer.pipe(
   Layer.provideMerge(WorkspacePaths.layer),
   Layer.provideMerge(
     ServerConfig.ServerConfig.layerTest(process.cwd(), {
-      prefix: "t3-workspace-files-test-",
+      prefix: "heurel-workspace-files-test-",
     }),
   ),
   Layer.provideMerge(NodeServices.layer),
@@ -50,7 +52,7 @@ const layerTest = WorkspaceFileSystem.layer.pipe(
 const makeTempDir = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   return yield* fileSystem.makeTempDirectoryScoped({
-    prefix: "t3code-workspace-files-",
+    prefix: "heurel-workspace-files-",
   });
 });
 
@@ -389,10 +391,33 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
 
           const missing = yield* workspaceFileSystem.readFile({
             cwd,
-            relativePath: "_files/missing/t3.json",
+            relativePath: "_files/missing/heurel.json",
             allowMissing: true,
           });
           expect(missing.exists).toBe(false);
+        }),
+    );
+
+    it.effect(
+      "reads a project file saved under its older name only while there is no newer one",
+      () =>
+        Effect.gen(function* () {
+          const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const cwd = yield* makeTempDir;
+          const read = workspaceFileSystem.readFile({
+            cwd,
+            relativePath: HEUREL_PROJECT_FILE_NAME,
+            allowMissing: true,
+          });
+          yield* fileSystem.writeFileString(path.join(cwd, LEGACY_PROJECT_FILE_NAME), "old");
+          expect(yield* read).toMatchObject({
+            relativePath: HEUREL_PROJECT_FILE_NAME,
+            contents: "old",
+          });
+          yield* fileSystem.writeFileString(path.join(cwd, HEUREL_PROJECT_FILE_NAME), "new");
+          expect(yield* read).toMatchObject({ contents: "new" });
         }),
     );
 

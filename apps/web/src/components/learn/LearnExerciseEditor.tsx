@@ -6,7 +6,7 @@ import {
 } from "@pierre/diffs";
 import { Editor, type EditorChangeEvent, type EditorFactory } from "@pierre/diffs/edit";
 import { EditProvider, File, Virtualizer } from "@pierre/diffs/react";
-import { AuthFilesystemWriteScope, type EnvironmentId } from "@t3tools/contracts";
+import { AuthFilesystemWriteScope, type EnvironmentId } from "@heurel/contracts";
 import { T, useGT } from "gt-react";
 import { FileCode2Icon, PlayIcon, SaveIcon, Undo2Icon, WrapTextIcon, XIcon } from "lucide-react";
 import { useRef, useState, type KeyboardEvent } from "react";

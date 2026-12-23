@@ -1,4 +1,4 @@
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@heurel/client-runtime/environment";
 import type {
   DesktopLearnCaptureTargetResult,
   EnvironmentId,
@@ -6,8 +6,8 @@ import type {
   ProjectId,
   ScopedThreadRef,
   ThreadId,
-} from "@t3tools/contracts";
-import type { LearnSessionHandoff } from "@t3tools/contracts/learn";
+} from "@heurel/contracts";
+import type { LearnSessionHandoff } from "@heurel/contracts/learn";
 import { T, useGT } from "gt-react";
 import { AlertCircleIcon, ArrowLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
@@ -128,7 +128,7 @@ export function LearnOverlayTutorChats({
   const rememberPromotedThread = useEffectEvent((threadId: ThreadId) =>
     tutor.selectTutorThread(threadId),
   );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a sent draft becomes a server thread inside composerDraftStore, outside React; the tutor's remembered thread (stored per workspace) follows once the store records the redirect
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- a sent draft becomes a server thread inside composerDraftStore, outside React; the tutor's remembered thread (stored per workspace) follows once the store records the redirect
   useEffect(() => {
     if (activeRedirectThreadId !== null) rememberPromotedThread(activeRedirectThreadId);
   }, [activeRedirectThreadId]);
@@ -240,7 +240,7 @@ export function LearnOverlayTutorChats({
     });
   });
   // The host holds a snap until a tutor claims it, so one taken before this window mounts still lands.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- claims the snaps the desktop host holds for this tutor window
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- claims the snaps the desktop host holds for this tutor window
   useEffect(() => {
     const claimSnap = () =>
       void desktopLearnOverlay.takeSnap().then((capture) => {

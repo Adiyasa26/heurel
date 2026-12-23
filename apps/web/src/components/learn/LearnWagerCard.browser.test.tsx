@@ -1,4 +1,4 @@
-import type { LearnWagerSpec } from "@t3tools/contracts/learn";
+import type { LearnWagerSpec } from "@heurel/contracts/learn";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";

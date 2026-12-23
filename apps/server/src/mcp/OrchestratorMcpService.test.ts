@@ -41,9 +41,9 @@ import {
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadProjection,
   type ServerProvider,
-} from "@t3tools/contracts";
-import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
-import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
+} from "@heurel/contracts";
+import * as ProviderContinuationRequests from "@heurel/provider-core/server/ProviderContinuationRequests";
+import { checkpointWorkspace } from "@heurel/provider-testing/replayWorkspace";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -100,7 +100,7 @@ import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { resolveRuntimeMode, taskPrompt } from "./delegatedTaskModes.ts";
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import type * as ProviderAdapter from "@heurel/provider-core/server/ProviderAdapter";
 
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
 
@@ -377,7 +377,7 @@ const makeShellSnapshot = (
 type TestServerSettingsInput = Parameters<typeof ServerSettings.layerTest>[0];
 
 const layerMcpSupportBase = McpToolkitSupport.makeMcpTestBaseLayer({
-  prefix: "t3-mcp-service-support-",
+  prefix: "heurel-mcp-service-support-",
   name: "mcp-service-support",
   environmentDescriptor: defaultEnvDescriptor,
 });
@@ -508,7 +508,7 @@ const layerIsolatedMcpEnvironment = (options: {
   ) => RemoteDelegation.RemoteDelegation["Service"];
 }) => {
   const layerConfig = ServerConfig.layerTest(process.cwd(), {
-    prefix: `t3-${options.name}-`,
+    prefix: `heurel-${options.name}-`,
   }).pipe(Layer.provide(NodeServices.layer));
   const layerDatabase = SqlitePersistence.layerMemory.pipe(Layer.provide(NodeServices.layer));
   const layerSettings = ServerSettings.layerTest(options.settings ?? {});
@@ -1625,7 +1625,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     version: input.enabled === false ? null : "test",
     status: input.enabled === false ? "disabled" : "ready",
     auth: { status: input.enabled === false ? "unknown" : "authenticated" },
-    ...(input.enabled === false ? { message: "Provider is disabled in T3 Code settings." } : {}),
+    ...(input.enabled === false ? { message: "Provider is disabled in Heurel settings." } : {}),
     checkedAt: "2026-09-13T00:00:00.000Z",
     models:
       input.model === undefined
@@ -2758,7 +2758,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           const fileSystem = yield* FileSystem.FileSystem;
           const git = yield* GitVcsDriver.GitVcsDriver;
           const workspaceRoot = yield* fileSystem.realPath(
-            yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-mcp-delegate-base-" }),
+            yield* fileSystem.makeTempDirectoryScoped({ prefix: "heurel-mcp-delegate-base-" }),
           );
           for (const args of [
             ["init", "-b", "main"],
@@ -2861,7 +2861,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           const fileSystem = yield* FileSystem.FileSystem;
           const git = yield* GitVcsDriver.GitVcsDriver;
           const workspaceRoot = yield* fileSystem.realPath(
-            yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-mcp-delegate-nested-" }),
+            yield* fileSystem.makeTempDirectoryScoped({ prefix: "heurel-mcp-delegate-nested-" }),
           );
           for (const args of [
             ["init", "-b", "main"],
@@ -3718,7 +3718,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       runCount: 0,
       webhook: {
         path: "/hooks/scheduled-task/secret",
-        url: "https://t3.example/hooks/secret",
+        url: "https://heurel.example/hooks/secret",
         hasSecret: false,
       },
       ...overrides,
@@ -3845,7 +3845,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           ),
           Effect.provide(service([hook], null)),
         );
-        assert.equal(created.webhookUrl, "https://t3.example/hooks/secret");
+        assert.equal(created.webhookUrl, "https://heurel.example/hooks/secret");
         const converted = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
           Effect.flatMap((mcp) =>
             mcp.updateScheduledTask(supervisedClient, {
@@ -4410,7 +4410,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
   it.effect("a task may pick the agent's own mode only from a full-access parent", () =>
     Effect.gen(function* () {
       const agentId = ProviderInstanceId.make("acp-agent");
-      const mode = [{ id: "_t3/session-mode", value: "yolo" }] as const;
+      const mode = [{ id: "_heurel/session-mode", value: "yolo" }] as const;
       const delegateFrom = (
         runtimeMode: "approval-required" | "full-access",
         held: ModelSelection["options"],
@@ -4460,7 +4460,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                       capabilities: {
                         optionDescriptors: [
                           {
-                            id: "_t3/session-mode",
+                            id: "_heurel/session-mode",
                             label: "Mode",
                             type: "select",
                             role: "mode",
@@ -4976,7 +4976,7 @@ describe("OrchestratorMcpService thread stop", () => {
   });
 
   it.effect(
-    "t3_thread_interrupt stop reports the run it interrupted on a running turn with a queued message",
+    "heurel_thread_interrupt stop reports the run it interrupted on a running turn with a queued message",
     () =>
       Effect.gen(function* () {
         const cwd = yield* checkpointWorkspace("mcp-thread-stop");
@@ -5096,95 +5096,98 @@ describe("OrchestratorMcpService thread stop", () => {
       }),
   );
 
-  it.effect("t3_thread_send refuses a different message under a clientRequestId already used", () =>
-    Effect.gen(function* () {
-      const cwd = yield* checkpointWorkspace("mcp-thread-send-reused-key");
-      const layerTest = layerIsolatedMcpEnvironment({
-        name: "mcp-thread-send-reused-key",
-        adapters: [liveAdapter(cwd)],
-      });
-      yield* Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-        yield* orchestrator.dispatch({
-          type: "thread.create",
-          commandId: CommandId.make("create"),
-          threadId,
-          projectId: ProjectId.make("project:mcp-send-reused-key"),
-          title: "Reused key",
-          modelSelection,
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          branch: null,
-          worktreePath: cwd,
-          createdBy: "user",
-          creationSource: "web",
+  it.effect(
+    "heurel_thread_send refuses a different message under a clientRequestId already used",
+    () =>
+      Effect.gen(function* () {
+        const cwd = yield* checkpointWorkspace("mcp-thread-send-reused-key");
+        const layerTest = layerIsolatedMcpEnvironment({
+          name: "mcp-thread-send-reused-key",
+          adapters: [liveAdapter(cwd)],
         });
-        const running = yield* orchestrator.streamDomainEvents.pipe(
-          Stream.filter(
-            (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
-          ),
-          Stream.take(1),
-          Stream.runDrain,
-          Effect.forkScoped,
-        );
-        yield* orchestrator.dispatch({
-          type: "message.dispatch",
-          commandId: CommandId.make("send:work"),
-          threadId,
-          messageId: MessageId.make("message:work"),
-          text: "work",
-          attachments: [],
-          dispatchMode: { type: "start_immediately" },
-          createdBy: "user",
-          creationSource: "web",
-        });
-        yield* worker.drain();
-        yield* Fiber.join(running);
-
-        const first = yield* service.sendToThread(client, {
-          threadId,
-          message: "Message A",
-          mode: "queue",
-          clientRequestId: "k1",
-        });
-        assert.equal(first.delivery, "queued");
-        yield* orchestrator.dispatch({
-          type: "queued-run.edit",
-          commandId: CommandId.make("edit:k1"),
-          threadId,
-          runId: RunId.make(first.runId),
-          text: "Message A, edited by the user",
-        });
-
-        // The same call again is a retry and returns the first result, even after an edit.
-        const retried = yield* service.sendToThread(client, {
-          threadId,
-          message: "Message A",
-          mode: "queue",
-          clientRequestId: "k1",
-        });
-        assert.equal(retried.runId, first.runId);
-
-        const reused = yield* service
-          .sendToThread(client, {
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make("create"),
             threadId,
-            message: "Message B",
+            projectId: ProjectId.make("project:mcp-send-reused-key"),
+            title: "Reused key",
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: cwd,
+            createdBy: "user",
+            creationSource: "web",
+          });
+          const running = yield* orchestrator.streamDomainEvents.pipe(
+            Stream.filter(
+              (event) =>
+                event.type === "provider-turn.updated" && event.payload.status === "running",
+            ),
+            Stream.take(1),
+            Stream.runDrain,
+            Effect.forkScoped,
+          );
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make("send:work"),
+            threadId,
+            messageId: MessageId.make("message:work"),
+            text: "work",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+            createdBy: "user",
+            creationSource: "web",
+          });
+          yield* worker.drain();
+          yield* Fiber.join(running);
+
+          const first = yield* service.sendToThread(client, {
+            threadId,
+            message: "Message A",
             mode: "queue",
             clientRequestId: "k1",
-          })
-          .pipe(Effect.result);
-        const texts = (yield* orchestrator.getThreadProjection(threadId)).messages.map(
-          (message) => message.text,
-        );
-        // Either B is refused with an error, or it is delivered; never dropped in silence.
-        assert.isTrue(
-          Result.isFailure(reused) || texts.includes("Message B"),
-          `Message B was neither refused nor delivered: ${JSON.stringify({ reused, texts })}`,
-        );
-      }).pipe(Effect.provide(layerTest));
-    }),
+          });
+          assert.equal(first.delivery, "queued");
+          yield* orchestrator.dispatch({
+            type: "queued-run.edit",
+            commandId: CommandId.make("edit:k1"),
+            threadId,
+            runId: RunId.make(first.runId),
+            text: "Message A, edited by the user",
+          });
+
+          // The same call again is a retry and returns the first result, even after an edit.
+          const retried = yield* service.sendToThread(client, {
+            threadId,
+            message: "Message A",
+            mode: "queue",
+            clientRequestId: "k1",
+          });
+          assert.equal(retried.runId, first.runId);
+
+          const reused = yield* service
+            .sendToThread(client, {
+              threadId,
+              message: "Message B",
+              mode: "queue",
+              clientRequestId: "k1",
+            })
+            .pipe(Effect.result);
+          const texts = (yield* orchestrator.getThreadProjection(threadId)).messages.map(
+            (message) => message.text,
+          );
+          // Either B is refused with an error, or it is delivered; never dropped in silence.
+          assert.isTrue(
+            Result.isFailure(reused) || texts.includes("Message B"),
+            `Message B was neither refused nor delivered: ${JSON.stringify({ reused, texts })}`,
+          );
+        }).pipe(Effect.provide(layerTest));
+      }),
   );
 
   it.effect(
@@ -5209,7 +5212,7 @@ describe("OrchestratorMcpService thread stop", () => {
         const layerTest = OrchestratorMcpService.layer.pipe(
           Layer.provideMerge(
             McpToolkitSupport.makeMcpTestBaseLayer({
-              prefix: "t3-task-cancel-and-list-",
+              prefix: "heurel-task-cancel-and-list-",
               name: "task-cancel-and-list",
               adapterRegistry: ProviderAdapterRegistry.layerSingle(adapter),
               environmentDescriptor: defaultEnvDescriptor,
@@ -5293,7 +5296,7 @@ describe("OrchestratorMcpService thread stop", () => {
           const childTurn = (yield* orchestrator.getThreadProjection(childThreadId))
             .providerTurns[0]!;
 
-          // Parent ends its turn while delegate runs: t3_thread_list exposes an id task_status accepts.
+          // Parent ends its turn while delegate runs: heurel_thread_list exposes an id task_status accepts.
           const parent = turns.find((entry) => entry.turn.threadId === parentThreadId)!;
           const parentTurn = (yield* orchestrator.getThreadProjection(parentThreadId))
             .providerTurns[0]!;

@@ -1,11 +1,11 @@
 import * as NodeAssert from "node:assert/strict";
 
-import { EnvironmentId, ServerConfig } from "@t3tools/contracts";
+import { EnvironmentId, ServerConfig } from "@heurel/contracts";
 import { expect, it } from "@effect/vitest";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { vi } from "vite-plus/test";
+import { afterEach, beforeEach, vi } from "vite-plus/test";
 
 import { npmReleaseAtom } from "./npmRelease";
 import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
@@ -58,6 +58,10 @@ const configFor = (environmentId: EnvironmentId | null, supported = true) =>
     },
     settings: {},
   });
+
+// Release lookups are off until a build names a release source.
+beforeEach(() => void vi.stubEnv("HEUREL_RELEASE_REPOSITORY", "Adiyasa26/heurel"));
+afterEach(() => void vi.unstubAllEnvs());
 
 function setup(supported = true) {
   vi.mocked(serverEnvironment.configValueAtom)

@@ -1,6 +1,6 @@
-import { LearnDraft, type LearnDraftStreamEvent, type ThreadId } from "@t3tools/contracts";
-import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import { LearnDraft, type LearnDraftStreamEvent, type ThreadId } from "@heurel/contracts";
+import { writeFileStringAtomically } from "@heurel/shared/atomicWrite";
+import * as KeyedLock from "@heurel/shared/KeyedLock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -43,7 +43,7 @@ export class LearnDraftRepository extends Context.Service<
     /** Every draft first, then each change. */
     readonly stream: Stream.Stream<LearnDraftStreamEvent>;
   }
->()("t3/learn/LearnDraftRepository") {}
+>()("heurel/learn/LearnDraftRepository") {}
 
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;

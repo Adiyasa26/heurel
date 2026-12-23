@@ -3,8 +3,8 @@ import type {
   ClientSettings,
   DesktopLearnOverlayState,
   DesktopLearnTargetLock,
-} from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+} from "@heurel/contracts";
+import * as HostProcess from "@heurel/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -857,7 +857,7 @@ describe("DesktopLearnOverlay", () => {
     }).pipe(Effect.provide(makeTestHarness("win32").layer)),
   );
 
-  it.effect("minimizes T3 Code once per session when Hands-On starts in the notch", () => {
+  it.effect("minimizes Heurel once per session when Hands-On starts in the notch", () => {
     const { layer, mainRecord } = makeTestHarness("win32");
     return Effect.gen(function* () {
       const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
@@ -881,7 +881,7 @@ describe("DesktopLearnOverlay", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("never minimizes T3 Code for the Linux companion, an ordinary window beside it", () => {
+  it.effect("never minimizes Heurel for the Linux companion, an ordinary window beside it", () => {
     const { layer, mainRecord } = makeTestHarness("linux");
     return Effect.gen(function* () {
       const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
@@ -912,7 +912,7 @@ describe("DesktopLearnOverlay", () => {
         assert.equal(notch.options.frame, false);
         assert.equal(notch.options.transparent, true);
         assert.equal(notch.options.focusable, false);
-        assert.equal(notch.loadUrlMock.mock.calls[0]?.[0], "t3code-dev://app/#/learn-notch");
+        assert.equal(notch.loadUrlMock.mock.calls[0]?.[0], "heurel-dev://app/#/learn-notch");
         assert.equal(shortcutRegisterMock.mock.calls.length, 4);
 
         // Hovering takes the pointer but never focus from the target app.
@@ -976,7 +976,7 @@ describe("DesktopLearnOverlay", () => {
         assert.isAbove(notch.setShapeMock.mock.calls.length, shapesBeforeTutor);
         assert.equal(createdWindows.length, 2);
         const tutor = createdWindows[1]!;
-        assert.equal(tutor.loadUrlMock.mock.calls[0]?.[0], "t3code-dev://app/#/learn-companion");
+        assert.equal(tutor.loadUrlMock.mock.calls[0]?.[0], "heurel-dev://app/#/learn-companion");
         tutor.emit("ready-to-show");
         yield* overlay.updateNotch({});
         assert.isTrue(tutor.window.isVisible());
@@ -1022,7 +1022,7 @@ describe("DesktopLearnOverlay", () => {
       assert.equal(started.presentationMode, "companion");
       assert.equal(createdWindows.length, 1);
       const companion = createdWindows[0]!;
-      assert.equal(companion.options.title, "T3 Learn");
+      assert.equal(companion.options.title, "Heurel");
       assert.deepInclude(companion.options, {
         width: 880,
         height: 620,
@@ -1034,7 +1034,7 @@ describe("DesktopLearnOverlay", () => {
       for (const key of ["frame", "transparent", "alwaysOnTop", "focusable", "x", "y"] as const) {
         assert.isUndefined(companion.options[key]);
       }
-      assert.equal(companion.loadUrlMock.mock.calls[0]?.[0], "t3code-dev://app/#/learn-companion");
+      assert.equal(companion.loadUrlMock.mock.calls[0]?.[0], "heurel-dev://app/#/learn-companion");
 
       companion.emit("ready-to-show");
       yield* overlay.updateNotch({});
@@ -1136,7 +1136,7 @@ describe("DesktopLearnOverlay", () => {
       assert.equal(createdWindows.length, 2);
       const tutor = createdWindows[1]!;
       assert.deepInclude(tutor.options, {
-        title: "T3 Learn Tutor",
+        title: "Heurel Tutor",
         width: 440,
         height: 620,
         minWidth: 360,
@@ -1313,7 +1313,7 @@ describe("DesktopLearnOverlay", () => {
       const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
       yield* overlay.startHandsOn({ workspaceRoot: "/home/dev/repo" });
       const companion = createdWindows[0]!;
-      const companionUrl = "t3code-dev://app/#/learn-companion";
+      const companionUrl = "heurel-dev://app/#/learn-companion";
       assert.equal(companion.loadUrlMock.mock.calls.at(-1)?.[0], companionUrl);
 
       const navigate = (url: string) => {
@@ -1321,13 +1321,13 @@ describe("DesktopLearnOverlay", () => {
         companion.emitWebContents("will-navigate", event, url);
         return event.preventDefault.mock.calls.length > 0;
       };
-      assert.isTrue(navigate("t3code-dev://app/#/env/thread-1"));
-      assert.isTrue(navigate("t3code-dev://app/#/learn-notch"));
-      assert.isFalse(navigate("t3code-dev://app/#/learn-companion?view=list"));
+      assert.isTrue(navigate("heurel-dev://app/#/env/thread-1"));
+      assert.isTrue(navigate("heurel-dev://app/#/learn-notch"));
+      assert.isFalse(navigate("heurel-dev://app/#/learn-companion?view=list"));
 
       // The router moves the hash in place, so the window loads its own route again.
       companion.loadUrlMock.mockClear();
-      companion.emitWebContents("did-navigate-in-page", {}, "t3code-dev://app/#/env/thread-1");
+      companion.emitWebContents("did-navigate-in-page", {}, "heurel-dev://app/#/env/thread-1");
       assert.deepEqual(companion.loadUrlMock.mock.calls, [[companionUrl]]);
       companion.emitWebContents("did-navigate-in-page", {}, `${companionUrl}?view=chat`);
       assert.equal(companion.loadUrlMock.mock.calls.length, 1);
@@ -1684,7 +1684,7 @@ describe("DesktopLearnOverlay", () => {
         const snapFiber = yield* Effect.forkChild(overlay.snapRegion());
         yield* Effect.yieldNow;
         const picker = harness.createdWindows.find(
-          (win) => win.options.title === "T3 Learn region picker",
+          (win) => win.options.title === "Heurel region picker",
         );
         assert.isDefined(picker);
         picker!.emit("closed");
@@ -1703,7 +1703,7 @@ describe("DesktopLearnOverlay", () => {
       const overlay = yield* DesktopLearnOverlay.DesktopLearnOverlay;
       yield* overlay.startHandsOn({ workspaceRoot: "D:/workspace", targetLock: null });
       const pickers = () =>
-        harness.createdWindows.filter((win) => win.options.title === "T3 Learn region picker");
+        harness.createdWindows.filter((win) => win.options.title === "Heurel region picker");
 
       const first = yield* Effect.forkChild(overlay.snapRegion());
       yield* Effect.yieldNow;
@@ -2153,7 +2153,7 @@ describe("DesktopLearnOverlay", () => {
 
   // D2
   it.effect(
-    "revokes observation grants and settles pending prompts on lock-screen, endHandsOn, re-lock, detach, and explicit revoke; pauses when main T3 window is foreground",
+    "revokes observation grants and settles pending prompts on lock-screen, endHandsOn, re-lock, detach, and explicit revoke; pauses when main Heurel window is foreground",
     () => {
       const probeState = {
         liveTarget: {
@@ -2213,7 +2213,7 @@ describe("DesktopLearnOverlay", () => {
         });
         yield* grantSession(overlay, "grant-1");
 
-        // Main T3 window in foreground causes not-foreground ask without deleting the grant.
+        // Main Heurel window in foreground causes not-foreground ask without deleting the grant.
         const mainHandleId = DesktopLearnOverlay.nativeLearnOverlayWindowId(
           harness.mainRecord.window,
           "win32",
@@ -2488,7 +2488,7 @@ describe("DesktopLearnOverlay", () => {
       assert.equal(harness.createdWindows.length, 1);
       assert.equal(
         harness.createdWindows[0]!.loadUrlMock.mock.calls[0]?.[0],
-        "t3code-dev://app/#/learn-companion",
+        "heurel-dev://app/#/learn-companion",
       );
     }).pipe(Effect.provide(harness.layer));
   });

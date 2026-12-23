@@ -1,8 +1,8 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
-import { isReasoningSelect } from "@t3tools/client-runtime/model-traits";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import { resolveUnstartedThreadModelSelection } from "@t3tools/client-runtime/state/unstarted-thread-model";
+import { rankModelPickerSearch } from "@heurel/client-runtime/model-search";
+import { isReasoningSelect } from "@heurel/client-runtime/model-traits";
+import { runAtomCommand } from "@heurel/client-runtime/state/runtime";
+import { resolveUnstartedThreadModelSelection } from "@heurel/client-runtime/state/unstarted-thread-model";
 import {
   DEFAULT_SERVER_SETTINGS,
   managedRuntimeModeDenial,
@@ -12,18 +12,15 @@ import {
   type ProviderOptionDescriptor,
   type RuntimeMode,
   type ThreadId,
-} from "@t3tools/contracts";
-import {
-  getProviderOptionCurrentLabel,
-  getProviderOptionCurrentValue,
-} from "@t3tools/shared/model";
-import { themeColorWithAlpha } from "@t3tools/shared/mobileTheme";
+} from "@heurel/contracts";
+import { getProviderOptionCurrentLabel, getProviderOptionCurrentValue } from "@heurel/shared/model";
+import { themeColorWithAlpha } from "@heurel/shared/mobileTheme";
 import {
   modelFavoriteChanges,
   resolveModelFavoriteSlug,
   resolveModelPreferences,
-} from "@t3tools/shared/serverSettings";
-import { T3UIKit } from "app-t3uikit";
+} from "@heurel/shared/serverSettings";
+import { HeurelUIKit } from "app-heureluikit";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import {
@@ -1067,8 +1064,8 @@ function ModelPickerContent() {
   );
 }
 
-let native: T3UIKit | undefined;
-const uikit = () => (native ??= new T3UIKit());
+let native: HeurelUIKit | undefined;
+const uikit = () => (native ??= new HeurelUIKit());
 let sheet: ViewController | undefined;
 
 function presentModelSheet(target: PickerTarget): void {

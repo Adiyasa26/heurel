@@ -1,15 +1,15 @@
 import {
   type ActiveTurnComposerAction,
   resolveComposerDispatchMode,
-} from "@t3tools/client-runtime/state/composer-dispatch";
+} from "@heurel/client-runtime/state/composer-dispatch";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
-import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { createEnvironmentProjectAtoms } from "@t3tools/client-runtime/state/projects";
+import { parseScopedThreadKey, scopedThreadKey } from "@heurel/client-runtime/environment";
+import { createEnvironmentProjectAtoms } from "@heurel/client-runtime/state/projects";
 import {
   createSteadyShellAtoms,
   type EnvironmentProject,
-} from "@t3tools/client-runtime/state/shell";
-import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
+} from "@heurel/client-runtime/state/shell";
+import { createChildThreadApprovalsAtom } from "@heurel/client-runtime/state/thread-requests";
 import {
   createEnvironmentThreadDetailAtoms,
   createEnvironmentThreadShellAtoms,
@@ -20,9 +20,9 @@ import {
   createThreadFamilyAtoms,
   resolveListedAncestorThreadRef,
   unloadedOlderSettledCount,
-} from "@t3tools/client-runtime/state/threads";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+} from "@heurel/client-runtime/state/threads";
+import type { EnvironmentThreadShell } from "@heurel/client-runtime/state/models";
+import { runAtomCommand } from "@heurel/client-runtime/state/runtime";
 import {
   type ChatAttachment,
   type EnvironmentId,
@@ -32,9 +32,9 @@ import {
   type ProjectId,
   type RuntimeMode,
   type ThreadId,
-} from "@t3tools/contracts";
-import { restoreAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
-import { draftModelPickMatchesThread, modelSelectionsEqual } from "@t3tools/shared/model";
+} from "@heurel/contracts";
+import { restoreAttachmentOnlyBootstrapPrompt } from "@heurel/shared/composerContextReferences";
+import { draftModelPickMatchesThread, modelSelectionsEqual } from "@heurel/shared/model";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 

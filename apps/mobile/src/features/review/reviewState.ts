@@ -1,8 +1,8 @@
 import { mSource } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { createReviewDiffCache } from "@t3tools/client-runtime/review-diff-reuse";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts";
+import { createReviewDiffCache } from "@heurel/client-runtime/review-diff-reuse";
 import { Atom } from "effect/reactivity";
 
 import { scopedThreadKey } from "../../lib/scopedEntities";

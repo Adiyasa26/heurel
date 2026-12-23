@@ -1,10 +1,10 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@heurel/contracts";
 import {
   type LearnLook,
   type LearnLookBox,
   type ResolvedLearnLookBox,
   snapLearnLookToAccessibility,
-} from "@t3tools/shared/learnLook";
+} from "@heurel/shared/learnLook";
 import { T, useGT } from "gt-react";
 import { ChevronRightIcon, CrosshairIcon, ImageOffIcon } from "lucide-react";
 import { createContext, type ReactNode, use, useState } from "react";

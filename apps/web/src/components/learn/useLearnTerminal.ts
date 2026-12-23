@@ -1,9 +1,9 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef } from "@heurel/client-runtime/environment";
 import {
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
   type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import { focusActiveDrawerTerminal } from "~/lib/terminalFocus";

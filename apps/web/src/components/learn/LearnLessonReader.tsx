@@ -1,6 +1,6 @@
 import { LearnVisualPrimitives } from "./LearnVisualPrimitives";
 import { LearnWagerCard, type LearnEvidenceActions } from "./LearnWagerCard";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@heurel/contracts";
 import {
   LEARN_MASTERY_QUIZ_THRESHOLD,
   type LearnCluster,
@@ -11,9 +11,9 @@ import {
   type LearnPatchRecord,
   type LearnSelectionAnchor,
   type LearnTreeNodeSummary,
-} from "@t3tools/contracts/learn";
-import { parseLearnBeats } from "@t3tools/shared/learnBeats";
-import { isLearnNodeDone, resolveLearnNodeKind } from "@t3tools/shared/learnTree";
+} from "@heurel/contracts/learn";
+import { parseLearnBeats } from "@heurel/shared/learnBeats";
+import { isLearnNodeDone, resolveLearnNodeKind } from "@heurel/shared/learnTree";
 import { part, plural, T, useGT, useMessages } from "gt-react";
 import { ArrowRightIcon, BookOpenIcon, LockIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type CSSProperties } from "react";
@@ -199,7 +199,7 @@ export function LearnLessonReader({
   const kind = node === null ? null : resolveLearnNodeKind(node);
   const beats = beatLesson !== null && beatLesson.beats.length > 0;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the lesson scroller with a passive listener, painting the hairline at most once a frame
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- follows the lesson scroller with a passive listener, painting the hairline at most once a frame
   useEffect(() => {
     const content = contentRef.current;
     const bar = progressRef.current;

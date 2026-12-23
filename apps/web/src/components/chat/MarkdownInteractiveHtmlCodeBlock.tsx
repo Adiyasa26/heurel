@@ -6,7 +6,7 @@ import {
   readHtmlRenderContentHeight,
   readHtmlRenderImageRequest,
   readHtmlRenderLinkRequest,
-} from "@t3tools/shared/htmlRender";
+} from "@heurel/shared/htmlRender";
 import { useGT } from "gt-react";
 import {
   CheckIcon,
@@ -39,7 +39,7 @@ import {
   type LearnWidgetCheck,
   LearnWidgetResultContext,
   type LearnWidgetSeed,
-  learnWidgetSeedMessage,
+  learnWidgetSeedMessages,
   readLearnWidgetResult,
 } from "../learn/learnWidgetResult";
 import {
@@ -109,7 +109,7 @@ function InteractiveHtmlFrame({
     frameRef.current?.contentWindow?.postMessage(htmlRenderThemeMessage(theme), "*");
   };
   const { postShortcuts, forwardKeyDown } = useHtmlRenderShortcuts(frameRef, null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts the current theme to the sandboxed iframe's window
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- posts the current theme to the sandboxed iframe's window
   useEffect(postTheme, [theme]);
   const openLink = useOpenLink(undefined);
   // Links, images and results need frame focus and recent reader activity, so a page cannot act on load.
@@ -140,7 +140,7 @@ function InteractiveHtmlFrame({
     }
   });
   // Attach at commit because a fast page may post its initial height before passive effects run.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- attaches a window message listener for the iframe at commit, before its first height post
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- attaches a window message listener for the iframe at commit, before its first height post
   useLayoutEffect(() => {
     const frame = frameRef.current;
     if (frame === null) return;
@@ -166,7 +166,9 @@ function InteractiveHtmlFrame({
         postTheme();
         postShortcuts();
         if (seed !== undefined) {
-          event.currentTarget.contentWindow?.postMessage(learnWidgetSeedMessage(seed), "*");
+          for (const message of learnWidgetSeedMessages(seed)) {
+            event.currentTarget.contentWindow?.postMessage(message, "*");
+          }
         }
       }}
       className="block w-full border-0 bg-transparent"

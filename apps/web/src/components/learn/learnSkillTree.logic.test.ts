@@ -1,16 +1,16 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@heurel/contracts";
 import type {
   LearnKnowledgeRelationship,
   LearnTreeNodeSummary,
   LearnTreeSnapshot,
-} from "@t3tools/contracts/learn";
+} from "@heurel/contracts/learn";
 import { describe, expect, it } from "vite-plus/test";
 
 import { DraftId } from "~/composerDraftStore";
 import { useLearnStudioStore } from "~/learnStudioStore";
 
-import { LEARN_AUTHORING_PACK } from "@t3tools/shared/learnAuthoring";
-import { buildLearnRouteSlugs, learnContinueSlug } from "@t3tools/shared/learnTree";
+import { LEARN_AUTHORING_PACK } from "@heurel/shared/learnAuthoring";
+import { buildLearnRouteSlugs, learnContinueSlug } from "@heurel/shared/learnTree";
 
 import {
   centerLearnSkillTreeView,

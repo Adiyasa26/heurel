@@ -11,7 +11,8 @@ import {
   type LearnSelectionAnchor,
   type SnapShotAccessibility,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
+import { LEGACY_LEARN_DATA_DIR } from "@heurel/shared/legacyNames";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -33,7 +34,7 @@ import * as LearnService from "./LearnService.ts";
 
 const platformLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
 const decodeRunCheckInput = Schema.decodeUnknownEffect(LearnRunCheckInput);
-const configLayer = ServerConfig.layerTest(process.cwd(), { prefix: "t3-learn-service-" });
+const configLayer = ServerConfig.layerTest(process.cwd(), { prefix: "heurel-learn-service-" });
 
 const layerTest = LearnService.layer.pipe(
   Layer.provideMerge(configLayer),
@@ -43,7 +44,7 @@ const layerTest = LearnService.layer.pipe(
 const makeWorkspace = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   return yield* fileSystem.realPath(
-    yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-learn-service-" }),
+    yield* fileSystem.makeTempDirectoryScoped({ prefix: "heurel-learn-service-" }),
   );
 });
 
@@ -725,7 +726,7 @@ describe("LearnService", () => {
         const tree = yield* writePracticeFixture({ workspaceRoot });
         const progressFile = path.join(
           workspaceRoot,
-          ".t3learn",
+          ".heurel-learn",
           "progress",
           `${tree.courseId}.json`,
         );
@@ -776,7 +777,7 @@ describe("LearnService", () => {
         yield* learn.getTree({ workspaceRoot, courseId: "other-course" }).pipe(Effect.flip),
       ).toMatchObject({ _tag: "LearnCourseIdMismatchError" });
 
-      NodeFS.symlinkSync(outside, path.join(workspaceRoot, ".t3learn"), "junction");
+      NodeFS.symlinkSync(outside, path.join(workspaceRoot, ".heurel-learn"), "junction");
       expect(
         yield* learn.requestHint({ workspaceRoot, nodeSlug: "type-narrowing" }).pipe(Effect.flip),
       ).toMatchObject({ _tag: "LearnPathEscapeError", boundary: "learn-data" });
@@ -1292,7 +1293,7 @@ describe("LearnService", () => {
       yield* writeFolderNamedCourse(workspaceRoot);
       yield* writeWorkspaceFile(
         workspaceRoot,
-        ".t3learn/progress/old-name.json",
+        `${LEGACY_LEARN_DATA_DIR}/progress/old-name.json`,
         JSON.stringify({
           version: 1,
           nodes: { moves: { hintLevel: 0, checkHistory: [], readAt: "2026-01-01T00:00:00.000Z" } },
@@ -1307,10 +1308,12 @@ describe("LearnService", () => {
 
       yield* learn.markRead({ workspaceRoot, nodeSlug: "borrows" });
       const identity = yield* fileSystem.readFileString(
-        path.join(workspaceRoot, ".t3learn", "identity.json"),
+        path.join(workspaceRoot, LEGACY_LEARN_DATA_DIR, "identity.json"),
       );
       expect(JSON.parse(identity)).toEqual({ version: 1, courseId: "old-name" });
       expect((yield* learn.getTree({ workspaceRoot })).courseIdSource).toBe("pinned");
+      // The course keeps the folder it has, so its progress never splits in two.
+      expect(yield* fileSystem.exists(path.join(workspaceRoot, ".heurel-learn"))).toBe(false);
     }).pipe(Effect.provide(layerTest)),
   );
 
@@ -1321,7 +1324,7 @@ describe("LearnService", () => {
       yield* writeReadingCourse(workspaceRoot);
       yield* writeWorkspaceFile(
         workspaceRoot,
-        ".t3learn/identity.json",
+        ".heurel-learn/identity.json",
         JSON.stringify({ version: 1, courseId: "something-else" }),
       );
       const tree = yield* learn.getTree({ workspaceRoot });
@@ -1365,7 +1368,7 @@ describe("LearnService", () => {
       const workspaceRoot = yield* makeWorkspace;
       yield* writeFolderNamedCourse(workspaceRoot, ["moves", "borrows", "lifetimes"]);
       yield* learn.markRead({ workspaceRoot, nodeSlug: "moves" });
-      const progressPath = path.join(workspaceRoot, ".t3learn", "progress");
+      const progressPath = path.join(workspaceRoot, ".heurel-learn", "progress");
       const progressBefore = yield* fileSystem.readDirectory(progressPath);
       const readProgress = () =>
         fileSystem.readFileString(path.join(progressPath, progressBefore[0] ?? ""));
@@ -1475,7 +1478,7 @@ describe("LearnService", () => {
         const workspaceRoot = yield* makeWorkspace;
         yield* writeFolderNamedCourse(workspaceRoot, ["moves", "borrows"]);
         const initial = yield* learn.getTree({ workspaceRoot });
-        const relativeRoutesPath = `.t3learn/routes/${initial.courseId}.json`;
+        const relativeRoutesPath = `.heurel-learn/routes/${initial.courseId}.json`;
         const routesPath = path.join(workspaceRoot, ...relativeRoutesPath.split("/"));
         const malformed = '{"version":1,"routes":[broken\n';
         yield* writeWorkspaceFile(workspaceRoot, relativeRoutesPath, malformed);
@@ -2835,7 +2838,7 @@ describe("LearnService", () => {
 
   describe("Soft Learning Journal (A2.6)", () => {
     it.effect(
-      "keeps proposeJournal pending without writing .t3learn/journal.md, then appends, reads human edits, and removes entries",
+      "keeps proposeJournal pending without writing .heurel-learn/journal.md, then appends, reads human edits, and removes entries",
       () =>
         Effect.gen(function* () {
           const learn = yield* LearnService.LearnService;
@@ -2844,9 +2847,9 @@ describe("LearnService", () => {
           const workspaceRoot = yield* makeWorkspace;
           yield* writePracticeFixture({ workspaceRoot });
 
-          const journalFile = path.join(workspaceRoot, ".t3learn", "journal.md");
+          const journalFile = path.join(workspaceRoot, ".heurel-learn", "journal.md");
 
-          // Proposing creates a pending proposal only; .t3learn/journal.md must not exist yet.
+          // Proposing creates a pending proposal only; .heurel-learn/journal.md must not exist yet.
           const proposal = yield* learn.proposeJournal({
             workspaceRoot,
             kind: "mission",
@@ -2866,7 +2869,7 @@ describe("LearnService", () => {
             proposal.id,
           ]);
 
-          // Accepting calls appendJournal with proposalId, writing .t3learn/journal.md and resolving the proposal.
+          // Accepting calls appendJournal with proposalId, writing .heurel-learn/journal.md and resolving the proposal.
           const afterAccept = yield* learn.appendJournal({
             workspaceRoot,
             kind: proposal.kind,
@@ -2882,7 +2885,7 @@ describe("LearnService", () => {
             text: "Master discriminated unions for billing workflows.",
           });
 
-          // Direct human edit of .t3learn/journal.md is picked up cleanly.
+          // Direct human edit of .heurel-learn/journal.md is picked up cleanly.
           const rawMarkdown = yield* fileSystem.readFileString(journalFile);
           yield* fileSystem.writeFileString(
             journalFile,
@@ -2910,7 +2913,7 @@ describe("LearnService", () => {
           expect(afterDiscard.pendingJournalProposals).toBeUndefined();
           expect(afterDiscard.journal).toHaveLength(1);
 
-          // Removing a saved entry removes it from .t3learn/journal.md.
+          // Removing a saved entry removes it from .heurel-learn/journal.md.
           const afterRemove = yield* learn.removeJournalEntry({
             workspaceRoot,
             entryId: savedEntry.id,
@@ -3314,7 +3317,7 @@ describe("LearnService", () => {
         const path = yield* Path.Path;
         const workspaceRoot = yield* makeWorkspace;
         yield* writePracticeFixture({ workspaceRoot });
-        const journalFile = path.join(workspaceRoot, ".t3learn", "journal.md");
+        const journalFile = path.join(workspaceRoot, ".heurel-learn", "journal.md");
         const preamble = "# Learning Journal\n\nMy own notes: revisit generics on Friday.";
         yield* fileSystem.makeDirectory(path.dirname(journalFile), { recursive: true });
         yield* fileSystem.writeFileString(journalFile, `${preamble}\n`);
@@ -3937,7 +3940,7 @@ describe("LearnService evidence ledger", () => {
         expect(earnedAfterRepair.status).toBe("owned");
 
         // 6. A cold pass at hintLevel < 3 succeeds and clears a stale pending twin rep.
-        const progressFile = ".t3learn/progress/repair-mastery.json";
+        const progressFile = ".heurel-learn/progress/repair-mastery.json";
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const rawProgress = JSON.parse(

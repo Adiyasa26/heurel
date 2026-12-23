@@ -1,12 +1,12 @@
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@heurel/client-runtime/environment";
 import type {
   EnvironmentId,
   LearnContextRecord,
   ProjectId,
   ScopedThreadRef,
   ThreadId,
-} from "@t3tools/contracts";
-import type { LearnSessionHandoff } from "@t3tools/contracts/learn";
+} from "@heurel/contracts";
+import type { LearnSessionHandoff } from "@heurel/contracts/learn";
 import { T, useGT } from "gt-react";
 import {
   AlertCircleIcon,
@@ -172,7 +172,7 @@ function LearnThreadTabButton(props: {
   );
 }
 
-/** T3 Learn's right sidebar: the project's threads and drafts, and the ones open as tabs as chats. */
+/** Heurel's right sidebar: the project's threads and drafts, and the ones open as tabs as chats. */
 export function LearnThreadsSidebar({
   planningThreadId,
   authoringThreadIds,
@@ -301,7 +301,7 @@ export function LearnThreadsSidebar({
     tutor.selectTutorThread(activeRedirectThreadId);
     studio.setActiveDraftId(null);
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- promotes finalized embedded draft tabs into server thread tabs and updates the active tutor thread once composerDraftStore records the redirect
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- promotes finalized embedded draft tabs into server thread tabs and updates the active tutor thread once composerDraftStore records the redirect
   useEffect(() => {
     if (promotionKey === "") return;
     syncPromotedDrafts();
@@ -408,7 +408,7 @@ export function LearnThreadsSidebar({
 
   const openDraftFromChat = useStableCallback(openDraft);
   const openThreadFromChat = useStableCallback(openThread);
-  // T3 Learn keeps its chats here: diffs and shell runs, which need the full thread view, are not
+  // Heurel keeps its chats here: diffs and shell runs, which need the full thread view, are not
   // offered, while drafts and threads a chat starts open as tabs beside it.
   const embeddedHost: SideChatParentPanel = {
     hostRef: null,

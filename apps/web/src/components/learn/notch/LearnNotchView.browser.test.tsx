@@ -4,12 +4,12 @@ import type {
   DesktopLearnObservationGrantSummary,
   DesktopLearnPendingObservationRequest,
   DesktopLearnSnapGesture,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import type {
   LearnNodeDocument,
   LearnTreeNodeSummary,
   LearnTreeSnapshot,
-} from "@t3tools/contracts/learn";
+} from "@heurel/contracts/learn";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -559,7 +559,7 @@ describe("LearnNotchView", () => {
     }
   });
 
-  it("opens the full lesson through its own callback, not Return to T3 Learn", async () => {
+  it("opens the full lesson through its own callback, not Return to Heurel", async () => {
     await resetOverlay();
     await using _viewport = await widenViewport();
     await desktopLearnOverlay.updateNotch({ expanded: true, pinned: true, tab: "step" });
@@ -877,7 +877,7 @@ describe("LearnNotchView", () => {
     await desktopLearnOverlay.updateNotch({ hoverDelayMs: 450 });
     await using _screen = await render(<Harness view={session()} />);
 
-    const button = page.getByRole("button", { name: "Open T3 Learn notch" }).element();
+    const button = page.getByRole("button", { name: "Open Heurel notch" }).element();
     using updateNotch = vi.spyOn(desktopLearnOverlay, "updateNotch").mockResolvedValue(undefined);
     using _timers = fakeTimers();
     pointer(button, "pointerover", { clientX: 10, clientY: 10 });
@@ -915,7 +915,7 @@ describe("LearnNotchView", () => {
     pointer(root, "pointerout");
     await expect.element(shell).toHaveAttribute("data-presence", "aside");
     await expect.element(page.getByTestId("learn-notch-pill")).not.toBeInTheDocument();
-    const strip = page.getByRole("button", { name: "Bring the T3 Learn notch back" });
+    const strip = page.getByRole("button", { name: "Bring the Heurel notch back" });
     await expect.element(strip).toBeVisible();
 
     // Hovering the strip peeks at the pill without undoing Step aside.
@@ -951,7 +951,7 @@ describe("LearnNotchView", () => {
       .element(page.getByTestId("learn-notch-shell"))
       .toHaveAttribute("data-presence", "aside");
     await expect
-      .element(page.getByRole("button", { name: "Bring the T3 Learn notch back" }))
+      .element(page.getByRole("button", { name: "Bring the Heurel notch back" }))
       .toBeVisible();
   });
 
@@ -1000,7 +1000,7 @@ describe("LearnNotchView", () => {
     await userEvent.click(autoMinimize);
     await expect.element(autoMinimize).not.toBeChecked();
 
-    const stored = JSON.parse(localStorage.getItem("t3code.learnOverlayPreferences.v1") ?? "{}");
+    const stored = JSON.parse(localStorage.getItem("heurel.learnOverlayPreferences.v1") ?? "{}");
     expect(stored).toMatchObject({
       notchMotionPreset: "subtle",
       notchHoverDelayMs: 450,

@@ -1,5 +1,5 @@
-import type { DesktopLearnQuickHelp } from "@t3tools/contracts";
-import type { LearnNodeDocument } from "@t3tools/contracts/learn";
+import type { DesktopLearnQuickHelp } from "@heurel/contracts";
+import type { LearnNodeDocument } from "@heurel/contracts/learn";
 import { createContext, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 
@@ -94,7 +94,7 @@ export function useLearnQuickHelp(input: {
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const pending = pendingKey !== null && pendingKey === nodeKey;
   const shownKey = useRef(nodeKey);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a hint request outlives the step it started on; its result must not land on another step or after unmount
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- a hint request outlives the step it started on; its result must not land on another step or after unmount
   useEffect(() => {
     shownKey.current = nodeKey;
     return () => {

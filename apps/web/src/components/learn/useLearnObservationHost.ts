@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@heurel/contracts";
 import { useEffect } from "react";
 
 import {
@@ -26,7 +26,7 @@ export function useLearnObservationHost(): void {
     environmentId === null ? null : EnvironmentId.make(environmentId),
   );
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes the desktop host to server observation requests while Hands-On runs
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- subscribes the desktop host to server observation requests while Hands-On runs
   useEffect(() => {
     if (
       !hasDesktopLearnOverlay() ||

@@ -15,8 +15,8 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
-import { RelayAgentActivityState } from "@t3tools/contracts/relay";
+} from "@heurel/contracts";
+import { RelayAgentActivityState } from "@heurel/contracts/relay";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -175,7 +175,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
   const layerPlatform = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
   const configContext = yield* Layer.build(
     ServerConfig.layerTest(process.cwd(), {
-      prefix: "t3code-agent-awareness-relay-test-",
+      prefix: "heurel-agent-awareness-relay-test-",
     }).pipe(Layer.provide(NodeServices.layer)),
   );
   const layerConfig = Layer.succeedContext(configContext);
@@ -974,7 +974,7 @@ it.effect("sends a deleted thread's failed removal after a restart", () =>
         : new Response("unavailable", { status: 503 });
     const sharedConfigContext = yield* Layer.build(
       ServerConfig.layerTest(process.cwd(), {
-        prefix: "t3code-agent-awareness-restart-test-",
+        prefix: "heurel-agent-awareness-restart-test-",
       }).pipe(Layer.provide(NodeServices.layer)),
     );
     const sharedSecrets = yield* ServerSecretStore.ServerSecretStore.pipe(
@@ -1155,7 +1155,7 @@ const runTerminalRestartCase = (phase: "completed" | "failed") =>
         : new Response("unavailable", { status: 503 });
     const sharedConfigContext = yield* Layer.build(
       ServerConfig.layerTest(process.cwd(), {
-        prefix: `t3code-agent-awareness-${phase}-restart-test-`,
+        prefix: `heurel-agent-awareness-${phase}-restart-test-`,
       }).pipe(Layer.provide(NodeServices.layer)),
     );
     const sharedSecrets = yield* ServerSecretStore.ServerSecretStore.pipe(

@@ -1,4 +1,4 @@
-import type { ThemeDefinition } from "@t3tools/shared/themePalettes";
+import type { ThemeDefinition } from "@heurel/shared/themePalettes";
 import daybreak from "./themes/heurel-daybreak.json";
 
 export const DAYBREAK_THEME: ThemeDefinition = {

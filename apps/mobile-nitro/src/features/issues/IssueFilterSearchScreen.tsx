@@ -1,7 +1,7 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
-import { unofferedIssueFilters } from "@t3tools/client-runtime/issue-list";
-import { foldSearchText } from "@t3tools/shared/path";
-import { withTextDirectionMark } from "@t3tools/shared/textDirection";
+import { unofferedIssueFilters } from "@heurel/client-runtime/issue-list";
+import { foldSearchText } from "@heurel/shared/path";
+import { withTextDirectionMark } from "@heurel/shared/textDirection";
 import { msg } from "gt-i18n";
 import { useState } from "react";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";

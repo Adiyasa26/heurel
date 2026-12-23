@@ -1,5 +1,5 @@
-import type { EnvironmentId } from "@t3tools/contracts";
-import type { LearnNodeDocument } from "@t3tools/contracts/learn";
+import type { EnvironmentId } from "@heurel/contracts";
+import type { LearnNodeDocument } from "@heurel/contracts/learn";
 import { T, useGT } from "gt-react";
 import { FileUpIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
@@ -64,7 +64,7 @@ function FileCheckControl({
   const busy = busyKey === bindingKey;
   const [message, setMessage] = useState<string | null>(null);
   const shownKey = useRef<string | null>(bindingKey);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an upload outlives the step it started on; its result must not land on another step or after unmount
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- an upload outlives the step it started on; its result must not land on another step or after unmount
   useEffect(() => {
     shownKey.current = bindingKey;
     return () => {

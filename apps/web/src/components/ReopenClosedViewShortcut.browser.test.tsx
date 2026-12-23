@@ -1,6 +1,6 @@
-import { EnvironmentId } from "@t3tools/contracts";
-import type { ResolvedKeybindingsConfig, ScopedThreadRef } from "@t3tools/contracts";
-import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
+import { EnvironmentId } from "@heurel/contracts";
+import type { ResolvedKeybindingsConfig, ScopedThreadRef } from "@heurel/contracts";
+import { DEFAULT_RESOLVED_KEYBINDINGS } from "@heurel/shared/keybindings";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -226,21 +226,21 @@ describe("root reopen shortcut", () => {
 
   it("reopens a closed pull request tab from another route with saved list preferences and no foreign search params", async () => {
     setup();
-    window.localStorage.removeItem("t3.pullRequests.preferences");
+    window.localStorage.removeItem("heurel.pullRequests.preferences");
     using _cleanup = {
-      [Symbol.dispose]: () => window.localStorage.removeItem("t3.pullRequests.preferences"),
+      [Symbol.dispose]: () => window.localStorage.removeItem("heurel.pullRequests.preferences"),
     };
     writePullRequestListPreferences({ involvement: "reviewing", state: "merged" });
     useClosedViewStore.getState().remember({
       kind: "panel-tab",
       threadRef: PULL_REQUESTS_PANEL_REF,
       surface: {
-        id: "pull-request:remote:project-1:github.com:pingdotgg/t3code#42",
+        id: "pull-request:remote:project-1:github.com:adiyasa26/heurel#42",
         kind: "pull-request",
         environmentId: "remote",
         projectId: "project-1",
         host: "github.com",
-        repository: "pingdotgg/t3code",
+        repository: "adiyasa26/heurel",
         number: 42,
       },
     });
@@ -277,7 +277,7 @@ describe("root reopen shortcut", () => {
     expect(router.state.location.search).toEqual({
       involvement: "reviewing",
       state: "merged",
-      repository: "pingdotgg/t3code",
+      repository: "adiyasa26/heurel",
       number: 42,
       selectedProjectId: "project-1",
       selectedHost: "github.com",

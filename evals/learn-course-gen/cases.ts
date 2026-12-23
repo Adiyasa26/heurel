@@ -198,7 +198,7 @@ export const LEARN_COURSE_GEN_CASES: ReadonlyArray<LearnCourseGenCase> = [
   },
   {
     id: "excel-first-win",
-    source: "T3 Learn W5-C (A3.5): a beginner lands a first win in Tier 0",
+    source: "Heurel W5-C (A3.5): a beginner lands a first win in Tier 0",
     topic: "Excel from Zero: Your First Monthly Budget",
     level: "beginner",
     background: "Has never written a spreadsheet formula; new to Excel",
@@ -225,7 +225,7 @@ export const LEARN_COURSE_GEN_CASES: ReadonlyArray<LearnCourseGenCase> = [
   },
   {
     id: "blender-first-win",
-    source: "T3 Learn W5-C (A3.5): a beginner lands a first win in Tier 0",
+    source: "Heurel W5-C (A3.5): a beginner lands a first win in Tier 0",
     topic: "Blender from Zero: Your First Rendered Scene",
     level: "beginner",
     background: "Has never opened Blender or any 3D app",
@@ -252,7 +252,7 @@ export const LEARN_COURSE_GEN_CASES: ReadonlyArray<LearnCourseGenCase> = [
   },
   {
     id: "go-for-typescript",
-    source: "T3 Learn v3: a TypeScript developer's Go course had no analogies or beat walkthroughs",
+    source: "Heurel v3: a TypeScript developer's Go course had no analogies or beat walkthroughs",
     topic: "I want to learn Go",
     level: "intermediate",
     background: "Writes TypeScript and Node.js every day; new to Go",

@@ -1,5 +1,5 @@
-import type { ChatImageAttachment, EnvironmentId } from "@t3tools/contracts";
-import { parseLearnLook, snapLearnLookToAccessibility } from "@t3tools/shared/learnLook";
+import type { ChatImageAttachment, EnvironmentId } from "@heurel/contracts";
+import { parseLearnLook, snapLearnLookToAccessibility } from "@heurel/shared/learnLook";
 import { Image } from "expo-image";
 import { T, useGT } from "gt-react-native";
 import { createContext, use, useState } from "react";

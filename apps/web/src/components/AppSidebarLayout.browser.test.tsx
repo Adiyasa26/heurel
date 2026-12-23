@@ -11,7 +11,7 @@ import { __setClientSettingsForTests } from "../hooks/useSettings";
 vi.mock(import("../state/server"), async (original) => {
   const actual = await original();
   const { Atom } = await import("effect/reactivity");
-  const { compileResolvedKeybindingsConfig } = await import("@t3tools/shared/keybindings");
+  const { compileResolvedKeybindingsConfig } = await import("@heurel/shared/keybindings");
   const keybindings = compileResolvedKeybindingsConfig([
     { key: "mod+b", command: "sidebar.toggle", when: "!terminalFocus" },
   ]);
@@ -54,7 +54,7 @@ async function renderedSidebar(path: string, modalPath?: string) {
 }
 
 describe("app sidebar mode", () => {
-  it("keeps T3 Code's left sidebar off Learn while keeping the toggle on Learn and course planning", async () => {
+  it("keeps Heurel's left sidebar off Learn while keeping the toggle on Learn and course planning", async () => {
     const hidden = { label: null, threads: false, toggle: false };
     // Learn renders its own sidebar beside the page, so the shell keeps only the toggle.
     const learnSidebar = { label: null, threads: false, toggle: true };
@@ -64,23 +64,23 @@ describe("app sidebar mode", () => {
       index: await renderedSidebar("/"),
       learn: await renderedSidebar("/learn"),
       learnPlanning: await renderedSidebar("/learn/new"),
-      t3code: await renderedSidebar("/t3code"),
+      heurel: await renderedSidebar("/heurel"),
       thread: await renderedSidebar("/environment-one/thread-one"),
       settingsFromLearn: await renderedSidebar("/learn", "/settings/general"),
       settingsFromPlanning: await renderedSidebar("/learn/new", "/settings/general"),
       usageFromIndex: await renderedSidebar("/", "/usage"),
-      settingsFromT3Code: await renderedSidebar("/t3code", "/settings/general"),
+      settingsFromHeurel: await renderedSidebar("/heurel", "/settings/general"),
       settingsFromThread: await renderedSidebar("/environment-one/thread-one", "/settings/general"),
     }).toEqual({
       index: hidden,
       learn: learnSidebar,
       learnPlanning: learnSidebar,
-      t3code: threadSidebar,
+      heurel: threadSidebar,
       thread: threadSidebar,
       settingsFromLearn: learnSidebar,
       settingsFromPlanning: learnSidebar,
       usageFromIndex: hidden,
-      settingsFromT3Code: threadSidebar,
+      settingsFromHeurel: threadSidebar,
       settingsFromThread: threadSidebar,
     });
   });
@@ -123,7 +123,7 @@ describe("app sidebar mode", () => {
             </SidebarFooter>
           </div>
         </AppSidebarLayout>,
-        { router: "/t3code" },
+        { router: "/heurel" },
       );
 
       // The trigger swaps its icon at the mobile breakpoint, so each read queries it afresh.

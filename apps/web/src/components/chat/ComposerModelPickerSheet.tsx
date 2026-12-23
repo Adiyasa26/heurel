@@ -1,6 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
-import { rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
-import { selectableProviderOptionChoices } from "@t3tools/client-runtime/model-traits";
+import { rankModelPickerSearch } from "@heurel/client-runtime/model-search";
+import { selectableProviderOptionChoices } from "@heurel/client-runtime/model-traits";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
   type EnvironmentId,
@@ -8,8 +8,8 @@ import {
   type ProviderInstanceId,
   type ProviderOptionDescriptor,
   type RuntimeMode,
-} from "@t3tools/contracts";
-import { resolveSelectableModel } from "@t3tools/shared/model";
+} from "@heurel/contracts";
+import { resolveSelectableModel } from "@heurel/shared/model";
 import { T, useGT, useMessages } from "gt-react";
 import {
   ChevronDownIcon,
@@ -235,7 +235,7 @@ function ComposerModelPickerSheet(props: ComposerModelPickerSheetProps) {
     if (config?.environment.capabilities.modelCatalogRefresh !== true) return;
     void refreshProviders({ environmentId, input: { modelCatalogOnly: true } });
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the sheet mounts only while open, so mounting is when it takes focus and asks the server for newly released models
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- the sheet mounts only while open, so mounting is when it takes focus and asks the server for newly released models
   useEffect(() => onOpened(), []);
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
@@ -247,7 +247,7 @@ function ComposerModelPickerSheet(props: ComposerModelPickerSheetProps) {
     if (screen.kind === "main") onClose();
     else setScreen({ kind: "main" });
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- capture-phase window listener so Escape steps back through the sheet before the composer sees it
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- capture-phase window listener so Escape steps back through the sheet before the composer sees it
   useEffect(() => {
     const listener = (event: KeyboardEvent) => onKeyDown(event);
     window.addEventListener("keydown", listener, true);

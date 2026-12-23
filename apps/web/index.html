@@ -14,11 +14,11 @@
       (() => {
         const LIGHT_BACKGROUND = "#ffffff";
         const DARK_BACKGROUND = "#000000";
-        const CUSTOM_THEMES_STORAGE_KEY = "t3code:themes:v1";
-        const ENVIRONMENT_THEMES_STORAGE_KEY = "t3code:environment-themes:v1";
-        const THEME_FOLLOW_SYSTEM_STORAGE_KEY = "t3code:theme-follow-system";
-        const THEME_APPEARANCE_MODE_STORAGE_KEY = "t3code:theme-appearance-mode";
-        const THEME_HALVES_STORAGE_KEY = "t3code:theme-halves:v1";
+        const CUSTOM_THEMES_STORAGE_KEY = "heurel:themes:v1";
+        const ENVIRONMENT_THEMES_STORAGE_KEY = "heurel:environment-themes:v1";
+        const THEME_FOLLOW_SYSTEM_STORAGE_KEY = "heurel:theme-follow-system";
+        const THEME_APPEARANCE_MODE_STORAGE_KEY = "heurel:theme-appearance-mode";
+        const THEME_HALVES_STORAGE_KEY = "heurel:theme-halves:v1";
         const SPLASH_COLORS = {
           light: {
             background: "#ffffff",
@@ -100,10 +100,10 @@
           "ember",
           "iris",
           "t3-chat-dark",
-          "t3-grove",
-          "t3-ocean",
-          "t3-ember",
-          "t3-iris",
+          "heurel-grove",
+          "heurel-ocean",
+          "heurel-ember",
+          "heurel-iris",
         ];
         const setThemeColor = (color) => {
           for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
@@ -186,8 +186,27 @@
           );
         };
 
+        // A browser that used this address before the rename keeps the look it chose. The old
+        // entries stay where they are.
         try {
-          const storedTheme = readPreference("t3code:theme");
+          for (const name of [
+            "theme",
+            "themes:v1",
+            "theme-follow-system",
+            "theme-appearance-mode",
+            "theme-halves:v1",
+          ]) {
+            const previous = window.localStorage.getItem(`t3code:${name}`); // heurel-rename: keep
+            if (previous === null || window.localStorage.getItem(`heurel:${name}`) !== null)
+              continue;
+            window.localStorage.setItem(`heurel:${name}`, previous);
+          }
+        } catch {
+          // Without storage there is nothing to keep.
+        }
+
+        try {
+          const storedTheme = readPreference("heurel:theme");
           const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
           const LEGACY_THEME_IDS = {
             "t3-chat-dark": "t3-chat",
@@ -699,13 +718,13 @@
       if (desktopDisplayName) document.title = desktopDisplayName;
     </script>
     <!-- vite.config.ts stamps the web build's channel into this title. -->
-    <title>T3 Code</title>
+    <title>Heurel</title>
   </head>
   <body>
     <div id="root">
       <div id="boot-shell">
-        <div id="boot-shell-card" aria-label="T3 Code splash screen">
-          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="T3 Code" />
+        <div id="boot-shell-card" aria-label="Heurel splash screen">
+          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="Heurel" />
           <img id="boot-daybreak-logo" src="./src/assets/heurel/heurel.svg" alt="Heurel" />
           <div id="boot-shell-progress" hidden>
             <p id="boot-shell-progress-title">Finishing update</p>
@@ -718,7 +737,7 @@
               ><span id="boot-shell-progress-elapsed" aria-hidden="true"></span>
             </p>
             <p id="boot-shell-progress-hint" hidden>
-              This step can take a while with a lot of chat history. T3 Code opens when it's done.
+              This step can take a while with a lot of chat history. Heurel opens when it's done.
             </p>
           </div>
         </div>

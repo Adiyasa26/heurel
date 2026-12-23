@@ -68,8 +68,8 @@ const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 
 export function loadWindowsForegroundApi(): Promise<WindowsForegroundApi> {
   windowsForegroundApiPromise ??= import("ffi-rs").then(({ DataType, load, open }) => {
-    const kernel32 = "t3-kernel32";
-    const user32 = "t3-user32";
+    const kernel32 = "heurel-kernel32";
+    const user32 = "heurel-user32";
     open({ library: kernel32, path: "kernel32.dll" });
     open({ library: user32, path: "user32.dll" });
 
@@ -215,7 +215,7 @@ export function loadWindowsForegroundApi(): Promise<WindowsForegroundApi> {
 export async function activateWindowsForeground(handleBuffer: Buffer): Promise<void> {
   const api = await loadWindowsForegroundApi();
   if (activateWindowsForegroundWithApi(handleBuffer, api)) return;
-  throw new Error("Windows refused to activate the T3 Code window.");
+  throw new Error("Windows refused to activate the Heurel window.");
 }
 
 export async function isWindowsShellHostedForeground(): Promise<boolean> {
@@ -248,8 +248,8 @@ export function loadWindowsWindowEnumerationApi(): Promise<WindowsWindowEnumerat
     import("ffi-rs"),
     loadWindowsForegroundApi(),
   ]).then(([{ DataType, load, open }, foreground]) => {
-    const user32 = "t3-enum-user32";
-    const dwmapi = "t3-enum-dwmapi";
+    const user32 = "heurel-enum-user32";
+    const dwmapi = "heurel-enum-dwmapi";
     open({ library: user32, path: "user32.dll" });
     open({ library: dwmapi, path: "dwmapi.dll" });
     const getWindow = (windowHandle: bigint, command: number) =>

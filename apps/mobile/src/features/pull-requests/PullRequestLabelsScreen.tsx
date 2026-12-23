@@ -1,9 +1,9 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage } from "@heurel/client-runtime/errors";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { LegendList } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { squashAtomCommandFailure } from "@heurel/client-runtime/state/runtime";
 import {
   emptySelection,
   isSelected,
@@ -11,9 +11,9 @@ import {
   matchingPullRequestLabels,
   selectionChanges,
   toggleSelection,
-} from "@t3tools/client-runtime/pull-request-selection";
-import type { PullRequestLabelCandidate } from "@t3tools/contracts";
-import { withTextDirectionMark } from "@t3tools/shared/textDirection";
+} from "@heurel/client-runtime/pull-request-selection";
+import type { PullRequestLabelCandidate } from "@heurel/contracts";
+import { withTextDirectionMark } from "@heurel/shared/textDirection";
 import { AsyncResult } from "effect/reactivity";
 import { useMessages, T, useGT } from "gt-react-native";
 import { useEffectEvent, useEffect, useState } from "react";
@@ -68,7 +68,7 @@ export function PullRequestLabelsScreen({ route }: StaticScreenProps<PullRequest
   // Host order, not applied-first: re-sorting on toggle would move the row out from under a tap.
   const candidates = matchingPullRequestLabels(result.data?.candidates ?? [], query);
   const latest = result.data?.candidates;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- picks are sent when the sheet leaves the navigation stack, however it is dismissed
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- picks are sent when the sheet leaves the navigation stack, however it is dismissed
   useEffect(
     () =>
       navigation.addListener("beforeRemove", () => {

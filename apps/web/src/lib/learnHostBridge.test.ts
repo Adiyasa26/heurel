@@ -256,10 +256,10 @@ describe("learnHostBridge", () => {
   it("validates allowed host origins strictly", () => {
     expect(
       resolveExpectedParentOrigin({
-        expectedParentOrigin: "https://studio.t3.codes/app",
+        expectedParentOrigin: "https://studio.heurel.invalid/app",
         referrer: "http://localhost:5733/",
       }),
-    ).toBe("https://studio.t3.codes");
+    ).toBe("https://studio.heurel.invalid");
     expect(isAllowedHostOrigin("null", null)).toBe(false);
     expect(isAllowedHostOrigin("javascript://evil", null)).toBe(false);
     expect(isAllowedHostOrigin("vscode-webview://abc123", "vscode-webview://abc123")).toBe(true);

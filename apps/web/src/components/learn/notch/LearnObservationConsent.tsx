@@ -2,7 +2,7 @@ import type {
   DesktopLearnObservationDecision,
   DesktopLearnObservationGrantSummary,
   DesktopLearnPendingObservationRequest,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import { T, useGT } from "gt-react";
 import { EyeIcon } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef } from "react";
@@ -74,7 +74,7 @@ export function LearnObservationConsentChip({
   const lastFocusedRequestIdRef = useRef<string | null>(null);
   // Focuses Allow once once per prompt, so re-renders (the focus timer ticks every second) never
   // pull focus back from Deny or For this session, nor out of a field the learner is typing in.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves DOM focus to a newly shown consent prompt
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- moves DOM focus to a newly shown consent prompt
   useEffect(() => {
     if (request.requestId === lastFocusedRequestIdRef.current) return;
     lastFocusedRequestIdRef.current = request.requestId;

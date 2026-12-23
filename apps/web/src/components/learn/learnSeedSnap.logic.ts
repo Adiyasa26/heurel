@@ -3,7 +3,7 @@ import type {
   DesktopLearnCaptureTargetResult,
   DesktopLearnTargetLockInput,
   EnvironmentId,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 
 import type { ComposerImageAttachment } from "~/composerDraftStore";
 import {

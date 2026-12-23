@@ -4,7 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { describe, expect, it, vi } from "@effect/vitest";
-import type { DesktopLearnTargetWindow } from "@t3tools/contracts";
+import type { DesktopLearnTargetWindow } from "@heurel/contracts";
 
 import {
   createLearnAppDiscoverySessionCache,
@@ -138,7 +138,7 @@ describe("macOS Info.plist discovery", () => {
   });
 
   it("skips one unreadable bundle without aborting discovery of the others", async () => {
-    const tempRoot = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-learn-mac-bad-"));
+    const tempRoot = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "heurel-learn-mac-bad-"));
     try {
       const brokenDir = NodePath.join(tempRoot, "Broken.app", "Contents");
       const blenderDir = NodePath.join(tempRoot, "Blender.app", "Contents");
@@ -175,7 +175,9 @@ describe("macOS Info.plist discovery", () => {
   });
 
   it("scans XML plists directly and falls back to plutil mock for binary plists", async () => {
-    const tempRoot = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-learn-mac-apps-"));
+    const tempRoot = await NodeFSP.mkdtemp(
+      NodePath.join(NodeOS.tmpdir(), "heurel-learn-mac-apps-"),
+    );
     try {
       const blenderPlistDir = NodePath.join(tempRoot, "Blender.app", "Contents");
       const figmaPlistDir = NodePath.join(tempRoot, "Figma.app", "Contents");

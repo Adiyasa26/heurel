@@ -5,19 +5,19 @@ import {
   type LearnTreeNodeSummary,
   type LearnTreeSnapshot,
   type LearnZoomLevel,
-} from "@t3tools/contracts/learn";
+} from "@heurel/contracts/learn";
 import {
   isLearnNodeOpenable,
   learnNodeDirectPrerequisites,
   resolveLearnNodeRole,
   resolveLearnSelectionAnchor,
-} from "@t3tools/shared/learnTree";
+} from "@heurel/shared/learnTree";
 import {
   isAbsolutePath,
   normalizeProjectPathForComparison,
   workspaceRelativeFilePath,
-} from "@t3tools/shared/path";
-import type { ThreadId } from "@t3tools/contracts";
+} from "@heurel/shared/path";
+import type { ThreadId } from "@heurel/contracts";
 
 import type { DraftId } from "~/composerDraftStore";
 import { isEditableFocused } from "~/lib/editableFocus";
@@ -523,7 +523,7 @@ export function isSameLearnWorkspaceRoot(
 }
 
 /**
- * The project T3 Learn shows: the one named in the URL, else one on the URL's or primary
+ * The project Heurel shows: the one named in the URL, else one on the URL's or primary
  * environment. A URL workspace no project matches binds no project rather than an unrelated one.
  */
 export function resolveLearnWorkspaceProject<

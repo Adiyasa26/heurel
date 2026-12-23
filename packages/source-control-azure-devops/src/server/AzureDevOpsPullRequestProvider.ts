@@ -1,10 +1,10 @@
-import { resolvePullRequestAuthorFilter, SourceControlProviderKind } from "@t3tools/contracts";
+import { resolvePullRequestAuthorFilter, SourceControlProviderKind } from "@heurel/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Semaphore from "effect/Semaphore";
-import { rollupCheckStatuses } from "@t3tools/source-control-core/server/pullRequestChecks";
-import type { PullRequestCapabilities, PullRequestViewerPermissions } from "@t3tools/contracts";
+import { rollupCheckStatuses } from "@heurel/source-control-core/server/pullRequestChecks";
+import type { PullRequestCapabilities, PullRequestViewerPermissions } from "@heurel/contracts";
 
 import * as AzureDevOpsPullRequestCli from "./AzureDevOpsPullRequestCli.ts";
 import {
@@ -28,7 +28,7 @@ import {
   type ProviderChangeRequestSummary,
   type ProviderDiffSlice,
   type PullRequestProviderApi,
-} from "@t3tools/source-control-core/server/PullRequestProvider";
+} from "@heurel/source-control-core/server/PullRequestProvider";
 import type {
   AzureDevOpsChangeEntry,
   AzureDevOpsItemContent,
@@ -501,7 +501,7 @@ export const make = Effect.gen(function* () {
           mergeCapabilities: {
             merge: forbidden?.has("noFastForward") !== true,
             squash: forbidden?.has("squash") !== true,
-            // T3's rebase stands for both of Azure's, with and without a merge commit.
+            // Heurel's rebase stands for both of Azure's, with and without a merge commit.
             rebase: !(forbidden?.has("rebase") && forbidden.has("rebaseMerge")),
           },
           viewerPermissions: AZURE_DEVOPS_VIEWER_PERMISSIONS,

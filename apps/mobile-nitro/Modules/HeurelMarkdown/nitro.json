@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "heurelmarkdown"],
+  "apple": {
+    "moduleName": "HeurelMarkdown"
+  },
+  "android": {
+    "namespace": ["app", "heurelmarkdown"],
+    "cxxLibName": "HeurelMarkdown"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm", "**/vendor"]
+}

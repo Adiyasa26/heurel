@@ -39,7 +39,7 @@ function learnBeaconWindowOptions(bounds: LearnRect): Electron.BrowserWindowCons
     maximizable: false,
     fullscreenable: false,
     hasShadow: false,
-    title: "T3 Learn beacon",
+    title: "Heurel beacon",
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,

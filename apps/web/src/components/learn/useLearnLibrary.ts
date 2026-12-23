@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { listLearnDrafts, type LearnDraftsState } from "@t3tools/client-runtime/state/learn";
+import { listLearnDrafts, type LearnDraftsState } from "@heurel/client-runtime/state/learn";
 import type {
   EnvironmentId,
   LearnDraft,
@@ -7,7 +7,7 @@ import type {
   LearnShelf,
   LearnLibraryResumeTarget,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { AsyncResult } from "effect/reactivity";
@@ -45,7 +45,7 @@ function useDraftStream(environmentId: EnvironmentId | null) {
     state: LearnDraftsState;
     removed: ReadonlySet<string>;
   } | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirror server revisions until this environment leaves the screen
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- mirror server revisions until this environment leaves the screen
   useEffect(() => {
     if (!environmentId) return;
     let previous: LearnDraftsState | null = null;
@@ -218,7 +218,7 @@ export function useLearnDraft(
         ? client.getDraft(id ? { draftId: id } : { planningThreadId: threadId! })
         : null,
   );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetch the bound draft even when its course has left the library draft list
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- fetch the bound draft even when its course has left the library draft list
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();

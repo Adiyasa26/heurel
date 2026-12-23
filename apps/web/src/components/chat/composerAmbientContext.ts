@@ -1,15 +1,15 @@
-import type { KnownComposerContextRecord, OrchestrationMessageContext } from "@t3tools/contracts";
+import type { KnownComposerContextRecord, OrchestrationMessageContext } from "@heurel/contracts";
 import {
   formatComposerContextHref,
   formatComposerContextReference,
-} from "@t3tools/shared/composerContextReferences";
+} from "@heurel/shared/composerContextReferences";
 import { createContext, type ReactNode, use } from "react";
 
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 
 /**
  * Context a host surface attaches to every turn its embedded composer sends, without the
- * learner adding it (T3 Learn's tutor sends the module and hint rung this way).
+ * learner adding it (Heurel's tutor sends the module and hint rung this way).
  */
 export interface ComposerAmbientContextValue {
   /** Read at send time, so the record reflects the host's state when the turn leaves. */

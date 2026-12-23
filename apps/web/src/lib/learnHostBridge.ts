@@ -3,7 +3,7 @@ import {
   PaneToHostMessage,
   type HostBridgeContext,
   type PaneToHostMessage as PaneToHostMessageType,
-} from "@t3tools/contracts/hostBridge";
+} from "@heurel/contracts/hostBridge";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -266,7 +266,7 @@ export function useLearnHostBridge(enabled = true): {
     () => STANDALONE_BRIDGE_STATE,
   );
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- disposes the window postMessage listener when the host bridge unmounts
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- disposes the window postMessage listener when the host bridge unmounts
   useEffect(() => () => bridge?.dispose(), [bridge]);
 
   return { bridge, state };

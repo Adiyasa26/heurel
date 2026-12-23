@@ -3,13 +3,13 @@ import type {
   LearnRouteChange,
   LearnSavedRouteView,
   LearnTreeSnapshot,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import {
   buildLearnRouteSlugs,
   isLearnNodeDone,
   isLearnNodeOpenable,
   learnContinueSlug,
-} from "@t3tools/shared/learnTree";
+} from "@heurel/shared/learnTree";
 import { part, plural, T, useGT } from "gt-react";
 import {
   ArrowDownIcon,

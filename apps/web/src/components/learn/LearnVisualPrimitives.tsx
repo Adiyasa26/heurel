@@ -1,4 +1,4 @@
-import type { LearnVisualPrimitiveSpec as Spec } from "@t3tools/contracts/learn";
+import type { LearnVisualPrimitiveSpec as Spec } from "@heurel/contracts/learn";
 import { T, useGT } from "gt-react";
 import { useId, useState } from "react";
 import { Badge } from "~/components/ui/badge";

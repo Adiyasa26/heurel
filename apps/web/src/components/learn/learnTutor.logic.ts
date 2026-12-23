@@ -1,4 +1,4 @@
-import type { LearnSelectionAnchor } from "@t3tools/contracts/learn";
+import type { LearnSelectionAnchor } from "@heurel/contracts/learn";
 import type {
   DesktopLearnCaptureTargetResult,
   DesktopLearnOverlayState,
@@ -6,17 +6,17 @@ import type {
   LearnBriefContextRecord,
   OrchestrationV2ShellThreadStatus,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import type {
   LearnCourseDepth,
   LearnNodeDocument,
   LearnSessionHandoff,
-} from "@t3tools/contracts/learn";
+} from "@heurel/contracts/learn";
 import {
   sanitizeComposerContextLabel,
   toKindScopedComposerContextId,
-} from "@t3tools/shared/composerContextReferences";
-import { resolveLearnNodeRole } from "@t3tools/shared/learnTree";
+} from "@heurel/shared/composerContextReferences";
+import { resolveLearnNodeRole } from "@heurel/shared/learnTree";
 
 import {
   buildLearnCourseAuthoringPrompt,
@@ -24,7 +24,7 @@ import {
   buildLearnStagedStagePrompt,
   type LearnGenerateCourseSpec as LearnAuthoringSpec,
   type LearnStagedStageInput,
-} from "@t3tools/shared/learnAuthoring";
+} from "@heurel/shared/learnAuthoring";
 
 import type { ComposerImageAttachment } from "~/composerDraftStore";
 import { randomUUID } from "~/lib/utils";
@@ -61,7 +61,7 @@ export interface LearnTutorNodeContext {
   readonly depth?: LearnCourseDepth | undefined;
 }
 
-/** Locates the node for the Tutor and points it at the T3 Learn tools that read it. */
+/** Locates the node for the Tutor and points it at the Heurel tools that read it. */
 function nodeContextLines(
   input: LearnTutorNodeContext & { readonly exercisePath?: string | undefined },
 ) {
@@ -81,7 +81,7 @@ export function buildAskTutorSelectionPrompt(
   },
 ): string {
   return lines(
-    "I'm studying a T3 Learn lesson and highlighted this passage:",
+    "I'm studying a Heurel lesson and highlighted this passage:",
     "",
     quoteBlock(input.selectedText),
     "",
@@ -113,7 +113,7 @@ export function buildRewriteSelectionPrompt(
 
 export function buildExplainNodePrompt(input: LearnTutorNodeContext): string {
   return lines(
-    "Explain the concept of this T3 Learn node simply, as if I'm seeing it for the first time.",
+    "Explain the concept of this Heurel node simply, as if I'm seeing it for the first time.",
     "",
     ...nodeContextLines(input),
     "",
@@ -131,7 +131,7 @@ export function buildAskTutorQuizMissPrompt(
   },
 ): string {
   return lines(
-    "I missed this quiz question in a T3 Learn lesson. Help me see why.",
+    "I missed this quiz question in a Heurel lesson. Help me see why.",
     "",
     ...nodeContextLines(input),
     "",
@@ -153,7 +153,7 @@ export function buildGuideExercisePrompt(
   input: LearnTutorNodeContext & { readonly exercisePath: string },
 ): string {
   return lines(
-    "Guide me through the exercise of this T3 Learn node.",
+    "Guide me through the exercise of this Heurel node.",
     "",
     ...nodeContextLines(input),
     "",
@@ -185,7 +185,7 @@ export function buildExplainCheckFailurePrompt(
 ): string {
   const output = trimLearnCheckOutput(input.output);
   return lines(
-    "My T3 Learn check just failed. Help me understand why.",
+    "My Heurel check just failed. Help me understand why.",
     "",
     ...nodeContextLines(input),
     input.checkCommand ? `Check command: \`${input.checkCommand}\`` : null,
@@ -224,8 +224,8 @@ export function buildGenerateCourseTurn(input: LearnAuthoringSpec): {
   return {
     prompt:
       input.mode === "expand"
-        ? `Expand this T3 Learn course with: ${topic}`
-        : `Create a T3 Learn course on: ${topic}`,
+        ? `Expand this Heurel course with: ${topic}`
+        : `Create a Heurel course on: ${topic}`,
     brief: {
       version: 1,
       kind: "learn-brief",
@@ -252,8 +252,8 @@ export function buildStagedCourseTurn(input: LearnStagedStageInput): {
   const cluster = next.kind === "continue" ? next.cluster : null;
   const prompt =
     next.kind === "repair"
-      ? `Repair the T3 Learn course ${title}`
-      : `Continue the T3 Learn course ${title}${cluster ? `: ${cluster.title ?? cluster.id}` : ""}`;
+      ? `Repair the Heurel course ${title}`
+      : `Continue the Heurel course ${title}${cluster ? `: ${cluster.title ?? cluster.id}` : ""}`;
   return {
     prompt,
     brief: {
@@ -274,7 +274,7 @@ export function buildEnrichCourseTurn(input: {
 }): { readonly prompt: string; readonly brief: LearnBriefContextRecord } {
   const title = input.courseTitle.trim();
   return {
-    prompt: `Add cross-concept connections to the T3 Learn course ${title}`,
+    prompt: `Add cross-concept connections to the Heurel course ${title}`,
     brief: {
       version: 1,
       kind: "learn-brief",
@@ -286,7 +286,7 @@ export function buildEnrichCourseTurn(input: {
   };
 }
 
-const TUTOR_THREADS_STORAGE_KEY = "t3code:learn-tutor-threads:v1";
+const TUTOR_THREADS_STORAGE_KEY = "heurel:learn-tutor-threads:v1";
 
 export function learnTutorWorkspaceKey(environmentId: string, workspaceRoot: string): string {
   return `${environmentId}\u0000${workspaceRoot}`;

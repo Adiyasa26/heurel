@@ -56,17 +56,17 @@ export function SubscriptionUsage(props: SubscriptionUsageProps, environment: Wi
       };
   // English until the app publishes its first snapshot in the UI language.
   const text = props.text ?? {
-    refresh: "Open T3 to refresh",
+    refresh: "Open Heurel to refresh",
     left: "left",
     asOf: "As of {time}",
-    tapToConnect: "Tap to connect in T3",
+    tapToConnect: "Tap to connect in Heurel",
     moreInApp: {} as Record<string, string>,
   };
+  // Widget fallback until the app publishes translated text.
+  const detail = "Open Heurel to connect";
   const providers = props.providers ?? [
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- widget fallback until the app publishes translated text
-    { name: "Codex", detail: "Open T3 to connect", windows: [], expiresAt: 0, totalWindows: 0 },
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- widget fallback until the app publishes translated text
-    { name: "Claude", detail: "Open T3 to connect", windows: [], expiresAt: 0, totalWindows: 0 },
+    { name: "Codex", detail, windows: [], expiresAt: 0, totalWindows: 0 },
+    { name: "Claude", detail, windows: [], expiresAt: 0, totalWindows: 0 },
   ];
 
   const pad = 14;
@@ -225,7 +225,7 @@ export function SubscriptionUsage(props: SubscriptionUsageProps, environment: Wi
         {refill > 0 ? (
           <Box contentAlignment="centerEnd" modifiers={[fillMaxSize()]}>
             <Image
-              source={{ uri: "t3_widget_hatch" }}
+              source={{ uri: "heurel_widget_hatch" }}
               tint={color}
               alpha={0.22}
               contentScale="fillBounds"
@@ -459,8 +459,8 @@ export function SubscriptionUsage(props: SubscriptionUsageProps, environment: Wi
           {shown.map(row)}
           {hidden > 0 ? (
             <Text color={colors.muted} maxLines={1} style={{ fontSize: 10 }}>
-              {/* oxlint-disable-next-line t3code/no-untranslated-copy -- widget fallback until the app publishes translated text */}
-              {text.moreInApp[String(hidden)] ?? `${hidden} more in T3`}
+              {/* oxlint-disable-next-line heurel/no-untranslated-copy -- widget fallback until the app publishes translated text */}
+              {text.moreInApp[String(hidden)] ?? `${hidden} more in Heurel`}
             </Text>
           ) : null}
         </Column>

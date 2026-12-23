@@ -7,8 +7,9 @@ import {
   ThreadId,
   VcsProcessSpawnError,
   VcsProcessTimeoutError,
-} from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+} from "@heurel/contracts";
+import * as HostProcess from "@heurel/shared/HostProcess";
+import { LEGACY_LEARN_DATA_DIR } from "@heurel/shared/legacyNames";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -106,7 +107,9 @@ const withScratch = <A, E>(
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    const baseDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-managed-folders-" });
+    const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+      prefix: "heurel-managed-folders-",
+    });
     return yield* body({ baseDir }).pipe(Effect.provide(layer(baseDir, options)));
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
@@ -354,7 +357,7 @@ const withGitEnv = <A, E, R>(
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    const emptyConfig = yield* fileSystem.makeTempFileScoped({ prefix: "t3-gitconfig-" });
+    const emptyConfig = yield* fileSystem.makeTempFileScoped({ prefix: "heurel-gitconfig-" });
     const hostEnv: NodeJS.ProcessEnv = { ...(yield* HostProcess.Environment) };
     for (const key of GIT_IDENTITY_KEYS) delete hostEnv[key];
     return yield* effect.pipe(
@@ -582,7 +585,8 @@ it.effect("gives each Learn course its own folder and commits its history as Heu
           JSON.stringify({ nodes: [{ slug: "moves", kind: "article" }] }),
         );
         yield* write("course/nodes/moves/material.md", "# Moves\n");
-        yield* write(".t3learn/progress.json", "{}");
+        yield* write(".heurel-learn/progress.json", "{}");
+        yield* write(`${LEGACY_LEARN_DATA_DIR}/progress.json`, "{}");
         yield* write(".env", "TOKEN=secret\n");
         yield* write("screenshots/check.png", "png");
         yield* write("draft.tmp", "temp");

@@ -3,7 +3,7 @@ import {
   DESKTOP_LEARN_NOTCH_SIZES,
   resolveLearnNotchMode,
   showsLearnObservationChrome,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 
 import {
   FOCUS_TIMER_DURATIONS_SEC,
@@ -407,7 +407,7 @@ describe("learnOverlayMachine", () => {
     const base = { displays, pinnedId: null, anchor: null, cursor: null, primaryId: 1 };
     assert.equal(pickLearnDisplay(base), left);
     assert.equal(pickLearnDisplay({ ...base, cursor: { x: 2500, y: 300 } }), right);
-    // The target window wins over the cursor resting on T3 Code's Start button.
+    // The target window wins over the cursor resting on Heurel's Start button.
     assert.equal(
       pickLearnDisplay({
         ...base,

@@ -1,4 +1,4 @@
-import { parseLearningTreeMarkdown, parseLearnTreeJson } from "@t3tools/shared/learnTree";
+import { parseLearningTreeMarkdown, parseLearnTreeJson } from "@heurel/shared/learnTree";
 import { applyEdits, modify as modifyJson } from "jsonc-parser";
 import { isMap, parseDocument } from "yaml";
 

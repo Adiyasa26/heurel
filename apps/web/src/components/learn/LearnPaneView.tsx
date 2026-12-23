@@ -3,9 +3,9 @@ import { LearnPreflightBanner, learnEvidenceActions } from "./LearnReflection";
 import { LearnWagerCard } from "./LearnWagerCard";
 import { LearnVisualPrimitives } from "./LearnVisualPrimitives";
 
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
-import { parseLearnBeats } from "@t3tools/shared/learnBeats";
-import { buildLearnContextRecord } from "@t3tools/shared/learnContext";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts";
+import { parseLearnBeats } from "@heurel/shared/learnBeats";
+import { buildLearnContextRecord } from "@heurel/shared/learnContext";
 import type {
   LearnJournalProposal,
   LearnRouteChange,
@@ -16,7 +16,7 @@ import type {
   LearnTreeNodeSummary,
   LearnTreeSnapshot,
   LearnZoomLevel,
-} from "@t3tools/contracts/learn";
+} from "@heurel/contracts/learn";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import {
@@ -497,7 +497,7 @@ export function LearnPaneView({
     },
   );
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads course tree from the environment RPC when workspaceRoot or courseId changes
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- loads course tree from the environment RPC when workspaceRoot or courseId changes
   useEffect(() => {
     if (!workspaceRoot) return;
     const seq = ++treeRequestSeq.current;
@@ -533,7 +533,7 @@ export function LearnPaneView({
 
   const treeCourseId = tree?.courseId ?? null;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the selected course node document when activeSlug changes
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- loads the selected course node document when activeSlug changes
   useEffect(() => {
     if (!workspaceRoot || !activeSlug || !treeCourseId) return;
     const seq = ++nodeRequestSeq.current;
@@ -578,7 +578,7 @@ export function LearnPaneView({
       });
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to external host bridge file-save notifications to auto-run exercise checks
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- subscribes to external host bridge file-save notifications to auto-run exercise checks
   useEffect(() => {
     if (!hostBridge) return;
     return hostBridge.onFileSaved(handleHostFileSaved);
@@ -618,7 +618,7 @@ export function LearnPaneView({
     }
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- binds 1/2/3 zoom and [/] node keyboard shortcuts outside editable inputs and dialogs
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- binds 1/2/3 zoom and [/] node keyboard shortcuts outside editable inputs and dialogs
   useEffect(() => {
     if (!zoomShortcutsEnabled) return;
     window.addEventListener("keydown", handleShortcutKeyDown);
@@ -1127,7 +1127,7 @@ export function LearnPaneView({
                 })
               ) : (
                 <span className="truncate font-semibold text-foreground">
-                  {tree?.title ?? gt`T3 Learn`}
+                  {tree?.title ?? gt`Heurel`}
                 </span>
               )}
             </nav>

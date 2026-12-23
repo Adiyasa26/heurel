@@ -2,12 +2,16 @@ import {
   LEARN_SLUG_PATTERN,
   type LearnJournalEntry,
   LearnJournalEntryKind,
-} from "@t3tools/contracts/learn";
+} from "@heurel/contracts/learn";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { LEGACY_LEARN_JOURNAL_MARKER } from "./legacyNames.ts";
+
 const JOURNAL_HEADER = "# Learning Journal";
-const ENTRY_MARKER = /^<!--\s*t3learn:entry\s+([^>]*?)\s*-->[ \t]*$/;
+const ENTRY_MARKER = new RegExp(
+  String.raw`^<!--\s*(?:heurel-learn:entry|${LEGACY_LEARN_JOURNAL_MARKER})\s+([^>]*?)\s*-->[ \t]*$`,
+);
 const ENTRY_ATTR = /([a-zA-Z]+)="([^"]*)"/g;
 const GENERATED_HEADING = /^##\s+(?:Mission|Handoff|Insight)(?:\s+·\s+[^\n]+)?$/;
 
@@ -51,13 +55,13 @@ function formatLearnJournalEntry(entry: LearnJournalEntry): string {
     formatDateLabel(entry.createdAt),
   ];
   return [
-    `<!-- t3learn:entry ${attrs.join(" ")} -->`,
+    `<!-- heurel-learn:entry ${attrs.join(" ")} -->`,
     `## ${headingParts.join(" · ")}`,
     sanitizeBody(entry.text),
   ].join("\n");
 }
 
-/** Formats all Soft Learning Journal entries into a plain, human-editable `.t3learn/journal.md`. */
+/** Formats all Soft Learning Journal entries into a plain, human-editable `.heurel-learn/journal.md`. */
 export function formatLearnJournalMarkdown(entries: ReadonlyArray<LearnJournalEntry>): string {
   if (entries.length === 0) return `${JOURNAL_HEADER}\n`;
   return `${JOURNAL_HEADER}\n\n${entries.map(formatLearnJournalEntry).join("\n\n")}\n`;
@@ -96,7 +100,7 @@ const splitJournalLines = (markdown: string): ReadonlyArray<string> =>
     .split("\n");
 
 /**
- * Rewrites `.t3learn/journal.md` to hold `entries` while keeping what the learner wrote by hand:
+ * Rewrites `.heurel-learn/journal.md` to hold `entries` while keeping what the learner wrote by hand:
  * the preamble, freeform notes, and kept entries stay verbatim; only removed entries' sections are
  * dropped, and new entries are appended.
  */
@@ -132,7 +136,7 @@ export function updateLearnJournalMarkdown(
 }
 
 /**
- * Parses `.t3learn/journal.md` into structured journal entries. Human edits to an entry's prose
+ * Parses `.heurel-learn/journal.md` into structured journal entries. Human edits to an entry's prose
  * are preserved; malformed markers or empty entries are skipped rather than failing the load.
  */
 export function parseLearnJournalMarkdown(markdown: string): ReadonlyArray<LearnJournalEntry> {

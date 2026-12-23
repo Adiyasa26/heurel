@@ -1,12 +1,12 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@heurel/contracts";
 import type {
   LearnNodeDocument,
   LearnPatchOp,
   LearnPatchRecord,
   LearnSelectionAnchor,
   LearnZoomLevel,
-} from "@t3tools/contracts/learn";
-import { slugifyLearnName } from "@t3tools/shared/learnTree";
+} from "@heurel/contracts/learn";
+import { slugifyLearnName } from "@heurel/shared/learnTree";
 import { T, useGT, Var } from "gt-react";
 import {
   BookmarkIcon,
@@ -48,15 +48,15 @@ import {
   resolveSelectionToolbarPosition,
 } from "~/lib/selectionActions";
 import { cn } from "~/lib/utils";
-import { mathWrapperOf } from "@t3tools/shared/markdownClipboard";
+import { mathWrapperOf } from "@heurel/shared/markdownClipboard";
 
 import { buildLearnSelectionAnchor, parseLearnNodeHref } from "./learnPane.logic";
 
 const LEARN_SOURCE_ATTRIBUTE = "data-learn-material-source";
 const LEARN_SOURCE_SELECTOR = `[${LEARN_SOURCE_ATTRIBUTE}]`;
-const DRAFT_HIGHLIGHT_NAME = "t3-learn-anchor-draft";
-const PENDING_HIGHLIGHT_NAME = "t3-learn-anchor-pending";
-const ACTIVE_HIGHLIGHT_NAME = "t3-learn-anchor-active";
+const DRAFT_HIGHLIGHT_NAME = "heurel-learn-anchor-draft";
+const PENDING_HIGHLIGHT_NAME = "heurel-learn-anchor-pending";
+const ACTIVE_HIGHLIGHT_NAME = "heurel-learn-anchor-active";
 
 const CONTROL_SELECTOR = "button, input, textarea, select, [role=button], [contenteditable]";
 const EXCLUDED_SELECTOR = `${CONTROL_SELECTOR}, [hidden], [aria-hidden=true], script, style, template, noscript, svg, [data-learn-interactive-html], iframe`;
@@ -340,7 +340,7 @@ export function LearnMaterialCanvas({
     action.focus({ preventScroll: true });
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the toolbar DOM node and places it beside the selection before paint, as the chat's selection actions do
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- measures the toolbar DOM node and places it beside the selection before paint, as the chat's selection actions do
   useLayoutEffect(() => {
     const toolbar = toolbarRef.current;
     if (!toolbar || !selection) return;
@@ -356,7 +356,7 @@ export function LearnMaterialCanvas({
     toolbar.style.top = `${position.y}px`;
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to DOM text selection inside the rendered material viewport
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- subscribes to DOM text selection inside the rendered material viewport
   useEffect(() => {
     if (!viewport || !selectionEnabled) return;
     const clear = () => setSelection(null);
@@ -407,7 +407,7 @@ export function LearnMaterialCanvas({
     };
   }, [view, viewport, selectionEnabled, node.zoomContent.material]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers CSS Custom Highlight ranges for anchored overlay patches
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- registers CSS Custom Highlight ranges for anchored overlay patches
   useEffect(() => {
     const source = sourceRef.current;
     if (!source || !selectionEnabled || displayedMarkdown.length === 0) {
@@ -435,7 +435,7 @@ export function LearnMaterialCanvas({
     };
   }, [selectionEnabled, node.pendingProposals, node.activePatches, displayedMarkdown]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- highlights the active inline composer anchor with CSS.highlights
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- highlights the active inline composer anchor with CSS.highlights
   useEffect(() => {
     if (!activeDraft) return;
     return setNamedHighlights(DRAFT_HIGHLIGHT_NAME, [activeDraft.range]);

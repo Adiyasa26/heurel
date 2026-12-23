@@ -4,7 +4,7 @@ import {
   type LearnLibraryCourse,
   type LearnRenameCourseInput,
   type LearnShelf,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "../../index.css";

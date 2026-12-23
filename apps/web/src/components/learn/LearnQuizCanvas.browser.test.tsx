@@ -2,7 +2,7 @@ import {
   LEARN_MASTERY_QUIZ_THRESHOLD,
   type LearnQuizAttempt,
   type LearnQuizSpec,
-} from "@t3tools/contracts/learn";
+} from "@heurel/contracts/learn";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

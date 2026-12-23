@@ -2,7 +2,7 @@ import type {
   DesktopLearnTargetWindow,
   LearnDiscoveredApp,
   LearnTargetSurface,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 
 /** Domain category for a learnable application in {@link LEARN_APP_REGISTRY}. */
 export type LearnAppCategory = "code" | "office" | "3d" | "design" | "media" | "knowledge" | "math";

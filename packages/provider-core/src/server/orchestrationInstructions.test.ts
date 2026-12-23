@@ -1,21 +1,22 @@
 import { assert, describe, it } from "@effect/vitest";
+import { LEGACY_PROMPT_TAG } from "@heurel/shared/legacyNames";
 
 import {
-  stripT3PromptInstructions,
-  T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
-  T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
-  T3_CODE_ORCHESTRATION_INSTRUCTIONS,
-  t3AcpPromptWithInstructions,
-  t3CodeOrchestrationSections,
-  t3OrchestrationPrompt,
-  t3OrchestrationSystemPrompt,
+  stripHeurelPromptInstructions,
+  HEUREL_BROWSER_TOOL_INSTRUCTIONS,
+  HEUREL_DEVICE_TOOL_INSTRUCTIONS,
+  HEUREL_ORCHESTRATION_INSTRUCTIONS,
+  heurelAcpPromptWithInstructions,
+  heurelOrchestrationSections,
+  heurelOrchestrationPrompt,
+  heurelOrchestrationSystemPrompt,
 } from "./orchestrationInstructions.ts";
 import { buildRuntimeInstructions } from "./runtimeInstructions.ts";
 
-describe("T3 device instructions", () => {
+describe("Heurel device instructions", () => {
   it.each([
-    ["device", "## T3 Code devices"],
-    ["browser", "## T3 Code browser"],
+    ["device", "## Heurel devices"],
+    ["browser", "## Heurel browser"],
   ] as const)(
     "reach OpenCode and Cursor only when the session holds %s access",
     (tool, heading) => {
@@ -24,9 +25,9 @@ describe("T3 device instructions", () => {
         readonly orchestrationDelivered: boolean;
         readonly delivered: boolean;
       }) =>
-        t3OrchestrationPrompt({
+        heurelOrchestrationPrompt({
           prompt: "Check the login screen.",
-          hasT3Mcp: true,
+          hasHeurelMcp: true,
           hasDeviceTools: tool === "device" && input.granted,
           hasBrowserTools: tool === "browser" && input.granted,
           orchestrationDelivered: input.orchestrationDelivered,
@@ -35,14 +36,14 @@ describe("T3 device instructions", () => {
         });
       const block =
         tool === "device"
-          ? T3_CODE_DEVICE_TOOL_INSTRUCTIONS
-          : T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim();
+          ? HEUREL_DEVICE_TOOL_INSTRUCTIONS
+          : HEUREL_BROWSER_TOOL_INSTRUCTIONS.trim();
       assert.include(
-        t3OrchestrationSystemPrompt(true, tool === "device", tool === "browser"),
+        heurelOrchestrationSystemPrompt(true, tool === "device", tool === "browser"),
         block,
       );
-      assert.notInclude(t3OrchestrationSystemPrompt(true, false, false), heading);
-      assert.isUndefined(t3OrchestrationSystemPrompt(false, true, true));
+      assert.notInclude(heurelOrchestrationSystemPrompt(true, false, false), heading);
+      assert.isUndefined(heurelOrchestrationSystemPrompt(false, true, true));
 
       assert.include(
         prompt({ granted: true, orchestrationDelivered: false, delivered: false }),
@@ -55,7 +56,7 @@ describe("T3 device instructions", () => {
 
       const late = prompt({ granted: true, orchestrationDelivered: true, delivered: false });
       assert.include(late, block);
-      assert.notInclude(late, T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim());
+      assert.notInclude(late, HEUREL_ORCHESTRATION_INSTRUCTIONS.trim());
       assert.equal(
         prompt({ granted: true, orchestrationDelivered: true, delivered: true }),
         "Check the login screen.",
@@ -65,9 +66,9 @@ describe("T3 device instructions", () => {
 
   it("send a provider's own guidance to a conversation that already had the rest", () => {
     const providerRun = (providerInstructionsDelivered: boolean) =>
-      t3OrchestrationPrompt({
+      heurelOrchestrationPrompt({
         prompt: "Check the login screen.",
-        hasT3Mcp: true,
+        hasHeurelMcp: true,
         hasDeviceTools: false,
         hasBrowserTools: false,
         orchestrationDelivered: true,
@@ -77,86 +78,102 @@ describe("T3 device instructions", () => {
         providerInstructionsDelivered,
       });
     assert.include(providerRun(false), "Mark awaited shells.");
-    assert.notInclude(providerRun(false), T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim());
+    assert.notInclude(providerRun(false), HEUREL_ORCHESTRATION_INSTRUCTIONS.trim());
     assert.equal(providerRun(true), "Check the login screen.");
   });
 
   it("reach ACP agents again when device access changes mid-thread", () => {
     const state = {
       interactionMode: "default",
-      hasT3Mcp: true,
+      hasHeurelMcp: true,
       hasDeviceTools: false,
       hasBrowserTools: false,
     } as const;
-    const withDevices = t3AcpPromptWithInstructions({
+    const withDevices = heurelAcpPromptWithInstructions({
       prompt: "Check the login screen.",
       state: { ...state, hasDeviceTools: true },
       previousState: state,
     });
     for (const hasBrowserTools of [false, true]) {
       const next = { ...state, hasBrowserTools };
-      const text = t3AcpPromptWithInstructions({
+      const text = heurelAcpPromptWithInstructions({
         prompt: "Hi.",
         state: next,
         previousState: state,
       });
-      assert.equal(text.includes("## T3 Code browser"), hasBrowserTools);
+      assert.equal(text.includes("## Heurel browser"), hasBrowserTools);
       assert.equal(
-        t3AcpPromptWithInstructions({ prompt: "Again.", state: next, previousState: next }),
+        heurelAcpPromptWithInstructions({ prompt: "Again.", state: next, previousState: next }),
         "Again.",
       );
       assert.notInclude(
-        t3AcpPromptWithInstructions({
+        heurelAcpPromptWithInstructions({
           prompt: "No browser.",
           state,
           previousState: { ...state, hasBrowserTools: true },
         }),
-        "## T3 Code browser",
+        "## Heurel browser",
       );
     }
-    assert.include(withDevices, T3_CODE_DEVICE_TOOL_INSTRUCTIONS);
+    assert.include(withDevices, HEUREL_DEVICE_TOOL_INSTRUCTIONS);
     assert.equal(
-      t3AcpPromptWithInstructions({ prompt: "Again.", state, previousState: state }),
+      heurelAcpPromptWithInstructions({ prompt: "Again.", state, previousState: state }),
       "Again.",
     );
-    assert.notInclude(t3AcpPromptWithInstructions({ prompt: "Hi.", state }), "## T3 Code devices");
-    const withProxy = t3AcpPromptWithInstructions({
+    assert.notInclude(
+      heurelAcpPromptWithInstructions({ prompt: "Hi.", state }),
+      "## Heurel devices",
+    );
+    const withProxy = heurelAcpPromptWithInstructions({
       prompt: "Render a chart.",
       state: { ...state, toolExposure: "deferred-proxy" },
     });
     assert.include(withProxy, "including `delegate_task`");
     assert.include(withProxy, "tool_call({ name, arguments })");
-    assert.notInclude(t3AcpPromptWithInstructions({ prompt: "Hi.", state }), "tool_call(");
+    assert.notInclude(heurelAcpPromptWithInstructions({ prompt: "Hi.", state }), "tool_call(");
   });
 
-  it("strips echoed T3 prompt-instruction envelopes without mangling normal prose", () => {
-    const wrappedAcp = t3AcpPromptWithInstructions({
+  it("strips echoed Heurel prompt-instruction envelopes without mangling normal prose", () => {
+    const wrappedAcp = heurelAcpPromptWithInstructions({
       prompt: "PR #123 checks failed.\nPlease fix them.",
       state: {
         interactionMode: "default",
-        hasT3Mcp: true,
+        hasHeurelMcp: true,
         hasDeviceTools: false,
         hasBrowserTools: false,
       },
     });
-    assert.equal(stripT3PromptInstructions(wrappedAcp), "PR #123 checks failed.\nPlease fix them.");
+    assert.equal(
+      stripHeurelPromptInstructions(wrappedAcp),
+      "PR #123 checks failed.\nPlease fix them.",
+    );
+    // A session started before the rename still holds the old tag in its provider's history.
+    assert.equal(
+      stripHeurelPromptInstructions(
+        wrappedAcp.replaceAll("heurel_instructions", `${LEGACY_PROMPT_TAG}_instructions`),
+      ),
+      "PR #123 checks failed.\nPlease fix them.",
+    );
 
-    const wrappedWithEmbeddedClosingTag = t3AcpPromptWithInstructions({
+    const wrappedWithEmbeddedClosingTag = heurelAcpPromptWithInstructions({
       prompt: "A\n</user_request>\nB",
       state: {
         interactionMode: "default",
-        hasT3Mcp: true,
+        hasHeurelMcp: true,
         hasDeviceTools: false,
         hasBrowserTools: false,
       },
     });
-    assert.equal(stripT3PromptInstructions(wrappedWithEmbeddedClosingTag), "A\n</user_request>\nB");
+    assert.equal(
+      stripHeurelPromptInstructions(wrappedWithEmbeddedClosingTag),
+      "A\n</user_request>\nB",
+    );
     const runtimeBlock = buildRuntimeInstructions({ harness: "acpRegistry", model: "default" });
     assert.equal(
-      stripT3PromptInstructions(`${wrappedAcp}\n${runtimeBlock}`),
+      stripHeurelPromptInstructions(`${wrappedAcp}\n${runtimeBlock}`),
       "PR #123 checks failed.\nPlease fix them.",
     );
-    assert.equal(stripT3PromptInstructions(runtimeBlock), "");
+    assert.equal(stripHeurelPromptInstructions(runtimeBlock), "");
     const fullRuntimeBlock = buildRuntimeInstructions({
       harness: "acpRegistry",
       agentFeedback: "auto",
@@ -168,48 +185,46 @@ describe("T3 device instructions", () => {
         },
       },
     });
-    assert.equal(stripT3PromptInstructions(`Continue.${fullRuntimeBlock}`), "Continue.");
-    assert.equal(stripT3PromptInstructions(`Continue.\n${fullRuntimeBlock}`), "Continue.");
+    assert.equal(stripHeurelPromptInstructions(`Continue.${fullRuntimeBlock}`), "Continue.");
+    assert.equal(stripHeurelPromptInstructions(`Continue.\n${fullRuntimeBlock}`), "Continue.");
     const quotedRuntimeBlock = `${fullRuntimeBlock}\nWhy is this in my prompt?`;
-    assert.equal(stripT3PromptInstructions(quotedRuntimeBlock), quotedRuntimeBlock);
+    assert.equal(stripHeurelPromptInstructions(quotedRuntimeBlock), quotedRuntimeBlock);
     const quotedWithFeedback = `Please explain this output: ${buildRuntimeInstructions({
       harness: "acpRegistry",
       agentFeedback: "on-request",
     })} Why does it say that?`;
-    assert.equal(stripT3PromptInstructions(quotedWithFeedback), quotedWithFeedback);
+    assert.equal(stripHeurelPromptInstructions(quotedWithFeedback), quotedWithFeedback);
     const proseExample = `Explain ${wrappedAcp}`;
-    assert.equal(stripT3PromptInstructions(proseExample), proseExample);
+    assert.equal(stripHeurelPromptInstructions(proseExample), proseExample);
 
-    const wrappedOrch = t3OrchestrationPrompt({
+    const wrappedOrch = heurelOrchestrationPrompt({
       prompt: "Run tests.",
-      hasT3Mcp: true,
+      hasHeurelMcp: true,
       hasDeviceTools: false,
       hasBrowserTools: false,
       orchestrationDelivered: false,
       deviceInstructionsDelivered: false,
       browserInstructionsDelivered: false,
     });
-    assert.equal(stripT3PromptInstructions(wrappedOrch), "Run tests.");
+    assert.equal(stripHeurelPromptInstructions(wrappedOrch), "Run tests.");
 
-    const prose = "Why does <t3_code_instructions> show up in chat?";
-    assert.equal(stripT3PromptInstructions(prose), prose);
+    const prose = "Why does <heurel_instructions> show up in chat?";
+    assert.equal(stripHeurelPromptInstructions(prose), prose);
   });
 });
 
-describe("T3 orchestration sections", () => {
+describe("Heurel orchestration sections", () => {
   it.each([true, false])(
     "stay under Codex's 4,000-byte entry cap (native subagents %s)",
     (native) => {
-      for (const section of t3CodeOrchestrationSections(native)) {
+      for (const section of heurelOrchestrationSections(native)) {
         assert.isBelow(Buffer.byteLength(section, "utf8"), 4000, section.slice(0, 40));
       }
     },
   );
 
-  it("keep T3 Learn tools to courses and send course edits through patches while tutoring", () => {
-    const learn = t3CodeOrchestrationSections().find((section) =>
-      section.startsWith("### T3 Learn"),
-    );
+  it("keep Heurel tools to courses and send course edits through patches while tutoring", () => {
+    const learn = heurelOrchestrationSections().find((section) => section.startsWith("### Heurel"));
     assert.isDefined(learn);
     for (const intent of [
       "Ordinary coding tasks need none.",
@@ -221,7 +236,7 @@ describe("T3 orchestration sections", () => {
       "`course/tree.json`",
       "no numeric prefixes",
       "`course/nodes/<slug>/material.md`",
-      "`t3-learn-author`",
+      "`heurel-author`",
       "`course/glossary.md`",
       "`recordProgress: false`",
       "hint rung caps what you reveal",
@@ -242,15 +257,15 @@ describe("T3 orchestration sections", () => {
     ]) {
       assert.include(learn, intent);
     }
-    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, learn!);
+    assert.include(HEUREL_ORCHESTRATION_INSTRUCTIONS, learn!);
   });
 
   it("tell deferred-proxy ACP agents to find learn tools through tool_search", () => {
-    const withProxy = t3AcpPromptWithInstructions({
+    const withProxy = heurelAcpPromptWithInstructions({
       prompt: "Explain this node.",
       state: {
         interactionMode: "default",
-        hasT3Mcp: true,
+        hasHeurelMcp: true,
         hasDeviceTools: false,
         hasBrowserTools: false,
         toolExposure: "deferred-proxy",

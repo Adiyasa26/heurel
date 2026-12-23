@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { LEARN_WARMUP_HTML_MAX_BYTES, ProviderInstanceId } from "@t3tools/contracts";
-import { parseLearnWizardPlan } from "@t3tools/shared/learnPlanning";
+import { LEARN_WARMUP_HTML_MAX_BYTES, ProviderInstanceId } from "@heurel/contracts";
+import { parseLearnWizardPlan } from "@heurel/shared/learnPlanning";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
@@ -33,7 +33,7 @@ const VALID_WARMUP_HTML = `<!doctype html>
       // No eval.
       document.getElementById("check").addEventListener("click", function () {
         parent.postMessage({
-          type: "t3-learn:result",
+          type: "heurel-learn:result",
           passed: true,
           summary: "Matched the HTTP status code.",
           criteria: [
@@ -336,12 +336,12 @@ describe("learnGenerationPrompts", () => {
     expect(prompt).toContain("passed && attempts === 1");
     expect(prompt).toContain("passed && !hintUsed");
     expect(prompt).toMatch(/misconception|diagnose/i);
-    expect(prompt).toMatch(/do not post t3-learn:result|never post.*empty/i);
+    expect(prompt).toMatch(/do not post heurel-learn:result|never post.*empty/i);
     expect(prompt).toContain("<attached_references>");
     expect(prompt.match(/<\/learner_goal>/g)).toHaveLength(1);
     expect(prompt.match(/<\/proposed_activity>/g)).toHaveLength(1);
     expect(prompt).toContain("1. PostgreSQL\n2. Beginner");
-    expect(prompt).toContain("t3-learn:result");
+    expect(prompt).toContain("heurel-learn:result");
   });
 
   it.effect("accepts valid self-contained warm-up HTML and strips markdown fences", () =>
@@ -368,27 +368,27 @@ describe("learnGenerationPrompts", () => {
         "",
         "<div>No script</div>",
         "<!doctype html><body><script>console.log('hi')</script></body>",
-        `<!doctype html><head><link rel="stylesheet" href="https://cdn.example.com/a.css"></head><body><script>parent.postMessage({type:"t3-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
-        `<!doctype html><body><script src="https://cdn.example.com/app.js"></script><script>parent.postMessage({type:"t3-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
-        `<!doctype html><body><iframe srcdoc="x"></iframe><script>parent.postMessage({type:"t3-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
-        `<!doctype html><head><meta http-equiv="Content-Security-Policy" content="default-src *"></head><body><script>parent.postMessage({type:"t3-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
-        `<!doctype html><body><img src="https://evil.example/pixel.png"><script>parent.postMessage({type:"t3-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
-        `<!doctype html><head><style>@import url("https://fonts.example/a.css");</style></head><body><script>parent.postMessage({type:"t3-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
-        `<!doctype html><head><style>body{background:url(https://evil.example/bg.png)}</style></head><body><script>parent.postMessage({type:"t3-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
-        `<!doctype html><body><script>fetch("/api");parent.postMessage({type:"t3-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
-        `<!doctype html><body><script>eval("1+1");parent.postMessage({type:"t3-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
-        `<!doctype html><body><script>new Function("return 1")();parent.postMessage({type:"t3-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
-        `<!doctype html><body><script>Function("return 1")();parent.postMessage({type:"t3-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
-        `<!doctype html><body><script>window.Function("return 1")();parent.postMessage({type:"t3-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
-        `<!doctype html><body><a href="javascript:alert(1)">x</a><script>parent.postMessage({type:"t3-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
-        `<!doctype html><body>${"a".repeat(LEARN_WARMUP_HTML_MAX_BYTES)}<script>parent.postMessage({type:"t3-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
+        `<!doctype html><head><link rel="stylesheet" href="https://cdn.example.com/a.css"></head><body><script>parent.postMessage({type:"heurel-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
+        `<!doctype html><body><script src="https://cdn.example.com/app.js"></script><script>parent.postMessage({type:"heurel-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
+        `<!doctype html><body><iframe srcdoc="x"></iframe><script>parent.postMessage({type:"heurel-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
+        `<!doctype html><head><meta http-equiv="Content-Security-Policy" content="default-src *"></head><body><script>parent.postMessage({type:"heurel-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
+        `<!doctype html><body><img src="https://evil.example/pixel.png"><script>parent.postMessage({type:"heurel-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
+        `<!doctype html><head><style>@import url("https://fonts.example/a.css");</style></head><body><script>parent.postMessage({type:"heurel-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
+        `<!doctype html><head><style>body{background:url(https://evil.example/bg.png)}</style></head><body><script>parent.postMessage({type:"heurel-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
+        `<!doctype html><body><script>fetch("/api");parent.postMessage({type:"heurel-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
+        `<!doctype html><body><script>eval("1+1");parent.postMessage({type:"heurel-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
+        `<!doctype html><body><script>new Function("return 1")();parent.postMessage({type:"heurel-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
+        `<!doctype html><body><script>Function("return 1")();parent.postMessage({type:"heurel-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
+        `<!doctype html><body><script>window.Function("return 1")();parent.postMessage({type:"heurel-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
+        `<!doctype html><body><a href="javascript:alert(1)">x</a><script>parent.postMessage({type:"heurel-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
+        `<!doctype html><body>${"a".repeat(LEARN_WARMUP_HTML_MAX_BYTES)}<script>parent.postMessage({type:"heurel-learn:result",passed:true,summary:"ok"},"*");</script></body>`,
       ];
       for (const html of badCases) {
         const exit = yield* Effect.exit(validateLearnWarmupHtml(html));
         expect(Exit.isFailure(exit)).toBe(true);
       }
 
-      const spoofedLang = `<!doctype html><body><script>const s='<html lang="id">';parent.postMessage({type:"t3-learn:result",passed:true,summary:"ok"},"*");</script></body>`;
+      const spoofedLang = `<!doctype html><body><script>const s='<html lang="id">';parent.postMessage({type:"heurel-learn:result",passed:true,summary:"ok"},"*");</script></body>`;
       expect(Exit.isFailure(yield* Effect.exit(validateLearnWarmupHtml(spoofedLang, "id")))).toBe(
         true,
       );
@@ -436,7 +436,7 @@ describe("learnGenerationPrompts", () => {
         modelSelection,
         responseTimeout: "60 seconds",
       });
-      expect(warmup.html).toContain("t3-learn:result");
+      expect(warmup.html).toContain("heurel-learn:result");
       expect(seenOperations).toEqual(["generateLearnIntake", "generateLearnWarmup"]);
     }),
   );

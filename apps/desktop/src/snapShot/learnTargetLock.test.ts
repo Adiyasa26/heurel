@@ -33,7 +33,7 @@ import type {
   DesktopLearnTargetLock,
   DesktopLearnTargetWindow,
   SnapShotAccessibility,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import type * as Electron from "electron";
 import type { WindowsWindowEnumerationApi } from "../electron/WindowsForeground.ts";
 import type { SnapShotAccessibilityRequest } from "./SnapShotAccessibility.ts";
@@ -151,7 +151,7 @@ describe("learnTargetLock", () => {
         { title: "Discord Overlay", processId: 15 },
         { title: "Settings", processId: 16 },
         { title: "", processId: 17 },
-        { title: "T3 Code", processId: 99 },
+        { title: "Heurel", processId: 99 },
         { title: "Zero size", processId: 18, width: 0 },
         { title: "render.blend - Blender", processId: 10 },
         { title: "Café ☕ - Visual Studio Code", processId: 19 },
@@ -295,7 +295,7 @@ describe("learnTargetLock", () => {
     const candidate: DesktopLearnTargetWindow = {
       id: "hwnd:1234",
       appName: "Code.exe",
-      title: "main.ts - t3-learn-exercise - Visual Studio Code",
+      title: "main.ts - heurel-learn-exercise - Visual Studio Code",
       processId: 4242,
       platform: "windows",
     };
@@ -305,7 +305,7 @@ describe("learnTargetLock", () => {
       matchTargetWindow(
         {
           appName: "Code",
-          windowTitleContains: "t3-learn",
+          windowTitleContains: "heurel-learn",
           windowId: "hwnd:1234",
           processId: 4242,
         },
@@ -476,8 +476,8 @@ describe("learnTargetLock", () => {
         {
           address: "0x1a2b",
           pid: 999,
-          class: "T3Code",
-          title: "t3-learn-pane",
+          class: "Heurel",
+          title: "heurel-learn-pane",
           mapped: true,
           hidden: false,
           workspace: { id: 1 },
@@ -517,8 +517,8 @@ describe("learnTargetLock", () => {
         {
           hwnd: "501",
           processId: 77,
-          processName: "T3 Code",
-          title: "T3 Code (Dev)",
+          processName: "Heurel",
+          title: "Heurel (Dev)",
           x: 0,
           y: 0,
           width: 1000,
@@ -543,7 +543,7 @@ describe("learnTargetLock", () => {
 
     const mac = parseMacTargetWindows(
       JSON.stringify([
-        macWindow({ id: 1, ownerPid: 10, ownerName: "Electron", title: "T3 Code" }),
+        macWindow({ id: 1, ownerPid: 10, ownerName: "Electron", title: "Heurel" }),
         macWindow({ id: 2, ownerPid: 200, ownerName: "Visual Studio Code", title: "index.ts" }),
         macWindow({ id: 3, ownerPid: 300, ownerName: "Safari", title: "Docs" }),
         macWindow({ id: 4, ownerPid: 300, ownerName: "Safari", title: "Menu", layer: 25 }),
@@ -663,7 +663,7 @@ describe("learnTargetLock", () => {
   it("captures a numbered window by its id alone and never guesses a source", () => {
     const sources = [
       fakeSource("screen:0:0", "Entire Screen"),
-      fakeSource("window:9:0", "T3 Code"),
+      fakeSource("window:9:0", "Heurel"),
       fakeSource("window:5:0", "Roadmap - Figma"),
     ];
     const target: DesktopLearnTargetWindow = {

@@ -1,5 +1,5 @@
 import { DEFAULT_LEARN_GRAPH_SETTINGS, layoutLearnSkillTree } from "./learnSkillTree.logic";
-import type { LearnTreeNodeSummary, LearnTreeSnapshot } from "@t3tools/contracts/learn";
+import type { LearnTreeNodeSummary, LearnTreeSnapshot } from "@heurel/contracts/learn";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

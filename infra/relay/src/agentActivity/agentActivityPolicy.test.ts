@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { RelayAgentActivityState } from "@t3tools/contracts/relay";
+import { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { RelayAgentActivityState } from "@heurel/contracts/relay";
 import { makeAggregateState } from "./agentActivityAggregate.ts";
 import * as AgentActivityAlerts from "./agentActivityAlerts.ts";
 import {
@@ -232,7 +232,7 @@ describe("shared agent activity policy", () => {
     );
     const data = fitFcmData({
       ...androidActivityData(fiveRows),
-      t3_kind: "agent_activity",
+      heurel_kind: "agent_activity",
       device_id: "d".repeat(128),
       user_id: "u".repeat(128),
       updated_at: "1788780000000",

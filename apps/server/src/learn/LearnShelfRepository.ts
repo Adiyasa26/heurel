@@ -1,5 +1,5 @@
-import { type LearnShelf, LearnShelfKey, type LearnUpdateShelfInput } from "@t3tools/contracts";
-import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { type LearnShelf, LearnShelfKey, type LearnUpdateShelfInput } from "@heurel/contracts";
+import { writeFileStringAtomically } from "@heurel/shared/atomicWrite";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -60,7 +60,7 @@ export class LearnShelfRepository extends Context.Service<
       toKey: LearnShelfKey,
     ) => Effect.Effect<void, LearnStorageError>;
   }
->()("t3/learn/LearnShelfRepository") {}
+>()("heurel/learn/LearnShelfRepository") {}
 
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;

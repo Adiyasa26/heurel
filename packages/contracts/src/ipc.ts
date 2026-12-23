@@ -361,9 +361,9 @@ export const DesktopCliCommandStateSchema = Schema.Struct({
   installedPath: Schema.NullOr(Schema.String),
   onPath: Schema.Boolean,
   shadowedBy: Schema.optionalKey(Schema.String),
-  /** For an installed `t3` that is off PATH: the shell startup file that adds it, and whether it has. */
+  /** For an installed `heurel` that is off PATH: the shell startup file that adds it, and whether it has. */
   pathSetup: Schema.optionalKey(Schema.Struct({ file: Schema.String, added: Schema.Boolean })),
-  /** The app's bundled `t3` launcher, which runs without Node or a PATH entry. */
+  /** The app's bundled `heurel` launcher, which runs without Node or a PATH entry. */
   launcherPath: Schema.NullOr(Schema.String),
   /** In WSL-only mode the command is installed in this distro, where the app's server runs. */
   wslDistro: Schema.optionalKey(Schema.String),
@@ -1579,12 +1579,12 @@ export const DesktopLearnNotchPositionInput = Schema.Struct({
 });
 export type DesktopLearnNotchPositionInput = typeof DesktopLearnNotchPositionInput.Type;
 
-/** How the overlay hands the learner back to the main T3 Code window. */
+/** How the overlay hands the learner back to the main Heurel window. */
 export const DesktopLearnReturnToAppInput = Schema.Struct({
   /** Also opens the session's current module as a lesson in the main window. */
   openLesson: Schema.optional(Schema.Boolean),
 });
-/** How the overlay hands the learner back to the main T3 Code window. */
+/** How the overlay hands the learner back to the main Heurel window. */
 export type DesktopLearnReturnToAppInput = typeof DesktopLearnReturnToAppInput.Type;
 
 /** The module the main window opens as a lesson, read from the overlay when it was asked. */
@@ -1850,7 +1850,7 @@ export interface DesktopBridge {
   getLocalEnvironmentBootstraps: () => readonly DesktopEnvironmentBootstrap[];
   getLocalEnvironmentEnabled: () => boolean;
   setLocalEnvironmentEnabled: (enabled: boolean) => Promise<void>;
-  /** The environment ID recorded in this app's T3 home, such as its own machine's background service. */
+  /** The environment ID recorded in this app's Heurel home, such as its own machine's background service. */
   getHostEnvironmentId?: () => Promise<string | null>;
   getLocalEnvironmentBearerToken: () => Promise<string>;
   getClientSettings: () => Promise<ClientSettings | null>;
@@ -1982,7 +1982,7 @@ export interface DesktopBridge {
 }
 
 /** Renderer callback invoked by Electron with a fresh user gesture before display-media capture. */
-export const DESKTOP_PREVIEW_RECORDING_CAPTURE_TRIGGER = "__t3DesktopPreviewRecordingCapture";
+export const DESKTOP_PREVIEW_RECORDING_CAPTURE_TRIGGER = "__heurelDesktopPreviewRecordingCapture";
 
 /**
  * Dictation for the annotation editor drawn inside a preview guest. The guest only shows

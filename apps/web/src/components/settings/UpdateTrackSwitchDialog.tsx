@@ -1,10 +1,10 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { thrownErrorMessage } from "@heurel/client-runtime/errors";
 
 import { useAtomValue } from "@effect/atom-react";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { DesktopUpdateChannel } from "@t3tools/contracts";
-import { acceptsTrackSwitchRelease, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
-import { isMacPlatform } from "@t3tools/shared/keybindings";
+import { settlePromise, squashAtomCommandFailure } from "@heurel/client-runtime/state/runtime";
+import type { DesktopUpdateChannel } from "@heurel/contracts";
+import { acceptsTrackSwitchRelease, desktopUpdateChannelOf } from "@heurel/shared/cliRelease";
+import { isMacPlatform } from "@heurel/shared/keybindings";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 import { AsyncResult } from "effect/reactivity";
@@ -206,7 +206,7 @@ function SwitchPlan({
           ? [gt`This app's updates are off here, so reinstall it yourself to switch.`]
           : []),
         ...(switchesLocal && isMacPlatform(navigator.platform)
-          ? [gt`If T3 Code does not reopen after it restarts, open it again.`]
+          ? [gt`If Heurel does not reopen after it restarts, open it again.`]
           : []),
       ]}
       restarts={everything.restarts}

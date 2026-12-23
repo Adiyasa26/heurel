@@ -1,7 +1,7 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import type { LearnTreeSnapshot } from "@t3tools/contracts/learn";
-import { LEARN_RELATIONSHIPS_FILE } from "@t3tools/shared/learnAuthoring";
+import { scopeThreadRef } from "@heurel/client-runtime/environment";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts";
+import type { LearnTreeSnapshot } from "@heurel/contracts/learn";
+import { LEARN_RELATIONSHIPS_FILE } from "@heurel/shared/learnAuthoring";
 import { part, plural, T, useGT, Var } from "gt-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
@@ -69,7 +69,7 @@ export function useLearnEnrichRun(input: {
   const notifySettled = useEffectEvent(() => {
     if (state !== null) input.onSettled(state);
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the tutor's agent writes course files outside React, so a settled run re-reads the course
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- the tutor's agent writes course files outside React, so a settled run re-reads the course
   useEffect(() => {
     if (settled !== null) notifySettled();
   }, [settled]);

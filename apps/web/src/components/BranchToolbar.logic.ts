@@ -4,17 +4,17 @@ import {
   type VcsRef,
   type ProjectId,
   type WorktreeSubmodules,
-} from "@t3tools/contracts";
-import { gitCommandErrorDetail, thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import type { ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell";
+} from "@heurel/contracts";
+import { gitCommandErrorDetail, thrownErrorMessage } from "@heurel/client-runtime/errors";
+import type { ThreadStructureRuntime } from "@heurel/client-runtime/state/shell";
 import * as Schema from "effect/Schema";
 import { type M, mSource, msg } from "gt-react";
-import { refSearchMatches, sanitizeNewRefName } from "@t3tools/shared/git";
-import { workspaceRelativeFilePath } from "@t3tools/shared/path";
-import { toSortableTimestamp } from "@t3tools/client-runtime/state/thread-sort";
+import { refSearchMatches, sanitizeNewRefName } from "@heurel/shared/git";
+import { workspaceRelativeFilePath } from "@heurel/shared/path";
+import { toSortableTimestamp } from "@heurel/client-runtime/state/thread-sort";
 import type { MessageResolver } from "../i18n/messages";
 import { deriveCanInterruptRunningThread } from "../session-logic";
-export { deriveLocalBranchNameFromRemoteRef, sanitizeNewRefName } from "@t3tools/shared/git";
+export { deriveLocalBranchNameFromRemoteRef, sanitizeNewRefName } from "@heurel/shared/git";
 
 export function toBranchActionErrorMessage(error: unknown, m: M): string {
   return (

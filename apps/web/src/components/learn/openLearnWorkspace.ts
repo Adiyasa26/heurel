@@ -1,5 +1,5 @@
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId, ScopedProjectRef, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentProject } from "@heurel/client-runtime/state/shell";
+import type { EnvironmentId, ScopedProjectRef, ThreadId } from "@heurel/contracts";
 
 import { useLearnStudioStore } from "../../learnStudioStore";
 import { readProject, waitForProject } from "../../state/entities";
@@ -28,7 +28,7 @@ export function prepareLearnWorkspaceSwitch(target: {
   }
 }
 
-/** Opens a workspace thread inside T3 Learn's docked threads sidebar. */
+/** Opens a workspace thread inside Heurel's docked threads sidebar. */
 export function openThreadInLearnStudio(target: LearnWorkspaceTarget, threadId: ThreadId): void {
   prepareLearnWorkspaceSwitch(target);
   writeLearnTutorThreadId(
