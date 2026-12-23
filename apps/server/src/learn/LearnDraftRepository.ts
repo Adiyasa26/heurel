@@ -17,7 +17,7 @@ import { LearnStorageError } from "./LearnErrors.ts";
 type LearnDraftChange = Exclude<LearnDraftStreamEvent, { readonly _tag: "Snapshot" }>;
 
 const LearnDraftJson = Schema.fromJsonString(LearnDraft);
-const decodeDraft = Schema.decodeUnknownEffect(LearnDraftJson);
+export const decodeDraft = Schema.decodeUnknownEffect(LearnDraftJson);
 const encodeDraft = Schema.encodeEffect(LearnDraftJson);
 
 // Draft ids are lowercase UUIDs, minted here or by a wizard client; nothing else names a file here.

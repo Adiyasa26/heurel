@@ -21,7 +21,7 @@ const LearnShelfFile = Schema.Struct({
   order: Schema.Array(LearnShelfKey),
 });
 const LearnShelfJson = Schema.fromJsonString(LearnShelfFile);
-const decodeShelf = Schema.decodeUnknownEffect(LearnShelfJson);
+export const decodeShelf = Schema.decodeUnknownEffect(LearnShelfJson);
 const encodeShelf = Schema.encodeEffect(LearnShelfJson);
 
 const EMPTY_SHELF: LearnShelf = { pinned: [], order: [] };

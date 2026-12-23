@@ -45,7 +45,7 @@ const LearnRegistryFile = Schema.Struct({
   courses: Schema.Array(LearnRegistryEntry),
 });
 const LearnRegistryJson = Schema.fromJsonString(LearnRegistryFile);
-const decodeRegistry = Schema.decodeUnknownEffect(LearnRegistryJson);
+export const decodeRegistry = Schema.decodeUnknownEffect(LearnRegistryJson);
 const encodeRegistry = Schema.encodeEffect(LearnRegistryJson);
 
 export const learnRegistryPathKey = normalizeProjectPathForComparison;

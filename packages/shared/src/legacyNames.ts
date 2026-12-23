@@ -45,3 +45,7 @@ export const LEGACY_CITATION_PROTOCOL = "t3-citation:";
 export const LEGACY_PROMPT_TAG = "t3_code";
 export const LEGACY_RUNTIME_INFO_START =
   "<runtime_info>In case you're asked: you are running in T3 Code";
+
+/** The app this one was forked from, and the folder in the user's home where it keeps its data. */
+export const LEGACY_APP_NAME = "T3 Code";
+export const LEGACY_HOME_FOLDER = ".t3";

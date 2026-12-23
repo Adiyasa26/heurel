@@ -31,6 +31,7 @@ See [Install Heurel](./install.md#command-line) for installation.
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `heurel thread`   | Script threads on the host (`start`, `send`, `show`, `configure`, `list`; supports `--wait`, `--json`, `--worktree`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-heurel-thread). |
 | `heurel project`  | Manage projects on the host (e.g. `heurel project add <path> --track <folder>`).                                                                                                                                               |
+| `heurel import`   | Copy courses, progress, and course plans from T3 Code (`--dry-run`, `--from <folder>`, `--yes`). See [the FAQ](./faq.md#can-i-bring-my-old-courses). <!-- heurel-rename: keep -->                                              |
 | `heurel workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                                         |
 
 ## Environments, auth, themes, and policy

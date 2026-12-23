@@ -25,6 +25,12 @@ Nothing. You pay your own model/agent providers. Remote access over LAN, Tailsca
 
 No. Heurel is an unofficial fork based on the T3 Code source code. It is not affiliated with or endorsed by T3 Tools, Inc. See [TRADEMARK.md](https://github.com/Adiyasa26/heurel/blob/master/TRADEMARK.md). <!-- heurel-rename: keep -->
 
+## Can I bring my old courses?
+
+Yes, from T3 Code. Close Heurel and run `heurel import`. It shows what it found, asks, then copies your courses, their progress, and your course plans. The old folder is only read, so your old app keeps working. Running it again copies only what is new, and never replaces work you did in Heurel. <!-- heurel-rename: keep -->
+
+Chats, settings, and sign-ins are not copied, so each course starts a new tutor chat. Use `--dry-run` to only look, and `--from <folder>` if your old data is not in `~/.t3`. <!-- heurel-rename: keep -->
+
 ## Why is my Claude 5-hour limit draining so fast?
 
 Since v0.1.7, Claude in Heurel drains your 5-hour limit at the same rate as Claude Code directly (an earlier Anthropic Agent SDK discrepancy has been resolved). If you still see it, [update Heurel](./updating.md) on the machine running your agents.
