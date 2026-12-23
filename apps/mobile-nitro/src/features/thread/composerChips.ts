@@ -1,30 +1,30 @@
 import {
   collectComposerModelMentions,
   type ComposerModelMentionOccurrence,
-} from "@t3tools/client-runtime/composer-model-mentions";
-import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
-import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
-import type { ComposerContextRecord } from "@t3tools/contracts";
+} from "@heurel/client-runtime/composer-model-mentions";
+import { pastedSecretReferenceFiles } from "@heurel/client-runtime/secret-request";
+import { formatAttachmentSize } from "@heurel/client-runtime/state/attachments";
+import type { ComposerContextRecord } from "@heurel/contracts";
 import {
   assistantCitationLabel,
   collectAssistantCitations,
-} from "@t3tools/shared/assistantCitations";
-import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
+} from "@heurel/shared/assistantCitations";
+import { collectComposerContextReferences } from "@heurel/shared/composerContextReferences";
 import {
   collectComposerInlineTokens,
   composerMathRanges,
   type ComposerInlineToken,
-} from "@t3tools/shared/composerInlineTokens";
-import { imageMimeType } from "@t3tools/shared/image";
-import { resolveMarkdownFileIcon } from "@t3tools/shared/markdownFileIcon";
-import { markdownMathRanges } from "@t3tools/shared/markdownMath";
+} from "@heurel/shared/composerInlineTokens";
+import { imageMimeType } from "@heurel/shared/image";
+import { resolveMarkdownFileIcon } from "@heurel/shared/markdownFileIcon";
+import { markdownMathRanges } from "@heurel/shared/markdownMath";
 import {
   flattenThemeColor,
   isDarkThemeColor,
   themeAccentWithContrast,
-} from "@t3tools/shared/mobileTheme";
-import { fileDisplayName } from "@t3tools/shared/path";
-import { videoMimeType } from "@t3tools/shared/video";
+} from "@heurel/shared/mobileTheme";
+import { fileDisplayName } from "@heurel/shared/path";
+import { videoMimeType } from "@heurel/shared/video";
 import { msg } from "gt-i18n";
 
 import { currentFormattingLocale, m as mNow, type MessageResolver } from "../../i18n/messages.ts";

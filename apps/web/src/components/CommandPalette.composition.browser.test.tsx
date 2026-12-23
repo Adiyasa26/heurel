@@ -1,16 +1,16 @@
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
-import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { DEFAULT_RESOLVED_KEYBINDINGS } from "@heurel/shared/keybindings";
+import { DEFAULT_CLIENT_SETTINGS } from "@heurel/contracts/settings";
 import {
   EnvironmentId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
-} from "@t3tools/contracts";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+} from "@heurel/contracts";
+import { scopeProjectRef } from "@heurel/client-runtime/environment";
+import type { EnvironmentProject } from "@heurel/client-runtime/state/shell";
 import { act, render, stubGlobal } from "../../test/render";
 import { CommandPalette } from "./CommandPalette";
 import { toastManager } from "./ui/toast";

@@ -1,20 +1,20 @@
-import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
-import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
-import { parseGrepOutput } from "@t3tools/shared/grepOutput";
-import { HTML_RENDER_TOOL_NAME } from "@t3tools/shared/htmlRender";
-import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
+import type { OrchestrationV2TurnItem } from "@heurel/contracts";
+import { splitsSurrogatePair } from "@heurel/shared/assistantCitations";
+import { parseGrepOutput } from "@heurel/shared/grepOutput";
+import { HTML_RENDER_TOOL_NAME } from "@heurel/shared/htmlRender";
+import { resolveHeurelMcpToolId } from "@heurel/shared/heurelMcpToolPresentation";
 import {
   commandDescription,
   formatReadToolLabel,
   formatSearchToolLabel,
-} from "@t3tools/shared/toolActivity";
+} from "@heurel/shared/toolActivity";
 import {
   MAX_TOOL_OUTPUT_IMAGES,
   readToolOutputImage,
   SEND_TO_USER_TOOL_NAME,
   sentMessageFromToolItem,
   type ToolOutputImage,
-} from "@t3tools/shared/toolOutput";
+} from "@heurel/shared/toolOutput";
 
 export function openCodeToolOutput(
   output: string | undefined,
@@ -53,10 +53,11 @@ type ToolItemBase = Omit<
 function openCodeToolProjectionKind(
   toolName: string,
 ): "command_execution" | "file_change" | "file_search" | "web_search" | "dynamic_tool" {
-  if (toolName.startsWith("mcp__") || resolveT3McpToolId(toolName) !== null) return "dynamic_tool";
-  // OpenCode 2 registers the user's MCP servers as `t3u-<digest>-<server>`, so their tool names
+  if (toolName.startsWith("mcp__") || resolveHeurelMcpToolId(toolName) !== null)
+    return "dynamic_tool";
+  // OpenCode 2 registers the user's MCP servers as `heurelu-<digest>-<server>`, so their tool names
   // say nothing about what the tool does.
-  if (toolName.startsWith("t3u-")) return "dynamic_tool";
+  if (toolName.startsWith("heurelu-")) return "dynamic_tool";
   const normalized = toolName.toLowerCase();
   if (normalized === "todowrite") {
     return "dynamic_tool";

@@ -7,20 +7,20 @@ import {
   type McpAppCallToolResult,
   type McpAppHost,
   type McpAppHostContext,
-} from "@t3tools/client-runtime/mcp-apps";
-import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
-import { type EnvironmentId, ThreadId, type TurnItemId } from "@t3tools/contracts";
+} from "@heurel/client-runtime/mcp-apps";
+import { runAtomCommand, squashAtomCommandFailure } from "@heurel/client-runtime/state/runtime";
+import type { EnvironmentThreadShell } from "@heurel/client-runtime/state/shell";
+import { turnItemDetailRevision } from "@heurel/client-runtime/work-log/item-detail";
+import { type EnvironmentId, ThreadId, type TurnItemId } from "@heurel/contracts";
 import {
   clampMcpAppHeight,
   mcpAppAllowAttribute,
   mcpAppFileName,
   mcpAppReferencesEqual,
   type McpAppReference,
-} from "@t3tools/shared/mcpApp";
-import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
-import { mcpAppFromToolItem } from "@t3tools/shared/toolOutput";
+} from "@heurel/shared/mcpApp";
+import { parseThreadLinkHref } from "@heurel/shared/threadLinks";
+import { mcpAppFromToolItem } from "@heurel/shared/toolOutput";
 import * as Predicate from "effect/Predicate";
 import { msg } from "gt-i18n";
 import { AsyncResult } from "effect/reactivity";
@@ -29,7 +29,7 @@ import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navi
 import { type EdgeInsets, Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
-import { randomUUID, t3Platform } from "../../platform/native.ts";
+import { randomUUID, heurelPlatform } from "../../platform/native.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { useAssetUrlState } from "../../state/assets.ts";
 import { mcpAppEnvironment } from "../../state/mcpApps.ts";
@@ -53,7 +53,7 @@ import { useBottomInset } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 
 const ROW_BOTTOM_MARGIN = 8;
-const PRODUCT_NAME = "T3 Code";
+const PRODUCT_NAME = "Heurel";
 const INLINE_MAX_HEIGHT = 420;
 const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024;
 
@@ -92,7 +92,7 @@ function storedToolCall(
 }
 
 function hostVersion(): string {
-  return t3Platform().getAppBuild().version || "0.0.0";
+  return heurelPlatform().getAppBuild().version || "0.0.0";
 }
 
 function CenteredNote(props: { readonly text: string; readonly bordered?: boolean }) {
@@ -313,7 +313,7 @@ export function McpAppFrame(props: {
         platform: "mobile",
         locale: Intl.DateTimeFormat().resolvedOptions().locale,
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        userAgent: `t3-code/${hostVersion()}`,
+        userAgent: `heurel/${hostVersion()}`,
         deviceCapabilities: { touch: true, hover: false },
         safeAreaInsets: isFullscreen
           ? { top: 0, right: insets.right, bottom: 0, left: insets.left }
@@ -326,7 +326,7 @@ export function McpAppFrame(props: {
     const documentHost: McpAppHost = makeMcpAppHost({
       app,
       hostVersion: hostVersion(),
-      post: (message) => post({ t3Host: message }),
+      post: (message) => post({ heurelHost: message }),
       hostContext,
       callTool: async ({ name, arguments: args }) => {
         const { environmentId, input } = scope();
@@ -362,7 +362,7 @@ export function McpAppFrame(props: {
         });
       },
       openLink: async (url) => {
-        // WebViews cannot prove user activation; confirm links so a timer cannot leave T3.
+        // WebViews cannot prove user activation; confirm links so a timer cannot leave Heurel.
         if (
           !(await confirm(
             mNow(msg`Open a link from ${{ server: app.server }}?`),
@@ -402,7 +402,7 @@ export function McpAppFrame(props: {
           }
           return;
         }
-        if (!(await t3Platform().openURL(url))) {
+        if (!(await heurelPlatform().openURL(url))) {
           throw new McpAppHostRefusal({ message: "The link could not be opened." });
         }
       },
@@ -627,11 +627,11 @@ export function McpAppFrame(props: {
             const message = envelope.message;
             if (
               Predicate.isObject(message) &&
-              (message.t3 === "navigated" || message.t3 === "unlinked")
+              (message.heurel === "navigated" || message.heurel === "unlinked")
             ) {
               currentHost.current = null;
               documentHost.dispose();
-              if (message.t3 === "navigated") setNavigatedAway(true);
+              if (message.heurel === "navigated") setNavigatedAway(true);
               else setBridgeMissing(true);
               return;
             }

@@ -1,8 +1,8 @@
-import { findErrorTraceId, thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { findErrorTraceId, thrownErrorMessage } from "@heurel/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+} from "@heurel/client-runtime/state/runtime";
 import { type M, msg, useMessages } from "gt-react";
 import { useState } from "react";
 
@@ -32,7 +32,7 @@ function reportFailure(title: string, cause: unknown, m: M) {
   });
 }
 
-/** Starts and removes the T3 Chat link that raises the T3 Connect tunnel cap. */
+/** Starts and removes the T3 Chat link that raises the Heurel Connect tunnel cap. */
 export function useT3ChatLink() {
   const m = useMessages();
   const linkState = useManagedRelayT3ChatLink();

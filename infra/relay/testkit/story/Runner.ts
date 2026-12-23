@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@heurel/contracts";
 import {
   RelayAccessTokenType,
   RelayDpopTokenExchangeGrantType,
@@ -9,7 +9,7 @@ import {
   RelayMobileClientId,
   RelayMobileRegistrationScope,
   type RelayPublicClientId,
-} from "@t3tools/contracts/relay";
+} from "@heurel/contracts/relay";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -96,7 +96,7 @@ export interface LinkedHostState {
   readonly endpoint: {
     readonly httpBaseUrl: string;
     readonly wsBaseUrl: string;
-    readonly providerKind: "manual" | "cloudflare_tunnel" | "t3_relay";
+    readonly providerKind: "manual" | "cloudflare_tunnel" | "heurel_relay";
   };
   readonly hostname: string;
   readonly tunnelId: string | null;

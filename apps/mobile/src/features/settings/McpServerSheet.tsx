@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage } from "@heurel/client-runtime/errors";
 import {
   draftProblem,
   draftProblemCopy,
@@ -14,12 +14,12 @@ import {
   type McpServerDraft,
   type McpServerFormMode,
   type McpVariableDraft,
-} from "@t3tools/client-runtime/mcp-server-form";
+} from "@heurel/client-runtime/mcp-server-form";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, McpServerConfig } from "@t3tools/contracts";
+} from "@heurel/client-runtime/state/runtime";
+import type { EnvironmentId, McpServerConfig } from "@heurel/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState, type ReactNode, type Ref } from "react";
 import { Keyboard, Platform, ScrollView, View, type ScrollViewInstance } from "react-native";
@@ -145,7 +145,7 @@ export function McpServerSheet(props: {
           ? gt`Add an MCP server`
           : mode.kind === "edit"
             ? gt`Edit ${{ server: mode.name }}`
-            : gt`Add ${{ server: mode.name }} to T3 Code`
+            : gt`Add ${{ server: mode.name }} to Heurel`
       }
       fullHeight
       dismissDisabled={saving}
@@ -181,7 +181,7 @@ export function McpServerSheet(props: {
     >
       <FormScrollView ref={scroll}>
         {mode.kind === "add" ? (
-          <ListSection title={gt`How T3 Code reaches it`} separated>
+          <ListSection title={gt`How Heurel reaches it`} separated>
             <ListChoiceRow
               label={gt`Command`}
               selected={!http}
@@ -210,11 +210,11 @@ export function McpServerSheet(props: {
             }
             footer={[
               mode.kind === "import"
-                ? gt`Every agent gets it from T3 Code. The agent's own config stays as it is.`
+                ? gt`Every agent gets it from Heurel. The agent's own config stays as it is.`
                 : gt`Every agent in this environment gets it.`,
               ...(mode.kind === "import" && mode.server.dropped.length > 0
                 ? [
-                    gt`T3 Code doesn't keep these settings: ${{ settings: mode.server.dropped.join(", ") }}.`,
+                    gt`Heurel doesn't keep these settings: ${{ settings: mode.server.dropped.join(", ") }}.`,
                   ]
                 : []),
             ].join("\n")}
@@ -310,10 +310,10 @@ export function McpServerSheet(props: {
               footer={
                 draft.oauth.manual
                   ? [
-                      gt`Use a client you registered with the server, for servers such as Google's that don't let T3 Code register one.`,
+                      gt`Use a client you registered with the server, for servers such as Google's that don't let Heurel register one.`,
                       gt`Set the issuer only if it isn't the server itself, and the token endpoint only if it isn't on the issuer's address.`,
                     ].join("\n")
-                  : gt`T3 Code registers a client itself when the server signs in with OAuth and allows it.`
+                  : gt`Heurel registers a client itself when the server signs in with OAuth and allows it.`
               }
             >
               <ListChoiceRow
@@ -421,7 +421,7 @@ function VariablePage(props: {
           accessibilityLabel={http ? gt`Header name` : gt`Variable name`}
           value={variable.name}
           keyboard="verbatim"
-          // oxlint-disable-next-line t3code/no-untranslated-copy -- example names, which stay English
+          // oxlint-disable-next-line heurel/no-untranslated-copy -- example names, which stay English
           placeholder={http ? "Authorization" : "API_KEY"}
           onChangeText={(name) => props.onChange({ name })}
         />

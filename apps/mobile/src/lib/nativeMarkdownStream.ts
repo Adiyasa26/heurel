@@ -1,5 +1,5 @@
-import { mayShareUnfinishedHtmlTag } from "@t3tools/shared/markdownNativeAutolinks";
-import { createMarkdownBlockFold } from "@t3tools/shared/markdownStreamBlocks";
+import { mayShareUnfinishedHtmlTag } from "@heurel/shared/markdownNativeAutolinks";
+import { createMarkdownBlockFold } from "@heurel/shared/markdownStreamBlocks";
 import {
   type FileLinkChecks,
   fileLinkChecks,

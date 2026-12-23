@@ -1,6 +1,6 @@
-import type { ScheduledTaskTemplate } from "@t3tools/client-runtime/scheduled-task-templates";
-import type { IssueCandidatesTarget } from "@t3tools/client-runtime/state/issues";
-import type { DefaultBranchConfirmableAction } from "@t3tools/client-runtime/state/vcs";
+import type { ScheduledTaskTemplate } from "@heurel/client-runtime/scheduled-task-templates";
+import type { IssueCandidatesTarget } from "@heurel/client-runtime/state/issues";
+import type { DefaultBranchConfirmableAction } from "@heurel/client-runtime/state/vcs";
 import type {
   AssetResource,
   EnvironmentId,
@@ -14,7 +14,7 @@ import type {
   ThreadId,
   ThreadGroup,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 
 /** The root stack: just the tabs. `Tabs` params open a screen in a tab's stack. */
 export type RootRoutes = {
@@ -373,7 +373,7 @@ export type SettingsRoutes = {
   Legal: undefined;
   Labs: undefined;
   Archive: undefined;
-  /** apps/mobile's ConnectOnboarding: the account's environments, after a T3 Connect sign-in. */
+  /** apps/mobile's ConnectOnboarding: the account's environments, after a Heurel Connect sign-in. */
   ConnectOnboarding: undefined;
   /** Overflow navigation tabs opened from the top of Settings when not pinned to the tab bar. */
   OverflowChats: undefined;

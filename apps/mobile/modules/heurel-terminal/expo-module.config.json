@@ -1,0 +1,10 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["HeurelTerminalModule"],
+    "podspecPath": "HeurelTerminalNative.podspec"
+  },
+  "android": {
+    "modules": ["expo.modules.heurelterminal.HeurelTerminalModule"]
+  }
+}

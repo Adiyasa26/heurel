@@ -1,24 +1,24 @@
 import { expect } from "e2e";
 
-import { MOBILE, MOBILE_T3_HOME } from "../e2e.config.ts";
-import { makeState, runPromise } from "./t3.ts";
-import { IOS, test } from "./t3-mobile.ts";
+import { MOBILE, MOBILE_HEUREL_HOME } from "../e2e.config.ts";
+import { makeState, runPromise } from "./heurel.ts";
+import { IOS, test } from "./heurel-mobile.ts";
 
 test(
   "Opening a thread on iOS soon after its checkout failed shows the worktree setup failure",
   IOS,
-  async ({ t3, app, screen }) => {
-    const project = await t3.project("failed-checkout", {
-      "t3.json": JSON.stringify({ worktreeSparsePatternsPath: "missing-patterns.txt" }),
+  async ({ heurel, app, screen }) => {
+    const project = await heurel.project("failed-checkout", {
+      "heurel.json": JSON.stringify({ worktreeSparsePatternsPath: "missing-patterns.txt" }),
     });
     // A local simulator keeps the last run's pairing.
     await app.clearState().catch(() => {});
     // Load the app before the checkout fails: the server keeps a failed setup for 30 seconds.
-    await t3.open();
+    await heurel.open();
     await screen.getByText("failed-checkout", { exact: false }).first().waitFor({
       timeout: 240_000,
     });
-    const primary = makeState(MOBILE_T3_HOME, { T3CODE_PORT: String(MOBILE.serverPort) });
+    const primary = makeState(MOBILE_HEUREL_HOME, { HEUREL_PORT: String(MOBILE.serverPort) });
     await runPromise(
       primary.cli(
         [

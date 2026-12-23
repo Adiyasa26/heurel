@@ -14,10 +14,10 @@ import {
   type DesktopRendererGoneReport,
   type DesktopUpdateStatusReport,
   type ResourceTelemetrySourceStatus,
-} from "@t3tools/contracts";
-import { resolveServerBackgroundActivitySettings } from "@t3tools/shared/backgroundActivitySettings";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { applyShellEnvironment } from "@t3tools/shared/shell";
+} from "@heurel/contracts";
+import { resolveServerBackgroundActivitySettings } from "@heurel/shared/backgroundActivitySettings";
+import * as HostProcess from "@heurel/shared/HostProcess";
+import { applyShellEnvironment } from "@heurel/shared/shell";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -217,7 +217,7 @@ export class DesktopTelemetryReceiver extends Context.Service<
     /** The reason each time the desktop app's main window renderer process dies. */
     readonly rendererGone: Stream.Stream<DesktopRendererGoneReport["reason"]>;
   }
->()("t3/resourceTelemetry/DesktopTelemetryReceiver") {}
+>()("heurel/resourceTelemetry/DesktopTelemetryReceiver") {}
 
 class DesktopShellCertificatesUpdateFailed extends Schema.TaggedError<DesktopShellCertificatesUpdateFailed>()(
   "DesktopShellCertificatesUpdateFailed",
@@ -280,7 +280,7 @@ export function makeApplyDesktopShellEnvironmentSnapshot(
       );
     }
     // Only the user's own login shell rules out a profile opt-out. A cache or a fallback cannot.
-    if (message.profileKnown) delete environment.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING;
+    if (message.profileKnown) delete environment.HEUREL_DESKTOP_SHELL_DISCOVERY_PENDING;
   });
 }
 

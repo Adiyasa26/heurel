@@ -4,9 +4,9 @@ import {
   type EnvironmentMachineKind,
   type ScopedThreadRef,
   type ThreadId,
-} from "@t3tools/contracts";
-import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@t3tools/shared/paletteSearch";
-import { fileBasename } from "@t3tools/shared/path";
+} from "@heurel/contracts";
+import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@heurel/shared/paletteSearch";
+import { fileBasename } from "@heurel/shared/path";
 
 import type { EnvironmentProject, EnvironmentThreadShell } from "./state/models.ts";
 import type { ThreadOpenLedger, ThreadSearchShell } from "./state/threadSearch.ts";

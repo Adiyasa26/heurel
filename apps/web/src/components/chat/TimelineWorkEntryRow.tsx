@@ -1,38 +1,38 @@
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
-import { workEntryIconName } from "@t3tools/client-runtime/work-log/entry-icon";
+import { workEntryIconName } from "@heurel/client-runtime/work-log/entry-icon";
 import { WorkLogDetails, WorkLogRow } from "./WorkLog";
 import {
   getQuestionAnswerHistory,
   getQuestionTextPreview,
   userInputRequestQuestions,
-} from "@t3tools/client-runtime/work-log/user-input";
+} from "@heurel/client-runtime/work-log/user-input";
 import {
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   type EnvironmentId,
   type OrchestrationV2ThreadReference,
   type OrchestrationV2TurnItem,
   type ThreadId,
-} from "@t3tools/contracts";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { splitThreadNames } from "@t3tools/client-runtime/thread-origin";
+} from "@heurel/contracts";
+import { scopeThreadRef } from "@heurel/client-runtime/environment";
+import { splitThreadNames } from "@heurel/client-runtime/thread-origin";
 import { useSyncLayout } from "@legendapp/list/react";
 import { Link } from "@tanstack/react-router";
-import { notificationChildThreadId } from "@t3tools/client-runtime/state/thread-execution";
+import { notificationChildThreadId } from "@heurel/client-runtime/state/thread-execution";
 import {
   resolveViewedImageAsset,
   resolveWorkEntryToolPresentation,
   toolGroupAction,
   workEntryViewedImageDimensions,
   workEntryViewedImagePath,
-} from "@t3tools/client-runtime/work-log/presentation";
-import { t3ToolResultIndicatesFailure } from "@t3tools/client-runtime/t3ToolSummary";
+} from "@heurel/client-runtime/work-log/presentation";
+import { heurelToolResultIndicatesFailure } from "@heurel/client-runtime/heurelToolSummary";
 import {
   threadActionReference,
   threadReadTarget,
   turnItemDetailRevision,
   turnItemNeedsDetailFetch,
-} from "@t3tools/client-runtime/work-log/item-detail";
-import { claudeSkillInvocation, commandNotificationLabel } from "@t3tools/shared/toolActivity";
+} from "@heurel/client-runtime/work-log/item-detail";
+import { claudeSkillInvocation, commandNotificationLabel } from "@heurel/shared/toolActivity";
 import { msg, T, useGT, useMessages, Var, select, part } from "gt-react";
 import { memo, use, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
@@ -56,7 +56,7 @@ import {
   XIcon,
   RotateCcwIcon,
 } from "lucide-react";
-import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
+import type { SideThreadOpenIntent } from "@heurel/client-runtime/side-thread";
 import { Button, InlineButton } from "../ui/button";
 import { SideThreadsOpenContext, useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { useAssetUrls } from "../../assets/assetUrls";
@@ -141,7 +141,7 @@ function threadReadStatus(
 ): ThreadReadStatus | null {
   const payload = entry.structuredPayload;
   if (payload?.type !== "dynamic_tool") return null;
-  if (t3ToolResultIndicatesFailure(payload.output)) return "failed";
+  if (heurelToolResultIndicatesFailure(payload.output)) return "failed";
   for (const resolver of [resolve, undefined]) {
     for (const status of THREAD_READ_STATUSES) {
       const presentation = resolveWorkEntryToolPresentation(
@@ -467,7 +467,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
   const labelOnly = item !== undefined && inspectorRepeatsLabel(item, previewText);
   // An opened edit row wraps a cut-off file name, since its panel no longer repeats the path.
   const opensFileName = expanded && item?.type === "file_change";
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only layout knows whether the label fits on one line
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- only layout knows whether the label fits on one line
   useLayoutEffect(() => {
     const label = labelRef.current;
     const measures = labelOnly ? !expanded : opensFileName && !labelCutOff;
@@ -993,7 +993,7 @@ function QuestionAnswerHistory({
   hidden,
   revealRef,
 }: {
-  answer: import("@t3tools/contracts").UserInputAttachmentAnswerPayload;
+  answer: import("@heurel/contracts").UserInputAttachmentAnswerPayload;
   questions: ReturnType<typeof userInputRequestQuestions>;
   hidden: boolean;
   revealRef: ReturnType<typeof findRevealRef>;

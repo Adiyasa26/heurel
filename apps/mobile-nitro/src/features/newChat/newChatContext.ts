@@ -1,13 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
-import { buildHomeProjectScopes } from "@t3tools/client-runtime/state/home-project-scopes";
-import { isScratchProject } from "@t3tools/client-runtime/state/projects";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { buildHomeProjectScopes } from "@heurel/client-runtime/state/home-project-scopes";
+import { isScratchProject } from "@heurel/client-runtime/state/projects";
+import type { EnvironmentProject } from "@heurel/client-runtime/state/shell";
 import {
   resolveWorktreeRepositorySelection,
   type WorktreeRepositoryChoice,
   worktreeRepositoryChoices,
-} from "@t3tools/client-runtime/state/thread-repositories";
-import { AuthFilesystemReadScope } from "@t3tools/contracts";
+} from "@heurel/client-runtime/state/thread-repositories";
+import { AuthFilesystemReadScope } from "@heurel/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useMemo } from "react";
 

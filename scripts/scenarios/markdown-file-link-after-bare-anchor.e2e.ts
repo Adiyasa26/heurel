@@ -3,13 +3,15 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import { runPromise, test, WEB } from "./t3.ts";
+import { runPromise, test, WEB } from "./heurel.ts";
 
 test(
   "A file path after nested HTML links is clickable in rendered Markdown",
   WEB,
-  async ({ t3, app, screen }) => {
-    const project = await t3.project("demo", { "checklist.ts": "export const ready = true;\n" });
+  async ({ heurel, app, screen }) => {
+    const project = await heurel.project("demo", {
+      "checklist.ts": "export const ready = true;\n",
+    });
     const markdown = `See <a href="https://example.com/outer">outer <a><a href="https://example.com/inner">inner</a> ${project}/checklist.ts`;
     await runPromise(
       Effect.gen(function* () {
@@ -18,12 +20,12 @@ test(
         yield* fs.writeFileString(path.join(project, "review.md"), markdown);
       }),
     );
-    const thread = await t3.thread({
+    const thread = await heurel.thread({
       project,
       title: "Review checklist",
       messages: ['See :codex-file-citation{path="review.md"}'],
     });
-    await t3.open(thread);
+    await heurel.open(thread);
     await screen.getByRole("button", /^Agent See/).tap();
     await screen.getByRole("link", /^review\.md/).tap();
     await screen.getByRole("button", "Show rendered markdown").tap();

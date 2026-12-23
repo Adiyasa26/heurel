@@ -1,20 +1,20 @@
 import { useAtomValue } from "@effect/atom-react";
-import { providerClients } from "@t3tools/client-runtime/provider-clients";
-import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
+import { providerClients } from "@heurel/client-runtime/provider-clients";
+import { normalizeProviderAccentColor } from "@heurel/client-runtime/state/provider-instance-display";
 import type {
   EnvironmentId,
   ServerProviderUsageWindow,
   ThreadId,
   UsageLimitsReport,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import {
   collectProviderUsageLimits,
   paceOf,
   paceRemainingPercent,
   remainingPercent,
   usageLimitDisplayPercent,
-} from "@t3tools/shared/usageLimits";
-import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
+} from "@heurel/shared/usageLimits";
+import { limitsNotice } from "@heurel/shared/usageLimitsCopy";
 import { msg } from "gt-i18n";
 import { type ReactNode, useState } from "react";
 import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";

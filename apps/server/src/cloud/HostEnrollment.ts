@@ -5,11 +5,11 @@ import {
   RelayHostRequestStatus,
   RelayProtectedError,
   type RelayHostRequestReported,
-} from "@t3tools/contracts/relay";
-import { hostKeyThumbprint, maskHostRequestAddress } from "@t3tools/shared/hostRequest";
-import { normalizeRelayIssuer, RELAY_HOST_REQUEST_TYP } from "@t3tools/shared/relayJwt";
-import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+} from "@heurel/contracts/relay";
+import { hostKeyThumbprint, maskHostRequestAddress } from "@heurel/shared/hostRequest";
+import { normalizeRelayIssuer, RELAY_HOST_REQUEST_TYP } from "@heurel/shared/relayJwt";
+import { withRelayClientTracing } from "@heurel/shared/relayTracing";
+import * as HostProcess from "@heurel/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -27,12 +27,12 @@ import { EnvironmentSigningKey } from "./environmentKeys.ts";
 import { acquireServiceSelectionLock } from "./serviceSelectionLock.ts";
 
 /**
- * `t3 connect --for`: the CLI files a request and exits. The background server polls it with
+ * `heurel connect --for`: the CLI files a request and exits. The background server polls it with
  * proofs signed by the environment key and, once a signed-in device approves, links through the
- * normal link flow exactly once. See docs/internals/06_t3-connect.md.
+ * normal link flow exactly once. See docs/internals/06_heurel-connect.md.
  */
 
-const RETRY_HINT = "Run `t3 connect --for <email>` to ask again.";
+const RETRY_HINT = "Run `heurel connect --for <email>` to ask again.";
 
 /** `failed` is local only: the approval was spent but this machine did not finish linking. */
 export const LocalHostRequestStatus = Schema.Union([
@@ -84,7 +84,7 @@ const terminalStatusForRefusal = (
     : null;
 };
 
-/** True when this machine holds a T3 Connect link that was not revoked. */
+/** True when this machine holds a Heurel Connect link that was not revoked. */
 export const isLinkedLocally = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const [linkedUser, revoked] = yield* Effect.all([
@@ -213,7 +213,7 @@ const signHostProof = Effect.fn("cloud.host_enrollment.sign_proof")(function* (
     .sign({
       typ: RELAY_HOST_REQUEST_TYP,
       payload: {
-        iss: `t3-env:${environmentId}`,
+        iss: `heurel-env:${environmentId}`,
         aud: normalizeRelayIssuer(relayUrl),
         sub: environmentId,
         jti: yield* random.uuidV4(),
@@ -229,7 +229,7 @@ const signHostProof = Effect.fn("cloud.host_enrollment.sign_proof")(function* (
 
 const unreachable = (cause: unknown) =>
   new HostEnrollmentUnavailableError({
-    message: "Could not reach T3 Connect. Check this machine's network connection.",
+    message: "Could not reach Heurel Connect. Check this machine's network connection.",
     cause,
   });
 
@@ -248,7 +248,7 @@ const postHostProof = Effect.fn("cloud.host_enrollment.post")(
         Effect.mapError(
           (cause) =>
             new HostEnrollmentUnavailableError({
-              message: "T3 Connect returned an unexpected response.",
+              message: "Heurel Connect returned an unexpected response.",
               cause,
             }),
         ),
@@ -259,7 +259,7 @@ const postHostProof = Effect.fn("cloud.host_enrollment.post")(
     );
     if (response.status >= 500 || response.status === 408 || Option.isNone(decoded)) {
       return yield* new HostEnrollmentUnavailableError({
-        message: `T3 Connect is unavailable (HTTP ${response.status}). Retry later.`,
+        message: `Heurel Connect is unavailable (HTTP ${response.status}). Retry later.`,
       });
     }
     const error = decoded.value;
@@ -397,7 +397,7 @@ export const stepHostEnrollment = Effect.fn("cloud.host_enrollment.step")(functi
   if (linked._tag === "Failure") {
     const error = Cause.squash(linked.cause);
     yield* update({ lastError: error instanceof Error ? error.message : "Linking failed." });
-    yield* Effect.logWarning("T3 Connect host enrollment could not link yet", {
+    yield* Effect.logWarning("Heurel Connect host enrollment could not link yet", {
       requestId: record.requestId,
       cause: linked.cause,
     });
@@ -425,7 +425,7 @@ export const runHostEnrollment = Effect.fn("cloud.host_enrollment.run")(function
       Effect.catchCause((cause) =>
         Cause.hasInterrupts(cause)
           ? Effect.interrupt
-          : Effect.logWarning("T3 Connect host enrollment poll failed", { cause }).pipe(
+          : Effect.logWarning("Heurel Connect host enrollment poll failed", { cause }).pipe(
               Effect.as(undefined),
             ),
       ),

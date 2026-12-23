@@ -2,15 +2,15 @@ import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
-import { T3_HOME } from "../e2e.config.ts";
+import { HEUREL_HOME } from "../e2e.config.ts";
 import { run } from "./shell.ts";
-import { rpcClient, runPromise, test, WEB } from "./t3.ts";
+import { rpcClient, runPromise, test, WEB } from "./heurel.ts";
 
 test(
   "Confirming a push to main does not push a different checkout",
   WEB,
-  async ({ t3, app, screen }) => {
-    const project = await t3.project("demo");
+  async ({ heurel, app, screen }) => {
+    const project = await heurel.project("demo");
     const remote = `${project}/../remote.git`;
     const git = (...args: string[]) => runPromise(run("git", args, { cwd: project }));
     const commit = (subject: string) =>
@@ -38,7 +38,7 @@ test(
 
     await runPromise(
       Effect.gen(function* () {
-        const client = yield* rpcClient(T3_HOME, app.baseUrl!);
+        const client = yield* rpcClient(HEUREL_HOME, app.baseUrl!);
         yield* client.subscribeServerConfig({}).pipe(
           Stream.filter((event) => {
             const providers =
@@ -57,8 +57,8 @@ test(
         );
       }).pipe(Effect.scoped),
     );
-    const thread = await t3.thread({ project, title: "Push work", messages: ["Start"] });
-    await t3.open(thread, { threadDetailsItems: { gitActions: true } });
+    const thread = await heurel.thread({ project, title: "Push work", messages: ["Start"] });
+    await heurel.open(thread, { threadDetailsItems: { gitActions: true } });
     await screen.getByRole("button", "Git action options").tap();
     await screen.getByRole("menuitem", "Push", { exact: true }).tap();
     const confirm = screen.getByRole("button", "Push to main", { exact: true });

@@ -5,11 +5,11 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import {
   formatComposerContextReference,
   threadContextRecord,
-} from "@t3tools/shared/composerContextReferences";
+} from "@heurel/shared/composerContextReferences";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -26,13 +26,13 @@ vi.mock("../connection/environmentOwnedData.ts", () => ({
 
 vi.mock("../platform/native.ts", () => ({
   randomUUID: () => "00000000-0000-4000-8000-000000000001",
-  t3Platform: () => ({
+  heurelPlatform: () => ({
     readCacheFile: async () =>
       JSON.stringify({
         version: 1,
         drafts: {
           "env:idle~queued-edit~run-1": {
-            text: "Unsaved edit [notes.txt](t3-context://v1/file/att-1)",
+            text: "Unsaved edit [notes.txt](heurel-context://v1/file/att-1)",
           },
           "env:stale": {
             text: "",

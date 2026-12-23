@@ -1,8 +1,8 @@
 import * as FileSystem from "effect/FileSystem";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@heurel/shared/HostProcess";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@heurel/contracts";
 import { it as effectIt } from "@effect/vitest";
 import * as NodeNet from "node:net";
 import type * as NodeOS from "node:os";
@@ -206,7 +206,7 @@ const layerTailscaleUp = Layer.succeed(
   ),
 );
 
-const T3_DESCRIPTOR_BODY = JSON.stringify({
+const HEUREL_DESCRIPTOR_BODY = JSON.stringify({
   environmentId: "serve-test",
   label: "Serve test",
   platform: { os: "darwin", arch: "arm64" },
@@ -217,7 +217,7 @@ const T3_DESCRIPTOR_BODY = JSON.stringify({
 const serveProbeResponse = (request: HttpClientRequest.HttpClientRequest, status: number) =>
   HttpClientResponse.fromWeb(
     request,
-    new Response(status === 200 ? T3_DESCRIPTOR_BODY : null, { status }),
+    new Response(status === 200 ? HEUREL_DESCRIPTOR_BODY : null, { status }),
   );
 
 const layerConnect = (
@@ -251,7 +251,7 @@ const layerServeConfig = (host: string) =>
       tailscaleServePort: 443,
     })),
   ).pipe(
-    Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-direct-" })),
+    Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "heurel-direct-" })),
     Layer.provide(NodeServices.layer),
     Layer.merge(
       Layer.succeed(
@@ -421,59 +421,61 @@ describe("DirectEndpoints Tailscale Serve", () => {
   );
 });
 
-describe("DirectEndpoints over T3 Connect", () => {
-  effectIt.effect("opens a loopback server to private networks only while T3 Connect is on", () =>
-    Effect.gen(function* () {
-      const tunnelWanted = yield* Queue.unbounded<boolean>();
-      const listened = yield* Queue.unbounded<ReadonlyArray<string>>();
-      const service = yield* DirectEndpoints.make.pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            Layer.effect(
-              ServerConfig.ServerConfig,
-              Effect.map(ServerConfig.ServerConfig, (config) => ({
-                ...config,
-                host: undefined,
-                loopbackByDefault: true,
-                tailscaleServeEnabled: false,
-              })),
-            ).pipe(Layer.provide(layerServeConfig("127.0.0.1"))),
-            Layer.succeed(ServerEnvironment.ServerEnvironment, {
-              getEnvironmentId: Effect.succeed(EnvironmentId.make("connect-test")),
-              getDescriptor: Effect.die("unused"),
-            }),
-            // Another process holds the port on the tailnet address.
-            layerConnect(Stream.fromQueue(tunnelWanted), (addresses) =>
-              Queue.offer(listened, addresses).pipe(
-                Effect.as(new Set(addresses.filter((address) => address === "192.168.1.10"))),
+describe("DirectEndpoints over Heurel Connect", () => {
+  effectIt.effect(
+    "opens a loopback server to private networks only while Heurel Connect is on",
+    () =>
+      Effect.gen(function* () {
+        const tunnelWanted = yield* Queue.unbounded<boolean>();
+        const listened = yield* Queue.unbounded<ReadonlyArray<string>>();
+        const service = yield* DirectEndpoints.make.pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.effect(
+                ServerConfig.ServerConfig,
+                Effect.map(ServerConfig.ServerConfig, (config) => ({
+                  ...config,
+                  host: undefined,
+                  loopbackByDefault: true,
+                  tailscaleServeEnabled: false,
+                })),
+              ).pipe(Layer.provide(layerServeConfig("127.0.0.1"))),
+              Layer.succeed(ServerEnvironment.ServerEnvironment, {
+                getEnvironmentId: Effect.succeed(EnvironmentId.make("connect-test")),
+                getDescriptor: Effect.die("unused"),
+              }),
+              // Another process holds the port on the tailnet address.
+              layerConnect(Stream.fromQueue(tunnelWanted), (addresses) =>
+                Queue.offer(listened, addresses).pipe(
+                  Effect.as(new Set(addresses.filter((address) => address === "192.168.1.10"))),
+                ),
+              ),
+              Layer.succeed(HostProcess.Platform, "darwin"),
+              Layer.succeed(HostProcess.NetworkInterfaces, () => INTERFACES),
+              FileSystem.layerNoop({}),
+              layerTailscaleUp,
+              Layer.succeed(
+                HttpClient.HttpClient,
+                HttpClient.make((request) => Effect.succeed(serveProbeResponse(request, 200))),
               ),
             ),
-            Layer.succeed(HostProcess.Platform, "darwin"),
-            Layer.succeed(HostProcess.NetworkInterfaces, () => INTERFACES),
-            FileSystem.layerNoop({}),
-            layerTailscaleUp,
-            Layer.succeed(
-              HttpClient.HttpClient,
-              HttpClient.make((request) => Effect.succeed(serveProbeResponse(request, 200))),
-            ),
           ),
-        ),
-      );
-      expect(yield* service.resolve()).toEqual([]);
-      expect(yield* Queue.take(listened)).toEqual([]);
+        );
+        expect(yield* service.resolve()).toEqual([]);
+        expect(yield* Queue.take(listened)).toEqual([]);
 
-      // The listeners open with the link, before any device asks for an address.
-      yield* Queue.offer(tunnelWanted, true);
-      expect(yield* Queue.take(listened)).toEqual(["192.168.1.10", "100.101.102.103"]);
-      expect(yield* service.resolve()).toEqual([
-        { kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" },
-      ]);
-      yield* Queue.take(listened);
+        // The listeners open with the link, before any device asks for an address.
+        yield* Queue.offer(tunnelWanted, true);
+        expect(yield* Queue.take(listened)).toEqual(["192.168.1.10", "100.101.102.103"]);
+        expect(yield* service.resolve()).toEqual([
+          { kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" },
+        ]);
+        yield* Queue.take(listened);
 
-      yield* Queue.offer(tunnelWanted, false);
-      expect(yield* Queue.take(listened)).toEqual([]);
-      expect(yield* service.resolve()).toEqual([]);
-    }),
+        yield* Queue.offer(tunnelWanted, false);
+        expect(yield* Queue.take(listened)).toEqual([]);
+        expect(yield* service.resolve()).toEqual([]);
+      }),
   );
 });
 

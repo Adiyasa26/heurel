@@ -7,7 +7,7 @@ import {
   VARIABLE_REFERENCE_HINT,
   type McpServerDraft,
   type McpVariableDraft,
-} from "@t3tools/client-runtime/mcp-server-form";
+} from "@heurel/client-runtime/mcp-server-form";
 import { msg } from "gt-i18n";
 import { useNavigation, useRoute } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
@@ -112,7 +112,7 @@ function McpServerForm({ editor }: { readonly editor: Editor }) {
               ? m(msg("Add an MCP server"))
               : mode.kind === "edit"
                 ? m(msg`Edit ${{ server: mode.name }}`)
-                : m(msg`Add ${{ server: mode.name }} to T3 Code`),
+                : m(msg`Add ${{ server: mode.name }} to Heurel`),
         }}
         confirm={{
           label: mode.kind === "edit" ? m(msg("Save")) : m(msg("Add server")),
@@ -123,7 +123,7 @@ function McpServerForm({ editor }: { readonly editor: Editor }) {
       />
       <SettingsPage lazy scrollTo={scrollTo}>
         {mode.kind === "add" ? (
-          <GroupedSection key="kind" title={m(msg("How T3 Code reaches it"))} separated>
+          <GroupedSection key="kind" title={m(msg("How Heurel reaches it"))} separated>
             <ChoiceRow
               title={m(msg("Command"))}
               selected={!http}
@@ -148,12 +148,12 @@ function McpServerForm({ editor }: { readonly editor: Editor }) {
           }
           footer={[
             mode.kind === "import"
-              ? m(msg("Every agent gets it from T3 Code. The agent's own config stays as it is."))
+              ? m(msg("Every agent gets it from Heurel. The agent's own config stays as it is."))
               : m(msg("Every agent in this environment gets it.")),
             ...(mode.kind === "import" && mode.server.dropped.length > 0
               ? [
                   m(
-                    msg`T3 Code doesn't keep these settings: ${{ settings: mode.server.dropped.join(", ") }}.`,
+                    msg`Heurel doesn't keep these settings: ${{ settings: mode.server.dropped.join(", ") }}.`,
                   ),
                 ]
               : []),
@@ -246,7 +246,7 @@ function McpServerForm({ editor }: { readonly editor: Editor }) {
                 ? [
                     m(
                       msg(
-                        "Use a client you registered with the server, for servers such as Google's that don't let T3 Code register one.",
+                        "Use a client you registered with the server, for servers such as Google's that don't let Heurel register one.",
                       ),
                     ),
                     m(
@@ -257,7 +257,7 @@ function McpServerForm({ editor }: { readonly editor: Editor }) {
                   ].join("\n")
                 : m(
                     msg(
-                      "T3 Code registers a client itself when the server signs in with OAuth and allows it.",
+                      "Heurel registers a client itself when the server signs in with OAuth and allows it.",
                     ),
                   )
             }
@@ -375,7 +375,7 @@ function VariableForm(props: { readonly editor: Editor; readonly variable: McpVa
             label={m(msg("Name"))}
             defaultValue={variable.name}
             verbatim
-            // oxlint-disable-next-line t3code/no-untranslated-copy -- example names, which stay English
+            // oxlint-disable-next-line heurel/no-untranslated-copy -- example names, which stay English
             placeholder={http ? "Authorization" : "API_KEY"}
             onChange={(name) => change({ name })}
           />

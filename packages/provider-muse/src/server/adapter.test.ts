@@ -13,15 +13,15 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
-} from "@t3tools/contracts";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
-import type { ProviderUsageLimitsReport } from "@t3tools/provider-core/server/snapshot";
-import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";
-import { AgentScope } from "@t3tools/shared/AgentScope";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
+} from "@heurel/contracts";
+import * as McpProviderSessions from "@heurel/provider-core/server/McpProviderSessions";
+import type * as ProviderAdapter from "@heurel/provider-core/server/ProviderAdapter";
+import type * as ProviderContinuationRequests from "@heurel/provider-core/server/ProviderContinuationRequests";
+import type { ProviderUsageLimitsReport } from "@heurel/provider-core/server/snapshot";
+import * as AdapterHarness from "@heurel/provider-testing/adapterHarness";
+import { AgentScope } from "@heurel/shared/AgentScope";
+import * as HostProcess from "@heurel/shared/HostProcess";
+import { symlinksSupported } from "@heurel/shared/testing/symlinks";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -138,7 +138,7 @@ describe("MuseAdapter", () => {
         const call = yield* fake.takeCall(nativeId ? "session/resume" : "session/start");
         assert.deepStrictEqual(call.params.config, {
           mcpServers: {
-            "t3-code": {
+            heurel: {
               transport: "streamableHttp",
               mode: "optional",
               url: "http://127.0.0.1:43210/mcp",
@@ -164,8 +164,8 @@ describe("MuseAdapter", () => {
           agentFeedback: "auto",
         });
         const turnInputJson = JSON.stringify((yield* fake.takeCall("turn/start")).params.input);
-        assert.match(turnInputJson, /t3_feedback/);
-        assert.equal(turnInputJson.includes("## T3 Code browser"), browser);
+        assert.match(turnInputJson, /heurel_feedback/);
+        assert.equal(turnInputJson.includes("## Heurel browser"), browser);
       }
     }).pipe(Effect.scoped, Effect.provide(MUSE_TEST_LAYER)),
   );
@@ -306,8 +306,8 @@ describe("MuseAdapter", () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const repo = yield* fs.makeTempDirectoryScoped({ prefix: "t3-muse-repo-" });
-        const base = yield* fs.makeTempDirectoryScoped({ prefix: "t3-muse-roots-" });
+        const repo = yield* fs.makeTempDirectoryScoped({ prefix: "heurel-muse-repo-" });
+        const base = yield* fs.makeTempDirectoryScoped({ prefix: "heurel-muse-roots-" });
         const target = path.join(base, "target");
         const link = path.join(base, "link");
         yield* fs.makeDirectory(target);
@@ -482,7 +482,7 @@ describe("MuseAdapter", () => {
           Effect.provideService(AgentScope, {
             ...AgentScope.defaultValue(),
             wrap: ({ command, args }) =>
-              Effect.succeed({ command, args, unit: "t3code-muse-test.scope" }),
+              Effect.succeed({ command, args, unit: "heurel-muse-test.scope" }),
             stop: (unit) =>
               Effect.sync(() => {
                 stopped.push({ unit, hostExited });
@@ -500,7 +500,7 @@ describe("MuseAdapter", () => {
             yield* TestClock.adjust("1 millis");
             assert.deepStrictEqual(
               [...stopped],
-              [{ unit: "t3code-muse-test.scope", hostExited: false }],
+              [{ unit: "heurel-muse-test.scope", hostExited: false }],
             );
             yield* Fiber.join(releasing);
           }).pipe(Effect.ensuring(Effect.sync(() => pipeClosed.resolve())));
@@ -509,7 +509,7 @@ describe("MuseAdapter", () => {
         }
         assert.strictEqual(fake.closeCount(), 1);
         assert.deepStrictEqual(stopped, [
-          { unit: "t3code-muse-test.scope", hostExited: shutdown === "normal" },
+          { unit: "heurel-muse-test.scope", hostExited: shutdown === "normal" },
         ]);
         yield* Effect.promise(() => fake.host.exited);
         assert.isTrue(hostExited);
@@ -540,7 +540,7 @@ describe("MuseAdapter", () => {
           yield* turn.awaitRequest();
           yield* fake.exitProcess();
           yield* Deferred.await(stopped);
-          assert.deepStrictEqual(units, ["t3code-muse-exit.scope"]);
+          assert.deepStrictEqual(units, ["heurel-muse-exit.scope"]);
           const terminal = yield* turn.awaitTerminal();
           assert.strictEqual(terminal.status, "failed");
           assert.strictEqual(terminal.threadDisposition, "broken");
@@ -562,14 +562,14 @@ describe("MuseAdapter", () => {
           Effect.provideService(AgentScope, {
             ...AgentScope.defaultValue(),
             wrap: ({ command, args }) =>
-              Effect.succeed({ command, args, unit: "t3code-muse-exit.scope" }),
+              Effect.succeed({ command, args, unit: "heurel-muse-exit.scope" }),
             stop: (unit) =>
               Effect.sync(() => units.push(unit)).pipe(
                 Effect.andThen(Deferred.succeed(stopped, undefined)),
               ),
           }),
         );
-        assert.deepStrictEqual(units, ["t3code-muse-exit.scope"]);
+        assert.deepStrictEqual(units, ["heurel-muse-exit.scope"]);
       }).pipe(Effect.provide(MUSE_TEST_LAYER)),
   );
 

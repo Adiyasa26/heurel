@@ -18,7 +18,7 @@ import {
   EnvironmentId,
   type EnvironmentId as EnvironmentIdType,
   OrchestrationV2DispatchCommandError,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

@@ -1,1 +1,1 @@
-export { createWorkspaceConnectionAtoms } from "@t3tools/client-runtime/state/workspace";
+export { createWorkspaceConnectionAtoms } from "@heurel/client-runtime/state/workspace";

@@ -1,4 +1,4 @@
-import { resolveLocaleSelection } from "@t3tools/client-runtime/locales";
+import { resolveLocaleSelection } from "@heurel/client-runtime/locales";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { getNativeLocales, GTProvider, setLocale } from "gt-react-native";
@@ -30,7 +30,7 @@ export function I18nProvider(props: { readonly children: ReactNode }) {
   const [displayedFormat, setDisplayedFormat] = useState<string>();
   const started = useRef(false);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- GT's native store can start with a different language from the saved T3 preference.
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- GT's native store can start with a different language from the saved Heurel preference.
   useEffect(() => {
     if (waiting) return;
     let cancelled = false;

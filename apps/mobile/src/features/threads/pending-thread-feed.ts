@@ -3,15 +3,15 @@ import {
   type RunId,
   type ThreadGuestMessage,
   type ThreadGuestShare,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import {
   isAsyncFeedMessage,
   LIVE_ACTIVITY_ROW_ID,
   type ThreadFeedEntry,
-} from "@t3tools/client-runtime/work-log/thread-feed";
+} from "@heurel/client-runtime/work-log/thread-feed";
 import { scopedThreadKey } from "../../lib/scopedEntities";
-import { threadHasCaughtUpTo } from "@t3tools/client-runtime/state/threads";
-import { resolveUserMessageGrouping } from "@t3tools/client-runtime/user-message";
+import { threadHasCaughtUpTo } from "@heurel/client-runtime/state/threads";
+import { resolveUserMessageGrouping } from "@heurel/client-runtime/user-message";
 import { mSource, msg } from "gt-react-native";
 
 import type { MessageResolver } from "../../i18n/messages";

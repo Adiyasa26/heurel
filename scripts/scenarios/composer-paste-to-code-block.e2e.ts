@@ -1,15 +1,15 @@
 /// <reference lib="dom" />
 import { expect } from "e2e";
 
-import { test, WEB } from "./t3.ts";
+import { test, WEB } from "./heurel.ts";
 
 test(
   "Pasting into an unfocused composer appends literal text inside its last code block",
   WEB,
-  async ({ t3, app, browser, screen }) => {
-    const project = await t3.project("demo");
-    const thread = await t3.thread({ project, title: "Paste into code", messages: ["first"] });
-    await t3.open(thread);
+  async ({ heurel, app, browser, screen }) => {
+    const project = await heurel.project("demo");
+    const thread = await heurel.thread({ project, title: "Paste into code", messages: ["first"] });
+    await heurel.open(thread);
     const composer = screen.getByRole("textbox");
     await composer.tap();
 

@@ -1,4 +1,4 @@
-import type { EditQueuedRunInput } from "@t3tools/client-runtime/operations";
+import type { EditQueuedRunInput } from "@heurel/client-runtime/operations";
 import {
   AuthOrchestrationOperateScope,
   ChatAttachmentId,
@@ -9,8 +9,8 @@ import {
   EnvironmentId,
   ProjectId,
   ThreadId,
-} from "@t3tools/contracts";
-import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+} from "@heurel/contracts";
+import { formatComposerContextReference } from "@heurel/shared/composerContextReferences";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { Atom, AtomRegistry } from "effect/reactivity";
@@ -42,13 +42,13 @@ const { registry, phaseAtoms, configAtoms, runAttachmentUploadCycle, uploadCache
   }),
 );
 
-vi.mock("app-t3uikit", () => ({ T3UIKit: vi.fn() }));
+vi.mock("app-heureluikit", () => ({ HeurelUIKit: vi.fn() }));
 vi.mock("./preferences.ts", () => ({
   readPreferences: () => ({ resizeImageAttachments: true }),
 }));
 vi.mock("../platform/native.ts", () => ({
   randomUUID: () => "id",
-  t3Platform: () => ({
+  heurelPlatform: () => ({
     readCacheFile: async () => undefined,
     writeCacheFile: async () => {},
     uploadCacheFile,
@@ -77,8 +77,8 @@ vi.mock("./server.ts", () => ({
   serverEnvironment: { configValueAtom: (id: string) => configAtoms.get(id) },
   sessionHasScope: () => true,
 }));
-vi.mock("@t3tools/client-runtime/state/attachments", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@t3tools/client-runtime/state/attachments")>()),
+vi.mock("@heurel/client-runtime/state/attachments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@heurel/client-runtime/state/attachments")>()),
   createAttachmentEnvironmentAtoms: () => ({}),
   runAttachmentUploadCycle,
   verifyPersistedAttachmentUpload: () => Effect.succeed({ status: "verified" }),

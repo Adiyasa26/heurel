@@ -6,14 +6,14 @@ import {
   secretRequestReference,
   type PastedSecretSource,
   type SecretRequestSource,
-} from "@t3tools/client-runtime/secret-request";
-import { hasFeatureFlag } from "@t3tools/client-runtime/state/server";
+} from "@heurel/client-runtime/secret-request";
+import { hasFeatureFlag } from "@heurel/client-runtime/state/server";
 import {
   AuthProvidersManageScope,
   type EnvironmentId,
   type SecretProviderId,
   type ServerSettings,
-} from "@t3tools/contracts";
+} from "@heurel/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT, useMessages } from "gt-react";
 import { useId, useState } from "react";

@@ -1,5 +1,5 @@
-import { type ClockStore, durationClock, secondTick } from "@t3tools/client-runtime/clock";
-import { formatLiveDuration } from "@t3tools/shared/orchestrationTimingCopy";
+import { type ClockStore, durationClock, secondTick } from "@heurel/client-runtime/clock";
+import { formatLiveDuration } from "@heurel/shared/orchestrationTimingCopy";
 import type { MessageResolver } from "~/i18n/messages";
 import { visibleClock } from "./visibleClock";
 

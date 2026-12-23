@@ -17,9 +17,9 @@ import {
   ThreadId,
   TurnItemId,
   guestSessionCookieName,
-} from "@t3tools/contracts";
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import * as RelayClient from "@t3tools/shared/relayClient";
+} from "@heurel/contracts";
+import type * as ProviderAdapter from "@heurel/provider-core/server/ProviderAdapter";
+import * as RelayClient from "@heurel/shared/relayClient";
 import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -67,7 +67,7 @@ const adapter = {
 
 const makeLayerGuest = () => {
   const layerDatabase = SqlitePersistence.layerMemory;
-  const layerConfig = ServerConfig.layerTest(process.cwd(), { prefix: "t3-guest-http-" });
+  const layerConfig = ServerConfig.layerTest(process.cwd(), { prefix: "heurel-guest-http-" });
   const layerPolicy = ManagedPolicy.layerTest({
     schemaVersion: 1,
     organization: "Test",
@@ -96,7 +96,7 @@ const makeLayerGuest = () => {
         inspectConnector: Effect.succeed({
           pid: 1,
           readyConnections: 1,
-          hostname: "env.t3.test",
+          hostname: "env.heurel.test",
           origin: null,
           protocol: "http2",
         }),

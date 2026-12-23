@@ -1,18 +1,18 @@
 import { useAtomMount, useAtomSubscribe, useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage } from "@heurel/client-runtime/errors";
 import {
   editHeldPullRequestListEntries,
   pullRequestHostAnswer,
   pullRequestPendingEditsAtom,
   pullRequestPendingEditsFor,
-} from "@t3tools/client-runtime/state/pull-requests";
+} from "@heurel/client-runtime/state/pull-requests";
 import {
   executeAtomQuery,
   isAwaitingAnswer,
   runAtomCommand,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, PullRequestDiffStat } from "@t3tools/contracts";
+} from "@heurel/client-runtime/state/runtime";
+import type { EnvironmentId, PullRequestDiffStat } from "@heurel/contracts";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import { msg } from "gt-i18n";

@@ -1,23 +1,30 @@
 /// <reference lib="dom" />
-import { CommandId, ThreadId } from "@t3tools/contracts";
+import { CommandId, ThreadId } from "@heurel/contracts";
 import { expect } from "e2e";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import { T3_HOME } from "../e2e.config.ts";
-import { rpcClient, runPromise, test, WEB } from "./t3.ts";
+import { HEUREL_HOME } from "../e2e.config.ts";
+import { rpcClient, runPromise, test, WEB } from "./heurel.ts";
 
 test(
   "Undoing a snooze returns an already snoozed thread to its earlier wake time",
   WEB,
-  async ({ t3, app, browser, screen }) => {
-    const project = await t3.project("demo");
-    const snoozed = await t3.thread({ project, title: "Snoozed for a week", messages: ["Start"] });
-    const awake = await t3.thread({ project, title: "Awake", messages: ["Start"] });
+  async ({ heurel, app, browser, screen }) => {
+    const project = await heurel.project("demo");
+    const snoozed = await heurel.thread({
+      project,
+      title: "Snoozed for a week",
+      messages: ["Start"],
+    });
+    const awake = await heurel.thread({ project, title: "Awake", messages: ["Start"] });
 
     const withClient = <A, E>(
       use: (client: Effect.Success<ReturnType<typeof rpcClient>>) => Effect.Effect<A, E>,
-    ) => runPromise(rpcClient(T3_HOME, app.baseUrl ?? "").pipe(Effect.flatMap(use), Effect.scoped));
+    ) =>
+      runPromise(
+        rpcClient(HEUREL_HOME, app.baseUrl ?? "").pipe(Effect.flatMap(use), Effect.scoped),
+      );
     const nextWeek = await withClient((client) =>
       Effect.gen(function* () {
         const snoozedUntil = DateTime.formatIso(DateTime.add(yield* DateTime.now, { days: 7 }));
@@ -32,9 +39,9 @@ test(
     );
 
     await browser.addInitScript(() => {
-      localStorage.setItem("t3code:sidebar:snoozed-expanded", "true");
+      localStorage.setItem("heurel:sidebar:snoozed-expanded", "true");
     });
-    await t3.open(awake);
+    await heurel.open(awake);
     const rowSelector = `[data-sidebar-row$=":${snoozed.threadId}"]`;
     const row = browser.locator(rowSelector);
     await row.waitFor();

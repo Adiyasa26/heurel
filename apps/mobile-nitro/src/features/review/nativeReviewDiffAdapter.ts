@@ -1,6 +1,6 @@
-import { wordDiffCannotStayWithinCoverage } from "@t3tools/client-runtime/word-diff-coverage";
-import { cutLineNoteStart } from "@t3tools/shared/diffCutLines";
-import { diffChangeMarker, findDiffExcerptInRows } from "@t3tools/shared/diffExcerpt";
+import { wordDiffCannotStayWithinCoverage } from "@heurel/client-runtime/word-diff-coverage";
+import { cutLineNoteStart } from "@heurel/shared/diffCutLines";
+import { diffChangeMarker, findDiffExcerptInRows } from "@heurel/shared/diffExcerpt";
 import type {
   NativeReviewDiffFile,
   NativeReviewDiffRow,

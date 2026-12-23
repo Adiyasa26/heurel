@@ -10,7 +10,7 @@ import {
   DESKTOP_FRONTEND_PROOF,
   DESKTOP_FRONTEND_WATCH_PATH,
   frontendProof,
-} from "@t3tools/shared/devProxy";
+} from "@heurel/shared/devProxy";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -70,13 +70,13 @@ describe("ElectronProtocol", () => {
       });
       const protocol = yield* ElectronProtocol.ElectronProtocol;
       yield* protocol.registerDesktopProtocol({
-        scheme: "t3code",
+        scheme: "heurel",
         custom: () => undefined,
         assetDirectory: directory,
         clerkFrontendApiHostname: undefined,
       });
       const request = (pathname: string, init?: RequestInit) =>
-        Effect.promise(() => handler!(new Request(`t3code://app${pathname}`, init)));
+        Effect.promise(() => handler!(new Request(`heurel://app${pathname}`, init)));
 
       const page = yield* request("/settings/connections");
       assert.equal(yield* Effect.promise(() => page.text()), "<html>app</html>");
@@ -127,7 +127,7 @@ describe("ElectronProtocol", () => {
           handler = next;
         });
         yield* (yield* ElectronProtocol.ElectronProtocol).registerDesktopProtocol({
-          scheme: "t3code",
+          scheme: "heurel",
           assetDirectory: directory,
           custom: frontend.current,
           clerkFrontendApiHostname: undefined,
@@ -135,7 +135,7 @@ describe("ElectronProtocol", () => {
         const document = () =>
           Effect.promise(() =>
             handler!(
-              new Request("t3code://app/", {
+              new Request("heurel://app/", {
                 headers: { accept: "text/html" },
               }),
             ).then((response) => response.text()),
@@ -146,7 +146,7 @@ describe("ElectronProtocol", () => {
         yield* fs.remove(`${custom}/index.html`);
         assert.include(yield* document(), "Use bundled frontend");
         const missing = yield* Effect.promise(() =>
-          handler!(new Request("t3code://app/missing.js")),
+          handler!(new Request("heurel://app/missing.js")),
         );
         assert.equal(missing.status, 404);
         yield* frontend.restore;
@@ -170,13 +170,13 @@ describe("ElectronProtocol", () => {
         const frontend = yield* DesktopCustomFrontend.DesktopCustomFrontend;
         const settings = yield* DesktopAppSettings.DesktopAppSettings;
         yield* protocol.registerDesktopProtocol({
-          scheme: "t3code",
+          scheme: "heurel",
           custom: frontend.current,
           assetDirectory: directory,
           clerkFrontendApiHostname: undefined,
         });
         const request = (path: string) =>
-          Effect.promise(() => handler!(new Request(`t3code://app${path}`)));
+          Effect.promise(() => handler!(new Request(`heurel://app${path}`)));
         let changed = yield* Deferred.make<void>();
         yield* frontend.onChange(() => Deferred.doneUnsafe(changed, Effect.void));
         const select = (server: string) => frontend.choose({ server }, () => Effect.succeed(true));
@@ -284,20 +284,20 @@ describe("ElectronProtocol", () => {
         Effect.gen(function* () {
           const protocol = yield* ElectronProtocol.ElectronProtocol;
           yield* protocol.registerDesktopProtocol({
-            scheme: "t3code-dev",
+            scheme: "heurel-dev",
             custom: () => undefined,
             targetOrigin: new URL("http://127.0.0.1:3773/"),
-            clerkFrontendApiHostname: "clerk.t3.codes",
+            clerkFrontendApiHostname: "clerk.heurel.invalid",
           });
           assert.isDefined(handler);
 
           const response = yield* Effect.promise(() =>
             handler!(
-              new Request("t3code-dev://app/api/health?verbose=1", {
+              new Request("heurel-dev://app/api/health?verbose=1", {
                 headers: {
                   accept: "application/json",
-                  origin: "t3code-dev://app",
-                  referer: "t3code-dev://app/",
+                  origin: "heurel-dev://app",
+                  referer: "heurel-dev://app/",
                   "sec-fetch-site": "same-origin",
                 },
               }),
@@ -306,7 +306,7 @@ describe("ElectronProtocol", () => {
           assert.equal(yield* Effect.promise(() => response.text()), "ok");
           assert.include(
             response.headers.get("content-security-policy") ?? "",
-            "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://clerk.t3.codes https://challenges.cloudflare.com",
+            "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://clerk.heurel.invalid https://challenges.cloudflare.com",
           );
           assert.include(
             response.headers.get("content-security-policy") ?? "",
@@ -314,18 +314,18 @@ describe("ElectronProtocol", () => {
           );
           assert.include(
             response.headers.get("content-security-policy") ?? "",
-            "img-src 'self' t3code-dev: blob: data: http: https:",
+            "img-src 'self' heurel-dev: blob: data: http: https:",
           );
           assert.include(
             response.headers.get("content-security-policy") ?? "",
-            "font-src 'self' t3code-dev: data:",
+            "font-src 'self' heurel-dev: data:",
           );
         }),
       );
 
       assert.deepEqual(
         handleMock.mock.calls.map((call) => call[0]),
-        ["t3code-dev"],
+        ["heurel-dev"],
       );
       assert.equal(netFetchMock.mock.calls[0]?.[0], "http://127.0.0.1:3773/api/health?verbose=1");
       const forwardedHeaders = new Headers(netFetchMock.mock.calls[0]?.[1]?.headers);
@@ -333,7 +333,7 @@ describe("ElectronProtocol", () => {
       assert.isNull(forwardedHeaders.get("origin"));
       assert.isNull(forwardedHeaders.get("referer"));
       assert.isNull(forwardedHeaders.get("sec-fetch-site"));
-      assert.deepEqual(unhandleMock.mock.calls, [["t3code-dev"]]);
+      assert.deepEqual(unhandleMock.mock.calls, [["heurel-dev"]]);
     }).pipe(Effect.provide(layerProtocol)),
   );
 });

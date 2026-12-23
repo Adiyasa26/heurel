@@ -1,16 +1,16 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { PendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
+import type { PendingThreadRequests } from "@heurel/client-runtime/state/thread-requests";
 import type {
   EnvironmentThreadStructure,
   ThreadStructureVisibleTurnItem,
-} from "@t3tools/client-runtime/state/models";
-import type { EnvironmentThread } from "@t3tools/client-runtime/state/shell";
+} from "@heurel/client-runtime/state/models";
+import type { EnvironmentThread } from "@heurel/client-runtime/state/shell";
 import {
   EMPTY_ENVIRONMENT_THREAD_STATE,
   type EnvironmentThreadState,
   type ThreadSyncError,
-} from "@t3tools/client-runtime/state/threads";
-import type { OrchestrationV2ThreadProjection, ScopedThreadRef } from "@t3tools/contracts";
+} from "@heurel/client-runtime/state/threads";
+import type { OrchestrationV2ThreadProjection, ScopedThreadRef } from "@heurel/contracts";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 
