@@ -1177,6 +1177,27 @@ export const restoreTables = (db: NodeSqlite.DatabaseSync, dump: LearnProgressDu
   requireSame(dump, dumpTables(db));
 };
 
+const RANDOM_ID = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/g;
+
+/**
+ * The same for the same results, however often they were copied, chosen or imported. An import gives
+ * a lesson without an id a random one, so ids count as the lesson that they belong to.
+ */
+export const fingerprintResults = (db: NodeSqlite.DatabaseSync): string => {
+  const { course: _course, ...tables } = dumpTables(db).rows;
+  const names = new Map(
+    (tables.lessons ?? []).map(({ id, slug }, index) => [id, `${String(slug)} ${index}`]),
+  );
+  const hash = NodeCrypto.createHash("sha256");
+  for (const [table, rows] of Object.entries(tables)) {
+    const texts = rows.map((row) =>
+      JSON.stringify(row).replaceAll(RANDOM_ID, (id) => names.get(id) ?? id),
+    );
+    hash.update(JSON.stringify([table, texts.toSorted()]));
+  }
+  return hash.digest("hex");
+};
+
 export const setCourseRow = (
   db: NodeSqlite.DatabaseSync,
   { courseId, rev, uid }: { readonly uid: string; readonly courseId: string; readonly rev: number },

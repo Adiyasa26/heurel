@@ -11,6 +11,7 @@ import { LEARN_START_FROM_ZERO, type LearnTreeSnapshot } from "@heurel/contracts
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
@@ -62,9 +63,29 @@ const stoppingFileSystem = (stop: Stop) => {
   );
 };
 
+/** Another program has the files named `name` open. */
+const lockedFile = (name: string) =>
+  Layer.effect(
+    FileSystem.FileSystem,
+    Effect.map(FileSystem.FileSystem, (real) => ({
+      ...real,
+      readFileString: (file, ...args) =>
+        NodePath.basename(file) === name
+          ? Effect.fail(
+              PlatformError.systemError({
+                _tag: "Busy",
+                module: "FileSystem",
+                method: "readFileString",
+                cause: Object.assign(new Error("in use"), { code: "EBUSY" }),
+              }),
+            )
+          : real.readFileString(file, ...args),
+    })),
+  );
+
 /** Runs one Heurel from its start to its end on the data folder `home`. */
 const inApp =
-  (home: string, stop?: Stop) =>
+  (home: string, fileSystem?: ReturnType<typeof stoppingFileSystem>) =>
   <A, E>(
     effect: Effect.Effect<
       A,
@@ -78,7 +99,7 @@ const inApp =
       Effect.provide(
         Layer.mergeAll(LearnService.layer, LearnProgressStore.layer, LearnSafetyCopies.layer).pipe(
           Layer.provide(ServerConfig.layerTest(process.cwd(), home)),
-          Layer.provide(stop === undefined ? Layer.empty : stoppingFileSystem(stop)),
+          Layer.provide(fileSystem ?? Layer.empty),
           Layer.provide(platform),
         ),
         { local: true },
@@ -186,7 +207,7 @@ const stoppedAfterEveryStep = <S, E1, E2, E3>(input: {
     for (let isStopped = true; isStopped; steps++) {
       for (const when of ["before", "after"] as const) {
         const stop: Stop = { step: steps, when, stepsDone: 0, happened: false };
-        yield* input.act(prepared).pipe(inApp(home, stop), Effect.exit);
+        yield* input.act(prepared).pipe(inApp(home, stoppingFileSystem(stop)), Effect.exit);
         isStopped = stop.happened;
         yield* input.check(prepared, home);
         NodeFS.rmSync(folder, { recursive: true });
@@ -433,6 +454,20 @@ describe("LearnCourseResults", () => {
         const same = yield* open(root);
         expect(same.resultsIssue).toBe("results-missing");
         expect(same.nodes.every(({ status }) => status !== "owned")).toBe(true);
+
+        // With another answer it is a course of its own, and the results stay in the list.
+        const learn = yield* LearnService.LearnService;
+        const { choices, seen } = yield* learn.listResults({ workspaceRoot: root });
+        const started = yield* learn.chooseResults({
+          workspaceRoot: root,
+          choiceId: LEARN_START_FROM_ZERO,
+          seen,
+        });
+        expect(started.courseUid).not.toBe("uid-sample");
+        const later = yield* learn.listResults({ workspaceRoot: root });
+        expect(later.choices.map(({ id }) => id)).toEqual(
+          expect.arrayContaining(choices.map(({ id }) => id)),
+        );
       }).pipe(app);
     }).pipe(Effect.scoped),
   );
@@ -462,6 +497,114 @@ describe("LearnCourseResults", () => {
           .pipe(Effect.flip);
       }).pipe(app);
       expect(NodeFS.readFileSync(fileOf(root)).equals(file)).toBe(true);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a newer safety copy is in the question, also when only the map changed", () =>
+    Effect.gen(function* () {
+      const folder = yield* temporaryFolder;
+      const root = NodePath.join(folder, "course");
+      writeOldCourse(root);
+      yield* Effect.gen(function* () {
+        const learn = yield* LearnService.LearnService;
+        yield* open(root);
+        const older = NodeFS.readFileSync(fileOf(root));
+        writeMap(root, [...LESSONS, "added"]);
+        yield* learn.endRun({ workspaceRoot: root, runId: "run" });
+        yield* copyNow(root);
+        NodeFS.writeFileSync(fileOf(root), older);
+
+        expect((yield* open(root)).resultsIssue).toBe("other-results");
+        const { choices } = yield* learn.listResults({ workspaceRoot: root });
+        expect(choices.map(({ source }) => source).toSorted()).toEqual(["here", "safety-copy"]);
+        yield* chooseSafetyCopy(root);
+        expect((yield* open(root)).resultsIssue).toBeUndefined();
+        // The same results are one choice, however often Heurel copied them.
+        yield* copyNow(root);
+        expect((yield* learn.listResults({ workspaceRoot: root })).choices).toHaveLength(2);
+      }).pipe(inApp(NodePath.join(folder, "home")));
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("asks about newer results also when the file has an older format", () =>
+    Effect.gen(function* () {
+      const folder = yield* temporaryFolder;
+      const root = NodePath.join(folder, "course");
+      const home = NodePath.join(folder, "home");
+      const app = inApp(home);
+      writeOldCourse(root);
+      const older = NodePath.join(folder, "older.sqlite");
+      yield* Effect.gen(function* () {
+        yield* open(root);
+        NodeFS.copyFileSync(fileOf(root), older);
+        const db = new NodeSqlite.DatabaseSync(older);
+        db.exec("UPDATE course SET version = 0");
+        db.close();
+        yield* markRead(root, "unread");
+        yield* copyNow(root);
+      }).pipe(app);
+
+      yield* Effect.gen(function* () {
+        const learn = yield* LearnService.LearnService;
+        NodeFS.copyFileSync(older, fileOf(root));
+        expect((yield* open(root)).resultsIssue).toBe("other-results");
+        yield* chooseSafetyCopy(root);
+        expect((yield* open(root)).resultsIssue).toBeUndefined();
+
+        // This Heurel has no update for version 0, so all it can do is try.
+        NodeFS.copyFileSync(older, fileOf(root));
+        const { choices, seen } = yield* learn.listResults({ workspaceRoot: root });
+        const choiceId = choices.find(({ source }) => source === "here")!.id;
+        yield* learn.chooseResults({ workspaceRoot: root, choiceId, seen });
+        const copies = NodeFS.readdirSync(NodePath.join(home, "learn-backups"), {
+          recursive: true,
+          encoding: "utf8",
+        });
+        expect(copies.some((file) => NodePath.basename(file).startsWith("keep-update-"))).toBe(
+          true,
+        );
+      }).pipe(app);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a copy without results is no choice for another course", () =>
+    Effect.gen(function* () {
+      const folder = yield* temporaryFolder;
+      const root = NodePath.join(folder, "course");
+      yield* Effect.gen(function* () {
+        const learn = yield* LearnService.LearnService;
+        writeMap(root, ["ownership"]);
+        yield* learn.recordOpened({ workspaceRoot: root, nodeSlug: "ownership" });
+        yield* copyNow(root);
+        NodeFS.rmSync(root, { recursive: true });
+        writeOldCourse(root);
+        yield* open(root);
+        expect((yield* learn.listResults({ workspaceRoot: root })).choices).toHaveLength(1);
+      }).pipe(inApp(NodePath.join(folder, "home")));
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("old results that are in use are not taken for broken ones", () =>
+    Effect.gen(function* () {
+      const folder = yield* temporaryFolder;
+      const root = NodePath.join(folder, "course");
+      const home = NodePath.join(folder, "home");
+      writeOldCourse(root);
+      const inUse = { _tag: "LearnResultsUnavailableError", reason: "busy" };
+      yield* Effect.gen(function* () {
+        const learn = yield* LearnService.LearnService;
+        expect(yield* open(root).pipe(Effect.flip)).toMatchObject(inUse);
+        // The course is deleted only after its results are in a safety copy.
+        expect(yield* learn.keepResults({ workspaceRoot: root }).pipe(Effect.flip)).toMatchObject(
+          inUse,
+        );
+      }).pipe(inApp(home, lockedFile("sample.json")));
+      expect((yield* open(root).pipe(inApp(home))).resultsIssue).toBeUndefined();
+
+      const broken = NodePath.join(folder, "broken");
+      writeOldCourse(broken);
+      NodeFS.writeFileSync(NodePath.join(dataOf(broken), "progress", "sample.json"), "{");
+      expect((yield* open(broken).pipe(inApp(home))).resultsIssue).toBe("update-failed");
     }).pipe(Effect.scoped),
   );
 

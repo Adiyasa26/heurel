@@ -3730,8 +3730,9 @@ const make = Effect.gen(function* () {
   )(function* (input) {
     const { course, found } = yield* readForResults(input);
     yield* results.choose(found, course, input);
-    // A folder that had lost its identity has a course id again, maybe another one.
-    return yield* snapshot(yield* load({ workspaceRoot: input.workspaceRoot }));
+    // A folder that had lost its identity has a course id again, maybe another one, and the
+    // chosen results can have an older format.
+    return yield* snapshot(yield* loadWith({ workspaceRoot: input.workspaceRoot }, "open"));
   }, locked);
 
   const separateCourse: LearnService["Service"]["separateCourse"] = Effect.fn(

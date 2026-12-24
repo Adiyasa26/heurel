@@ -15,6 +15,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 
 import { ServerActivation } from "../serverActivation.ts";
 import {
@@ -208,9 +209,12 @@ const signatureOf = ({ contents, identity }: LearnFoundCourse) =>
     ? `file:${contents.head.uid}:${contents.head.rev}`
     : `${contents.status}:${identity.status}`;
 
-/** The results in a safety copy, however often Heurel copied them and under whatever name. */
-const choiceIdOf = ({ head }: LearnSafetyCopies.LearnSafetyCopy) =>
-  `${head.uid}/${head.summary.savedAt}`;
+/** A set of results, however often Heurel copied it and under whatever name. */
+const choiceIdOf = (uid: string, fingerprint: string) => `${uid}/${fingerprint}`;
+
+/** What the file holds cannot be understood. Every other error only means "not now". */
+const isUnreadableContent = (error: LearnError) =>
+  error._tag === "LearnStorageError" && Schema.isSchemaError(error.cause);
 
 const toChoice = (summary: LearnProgressOverview & { readonly savedAt?: string | undefined }) => ({
   title: summary.title,
@@ -227,6 +231,11 @@ interface Verdict {
   /** The JSON results from before `progress.sqlite`, when they are all there is in the folder. */
   readonly oldResults?: LearnProgressRecords | undefined;
   readonly needsSafetyCopy: boolean;
+}
+
+interface LearnOfferedCopy extends LearnSafetyCopies.LearnSafetyCopy {
+  readonly choiceId: string;
+  readonly fromOtherFolder: boolean;
 }
 
 const make = Effect.gen(function* () {
@@ -307,10 +316,11 @@ const make = Effect.gen(function* () {
   const newestRevOf = (uid: string, found: LearnFoundCourse) =>
     copies.newestRev({ uid, workspaceRoot: found.workspace.root });
 
-  /** Whether at least half of the lessons with results are in the map. */
+  /** Whether there are results, and at least half of their lessons are in the map. */
   const fitsMap = (head: LearnProgressHead, { map }: LearnCourseMap) => {
     const slugs = new Set(map.map((lesson) => lesson.slug));
     const { resultSlugs } = head.summary;
+    if (resultSlugs.length === 0) return false;
     return resultSlugs.filter((slug) => slugs.has(slug)).length * 2 >= resultSlugs.length;
   };
 
@@ -321,9 +331,13 @@ const make = Effect.gen(function* () {
   ) {
     if (found.courseUid !== undefined) return yield* copies.list({ uid: found.courseUid });
     const madeHere = yield* copies.list({ workspaceRoot: found.workspace.root });
-    return madeHere.filter(
-      ({ head }) => head.summary.resultSlugs.length > 0 && fitsMap(head, course),
-    );
+    return madeHere.filter(({ head }) => fitsMap(head, course));
+  });
+
+  /** The old JSON results, or a failure when they are there and broken. */
+  const readOldResults = Effect.fnUntraced(function* ({ courseId, workspace }: LearnFoundCourse) {
+    const old = yield* overlay.readOldResults(workspace, courseId).pipe(Effect.result);
+    return Result.isFailure(old) && !isUnreadableContent(old.failure) ? yield* old.failure : old;
   });
 
   const judge = Effect.fn("LearnCourseResults.judge")(function* (
@@ -354,7 +368,7 @@ const make = Effect.gen(function* () {
         ? { found: withHead(found, latest), needsSafetyCopy: latest.rev > newest }
         : { found, issue: "other-results", needsSafetyCopy: false };
     }
-    const old = yield* overlay.readOldResults(found.workspace, found.courseId).pipe(Effect.result);
+    const old = yield* readOldResults(found);
     const oldResults = Result.getOrUndefined(old);
     const issue = (reason: LearnResultsIssue): Verdict => ({
       found,
@@ -387,7 +401,7 @@ const make = Effect.gen(function* () {
     });
     if (found.contents.status !== "good" || issue === "newer-app") return withoutFile(issue);
     if (found.contents.head.version !== store.supportedVersion) {
-      return withoutFile("update-failed");
+      return withoutFile(issue ?? "update-failed");
     }
     const view = yield* store.read(found.file, { map }).pipe(
       Effect.catchTags({
@@ -659,15 +673,19 @@ const make = Effect.gen(function* () {
       onlyOwn || courseUid === undefined
         ? []
         : (yield* copies.list({ uid: courseUid })).filter((copy) => !filesHere.has(copy.file));
-    const byContent = new Map<string, (typeof elsewhere)[number]>();
-    for (const copy of [...elsewhere, ...inThisFolder].toSorted(
-      (a, b) => a.head.rev - b.head.rev,
-    )) {
-      byContent.set(choiceIdOf(copy), copy);
+    const newestFirst = [...elsewhere, ...inThisFolder].toSorted(
+      (a, b) =>
+        b.head.summary.savedAt.localeCompare(a.head.summary.savedAt) || b.head.rev - a.head.rev,
+    );
+    const byContent = new Map<string, LearnOfferedCopy>();
+    for (const copy of newestFirst) {
+      const fingerprint = yield* copies.fingerprint(copy.file);
+      if (fingerprint === undefined) continue;
+      const choiceId = choiceIdOf(copy.head.uid, fingerprint);
+      if (byContent.has(choiceId)) continue;
+      byContent.set(choiceId, { ...copy, choiceId, fromOtherFolder: !filesHere.has(copy.file) });
     }
-    return [...byContent.values()]
-      .toSorted((a, b) => b.head.summary.savedAt.localeCompare(a.head.summary.savedAt))
-      .map((copy) => ({ ...copy, fromOtherFolder: !filesHere.has(copy.file) }));
+    return [...byContent.values()];
   });
 
   const list: LearnCourseResults["Service"]["list"] = Effect.fn("LearnCourseResults.list")(
@@ -688,14 +706,16 @@ const make = Effect.gen(function* () {
             };
       const here: ReadonlyArray<LearnResultsChoice> =
         hereSummary === undefined ? [] : [{ id: HERE, source: "here", ...toChoice(hereSummary) }];
+      const fingerprintHere =
+        contents.status === "good" ? yield* copies.fingerprint(found.file) : undefined;
       const idHere =
-        contents.status === "good"
-          ? choiceIdOf({ file: found.file, head: contents.head })
+        contents.status === "good" && fingerprintHere !== undefined
+          ? choiceIdOf(contents.head.uid, fingerprintHere)
           : undefined;
       const others = (yield* listCopies(verdict, course))
-        .filter((copy) => choiceIdOf(copy) !== idHere)
+        .filter((copy) => copy.choiceId !== idHere)
         .map((copy): LearnResultsChoice => ({
-          id: choiceIdOf(copy),
+          id: copy.choiceId,
           source: "safety-copy",
           ...(copy.fromOtherFolder ? { fromOtherFolder: true } : {}),
           ...toChoice(copy.head.summary),
@@ -772,7 +792,7 @@ const make = Effect.gen(function* () {
     if (verdict.issue === "newer-app") return yield* refuse("newer-app");
     if (signatureOf(found) !== seen) return yield* askAgain;
     const offered = yield* listCopies(verdict, course);
-    const chosenCopy = offered.find((copy) => choiceIdOf(copy) === choiceId);
+    const chosenCopy = offered.find((copy) => copy.choiceId === choiceId);
     if (chosenCopy !== undefined && chosenCopy.head.version > store.supportedVersion) {
       return yield* refuse("newer-app");
     }
@@ -786,13 +806,12 @@ const make = Effect.gen(function* () {
     yield* activated;
     yield* overlay.ensureDataFolder(found.workspace);
 
-    // Without a uid of its own the folder takes that of the results it was asked about, so the
-    // learner finds them all again after a wrong answer.
-    const asked = chosenCopy ?? offered[0];
+    // Without a uid of its own the folder becomes the course whose results the learner chose, and
+    // never one that the learner did not choose.
+    const adopted = found.courseUid === undefined ? chosenCopy?.head : undefined;
     const target = {
-      uid: found.courseUid ?? asked?.head.uid ?? (yield* newCourseUid(found)),
-      courseId:
-        found.courseUid === undefined && asked !== undefined ? asked.head.courseId : found.courseId,
+      uid: found.courseUid ?? adopted?.uid ?? (yield* newCourseUid(found)),
+      courseId: adopted?.courseId ?? found.courseId,
     };
     const overview = (records: LearnProgressRecords) => course.overview(records.progress);
     const toImport = (records: LearnProgressRecords) => ({
@@ -805,7 +824,7 @@ const make = Effect.gen(function* () {
       yield* keepOldResults(found, { course: target, ...toImport(oldResults) }, "question");
     }
     const kept = yield* copies.keep(offered);
-    const chosenFile = kept.find((copy) => choiceIdOf(copy) === choiceId)?.file;
+    const chosenFile = kept.find((copy) => copy.choiceId === choiceId)?.file;
 
     if (found.contents.status === "damaged") {
       // Another app may have been asked too, and may have an answer.
@@ -896,12 +915,12 @@ const make = Effect.gen(function* () {
       if (found.contents.status === "good") {
         return yield* copies.copyNow(toCourseFile(found), "delete");
       }
-      const oldResults = yield* overlay.readOldResults(found.workspace, found.courseId).pipe(
-        Effect.tapError((cause) =>
-          Effect.logWarning("Unreadable old Learn results have no safety copy.", { cause }),
-        ),
-        Effect.orElseSucceed(() => undefined),
-      );
+      const old = yield* readOldResults(found);
+      if (Result.isFailure(old)) {
+        const { failure: cause } = old;
+        yield* Effect.logWarning("Unreadable old Learn results have no safety copy.", { cause });
+      }
+      const oldResults = Result.getOrUndefined(old);
       if (oldResults === undefined) return;
       yield* keepOldResults(
         found,

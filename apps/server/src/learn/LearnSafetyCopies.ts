@@ -18,6 +18,7 @@ import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
 import {
+  fingerprintResults,
   FULL_HISTORY,
   type LearnProgressHead,
   readHead,
@@ -101,10 +102,12 @@ export class LearnSafetyCopies extends Context.Service<
     readonly reportDamage: (file: string) => Effect.Effect<void>;
     /** Whether a copy or a reader found damage in this course file, and it is still there. */
     readonly hasDamage: (file: string) => Effect.Effect<boolean, LearnProgressError>;
+    /** Tells apart the results in a copy or a course file. Undefined when it cannot be read. */
+    readonly fingerprint: (file: string) => Effect.Effect<string | undefined>;
     /** Protects copies from daily pruning, because the learner was asked about them. */
-    readonly keep: (
-      copies: ReadonlyArray<LearnSafetyCopy>,
-    ) => Effect.Effect<ReadonlyArray<LearnSafetyCopy>, LearnSafetyCopyError>;
+    readonly keep: <Copy extends LearnSafetyCopy>(
+      copies: ReadonlyArray<Copy>,
+    ) => Effect.Effect<ReadonlyArray<Copy>, LearnSafetyCopyError>;
     /** Highest `rev` among copies for this course at this folder path. */
     readonly newestRev: (input: {
       readonly uid: string;
@@ -368,19 +371,30 @@ const make = Effect.gen(function* () {
     return damaged;
   });
 
-  const keep: LearnSafetyCopies["Service"]["keep"] = Effect.fn("LearnSafetyCopies.keep")(
-    function* (copies) {
-      const stamp = formatStamp(yield* DateTime.now);
-      return yield* Effect.forEach(
-        copies,
-        Effect.fnUntraced(function* (kept) {
-          const copy = parseCopyName(path.basename(kept.file));
-          if (copy?.day === undefined) return kept;
-          return { ...kept, file: yield* keepDailyCopy(path.dirname(kept.file), copy, stamp) };
-        }),
-      );
-    },
-  );
+  const fingerprint: LearnSafetyCopies["Service"]["fingerprint"] = Effect.fn(
+    "LearnSafetyCopies.fingerprint",
+  )(function* (file) {
+    return yield* withProgressFile(file, "rw", fingerprintResults).pipe(
+      Effect.tapError((cause) =>
+        Effect.logWarning("Learn results cannot be read.", { path: file, cause }),
+      ),
+      Effect.orElseSucceed(() => undefined),
+    );
+  });
+
+  const keep: LearnSafetyCopies["Service"]["keep"] = Effect.fn("LearnSafetyCopies.keep")(function* <
+    Copy extends LearnSafetyCopy,
+  >(copies: ReadonlyArray<Copy>) {
+    const stamp = formatStamp(yield* DateTime.now);
+    return yield* Effect.forEach(
+      copies,
+      Effect.fnUntraced(function* (kept) {
+        const copy = parseCopyName(path.basename(kept.file));
+        if (copy?.day === undefined) return kept;
+        return { ...kept, file: yield* keepDailyCopy(path.dirname(kept.file), copy, stamp) };
+      }),
+    );
+  });
 
   const newestRev: LearnSafetyCopies["Service"]["newestRev"] = Effect.fn(
     "LearnSafetyCopies.newestRev",
@@ -435,6 +449,7 @@ const make = Effect.gen(function* () {
     copyInBackground,
     reportDamage,
     hasDamage,
+    fingerprint,
     keep,
     newestRev,
     list,
