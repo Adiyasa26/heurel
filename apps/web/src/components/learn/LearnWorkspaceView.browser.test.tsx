@@ -73,6 +73,7 @@ vi.mock(import("../../rpc/learn"), async (original) => ({
     canRenameCourse: false,
     canDeleteCourse: false,
     canRegenerateTitle: false,
+    canChooseResults: false,
   }),
   useLearnPermissions: (): LearnStudioPermissions => ({
     canProposePatch: true,
@@ -96,6 +97,7 @@ vi.mock(import("../../rpc/learn"), async (original) => ({
     canRemoveJournalEntry: true,
     canTestOutCluster: true,
     canRedoCluster: true,
+    canChooseResults: true,
   }),
 }));
 vi.mock(import("../../state/server"), async (original) => {
