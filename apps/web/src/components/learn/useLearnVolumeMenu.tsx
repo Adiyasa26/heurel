@@ -143,7 +143,11 @@ export function useLearnVolumeMenu(
         entries.push({
           id: "results",
           label: gt`Other results…`,
-          disabled: pending || !p.canChooseResults || course.issue !== undefined,
+          disabled:
+            pending ||
+            !p.canChooseResults ||
+            course.issue !== undefined ||
+            course.resultsIssue === "newer-app",
         });
       entries.push({
         id: "archive",

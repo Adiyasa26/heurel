@@ -1,3 +1,5 @@
+import { HourglassIcon } from "lucide-react";
+
 import { Button } from "../ui/button";
 
 export interface LearnResultsNoticeProps {
@@ -13,9 +15,19 @@ export interface LearnResultsNoticeProps {
 export function LearnResultsNotice(props: LearnResultsNoticeProps) {
   const { action, detail, onAction, pending = false, title } = props;
   return (
-    <div role="status">
-      {title} {detail}
-      <Button disabled={pending} onClick={onAction}>
+    <div className="flex min-w-0 shrink-0 items-center justify-between gap-3 border-b bg-muted/40 px-4 py-2">
+      <p role="status" className="min-w-0 text-xs leading-relaxed wrap-anywhere">
+        <span className="font-medium">{title}</span>
+        {detail && <span className="text-muted-foreground"> {detail}</span>}
+      </p>
+      <Button
+        size="compact"
+        variant="outline"
+        disabled={pending}
+        aria-busy={pending}
+        onClick={onAction}
+      >
+        {pending && <HourglassIcon aria-hidden="true" />}
         {action}
       </Button>
     </div>
