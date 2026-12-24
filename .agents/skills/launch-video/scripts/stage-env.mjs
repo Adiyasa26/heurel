@@ -12,7 +12,7 @@ export const REPO = NodePath.resolve(
   NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)),
   "../../../..",
 );
-const BASE_WEB_PORT = 5733; // dev-runner.ts BASE_WEB_PORT
+const BASE_WEB_PORT = 6733; // dev-runner.ts BASE_WEB_PORT
 const REAL_PROVIDERS = [
   "codex",
   "claudeAgent",

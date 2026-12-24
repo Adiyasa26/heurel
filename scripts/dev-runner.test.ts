@@ -88,7 +88,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
             devUrl: undefined,
           });
           assert.equal(env.HEUREL_DEV_WEB_HOST, "127.0.0.1");
-          assert.equal(env.VITE_DEV_SERVER_URL, "http://127.0.0.1:5733");
+          assert.equal(env.VITE_DEV_SERVER_URL, "http://127.0.0.1:6733");
         }),
     );
 
@@ -138,9 +138,9 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
 
         assert.equal(env.VITE_HTTP_URL, undefined);
         assert.equal(env.VITE_WS_URL, undefined);
-        assert.equal(env.HEUREL_PORT, "13773");
+        assert.equal(env.HEUREL_PORT, "14773");
         // Vite binds 127.0.0.1; a `localhost` pairing link could open another account's ::1.
-        assert.equal(env.VITE_DEV_SERVER_URL, "http://127.0.0.1:5733");
+        assert.equal(env.VITE_DEV_SERVER_URL, "http://127.0.0.1:6733");
         // Vite binds this even when a HOST from .env would point it elsewhere.
         assert.equal(env.HEUREL_DEV_WEB_HOST, "127.0.0.1");
         assert.equal(env.HEUREL_SINGLE_ORIGIN_DEV, "1");
@@ -163,7 +163,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
           devUrl: undefined,
         });
 
-        assert.equal(env.HEUREL_PORT, "13773");
+        assert.equal(env.HEUREL_PORT, "14773");
         assert.equal(env.HEUREL_HOST, undefined);
         assert.equal(env.HEUREL_LAN, undefined);
       }),
@@ -173,7 +173,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
   describe("resolveModePortOffsets", () => {
     it.effect("uses a shared fallback offset for dev mode", () =>
       Effect.gen(function* () {
-        const taken = new Set([13773, 5733]);
+        const taken = new Set([14773, 6733]);
         const offsets = yield* resolveModePortOffsets({
           mode: "dev",
           startOffset: 0,

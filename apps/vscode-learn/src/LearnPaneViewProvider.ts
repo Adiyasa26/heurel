@@ -124,7 +124,7 @@ export class LearnPaneViewProvider implements vscode.WebviewViewProvider {
     this.ready = false;
     const rawUrl = vscode.workspace
       .getConfiguration("heurelLearn")
-      .get("serverUrl", "http://localhost:3773");
+      .get("serverUrl", "http://localhost:4773");
     const configured = resolvePaneEndpoint(rawUrl);
     const external =
       configured && (await vscode.env.asExternalUri(vscode.Uri.parse(configured.base)));

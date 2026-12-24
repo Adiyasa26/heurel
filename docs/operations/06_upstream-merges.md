@@ -62,6 +62,7 @@ Run the last command on the branch that has the rename committed. `-s ours` chan
 Look through the merged changes for these:
 
 - **New addresses.** An address of T3's own services becomes one ending in `heurel.invalid`, which never resolves. Search the merge for `heurel.invalid` and hide whatever shows or calls a new one. T3 Tools' store, team, Clerk and project ids must not come back either.
+- **Default ports.** Heurel uses 4773, 6733 (dev web) and 14773 (dev server), so it can run beside T3 Code on 3773, 5733 and 13773. Keep ours in a conflict, and change any new default or help text that brings an old one. Tests and stories keep the old numbers as example addresses.
 - **Names in saved data.** Old threads, courses and settings still say `t3`. The names we read for them are in [`legacyNames.ts`](../../packages/shared/src/legacyNames.ts). If a new upstream migration looks for a stored `t3` name, that name must stay: add it to `STORED_NAMES` in the rules.
 - **Migrations.** Never change the number or name of a migration that has already run.
 - **Workflows.** Jobs that only run in `pingdotgg/t3code` keep that check, so they stay off here. Do not point them at this repository until it has its own secrets and store accounts.

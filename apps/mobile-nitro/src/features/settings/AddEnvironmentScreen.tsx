@@ -277,7 +277,7 @@ export function AddEnvironmentScreen() {
             <FieldRow
               key={`host:${fieldsKey}`}
               label={m(msg("Address"))}
-              placeholder="192.168.1.100:3773"
+              placeholder="192.168.1.100:4773"
               defaultValue={host}
               onChange={onHostChange}
             />
