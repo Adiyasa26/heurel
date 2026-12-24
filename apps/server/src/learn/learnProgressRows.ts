@@ -1191,14 +1191,16 @@ const RANDOM_ID = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/g;
 
 /**
  * The same for the same results, however often they were copied, chosen or imported. An import gives
- * a lesson without an id a random one, so ids count as the lesson that they belong to.
+ * a lesson without an id a random one, so ids count as the lesson that they belong to. The same rows
+ * in another format are other results: they can mean something else there.
  */
 export const fingerprintResults = (db: NodeSqlite.DatabaseSync): string => {
-  const { course: _course, ...tables } = dumpTables(db).rows;
+  const { course = [], ...tables } = dumpTables(db).rows;
   const names = new Map(
     (tables.lessons ?? []).map(({ id, slug }, index) => [id, `${String(slug)} ${index}`]),
   );
   const hash = NodeCrypto.createHash("sha256");
+  hash.update(JSON.stringify(course.map(({ version }) => version)));
   for (const [table, rows] of Object.entries(tables)) {
     const texts = rows.map((row) =>
       JSON.stringify(row).replaceAll(RANDOM_ID, (id) => names.get(id) ?? id),

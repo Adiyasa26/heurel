@@ -611,6 +611,12 @@ describe("LearnCourseResults", () => {
         // The same results are one choice, however often Heurel copied them.
         yield* copyNow(root);
         expect((yield* learn.listResults({ workspaceRoot: root })).choices).toHaveLength(2);
+
+        // The older format can hold less, so it does not hide the same results in a newer one.
+        const db = new NodeSqlite.DatabaseSync(fileOf(root));
+        db.exec("UPDATE course SET version = 0");
+        db.close();
+        expect((yield* learn.listResults({ workspaceRoot: root })).choices).toHaveLength(3);
       }).pipe(inApp(NodePath.join(folder, "home")));
     }).pipe(Effect.scoped),
   );
