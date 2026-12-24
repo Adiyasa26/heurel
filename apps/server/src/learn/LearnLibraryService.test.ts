@@ -32,8 +32,10 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as LearnDraftService from "./LearnDraftService.ts";
+import * as LearnGitHistory from "./LearnGitHistory.ts";
 import * as LearnIntakeService from "./LearnIntakeService.ts";
 import * as LearnLibraryService from "./LearnLibraryService.ts";
+import * as LearnMapIds from "./LearnMapIds.ts";
 import * as LearnService from "./LearnService.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 
@@ -169,7 +171,11 @@ const makeHarness = (baseDir: string, options: HarnessOptions = {}) => {
   const threadLaunch = Layer.succeed(ThreadLaunchService.ThreadLaunchService, {
     launch: () => Effect.die("unused"),
   } as unknown as ThreadLaunchService.ThreadLaunchService["Service"]);
-  const layer = Layer.mergeAll(LearnLibraryService.layer, LearnDraftService.layer).pipe(
+  const layer = Layer.mergeAll(
+    LearnLibraryService.layer,
+    LearnDraftService.layer,
+    LearnMapIds.layer.pipe(Layer.provide(LearnGitHistory.layer)),
+  ).pipe(
     Layer.provideMerge(LearnService.layer),
     Layer.provide(
       Layer.mergeAll(
@@ -620,6 +626,38 @@ describe("LearnLibraryService", () => {
           expect(after.shelf?.pinned).not.toContain(managed.courseUid);
         }).pipe(Effect.provide(harness.layer));
       }),
+  );
+
+  it.effect("writes lesson ids into the map only while no tutor works in the course", () =>
+    withBaseDir((baseDir) => {
+      const tutor = ThreadId.make("tutor");
+      const runs: Array<{ status: OrchestrationV2RunStatus }> = [{ status: "running" }];
+      const harness = makeHarness(baseDir, {
+        projectThreads: new Map([["project-1", [tutor]]]),
+        runsByThread: new Map([[tutor, runs]]),
+      });
+      return Effect.gen(function* () {
+        const mapIds = yield* LearnMapIds.LearnMapIds;
+        const learn = yield* LearnService.LearnService;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* writeCourse(path.join(baseDir, "learn", "course"), "rust-basics");
+        harness.projects.set("project-1", root);
+        yield* learn.markRead({ workspaceRoot: root, nodeSlug: "intro" });
+        const { lessonId } = yield* learn.readNode({ workspaceRoot: root, nodeSlug: "intro" });
+        expect(lessonId).toBeDefined();
+        const readMap = fileSystem.readFileString(path.join(root, "course", "tree.json"));
+        const before = yield* readMap;
+
+        yield* mapIds.write(root);
+        expect(yield* readMap).toBe(before);
+        runs[0] = { status: "completed" };
+        yield* mapIds.write(root);
+        expect(JSON.parse(yield* readMap)).toMatchObject({
+          nodes: [{ slug: "intro", id: lessonId }],
+        });
+      }).pipe(Effect.provide(harness.layer));
+    }),
   );
 
   it.effect("never touches the course that took the folder of a missing one", () =>
