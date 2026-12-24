@@ -16,6 +16,11 @@ course. There is no central table to keep in step, so do not add one for anythin
   `git clean`, a tutor, or the learner can remove the private folder.
 - Heurel uses other results only after the learner chose them. A copy that fits is offered, never
   taken, and what the course had before stays in the list.
+- Every choice, even of the results already in the folder, gives them a new results key. Each answer and
+  check carries the key it was given under and is refused under another one, because a second window or
+  app cannot know that the learner chose in the first. So only the learner moves an answer across.
+- An answer that could not be saved keeps all newer ones of its course behind it. Sent out of order,
+  an old answer would take back what a newer one finished.
 - An import or a format update compares every field with what it read before it commits.
 
 `identity.json` version 3 locks out a Heurel from before this file: it cannot read that version, so it

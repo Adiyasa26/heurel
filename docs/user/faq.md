@@ -37,6 +37,8 @@ Your results are saved inside the course folder, and Heurel keeps safety copies 
 
 No choice deletes anything. If you picked the wrong one, open the course menu in the library and choose **Other results…**. You can read the course before you choose, but new answers are not saved.
 
+If you gave an answer before you chose other results, Heurel does not put it into them by itself. It asks whether to save the answer there or to discard it. Answers that wait are kept only while the app is open.
+
 A course that you opened with this version cannot be studied with an older Heurel. If you see “A newer Heurel saved these results”, [update Heurel](./updating.md) on that computer.
 
 ## Why is my Claude 5-hour limit draining so fast?

@@ -1,4 +1,3 @@
-import { learnLessonRef } from "@heurel/client-runtime/state/learn";
 import type {
   LearnNodeDocument,
   LearnPreflightResult,
@@ -44,13 +43,13 @@ export function learnEvidenceActions(
 ): LearnEvidenceActions {
   if (!workspaceRoot || !node || node.status === "locked") return {};
   const { recordWager, disputeEvidence } = client;
-  const context = { workspaceRoot, ...learnLessonRef(node) };
   return {
     onRecordWager:
       permissions.canRecordWager && recordWager
         ? (input) =>
             save(
-              () => recordWager({ ...context, ...input }),
+              node,
+              (lesson) => recordWager({ workspaceRoot, ...lesson, ...input }),
               (saved) => onNode(saved, true),
             )
         : undefined,
@@ -58,7 +57,8 @@ export function learnEvidenceActions(
       permissions.canDisputeEvidence && disputeEvidence
         ? (input) =>
             save(
-              () => disputeEvidence({ ...context, ...input }),
+              node,
+              (lesson) => disputeEvidence({ workspaceRoot, ...lesson, ...input }),
               (saved) => onNode(saved, false),
             )
         : undefined,

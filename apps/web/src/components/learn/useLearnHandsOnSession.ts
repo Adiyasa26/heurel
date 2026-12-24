@@ -1,5 +1,6 @@
 import { learnLessonRef } from "@heurel/client-runtime/state/learn";
 import { useLearnUnsavedText } from "./LearnResultsNotices";
+import { useLearnUnsavedAnswers } from "./useLearnUnsavedAnswers";
 import { EnvironmentId } from "@heurel/contracts";
 import type { LearnNodeDocument, LearnTreeSnapshot } from "@heurel/contracts/learn";
 import { msg, useMessages } from "gt-react";
@@ -51,6 +52,7 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
   const [startingTwinRep, setStartingTwinRep] = useState(false);
   const requestSeq = useRef(0);
   const unsavedText = useLearnUnsavedText();
+  const { checkInOrder } = useLearnUnsavedAnswers(environmentId, workspaceRoot, setError);
 
   const load = async (
     seq: number,
@@ -133,7 +135,7 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
     setError(null);
     if (isLearnObservationCheck(node)) {
       const outcome = await tryLearnObservationVerify({
-        verifyObservation: client.verifyObservation,
+        verifyObservation: (input) => checkInOrder(() => client.verifyObservation(input)),
         workspaceRoot,
         node,
         canVerifyObservation: permissions.canVerifyObservation,
@@ -159,10 +161,8 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
       setChecking(false);
       return;
     }
-    const result = await client.runCheck({
-      workspaceRoot,
-      ...learnLessonRef(node),
-    });
+    const input = { workspaceRoot, ...learnLessonRef(node) };
+    const result = await checkInOrder(() => client.runCheck(input));
     setChecking(false);
     if (!result.ok) {
       setError(result.saveProblem ? unsavedText(result.saveProblem) : result.message);
@@ -179,11 +179,8 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
       return { ok: false, code: "unavailable", message: m(msg("No course is open.")) };
     }
     setError(null);
-    const result = await client.runCheck({
-      workspaceRoot,
-      ...learnLessonRef(node),
-      attachmentId,
-    });
+    const input = { workspaceRoot, ...learnLessonRef(node), attachmentId };
+    const result = await checkInOrder(() => client.runCheck(input));
     if (result.ok) {
       if (!ungradedCheck(result.data)) celebrateLearnNotchCheck(node.status, result.data.status);
       await applyNode(result.data);

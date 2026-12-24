@@ -23,6 +23,8 @@ export function learnLessonRef(lesson: {
   return { courseId, nodeSlug: slug, lessonId, resultsKey };
 }
 
+export type LearnLessonRef = ReturnType<typeof learnLessonRef>;
+
 /** Drafts by id, as `learn.subscribeDrafts` last described them. */
 export type LearnDraftsState = ReadonlyMap<string, LearnDraft>;
 

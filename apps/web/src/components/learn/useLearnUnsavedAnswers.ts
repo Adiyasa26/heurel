@@ -1,65 +1,105 @@
-import type { LearnSaveProblem } from "@heurel/contracts/learn";
-import { useState } from "react";
+import { learnLessonRef } from "@heurel/client-runtime/state/learn";
+import {
+  createLearnAnswerQueue,
+  type LearnAnswer,
+  type LearnAnswerQueue,
+} from "@heurel/client-runtime/state/learn-answer-queue";
+import type { LearnLibraryCourse, LearnNodeDocument } from "@heurel/contracts/learn";
+import { normalizeProjectPathForComparison } from "@heurel/shared/path";
+import { useSyncExternalStore } from "react";
 
+import { useLearnStudioStore } from "~/learnStudioStore";
 import type { LearnCallResult } from "~/rpc/learn";
 
-interface UnsavedAnswer {
-  readonly problem: LearnSaveProblem;
-  /** Sends the same answer again and says what is still wrong. */
-  readonly send: () => Promise<LearnSaveProblem | undefined>;
-}
+import { toastManager } from "../ui/toast";
+import { useLearnUnsavedText } from "./LearnResultsNotices";
 
 /** Saves an answer. Resolves to false when it is not saved, or not saved yet. */
 export type LearnSaveAnswer = <A>(
-  request: () => Promise<LearnCallResult<A>>,
-  onSaved: (data: A) => Promise<void> | void,
+  lesson: Pick<LearnNodeDocument, "courseId" | "slug" | "lessonId" | "resultsKey">,
+  send: LearnAnswer<A>["send"],
+  onSaved: LearnAnswer<A>["onSaved"],
 ) => Promise<boolean>;
 
-/**
- * Holds the answers that could not be saved, oldest first, until trying again works. The learner
- * can go on to other lessons in the meantime.
- */
-export function useLearnUnsavedAnswers(onError: (message: string) => void) {
-  const [waiting, setWaiting] = useState<ReadonlyArray<UnsavedAnswer>>([]);
-  const [retrying, setRetrying] = useState(false);
+/** One queue for each course, outside of any page, so an answer waits wherever the learner goes. */
+const queues = new Map<string, LearnAnswerQueue>();
 
-  const save: LearnSaveAnswer = async (request, onSaved) => {
-    const send = async () => {
-      const result = await request();
-      if (result.ok) {
-        await onSaved(result.data);
-        return { saved: true };
-      }
-      const unreachable = result.code === "unavailable" || result.code === "unknown";
-      const problem = result.saveProblem ?? (unreachable ? "failed" : undefined);
-      // The answer itself is not possible, so sending it again would not help.
-      if (problem === undefined) onError(result.message);
-      return { saved: false, problem };
-    };
-    const { problem, saved } = await send();
-    if (problem !== undefined) {
-      const answer = { problem, send: async () => (await send()).problem };
-      setWaiting((answers) => [...answers, answer]);
-    }
-    return saved;
+const askBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
+
+const updateUnloadQuestion = () => {
+  window.removeEventListener("beforeunload", askBeforeUnload);
+  if ([...queues.values()].some((queue) => queue.getState().waiting > 0)) {
+    window.addEventListener("beforeunload", askBeforeUnload);
+  }
+};
+
+const queueKey = (environmentId: string | null, workspaceRoot: string | null) =>
+  JSON.stringify([
+    environmentId,
+    workspaceRoot === null ? null : normalizeProjectPathForComparison(workspaceRoot),
+  ]);
+
+const queueOf = (environmentId: string | null, workspaceRoot: string | null) => {
+  const key = queueKey(environmentId, workspaceRoot);
+  const known = queues.get(key);
+  if (known !== undefined) return known;
+  const queue = createLearnAnswerQueue({
+    onSavedLater: () => useLearnStudioStore.getState().reloadResults(),
+    onRefusedLater: (message) => toastManager.add({ type: "error", title: message }),
+  });
+  queue.subscribe(updateUnloadQuestion);
+  queues.set(key, queue);
+  return queue;
+};
+
+type CourseFolder = Pick<LearnLibraryCourse, "courseUid" | "workspaceRoot">;
+
+/** Nothing can be saved in a deleted course any more, unless another course took its folder. */
+export const forgetLearnUnsavedAnswers = (
+  environmentId: string | null,
+  deleted: CourseFolder,
+  courses: ReadonlyArray<CourseFolder>,
+) => {
+  const key = queueKey(environmentId, deleted.workspaceRoot);
+  const isTaken = courses.some(
+    ({ courseUid, workspaceRoot }) =>
+      courseUid !== deleted.courseUid && queueKey(environmentId, workspaceRoot) === key,
+  );
+  if (!isTaken) queues.get(key)?.clear();
+};
+
+/** The answers of a course that could not be saved yet, and the way to save new ones. */
+export function useLearnUnsavedAnswers(
+  environmentId: string | null,
+  workspaceRoot: string | null,
+  onError: (message: string) => void,
+) {
+  const queue = queueOf(environmentId, workspaceRoot);
+  const { problem, retrying } = useSyncExternalStore(queue.subscribe, queue.getState);
+  const unsavedText = useLearnUnsavedText();
+
+  const save: LearnSaveAnswer = (lesson, send, onSaved) =>
+    queue.save({ lesson: learnLessonRef(lesson), send, onSaved, onRefused: onError });
+
+  /** Runs a check that cannot wait itself, unless older answers still wait. */
+  const checkInOrder = async <A>(
+    check: () => Promise<LearnCallResult<A>>,
+  ): Promise<LearnCallResult<A>> => {
+    const saveProblem = await queue.sendWaiting();
+    return saveProblem === undefined
+      ? check()
+      : { ok: false, code: "unavailable", message: unsavedText(saveProblem), saveProblem };
   };
 
-  const retry = async () => {
-    if (retrying) return;
-    setRetrying(true);
-    for (const answer of waiting) {
-      const problem = await answer.send();
-      setWaiting((answers) =>
-        answers.flatMap((other) =>
-          other !== answer ? [other] : problem === undefined ? [] : [{ ...answer, problem }],
-        ),
-      );
-      if (problem !== undefined) break;
-    }
-    setRetrying(false);
+  return {
+    problem,
+    retrying,
+    retry: queue.retry,
+    saveHere: queue.saveHere,
+    discard: queue.discard,
+    save,
+    checkInOrder,
   };
-
-  return { problem: waiting[0]?.problem, count: waiting.length, retrying, retry, save };
 }
 
 export type LearnUnsavedAnswers = ReturnType<typeof useLearnUnsavedAnswers>;

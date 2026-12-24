@@ -30,6 +30,7 @@ import { discardLearnDraft } from "./discardLearnDraft";
 import { LearnResultsQuestion } from "./LearnResultsQuestion";
 import { learnPaperStatus, shelfKey } from "./learnLibrary.logic";
 import { type useLearnLibrary, learnRequestError } from "./useLearnLibrary";
+import { forgetLearnUnsavedAnswers } from "./useLearnUnsavedAnswers";
 
 type Volume = LearnDraft | LearnLibraryCourse;
 type Studio = ReturnType<typeof useLearnLibrary>;
@@ -316,6 +317,13 @@ export function useLearnVolumeMenu(
                 }
                 return result;
               }).then((done) => {
+                if (done && kind === "delete" && "courseUid" in item) {
+                  forgetLearnUnsavedAnswers(
+                    studio.environmentId,
+                    item,
+                    studio.library?.courses ?? [],
+                  );
+                }
                 if (done && kind === "delete") onDeleted?.(item);
               });
             }}

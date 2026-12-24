@@ -276,7 +276,7 @@ export function LearnPaneView({
   const [loadingNode, setLoadingNode] = useState(false);
   const [nodeError, setNodeError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const unsaved = useLearnUnsavedAnswers(setActionError);
+  const unsaved = useLearnUnsavedAnswers(environmentId, workspaceRoot, setActionError);
 
   const [runningCheck, setRunningCheck] = useState(false);
   const [requestingHint, setRequestingHint] = useState(false);
@@ -557,12 +557,10 @@ export function LearnPaneView({
     if (!workspaceRoot || !tree || !permissions.canRunCheck || runningCheck) return;
     setRunningCheck(true);
     setActionError(null);
-    void client
-      .runCheck({
-        workspaceRoot,
-        courseId: tree.courseId,
-        filePath,
-      })
+    const { courseId: checkedCourseId, resultsKey } = tree;
+    const input = { workspaceRoot, courseId: checkedCourseId, resultsKey, filePath };
+    void unsaved
+      .checkInOrder(() => client.runCheck(input))
       .then((result) => {
         setRunningCheck(false);
         if (!result.ok) {
@@ -761,7 +759,8 @@ export function LearnPaneView({
     if (!workspaceRoot || !nodeDoc || recordExternalCheck === undefined) return false;
     setActionError(null);
     return unsaved.save(
-      () => recordExternalCheck({ workspaceRoot, ...learnLessonRef(nodeDoc), ...check }),
+      nodeDoc,
+      (lesson) => recordExternalCheck({ workspaceRoot, ...lesson, ...check }),
       (checked) => showChecked(nodeDoc, checked),
     );
   };
@@ -864,7 +863,7 @@ export function LearnPaneView({
         setRunningCheck(true);
         setActionError(null);
         const outcome = await tryLearnObservationVerify({
-          verifyObservation: client.verifyObservation,
+          verifyObservation: (input) => unsaved.checkInOrder(() => client.verifyObservation(input)),
           workspaceRoot,
           node: nodeDoc,
           canVerifyObservation: permissions.canVerifyObservation,
@@ -899,9 +898,10 @@ export function LearnPaneView({
       return;
     }
     await unsaved.save(
-      async () => {
+      nodeDoc,
+      async (lesson) => {
         setRunningCheck(true);
-        const result = await client.runCheck({ workspaceRoot, ...learnLessonRef(nodeDoc) });
+        const result = await client.runCheck({ workspaceRoot, ...lesson });
         setRunningCheck(false);
         return result;
       },
@@ -1041,7 +1041,7 @@ export function LearnPaneView({
   };
   useLearnResultsReload(() => {
     reloadCourseAfterTutor();
-    void unsaved.retry();
+    unsaved.retry();
   });
 
   const openWorkspaceFile = (filePath: string, line?: number) => {
@@ -1295,6 +1295,7 @@ export function LearnPaneView({
           <LearnResultsNotices
             environmentId={environmentId}
             issue={tree.resultsIssue}
+            resultsKey={tree.resultsKey}
             unsaved={unsaved}
             workspaceRoot={workspaceRoot}
           />

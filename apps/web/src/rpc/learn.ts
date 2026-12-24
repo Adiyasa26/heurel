@@ -81,6 +81,7 @@ import { LearnRpcError } from "@heurel/contracts/learn";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import type { MessageResolver } from "../i18n/messages";
+import { useLearnStudioStore } from "../learnStudioStore";
 import { useAtomCommand } from "../state/use-atom-command";
 import { appAtomRegistry } from "./atomRegistry";
 import { msg, useMessages } from "gt-react";
@@ -596,6 +597,8 @@ function toLearnCallResult<A>(
   }
   const failure = squashAtomCommandFailure(result);
   if (isLearnRpcError(failure)) {
+    // Chosen in another window or app, so the course on the screen has other results.
+    if (failure.saveProblem === "results-changed") useLearnStudioStore.getState().reloadResults();
     return {
       ok: false,
       code: failure.code,

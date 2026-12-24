@@ -1,4 +1,4 @@
-import { learnLessonRef } from "@heurel/client-runtime/state/learn";
+import { type LearnLessonRef, learnLessonRef } from "@heurel/client-runtime/state/learn";
 import {
   activeLearnSavedRoute,
   learnFollowedRouteSlugs,
@@ -317,13 +317,13 @@ export function LearnWorkspaceView({
   const [loadingTree, setLoadingTree] = useState(false);
   const [nodeDocs, setNodeDocs] = useState<Readonly<Record<string, LearnNodeDocument>>>({});
   const [error, setError] = useState<string | null>(null);
-  const unsaved = useLearnUnsavedAnswers(setError);
+  const unsaved = useLearnUnsavedAnswers(environmentId, workspaceRoot, setError);
   const [busyId, setBusyId] = useState<string | null>(null);
   const whileBusy =
-    <A,>(id: string, request: () => Promise<A>) =>
-    async () => {
+    <Input, A>(id: string, request: (input: Input) => Promise<A>) =>
+    async (input: Input) => {
       setBusyId(id);
-      const result = await request();
+      const result = await request(input);
       setBusyId(null);
       return result;
     };
@@ -603,7 +603,7 @@ export function LearnWorkspaceView({
       if (handsOnNodeSlug === nodeDoc.slug) {
         setBusyId(nodeDoc.slug);
         const outcome = await tryLearnObservationVerify({
-          verifyObservation: client.verifyObservation,
+          verifyObservation: (input) => unsaved.checkInOrder(() => client.verifyObservation(input)),
           workspaceRoot,
           node: nodeDoc,
           canVerifyObservation: permissions.canVerifyObservation,
@@ -631,8 +631,10 @@ export function LearnWorkspaceView({
       }
       return;
     }
-    const request = () => client.runCheck({ workspaceRoot, ...learnLessonRef(nodeDoc) });
-    await unsaved.save(whileBusy(nodeDoc.slug, request), async (checked) => {
+    const request = whileBusy(nodeDoc.slug, (lesson: LearnLessonRef) =>
+      client.runCheck({ workspaceRoot, ...lesson }),
+    );
+    await unsaved.save(nodeDoc, request, async (checked) => {
       reflectVerdict(checked);
       if (!ungradedCheck(checked)) celebrateLearnCheck(nodeDoc.status, checked.status);
       cacheNodeDoc(checked);
@@ -646,11 +648,8 @@ export function LearnWorkspaceView({
     if (!workspaceRoot || !nodeDoc) {
       return { ok: false, code: "unavailable", message: gt`No course is open.` };
     }
-    return client.runCheck({
-      workspaceRoot,
-      ...learnLessonRef(nodeDoc),
-      attachmentId,
-    });
+    const input = { workspaceRoot, ...learnLessonRef(nodeDoc), attachmentId };
+    return unsaved.checkInOrder(() => client.runCheck(input));
   };
 
   const applyCheckedNode = (checked: LearnNodeDocument) => {
@@ -670,9 +669,10 @@ export function LearnWorkspaceView({
     reflect: boolean,
   ): Promise<boolean> => {
     if (!workspaceRoot || !nodeDoc || !permissions.canRecordExternalCheck) return false;
-    const request = () =>
-      client.recordExternalCheck({ workspaceRoot, ...learnLessonRef(nodeDoc), ...check });
-    return unsaved.save(whileBusy(nodeDoc.slug, request), async (checked) => {
+    const request = whileBusy(nodeDoc.slug, (lesson: LearnLessonRef) =>
+      client.recordExternalCheck({ workspaceRoot, ...lesson, ...check }),
+    );
+    return unsaved.save(nodeDoc, request, async (checked) => {
       if (reflect && checked.lastCheck) reflectVerdict(checked);
       celebrateLearnCheck(nodeDoc.status, checked.status);
       cacheNodeDoc(checked);
@@ -810,13 +810,12 @@ export function LearnWorkspaceView({
   const recordReview = async (slug: string, rating: LearnFsrsRating) => {
     const node = tree?.nodes.find((candidate) => candidate.slug === slug);
     if (!workspaceRoot || !tree || !node) return;
-    const request = () =>
-      client.recordReview({
-        workspaceRoot,
-        ...learnLessonRef({ ...node, courseId: tree.courseId }),
-        rating,
-      });
-    await unsaved.save(whileBusy(slug, request), async (reviewed) => {
+    const { courseId: reviewedCourseId, resultsKey } = tree;
+    const lesson = { ...node, courseId: reviewedCourseId, resultsKey };
+    const request = whileBusy(slug, (ref: LearnLessonRef) =>
+      client.recordReview({ workspaceRoot, ...ref, rating }),
+    );
+    await unsaved.save(lesson, request, async (reviewed) => {
       if (reviewed.slug === activeSlugRef.current) cacheNodeDoc(reviewed);
       await refreshTree(tree.courseId);
     });
@@ -978,7 +977,7 @@ export function LearnWorkspaceView({
     if (!permissions.canMarkRead) return;
     const result = await client.markRead({
       workspaceRoot,
-      ...learnLessonRef({ ...node, courseId: tree.courseId }),
+      ...learnLessonRef({ ...node, courseId: tree.courseId, resultsKey: tree.resultsKey }),
     });
     if (!result.ok) {
       setError(result.message);
@@ -1277,7 +1276,7 @@ export function LearnWorkspaceView({
   };
   useLearnResultsReload(() => {
     reloadCourse();
-    void unsaved.retry();
+    unsaved.retry();
   });
   const reloadAfterHandsOn = useEffectEvent(reloadCourse);
   const wasHandsOnRef = useRef(overlay.active);
@@ -1668,6 +1667,7 @@ export function LearnWorkspaceView({
             <LearnResultsNotices
               environmentId={environmentId}
               issue={tree.resultsIssue}
+              resultsKey={tree.resultsKey}
               unsaved={unsaved}
               workspaceRoot={workspaceRoot}
             />

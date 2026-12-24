@@ -1,0 +1,104 @@
+import { describe, expect, it } from "@effect/vitest";
+import type { LearnSaveProblem } from "@heurel/contracts";
+
+import { createLearnAnswerQueue } from "./learnAnswerQueue.ts";
+
+type Reply = "ok" | "refused" | LearnSaveProblem;
+
+/** A server that answers only when the test says so. */
+const makeCourse = () => {
+  const sent: Array<string> = [];
+  const events: Array<string> = [];
+  const replies = new Map<string, (reply: Reply) => void>();
+  const queue = createLearnAnswerQueue({
+    onSavedLater: () => void events.push("saved later"),
+    onRefusedLater: (message) => void events.push(`later: ${message}`),
+  });
+  const save = (name: string, nodeSlug: string, resultsKey = "first") => {
+    const saved = queue.save<string>({
+      lesson: { courseId: "course", nodeSlug, lessonId: undefined, resultsKey },
+      send: async (lesson) => {
+        sent.push(`${name} ${lesson.resultsKey}`);
+        const reply = await new Promise<Reply>((resolve) => replies.set(name, resolve));
+        if (reply === "ok") return { ok: true, data: name };
+        return reply === "refused"
+          ? { ok: false, code: "not_found", message: `${name} refused` }
+          : { ok: false, code: "unavailable", message: reply, saveProblem: reply };
+      },
+      onSaved: (data) => void events.push(`${data} saved`),
+      onRefused: (message) => void events.push(message),
+    });
+    void saved.then((isSaved) => events.push(`${name} ${isSaved}`));
+  };
+  const settled = async () => {
+    for (let turn = 0; turn < 20; turn++) await Promise.resolve();
+  };
+  const reply = async (name: string, answer: Reply) => {
+    replies.get(name)!(answer);
+    await settled();
+  };
+  const take = (list: Array<string>) => list.splice(0);
+  return { queue, reply, save, sent: () => take(sent), events: () => take(events) };
+};
+
+describe("createLearnAnswerQueue", () => {
+  it("sends the oldest answer first and each one once, also when asked twice", async () => {
+    const { events, queue, reply, save, sent } = makeCourse();
+    save("one", "loops");
+    await reply("one", "busy");
+    expect(sent()).toEqual(["one first"]);
+    expect(events()).toEqual(["one false"]);
+    expect(queue.getState()).toEqual({ problem: "busy", retrying: false, waiting: 1 });
+
+    // A newer answer never goes before the older one.
+    save("two", "loops");
+    save("three", "types");
+    queue.retry();
+    queue.retry();
+    expect(sent()).toEqual(["one first"]);
+    expect(queue.getState()).toEqual({ problem: "busy", retrying: true, waiting: 3 });
+    await reply("one", "ok");
+    expect(sent()).toEqual(["two first", "three first"]);
+    await reply("three", "ok");
+    await reply("two", "ok");
+    expect(events()).toEqual(["saved later", "three saved", "three true", "two saved", "two true"]);
+    expect(sent()).toEqual([]);
+    expect(queue.getState()).toEqual({ problem: undefined, retrying: false, waiting: 0 });
+  });
+
+  it("answers in one lesson wait for each other, and a refused one stops nothing", async () => {
+    const { events, reply, save, sent } = makeCourse();
+    save("check", "loops");
+    save("quiz", "loops");
+    save("other", "types");
+    expect(sent()).toEqual(["check first", "other first"]);
+    await reply("check", "refused");
+    expect(sent()).toEqual(["quiz first"]);
+    expect(events()).toEqual(["check refused", "check false"]);
+    await reply("quiz", "ok");
+    expect(events()).toEqual(["quiz saved", "quiz true"]);
+  });
+
+  it("after another choice of results, only the learner can save or give up an answer", async () => {
+    const { events, queue, reply, save, sent } = makeCourse();
+    save("one", "loops");
+    await reply("one", "results-changed");
+    save("two", "types");
+    queue.retry();
+    await reply("one", "ok");
+    expect(sent()).toEqual(["one first"]);
+    expect(events()).toEqual(["one false", "two false"]);
+
+    queue.saveHere("second");
+    expect(sent()).toEqual(["one second"]);
+    await reply("one", "ok");
+    expect(sent()).toEqual(["two first"]);
+    await reply("two", "results-changed");
+    const waiting = queue.sendWaiting();
+    expect(await waiting).toBe("results-changed");
+    queue.discard();
+    expect(await queue.sendWaiting()).toBeUndefined();
+    expect(sent()).toEqual([]);
+    expect(queue.getState().waiting).toBe(0);
+  });
+});

@@ -21,7 +21,10 @@ export type LearnObservationAttempt =
 export async function tryLearnObservationVerify(input: {
   readonly verifyObservation: LearnRpcClient["verifyObservation"];
   readonly workspaceRoot: string;
-  readonly node: Pick<LearnNodeDocument, "courseId" | "slug" | "visualCheck" | "twinRep">;
+  readonly node: Pick<
+    LearnNodeDocument,
+    "courseId" | "slug" | "lessonId" | "resultsKey" | "visualCheck" | "twinRep"
+  >;
   readonly canVerifyObservation: boolean;
   readonly captureTargetContext: () => Promise<DesktopLearnCaptureTargetResult>;
 }): Promise<LearnObservationAttempt> {

@@ -1,5 +1,5 @@
 import type { EnvironmentId } from "@heurel/contracts";
-import type { LearnResultsIssue, LearnSaveProblem } from "@heurel/contracts/learn";
+import type { LearnResultsIssue, LearnResultsKey, LearnSaveProblem } from "@heurel/contracts/learn";
 import { useNavigate } from "@tanstack/react-router";
 import { msg, useGT, useMessages } from "gt-react";
 import { useState } from "react";
@@ -21,6 +21,8 @@ const SAVE_PROBLEMS = {
   "newer-app": msg("A newer Heurel saved these results. Please update Heurel."),
   "update-failed": msg("We could not update your results."),
   "other-course": msg("This folder holds another course now. Open the course again."),
+  "results-changed": msg("After you gave it, other results were chosen for this course."),
+  "course-unreadable": msg("The files of this course cannot be read right now."),
 } satisfies Record<LearnSaveProblem, string>;
 
 /** Why an answer was not saved, for a surface with room for one text only. */
@@ -37,11 +39,14 @@ export function useLearnUnsavedText() {
 export function LearnResultsNotices({
   environmentId,
   issue,
+  resultsKey,
   unsaved,
   workspaceRoot,
 }: {
   readonly environmentId: EnvironmentId | null;
   readonly issue: LearnResultsIssue | undefined;
+  /** The results on the screen. */
+  readonly resultsKey: LearnResultsKey | undefined;
   readonly unsaved: LearnUnsavedAnswers;
   readonly workspaceRoot: string | null;
 }) {
@@ -84,9 +89,12 @@ export function LearnResultsNotices({
         <LearnResultsNotice
           title={gt`Your answer is not saved yet.`}
           detail={m(SAVE_PROBLEMS[unsaved.problem])}
-          action={gt`Try again`}
+          action={unsaved.problem === "results-changed" ? gt`Save it here` : gt`Try again`}
           pending={unsaved.retrying}
-          onAction={() => void unsaved.retry()}
+          onAction={() =>
+            unsaved.problem === "results-changed" ? unsaved.saveHere(resultsKey) : unsaved.retry()
+          }
+          secondAction={{ label: gt`Discard`, run: unsaved.discard }}
         />
       )}
       {canChooseResults &&
