@@ -25,9 +25,9 @@ import {
 } from "./LearnOverlayService.ts";
 
 /**
- * `course` and `summary` keep these columns for ever: every Heurel, older or newer, reads them
- * before it knows whether it understands the rest. A new kind of value in a JSON column needs a
- * new version too, because an older app would take the file for damaged.
+ * `course` and `summary` keep these columns forever: older and newer Heurel versions read them
+ * before checking format version. Adding a new value shape to any JSON column also requires a new
+ * version, or older apps would treat the file as damaged.
  */
 const TABLES = `
 CREATE TABLE course (
@@ -110,7 +110,9 @@ export class DamagedRowError extends Schema.TaggedError<DamagedRowError>()("Dama
   }
 }
 
-/** Results that would not be the same afterwards; `path` says where, never what. */
+export const isDamagedRow = Schema.is(DamagedRowError);
+
+/** Results differ after round-trip; `path` says where, never what. */
 export class ProgressMismatchError extends Schema.TaggedError<ProgressMismatchError>()(
   "ProgressMismatchError",
   { path: Schema.String },
@@ -119,14 +121,13 @@ export class ProgressMismatchError extends Schema.TaggedError<ProgressMismatchEr
     return `Learner data differs at ${this.path}.`;
   }
 }
-export const isDamagedRow = Schema.is(DamagedRowError);
 
 export interface LearnLessonRef {
   readonly slug: string;
   readonly title: string;
 }
 
-/** What a course shows about itself without its rows being understood. */
+/** Course summary readable by any app version without decoding other tables. */
 export interface LearnProgressSummary {
   readonly title: string;
   readonly savedAt: string;
@@ -137,11 +138,10 @@ export interface LearnProgressSummary {
   readonly lastActiveAt?: string | undefined;
   readonly introSeenAt?: string | undefined;
   readonly handoff?: string | undefined;
-  /** Names of the lessons that have any result. */
   readonly resultSlugs: ReadonlyArray<string>;
 }
 
-/** The part of the summary that needs the course files, so the caller works it out. */
+/** Summary fields derived from course files by the caller. */
 export type LearnProgressOverview = Pick<
   LearnProgressSummary,
   "title" | "finished" | "total" | "activeLesson" | "nextLesson"
@@ -151,7 +151,7 @@ export interface LearnProgressHead {
   readonly uid: string;
   readonly courseId: string;
   readonly version: number;
-  /** Counts saves. */
+  /** Monotonic save counter. */
   readonly rev: number;
   readonly summary: LearnProgressSummary;
 }
@@ -161,7 +161,7 @@ export interface LearnProgressRecords {
   readonly routes: LearnRoutes;
 }
 
-/** Progress in the shape of the old JSON, with lessons under the names they have now. */
+/** Progress in the legacy JSON shape, keyed by current lesson slugs. */
 export interface LearnProgressView extends LearnProgressRecords {
   readonly uid: string;
   readonly courseId: string;
@@ -174,13 +174,15 @@ export interface LearnHistoryWindow {
   readonly perLesson: number;
   readonly evidence: number;
 }
-export const LEARN_HISTORY_WINDOW: LearnHistoryWindow = { perLesson: 20, evidence: 500 };
+
+const LEARN_HISTORY_WINDOW: LearnHistoryWindow = { perLesson: 20, evidence: 500 };
+
 export const FULL_HISTORY: LearnHistoryWindow = {
   perLesson: Number.MAX_SAFE_INTEGER,
   evidence: Number.MAX_SAFE_INTEGER,
 };
 
-export const EMPTY_RECORDS: LearnProgressRecords = {
+const EMPTY_RECORDS: LearnProgressRecords = {
   progress: { version: 1, nodes: {} },
   routes: { version: 1, routes: [] },
 };
@@ -197,30 +199,31 @@ const StateData = Schema.Struct({
   activeRoute: Schema.optional(LearnActiveRoute),
 });
 
-type Json = Record<string, unknown>;
+type JsonObject = Record<string, unknown>;
 
-const codec = <S extends Schema.Codec<unknown, unknown, never, never>>(schema: S) => ({
+const makeCodec = <S extends Schema.Codec<unknown, unknown, never, never>>(schema: S) => ({
   encode: Schema.encodeSync(schema) as (value: S["Type"]) => unknown,
   decode: Schema.decodeUnknownSync(schema) as (value: unknown) => S["Type"],
 });
-const lessonCodec = codec(LessonData);
-const checkCodec = codec(LearnCheckHistoryEntry);
-const quizCodec = codec(LearnQuizAttempt);
-const evidenceCodec = codec(LearnEvidenceEntry);
-const mistakeCodec = codec(LearnMistakeEntry);
-const disputeCodec = codec(LearnDisputeEntry);
-const routeCodec = codec(LearnSavedRoute);
-const stateCodec = codec(StateData);
-const progressCodec = codec(LearnProgressFile);
-const routesCodec = codec(LearnRoutesFile);
 
-const parseRow = <A>(text: string, decode: (value: Json) => A): A => {
-  try {
-    return decode(JSON.parse(text) as Json);
-  } catch (cause) {
-    throw new DamagedRowError({ problem: "schema", cause });
-  }
-};
+const lessonCodec = makeCodec(LessonData);
+const checkCodec = makeCodec(LearnCheckHistoryEntry);
+const quizCodec = makeCodec(LearnQuizAttempt);
+const evidenceCodec = makeCodec(LearnEvidenceEntry);
+const mistakeCodec = makeCodec(LearnMistakeEntry);
+const disputeCodec = makeCodec(LearnDisputeEntry);
+const routeCodec = makeCodec(LearnSavedRoute);
+const stateCodec = makeCodec(StateData);
+const progressCodec = makeCodec(LearnProgressFile);
+const routesCodec = makeCodec(LearnRoutesFile);
+const decodeStringArray = Schema.decodeUnknownSync(Schema.Array(Schema.String));
+
+const isValidCourseRow = Schema.is(
+  Schema.Struct({ uid: LearnCourseUid, course_id: LearnCourseId }),
+);
+
+/** Tracks each decoded mistake/dispute object's SQLite `seq` so saves can update rows in place. */
+const entrySeqByObject = new WeakMap<object, number>();
 
 const query = <Row>(
   db: NodeSqlite.DatabaseSync,
@@ -228,52 +231,93 @@ const query = <Row>(
   ...values: ReadonlyArray<NodeSqlite.SQLInputValue>
 ) => db.prepare(sql).all(...values) as unknown as ReadonlyArray<Row>;
 
-/** Renames `from` to `to` and maps its value, so a stored record names a lesson by its id. */
-const swap = (
-  record: Json,
+const parseRow = <A>(text: string, decode: (value: JsonObject) => A): A => {
+  try {
+    return decode(JSON.parse(text) as JsonObject);
+  } catch (cause) {
+    throw new DamagedRowError({ problem: "schema", cause });
+  }
+};
+
+const renameField = (
+  record: JsonObject,
   from: string,
   to: string,
-  map: (value: string) => string | undefined,
-) => {
+  mapValue: (value: string) => string | undefined,
+): JsonObject => {
   const { [from]: value, ...rest } = record;
-  const mapped = typeof value === "string" ? map(value) : undefined;
+  const mapped = typeof value === "string" ? mapValue(value) : undefined;
   return mapped === undefined ? rest : { ...rest, [to]: mapped };
 };
 
-const swapInside = (record: Json, field: string, change: (inner: Json) => Json): Json => {
+const mapNestedField = (
+  record: JsonObject,
+  field: string,
+  transform: (inner: JsonObject) => JsonObject,
+): JsonObject => {
   const inner = record[field];
   return typeof inner === "object" && inner !== null
-    ? { ...record, [field]: change(inner as Json) }
+    ? { ...record, [field]: transform(inner as JsonObject) }
     : record;
 };
 
+/** Returns false for an empty file that was never initialized. */
+export const hasProgressTables = (db: NodeSqlite.DatabaseSync) => {
+  const tables = query<{ name: string }>(db, "SELECT name FROM sqlite_schema WHERE type = 'table'");
+  if (tables.length === 0) return false;
+  if (!tables.some((row) => row.name === "course")) {
+    throw new DamagedRowError({ problem: "other-database" });
+  }
+  return true;
+};
+
+export const createTables = (
+  db: NodeSqlite.DatabaseSync,
+  course: { readonly uid: string; readonly courseId: string; readonly version: number },
+) => {
+  db.exec(TABLES);
+  db.prepare("INSERT INTO course (id, uid, course_id, version, rev) VALUES (1, ?, ?, ?, 0)").run(
+    course.uid,
+    course.courseId,
+    course.version,
+  );
+  writeSummary(
+    db,
+    buildLessonLookup([]),
+    EMPTY_RECORDS.progress,
+    { title: "", finished: 0, total: 0 },
+    "",
+  );
+};
+
 /**
- * Which lesson each name means now. A removed lesson keeps its last name until a current lesson
- * takes it; its records then stay in the file unseen, so they never count for the other lesson.
+ * Maps between lesson IDs and visible slugs. A removed lesson keeps its last slug until a current
+ * lesson takes it; after that its rows stay in SQLite unseen so they never mix into the new lesson.
  */
-const nameLessons = (lessons: ReadonlyArray<LearnLesson>) => {
-  const slugOf = new Map<string, string>();
-  const idOf = new Map<string, string>();
+const buildLessonLookup = (lessons: ReadonlyArray<LearnLesson>) => {
+  const slugById = new Map<string, string>();
+  const idBySlug = new Map<string, string>();
   for (const lesson of lessons.toSorted((a, b) => Number(a.removed) - Number(b.removed))) {
-    if (idOf.has(lesson.slug)) continue;
-    idOf.set(lesson.slug, lesson.id);
-    slugOf.set(lesson.id, lesson.slug);
+    if (idBySlug.has(lesson.slug)) continue;
+    idBySlug.set(lesson.slug, lesson.id);
+    slugById.set(lesson.id, lesson.slug);
   }
   return {
-    slugOf: (id: string) => slugOf.get(id),
+    slugOf: (id: string) => slugById.get(id),
     idOf: (slug: string) => {
-      const id = idOf.get(slug);
+      const id = idBySlug.get(slug);
       if (id === undefined) throw new Error("Progress names a lesson that the map does not have.");
       return id;
     },
   };
 };
-type LessonNames = ReturnType<typeof nameLessons>;
+
+type LessonLookup = ReturnType<typeof buildLessonLookup>;
 
 export const readLessons = (db: NodeSqlite.DatabaseSync): ReadonlyArray<LearnLesson> => {
-  const names = new Map<string, Array<string>>();
+  const namesByLessonId = new Map<string, Array<string>>();
   for (const row of query<{ slug: string; lesson_id: string }>(db, "SELECT * FROM lesson_names")) {
-    names.set(row.lesson_id, [...(names.get(row.lesson_id) ?? []), row.slug]);
+    namesByLessonId.set(row.lesson_id, [...(namesByLessonId.get(row.lesson_id) ?? []), row.slug]);
   }
   return query<{
     id: string;
@@ -294,48 +338,73 @@ export const readLessons = (db: NodeSqlite.DatabaseSync): ReadonlyArray<LearnLes
     removed: row.removed_rev !== null,
     addedRev: row.added_rev,
     removedRev: row.removed_rev ?? undefined,
-    names: names.get(row.id) ?? [],
+    names: namesByLessonId.get(row.id) ?? [],
     mapId: row.map_id ?? undefined,
     hasResults: row.has_results === 1,
   }));
 };
 
-/** Undefined when every step was a removed lesson whose name another lesson has now. */
-const readRoute = (names: LessonNames, stored: Json) => {
-  const { stepIds, ...rest } = swap(stored, "goalId", "goalSlug", names.slugOf);
-  const steps = (stepIds as ReadonlyArray<string>).flatMap((id) => names.slugOf(id) ?? []);
-  return steps.length === 0 ? undefined : routeCodec.decode({ ...rest, steps });
+const addLessonName = (db: NodeSqlite.DatabaseSync, slug: string, lessonId: string) =>
+  db
+    .prepare("INSERT OR IGNORE INTO lesson_names (slug, lesson_id) VALUES (?, ?)")
+    .run(slug, lessonId);
+
+const addLesson = (
+  db: NodeSqlite.DatabaseSync,
+  lesson: {
+    readonly id?: string | undefined;
+    readonly slug: string;
+    readonly mapId?: string | undefined;
+    readonly addedRev: number;
+    readonly removedRev?: number;
+  },
+) => {
+  const id = lesson.id ?? NodeCrypto.randomUUID();
+  db.prepare(
+    "INSERT INTO lessons (id, slug, map_id, added_rev, removed_rev) VALUES (?, ?, ?, ?, ?)",
+  ).run(id, lesson.slug, lesson.mapId ?? null, lesson.addedRev, lesson.removedRev ?? null);
+  addLessonName(db, lesson.slug, id);
 };
 
-const storeRoute = (names: LessonNames, route: LearnSavedRoute) => {
-  const { steps, ...rest } = routeCodec.encode(route) as Json;
-  return {
-    ...swap(rest, "goalSlug", "goalId", names.idOf),
-    stepIds: (steps as ReadonlyArray<string>).map(names.idOf),
-  };
-};
-
-/** Where a record read from the file is stored, so a save finds what it changed. */
-const storedAt = new WeakMap<object, number>();
-
-/** Whether `db` holds progress. A file without tables was never saved to. */
-export const hasProgressTables = (db: NodeSqlite.DatabaseSync) => {
-  const names = query<{ name: string }>(db, "SELECT name FROM sqlite_schema WHERE type = 'table'");
-  if (names.length === 0) return false;
-  if (!names.some((row) => row.name === "course")) {
-    throw new DamagedRowError({ problem: "other-database" });
+/** Replaces an unstudied placeholder lesson (which only routes, state, or twinRep can reference). */
+const replaceLesson = (db: NodeSqlite.DatabaseSync, fromId: string, toId: string) => {
+  for (const table of ["routes", "state", "progress"]) {
+    db.prepare(`UPDATE ${table} SET data = replace(data, ?, ?)`).run(fromId, toId);
   }
-  return true;
+  db.prepare("DELETE FROM lesson_names WHERE lesson_id = ?").run(fromId);
+  db.prepare("DELETE FROM lessons WHERE id = ?").run(fromId);
 };
 
-const isCourse = Schema.is(Schema.Struct({ uid: LearnCourseUid, course_id: LearnCourseId }));
+export const syncLessons = (
+  db: NodeSqlite.DatabaseSync,
+  map: ReadonlyArray<LearnMapLesson>,
+): void => {
+  const matches = matchLessons(readLessons(db), map);
+  const rev = readHead(db).rev + 1;
+  for (const { known, replaces } of matches) {
+    if (known !== undefined && replaces !== undefined) replaceLesson(db, replaces.id, known.id);
+  }
+  // Clear current flags first so slugs can move between lessons without hitting lessons_current.
+  db.prepare("UPDATE lessons SET removed_rev = ? WHERE removed_rev IS NULL").run(rev);
+  const keepLesson = db.prepare(
+    "UPDATE lessons SET slug = ?, removed_rev = NULL, map_id = ? WHERE id = ?",
+  );
+  for (const { known, mapId, newId, slug } of matches) {
+    if (known === undefined) {
+      addLesson(db, { id: newId, slug, mapId, addedRev: rev });
+    } else {
+      keepLesson.run(slug, mapId ?? null, known.id);
+      addLessonName(db, slug, known.id);
+    }
+  }
+};
 
 export const readHead = (db: NodeSqlite.DatabaseSync): LearnProgressHead => {
   const [course] = query<{ uid: string; course_id: string; version: number; rev: number }>(
     db,
     "SELECT uid, course_id, version, rev FROM course",
   );
-  const [row] = query<{
+  const [summary] = query<{
     title: string;
     saved_at: string;
     finished: number;
@@ -349,11 +418,11 @@ export const readHead = (db: NodeSqlite.DatabaseSync): LearnProgressHead => {
     handoff: string | null;
     result_slugs: string;
   }>(db, "SELECT * FROM summary");
-  // Both name folders, so a file from elsewhere must not choose any other path.
-  if (course === undefined || row === undefined || !isCourse(course)) {
+  // Both values name folders on disk, so an untrusted file must not slip past validation.
+  if (course === undefined || summary === undefined || !isValidCourseRow(course)) {
     throw new DamagedRowError({ problem: "no-course" });
   }
-  const lesson = (slug: string | null, title: string | null) =>
+  const toLessonRef = (slug: string | null, title: string | null): LearnLessonRef | undefined =>
     slug === null ? undefined : { slug, title: title ?? slug };
   return {
     uid: course.uid,
@@ -361,29 +430,124 @@ export const readHead = (db: NodeSqlite.DatabaseSync): LearnProgressHead => {
     version: course.version,
     rev: course.rev,
     summary: {
-      title: row.title,
-      savedAt: row.saved_at,
-      finished: row.finished,
-      total: row.total,
-      activeLesson: lesson(row.active_slug, row.active_title),
-      nextLesson: lesson(row.next_slug, row.next_title),
-      lastActiveAt: row.last_active_at ?? undefined,
-      introSeenAt: row.intro_seen_at ?? undefined,
-      handoff: row.handoff ?? undefined,
-      resultSlugs: parseRow(
-        row.result_slugs,
-        Schema.decodeUnknownSync(Schema.Array(Schema.String)),
-      ),
+      title: summary.title,
+      savedAt: summary.saved_at,
+      finished: summary.finished,
+      total: summary.total,
+      activeLesson: toLessonRef(summary.active_slug, summary.active_title),
+      nextLesson: toLessonRef(summary.next_slug, summary.next_title),
+      lastActiveAt: summary.last_active_at ?? undefined,
+      introSeenAt: summary.intro_seen_at ?? undefined,
+      handoff: summary.handoff ?? undefined,
+      resultSlugs: parseRow(summary.result_slugs, decodeStringArray),
     },
   };
 };
 
-const latestPerLesson = (column: "checked" | "quiz") => `
+/** Returns undefined when every step belonged to a removed lesson whose slug was reused. */
+const decodeRouteRow = (lookup: LessonLookup, stored: JsonObject) => {
+  const { stepIds, ...rest } = renameField(stored, "goalId", "goalSlug", lookup.slugOf);
+  const steps = (stepIds as ReadonlyArray<string>).flatMap((id) => lookup.slugOf(id) ?? []);
+  return steps.length === 0 ? undefined : routeCodec.decode({ ...rest, steps });
+};
+
+const decodeStateRow = (lookup: LessonLookup, stored: JsonObject): JsonObject => {
+  const { activeRoute, lastSessionHandoff, ...rest } = renameField(
+    stored,
+    "activeLessonId",
+    "activeNodeSlug",
+    lookup.slugOf,
+  );
+  const handoff = renameField(
+    (lastSessionHandoff ?? {}) as JsonObject,
+    "lessonId",
+    "nodeSlug",
+    lookup.slugOf,
+  );
+  const route = renameField((activeRoute ?? {}) as JsonObject, "goalId", "goalSlug", lookup.slugOf);
+  return {
+    ...rest,
+    ...(handoff.nodeSlug === undefined ? {} : { lastSessionHandoff: handoff }),
+    ...(route.goalSlug === undefined && route.routeId === undefined ? {} : { activeRoute: route }),
+  };
+};
+
+const latestHistoryPerLessonSql = (column: "checked" | "quiz") => `
 SELECT lesson_id, ${column} AS data FROM (
   SELECT seq, lesson_id, ${column},
     row_number() OVER (PARTITION BY lesson_id ORDER BY seq DESC) AS age
   FROM history WHERE ${column} IS NOT NULL
 ) WHERE age <= ? ORDER BY seq`;
+
+const readHistoryByLesson = <A>(
+  db: NodeSqlite.DatabaseSync,
+  column: "checked" | "quiz",
+  limit: number,
+  decode: (value: unknown) => A,
+) => {
+  const byLesson = new Map<string, Array<A>>();
+  for (const row of query<{ lesson_id: string; data: string }>(
+    db,
+    latestHistoryPerLessonSql(column),
+    limit,
+  )) {
+    const entries = byLesson.get(row.lesson_id) ?? [];
+    entries.push(parseRow(row.data, decode));
+    byLesson.set(row.lesson_id, entries);
+  }
+  return byLesson;
+};
+
+const readNodeProgress = (
+  db: NodeSqlite.DatabaseSync,
+  lessons: ReadonlyArray<LearnLesson>,
+  lookup: LessonLookup,
+  perLessonLimit: number,
+): Record<string, LearnNodeProgress> => {
+  const checksByLesson = readHistoryByLesson(db, "checked", perLessonLimit, checkCodec.decode);
+  const quizzesByLesson = readHistoryByLesson(db, "quiz", perLessonLimit, quizCodec.decode);
+  const progressByLesson = new Map(
+    query<{ lesson_id: string; data: string }>(db, "SELECT lesson_id, data FROM progress").map(
+      (row) => [row.lesson_id, row.data],
+    ),
+  );
+  const nodes: Record<string, LearnNodeProgress> = {};
+  for (const lesson of lessons) {
+    const slug = lookup.slugOf(lesson.id);
+    const stored = progressByLesson.get(lesson.id);
+    const checks = checksByLesson.get(lesson.id);
+    const quizzes = quizzesByLesson.get(lesson.id);
+    // A reset lesson has no progress row of its own, only its history.
+    if (slug === undefined || (stored ?? checks ?? quizzes) === undefined) continue;
+    nodes[slug] = {
+      ...(stored === undefined
+        ? { hintLevel: 0 }
+        : parseRow(stored, (value) =>
+            lessonCodec.decode(
+              mapNestedField(value, "twinRep", (twin) =>
+                renameField(twin, "lessonId", "nodeSlug", (id) => lookup.slugOf(id) ?? slug),
+              ),
+            ),
+          )),
+      checkHistory: checks ?? [],
+      ...(quizzes === undefined ? {} : { quizAttempts: quizzes }),
+    };
+  }
+  return nodes;
+};
+
+const decodeLessonRows = <A extends object>(
+  rows: ReadonlyArray<{ seq: number; lesson_id: string; data: string }>,
+  lookup: LessonLookup,
+  decode: (value: unknown) => A,
+) =>
+  rows.flatMap((row) => {
+    const nodeSlug = lookup.slugOf(row.lesson_id);
+    if (nodeSlug === undefined) return [];
+    const entry = parseRow(row.data, (value) => decode({ ...value, nodeSlug }));
+    entrySeqByObject.set(entry, row.seq);
+    return [entry];
+  });
 
 export const readView = (
   db: NodeSqlite.DatabaseSync,
@@ -391,64 +555,10 @@ export const readView = (
 ): LearnProgressView => {
   const { uid, courseId, rev } = readHead(db);
   const lessons = readLessons(db);
-  const names = nameLessons(lessons);
+  const lookup = buildLessonLookup(lessons);
+  const nodes = readNodeProgress(db, lessons, lookup, window.perLesson);
 
-  const byLesson = <A>(column: "checked" | "quiz", decode: (value: unknown) => A) => {
-    const found = new Map<string, Array<A>>();
-    for (const row of query<{ lesson_id: string; data: string }>(
-      db,
-      latestPerLesson(column),
-      window.perLesson,
-    )) {
-      const entries = found.get(row.lesson_id) ?? [];
-      entries.push(parseRow(row.data, decode));
-      found.set(row.lesson_id, entries);
-    }
-    return found;
-  };
-  const checks = byLesson("checked", checkCodec.decode);
-  const quizzes = byLesson("quiz", quizCodec.decode);
-  const stored = new Map(
-    query<{ lesson_id: string; data: string }>(db, "SELECT lesson_id, data FROM progress").map(
-      (row) => [
-        row.lesson_id,
-        parseRow(row.data, (value) =>
-          lessonCodec.decode(
-            swapInside(value, "twinRep", (twin) =>
-              swap(twin, "lessonId", "nodeSlug", names.slugOf),
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
-  const nodes: Record<string, LearnNodeProgress> = {};
-  for (const lesson of lessons) {
-    const slug = names.slugOf(lesson.id);
-    const data = stored.get(lesson.id);
-    const lessonChecks = checks.get(lesson.id);
-    const lessonQuizzes = quizzes.get(lesson.id);
-    // A lesson that was reset has no data of its own any more, and still has its history.
-    if (slug === undefined || (data ?? lessonChecks ?? lessonQuizzes) === undefined) continue;
-    nodes[slug] = {
-      ...(data ?? { hintLevel: 0 }),
-      checkHistory: lessonChecks ?? [],
-      ...(lessonQuizzes === undefined ? {} : { quizAttempts: lessonQuizzes }),
-    };
-  }
-
-  const named = <A extends object>(
-    rows: ReadonlyArray<{ seq: number; lesson_id: string; data: string }>,
-    decode: (value: unknown) => A,
-  ) =>
-    rows.flatMap((row) => {
-      const nodeSlug = names.slugOf(row.lesson_id);
-      if (nodeSlug === undefined) return [];
-      const entry = parseRow(row.data, (value) => decode({ ...value, nodeSlug }));
-      storedAt.set(entry, row.seq);
-      return [entry];
-    });
-  const evidence = named(
+  const evidence = decodeLessonRows(
     query(
       db,
       `SELECT * FROM (
@@ -457,18 +567,33 @@ export const readView = (
       ) ORDER BY seq`,
       window.evidence,
     ),
+    lookup,
     evidenceCodec.decode,
   );
-  const mistakes = named(query(db, "SELECT * FROM mistakes ORDER BY seq"), mistakeCodec.decode);
-  const disputes = named(query(db, "SELECT * FROM disputes ORDER BY seq"), disputeCodec.decode);
-
-  const routes = query<{ data: string }>(db, "SELECT data FROM routes ORDER BY seq").flatMap(
-    (row) => parseRow(row.data, (stored) => readRoute(names, stored)) ?? [],
+  const mistakes = decodeLessonRows(
+    query(db, "SELECT * FROM mistakes ORDER BY seq"),
+    lookup,
+    mistakeCodec.decode,
   );
+  const disputes = decodeLessonRows(
+    query(db, "SELECT * FROM disputes ORDER BY seq"),
+    lookup,
+    disputeCodec.decode,
+  );
+  const routes = query<{ seq: number; data: string }>(
+    db,
+    "SELECT * FROM routes ORDER BY seq",
+  ).flatMap((row) => {
+    const route = parseRow(row.data, (stored) => decodeRouteRow(lookup, stored));
+    if (route === undefined) return [];
+    entrySeqByObject.set(route, row.seq);
+    return [route];
+  });
   const [stateRow] = query<{ data: string }>(db, "SELECT data FROM state");
   const { activeRoute, ...state } = parseRow(stateRow?.data ?? "{}", (value) =>
-    stateCodec.decode(readState(names, value)),
+    stateCodec.decode(decodeStateRow(lookup, value)),
   );
+
   return {
     uid,
     courseId,
@@ -486,42 +611,6 @@ export const readView = (
   };
 };
 
-const readState = (names: LessonNames, stored: Json): Json => {
-  const { activeRoute, lastSessionHandoff, ...rest } = swap(
-    stored,
-    "activeLessonId",
-    "activeNodeSlug",
-    names.slugOf,
-  );
-  const handoff = swap((lastSessionHandoff ?? {}) as Json, "lessonId", "nodeSlug", names.slugOf);
-  const route = swap((activeRoute ?? {}) as Json, "goalId", "goalSlug", names.slugOf);
-  return {
-    ...rest,
-    ...(handoff.nodeSlug === undefined ? {} : { lastSessionHandoff: handoff }),
-    ...(route.goalSlug === undefined && route.routeId === undefined ? {} : { activeRoute: route }),
-  };
-};
-
-const storeState = (names: LessonNames, { progress, routes }: LearnProgressRecords): Json => {
-  const state = stateCodec.encode({
-    activeNodeSlug: progress.activeNodeSlug,
-    depth: progress.depth,
-    lastSessionHandoff: progress.lastSessionHandoff,
-    lastActiveAt: progress.lastActiveAt,
-    introSeenAt: progress.introSeenAt,
-    activeRoute: routes.active,
-  }) as Json;
-  return swapInside(
-    swapInside(
-      swap(state, "activeNodeSlug", "activeLessonId", names.idOf),
-      "lastSessionHandoff",
-      (handoff) => swap(handoff, "nodeSlug", "lessonId", names.idOf),
-    ),
-    "activeRoute",
-    (route) => swap(route, "goalSlug", "goalId", names.idOf),
-  );
-};
-
 interface HistoryRow {
   readonly lessonId: string;
   readonly at: string;
@@ -535,191 +624,296 @@ interface LessonHistory {
   readonly quizzes: ReadonlyArray<LearnQuizAttempt>;
 }
 
+const isCheckEvidence = (entry: LearnEvidenceEntry) =>
+  entry.kind === "check_result" || entry.kind === "transfer_attempt";
+
+const momentKey = (lessonId: string, at: string) => `${lessonId} ${at}`;
+
+/** Returns the index of `at` only if it appears once in `entries` and is at or after `fromIndex`. */
+const findUniqueIndexAt = <A extends { readonly ranAt: string }>(
+  entries: ReadonlyArray<A>,
+  at: string,
+  fromIndex: number,
+) => {
+  const index = entries.findIndex((entry) => entry.ranAt === at);
+  const isUnique =
+    index >= fromIndex && !entries.some((entry, i) => i !== index && entry.ranAt === at);
+  return isUnique ? index : undefined;
+};
+
 /**
- * Puts a check, its quiz answers and its evidence in one row when the lesson and moment fit and
- * nothing else could be meant. The order of each of the three lists stays as it was.
+ * Merges a check, its quiz attempt, and its evidence into one history row when lesson and
+ * timestamp match uniquely. Preserves the relative order of all three lists.
  */
 const joinHistory = (
   lessons: ReadonlyMap<string, LessonHistory>,
   evidence: ReadonlyArray<{ readonly lessonId: string; readonly entry: LearnEvidenceEntry }>,
 ): ReadonlyArray<HistoryRow> => {
   const rows: Array<HistoryRow> = [];
-  const next = new Map<string, { check: number; quiz: number }>();
-  const position = (lessonId: string) => {
-    const found = next.get(lessonId) ?? { check: 0, quiz: 0 };
-    next.set(lessonId, found);
-    return found;
+  const cursors = new Map<string, { check: number; quiz: number }>();
+  const cursorFor = (lessonId: string) => {
+    const existing = cursors.get(lessonId);
+    if (existing !== undefined) return existing;
+    const created = { check: 0, quiz: 0 };
+    cursors.set(lessonId, created);
+    return created;
   };
-  /** The only entry of that moment, unless it or a later one already has its row. */
-  const onlyAt = <A extends { readonly ranAt: string }>(
-    entries: ReadonlyArray<A>,
-    at: string,
-    from: number,
-  ) => {
-    const index = entries.findIndex((entry) => entry.ranAt === at);
-    const only = index >= from && !entries.some((entry, i) => i !== index && entry.ranAt === at);
-    return only ? index : undefined;
-  };
-  const addQuizzes = (lessonId: string, until: number) => {
-    const done = position(lessonId);
+
+  const emitQuizzesBefore = (lessonId: string, untilIndex: number) => {
+    const cursor = cursorFor(lessonId);
     const quizzes = lessons.get(lessonId)?.quizzes ?? [];
-    for (; done.quiz < until; done.quiz++) {
-      const quiz = quizzes[done.quiz]!;
+    for (; cursor.quiz < untilIndex; cursor.quiz++) {
+      const quiz = quizzes[cursor.quiz]!;
       rows.push({ lessonId, at: quiz.ranAt, quiz });
     }
   };
-  const addChecks = (lessonId: string, until: number, last?: LearnEvidenceEntry) => {
-    const done = position(lessonId);
+
+  const emitChecksUpTo = (
+    lessonId: string,
+    untilIndex: number,
+    trailingEvidence?: LearnEvidenceEntry,
+  ) => {
+    const cursor = cursorFor(lessonId);
     const { checks = [], quizzes = [] } = lessons.get(lessonId) ?? {};
-    for (; done.check < until; done.check++) {
-      const check = checks[done.check]!;
-      const row = {
+    for (; cursor.check < untilIndex; cursor.check++) {
+      const check = checks[cursor.check]!;
+      const evidenceForRow = cursor.check === untilIndex - 1 ? trailingEvidence : undefined;
+      const row: HistoryRow = {
         lessonId,
         at: check.ranAt,
         check,
-        ...(last === undefined || done.check < until - 1 ? {} : { evidence: last }),
+        ...(evidenceForRow === undefined ? {} : { evidence: evidenceForRow }),
       };
-      const quizAt =
-        onlyAt(checks, check.ranAt, 0) === undefined
-          ? undefined
-          : onlyAt(quizzes, check.ranAt, done.quiz);
-      if (quizAt === undefined) {
+      const hasUniqueCheckTime = findUniqueIndexAt(checks, check.ranAt, 0) !== undefined;
+      const quizIndex = hasUniqueCheckTime
+        ? findUniqueIndexAt(quizzes, check.ranAt, cursor.quiz)
+        : undefined;
+      if (quizIndex === undefined) {
         rows.push(row);
         continue;
       }
-      addQuizzes(lessonId, quizAt);
-      rows.push({ ...row, quiz: quizzes[quizAt] });
-      done.quiz = quizAt + 1;
+      emitQuizzesBefore(lessonId, quizIndex);
+      rows.push({ ...row, quiz: quizzes[quizIndex] });
+      cursor.quiz = quizIndex + 1;
     }
   };
 
-  const isOfCheck = (entry: LearnEvidenceEntry) =>
-    entry.kind === "check_result" || entry.kind === "transfer_attempt";
-  const evidenceKey = (lessonId: string, entry: LearnEvidenceEntry) =>
-    `${lessonId} ${entry.observedAt}`;
-  const perMoment = new Map<string, number>();
+  const checkEvidenceCountByMoment = new Map<string, number>();
   for (const { lessonId, entry } of evidence) {
-    if (!isOfCheck(entry)) continue;
-    const key = evidenceKey(lessonId, entry);
-    perMoment.set(key, (perMoment.get(key) ?? 0) + 1);
+    if (!isCheckEvidence(entry)) continue;
+    const key = momentKey(lessonId, entry.observedAt);
+    checkEvidenceCountByMoment.set(key, (checkEvidenceCountByMoment.get(key) ?? 0) + 1);
   }
+
   for (const { lessonId, entry } of evidence) {
-    const checkAt =
-      isOfCheck(entry) && perMoment.get(evidenceKey(lessonId, entry)) === 1
-        ? onlyAt(lessons.get(lessonId)?.checks ?? [], entry.observedAt, position(lessonId).check)
-        : undefined;
-    if (checkAt === undefined) rows.push({ lessonId, at: entry.observedAt, evidence: entry });
-    else addChecks(lessonId, checkAt + 1, entry);
+    const hasUniqueEvidence =
+      isCheckEvidence(entry) &&
+      checkEvidenceCountByMoment.get(momentKey(lessonId, entry.observedAt)) === 1;
+    const checkIndex = hasUniqueEvidence
+      ? findUniqueIndexAt(
+          lessons.get(lessonId)?.checks ?? [],
+          entry.observedAt,
+          cursorFor(lessonId).check,
+        )
+      : undefined;
+    if (checkIndex === undefined) {
+      rows.push({ lessonId, at: entry.observedAt, evidence: entry });
+    } else {
+      emitChecksUpTo(lessonId, checkIndex + 1, entry);
+    }
   }
+
   for (const [lessonId, { checks, quizzes }] of lessons) {
-    addChecks(lessonId, checks.length);
-    addQuizzes(lessonId, quizzes.length);
+    emitChecksUpTo(lessonId, checks.length);
+    emitQuizzesBefore(lessonId, quizzes.length);
   }
   return rows;
 };
 
-const without = <A>(entries: ReadonlyArray<A> | undefined, known: ReadonlyArray<A> | undefined) => {
+const encodeRouteRow = (lookup: LessonLookup, route: LearnSavedRoute) => {
+  const { steps, ...rest } = routeCodec.encode(route) as JsonObject;
+  return {
+    ...renameField(rest, "goalSlug", "goalId", lookup.idOf),
+    stepIds: (steps as ReadonlyArray<string>).map(lookup.idOf),
+  };
+};
+
+const encodeStateRow = (
+  lookup: LessonLookup,
+  { progress, routes }: LearnProgressRecords,
+): JsonObject => {
+  const state = stateCodec.encode({
+    activeNodeSlug: progress.activeNodeSlug,
+    depth: progress.depth,
+    lastSessionHandoff: progress.lastSessionHandoff,
+    lastActiveAt: progress.lastActiveAt,
+    introSeenAt: progress.introSeenAt,
+    activeRoute: routes.active,
+  }) as JsonObject;
+  return mapNestedField(
+    mapNestedField(
+      renameField(state, "activeNodeSlug", "activeLessonId", lookup.idOf),
+      "lastSessionHandoff",
+      (handoff) => renameField(handoff, "nodeSlug", "lessonId", lookup.idOf),
+    ),
+    "activeRoute",
+    (route) => renameField(route, "goalSlug", "goalId", lookup.idOf),
+  );
+};
+
+const entriesNotIn = <A>(
+  entries: ReadonlyArray<A> | undefined,
+  known: ReadonlyArray<A> | undefined,
+) => {
   const seen = new Set(known);
   return (entries ?? []).filter((entry) => !seen.has(entry));
 };
 
+const stringifyWithoutNodeSlug = (record: unknown) => {
+  const { nodeSlug: _nodeSlug, ...rest } = record as JsonObject;
+  return JSON.stringify(rest);
+};
+
+const writeNodeProgress = (
+  db: NodeSqlite.DatabaseSync,
+  lookup: LessonLookup,
+  beforeNodes: LearnProgress["nodes"],
+  afterNodes: LearnProgress["nodes"],
+) => {
+  const upsertProgress = db.prepare(
+    "INSERT INTO progress (lesson_id, data) VALUES (?, ?) ON CONFLICT (lesson_id) DO UPDATE SET data = excluded.data",
+  );
+  const newLessonHistory = new Map<string, LessonHistory>();
+  for (const [slug, node] of Object.entries(afterNodes)) {
+    const previous = beforeNodes[slug];
+    if (node === previous) continue;
+    const lessonId = lookup.idOf(slug);
+    const { checkHistory, quizAttempts, ...data } = node;
+    const encoded = mapNestedField(lessonCodec.encode(data) as JsonObject, "twinRep", (twin) =>
+      renameField(twin, "nodeSlug", "lessonId", lookup.idOf),
+    );
+    upsertProgress.run(lessonId, JSON.stringify(encoded));
+    newLessonHistory.set(lessonId, {
+      checks: entriesNotIn(checkHistory, previous?.checkHistory),
+      quizzes: entriesNotIn(quizAttempts, previous?.quizAttempts),
+    });
+  }
+  const deleteProgress = db.prepare("DELETE FROM progress WHERE lesson_id = ?");
+  for (const slug of Object.keys(beforeNodes)) {
+    if (afterNodes[slug] === undefined) deleteProgress.run(lookup.idOf(slug));
+  }
+  return newLessonHistory;
+};
+
+const writeKeyedEntries = <A extends { readonly id: string; readonly nodeSlug: string }>(
+  db: NodeSqlite.DatabaseSync,
+  lookup: LessonLookup,
+  table: "mistakes" | "disputes",
+  before: ReadonlyArray<A> | undefined,
+  after: ReadonlyArray<A> | undefined,
+  encode: (entry: A) => unknown,
+) => {
+  const insert = db.prepare(`INSERT INTO ${table} (lesson_id, data) VALUES (?, ?)`);
+  const update = db.prepare(`UPDATE ${table} SET lesson_id = ?, data = ? WHERE seq = ?`);
+  for (const entry of entriesNotIn(after, before)) {
+    const previous = before?.find((candidate) => candidate.id === entry.id);
+    const seq = previous === undefined ? undefined : entrySeqByObject.get(previous);
+    const lessonId = lookup.idOf(entry.nodeSlug);
+    const data = stringifyWithoutNodeSlug(encode(entry));
+    if (seq === undefined) insert.run(lessonId, data);
+    else update.run(lessonId, data, seq);
+  }
+};
+
+/** Leaves the row of an unchanged route alone, because it can have steps that are not shown now. */
+const writeRoutes = (
+  db: NodeSqlite.DatabaseSync,
+  lookup: LessonLookup,
+  before: ReadonlyArray<LearnSavedRoute>,
+  after: ReadonlyArray<LearnSavedRoute>,
+) => {
+  const seqById = new Map(before.map((route) => [route.id, entrySeqByObject.get(route)]));
+  const insert = db.prepare("INSERT INTO routes (data) VALUES (?)");
+  const update = db.prepare("UPDATE routes SET data = ? WHERE seq = ?");
+  for (const route of entriesNotIn(after, before)) {
+    const seq = seqById.get(route.id);
+    const data = JSON.stringify(encodeRouteRow(lookup, route));
+    if (seq === undefined) insert.run(data);
+    else update.run(data, seq);
+  }
+  const remove = db.prepare("DELETE FROM routes WHERE seq = ?");
+  const kept = new Set(after.map((route) => route.id));
+  for (const [id, seq] of seqById) if (seq !== undefined && !kept.has(id)) remove.run(seq);
+};
+
 /**
- * Stores what `after` changed in `before`, which must come from {@link readView} in the same
- * transaction: a record that is still the same object is unchanged, and one with a known id
- * replaces its row. History only grows.
+ * Persists changes from `before` to `after`. `before` must come from {@link readView} in the same
+ * transaction: unchanged objects keep reference identity, and history only grows.
  */
 const writeRecords = (
   db: NodeSqlite.DatabaseSync,
-  names: LessonNames,
+  lookup: LessonLookup,
   before: LearnProgressRecords,
   after: LearnProgressRecords,
 ) => {
-  const putLesson = db.prepare(
-    "INSERT INTO progress (lesson_id, data) VALUES (?, ?) ON CONFLICT (lesson_id) DO UPDATE SET data = excluded.data",
+  const newLessonHistory = writeNodeProgress(
+    db,
+    lookup,
+    before.progress.nodes,
+    after.progress.nodes,
   );
-  const lessons = new Map<string, LessonHistory>();
-  for (const [slug, node] of Object.entries(after.progress.nodes)) {
-    const known = before.progress.nodes[slug];
-    if (node === known) continue;
-    const lessonId = names.idOf(slug);
-    const { checkHistory, quizAttempts, ...data } = node;
-    const stored = swapInside(lessonCodec.encode(data) as Json, "twinRep", (twin) =>
-      swap(twin, "nodeSlug", "lessonId", names.idOf),
-    );
-    putLesson.run(lessonId, JSON.stringify(stored));
-    lessons.set(lessonId, {
-      checks: without(checkHistory, known?.checkHistory),
-      quizzes: without(quizAttempts, known?.quizAttempts),
-    });
-  }
-  const reset = db.prepare("DELETE FROM progress WHERE lesson_id = ?");
-  for (const slug of Object.keys(before.progress.nodes)) {
-    if (after.progress.nodes[slug] === undefined) reset.run(names.idOf(slug));
-  }
 
-  const addHistory = db.prepare(
+  const insertHistory = db.prepare(
     "INSERT INTO history (lesson_id, at, checked, quiz, evidence) VALUES (?, ?, ?, ?, ?)",
   );
-  const withoutLesson = (record: unknown) => {
-    const { nodeSlug: _nodeSlug, ...rest } = record as Json;
-    return JSON.stringify(rest);
-  };
-  const evidence = without(after.progress.evidence, before.progress.evidence);
-  for (const row of joinHistory(
-    lessons,
-    evidence.map((entry) => ({ lessonId: names.idOf(entry.nodeSlug), entry })),
-  )) {
-    addHistory.run(
+  const newEvidence = entriesNotIn(after.progress.evidence, before.progress.evidence).map(
+    (entry) => ({ lessonId: lookup.idOf(entry.nodeSlug), entry }),
+  );
+  for (const row of joinHistory(newLessonHistory, newEvidence)) {
+    insertHistory.run(
       row.lessonId,
       row.at,
       row.check === undefined ? null : JSON.stringify(checkCodec.encode(row.check)),
       row.quiz === undefined ? null : JSON.stringify(quizCodec.encode(row.quiz)),
-      row.evidence === undefined ? null : withoutLesson(evidenceCodec.encode(row.evidence)),
+      row.evidence === undefined
+        ? null
+        : stringifyWithoutNodeSlug(evidenceCodec.encode(row.evidence)),
     );
   }
 
-  const putAll = <A extends { readonly id: string; readonly nodeSlug: string }>(
-    table: "mistakes" | "disputes",
-    known: ReadonlyArray<A> | undefined,
-    entries: ReadonlyArray<A> | undefined,
-    encode: (entry: A) => unknown,
-  ) => {
-    const add = db.prepare(`INSERT INTO ${table} (lesson_id, data) VALUES (?, ?)`);
-    const change = db.prepare(`UPDATE ${table} SET lesson_id = ?, data = ? WHERE seq = ?`);
-    for (const entry of without(entries, known)) {
-      const previous = known?.find((candidate) => candidate.id === entry.id);
-      const seq = previous === undefined ? undefined : storedAt.get(previous);
-      const values = [names.idOf(entry.nodeSlug), withoutLesson(encode(entry))] as const;
-      if (seq === undefined) add.run(...values);
-      else change.run(...values, seq);
-    }
-  };
-  putAll("mistakes", before.progress.mistakes, after.progress.mistakes, mistakeCodec.encode);
-  putAll("disputes", before.progress.disputes, after.progress.disputes, disputeCodec.encode);
+  writeKeyedEntries(
+    db,
+    lookup,
+    "mistakes",
+    before.progress.mistakes,
+    after.progress.mistakes,
+    mistakeCodec.encode,
+  );
+  writeKeyedEntries(
+    db,
+    lookup,
+    "disputes",
+    before.progress.disputes,
+    after.progress.disputes,
+    disputeCodec.encode,
+  );
 
-  if (after.routes.routes !== before.routes.routes) {
-    db.exec("DELETE FROM routes");
-    const addRoute = db.prepare("INSERT INTO routes (data) VALUES (?)");
-    for (const route of after.routes.routes) {
-      addRoute.run(JSON.stringify(storeRoute(names, route)));
-    }
-  }
+  writeRoutes(db, lookup, before.routes.routes, after.routes.routes);
   db.prepare(
     "INSERT INTO state (id, data) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data",
-  ).run(JSON.stringify(storeState(names, after)));
+  ).run(JSON.stringify(encodeStateRow(lookup, after)));
 };
 
 const writeSummary = (
   db: NodeSqlite.DatabaseSync,
-  names: LessonNames,
+  lookup: LessonLookup,
   progress: LearnProgress,
   overview: LearnProgressOverview,
   savedAt: string,
 ) => {
-  const resultSlugs = query<{ lesson_id: string }>(
-    db,
-    "SELECT lesson_id FROM progress UNION SELECT lesson_id FROM history",
-  ).flatMap((row) => names.slugOf(row.lesson_id) ?? []);
+  const resultSlugs = readLessons(db).flatMap((lesson) =>
+    lesson.hasResults ? (lookup.slugOf(lesson.id) ?? []) : [],
+  );
   db.prepare(
     `INSERT OR REPLACE INTO summary (
       id, title, saved_at, finished, total, active_slug, active_title, next_slug, next_title,
@@ -741,82 +935,7 @@ const writeSummary = (
   );
 };
 
-/** Makes the lessons of the file follow the course map. */
-export const syncLessons = (
-  db: NodeSqlite.DatabaseSync,
-  map: ReadonlyArray<LearnMapLesson>,
-): void => {
-  const matches = matchLessons(readLessons(db), map);
-  const rev = readHead(db).rev + 1;
-  for (const { known, replaces } of matches) {
-    if (known !== undefined && replaces !== undefined) replaceLesson(db, replaces.id, known.id);
-  }
-  // A name can go from one lesson to another, and only one current lesson may have it at a time.
-  db.prepare("UPDATE lessons SET removed_rev = ? WHERE removed_rev IS NULL").run(rev);
-  const keep = db.prepare(
-    "UPDATE lessons SET slug = ?, removed_rev = NULL, map_id = ? WHERE id = ?",
-  );
-  for (const { known, mapId, newId, slug } of matches) {
-    if (known === undefined) {
-      addLesson(db, { id: newId, slug, mapId, addedRev: rev });
-    } else {
-      keep.run(slug, mapId ?? null, known.id);
-      addName(db, slug, known.id);
-    }
-  }
-};
-
-/** Puts a lesson in the place of one without results, which only routes and the like can name. */
-const replaceLesson = (db: NodeSqlite.DatabaseSync, from: string, to: string) => {
-  for (const table of ["routes", "state", "progress"]) {
-    db.prepare(`UPDATE ${table} SET data = replace(data, ?, ?)`).run(from, to);
-  }
-  db.prepare("DELETE FROM lesson_names WHERE lesson_id = ?").run(from);
-  db.prepare("DELETE FROM lessons WHERE id = ?").run(from);
-};
-
-const addName = (db: NodeSqlite.DatabaseSync, slug: string, lessonId: string) =>
-  db
-    .prepare("INSERT OR IGNORE INTO lesson_names (slug, lesson_id) VALUES (?, ?)")
-    .run(slug, lessonId);
-
-const addLesson = (
-  db: NodeSqlite.DatabaseSync,
-  lesson: {
-    readonly id?: string | undefined;
-    readonly slug: string;
-    readonly mapId?: string | undefined;
-    readonly addedRev: number;
-    readonly removedRev?: number;
-  },
-) => {
-  const id = lesson.id ?? NodeCrypto.randomUUID();
-  db.prepare(
-    "INSERT INTO lessons (id, slug, map_id, added_rev, removed_rev) VALUES (?, ?, ?, ?, ?)",
-  ).run(id, lesson.slug, lesson.mapId ?? null, lesson.addedRev, lesson.removedRev ?? null);
-  addName(db, lesson.slug, id);
-};
-
-export const createTables = (
-  db: NodeSqlite.DatabaseSync,
-  course: { readonly uid: string; readonly courseId: string; readonly version: number },
-) => {
-  db.exec(TABLES);
-  db.prepare("INSERT INTO course (id, uid, course_id, version, rev) VALUES (1, ?, ?, ?, 0)").run(
-    course.uid,
-    course.courseId,
-    course.version,
-  );
-  writeSummary(
-    db,
-    nameLessons([]),
-    EMPTY_RECORDS.progress,
-    { title: "", finished: 0, total: 0 },
-    "",
-  );
-};
-
-/** The end of every save: the changed rows, the summary, and `rev` + 1. */
+/** Writes changed rows, refreshes summary, and bumps `rev`. */
 export const writeSave = (
   db: NodeSqlite.DatabaseSync,
   before: LearnProgressRecords,
@@ -824,19 +943,19 @@ export const writeSave = (
   overview: LearnProgressOverview,
   savedAt: string,
 ) => {
-  const names = nameLessons(readLessons(db));
-  writeRecords(db, names, before, after);
-  writeSummary(db, names, after.progress, overview, savedAt);
+  const lookup = buildLessonLookup(readLessons(db));
+  writeRecords(db, lookup, before, after);
+  writeSummary(db, lookup, after.progress, overview, savedAt);
   db.exec("UPDATE course SET rev = rev + 1");
 };
 
-/** The first place where two JSON values differ, as a path without the values. */
+/** Returns the first JSON path where `a` and `b` differ, without exposing values. */
 const firstDifference = (a: unknown, b: unknown, path = "$"): string | undefined => {
   if (Object.is(a, b)) return undefined;
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return path;
   if (Array.isArray(a) !== Array.isArray(b)) return path;
-  const left = a as Json;
-  const right = b as Json;
+  const left = a as JsonObject;
+  const right = b as JsonObject;
   for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
     const difference = firstDifference(left[key], right[key], `${path}.${key}`);
     if (difference !== undefined) return difference;
@@ -849,15 +968,15 @@ export const requireSame = (before: unknown, after: unknown) => {
   if (path !== undefined) throw new ProgressMismatchError({ path });
 };
 
-/** The old JSON of both files. Today's app writes some lists even when they are empty. */
-const comparable = ({ progress, routes }: LearnProgressRecords) => {
+/** Normalizes optional empty lists that legacy JSON files may write explicitly. */
+const normalizeForComparison = ({ progress, routes }: LearnProgressRecords) => {
   const {
     mistakes = [],
     evidence = [],
     disputes = [],
     nodes,
     ...rest
-  } = progressCodec.encode(progress) as Json & { nodes: Record<string, Json> };
+  } = progressCodec.encode(progress) as JsonObject & { nodes: Record<string, JsonObject> };
   return {
     ...rest,
     mistakes,
@@ -873,54 +992,59 @@ const comparable = ({ progress, routes }: LearnProgressRecords) => {
   };
 };
 
-const mentionedSlugs = ({ progress, routes }: LearnProgressRecords) => [
+const collectReferencedSlugs = ({ progress, routes }: LearnProgressRecords) => [
   ...Object.keys(progress.nodes),
   ...Object.values(progress.nodes).flatMap((node) => node.twinRep?.nodeSlug ?? []),
   ...[progress.activeNodeSlug, progress.lastSessionHandoff?.nodeSlug].flatMap((slug) => slug ?? []),
   ...[progress.mistakes, progress.evidence, progress.disputes].flatMap((entries) =>
     (entries ?? []).map((entry) => entry.nodeSlug),
   ),
-  ...routes.routes.flatMap((route) => [...route.steps, ...[route.goalSlug ?? []].flat()]),
+  ...routes.routes.flatMap((route) => [
+    ...route.steps,
+    ...(route.goalSlug === undefined ? [] : [route.goalSlug]),
+  ]),
   ...(routes.active?.kind === "goal" ? [routes.active.goalSlug] : []),
 ];
 
-/** Fills a new file with the old JSON, and fails unless the file gives back every field of it. */
+/** Imports legacy JSON records and fails unless reading them back matches every field. */
 export const importRecords = (
   db: NodeSqlite.DatabaseSync,
   records: LearnProgressRecords,
   overview: LearnProgressOverview,
   savedAt: string,
 ) => {
-  const known = new Set(readLessons(db).map((lesson) => lesson.slug));
-  for (const slug of new Set(mentionedSlugs(records))) {
-    if (!known.has(slug)) addLesson(db, { slug, addedRev: 0, removedRev: 0 });
+  const knownSlugs = new Set(readLessons(db).map((lesson) => lesson.slug));
+  for (const slug of new Set(collectReferencedSlugs(records))) {
+    if (!knownSlugs.has(slug)) addLesson(db, { slug, addedRev: 0, removedRev: 0 });
   }
   writeSave(db, EMPTY_RECORDS, records, overview, savedAt);
-  requireSame(comparable(records), comparable(readView(db, FULL_HISTORY)));
+  requireSame(normalizeForComparison(records), normalizeForComparison(readView(db, FULL_HISTORY)));
 };
 
-/** Everything the learner owns, row by row; an update must bring all of it across. */
+const JSON_DATA_COLUMNS = new Set(["data", "checked", "quiz", "evidence"]);
+
+/** Snapshots all learner tables with parsed JSON columns so format updates can verify zero loss. */
 export const readLearnerData = (db: NodeSqlite.DatabaseSync) => {
-  const rows = (sql: string) =>
-    query<Json>(db, sql).map((row) =>
+  const readTable = (sql: string) =>
+    query<JsonObject>(db, sql).map((row) =>
       Object.fromEntries(
         Object.entries(row).map(([column, value]) => [
           column,
-          ["data", "checked", "quiz", "evidence"].includes(column) && typeof value === "string"
+          JSON_DATA_COLUMNS.has(column) && typeof value === "string"
             ? parseRow(value, (parsed) => parsed)
             : value,
         ]),
       ),
     );
   return {
-    course: rows("SELECT uid, course_id FROM course"),
-    lessons: rows("SELECT * FROM lessons ORDER BY id"),
-    names: rows("SELECT * FROM lesson_names ORDER BY slug, lesson_id"),
-    progress: rows("SELECT * FROM progress ORDER BY lesson_id"),
-    history: rows("SELECT * FROM history ORDER BY seq"),
-    mistakes: rows("SELECT * FROM mistakes ORDER BY seq"),
-    disputes: rows("SELECT * FROM disputes ORDER BY seq"),
-    routes: rows("SELECT * FROM routes ORDER BY seq"),
-    state: rows("SELECT * FROM state"),
+    course: readTable("SELECT uid, course_id FROM course"),
+    lessons: readTable("SELECT * FROM lessons ORDER BY id"),
+    names: readTable("SELECT * FROM lesson_names ORDER BY slug, lesson_id"),
+    progress: readTable("SELECT * FROM progress ORDER BY lesson_id"),
+    history: readTable("SELECT * FROM history ORDER BY seq"),
+    mistakes: readTable("SELECT * FROM mistakes ORDER BY seq"),
+    disputes: readTable("SELECT * FROM disputes ORDER BY seq"),
+    routes: readTable("SELECT * FROM routes ORDER BY seq"),
+    state: readTable("SELECT * FROM state"),
   };
 };

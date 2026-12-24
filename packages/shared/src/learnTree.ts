@@ -309,38 +309,41 @@ export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
   };
 }
 
-/** Up to five nodes a reader would skip, by where they are in the map. */
+/** Reports up to five nodes that `parseLearnTreeJson` would silently skip, with their JSON paths. */
 const findSkippedNodes = (nodes: ReadonlyArray<unknown>): ReadonlyArray<string> => {
   const problems: string[] = [];
-  const places = new Map<string, string>();
-  const visit = (list: ReadonlyArray<unknown>, listPlace: string) => {
-    list.forEach((node, index) => {
-      const place = `${listPlace}[${index}]`;
+  const seenSlugs = new Map<string, string>();
+  const visit = (list: ReadonlyArray<unknown>, listPath: string) => {
+    for (const [index, node] of list.entries()) {
+      const nodePath = `${listPath}[${index}]`;
       if (typeof node !== "object" || node === null || Array.isArray(node)) {
-        problems.push(`${place} is not a node object.`);
-        return;
+        problems.push(`${nodePath} is not a node object.`);
+        continue;
       }
       const { children, slug } = node as Record<string, unknown>;
       if (typeof slug !== "string" || !isLearnSlug(slug)) {
-        problems.push(`${place} has no lowercase kebab-case "slug" of at most 64 characters.`);
-      } else if (places.has(slug)) {
-        problems.push(`${place} repeats the slug "${slug}" of ${places.get(slug)}.`);
+        problems.push(`${nodePath} has no lowercase kebab-case "slug" of at most 64 characters.`);
       } else {
-        places.set(slug, place);
+        const firstPath = seenSlugs.get(slug);
+        if (firstPath !== undefined) {
+          problems.push(`${nodePath} repeats the slug "${slug}" of ${firstPath}.`);
+        } else {
+          seenSlugs.set(slug, nodePath);
+        }
       }
-      if (Array.isArray(children)) visit(children, `${place}.children`);
+      if (Array.isArray(children)) visit(children, `${nodePath}.children`);
       else if (children !== undefined && children !== null) {
-        problems.push(`${place}.children is not a list.`);
+        problems.push(`${nodePath}.children is not a list.`);
       }
-    });
+    }
   };
   visit(nodes, "nodes");
   return problems.slice(0, 5);
 };
 
 /**
- * Reads the text of `course/tree.json` without skipping anything: a lesson that a lenient reader
- * leaves out would look like a removed one, and its results would disappear from the course.
+ * Parses `course/tree.json` strictly: a lenient parser would drop malformed lessons, making them
+ * look removed and hiding their progress.
  */
 export function readLearnTreeText(
   text: string,

@@ -33,10 +33,10 @@ export class LearnExportError extends Schema.TaggedError<LearnExportError>()("Le
   }
 }
 
-const decodeIdentity = Schema.decodeUnknownEffect(
+const decodeRawIdentity = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
 );
-const decodeOldIdentity = Schema.decodeUnknownEffect(LearnOverlayService.LearnIdentityV2);
+const decodeIdentityV2 = Schema.decodeUnknownEffect(LearnOverlayService.LearnIdentityV2);
 
 export const exportLearnCourse = Effect.fn("exportLearnCourse")(function* (input: {
   readonly course: string;
@@ -51,7 +51,7 @@ export const exportLearnCourse = Effect.fn("exportLearnCourse")(function* (input
   const target = path.resolve(input.target);
   const isInside = (folder: string, candidate: string) => {
     const relative = path.relative(folder, candidate);
-    return !relative.startsWith("..") && !path.isAbsolute(relative);
+    return relative.split(path.sep)[0] !== ".." && !path.isAbsolute(relative);
   };
   if (isInside(root, target) || isInside(target, root)) {
     return yield* new LearnExportError({ reason: "overlap", path: target });
@@ -62,29 +62,33 @@ export const exportLearnCourse = Effect.fn("exportLearnCourse")(function* (input
   yield* Effect.gen(function* () {
     yield* fileSystem.copy(root, target);
     const workspace = yield* overlay.resolveWorkspace(target);
-    const file = path.join(workspace.dataDir, LearnProgressStore.LEARN_PROGRESS_FILE);
-    const view = yield* store.read(file);
+    const progressFile = path.join(workspace.dataDir, LearnProgressStore.LEARN_PROGRESS_FILE);
+    const view = yield* store.read(progressFile);
     if (view === undefined) {
       return yield* new LearnExportError({ reason: "no-progress-file", path: root });
     }
-    const kept = yield* fileSystem
+    const existingIdentity = yield* fileSystem
       .readFileString(path.join(workspace.dataDir, "identity.json"))
       .pipe(
-        Effect.flatMap(decodeIdentity),
+        Effect.flatMap(decodeRawIdentity),
         Effect.orElseSucceed(() => ({})),
       );
-    const ids = { version: 2 as const, courseId: view.courseId, courseUid: view.uid };
+    const v2Identity = { version: 2 as const, courseId: view.courseId, courseUid: view.uid };
     yield* overlay.writeIdentity(
       workspace,
-      yield* decodeOldIdentity({ ...kept, ...ids }).pipe(Effect.orElseSucceed(() => ids)),
+      yield* decodeIdentityV2({ ...existingIdentity, ...v2Identity }).pipe(
+        Effect.orElseSucceed(() => v2Identity),
+      ),
     );
     // An unreadable old file would stop the write, and this copy does not need it.
-    const oldRoutes = path.join(workspace.dataDir, "routes", `${view.courseId}.json`);
-    yield* fileSystem.remove(oldRoutes, { force: true });
+    const oldRoutesFile = path.join(workspace.dataDir, "routes", `${view.courseId}.json`);
+    yield* fileSystem.remove(oldRoutesFile, { force: true });
     yield* overlay.writeProgress(workspace, view.courseId, view.progress);
     yield* overlay.writeRoutes(workspace, view.courseId, view.routes);
-    // Without it, a later Heurel imports what was learned in the copy meanwhile.
-    for (const name of [file, `${file}-journal`]) yield* fileSystem.remove(name, { force: true });
+    // Remove SQLite so a newer Heurel later imports any progress made in the copy.
+    for (const name of [progressFile, `${progressFile}-journal`]) {
+      yield* fileSystem.remove(name, { force: true });
+    }
   }).pipe(
     Effect.onError(() =>
       fileSystem.remove(target, { recursive: true, force: true }).pipe(Effect.ignore),

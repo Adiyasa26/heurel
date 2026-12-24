@@ -40,7 +40,7 @@ const setup = Effect.gen(function* () {
   const { baseDir } = yield* ServerConfig.ServerConfig;
   const { file, folder, root, store } = yield* importedCourse;
   const course = { file, workspaceRoot: root };
-  const save = (summary: string) =>
+  const saveHandoff = (summary: string) =>
     store.save(file, {
       map: SAMPLE_MAP,
       update: ({ progress, routes }) =>
@@ -60,20 +60,33 @@ const setup = Effect.gen(function* () {
           value: undefined,
         }),
     });
-  const here = { uid: "uid-sample", workspaceRoot: root };
-  const handoffs = Effect.map(copies.list(here), (found) =>
+  const courseLocation = { uid: "uid-sample", workspaceRoot: root };
+  const savedHandoffs = Effect.map(copies.list(courseLocation), (found) =>
     found.map(({ head }) => head.summary.handoff),
   );
-  const drafts = () => NodeFS.readdirSync(NodePath.join(baseDir, "learn-backups", ".unfinished"));
-  return { copies, course, drafts, file, folder, handoffs, here, root, save, store };
+  const unfinishedFiles = () =>
+    NodeFS.readdirSync(NodePath.join(baseDir, "learn-backups", ".unfinished"));
+  return {
+    copies,
+    course,
+    courseLocation,
+    file,
+    folder,
+    root,
+    savedHandoffs,
+    saveHandoff,
+    store,
+    unfinishedFiles,
+  };
 });
 
 describe("LearnSafetyCopies", () => {
   it.effect("keeps the newest progress outside the course, whatever happens to its folder", () =>
     Effect.gen(function* () {
-      const { copies, course, file, folder, here, root, save, store } = yield* setup;
+      const { copies, course, courseLocation, file, folder, root, saveHandoff, store } =
+        yield* setup;
       for (const summary of ["one", "two", "three"]) {
-        yield* save(summary);
+        yield* saveHandoff(summary);
         yield* copies.copyInBackground(course);
       }
       // Runs after the copies above, which it would otherwise share the file with.
@@ -87,16 +100,16 @@ describe("LearnSafetyCopies", () => {
       git("clean", "-fdxq");
       expect(NodeFS.existsSync(file)).toBe(false);
 
-      const [copy, ...older] = yield* copies.list(here);
+      const [copy, ...older] = yield* copies.list(courseLocation);
       expect(older).toEqual([]);
       expect(yield* store.read(copy!.file, FULL_HISTORY)).toEqual(newest);
       expect(newest?.progress.nodes).toEqual(SAMPLE_RECORDS.progress.nodes);
-      expect(yield* copies.newestRev(here)).toBe(newest?.rev);
+      expect(yield* copies.newestRev(courseLocation)).toBe(newest?.rev);
 
       // Another folder with the same course has its own copies; both are found by the course.
       const moved = NodePath.join(folder, "moved");
-      expect(yield* copies.newestRev({ ...here, workspaceRoot: moved })).toBeUndefined();
-      expect(yield* copies.list({ uid: here.uid })).toHaveLength(1);
+      expect(yield* copies.newestRev({ ...courseLocation, workspaceRoot: moved })).toBeUndefined();
+      expect(yield* copies.list({ uid: courseLocation.uid })).toHaveLength(1);
       expect(yield* copies.list({ workspaceRoot: root })).toHaveLength(1);
       expect(yield* copies.list({ workspaceRoot: moved })).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
@@ -104,17 +117,17 @@ describe("LearnSafetyCopies", () => {
 
   it.effect("keeps one copy a day for seven days with changes, and the special ones for ever", () =>
     Effect.gen(function* () {
-      const { copies, course, handoffs, save } = yield* setup;
-      yield* save("before the update");
+      const { copies, course, savedHandoffs, saveHandoff } = yield* setup;
+      yield* saveHandoff("before the update");
       yield* copies.copyNow(course, "update");
       for (let day = 1; day <= 9; day++) {
         for (const time of ["morning", "evening"]) {
-          yield* save(`day ${day} ${time}`);
+          yield* saveHandoff(`day ${day} ${time}`);
           yield* copies.copyNow(course);
         }
         yield* TestClock.adjust(day === 4 ? "20 days" : "1 day");
       }
-      expect(yield* handoffs).toEqual([
+      expect(yield* savedHandoffs).toEqual([
         ...[9, 8, 7, 6, 5, 4, 3].map((day) => `day ${day} evening`),
         "before the update",
       ]);
@@ -123,27 +136,27 @@ describe("LearnSafetyCopies", () => {
 
   it.effect("keeps later results when an old course folder is put back", () =>
     Effect.gen(function* () {
-      const { copies, course, file, handoffs, save } = yield* setup;
+      const { copies, course, file, savedHandoffs, saveHandoff } = yield* setup;
       const old = NodeFS.readFileSync(file);
-      yield* save("later");
-      yield* save("latest");
+      yield* saveHandoff("later");
+      yield* saveHandoff("latest");
       yield* copies.copyNow(course);
       NodeFS.writeFileSync(file, old);
-      yield* save("on the old results");
+      yield* saveHandoff("on the old results");
       yield* copies.copyNow(course);
       yield* copies.copyNow(course);
-      expect(yield* handoffs).toEqual(["latest", "on the old results"]);
+      expect(yield* savedHandoffs).toEqual(["latest", "on the old results"]);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
   it.effect("a damaged file or a full disk never replaces a good copy", () =>
     Effect.gen(function* () {
-      const { copies, course, drafts, file, handoffs, save } = yield* setup;
-      yield* save("good");
+      const { copies, course, file, savedHandoffs, saveHandoff, unfinishedFiles } = yield* setup;
+      yield* saveHandoff("good");
       yield* copies.copyNow(course);
-      yield* save("newer");
+      yield* saveHandoff("newer");
 
-      const tried = yield* Deferred.make<void>();
+      const vacuumStarted = yield* Deferred.make<void>();
       const prepare = NodeSqlite.DatabaseSync.prototype.prepare;
       {
         using _disk = vi
@@ -153,19 +166,19 @@ describe("LearnSafetyCopies", () => {
             if (sql.startsWith("VACUUM INTO")) {
               vi.spyOn(statement, "run").mockImplementation((target) => {
                 NodeFS.writeFileSync(String(target), "half a cop");
-                Deferred.doneUnsafe(tried, Effect.void);
+                Deferred.doneUnsafe(vacuumStarted, Effect.void);
                 throw Object.assign(new Error("database or disk is full"), { errcode: 13 });
               });
             }
             return statement;
           });
         const failed = yield* Effect.forkChild(Effect.flip(copies.copyNow(course)));
-        yield* Deferred.await(tried);
+        yield* Deferred.await(vacuumStarted);
         yield* TestClock.adjust("4 seconds");
         expect(yield* Fiber.join(failed)).toMatchObject({ reason: "disk-full" });
       }
-      expect(yield* handoffs).toEqual(["good"]);
-      expect(drafts()).toEqual([]);
+      expect(yield* savedHandoffs).toEqual(["good"]);
+      expect(unfinishedFiles()).toEqual([]);
 
       // Damage in a page that no ordinary read of the summary touches.
       const bytes = NodeFS.readFileSync(file);
@@ -174,8 +187,8 @@ describe("LearnSafetyCopies", () => {
       expect(yield* Effect.flip(copies.copyNow(course))).toMatchObject({
         _tag: "LearnProgressDamagedError",
       });
-      expect(yield* handoffs).toEqual(["good"]);
-      expect(drafts()).toEqual([]);
+      expect(yield* savedHandoffs).toEqual(["good"]);
+      expect(unfinishedFiles()).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 

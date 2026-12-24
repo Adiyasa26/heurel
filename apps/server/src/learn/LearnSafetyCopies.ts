@@ -20,7 +20,6 @@ import * as ServerConfig from "../config.ts";
 import { type LearnProgressHead, readHead } from "./learnProgressRows.ts";
 import { type LearnProgressError, withProgressFile } from "./LearnProgressStore.ts";
 
-/** Days with changes that keep their copy. */
 const KEPT_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
@@ -42,7 +41,6 @@ export type LearnKeepReason = "update" | "delete" | "question";
 
 export interface LearnCourseFile {
   readonly file: string;
-  /** The course folder's real path. */
   readonly workspaceRoot: string;
 }
 
@@ -53,39 +51,49 @@ export interface LearnSafetyCopy {
 
 interface CopyName {
   readonly name: string;
-  /** Undefined for a copy that is kept for ever. */
+  /** Undefined for kept copies, which are never pruned. */
   readonly day: string | undefined;
   readonly rev: number;
 }
 
-/** The names carry `rev`, so the newest copy is found without opening any. */
+const COPY_NAME_PATTERN = /^(?:day-(\d{8})|keep-(?:update|delete|question)-\d{17})-r(\d+)\.sqlite$/;
+
+/** Names carry `rev` so callers can find the newest copy without opening SQLite files. */
 const parseCopyName = (name: string): CopyName | undefined => {
-  const match = /^(?:day-(\d{8})|keep-(?:update|delete|question)-\d{17})-r(\d+)\.sqlite$/.exec(
-    name,
-  );
-  return match === null ? undefined : { name, day: match[1], rev: Number(match[2]) };
+  const match = COPY_NAME_PATTERN.exec(name);
+  if (match === null) return undefined;
+  const [, day, rev] = match;
+  return { name, day, rev: Number(rev) };
 };
 
+const formatStamp = (now: DateTime.Utc) =>
+  DateTime.formatIso(now).replaceAll(/\D/g, "").slice(0, 17);
+
+const dayCopyName = (stamp: string, rev: number) => `day-${stamp.slice(0, 8)}-r${rev}.sqlite`;
+
+const keptCopyName = (reason: LearnKeepReason, stamp: string, rev: number) =>
+  `keep-${reason}-${stamp}-r${rev}.sqlite`;
+
 /**
- * Copies of each course's progress outside its folder, in
- * `<baseDir>/learn-backups/<course UID>/<key of the folder path>/`.
+ * Stores safety copies outside each course folder in
+ * `<baseDir>/learn-backups/<course UID>/<folder hash>/`.
  */
 export class LearnSafetyCopies extends Context.Service<
   LearnSafetyCopies,
   {
-    /** Replaces today's copy, or with `keep` makes one that stays. Fails if the file is damaged. */
+    /** Replaces today's copy, or writes a kept copy when `keep` is set. Fails on damaged files. */
     readonly copyNow: (
       course: LearnCourseFile,
       keep?: LearnKeepReason,
     ) => Effect.Effect<void, LearnProgressError | LearnSafetyCopyError>;
-    /** After a save. Saves made while a copy runs share the next one. */
+    /** Queues one background copy per file; saves arriving during a copy share the next one. */
     readonly copyInBackground: (course: LearnCourseFile) => Effect.Effect<void>;
-    /** The highest `rev` among the copies of this course at this path. */
+    /** Highest `rev` among copies for this course at this folder path. */
     readonly newestRev: (input: {
       readonly uid: string;
       readonly workspaceRoot: string;
     }) => Effect.Effect<number | undefined, LearnSafetyCopyError>;
-    /** Copies of one course, of whatever was at one path, or of both. Skips unreadable ones. */
+    /** Lists copies filtered by `uid`, `workspaceRoot`, or both, skipping unreadable files. */
     readonly list: (input: {
       readonly uid?: string | undefined;
       readonly workspaceRoot?: string | undefined;
@@ -100,13 +108,13 @@ const make = Effect.gen(function* () {
   const digest = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
   const locks = yield* KeyedLock.make<string>();
-  const background = yield* FiberSet.make<void, never>();
-  const waiting = new Set<string>();
+  const backgroundCopies = yield* FiberSet.make<void, never>();
+  const queuedFiles = new Set<string>();
 
-  const root = path.join(config.baseDir, "learn-backups");
-  const unfinished = path.join(root, ".unfinished");
+  const backupsDir = path.join(config.baseDir, "learn-backups");
+  const stagingDir = path.join(backupsDir, ".unfinished");
 
-  const fail = (step: LearnSafetyCopyError["step"], target: string) => (cause: unknown) =>
+  const toCopyError = (step: LearnSafetyCopyError["step"], target: string) => (cause: unknown) =>
     new LearnSafetyCopyError({ step, path: target, cause });
 
   const folderKey = (workspaceRoot: string) =>
@@ -120,52 +128,56 @@ const make = Effect.gen(function* () {
         Effect.orDie,
       );
 
-  const readNames = (directory: string) =>
+  const readDirectoryNames = (directory: string) =>
     fileSystem.readDirectory(directory).pipe(
       Effect.catchTags({
         PlatformError: (cause) =>
           cause.reason._tag === "NotFound"
             ? Effect.succeed<ReadonlyArray<string>>([])
-            : Effect.fail(fail("folder", directory)(cause)),
+            : Effect.fail(toCopyError("folder", directory)(cause)),
       }),
     );
-  const readCopies = (directory: string) =>
-    Effect.map(readNames(directory), (names) =>
-      names.flatMap((name) => parseCopyName(name) ?? []).toSorted((a, b) => b.rev - a.rev),
+
+  const listCopyNames = (directory: string) =>
+    Effect.map(readDirectoryNames(directory), (names) =>
+      names
+        .flatMap((name) => parseCopyName(name) ?? [])
+        .toSorted((a, b) => b.rev - a.rev || b.name.localeCompare(a.name)),
     );
 
-  const makeFolder = (directory: string) =>
+  const ensureDirectory = (directory: string) =>
     fileSystem
       .makeDirectory(directory, { recursive: true })
-      .pipe(Effect.mapError(fail("folder", directory)));
+      .pipe(Effect.mapError(toCopyError("folder", directory)));
 
-  const rename = (from: string, to: string) =>
+  const renameFile = (from: string, to: string) =>
     fileSystem.rename(from, to).pipe(
       Effect.retry({
         while: isWindowsRenameLock,
         times: 20,
         schedule: Schedule.spaced("100 millis"),
       }),
-      Effect.mapError(fail("store", to)),
+      Effect.mapError(toCopyError("store", to)),
     );
 
-  /** A copy that a stopped server left behind; a running one is never a day old. */
-  const removeLeftovers = Effect.fnUntraced(function* (now: number) {
-    for (const name of yield* readNames(unfinished)) {
-      const target = path.join(unfinished, name);
+  // Untraced internal helpers covered by the enclosing `makeCopy` span.
+  /** Removes staging files left by a stopped server; an active copy is never a day old. */
+  const removeStaleStagedFiles = Effect.fnUntraced(function* (nowMs: number) {
+    for (const name of yield* readDirectoryNames(stagingDir)) {
+      const target = path.join(stagingDir, name);
       const info = yield* fileSystem.stat(target).pipe(Effect.option);
       const changedAt = Option.getOrUndefined(Option.flatMap(info, (found) => found.mtime));
-      if (changedAt !== undefined && now - changedAt.getTime() > DAY_MS) {
+      if (changedAt !== undefined && nowMs - changedAt.getTime() > DAY_MS) {
         yield* fileSystem.remove(target).pipe(Effect.ignore);
       }
     }
   });
 
-  const prune = Effect.fnUntraced(function* (directory: string) {
-    const days = new Set<string>();
-    for (const { day, name } of yield* readCopies(directory)) {
+  const pruneDailyCopies = Effect.fnUntraced(function* (directory: string) {
+    const keptDays = new Set<string>();
+    for (const { day, name } of yield* listCopyNames(directory)) {
       if (day === undefined) continue;
-      if (!days.has(day) && days.size < KEPT_DAYS) days.add(day);
+      if (!keptDays.has(day) && keptDays.size < KEPT_DAYS) keptDays.add(day);
       else {
         yield* fileSystem
           .remove(path.join(directory, name))
@@ -176,55 +188,70 @@ const make = Effect.gen(function* () {
     }
   });
 
+  const snapshotAndVerify = Effect.fnUntraced(function* (sourceFile: string, stagedFile: string) {
+    // VACUUM INTO reads every row and rebuilds indexes, catching damage ordinary reads miss.
+    yield* withProgressFile(sourceFile, "rw", (db) => {
+      db.prepare("VACUUM INTO ?").run(stagedFile);
+    });
+    const head = yield* withProgressFile(stagedFile, "rw", (db) => {
+      const [result] = db.prepare("PRAGMA integrity_check").all();
+      return result?.integrity_check === "ok" ? readHead(db) : undefined;
+    }).pipe(
+      Effect.mapError(toCopyError("check", stagedFile)),
+      Effect.filterOrFail((found) => found !== undefined, toCopyError("check", stagedFile)),
+    );
+    yield* Effect.scoped(
+      Effect.flatMap(fileSystem.open(stagedFile, { flag: "r+" }), (file) => file.sync),
+    ).pipe(Effect.mapError(toCopyError("store", stagedFile)));
+    return head;
+  });
+
+  /** Returns false when another app already saved and copied a newer `rev`. */
+  const preserveNewerDailyCopies = Effect.fnUntraced(function* (
+    sourceFile: string,
+    copyDir: string,
+    rev: number,
+    stamp: string,
+  ) {
+    const newer = (yield* listCopyNames(copyDir)).filter(
+      (copy) => copy.day !== undefined && copy.rev > rev,
+    );
+    if (newer.length === 0) return true;
+    const latest = yield* withProgressFile(sourceFile, "rw", readHead);
+    // Another app saved and copied meanwhile, so this older snapshot is stale.
+    if (latest.rev >= newer[0]!.rev) return false;
+    // The course went back to an older file; protect later copies from daily pruning.
+    for (const copy of newer) {
+      yield* renameFile(
+        path.join(copyDir, copy.name),
+        path.join(copyDir, keptCopyName("question", `${copy.day}${stamp.slice(8)}`, copy.rev)),
+      );
+    }
+    return true;
+  });
+
   const makeCopy = Effect.fn("LearnSafetyCopies.makeCopy")(function* (
     course: LearnCourseFile,
     keep: LearnKeepReason | undefined,
   ) {
     const now = yield* DateTime.now;
-    const stamp = DateTime.formatIso(now).replaceAll(/\D/g, "").slice(0, 17);
-    yield* makeFolder(unfinished);
-    yield* removeLeftovers(now.epochMilliseconds);
-    const draft = path.join(unfinished, `${yield* Effect.orDie(random.uuidV4())}.sqlite`);
+    const stamp = formatStamp(now);
+    yield* ensureDirectory(stagingDir);
+    yield* removeStaleStagedFiles(now.epochMilliseconds);
+    const stagedFile = path.join(stagingDir, `${yield* Effect.orDie(random.uuidV4())}.sqlite`);
     yield* Effect.gen(function* () {
-      // Reads every row and rebuilds every index, so it also finds damage that a read would miss.
-      yield* withProgressFile(course.file, "rw", (db) => {
-        db.prepare("VACUUM INTO ?").run(draft);
-      });
-      const { rev, uid } = yield* withProgressFile(draft, "rw", (db) => {
-        const [result] = db.prepare("PRAGMA integrity_check").all();
-        return result?.integrity_check === "ok" ? readHead(db) : undefined;
-      }).pipe(
-        Effect.mapError(fail("check", draft)),
-        Effect.filterOrFail((head) => head !== undefined, fail("check", draft)),
-      );
-      yield* Effect.scoped(
-        Effect.flatMap(fileSystem.open(draft, { flag: "r+" }), (file) => file.sync),
-      ).pipe(Effect.mapError(fail("store", draft)));
-
-      const directory = path.join(root, uid, yield* folderKey(course.workspaceRoot));
-      yield* makeFolder(directory);
+      const { rev, uid } = yield* snapshotAndVerify(course.file, stagedFile);
+      const copyDir = path.join(backupsDir, uid, yield* folderKey(course.workspaceRoot));
+      yield* ensureDirectory(copyDir);
       if (keep !== undefined) {
-        yield* rename(draft, path.join(directory, `keep-${keep}-${stamp}-r${rev}.sqlite`));
+        yield* renameFile(stagedFile, path.join(copyDir, keptCopyName(keep, stamp, rev)));
         return;
       }
-      const newer = (yield* readCopies(directory)).filter(
-        (copy) => copy.day !== undefined && copy.rev > rev,
-      );
-      if (newer.length > 0) {
-        const latest = yield* withProgressFile(course.file, "rw", readHead);
-        // Another app saved and copied meanwhile.
-        if (latest.rev >= newer[0]!.rev) return;
-        // The course went back to an older file. Its later results must outlive today's copy.
-        for (const copy of newer) {
-          yield* rename(
-            path.join(directory, copy.name),
-            path.join(directory, `keep-question-${stamp}-r${copy.rev}.sqlite`),
-          );
-        }
-      }
-      yield* rename(draft, path.join(directory, `day-${stamp.slice(0, 8)}-r${rev}.sqlite`));
-      yield* prune(directory);
-    }).pipe(Effect.ensuring(fileSystem.remove(draft, { force: true }).pipe(Effect.ignore)));
+      const shouldStore = yield* preserveNewerDailyCopies(course.file, copyDir, rev, stamp);
+      if (!shouldStore) return;
+      yield* renameFile(stagedFile, path.join(copyDir, dayCopyName(stamp, rev)));
+      yield* pruneDailyCopies(copyDir);
+    }).pipe(Effect.ensuring(fileSystem.remove(stagedFile, { force: true }).pipe(Effect.ignore)));
   });
 
   const copyNow: LearnSafetyCopies["Service"]["copyNow"] = (course, keep) =>
@@ -233,20 +260,20 @@ const make = Effect.gen(function* () {
   const copyInBackground: LearnSafetyCopies["Service"]["copyInBackground"] = Effect.fn(
     "LearnSafetyCopies.copyInBackground",
   )(function* (course) {
-    if (waiting.has(course.file)) return;
-    waiting.add(course.file);
+    if (queuedFiles.has(course.file)) return;
+    queuedFiles.add(course.file);
     yield* FiberSet.run(
-      background,
+      backgroundCopies,
       locks
         .withLock(
           course.file,
           Effect.suspend(() => {
-            waiting.delete(course.file);
+            queuedFiles.delete(course.file);
             return makeCopy(course, undefined);
           }),
         )
         .pipe(
-          // The save itself is safe. The next save or opening makes the copy.
+          // The save itself already committed; the next save or open will retry the copy.
           Effect.catchCause((cause) =>
             Effect.logWarning("learn safety copy failed", { path: course.file, cause }),
           ),
@@ -257,29 +284,33 @@ const make = Effect.gen(function* () {
   const newestRev: LearnSafetyCopies["Service"]["newestRev"] = Effect.fn(
     "LearnSafetyCopies.newestRev",
   )(function* ({ uid, workspaceRoot }) {
-    const copies = yield* readCopies(path.join(root, uid, yield* folderKey(workspaceRoot)));
+    const copies = yield* listCopyNames(
+      path.join(backupsDir, uid, yield* folderKey(workspaceRoot)),
+    );
     return copies[0]?.rev;
   });
 
   const list: LearnSafetyCopies["Service"]["list"] = Effect.fn("LearnSafetyCopies.list")(
     function* ({ uid, workspaceRoot }) {
-      const uids =
-        uid === undefined ? (yield* readNames(root)).filter(Schema.is(LearnCourseUid)) : [uid];
-      const key = workspaceRoot === undefined ? undefined : yield* folderKey(workspaceRoot);
-      const directories = yield* Effect.forEach(uids, (name) =>
-        key === undefined
-          ? Effect.map(readNames(path.join(root, name)), (keys) =>
-              keys.map((found) => path.join(root, name, found)),
+      const courseUids =
+        uid === undefined
+          ? (yield* readDirectoryNames(backupsDir)).filter(Schema.is(LearnCourseUid))
+          : [uid];
+      const folderHash = workspaceRoot === undefined ? undefined : yield* folderKey(workspaceRoot);
+      const copyDirs = yield* Effect.forEach(courseUids, (courseUid) =>
+        folderHash === undefined
+          ? Effect.map(readDirectoryNames(path.join(backupsDir, courseUid)), (hashes) =>
+              hashes.map((hash) => path.join(backupsDir, courseUid, hash)),
             )
-          : Effect.succeed([path.join(root, name, key)]),
+          : Effect.succeed([path.join(backupsDir, courseUid, folderHash)]),
       );
-      const copies = yield* Effect.forEach(directories.flat(), (directory) =>
-        Effect.map(readCopies(directory), (names) =>
+      const copyFiles = yield* Effect.forEach(copyDirs.flat(), (directory) =>
+        Effect.map(listCopyNames(directory), (names) =>
           names.map((copy) => path.join(directory, copy.name)),
         ),
       );
-      const heads = yield* Effect.forEach(
-        copies.flat(),
+      const results = yield* Effect.forEach(
+        copyFiles.flat(),
         (file) =>
           withProgressFile(file, "rw", (db): LearnSafetyCopy => ({
             file,
@@ -292,7 +323,7 @@ const make = Effect.gen(function* () {
           ),
         { concurrency: 4 },
       );
-      return heads.flatMap(Option.toArray);
+      return results.flatMap(Option.toArray);
     },
   );
 

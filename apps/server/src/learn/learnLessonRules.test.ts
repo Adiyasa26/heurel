@@ -7,6 +7,7 @@ import {
   findLessonByName,
   type LearnMapLesson,
   matchLessons,
+  splitLessonId,
 } from "./learnLessonRules.ts";
 import { createTables, readLessons, syncLessons } from "./learnProgressRows.ts";
 
@@ -24,9 +25,9 @@ const makeCourse = (...names: ReadonlyArray<string>) => {
     db,
     names.map((slug) => ({ slug })),
   );
-  const callNames = new Map(readLessons(db).map((lesson) => [lesson.id, lesson.slug]));
+  const originalNameById = new Map(readLessons(db).map((lesson) => [lesson.id, lesson.slug]));
   const idOf = (name: string) =>
-    [...callNames].find(([, callName]) => callName === name)?.[0] ?? name;
+    [...originalNameById].find(([, originalName]) => originalName === name)?.[0] ?? name;
   const toMap = (lessons: Record<string, string | undefined>): ReadonlyArray<LearnMapLesson> =>
     Object.entries(lessons).map(([slug, name]) => ({
       slug,
@@ -51,7 +52,7 @@ const makeCourse = (...names: ReadonlyArray<string>) => {
       Object.fromEntries(
         readLessons(db)
           .filter((lesson) => !lesson.removed)
-          .map((lesson) => [lesson.slug, callNames.get(lesson.id) ?? "new"]),
+          .map((lesson) => [lesson.slug, originalNameById.get(lesson.id) ?? "new"]),
       ),
   };
 };
@@ -129,7 +130,7 @@ describe("which lesson a name of the map is", () => {
 
   it("keeps the id of a lesson that came with one", () => {
     const course = makeCourse("a");
-    course.edit({ a: undefined, split: NEW_ID.toUpperCase() });
+    course.edit({ a: undefined, split: splitLessonId(`patch-${NEW_ID.toUpperCase()}`) });
     expect(readLessons(course.db).map((lesson) => lesson.id)).toEqual([course.idOf("a"), NEW_ID]);
   });
 
@@ -160,7 +161,7 @@ const makeRandom = (seed: number) => {
   };
 };
 
-const open = () => {
+const openMemoryDb = () => {
   const db = new NodeSqlite.DatabaseSync(":memory:");
   createTables(db, { uid: "uid", courseId: "course", version: 1 });
   return db;
@@ -183,21 +184,22 @@ describe("random histories of a map", () => {
   it("a tutor who keeps ids on renames never moves or hides a result", () => {
     for (let seed = 1; seed <= 200; seed++) {
       const random = makeRandom(seed);
-      const db = open();
-      let named = 0;
+      const db = openMemoryDb();
+      let nextLessonNumber = 0;
       /** The lessons as the tutor means them; `id` is learned from the file. */
       let course: Array<{ name: string; id?: string; written: boolean }> = [];
       const removed: Array<{ name: string; id: string }> = [];
-      const owners = new Map<string, number>();
-      const own = (name: string) => owners.set(name, (owners.get(name) ?? 0) + 1);
-      const fresh = () => `lesson-${++named}`;
+      const slugOwnerCount = new Map<string, number>();
+      const recordSlugOwner = (name: string) =>
+        slugOwnerCount.set(name, (slugOwnerCount.get(name) ?? 0) + 1);
+      const nextFreshSlug = () => `lesson-${++nextLessonNumber}`;
       for (let step = 0; step < 12; step++) {
         const freed: string[] = [];
         for (const lesson of random.shuffle(course)) {
           if (lesson.written && random.chance(0.3)) {
             const old = lesson.name;
-            lesson.name = (random.chance(0.6) ? freed.pop() : undefined) ?? fresh();
-            own(lesson.name);
+            lesson.name = (random.chance(0.6) ? freed.pop() : undefined) ?? nextFreshSlug();
+            recordSlugOwner(lesson.name);
             freed.push(old);
           } else if (random.chance(0.1) && freed.length === 0) {
             course = course.filter((other) => other !== lesson);
@@ -206,15 +208,18 @@ describe("random histories of a map", () => {
             lesson.written = !lesson.written;
           }
         }
-        const back = random.chance(0.4) ? removed.pop() : undefined;
-        if (back !== undefined && !course.some((lesson) => lesson.name === back.name)) {
+        const restoredLesson = random.chance(0.4) ? removed.pop() : undefined;
+        if (
+          restoredLesson !== undefined &&
+          !course.some((lesson) => lesson.name === restoredLesson.name)
+        ) {
           // Without its id, only a name that never meant another lesson brings it back.
-          const written = owners.get(back.name) !== 1 || random.chance(0.5);
-          course.push({ ...back, written });
+          const written = slugOwnerCount.get(restoredLesson.name) !== 1 || random.chance(0.5);
+          course.push({ ...restoredLesson, written });
         }
         for (let added = 0; added < (step === 0 ? 5 : 1); added++) {
-          const name = fresh();
-          own(name);
+          const name = nextFreshSlug();
+          recordSlugOwner(name);
           course.push({ name, written: false });
         }
         course = random.shuffle(course);
@@ -235,9 +240,14 @@ describe("random histories of a map", () => {
         for (const lesson of course) lesson.id = now[lesson.name]!;
         expect(checkLessonIds(readLessons(db), map).errors, label).toEqual([]);
         // Reading it again changes nothing, also without the memory of the last map.
-        const forgetful = readLessons(db).map((lesson) => ({ ...lesson, mapId: "forgotten" }));
+        const lessonsWithoutMapIds = readLessons(db).map((lesson) => ({
+          ...lesson,
+          mapId: "forgotten",
+        }));
         expect(
-          Object.fromEntries(matchLessons(forgetful, map).map((m) => [m.slug, m.known?.id])),
+          Object.fromEntries(
+            matchLessons(lessonsWithoutMapIds, map).map((match) => [match.slug, match.known?.id]),
+          ),
           label,
         ).toEqual(now);
         for (const lesson of course) if (random.chance(0.4)) addResult(db, lesson.id!);
@@ -250,7 +260,7 @@ describe("random histories of a map", () => {
     const names = ["a", "b", "c", "d", "e"];
     for (let seed = 1; seed <= 300; seed++) {
       const random = makeRandom(seed);
-      const db = open();
+      const db = openMemoryDb();
       for (let step = 0; step < 10; step++) {
         const ids = [...readLessons(db).map((lesson) => lesson.id), NEW_ID, "not-an-id", undefined];
         const map = random

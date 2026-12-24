@@ -22,6 +22,7 @@ import {
   SAMPLE_RECORDS,
 } from "./__fixtures__/learnProgressRecords.ts";
 import { importAndSave, startWriter, WRITER_SAVES } from "./__fixtures__/learnProgressWriter.ts";
+import type { LearnMapLesson } from "./learnLessonRules.ts";
 import * as LearnOverlayService from "./LearnOverlayService.ts";
 import {
   FULL_HISTORY,
@@ -35,7 +36,7 @@ const testLayer = Layer.mergeAll(LearnProgressStore.layer, LearnOverlayService.l
   Layer.provideMerge(NodeServices.layer),
 );
 
-const change = (update: (current: LearnProgressView) => LearnProgressRecords) => ({
+const updateProgress = (update: (current: LearnProgressView) => LearnProgressRecords) => ({
   map: SAMPLE_MAP,
   update: (current: LearnProgressView) =>
     Result.succeed({
@@ -46,7 +47,7 @@ const change = (update: (current: LearnProgressView) => LearnProgressRecords) =>
 });
 
 const setHandoff = (summary: string) =>
-  change(({ progress, routes }) => ({
+  updateProgress(({ progress, routes }) => ({
     progress: {
       ...progress,
       lastSessionHandoff: { nodeSlug: "intro", summary, updatedAt: "2026-05-02T10:00:00.000Z" },
@@ -144,7 +145,7 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
         for (let index = 0; index < 25; index++) {
           yield* store.save(
             file,
-            change(({ progress, routes }) => {
+            updateProgress(({ progress, routes }) => {
               const loops = progress.nodes.loops!;
               const check = { ranAt: `later-${index}`, passed: true };
               // Like today's writer, which drops what is older than its limit.
@@ -196,6 +197,40 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
       }),
     );
 
+    it.effect("hides results while another lesson has the name, and loses none of them", () =>
+      Effect.gen(function* () {
+        const { file, store } = yield* importedCourse;
+        const imported = yield* store.read(file, FULL_HISTORY);
+        const loopsId = imported?.lessons.find((lesson) => lesson.slug === "loops")?.id;
+        const route = { ...SAMPLE_RECORDS.routes.routes[0]!, id: "route-3", steps: ["intro"] };
+        const addRoute = updateProgress(({ progress, routes }) => ({
+          progress,
+          routes: { ...routes, routes: [...routes.routes, route] },
+        }));
+        const otherLoops = { slug: "loops", id: "0b9f6f0e-3f0a-4a55-9a0e-0d3f6a3c1c11" };
+        const withMap = (map: ReadonlyArray<LearnMapLesson>) => ({ ...addRoute, map });
+        const keepRecords = updateProgress(({ progress, routes }) => ({ progress, routes }));
+        yield* store.save(file, { ...keepRecords, map: [{ slug: "intro" }] });
+        const { view: hidden } = yield* store.save(file, withMap([{ slug: "intro" }, otherLoops]));
+        expect(hidden.progress.nodes.loops).toBeUndefined();
+        expect(hidden.progress.mistakes).toEqual([SAMPLE_RECORDS.progress.mistakes![1]]);
+        expect(hidden.routes.routes[0]?.steps).toEqual(["intro"]);
+
+        yield* store.save(file, {
+          ...keepRecords,
+          map: [{ slug: "intro" }, otherLoops, { slug: "repeats", id: loopsId }],
+        });
+        const view = yield* store.read(file, FULL_HISTORY);
+        const { loops } = SAMPLE_RECORDS.progress.nodes;
+        expect(view?.progress.nodes.repeats).toEqual({
+          ...loops,
+          twinRep: { ...loops!.twinRep, nodeSlug: "repeats" },
+        });
+        expect(view?.progress.mistakes?.[0]?.nodeSlug).toBe("repeats");
+        expect(view?.routes.routes[0]?.steps).toEqual(["intro", "repeats"]);
+      }),
+    );
+
     it.effect("waits for a file in use, and says why it gave up", () =>
       Effect.gen(function* () {
         const { file, store } = yield* importedCourse;
@@ -220,7 +255,7 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
       Effect.gen(function* () {
         const { file, store } = yield* importedCourse;
         const view = yield* store.read(file, FULL_HISTORY);
-        const large = change(({ progress, routes }) => ({
+        const large = updateProgress(({ progress, routes }) => ({
           progress: {
             ...progress,
             nodes: {
@@ -245,7 +280,7 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
   });
 
   describe("what is wrong with the file", () => {
-    const failure = (file: string) =>
+    const readOutcome = (file: string) =>
       Effect.gen(function* () {
         const store = yield* LearnProgressStore.LearnProgressStore;
         const reading = yield* Effect.forkChild(Effect.result(store.read(file)));
@@ -265,23 +300,23 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
         };
         for (const [name, bytes] of Object.entries(broken)) {
           NodeFS.writeFileSync(file, bytes);
-          expect(yield* failure(file), name).toBe("LearnProgressDamagedError");
+          expect(yield* readOutcome(file), name).toBe("LearnProgressDamagedError");
           // Reading never repairs or removes it.
           expect(NodeFS.readFileSync(file).equals(bytes), name).toBe(true);
         }
         const other = new NodeSqlite.DatabaseSync(NodePath.join(folder, "other.sqlite"));
         other.exec("CREATE TABLE cookies (id)");
         other.close();
-        expect(yield* failure(NodePath.join(folder, "other.sqlite"))).toBe(
+        expect(yield* readOutcome(NodePath.join(folder, "other.sqlite"))).toBe(
           "LearnProgressDamagedError",
         );
         NodeFS.writeFileSync(file, "");
-        expect(yield* failure(file)).toBeUndefined();
+        expect(yield* readOutcome(file)).toBeUndefined();
         NodeFS.rmSync(file);
-        expect(yield* failure(file)).toBeUndefined();
+        expect(yield* readOutcome(file)).toBeUndefined();
         // Like a drive that is not connected.
         NodeFS.renameSync(root, `${root}-moved`);
-        expect(yield* failure(file)).toBe("LearnProgressUnavailableError");
+        expect(yield* readOutcome(file)).toBe("LearnProgressUnavailableError");
       }),
     );
 
@@ -319,7 +354,7 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
     );
 
     const addNotes = "ALTER TABLE lessons ADD COLUMN note TEXT";
-    const step = (sql: string): LearnProgressStore.LearnProgressStep => ({
+    const migrationStep = (sql: string): LearnProgressStore.LearnProgressStep => ({
       version: 2,
       readBefore: (db) => {
         const data = readLearnerData(db);
@@ -327,7 +362,8 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
       },
       run: (db) => db.exec(sql),
     });
-    const newer = (sql: string) => LearnProgressStore.makeWithSteps([step(sql)]);
+    const storeWithMigration = (sql: string) =>
+      LearnProgressStore.makeWithSteps([migrationStep(sql)]);
 
     it.effect(
       "changes nothing when a step fails or loses something, and a corrected one works",
@@ -339,19 +375,21 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
             ["ALTER TABLE lesons ADD COLUMN note TEXT", { errcode: 1 }],
             [`${addNotes}; DELETE FROM mistakes WHERE seq = 2`, { path: "$.mistakes.1" }],
           ] as const) {
-            const error = yield* Effect.flip(newer(sql).updateFormat(file));
+            const error = yield* Effect.flip(storeWithMigration(sql).updateFormat(file));
             expect(error).toMatchObject({ _tag: "LearnProgressUpdateError", cause });
           }
           {
             using _disk = fillDisk();
             const filling = `${addNotes}; UPDATE lessons SET note = hex(randomblob(90000))`;
-            const failed = yield* Effect.forkChild(Effect.flip(newer(filling).updateFormat(file)));
+            const failed = yield* Effect.forkChild(
+              Effect.flip(storeWithMigration(filling).updateFormat(file)),
+            );
             yield* TestClock.adjust("4 seconds");
             expect(yield* Fiber.join(failed)).toMatchObject({ reason: "disk-full" });
           }
           expect(NodeFS.readFileSync(file).equals(before)).toBe(true);
 
-          const app = newer(addNotes);
+          const app = storeWithMigration(addNotes);
           expect(yield* Effect.flip(app.read(file))).toMatchObject({ version: 1, supported: 2 });
           yield* app.updateFormat(file);
           yield* app.updateFormat(file);
@@ -360,12 +398,12 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
           // An app that only knows version 1 still reads the summary, and writes nothing.
           const updated = NodeFS.readFileSync(file);
           expect((yield* store.head(file))?.summary.title).toBe("Sample course");
-          for (const use of [
+          for (const operation of [
             store.read(file),
             store.save(file, setHandoff("old app")),
             store.updateFormat(file),
           ]) {
-            expect(yield* Effect.flip(use)).toMatchObject({
+            expect(yield* Effect.flip(operation)).toMatchObject({
               _tag: "LearnProgressVersionError",
               version: 2,
             });

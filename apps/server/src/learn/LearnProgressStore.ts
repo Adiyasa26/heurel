@@ -86,6 +86,7 @@ export class LearnProgressUpdateError extends Schema.TaggedError<LearnProgressUp
     return `The results in ${this.path} could not be updated, so nothing was changed.`;
   }
 }
+
 const isUpdateError = Schema.is(LearnProgressUpdateError);
 
 export type LearnProgressError =
@@ -102,11 +103,11 @@ export interface LearnNewCourse {
 
 export interface LearnProgressSave<A, E> {
   readonly map: ReadonlyArray<LearnMapLesson>;
-  /** Makes the file when there is none. Without it a missing file is an error, never a new start. */
+  /** Creates the file when missing; without it a missing file fails instead of starting over. */
   readonly create?: LearnNewCourse | undefined;
   /**
-   * Computes the next state from the newest one. It runs inside the transaction, again after each
-   * failed try, and keeps the objects it does not change.
+   * Computes the next state from the newest one inside the transaction. May re-run on retry, and
+   * must keep object identity for unchanged records.
    */
   readonly update: (current: LearnProgressView) => Result.Result<
     {
@@ -119,14 +120,14 @@ export interface LearnProgressSave<A, E> {
 }
 
 /**
- * A course's `progress.sqlite`: its progress, history and routes. It is opened for one read or one
- * save and closed again. Two apps can save at once: each save reads the newest progress inside its
- * own transaction, so neither overwrites the other's answer.
+ * One course's `progress.sqlite`. Opened for one read or save and closed right away so Windows can
+ * move or delete the folder, and so concurrent saves run in separate transactions without
+ * overwriting each other.
  */
 export class LearnProgressStore extends Context.Service<
   LearnProgressStore,
   {
-    /** Course, version, `rev` and summary, whatever the version. Undefined: missing or empty. */
+    /** Course, version, `rev`, and summary for any version. Undefined when missing or empty. */
     readonly head: (
       file: string,
     ) => Effect.Effect<LearnProgressHead | undefined, LearnProgressError>;
@@ -141,7 +142,7 @@ export class LearnProgressStore extends Context.Service<
       { readonly value: A; readonly view: LearnProgressView },
       E | LearnProgressError
     >;
-    /** Makes the file from the old JSON. False: another app was faster, and its file stays. */
+    /** Imports legacy JSON into the file. False when another app created the tables first. */
     readonly importCourse: (
       file: string,
       input: {
@@ -151,15 +152,15 @@ export class LearnProgressStore extends Context.Service<
         readonly overview: LearnProgressOverview;
       },
     ) => Effect.Effect<boolean, LearnProgressError>;
-    /** Brings an older file to this version, or changes nothing. */
+    /** Updates an older file to the current format, or leaves it unchanged on failure. */
     readonly updateFormat: (file: string) => Effect.Effect<void, LearnProgressError>;
   }
 >()("heurel/learn/LearnProgressStore") {}
 
-/** `rw` fails on a missing file; `rwc` makes it. Neither ever removes a leftover journal. */
+/** `rw` fails on a missing file; `rwc` creates it. Neither removes a leftover rollback journal. */
 export const openProgressFile = (file: string, mode: "rw" | "rwc") => {
   const url = NodeURL.pathToFileURL(file);
-  // SQLite refuses a host in the URI, so a network share's name moves into the path.
+  // SQLite rejects a host in the URI, so a network share name moves into the path.
   const location = url.host === "" ? url.href : `file:////${url.host}${url.pathname}`;
   const db = new NodeSqlite.DatabaseSync(`${location}?mode=${mode}`, { timeout: 0 });
   try {
@@ -173,23 +174,32 @@ export const openProgressFile = (file: string, mode: "rw" | "rwc") => {
 
 const sqliteCode = (cause: unknown) =>
   cause instanceof Error && "errcode" in cause && typeof cause.errcode === "number"
-    ? // The low byte is the primary code; the rest only refines it.
+    ? // Low byte is the primary SQLite result code; upper bits are extended details.
       cause.errcode & 0xff
     : undefined;
 
+const SQLITE_ERROR = 1;
+const SQLITE_PERM = 3;
+const SQLITE_BUSY = 5;
+const SQLITE_LOCKED = 6;
+const SQLITE_READONLY = 8;
+const SQLITE_CORRUPT = 11;
 const SQLITE_FULL = 13;
 const SQLITE_CANTOPEN = 14;
-const BUSY_CODES = new Set([5, 6]);
-const PERMISSION_CODES = new Set([3, 8, 23]);
-/** From a query without mistakes: a table or column that every file of its version has is gone. */
-const SQLITE_ERROR = 1;
-const DAMAGED_CODES = new Set([SQLITE_ERROR, 11, 26]);
-/** The rest, such as SQLITE_CONSTRAINT and SQLITE_MISUSE, is a mistake of ours. */
-const isDiskCode = (code: number) =>
+const SQLITE_AUTH = 23;
+const SQLITE_NOTADB = 26;
+
+const BUSY_CODES = new Set([SQLITE_BUSY, SQLITE_LOCKED]);
+const PERMISSION_CODES = new Set([SQLITE_PERM, SQLITE_READONLY, SQLITE_AUTH]);
+// SQLITE_ERROR on a valid query means a required table or column is gone.
+const DAMAGED_CODES = new Set([SQLITE_ERROR, SQLITE_CORRUPT, SQLITE_NOTADB]);
+
+/** Codes from disk, locks, permissions, or corruption; others (e.g. CONSTRAINT, MISUSE) are bugs. */
+const isEnvironmentSqliteCode = (code: number) =>
   code !== SQLITE_ERROR &&
   (code <= SQLITE_CANTOPEN || PERMISSION_CODES.has(code) || DAMAGED_CODES.has(code));
 
-const fileErrorCode = (attempt: () => void) => {
+const fsErrorCode = (attempt: () => void) => {
   try {
     attempt();
     return undefined;
@@ -198,35 +208,36 @@ const fileErrorCode = (attempt: () => void) => {
   }
 };
 
-/** Whether there is no file, as opposed to one that a missing drive or a lock hides. */
-const isMissing = (file: string) =>
-  fileErrorCode(() => NodeFS.lstatSync(file)) === "ENOENT" &&
-  fileErrorCode(() => NodeFS.readdirSync(NodePath.dirname(NodePath.dirname(file)))) === undefined;
+/** True only when the file is absent inside an existing course folder, not on a missing drive. */
+const isFileMissing = (file: string) => {
+  const courseRoot = NodePath.dirname(NodePath.dirname(file));
+  return (
+    fsErrorCode(() => NodeFS.lstatSync(file)) === "ENOENT" &&
+    fsErrorCode(() => NodeFS.readdirSync(courseRoot)) === undefined
+  );
+};
 
 const unavailableReason = (file: string, code: number) => {
   if (code === SQLITE_FULL) return "disk-full" as const;
   if (BUSY_CODES.has(code)) return "busy" as const;
   if (PERMISSION_CODES.has(code)) return "no-permission" as const;
   if (code !== SQLITE_CANTOPEN) return "failed" as const;
-  const reason = fileErrorCode(() => NodeFS.closeSync(NodeFS.openSync(file, "r+")));
-  // SQLite says the same for a file that another program holds and one it may not write beside.
-  return reason === "EBUSY" ? ("busy" as const) : ("no-permission" as const);
+  const openError = fsErrorCode(() => NodeFS.closeSync(NodeFS.openSync(file, "r+")));
+  // SQLite uses CANTOPEN for both a file locked by another process and an unwritable folder.
+  return openError === "EBUSY" ? ("busy" as const) : ("no-permission" as const);
 };
 
-/** The typed error behind a failed use of `file`, or undefined for a bug. */
-export const toLearnProgressError = (
-  file: string,
-  cause: unknown,
-): LearnProgressError | undefined => {
+/** Maps a SQLite or row failure to a typed error, or returns undefined for a bug. */
+const toLearnProgressError = (file: string, cause: unknown): LearnProgressError | undefined => {
   if (isUpdateError(cause)) return cause;
   if (isDamagedRow(cause)) return new LearnProgressDamagedError({ path: file, cause });
   const code = sqliteCode(cause);
   if (code === undefined) return undefined;
   if (DAMAGED_CODES.has(code)) return new LearnProgressDamagedError({ path: file, cause });
-  if (code === SQLITE_CANTOPEN && isMissing(file)) {
+  if (code === SQLITE_CANTOPEN && isFileMissing(file)) {
     return new LearnProgressMissingError({ path: file });
   }
-  if (!isDiskCode(code)) return undefined;
+  if (!isEnvironmentSqliteCode(code)) return undefined;
   return new LearnProgressUnavailableError({
     path: file,
     reason: unavailableReason(file, code),
@@ -234,20 +245,20 @@ export const toLearnProgressError = (
   });
 };
 
-/** Runs a change that must keep every result. Whatever goes wrong except the disk undoes it. */
-const changeSafely = (file: string, change: () => void) => {
+/** Turns non-disk failures during import or format update into `LearnProgressUpdateError`. */
+const wrapUpdateErrors = (file: string, run: () => void) => {
   try {
-    change();
+    run();
   } catch (cause) {
     const code = sqliteCode(cause);
-    if (code !== undefined && isDiskCode(code)) throw cause;
+    if (code !== undefined && isEnvironmentSqliteCode(code)) throw cause;
     throw new LearnProgressUpdateError({ path: file, cause });
   }
 };
 
-const RETRY = Schedule.spaced("50 millis").pipe(Schedule.upTo({ duration: "3 seconds" }));
+const RETRY_SCHEDULE = Schedule.spaced("50 millis").pipe(Schedule.upTo({ duration: "3 seconds" }));
 
-/** Opens `file`, runs `use` and closes it, and tries again for a while if the file is in use. */
+/** Opens `file`, runs `use`, closes it, and retries transient availability errors up to 3s. */
 export const withProgressFile = <A>(
   file: string,
   mode: "rw" | "rwc",
@@ -268,39 +279,37 @@ export const withProgressFile = <A>(
   }).pipe(
     Effect.retry({
       while: (error) => error._tag === "LearnProgressUnavailableError",
-      schedule: RETRY,
+      schedule: RETRY_SCHEDULE,
     }),
   );
 
-const transact = <A, E>(
+const runTransaction = <A, E>(
   db: NodeSqlite.DatabaseSync,
-  begin: "BEGIN" | "BEGIN IMMEDIATE",
+  beginMode: "BEGIN" | "BEGIN IMMEDIATE",
   body: () => Result.Result<A, E>,
 ): Result.Result<A, E> => {
-  db.exec(begin);
+  db.exec(beginMode);
   try {
     const result = body();
     db.exec(Result.isSuccess(result) ? "COMMIT" : "ROLLBACK");
     return result;
   } finally {
-    // Closing the file rolls back too, so a failed rollback must not hide the first error.
-    if (db.isTransaction) fileErrorCode(() => db.exec("ROLLBACK"));
+    // Closing the file rolls back too, so a failed rollback must not hide the original error.
+    if (db.isTransaction) fsErrorCode(() => db.exec("ROLLBACK"));
   }
 };
 
 /**
- * One change of the file's format. All steps stay for ever, because a course can go unused for
- * years. A step that worked is never edited; one that failed gets a corrected step with its number.
+ * One format upgrade step. Keep old steps forever so dormant courses still upgrade; replace a
+ * broken step with a fixed one using the same version number.
  */
 export interface LearnProgressStep {
-  /** The version the file has afterwards. */
   readonly version: number;
-  /** Reads the file as it was before this step, in the shape `readLearnerData` has today. */
+  /** Reads learner data before this step in the shape `readLearnerData` returns after it. */
   readonly readBefore: (db: NodeSqlite.DatabaseSync) => unknown;
   readonly run: (db: NodeSqlite.DatabaseSync) => void;
 }
 
-/** `steps` are the format changes since the first version, in order. */
 export const makeWithSteps = (steps: ReadonlyArray<LearnProgressStep>) => {
   const supported = steps.at(-1)?.version ?? LEARN_PROGRESS_FIRST_VERSION;
 
@@ -311,13 +320,13 @@ export const makeWithSteps = (steps: ReadonlyArray<LearnProgressStep>) => {
       : Result.fail(new LearnProgressVersionError({ path: file, version, supported }));
   };
 
-  /** Reads in one transaction, so a save by another app never shows half. */
-  const readFile = <A, E>(
+  /** Reads in a transaction so a concurrent save never exposes partial rows. */
+  const readIfPresent = <A, E>(
     file: string,
     body: (db: NodeSqlite.DatabaseSync) => Result.Result<A, E>,
   ): Effect.Effect<A | undefined, E | LearnProgressError> =>
     withProgressFile(file, "rw", (db) =>
-      transact(db, "BEGIN", () =>
+      runTransaction(db, "BEGIN", () =>
         hasProgressTables(db) ? body(db) : Result.succeed<A | undefined>(undefined),
       ),
     ).pipe(
@@ -329,13 +338,13 @@ export const makeWithSteps = (steps: ReadonlyArray<LearnProgressStep>) => {
 
   const head: LearnProgressStore["Service"]["head"] = Effect.fn("LearnProgressStore.head")(
     function* (file) {
-      return yield* readFile(file, (db) => Result.succeed(readHead(db)));
+      return yield* readIfPresent(file, (db) => Result.succeed(readHead(db)));
     },
   );
 
   const read: LearnProgressStore["Service"]["read"] = Effect.fn("LearnProgressStore.read")(
     function* (file, window) {
-      return yield* readFile(file, (db) =>
+      return yield* readIfPresent(file, (db) =>
         Result.map(requireVersion(file, db), () => readView(db, window)),
       );
     },
@@ -348,7 +357,7 @@ export const makeWithSteps = (steps: ReadonlyArray<LearnProgressStep>) => {
     const savedAt = DateTime.formatIso(yield* DateTime.now);
     const { create, map, update } = input;
     const saved = yield* withProgressFile(file, create === undefined ? "rw" : "rwc", (db) =>
-      transact(
+      runTransaction(
         db,
         "BEGIN IMMEDIATE",
         (): Result.Result<
@@ -380,9 +389,9 @@ export const makeWithSteps = (steps: ReadonlyArray<LearnProgressStep>) => {
   )(function* (file, { course, map, overview, records }) {
     const savedAt = DateTime.formatIso(yield* DateTime.now);
     const imported = yield* withProgressFile(file, "rwc", (db) =>
-      transact(db, "BEGIN IMMEDIATE", () => {
+      runTransaction(db, "BEGIN IMMEDIATE", () => {
         if (hasProgressTables(db)) return Result.succeed(false);
-        changeSafely(file, () => {
+        wrapUpdateErrors(file, () => {
           createTables(db, { ...course, version: supported });
           syncLessons(db, map);
           importRecords(db, records, overview, savedAt);
@@ -397,13 +406,13 @@ export const makeWithSteps = (steps: ReadonlyArray<LearnProgressStep>) => {
     "LearnProgressStore.updateFormat",
   )(function* (file) {
     const updated = yield* withProgressFile(file, "rw", (db) =>
-      transact(db, "BEGIN IMMEDIATE", () => {
+      runTransaction(db, "BEGIN IMMEDIATE", () => {
         const { version } = readHead(db);
         const pending = steps.filter((step) => step.version > version);
-        const [first] = pending;
-        if (first === undefined) return requireVersion(file, db);
-        const before = first.readBefore(db);
-        changeSafely(file, () => {
+        const firstStep = pending[0];
+        if (firstStep === undefined) return requireVersion(file, db);
+        const before = firstStep.readBefore(db);
+        wrapUpdateErrors(file, () => {
           for (const step of pending) step.run(db);
           db.prepare("UPDATE course SET version = ?").run(supported);
           requireSame(before, readLearnerData(db));
@@ -417,7 +426,6 @@ export const makeWithSteps = (steps: ReadonlyArray<LearnProgressStep>) => {
   return LearnProgressStore.of({ head, read, save, importCourse, updateFormat });
 };
 
-/** Every change of the file's format since version 1. */
 const LEARN_PROGRESS_STEPS: ReadonlyArray<LearnProgressStep> = [];
 
 export const layer = Layer.sync(LearnProgressStore, () => makeWithSteps(LEARN_PROGRESS_STEPS));
