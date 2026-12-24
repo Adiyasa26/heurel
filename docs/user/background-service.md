@@ -31,7 +31,7 @@ To pair devices over your LAN or tailnet without Heurel Connect, run `heurel up 
 Add `KEY=VALUE` entries to `service.env` in your Heurel home directory (`~/.heurel/service.env` by default). Values are literal (quote spaces or `#`; no shell expansion) and survive installs and updates.
 
 ```dotenv
-HEUREL_PORT=3773
+HEUREL_PORT=4773
 HEUREL_HOST=127.0.0.1
 ```
 

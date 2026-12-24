@@ -48,7 +48,7 @@
       "properties": {
         "heurelLearn.serverUrl": {
           "type": "string",
-          "default": "http://localhost:3773",
+          "default": "http://localhost:4773",
           "description": "Base URL of the Heurel server that serves the Learn pane."
         },
         "heurelLearn.autoCheckOnSave": {

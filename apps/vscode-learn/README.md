@@ -4,7 +4,7 @@ A thin editor shell for Heurel. It hosts the `/learn-pane` page from your Heurel
 
 ## Use
 
-1. Start a Heurel server and set `heurelLearn.serverUrl` if it is not `http://localhost:3773`.
+1. Start a Heurel server and set `heurelLearn.serverUrl` if it is not `http://localhost:4773`.
 2. Run **Heurel: Set Pairing Token** and paste a pairing token. It is kept in the editor's secret storage and handed to the pane only after it reports ready; it never goes into settings, URLs, or logs.
 3. Run **Heurel: Open Learn Pane**. To keep it beside your code, drag the **Learn** view into the Secondary Sidebar (View → Appearance → Secondary Side Bar).
 

@@ -39,13 +39,13 @@
   ],
   "onCreateCommand": "bash .devcontainer/on-create.sh",
   "updateContentCommand": "bash .devcontainer/update-content.sh",
-  "forwardPorts": [5733, 13773],
+  "forwardPorts": [6733, 14773],
   "portsAttributes": {
-    "5733": {
+    "6733": {
       "label": "heurel web (open via the pairing URL, not the bare origin)",
       "onAutoForward": "notify"
     },
-    "13773": {
+    "14773": {
       "label": "heurel server",
       "onAutoForward": "silent"
     }

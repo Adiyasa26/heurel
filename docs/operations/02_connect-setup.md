@@ -75,6 +75,6 @@ For a signed macOS build (`com.heurel.app`):
 Unsigned `dev:desktop` cannot exercise passkeys. For renderer HMR with passkeys, launch an installed signed build against `vp run dev:web`:
 
 ```sh
-VITE_DEV_SERVER_URL=http://127.0.0.1:5733 HEUREL_PORT=13773 \
+VITE_DEV_SERVER_URL=http://127.0.0.1:6733 HEUREL_PORT=14773 \
   "/Applications/Heurel (Alpha).app/Contents/MacOS/Heurel (Alpha)"
 ```
