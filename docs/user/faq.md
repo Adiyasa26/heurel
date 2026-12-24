@@ -31,6 +31,14 @@ Yes, from T3 Code. Close Heurel and run `heurel import`. It shows what it found,
 
 Chats, settings, and sign-ins are not copied, so each course starts a new tutor chat. Use `--dry-run` to only look, and `--from <folder>` if your old data is not in `~/.t3`. <!-- heurel-rename: keep -->
 
+## Why does a course ask which results I want to use?
+
+Your results are saved inside the course folder, and Heurel keeps safety copies outside it. If you put an old folder back, or the results in the folder are gone or damaged, Heurel does not guess. It shows the results it found, with their dates and finished lessons, and you choose.
+
+No choice deletes anything. If you picked the wrong one, open the course menu in the library and choose **Other results…**. You can read the course before you choose, but new answers are not saved.
+
+A course that you opened with this version cannot be studied with an older Heurel. If you see “A newer Heurel saved these results”, [update Heurel](./updating.md) on that computer.
+
 ## Why is my Claude 5-hour limit draining so fast?
 
 Since v0.1.7, Claude in Heurel drains your 5-hour limit at the same rate as Claude Code directly (an earlier Anthropic Agent SDK discrepancy has been resolved). If you still see it, [update Heurel](./updating.md) on the machine running your agents.

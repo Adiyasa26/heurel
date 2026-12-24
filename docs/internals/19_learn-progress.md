@@ -1,0 +1,39 @@
+# Learn progress
+
+A learner's results live in `progress.sqlite` in the course's private folder, not in the Heurel
+database. The folder then answers whose results these are: copying, moving, or restoring a course
+takes them along, development and installed apps see the same ones, and one damaged file costs one
+course. There is no central table to keep in step, so do not add one for anything but a cache.
+
+## Never lose results
+
+- **"Cannot be opened" is not "missing".** Windows scanners, sync programs, and backups lock files
+  for a moment. Only an absent or empty file is missing. Anything else is an error, and an error never
+  allows an import, a replacement, or the removal of a folder.
+- The file is opened for one read or one save and closed again, or Windows could not move or delete
+  the course. That is also why it does not use WAL. A journal left by a crash belongs to SQLite.
+- [Safety copies](../../apps/server/src/learn/LearnSafetyCopies.ts) lie outside the course, because
+  `git clean`, a tutor, or the learner can remove the private folder.
+- Heurel uses other results only after the learner chose them. A copy that fits is offered, never
+  taken, and what the course had before stays in the list.
+- An import or a format update compares every field with what it read before it commits.
+
+`identity.json` version 3 locks out a Heurel from before this file: it cannot read that version, so it
+cannot go on writing the old JSON and split the results. The old JSON stays as it was. For the way
+back, [learn-progress-to-json.ts](../../apps/server/scripts/learn-progress-to-json.ts) makes a copy of
+the course that such an app can open.
+
+## Which lesson is it
+
+Results belong to a lesson ID that Heurel makes, because tutors rename lessons freely. The
+[rules](../../apps/server/src/learn/learnLessonRules.ts) match the whole map at once and prefer a new
+empty lesson over a guess: results on the wrong lesson are worse than results that the checker asks
+the tutor about. The rules, the checker's messages, and the tutor's instructions rely on each other,
+so change them together.
+
+Heurel writes the IDs into `tree.json` only in courses that it made, and only while no agent works
+there. Everywhere else they stay in the progress file.
+
+A request names the lesson by its ID as well as its name, since a check can take minutes and end
+after a rename. The reply to a course read carries `resultsIssue` only for clients that say they can
+show it. Others get an error, because without it a course would look like one nobody studied.
