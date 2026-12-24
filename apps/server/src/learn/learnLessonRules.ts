@@ -99,6 +99,14 @@ export const matchLessons = (
     }
   }
 
+  /** The ID did not end up on `slug` by mistake: nothing still says that its old name is the lesson. */
+  const hasLeftOldName = (lesson: LearnLesson, slug: string) =>
+    lesson.slug === slug ||
+    !mapSlugs.has(lesson.slug) ||
+    // The old name had this ID in the last map and does not have it now.
+    normalizeUuid(lesson.mapId) === lesson.id;
+  const isPlaceholder = (lesson: LearnLesson) => !lesson.hasResults && !idUses.has(lesson.id);
+
   // 2. Rename by unique ID, repeated until no more slugs free up.
   const findRenameCandidates = () =>
     map.flatMap((entry) => {
@@ -114,9 +122,9 @@ export const matchLessons = (
     const candidates = findRenameCandidates();
     const nextRename =
       candidates.find(({ holder }) => holder === undefined) ??
-      // Old slug is gone and the placeholder at the new slug has no results yet.
       candidates.find(
-        ({ holder, lesson }) => holder?.hasResults === false && !mapSlugs.has(lesson.slug),
+        ({ holder, lesson, slug }) =>
+          holder !== undefined && isPlaceholder(holder) && hasLeftOldName(lesson, slug),
       );
     if (nextRename === undefined) break;
     claim(nextRename.slug, nextRename.lesson);
@@ -177,6 +185,21 @@ const makeIdIssue = (slug: string, code: string, problem: string): LearnCourseCo
   message: `${problem} Remove the "id" from "${slug}": Heurel gives every lesson its own.`,
 });
 
+/** An ID that belongs to another lesson: a rename to a name with results, or a mistake. */
+const makeWrongOwnerIssue = (
+  { known, slug }: LearnLessonMatch,
+  owner: LearnLesson,
+): LearnCourseCompileIssue => {
+  const problem = `"${slug}" has the id of the lesson "${owner.slug}".`;
+  return makeIdIssue(
+    slug,
+    "wrong_lesson_id",
+    known?.hasResults === true
+      ? `${problem} Renamed "${owner.slug}"? Then keep the id and use another name, because "${slug}" is a lesson with results. Not renamed?`
+      : problem,
+  );
+};
+
 /** Reports ID problems and likely unlinked renames in `course/tree.json`. */
 export const checkLessonIds = (
   known: ReadonlyArray<LearnLesson>,
@@ -189,7 +212,8 @@ export const checkLessonIds = (
   const idUses = countIdUses(map);
   const byId = new Map(known.map((lesson) => [lesson.id, lesson]));
 
-  const errors = matches.flatMap(({ known: lesson, mapId, slug }): LearnCourseCompileIssue[] => {
+  const errors = matches.flatMap((match): LearnCourseCompileIssue[] => {
+    const { known: lesson, mapId, slug } = match;
     if (mapId === undefined) return [];
     const id = normalizeUuid(mapId);
     if (id === undefined) {
@@ -197,14 +221,10 @@ export const checkLessonIds = (
     }
     if (lesson?.id === id) return [];
     const owner = byId.get(id);
-    if (owner !== undefined) {
-      return [
-        makeIdIssue(slug, "wrong_lesson_id", `"${slug}" has the id of the lesson "${owner.slug}".`),
-      ];
-    }
+    if (owner !== undefined) return [makeWrongOwnerIssue(match, owner)];
     if ((idUses.get(id) ?? 0) > 1) {
       // Without a stored lesson yet, the first entry with this ID keeps it.
-      return matches.find((match) => match.newId === id)?.slug === slug
+      return match.newId === id
         ? []
         : [
             makeIdIssue(
@@ -222,11 +242,22 @@ export const checkLessonIds = (
   const matchedLessons = new Set(matches.map((match) => match.known));
   const warnings = known.flatMap((lesson): LearnCourseCompileIssue[] => {
     if (matchedLessons.has(lesson) || !lesson.hasResults || idUses.has(lesson.id)) return [];
+    const unstudied = matches.filter((match) => match.known?.hasResults !== true);
+    if (unstudied.some(({ slug }) => slug === lesson.slug)) {
+      return [
+        {
+          code: "lesson_with_results_missing",
+          nodeSlug: lesson.slug,
+          message:
+            `"${lesson.slug}" is a new lesson, and an earlier lesson with this name has results. ` +
+            `The same lesson? Then give it back this ID: "id": "${lesson.id}". ` +
+            "Another one? Then change nothing; the earlier results are kept.",
+        },
+      ];
+    }
     // Only a lesson added in the same revision this one disappeared can be a rename of it.
-    const candidates = matches.filter(({ known: matchedLesson }) =>
-      matchedLesson === undefined
-        ? !lesson.removed
-        : !matchedLesson.hasResults && matchedLesson.addedRev === lesson.removedRev,
+    const candidates = unstudied.filter(({ known: matchedLesson }) =>
+      matchedLesson === undefined ? !lesson.removed : matchedLesson.addedRev === lesson.removedRev,
     );
     if (candidates.length === 0) return [];
     const names = candidates.slice(0, 5).map(({ slug }) => `"${slug}"`);

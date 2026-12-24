@@ -149,6 +149,95 @@ describe("LearnSafetyCopies", () => {
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
+  it.effect("keeps both when an old course folder reaches the same number of saves again", () =>
+    Effect.gen(function* () {
+      const { copies, course, file, savedHandoffs, saveHandoff } = yield* setup;
+      const old = NodeFS.readFileSync(file);
+      yield* saveHandoff("first time");
+      yield* copies.copyNow(course);
+      yield* copies.copyNow(course);
+      NodeFS.writeFileSync(file, old);
+      yield* saveHandoff("second time");
+      yield* copies.copyNow(course);
+      // Two at the same moment, like a second click on an answer.
+      yield* copies.copyNow(course, "question");
+      yield* copies.copyNow(course, "question");
+      expect((yield* savedHandoffs).toSorted()).toEqual([
+        "first time",
+        "second time",
+        "second time",
+        "second time",
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("finds the copies next to files that are not ours", () =>
+    Effect.gen(function* () {
+      const { copies, course, courseLocation, saveHandoff } = yield* setup;
+      const { baseDir } = yield* ServerConfig.ServerConfig;
+      yield* saveHandoff("safe");
+      yield* copies.copyNow(course);
+      const backups = NodePath.join(baseDir, "learn-backups");
+      NodeFS.writeFileSync(NodePath.join(backups, "stray"), "");
+      NodeFS.writeFileSync(NodePath.join(backups, courseLocation.uid, "desktop.ini"), "");
+      for (const search of [
+        { uid: courseLocation.uid },
+        { workspaceRoot: courseLocation.workspaceRoot },
+        {},
+      ]) {
+        expect(yield* copies.list(search)).toHaveLength(1);
+      }
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("a short error during a copy is no damage", () =>
+    Effect.gen(function* () {
+      const { copies, course, savedHandoffs, saveHandoff, unfinishedFiles } = yield* setup;
+      yield* saveHandoff("good");
+      const failedOnce = yield* Deferred.make<void>();
+      const prepare = NodeSqlite.DatabaseSync.prototype.prepare;
+      {
+        using _disk = vi
+          .spyOn(NodeSqlite.DatabaseSync.prototype, "prepare")
+          .mockImplementation(function (this: NodeSqlite.DatabaseSync, sql) {
+            const statement = prepare.call(this, sql);
+            if (sql.startsWith("VACUUM INTO") && !Deferred.isDoneUnsafe(failedOnce)) {
+              vi.spyOn(statement, "run").mockImplementation((target) => {
+                NodeFS.writeFileSync(String(target), "half a cop");
+                Deferred.doneUnsafe(failedOnce, Effect.void);
+                throw Object.assign(new Error("disk I/O error"), { errcode: 10 });
+              });
+            }
+            return statement;
+          });
+        const copying = yield* Effect.forkChild(copies.copyNow(course));
+        yield* Deferred.await(failedOnce);
+        yield* TestClock.adjust("1 second");
+        yield* Fiber.join(copying);
+      }
+      expect(yield* savedHandoffs).toEqual(["good"]);
+      expect(unfinishedFiles()).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("damage that only the copy shows is damage of the course file", () =>
+    Effect.gen(function* () {
+      const { copies, course, file, savedHandoffs, saveHandoff, unfinishedFiles } = yield* setup;
+      yield* saveHandoff("good");
+      yield* copies.copyNow(course);
+      // SQLite can copy this row, and Heurel cannot use it.
+      const db = LearnProgressStore.openProgressFile(file, "rw");
+      db.exec("UPDATE course SET uid = '../elsewhere'");
+      db.close();
+      expect(yield* Effect.flip(copies.copyNow(course))).toMatchObject({
+        _tag: "LearnProgressDamagedError",
+        path: file,
+      });
+      expect(yield* savedHandoffs).toEqual(["good"]);
+      expect(unfinishedFiles()).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
   it.effect("a damaged file or a full disk never replaces a good copy", () =>
     Effect.gen(function* () {
       const { copies, course, file, savedHandoffs, saveHandoff, unfinishedFiles } = yield* setup;

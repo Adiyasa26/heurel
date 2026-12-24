@@ -10,11 +10,17 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { Argument, Command } from "effect/cli";
 
 import * as LearnOverlayService from "../src/learn/LearnOverlayService.ts";
+import {
+  findHiddenLessons,
+  FULL_HISTORY,
+  type LearnProgressView,
+} from "../src/learn/learnProgressRows.ts";
 import * as LearnProgressStore from "../src/learn/LearnProgressStore.ts";
 
 export class LearnExportError extends Schema.TaggedError<LearnExportError>()("LearnExportError", {
@@ -38,6 +44,40 @@ const decodeRawIdentity = Schema.decodeUnknownEffect(
 );
 const decodeIdentityV2 = Schema.decodeUnknownEffect(LearnOverlayService.LearnIdentityV2);
 
+/** Where `folder` really is, also when it does not exist yet and one of its parents is a link. */
+const resolveLinks = Effect.fn("resolveLinks")(function* (folder: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const missing: Array<string> = [];
+  for (let existing = folder; ; existing = path.dirname(existing)) {
+    const real = yield* fileSystem.realPath(existing).pipe(Effect.option);
+    if (Option.isSome(real)) return path.join(real.value, ...missing);
+    if (path.dirname(existing) === existing) return folder;
+    missing.unshift(path.basename(existing));
+  }
+});
+
+const countEntries = ({ progress }: LearnProgressView) => {
+  const nodes = Object.values(progress.nodes);
+  return {
+    checks: nodes.reduce((sum, node) => sum + node.checkHistory.length, 0),
+    quizzes: nodes.reduce((sum, node) => sum + (node.quizAttempts?.length ?? 0), 0),
+    evidence: progress.evidence?.length ?? 0,
+  };
+};
+
+/** What the original has and the copy does not. */
+const describeLeftOut = (all: LearnProgressView, copied: LearnProgressView) => {
+  const [before, after] = [countEntries(all), countEntries(copied)];
+  const hidden = findHiddenLessons(all.lessons).filter((lesson) => lesson.hasResults);
+  return [
+    [before.checks - after.checks, "older checks"],
+    [before.quizzes - after.quizzes, "older quiz attempts"],
+    [before.evidence - after.evidence, "older evidence entries"],
+    [hidden.length, "removed lessons whose name another lesson has now, with their results"],
+  ].flatMap(([count, what]) => (count === 0 ? [] : [`${count} ${what}`]));
+};
+
 export const exportLearnCourse = Effect.fn("exportLearnCourse")(function* (input: {
   readonly course: string;
   readonly target: string;
@@ -48,7 +88,7 @@ export const exportLearnCourse = Effect.fn("exportLearnCourse")(function* (input
   const store = yield* LearnProgressStore.LearnProgressStore;
 
   const { root } = yield* overlay.resolveWorkspace(path.resolve(input.course));
-  const target = path.resolve(input.target);
+  const target = yield* resolveLinks(path.resolve(input.target));
   const isInside = (folder: string, candidate: string) => {
     const relative = path.relative(folder, candidate);
     return relative.split(path.sep)[0] !== ".." && !path.isAbsolute(relative);
@@ -56,15 +96,17 @@ export const exportLearnCourse = Effect.fn("exportLearnCourse")(function* (input
   if (isInside(root, target) || isInside(target, root)) {
     return yield* new LearnExportError({ reason: "overlap", path: target });
   }
-  if (yield* fileSystem.exists(target)) {
+  const isLink = Effect.isSuccess(fileSystem.readLink(target));
+  if ((yield* fileSystem.exists(target)) || (yield* isLink)) {
     return yield* new LearnExportError({ reason: "target-exists", path: target });
   }
-  yield* Effect.gen(function* () {
+  const leftOut = yield* Effect.gen(function* () {
     yield* fileSystem.copy(root, target);
     const workspace = yield* overlay.resolveWorkspace(target);
     const progressFile = path.join(workspace.dataDir, LearnProgressStore.LEARN_PROGRESS_FILE);
     const view = yield* store.read(progressFile);
-    if (view === undefined) {
+    const complete = yield* store.read(progressFile, FULL_HISTORY);
+    if (view === undefined || complete === undefined) {
       return yield* new LearnExportError({ reason: "no-progress-file", path: root });
     }
     const existingIdentity = yield* fileSystem
@@ -89,12 +131,13 @@ export const exportLearnCourse = Effect.fn("exportLearnCourse")(function* (input
     for (const name of [progressFile, `${progressFile}-journal`]) {
       yield* fileSystem.remove(name, { force: true });
     }
+    return describeLeftOut(complete, view);
   }).pipe(
     Effect.onError(() =>
       fileSystem.remove(target, { recursive: true, force: true }).pipe(Effect.ignore),
     ),
   );
-  return target;
+  return { target, leftOut };
 });
 
 const command = Command.make(
@@ -109,7 +152,16 @@ const command = Command.make(
   },
   (input) =>
     exportLearnCourse(input).pipe(
-      Effect.flatMap((target) => Console.log(`An older Heurel can open ${target}`)),
+      Effect.flatMap(({ leftOut, target }) =>
+        Console.log(
+          [
+            `An older Heurel can open ${target}`,
+            ...(leftOut.length === 0
+              ? ["All results are in the copy."]
+              : ["Not in the copy, only in the original:", ...leftOut.map((line) => `- ${line}`)]),
+          ].join("\n"),
+        ),
+      ),
     ),
 ).pipe(Command.withDescription("Copy a course for a Heurel from before progress.sqlite."));
 

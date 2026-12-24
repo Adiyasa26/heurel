@@ -78,7 +78,12 @@ describe("which lesson a name of the map is", () => {
     course.edit({ renamed: undefined, b: undefined });
     expect(course.lessons()).toEqual({ renamed: "new", b: "b" });
     const added = readLessons(course.db).find((lesson) => lesson.slug === "renamed")!;
-    course.db.prepare("INSERT INTO routes (data) VALUES (?)").run(`{"stepIds":["${added.id}"]}`);
+    course.db
+      .prepare("INSERT INTO routes (data) VALUES (?), (?)")
+      .run(
+        `{"stepIds":["${added.id}"]}`,
+        `{"stepIds":["${course.idOf("a")}","${added.id}","${course.idOf("b")}"]}`,
+      );
     const { warnings } = course.check({ renamed: undefined, b: undefined });
     expect(warnings).toHaveLength(1);
     expect(warnings[0]?.message).toContain(`maybe to "renamed"? Then give it back this ID`);
@@ -87,9 +92,49 @@ describe("which lesson a name of the map is", () => {
     course.edit({ renamed: "a", b: undefined });
     expect(course.lessons()).toEqual({ renamed: "a", b: "b" });
     expect(readLessons(course.db)).toHaveLength(2);
-    expect(course.db.prepare("SELECT data FROM routes").get()?.data).toBe(
-      `{"stepIds":["${course.idOf("a")}"]}`,
-    );
+    expect(course.db.prepare("SELECT data FROM routes").all()).toEqual([
+      { data: `{"stepIds":["${course.idOf("a")}"]}` },
+      { data: `{"stepIds":["${course.idOf("a")}","${course.idOf("b")}"]}` },
+    ]);
+  });
+
+  it("brings a studied lesson back after it returned with an invented id", () => {
+    const course = makeCourse("a", "b");
+    course.study("a");
+    course.edit({ b: undefined });
+    course.edit({ a: NEW_ID, b: undefined });
+    expect(course.lessons()).toEqual({ a: "new", b: "b" });
+    const { errors, warnings } = course.check({ a: NEW_ID, b: undefined });
+    expect(errors).toEqual([]);
+    expect(warnings).toMatchObject([{ code: "lesson_with_results_missing", nodeSlug: "a" }]);
+    expect(warnings[0]?.message).toContain(course.idOf("a"));
+
+    expect(course.check({ a: "a", b: undefined })).toEqual({ errors: [], warnings: [] });
+    course.edit({ a: "a", b: undefined });
+    expect(course.lessons()).toEqual({ a: "a", b: "b" });
+  });
+
+  it("follows an id to the name of a dropped lesson, also when its old name is used again", () => {
+    const course = makeCourse("a", "b", "c");
+    course.edit({ a: "a", b: "b", c: "c" });
+    course.study("a");
+    expect(course.check({ a: undefined, b: "a", c: "c" }).errors).toEqual([]);
+    course.edit({ a: undefined, b: "a", c: "c" });
+    expect(course.lessons()).toEqual({ a: "new", b: "a", c: "c" });
+    // "c" was dropped too, and "a" and its follower moved up by one.
+    const added = readLessons(course.db).find((lesson) => lesson.slug === "a")!.id;
+    course.edit({ a: added, b: "a", c: "c" });
+    course.edit({ b: added, c: "a" });
+    expect(course.lessons()).toEqual({ b: "new", c: "a" });
+  });
+
+  it("tells a renamed lesson to take another name when its new one has results", () => {
+    const course = makeCourse("a", "b");
+    course.study("a");
+    course.study("b");
+    const { errors } = course.check({ b: "a" });
+    expect(errors).toMatchObject([{ code: "wrong_lesson_id", nodeSlug: "b" }]);
+    expect(errors[0]?.message).toContain('Renamed "a"? Then keep the id and use another name');
   });
 
   it("never gives results of one name to another that was studied too", () => {
@@ -187,7 +232,7 @@ describe("random histories of a map", () => {
       const db = openMemoryDb();
       let nextLessonNumber = 0;
       /** The lessons as the tutor means them; `id` is learned from the file. */
-      let course: Array<{ name: string; id?: string; written: boolean }> = [];
+      let course: Array<{ name: string; id?: string; written: boolean; studied?: boolean }> = [];
       const removed: Array<{ name: string; id: string }> = [];
       const slugOwnerCount = new Map<string, number>();
       const recordSlugOwner = (name: string) =>
@@ -195,15 +240,19 @@ describe("random histories of a map", () => {
       const nextFreshSlug = () => `lesson-${++nextLessonNumber}`;
       for (let step = 0; step < 12; step++) {
         const freed: string[] = [];
+        /** Names of dropped lessons without results: a renamed lesson may take one. */
+        const dropped: string[] = [];
         for (const lesson of random.shuffle(course)) {
           if (lesson.written && random.chance(0.3)) {
             const old = lesson.name;
-            lesson.name = (random.chance(0.6) ? freed.pop() : undefined) ?? nextFreshSlug();
+            const reused = random.chance(0.6) ? (freed.pop() ?? dropped.pop()) : undefined;
+            lesson.name = reused ?? nextFreshSlug();
             recordSlugOwner(lesson.name);
             freed.push(old);
-          } else if (random.chance(0.1) && freed.length === 0) {
+          } else if (random.chance(0.1)) {
             course = course.filter((other) => other !== lesson);
-            removed.push({ name: lesson.name, id: lesson.id! });
+            if (lesson.studied) removed.push({ name: lesson.name, id: lesson.id! });
+            else dropped.push(lesson.name);
           } else if (random.chance(0.2)) {
             lesson.written = !lesson.written;
           }
@@ -215,10 +264,10 @@ describe("random histories of a map", () => {
         ) {
           // Without its id, only a name that never meant another lesson brings it back.
           const written = slugOwnerCount.get(restoredLesson.name) !== 1 || random.chance(0.5);
-          course.push({ ...restoredLesson, written });
+          course.push({ ...restoredLesson, written, studied: true });
         }
         for (let added = 0; added < (step === 0 ? 5 : 1); added++) {
-          const name = nextFreshSlug();
+          const name = (random.chance(0.5) ? freed.pop() : undefined) ?? nextFreshSlug();
           recordSlugOwner(name);
           course.push({ name, written: false });
         }
@@ -250,7 +299,11 @@ describe("random histories of a map", () => {
           ),
           label,
         ).toEqual(now);
-        for (const lesson of course) if (random.chance(0.4)) addResult(db, lesson.id!);
+        for (const lesson of course) {
+          if (!random.chance(0.4)) continue;
+          lesson.studied = true;
+          addResult(db, lesson.id!);
+        }
       }
       db.close();
     }

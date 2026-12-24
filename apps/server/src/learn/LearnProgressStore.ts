@@ -23,9 +23,10 @@ import {
   type LearnProgressHead,
   type LearnProgressOverview,
   type LearnProgressRecords,
+  type LearnProgressTables,
   type LearnProgressView,
   readHead,
-  readLearnerData,
+  readTables,
   readView,
   requireSame,
   syncLessons,
@@ -186,6 +187,8 @@ const SQLITE_READONLY = 8;
 const SQLITE_CORRUPT = 11;
 const SQLITE_FULL = 13;
 const SQLITE_CANTOPEN = 14;
+const SQLITE_PROTOCOL = 15;
+const SQLITE_NOLFS = 22;
 const SQLITE_AUTH = 23;
 const SQLITE_NOTADB = 26;
 
@@ -197,7 +200,10 @@ const DAMAGED_CODES = new Set([SQLITE_ERROR, SQLITE_CORRUPT, SQLITE_NOTADB]);
 /** Codes from disk, locks, permissions, or corruption; others (e.g. CONSTRAINT, MISUSE) are bugs. */
 const isEnvironmentSqliteCode = (code: number) =>
   code !== SQLITE_ERROR &&
-  (code <= SQLITE_CANTOPEN || PERMISSION_CODES.has(code) || DAMAGED_CODES.has(code));
+  (code <= SQLITE_PROTOCOL ||
+    code === SQLITE_NOLFS ||
+    PERMISSION_CODES.has(code) ||
+    DAMAGED_CODES.has(code));
 
 const fsErrorCode = (attempt: () => void) => {
   try {
@@ -217,24 +223,47 @@ const isFileMissing = (file: string) => {
   );
 };
 
+/** Asks the file system, because SQLite reports a lock, a permission and a missing folder alike. */
+const openErrorCode = (file: string) => {
+  const fileError = fsErrorCode(() => NodeFS.closeSync(NodeFS.openSync(file, "r+")));
+  if (fileError !== undefined && fileError !== "ENOENT") return fileError;
+  const probe = `${file}.write-test`;
+  return fsErrorCode(() => {
+    NodeFS.writeFileSync(probe, "");
+    NodeFS.rmSync(probe);
+  });
+};
+
 const unavailableReason = (file: string, code: number) => {
   if (code === SQLITE_FULL) return "disk-full" as const;
   if (BUSY_CODES.has(code)) return "busy" as const;
   if (PERMISSION_CODES.has(code)) return "no-permission" as const;
   if (code !== SQLITE_CANTOPEN) return "failed" as const;
-  const openError = fsErrorCode(() => NodeFS.closeSync(NodeFS.openSync(file, "r+")));
-  // SQLite uses CANTOPEN for both a file locked by another process and an unwritable folder.
-  return openError === "EBUSY" ? ("busy" as const) : ("no-permission" as const);
+  switch (openErrorCode(file)) {
+    case "EBUSY":
+      return "busy" as const;
+    case "EACCES":
+    case "EPERM":
+    case "EROFS":
+      return "no-permission" as const;
+    default:
+      return "failed" as const;
+  }
 };
 
 /** Maps a SQLite or row failure to a typed error, or returns undefined for a bug. */
-const toLearnProgressError = (file: string, cause: unknown): LearnProgressError | undefined => {
+const toLearnProgressError = (
+  file: string,
+  mode: "rw" | "rwc",
+  cause: unknown,
+): LearnProgressError | undefined => {
   if (isUpdateError(cause)) return cause;
   if (isDamagedRow(cause)) return new LearnProgressDamagedError({ path: file, cause });
   const code = sqliteCode(cause);
   if (code === undefined) return undefined;
   if (DAMAGED_CODES.has(code)) return new LearnProgressDamagedError({ path: file, cause });
-  if (code === SQLITE_CANTOPEN && isFileMissing(file)) {
+  // With `rwc` a missing file is no error, so something else kept SQLite from creating it.
+  if (code === SQLITE_CANTOPEN && mode === "rw" && isFileMissing(file)) {
     return new LearnProgressMissingError({ path: file });
   }
   if (!isEnvironmentSqliteCode(code)) return undefined;
@@ -273,7 +302,7 @@ export const withProgressFile = <A>(
         db.close();
       }
     } catch (cause) {
-      const error = toLearnProgressError(file, cause);
+      const error = toLearnProgressError(file, mode, cause);
       return error === undefined ? Effect.die(cause) : Effect.fail(error);
     }
   }).pipe(
@@ -305,9 +334,9 @@ const runTransaction = <A, E>(
  */
 export interface LearnProgressStep {
   readonly version: number;
-  /** Reads learner data before this step in the shape `readLearnerData` returns after it. */
-  readonly readBefore: (db: NodeSqlite.DatabaseSync) => unknown;
   readonly run: (db: NodeSqlite.DatabaseSync) => void;
+  /** What every table must hold after `run`, from what it held before. Anything else undoes it. */
+  readonly expect: (before: LearnProgressTables) => LearnProgressTables;
 }
 
 export const makeWithSteps = (steps: ReadonlyArray<LearnProgressStep>) => {
@@ -406,17 +435,21 @@ export const makeWithSteps = (steps: ReadonlyArray<LearnProgressStep>) => {
     "LearnProgressStore.updateFormat",
   )(function* (file) {
     const updated = yield* withProgressFile(file, "rw", (db) =>
-      runTransaction(db, "BEGIN IMMEDIATE", () => {
+      runTransaction(db, "BEGIN IMMEDIATE", (): Result.Result<void, LearnProgressError> => {
+        if (!hasProgressTables(db)) {
+          return Result.fail(new LearnProgressMissingError({ path: file }));
+        }
         const { version } = readHead(db);
         const pending = steps.filter((step) => step.version > version);
-        const firstStep = pending[0];
-        if (firstStep === undefined) return requireVersion(file, db);
-        const before = firstStep.readBefore(db);
-        wrapUpdateErrors(file, () => {
-          for (const step of pending) step.run(db);
-          db.prepare("UPDATE course SET version = ?").run(supported);
-          requireSame(before, readLearnerData(db));
-        });
+        if (pending.length === 0) return requireVersion(file, db);
+        for (const step of pending) {
+          const before = readTables(db);
+          wrapUpdateErrors(file, () => {
+            step.run(db);
+            requireSame(step.expect(before), readTables(db));
+          });
+        }
+        db.prepare("UPDATE course SET version = ?").run(supported);
         return Result.succeed(undefined);
       }),
     );

@@ -102,7 +102,7 @@ export const LEARN_PROGRESS_FIRST_VERSION = 1;
 
 /** A row that SQLite could read and Heurel cannot. */
 export class DamagedRowError extends Schema.TaggedError<DamagedRowError>()("DamagedRowError", {
-  problem: Schema.Literals(["schema", "other-database", "no-course"]),
+  problem: Schema.Literals(["schema", "other-database", "no-course", "integrity"]),
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
@@ -231,13 +231,16 @@ const query = <Row>(
   ...values: ReadonlyArray<NodeSqlite.SQLInputValue>
 ) => db.prepare(sql).all(...values) as unknown as ReadonlyArray<Row>;
 
-const parseRow = <A>(text: string, decode: (value: JsonObject) => A): A => {
+const decodeRow = <A>(decode: () => A): A => {
   try {
-    return decode(JSON.parse(text) as JsonObject);
+    return decode();
   } catch (cause) {
-    throw new DamagedRowError({ problem: "schema", cause });
+    throw isDamagedRow(cause) ? cause : new DamagedRowError({ problem: "schema", cause });
   }
 };
+
+const parseRow = <A>(text: string, decode: (value: JsonObject) => A): A =>
+  decodeRow(() => decode(JSON.parse(text) as JsonObject));
 
 const renameField = (
   record: JsonObject,
@@ -314,6 +317,12 @@ const buildLessonLookup = (lessons: ReadonlyArray<LearnLesson>) => {
 
 type LessonLookup = ReturnType<typeof buildLessonLookup>;
 
+/** Removed lessons that no slug leads to, because another lesson has theirs now. */
+export const findHiddenLessons = (lessons: ReadonlyArray<LearnLesson>) => {
+  const lookup = buildLessonLookup(lessons);
+  return lessons.filter((lesson) => lookup.slugOf(lesson.id) === undefined);
+};
+
 export const readLessons = (db: NodeSqlite.DatabaseSync): ReadonlyArray<LearnLesson> => {
   const namesByLessonId = new Map<string, Array<string>>();
   for (const row of query<{ slug: string; lesson_id: string }>(db, "SELECT * FROM lesson_names")) {
@@ -371,6 +380,15 @@ const replaceLesson = (db: NodeSqlite.DatabaseSync, fromId: string, toId: string
   for (const table of ["routes", "state", "progress"]) {
     db.prepare(`UPDATE ${table} SET data = replace(data, ?, ?)`).run(fromId, toId);
   }
+  // A route that had both lessons now has one of them twice.
+  const updateRoute = db.prepare("UPDATE routes SET data = ? WHERE seq = ?");
+  for (const row of query<{ seq: number; data: string }>(db, "SELECT * FROM routes")) {
+    const route = parseRow(row.data, (stored) => stored as { stepIds: ReadonlyArray<string> });
+    const stepIds = [...new Set(route.stepIds)];
+    if (stepIds.length < route.stepIds.length) {
+      updateRoute.run(JSON.stringify({ ...route, stepIds }), row.seq);
+    }
+  }
   db.prepare("DELETE FROM lesson_names WHERE lesson_id = ?").run(fromId);
   db.prepare("DELETE FROM lessons WHERE id = ?").run(fromId);
 };
@@ -397,6 +415,12 @@ export const syncLessons = (
       addLessonName(db, slug, known.id);
     }
   }
+};
+
+/** Reads every page, which finds damage that ordinary reads do not meet. */
+export const requireIntegrity = (db: NodeSqlite.DatabaseSync) => {
+  const [result] = query<{ integrity_check: string }>(db, "PRAGMA integrity_check");
+  if (result?.integrity_check !== "ok") throw new DamagedRowError({ problem: "integrity" });
 };
 
 export const readHead = (db: NodeSqlite.DatabaseSync): LearnProgressHead => {
@@ -449,6 +473,11 @@ const decodeRouteRow = (lookup: LessonLookup, stored: JsonObject) => {
   const { stepIds, ...rest } = renameField(stored, "goalId", "goalSlug", lookup.slugOf);
   const steps = (stepIds as ReadonlyArray<string>).flatMap((id) => lookup.slugOf(id) ?? []);
   return steps.length === 0 ? undefined : routeCodec.decode({ ...rest, steps });
+};
+
+const readStateRow = (db: NodeSqlite.DatabaseSync): JsonObject => {
+  const [row] = query<{ data: string }>(db, "SELECT data FROM state");
+  return parseRow(row?.data ?? "{}", (stored) => stored);
 };
 
 const decodeStateRow = (lookup: LessonLookup, stored: JsonObject): JsonObject => {
@@ -589,9 +618,8 @@ export const readView = (
     entrySeqByObject.set(route, row.seq);
     return [route];
   });
-  const [stateRow] = query<{ data: string }>(db, "SELECT data FROM state");
-  const { activeRoute, ...state } = parseRow(stateRow?.data ?? "{}", (value) =>
-    stateCodec.decode(decodeStateRow(lookup, value)),
+  const { activeRoute, ...state } = decodeRow(() =>
+    stateCodec.decode(decodeStateRow(lookup, readStateRow(db))),
   );
 
   return {
@@ -738,9 +766,11 @@ const encodeRouteRow = (lookup: LessonLookup, route: LearnSavedRoute) => {
   };
 };
 
+/** Keeps what `stored` says about a lesson that is not shown now, unless something took its place. */
 const encodeStateRow = (
   lookup: LessonLookup,
   { progress, routes }: LearnProgressRecords,
+  stored: JsonObject,
 ): JsonObject => {
   const state = stateCodec.encode({
     activeNodeSlug: progress.activeNodeSlug,
@@ -750,7 +780,7 @@ const encodeStateRow = (
     introSeenAt: progress.introSeenAt,
     activeRoute: routes.active,
   }) as JsonObject;
-  return mapNestedField(
+  const encoded = mapNestedField(
     mapNestedField(
       renameField(state, "activeNodeSlug", "activeLessonId", lookup.idOf),
       "lastSessionHandoff",
@@ -759,6 +789,15 @@ const encodeStateRow = (
     "activeRoute",
     (route) => renameField(route, "goalSlug", "goalId", lookup.idOf),
   );
+  const shown = decodeStateRow(lookup, stored);
+  const keepHidden = (field: string, shownAs = field) =>
+    encoded[field] ?? (shown[shownAs] === undefined ? stored[field] : undefined);
+  return {
+    ...encoded,
+    activeLessonId: keepHidden("activeLessonId", "activeNodeSlug"),
+    lastSessionHandoff: keepHidden("lastSessionHandoff"),
+    activeRoute: keepHidden("activeRoute"),
+  };
 };
 
 const entriesNotIn = <A>(
@@ -785,7 +824,7 @@ const writeNodeProgress = (
   );
   const newLessonHistory = new Map<string, LessonHistory>();
   for (const [slug, node] of Object.entries(afterNodes)) {
-    const previous = beforeNodes[slug];
+    const previous = Object.hasOwn(beforeNodes, slug) ? beforeNodes[slug] : undefined;
     if (node === previous) continue;
     const lessonId = lookup.idOf(slug);
     const { checkHistory, quizAttempts, ...data } = node;
@@ -800,7 +839,7 @@ const writeNodeProgress = (
   }
   const deleteProgress = db.prepare("DELETE FROM progress WHERE lesson_id = ?");
   for (const slug of Object.keys(beforeNodes)) {
-    if (afterNodes[slug] === undefined) deleteProgress.run(lookup.idOf(slug));
+    if (!Object.hasOwn(afterNodes, slug)) deleteProgress.run(lookup.idOf(slug));
   }
   return newLessonHistory;
 };
@@ -825,25 +864,37 @@ const writeKeyedEntries = <A extends { readonly id: string; readonly nodeSlug: s
   }
 };
 
-/** Leaves the row of an unchanged route alone, because it can have steps that are not shown now. */
+/** Keeps the steps and goal that a route has and does not show now, unless the learner changed them. */
 const writeRoutes = (
   db: NodeSqlite.DatabaseSync,
   lookup: LessonLookup,
   before: ReadonlyArray<LearnSavedRoute>,
   after: ReadonlyArray<LearnSavedRoute>,
 ) => {
-  const seqById = new Map(before.map((route) => [route.id, entrySeqByObject.get(route)]));
   const insert = db.prepare("INSERT INTO routes (data) VALUES (?)");
+  const readStored = db.prepare("SELECT data FROM routes WHERE seq = ?");
   const update = db.prepare("UPDATE routes SET data = ? WHERE seq = ?");
   for (const route of entriesNotIn(after, before)) {
-    const seq = seqById.get(route.id);
-    const data = JSON.stringify(encodeRouteRow(lookup, route));
-    if (seq === undefined) insert.run(data);
-    else update.run(data, seq);
+    const encoded = encodeRouteRow(lookup, route);
+    const previous = before.find((candidate) => candidate.id === route.id);
+    const seq = previous === undefined ? undefined : entrySeqByObject.get(previous);
+    if (previous === undefined || seq === undefined) {
+      insert.run(JSON.stringify(encoded));
+      continue;
+    }
+    const stored = parseRow(String(readStored.get(seq)?.data), (value) => value);
+    const unchanged = {
+      ...(route.steps === previous.steps ? { stepIds: stored.stepIds } : {}),
+      ...(route.goalSlug === previous.goalSlug ? { goalId: stored.goalId } : {}),
+    };
+    update.run(JSON.stringify({ ...encoded, ...unchanged }), seq);
   }
   const remove = db.prepare("DELETE FROM routes WHERE seq = ?");
   const kept = new Set(after.map((route) => route.id));
-  for (const [id, seq] of seqById) if (seq !== undefined && !kept.has(id)) remove.run(seq);
+  for (const route of before) {
+    const seq = entrySeqByObject.get(route);
+    if (seq !== undefined && !kept.has(route.id)) remove.run(seq);
+  }
 };
 
 /**
@@ -901,7 +952,7 @@ const writeRecords = (
   writeRoutes(db, lookup, before.routes.routes, after.routes.routes);
   db.prepare(
     "INSERT INTO state (id, data) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data",
-  ).run(JSON.stringify(encodeStateRow(lookup, after)));
+  ).run(JSON.stringify(encodeStateRow(lookup, after, readStateRow(db))));
 };
 
 const writeSummary = (
@@ -1023,28 +1074,29 @@ export const importRecords = (
 
 const JSON_DATA_COLUMNS = new Set(["data", "checked", "quiz", "evidence"]);
 
-/** Snapshots all learner tables with parsed JSON columns so format updates can verify zero loss. */
-export const readLearnerData = (db: NodeSqlite.DatabaseSync) => {
-  const readTable = (sql: string) =>
-    query<JsonObject>(db, sql).map((row) =>
-      Object.fromEntries(
-        Object.entries(row).map(([column, value]) => [
-          column,
-          JSON_DATA_COLUMNS.has(column) && typeof value === "string"
-            ? parseRow(value, (parsed) => parsed)
-            : value,
-        ]),
+export type LearnProgressTables = Readonly<Record<string, ReadonlyArray<JsonObject>>>;
+
+/**
+ * Every row of every table with parsed JSON columns. Knows no column of its own, so an update can
+ * compare the file before and after each step, whatever format it has there.
+ */
+export const readTables = (db: NodeSqlite.DatabaseSync): LearnProgressTables =>
+  Object.fromEntries(
+    query<{ name: string }>(
+      db,
+      "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    ).map(({ name }) => [
+      name,
+      // The first two columns are the key of every table.
+      query<JsonObject>(db, `SELECT * FROM "${name}" ORDER BY 1, 2`).map((row) =>
+        Object.fromEntries(
+          Object.entries(row).map(([column, value]) => [
+            column,
+            JSON_DATA_COLUMNS.has(column) && typeof value === "string"
+              ? parseRow(value, (parsed) => parsed)
+              : value,
+          ]),
+        ),
       ),
-    );
-  return {
-    course: readTable("SELECT uid, course_id FROM course"),
-    lessons: readTable("SELECT * FROM lessons ORDER BY id"),
-    names: readTable("SELECT * FROM lesson_names ORDER BY slug, lesson_id"),
-    progress: readTable("SELECT * FROM progress ORDER BY lesson_id"),
-    history: readTable("SELECT * FROM history ORDER BY seq"),
-    mistakes: readTable("SELECT * FROM mistakes ORDER BY seq"),
-    disputes: readTable("SELECT * FROM disputes ORDER BY seq"),
-    routes: readTable("SELECT * FROM routes ORDER BY seq"),
-    state: readTable("SELECT * FROM state"),
-  };
-};
+    ]),
+  );
