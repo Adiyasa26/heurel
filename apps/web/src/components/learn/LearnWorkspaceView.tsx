@@ -10,6 +10,9 @@ import { useLearnCourseWriting } from "./LearnStagedBuildBar";
 import { Dialog } from "~/components/ui/dialog";
 import type { LearnView } from "./learnRouteSearch";
 import { refreshLearnLibrary } from "./useLearnLibrary";
+import { useLearnUnsavedAnswers } from "./useLearnUnsavedAnswers";
+import { LearnResultsNotices } from "./LearnResultsNotices";
+import { useLearnResultsReload } from "./useLearnResultsReload";
 import { useLearnLibraryPermissions, useLearnLibraryRpcClient } from "~/rpc/learn";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@heurel/client-runtime/environment";
@@ -314,7 +317,16 @@ export function LearnWorkspaceView({
   const [loadingTree, setLoadingTree] = useState(false);
   const [nodeDocs, setNodeDocs] = useState<Readonly<Record<string, LearnNodeDocument>>>({});
   const [error, setError] = useState<string | null>(null);
+  const unsaved = useLearnUnsavedAnswers(setError);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const whileBusy =
+    <A,>(id: string, request: () => Promise<A>) =>
+    async () => {
+      setBusyId(id);
+      const result = await request();
+      setBusyId(null);
+      return result;
+    };
   const [submittingProposal, setSubmittingProposal] = useState(false);
   const [busyPatchId, setBusyPatchId] = useState<string | null>(null);
   const [startingTwinRep, setStartingTwinRep] = useState(false);
@@ -583,7 +595,7 @@ export function LearnWorkspaceView({
       cacheNodeDoc(doc);
       if (reflect) reflectVerdict(doc);
     },
-    setError,
+    unsaved.save,
   );
   const runCheck = async () => {
     if (!workspaceRoot || !nodeDoc || !canRunSelectedCheck) return;
@@ -619,20 +631,13 @@ export function LearnWorkspaceView({
       }
       return;
     }
-    setBusyId(nodeDoc.slug);
-    const result = await client.runCheck({
-      workspaceRoot,
-      ...learnLessonRef(nodeDoc),
+    const request = () => client.runCheck({ workspaceRoot, ...learnLessonRef(nodeDoc) });
+    await unsaved.save(whileBusy(nodeDoc.slug, request), async (checked) => {
+      reflectVerdict(checked);
+      if (!ungradedCheck(checked)) celebrateLearnCheck(nodeDoc.status, checked.status);
+      cacheNodeDoc(checked);
+      await refreshTree(checked.courseId, checked.slug);
     });
-    setBusyId(null);
-    if (!result.ok) {
-      setError(result.message);
-      return;
-    }
-    reflectVerdict(result.data);
-    if (!ungradedCheck(result.data)) celebrateLearnCheck(nodeDoc.status, result.data.status);
-    cacheNodeDoc(result.data);
-    await refreshTree(result.data.courseId, result.data.slug);
   };
 
   const runUploadedFileCheck = async (
@@ -665,22 +670,14 @@ export function LearnWorkspaceView({
     reflect: boolean,
   ): Promise<boolean> => {
     if (!workspaceRoot || !nodeDoc || !permissions.canRecordExternalCheck) return false;
-    setBusyId(nodeDoc.slug);
-    const result = await client.recordExternalCheck({
-      workspaceRoot,
-      ...learnLessonRef(nodeDoc),
-      ...check,
+    const request = () =>
+      client.recordExternalCheck({ workspaceRoot, ...learnLessonRef(nodeDoc), ...check });
+    return unsaved.save(whileBusy(nodeDoc.slug, request), async (checked) => {
+      if (reflect && checked.lastCheck) reflectVerdict(checked);
+      celebrateLearnCheck(nodeDoc.status, checked.status);
+      cacheNodeDoc(checked);
+      await refreshTree(checked.courseId, checked.slug);
     });
-    setBusyId(null);
-    if (!result.ok) {
-      setError(result.message);
-      return false;
-    }
-    if (reflect && result.data.lastCheck) reflectVerdict(result.data);
-    celebrateLearnCheck(nodeDoc.status, result.data.status);
-    cacheNodeDoc(result.data);
-    await refreshTree(result.data.courseId, result.data.slug);
-    return true;
   };
 
   const recordLessonCheck = (
@@ -813,19 +810,16 @@ export function LearnWorkspaceView({
   const recordReview = async (slug: string, rating: LearnFsrsRating) => {
     const node = tree?.nodes.find((candidate) => candidate.slug === slug);
     if (!workspaceRoot || !tree || !node) return;
-    setBusyId(slug);
-    const result = await client.recordReview({
-      workspaceRoot,
-      ...learnLessonRef({ ...node, courseId: tree.courseId }),
-      rating,
+    const request = () =>
+      client.recordReview({
+        workspaceRoot,
+        ...learnLessonRef({ ...node, courseId: tree.courseId }),
+        rating,
+      });
+    await unsaved.save(whileBusy(slug, request), async (reviewed) => {
+      if (reviewed.slug === activeSlugRef.current) cacheNodeDoc(reviewed);
+      await refreshTree(tree.courseId);
     });
-    setBusyId(null);
-    if (!result.ok) {
-      setError(result.message);
-      return;
-    }
-    if (result.data.slug === activeSlug) cacheNodeDoc(result.data);
-    await refreshTree(tree.courseId);
   };
 
   const resolveMistake = async (mistake: LearnMistakeEntry) => {
@@ -1273,14 +1267,16 @@ export function LearnWorkspaceView({
     stableStopQuickHelp,
   ]);
 
-  const reloadAfterHandsOn = useEffectEvent(() => {
+  const reloadCourse = () => {
     const seq = ++treeSeq.current;
     void loadTree(seq, workspaceRoot, courseId, selectedSlug ?? undefined);
     if (selectedSlug && treeCourseId) {
       const nodeRequest = ++nodeSeq.current;
       loadNodeForEffect(selectedSlug, treeCourseId, nodeRequest);
     }
-  });
+  };
+  useLearnResultsReload(reloadCourse);
+  const reloadAfterHandsOn = useEffectEvent(reloadCourse);
   const wasHandsOnRef = useRef(overlay.active);
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- re-reads the course once a Hands-On session ends, so progress earned in the overlay shows on the tree
   useEffect(() => {
@@ -1662,6 +1658,14 @@ export function LearnWorkspaceView({
               tree={tree}
               client={client}
               blockedNode={blockedNode}
+            />
+          ) : null}
+          {tree ? (
+            <LearnResultsNotices
+              environmentId={environmentId}
+              issue={tree.resultsIssue}
+              unsaved={unsaved}
+              workspaceRoot={workspaceRoot}
             />
           ) : null}
           {error && tree ? (

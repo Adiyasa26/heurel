@@ -1,4 +1,7 @@
 import { learnLessonRef } from "@heurel/client-runtime/state/learn";
+import { LearnResultsNotices } from "./LearnResultsNotices";
+import { useLearnResultsReload } from "./useLearnResultsReload";
+import { useLearnUnsavedAnswers } from "./useLearnUnsavedAnswers";
 import { LearnSavedRoutes, learnFollowedRouteSlugs, learnRouteGoalOf } from "./LearnSavedRoutes";
 import { LearnPreflightBanner, learnEvidenceActions } from "./LearnReflection";
 import { LearnWagerCard } from "./LearnWagerCard";
@@ -142,6 +145,9 @@ const LearnTutorPane = lazy(() =>
 type LearnMobilePane = "lesson" | "code" | "tutor";
 
 /** An injected client may carry the studio's progress writes; the pane uses whichever it has. */
+const isSameLesson = (a: LearnNodeDocument, b: LearnNodeDocument) =>
+  a.slug === b.slug && a.courseId === b.courseId;
+
 type LearnPaneClient = LearnRpcClient &
   Partial<
     Pick<
@@ -270,6 +276,7 @@ export function LearnPaneView({
   const [loadingNode, setLoadingNode] = useState(false);
   const [nodeError, setNodeError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const unsaved = useLearnUnsavedAnswers(setActionError);
 
   const [runningCheck, setRunningCheck] = useState(false);
   const [requestingHint, setRequestingHint] = useState(false);
@@ -633,10 +640,8 @@ export function LearnPaneView({
     workspaceRoot,
     nodeDoc,
     (doc) =>
-      setNodeDoc((current) =>
-        current?.slug === doc.slug && current.courseId === doc.courseId ? doc : current,
-      ),
-    setActionError,
+      setNodeDoc((current) => (current !== null && isSameLesson(current, doc) ? doc : current)),
+    unsaved.save,
   );
   const handleProposePatch = async (input: {
     readonly op: LearnPatchOp;
@@ -743,23 +748,22 @@ export function LearnPaneView({
     await refreshTreeOnly(workspaceRoot, nodeDoc.courseId);
   };
 
+  /** The learner may have gone on to another lesson while the answer waited to be saved. */
+  const showChecked = async (before: LearnNodeDocument, checked: LearnNodeDocument) => {
+    celebrateLearnCheck(before.status, checked.status);
+    setNodeDoc((current) =>
+      current === null || isSameLesson(current, before) ? checked : current,
+    );
+    if (workspaceRoot) await refreshTreeOnly(workspaceRoot, checked.courseId);
+  };
   const recordExternalCheck = client.recordExternalCheck;
   const recordWidgetResult = async (check: LearnWidgetCheck): Promise<boolean> => {
     if (!workspaceRoot || !nodeDoc || recordExternalCheck === undefined) return false;
     setActionError(null);
-    const result = await recordExternalCheck({
-      workspaceRoot,
-      ...learnLessonRef(nodeDoc),
-      ...check,
-    });
-    if (!result.ok) {
-      setActionError(result.message);
-      return false;
-    }
-    celebrateLearnCheck(nodeDoc.status, result.data.status);
-    setNodeDoc(result.data);
-    await refreshTreeOnly(workspaceRoot, nodeDoc.courseId);
-    return true;
+    return unsaved.save(
+      () => recordExternalCheck({ workspaceRoot, ...learnLessonRef(nodeDoc), ...check }),
+      (checked) => showChecked(nodeDoc, checked),
+    );
   };
   const widgetResultHandler =
     permissions.canRecordExternalCheck === true &&
@@ -894,18 +898,15 @@ export function LearnPaneView({
       setActionError(gt`Your edits could not be saved, so the check did not run.`);
       return;
     }
-    const result = await client.runCheck({
-      workspaceRoot,
-      ...learnLessonRef(nodeDoc),
-    });
-    setRunningCheck(false);
-    if (!result.ok) {
-      setActionError(result.message);
-      return;
-    }
-    celebrateLearnCheck(nodeDoc.status, result.data.status);
-    setNodeDoc(result.data);
-    await refreshTreeOnly(workspaceRoot, nodeDoc.courseId);
+    await unsaved.save(
+      async () => {
+        setRunningCheck(true);
+        const result = await client.runCheck({ workspaceRoot, ...learnLessonRef(nodeDoc) });
+        setRunningCheck(false);
+        return result;
+      },
+      (checked) => showChecked(nodeDoc, checked),
+    );
   };
 
   const showEditor = (visible: boolean) => {
@@ -1038,6 +1039,7 @@ export function LearnPaneView({
   const reloadCourseAfterTutor = () => {
     if (workspaceRoot) void loadTree(workspaceRoot, activeSlug, courseId);
   };
+  useLearnResultsReload(reloadCourseAfterTutor);
 
   const openWorkspaceFile = (filePath: string, line?: number) => {
     if (!studioEnabled || workspaceRoot === null) {
@@ -1286,6 +1288,14 @@ export function LearnPaneView({
           />
         ) : null}
 
+        {tree ? (
+          <LearnResultsNotices
+            environmentId={environmentId}
+            issue={tree.resultsIssue}
+            unsaved={unsaved}
+            workspaceRoot={workspaceRoot}
+          />
+        ) : null}
         {actionError ? (
           <div className="shrink-0 px-3 pt-2">
             <Alert variant="error">

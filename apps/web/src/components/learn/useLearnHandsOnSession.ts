@@ -1,4 +1,5 @@
 import { learnLessonRef } from "@heurel/client-runtime/state/learn";
+import { useLearnUnsavedText } from "./LearnResultsNotices";
 import { EnvironmentId } from "@heurel/contracts";
 import type { LearnNodeDocument, LearnTreeSnapshot } from "@heurel/contracts/learn";
 import { msg, useMessages } from "gt-react";
@@ -49,6 +50,7 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
   const [requestingHint, setRequestingHint] = useState(false);
   const [startingTwinRep, setStartingTwinRep] = useState(false);
   const requestSeq = useRef(0);
+  const unsavedText = useLearnUnsavedText();
 
   const load = async (
     seq: number,
@@ -163,7 +165,7 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
     });
     setChecking(false);
     if (!result.ok) {
-      setError(result.message);
+      setError(result.saveProblem ? unsavedText(result.saveProblem) : result.message);
       return;
     }
     if (!ungradedCheck(result.data)) celebrateLearnNotchCheck(node.status, result.data.status);

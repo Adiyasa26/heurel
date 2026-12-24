@@ -520,6 +520,7 @@ export interface LearnLibraryPermissions {
   readonly canRenameCourse: boolean;
   readonly canDeleteCourse: boolean;
   readonly canRegenerateTitle: boolean;
+  readonly canChooseResults: boolean;
 }
 
 export function useLearnLibraryPermissions(
@@ -552,6 +553,9 @@ export function useLearnLibraryPermissions(
   const canRegenerateTitle = useAtomValue(
     learnEnvironment.regenerateTitle.permissionAtom(environmentId),
   );
+  const canChooseResults = useAtomValue(
+    learnEnvironment.chooseResults.permissionAtom(environmentId),
+  );
   return {
     canEnsureDraft,
     canUpdateDraft,
@@ -566,6 +570,7 @@ export function useLearnLibraryPermissions(
     canRenameCourse,
     canDeleteCourse,
     canRegenerateTitle,
+    canChooseResults,
   };
 }
 

@@ -27,12 +27,21 @@ import { Input } from "../ui/input";
 import { toastManager } from "../ui/toast";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { discardLearnDraft } from "./discardLearnDraft";
+import { LearnResultsQuestion } from "./LearnResultsQuestion";
 import { learnPaperStatus, shelfKey } from "./learnLibrary.logic";
 import { type useLearnLibrary, learnRequestError } from "./useLearnLibrary";
 
 type Volume = LearnDraft | LearnLibraryCourse;
 type Studio = ReturnType<typeof useLearnLibrary>;
-type Action = "pin" | "rename" | "regenerate" | "copy" | "archive" | "delete" | "separate";
+type Action =
+  | "pin"
+  | "rename"
+  | "regenerate"
+  | "copy"
+  | "archive"
+  | "delete"
+  | "separate"
+  | "results";
 type Edit = { item: Volume; title: string; kind: "delete" | "rename" };
 function volumeLink(env: string, item: Volume) {
   const url = new URL(
@@ -61,6 +70,7 @@ export function useLearnVolumeMenu(
   const [busy, setBusy] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const [resultsOf, setResultsOf] = useState<LearnLibraryCourse | null>(null);
   const run = async (item: Volume, request: () => Promise<LearnCallResult<unknown>>) => {
     const key = shelfKey(item);
     setBusy((keys) => [...keys, key]);
@@ -129,6 +139,12 @@ export function useLearnVolumeMenu(
           label: gt`Make separate`,
           disabled: pending || !p.canSeparateDuplicateCourse,
         });
+      if (course && !duplicate)
+        entries.push({
+          id: "results",
+          label: gt`Other results…`,
+          disabled: pending || !p.canChooseResults || course.issue !== undefined,
+        });
       entries.push({
         id: "archive",
         label: archived
@@ -167,6 +183,9 @@ export function useLearnVolumeMenu(
             () => toastManager.add({ type: "success", title: gt`Link copied` }),
             () => setError(gt`Could not copy the link`),
           );
+          return;
+        case "results":
+          setResultsOf(course);
           return;
         case "delete":
         case "rename":
@@ -255,6 +274,13 @@ export function useLearnVolumeMenu(
           <p role="alert" className="px-2 text-sm text-destructive">
             {error}
           </p>
+        )}
+        {resultsOf && (
+          <LearnResultsQuestion
+            environmentId={studio.environmentId}
+            workspaceRoot={resultsOf.workspaceRoot}
+            onClose={() => setResultsOf(null)}
+          />
         )}
         {edit && (
           <VolumeDialog
@@ -366,7 +392,7 @@ function VolumeDialog({
           <AlertDialogDescription>
             {draft
               ? gt`This permanently deletes the draft “${{ title }}” and its planning answers.`
-              : gt`This permanently deletes “${{ title }}”, its course folder and all your progress.`}
+              : gt`This permanently deletes “${{ title }}” and its course folder. Heurel keeps a safety copy of your results.`}
           </AlertDialogDescription>
           {draft && item.destination && (
             <label className="flex items-center gap-2 text-sm">
