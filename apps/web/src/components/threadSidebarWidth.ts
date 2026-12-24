@@ -3,6 +3,7 @@ const THREAD_SIDEBAR_DEFAULT_WIDTH = 16 * 16;
 const THREAD_SIDEBAR_MIN_WIDTH_REM = 13;
 const THREAD_SIDEBAR_MIN_WIDTH = THREAD_SIDEBAR_MIN_WIDTH_REM * 16;
 export const THREAD_MAIN_CONTENT_MIN_WIDTH = 40 * 16;
+const LEARN_MAIN_CONTENT_MIN_WIDTH = 56 * 16;
 
 // The sidebar's rows and footer are sized in rem, so a larger interface font needs a wider minimum.
 export function resolveThreadSidebarMinimumWidth(
@@ -21,6 +22,24 @@ export function resolveThreadSidebarMaximumWidth(
   minimumWidth = THREAD_SIDEBAR_MIN_WIDTH,
 ): number {
   return Math.max(minimumWidth, Math.floor(viewportWidth) - THREAD_MAIN_CONTENT_MIN_WIDTH);
+}
+
+/**
+ * Learn shows a lesson beside its details card, so its page needs more room than a chat.
+ * Windows too small for that still allow the default width.
+ */
+export function resolveLearnSidebarMaximumWidth(
+  viewportWidth: number,
+  minimumWidth: number,
+): number {
+  return Math.min(
+    resolveThreadSidebarMaximumWidth(viewportWidth, minimumWidth),
+    Math.max(
+      minimumWidth,
+      THREAD_SIDEBAR_DEFAULT_WIDTH,
+      Math.floor(viewportWidth) - LEARN_MAIN_CONTENT_MIN_WIDTH,
+    ),
+  );
 }
 
 export function clampThreadSidebarWidth(

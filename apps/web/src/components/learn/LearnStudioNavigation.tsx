@@ -2,19 +2,12 @@ import { useGT } from "gt-react";
 import { PlusIcon, SearchIcon, XIcon } from "lucide-react";
 import { use, useState } from "react";
 import { isElectron } from "~/env";
-import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { textDirection } from "~/textDirection";
+import { AppSidebar } from "../AppSidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "../sidebar/SidebarChrome";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarGroup,
-  SidebarInput,
-  SidebarRail,
-  useSidebarMobile,
-} from "../ui/sidebar";
+import { SidebarContent, SidebarGroup, SidebarInput, useSidebarMobile } from "../ui/sidebar";
 import { LearnLibraryCollection } from "./LearnLibraryCollection";
 import { LearnLibraryContext } from "./useLearnLibrary";
 
@@ -32,16 +25,8 @@ export function LearnStudioSidebar({
   readonly activeDraftId?: string | null;
 }) {
   const gt = useGT();
-  const label = gt`Learning studio`;
   return (
-    <Sidebar
-      side="left"
-      collapsible="offcanvas"
-      data-learn-sidebar=""
-      {...workspaceAreaProps("sidebar", 0, label)}
-      role="navigation"
-      aria-label={label}
-    >
+    <AppSidebar data-learn-sidebar="" label={gt`Learning studio`}>
       <div className="learn-chest-top surface-grain">
         <SidebarChromeHeader isElectron={isElectron} />
       </div>
@@ -50,8 +35,7 @@ export function LearnStudioSidebar({
         activeDraftId={activeDraftId}
       />
       <SidebarChromeFooter isElectron={isElectron} learn />
-      <SidebarRail />
-    </Sidebar>
+    </AppSidebar>
   );
 }
 
