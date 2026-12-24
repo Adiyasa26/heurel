@@ -41,7 +41,7 @@ import {
   LearnWorkspaceInvalidError,
 } from "./LearnErrors.ts";
 
-const LearnCheckHistoryEntry = Schema.Struct({
+export const LearnCheckHistoryEntry = Schema.Struct({
   ranAt: Schema.String,
   passed: Schema.Boolean,
   reasonCode: Schema.optional(LearnCheckReasonCode),
@@ -68,7 +68,7 @@ export const LearnNodeProgress = Schema.Struct({
 });
 export type LearnNodeProgress = typeof LearnNodeProgress.Type;
 
-const LearnProgressFile = Schema.Struct({
+export const LearnProgressFile = Schema.Struct({
   version: Schema.Literal(1),
   activeNodeSlug: Schema.optional(LearnSlug),
   depth: Schema.optional(LearnCourseDepth),
@@ -104,7 +104,7 @@ const LearnIdentityV1 = Schema.Struct({
   courseId: LearnCourseId,
 });
 
-const LearnIdentityV2 = Schema.Struct({
+export const LearnIdentityV2 = Schema.Struct({
   version: Schema.Literal(2),
   courseId: LearnCourseId,
   courseUid: Schema.optional(LearnCourseUid),
@@ -123,7 +123,7 @@ export type LearnIdentityV2 = typeof LearnIdentityV2.Type;
 const LearnIdentityFile = Schema.Union([LearnIdentityV1, LearnIdentityV2]);
 export type LearnIdentity = typeof LearnIdentityFile.Type;
 
-const LearnRoutesFile = Schema.Struct({
+export const LearnRoutesFile = Schema.Struct({
   version: Schema.Literal(1),
   routes: Schema.Array(LearnSavedRoute),
   active: Schema.optional(LearnActiveRoute),
