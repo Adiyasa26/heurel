@@ -1039,7 +1039,10 @@ export function LearnPaneView({
   const reloadCourseAfterTutor = () => {
     if (workspaceRoot) void loadTree(workspaceRoot, activeSlug, courseId);
   };
-  useLearnResultsReload(reloadCourseAfterTutor);
+  useLearnResultsReload(() => {
+    reloadCourseAfterTutor();
+    void unsaved.retry();
+  });
 
   const openWorkspaceFile = (filePath: string, line?: number) => {
     if (!studioEnabled || workspaceRoot === null) {

@@ -1275,7 +1275,10 @@ export function LearnWorkspaceView({
       loadNodeForEffect(selectedSlug, treeCourseId, nodeRequest);
     }
   };
-  useLearnResultsReload(reloadCourse);
+  useLearnResultsReload(() => {
+    reloadCourse();
+    void unsaved.retry();
+  });
   const reloadAfterHandsOn = useEffectEvent(reloadCourse);
   const wasHandsOnRef = useRef(overlay.active);
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- re-reads the course once a Hands-On session ends, so progress earned in the overlay shows on the tree
@@ -1304,7 +1307,8 @@ export function LearnWorkspaceView({
   useEffect(() => {
     if (openedLesson && canRecordCourseOpened)
       void rememberLesson(openedLesson).then((result) => {
-        if (result && !result.ok) setError(result.message);
+        // Only the bookmark is lost. An answer that cannot be saved has its own notice.
+        if (result && !result.ok && result.saveProblem === undefined) setError(result.message);
       });
   }, [openedLesson, canRecordCourseOpened]);
   const unseenRoot =
