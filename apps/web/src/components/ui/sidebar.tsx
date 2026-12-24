@@ -696,7 +696,8 @@ function SidebarRail({
       },
       finish(finalWidth, moved) {
         suppressClickRef.current = moved;
-        commitSidebarWidth(wrapper, options, finalWidth);
+        // Learn can show less than the saved width, so a plain click must not save what it shows.
+        if (moved) commitSidebarWidth(wrapper, options, finalWidth);
         if (moved && collapsePending) setOpen(false);
       },
       cleanup() {

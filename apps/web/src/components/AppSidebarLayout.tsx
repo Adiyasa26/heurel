@@ -39,7 +39,7 @@ import {
   usePanelAnimationSettings,
   usePanelNavigationSuppression,
 } from "../panelAnimations";
-import { AppSidebar, AppSidebarWidthContext, type AppSidebarWidth } from "./AppSidebar";
+import { AppSidebar, AppSidebarWidthContext } from "./AppSidebar";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
@@ -443,6 +443,7 @@ export function AppSidebarLayout({
   const effectiveShowSidebar = showSidebar && !isLearnSidebarPage(pathname);
   const showsLearnSidebar = showSidebar && isLearnStudioSidebarPage(pathname);
   const showSidebarControl = effectiveShowSidebar || showsLearnSidebar;
+  const sidebarLabel = gt`Threads`;
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
     pendingKey: null,
@@ -475,19 +476,6 @@ export function AppSidebarLayout({
     }
     setSidebarWidth(resolveInitialThreadSidebarWidth(null));
   };
-  const appSidebarWidth: AppSidebarWidth = {
-    resizable: {
-      collapseOnResize: true,
-      maxWidth: sidebarMaximumWidth,
-      minWidth: sidebarMinimumWidth,
-      shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
-        nextWidth <= currentWidth ||
-        wrapper.clientWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
-      storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
-      onResize: setSidebarWidth,
-    },
-    resetWidth: resetSidebarWidth,
-  };
   const isWindowFullscreen = useSyncExternalStore(
     subscribeToWindowFullscreen,
     readWindowFullscreen,
@@ -515,9 +503,23 @@ export function AppSidebarLayout({
         {showSidebarControl ? (
           <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
         ) : null}
-        <AppSidebarWidthContext value={appSidebarWidth}>
+        <AppSidebarWidthContext
+          value={{
+            resizable: {
+              collapseOnResize: true,
+              maxWidth: sidebarMaximumWidth,
+              minWidth: sidebarMinimumWidth,
+              shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
+                nextWidth <= currentWidth ||
+                wrapper.clientWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
+              storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
+              onResize: setSidebarWidth,
+            },
+            resetWidth: resetSidebarWidth,
+          }}
+        >
           {effectiveShowSidebar ? (
-            <AppSidebar data-app-sidebar="" label={gt`Threads`} style={windowControlsInsetStyle}>
+            <AppSidebar data-app-sidebar="" label={sidebarLabel} style={windowControlsInsetStyle}>
               <ThreadSidebar routeReveal={sidebarRouteReveal} />
             </AppSidebar>
           ) : null}
