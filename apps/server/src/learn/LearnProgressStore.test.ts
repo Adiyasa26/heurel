@@ -277,7 +277,9 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
         const { file, store } = yield* importedCourse;
         const imported = yield* store.read(file, FULL_HISTORY);
         const loopsId = imported?.lessons.find((lesson) => lesson.slug === "loops")?.id;
-        const route = { ...SAMPLE_RECORDS.routes.routes[0]!, id: "route-3", steps: ["intro"] };
+        const [firstRoute] = SAMPLE_RECORDS.routes.routes;
+        const route = { ...firstRoute!, id: "route-3", steps: ["intro"] };
+        const shortened = { ...firstRoute!, id: "route-4" };
         const handOffLoops = updateProgress(({ progress, routes }) => ({
           progress: {
             ...progress,
@@ -286,11 +288,25 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
           routes,
         }));
         yield* store.save(file, handOffLoops);
+        yield* store.save(
+          file,
+          updateProgress(({ progress, routes }) => ({
+            progress,
+            routes: { ...routes, routes: [...routes.routes, shortened] },
+          })),
+        );
         const changeRoutes = updateProgress(({ progress, routes }) => ({
           progress: { ...progress, lastActiveAt: "2026-05-02T10:00:00.000Z" },
           routes: {
             ...routes,
-            routes: [...routes.routes.map((old) => ({ ...old, name: `${old.name} again` })), route],
+            routes: [
+              ...routes.routes.map((old) => ({
+                ...old,
+                name: `${old.name} again`,
+                ...(old.id === shortened.id ? { steps: ["intro"] } : {}),
+              })),
+              route,
+            ],
           },
         }));
         const otherLoops = { slug: "loops", id: "0b9f6f0e-3f0a-4a55-9a0e-0d3f6a3c1c11" };
@@ -324,6 +340,9 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
           steps: ["intro", "repeats"],
           goalSlug: "repeats",
         });
+        const changedRoute = view?.routes.routes.find(({ id }) => id === shortened.id);
+        expect(changedRoute?.steps).toEqual(["intro"]);
+        expect(changedRoute?.goalSlug).toBeUndefined();
         expect(view?.routes.active).toEqual({ kind: "goal", goalSlug: "repeats" });
         expect(view?.progress).toMatchObject({
           activeNodeSlug: "repeats",
@@ -492,6 +511,25 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
     });
     const storeWithMigration = (sql: string) =>
       LearnProgressStore.makeWithSteps([migrationStep(sql)]);
+
+    it.effect("undoes a step that leaves a file this Heurel cannot read", () =>
+      Effect.gen(function* () {
+        const { file } = yield* importedCourse;
+        const before = NodeFS.readFileSync(file);
+        const app = LearnProgressStore.makeWithSteps([
+          {
+            version: 2,
+            run: (db) => db.exec("CREATE TABLE notes (text TEXT); DROP TABLE mistakes"),
+            expect: ({ mistakes: _mistakes, ...tables }) => ({ ...tables, notes: [] }),
+          },
+        ]);
+        expect(yield* Effect.flip(app.updateFormat(file))).toMatchObject({
+          _tag: "LearnProgressUpdateError",
+          cause: { errcode: 1 },
+        });
+        expect(NodeFS.readFileSync(file).equals(before)).toBe(true);
+      }),
+    );
 
     it.effect("checks every one of several steps against the format of that step", () =>
       Effect.gen(function* () {

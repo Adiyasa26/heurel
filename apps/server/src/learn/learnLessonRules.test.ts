@@ -114,19 +114,47 @@ describe("which lesson a name of the map is", () => {
     expect(course.lessons()).toEqual({ a: "a", b: "b" });
   });
 
-  it("follows an id to the name of a dropped lesson, also when its old name is used again", () => {
-    const course = makeCourse("a", "b", "c");
-    course.edit({ a: "a", b: "b", c: "c" });
-    course.study("a");
-    expect(course.check({ a: undefined, b: "a", c: "c" }).errors).toEqual([]);
-    course.edit({ a: undefined, b: "a", c: "c" });
-    expect(course.lessons()).toEqual({ a: "new", b: "a", c: "c" });
-    // "c" was dropped too, and "a" and its follower moved up by one.
-    const added = readLessons(course.db).find((lesson) => lesson.slug === "a")!.id;
-    course.edit({ a: added, b: "a", c: "c" });
-    course.edit({ b: added, c: "a" });
-    expect(course.lessons()).toEqual({ b: "new", c: "a" });
-  });
+  it.each([{ savedBetween: false }, { savedBetween: true }])(
+    "keeps results in place while an old name is still used, and its advice moves them: $savedBetween",
+    ({ savedBetween }) => {
+      const course = makeCourse("a", "b", "c");
+      course.edit({ a: "a", b: "b", c: "c" });
+      course.study("a");
+      // "b" was dropped, "a" renamed to "b", and a new "a" added; or the id is on the wrong lesson.
+      const unclear = { a: undefined, b: "a", c: "c" };
+      const { errors, warnings } = course.check(unclear);
+      expect(errors).toMatchObject([{ code: "wrong_lesson_id", nodeSlug: "b" }]);
+      expect(errors[0]?.message).toContain(
+        'Renamed "a" to "b"? Then keep the id and give the lesson that is called "a" now another name.',
+      );
+      expect(warnings).toEqual([]);
+      if (savedBetween) {
+        course.edit(unclear);
+        expect(course.lessons()).toEqual({ a: "a", b: "b", c: "c" });
+      }
+      const renamed = { start: undefined, b: "a", c: "c" };
+      expect(course.check(renamed)).toEqual({ errors: [], warnings: [] });
+      course.edit(renamed);
+      expect(course.lessons()).toEqual({ start: "new", b: "a", c: "c" });
+    },
+  );
+
+  it.each([undefined, NEW_ID, "mistyped"])(
+    "keeps results in place when the ids moved by one and the first is %s",
+    (firstId) => {
+      const course = makeCourse("a", "b", "c");
+      course.edit({ a: "a", b: "b", c: "c" });
+      course.study("a");
+      course.study("b");
+      const moved = { a: firstId, b: "a", c: "b" };
+      const { errors } = course.check(moved);
+      expect(errors.map((issue) => issue.nodeSlug)).toEqual(
+        firstId === undefined ? ["b", "c"] : ["a", "b", "c"],
+      );
+      course.edit(moved);
+      expect(course.lessons()).toEqual({ a: "a", b: "b", c: "c" });
+    },
+  );
 
   it("tells a renamed lesson to take another name when its new one has results", () => {
     const course = makeCourse("a", "b");
@@ -245,10 +273,12 @@ describe("random histories of a map", () => {
         for (const lesson of random.shuffle(course)) {
           if (lesson.written && random.chance(0.3)) {
             const old = lesson.name;
-            const reused = random.chance(0.6) ? (freed.pop() ?? dropped.pop()) : undefined;
-            lesson.name = reused ?? nextFreshSlug();
+            const freedName = random.chance(0.6) ? freed.pop() : undefined;
+            const droppedName = random.chance(0.3) ? dropped.pop() : undefined;
+            lesson.name = freedName ?? droppedName ?? nextFreshSlug();
             recordSlugOwner(lesson.name);
-            freed.push(old);
+            // A lesson that takes the name of a dropped one must be the last to use its own.
+            if (lesson.name !== droppedName) freed.push(old);
           } else if (random.chance(0.1)) {
             course = course.filter((other) => other !== lesson);
             if (lesson.studied) removed.push({ name: lesson.name, id: lesson.id! });

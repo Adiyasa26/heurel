@@ -99,12 +99,9 @@ export const matchLessons = (
     }
   }
 
-  /** The ID did not end up on `slug` by mistake: nothing still says that its old name is the lesson. */
+  // With the old name still in the map, IDs that moved by one look the same as a rename.
   const hasLeftOldName = (lesson: LearnLesson, slug: string) =>
-    lesson.slug === slug ||
-    !mapSlugs.has(lesson.slug) ||
-    // The old name had this ID in the last map and does not have it now.
-    normalizeUuid(lesson.mapId) === lesson.id;
+    lesson.slug === slug || !mapSlugs.has(lesson.slug);
   const isPlaceholder = (lesson: LearnLesson) => !lesson.hasResults && !idUses.has(lesson.id);
 
   // 2. Rename by unique ID, repeated until no more slugs free up.
@@ -185,19 +182,22 @@ const makeIdIssue = (slug: string, code: string, problem: string): LearnCourseCo
   message: `${problem} Remove the "id" from "${slug}": Heurel gives every lesson its own.`,
 });
 
-/** An ID that belongs to another lesson: a rename to a name with results, or a mistake. */
+/** An ID that belongs to another lesson: a rename that Heurel cannot follow, or a mistake. */
 const makeWrongOwnerIssue = (
   { known, slug }: LearnLessonMatch,
   owner: LearnLesson,
+  canBeRename: boolean,
+  isOldNameInMap: boolean,
 ): LearnCourseCompileIssue => {
   const problem = `"${slug}" has the id of the lesson "${owner.slug}".`;
-  return makeIdIssue(
-    slug,
-    "wrong_lesson_id",
-    known?.hasResults === true
-      ? `${problem} Renamed "${owner.slug}"? Then keep the id and use another name, because "${slug}" is a lesson with results. Not renamed?`
-      : problem,
-  );
+  const advice = !canBeRename
+    ? ""
+    : known?.hasResults === true
+      ? ` Renamed "${owner.slug}"? Then keep the id and use another name, because "${slug}" is a lesson with results. Not renamed?`
+      : isOldNameInMap
+        ? ` Renamed "${owner.slug}" to "${slug}"? Then keep the id and give the lesson that is called "${owner.slug}" now another name. Not renamed?`
+        : "";
+  return makeIdIssue(slug, "wrong_lesson_id", `${problem}${advice}`);
 };
 
 /** Reports ID problems and likely unlinked renames in `course/tree.json`. */
@@ -210,6 +210,7 @@ export const checkLessonIds = (
 } => {
   const matches = matchLessons(known, map);
   const idUses = countIdUses(map);
+  const mapSlugs = new Set(map.map((lesson) => lesson.slug));
   const byId = new Map(known.map((lesson) => [lesson.id, lesson]));
 
   const errors = matches.flatMap((match): LearnCourseCompileIssue[] => {
@@ -221,7 +222,9 @@ export const checkLessonIds = (
     }
     if (lesson?.id === id) return [];
     const owner = byId.get(id);
-    if (owner !== undefined) return [makeWrongOwnerIssue(match, owner)];
+    if (owner !== undefined) {
+      return [makeWrongOwnerIssue(match, owner, idUses.get(id) === 1, mapSlugs.has(owner.slug))];
+    }
     if ((idUses.get(id) ?? 0) > 1) {
       // Without a stored lesson yet, the first entry with this ID keeps it.
       return match.newId === id

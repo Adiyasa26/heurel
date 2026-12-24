@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the file is opened, used and closed in one synchronous step, so Windows can move or delete its folder in between
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
@@ -15,6 +16,7 @@ import * as Schema from "effect/Schema";
 import type { LearnMapLesson } from "./learnLessonRules.ts";
 import {
   createTables,
+  FULL_HISTORY,
   hasProgressTables,
   importRecords,
   isDamagedRow,
@@ -227,11 +229,11 @@ const isFileMissing = (file: string) => {
 const openErrorCode = (file: string) => {
   const fileError = fsErrorCode(() => NodeFS.closeSync(NodeFS.openSync(file, "r+")));
   if (fileError !== undefined && fileError !== "ENOENT") return fileError;
-  const probe = `${file}.write-test`;
-  return fsErrorCode(() => {
-    NodeFS.writeFileSync(probe, "");
-    NodeFS.rmSync(probe);
-  });
+  const probe = `${file}.write-test-${NodeCrypto.randomUUID()}`;
+  // A full disk can still make the file, and only its contents do not fit.
+  const writeError = fsErrorCode(() => NodeFS.writeFileSync(probe, new Uint8Array(4096)));
+  const removeError = fsErrorCode(() => NodeFS.rmSync(probe, { force: true }));
+  return writeError ?? removeError;
 };
 
 const unavailableReason = (file: string, code: number) => {
@@ -246,6 +248,9 @@ const unavailableReason = (file: string, code: number) => {
     case "EPERM":
     case "EROFS":
       return "no-permission" as const;
+    case "ENOSPC":
+    case "EDQUOT":
+      return "disk-full" as const;
     default:
       return "failed" as const;
   }
@@ -330,7 +335,8 @@ const runTransaction = <A, E>(
 
 /**
  * One format upgrade step. Keep old steps forever so dormant courses still upgrade; replace a
- * broken step with a fixed one using the same version number.
+ * broken step with a fixed one using the same version number. Every step needs its own test with
+ * real-looking old data: nothing here notices a mistake that `run` and `expect` share.
  */
 export interface LearnProgressStep {
   readonly version: number;
@@ -450,6 +456,7 @@ export const makeWithSteps = (steps: ReadonlyArray<LearnProgressStep>) => {
           });
         }
         db.prepare("UPDATE course SET version = ?").run(supported);
+        wrapUpdateErrors(file, () => void readView(db, FULL_HISTORY));
         return Result.succeed(undefined);
       }),
     );

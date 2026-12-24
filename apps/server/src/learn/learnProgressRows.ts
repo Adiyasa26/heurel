@@ -864,7 +864,7 @@ const writeKeyedEntries = <A extends { readonly id: string; readonly nodeSlug: s
   }
 };
 
-/** Keeps the steps and goal that a route has and does not show now, unless the learner changed them. */
+/** Keeps the steps and goal that a route has and does not show now, unless the learner chose others. */
 const writeRoutes = (
   db: NodeSqlite.DatabaseSync,
   lookup: LessonLookup,
@@ -883,8 +883,8 @@ const writeRoutes = (
       continue;
     }
     const stored = parseRow(String(readStored.get(seq)?.data), (value) => value);
-    const unchanged = {
-      ...(route.steps === previous.steps ? { stepIds: stored.stepIds } : {}),
+    const unchanged = route.steps === previous.steps && {
+      stepIds: stored.stepIds,
       ...(route.goalSlug === previous.goalSlug ? { goalId: stored.goalId } : {}),
     };
     update.run(JSON.stringify({ ...encoded, ...unchanged }), seq);
@@ -1085,18 +1085,22 @@ export const readTables = (db: NodeSqlite.DatabaseSync): LearnProgressTables =>
     query<{ name: string }>(
       db,
       "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
-    ).map(({ name }) => [
-      name,
-      // The first two columns are the key of every table.
-      query<JsonObject>(db, `SELECT * FROM "${name}" ORDER BY 1, 2`).map((row) =>
-        Object.fromEntries(
-          Object.entries(row).map(([column, value]) => [
-            column,
-            JSON_DATA_COLUMNS.has(column) && typeof value === "string"
-              ? parseRow(value, (parsed) => parsed)
-              : value,
-          ]),
+    ).map(({ name }) => {
+      const columns = db.prepare(`SELECT * FROM "${name}"`).columns();
+      const order = columns.map((_, index) => index + 1).join(", ");
+      const rows = query<JsonObject>(db, `SELECT * FROM "${name}" ORDER BY ${order}`);
+      return [
+        name,
+        rows.map((row) =>
+          Object.fromEntries(
+            Object.entries(row).map(([column, value]) => [
+              column,
+              JSON_DATA_COLUMNS.has(column) && typeof value === "string"
+                ? parseRow(value, (parsed) => parsed)
+                : value,
+            ]),
+          ),
         ),
-      ),
-    ]),
+      ];
+    }),
   );
