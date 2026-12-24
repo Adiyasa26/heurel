@@ -559,7 +559,7 @@ const make = Effect.gen(function* () {
    */
   const ownsFolder = ({ courseUid, workspaceRoot }: LearnDraftDestination) =>
     learn.findCourseUid({ workspaceRoot }).pipe(
-      Effect.map((found) => found === courseUid),
+      Effect.map((found) => found.courseUid === courseUid),
       Effect.catchTags({
         LearnWorkspaceInvalidError: (error) =>
           error.reason === "not-found" ? Effect.succeed(false) : Effect.fail(error),
@@ -894,7 +894,7 @@ const make = Effect.gen(function* () {
       workspaceRoot: destination.workspaceRoot,
       projectId: destination.projectId,
       commandId: CommandId.make(`learn-draft-delete:${draftId}`),
-      keepResults: learn.keepResults({ workspaceRoot }),
+      prepareFolder: Effect.as(learn.keepResults({ workspaceRoot }), "remove" as const),
       mode: "best-effort",
       logLabel: "learn draft cleanup",
       logContext: { draftId },

@@ -195,10 +195,16 @@ export class LearnService extends Context.Service<
     readonly getOverview: (input: {
       readonly workspaceRoot: string;
     }) => Effect.Effect<LearnCourseOverview, LearnError>;
-    /** Which course a folder holds, also when its map is broken. Undefined when nobody knows. */
+    /**
+     * Which course a folder holds, also when its map is broken. A course that was never opened has
+     * no uid. With `isUnreadable` it can have one that nobody can read.
+     */
     readonly findCourseUid: (input: {
       readonly workspaceRoot: string;
-    }) => Effect.Effect<string | undefined, LearnError>;
+    }) => Effect.Effect<
+      { readonly courseUid: string | undefined; readonly isUnreadable: boolean },
+      LearnError
+    >;
     readonly readNode: (input: LearnReadNodeInput) => Effect.Effect<LearnNodeDocument, LearnError>;
     /** Records a pending proposal; nothing changes until someone accepts it. */
     readonly proposePatch: (
@@ -1966,7 +1972,12 @@ const make = Effect.gen(function* () {
   const findCourseUid: LearnService["Service"]["findCourseUid"] = Effect.fn(
     "LearnService.findCourseUid",
   )(function* ({ workspaceRoot }) {
-    return (yield* findUnread(workspaceRoot)).courseUid;
+    const { contents, courseUid, identity } = yield* findUnread(workspaceRoot);
+    const isDamaged =
+      contents.status === "damaged" ||
+      identity.status === "broken" ||
+      identity.status === "newer-app";
+    return { courseUid, isUnreadable: courseUid === undefined && isDamaged };
   });
 
   const readNode: LearnService["Service"]["readNode"] = Effect.fn("LearnService.readNode")(

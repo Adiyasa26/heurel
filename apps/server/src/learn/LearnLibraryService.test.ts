@@ -622,6 +622,69 @@ describe("LearnLibraryService", () => {
       }),
   );
 
+  it.effect("never touches the course that took the folder of a missing one", () =>
+    withBaseDir((baseDir) => {
+      const harness = makeHarness(baseDir);
+      return Effect.gen(function* () {
+        const library = yield* LearnLibraryService.LearnLibraryService;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const folder = yield* writeCourse(path.join(baseDir, "learn", "course"), "first");
+        const other = yield* writeCourse(path.join(baseDir, "learn", "other"), "second");
+        harness.projects.set("project-1", folder);
+        harness.projects.set("project-2", other);
+        const uidOf = Effect.fnUntraced(function* (courseId: string) {
+          const { courses } = yield* library.listLibrary({});
+          return courses.find((course) => course.courseId === courseId)!.courseUid;
+        });
+        const first = yield* uidOf("first");
+        const second = yield* uidOf("second");
+        // Archiving writes the uid into the folder.
+        for (const courseUid of [first, second]) {
+          yield* library.setCourseArchived({ courseUid, archived: true });
+          yield* library.setCourseArchived({ courseUid, archived: false });
+        }
+        yield* fileSystem.rename(folder, path.join(baseDir, "somewhere-else"));
+        yield* fileSystem.rename(other, folder);
+        harness.projects.delete("project-2");
+        const read = (file: string) => fileSystem.readFileString(path.join(folder, file));
+        const identityFile = path.join(".heurel-learn", "identity.json");
+        const listed = (yield* library.listLibrary({})).courses;
+        expect(listed.find((course) => course.courseUid === first)?.issue).toBe("missing_folder");
+        expect(listed.find((course) => course.courseUid === second)?.issue).toBeUndefined();
+        const tutorThreadId = ThreadId.make("second-tutor");
+        yield* library.recordCourseOpened({
+          workspaceRoot: folder,
+          courseUid: second,
+          tutorThreadId,
+        });
+        const before = yield* Effect.all([read("course/tree.json"), read(identityFile)]);
+
+        const renamed = yield* library.renameCourse({ courseUid: first, title: "New title" });
+        expect(renamed).toMatchObject({ title: "New title", issue: "missing_folder" });
+        const archived = yield* library.setCourseArchived({ courseUid: first, archived: true });
+        expect(archived).toMatchObject({ status: "archived", issue: "missing_folder" });
+        yield* library.regenerateTitle({ _tag: "Course", courseUid: first });
+        expect(harness.titleRequests.map(({ message }) => message).join()).not.toContain("second");
+        yield* library.deleteCourse({ courseUid: first });
+        expect(yield* Effect.all([read("course/tree.json"), read(identityFile)])).toEqual(before);
+        expect(harness.deletedProjects).toEqual([]);
+        const { courses } = yield* library.listLibrary({});
+        expect(courses.map((course) => course.courseUid)).toEqual([second]);
+        expect(courses[0]).toMatchObject({ tutorThreadId, status: "active" });
+
+        // A folder that cannot say which course it holds is kept, too.
+        yield* fileSystem.writeFileString(path.join(folder, identityFile), "{");
+        yield* fileSystem.writeFileString(
+          path.join(folder, ".heurel-learn", "progress.sqlite"),
+          "SQLite format 3 and then nonsense",
+        );
+        yield* library.deleteCourse({ courseUid: second }).pipe(Effect.flip);
+        expect(yield* read("course/tree.json")).toBe(before[0]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
   it.effect(
     "regenerates draft and course titles without overwriting concurrent learner renames",
     () =>

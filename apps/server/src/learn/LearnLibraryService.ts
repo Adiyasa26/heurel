@@ -58,6 +58,7 @@ import {
   LearnGenerationError,
   LearnInvalidRequestError,
   LearnLibraryCourseNotFoundError,
+  LearnResultsIssueError,
   LearnStorageError,
 } from "./LearnErrors.ts";
 import * as LearnGitHistory from "./LearnGitHistory.ts";
@@ -429,6 +430,25 @@ const make = Effect.gen(function* () {
       Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
     );
 
+  /**
+   * Whether an entry's folder still holds its course, because another one can have taken its place.
+   * A folder without a uid belongs to the entry that the library shows for it.
+   */
+  const findInFolder = Effect.fnUntraced(
+    function* ({ courseUid, workspaceRoot }: LearnRegistryEntry) {
+      const found = yield* learn.findCourseUid({ workspaceRoot });
+      if (found.isUnreadable) return "unreadable";
+      const uid =
+        found.courseUid ??
+        findLearnRegistryEntryByWorkspace(yield* registry.list, workspaceRoot)?.courseUid;
+      return uid === courseUid ? "this-course" : "other-course";
+    },
+    Effect.catchTags({
+      LearnWorkspaceInvalidError: (error) =>
+        error.reason === "not-found" ? Effect.succeed("nothing" as const) : Effect.fail(error),
+    }),
+  );
+
   const canDeleteRow = Effect.fnUntraced(function* (
     row: LearnLibraryCourse,
     context: {
@@ -612,7 +632,12 @@ const make = Effect.gen(function* () {
       entry.projectId === undefined
         ? undefined
         : yield* scanProject({ id: entry.projectId, workspaceRoot: entry.workspaceRoot });
-    if (scanned === undefined || scanned.key !== learnRegistryPathKey(entry.workspaceRoot)) {
+    const isOther = scanned?.courseUid !== undefined && scanned.courseUid !== entry.courseUid;
+    if (
+      scanned === undefined ||
+      isOther ||
+      scanned.key !== learnRegistryPathKey(entry.workspaceRoot)
+    ) {
       return yield* rowAt(entry.courseUid, entry.workspaceRoot);
     }
     const baseRow: LearnLibraryCourse = courseRow({ scanned, entry, duplicate: false });
@@ -656,6 +681,7 @@ const make = Effect.gen(function* () {
     });
     // The folder carries the archive too, so it survives a move to another machine.
     yield* Effect.gen(function* () {
+      if ((yield* findInFolder(entry)) !== "this-course") return;
       const workspace = yield* overlay.resolveWorkspace(entry.workspaceRoot);
       const read = yield* overlay.readIdentity(workspace);
       const isNew =
@@ -674,18 +700,12 @@ const make = Effect.gen(function* () {
       });
     }).pipe(
       // The registry holds the archive either way; the folder catches up when next writable.
-      Effect.catchTags({
-        LearnWorkspaceInvalidError: (cause) =>
-          Effect.logWarning("Could not mark the course folder archived.", {
-            courseUid: entry.courseUid,
-            cause,
-          }),
-        LearnStorageError: (cause) =>
-          Effect.logWarning("Could not mark the course folder archived.", {
-            courseUid: entry.courseUid,
-            cause,
-          }),
-      }),
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not mark the course folder archived.", {
+          courseUid: entry.courseUid,
+          cause,
+        }),
+      ),
     );
     return yield* rowOf(entry);
   });
@@ -704,11 +724,16 @@ const make = Effect.gen(function* () {
     const at = yield* nowIso;
     yield* registry.modify((entries) => {
       // By folder: a copy shares the original's uid, and must not take over its tutor.
-      const found = findLearnRegistryEntryByWorkspace(entries, workspace.root);
+      const found = findLearnRegistryEntryByWorkspace(
+        // A missing course can have had the same folder.
+        input.courseUid === undefined
+          ? entries
+          : entries.filter((entry) => entry.courseUid === input.courseUid),
+        workspace.root,
+      );
       // Planning and authoring conversations are creation activity, never the learner's tutor.
       if (
         found === undefined ||
-        (input.courseUid !== undefined && found.courseUid !== input.courseUid) ||
         found.tutorThreadId === tutorThreadId ||
         found.planningThreadId === tutorThreadId ||
         found.authoringThreadIds.includes(tutorThreadId)
@@ -803,13 +828,11 @@ const make = Effect.gen(function* () {
     if (existing === undefined) {
       return yield* new LearnLibraryCourseNotFoundError({ courseUid: input.courseUid });
     }
-    const workspace = yield* overlay.resolveWorkspace(existing.workspaceRoot).pipe(
-      Effect.map((resolved): LearnOverlayService.LearnWorkspace | undefined => resolved),
-      Effect.catchTags({
-        LearnWorkspaceInvalidError: (error) =>
-          error.reason === "not-found" ? Effect.undefined : Effect.fail(error),
-      }),
-    );
+    const inFolder = yield* findInFolder(existing);
+    const workspace =
+      inFolder === "nothing" || inFolder === "other-course"
+        ? undefined
+        : yield* overlay.resolveWorkspace(existing.workspaceRoot);
     if (workspace !== undefined) {
       const treeJson = yield* files.read(workspace, "tree.json");
       const updatedJson =
@@ -876,7 +899,7 @@ const make = Effect.gen(function* () {
         reason: "live-run",
       });
     }
-    const resolvedProjectId =
+    const foundProjectId =
       entry.projectId ??
       Option.getOrUndefined(
         yield* projects
@@ -888,6 +911,14 @@ const make = Effect.gen(function* () {
             ),
           ),
       )?.id;
+    // The project of a missing course can have another course by now.
+    const isProjectOfOther = library.courses.some(
+      (course) =>
+        course.courseUid !== entry.courseUid &&
+        course.issue !== "missing_folder" &&
+        course.projectId === foundProjectId,
+    );
+    const resolvedProjectId = isProjectOfOther ? undefined : foundProjectId;
     const threadIds: Array<ThreadId> = [...entry.authoringThreadIds];
     if (entry.tutorThreadId !== undefined) threadIds.push(entry.tutorThreadId);
     if (resolvedProjectId !== undefined) {
@@ -910,7 +941,15 @@ const make = Effect.gen(function* () {
       workspaceRoot: entry.workspaceRoot,
       projectId: resolvedProjectId,
       commandId: CommandId.make(`learn-course-delete:${entry.courseUid}:${yield* uuid}`),
-      keepResults: learn.keepResults({ workspaceRoot: entry.workspaceRoot }),
+      prepareFolder: Effect.gen(function* () {
+        const inFolder = yield* findInFolder(entry);
+        if (inFolder === "unreadable") {
+          return yield* new LearnResultsIssueError({ issue: "results-missing" });
+        }
+        if (inFolder === "other-course") return "other-course";
+        yield* learn.keepResults({ workspaceRoot: entry.workspaceRoot });
+        return "remove";
+      }),
       mode: "strict",
       logLabel: "learn course delete",
       logContext: { courseUid: entry.courseUid },
@@ -1021,8 +1060,15 @@ const make = Effect.gen(function* () {
   });
 
   /** For a title, which does not depend on the results. */
-  const readTree = (workspaceRoot: string) =>
-    learn.getTree({ workspaceRoot, showsResultsIssue: true }).pipe(Effect.option);
+  const readTree = ({ courseUid, workspaceRoot }: LearnRegistryEntry) =>
+    learn
+      .getTree({ workspaceRoot, showsResultsIssue: true })
+      .pipe(
+        Effect.option,
+        Effect.map(
+          Option.filter((tree) => tree.courseUid === undefined || tree.courseUid === courseUid),
+        ),
+      );
 
   const regenerateTitle: LearnLibraryService["Service"]["regenerateTitle"] = Effect.fn(
     "LearnLibraryService.regenerateTitle",
@@ -1101,7 +1147,7 @@ const make = Effect.gen(function* () {
     if (entry === undefined) {
       return yield* new LearnLibraryCourseNotFoundError({ courseUid: input.courseUid });
     }
-    const tree = Option.getOrUndefined(yield* readTree(entry.workspaceRoot));
+    const tree = Option.getOrUndefined(yield* readTree(entry));
     const previousTitle = tree?.title ?? entry.title;
     const subject = courseTitleSubject(entry, tree);
     const title = yield* generateTitle({
@@ -1113,7 +1159,7 @@ const make = Effect.gen(function* () {
     if (latestEntry === undefined) {
       return yield* new LearnLibraryCourseNotFoundError({ courseUid: input.courseUid });
     }
-    const latestTree = Option.getOrUndefined(yield* readTree(latestEntry.workspaceRoot));
+    const latestTree = Option.getOrUndefined(yield* readTree(latestEntry));
     const currentTitle = latestTree?.title ?? latestEntry.title;
     if (previousTitle !== undefined && currentTitle !== previousTitle) {
       return { title: currentTitle ?? title };
