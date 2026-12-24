@@ -7,6 +7,7 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   LEARN_CHECK_MAX_FILE_BYTES,
   LEARN_OBSERVATION_MAX_BYTES,
+  LEARN_START_FROM_ZERO,
   LearnRunCheckInput,
   type LearnSelectionAnchor,
   type SnapShotAccessibility,
@@ -4843,6 +4844,19 @@ describe("lessons that get another name", () => {
         const other = yield* learn.readNode({ ...replaced, nodeSlug: "loops" });
         expect(other).toMatchObject({ hintLevel: 0, status: "active" });
         expect(other.lastCheck).toBeUndefined();
+
+        const chosen = yield* prepare;
+        duringCheck(
+          Effect.gen(function* () {
+            const { seen } = yield* learn.listResults(chosen);
+            const choiceId = LEARN_START_FROM_ZERO;
+            yield* learn.chooseResults({ ...chosen, choiceId, seen });
+          }),
+        );
+        expect(
+          yield* learn.runCheck({ ...chosen, nodeSlug: "loops" }).pipe(Effect.flip),
+        ).toMatchObject({ _tag: "LearnOtherResultsError" });
+        expect((yield* learn.readNode({ ...chosen, nodeSlug: "loops" })).lastCheck).toBeUndefined();
       }).pipe(Effect.provide(layer));
     }),
   );

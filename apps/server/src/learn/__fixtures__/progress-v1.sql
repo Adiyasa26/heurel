@@ -4,7 +4,8 @@ CREATE TABLE course (
   uid TEXT NOT NULL,
   course_id TEXT NOT NULL,
   version INTEGER NOT NULL,
-  rev INTEGER NOT NULL
+  rev INTEGER NOT NULL,
+  results_key TEXT NOT NULL
 ) STRICT;
 CREATE TABLE summary (
   id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -65,7 +66,7 @@ CREATE TABLE state (
 ) STRICT;
 CREATE UNIQUE INDEX lessons_current ON lessons (slug) WHERE removed_rev IS NULL;
 CREATE INDEX history_lesson ON history (lesson_id, seq);
-INSERT INTO course (id, uid, course_id, version, rev) VALUES (1, 'uid-sample', 'sample', 1, 1);
+INSERT INTO course (id, uid, course_id, version, rev, results_key) VALUES (1, 'uid-sample', 'sample', 1, 1, 'first');
 INSERT INTO summary (id, title, saved_at, finished, total, active_slug, active_title, next_slug, next_title, last_active_at, intro_seen_at, handoff, result_slugs) VALUES (1, 'Sample course', '2026-05-03T10:00:00.000Z', 1, 3, 'loops', 'Loops', NULL, NULL, '2026-05-01T10:40:00.000Z', '2026-05-01T10:00:00.000Z', 'Stopped at quotes', '["loops","history","ghost","intro"]');
 INSERT INTO lessons (id, slug, map_id, added_rev, removed_rev) VALUES ('fc6c0890-a94c-4dbf-8639-f88a360050e2', 'intro', NULL, 1, NULL);
 INSERT INTO lessons (id, slug, map_id, added_rev, removed_rev) VALUES ('3573c97d-91ca-4421-8ecf-f3a7988bfd0e', 'loops', NULL, 1, NULL);

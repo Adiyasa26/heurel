@@ -12,11 +12,14 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as PlatformError from "effect/PlatformError";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
 import { SAMPLE_RECORDS } from "./__fixtures__/learnProgressRecords.ts";
 import { withoutWritePermission } from "./__fixtures__/withoutWritePermission.ts";
+import * as LearnCourseResults from "./LearnCourseResults.ts";
+import { type LearnError, toLearnRpcError } from "./LearnErrors.ts";
 import { LearnProgressFile, LearnRoutesFile } from "./LearnOverlayService.ts";
 import * as LearnProgressStore from "./LearnProgressStore.ts";
 import { FULL_HISTORY } from "./learnProgressRows.ts";
@@ -91,13 +94,19 @@ const inApp =
       A,
       E,
       | LearnService.LearnService
+      | LearnCourseResults.LearnCourseResults
       | LearnProgressStore.LearnProgressStore
       | LearnSafetyCopies.LearnSafetyCopies
     >,
   ) =>
     effect.pipe(
       Effect.provide(
-        Layer.mergeAll(LearnService.layer, LearnProgressStore.layer, LearnSafetyCopies.layer).pipe(
+        Layer.mergeAll(
+          LearnService.layer,
+          LearnCourseResults.layer,
+          LearnProgressStore.layer,
+          LearnSafetyCopies.layer,
+        ).pipe(
           Layer.provide(ServerConfig.layerTest(process.cwd(), home)),
           Layer.provide(fileSystem ?? Layer.empty),
           Layer.provide(platform),
@@ -162,10 +171,14 @@ const saved = Effect.fnUntraced(function* (root: string) {
   return view && { progress: view.progress, routes: view.routes };
 });
 
-const markRead = Effect.fnUntraced(function* (root: string, nodeSlug: string) {
+const markRead = Effect.fnUntraced(function* (root: string, nodeSlug: string, resultsKey?: string) {
   const learn = yield* LearnService.LearnService;
-  return yield* learn.markRead({ workspaceRoot: root, nodeSlug });
+  return yield* learn.markRead({ workspaceRoot: root, nodeSlug, resultsKey });
 });
+
+/** What a client hears about an answer that was not saved. */
+const problemOf = <A, R>(save: Effect.Effect<A, LearnError, R>) =>
+  Effect.map(Effect.flip(save), (error) => toLearnRpcError(error).saveProblem);
 
 /** Waits for the safety copy of now. */
 const copyNow = Effect.fnUntraced(function* (root: string) {
@@ -497,6 +510,82 @@ describe("LearnCourseResults", () => {
           .pipe(Effect.flip);
       }).pipe(app);
       expect(NodeFS.readFileSync(fileOf(root)).equals(file)).toBe(true);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("an answer from before a choice is not saved in the results chosen since", () =>
+    Effect.gen(function* () {
+      const folder = yield* temporaryFolder;
+      const root = NodePath.join(folder, "course");
+      const app = inApp(NodePath.join(folder, "home"));
+      writeOldCourse(root);
+      const first = yield* open(root).pipe(
+        Effect.tap(() => copyNow(root)),
+        app,
+      );
+      NodeFS.rmSync(fileOf(root));
+
+      const choose = Effect.fnUntraced(function* (source: "here" | "safety-copy") {
+        const learn = yield* LearnService.LearnService;
+        const { choices, seen } = yield* learn.listResults({ workspaceRoot: root });
+        const choiceId = choices.find((choice) => choice.source === source)!.id;
+        return yield* learn.chooseResults({ workspaceRoot: root, choiceId, seen });
+      });
+      // Two apps, as with two windows.
+      const asked = yield* open(root).pipe(app);
+      expect(asked.resultsIssue).toBe("results-missing");
+      const chosen = yield* choose("safety-copy").pipe(app);
+      yield* Effect.gen(function* () {
+        for (const { resultsKey } of [first, asked]) {
+          expect(resultsKey).toBeDefined();
+          expect(yield* problemOf(markRead(root, "unread", resultsKey))).toBe("results-changed");
+        }
+        expect((yield* saved(root))?.progress.nodes.unread).toBeUndefined();
+
+        const again = yield* choose("here");
+        expect(yield* problemOf(markRead(root, "unread", chosen.resultsKey))).toBe(
+          "results-changed",
+        );
+        const read = yield* markRead(root, "unread", again.resultsKey);
+        expect(read.resultsKey).toBe(again.resultsKey);
+        expect((yield* saved(root))?.progress.nodes.unread?.readAt).toBeDefined();
+
+        // The other app can choose after this one looked and before it saves.
+        const results = yield* LearnCourseResults.LearnCourseResults;
+        const course = {
+          map: LESSONS.map((slug) => ({ slug })),
+          overview: () => ({ title: "Sample", finished: 0, total: 3 }),
+        };
+        const workspace = {
+          root,
+          courseDir: NodePath.join(root, "course"),
+          dataDir: dataOf(root),
+        };
+        const state = yield* results.look(yield* results.find(workspace, undefined), course);
+        yield* choose("safety-copy");
+        const late = results.save(state, course, ({ progress, routes }) =>
+          Result.succeed({ records: { progress, routes }, value: undefined }),
+        );
+        expect(yield* problemOf(late)).toBe("results-changed");
+      }).pipe(app);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("an answer waits while the course map cannot be read", () =>
+    Effect.gen(function* () {
+      const folder = yield* temporaryFolder;
+      const root = NodePath.join(folder, "course");
+      const map = NodePath.join(root, "course", "tree.json");
+      writeOldCourse(root);
+      yield* Effect.gen(function* () {
+        yield* open(root);
+        NodeFS.writeFileSync(map, '{ "nodes": [');
+        expect(yield* problemOf(markRead(root, "unread"))).toBe("course-unreadable");
+        NodeFS.rmSync(map);
+        expect(yield* problemOf(markRead(root, "unread"))).toBe("course-unreadable");
+        writeMap(root, LESSONS);
+        yield* markRead(root, "unread");
+      }).pipe(inApp(NodePath.join(folder, "home")));
     }).pipe(Effect.scoped),
   );
 

@@ -21,6 +21,7 @@ import { ServerActivation } from "../serverActivation.ts";
 import {
   type LearnError,
   LearnOtherCourseError,
+  LearnOtherResultsError,
   LearnResultsChangedError,
   LearnResultsIssueError,
   LearnResultsUnavailableError,
@@ -38,10 +39,11 @@ import {
   learnIdentityUid,
   type LearnWorkspace,
 } from "./LearnOverlayService.ts";
-import type {
-  LearnProgressHead,
-  LearnProgressOverview,
-  LearnProgressView,
+import {
+  LEARN_FIRST_RESULTS_KEY,
+  type LearnProgressHead,
+  type LearnProgressOverview,
+  type LearnProgressView,
 } from "./learnProgressRows.ts";
 import * as LearnProgressStore from "./LearnProgressStore.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
@@ -60,6 +62,9 @@ export interface LearnFoundCourse {
     | { readonly status: "good"; readonly head: LearnProgressHead }
     | { readonly status: "none" | "damaged" };
 }
+
+export const learnResultsKeyOf = ({ contents }: LearnFoundCourse) =>
+  contents.status === "good" ? contents.head.resultsKey : LEARN_FIRST_RESULTS_KEY;
 
 /** The parts of a course that its results need. */
 export interface LearnCourseMap {
@@ -609,6 +614,7 @@ const make = Effect.gen(function* () {
         }
       }
       const expected = found;
+      const resultsKey = learnResultsKeyOf(state.found);
       const saved = yield* store.save(found.file, {
         map: course.map,
         create,
@@ -619,6 +625,11 @@ const make = Effect.gen(function* () {
           if (!isExpected) {
             return Result.fail(
               new LearnOtherCourseError({ workspaceRoot: expected.workspace.root }),
+            );
+          }
+          if (view.resultsKey !== resultsKey) {
+            return Result.fail(
+              new LearnOtherResultsError({ workspaceRoot: expected.workspace.root }),
             );
           }
           return Result.map(
@@ -842,6 +853,7 @@ const make = Effect.gen(function* () {
       expected: head === undefined ? undefined : { uid: head.uid, rev: head.rev },
       course: target,
       rev: Math.max(...revs) + 1,
+      resultsKey: yield* Effect.orDie(random.uuidV4()),
       results:
         chosenFile !== undefined
           ? { from: "copy", file: chosenFile }
@@ -876,12 +888,13 @@ const make = Effect.gen(function* () {
           (found.identity.status === "ok" && found.identity.identity.version !== 3));
       if (issue !== undefined && !isUnopened) return yield* refuse(issue);
       if (contents.status === "good") {
-        const { rev, uid } = contents.head;
+        const { resultsKey, rev, uid } = contents.head;
         yield* activated;
         const separated = yield* store.replace(file, {
           expected: { uid, rev },
           course: { uid: courseUid, courseId },
           rev: rev + 1,
+          resultsKey,
           results: { from: "here" },
         });
         if (!separated)

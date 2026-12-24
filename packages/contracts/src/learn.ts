@@ -41,6 +41,13 @@ export const LearnLessonId = TrimmedNonEmptyString.check(Schema.isMaxLength(64))
 export type LearnLessonId = typeof LearnLessonId.Type;
 
 /**
+ * Names the results that a course uses. It changes with every choice of results, so an answer never
+ * lands in other ones than those it was given in.
+ */
+export const LearnResultsKey = TrimmedNonEmptyString.check(Schema.isMaxLength(64));
+export type LearnResultsKey = typeof LearnResultsKey.Type;
+
+/**
  * Names a file on the server, so only the characters a minted UUID uses, lowercase: on a
  * case-insensitive file system `Draft-A` and `draft-a` would be one file.
  */
@@ -1029,6 +1036,8 @@ export const LearnNodeDocument = Schema.Struct({
   slug: LearnSlug,
   /** Send it back with a save, so a rename in the meantime does no harm. */
   lessonId: Schema.optional(LearnLessonId),
+  /** Send it back with a save. */
+  resultsKey: Schema.optional(LearnResultsKey),
   title: Schema.String,
   parentSlug: Schema.optional(LearnSlug),
   childrenSlugs: Schema.Array(LearnSlug),
@@ -1233,6 +1242,8 @@ export const LearnTreeSnapshot = Schema.Struct({
   lastActiveAt: Schema.optional(IsoDateTime),
   /** While set, statuses and counts say nothing about what the learner has done. */
   resultsIssue: Schema.optional(LearnResultsIssue),
+  /** Send it back with a save. */
+  resultsKey: Schema.optional(LearnResultsKey),
 });
 export type LearnTreeSnapshot = typeof LearnTreeSnapshot.Type;
 
@@ -1247,6 +1258,8 @@ const LearnLessonFields = {
   nodeSlug: LearnSlug,
   /** The lesson as it was read. Without it `nodeSlug` alone names the lesson. */
   lessonId: Schema.optional(LearnLessonId),
+  /** The results as they were read. Refused when the course uses other ones by now. */
+  resultsKey: Schema.optional(LearnResultsKey),
 };
 
 const LearnReadFields = {
@@ -1310,6 +1323,7 @@ export const LearnRunCheckInput = Schema.Struct({
   /** Picks the node; otherwise the node whose exercise is `filePath`, then the active node. */
   nodeSlug: Schema.optional(LearnSlug),
   lessonId: LearnLessonFields.lessonId,
+  resultsKey: LearnLessonFields.resultsKey,
   filePath: Schema.optional(Schema.String.check(Schema.isMaxLength(4_096))),
   /** `false` is a dry run: the result comes back and progress stays untouched. */
   recordProgress: Schema.optional(Schema.Boolean),
@@ -2344,6 +2358,10 @@ export const LearnSaveProblem = Schema.Union([
   LearnResultsIssue,
   /** The folder does not hold the course that the answer was given in any more. */
   Schema.Literal("other-course"),
+  /** The learner chose which results the course uses after the answer was given. */
+  Schema.Literal("results-changed"),
+  /** The course map is gone or broken, maybe only while someone writes it. */
+  Schema.Literal("course-unreadable"),
 ]);
 export type LearnSaveProblem = typeof LearnSaveProblem.Type;
 

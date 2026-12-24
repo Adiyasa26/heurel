@@ -323,6 +323,16 @@ export class LearnOtherCourseError extends Schema.TaggedError<LearnOtherCourseEr
   }
 }
 
+/** The learner chose which results the course uses after the answer was given. */
+export class LearnOtherResultsError extends Schema.TaggedError<LearnOtherResultsError>()(
+  "LearnOtherResultsError",
+  { workspaceRoot: Schema.String },
+) {
+  override get message(): string {
+    return "Another choice of results was made for this course in the meantime, so nothing was saved. Read the lesson again.";
+  }
+}
+
 /** The results changed after the learner was asked about them. */
 export class LearnResultsChangedError extends Schema.TaggedError<LearnResultsChangedError>()(
   "LearnResultsChangedError",
@@ -406,6 +416,7 @@ export type LearnError =
   | LearnResultsIssueError
   | LearnResultsUnavailableError
   | LearnOtherCourseError
+  | LearnOtherResultsError
   | LearnResultsChangedError;
 
 const RPC_CODES = {
@@ -430,6 +441,7 @@ const RPC_CODES = {
   LearnResultsIssueError: "conflict",
   LearnResultsUnavailableError: "unavailable",
   LearnOtherCourseError: "conflict",
+  LearnOtherResultsError: "conflict",
   LearnResultsChangedError: "conflict",
 } as const satisfies Record<LearnError["_tag"], LearnRpcErrorCode>;
 
@@ -442,6 +454,15 @@ const saveProblemOf = (error: LearnError): LearnSaveProblem | undefined => {
     case "LearnOtherCourseError":
     case "LearnCourseIdMismatchError":
       return "other-course";
+    case "LearnOtherResultsError":
+      return "results-changed";
+    case "LearnCourseMapError":
+    case "LearnCourseNotFoundError":
+      return "course-unreadable";
+    case "LearnWorkspaceInvalidError":
+      return error.reason === "not-found" ? "course-unreadable" : undefined;
+    case "LearnStorageError":
+      return "failed";
     default:
       return undefined;
   }

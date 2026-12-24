@@ -144,6 +144,7 @@ import {
   LearnJournalEntryNotFoundError,
   LearnNodeNotFoundError,
   LearnOtherCourseError,
+  LearnOtherResultsError,
   LearnPatchConflictError,
   LearnPatchNotFoundError,
   LearnResultsIssueError,
@@ -1072,6 +1073,7 @@ const toDocument = (state: Assembled, node: AssembledNode, nowIso: string): Lear
     courseId: state.courseId,
     slug: node.slug,
     ...lessonIdOf(state, node),
+    resultsKey: LearnCourseResults.learnResultsKeyOf(state.results.found),
     title: node.title,
     ...(node.parentSlug === undefined ? {} : { parentSlug: node.parentSlug }),
     childrenSlugs: node.childrenSlugs,
@@ -1730,6 +1732,8 @@ const make = Effect.gen(function* () {
   interface CourseInput {
     readonly workspaceRoot: string;
     readonly courseId?: string | undefined;
+    /** The results that a request was made for. */
+    readonly resultsKey?: string | undefined;
   }
 
   const readFiles = Effect.fn("LearnService.readFiles")(function* (input: CourseInput) {
@@ -1753,6 +1757,13 @@ const make = Effect.gen(function* () {
     const { files, found } = yield* readFiles(input);
     const described = describeCourse(files, []);
     const state = yield* results[readResults](found, toCourseMap(described));
+    if (
+      state.issue === undefined &&
+      input.resultsKey !== undefined &&
+      input.resultsKey !== LearnCourseResults.learnResultsKeyOf(state.found)
+    ) {
+      return yield* new LearnOtherResultsError({ workspaceRoot: files.workspace.root });
+    }
     return assemble(
       state.lessons.length === 0 ? described : describeCourse(files, state.lessons),
       state,
@@ -1905,6 +1916,7 @@ const make = Effect.gen(function* () {
         ? {}
         : { lastActiveAt: state.progress.lastActiveAt }),
       ...(state.results.issue === undefined ? {} : { resultsIssue: state.results.issue }),
+      resultsKey: LearnCourseResults.learnResultsKeyOf(state.results.found),
     } satisfies LearnTreeSnapshot;
   });
 
@@ -2322,18 +2334,23 @@ const make = Effect.gen(function* () {
       .pipe(Effect.option, Effect.map(Option.getOrUndefined));
   });
 
-  /** The course again after a check, which can take minutes. Another one can be in its folder now. */
+  /** The course again after a check. In those minutes, it or its results can become other ones. */
   const loadAgain = Effect.fn("LearnService.loadAgain")(function* (
     input: CourseInput,
     before: Assembled,
   ) {
-    const state = yield* loadForChange(input);
+    const { courseId, workspaceRoot } = input;
+    const state = yield* loadForChange({ courseId, workspaceRoot });
     const uid = before.results.found.courseUid;
     if (
       state.courseId !== before.courseId ||
       (uid !== undefined && uid !== state.results.found.courseUid)
     ) {
       return yield* new LearnOtherCourseError({ workspaceRoot: before.workspace.root });
+    }
+    const { learnResultsKeyOf } = LearnCourseResults;
+    if (learnResultsKeyOf(state.results.found) !== learnResultsKeyOf(before.results.found)) {
+      return yield* new LearnOtherResultsError({ workspaceRoot: before.workspace.root });
     }
     return state;
   });

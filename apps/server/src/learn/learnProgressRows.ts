@@ -41,7 +41,8 @@ CREATE TABLE course (
   uid TEXT NOT NULL,
   course_id TEXT NOT NULL,
   version INTEGER NOT NULL,
-  rev INTEGER NOT NULL
+  rev INTEGER NOT NULL,
+  results_key TEXT NOT NULL
 ) STRICT;
 CREATE TABLE summary (
   id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -106,6 +107,9 @@ CREATE TABLE state (
 
 export const LEARN_PROGRESS_FIRST_VERSION = 1;
 
+/** The `results_key` until the learner first chooses results, also while there is no file. */
+export const LEARN_FIRST_RESULTS_KEY = "first";
+
 /** A row that SQLite could read and Heurel cannot. */
 export class DamagedRowError extends Schema.TaggedError<DamagedRowError>()("DamagedRowError", {
   problem: Schema.Literals(["schema", "other-database", "no-course", "integrity", "references"]),
@@ -159,6 +163,8 @@ export interface LearnProgressHead {
   readonly version: number;
   /** Monotonic save counter. */
   readonly rev: number;
+  /** Changes with every choice of results, and with nothing else. */
+  readonly resultsKey: string;
   readonly summary: LearnProgressSummary;
 }
 
@@ -167,6 +173,7 @@ export interface LearnProgressView extends LearnProgressRecords {
   readonly uid: string;
   readonly courseId: string;
   readonly rev: number;
+  readonly resultsKey: string;
   /** As the last save left them. */
   readonly lessons: ReadonlyArray<LearnLesson>;
   /** By slug, for each lesson that the course has now and that is stored. */
@@ -284,11 +291,9 @@ export const createTables = (
   course: { readonly uid: string; readonly courseId: string; readonly version: number },
 ) => {
   db.exec(TABLES);
-  db.prepare("INSERT INTO course (id, uid, course_id, version, rev) VALUES (1, ?, ?, ?, 0)").run(
-    course.uid,
-    course.courseId,
-    course.version,
-  );
+  db.prepare(
+    "INSERT INTO course (id, uid, course_id, version, rev, results_key) VALUES (1, ?, ?, ?, 0, ?)",
+  ).run(course.uid, course.courseId, course.version, LEARN_FIRST_RESULTS_KEY);
   writeSummary(
     db,
     buildLessonLookup([]),
@@ -435,10 +440,13 @@ export const requireForeignKeys = (db: NodeSqlite.DatabaseSync) => {
 };
 
 export const readHead = (db: NodeSqlite.DatabaseSync): LearnProgressHead => {
-  const [course] = query<{ uid: string; course_id: string; version: number; rev: number }>(
-    db,
-    "SELECT uid, course_id, version, rev FROM course",
-  );
+  const [course] = query<{
+    uid: string;
+    course_id: string;
+    version: number;
+    rev: number;
+    results_key: string;
+  }>(db, "SELECT uid, course_id, version, rev, results_key FROM course");
   const [summary] = query<{
     title: string;
     saved_at: string;
@@ -464,6 +472,7 @@ export const readHead = (db: NodeSqlite.DatabaseSync): LearnProgressHead => {
     courseId: course.course_id,
     version: course.version,
     rev: course.rev,
+    resultsKey: course.results_key,
     summary: {
       title: summary.title,
       savedAt: summary.saved_at,
@@ -593,7 +602,7 @@ export const readView = (
   db: NodeSqlite.DatabaseSync,
   { history = LEARN_HISTORY_WINDOW, map }: LearnReadOptions = {},
 ): LearnProgressView => {
-  const { uid, courseId, rev } = readHead(db);
+  const { uid, courseId, resultsKey, rev } = readHead(db);
   const lessons = readLessons(db);
   const shownLessons = map === undefined ? lessons : followMap(lessons, map);
   const lookup = buildLessonLookup(shownLessons);
@@ -638,6 +647,7 @@ export const readView = (
     uid,
     courseId,
     rev,
+    resultsKey,
     lessons,
     lessonIds: new Map(
       shownLessons
@@ -1200,8 +1210,16 @@ export const fingerprintResults = (db: NodeSqlite.DatabaseSync): string => {
 
 export const setCourseRow = (
   db: NodeSqlite.DatabaseSync,
-  { courseId, rev, uid }: { readonly uid: string; readonly courseId: string; readonly rev: number },
-) => db.prepare("UPDATE course SET uid = ?, course_id = ?, rev = ?").run(uid, courseId, rev);
+  course: {
+    readonly uid: string;
+    readonly courseId: string;
+    readonly rev: number;
+    readonly resultsKey: string;
+  },
+) =>
+  db
+    .prepare("UPDATE course SET uid = ?, course_id = ?, rev = ?, results_key = ?")
+    .run(course.uid, course.courseId, course.rev, course.resultsKey);
 
 const JSON_DATA_COLUMNS = new Set(["data", "checked", "quiz", "evidence"]);
 

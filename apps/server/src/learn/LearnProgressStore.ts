@@ -145,6 +145,7 @@ export interface LearnProgressReplacement {
   readonly expected: { readonly uid: string; readonly rev: number } | undefined;
   readonly course: LearnNewCourse;
   readonly rev: number;
+  readonly resultsKey: string;
   readonly results:
     | { readonly from: "here" }
     | { readonly from: "copy"; readonly file: string }
@@ -490,7 +491,7 @@ export const makeWithSteps = (steps: ReadonlyArray<LearnProgressStep>) => {
   });
 
   const replace: LearnProgressStore["Service"]["replace"] = Effect.fn("LearnProgressStore.replace")(
-    function* (file, { course, expected, results, rev }) {
+    function* (file, { course, expected, results, resultsKey, rev }) {
       const savedAt = DateTime.formatIso(yield* DateTime.now);
       const copy =
         results.from === "copy"
@@ -518,7 +519,7 @@ export const makeWithSteps = (steps: ReadonlyArray<LearnProgressStep>) => {
                 syncLessons(db, results.map);
                 importRecords(db, results.records, results.overview, savedAt);
               }
-              setCourseRow(db, { ...course, rev });
+              setCourseRow(db, { ...course, resultsKey, rev });
               requireForeignKeys(db);
             });
             return Result.succeed(true);

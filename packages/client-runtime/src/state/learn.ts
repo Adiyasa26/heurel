@@ -1,16 +1,26 @@
-import type { LearnDraft, LearnDraftStreamEvent, LearnLessonId } from "@heurel/contracts";
+import type {
+  LearnDraft,
+  LearnDraftStreamEvent,
+  LearnLessonId,
+  LearnResultsKey,
+} from "@heurel/contracts";
 import {
   isLearnProposalDraft as isProposalDraft,
   learnDraftBriefHasGoal,
 } from "@heurel/shared/learnPlanning";
 
-/** Names the lesson of a save. With its id, a rename in the meantime does no harm. */
+/**
+ * Names the lesson of a save and the results it belongs to, so a rename or a choice of other results
+ * in the meantime does no harm.
+ */
 export function learnLessonRef(lesson: {
   readonly courseId: string;
   readonly slug: string;
   readonly lessonId?: LearnLessonId | undefined;
+  readonly resultsKey?: LearnResultsKey | undefined;
 }) {
-  return { courseId: lesson.courseId, nodeSlug: lesson.slug, lessonId: lesson.lessonId };
+  const { courseId, lessonId, resultsKey, slug } = lesson;
+  return { courseId, nodeSlug: slug, lessonId, resultsKey };
 }
 
 /** Drafts by id, as `learn.subscribeDrafts` last described them. */
