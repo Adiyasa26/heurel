@@ -5,7 +5,6 @@ import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as HostProcess from "@heurel/shared/HostProcess";
 import { describe, expect, it, vi } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -22,6 +21,7 @@ import {
   SAMPLE_OVERVIEW,
   SAMPLE_RECORDS,
 } from "./__fixtures__/learnProgressRecords.ts";
+import { withoutWritePermission } from "./__fixtures__/withoutWritePermission.ts";
 import { importAndSave, startWriter, WRITER_SAVES } from "./__fixtures__/learnProgressWriter.ts";
 import * as LearnOverlayService from "./LearnOverlayService.ts";
 import { FULL_HISTORY, type LearnProgressView } from "./learnProgressRows.ts";
@@ -51,24 +51,6 @@ const setHandoff = (summary: string) =>
     },
     routes,
   }));
-
-const EVERYONE = "*S-1-1-0";
-
-/** Runs `use` while nobody may create a file in `folder`. */
-const withoutWritePermission = <A, E, R>(folder: string, use: Effect.Effect<A, E, R>) => {
-  const setWritable = Effect.fnUntraced(function* (writable: boolean) {
-    if ((yield* HostProcess.Platform) !== "win32") {
-      return NodeFS.chmodSync(folder, writable ? 0o755 : 0o555);
-    }
-    const change = writable ? ["/remove:d", EVERYONE] : ["/deny", `${EVERYONE}:(WD,AD)`];
-    NodeChildProcess.execFileSync("icacls", [folder, ...change], { stdio: "ignore" });
-  });
-  return Effect.acquireUseRelease(
-    setWritable(false),
-    () => use,
-    () => setWritable(true),
-  );
-};
 
 /** Every statement after opening sees a disk without room for one more page. */
 const fillDisk = () => {

@@ -2,11 +2,12 @@
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeSqlite from "node:sqlite";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { LEARN_START_FROM_ZERO } from "@heurel/contracts";
+import { LEARN_START_FROM_ZERO, type LearnTreeSnapshot } from "@heurel/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -14,6 +15,7 @@ import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
 import { SAMPLE_RECORDS } from "./__fixtures__/learnProgressRecords.ts";
+import { withoutWritePermission } from "./__fixtures__/withoutWritePermission.ts";
 import { LearnProgressFile, LearnRoutesFile } from "./LearnOverlayService.ts";
 import * as LearnProgressStore from "./LearnProgressStore.ts";
 import { FULL_HISTORY } from "./learnProgressRows.ts";
@@ -301,8 +303,8 @@ describe("LearnCourseResults", () => {
 
   const SITUATIONS: ReadonlyArray<{
     readonly name: string;
-    /** Changes the folder of a course that was opened, studied and copied. */
-    readonly change: (root: string) => void;
+    /** Changes a course that was opened, studied and copied. `before` is its data from before that. */
+    readonly change: (root: string, before: string) => void;
     readonly issue: "other-results" | "results-missing";
   }> = [
     {
@@ -336,6 +338,12 @@ describe("LearnCourseResults", () => {
       },
       issue: "other-results",
     },
+    {
+      name: "an older progress file was put back",
+      change: (root, before) =>
+        NodeFS.copyFileSync(NodePath.join(before, "progress.sqlite"), fileOf(root)),
+      issue: "other-results",
+    },
   ];
   it.live.each(SITUATIONS)("asks when $name, and a wrong answer can be changed", (situation) =>
     Effect.gen(function* () {
@@ -343,13 +351,15 @@ describe("LearnCourseResults", () => {
       const root = NodePath.join(folder, "course");
       const app = inApp(NodePath.join(folder, "home"));
       writeOldCourse(root);
+      const before = NodePath.join(folder, "before");
       const latest = yield* Effect.gen(function* () {
         yield* open(root);
+        NodeFS.cpSync(dataOf(root), before, { recursive: true });
         yield* markRead(root, "unread");
         yield* copyNow(root);
         return yield* saved(root);
       }).pipe(app);
-      situation.change(root);
+      situation.change(root, before);
 
       yield* Effect.gen(function* () {
         const learn = yield* LearnService.LearnService;
@@ -424,6 +434,58 @@ describe("LearnCourseResults", () => {
         expect(same.resultsIssue).toBe("results-missing");
         expect(same.nodes.every(({ status }) => status !== "owned")).toBe(true);
       }).pipe(app);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a course that a newer Heurel saved can be read and is not changed", () =>
+    Effect.gen(function* () {
+      const folder = yield* temporaryFolder;
+      const root = NodePath.join(folder, "course");
+      const app = inApp(NodePath.join(folder, "home"));
+      writeOldCourse(root);
+      yield* open(root).pipe(app);
+      const db = new NodeSqlite.DatabaseSync(fileOf(root));
+      db.exec("UPDATE course SET version = 99");
+      db.close();
+      const file = NodeFS.readFileSync(fileOf(root));
+
+      yield* Effect.gen(function* () {
+        const learn = yield* LearnService.LearnService;
+        expect((yield* open(root)).resultsIssue).toBe("newer-app");
+        expect(yield* markRead(root, "unread").pipe(Effect.flip)).toMatchObject({
+          issue: "newer-app",
+        });
+        const { choices, seen } = yield* learn.listResults({ workspaceRoot: root });
+        expect(choices).toEqual([]);
+        yield* learn
+          .chooseResults({ workspaceRoot: root, choiceId: LEARN_START_FROM_ZERO, seen })
+          .pipe(Effect.flip);
+      }).pipe(app);
+      expect(NodeFS.readFileSync(fileOf(root)).equals(file)).toBe(true);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a read-only course from before shows its results and is imported later", () =>
+    Effect.gen(function* () {
+      const folder = yield* temporaryFolder;
+      const root = NodePath.join(folder, "course");
+      const app = inApp(NodePath.join(folder, "home"));
+      writeOldCourse(root);
+      const readAt = (tree: LearnTreeSnapshot) =>
+        tree.nodes.find(({ slug }) => slug === "loops")?.readAt;
+      yield* withoutWritePermission(
+        dataOf(root),
+        Effect.gen(function* () {
+          const tree = yield* open(root);
+          expect(readAt(tree)).toBe(SAMPLE_RECORDS.progress.nodes.loops?.readAt);
+          yield* markRead(root, "unread").pipe(Effect.flip);
+        }).pipe(app),
+      );
+      expect(NodeFS.existsSync(fileOf(root))).toBe(false);
+      expect(readIdentity(root).version).toBe(2);
+      const later = yield* open(root).pipe(app);
+      expect(later.resultsIssue).toBeUndefined();
+      expect(NodeFS.existsSync(fileOf(root))).toBe(true);
     }).pipe(Effect.scoped),
   );
 
