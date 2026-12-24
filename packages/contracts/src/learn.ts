@@ -36,6 +36,10 @@ export const LearnCourseUid = TrimmedNonEmptyString.check(
 );
 export type LearnCourseUid = typeof LearnCourseUid.Type;
 
+/** A lesson's permanent ID, which only Heurel gives. It stays when the lesson gets a new `slug`. */
+export const LearnLessonId = TrimmedNonEmptyString.check(Schema.isMaxLength(64));
+export type LearnLessonId = typeof LearnLessonId.Type;
+
 /**
  * Names a file on the server, so only the characters a minted UUID uses, lowercase: on a
  * case-insensitive file system `Draft-A` and `draft-a` would be one file.
@@ -956,6 +960,8 @@ export type LearnNodeReadiness = typeof LearnNodeReadiness.Type;
 
 export const LearnTreeNodeSummary = Schema.Struct({
   slug: LearnSlug,
+  /** Absent before the first save in this course. */
+  lessonId: Schema.optional(LearnLessonId),
   title: Schema.String,
   parentSlug: Schema.optional(LearnSlug),
   childrenSlugs: Schema.Array(LearnSlug),
@@ -1021,6 +1027,8 @@ export type LearnGlossaryEntry = typeof LearnGlossaryEntry.Type;
 export const LearnNodeDocument = Schema.Struct({
   courseId: LearnCourseId,
   slug: LearnSlug,
+  /** Send it back with a save, so a rename in the meantime does no harm. */
+  lessonId: Schema.optional(LearnLessonId),
   title: Schema.String,
   parentSlug: Schema.optional(LearnSlug),
   childrenSlugs: Schema.Array(LearnSlug),
@@ -1166,6 +1174,19 @@ export const LearnKnowledgeRelationship = Schema.Struct({
 });
 export type LearnKnowledgeRelationship = typeof LearnKnowledgeRelationship.Type;
 
+/**
+ * Why nothing can be saved in a course, while its lessons stay readable. For `other-results` (newer
+ * ones, or some that may belong here) and `results-missing` (gone or damaged) the learner chooses
+ * which to use. After `update-failed` everything is as it was before.
+ */
+export const LearnResultsIssue = Schema.Literals([
+  "other-results",
+  "results-missing",
+  "newer-app",
+  "update-failed",
+]);
+export type LearnResultsIssue = typeof LearnResultsIssue.Type;
+
 export const LearnTreeSnapshot = Schema.Struct({
   courseId: LearnCourseId,
   courseIdSource: Schema.optional(LearnCourseIdSource),
@@ -1210,6 +1231,8 @@ export const LearnTreeSnapshot = Schema.Struct({
   authoringThreadIds: Schema.optional(Schema.Array(ThreadId)),
   introSeenAt: Schema.optional(IsoDateTime),
   lastActiveAt: Schema.optional(IsoDateTime),
+  /** While set, statuses and counts say nothing about what the learner has done. */
+  resultsIssue: Schema.optional(LearnResultsIssue),
 });
 export type LearnTreeSnapshot = typeof LearnTreeSnapshot.Type;
 
@@ -1220,10 +1243,25 @@ const LearnWorkspaceFields = {
   courseId: Schema.optional(LearnCourseId),
 };
 
-export const LearnGetTreeInput = Schema.Struct(LearnWorkspaceFields);
+const LearnLessonFields = {
+  nodeSlug: LearnSlug,
+  /** The lesson as it was read. Without it `nodeSlug` alone names the lesson. */
+  lessonId: Schema.optional(LearnLessonId),
+};
+
+const LearnReadFields = {
+  ...LearnWorkspaceFields,
+  /**
+   * The client shows `resultsIssue`. One that does not gets an error instead of a course that
+   * looks as if nothing was ever done in it.
+   */
+  showsResultsIssue: Schema.optional(Schema.Boolean),
+};
+
+export const LearnGetTreeInput = Schema.Struct(LearnReadFields);
 export type LearnGetTreeInput = typeof LearnGetTreeInput.Type;
 
-export const LearnReadNodeInput = Schema.Struct({ ...LearnWorkspaceFields, nodeSlug: LearnSlug });
+export const LearnReadNodeInput = Schema.Struct({ ...LearnReadFields, nodeSlug: LearnSlug });
 export type LearnReadNodeInput = typeof LearnReadNodeInput.Type;
 
 export const LearnProposePatchInput = Schema.Struct({
@@ -1249,7 +1287,7 @@ export type LearnResolvePatchInput = typeof LearnResolvePatchInput.Type;
 
 export const LearnRequestHintInput = Schema.Struct({
   ...LearnWorkspaceFields,
-  nodeSlug: LearnSlug,
+  ...LearnLessonFields,
   /**
    * `quick-help`: the learner chose direct help for this step. Jumps to the fragment rung (never
    * past it), records no mistake, and leaves the step Assisted until its Twin Rep passes. Refused
@@ -1262,7 +1300,7 @@ export type LearnRequestHintInput = typeof LearnRequestHintInput.Type;
 /** The learner closed the solution and starts Rep 2 from memory, so only a client sends it. */
 export const LearnStartTwinRepInput = Schema.Struct({
   ...LearnWorkspaceFields,
-  nodeSlug: LearnSlug,
+  ...LearnLessonFields,
 });
 /** The learner closed the solution and starts Rep 2 from memory, so only a client sends it. */
 export type LearnStartTwinRepInput = typeof LearnStartTwinRepInput.Type;
@@ -1271,6 +1309,7 @@ export const LearnRunCheckInput = Schema.Struct({
   ...LearnWorkspaceFields,
   /** Picks the node; otherwise the node whose exercise is `filePath`, then the active node. */
   nodeSlug: Schema.optional(LearnSlug),
+  lessonId: LearnLessonFields.lessonId,
   filePath: Schema.optional(Schema.String.check(Schema.isMaxLength(4_096))),
   /** `false` is a dry run: the result comes back and progress stays untouched. */
   recordProgress: Schema.optional(Schema.Boolean),
@@ -1293,7 +1332,7 @@ export type LearnSetDepthInput = typeof LearnSetDepthInput.Type;
 /** The learner moved on from an article. Idempotent: the first read time stays. */
 export const LearnMarkReadInput = Schema.Struct({
   ...LearnWorkspaceFields,
-  nodeSlug: LearnSlug,
+  ...LearnLessonFields,
 });
 export type LearnMarkReadInput = typeof LearnMarkReadInput.Type;
 
@@ -1337,14 +1376,14 @@ export type LearnUpdateRoutesInput = typeof LearnUpdateRoutesInput.Type;
 
 export const LearnRecordReviewInput = Schema.Struct({
   ...LearnWorkspaceFields,
-  nodeSlug: LearnSlug,
+  ...LearnLessonFields,
   rating: LearnFsrsRating,
 });
 export type LearnRecordReviewInput = typeof LearnRecordReviewInput.Type;
 
 export const LearnRecordMistakeInput = Schema.Struct({
   ...LearnWorkspaceFields,
-  nodeSlug: LearnSlug,
+  ...LearnLessonFields,
   category: LearnMistakeCategory,
   summary: TrimmedNonEmptyString.check(Schema.isMaxLength(500)),
   detail: Schema.optional(Schema.String.check(Schema.isMaxLength(4_000))),
@@ -1362,7 +1401,7 @@ export type LearnResolveMistakeInput = typeof LearnResolveMistakeInput.Type;
 
 export const LearnRecordExternalCheckInput = Schema.Struct({
   ...LearnWorkspaceFields,
-  nodeSlug: LearnSlug,
+  ...LearnLessonFields,
   passed: Schema.Boolean,
   summary: Schema.String.check(Schema.isMaxLength(16_000)),
   criteria: Schema.optional(Schema.Array(LearnCheckCriterion)),
@@ -1405,7 +1444,7 @@ export type LearnObservationVerdict = typeof LearnObservationVerdict.Type;
 /** Input to `learn.verifyObservation`: a captured window's accessibility snapshot for one node. */
 export const LearnVerifyObservationInput = Schema.Struct({
   ...LearnWorkspaceFields,
-  nodeSlug: LearnSlug,
+  ...LearnLessonFields,
   observation: SnapShotAccessibility,
   /** Captured window title, used by `title` predicates when present. */
   windowTitle: Schema.optional(TrimmedString.check(Schema.isMaxLength(1_000))),
@@ -1531,7 +1570,7 @@ export type LearnCompileCourseInput = typeof LearnCompileCourseInput.Type;
 /** Input to `learn.recordWager`: the learner's committed prediction, recorded before the reveal. */
 export const LearnRecordWagerInput = Schema.Struct({
   ...LearnWorkspaceFields,
-  nodeSlug: LearnSlug,
+  ...LearnLessonFields,
   wagerId: LearnSpecId,
   selectedOptionId: LearnSpecId,
   confidence: LearnWagerConfidence,
@@ -1542,11 +1581,54 @@ export type LearnRecordWagerInput = typeof LearnRecordWagerInput.Type;
 /** Input to `learn.disputeEvidence`: the learner contests a verdict on a node. */
 export const LearnDisputeEvidenceInput = Schema.Struct({
   ...LearnWorkspaceFields,
-  nodeSlug: LearnSlug,
+  ...LearnLessonFields,
   criterionId: Schema.optional(LearnSpecId),
   learnerClaim: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)),
 });
 export type LearnDisputeEvidenceInput = typeof LearnDisputeEvidenceInput.Type;
+
+/** Input to `learn.listResults`: which sets of results the learner can use in this course. */
+export const LearnListResultsInput = Schema.Struct(LearnWorkspaceFields);
+export type LearnListResultsInput = typeof LearnListResultsInput.Type;
+
+/** The `choiceId` that begins the course again. The results of now stay in the list. */
+export const LEARN_START_FROM_ZERO = "start-from-zero";
+
+const LearnResultsChoiceId = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
+
+/** One set of results a course can use. */
+export const LearnResultsChoice = Schema.Struct({
+  id: LearnResultsChoiceId,
+  /** `here`: what the course folder has now. The rest are safety copies. */
+  source: Schema.Literals(["here", "safety-copy"]),
+  /** The safety copy was made from another folder that holds this course. */
+  fromOtherFolder: Schema.optional(Schema.Boolean),
+  title: Schema.String,
+  /** When these results were last saved. */
+  savedAt: Schema.optional(IsoDateTime),
+  lastLessonTitle: Schema.optional(Schema.String),
+  finishedLessons: NonNegativeInt,
+  totalLessons: NonNegativeInt,
+});
+export type LearnResultsChoice = typeof LearnResultsChoice.Type;
+
+/** Newest first. Starting from zero is always possible and not in `choices`. */
+export const LearnResultsList = Schema.Struct({
+  issue: Schema.optional(LearnResultsIssue),
+  choices: Schema.Array(LearnResultsChoice),
+  /** What the list was made from. An answer sends it back, so it never replaces newer results. */
+  seen: Schema.String.check(Schema.isMaxLength(256)),
+});
+export type LearnResultsList = typeof LearnResultsList.Type;
+
+/** Input to `learn.chooseResults`. The results used until now are kept as a safety copy. */
+export const LearnChooseResultsInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  /** The `id` of a choice, or {@link LEARN_START_FROM_ZERO}. */
+  choiceId: LearnResultsChoiceId,
+  seen: LearnResultsList.fields.seen,
+});
+export type LearnChooseResultsInput = typeof LearnChooseResultsInput.Type;
 
 /** Input to `learn.createCourseFolder`: a new Learn-only folder named from the course title. */
 export const LearnCreateCourseFolderInput = Schema.Struct({
@@ -2031,12 +2113,13 @@ export const LearnLibraryCourse = Schema.Struct({
   activeNodeTitle: Schema.optional(Schema.String),
   lastActiveAt: Schema.optional(IsoDateTime),
   introSeenAt: Schema.optional(IsoDateTime),
-  lastSessionHandoff: Schema.optional(LearnSessionHandoff),
   planningThreadId: Schema.optional(ThreadId),
   tutorThreadId: Schema.optional(ThreadId),
   authoringThreadIds: Schema.Array(ThreadId),
   archivedAt: Schema.optional(IsoDateTime),
   issue: Schema.optional(LearnLibraryCourseIssue),
+  /** While set, `progress` says nothing about what the learner has done. The course opens. */
+  resultsIssue: Schema.optional(LearnResultsIssue),
   /** `learn.deleteCourse` would accept this row: Learn made its folder, or the folder is gone. */
   canDelete: Schema.optional(Schema.Boolean),
 });
@@ -2255,7 +2338,17 @@ export const LearnRpcErrorCode = Schema.Literals([
 ]);
 export type LearnRpcErrorCode = typeof LearnRpcErrorCode.Type;
 
+/** Why an answer was not saved, for a client that keeps it on the screen and offers to try again. */
+export const LearnSaveProblem = Schema.Union([
+  Schema.Literals(["disk-full", "no-permission", "busy", "failed"]),
+  LearnResultsIssue,
+  /** The folder does not hold the course that the answer was given in any more. */
+  Schema.Literal("other-course"),
+]);
+export type LearnSaveProblem = typeof LearnSaveProblem.Type;
+
 export class LearnRpcError extends Schema.TaggedError<LearnRpcError>()("LearnRpcError", {
   code: LearnRpcErrorCode,
   message: TrimmedNonEmptyString,
+  saveProblem: Schema.optional(LearnSaveProblem),
 }) {}

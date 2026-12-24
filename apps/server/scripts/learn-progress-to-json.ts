@@ -43,6 +43,12 @@ const decodeRawIdentity = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
 );
 const decodeIdentityV2 = Schema.decodeUnknownEffect(LearnOverlayService.LearnIdentityV2);
+const encodeProgress = Schema.encodeEffect(
+  Schema.fromJsonString(LearnOverlayService.LearnProgressFile),
+);
+const encodeRoutes = Schema.encodeEffect(
+  Schema.fromJsonString(LearnOverlayService.LearnRoutesFile),
+);
 
 /** Where `folder` really is, also when it does not exist yet and one of its parents is a link. */
 const resolveLinks = Effect.fn("resolveLinks")(function* (folder: string) {
@@ -103,9 +109,9 @@ export const exportLearnCourse = Effect.fn("exportLearnCourse")(function* (input
   const leftOut = yield* Effect.gen(function* () {
     yield* fileSystem.copy(root, target);
     const workspace = yield* overlay.resolveWorkspace(target);
-    const progressFile = path.join(workspace.dataDir, LearnProgressStore.LEARN_PROGRESS_FILE);
+    const progressFile = yield* overlay.progressFile(workspace);
     const view = yield* store.read(progressFile);
-    const complete = yield* store.read(progressFile, FULL_HISTORY);
+    const complete = yield* store.read(progressFile, { history: FULL_HISTORY });
     if (view === undefined || complete === undefined) {
       return yield* new LearnExportError({ reason: "no-progress-file", path: root });
     }
@@ -122,11 +128,16 @@ export const exportLearnCourse = Effect.fn("exportLearnCourse")(function* (input
         Effect.orElseSucceed(() => v2Identity),
       ),
     );
-    // An unreadable old file would stop the write, and this copy does not need it.
-    const oldRoutesFile = path.join(workspace.dataDir, "routes", `${view.courseId}.json`);
-    yield* fileSystem.remove(oldRoutesFile, { force: true });
-    yield* overlay.writeProgress(workspace, view.courseId, view.progress);
-    yield* overlay.writeRoutes(workspace, view.courseId, view.routes);
+    for (const [folder, text] of [
+      ["progress", yield* encodeProgress(view.progress)],
+      ["routes", yield* encodeRoutes(view.routes)],
+    ] as const) {
+      yield* fileSystem.makeDirectory(path.join(workspace.dataDir, folder), { recursive: true });
+      yield* fileSystem.writeFileString(
+        path.join(workspace.dataDir, folder, `${view.courseId}.json`),
+        text,
+      );
+    }
     // Remove SQLite so a newer Heurel later imports any progress made in the copy.
     for (const name of [progressFile, `${progressFile}-journal`]) {
       yield* fileSystem.remove(name, { force: true });

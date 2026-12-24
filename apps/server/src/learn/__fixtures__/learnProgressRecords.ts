@@ -7,7 +7,8 @@ import type { LearnEvidenceEntry } from "@heurel/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
-import type { LearnProgressOverview, LearnProgressRecords } from "../learnProgressRows.ts";
+import type { LearnProgressRecords } from "../LearnOverlayService.ts";
+import type { LearnProgressOverview } from "../learnProgressRows.ts";
 import { LearnProgressStore } from "../LearnProgressStore.ts";
 
 const at = (minute: number) => `2026-05-01T10:${String(minute).padStart(2, "0")}:00.000Z`;

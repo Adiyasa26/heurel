@@ -12,7 +12,7 @@ export type LearnHistoryKind =
   | "update";
 
 /** What finished just before Learn looks for changes to commit. */
-export type LearnHistoryTrigger = "turn" | "check" | "resume" | "rename";
+export type LearnHistoryTrigger = "turn" | "check" | "resume" | "rename" | "ids";
 
 export interface LearnHistoryChange {
   /** Workspace-relative, `/`-separated. */

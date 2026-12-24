@@ -14,13 +14,19 @@ import {
 } from "@heurel/contracts";
 import * as Schema from "effect/Schema";
 
-import { type LearnLesson, type LearnMapLesson, matchLessons } from "./learnLessonRules.ts";
 import {
+  followMap,
+  type LearnLesson,
+  type LearnMapLesson,
+  matchLessons,
+} from "./learnLessonRules.ts";
+import {
+  EMPTY_LEARN_RECORDS,
   LearnCheckHistoryEntry,
   LearnNodeProgress,
   type LearnProgress,
   LearnProgressFile,
-  type LearnRoutes,
+  type LearnProgressRecords,
   LearnRoutesFile,
 } from "./LearnOverlayService.ts";
 
@@ -102,7 +108,7 @@ export const LEARN_PROGRESS_FIRST_VERSION = 1;
 
 /** A row that SQLite could read and Heurel cannot. */
 export class DamagedRowError extends Schema.TaggedError<DamagedRowError>()("DamagedRowError", {
-  problem: Schema.Literals(["schema", "other-database", "no-course", "integrity"]),
+  problem: Schema.Literals(["schema", "other-database", "no-course", "integrity", "references"]),
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
@@ -156,17 +162,21 @@ export interface LearnProgressHead {
   readonly summary: LearnProgressSummary;
 }
 
-export interface LearnProgressRecords {
-  readonly progress: LearnProgress;
-  readonly routes: LearnRoutes;
-}
-
 /** Progress in the legacy JSON shape, keyed by current lesson slugs. */
 export interface LearnProgressView extends LearnProgressRecords {
   readonly uid: string;
   readonly courseId: string;
   readonly rev: number;
+  /** As the last save left them. */
   readonly lessons: ReadonlyArray<LearnLesson>;
+  /** By slug, for each lesson that the course has now and that is stored. */
+  readonly lessonIds: ReadonlyMap<string, string>;
+}
+
+export interface LearnReadOptions {
+  /** Reads the results as a save with this map would leave them. */
+  readonly map?: ReadonlyArray<LearnMapLesson> | undefined;
+  readonly history?: LearnHistoryWindow | undefined;
 }
 
 /** How much history a read returns; the file keeps all of it. */
@@ -180,11 +190,6 @@ const LEARN_HISTORY_WINDOW: LearnHistoryWindow = { perLesson: 20, evidence: 500 
 export const FULL_HISTORY: LearnHistoryWindow = {
   perLesson: Number.MAX_SAFE_INTEGER,
   evidence: Number.MAX_SAFE_INTEGER,
-};
-
-const EMPTY_RECORDS: LearnProgressRecords = {
-  progress: { version: 1, nodes: {} },
-  routes: { version: 1, routes: [] },
 };
 
 const { checkHistory: _checks, quizAttempts: _quizzes, ...lessonFields } = LearnNodeProgress.fields;
@@ -287,7 +292,7 @@ export const createTables = (
   writeSummary(
     db,
     buildLessonLookup([]),
-    EMPTY_RECORDS.progress,
+    EMPTY_LEARN_RECORDS.progress,
     { title: "", finished: 0, total: 0 },
     "",
   );
@@ -421,6 +426,12 @@ export const syncLessons = (
 export const requireIntegrity = (db: NodeSqlite.DatabaseSync) => {
   const [result] = query<{ integrity_check: string }>(db, "PRAGMA integrity_check");
   if (result?.integrity_check !== "ok") throw new DamagedRowError({ problem: "integrity" });
+};
+
+export const requireForeignKeys = (db: NodeSqlite.DatabaseSync) => {
+  if (query(db, "PRAGMA foreign_key_check").length > 0) {
+    throw new DamagedRowError({ problem: "references" });
+  }
 };
 
 export const readHead = (db: NodeSqlite.DatabaseSync): LearnProgressHead => {
@@ -580,12 +591,13 @@ const decodeLessonRows = <A extends object>(
 
 export const readView = (
   db: NodeSqlite.DatabaseSync,
-  window: LearnHistoryWindow = LEARN_HISTORY_WINDOW,
+  { history = LEARN_HISTORY_WINDOW, map }: LearnReadOptions = {},
 ): LearnProgressView => {
   const { uid, courseId, rev } = readHead(db);
   const lessons = readLessons(db);
-  const lookup = buildLessonLookup(lessons);
-  const nodes = readNodeProgress(db, lessons, lookup, window.perLesson);
+  const shownLessons = map === undefined ? lessons : followMap(lessons, map);
+  const lookup = buildLessonLookup(shownLessons);
+  const nodes = readNodeProgress(db, shownLessons, lookup, history.perLesson);
 
   const evidence = decodeLessonRows(
     query(
@@ -594,7 +606,7 @@ export const readView = (
         SELECT seq, lesson_id, evidence AS data FROM history
         WHERE evidence IS NOT NULL ORDER BY seq DESC LIMIT ?
       ) ORDER BY seq`,
-      window.evidence,
+      history.evidence,
     ),
     lookup,
     evidenceCodec.decode,
@@ -627,6 +639,11 @@ export const readView = (
     courseId,
     rev,
     lessons,
+    lessonIds: new Map(
+      shownLessons
+        .filter((lesson) => !lesson.removed && lesson.id !== "")
+        .map((lesson) => [lesson.slug, lesson.id]),
+    ),
     progress: {
       version: 1,
       ...state,
@@ -1014,6 +1031,46 @@ const firstDifference = (a: unknown, b: unknown, path = "$"): string | undefined
   return undefined;
 };
 
+/** Makes every change of the map after `runStartRev` one change, as {@link checkLessonIds} does. */
+const joinRunChanges = (db: NodeSqlite.DatabaseSync, runStartRev: number) => {
+  const revs = readLessons(db)
+    .flatMap(({ addedRev, removedRev }) => [addedRev, removedRev ?? 0])
+    .filter((rev) => rev > runStartRev);
+  if (new Set(revs).size < 2) return;
+  const latest = Math.max(...revs);
+  for (const column of ["added_rev", "removed_rev"]) {
+    db.prepare(`UPDATE lessons SET ${column} = ? WHERE ${column} > ?`).run(latest, runStartRev);
+  }
+};
+
+/** Follows the map without a save by the learner. Returns false when that changes nothing. */
+export const syncAfterRun = (
+  db: NodeSqlite.DatabaseSync,
+  input: {
+    readonly map: ReadonlyArray<LearnMapLesson>;
+    readonly overview: (progress: LearnProgress) => LearnProgressOverview;
+    readonly runStartRev?: number | undefined;
+  },
+): boolean => {
+  const { summary } = readHead(db);
+  const before = readLessons(db);
+  syncLessons(db, input.map);
+  if (input.runStartRev !== undefined) joinRunChanges(db, input.runStartRev);
+  const lessons = readLessons(db);
+  const { progress } = readView(db);
+  const overview = input.overview(progress);
+  const { activeLesson, finished, nextLesson, title, total } = summary;
+  if (
+    firstDifference(before, lessons) === undefined &&
+    firstDifference({ activeLesson, finished, nextLesson, title, total }, overview) === undefined
+  ) {
+    return false;
+  }
+  writeSummary(db, buildLessonLookup(lessons), progress, overview, summary.savedAt);
+  db.exec("UPDATE course SET rev = rev + 1");
+  return true;
+};
+
 export const requireSame = (before: unknown, after: unknown) => {
   const path = firstDifference(before, after);
   if (path !== undefined) throw new ProgressMismatchError({ path });
@@ -1068,9 +1125,62 @@ export const importRecords = (
   for (const slug of new Set(collectReferencedSlugs(records))) {
     if (!knownSlugs.has(slug)) addLesson(db, { slug, addedRev: 0, removedRev: 0 });
   }
-  writeSave(db, EMPTY_RECORDS, records, overview, savedAt);
-  requireSame(normalizeForComparison(records), normalizeForComparison(readView(db, FULL_HISTORY)));
+  // The same old results are recognized in every copy by when the learner last worked on them.
+  writeSave(db, EMPTY_LEARN_RECORDS, records, overview, records.progress.lastActiveAt ?? savedAt);
+  requireSame(
+    normalizeForComparison(records),
+    normalizeForComparison(readView(db, { history: FULL_HISTORY })),
+  );
 };
+
+/** Everything in one progress file, whatever format it has. */
+export interface LearnProgressDump {
+  readonly schema: ReadonlyArray<string>;
+  readonly rows: Readonly<Record<string, ReadonlyArray<JsonObject>>>;
+}
+
+const listTables = (db: NodeSqlite.DatabaseSync) =>
+  query<{ name: string }>(
+    db,
+    "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid",
+  ).map(({ name }) => name);
+
+export const dumpTables = (db: NodeSqlite.DatabaseSync): LearnProgressDump => ({
+  schema: query<{ sql: string }>(
+    db,
+    "SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY rowid",
+  ).map(({ sql }) => sql),
+  rows: Object.fromEntries(
+    listTables(db).map((name) => [name, query<JsonObject>(db, `SELECT * FROM "${name}"`)]),
+  ),
+});
+
+/** The connection must have foreign keys off. */
+export const dropTables = (db: NodeSqlite.DatabaseSync) => {
+  for (const name of listTables(db)) db.exec(`DROP TABLE "${name}"`);
+};
+
+/** Replaces every table, as {@link dropTables} needs it. */
+export const restoreTables = (db: NodeSqlite.DatabaseSync, dump: LearnProgressDump) => {
+  dropTables(db);
+  for (const sql of dump.schema) db.exec(sql);
+  for (const [name, rows] of Object.entries(dump.rows)) {
+    const columns = Object.keys(rows[0] ?? {});
+    if (columns.length === 0) continue;
+    const insert = db.prepare(
+      `INSERT INTO "${name}" (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+    );
+    for (const row of rows) {
+      insert.run(...columns.map((column) => row[column] as NodeSqlite.SQLInputValue));
+    }
+  }
+  requireSame(dump, dumpTables(db));
+};
+
+export const setCourseRow = (
+  db: NodeSqlite.DatabaseSync,
+  { courseId, rev, uid }: { readonly uid: string; readonly courseId: string; readonly rev: number },
+) => db.prepare("UPDATE course SET uid = ?, course_id = ?, rev = ?").run(uid, courseId, rev);
 
 const JSON_DATA_COLUMNS = new Set(["data", "checked", "quiz", "evidence"]);
 
@@ -1082,10 +1192,7 @@ export type LearnProgressTables = Readonly<Record<string, ReadonlyArray<JsonObje
  */
 export const readTables = (db: NodeSqlite.DatabaseSync): LearnProgressTables =>
   Object.fromEntries(
-    query<{ name: string }>(
-      db,
-      "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
-    ).map(({ name }) => {
+    listTables(db).map((name) => {
       const columns = db.prepare(`SELECT * FROM "${name}"`).columns();
       const order = columns.map((_, index) => index + 1).join(", ");
       const rows = query<JsonObject>(db, `SELECT * FROM "${name}" ORDER BY ${order}`);

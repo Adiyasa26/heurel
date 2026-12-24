@@ -168,6 +168,26 @@ export const matchLessons = (
   });
 };
 
+/** The lessons as a save with `map` would leave them. A lesson that is new there has no ID yet. */
+export const followMap = (
+  known: ReadonlyArray<LearnLesson>,
+  map: ReadonlyArray<LearnMapLesson>,
+): ReadonlyArray<LearnLesson> => {
+  const matches = matchLessons(known, map);
+  const matched = new Set(matches.map((match) => match.known));
+  const replaced = new Set(matches.map((match) => match.replaces));
+  return [
+    ...matches.map(({ known: lesson, slug }) =>
+      lesson === undefined
+        ? { id: "", slug, removed: false, addedRev: 0, names: [slug], hasResults: false }
+        : { ...lesson, slug, removed: false },
+    ),
+    ...known
+      .filter((lesson) => !matched.has(lesson) && !replaced.has(lesson))
+      .map((lesson) => ({ ...lesson, removed: true })),
+  ];
+};
+
 /** Resolves a historical slug to its current lesson, or else the only lesson that ever had it. */
 export const findLessonByName = (lessons: ReadonlyArray<LearnLesson>, slug: string) => {
   const current = lessons.find((lesson) => !lesson.removed && lesson.slug === slug);
@@ -200,10 +220,14 @@ const makeWrongOwnerIssue = (
   return makeIdIssue(slug, "wrong_lesson_id", `${problem}${advice}`);
 };
 
-/** Reports ID problems and likely unlinked renames in `course/tree.json`. */
+/**
+ * Reports ID problems and likely unlinked renames in `course/tree.json`. All that changed after
+ * `runStartRev` counts as one change: a save can fall between the two halves of a tutor's rename.
+ */
 export const checkLessonIds = (
   known: ReadonlyArray<LearnLesson>,
   map: ReadonlyArray<LearnMapLesson>,
+  runStartRev = Number.POSITIVE_INFINITY,
 ): {
   readonly errors: ReadonlyArray<LearnCourseCompileIssue>;
   readonly warnings: ReadonlyArray<LearnCourseCompileIssue>;
@@ -242,6 +266,9 @@ export const checkLessonIds = (
       : [makeIdIssue(slug, "wrong_lesson_id", `"${slug}" has an id that Heurel did not give it.`)];
   });
 
+  const NOT_SAVED_YET = Number.POSITIVE_INFINITY;
+  const changedTogether = (added = NOT_SAVED_YET, removed = NOT_SAVED_YET) =>
+    added === removed || Math.min(added, removed) > runStartRev;
   const matchedLessons = new Set(matches.map((match) => match.known));
   const warnings = known.flatMap((lesson): LearnCourseCompileIssue[] => {
     if (matchedLessons.has(lesson) || !lesson.hasResults || idUses.has(lesson.id)) return [];
@@ -258,9 +285,8 @@ export const checkLessonIds = (
         },
       ];
     }
-    // Only a lesson added in the same revision this one disappeared can be a rename of it.
-    const candidates = unstudied.filter(({ known: matchedLesson }) =>
-      matchedLesson === undefined ? !lesson.removed : matchedLesson.addedRev === lesson.removedRev,
+    const candidates = unstudied.filter((match) =>
+      changedTogether(match.known?.addedRev, lesson.removedRev),
     );
     if (candidates.length === 0) return [];
     const names = candidates.slice(0, 5).map(({ slug }) => `"${slug}"`);

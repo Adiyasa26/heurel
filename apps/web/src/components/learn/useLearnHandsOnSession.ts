@@ -1,3 +1,4 @@
+import { learnLessonRef } from "@heurel/client-runtime/state/learn";
 import { EnvironmentId } from "@heurel/contracts";
 import type { LearnNodeDocument, LearnTreeSnapshot } from "@heurel/contracts/learn";
 import { msg, useMessages } from "gt-react";
@@ -158,8 +159,7 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
     }
     const result = await client.runCheck({
       workspaceRoot,
-      courseId: node.courseId,
-      nodeSlug: node.slug,
+      ...learnLessonRef(node),
     });
     setChecking(false);
     if (!result.ok) {
@@ -179,8 +179,7 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
     setError(null);
     const result = await client.runCheck({
       workspaceRoot,
-      courseId: node.courseId,
-      nodeSlug: node.slug,
+      ...learnLessonRef(node),
       attachmentId,
     });
     if (result.ok) {
@@ -198,8 +197,7 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
     setError(null);
     const result = await client.requestHint({
       workspaceRoot,
-      courseId: node.courseId,
-      nodeSlug: node.slug,
+      ...learnLessonRef(node),
     });
     setRequestingHint(false);
     if (!result.ok) {
@@ -219,8 +217,7 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
     setError(null);
     const result = await client.startTwinRep({
       workspaceRoot,
-      courseId: node.courseId,
-      nodeSlug: node.slug,
+      ...learnLessonRef(node),
     });
     setStartingTwinRep(false);
     if (!result.ok) {

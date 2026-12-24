@@ -1,3 +1,4 @@
+import { learnLessonRef } from "@heurel/client-runtime/state/learn";
 import { LearnSavedRoutes, learnFollowedRouteSlugs, learnRouteGoalOf } from "./LearnSavedRoutes";
 import { LearnPreflightBanner, learnEvidenceActions } from "./LearnReflection";
 import { LearnWagerCard } from "./LearnWagerCard";
@@ -647,8 +648,7 @@ export function LearnPaneView({
     setActionError(null);
     const result = await client.proposePatch({
       workspaceRoot,
-      courseId: nodeDoc.courseId,
-      nodeSlug: nodeDoc.slug,
+      ...learnLessonRef(nodeDoc),
       op: input.op,
       anchor: input.anchor,
       summary: input.summary,
@@ -713,8 +713,7 @@ export function LearnPaneView({
     setActionError(null);
     const result = await client.requestHint({
       workspaceRoot,
-      courseId: nodeDoc.courseId,
-      nodeSlug: nodeDoc.slug,
+      ...learnLessonRef(nodeDoc),
     });
     setRequestingHint(false);
     if (!result.ok) {
@@ -733,8 +732,7 @@ export function LearnPaneView({
     setActionError(null);
     const result = await client.startTwinRep({
       workspaceRoot,
-      courseId: nodeDoc.courseId,
-      nodeSlug: nodeDoc.slug,
+      ...learnLessonRef(nodeDoc),
     });
     setStartingTwinRep(false);
     if (!result.ok) {
@@ -751,8 +749,7 @@ export function LearnPaneView({
     setActionError(null);
     const result = await recordExternalCheck({
       workspaceRoot,
-      courseId: nodeDoc.courseId,
-      nodeSlug: nodeDoc.slug,
+      ...learnLessonRef(nodeDoc),
       ...check,
     });
     if (!result.ok) {
@@ -899,8 +896,7 @@ export function LearnPaneView({
     }
     const result = await client.runCheck({
       workspaceRoot,
-      courseId: nodeDoc.courseId,
-      nodeSlug: nodeDoc.slug,
+      ...learnLessonRef(nodeDoc),
     });
     setRunningCheck(false);
     if (!result.ok) {
@@ -1655,8 +1651,7 @@ export function LearnPaneView({
                               check={(attachmentId) =>
                                 client.runCheck({
                                   workspaceRoot,
-                                  courseId: nodeDoc.courseId,
-                                  nodeSlug: nodeDoc.slug,
+                                  ...learnLessonRef(nodeDoc),
                                   attachmentId,
                                 })
                               }

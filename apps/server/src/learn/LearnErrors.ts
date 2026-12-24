@@ -1,8 +1,10 @@
 import {
   LEARN_OBSERVATION_MAX_BYTES,
   LEARN_SAVED_ROUTE_LIMIT,
+  LearnResultsIssue,
   LearnRpcError,
   type LearnRpcErrorCode,
+  type LearnSaveProblem,
 } from "@heurel/contracts";
 import * as Schema from "effect/Schema";
 
@@ -247,6 +249,90 @@ export class LearnCourseConflictError extends Schema.TaggedError<LearnCourseConf
   }
 }
 
+/** `course/tree.json` is there and is no course map, so its results belong to no lesson for now. */
+export class LearnCourseMapError extends Schema.TaggedError<LearnCourseMapError>()(
+  "LearnCourseMapError",
+  { path: Schema.String, problem: Schema.String },
+) {
+  override get message(): string {
+    return `${this.path} cannot be used: ${this.problem}`;
+  }
+}
+
+/** The learner has a decision to make, or an update to install, before anything can be saved. */
+export class LearnResultsIssueError extends Schema.TaggedError<LearnResultsIssueError>()(
+  "LearnResultsIssueError",
+  { issue: LearnResultsIssue },
+) {
+  override get message(): string {
+    switch (this.issue) {
+      case "other-results":
+        return "Other results were found for this course. Open the course in Heurel and choose which ones to use. Nothing is saved until then.";
+      case "results-missing":
+        return "The latest results of this course cannot be found. Open the course in Heurel and choose which ones to use. Nothing is saved until then.";
+      case "newer-app":
+        return "A newer Heurel saved the results of this course. Update Heurel to use them.";
+      case "update-failed":
+        return "The results of this course could not be updated. Nothing was changed.";
+    }
+  }
+}
+
+export const LearnResultsUnavailableReason = Schema.Literals([
+  "disk-full",
+  "no-permission",
+  "busy",
+  "failed",
+]);
+export type LearnResultsUnavailableReason = typeof LearnResultsUnavailableReason.Type;
+
+/** The results are there, and could not be read or saved right now. Trying again can help. */
+export class LearnResultsUnavailableError extends Schema.TaggedError<LearnResultsUnavailableError>()(
+  "LearnResultsUnavailableError",
+  {
+    operation: Schema.Literals(["read", "save"]),
+    reason: LearnResultsUnavailableReason,
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    const what =
+      this.operation === "save"
+        ? "Your results could not be saved."
+        : "The results of this course cannot be opened.";
+    switch (this.reason) {
+      case "disk-full":
+        return `${what} The disk is full.`;
+      case "no-permission":
+        return `${what} Heurel does not have permission to use the course folder.`;
+      case "busy":
+        return `${what} Another program is using this course.`;
+      case "failed":
+        return `${what} Try again.`;
+    }
+  }
+}
+
+/** The folder holds another course than the one that the answer was given in. */
+export class LearnOtherCourseError extends Schema.TaggedError<LearnOtherCourseError>()(
+  "LearnOtherCourseError",
+  { workspaceRoot: Schema.String },
+) {
+  override get message(): string {
+    return "This folder holds another course now, so nothing was saved. Open the course again.";
+  }
+}
+
+/** The results changed after the learner was asked about them. */
+export class LearnResultsChangedError extends Schema.TaggedError<LearnResultsChangedError>()(
+  "LearnResultsChangedError",
+  { workspaceRoot: Schema.String },
+) {
+  override get message(): string {
+    return "The results of this course changed in the meantime. Choose again.";
+  }
+}
+
 export class LearnStorageError extends Schema.TaggedError<LearnStorageError>()(
   "LearnStorageError",
   {
@@ -315,7 +401,12 @@ export type LearnError =
   | LearnDraftNotFoundError
   | LearnDraftConflictError
   | LearnLibraryCourseNotFoundError
-  | LearnCourseConflictError;
+  | LearnCourseConflictError
+  | LearnCourseMapError
+  | LearnResultsIssueError
+  | LearnResultsUnavailableError
+  | LearnOtherCourseError
+  | LearnResultsChangedError;
 
 const RPC_CODES = {
   LearnWorkspaceInvalidError: "invalid_request",
@@ -335,8 +426,33 @@ const RPC_CODES = {
   LearnDraftConflictError: "conflict",
   LearnLibraryCourseNotFoundError: "not_found",
   LearnCourseConflictError: "conflict",
+  LearnCourseMapError: "invalid_request",
+  LearnResultsIssueError: "conflict",
+  LearnResultsUnavailableError: "unavailable",
+  LearnOtherCourseError: "conflict",
+  LearnResultsChangedError: "conflict",
 } as const satisfies Record<LearnError["_tag"], LearnRpcErrorCode>;
 
+const saveProblemOf = (error: LearnError): LearnSaveProblem | undefined => {
+  switch (error._tag) {
+    case "LearnResultsIssueError":
+      return error.issue;
+    case "LearnResultsUnavailableError":
+      return error.reason;
+    case "LearnOtherCourseError":
+    case "LearnCourseIdMismatchError":
+      return "other-course";
+    default:
+      return undefined;
+  }
+};
+
 /** Messages are built from each error's own attributes, never its cause, so clients may see them. */
-export const toLearnRpcError = (error: LearnError) =>
-  new LearnRpcError({ code: RPC_CODES[error._tag], message: error.message });
+export const toLearnRpcError = (error: LearnError) => {
+  const saveProblem = saveProblemOf(error);
+  return new LearnRpcError({
+    code: RPC_CODES[error._tag],
+    message: error.message,
+    ...(saveProblem === undefined ? {} : { saveProblem }),
+  });
+};

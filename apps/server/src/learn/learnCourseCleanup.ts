@@ -6,7 +6,7 @@ import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
 import * as ProjectService from "../project/ProjectService.ts";
-import { LearnCourseConflictError, LearnStorageError } from "./LearnErrors.ts";
+import { LearnCourseConflictError, type LearnError, LearnStorageError } from "./LearnErrors.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 
 export type LearnCourseFolderStatus =
@@ -57,7 +57,8 @@ export const classifyLearnCourseFolder = Effect.fn("learnCourseCleanup.classifyL
 /**
  * Removes a Learn-managed course folder (strictly inside `<config.baseDir>/learn`), its Heurel
  * project, and its registry entry. Removes the folder before the project and registry so a failed
- * folder delete never hides an undeletable course from the library.
+ * folder delete never hides an undeletable course from the library. Nothing is removed while nobody
+ * can say what is in the folder, or before its results are kept.
  */
 export const removeLearnCourseStorage = Effect.fn("learnCourseCleanup.removeLearnCourseStorage")(
   function* (input: {
@@ -65,13 +66,15 @@ export const removeLearnCourseStorage = Effect.fn("learnCourseCleanup.removeLear
     readonly workspaceRoot: string;
     readonly projectId?: ProjectId | undefined;
     readonly commandId: CommandId;
+    /** Runs before the folder is removed, which its failure prevents. */
+    readonly keepResults: Effect.Effect<void, LearnError>;
     /** `strict` fails on refusal or mid-way error; `best-effort` warns and continues cleanup. */
     readonly mode: "strict" | "best-effort";
     readonly logLabel: string;
     readonly logContext: Record<string, unknown>;
   }): Effect.fn.Return<
     void,
-    LearnCourseConflictError | LearnStorageError,
+    LearnError,
     | ServerConfig.ServerConfig
     | FileSystem.FileSystem
     | Path.Path
@@ -84,15 +87,15 @@ export const removeLearnCourseStorage = Effect.fn("learnCourseCleanup.removeLear
     const warn = (step: string) => (cause: unknown) =>
       Effect.logWarning(`${input.logLabel} could not ${step}`, { ...input.logContext, cause });
 
-    const folderStatus = yield* classifyLearnCourseFolder(input.workspaceRoot).pipe(
-      input.mode === "best-effort"
-        ? Effect.catch((cause) =>
-            warn("inspect its folder")(cause).pipe(
-              Effect.as<LearnCourseFolderStatus>({ status: "missing" }),
-            ),
-          )
-        : (effect) => effect,
+    const inspectFolder = classifyLearnCourseFolder(input.workspaceRoot).pipe(
+      Effect.tap((folder) => (folder.status === "deletable" ? input.keepResults : Effect.void)),
     );
+    const folderStatus = yield* input.mode === "strict"
+      ? inspectFolder
+      : inspectFolder.pipe(
+          Effect.catch((cause) => Effect.as(warn("inspect its folder")(cause), undefined)),
+        );
+    if (folderStatus === undefined) return;
 
     if (folderStatus.status === "outside") {
       if (input.mode === "strict") {

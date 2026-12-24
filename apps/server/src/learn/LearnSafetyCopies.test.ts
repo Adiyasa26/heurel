@@ -91,7 +91,7 @@ describe("LearnSafetyCopies", () => {
       }
       // Runs after the copies above, which it would otherwise share the file with.
       yield* copies.copyNow(course);
-      const newest = yield* store.read(file, FULL_HISTORY);
+      const newest = yield* store.read(file, { history: FULL_HISTORY });
 
       const git = (...args: ReadonlyArray<string>) =>
         NodeChildProcess.execFileSync("git", ["-C", root, ...args]);
@@ -102,7 +102,7 @@ describe("LearnSafetyCopies", () => {
 
       const [copy, ...older] = yield* copies.list(courseLocation);
       expect(older).toEqual([]);
-      expect(yield* store.read(copy!.file, FULL_HISTORY)).toEqual(newest);
+      expect(yield* store.read(copy!.file, { history: FULL_HISTORY })).toEqual(newest);
       expect(newest?.progress.nodes).toEqual(SAMPLE_RECORDS.progress.nodes);
       expect(yield* copies.newestRev(courseLocation)).toBe(newest?.rev);
 
@@ -313,7 +313,7 @@ describe("LearnSafetyCopies", () => {
           expect(checked.failure._tag).toBe("LearnProgressDamagedError");
           continue;
         }
-        const view = yield* store.read(copied, FULL_HISTORY);
+        const view = yield* store.read(copied, { history: FULL_HISTORY });
         const saves = view!.rev - 1;
         expect((view?.progress.nodes.unread?.checkHistory ?? []).map((c) => c.ranAt)).toEqual(
           Array.from({ length: saves }, (_, index) => `app-${index}`),

@@ -724,12 +724,7 @@ describe("LearnService", () => {
         const path = yield* Path.Path;
         const workspaceRoot = yield* makeWorkspace;
         const tree = yield* writePracticeFixture({ workspaceRoot });
-        const progressFile = path.join(
-          workspaceRoot,
-          ".heurel-learn",
-          "progress",
-          `${tree.courseId}.json`,
-        );
+        const progressFile = path.join(workspaceRoot, ".heurel-learn", "progress.sqlite");
         const nodeSlug = "discriminated-unions";
         expect(tree.nodes.find((node) => node.slug === nodeSlug)?.status).toBe("locked");
         expect(yield* learn.runCheck({ workspaceRoot, nodeSlug }).pipe(Effect.flip)).toMatchObject({
@@ -1310,7 +1305,7 @@ describe("LearnService", () => {
       const identity = yield* fileSystem.readFileString(
         path.join(workspaceRoot, LEGACY_LEARN_DATA_DIR, "identity.json"),
       );
-      expect(JSON.parse(identity)).toEqual({ version: 1, courseId: "old-name" });
+      expect(JSON.parse(identity)).toMatchObject({ version: 3, courseId: "old-name" });
       expect((yield* learn.getTree({ workspaceRoot })).courseIdSource).toBe("pinned");
       // The course keeps the folder it has, so its progress never splits in two.
       expect(yield* fileSystem.exists(path.join(workspaceRoot, ".heurel-learn"))).toBe(false);
@@ -1363,16 +1358,9 @@ describe("LearnService", () => {
   it.live("saves, edits, forks, selects and retires routes without touching progress", () =>
     Effect.gen(function* () {
       const learn = yield* LearnService.LearnService;
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
       const workspaceRoot = yield* makeWorkspace;
       yield* writeFolderNamedCourse(workspaceRoot, ["moves", "borrows", "lifetimes"]);
-      yield* learn.markRead({ workspaceRoot, nodeSlug: "moves" });
-      const progressPath = path.join(workspaceRoot, ".heurel-learn", "progress");
-      const progressBefore = yield* fileSystem.readDirectory(progressPath);
-      const readProgress = () =>
-        fileSystem.readFileString(path.join(progressPath, progressBefore[0] ?? ""));
-      const progressText = yield* readProgress();
+      const before = yield* learn.markRead({ workspaceRoot, nodeSlug: "moves" });
 
       const created = yield* learn.updateRoutes({
         workspaceRoot,
@@ -1464,12 +1452,13 @@ describe("LearnService", () => {
       const emptied = yield* learn.getTree({ workspaceRoot });
       expect(emptied.routes?.active).toBeUndefined();
       expect(emptied.routes?.saved[0]?.missingSteps).toEqual(["moves", "borrows"]);
-      expect(yield* readProgress()).toBe(progressText);
+      yield* writeFolderNamedCourse(workspaceRoot, ["moves", "borrows", "lifetimes"]);
+      expect((yield* learn.getTree({ workspaceRoot })).nodes).toEqual(before.nodes);
     }).pipe(Effect.provide(layerTest)),
   );
 
   it.effect(
-    "keeps opening a course when routes JSON is malformed while refusing to overwrite it",
+    "keeps opening a course whose old routes JSON is malformed, and leaves that file alone",
     () =>
       Effect.gen(function* () {
         const learn = yield* LearnService.LearnService;
@@ -1489,30 +1478,11 @@ describe("LearnService", () => {
         expect(reopened.routes).toEqual({ saved: [] });
         expect(reopened.routes?.active).toBeUndefined();
 
-        const createError = yield* learn
-          .updateRoutes({
-            workspaceRoot,
-            change: { action: "create", name: "Fresh", steps: ["moves"], activate: true },
-          })
-          .pipe(Effect.flip);
-        expect(createError).toMatchObject({
-          _tag: "LearnStorageError",
-          operation: "read",
-          path: routesPath,
+        const created = yield* learn.updateRoutes({
+          workspaceRoot,
+          change: { action: "create", name: "Fresh", steps: ["moves"] },
         });
-
-        const selectError = yield* learn
-          .updateRoutes({
-            workspaceRoot,
-            change: { action: "select", route: null },
-          })
-          .pipe(Effect.flip);
-        expect(selectError).toMatchObject({
-          _tag: "LearnStorageError",
-          operation: "read",
-          path: routesPath,
-        });
-
+        expect(created.routes?.saved.map((route) => route.name)).toEqual(["Fresh"]);
         expect(yield* fileSystem.readFileString(routesPath)).toBe(malformed);
       }).pipe(Effect.provide(layerTest)),
   );
@@ -3768,6 +3738,27 @@ describe("LearnService evidence ledger", () => {
 
         yield* writeWorkspaceFile(
           workspaceRoot,
+          ".heurel-learn/progress/repair-mastery.json",
+          JSON.stringify({
+            version: 1,
+            nodes: {
+              "cold-quiz": {
+                hintLevel: 0,
+                checkHistory: [],
+                twinRep: {
+                  id: "twin-stale",
+                  nodeSlug: "cold-quiz",
+                  conceptTag: "cold-quiz",
+                  prompt: "Stale twin",
+                  status: "pending",
+                  createdAt: "2026-01-01T00:00:00.000Z",
+                },
+              },
+            },
+          }),
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
           "course/tree.json",
           JSON.stringify({
             id: "repair-mastery",
@@ -3940,26 +3931,8 @@ describe("LearnService evidence ledger", () => {
         expect(earnedAfterRepair.status).toBe("owned");
 
         // 6. A cold pass at hintLevel < 3 succeeds and clears a stale pending twin rep.
-        const progressFile = ".heurel-learn/progress/repair-mastery.json";
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const rawProgress = JSON.parse(
-          yield* fileSystem.readFileString(path.join(workspaceRoot, progressFile)),
-        ) as { nodes: Record<string, unknown> };
-        rawProgress.nodes["cold-quiz"] = {
-          hintLevel: 0,
-          checkHistory: [],
-          twinRep: {
-            id: "twin-stale",
-            nodeSlug: "cold-quiz",
-            conceptTag: "cold-quiz",
-            prompt: "Stale twin",
-            status: "pending",
-            createdAt: "2026-01-01T00:00:00.000Z",
-          },
-        };
-        yield* writeWorkspaceFile(workspaceRoot, progressFile, JSON.stringify(rawProgress));
-
+        const stale = yield* learn.readNode({ workspaceRoot, nodeSlug: "cold-quiz" });
+        expect(stale.twinRep?.status).toBe("pending");
         const coldPass = yield* learn.recordExternalCheck({
           workspaceRoot,
           nodeSlug: "cold-quiz",

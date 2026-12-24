@@ -17,8 +17,18 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
-import { type LearnProgressHead, readHead, requireIntegrity } from "./learnProgressRows.ts";
-import { type LearnProgressError, withProgressFile } from "./LearnProgressStore.ts";
+import {
+  FULL_HISTORY,
+  type LearnProgressHead,
+  readHead,
+  readView,
+  requireIntegrity,
+} from "./learnProgressRows.ts";
+import {
+  LEARN_PROGRESS_VERSION,
+  type LearnProgressError,
+  withProgressFile,
+} from "./LearnProgressStore.ts";
 
 const KEPT_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1_000;
@@ -87,6 +97,14 @@ export class LearnSafetyCopies extends Context.Service<
     ) => Effect.Effect<void, LearnProgressError | LearnSafetyCopyError>;
     /** Queues one background copy per file; saves arriving during a copy share the next one. */
     readonly copyInBackground: (course: LearnCourseFile) => Effect.Effect<void>;
+    /** Remembers damage that is not in the part of the file that everybody reads first. */
+    readonly reportDamage: (file: string) => Effect.Effect<void>;
+    /** Whether a copy or a reader found damage in this course file, and it is still there. */
+    readonly hasDamage: (file: string) => Effect.Effect<boolean, LearnProgressError>;
+    /** Protects copies from daily pruning, because the learner was asked about them. */
+    readonly keep: (
+      copies: ReadonlyArray<LearnSafetyCopy>,
+    ) => Effect.Effect<ReadonlyArray<LearnSafetyCopy>, LearnSafetyCopyError>;
     /** Highest `rev` among copies for this course at this folder path. */
     readonly newestRev: (input: {
       readonly uid: string;
@@ -109,6 +127,7 @@ const make = Effect.gen(function* () {
   const locks = yield* KeyedLock.make<string>();
   const backgroundCopies = yield* FiberSet.make<void, never>();
   const queuedFiles = new Set<string>();
+  const damagedFiles = new Set<string>();
 
   const backupsDir = path.join(config.baseDir, "learn-backups");
   const stagingDir = path.join(backupsDir, ".unfinished");
@@ -133,6 +152,18 @@ const make = Effect.gen(function* () {
       Effect.orDie(random.uuidV4()),
       (id) => `keep-${reason}-${stamp}-${id.slice(0, 8)}-r${rev}.sqlite`,
     );
+
+  /** Renames a daily copy to a kept one with the day it was made on. */
+  const keepDailyCopy = Effect.fnUntraced(function* (
+    copyDir: string,
+    { day, name, rev }: CopyName,
+    stamp: string,
+  ) {
+    const keptName = yield* keptCopyName("question", `${day}${stamp.slice(8)}`, rev);
+    const keptFile = path.join(copyDir, keptName);
+    yield* renameFile(path.join(copyDir, name), keptFile);
+    return keptFile;
+  });
 
   /** Nothing in a missing folder, and nothing of ours in a file with the name of one. */
   const readDirectoryNames = (directory: string) =>
@@ -195,10 +226,13 @@ const make = Effect.gen(function* () {
     }
   });
 
+  /** Fails on damage in any row, not only in what SQLite itself checks. */
   const verify = (file: string) =>
     withProgressFile(file, "rw", (db) => {
       requireIntegrity(db);
-      return readHead(db);
+      const head = readHead(db);
+      if (head.version === LEARN_PROGRESS_VERSION) readView(db, { history: FULL_HISTORY });
+      return head;
     });
 
   const snapshotAndVerify = Effect.fnUntraced(function* (sourceFile: string, stagedDir: string) {
@@ -254,10 +288,7 @@ const make = Effect.gen(function* () {
       (copy) =>
         Effect.map(hasSameContent(path.join(copyDir, copy.name), stagedFile), (same) => !same),
     );
-    for (const copy of [...newer, ...otherSaves]) {
-      const keptName = yield* keptCopyName("question", `${copy.day}${stamp.slice(8)}`, copy.rev);
-      yield* renameFile(path.join(copyDir, copy.name), path.join(copyDir, keptName));
-    }
+    for (const copy of [...newer, ...otherSaves]) yield* keepDailyCopy(copyDir, copy, stamp);
     return true;
   });
 
@@ -310,6 +341,10 @@ const make = Effect.gen(function* () {
           }),
         )
         .pipe(
+          Effect.andThen(Effect.sync(() => damagedFiles.delete(course.file))),
+          Effect.tapErrorTag("LearnProgressDamagedError", () =>
+            Effect.sync(() => damagedFiles.add(course.file)),
+          ),
           // The save itself already committed; the next save or open will retry the copy.
           Effect.catchCause((cause) =>
             Effect.logWarning("learn safety copy failed", { path: course.file, cause }),
@@ -317,6 +352,35 @@ const make = Effect.gen(function* () {
         ),
     );
   });
+
+  const reportDamage: LearnSafetyCopies["Service"]["reportDamage"] = (file) =>
+    Effect.sync(() => void damagedFiles.add(file));
+
+  const hasDamage: LearnSafetyCopies["Service"]["hasDamage"] = Effect.fn(
+    "LearnSafetyCopies.hasDamage",
+  )(function* (file) {
+    if (!damagedFiles.has(file)) return false;
+    const damaged = yield* verify(file).pipe(
+      Effect.as(false),
+      Effect.catchTags({ LearnProgressDamagedError: () => Effect.succeed(true) }),
+    );
+    if (!damaged) damagedFiles.delete(file);
+    return damaged;
+  });
+
+  const keep: LearnSafetyCopies["Service"]["keep"] = Effect.fn("LearnSafetyCopies.keep")(
+    function* (copies) {
+      const stamp = formatStamp(yield* DateTime.now);
+      return yield* Effect.forEach(
+        copies,
+        Effect.fnUntraced(function* (kept) {
+          const copy = parseCopyName(path.basename(kept.file));
+          if (copy?.day === undefined) return kept;
+          return { ...kept, file: yield* keepDailyCopy(path.dirname(kept.file), copy, stamp) };
+        }),
+      );
+    },
+  );
 
   const newestRev: LearnSafetyCopies["Service"]["newestRev"] = Effect.fn(
     "LearnSafetyCopies.newestRev",
@@ -366,7 +430,15 @@ const make = Effect.gen(function* () {
     },
   );
 
-  return LearnSafetyCopies.of({ copyNow, copyInBackground, newestRev, list });
+  return LearnSafetyCopies.of({
+    copyNow,
+    copyInBackground,
+    reportDamage,
+    hasDamage,
+    keep,
+    newestRev,
+    list,
+  });
 });
 
 export const layer = Layer.effect(LearnSafetyCopies, make);

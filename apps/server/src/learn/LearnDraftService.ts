@@ -60,6 +60,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { removeLearnCourseStorage } from "./learnCourseCleanup.ts";
+import { isTerminalLearnRunStatus } from "./learnCourseRuns.ts";
 import {
   LearnDraftConflictError,
   LearnDraftNotFoundError,
@@ -71,17 +72,6 @@ import * as LearnOverlayService from "./LearnOverlayService.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 import * as LearnService from "./LearnService.ts";
 import * as LearnShelfRepository from "./LearnShelfRepository.ts";
-
-const TERMINAL_RUN_STATUSES: ReadonlySet<OrchestrationV2RunStatus> = new Set([
-  "completed",
-  "interrupted",
-  "failed",
-  "cancelled",
-  "rolled_back",
-]);
-
-export const isTerminalLearnRunStatus = (status: OrchestrationV2RunStatus) =>
-  TERMINAL_RUN_STATUSES.has(status);
 
 const PLANNING_SUMMARY_MAX_CHARS = 8_000;
 const ATTEMPT_MESSAGE_MAX_CHARS = 1_000;
@@ -563,37 +553,57 @@ const make = Effect.gen(function* () {
       });
     });
 
-  // A retry reuses the folder, recreating only what went missing: the project, else the folder.
+  /**
+   * Whether the draft's folder still holds the course that this draft made there. The learner can
+   * have moved it, or put another one there. Fails when nobody can say.
+   */
+  const ownsFolder = ({ courseUid, workspaceRoot }: LearnDraftDestination) =>
+    learn.findCourseUid({ workspaceRoot }).pipe(
+      Effect.map((found) => found === courseUid),
+      Effect.catchTags({
+        LearnWorkspaceInvalidError: (error) =>
+          error.reason === "not-found" ? Effect.succeed(false) : Effect.fail(error),
+      }),
+    );
+
+  /** Forgets a course that the draft left behind, unless the learner moved it somewhere else. */
+  const forgetCourse = ({ courseUid, workspaceRoot }: LearnDraftDestination) => {
+    const key = LearnRegistryRepository.learnRegistryPathKey(workspaceRoot);
+    return registry.modify((entries) => {
+      const next = entries.filter(
+        (entry) =>
+          entry.courseUid !== courseUid ||
+          LearnRegistryRepository.learnRegistryPathKey(entry.workspaceRoot) !== key,
+      );
+      return Effect.succeed({
+        next: next.length === entries.length ? entries : next,
+        result: undefined,
+      });
+    });
+  };
+
+  // A retry reuses its folder, recreating a project that went missing. Otherwise it starts over.
   const claimDestination = Effect.fnUntraced(function* (
     draft: LearnDraft,
     title: string,
     attempt: LearnGenerationAttempt,
   ) {
     const previous = draft.destination;
-    if (previous !== undefined) {
-      const folderExists = yield* fileSystem
-        .exists(previous.workspaceRoot)
-        .pipe(Effect.orElseSucceed(() => false));
-      if (folderExists) {
-        const project = yield* projects.getById(previous.projectId);
-        if (Option.isSome(project)) return previous;
-        const owner = yield* projects.getByWorkspaceRoot(previous.workspaceRoot);
-        if (Option.isSome(owner)) return { ...previous, projectId: owner.value.id };
-        const projectId = ProjectId.make(yield* uuid);
-        yield* projects.create({
-          commandId: CommandId.make(`learn-course-project:${attempt.attemptId}`),
-          projectId,
-          title,
-          workspaceRoot: previous.workspaceRoot,
-        });
-        return { ...previous, projectId };
-      }
-      const created = yield* folders.createLearnCourse({ title });
-      return yield* pinIdentity(
-        { ...previous, projectId: created.projectId, workspaceRoot: created.workspaceRoot },
-        attempt.startedAt,
-      );
+    if (previous !== undefined && (yield* ownsFolder(previous))) {
+      const project = yield* projects.getById(previous.projectId);
+      if (Option.isSome(project)) return previous;
+      const owner = yield* projects.getByWorkspaceRoot(previous.workspaceRoot);
+      if (Option.isSome(owner)) return { ...previous, projectId: owner.value.id };
+      const projectId = ProjectId.make(yield* uuid);
+      yield* projects.create({
+        commandId: CommandId.make(`learn-course-project:${attempt.attemptId}`),
+        projectId,
+        title,
+        workspaceRoot: previous.workspaceRoot,
+      });
+      return { ...previous, projectId };
     }
+    if (previous !== undefined) yield* forgetCourse(previous);
     const created = yield* folders.createLearnCourse({ title });
     const taken = new Set((yield* registry.list).map((entry) => entry.courseId));
     return yield* pinIdentity(
@@ -838,20 +848,44 @@ const make = Effect.gen(function* () {
 
   /**
    * Each step runs on its own, so a project already gone still frees the folder and the registry.
-   * A folder is removed only inside Learn's courses folder, and never once a course loads there.
+   * A folder is removed only inside Learn's courses folder, and only while it holds what this draft
+   * began and no course loads there. What nobody can read counts as a course.
    */
   const removePartialCourse = Effect.fnUntraced(function* (
     draftId: string,
     destination: LearnDraftDestination,
   ) {
-    const loads = yield* learn.getTree({ workspaceRoot: destination.workspaceRoot }).pipe(
-      Effect.as(true),
-      Effect.orElseSucceed(() => false),
+    const { workspaceRoot } = destination;
+    const folder = yield* Effect.gen(function* () {
+      if (!(yield* fileSystem.exists(workspaceRoot))) return "gone";
+      if (!(yield* ownsFolder(destination))) return "other-course";
+      return yield* learn.getTree({ workspaceRoot, showsResultsIssue: true }).pipe(
+        Effect.as("in-use" as const),
+        Effect.catchTags({
+          LearnCourseNotFoundError: () => Effect.succeed("unfinished" as const),
+          LearnCourseMapError: () => Effect.succeed("unfinished" as const),
+        }),
+      );
+    }).pipe(
+      Effect.catch((cause) =>
+        Effect.as(
+          Effect.logWarning("learn draft cleanup could not read a folder", { draftId, cause }),
+          "in-use" as const,
+        ),
+      ),
     );
-    if (loads) {
-      yield* Effect.logWarning("learn draft cleanup kept a folder whose course loads", {
+    if (folder === "other-course") {
+      yield* forgetCourse(destination).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("learn draft cleanup could not forget its course", { draftId, cause }),
+        ),
+      );
+    }
+    if (folder !== "gone" && folder !== "unfinished") {
+      yield* Effect.logWarning("learn draft cleanup kept a folder with a course", {
         draftId,
-        workspaceRoot: destination.workspaceRoot,
+        workspaceRoot,
+        folder,
       });
       return;
     }
@@ -860,6 +894,7 @@ const make = Effect.gen(function* () {
       workspaceRoot: destination.workspaceRoot,
       projectId: destination.projectId,
       commandId: CommandId.make(`learn-draft-delete:${draftId}`),
+      keepResults: learn.keepResults({ workspaceRoot }),
       mode: "best-effort",
       logLabel: "learn draft cleanup",
       logContext: { draftId },
@@ -936,17 +971,19 @@ const make = Effect.gen(function* () {
           yield* endAttempt(draft, "failed", yield* runFailure(input.threadId));
           return;
         }
+        const { courseUid, workspaceRoot } = draft.destination;
         const tree = yield* learn
-          .getTree({ workspaceRoot: draft.destination.workspaceRoot })
+          .getTree({ workspaceRoot, showsResultsIssue: true })
           .pipe(Effect.option);
-        if (Option.isNone(tree)) {
+        if (Option.isNone(tree) || tree.value.courseUid !== courseUid) {
           yield* endAttempt(draft, "failed", {
             failureReason: "invalid_course",
-            message: "The tutor finished, but the course it wrote does not load.",
+            message: Option.isNone(tree)
+              ? "The tutor finished, but the course it wrote does not load."
+              : "The tutor finished, but its folder holds another course now.",
           });
           return;
         }
-        const { courseUid } = draft.destination;
         const at = yield* nowIso;
         yield* registry.modify((entries) =>
           Effect.succeed({

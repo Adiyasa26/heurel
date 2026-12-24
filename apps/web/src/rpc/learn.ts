@@ -44,7 +44,11 @@ import {
   type LearnRequestHintInput,
   type LearnResolveMistakeInput,
   type LearnResolvePatchInput,
+  type LearnChooseResultsInput,
+  type LearnListResultsInput,
+  type LearnResultsList,
   type LearnRunCheckInput,
+  type LearnSaveProblem,
   type LearnSetDepthInput,
   type LearnStartTwinRepInput,
   type LearnTestOutClusterInput,
@@ -183,6 +187,14 @@ const learnEnvironment = {
   redoCluster: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:redoCluster",
     tag: WS_METHODS.learnRedoCluster,
+  }),
+  listResults: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:listResults",
+    tag: WS_METHODS.learnListResults,
+  }),
+  chooseResults: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:chooseResults",
+    tag: WS_METHODS.learnChooseResults,
   }),
   observationRequests: createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
     label: "environment-data:learn:observationRequests",
@@ -422,6 +434,7 @@ export interface LearnStudioPermissions extends LearnPermissions {
   readonly canRemoveJournalEntry: boolean;
   readonly canTestOutCluster: boolean;
   readonly canRedoCluster: boolean;
+  readonly canChooseResults: boolean;
 }
 
 export function useLearnPermissions(environmentId: EnvironmentId | null): LearnStudioPermissions {
@@ -464,6 +477,9 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
     learnEnvironment.testOutCluster.permissionAtom(environmentId),
   );
   const canRedoCluster = useAtomValue(learnEnvironment.redoCluster.permissionAtom(environmentId));
+  const canChooseResults = useAtomValue(
+    learnEnvironment.chooseResults.permissionAtom(environmentId),
+  );
   return {
     canProposePatch,
     canResolvePatch,
@@ -486,6 +502,7 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
     canRemoveJournalEntry,
     canTestOutCluster,
     canRedoCluster,
+    canChooseResults,
   };
 }
 
@@ -558,6 +575,8 @@ export type LearnCallResult<A> =
       readonly ok: false;
       readonly code: LearnRpcError["code"] | "unknown";
       readonly message: string;
+      /** Why the learner's answer was not saved. Keep it on the screen and offer to try again. */
+      readonly saveProblem?: LearnSaveProblem | undefined;
     };
 
 const isLearnRpcError = Schema.is(LearnRpcError);
@@ -572,7 +591,12 @@ function toLearnCallResult<A>(
   }
   const failure = squashAtomCommandFailure(result);
   if (isLearnRpcError(failure)) {
-    return { ok: false, code: failure.code, message: failure.message };
+    return {
+      ok: false,
+      code: failure.code,
+      message: failure.message,
+      ...(failure.saveProblem === undefined ? {} : { saveProblem: failure.saveProblem }),
+    };
   }
   return {
     ok: false,
@@ -643,6 +667,13 @@ export interface LearnStudioRpcClient extends LearnRpcClient {
   ) => Promise<LearnCallResult<LearnTestOutClusterResult>>;
   readonly redoCluster: (
     input: LearnRedoClusterInput,
+  ) => Promise<LearnCallResult<LearnTreeSnapshot>>;
+  /** The sets of results this course can use, for the question and for the course menu. */
+  readonly listResults: (
+    input: LearnListResultsInput,
+  ) => Promise<LearnCallResult<LearnResultsList>>;
+  readonly chooseResults: (
+    input: LearnChooseResultsInput,
   ) => Promise<LearnCallResult<LearnTreeSnapshot>>;
 }
 
@@ -793,6 +824,10 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
   const runRedoCluster = useAtomCommand(learnEnvironment.redoCluster, {
     reportFailure: false,
   });
+  const runListResults = useAtomCommand(learnEnvironment.listResults, { reportFailure: false });
+  const runChooseResults = useAtomCommand(learnEnvironment.chooseResults, {
+    reportFailure: false,
+  });
 
   const requireEnvironment = <A>(): LearnCallResult<A> => ({
     ok: false,
@@ -805,7 +840,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
       if (environmentId === null) return requireEnvironment();
       return toLearnCallResult(
         m,
-        await runGetTree({ environmentId, input }),
+        await runGetTree({ environmentId, input: { ...input, showsResultsIssue: true } }),
         m(msg("Failed to load course tree.")),
       );
     },
@@ -813,7 +848,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
       if (environmentId === null) return requireEnvironment();
       return toLearnCallResult(
         m,
-        await runReadNode({ environmentId, input }),
+        await runReadNode({ environmentId, input: { ...input, showsResultsIssue: true } }),
         m(msg("Failed to read course node.")),
       );
     },
@@ -863,6 +898,22 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
         m,
         await runVerifyObservation({ environmentId, input }),
         m(msg("Failed to run verification check.")),
+      );
+    },
+    listResults: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runListResults({ environmentId, input }),
+        m(msg("Learn request failed.")),
+      );
+    },
+    chooseResults: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runChooseResults({ environmentId, input }),
+        m(msg("Learn request failed.")),
       );
     },
     preflight: async (input) => {

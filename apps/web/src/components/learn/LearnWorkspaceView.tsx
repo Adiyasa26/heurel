@@ -1,3 +1,4 @@
+import { learnLessonRef } from "@heurel/client-runtime/state/learn";
 import {
   activeLearnSavedRoute,
   learnFollowedRouteSlugs,
@@ -621,8 +622,7 @@ export function LearnWorkspaceView({
     setBusyId(nodeDoc.slug);
     const result = await client.runCheck({
       workspaceRoot,
-      courseId: nodeDoc.courseId,
-      nodeSlug: nodeDoc.slug,
+      ...learnLessonRef(nodeDoc),
     });
     setBusyId(null);
     if (!result.ok) {
@@ -643,8 +643,7 @@ export function LearnWorkspaceView({
     }
     return client.runCheck({
       workspaceRoot,
-      courseId: nodeDoc.courseId,
-      nodeSlug: nodeDoc.slug,
+      ...learnLessonRef(nodeDoc),
       attachmentId,
     });
   };
@@ -669,8 +668,7 @@ export function LearnWorkspaceView({
     setBusyId(nodeDoc.slug);
     const result = await client.recordExternalCheck({
       workspaceRoot,
-      courseId: nodeDoc.courseId,
-      nodeSlug: nodeDoc.slug,
+      ...learnLessonRef(nodeDoc),
       ...check,
     });
     setBusyId(null);
@@ -801,8 +799,7 @@ export function LearnWorkspaceView({
     setStartingTwinRep(true);
     const result = await client.startTwinRep({
       workspaceRoot,
-      courseId: nodeDoc.courseId,
-      nodeSlug: nodeDoc.slug,
+      ...learnLessonRef(nodeDoc),
     });
     setStartingTwinRep(false);
     if (!result.ok) {
@@ -814,12 +811,12 @@ export function LearnWorkspaceView({
   };
 
   const recordReview = async (slug: string, rating: LearnFsrsRating) => {
-    if (!workspaceRoot || !tree) return;
+    const node = tree?.nodes.find((candidate) => candidate.slug === slug);
+    if (!workspaceRoot || !tree || !node) return;
     setBusyId(slug);
     const result = await client.recordReview({
       workspaceRoot,
-      courseId: tree.courseId,
-      nodeSlug: slug,
+      ...learnLessonRef({ ...node, courseId: tree.courseId }),
       rating,
     });
     setBusyId(null);
@@ -858,8 +855,7 @@ export function LearnWorkspaceView({
     setSubmittingProposal(true);
     const result = await client.proposePatch({
       workspaceRoot,
-      courseId: nodeDoc.courseId,
-      nodeSlug: nodeDoc.slug,
+      ...learnLessonRef(nodeDoc),
       ...input,
     });
     setSubmittingProposal(false);
@@ -988,8 +984,7 @@ export function LearnWorkspaceView({
     if (!permissions.canMarkRead) return;
     const result = await client.markRead({
       workspaceRoot,
-      courseId: tree.courseId,
-      nodeSlug: slug,
+      ...learnLessonRef({ ...node, courseId: tree.courseId }),
     });
     if (!result.ok) {
       setError(result.message);
@@ -1127,8 +1122,7 @@ export function LearnWorkspaceView({
     setHintPending(true);
     const result = await client.requestHint({
       workspaceRoot,
-      courseId: nodeDoc.courseId,
-      nodeSlug: nodeDoc.slug,
+      ...learnLessonRef(nodeDoc),
     });
     setHintPending(false);
     if (!result.ok) {

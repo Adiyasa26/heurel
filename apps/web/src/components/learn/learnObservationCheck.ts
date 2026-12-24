@@ -1,3 +1,4 @@
+import { learnLessonRef } from "@heurel/client-runtime/state/learn";
 import type { DesktopLearnCaptureTargetResult } from "@heurel/contracts";
 import type { LearnNodeDocument } from "@heurel/contracts/learn";
 
@@ -38,8 +39,7 @@ export async function tryLearnObservationVerify(input: {
   const windowTitle = captured.source?.windowTitle ?? captured.windowTitle;
   const verified = await input.verifyObservation({
     workspaceRoot: input.workspaceRoot,
-    courseId: input.node.courseId,
-    nodeSlug: input.node.slug,
+    ...learnLessonRef(input.node),
     observation: accessibility,
     ...(windowTitle !== undefined && windowTitle.trim().length > 0 ? { windowTitle } : {}),
   });

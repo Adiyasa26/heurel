@@ -24,18 +24,16 @@ import {
 } from "./__fixtures__/learnProgressRecords.ts";
 import { importAndSave, startWriter, WRITER_SAVES } from "./__fixtures__/learnProgressWriter.ts";
 import * as LearnOverlayService from "./LearnOverlayService.ts";
-import {
-  FULL_HISTORY,
-  type LearnProgressRecords,
-  type LearnProgressView,
-} from "./learnProgressRows.ts";
+import { FULL_HISTORY, type LearnProgressView } from "./learnProgressRows.ts";
 import * as LearnProgressStore from "./LearnProgressStore.ts";
 
 const testLayer = Layer.mergeAll(LearnProgressStore.layer, LearnOverlayService.layer).pipe(
   Layer.provideMerge(NodeServices.layer),
 );
 
-const updateProgress = (update: (current: LearnProgressView) => LearnProgressRecords) => ({
+const updateProgress = (
+  update: (current: LearnProgressView) => LearnOverlayService.LearnProgressRecords,
+) => ({
   map: SAMPLE_MAP,
   update: (current: LearnProgressView) =>
     Result.succeed({
@@ -89,7 +87,7 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
     it.effect("gives back every field, and the script brings the course back to the old JSON", () =>
       Effect.gen(function* () {
         const { file, folder, root, store } = yield* importedCourse;
-        const view = yield* store.read(file, FULL_HISTORY);
+        const view = yield* store.read(file, { history: FULL_HISTORY });
         expect(view?.progress).toEqual(SAMPLE_RECORDS.progress);
         expect(view?.routes).toEqual(SAMPLE_RECORDS.routes);
         // The check of 10:05, its quiz answers and its evidence are one row.
@@ -107,9 +105,6 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
           JSON.stringify({ version: 3, createdAt: "2026-04-01T10:00:00.000Z", later: true }),
         );
         const overlay = yield* LearnOverlayService.LearnOverlayService;
-        const today = yield* overlay.resolveWorkspace(root);
-        // The lock: an app from before the file cannot open the course at all.
-        expect((yield* Effect.exit(overlay.readIdentity(today)))._tag).toBe("Failure");
 
         // A link that leads back into the course is no place for its copy.
         const link = NodePath.join(folder, "link");
@@ -122,17 +117,13 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
         });
         expect(leftOut).toEqual([]);
         const old = yield* overlay.resolveWorkspace(target);
-        expect(yield* overlay.readIdentity(old)).toEqual({
+        expect(LearnOverlayService.learnIdentityOf(yield* overlay.readIdentity(old))).toEqual({
           version: 2,
           courseId: "sample",
           courseUid: "uid-sample",
           createdAt: "2026-04-01T10:00:00.000Z",
         });
-        expect(yield* overlay.readProgress(old, "sample")).toEqual(SAMPLE_RECORDS.progress);
-        expect(yield* overlay.readRoutes(old, "sample")).toEqual({
-          status: "ok",
-          routes: SAMPLE_RECORDS.routes,
-        });
+        expect(yield* overlay.readOldResults(old, "sample")).toEqual(SAMPLE_RECORDS);
         expect(NodeFS.existsSync(NodePath.join(old.dataDir, "progress.sqlite"))).toBe(false);
         expect(NodeFS.existsSync(file)).toBe(true);
       }),
@@ -241,7 +232,7 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
           target: NodePath.join(folder, "old"),
         });
         expect(leftOut).toEqual(["9 older checks"]);
-        const view = yield* store.read(file, FULL_HISTORY);
+        const view = yield* store.read(file, { history: FULL_HISTORY });
         expect(view?.progress.nodes.loops?.checkHistory).toEqual([
           ...SAMPLE_RECORDS.progress.nodes.loops!.checkHistory,
           ...Array.from({ length: 25 }, (_, index) => ({ ranAt: `later-${index}`, passed: true })),
@@ -275,7 +266,7 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
     it.effect("hides results while another lesson has the name, and loses none of them", () =>
       Effect.gen(function* () {
         const { file, store } = yield* importedCourse;
-        const imported = yield* store.read(file, FULL_HISTORY);
+        const imported = yield* store.read(file, { history: FULL_HISTORY });
         const loopsId = imported?.lessons.find((lesson) => lesson.slug === "loops")?.id;
         const [firstRoute] = SAMPLE_RECORDS.routes.routes;
         const route = { ...firstRoute!, id: "route-3", steps: ["intro"] };
@@ -328,7 +319,7 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
           ...keepRecords,
           map: [{ slug: "intro" }, otherLoops, { slug: "repeats", id: loopsId }],
         });
-        const view = yield* store.read(file, FULL_HISTORY);
+        const view = yield* store.read(file, { history: FULL_HISTORY });
         const { loops } = SAMPLE_RECORDS.progress.nodes;
         expect(view?.progress.nodes.repeats).toEqual({
           ...loops,
@@ -375,7 +366,7 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
     it.effect("keeps the old progress on a full disk", () =>
       Effect.gen(function* () {
         const { file, store } = yield* importedCourse;
-        const view = yield* store.read(file, FULL_HISTORY);
+        const view = yield* store.read(file, { history: FULL_HISTORY });
         const large = updateProgress(({ progress, routes }) => ({
           progress: {
             ...progress,
@@ -395,7 +386,7 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
           yield* TestClock.adjust("4 seconds");
           expect(yield* Fiber.join(failed)).toMatchObject({ reason: "disk-full" });
         }
-        expect(yield* store.read(file, FULL_HISTORY)).toEqual(view);
+        expect(yield* store.read(file, { history: FULL_HISTORY })).toEqual(view);
       }),
     );
   });
@@ -492,7 +483,7 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
           );
           db.close();
           yield* store.updateFormat(file);
-          const view = yield* store.read(file, FULL_HISTORY);
+          const view = yield* store.read(file, { history: FULL_HISTORY });
           expect(view, sample).toMatchObject({ uid: "uid-sample", courseId: "sample", rev: 1 });
           expect(view?.progress, sample).toEqual(SAMPLE_RECORDS.progress);
           expect(view?.routes, sample).toEqual(SAMPLE_RECORDS.routes);
@@ -554,7 +545,9 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
 
         const app = LearnProgressStore.makeWithSteps([migrationStep(addNotes), renameNote]);
         yield* app.updateFormat(file);
-        expect((yield* app.read(file, FULL_HISTORY))?.progress).toEqual(SAMPLE_RECORDS.progress);
+        expect((yield* app.read(file, { history: FULL_HISTORY }))?.progress).toEqual(
+          SAMPLE_RECORDS.progress,
+        );
         expect((yield* store.head(file))?.version).toBe(3);
 
         NodeFS.writeFileSync(file, "");
@@ -592,7 +585,9 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
           expect(yield* Effect.flip(app.read(file))).toMatchObject({ version: 1, supported: 2 });
           yield* app.updateFormat(file);
           yield* app.updateFormat(file);
-          expect((yield* app.read(file, FULL_HISTORY))?.progress).toEqual(SAMPLE_RECORDS.progress);
+          expect((yield* app.read(file, { history: FULL_HISTORY }))?.progress).toEqual(
+            SAMPLE_RECORDS.progress,
+          );
 
           // An app that only knows version 1 still reads the summary, and writes nothing.
           const updated = NodeFS.readFileSync(file);
@@ -630,7 +625,7 @@ describe("LearnProgressStore with real processes", () => {
       const imports = [`imported:${here}`, ...results.map((result) => result.output)];
       expect(imports.filter((text) => text.includes("imported:true"))).toHaveLength(1);
 
-      const view = yield* store.read(file, FULL_HISTORY);
+      const view = yield* store.read(file, { history: FULL_HISTORY });
       expect(view?.rev).toBe(1 + 3 * WRITER_SAVES);
       expect(view?.progress.nodes.unread?.checkHistory.map((check) => check.ranAt).sort()).toEqual(
         ["a", "b", "here"]
@@ -644,7 +639,7 @@ describe("LearnProgressStore with real processes", () => {
   it.live("an app killed in the middle of a save leaves the progress from before it", () =>
     Effect.gen(function* () {
       const { file, store } = yield* importedCourse;
-      const before = yield* store.read(file, FULL_HISTORY);
+      const before = yield* store.read(file, { history: FULL_HISTORY });
       const crash = `
           const db = new (require("node:sqlite").DatabaseSync)(process.argv[1]);
           db.exec("PRAGMA cache_size = 1; BEGIN IMMEDIATE; UPDATE progress SET data = '{}'");
@@ -656,7 +651,7 @@ describe("LearnProgressStore with real processes", () => {
       // The save was half written into the file itself.
       expect(NodeFS.statSync(`${file}-journal`).size).toBeGreaterThan(0);
       expect(NodeFS.statSync(file).size).toBeGreaterThan(200_000);
-      expect(yield* store.read(file, FULL_HISTORY)).toEqual(before);
+      expect(yield* store.read(file, { history: FULL_HISTORY })).toEqual(before);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 });

@@ -14,28 +14,33 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
 import type { LearnMapLesson } from "./learnLessonRules.ts";
+import type { LearnProgress, LearnProgressRecords } from "./LearnOverlayService.ts";
 import {
   createTables,
+  dropTables,
+  dumpTables,
   FULL_HISTORY,
   hasProgressTables,
   importRecords,
   isDamagedRow,
   LEARN_PROGRESS_FIRST_VERSION,
-  type LearnHistoryWindow,
   type LearnProgressHead,
   type LearnProgressOverview,
-  type LearnProgressRecords,
   type LearnProgressTables,
   type LearnProgressView,
+  type LearnReadOptions,
   readHead,
   readTables,
   readView,
+  requireForeignKeys,
+  requireIntegrity,
   requireSame,
+  restoreTables,
+  setCourseRow,
+  syncAfterRun,
   syncLessons,
   writeSave,
 } from "./learnProgressRows.ts";
-
-export const LEARN_PROGRESS_FILE = "progress.sqlite";
 
 /** The file is there and its contents are broken. Trying again never helps. */
 export class LearnProgressDamagedError extends Schema.TaggedError<LearnProgressDamagedError>()(
@@ -122,6 +127,30 @@ export interface LearnProgressSave<A, E> {
   >;
 }
 
+export interface LearnSavedProgress<A> {
+  readonly value: A;
+  readonly view: LearnProgressView;
+  readonly head: LearnProgressHead;
+}
+
+/** A map with results that belong to it, as an import takes them. */
+export interface LearnRecordsImport {
+  readonly map: ReadonlyArray<LearnMapLesson>;
+  readonly records: LearnProgressRecords;
+  readonly overview: LearnProgressOverview;
+}
+
+export interface LearnProgressReplacement {
+  /** What the file has to hold still. Undefined for no file, or an empty one. */
+  readonly expected: { readonly uid: string; readonly rev: number } | undefined;
+  readonly course: LearnNewCourse;
+  readonly rev: number;
+  readonly results:
+    | { readonly from: "here" }
+    | { readonly from: "copy"; readonly file: string }
+    | ({ readonly from: "records" } & LearnRecordsImport);
+}
+
 /**
  * One course's `progress.sqlite`. Opened for one read or save and closed right away so Windows can
  * move or delete the folder, and so concurrent saves run in separate transactions without
@@ -130,30 +159,42 @@ export interface LearnProgressSave<A, E> {
 export class LearnProgressStore extends Context.Service<
   LearnProgressStore,
   {
+    /** The format that this Heurel reads and writes. */
+    readonly supportedVersion: number;
     /** Course, version, `rev`, and summary for any version. Undefined when missing or empty. */
     readonly head: (
       file: string,
     ) => Effect.Effect<LearnProgressHead | undefined, LearnProgressError>;
     readonly read: (
       file: string,
-      window?: LearnHistoryWindow,
+      options?: LearnReadOptions,
     ) => Effect.Effect<LearnProgressView | undefined, LearnProgressError>;
     readonly save: <A, E>(
       file: string,
       input: LearnProgressSave<A, E>,
-    ) => Effect.Effect<
-      { readonly value: A; readonly view: LearnProgressView },
-      E | LearnProgressError
-    >;
+    ) => Effect.Effect<LearnSavedProgress<A>, E | LearnProgressError>;
     /** Imports legacy JSON into the file. False when another app created the tables first. */
     readonly importCourse: (
       file: string,
+      input: LearnRecordsImport & { readonly course: LearnNewCourse },
+    ) => Effect.Effect<boolean, LearnProgressError>;
+    /**
+     * Follows the map when a tutor run ends, so the learner's next save is not the first to see a
+     * rename. Returns false when the file already did.
+     */
+    readonly followMap: (
+      file: string,
       input: {
-        readonly course: LearnNewCourse;
         readonly map: ReadonlyArray<LearnMapLesson>;
-        readonly records: LearnProgressRecords;
-        readonly overview: LearnProgressOverview;
+        readonly overview: (progress: LearnProgress) => LearnProgressOverview;
+        /** `rev` when the run began. */
+        readonly runStartRev?: number | undefined;
       },
+    ) => Effect.Effect<boolean, LearnProgressError>;
+    /** Puts other results in the file, in one step. False when it does not hold `expected` now. */
+    readonly replace: (
+      file: string,
+      input: LearnProgressReplacement,
     ) => Effect.Effect<boolean, LearnProgressError>;
     /** Updates an older file to the current format, or leaves it unchanged on failure. */
     readonly updateFormat: (file: string) => Effect.Effect<void, LearnProgressError>;
@@ -346,7 +387,7 @@ export interface LearnProgressStep {
 }
 
 export const makeWithSteps = (steps: ReadonlyArray<LearnProgressStep>) => {
-  const supported = steps.at(-1)?.version ?? LEARN_PROGRESS_FIRST_VERSION;
+  const supported = latestVersion(steps);
 
   const requireVersion = (file: string, db: NodeSqlite.DatabaseSync) => {
     const { version } = readHead(db);
@@ -378,9 +419,9 @@ export const makeWithSteps = (steps: ReadonlyArray<LearnProgressStep>) => {
   );
 
   const read: LearnProgressStore["Service"]["read"] = Effect.fn("LearnProgressStore.read")(
-    function* (file, window) {
+    function* (file, options) {
       return yield* readIfPresent(file, (db) =>
-        Result.map(requireVersion(file, db), () => readView(db, window)),
+        Result.map(requireVersion(file, db), () => readView(db, options)),
       );
     },
   );
@@ -395,10 +436,7 @@ export const makeWithSteps = (steps: ReadonlyArray<LearnProgressStep>) => {
       runTransaction(
         db,
         "BEGIN IMMEDIATE",
-        (): Result.Result<
-          { readonly value: A; readonly view: LearnProgressView },
-          E | LearnProgressError
-        > => {
+        (): Result.Result<LearnSavedProgress<A>, E | LearnProgressError> => {
           if (!hasProgressTables(db)) {
             if (create === undefined) {
               return Result.fail(new LearnProgressMissingError({ path: file }));
@@ -411,7 +449,7 @@ export const makeWithSteps = (steps: ReadonlyArray<LearnProgressStep>) => {
           const before = readView(db);
           return Result.map(update(before), ({ overview, records, value }) => {
             writeSave(db, before, records, overview, savedAt);
-            return { value, view: readView(db) };
+            return { value, view: readView(db), head: readHead(db) };
           });
         },
       ),
@@ -437,6 +475,60 @@ export const makeWithSteps = (steps: ReadonlyArray<LearnProgressStep>) => {
     return yield* Effect.fromResult(imported);
   });
 
+  const followMap: LearnProgressStore["Service"]["followMap"] = Effect.fn(
+    "LearnProgressStore.followMap",
+  )(function* (file, input) {
+    const followed = yield* withProgressFile(file, "rw", (db) =>
+      runTransaction(db, "BEGIN IMMEDIATE", (): Result.Result<boolean, LearnProgressError> => {
+        if (!hasProgressTables(db)) {
+          return Result.fail(new LearnProgressMissingError({ path: file }));
+        }
+        return Result.map(requireVersion(file, db), () => syncAfterRun(db, input));
+      }),
+    );
+    return yield* Effect.fromResult(followed);
+  });
+
+  const replace: LearnProgressStore["Service"]["replace"] = Effect.fn("LearnProgressStore.replace")(
+    function* (file, { course, expected, results, rev }) {
+      const savedAt = DateTime.formatIso(yield* DateTime.now);
+      const copy =
+        results.from === "copy"
+          ? yield* withProgressFile(results.file, "rw", (db) => {
+              requireIntegrity(db);
+              return dumpTables(db);
+            })
+          : undefined;
+      const replaced = yield* withProgressFile(
+        file,
+        expected === undefined ? "rwc" : "rw",
+        (db) => {
+          // SQLite ignores this inside a transaction, and no order of dropping the tables suits them.
+          db.exec("PRAGMA foreign_keys = OFF");
+          return runTransaction(db, "BEGIN IMMEDIATE", () => {
+            const now = hasProgressTables(db) ? readHead(db) : undefined;
+            if (now?.uid !== expected?.uid || now?.rev !== expected?.rev) {
+              return Result.succeed(false);
+            }
+            wrapUpdateErrors(file, () => {
+              if (copy !== undefined) restoreTables(db, copy);
+              if (results.from === "records") {
+                dropTables(db);
+                createTables(db, { ...course, version: supported });
+                syncLessons(db, results.map);
+                importRecords(db, results.records, results.overview, savedAt);
+              }
+              setCourseRow(db, { ...course, rev });
+              requireForeignKeys(db);
+            });
+            return Result.succeed(true);
+          });
+        },
+      );
+      return yield* Effect.fromResult(replaced);
+    },
+  );
+
   const updateFormat: LearnProgressStore["Service"]["updateFormat"] = Effect.fn(
     "LearnProgressStore.updateFormat",
   )(function* (file) {
@@ -456,16 +548,31 @@ export const makeWithSteps = (steps: ReadonlyArray<LearnProgressStep>) => {
           });
         }
         db.prepare("UPDATE course SET version = ?").run(supported);
-        wrapUpdateErrors(file, () => void readView(db, FULL_HISTORY));
+        wrapUpdateErrors(file, () => void readView(db, { history: FULL_HISTORY }));
         return Result.succeed(undefined);
       }),
     );
     yield* Effect.fromResult(updated);
   });
 
-  return LearnProgressStore.of({ head, read, save, importCourse, updateFormat });
+  return LearnProgressStore.of({
+    supportedVersion: supported,
+    head,
+    read,
+    save,
+    importCourse,
+    followMap,
+    replace,
+    updateFormat,
+  });
 };
 
 const LEARN_PROGRESS_STEPS: ReadonlyArray<LearnProgressStep> = [];
+
+const latestVersion = (steps: ReadonlyArray<LearnProgressStep>) =>
+  steps.at(-1)?.version ?? LEARN_PROGRESS_FIRST_VERSION;
+
+/** The format that this Heurel reads and writes. */
+export const LEARN_PROGRESS_VERSION = latestVersion(LEARN_PROGRESS_STEPS);
 
 export const layer = Layer.sync(LearnProgressStore, () => makeWithSteps(LEARN_PROGRESS_STEPS));
