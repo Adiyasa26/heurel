@@ -6,6 +6,7 @@ import {
 } from "@heurel/client-runtime/state/learn-answer-queue";
 import type { LearnLibraryCourse, LearnNodeDocument } from "@heurel/contracts/learn";
 import { normalizeProjectPathForComparison } from "@heurel/shared/path";
+import { getMessages, msg } from "gt-react";
 import { useSyncExternalStore } from "react";
 
 import { useLearnStudioStore } from "~/learnStudioStore";
@@ -45,7 +46,14 @@ const queueOf = (environmentId: string | null, workspaceRoot: string | null) => 
   if (known !== undefined) return known;
   const queue = createLearnAnswerQueue({
     onSavedLater: () => useLearnStudioStore.getState().reloadResults(),
-    onRefusedLater: (message) => toastManager.add({ type: "error", title: message }),
+    onRefusedLater: () =>
+      void getMessages().then((m) =>
+        toastManager.add({
+          type: "error",
+          title: m(msg("Your answer cannot be saved here.")),
+          description: m(msg("Its lesson is locked or no longer in the course.")),
+        }),
+      ),
   });
   queue.subscribe(updateUnloadQuestion);
   queues.set(key, queue);

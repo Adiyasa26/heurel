@@ -51,7 +51,8 @@ const EMPTY_STATE: LearnAnswerQueueState = { problem: undefined, retrying: false
 export function createLearnAnswerQueue(options: {
   /** An answer was saved after its `save` had said "not yet", maybe with another page open. */
   readonly onSavedLater: () => void;
-  readonly onRefusedLater: (message: string) => void;
+  /** The course has no place for an answer that waited. */
+  readonly onRefusedLater: () => void;
 }) {
   let answers: ReadonlyArray<QueuedAnswer> = [];
   let state = EMPTY_STATE;
@@ -111,8 +112,11 @@ export function createLearnAnswerQueue(options: {
         const isUnreachable = result.code === "unavailable" || result.code === "unknown";
         const problem = result.saveProblem ?? (isUnreachable ? "failed" : undefined);
         if (problem === undefined) {
-          remove(queued);
-          (queued.settle === undefined ? options.onRefusedLater : answer.onRefused)(result.message);
+          // The learner can still choose the results that this answer belongs to.
+          if (queued.problem === "results-changed") queued.status = "stopped";
+          else remove(queued);
+          if (queued.settle === undefined) options.onRefusedLater();
+          else answer.onRefused(result.message);
         } else {
           queued.problem = problem;
           queued.status = "stopped";

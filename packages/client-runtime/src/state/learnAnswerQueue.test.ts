@@ -12,7 +12,7 @@ const makeCourse = () => {
   const replies = new Map<string, (reply: Reply) => void>();
   const queue = createLearnAnswerQueue({
     onSavedLater: () => void events.push("saved later"),
-    onRefusedLater: (message) => void events.push(`later: ${message}`),
+    onRefusedLater: () => void events.push("refused later"),
   });
   const save = (name: string, nodeSlug: string, resultsKey = "first") => {
     const saved = queue.save<string>({
@@ -88,6 +88,13 @@ describe("createLearnAnswerQueue", () => {
     await reply("one", "ok");
     expect(sent()).toEqual(["one first"]);
     expect(events()).toEqual(["one false", "two false"]);
+
+    // These results have no place for it, but the learner may still choose the right ones.
+    queue.saveHere("wrong");
+    expect(sent()).toEqual(["one wrong"]);
+    await reply("one", "refused");
+    expect(events()).toEqual(["refused later"]);
+    expect(queue.getState()).toEqual({ problem: "results-changed", retrying: false, waiting: 2 });
 
     queue.saveHere("second");
     expect(sent()).toEqual(["one second"]);
