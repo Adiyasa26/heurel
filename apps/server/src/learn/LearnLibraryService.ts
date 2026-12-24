@@ -432,16 +432,21 @@ const make = Effect.gen(function* () {
 
   /**
    * Whether an entry's folder still holds its course, because another one can have taken its place.
-   * A folder without a uid belongs to the entry that the library shows for it.
+   * A folder without a uid belongs to the only entry that has it, and to none when there are more.
    */
   const findInFolder = Effect.fnUntraced(
-    function* ({ courseUid, workspaceRoot }: LearnRegistryEntry) {
+    function* ({ courseUid, workspaceRoot }: LearnRegistryEntry, isSeen = true) {
       const found = yield* learn.findCourseUid({ workspaceRoot });
       if (found.isUnreadable) return "unreadable";
-      const uid =
-        found.courseUid ??
-        findLearnRegistryEntryByWorkspace(yield* registry.list, workspaceRoot)?.courseUid;
-      return uid === courseUid ? "this-course" : "other-course";
+      if (found.courseUid !== undefined) {
+        return found.courseUid === courseUid ? "this-course" : "other-course";
+      }
+      const key = learnRegistryPathKey(workspaceRoot);
+      const isTaken = (yield* registry.list).some(
+        (entry) =>
+          entry.courseUid !== courseUid && learnRegistryPathKey(entry.workspaceRoot) === key,
+      );
+      return isSeen && !isTaken ? "this-course" : "other-course";
     },
     Effect.catchTags({
       LearnWorkspaceInvalidError: (error) =>
@@ -829,10 +834,14 @@ const make = Effect.gen(function* () {
       return yield* new LearnLibraryCourseNotFoundError({ courseUid: input.courseUid });
     }
     const inFolder = yield* findInFolder(existing);
+    // Its title is in the map, which nobody may change without knowing whose it is.
+    if (inFolder === "unreadable") {
+      return yield* new LearnResultsIssueError({ issue: "results-missing" });
+    }
     const workspace =
-      inFolder === "nothing" || inFolder === "other-course"
-        ? undefined
-        : yield* overlay.resolveWorkspace(existing.workspaceRoot);
+      inFolder === "this-course"
+        ? yield* overlay.resolveWorkspace(existing.workspaceRoot)
+        : undefined;
     if (workspace !== undefined) {
       const treeJson = yield* files.read(workspace, "tree.json");
       const updatedJson =
@@ -873,8 +882,12 @@ const make = Effect.gen(function* () {
   const deleteCourse: LearnLibraryService["Service"]["deleteCourse"] = Effect.fn(
     "LearnLibraryService.deleteCourse",
   )(function* (input) {
+    const findEntry = Effect.map(registry.list, (entries) =>
+      entries.find((item) => item.courseUid === input.courseUid),
+    );
+    const listed = yield* findEntry;
     const library = yield* buildLibrary();
-    const entry = (yield* registry.list).find((item) => item.courseUid === input.courseUid);
+    const entry = yield* findEntry;
     if (entry === undefined) {
       return yield* new LearnLibraryCourseNotFoundError({ courseUid: input.courseUid });
     }
@@ -942,7 +955,10 @@ const make = Effect.gen(function* () {
       projectId: resolvedProjectId,
       commandId: CommandId.make(`learn-course-delete:${entry.courseUid}:${yield* uuid}`),
       prepareFolder: Effect.gen(function* () {
-        const inFolder = yield* findInFolder(entry);
+        // The library gives an entry the course id that it finds in the folder. When that is a new
+        // one, the learner has not seen yet what is there now.
+        const isSeen = listed === undefined || listed.courseId === entry.courseId;
+        const inFolder = yield* findInFolder(entry, isSeen);
         if (inFolder === "unreadable") {
           return yield* new LearnResultsIssueError({ issue: "results-missing" });
         }

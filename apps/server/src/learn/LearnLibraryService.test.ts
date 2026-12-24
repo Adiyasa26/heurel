@@ -35,6 +35,7 @@ import * as LearnDraftService from "./LearnDraftService.ts";
 import * as LearnGitHistory from "./LearnGitHistory.ts";
 import * as LearnIntakeService from "./LearnIntakeService.ts";
 import * as LearnLibraryService from "./LearnLibraryService.ts";
+import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 import * as LearnMapIds from "./LearnMapIds.ts";
 import * as LearnService from "./LearnService.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
@@ -174,6 +175,7 @@ const makeHarness = (baseDir: string, options: HarnessOptions = {}) => {
   const layer = Layer.mergeAll(
     LearnLibraryService.layer,
     LearnDraftService.layer,
+    LearnRegistryRepository.layer,
     LearnMapIds.layer.pipe(Layer.provide(LearnGitHistory.layer)),
   ).pipe(
     Layer.provideMerge(LearnService.layer),
@@ -718,7 +720,54 @@ describe("LearnLibraryService", () => {
           "SQLite format 3 and then nonsense",
         );
         yield* library.deleteCourse({ courseUid: second }).pipe(Effect.flip);
+        yield* library.renameCourse({ courseUid: second, title: "New title" }).pipe(Effect.flip);
         expect(yield* read("course/tree.json")).toBe(before[0]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("deletes a folder without a uid only when it is clear whose folder it is", () =>
+    withBaseDir((baseDir) => {
+      const harness = makeHarness(baseDir);
+      return Effect.gen(function* () {
+        const library = yield* LearnLibraryService.LearnLibraryService;
+        const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const folder = yield* writeCourse(path.join(baseDir, "learn", "course"), "first");
+        harness.projects.set("project-1", folder);
+        const uids = Effect.gen(function* () {
+          const { courses } = yield* library.listLibrary({});
+          return courses.map(({ courseUid }) => courseUid);
+        });
+        const [first] = yield* uids;
+        const putOtherCourse = Effect.gen(function* () {
+          yield* fileSystem.remove(folder, { recursive: true });
+          yield* writeCourse(folder, "second");
+        });
+
+        // Another course came into the folder after the learner saw the list.
+        yield* putOtherCourse;
+        yield* library.deleteCourse({ courseUid: first! });
+        expect(yield* fileSystem.exists(folder)).toBe(true);
+        const [second] = yield* uids;
+        expect(second).not.toBe(first);
+
+        // Two entries have the folder, and nothing in it says which one it belongs to.
+        yield* registry.modify((entries) =>
+          Effect.succeed({
+            next: [{ ...entries[0]!, courseUid: "uid-moved-away" }, ...entries],
+            result: undefined,
+          }),
+        );
+        yield* library.deleteCourse({ courseUid: "uid-moved-away" });
+        expect(yield* fileSystem.exists(folder)).toBe(true);
+        expect(harness.deletedProjects).toEqual([]);
+        expect(yield* uids).toEqual([second]);
+
+        yield* library.deleteCourse({ courseUid: second! });
+        expect(yield* fileSystem.exists(folder)).toBe(false);
+        expect(harness.deletedProjects).toEqual(["project-1"]);
       }).pipe(Effect.provide(harness.layer));
     }),
   );
