@@ -135,7 +135,8 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
     setError(null);
     if (isLearnObservationCheck(node)) {
       const outcome = await tryLearnObservationVerify({
-        verifyObservation: (input) => checkInOrder(() => client.verifyObservation(input)),
+        verifyObservation: (input) =>
+          checkInOrder(input.nodeSlug, () => client.verifyObservation(input)),
         workspaceRoot,
         node,
         canVerifyObservation: permissions.canVerifyObservation,
@@ -162,7 +163,7 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
       return;
     }
     const input = { workspaceRoot, ...learnLessonRef(node) };
-    const result = await checkInOrder(() => client.runCheck(input));
+    const result = await checkInOrder(input.nodeSlug, () => client.runCheck(input));
     setChecking(false);
     if (!result.ok) {
       setError(result.saveProblem ? unsavedText(result.saveProblem) : result.message);
@@ -180,7 +181,7 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
     }
     setError(null);
     const input = { workspaceRoot, ...learnLessonRef(node), attachmentId };
-    const result = await checkInOrder(() => client.runCheck(input));
+    const result = await checkInOrder(input.nodeSlug, () => client.runCheck(input));
     if (result.ok) {
       if (!ungradedCheck(result.data)) celebrateLearnNotchCheck(node.status, result.data.status);
       await applyNode(result.data);

@@ -1254,12 +1254,16 @@ const LearnWorkspaceFields = {
   courseId: Schema.optional(LearnCourseId),
 };
 
+const LearnReadResultsFields = {
+  /** The results as they were read. Refused when the course uses other ones by now. */
+  resultsKey: Schema.optional(LearnResultsKey),
+};
+
 const LearnLessonFields = {
   nodeSlug: LearnSlug,
   /** The lesson as it was read. Without it `nodeSlug` alone names the lesson. */
   lessonId: Schema.optional(LearnLessonId),
-  /** The results as they were read. Refused when the course uses other ones by now. */
-  resultsKey: Schema.optional(LearnResultsKey),
+  ...LearnReadResultsFields,
 };
 
 const LearnReadFields = {
@@ -1323,7 +1327,7 @@ export const LearnRunCheckInput = Schema.Struct({
   /** Picks the node; otherwise the node whose exercise is `filePath`, then the active node. */
   nodeSlug: Schema.optional(LearnSlug),
   lessonId: LearnLessonFields.lessonId,
-  resultsKey: LearnLessonFields.resultsKey,
+  ...LearnReadResultsFields,
   filePath: Schema.optional(Schema.String.check(Schema.isMaxLength(4_096))),
   /** `false` is a dry run: the result comes back and progress stays untouched. */
   recordProgress: Schema.optional(Schema.Boolean),
@@ -1339,6 +1343,7 @@ export type LearnRunCheckInput = typeof LearnRunCheckInput.Type;
 
 export const LearnSetDepthInput = Schema.Struct({
   ...LearnWorkspaceFields,
+  ...LearnReadResultsFields,
   depth: LearnCourseDepth,
 });
 export type LearnSetDepthInput = typeof LearnSetDepthInput.Type;
@@ -1384,6 +1389,7 @@ export type LearnRouteChange = typeof LearnRouteChange.Type;
 /** Input to `learn.updateRoutes`; it never changes the course or any mastery. */
 export const LearnUpdateRoutesInput = Schema.Struct({
   ...LearnWorkspaceFields,
+  ...LearnReadResultsFields,
   change: LearnRouteChange,
 });
 export type LearnUpdateRoutesInput = typeof LearnUpdateRoutesInput.Type;
@@ -1407,6 +1413,7 @@ export type LearnRecordMistakeInput = typeof LearnRecordMistakeInput.Type;
 
 export const LearnResolveMistakeInput = Schema.Struct({
   ...LearnWorkspaceFields,
+  ...LearnReadResultsFields,
   mistakeId: TrimmedNonEmptyString,
   /** `dismiss` marks a wrongly recorded mistake `dismissed`; `reopen` brings any status back. */
   action: Schema.Literals(["resolve", "reopen", "dismiss"]),
@@ -1517,6 +1524,7 @@ export type LearnRemoveJournalEntryInput = typeof LearnRemoveJournalEntryInput.T
 /** Input to `learn.testOutCluster`: grades an unassisted cluster diagnostic and tests out eligible memory/concept nodes. */
 export const LearnTestOutClusterInput = Schema.Struct({
   ...LearnWorkspaceFields,
+  ...LearnReadResultsFields,
   clusterId: LearnSlug,
   /** Fractional diagnostic score in `[0, 1]`; must be at least `LEARN_MASTERY_QUIZ_THRESHOLD` (0.9). */
   score: Schema.Number.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
@@ -1541,6 +1549,7 @@ export type LearnTestOutClusterResult = typeof LearnTestOutClusterResult.Type;
 /** Input to `learn.redoCluster`: resets tested-out nodes in a cluster so the learner can practice them from scratch. */
 export const LearnRedoClusterInput = Schema.Struct({
   ...LearnWorkspaceFields,
+  ...LearnReadResultsFields,
   clusterId: LearnSlug,
 });
 /** Input to `learn.redoCluster`: resets tested-out nodes in a cluster so the learner can practice them from scratch. */

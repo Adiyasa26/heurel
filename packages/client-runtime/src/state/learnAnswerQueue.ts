@@ -36,6 +36,8 @@ interface QueuedAnswer {
   status: "queued" | "sending" | "stopped";
   /** Why the last try failed. */
   problem: LearnSaveProblem | undefined;
+  /** It was given in other results, so the ones of now may have no place for it. */
+  isFromOtherResults: boolean;
   readonly send: (answer: QueuedAnswer) => Promise<void>;
   /** Resolves the `save` that still waits for the first try. */
   settle: ((saved: boolean) => void) | undefined;
@@ -113,20 +115,30 @@ export function createLearnAnswerQueue(options: {
         const problem = result.saveProblem ?? (isUnreachable ? "failed" : undefined);
         if (problem === undefined) {
           // The learner can still choose the results that this answer belongs to.
-          if (queued.problem === "results-changed") queued.status = "stopped";
-          else remove(queued);
+          if (queued.isFromOtherResults) {
+            queued.problem = "results-changed";
+            queued.status = "stopped";
+          } else remove(queued);
           if (queued.settle === undefined) options.onRefusedLater();
           else answer.onRefused(result.message);
         } else {
           queued.problem = problem;
           queued.status = "stopped";
+          if (problem === "results-changed") queued.isFromOtherResults = true;
         }
         settle(queued, false);
         advance();
       };
       answers = [
         ...answers,
-        { lesson: answer.lesson, status: "queued", problem: undefined, send, settle: resolve },
+        {
+          lesson: answer.lesson,
+          status: "queued",
+          problem: undefined,
+          isFromOtherResults: false,
+          send,
+          settle: resolve,
+        },
       ];
       retry();
     });
@@ -166,10 +178,20 @@ export function createLearnAnswerQueue(options: {
       remove(answer);
       retry();
     },
-    /** Sends the waiting answers and says what still keeps them back, if anything does. */
-    sendWaiting: async () => {
+    /**
+     * Before a check that is not in this queue: waits for the older answers that the check would
+     * wait for in it, and says what still keeps them back, if anything does. Without a lesson, the
+     * check can be about any of them.
+     */
+    sendWaiting: async (nodeSlug?: string) => {
       retry();
-      while (state.retrying) {
+      const older = answers;
+      const holdsBack = (answer: QueuedAnswer) =>
+        answers.includes(answer) &&
+        (answer.problem !== undefined ||
+          nodeSlug === undefined ||
+          answer.lesson.nodeSlug === nodeSlug);
+      while (!answers.some(({ status }) => status === "stopped") && older.some(holdsBack)) {
         await new Promise<void>((resolve) => {
           const stop = subscribe(() => {
             stop();

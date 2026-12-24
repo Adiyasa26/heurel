@@ -603,7 +603,8 @@ export function LearnWorkspaceView({
       if (handsOnNodeSlug === nodeDoc.slug) {
         setBusyId(nodeDoc.slug);
         const outcome = await tryLearnObservationVerify({
-          verifyObservation: (input) => unsaved.checkInOrder(() => client.verifyObservation(input)),
+          verifyObservation: (input) =>
+            unsaved.checkInOrder(input.nodeSlug, () => client.verifyObservation(input)),
           workspaceRoot,
           node: nodeDoc,
           canVerifyObservation: permissions.canVerifyObservation,
@@ -649,7 +650,7 @@ export function LearnWorkspaceView({
       return { ok: false, code: "unavailable", message: gt`No course is open.` };
     }
     const input = { workspaceRoot, ...learnLessonRef(nodeDoc), attachmentId };
-    return unsaved.checkInOrder(() => client.runCheck(input));
+    return unsaved.checkInOrder(input.nodeSlug, () => client.runCheck(input));
   };
 
   const applyCheckedNode = (checked: LearnNodeDocument) => {
@@ -756,6 +757,7 @@ export function LearnWorkspaceView({
     const result = await client.testOutCluster({
       workspaceRoot,
       courseId: tree.courseId,
+      resultsKey: tree.resultsKey,
       clusterId,
       score,
       unassisted,
@@ -776,6 +778,7 @@ export function LearnWorkspaceView({
     const result = await client.redoCluster({
       workspaceRoot,
       courseId: tree.courseId,
+      resultsKey: tree.resultsKey,
       clusterId,
     });
     setBusyId(null);
@@ -827,6 +830,7 @@ export function LearnWorkspaceView({
     const result = await client.resolveMistake({
       workspaceRoot,
       courseId: tree.courseId,
+      resultsKey: tree.resultsKey,
       mistakeId: mistake.id,
       action: mistake.status === "dismissed" ? "reopen" : "dismiss",
     });
@@ -1046,7 +1050,8 @@ export function LearnWorkspaceView({
       action: "select",
       route: slug === null ? null : { kind: "goal", goalSlug: slug },
     };
-    const input = { workspaceRoot, courseId: tree.courseId, change };
+    const { courseId, resultsKey } = tree;
+    const input = { workspaceRoot, courseId, resultsKey, change };
     const saves = routeSaves.current;
     const courseSeq = treeSeq.current;
     const seq = ++saves.seq;

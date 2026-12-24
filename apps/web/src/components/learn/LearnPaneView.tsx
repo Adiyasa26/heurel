@@ -560,7 +560,7 @@ export function LearnPaneView({
     const { courseId: checkedCourseId, resultsKey } = tree;
     const input = { workspaceRoot, courseId: checkedCourseId, resultsKey, filePath };
     void unsaved
-      .checkInOrder(() => client.runCheck(input))
+      .checkInOrder(undefined, () => client.runCheck(input))
       .then((result) => {
         setRunningCheck(false);
         if (!result.ok) {
@@ -808,7 +808,12 @@ export function LearnPaneView({
   const changeSavedRoutes = async (change: LearnRouteChange) => {
     if (!workspaceRoot || !tree || !canUpdateRoutes) return false;
     setActionError(null);
-    const result = await updateRoutes({ workspaceRoot, courseId: tree.courseId, change });
+    const result = await updateRoutes({
+      workspaceRoot,
+      courseId: tree.courseId,
+      resultsKey: tree.resultsKey,
+      change,
+    });
     if (!result.ok) {
       setActionError(result.message);
       return false;
@@ -863,7 +868,8 @@ export function LearnPaneView({
         setRunningCheck(true);
         setActionError(null);
         const outcome = await tryLearnObservationVerify({
-          verifyObservation: (input) => unsaved.checkInOrder(() => client.verifyObservation(input)),
+          verifyObservation: (input) =>
+            unsaved.checkInOrder(input.nodeSlug, () => client.verifyObservation(input)),
           workspaceRoot,
           node: nodeDoc,
           canVerifyObservation: permissions.canVerifyObservation,

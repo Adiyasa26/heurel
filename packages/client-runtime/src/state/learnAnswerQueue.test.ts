@@ -30,6 +30,8 @@ const makeCourse = () => {
     });
     void saved.then((isSaved) => events.push(`${name} ${isSaved}`));
   };
+  const check = (name: string, nodeSlug?: string) =>
+    void queue.sendWaiting(nodeSlug).then((problem) => events.push(`${name} ${problem}`));
   const settled = async () => {
     for (let turn = 0; turn < 20; turn++) await Promise.resolve();
   };
@@ -38,7 +40,7 @@ const makeCourse = () => {
     await settled();
   };
   const take = (list: Array<string>) => list.splice(0);
-  return { queue, reply, save, sent: () => take(sent), events: () => take(events) };
+  return { check, queue, reply, save, sent: () => take(sent), events: () => take(events) };
 };
 
 describe("createLearnAnswerQueue", () => {
@@ -107,5 +109,43 @@ describe("createLearnAnswerQueue", () => {
     expect(await queue.sendWaiting()).toBeUndefined();
     expect(sent()).toEqual([]);
     expect(queue.getState().waiting).toBe(0);
+  });
+
+  it("an answer from other results stays, also when saving it here first fails shortly", async () => {
+    const { events, queue, reply, save, sent } = makeCourse();
+    save("one", "loops");
+    await reply("one", "results-changed");
+    queue.saveHere("second");
+    await reply("one", "busy");
+    queue.retry();
+    await reply("one", "refused");
+    expect(events()).toEqual(["one false", "refused later"]);
+    expect(queue.getState()).toEqual({ problem: "results-changed", retrying: false, waiting: 1 });
+    sent();
+    queue.saveHere("first");
+    await reply("one", "ok");
+    expect(sent()).toEqual(["one first"]);
+    expect(queue.getState().waiting).toBe(0);
+  });
+
+  it("a check waits for the older answers that it could change", async () => {
+    const { check, events, reply, save } = makeCourse();
+    save("one", "loops");
+    check("same lesson", "loops");
+    check("any lesson");
+    check("other lesson", "types");
+    save("two", "loops");
+    await reply("one", "ok");
+    // What the learner did after the check does not hold it up.
+    expect(events()).toEqual([
+      "other lesson undefined",
+      "one saved",
+      "same lesson undefined",
+      "any lesson undefined",
+      "one true",
+    ]);
+    check("behind two", "loops");
+    await reply("two", "busy");
+    expect(events()).toEqual(["two false", "behind two busy"]);
   });
 });

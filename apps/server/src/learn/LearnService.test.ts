@@ -4857,6 +4857,24 @@ describe("lessons that get another name", () => {
           yield* learn.runCheck({ ...chosen, nodeSlug: "loops" }).pipe(Effect.flip),
         ).toMatchObject({ _tag: "LearnOtherResultsError" });
         expect((yield* learn.readNode({ ...chosen, nodeSlug: "loops" })).lastCheck).toBeUndefined();
+
+        const { workspaceRoot: root } = chosen;
+        const old = { workspaceRoot: root, resultsKey: "results-of-before" };
+        const unassisted = { clusterId: "none", score: 1, unassisted: true };
+        const before = yield* learn.getTree({ workspaceRoot: root });
+        const refusals = [
+          learn.redoCluster({ ...old, clusterId: "none" }).pipe(Effect.flip),
+          learn.testOutCluster({ ...old, ...unassisted }).pipe(Effect.flip),
+          learn.resolveMistake({ ...old, mistakeId: "none", action: "dismiss" }).pipe(Effect.flip),
+          learn.setDepth({ ...old, depth: "fast-track" }).pipe(Effect.flip),
+          learn
+            .updateRoutes({ ...old, change: { action: "select", route: null } })
+            .pipe(Effect.flip),
+        ];
+        for (const refused of refusals) {
+          expect(yield* refused).toMatchObject({ _tag: "LearnOtherResultsError" });
+        }
+        expect(yield* learn.getTree({ workspaceRoot: root })).toEqual(before);
       }).pipe(Effect.provide(layer));
     }),
   );

@@ -3008,6 +3008,7 @@ describe("LearnWorkspaceView", () => {
       ],
       dueReviewSlugs: ["basics", "basics-quiz"],
       mistakes: [mistake, dismissedMistake],
+      resultsKey: "key-1",
     };
     const basicsQuizDoc: LearnNodeDocument = {
       ...NODE,
@@ -3079,6 +3080,7 @@ describe("LearnWorkspaceView", () => {
       workspaceRoot: "/workspace/blender",
       courseId: "hard-surface",
       nodeSlug: "basics",
+      resultsKey: "key-1",
       rating: 3,
     });
 
@@ -3092,6 +3094,7 @@ describe("LearnWorkspaceView", () => {
     expect(client.resolveMistake).toHaveBeenCalledWith({
       workspaceRoot: "/workspace/blender",
       courseId: "hard-surface",
+      resultsKey: "key-1",
       mistakeId: "mistake-1",
       action: "dismiss",
     });
@@ -3099,6 +3102,7 @@ describe("LearnWorkspaceView", () => {
     expect(client.resolveMistake).toHaveBeenCalledWith({
       workspaceRoot: "/workspace/blender",
       courseId: "hard-surface",
+      resultsKey: "key-1",
       mistakeId: "mistake-2",
       action: "reopen",
     });
@@ -3964,7 +3968,7 @@ describe("LearnWorkspaceView", () => {
   });
 
   it("follows the recommended path from the details card, steps along it, and leaves it with Escape", async () => {
-    const client = await reset(makeRouteTree(), LOCKED_NODE);
+    const client = await reset({ ...makeRouteTree(), resultsKey: "key-1" }, LOCKED_NODE);
     await using _viewport = await widenViewport();
     await using _screen = await render(<Workspace initialNodeSlug="boolean" followSelection />);
 
@@ -4002,6 +4006,7 @@ describe("LearnWorkspaceView", () => {
     // The choice is saved with the course, so other surfaces and later sessions resume it.
     expect(client.updateRoutes).toHaveBeenCalledWith(
       expect.objectContaining({
+        resultsKey: "key-1",
         change: { action: "select", route: { kind: "goal", goalSlug: "boolean" } },
       }),
     );
@@ -4637,6 +4642,7 @@ describe("LearnWorkspaceView", () => {
     };
     const initialTree = makeTree("standard", {
       clusters: [{ id: "mesh-basics", title: "Mesh Basics", color: "amber" }],
+      resultsKey: "key-1",
       nodes: [
         {
           ...baseSummary,
@@ -4667,6 +4673,7 @@ describe("LearnWorkspaceView", () => {
     });
     const testedOutTree = makeTree("standard", {
       clusters: [{ id: "mesh-basics", title: "Mesh Basics", color: "amber" }],
+      resultsKey: "key-1",
       nodes: [
         {
           ...baseSummary,
@@ -4764,6 +4771,7 @@ describe("LearnWorkspaceView", () => {
       workspaceRoot: "/workspace/blender",
       courseId: "hard-surface",
       clusterId: "mesh-basics",
+      resultsKey: "key-1",
       score: 1,
       unassisted: true,
     });
@@ -4777,6 +4785,7 @@ describe("LearnWorkspaceView", () => {
     expect(client.redoCluster).toHaveBeenCalledWith({
       workspaceRoot: "/workspace/blender",
       courseId: "hard-surface",
+      resultsKey: "key-1",
       clusterId: "mesh-basics",
     });
     await expect.element(page.getByTestId("learn-redo-cluster")).not.toBeInTheDocument();

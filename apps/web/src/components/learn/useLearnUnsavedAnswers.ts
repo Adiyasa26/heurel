@@ -91,9 +91,11 @@ export function useLearnUnsavedAnswers(
 
   /** Runs a check that cannot wait itself, unless older answers still wait. */
   const checkInOrder = async <A>(
+    /** Undefined when only the server knows which lesson it checks. */
+    nodeSlug: string | undefined,
     check: () => Promise<LearnCallResult<A>>,
   ): Promise<LearnCallResult<A>> => {
-    const saveProblem = await queue.sendWaiting();
+    const saveProblem = await queue.sendWaiting(nodeSlug);
     return saveProblem === undefined
       ? check()
       : { ok: false, code: "unavailable", message: unsavedText(saveProblem), saveProblem };
