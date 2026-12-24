@@ -299,6 +299,25 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
   });
 
   describe("a newer version of the file", () => {
+    it.effect("opens the sample of every version there was", () =>
+      Effect.gen(function* () {
+        const store = yield* LearnProgressStore.LearnProgressStore;
+        for (const sample of ["progress-v1.sql"]) {
+          const { file } = yield* makeCourse;
+          const db = LearnProgressStore.openProgressFile(file, "rwc");
+          db.exec(
+            NodeFS.readFileSync(NodePath.join(import.meta.dirname, "__fixtures__", sample), "utf8"),
+          );
+          db.close();
+          yield* store.updateFormat(file);
+          const view = yield* store.read(file, FULL_HISTORY);
+          expect(view, sample).toMatchObject({ uid: "uid-sample", courseId: "sample", rev: 1 });
+          expect(view?.progress, sample).toEqual(SAMPLE_RECORDS.progress);
+          expect(view?.routes, sample).toEqual(SAMPLE_RECORDS.routes);
+        }
+      }),
+    );
+
     const addNotes = "ALTER TABLE lessons ADD COLUMN note TEXT";
     const step = (sql: string): LearnProgressStore.LearnProgressStep => ({
       version: 2,

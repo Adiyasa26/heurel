@@ -12,6 +12,7 @@ import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
+import type { LearnMapLesson } from "./learnLessonRules.ts";
 import {
   createTables,
   hasProgressTables,
@@ -19,7 +20,6 @@ import {
   isDamagedRow,
   LEARN_PROGRESS_FIRST_VERSION,
   type LearnHistoryWindow,
-  type LearnMapLesson,
   type LearnProgressHead,
   type LearnProgressOverview,
   type LearnProgressRecords,

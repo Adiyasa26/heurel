@@ -14,6 +14,7 @@ import {
 } from "@heurel/contracts";
 import * as Schema from "effect/Schema";
 
+import { type LearnLesson, type LearnMapLesson, matchLessons } from "./learnLessonRules.ts";
 import {
   LearnCheckHistoryEntry,
   LearnNodeProgress,
@@ -54,9 +55,11 @@ CREATE TABLE summary (
 CREATE TABLE lessons (
   id TEXT PRIMARY KEY,
   slug TEXT NOT NULL,
-  removed INTEGER NOT NULL
+  map_id TEXT,
+  added_rev INTEGER NOT NULL,
+  removed_rev INTEGER
 ) STRICT;
-CREATE UNIQUE INDEX lessons_current ON lessons (slug) WHERE removed = 0;
+CREATE UNIQUE INDEX lessons_current ON lessons (slug) WHERE removed_rev IS NULL;
 CREATE TABLE lesson_names (
   slug TEXT NOT NULL,
   lesson_id TEXT NOT NULL REFERENCES lessons (id),
@@ -117,18 +120,6 @@ export class ProgressMismatchError extends Schema.TaggedError<ProgressMismatchEr
   }
 }
 export const isDamagedRow = Schema.is(DamagedRowError);
-
-export interface LearnLesson {
-  readonly id: string;
-  readonly slug: string;
-  readonly removed: boolean;
-}
-
-/** A lesson as the course map names it, split lessons included. */
-export interface LearnMapLesson {
-  readonly slug: string;
-  readonly id?: string | undefined;
-}
 
 export interface LearnLessonRef {
   readonly slug: string;
@@ -279,11 +270,35 @@ const nameLessons = (lessons: ReadonlyArray<LearnLesson>) => {
 };
 type LessonNames = ReturnType<typeof nameLessons>;
 
-export const readLessons = (db: NodeSqlite.DatabaseSync): ReadonlyArray<LearnLesson> =>
-  query<{ id: string; slug: string; removed: number }>(
+export const readLessons = (db: NodeSqlite.DatabaseSync): ReadonlyArray<LearnLesson> => {
+  const names = new Map<string, Array<string>>();
+  for (const row of query<{ slug: string; lesson_id: string }>(db, "SELECT * FROM lesson_names")) {
+    names.set(row.lesson_id, [...(names.get(row.lesson_id) ?? []), row.slug]);
+  }
+  return query<{
+    id: string;
+    slug: string;
+    map_id: string | null;
+    added_rev: number;
+    removed_rev: number | null;
+    has_results: number;
+  }>(
     db,
-    "SELECT id, slug, removed FROM lessons ORDER BY rowid",
-  ).map((row) => ({ ...row, removed: row.removed === 1 }));
+    `SELECT lessons.*, id IN (
+      SELECT lesson_id FROM progress UNION SELECT lesson_id FROM history
+      UNION SELECT lesson_id FROM mistakes UNION SELECT lesson_id FROM disputes
+    ) AS has_results FROM lessons ORDER BY rowid`,
+  ).map((row) => ({
+    id: row.id,
+    slug: row.slug,
+    removed: row.removed_rev !== null,
+    addedRev: row.added_rev,
+    removedRev: row.removed_rev ?? undefined,
+    names: names.get(row.id) ?? [],
+    mapId: row.map_id ?? undefined,
+    hasResults: row.has_results === 1,
+  }));
+};
 
 /** Undefined when every step was a removed lesson whose name another lesson has now. */
 const readRoute = (names: LessonNames, stored: Json) => {
@@ -731,30 +746,55 @@ export const syncLessons = (
   db: NodeSqlite.DatabaseSync,
   map: ReadonlyArray<LearnMapLesson>,
 ): void => {
-  const known = readLessons(db);
-  const current = new Set(map.map((lesson) => lesson.slug));
-  const setRemoved = db.prepare("UPDATE lessons SET removed = ? WHERE id = ?");
-  for (const lesson of known) {
-    const removed = !current.has(lesson.slug);
-    if (removed !== lesson.removed) setRemoved.run(removed ? 1 : 0, lesson.id);
+  const matches = matchLessons(readLessons(db), map);
+  const rev = readHead(db).rev + 1;
+  for (const { known, replaces } of matches) {
+    if (known !== undefined && replaces !== undefined) replaceLesson(db, replaces.id, known.id);
   }
-  const names = new Set(known.map((lesson) => lesson.slug));
-  for (const lesson of map) {
-    if (!names.has(lesson.slug)) addLesson(db, { id: lesson.id, slug: lesson.slug });
+  // A name can go from one lesson to another, and only one current lesson may have it at a time.
+  db.prepare("UPDATE lessons SET removed_rev = ? WHERE removed_rev IS NULL").run(rev);
+  const keep = db.prepare(
+    "UPDATE lessons SET slug = ?, removed_rev = NULL, map_id = ? WHERE id = ?",
+  );
+  for (const { known, mapId, newId, slug } of matches) {
+    if (known === undefined) {
+      addLesson(db, { id: newId, slug, mapId, addedRev: rev });
+    } else {
+      keep.run(slug, mapId ?? null, known.id);
+      addName(db, slug, known.id);
+    }
   }
 };
 
+/** Puts a lesson in the place of one without results, which only routes and the like can name. */
+const replaceLesson = (db: NodeSqlite.DatabaseSync, from: string, to: string) => {
+  for (const table of ["routes", "state", "progress"]) {
+    db.prepare(`UPDATE ${table} SET data = replace(data, ?, ?)`).run(from, to);
+  }
+  db.prepare("DELETE FROM lesson_names WHERE lesson_id = ?").run(from);
+  db.prepare("DELETE FROM lessons WHERE id = ?").run(from);
+};
+
+const addName = (db: NodeSqlite.DatabaseSync, slug: string, lessonId: string) =>
+  db
+    .prepare("INSERT OR IGNORE INTO lesson_names (slug, lesson_id) VALUES (?, ?)")
+    .run(slug, lessonId);
+
 const addLesson = (
   db: NodeSqlite.DatabaseSync,
-  lesson: { readonly id?: string | undefined; readonly slug: string; readonly removed?: boolean },
+  lesson: {
+    readonly id?: string | undefined;
+    readonly slug: string;
+    readonly mapId?: string | undefined;
+    readonly addedRev: number;
+    readonly removedRev?: number;
+  },
 ) => {
   const id = lesson.id ?? NodeCrypto.randomUUID();
-  db.prepare("INSERT INTO lessons (id, slug, removed) VALUES (?, ?, ?)").run(
-    id,
-    lesson.slug,
-    lesson.removed === true ? 1 : 0,
-  );
-  db.prepare("INSERT INTO lesson_names (slug, lesson_id) VALUES (?, ?)").run(lesson.slug, id);
+  db.prepare(
+    "INSERT INTO lessons (id, slug, map_id, added_rev, removed_rev) VALUES (?, ?, ?, ?, ?)",
+  ).run(id, lesson.slug, lesson.mapId ?? null, lesson.addedRev, lesson.removedRev ?? null);
+  addName(db, lesson.slug, id);
 };
 
 export const createTables = (
@@ -853,7 +893,7 @@ export const importRecords = (
 ) => {
   const known = new Set(readLessons(db).map((lesson) => lesson.slug));
   for (const slug of new Set(mentionedSlugs(records))) {
-    if (!known.has(slug)) addLesson(db, { slug, removed: true });
+    if (!known.has(slug)) addLesson(db, { slug, addedRev: 0, removedRev: 0 });
   }
   writeSave(db, EMPTY_RECORDS, records, overview, savedAt);
   requireSame(comparable(records), comparable(readView(db, FULL_HISTORY)));
