@@ -2,6 +2,7 @@ import * as NodeSqlite from "node:sqlite";
 
 import { describe, expect, it } from "@effect/vitest";
 
+import { addLessonIds } from "./LearnMapIds.ts";
 import {
   checkLessonIds,
   findLessonByName,
@@ -363,5 +364,42 @@ describe("random histories of a map", () => {
       }
       db.close();
     }
+  });
+});
+
+describe("addLessonIds", () => {
+  const LOOPS = "0b8c2c62-9d2f-4a53-8b0e-6a1f1d2c3b4a";
+  const NESTED = "7d3f0a11-52f6-4c0d-9b1a-0e2d4c6b8a90";
+  const KEPT = "3c1e9f77-0a4b-4f2e-8d6c-5b7a9e1f2d30";
+
+  it("adds only the missing ids and leaves the rest of the text alone", () => {
+    const text = [
+      '\uFEFF{ "title": "C",',
+      '  "nodes": [',
+      "    {",
+      '      "slug": "loops",',
+      '      "title": "The \\"slug\\": loops",',
+      `      "children": [{ "slug": "nested" }, { "slug": "kept", "id": "${KEPT}" }]`,
+      "    }",
+      "  ]",
+      "}",
+      "",
+    ].join("\r\n");
+    const ids = new Map([
+      ["loops", LOOPS],
+      ["nested", NESTED],
+      ["kept", LOOPS],
+    ]);
+    const expected = text
+      .replace('"slug": "loops",', `"slug": "loops",\r\n      "id": "${LOOPS}",`)
+      .replace('{ "slug": "nested" }', `{ "slug": "nested", "id": "${NESTED}" }`);
+    expect(addLessonIds(text, ids)).toBe(expected);
+    expect(addLessonIds(expected, ids)).toBeUndefined();
+  });
+
+  it("changes nothing in a map that cannot be read", () => {
+    expect(addLessonIds('{ "nodes": [{ "slug": "loops" }', new Map([["loops", LOOPS]]))).toBe(
+      undefined,
+    );
   });
 });

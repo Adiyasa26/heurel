@@ -3232,6 +3232,19 @@ describe("LearnService", () => {
         });
         expect(unlocked.testedOutSlugs).toEqual(["shortcuts-memory", "normals-concept"]);
 
+        // After Redo the kept attempts pass nothing and unlock nothing.
+        yield* learn.redoCluster({ workspaceRoot: chained, clusterId: "mesh-basics" });
+        const redone = yield* learn.getTree({ workspaceRoot: chained });
+        expect(redone.nodes.filter(({ status }) => status === "owned")).toEqual([]);
+        expect(redone.nodes.find(({ slug }) => slug === "normals-concept")?.status).toBe("locked");
+        expect((yield* learn.getOverview({ workspaceRoot: chained })).finished).toBe(0);
+        const readAgain = yield* learn.readNode({
+          workspaceRoot: chained,
+          nodeSlug: "shortcuts-memory",
+        });
+        expect(readAgain.status).toBe("active");
+        expect(readAgain.lastCheck).toBeUndefined();
+
         const blocked = yield* makeWorkspace;
         yield* writeCognitiveCourse(blocked, { "normals-concept": ["bevel-procedure"] });
         const partial = yield* learn.testOutCluster({
@@ -4654,5 +4667,183 @@ describe("LearnService evidence ledger", () => {
           (yield* learn.readNode({ workspaceRoot, nodeSlug: "pre-solved-sheet" })).lastCheck,
         ).toBeUndefined();
       }).pipe(Effect.provide(layerTest)),
+  );
+});
+
+describe("lessons that get another name", () => {
+  type MapLesson = { readonly slug: string; readonly id?: string | undefined };
+  const writeMap = (workspaceRoot: string, nodes: ReadonlyArray<MapLesson>) =>
+    writeWorkspaceFile(
+      workspaceRoot,
+      "course/tree.json",
+      JSON.stringify({ id: "renames", title: "Renames", nodes }),
+    );
+  const writeRenameCourse = Effect.fn("test.writeRenameCourse")(function* (workspaceRoot: string) {
+    yield* writeMap(workspaceRoot, [{ slug: "loops" }, { slug: "other" }]);
+    yield* writeWorkspaceFile(workspaceRoot, "exercises/work.xlsx", "work");
+    for (const slug of ["loops", "repeating", "other"]) {
+      yield* writeWorkspaceFile(
+        workspaceRoot,
+        `course/nodes/${slug}/material.md`,
+        [
+          "---",
+          "fileCheck:",
+          "  path: exercises/work.xlsx",
+          "  assertions:",
+          "    - { kind: xlsx-cell, cell: C4, valueEquals: 1 }",
+          "---",
+          `# ${slug}`,
+        ].join("\n"),
+      );
+    }
+  });
+  const lessonOf = Effect.fn("test.lessonOf")(function* (workspaceRoot: string, slug: string) {
+    const learn = yield* LearnService.LearnService;
+    const { nodes } = yield* learn.getTree({ workspaceRoot });
+    return nodes.find((node) => node.slug === slug)!;
+  });
+
+  it.effect("still asks about a rename when the learner saved between its two halves", () =>
+    Effect.gen(function* () {
+      const learn = yield* LearnService.LearnService;
+      const rename = Effect.fn("test.rename")(function* (runId: string | undefined) {
+        const workspaceRoot = yield* makeWorkspace;
+        yield* writeRenameCourse(workspaceRoot);
+        yield* learn.requestHint({ workspaceRoot, nodeSlug: "loops" });
+        const { lessonId } = yield* lessonOf(workspaceRoot, "loops");
+        if (runId !== undefined) yield* learn.startRun({ runId, workspaceRoot });
+        yield* writeMap(workspaceRoot, [{ slug: "other" }]);
+        yield* learn.requestHint({ workspaceRoot, nodeSlug: "other" });
+        yield* writeMap(workspaceRoot, [{ slug: "repeating" }, { slug: "other" }]);
+        yield* learn.requestHint({ workspaceRoot, nodeSlug: "other" });
+        return { workspaceRoot, lessonId };
+      });
+
+      const inRun = yield* rename("run-1");
+      const during = yield* learn.compileCourse({ workspaceRoot: inRun.workspaceRoot });
+      expect(during.warnings.map(({ message }) => message)).toContainEqual(
+        expect.stringMatching(
+          new RegExp(`Renamed, maybe to "repeating"\\?.*"id": "${inRun.lessonId}"`),
+        ),
+      );
+      // The tutor gives the id back, as the warning says.
+      yield* writeMap(inRun.workspaceRoot, [
+        { slug: "repeating", id: inRun.lessonId },
+        { slug: "other" },
+      ]);
+      yield* learn.endRun({ runId: "run-1", workspaceRoot: inRun.workspaceRoot });
+      expect(
+        yield* learn.readNode({ workspaceRoot: inRun.workspaceRoot, nodeSlug: "repeating" }),
+      ).toMatchObject({
+        lessonId: inRun.lessonId,
+        hintLevel: 1,
+      });
+
+      // Without a run these are two changes, of which nobody can say that they belong together.
+      const alone = yield* rename(undefined);
+      const later = yield* learn.compileCourse({ workspaceRoot: alone.workspaceRoot });
+      expect(later.warnings.map(({ code }) => code)).not.toContain("lesson_with_results_missing");
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("saves a check on the lesson it began with, whatever happened meanwhile", () =>
+    Effect.gen(function* () {
+      let whileChecking: Effect.Effect<unknown> = Effect.void;
+      const layer = LearnService.layerWithFileVerifier(
+        Layer.effect(
+          LearnFileVerifier.LearnFileVerifier,
+          LearnFileVerifier.makeWithWorker(() =>
+            Effect.suspend(() => whileChecking).pipe(
+              Effect.as({ kind: "graded" as const, criteria: [{ label: "C4", passed: true }] }),
+            ),
+          ),
+        ),
+      ).pipe(Layer.provideMerge(configLayer), Layer.provideMerge(platformLayer));
+
+      yield* Effect.gen(function* () {
+        const learn = yield* LearnService.LearnService;
+        const context = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
+        const duringCheck = <E>(
+          change: Effect.Effect<unknown, E, FileSystem.FileSystem | Path.Path>,
+        ) => {
+          whileChecking = change.pipe(Effect.provide(context), Effect.orDie);
+        };
+        const prepare = Effect.gen(function* () {
+          const workspaceRoot = yield* makeWorkspace;
+          yield* writeRenameCourse(workspaceRoot);
+          yield* learn.requestHint({ workspaceRoot, nodeSlug: "loops" });
+          const { lessonId } = yield* lessonOf(workspaceRoot, "loops");
+          return { workspaceRoot, lessonId };
+        });
+
+        const renamed = yield* prepare;
+        duringCheck(
+          writeMap(renamed.workspaceRoot, [
+            { slug: "repeating", id: renamed.lessonId },
+            { slug: "loops" },
+            { slug: "other" },
+          ]),
+        );
+        const reached = yield* learn.runCheck({ ...renamed, nodeSlug: "loops" });
+        expect(reached).toMatchObject({ slug: "repeating", lastCheck: { passed: true } });
+        expect((yield* lessonOf(renamed.workspaceRoot, "loops")).status).not.toBe("owned");
+
+        // The id comes back while the check runs on the empty lesson that the rename left behind.
+        const givenBack = yield* prepare;
+        const { workspaceRoot } = givenBack;
+        yield* writeMap(workspaceRoot, [{ slug: "repeating" }, { slug: "other" }]);
+        yield* learn.requestHint({ workspaceRoot, nodeSlug: "other" });
+        const empty = yield* lessonOf(workspaceRoot, "repeating");
+        expect(empty.lessonId).not.toBe(givenBack.lessonId);
+        duringCheck(
+          Effect.andThen(
+            writeMap(workspaceRoot, [
+              { slug: "repeating", id: givenBack.lessonId },
+              { slug: "other" },
+            ]),
+            learn.requestHint({ workspaceRoot, nodeSlug: "other" }),
+          ),
+        );
+        yield* learn.runCheck({
+          workspaceRoot,
+          nodeSlug: "repeating",
+          lessonId: empty.lessonId,
+        });
+        expect(yield* learn.readNode({ workspaceRoot, nodeSlug: "repeating" })).toMatchObject({
+          lessonId: givenBack.lessonId,
+          hintLevel: 1,
+          lastCheck: { passed: true },
+        });
+
+        const removed = yield* prepare;
+        duringCheck(writeMap(removed.workspaceRoot, [{ slug: "other" }]));
+        expect(
+          yield* learn.runCheck({ ...removed, nodeSlug: "loops" }).pipe(Effect.flip),
+        ).toMatchObject({ _tag: "LearnNodeNotFoundError" });
+
+        const replaced = yield* prepare;
+        duringCheck(
+          Effect.gen(function* () {
+            const fileSystem = yield* FileSystem.FileSystem;
+            const path = yield* Path.Path;
+            yield* fileSystem.remove(path.join(replaced.workspaceRoot, ".heurel-learn"), {
+              recursive: true,
+            });
+            yield* writeWorkspaceFile(
+              replaced.workspaceRoot,
+              ".heurel-learn/identity.json",
+              JSON.stringify({ version: 2, courseId: "renames", courseUid: "uid-other" }),
+            );
+            yield* writeMap(replaced.workspaceRoot, [{ slug: "loops" }, { slug: "x" }]);
+          }),
+        );
+        expect(
+          yield* learn.runCheck({ ...replaced, nodeSlug: "loops" }).pipe(Effect.flip),
+        ).toMatchObject({ _tag: "LearnOtherCourseError" });
+        const other = yield* learn.readNode({ ...replaced, nodeSlug: "loops" });
+        expect(other).toMatchObject({ hintLevel: 0, status: "active" });
+        expect(other.lastCheck).toBeUndefined();
+      }).pipe(Effect.provide(layer));
+    }),
   );
 });
