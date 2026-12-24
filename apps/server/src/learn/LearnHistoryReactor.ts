@@ -1,12 +1,11 @@
+import type { OrchestrationV2Run, ThreadId } from "@heurel/contracts";
+import * as KeyedLock from "@heurel/shared/KeyedLock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-
-import type { OrchestrationV2Run, ThreadId } from "@heurel/contracts";
-import * as KeyedLock from "@heurel/shared/KeyedLock";
 
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";

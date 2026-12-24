@@ -5,6 +5,7 @@ import { msg, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { useLearnStudioStore } from "~/learnStudioStore";
+import { useLearnPermissions } from "~/rpc/learn";
 
 import { LearnResultsNotice } from "./LearnResultsNotice";
 import { LearnResultsQuestion } from "./LearnResultsQuestion";
@@ -48,6 +49,7 @@ export function LearnResultsNotices({
   const m = useMessages();
   const navigate = useNavigate();
   const reload = useLearnStudioStore((state) => state.reloadResults);
+  const { canChooseResults } = useLearnPermissions(environmentId);
   const question = issue === "other-results" || issue === "results-missing";
   const questionKey = question ? `${workspaceRoot} ${issue}` : null;
   const [notNow, setNotNow] = useState<string | null>(null);
@@ -74,7 +76,7 @@ export function LearnResultsNotices({
               : gt`We cannot find your latest results.`
           }
           detail={gt`You can still read. Nothing is saved until you choose which results to use.`}
-          action={gt`Choose results`}
+          action={canChooseResults ? gt`Choose results` : undefined}
           onAction={() => setNotNow(null)}
         />
       ) : null}
@@ -87,7 +89,8 @@ export function LearnResultsNotices({
           onAction={() => void unsaved.retry()}
         />
       )}
-      {questionKey !== null &&
+      {canChooseResults &&
+      questionKey !== null &&
       questionKey !== notNow &&
       environmentId !== null &&
       workspaceRoot !== null ? (

@@ -5,7 +5,8 @@ import { Button } from "../ui/button";
 export interface LearnResultsNoticeProps {
   readonly title: string;
   readonly detail?: string | undefined;
-  readonly action: string;
+  /** Left out for someone who may only read. */
+  readonly action?: string | undefined;
   /** The action runs now. */
   readonly pending?: boolean | undefined;
   readonly onAction: () => void;
@@ -20,16 +21,18 @@ export function LearnResultsNotice(props: LearnResultsNoticeProps) {
         <span className="font-medium">{title}</span>
         {detail && <span className="text-muted-foreground"> {detail}</span>}
       </p>
-      <Button
-        size="compact"
-        variant="outline"
-        disabled={pending}
-        aria-busy={pending}
-        onClick={onAction}
-      >
-        {pending && <HourglassIcon aria-hidden="true" />}
-        {action}
-      </Button>
+      {action && (
+        <Button
+          size="compact"
+          variant="outline"
+          disabled={pending}
+          aria-busy={pending}
+          onClick={onAction}
+        >
+          {pending && <HourglassIcon aria-hidden="true" />}
+          {action}
+        </Button>
+      )}
     </div>
   );
 }
