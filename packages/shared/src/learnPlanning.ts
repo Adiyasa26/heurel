@@ -385,7 +385,7 @@ const NOT_A_TOOL =
   /^(?:none|no (?:app|tool|software)|nothing|not sure|pen(?: and| &) paper|paper|a notebook|books?|textbooks?)$/i;
 
 /** Whether a topic is practiced away from a screen, so a generated app question is dropped. */
-export function isOfflineLearnTopic(topic: string): boolean {
+function isOfflineLearnTopic(topic: string): boolean {
   const subject = topic.replace(INSTRUCTION_LANGUAGE, " ");
   return NON_SOFTWARE_SUBJECT.test(subject) && !SOFTWARE_HINT.test(topic) && !namesLearnApp(topic);
 }
@@ -964,7 +964,7 @@ export function learnDraftBriefHasGoal(brief: LearnDraftBrief | undefined): bool
 }
 
 /** The brief, its answers, and any legacy chat messages, as the authoring brief's learner data. */
-export function buildLearnBriefSummary(input: {
+function buildLearnBriefSummary(input: {
   readonly brief: LearnDraftBrief;
   readonly recentLearnerMessages: ReadonlyArray<string>;
 }): string {

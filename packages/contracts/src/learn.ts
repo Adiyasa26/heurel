@@ -1107,7 +1107,7 @@ export const LearnCourseIdSource = Schema.Literals(["authored", "pinned", "folde
 export type LearnCourseIdSource = typeof LearnCourseIdSource.Type;
 
 export const LEARN_SAVED_ROUTE_LIMIT = 50;
-export const LEARN_SAVED_ROUTE_STEP_LIMIT = 200;
+const LEARN_SAVED_ROUTE_STEP_LIMIT = 200;
 
 export const LearnSavedRouteId = TrimmedNonEmptyString.check(Schema.isMaxLength(64));
 export type LearnSavedRouteId = typeof LearnSavedRouteId.Type;
@@ -1667,7 +1667,7 @@ export const LearnCreateCourseFolderResult = Schema.Struct({
 });
 export type LearnCreateCourseFolderResult = typeof LearnCreateCourseFolderResult.Type;
 
-export const LEARN_INTAKE_MAX_QUESTIONS = 2;
+const LEARN_INTAKE_MAX_QUESTIONS = 2;
 export const LEARN_WARMUP_HTML_MAX_BYTES = 48 * 1024;
 
 export const LearnIntakeQuestion = Schema.Struct({
@@ -1820,7 +1820,7 @@ export const LearnDraftBriefField = Schema.Literals([
 ]);
 export type LearnDraftBriefField = typeof LearnDraftBriefField.Type;
 
-export const LEARN_DRAFT_MAX_ANSWERS = 24;
+const LEARN_DRAFT_MAX_ANSWERS = 24;
 const LearnDraftQuestionId = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
 const LearnDraftBriefListItem = TrimmedNonEmptyString.check(Schema.isMaxLength(200));
 const LearnDraftBriefList = Schema.Array(LearnDraftBriefListItem).check(Schema.isMaxLength(8));
@@ -1917,8 +1917,8 @@ export const LearnDraftBrief = Schema.Struct({
 export type LearnDraftBrief = typeof LearnDraftBrief.Type;
 
 /** Every wizard question offers exactly this many generated options; the UI adds a custom one. */
-export const LEARN_WIZARD_OPTION_COUNT = 3;
-export const LEARN_WIZARD_MAX_STEPS = 4;
+const LEARN_WIZARD_OPTION_COUNT = 3;
+const LEARN_WIZARD_MAX_STEPS = 4;
 
 const LearnWizardText160 = TrimmedNonEmptyString.check(Schema.isMaxLength(160));
 const LearnWizardText300 = TrimmedNonEmptyString.check(Schema.isMaxLength(300));

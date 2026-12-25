@@ -98,7 +98,7 @@ const EXCLUDED_BASENAMES: ReadonlyArray<RegExp> = [
 const ALLOWED_BASENAMES: ReadonlyArray<RegExp> = [/^\.env\.(example|sample|template)$/i];
 
 /** Paths Learn never stages, whatever `.gitignore` says now. */
-export function isLearnHistoryExcluded(relativePath: string): boolean {
+function isLearnHistoryExcluded(relativePath: string): boolean {
   const segments = relativePath.split("/").filter(Boolean);
   const basename = segments.at(-1) ?? "";
   if (segments.slice(0, -1).some((segment) => EXCLUDED_DIRECTORIES.has(segment.toLowerCase()))) {

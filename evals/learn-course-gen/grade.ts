@@ -295,7 +295,8 @@ function readExperiencePlan(learningTaste: string): ReadonlySet<string> {
       .replace(/^\||\|$/g, "")
       .split("|")
       .map((cell) => cell.replaceAll("`", "").trim());
-    const slug = cells[0];
+    // Authors annotate the slug: "log-report (capstone, v3)", "event-finder · design v4".
+    const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*(?![\w-])/.exec(cells[0] ?? "")?.[0];
     if (!slug || slug === "node" || cells.length !== 6) continue;
     if (cells.every((cell) => /[\p{L}\p{N}]/u.test(cell) && !/^(?:todo|tbd|n\/a)$/i.test(cell)))
       planned.add(slug);
@@ -678,8 +679,27 @@ function tokenizeShellCommand(command: string): ReadonlyArray<string> {
 const PATH_EXT_REGEX =
   /\.(?:mjs|cjs|js|ts|mts|py|sh|ps1|bat|cmd|json|csv|tsv|xlsx|xlsm|ods|blend|fig|svg|txt|md|sql|yaml|yml)$/i;
 
-function extractReferencedCommandFiles(command: string): ReadonlyArray<string> {
-  const tokens = tokenizeShellCommand(command);
+/**
+ * `go -C dir run ./x` and `go run -C dir ./x` run in `dir`, so the command's other paths resolve
+ * from there. A trailing `/...` is Go's "every package below", not a file.
+ */
+function splitGoChangeDir(tokens: ReadonlyArray<string>): {
+  readonly dir: string | undefined;
+  readonly tokens: ReadonlyArray<string>;
+} {
+  if (!/^go(?:\.exe)?$/i.test(tokens[0] ?? "")) return { dir: undefined, tokens };
+  const paths = tokens.map((token) => token.replace(/\/\.\.\.$/, ""));
+  const at = paths.findIndex((token, index) => index <= 2 && /^--?C(?:=|$)/.test(token));
+  if (at === -1) return { dir: undefined, tokens: paths };
+  const flag = paths[at] ?? "";
+  const inline = flag.includes("=");
+  return {
+    dir: inline ? flag.slice(flag.indexOf("=") + 1) : paths[at + 1],
+    tokens: paths.toSpliced(at, inline ? 1 : 2),
+  };
+}
+
+function extractReferencedCommandFiles(tokens: ReadonlyArray<string>): ReadonlyArray<string> {
   const refs: string[] = [];
   for (let i = 0; i < tokens.length; i += 1) {
     const token = tokens[i] ?? "";
@@ -914,15 +934,10 @@ export async function gradeGeneratedCourse(
   const warnings: string[] = [];
 
   const agentsMdPath = NodePath.join(resolvedRoot, "AGENTS.md");
-  const heurelLearnDirPath = NodePath.join(resolvedRoot, ".heurel-learn");
   const hasAgentsMd = NodeFS.existsSync(agentsMdPath);
-  const hasHeurelLearnDir = NodeFS.existsSync(heurelLearnDirPath);
 
   if (hasAgentsMd) {
     criticalFailures.push("Workspace hygiene violated: AGENTS.md was created in course root.");
-  }
-  if (hasHeurelLearnDir) {
-    criticalFailures.push("Workspace hygiene violated: .heurel-learn/ was created in course root.");
   }
 
   const learningTastePath = NodePath.join(resolvedRoot, "course", "LEARNING_TASTE.md");
@@ -1206,16 +1221,14 @@ export async function gradeGeneratedCourse(
       : `${learningTasteWords} words, ${learningTasteMatchedKeywords.length} domain keywords matched`,
   });
 
-  // 1b. Workspace hygiene (3 pts)
-  const hygienePassed = !hasAgentsMd && !hasHeurelLearnDir;
+  // 1b. Workspace hygiene (3 pts). The app itself creates .heurel-learn/, so it is not a fault.
+  const hygienePassed = !hasAgentsMd;
   dim1Checks.push({
-    name: "No AGENTS.md or .heurel-learn/ created in course root",
+    name: "No AGENTS.md created in course root",
     passed: hygienePassed,
     points: hygienePassed ? 3 : 0,
     maxPoints: 3,
-    detail: hygienePassed
-      ? "Clean workspace root"
-      : `Unexpected artifacts: ${[hasAgentsMd ? "AGENTS.md" : null, hasHeurelLearnDir ? ".heurel-learn/" : null].filter(Boolean).join(", ")}`,
+    detail: hygienePassed ? "Clean workspace root" : "Unexpected artifact: AGENTS.md",
   });
 
   // 1c. tree.json schema & clusters (6 pts)
@@ -2391,11 +2404,18 @@ export async function gradeGeneratedCourse(
       continue;
     }
 
-    const refs = extractReferencedCommandFiles(item.check.command);
+    const { dir, tokens } = splitGoChangeDir(tokenizeShellCommand(item.check.command));
+    const commandCwd = NodePath.resolve(effectiveCwd, dir ?? ".");
+    const refs = [
+      ...(dir === undefined ? [] : [{ ref: dir, target: commandCwd }]),
+      ...extractReferencedCommandFiles(tokens).map((ref) => ({
+        ref,
+        target: NodePath.resolve(commandCwd, ref),
+      })),
+    ];
     let refsOk = true;
-    for (const ref of refs) {
-      const target = NodePath.resolve(effectiveCwd, ref);
-      if (!isInsideRoot(resolvedRoot, target)) {
+    for (const { ref, target } of refs) {
+      if (!isInsideOrEqualRoot(resolvedRoot, target)) {
         const msg = `Shell check file reference escapes course root for "${item.label}": "${ref}".`;
         shellCheckIssues.push(msg);
         criticalFailures.push(msg);
@@ -2444,12 +2464,13 @@ export async function gradeGeneratedCourse(
   }
 
   // 7c. Non-shell nodes (file / visual-uia / hybrid) have concrete steps with detail criteria (3 pts)
-  const nonShellPracticalNodes = nodes.filter(
+  // A quiz may declare a verifierKind too, but 3b forbids it steps, so only hands-on nodes count.
+  const nonShellPracticalNodes = handsOnNodes.filter(
     (node) =>
       node.verifierKind === "file" ||
       node.verifierKind === "visual-uia" ||
       node.verifierKind === "hybrid" ||
-      (node.kind === "hands-on" && node.check === undefined),
+      node.check === undefined,
   );
   const criteriaTargetNodes =
     nonShellPracticalNodes.length > 0 ? nonShellPracticalNodes : handsOnNodes;

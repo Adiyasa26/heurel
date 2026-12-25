@@ -37,7 +37,7 @@ export type LearnHistoryResult =
   | { readonly _tag: "Clean" }
   | { readonly _tag: "Committed"; readonly kind: LearnHistoryKind; readonly message: string };
 
-export const LEARN_COURSE_BRANCH = "master";
+const LEARN_COURSE_BRANCH = "master";
 
 /** How long a resume waits before looking for outside changes in the same course again. */
 const RESUME_INTERVAL_MS = 60_000;

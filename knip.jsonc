@@ -43,6 +43,8 @@
         "mobile-native-client.ts",
         // e2e loads its config and the scenarios by path, and starts the app script.
         "e2e.config.ts",
+        // Run by hand to merge upstream (docs/operations/06_upstream-merges.md).
+        "heurel-rename.ts",
         "prove-scenario.ts",
         "scenarios/*.ts",
         "setup-worktree.ts",
@@ -112,7 +114,20 @@
     "apps/web": {
       // Worktree setup (scripts/setup-worktree.ts) runs this directly, and evidence
       // fixtures run under node.
-      "entry": ["src/epubPreviewMain.tsx!", "scripts/warm-dep-cache.ts", "test/fixtures/**/*.mjs"],
+      "entry": [
+        "src/epubPreviewMain.tsx!",
+        "scripts/warm-dep-cache.ts",
+        "test/fixtures/**/*.mjs",
+        // Opt-in benchmarks, started with `--config` (see their READMEs).
+        "benchmarks/*/vitest.config.ts",
+        "benchmarks/*/*.browser-bench.tsx",
+        // Screens no route opens now. As entries, not ignores, so what they import counts as used
+        // and nothing else in those files is hidden.
+        "src/components/learn/LearnDesignPractice.tsx",
+        "src/components/onboarding/DesktopSignInStep.tsx",
+        "src/components/pullRequest/PullRequestsPage.tsx",
+        "src/homeDraft.ts",
+      ],
       // Retained upstream route components intentionally bypassed while Heurel defaults to /learn,
       // keeping upstream/main merges clean without unused-file churn.
       "ignore": [
@@ -125,7 +140,6 @@
         "src/components/pullRequest/PullRequestListGroups.tsx",
         "src/components/pullRequest/PullRequestRow.tsx",
         "src/components/pullRequest/PullRequestsColumn.tsx",
-        "src/components/pullRequest/PullRequestsPage.tsx",
         "src/components/pullRequest/PullRequestStackPopover.tsx",
       ],
       // UI component modules are copied and adapted as cohesive sets. Keep their

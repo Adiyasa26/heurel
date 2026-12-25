@@ -48,7 +48,7 @@ export function learnRouteGoalOf(tree: Pick<LearnTreeSnapshot, "routes">): strin
 }
 
 /** A saved route's steps the course still has, in the learner's order. */
-export function presentLearnRouteSteps(route: LearnSavedRouteView): ReadonlyArray<string> {
+function presentLearnRouteSteps(route: LearnSavedRouteView): ReadonlyArray<string> {
   const missing = new Set(route.missingSteps);
   return route.steps.filter((slug) => !missing.has(slug));
 }
@@ -480,11 +480,7 @@ export function LearnSavedRoutes({
 }
 
 /** Why progress survives moving the folder, or when it starts to. */
-export function LearnCourseIdentityNote({
-  source,
-}: {
-  readonly source: LearnCourseIdSource | undefined;
-}) {
+function LearnCourseIdentityNote({ source }: { readonly source: LearnCourseIdSource | undefined }) {
   if (source === undefined) return null;
   return (
     <p className="text-muted-foreground text-xs" data-testid="learn-course-identity">
