@@ -204,6 +204,7 @@ const HEUREL_CLI_COMMANDS: ReadonlyArray<string> = [
   "heurel service status",
   "heurel service protect",
   "heurel update",
+  "heurel import",
   "heurel install",
   "heurel uninstall",
   "heurel theme",
