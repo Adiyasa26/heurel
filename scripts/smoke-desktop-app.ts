@@ -13,6 +13,8 @@ import { chromium, type Browser } from "playwright-core";
 // A snapshot from an older build on purpose: the packaged server must migrate it forward, as it
 // does for every upgrading user. It holds one project and two threads, nothing else.
 const FIXTURE_DB = NodePath.join(import.meta.dirname, "fixtures/desktop-launch/statev2.sqlite");
+const LEARN_START_HEADING = "Your first course starts with a question.";
+const THREAD_ID = "launch-check-thread";
 const THREAD_TITLE = "Release launch check";
 const THREAD_MESSAGE = "The release opens and shows this thread.";
 const STEP_TIMEOUT_MS = 60_000;
@@ -106,11 +108,32 @@ try {
   const page =
     context.pages()[0] ?? (await context.waitForEvent("page", { timeout: STEP_TIMEOUT_MS }));
   try {
-    step = `finding "${THREAD_TITLE}" in the sidebar`;
-    const thread = page.locator("li[data-thread-item]", { hasText: THREAD_TITLE });
-    await thread.waitFor({ timeout: STEP_TIMEOUT_MS });
-    step = "opening the thread";
-    await thread.click();
+    step = "waiting for Heurel's Learn start page";
+    await page.locator("[data-learn-sidebar]").waitFor({ timeout: STEP_TIMEOUT_MS });
+    await page
+      .locator('[data-slot="learn-welcome-title"]', { hasText: LEARN_START_HEADING })
+      .waitFor({ timeout: STEP_TIMEOUT_MS });
+    step = "resolving the local environment ID";
+    const environmentId = await page.evaluate(async () => {
+      const bridge = (
+        globalThis as unknown as {
+          desktopBridge?: { getHostEnvironmentId?: () => Promise<string | null> };
+        }
+      ).desktopBridge;
+      return (await bridge?.getHostEnvironmentId?.()) ?? null;
+    });
+    if (!environmentId) {
+      throw new Error("The desktop app did not expose a host environment ID.");
+    }
+    step = `opening seeded thread "${THREAD_TITLE}"`;
+    await page.evaluate(
+      ({ envId, threadId }) => {
+        const location = (globalThis as unknown as { location: { hash: string } }).location;
+        location.hash = `#/${encodeURIComponent(envId)}/${encodeURIComponent(threadId)}`;
+      },
+      { envId: environmentId, threadId: THREAD_ID },
+    );
+    await page.getByText(THREAD_TITLE).first().waitFor({ timeout: STEP_TIMEOUT_MS });
     await page.getByText(THREAD_MESSAGE).waitFor({ timeout: STEP_TIMEOUT_MS });
   } catch (error) {
     try {
@@ -121,7 +144,9 @@ try {
     }
     throw error;
   }
-  console.log("Desktop launch check passed: the app opened and showed the seeded thread.");
+  console.log(
+    "Desktop launch check passed: Heurel opened the Learn start page and showed the seeded thread.",
+  );
 } catch (error) {
   console.error(`Desktop launch check failed while ${step}.`);
   console.error(error instanceof Error ? error.message : error);
