@@ -224,11 +224,11 @@ const EXPERIENCE_PLAN = [
   "",
   "| Node | Objective | Environment | First action | Evidence | Wrong answers rejected |",
   "| --- | --- | --- | --- | --- | --- |",
-  "| `geometry-quiz` | length | quiz | estimate | answers | sum-of-lengths |",
+  "| geometry-quiz · concept | length | quiz | estimate | answers | sum-of-lengths |",
   "| `projection-challenge` | projection | starter script -> node terminal; worked example | normalize | check + twin | unnormalized basis |",
   "| `matrix-transform-challenge` | transform | starter script -> node terminal | multiply | check + twin | row-major order |",
   "| `numerical-stability-playbook` | stability | starter script -> node terminal | compare | check + twin | exact float equality |",
-  "| `eigen-capstone` | eigenvalue | node terminal | solve | check + twin | hardcoded eigenvalue |",
+  "| `eigen-capstone` (capstone, v4) | eigenvalue | node terminal | solve | check + twin | hardcoded eigenvalue |",
 ].join("\n");
 
 /** Builds a rich, valid standard-size Linear Algebra course across all three node kinds. */
@@ -250,6 +250,7 @@ function buildStrongMathCourseFixture(root: string): void {
     EXPERIENCE_PLAN,
   ].join("\n");
   writeFile(root, "course/LEARNING_TASTE.md", learningTaste);
+  writeFile(root, ".heurel-learn/identity.json", "{}\n");
 
   const treeJson = {
     id: "linear-algebra-builders",
@@ -487,6 +488,7 @@ function buildStrongMathCourseFixture(root: string): void {
       "  - vectors-dot-product",
       "  - vector-length",
       "targetApp: node terminal",
+      "verifierKind: hybrid",
       "quiz:",
       "  passThreshold: 0.75",
       "  questions:",
@@ -837,7 +839,12 @@ describe("gradeGeneratedCourse", () => {
     expect(result.maxScore).toBe(100);
     expect(result.dimensions.reduce((sum, d) => sum + d.maxScore, 0)).toBe(114);
     expect(result.dimensions.find((d) => d.id === "learn-v3-mechanics")?.score).toBe(6);
-    for (const id of ["dag-and-graph", "node-variety-and-pacing"] as const) {
+    for (const id of [
+      "schema-and-parser",
+      "dag-and-graph",
+      "node-variety-and-pacing",
+      "verifier-and-hygiene",
+    ] as const) {
       const dimension = result.dimensions.find((d) => d.id === id)!;
       expect(dimension.checks.filter((check) => !check.passed)).toEqual([]);
     }
@@ -947,19 +954,17 @@ describe("gradeGeneratedCourse", () => {
     expect(issues).toContain("basis-span-lesson(summary=cue)");
   });
 
-  it("flags missing LEARNING_TASTE.md and polluted AGENTS.md / .heurel-learn/", async () => {
+  it("flags missing LEARNING_TASTE.md and a polluted AGENTS.md", async () => {
     const root = createTempDir("heurel-learn-hygiene-");
     buildStrongMathCourseFixture(root);
     NodeFS.rmSync(NodePath.join(root, "course", "LEARNING_TASTE.md"));
     writeFile(root, "AGENTS.md", "# Polluted instructions\n");
-    writeFile(root, ".heurel-learn/state.json", "{}\n");
 
     const result = await gradeGeneratedCourse(root, MATH_CASE);
 
     expect(result.passed).toBe(false);
     expect(result.criticalFailures.some((f) => f.includes("LEARNING_TASTE.md"))).toBe(true);
     expect(result.criticalFailures.some((f) => f.includes("AGENTS.md"))).toBe(true);
-    expect(result.criticalFailures.some((f) => f.includes(".heurel-learn/"))).toBe(true);
     const dim1 = result.dimensions.find((d) => d.id === "schema-and-parser")!;
     expect(dim1.score).toBeLessThanOrEqual(13);
   });
