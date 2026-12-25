@@ -461,7 +461,8 @@ it("hides Snap window in the desktop Electron shell and on insecure LAN HTTP", a
     await expect.element(page.getByTestId("learn-threads-sidebar")).not.toBeInTheDocument();
     await expect.element(attach).not.toBeInTheDocument();
     Reflect.set(window, "desktopBridge", {
-      getLocalEnvironmentEnabled: () => false,
+      // When off, the app's 3-second environment poll removes this test's environment.
+      getLocalEnvironmentEnabled: () => true,
       getLocalEnvironmentBootstraps: () => [],
       getWindowZoomFactor: () => 1,
       getClientPlatform: () => "win32",
