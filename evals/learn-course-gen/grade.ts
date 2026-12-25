@@ -679,16 +679,24 @@ function tokenizeShellCommand(command: string): ReadonlyArray<string> {
 const PATH_EXT_REGEX =
   /\.(?:mjs|cjs|js|ts|mts|py|sh|ps1|bat|cmd|json|csv|tsv|xlsx|xlsm|ods|blend|fig|svg|txt|md|sql|yaml|yml)$/i;
 
-/** `go -C dir ...` runs in `dir`, so the command's other paths resolve from there. */
+/**
+ * `go -C dir run ./x` and `go run -C dir ./x` run in `dir`, so the command's other paths resolve
+ * from there. A trailing `/...` is Go's "every package below", not a file.
+ */
 function splitGoChangeDir(tokens: ReadonlyArray<string>): {
   readonly dir: string | undefined;
   readonly tokens: ReadonlyArray<string>;
 } {
-  const [program = "", flag = "", ...rest] = tokens;
-  if (!/^go(?:\.exe)?$/i.test(program)) return { dir: undefined, tokens };
-  if (flag === "-C") return { dir: rest[0], tokens: [program, ...rest.slice(1)] };
-  if (flag.startsWith("-C=")) return { dir: flag.slice(3), tokens: [program, ...rest] };
-  return { dir: undefined, tokens };
+  if (!/^go(?:\.exe)?$/i.test(tokens[0] ?? "")) return { dir: undefined, tokens };
+  const paths = tokens.map((token) => token.replace(/\/\.\.\.$/, ""));
+  const at = paths.findIndex((token, index) => index <= 2 && /^--?C(?:=|$)/.test(token));
+  if (at === -1) return { dir: undefined, tokens: paths };
+  const flag = paths[at] ?? "";
+  const inline = flag.includes("=");
+  return {
+    dir: inline ? flag.slice(flag.indexOf("=") + 1) : paths[at + 1],
+    tokens: paths.toSpliced(at, inline ? 1 : 2),
+  };
 }
 
 function extractReferencedCommandFiles(tokens: ReadonlyArray<string>): ReadonlyArray<string> {
