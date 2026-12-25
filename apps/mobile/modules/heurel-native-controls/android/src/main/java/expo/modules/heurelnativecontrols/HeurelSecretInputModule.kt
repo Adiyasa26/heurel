@@ -35,7 +35,9 @@ class HeurelSecretInputModule : Module() {
       Prop("inputLabel") { view: HeurelSecretInputView, value: String ->
         view.input.contentDescription = value
       }
-      Prop("textColor") { view: HeurelSecretInputView, value: Int -> view.input.setTextColor(value) }
+      Prop("textColor") { view: HeurelSecretInputView, value: Int ->
+        view.input.setTextColor(value)
+      }
       Prop("placeholderColor") { view: HeurelSecretInputView, value: Int ->
         view.input.setHintTextColor(value)
       }
@@ -43,7 +45,9 @@ class HeurelSecretInputModule : Module() {
       Prop("fontSize") { view: HeurelSecretInputView, value: Float ->
         view.input.setTextSize(TypedValue.COMPLEX_UNIT_DIP, value)
       }
-      Prop("editable") { view: HeurelSecretInputView, value: Boolean -> view.input.isEnabled = value }
+      Prop("editable") { view: HeurelSecretInputView, value: Boolean ->
+        view.input.isEnabled = value
+      }
       Prop("revealed") { view: HeurelSecretInputView, value: Boolean -> view.setRevealed(value) }
       Prop("returnKey") { view: HeurelSecretInputView, value: String ->
         view.input.imeOptions =
@@ -61,7 +65,10 @@ class HeurelSecretInputModule : Module() {
  * credential autofill, so password managers offer logins above the keyboard; this view owns the
  * EditText so it can.
  */
-class HeurelSecretInputView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
+class HeurelSecretInputView(
+  context: Context,
+  appContext: AppContext
+) : ExpoView(context, appContext) {
   // Yoga sizes this view; the EditText inside is laid out by Android.
   override val shouldUseAndroidLayout = true
 
