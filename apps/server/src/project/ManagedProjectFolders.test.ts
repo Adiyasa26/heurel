@@ -612,6 +612,17 @@ it.effect("gives each Learn course its own folder and commits its history as Heu
           yield* history.commitChanges({ workspaceRoot: course, trigger: "check" }),
           { _tag: "Committed", kind: "progress", message: "learn(progress): notes.md" },
         );
+        // Writing lesson ids changed the map only, so other changes wait for their own commit.
+        yield* write("course/tree.json", JSON.stringify({ nodes: [{ slug: "moves", id: "a" }] }));
+        yield* write("notes.md", "my longer notes\n");
+        assert.deepStrictEqual(
+          yield* history.commitChanges({ workspaceRoot: course, trigger: "ids" }),
+          { _tag: "Committed", kind: "update", message: "learn(update): tree" },
+        );
+        assert.deepStrictEqual(
+          yield* history.commitChanges({ workspaceRoot: course, trigger: "check" }),
+          { _tag: "Committed", kind: "progress", message: "learn(progress): notes.md" },
+        );
         assert.deepStrictEqual(
           yield* history.commitChanges({ workspaceRoot: course, trigger: "resume" }),
           { _tag: "Clean" },
@@ -641,7 +652,7 @@ it.effect("gives each Learn course its own folder and commits its history as Heu
           yield* history.commitChanges({ workspaceRoot: named.workspaceRoot, trigger: "turn" }),
           { _tag: "Unmanaged" },
         );
-        assert.equal(yield* gitOutput(course, ["rev-list", "--count", "HEAD"]), "4");
+        assert.equal(yield* gitOutput(course, ["rev-list", "--count", "HEAD"]), "6");
       }),
     ),
   ),

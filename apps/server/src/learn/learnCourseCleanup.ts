@@ -6,7 +6,7 @@ import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
 import * as ProjectService from "../project/ProjectService.ts";
-import { LearnCourseConflictError, LearnStorageError } from "./LearnErrors.ts";
+import { LearnCourseConflictError, type LearnError, LearnStorageError } from "./LearnErrors.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 
 export type LearnCourseFolderStatus =
@@ -55,9 +55,9 @@ export const classifyLearnCourseFolder = Effect.fn("learnCourseCleanup.classifyL
 );
 
 /**
- * Removes a Learn-managed course folder (strictly inside `<config.baseDir>/learn`), its Heurel
- * project, and its registry entry. Removes the folder before the project and registry so a failed
- * folder delete never hides an undeletable course from the library.
+ * Removes a course folder strictly inside `<config.baseDir>/learn`, then its project and registry
+ * entry, so a failed folder delete never hides the course from the library. Nothing is removed
+ * before `prepareFolder` says so. The folder of another course stays, and so does its project.
  */
 export const removeLearnCourseStorage = Effect.fn("learnCourseCleanup.removeLearnCourseStorage")(
   function* (input: {
@@ -65,13 +65,15 @@ export const removeLearnCourseStorage = Effect.fn("learnCourseCleanup.removeLear
     readonly workspaceRoot: string;
     readonly projectId?: ProjectId | undefined;
     readonly commandId: CommandId;
+    /** Runs right before the folder is removed, which its failure prevents. */
+    readonly prepareFolder: Effect.Effect<"remove" | "other-course", LearnError>;
     /** `strict` fails on refusal or mid-way error; `best-effort` warns and continues cleanup. */
     readonly mode: "strict" | "best-effort";
     readonly logLabel: string;
     readonly logContext: Record<string, unknown>;
   }): Effect.fn.Return<
     void,
-    LearnCourseConflictError | LearnStorageError,
+    LearnError,
     | ServerConfig.ServerConfig
     | FileSystem.FileSystem
     | Path.Path
@@ -84,15 +86,19 @@ export const removeLearnCourseStorage = Effect.fn("learnCourseCleanup.removeLear
     const warn = (step: string) => (cause: unknown) =>
       Effect.logWarning(`${input.logLabel} could not ${step}`, { ...input.logContext, cause });
 
-    const folderStatus = yield* classifyLearnCourseFolder(input.workspaceRoot).pipe(
-      input.mode === "best-effort"
-        ? Effect.catch((cause) =>
-            warn("inspect its folder")(cause).pipe(
-              Effect.as<LearnCourseFolderStatus>({ status: "missing" }),
-            ),
-          )
-        : (effect) => effect,
-    );
+    const inspectFolder = Effect.gen(function* () {
+      const folder = yield* classifyLearnCourseFolder(input.workspaceRoot);
+      if (folder.status !== "deletable") return folder;
+      return (yield* input.prepareFolder) === "remove"
+        ? folder
+        : { status: "other-course" as const };
+    });
+    const folderStatus = yield* input.mode === "strict"
+      ? inspectFolder
+      : inspectFolder.pipe(
+          Effect.catch((cause) => Effect.as(warn("inspect its folder")(cause), undefined)),
+        );
+    if (folderStatus === undefined) return;
 
     if (folderStatus.status === "outside") {
       if (input.mode === "strict") {
@@ -121,12 +127,14 @@ export const removeLearnCourseStorage = Effect.fn("learnCourseCleanup.removeLear
     }
 
     const resolvedProjectId =
-      input.projectId ??
-      Option.getOrUndefined(
-        yield* projects
-          .getByWorkspaceRoot(input.workspaceRoot)
-          .pipe(Effect.orElseSucceed(() => Option.none())),
-      )?.id;
+      folderStatus.status === "other-course"
+        ? undefined
+        : (input.projectId ??
+          Option.getOrUndefined(
+            yield* projects
+              .getByWorkspaceRoot(input.workspaceRoot)
+              .pipe(Effect.orElseSucceed(() => Option.none())),
+          )?.id);
 
     if (resolvedProjectId !== undefined) {
       const deleteProject = projects

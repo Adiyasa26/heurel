@@ -111,6 +111,7 @@
     "./state/guest-share": "./src/state/guestShare.ts",
     "./state/item-support": "./src/state/itemSupport.ts",
     "./state/learn": "./src/state/learn.ts",
+    "./state/learn-answer-queue": "./src/state/learnAnswerQueue.ts",
     "./state/models": "./src/state/models.ts",
     "./state/new-thread-project": "./src/state/newThreadProject.ts",
     "./state/orchestration": "./src/state/orchestration.ts",

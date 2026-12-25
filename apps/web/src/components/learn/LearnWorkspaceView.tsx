@@ -1,3 +1,4 @@
+import { type LearnLessonRef, learnLessonRef } from "@heurel/client-runtime/state/learn";
 import {
   activeLearnSavedRoute,
   learnFollowedRouteSlugs,
@@ -9,6 +10,9 @@ import { useLearnCourseWriting } from "./LearnStagedBuildBar";
 import { Dialog } from "~/components/ui/dialog";
 import type { LearnView } from "./learnRouteSearch";
 import { refreshLearnLibrary } from "./useLearnLibrary";
+import { useLearnUnsavedAnswers } from "./useLearnUnsavedAnswers";
+import { LearnResultsNotices } from "./LearnResultsNotices";
+import { useLearnResultsReload } from "./useLearnResultsReload";
 import { useLearnLibraryPermissions, useLearnLibraryRpcClient } from "~/rpc/learn";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@heurel/client-runtime/environment";
@@ -313,7 +317,16 @@ export function LearnWorkspaceView({
   const [loadingTree, setLoadingTree] = useState(false);
   const [nodeDocs, setNodeDocs] = useState<Readonly<Record<string, LearnNodeDocument>>>({});
   const [error, setError] = useState<string | null>(null);
+  const unsaved = useLearnUnsavedAnswers(environmentId, workspaceRoot, setError);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const whileBusy =
+    <Input, A>(id: string, request: (input: Input) => Promise<A>) =>
+    async (input: Input) => {
+      setBusyId(id);
+      const result = await request(input);
+      setBusyId(null);
+      return result;
+    };
   const [submittingProposal, setSubmittingProposal] = useState(false);
   const [busyPatchId, setBusyPatchId] = useState<string | null>(null);
   const [startingTwinRep, setStartingTwinRep] = useState(false);
@@ -582,7 +595,7 @@ export function LearnWorkspaceView({
       cacheNodeDoc(doc);
       if (reflect) reflectVerdict(doc);
     },
-    setError,
+    unsaved.save,
   );
   const runCheck = async () => {
     if (!workspaceRoot || !nodeDoc || !canRunSelectedCheck) return;
@@ -590,7 +603,8 @@ export function LearnWorkspaceView({
       if (handsOnNodeSlug === nodeDoc.slug) {
         setBusyId(nodeDoc.slug);
         const outcome = await tryLearnObservationVerify({
-          verifyObservation: client.verifyObservation,
+          verifyObservation: (input) =>
+            unsaved.checkInOrder(input.nodeSlug, () => client.verifyObservation(input)),
           workspaceRoot,
           node: nodeDoc,
           canVerifyObservation: permissions.canVerifyObservation,
@@ -618,21 +632,15 @@ export function LearnWorkspaceView({
       }
       return;
     }
-    setBusyId(nodeDoc.slug);
-    const result = await client.runCheck({
-      workspaceRoot,
-      courseId: nodeDoc.courseId,
-      nodeSlug: nodeDoc.slug,
+    const request = whileBusy(nodeDoc.slug, (lesson: LearnLessonRef) =>
+      client.runCheck({ workspaceRoot, ...lesson }),
+    );
+    await unsaved.save(nodeDoc, request, async (checked) => {
+      reflectVerdict(checked);
+      if (!ungradedCheck(checked)) celebrateLearnCheck(nodeDoc.status, checked.status);
+      cacheNodeDoc(checked);
+      await refreshTree(checked.courseId, checked.slug);
     });
-    setBusyId(null);
-    if (!result.ok) {
-      setError(result.message);
-      return;
-    }
-    reflectVerdict(result.data);
-    if (!ungradedCheck(result.data)) celebrateLearnCheck(nodeDoc.status, result.data.status);
-    cacheNodeDoc(result.data);
-    await refreshTree(result.data.courseId, result.data.slug);
   };
 
   const runUploadedFileCheck = async (
@@ -641,12 +649,8 @@ export function LearnWorkspaceView({
     if (!workspaceRoot || !nodeDoc) {
       return { ok: false, code: "unavailable", message: gt`No course is open.` };
     }
-    return client.runCheck({
-      workspaceRoot,
-      courseId: nodeDoc.courseId,
-      nodeSlug: nodeDoc.slug,
-      attachmentId,
-    });
+    const input = { workspaceRoot, ...learnLessonRef(nodeDoc), attachmentId };
+    return unsaved.checkInOrder(input.nodeSlug, () => client.runCheck(input));
   };
 
   const applyCheckedNode = (checked: LearnNodeDocument) => {
@@ -666,23 +670,15 @@ export function LearnWorkspaceView({
     reflect: boolean,
   ): Promise<boolean> => {
     if (!workspaceRoot || !nodeDoc || !permissions.canRecordExternalCheck) return false;
-    setBusyId(nodeDoc.slug);
-    const result = await client.recordExternalCheck({
-      workspaceRoot,
-      courseId: nodeDoc.courseId,
-      nodeSlug: nodeDoc.slug,
-      ...check,
+    const request = whileBusy(nodeDoc.slug, (lesson: LearnLessonRef) =>
+      client.recordExternalCheck({ workspaceRoot, ...lesson, ...check }),
+    );
+    return unsaved.save(nodeDoc, request, async (checked) => {
+      if (reflect && checked.lastCheck) reflectVerdict(checked);
+      celebrateLearnCheck(nodeDoc.status, checked.status);
+      cacheNodeDoc(checked);
+      await refreshTree(checked.courseId, checked.slug);
     });
-    setBusyId(null);
-    if (!result.ok) {
-      setError(result.message);
-      return false;
-    }
-    if (reflect && result.data.lastCheck) reflectVerdict(result.data);
-    celebrateLearnCheck(nodeDoc.status, result.data.status);
-    cacheNodeDoc(result.data);
-    await refreshTree(result.data.courseId, result.data.slug);
-    return true;
   };
 
   const recordLessonCheck = (
@@ -761,6 +757,7 @@ export function LearnWorkspaceView({
     const result = await client.testOutCluster({
       workspaceRoot,
       courseId: tree.courseId,
+      resultsKey: tree.resultsKey,
       clusterId,
       score,
       unassisted,
@@ -781,6 +778,7 @@ export function LearnWorkspaceView({
     const result = await client.redoCluster({
       workspaceRoot,
       courseId: tree.courseId,
+      resultsKey: tree.resultsKey,
       clusterId,
     });
     setBusyId(null);
@@ -801,8 +799,7 @@ export function LearnWorkspaceView({
     setStartingTwinRep(true);
     const result = await client.startTwinRep({
       workspaceRoot,
-      courseId: nodeDoc.courseId,
-      nodeSlug: nodeDoc.slug,
+      ...learnLessonRef(nodeDoc),
     });
     setStartingTwinRep(false);
     if (!result.ok) {
@@ -814,21 +811,17 @@ export function LearnWorkspaceView({
   };
 
   const recordReview = async (slug: string, rating: LearnFsrsRating) => {
-    if (!workspaceRoot || !tree) return;
-    setBusyId(slug);
-    const result = await client.recordReview({
-      workspaceRoot,
-      courseId: tree.courseId,
-      nodeSlug: slug,
-      rating,
+    const node = tree?.nodes.find((candidate) => candidate.slug === slug);
+    if (!workspaceRoot || !tree || !node) return;
+    const { courseId: reviewedCourseId, resultsKey } = tree;
+    const lesson = { ...node, courseId: reviewedCourseId, resultsKey };
+    const request = whileBusy(slug, (ref: LearnLessonRef) =>
+      client.recordReview({ workspaceRoot, ...ref, rating }),
+    );
+    await unsaved.save(lesson, request, async (reviewed) => {
+      if (reviewed.slug === activeSlugRef.current) cacheNodeDoc(reviewed);
+      await refreshTree(tree.courseId);
     });
-    setBusyId(null);
-    if (!result.ok) {
-      setError(result.message);
-      return;
-    }
-    if (result.data.slug === activeSlug) cacheNodeDoc(result.data);
-    await refreshTree(tree.courseId);
   };
 
   const resolveMistake = async (mistake: LearnMistakeEntry) => {
@@ -837,6 +830,7 @@ export function LearnWorkspaceView({
     const result = await client.resolveMistake({
       workspaceRoot,
       courseId: tree.courseId,
+      resultsKey: tree.resultsKey,
       mistakeId: mistake.id,
       action: mistake.status === "dismissed" ? "reopen" : "dismiss",
     });
@@ -858,8 +852,7 @@ export function LearnWorkspaceView({
     setSubmittingProposal(true);
     const result = await client.proposePatch({
       workspaceRoot,
-      courseId: nodeDoc.courseId,
-      nodeSlug: nodeDoc.slug,
+      ...learnLessonRef(nodeDoc),
       ...input,
     });
     setSubmittingProposal(false);
@@ -988,8 +981,7 @@ export function LearnWorkspaceView({
     if (!permissions.canMarkRead) return;
     const result = await client.markRead({
       workspaceRoot,
-      courseId: tree.courseId,
-      nodeSlug: slug,
+      ...learnLessonRef({ ...node, courseId: tree.courseId, resultsKey: tree.resultsKey }),
     });
     if (!result.ok) {
       setError(result.message);
@@ -1058,7 +1050,8 @@ export function LearnWorkspaceView({
       action: "select",
       route: slug === null ? null : { kind: "goal", goalSlug: slug },
     };
-    const input = { workspaceRoot, courseId: tree.courseId, change };
+    const { courseId, resultsKey } = tree;
+    const input = { workspaceRoot, courseId, resultsKey, change };
     const saves = routeSaves.current;
     const courseSeq = treeSeq.current;
     const seq = ++saves.seq;
@@ -1127,8 +1120,7 @@ export function LearnWorkspaceView({
     setHintPending(true);
     const result = await client.requestHint({
       workspaceRoot,
-      courseId: nodeDoc.courseId,
-      nodeSlug: nodeDoc.slug,
+      ...learnLessonRef(nodeDoc),
     });
     setHintPending(false);
     if (!result.ok) {
@@ -1279,14 +1271,19 @@ export function LearnWorkspaceView({
     stableStopQuickHelp,
   ]);
 
-  const reloadAfterHandsOn = useEffectEvent(() => {
+  const reloadCourse = () => {
     const seq = ++treeSeq.current;
     void loadTree(seq, workspaceRoot, courseId, selectedSlug ?? undefined);
     if (selectedSlug && treeCourseId) {
       const nodeRequest = ++nodeSeq.current;
       loadNodeForEffect(selectedSlug, treeCourseId, nodeRequest);
     }
+  };
+  useLearnResultsReload(() => {
+    reloadCourse();
+    unsaved.retry();
   });
+  const reloadAfterHandsOn = useEffectEvent(reloadCourse);
   const wasHandsOnRef = useRef(overlay.active);
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- re-reads the course once a Hands-On session ends, so progress earned in the overlay shows on the tree
   useEffect(() => {
@@ -1314,7 +1311,8 @@ export function LearnWorkspaceView({
   useEffect(() => {
     if (openedLesson && canRecordCourseOpened)
       void rememberLesson(openedLesson).then((result) => {
-        if (result && !result.ok) setError(result.message);
+        // Only the bookmark is lost. An answer that cannot be saved has its own notice.
+        if (result && !result.ok && result.saveProblem === undefined) setError(result.message);
       });
   }, [openedLesson, canRecordCourseOpened]);
   const unseenRoot =
@@ -1668,6 +1666,15 @@ export function LearnWorkspaceView({
               tree={tree}
               client={client}
               blockedNode={blockedNode}
+            />
+          ) : null}
+          {tree ? (
+            <LearnResultsNotices
+              environmentId={environmentId}
+              issue={tree.resultsIssue}
+              resultsKey={tree.resultsKey}
+              unsaved={unsaved}
+              workspaceRoot={workspaceRoot}
             />
           ) : null}
           {error && tree ? (

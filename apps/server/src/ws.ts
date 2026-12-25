@@ -324,6 +324,7 @@ import { toLearnRpcError } from "./learn/LearnErrors.ts";
 import * as LearnDraftService from "./learn/LearnDraftService.ts";
 import * as LearnIntakeService from "./learn/LearnIntakeService.ts";
 import * as LearnLibraryService from "./learn/LearnLibraryService.ts";
+import * as LearnMapIds from "./learn/LearnMapIds.ts";
 import * as LearnService from "./learn/LearnService.ts";
 import * as LearnObservationBroker from "./mcp/LearnObservationBroker.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
@@ -3466,6 +3467,7 @@ const layerWsRpc = (
         const threadIssues = yield* ThreadIssueService.ThreadIssueService;
         const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
         const learn = yield* LearnService.LearnService;
+        const learnMapIds = yield* LearnMapIds.LearnMapIds;
         const learnIntake = yield* LearnIntakeService.LearnIntakeService;
         const learnDrafts = yield* LearnDraftService.LearnDraftService;
         const learnLibrary = yield* LearnLibraryService.LearnLibraryService;
@@ -3718,18 +3720,20 @@ const layerWsRpc = (
           [WS_METHODS.issueTrackersConnect]: (input) => issueTrackers.connect(input),
           [WS_METHODS.issueTrackersBindProject]: (input) => issueTrackers.bindProject(input),
           [WS_METHODS.learnGetTree]: (input) =>
-            learn.getTree(input).pipe(
-              Effect.mapError(toLearnRpcError),
-              // Opening a course is a resume: save what changed outside Heurel since last time.
-              Effect.tap(() =>
-                currentSession.scopes.includes(AuthTerminalOperateScope)
-                  ? managedFolders.recordLearnCourseChanges({
+            // Opening a course changes its folder, which a session that only looks may not.
+            (currentSession.scopes.includes(AuthTerminalOperateScope)
+              ? learn.openCourse(input).pipe(
+                  // It is a resume, too: save what changed outside Heurel since last time.
+                  Effect.tap(() =>
+                    managedFolders.recordLearnCourseChanges({
                       workspaceRoot: input.workspaceRoot,
                       trigger: "resume",
-                    })
-                  : Effect.void,
-              ),
-            ),
+                      afterwards: learnMapIds.write(input.workspaceRoot),
+                    }),
+                  ),
+                )
+              : learn.getTree(input)
+            ).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnReadNode]: (input) =>
             learn.readNode(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnProposePatch]: (input) =>
@@ -3813,6 +3817,10 @@ const layerWsRpc = (
             learnLibrary.setCourseArchived(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnRecordCourseOpened]: (input) =>
             learnLibrary.recordCourseOpened(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnListResults]: (input) =>
+            learn.listResults(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnChooseResults]: (input) =>
+            learn.chooseResults(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnSeparateDuplicateCourse]: (input) =>
             learnLibrary.separateDuplicateCourse(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnUpdateShelf]: (input) =>
@@ -5384,6 +5392,7 @@ export const layer = Layer.unwrap(
     const threadIssues = yield* ThreadIssueService.ThreadIssueService;
     const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
     const learn = yield* LearnService.LearnService;
+    const learnMapIds = yield* LearnMapIds.LearnMapIds;
     const learnObservationBroker = yield* LearnObservationBroker.LearnObservationBroker;
     const learnDrafts = yield* LearnDraftService.LearnDraftService;
     const learnLibrary = yield* LearnLibraryService.LearnLibraryService;
@@ -5436,6 +5445,7 @@ export const layer = Layer.unwrap(
               Layer.provide(
                 Layer.mergeAll(
                   Layer.succeed(LearnService.LearnService, learn),
+                  Layer.succeed(LearnMapIds.LearnMapIds, learnMapIds),
                   Layer.succeed(
                     LearnObservationBroker.LearnObservationBroker,
                     learnObservationBroker,

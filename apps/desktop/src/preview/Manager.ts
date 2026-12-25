@@ -66,6 +66,7 @@ import { msg } from "gt-i18n";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
+import { askToLeavePage } from "../electron/leavePageQuestion.ts";
 import { m } from "../i18n/messages.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import {
@@ -1324,31 +1325,13 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       if (event.isMainFrame) leavingGuests.delete(wc.id);
       if (event.isMainFrame && !event.isSameDocument) cancelFaviconCapture();
     };
-    // Electron drops a blocked unload unless this prevents the default before it returns, so the
-    // box is synchronous. Only for this window's own toolbar: a viewer or agent is asked by the server.
+    // Only for this window's own toolbar: a viewer or agent is asked by the server.
     const unloadBlocked = (event: Electron.Event): void => {
       if (!leavingGuests.delete(wc.id)) return;
       const leave = Effect.runSyncWith(context)(
-        electronDialog
-          .showMessageBoxSync(
-            {
-              type: "question",
-              buttons: [
-                m(msg({ context: "button, leaves a page with unsaved changes" })`Leave`),
-                m(msg({ context: "button, stays on a page with unsaved changes" })`Stay`),
-              ],
-              defaultId: 0,
-              cancelId: 1,
-              message: m(msg("Leave this page?")),
-              detail: m(msg("Changes you made may not be saved.")),
-            },
-            // A box owned by the host window took no mouse input on Windows.
-            hostPlatform === "win32" ? undefined : currentMainWindow,
-          )
-          .pipe(
-            Effect.map((response) => response === 0),
-            Effect.orElseSucceed(() => false),
-          ),
+        askToLeavePage(currentMainWindow, hostPlatform).pipe(
+          Effect.provideService(ElectronDialog.ElectronDialog, electronDialog),
+        ),
       );
       if (leave) event.preventDefault();
     };

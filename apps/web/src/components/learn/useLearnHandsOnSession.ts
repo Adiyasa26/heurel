@@ -1,3 +1,6 @@
+import { learnLessonRef } from "@heurel/client-runtime/state/learn";
+import { useLearnUnsavedText } from "./LearnResultsNotices";
+import { useLearnUnsavedAnswers } from "./useLearnUnsavedAnswers";
 import { EnvironmentId } from "@heurel/contracts";
 import type { LearnNodeDocument, LearnTreeSnapshot } from "@heurel/contracts/learn";
 import { msg, useMessages } from "gt-react";
@@ -48,6 +51,8 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
   const [requestingHint, setRequestingHint] = useState(false);
   const [startingTwinRep, setStartingTwinRep] = useState(false);
   const requestSeq = useRef(0);
+  const unsavedText = useLearnUnsavedText();
+  const { checkInOrder } = useLearnUnsavedAnswers(environmentId, workspaceRoot, setError);
 
   const load = async (
     seq: number,
@@ -130,7 +135,8 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
     setError(null);
     if (isLearnObservationCheck(node)) {
       const outcome = await tryLearnObservationVerify({
-        verifyObservation: client.verifyObservation,
+        verifyObservation: (input) =>
+          checkInOrder(input.nodeSlug, () => client.verifyObservation(input)),
         workspaceRoot,
         node,
         canVerifyObservation: permissions.canVerifyObservation,
@@ -156,14 +162,11 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
       setChecking(false);
       return;
     }
-    const result = await client.runCheck({
-      workspaceRoot,
-      courseId: node.courseId,
-      nodeSlug: node.slug,
-    });
+    const input = { workspaceRoot, ...learnLessonRef(node) };
+    const result = await checkInOrder(input.nodeSlug, () => client.runCheck(input));
     setChecking(false);
     if (!result.ok) {
-      setError(result.message);
+      setError(result.saveProblem ? unsavedText(result.saveProblem) : result.message);
       return;
     }
     if (!ungradedCheck(result.data)) celebrateLearnNotchCheck(node.status, result.data.status);
@@ -177,12 +180,8 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
       return { ok: false, code: "unavailable", message: m(msg("No course is open.")) };
     }
     setError(null);
-    const result = await client.runCheck({
-      workspaceRoot,
-      courseId: node.courseId,
-      nodeSlug: node.slug,
-      attachmentId,
-    });
+    const input = { workspaceRoot, ...learnLessonRef(node), attachmentId };
+    const result = await checkInOrder(input.nodeSlug, () => client.runCheck(input));
     if (result.ok) {
       if (!ungradedCheck(result.data)) celebrateLearnNotchCheck(node.status, result.data.status);
       await applyNode(result.data);
@@ -198,8 +197,7 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
     setError(null);
     const result = await client.requestHint({
       workspaceRoot,
-      courseId: node.courseId,
-      nodeSlug: node.slug,
+      ...learnLessonRef(node),
     });
     setRequestingHint(false);
     if (!result.ok) {
@@ -219,8 +217,7 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
     setError(null);
     const result = await client.startTwinRep({
       workspaceRoot,
-      courseId: node.courseId,
-      nodeSlug: node.slug,
+      ...learnLessonRef(node),
     });
     setStartingTwinRep(false);
     if (!result.ok) {

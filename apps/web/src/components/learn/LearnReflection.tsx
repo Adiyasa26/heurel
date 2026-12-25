@@ -30,6 +30,7 @@ import {
   LearnTierBadge,
   type LearnEvidenceActions,
 } from "./LearnWagerCard";
+import type { LearnSaveAnswer } from "./useLearnUnsavedAnswers";
 import { latestLearnCheck, learnEvidenceQuizAttemptAt, ungradedCheck } from "./learnHandsOn.logic";
 
 export function learnEvidenceActions(
@@ -38,29 +39,28 @@ export function learnEvidenceActions(
   workspaceRoot: string | null,
   node: LearnNodeDocument | null,
   onNode: (node: LearnNodeDocument, reflect: boolean) => void,
-  onError: (message: string) => void,
+  save: LearnSaveAnswer,
 ): LearnEvidenceActions {
   if (!workspaceRoot || !node || node.status === "locked") return {};
   const { recordWager, disputeEvidence } = client;
-  const context = { workspaceRoot, courseId: node.courseId, nodeSlug: node.slug };
   return {
     onRecordWager:
       permissions.canRecordWager && recordWager
-        ? async (input) => {
-            const result = await recordWager({ ...context, ...input });
-            if (result.ok) onNode(result.data, true);
-            else onError(result.message);
-            return result.ok;
-          }
+        ? (input) =>
+            save(
+              node,
+              (lesson) => recordWager({ workspaceRoot, ...lesson, ...input }),
+              (saved) => onNode(saved, true),
+            )
         : undefined,
     onDisputeEvidence:
       permissions.canDisputeEvidence && disputeEvidence
-        ? async (input) => {
-            const result = await disputeEvidence({ ...context, ...input });
-            if (result.ok) onNode(result.data, false);
-            else onError(result.message);
-            return result.ok;
-          }
+        ? (input) =>
+            save(
+              node,
+              (lesson) => disputeEvidence({ workspaceRoot, ...lesson, ...input }),
+              (saved) => onNode(saved, false),
+            )
         : undefined,
   };
 }
