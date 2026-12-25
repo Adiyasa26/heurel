@@ -3,16 +3,19 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect } from "vite-plus/test";
 import { afterAll, assert, describe, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 
 import {
   changedInputCategories,
   compactStepOutput,
+  comparisonBase,
   runSteps,
   type InputCategoryDigests,
   type Step,
@@ -107,6 +110,46 @@ describe("check:changed", () => {
     // A script-only change still builds the app it opens.
     assert.isTrue(decide(["scripts/smoke-desktop-app.ts"], packages, false).outputs.build);
   });
+
+  it.effect("picks the closest remote master or main merge base and honors an explicit ref", () =>
+    Effect.gen(function* () {
+      const root = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          NodeFS.realpathSync(
+            NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "heurel-check-changed-base-")),
+          ),
+        ),
+        (dir) => Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
+      );
+      const git = (...args: Array<string>) =>
+        NodeChildProcess.execFileSync("git", args, { cwd: root, encoding: "utf8", env }).trim();
+      const commit = (file: string, content: string, message: string) => {
+        NodeFS.writeFileSync(NodePath.join(root, file), content);
+        git("add", file);
+        git("-c", "commit.gpgsign=false", "-c", "core.hooksPath=", "commit", "-m", message);
+        return git("rev-parse", "HEAD");
+      };
+      git("init");
+      const upstreamBase = commit("a.txt", "1\n", "base");
+      const originBase = commit("a.txt", "2\n", "heurel master");
+      commit("a.txt", "3\n", "feature");
+      git("remote", "add", "upstream", "https://example.invalid/upstream.git");
+      git("remote", "add", "origin", "https://example.invalid/origin.git");
+      git("update-ref", "refs/remotes/upstream/main", upstreamBase);
+      git("update-ref", "refs/remotes/origin/master", originBase);
+
+      expect(yield* comparisonBase(root, Option.none())).toEqual({
+        ref: "origin/master",
+        base: originBase,
+        ahead: 1,
+      });
+      expect(yield* comparisonBase(root, Option.some("upstream/main"))).toEqual({
+        ref: "upstream/main",
+        base: upstreamBase,
+        ahead: 2,
+      });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });
 
 // Hooks export GIT_DIR and GIT_INDEX_FILE, and user config or the default
