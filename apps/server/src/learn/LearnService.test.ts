@@ -31,6 +31,7 @@ import {
 import * as ServerConfig from "../config.ts";
 import * as Fixtures from "./__fixtures__/ooxmlFixtures.ts";
 import * as LearnFileVerifier from "./LearnFileVerifier.ts";
+import * as LearnProgressStore from "./LearnProgressStore.ts";
 import * as LearnService from "./LearnService.ts";
 
 const platformLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
@@ -3153,6 +3154,170 @@ describe("LearnService", () => {
               .pipe(Effect.flip),
           ).toMatchObject({ _tag: "LearnClusterNotFoundError", clusterId: "missing-cluster" });
         }).pipe(Effect.provide(layerTest)),
+    );
+
+    it.effect(
+      "redoCluster removes only the test-out and keeps earlier read marks, steps, quiz attempts, and check history",
+      () =>
+        Effect.gen(function* () {
+          const learn = yield* LearnService.LearnService;
+          const store = yield* LearnProgressStore.LearnProgressStore;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const workspaceRoot = yield* makeWorkspace;
+          yield* writeCognitiveCourse(workspaceRoot);
+          const normalsPath = path.join(
+            workspaceRoot,
+            "course",
+            "nodes",
+            "normals-concept",
+            "material.md",
+          );
+          yield* fileSystem.writeFileString(
+            normalsPath,
+            `---\ntitle: Face Normals\nkind: article\ncognitiveType: concept\ncluster: mesh-basics\n---\n\n# Face Normals\n`,
+          );
+
+          const readTree = yield* learn.markRead({
+            workspaceRoot,
+            nodeSlug: "normals-concept",
+          });
+          const readNodeBefore = readTree.nodes.find((node) => node.slug === "normals-concept");
+          const readAt = readNodeBefore?.readAt;
+          expect(readAt).toBeDefined();
+
+          const failedQuiz = yield* learn.recordExternalCheck({
+            workspaceRoot,
+            nodeSlug: "shortcuts-memory",
+            passed: false,
+            summary: "0/1",
+            verifier: "quiz",
+            score: 0,
+            quizAnswers: [{ questionId: "q1", answer: "Wrong choice", passed: false }],
+          });
+          expect(failedQuiz.quizAttempts).toHaveLength(1);
+          expect(failedQuiz.status).toBe("active");
+
+          const testedOut = yield* learn.testOutCluster({
+            workspaceRoot,
+            clusterId: "mesh-basics",
+            score: 0.95,
+            unassisted: true,
+          });
+          expect(testedOut.testedOutSlugs).toEqual(["shortcuts-memory", "normals-concept"]);
+
+          const redone = yield* learn.redoCluster({
+            workspaceRoot,
+            clusterId: "mesh-basics",
+          });
+          const treeNormals = redone.nodes.find((node) => node.slug === "normals-concept");
+          expect(treeNormals).toMatchObject({ status: readNodeBefore?.status, readAt });
+          expect(treeNormals?.testedOut).toBeUndefined();
+          expect(treeNormals?.fsrs).toBeUndefined();
+
+          const normalsDoc = yield* learn.readNode({
+            workspaceRoot,
+            nodeSlug: "normals-concept",
+          });
+          expect(normalsDoc.status).toBe(readNodeBefore?.status);
+          expect(normalsDoc.testedOut).toBeUndefined();
+          expect(normalsDoc.lastCheck).toBeUndefined();
+          expect(normalsDoc.fsrs).toBeUndefined();
+          expect(normalsDoc.readAt).toBe(readAt);
+
+          const memoryDoc = yield* learn.readNode({
+            workspaceRoot,
+            nodeSlug: "shortcuts-memory",
+          });
+          expect(memoryDoc.status).toBe("active");
+          expect(memoryDoc.testedOut).toBeUndefined();
+          expect(memoryDoc.lastCheck).toBeUndefined();
+          expect(memoryDoc.fsrs).toBeUndefined();
+          expect(memoryDoc.quizAttempts).toHaveLength(1);
+          expect(memoryDoc.quizAttempts?.[0]?.answers).toEqual([
+            { questionId: "q1", answer: "Wrong choice", passed: false },
+          ]);
+
+          const stored = yield* store.read(
+            path.join(workspaceRoot, ".heurel-learn", "progress.sqlite"),
+          );
+          expect(stored?.progress.nodes["normals-concept"]?.readAt).toBe(readAt);
+          expect(stored?.progress.nodes["shortcuts-memory"]?.checkHistory).toHaveLength(2);
+          expect(stored?.progress.nodes["shortcuts-memory"]?.checkHistory[0]?.passed).toBe(false);
+
+          // An entry already tested out before this fix (imported with steps + readAt + quizAttempts) also redoes cleanly.
+          const legacyRoot = yield* makeWorkspace;
+          yield* writeCognitiveCourse(legacyRoot);
+          yield* writeWorkspaceFile(
+            legacyRoot,
+            "course/nodes/normals-concept/material.md",
+            `---\ntitle: Face Normals\nkind: article\ncognitiveType: concept\ncluster: mesh-basics\n---\n\n# Face Normals\n`,
+          );
+          yield* writeWorkspaceFile(
+            legacyRoot,
+            ".heurel-learn/progress/blender-foundations.json",
+            JSON.stringify({
+              version: 1,
+              nodes: {
+                "normals-concept": {
+                  hintLevel: 0,
+                  readAt: "2026-04-01T10:00:00.000Z",
+                  completedStepIds: ["step-1"],
+                  testedOut: true,
+                  lastCheck: {
+                    passed: true,
+                    exitCode: 0,
+                    output: "Cluster diagnostic test-out passed (95%).",
+                    truncated: false,
+                    usedDirenv: false,
+                    ranAt: "2026-04-02T10:00:00.000Z",
+                    verifier: "quiz",
+                    score: 0.95,
+                  },
+                  fsrs: {
+                    stability: 3.1,
+                    difficulty: 5,
+                    retrievability: 1,
+                    dueAt: "2026-04-05T10:00:00.000Z",
+                    lastReviewedAt: "2026-04-02T10:00:00.000Z",
+                    reps: 1,
+                    lapses: 0,
+                    isDue: false,
+                  },
+                  checkHistory: [
+                    { ranAt: "2026-04-01T10:05:00.000Z", passed: false },
+                    { ranAt: "2026-04-02T10:00:00.000Z", passed: true },
+                  ],
+                  quizAttempts: [
+                    {
+                      ranAt: "2026-04-01T10:05:00.000Z",
+                      passed: false,
+                      answers: [{ questionId: "q1", answer: "Inward", passed: false }],
+                    },
+                  ],
+                },
+              },
+            }),
+          );
+          yield* learn.openCourse({ workspaceRoot: legacyRoot });
+          yield* learn.redoCluster({ workspaceRoot: legacyRoot, clusterId: "mesh-basics" });
+          const legacyDoc = yield* learn.readNode({
+            workspaceRoot: legacyRoot,
+            nodeSlug: "normals-concept",
+          });
+          expect(legacyDoc.testedOut).toBeUndefined();
+          expect(legacyDoc.lastCheck).toBeUndefined();
+          expect(legacyDoc.fsrs).toBeUndefined();
+          expect(legacyDoc.readAt).toBe("2026-04-01T10:00:00.000Z");
+          expect(legacyDoc.quizAttempts).toHaveLength(1);
+          const legacyStored = yield* store.read(
+            path.join(legacyRoot, ".heurel-learn", "progress.sqlite"),
+          );
+          expect(legacyStored?.progress.nodes["normals-concept"]?.completedStepIds).toEqual([
+            "step-1",
+          ]);
+          expect(legacyStored?.progress.nodes["normals-concept"]?.checkHistory).toHaveLength(2);
+        }).pipe(Effect.provide(Layer.mergeAll(layerTest, LearnProgressStore.layer))),
     );
 
     it.effect("never settles Rep 1 or the Twin Rep with evidence the cognitiveType rejects", () =>

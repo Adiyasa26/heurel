@@ -1038,6 +1038,15 @@ const withoutTestedOut = <T extends { readonly testedOut?: unknown }>({
   ...rest
 }: T): Omit<T, "testedOut"> => rest;
 
+// Redo clears only the cluster test-out outcome, keeping earlier read marks, steps, and attempts.
+const withoutTestOut = ({
+  testedOut: _testedOut,
+  lastCheck: _lastCheck,
+  lastCheckCriteria: _lastCheckCriteria,
+  fsrs: _fsrs,
+  ...rest
+}: LearnOverlayService.LearnNodeProgress): LearnOverlayService.LearnNodeProgress => rest;
+
 // Clears a stale pending twin rep once a cold pass or test-out owns the node.
 const withoutTwinRep = <T extends { readonly twinRep?: unknown }>({
   twinRep: _twinRep,
@@ -3442,7 +3451,10 @@ const make = Effect.gen(function* () {
           progress: {
             ...progress,
             nodes: Object.fromEntries(
-              Object.entries(progress.nodes).filter(([slug]) => !testedOut.has(slug)),
+              Object.entries(progress.nodes).map(([slug, entry]) => [
+                slug,
+                testedOut.has(slug) ? withoutTestOut(entry) : entry,
+              ]),
             ),
             lastActiveAt: nowIso,
             ...(firstResetSlug === undefined

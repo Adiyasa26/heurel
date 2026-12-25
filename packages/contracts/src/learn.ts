@@ -1546,13 +1546,13 @@ export const LearnTestOutClusterResult = Schema.Struct({
 /** Result of `learn.testOutCluster`: updated tree plus slugs tested out and slugs excluded (such as procedures). */
 export type LearnTestOutClusterResult = typeof LearnTestOutClusterResult.Type;
 
-/** Input to `learn.redoCluster`: resets tested-out nodes in a cluster so the learner can practice them from scratch. */
+/** Input to `learn.redoCluster`: clears cluster test-out on tested-out nodes so the learner can practice them again while keeping earlier progress. */
 export const LearnRedoClusterInput = Schema.Struct({
   ...LearnWorkspaceFields,
   ...LearnReadResultsFields,
   clusterId: LearnSlug,
 });
-/** Input to `learn.redoCluster`: resets tested-out nodes in a cluster so the learner can practice them from scratch. */
+/** Input to `learn.redoCluster`: clears cluster test-out on tested-out nodes so the learner can practice them again while keeping earlier progress. */
 export type LearnRedoClusterInput = typeof LearnRedoClusterInput.Type;
 
 export const LearnPreflightStatus = Schema.Literals([
