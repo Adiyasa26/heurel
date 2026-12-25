@@ -1,7 +1,18 @@
 import { loadOptionalChunk } from "../../lib/chunkReloadGuard";
 import { lazyPanel } from "../../lib/lazyPanel";
 
-const load = async () => ({ default: (await import("./LearnRouteView")).LearnRouteView });
+const importLearn = async () => ({
+  default: (await import("./LearnRouteView")).LearnRouteView,
+});
+let request: ReturnType<typeof importLearn> | undefined;
+
+// One shared request: with one import per caller, the route could settle a moment before the
+// panel knew it was loaded, and showed an empty frame.
+const load = () =>
+  (request ??= importLearn().catch((error: unknown) => {
+    request = undefined;
+    throw error;
+  }));
 
 export const LearnRouteView = lazyPanel(load);
 

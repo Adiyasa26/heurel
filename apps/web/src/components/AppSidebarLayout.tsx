@@ -437,11 +437,13 @@ export function AppSidebarLayout({
   showSidebar?: boolean;
 }) {
   const gt = useGT();
-  const pathname = useLocation({ select: (location) => location.pathname });
+  // The rendered route, not the location: a navigation moves the location before its route
+  // renders, and the outgoing page keeps its sidebar while the next one still loads.
+  const renderedPathname = useMatches({ select: (matches) => matches.at(-1)?.pathname ?? "" });
   // Heurel draws its own left sidebar beside its page, so the thread sidebar stays out of it
   // and the modals over it. The toggle stays for every Learn page, including course planning.
-  const effectiveShowSidebar = showSidebar && !isLearnSidebarPage(pathname);
-  const showsLearnSidebar = showSidebar && isLearnStudioSidebarPage(pathname);
+  const effectiveShowSidebar = showSidebar && !isLearnSidebarPage(renderedPathname);
+  const showsLearnSidebar = showSidebar && isLearnStudioSidebarPage(renderedPathname);
   const showSidebarControl = effectiveShowSidebar || showsLearnSidebar;
   const sidebarLabel = gt`Threads`;
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
@@ -450,9 +452,6 @@ export function AppSidebarLayout({
   }));
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
     usePanelAnimationSettings();
-  // The rendered route, not the location: a navigation moves the location one commit before
-  // its route renders, and suppressing from there rendered the outgoing thread once more.
-  const renderedPathname = useMatches({ select: (matches) => matches.at(-1)?.pathname ?? "" });
   const panelAnimationsSuppressed = usePanelNavigationSuppression(
     renderedPathname,
     panelAnimationsActive,
