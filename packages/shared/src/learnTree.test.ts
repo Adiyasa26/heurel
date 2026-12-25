@@ -24,6 +24,7 @@ import {
   parseLearnTreeJson,
   parseLearningTreeMarkdown,
   projectLearnNodeMaterial,
+  readLearnTreeText,
   resolveLearnNodeHandsOn,
   resolveLearnNodeKind,
   resolveLearnNodeRole,
@@ -120,6 +121,27 @@ describe("parseLearningTreeMarkdown", () => {
     });
     expect(parseLearnTreeJson([])).toBeNull();
     expect(parseLearnTreeJson({ nodes: "x" })).toBeNull();
+  });
+
+  it("says where tree.json is broken instead of leaving lessons out", () => {
+    expect(
+      readLearnTreeText('\uFEFF{"nodes":[{"slug":"a","id":" x ","children":[{"slug":"b"}]}]}'),
+    ).toMatchObject({ tree: { entries: [{ slug: "a", id: "x" }, { slug: "b" }] } });
+    const problem = (text: string) => {
+      const read = readLearnTreeText(text);
+      return "problem" in read ? read.problem : undefined;
+    };
+    expect(problem('{\n  "nodes": [{ "slug": "a" }\n')).toContain("line 3");
+    expect(problem("[]")).toBe('It has no "nodes" list.');
+    expect(
+      problem(
+        '{"nodes":[{"slug":"a","children":[{"slug":"01-B"},{"slug":"a"}]},7,{"slug":"c","children":{}}]}',
+      ),
+    ).toBe(
+      'nodes[0].children[0] has no lowercase kebab-case "slug" of at most 64 characters. ' +
+        'nodes[0].children[1] repeats the slug "a" of nodes[0]. nodes[1] is not a node object. ' +
+        "nodes[2].children is not a list.",
+    );
   });
 
   it("parses course goal, targetApp, verifierKind, and DAG metadata from tree.json and markdown", () => {

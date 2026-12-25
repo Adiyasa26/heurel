@@ -90,7 +90,9 @@ class HeurelWorkspaceNavigationModule : Module() {
       }
       Prop("rail") { view: HeurelWorkspaceNavigationView, value: Boolean -> view.rail = value }
       Prop("dark") { view: HeurelWorkspaceNavigationView, value: Boolean -> view.dark = value }
-      Prop("textScale") { view: HeurelWorkspaceNavigationView, value: Float -> view.textScale = value }
+      Prop("textScale") { view: HeurelWorkspaceNavigationView, value: Float ->
+        view.textScale = value
+      }
       Prop("newEnabled") { view: HeurelWorkspaceNavigationView, value: Boolean ->
         view.newEnabled = value
       }

@@ -113,6 +113,7 @@ export function LearnBookCover({ seed, title, mastered, total }: Volume) {
 
 interface LearnBookProps extends Volume {
   readonly subtitle?: string | null | undefined;
+  readonly showProgress?: boolean;
   readonly size?: "shelf" | "compact";
   readonly active?: boolean;
   readonly copy?: boolean;
@@ -126,6 +127,7 @@ export function LearnBook({
   seed,
   title,
   subtitle,
+  showProgress = true,
   mastered,
   total,
   size = "shelf",
@@ -164,7 +166,13 @@ export function LearnBook({
           data-binding={look.binding}
           aria-current={active ? "page" : undefined}
           aria-label={copy ? gt`${{ title }}, copy` : title}
-          aria-description={subtitle ? `${subtitle}. ${mastery}` : mastery}
+          aria-description={
+            showProgress
+              ? subtitle
+                ? `${subtitle}. ${mastery}`
+                : mastery
+              : (subtitle ?? undefined)
+          }
           className="learn-book-spine"
           style={bookStyle(look)}
           disabled={disabled}
@@ -179,6 +187,7 @@ export function LearnBook({
         mastered={mastered}
         active={active}
         copy={copy}
+        showProgress={showProgress}
         newLabel={fresh ? newLabel : undefined}
       />
     </SharedTooltipTrigger>
@@ -222,10 +231,12 @@ function SpineFace({
   active = false,
   copy,
   newLabel,
+  showProgress = true,
 }: Volume & {
   active?: boolean;
   copy?: boolean | undefined;
   newLabel?: string | undefined;
+  showProgress?: boolean;
 }) {
   const look = learnBookLook(seed);
   return (
@@ -240,14 +251,18 @@ function SpineFace({
         </span>
       )}
       <Colophon />
-      {newLabel ? (
-        <span className="learn-book-tag" data-new="">
-          {newLabel}
-        </span>
-      ) : (
-        <span className="learn-book-count">{`${mastered}/${total}`}</span>
+      {showProgress && (
+        <>
+          {newLabel ? (
+            <span className="learn-book-tag" data-new="">
+              {newLabel}
+            </span>
+          ) : (
+            <span className="learn-book-count">{`${mastered}/${total}`}</span>
+          )}
+          <Progress mastered={mastered} total={total} active={active} />
+        </>
       )}
-      <Progress mastered={mastered} total={total} active={active} />
     </>
   );
 }

@@ -351,10 +351,8 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
           Effect.provideService(McpSchema.McpServerClient, client),
           Effect.map((result) => (result.isError ? JSON.stringify(result.content) : undefined)),
         );
-    const localImagePages = [
-      '<img src="/heurel-missing-dir/private.png">',
-      '<p title="<head>">"/heurel-missing-dir/private.png"</p>',
-    ];
+    // \<p title=\"<head>\">\ stays inert body text under preamble-checked bootstrap (see HtmlRender.test.ts).
+    const localImagePages = ['<img src="/heurel-missing-dir/private.png">'];
     for (const name of ["html_preview", "html_render"]) {
       for (const html of localImagePages) {
         expect(yield* withLocalImage(name, scope, html), `${name}: ${html}`).toContain(

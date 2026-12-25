@@ -511,6 +511,63 @@ describe("LearnDraftService", () => {
     }),
   );
 
+  it.effect("leaves another course alone that is in the folder of a failed draft", () =>
+    withBaseDir((baseDir) => {
+      const harness = makeHarness(baseDir);
+      return Effect.gen(function* () {
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const learn = yield* LearnService.LearnService;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const draft = yield* drafts.ensureDraft({
+          planningThreadId: planningThread,
+          proposal: proposal("Rust"),
+        });
+        const first = written(
+          yield* drafts.generateDraft({
+            draftId: draft.id,
+            expectedRevision: draft.revision,
+            modelSelection,
+          }),
+        );
+        const { courseUid, workspaceRoot } = first.destination!;
+        yield* drafts.settleAttempt({ threadId: first.lastAttempt!.threadId, status: "failed" });
+
+        // The learner puts another course there and studies it.
+        yield* fileSystem.remove(workspaceRoot, { recursive: true });
+        yield* writeCourse(workspaceRoot);
+        yield* fileSystem.makeDirectory(path.join(workspaceRoot, ".heurel-learn"));
+        yield* fileSystem.writeFileString(
+          path.join(workspaceRoot, ".heurel-learn", "identity.json"),
+          JSON.stringify({ version: 2, courseId: "other", courseUid: "uid-other" }),
+        );
+        yield* learn.markRead({ workspaceRoot, nodeSlug: "intro" });
+
+        const failed = (yield* drafts.get({ draftId: draft.id }))!;
+        const retry = written(
+          yield* drafts.generateDraft({
+            draftId: draft.id,
+            expectedRevision: failed.revision,
+            modelSelection,
+          }),
+        );
+        expect(retry.destination!.workspaceRoot).not.toBe(workspaceRoot);
+        expect(retry.destination!.courseUid).not.toBe(courseUid);
+        yield* drafts.settleAttempt({ threadId: retry.lastAttempt!.threadId, status: "failed" });
+
+        const second = retry.destination!.workspaceRoot;
+        yield* fileSystem.remove(second, { recursive: true });
+        yield* fileSystem.copy(workspaceRoot, second);
+        yield* drafts.deleteDraft({ draftId: draft.id, removePartialFolder: true });
+        for (const folder of [workspaceRoot, second]) {
+          const tree = yield* learn.getTree({ workspaceRoot: folder });
+          expect(tree.courseUid).toBe("uid-other");
+          expect(tree.nodes[0]?.readAt).toBeDefined();
+        }
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
   it.effect("never takes a course's planning or authoring thread as its tutor", () =>
     withBaseDir((baseDir) => {
       const harness = makeHarness(baseDir);

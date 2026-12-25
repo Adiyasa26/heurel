@@ -73,6 +73,7 @@ vi.mock(import("../../rpc/learn"), async (original) => ({
     canRenameCourse: false,
     canDeleteCourse: false,
     canRegenerateTitle: false,
+    canChooseResults: false,
   }),
   useLearnPermissions: (): LearnStudioPermissions => ({
     canProposePatch: true,
@@ -96,6 +97,7 @@ vi.mock(import("../../rpc/learn"), async (original) => ({
     canRemoveJournalEntry: true,
     canTestOutCluster: true,
     canRedoCluster: true,
+    canChooseResults: true,
   }),
 }));
 vi.mock(import("../../state/server"), async (original) => {
@@ -301,6 +303,7 @@ import { LearnPlanningView } from "./LearnPlanningView";
 import { LearnStudioSidebar } from "./LearnStudioNavigation";
 import { groupCourses } from "./learnLibrary.logic";
 import { LearnLibraryContext, useLearnLibrary } from "./useLearnLibrary";
+import { forgetLearnUnsavedAnswers } from "./useLearnUnsavedAnswers";
 import { parseLearnStudioSearch, type LearnView } from "./learnRouteSearch";
 import { LearnWorkspaceView } from "./LearnWorkspaceView";
 
@@ -3005,6 +3008,7 @@ describe("LearnWorkspaceView", () => {
       ],
       dueReviewSlugs: ["basics", "basics-quiz"],
       mistakes: [mistake, dismissedMistake],
+      resultsKey: "key-1",
     };
     const basicsQuizDoc: LearnNodeDocument = {
       ...NODE,
@@ -3076,6 +3080,7 @@ describe("LearnWorkspaceView", () => {
       workspaceRoot: "/workspace/blender",
       courseId: "hard-surface",
       nodeSlug: "basics",
+      resultsKey: "key-1",
       rating: 3,
     });
 
@@ -3089,6 +3094,7 @@ describe("LearnWorkspaceView", () => {
     expect(client.resolveMistake).toHaveBeenCalledWith({
       workspaceRoot: "/workspace/blender",
       courseId: "hard-surface",
+      resultsKey: "key-1",
       mistakeId: "mistake-1",
       action: "dismiss",
     });
@@ -3096,6 +3102,7 @@ describe("LearnWorkspaceView", () => {
     expect(client.resolveMistake).toHaveBeenCalledWith({
       workspaceRoot: "/workspace/blender",
       courseId: "hard-surface",
+      resultsKey: "key-1",
       mistakeId: "mistake-2",
       action: "reopen",
     });
@@ -3120,6 +3127,105 @@ describe("LearnWorkspaceView", () => {
     await expect.element(quiz.getByText("Which shortcut orbits the viewport?")).toBeVisible();
     await expect.element(reader.getByTestId("learn-quiz-attempt")).not.toBeInTheDocument();
     expect(client.recordReview).not.toHaveBeenCalled();
+  });
+
+  it("keeps answers that wait, sends them oldest first, and asks after another choice of results", async () => {
+    const due = "2026-01-01T00:00:00.000Z";
+    const base = makeTree().nodes[0]!;
+    const nodes = ["first", "second"].map((slug) => ({
+      ...base,
+      slug,
+      title: `Lesson ${slug}`,
+      status: "owned" as const,
+      fsrs: { dueAt: due, isDue: true, stability: 1, difficulty: 1, retrievability: 0.5, reps: 1 },
+    }));
+    const client = await reset(
+      makeTree("standard", {
+        nodes: [base, ...nodes],
+        dueReviewSlugs: ["first", "second"],
+        resultsKey: "key-1",
+      } as Partial<LearnTreeSnapshot>),
+    );
+    const sent: Array<string> = [];
+    let problem: string | undefined = "disk-full";
+    client.recordReview.mockImplementation(
+      async ({ nodeSlug, resultsKey }: { nodeSlug: string; resultsKey?: string }) => {
+        sent.push(`${nodeSlug} ${resultsKey}`);
+        return problem === undefined
+          ? { ok: true, data: { ...NODE, slug: nodeSlug } }
+          : { ok: false, code: "unavailable", message: problem, saveProblem: problem };
+      },
+    );
+    await using _viewport = await widenViewport();
+    const review = async (slug: string) => {
+      const region = page
+        .getByTestId("learn-course-details")
+        .getByRole("region", { name: "Practice Queue" });
+      const queue = region.getByRole("button", { name: /^Practice Queue/ });
+      if (queue.element().getAttribute("aria-expanded") === "false") await userEvent.click(queue);
+      await userEvent.click(region.getByRole("button", { name: new RegExp(`Lesson ${slug}`) }));
+      await userEvent.click(region.getByRole("button", { name: "Good", exact: true }));
+    };
+    const notice = page.getByText("Your answer is not saved yet.");
+    const leave = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    const screen = await render(<Workspace />);
+    expect(leave()).toBe(false);
+    await review("first");
+    await expect.element(notice).toBeVisible();
+    expect(leave()).toBe(true);
+
+    // The learner goes to the Library and comes back.
+    await screen.unmount();
+    await screen[Symbol.asyncDispose]();
+    await using _again = await render(<Workspace />);
+    await expect.element(notice).toBeVisible();
+    problem = undefined;
+    sent.length = 0;
+    await review("second");
+    await expect.poll(() => sent).toEqual(["first key-1", "second key-1"]);
+    await expect.element(notice).not.toBeInTheDocument();
+    expect(leave()).toBe(false);
+
+    problem = "results-changed";
+    await review("first");
+    await expect.element(notice).toBeVisible();
+    sent.length = 0;
+    client.getTree.mockImplementation(async () => ({
+      ok: true,
+      data: makeTree("standard", {
+        nodes: [base, ...nodes],
+        resultsKey: "key-2",
+      } as Partial<LearnTreeSnapshot>),
+    }));
+    await act(() => useLearnStudioStore.getState().reloadResults());
+    await expect.poll(() => client.getTree.mock.calls.length).toBeGreaterThan(1);
+    expect(sent).toEqual([]);
+    problem = undefined;
+    await userEvent.click(page.getByRole("button", { name: "Save it here" }));
+    await expect.poll(() => sent).toEqual(["first key-2"]);
+    await expect.element(notice).not.toBeInTheDocument();
+
+    problem = "failed";
+    await review("second");
+    await userEvent.click(page.getByRole("button", { name: "Discard" }));
+    await expect.element(notice).not.toBeInTheDocument();
+    expect(leave()).toBe(false);
+
+    // Deleting a missing course leaves the answers of the course that is in its folder now.
+    await review("second");
+    await expect.element(notice).toBeVisible();
+    const missing = { courseUid: "missing", workspaceRoot: "/workspace/blender" };
+    const live = { ...missing, courseUid: "live" };
+    forgetLearnUnsavedAnswers(ENVIRONMENT, missing, [missing, live]);
+    expect(leave()).toBe(true);
+    forgetLearnUnsavedAnswers(ENVIRONMENT, live, [live]);
+    await expect.element(notice).not.toBeInTheDocument();
+    expect(leave()).toBe(false);
   });
 
   it("lists the project's threads in the thread list and opens them as a chat room in place", async () => {
@@ -3862,7 +3968,7 @@ describe("LearnWorkspaceView", () => {
   });
 
   it("follows the recommended path from the details card, steps along it, and leaves it with Escape", async () => {
-    const client = await reset(makeRouteTree(), LOCKED_NODE);
+    const client = await reset({ ...makeRouteTree(), resultsKey: "key-1" }, LOCKED_NODE);
     await using _viewport = await widenViewport();
     await using _screen = await render(<Workspace initialNodeSlug="boolean" followSelection />);
 
@@ -3900,6 +4006,7 @@ describe("LearnWorkspaceView", () => {
     // The choice is saved with the course, so other surfaces and later sessions resume it.
     expect(client.updateRoutes).toHaveBeenCalledWith(
       expect.objectContaining({
+        resultsKey: "key-1",
         change: { action: "select", route: { kind: "goal", goalSlug: "boolean" } },
       }),
     );
@@ -4535,6 +4642,7 @@ describe("LearnWorkspaceView", () => {
     };
     const initialTree = makeTree("standard", {
       clusters: [{ id: "mesh-basics", title: "Mesh Basics", color: "amber" }],
+      resultsKey: "key-1",
       nodes: [
         {
           ...baseSummary,
@@ -4565,6 +4673,7 @@ describe("LearnWorkspaceView", () => {
     });
     const testedOutTree = makeTree("standard", {
       clusters: [{ id: "mesh-basics", title: "Mesh Basics", color: "amber" }],
+      resultsKey: "key-1",
       nodes: [
         {
           ...baseSummary,
@@ -4662,6 +4771,7 @@ describe("LearnWorkspaceView", () => {
       workspaceRoot: "/workspace/blender",
       courseId: "hard-surface",
       clusterId: "mesh-basics",
+      resultsKey: "key-1",
       score: 1,
       unassisted: true,
     });
@@ -4675,6 +4785,7 @@ describe("LearnWorkspaceView", () => {
     expect(client.redoCluster).toHaveBeenCalledWith({
       workspaceRoot: "/workspace/blender",
       courseId: "hard-surface",
+      resultsKey: "key-1",
       clusterId: "mesh-basics",
     });
     await expect.element(page.getByTestId("learn-redo-cluster")).not.toBeInTheDocument();

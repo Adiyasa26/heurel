@@ -12,7 +12,7 @@ export type LearnHistoryKind =
   | "update";
 
 /** What finished just before Learn looks for changes to commit. */
-export type LearnHistoryTrigger = "turn" | "check" | "resume" | "rename";
+export type LearnHistoryTrigger = "turn" | "check" | "resume" | "rename" | "ids";
 
 export interface LearnHistoryChange {
   /** Workspace-relative, `/`-separated. */
@@ -153,8 +153,11 @@ export function planLearnHistoryCommit(input: {
   readonly nodes?: ReadonlyMap<string, LearnHistoryNodeInfo>;
 }): LearnHistoryCommitPlan | null {
   const nodes = input.nodes ?? new Map();
+  const isOurs = (path: string) =>
+    // Heurel wrote ids into the map. Anything else that changed is for the next commit.
+    input.trigger === "ids" ? path === "course/tree.json" : !isLearnHistoryExcluded(path);
   const changes = input.changes
-    .filter((change) => !isLearnHistoryExcluded(change.path))
+    .filter((change) => isOurs(change.path))
     .toSorted((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
   if (changes.length === 0) return null;
   const described = changes.map((change) => ({ ...change, ...describe(change.path, nodes) }));
