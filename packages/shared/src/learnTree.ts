@@ -310,10 +310,7 @@ const decodeRelationship = Schema.decodeUnknownOption(LearnKnowledgeRelationship
 type LearnRelationshipCandidates = Pick<ParsedLearnTree, "relationships" | "relationshipIssues">;
 
 /** Reads authored `[{ from, to, kind }]`, keeping well-formed links and reporting the rest once. */
-export function readLearnRelationships(
-  value: unknown,
-  source: string,
-): LearnRelationshipCandidates {
+function readLearnRelationships(value: unknown, source: string): LearnRelationshipCandidates {
   if (!Array.isArray(value)) {
     return {
       relationshipIssues: [

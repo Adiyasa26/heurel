@@ -22,7 +22,7 @@ const BOOK_CLOTHS = [
   { cloth: "#C89646", ink: "#221910" },
 ] as const;
 
-export function learnBookLook(seed: string) {
+function learnBookLook(seed: string) {
   const hash = seedHash(seed);
   return {
     ...(BOOK_CLOTHS[hash % BOOK_CLOTHS.length] ?? BOOK_CLOTHS[0]),

@@ -120,7 +120,7 @@ export function AgentRowLayout({
   );
 }
 
-export function ReadyMark() {
+function ReadyMark() {
   return (
     <span className="inline-flex items-center gap-1.5 text-xs font-medium text-success-foreground">
       <CheckIcon className="size-3.5" />

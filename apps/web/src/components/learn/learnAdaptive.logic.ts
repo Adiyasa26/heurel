@@ -49,7 +49,7 @@ const isAuthoritative = (entry: LearnEvidenceEntry) =>
   entry.assessor === "deterministic" || entry.assessor === "human";
 
 /** An attempt that counts toward unaided mastery: authoritative, passing, and without help. */
-export const isUnaidedPass = (entry: LearnEvidenceEntry) =>
+const isUnaidedPass = (entry: LearnEvidenceEntry) =>
   isAttempt(entry) &&
   isAuthoritative(entry) &&
   entry.verdict === "supports" &&
