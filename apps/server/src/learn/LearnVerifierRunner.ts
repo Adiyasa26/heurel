@@ -323,7 +323,9 @@ const make = Effect.gen(function* () {
   const sharedGoCache = Effect.gen(function* () {
     const directory = path.join(providerStatusCacheDir, "learn-go-build");
     yield* fileSystem.makeDirectory(directory, { recursive: true });
-    yield* fileSystem.writeFileString(path.join(directory, "heurel-write-probe"), "");
+    // A new entry each time: overwriting an old one can work where creating is denied.
+    const probe = yield* fileSystem.makeTempDirectory({ directory, prefix: "write-probe-" });
+    yield* fileSystem.remove(probe, { recursive: true }).pipe(Effect.ignore);
     // Go files fuzz inputs by package name, not content, and never expires them, so one exercise
     // would be fuzzed with the inputs of another that has the same module name.
     yield* fileSystem
