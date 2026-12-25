@@ -1,4 +1,4 @@
-import type { AnyRouter } from "@tanstack/react-router";
+import { createRootRoute, createRoute, type AnyRouter } from "@tanstack/react-router";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -25,6 +25,16 @@ vi.mock(import("./Sidebar"), () => ({
 import { AppSidebarLayout } from "./AppSidebarLayout";
 import { startMainAppLocationTracking } from "./sidebar/mainAppLocation";
 
+// The shell reads the rendered route, and the test router has only a root route.
+async function matchEveryPath(router: AnyRouter) {
+  const root = createRootRoute({ component: router.options.routeTree!.options.component });
+  router.update({
+    ...router.options,
+    routeTree: root.addChildren([createRoute({ getParentRoute: () => root, path: "$" })]),
+  });
+  await act(() => router.load());
+}
+
 // The tracker records on onResolved, which the router emits only once React commits the page.
 async function settled(router: AnyRouter, navigation: Promise<void>) {
   await navigation;
@@ -39,6 +49,7 @@ async function renderedSidebar(path: string, modalPath?: string) {
     router: path,
   });
   const router = screen.router!;
+  await matchEveryPath(router);
   await settled(router, Promise.resolve());
   using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
   if (modalPath !== undefined) await settled(router, router.navigate({ href: modalPath }));
@@ -125,6 +136,7 @@ describe("app sidebar mode", () => {
         </AppSidebarLayout>,
         { router: "/heurel" },
       );
+      await matchEveryPath(screen.router!);
 
       // The trigger swaps its icon at the mobile breakpoint, so each read queries it afresh.
       const triggerIcon = () =>
