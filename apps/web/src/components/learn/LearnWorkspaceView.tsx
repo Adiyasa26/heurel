@@ -1466,6 +1466,19 @@ export function LearnWorkspaceView({
 
   const pathLabel = <T context="a learning path through the course map">Path</T>;
   const graphLabel = <T>Graph</T>;
+  // Opening or closing the panel moves the toggle, which would drop its focus to the body.
+  const toggleHadFocus = useRef(false);
+  const keepToggleFocus = (toggle: HTMLButtonElement | null) => {
+    if (!toggle) return;
+    const { ownerDocument } = toggle;
+    if (toggleHadFocus.current && ownerDocument.activeElement === ownerDocument.body) {
+      toggle.focus({ preventScroll: true });
+    }
+    toggleHadFocus.current = false;
+    return () => {
+      toggleHadFocus.current = ownerDocument.activeElement === toggle;
+    };
+  };
   const threadsToggle = threadsAvailable ? (
     <SharedTooltipTrigger
       render={<span className="flex shrink-0" />}
@@ -1473,6 +1486,7 @@ export function LearnWorkspaceView({
       side="bottom"
     >
       <Toggle
+        ref={keepToggleFocus}
         className="shrink-0 [-webkit-app-region:no-drag]"
         pressed={threadsShown}
         onPressedChange={(pressed) => useLearnStudioStore.getState().setTutorOpen(pressed)}
