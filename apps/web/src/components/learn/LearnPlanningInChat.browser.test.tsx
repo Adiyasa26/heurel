@@ -14,11 +14,8 @@ import ChatMarkdown from "~/components/ChatMarkdown";
 import { render } from "../../../test/render";
 import { useComposerAmbientContext } from "../chat/composerAmbientContext";
 import { ComposerBannerStack } from "../chat/ComposerBannerStack";
-import {
-  LearnPlanningChatContext,
-  LearnPlanningChatProvider,
-  type LearnPlanningChatHost,
-} from "./LearnPlanningInChat";
+import { LearnPlanningChatProvider } from "./LearnPlanningInChat";
+import { LearnPlanningChatContext, type LearnPlanningChatHost } from "./LearnPlanningProposalCard";
 
 import { LearnLibraryContext, useLearnDraft, useLearnLibrary } from "./useLearnLibrary";
 

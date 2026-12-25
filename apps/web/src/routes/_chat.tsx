@@ -1,6 +1,6 @@
 import { Outlet, createFileRoute, redirect } from "@tanstack/react-router";
 
-import { LearnRouteView } from "../components/learn/LearnRouteView";
+import { LearnRouteView, preloadLearnRoute } from "../components/learn/learnRoutePreload";
 import { ThreadRouteView } from "../components/ThreadRouteView";
 import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
 import { ThreadLinkPrompt } from "../components/promptLinks/ThreadLinkPrompt";
@@ -44,6 +44,7 @@ export const Route = createFileRoute("/_chat")({
     ) {
       throw redirect({ to: "/pair", replace: true });
     }
+    preloadLearnRoute(location.pathname);
     return { appModalPage: isAppModalPage(location.pathname) };
   },
   component: ChatRouteLayout,

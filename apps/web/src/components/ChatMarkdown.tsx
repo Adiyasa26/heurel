@@ -260,7 +260,7 @@ import {
 import { MarkdownExternalLinkContent } from "./chat/MarkdownExternalLink";
 import { MarkdownFileLink } from "./chat/MarkdownFileLink";
 import { LearnLookCard } from "./learn/LearnLookCard";
-import { LearnPlanningProposalCard, useLearnPlanningChat } from "./learn/LearnPlanningInChat";
+import { LearnPlanningProposalCard, useLearnPlanningChat } from "./learn/LearnPlanningProposalCard";
 import {
   LEARN_PROPOSAL_FENCE_LANGUAGE,
   LEARN_QUESTION_FENCE_LANGUAGE,
