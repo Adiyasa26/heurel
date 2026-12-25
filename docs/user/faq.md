@@ -25,6 +25,10 @@ Nothing. You pay your own model/agent providers. Remote access over LAN, Tailsca
 
 No. Heurel is an unofficial fork based on the T3 Code source code. It is not affiliated with or endorsed by T3 Tools, Inc. See [TRADEMARK.md](https://github.com/Adiyasa26/heurel/blob/master/TRADEMARK.md). <!-- heurel-rename: keep -->
 
+## Where do the facts in a course come from?
+
+Before your tutor plans a course, it looks the subject up on the web and reads a few pages. Each new lesson ends with the pages it used, so you can open them yourself. A lesson that ends with "Not checked online" comes from what the AI already knew, for example because your tutor had no web access. Older lessons have neither line.
+
 ## Can I bring my old courses?
 
 Yes, from T3 Code. Close Heurel and run `heurel import`. It shows what it found, asks, then copies your courses, their progress, and your course plans. The old folder is only read, so your old app keeps working. Running it again copies only what is new, and never replaces work you did in Heurel. <!-- heurel-rename: keep -->
