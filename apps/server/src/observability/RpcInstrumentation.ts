@@ -237,6 +237,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.learnSetCourseArchived]: "learn",
   [WS_METHODS.learnRecordCourseOpened]: "learn",
   [WS_METHODS.learnSeparateDuplicateCourse]: "learn",
+  [WS_METHODS.learnListResults]: "learn",
+  [WS_METHODS.learnChooseResults]: "learn",
   [WS_METHODS.learnUpdateShelf]: "learn",
   [WS_METHODS.learnRenameCourse]: "learn",
   [WS_METHODS.learnDeleteCourse]: "learn",

@@ -1,0 +1,40 @@
+import type { OrchestrationV2RunStatus, ProjectId, ThreadId } from "@heurel/contracts";
+import * as Effect from "effect/Effect";
+
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+
+const TERMINAL_RUN_STATUSES: ReadonlySet<OrchestrationV2RunStatus> = new Set([
+  "completed",
+  "interrupted",
+  "failed",
+  "cancelled",
+  "rolled_back",
+]);
+
+export const isTerminalLearnRunStatus = (status: OrchestrationV2RunStatus) =>
+  TERMINAL_RUN_STATUSES.has(status);
+
+/** A thread whose runs cannot be read counts as live, so a failed read never permits a change. */
+export const hasLiveRunOnThreads = Effect.fn("learnCourseRuns.hasLiveRunOnThreads")(function* (
+  threadIds: ReadonlyArray<ThreadId>,
+) {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  for (const threadId of new Set(threadIds)) {
+    const live = yield* projections.getThreadRecords(threadId, ["runs"]).pipe(
+      Effect.map((records) => records.runs.some((run) => !isTerminalLearnRunStatus(run.status))),
+      Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.succeed(false) }),
+      Effect.orElseSucceed(() => true),
+    );
+    if (live) return true;
+  }
+  return false;
+});
+
+/** Every thread of a course's project, archived ones too. */
+export const listProjectThreadIds = Effect.fn("learnCourseRuns.listProjectThreadIds")(function* (
+  projectId: ProjectId,
+) {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const { archivedThreads, threads } = yield* projections.getShellSnapshot({ projectId });
+  return [...threads, ...archivedThreads].map((thread) => thread.id);
+});

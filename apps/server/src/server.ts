@@ -81,6 +81,7 @@ import * as LearnDraftReactor from "./learn/LearnDraftReactor.ts";
 import * as LearnDraftService from "./learn/LearnDraftService.ts";
 import * as LearnIntakeService from "./learn/LearnIntakeService.ts";
 import * as LearnLibraryService from "./learn/LearnLibraryService.ts";
+import * as LearnMapIds from "./learn/LearnMapIds.ts";
 import * as LearnService from "./learn/LearnService.ts";
 import * as LearnObservationBroker from "./mcp/LearnObservationBroker.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
@@ -855,7 +856,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     }),
   ).pipe(
     Layer.provide(LearnHistoryReactor.layer),
-    Layer.provide(LearnGitHistory.layer),
+    Layer.provide(LearnMapIds.layer),
+    Layer.provide(Layer.merge(LearnGitHistory.layer, LearnService.layer)),
     Layer.provide(ProjectionStoreV2.layer),
     Layer.provide(RuntimeLayer.layerProjectService),
   ),
@@ -1120,6 +1122,7 @@ const layerMakeRoutes = Layer.mergeAll(
       LearnObservationBroker.layer,
       LearnLibraryService.layer,
       LearnDraftReactor.layer,
+      LearnMapIds.layer.pipe(Layer.provide(LearnGitHistory.layer)),
     ).pipe(
       Layer.provideMerge(LearnDraftService.layer.pipe(Layer.provide(LearnIntakeService.layer))),
       Layer.provideMerge(LearnService.layer),
