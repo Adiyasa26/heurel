@@ -326,11 +326,6 @@ const make = Effect.gen(function* () {
     // A new entry each time: overwriting an old one can work where creating is denied.
     const probe = yield* fileSystem.makeTempDirectory({ directory, prefix: "write-probe-" });
     yield* fileSystem.remove(probe, { recursive: true }).pipe(Effect.ignore);
-    // Go files fuzz inputs by package name, not content, and never expires them, so one exercise
-    // would be fuzzed with the inputs of another that has the same module name.
-    yield* fileSystem
-      .remove(path.join(directory, "fuzz"), { recursive: true, force: true })
-      .pipe(Effect.ignore);
     return directory;
   }).pipe(Effect.orElseSucceed(() => undefined));
 
@@ -355,7 +350,14 @@ const make = Effect.gen(function* () {
     const [executable, ...args] = input.argv;
     const base = executableBaseName(executable).toLowerCase();
     const env = {
-      ...buildSanitizedCheckEnv(input.tempHome, hostEnv, platform, yield* sharedGoCache),
+      ...buildSanitizedCheckEnv(
+        input.tempHome,
+        hostEnv,
+        platform,
+        // Go keeps fuzz inputs by package name, not content, so a shared folder would mix two
+        // exercises that have the same module name.
+        args.some((arg) => /^--?(test\.)?fuzz(=|$)/.test(arg)) ? undefined : yield* sharedGoCache,
+      ),
       ...(base === "cargo" || base === "rustc"
         ? rustToolchainEnv(hostEnv, platform, hostHome, (...parts) => path.join(...parts))
         : {}),
