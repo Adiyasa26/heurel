@@ -65,13 +65,20 @@ describe("HtmlRender", () => {
 
       for (const html of [
         `<img src="${png}">`,
-        `<p title="<head>">"${png}"</p>`,
         `<math><annotation-xml encoding="application/xml" title='Example encoding="text/html"'><title/></annotation-xml></math><img src="${png}">`,
         `<svg><mi><title/></mi></svg><img src="${png}">`,
       ]) {
         const error = yield* htmlRender.prepare(html, false).pipe(Effect.flip);
         expect(error._tag, html).toBe("HtmlRenderLocalImagesDeniedError");
       }
+      // A `<head>` inside an attribute is not document preamble, so bootstrap prepends a real
+      // `<head>` and the quoted path stays inert body text without being read or inlined.
+      const quotedAfterTitleHead = yield* htmlRender.prepare(
+        `<p title="<head>">"${png}"</p>`,
+        false,
+      );
+      expect(quotedAfterTitleHead).toContain(`<p title="<head>">"${png}"</p>`);
+      expect(quotedAfterTitleHead).not.toContain("data:image/");
       yield* htmlRender.prepare(`<div title="Saved to '/heurel-missing/a.png'"></div>`, false);
       yield* htmlRender.prepare(`<${"a".repeat(1_000_000)}<p>`, false);
       yield* htmlRender.prepare(

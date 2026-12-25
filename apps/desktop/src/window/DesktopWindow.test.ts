@@ -42,6 +42,7 @@ import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
+import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronMenu from "../electron/ElectronMenu.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
@@ -271,6 +272,7 @@ function layerTest(input: {
   }>;
   readonly primaryPasteEnabled?: boolean;
   readonly previewPasskeyBridgeEnabled?: boolean;
+  readonly showMessageBoxSync?: ElectronDialog.ElectronDialog["Service"]["showMessageBoxSync"];
 }) {
   let desktopSettings = input.desktopSettings ?? DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS;
   const layerDesktopAppSettings = Layer.succeed(DesktopAppSettings.DesktopAppSettings, {
@@ -378,6 +380,10 @@ function layerTest(input: {
           showItemInFolder: () => Effect.void,
         } satisfies ElectronShell.ElectronShell["Service"]),
         layerElectronTheme,
+        Layer.mock(ElectronDialog.ElectronDialog)({
+          showMessageBoxSync:
+            input.showMessageBoxSync ?? (() => Effect.die("unexpected message box")),
+        }),
         layerElectronWindow,
         Layer.succeed(DesktopPrimaryPaste.DesktopPrimaryPaste, {
           enabled: input.primaryPasteEnabled ?? true,
@@ -862,6 +868,33 @@ describe("DesktopWindow", () => {
           );
         }).pipe(Effect.provide(layer));
       }),
+  );
+
+  it.effect("asks before a reload or close that the app blocks", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const createCount = yield* Ref.make(0);
+      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+      const answers = [1, 0];
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount,
+        mainWindow,
+        showMessageBoxSync: () => Effect.sync(() => answers.shift() ?? 1),
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+
+        const preventDefault = vi.fn();
+        const unloadBlocked = fakeWindow.webContentsListeners.get("will-prevent-unload");
+        unloadBlocked?.({ preventDefault });
+        assert.equal(preventDefault.mock.calls.length, 0, "Stay keeps the page");
+        unloadBlocked?.({ preventDefault });
+        assert.equal(preventDefault.mock.calls.length, 1, "Leave lets the unload go on");
+      }).pipe(Effect.provide(layer));
+    }),
   );
 
   it.effect("opens safe off-origin renderer navigations in the system browser", () =>

@@ -8,6 +8,7 @@ import * as Stream from "effect/Stream";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { forkParked } from "../serverActivation.ts";
+import { isTerminalLearnRunStatus } from "./learnCourseRuns.ts";
 import * as LearnDraftService from "./LearnDraftService.ts";
 
 /**
@@ -24,7 +25,7 @@ const make = Effect.gen(function* () {
   const reactionTo = (event: OrchestrationV2DomainEvent) => {
     switch (event.type) {
       case "run.updated":
-        return LearnDraftService.isTerminalLearnRunStatus(event.payload.status)
+        return isTerminalLearnRunStatus(event.payload.status)
           ? drafts.settleAttempt({ threadId: event.threadId, status: event.payload.status })
           : undefined;
       case "thread.deleted":

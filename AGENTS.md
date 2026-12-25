@@ -146,6 +146,7 @@ Read the matching doc before changing code in that area; code review enforces th
 | Wire budgets, server metrics & perf        | [16_performance-regressions.md](docs/internals/16_performance-regressions.md)                                                                                                                     |
 | Repo & package scripts                     | [17_scripts.md](docs/internals/17_scripts.md)                                                                                                                                                     |
 | Client parity across web and mobile        | [18_client-parity.md](docs/internals/18_client-parity.md)                                                                                                                                         |
+| Learn progress & lesson IDs                | [19_learn-progress.md](docs/internals/19_learn-progress.md)                                                                                                                                       |
 
 ## Taste
 

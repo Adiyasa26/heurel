@@ -597,6 +597,9 @@ import {
   LearnShelf,
   LearnUpdateShelfInput,
   LearnSeparateDuplicateCourseInput,
+  LearnListResultsInput,
+  LearnResultsList,
+  LearnChooseResultsInput,
   LearnSetCourseArchivedInput,
   LearnSetDraftArchivedInput,
   LearnSubscribeDraftsInput,
@@ -900,6 +903,8 @@ export const WS_METHODS = {
   learnSetCourseArchived: "learn.setCourseArchived",
   learnRecordCourseOpened: "learn.recordCourseOpened",
   learnSeparateDuplicateCourse: "learn.separateDuplicateCourse",
+  learnListResults: "learn.listResults",
+  learnChooseResults: "learn.chooseResults",
   learnUpdateShelf: "learn.updateShelf",
   learnRenameCourse: "learn.renameCourse",
   learnDeleteCourse: "learn.deleteCourse",
@@ -2065,6 +2070,18 @@ const WsLearnRecordCourseOpenedRpc = Rpc.make(WS_METHODS.learnRecordCourseOpened
 const WsLearnSeparateDuplicateCourseRpc = Rpc.make(WS_METHODS.learnSeparateDuplicateCourse, {
   payload: LearnSeparateDuplicateCourseInput,
   success: LearnLibraryCourse,
+  error: LearnRpcFailure,
+});
+
+const WsLearnListResultsRpc = Rpc.make(WS_METHODS.learnListResults, {
+  payload: LearnListResultsInput,
+  success: LearnResultsList,
+  error: LearnRpcFailure,
+});
+
+const WsLearnChooseResultsRpc = Rpc.make(WS_METHODS.learnChooseResults, {
+  payload: LearnChooseResultsInput,
+  success: LearnTreeSnapshot,
   error: LearnRpcFailure,
 });
 
@@ -3234,6 +3251,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnSetCourseArchivedRpc,
   WsLearnRecordCourseOpenedRpc,
   WsLearnSeparateDuplicateCourseRpc,
+  WsLearnListResultsRpc,
+  WsLearnChooseResultsRpc,
   WsLearnUpdateShelfRpc,
   WsLearnRenameCourseRpc,
   WsLearnDeleteCourseRpc,

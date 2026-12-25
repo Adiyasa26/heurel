@@ -234,7 +234,7 @@ function makeSubcommandEntries(
     },
     {
       name: "import",
-      description: `Copy your courses, progress, and course plans from ${LEGACY_APP_NAME}.`,
+      description: `Copy your courses, progress, and course plans from ${LEGACY_APP_NAME}. Its own folder is only read, and running this again copies only what is new.`,
       load: () => import("./cli/import.ts").then((m) => m.importCommand),
     },
     {

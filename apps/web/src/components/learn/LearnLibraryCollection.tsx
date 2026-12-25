@@ -86,14 +86,21 @@ function Collection({
   const archivedDrafts = filterLibrary(studio.archivedDrafts, query, draftTitle);
   const missing = (course: LearnLibraryCourse) =>
     course.issue === "missing_folder" || course.issue === "unreadable";
-  const courseNote = (course: LearnLibraryCourse) =>
-    course.issue === "missing_folder"
-      ? gt`Course folder missing. Reconnect the folder to continue.`
-      : course.issue === "unreadable"
-        ? gt`This course could not be read.`
-        : course.nextNodeTitle
-          ? gt`Next up · ${{ lesson: course.nextNodeTitle }}`
-          : course.goal;
+  const courseNote = (course: LearnLibraryCourse) => {
+    if (course.issue === "missing_folder")
+      return gt`Course folder missing. Reconnect the folder to continue.`;
+    if (course.issue === "unreadable") return gt`This course could not be read.`;
+    switch (course.resultsIssue) {
+      case "other-results":
+      case "results-missing":
+        return gt`Open to choose your results`;
+      case "newer-app":
+        return gt`Update Heurel to see your results`;
+      case "update-failed":
+        return gt`Your results could not be updated`;
+    }
+    return course.nextNodeTitle ? gt`Next up · ${{ lesson: course.nextNodeTitle }}` : course.goal;
+  };
 
   const volume = (item: LearnDraft | LearnLibraryCourse): ShelfItem => {
     const seed = shelfKey(item);
@@ -127,6 +134,7 @@ function Collection({
             subtitle={courseNote(item)}
             mastered={item.progress.mastered}
             total={item.progress.total}
+            showProgress={!item.resultsIssue}
             disabled={missing(item)}
             copy={item.issue === "duplicate"}
             fresh={isNewLearnCourse(item)}

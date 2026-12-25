@@ -7,6 +7,7 @@ import {
   type LearnAppendJournalInput,
   type LearnCheckResult,
   type LearnCheckSpec,
+  type LearnChooseResultsInput,
   type LearnCluster,
   type LearnCognitiveType,
   type LearnCompileCourseInput,
@@ -25,6 +26,7 @@ import {
   type LearnJournalEntry,
   type LearnJournalProposal,
   type LearnKnowledgeRelationship,
+  type LearnListResultsInput,
   type LearnMarkReadInput,
   type LearnMistakeCategory,
   type LearnMistakeEntry,
@@ -50,6 +52,7 @@ import {
   type LearnRequestHintInput,
   type LearnResolveMistakeInput,
   type LearnResolvePatchInput,
+  type LearnResultsList,
   type LearnRoutesSnapshot,
   type LearnRunCheckInput,
   type LearnSavedRoute,
@@ -84,7 +87,6 @@ import { computeFsrsRetrievability, isFsrsDue, reviewFsrsCard } from "@heurel/sh
 import {
   ASSISTED_HINT_LEVEL,
   buildLearnHintLadder,
-  deriveLearnCourseId,
   deriveLearnCue,
   deriveLearnSheet,
   deriveLearnTreeStatuses,
@@ -101,8 +103,8 @@ import {
   normalizeLearnTarget,
   parseLearnNodeMarkdown,
   parseLearnRelationshipsJson,
-  parseLearnTreeJson,
   parseLearningTreeMarkdown,
+  readLearnTreeText,
   normalizeLearnNodeKind,
   projectLearnNodeMaterial,
   resolveLearnNodeHandsOn,
@@ -120,6 +122,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
@@ -134,13 +137,17 @@ import * as ServerConfig from "../config.ts";
 import {
   LearnClusterNotFoundError,
   LearnCourseIdMismatchError,
+  LearnCourseMapError,
   LearnCourseNotFoundError,
   type LearnError,
   LearnInvalidRequestError,
   LearnJournalEntryNotFoundError,
   LearnNodeNotFoundError,
+  LearnOtherCourseError,
+  LearnOtherResultsError,
   LearnPatchConflictError,
   LearnPatchNotFoundError,
+  LearnResultsIssueError,
   LearnRouteNotFoundError,
   LearnStorageError,
 } from "./LearnErrors.ts";
@@ -150,8 +157,17 @@ import {
   evidenceSatisfiesCognitiveType,
   isLearnReadinessCertifiable,
 } from "./learnMasteryGate.ts";
-import * as LearnOverlayService from "./LearnOverlayService.ts";
+import * as LearnCourseResults from "./LearnCourseResults.ts";
 import * as LearnFileVerifier from "./LearnFileVerifier.ts";
+import {
+  checkLessonIds,
+  findLessonByName,
+  followMap,
+  type LearnLesson,
+  type LearnMapLesson,
+  splitLessonId,
+} from "./learnLessonRules.ts";
+import * as LearnOverlayService from "./LearnOverlayService.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 import { evaluateLearnUiPredicates } from "./learnUiPredicates.ts";
 import * as LearnVerifierRunner from "./LearnVerifierRunner.ts";
@@ -172,7 +188,24 @@ const withoutTwinRepStart = ({ startedAt: _startedAt, ...twinRep }: LearnTwinRep
 export class LearnService extends Context.Service<
   LearnService,
   {
+    /** Reads the course as it is, and never changes it. */
     readonly getTree: (input: LearnGetTreeInput) => Effect.Effect<LearnTreeSnapshot, LearnError>;
+    /** The learner opens the course, which first brings its results up to date. */
+    readonly openCourse: (input: LearnGetTreeInput) => Effect.Effect<LearnTreeSnapshot, LearnError>;
+    /** What the last save noted down about the course, so a full library opens fast. */
+    readonly getOverview: (input: {
+      readonly workspaceRoot: string;
+    }) => Effect.Effect<LearnCourseOverview, LearnError>;
+    /**
+     * Which course a folder holds, also when its map is broken. A course that was never opened has
+     * no uid. With `isUnreadable` it can have one that nobody can read.
+     */
+    readonly findCourseUid: (input: {
+      readonly workspaceRoot: string;
+    }) => Effect.Effect<
+      { readonly courseUid: string | undefined; readonly isUnreadable: boolean },
+      LearnError
+    >;
     readonly readNode: (input: LearnReadNodeInput) => Effect.Effect<LearnNodeDocument, LearnError>;
     /** Records a pending proposal; nothing changes until someone accepts it. */
     readonly proposePatch: (
@@ -265,11 +298,48 @@ export class LearnService extends Context.Service<
       readonly nodeSlug?: string | undefined;
       readonly introSeen?: boolean | undefined;
     }) => Effect.Effect<void, LearnError>;
+    /** The sets of results that the learner can use in this course. */
+    readonly listResults: (
+      input: LearnListResultsInput,
+    ) => Effect.Effect<LearnResultsList, LearnError>;
+    readonly chooseResults: (
+      input: LearnChooseResultsInput,
+    ) => Effect.Effect<LearnTreeSnapshot, LearnError>;
+    /** Gives a copied course its own identity, with the results that it has. */
+    readonly separateCourse: (input: {
+      readonly workspaceRoot: string;
+      readonly courseUid: string;
+      readonly courseId: string;
+      readonly original: { readonly courseUid: string; readonly workspaceRoot: string };
+    }) => Effect.Effect<void, LearnError>;
+    /** Makes the last safety copy of the results before the course folder is deleted. */
+    readonly keepResults: (input: {
+      readonly workspaceRoot: string;
+    }) => Effect.Effect<void, LearnError>;
+    /** A tutor starts to work in the course. All that it does to the map counts as one change. */
+    readonly startRun: (input: LearnRunRef) => Effect.Effect<void, LearnError>;
+    /** The results follow the map now, so no later save is the first to see a rename. */
+    readonly endRun: (input: LearnRunRef) => Effect.Effect<void, LearnError>;
   }
 >()("heurel/learn/LearnService") {}
 
+interface LearnRunRef {
+  readonly workspaceRoot: string;
+  readonly runId: string;
+}
+
+/** A course as a library row needs it. */
+export interface LearnCourseOverview extends LearnCourseResults.LearnCourseSummary {
+  readonly courseId: string;
+  readonly courseIdSource: LearnCourseIdSource;
+  readonly courseUid?: string | undefined;
+  readonly goal?: string | undefined;
+}
+
 interface CourseNode {
   readonly slug: string;
+  /** The lesson's id as `tree.json` has it, right or wrong. */
+  readonly mapId?: string | undefined;
   readonly title: string;
   readonly parentSlug?: string | undefined;
   readonly prerequisites?: ReadonlyArray<string> | undefined;
@@ -294,9 +364,6 @@ interface CourseNode {
 }
 
 interface Course {
-  readonly id: string;
-  readonly idSource: LearnCourseIdSource;
-  readonly courseUid?: string | undefined;
   readonly title: string;
   readonly goal?: string | undefined;
   readonly recommendedGoal?: string | undefined;
@@ -328,14 +395,27 @@ interface AssembledNode extends Omit<CourseNode, "kind"> {
   readonly status: LearnNodeStatus;
 }
 
-interface Assembled {
-  readonly course: Course;
-  readonly compileReport: LearnCourseCompileReport;
+/** A course without its results, as its text files have it. */
+interface CourseFiles {
   readonly workspace: LearnOverlayService.LearnWorkspace;
+  readonly course: Course;
   readonly patches: ReadonlyArray<LearnPatchRecord>;
-  readonly progress: LearnOverlayService.LearnProgress;
   readonly journal: ReadonlyArray<LearnJournalEntry>;
   readonly journalProposals: ReadonlyArray<LearnJournalProposal>;
+}
+
+interface DescribedCourse extends CourseFiles {
+  readonly map: ReadonlyArray<LearnMapLesson>;
+  /** The name that a lesson has now, for one that a patch or the journal calls by an older name. */
+  readonly currentSlug: (slug: string) => string;
+  readonly compileReport: LearnCourseCompileReport;
+  readonly nodes: ReadonlyArray<Omit<AssembledNode, "status">>;
+}
+
+interface Assembled extends DescribedCourse {
+  readonly courseId: string;
+  readonly results: LearnCourseResults.LearnCourseState;
+  readonly progress: LearnOverlayService.LearnProgress;
   readonly nodes: ReadonlyArray<AssembledNode>;
   readonly bySlug: ReadonlyMap<string, AssembledNode>;
 }
@@ -344,8 +424,25 @@ const isNotFound = (error: PlatformError.PlatformError) => error.reason._tag ===
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 const encodeJsonEffect = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
-const nodeProgress = (progress: LearnOverlayService.LearnProgress, slug: string) =>
-  progress.nodes[slug] ?? { hintLevel: 0 as const, checkHistory: [] };
+const nodeProgress = (
+  progress: LearnOverlayService.LearnProgress,
+  slug: string,
+): LearnOverlayService.LearnNodeProgress =>
+  Object.hasOwn(progress.nodes, slug) ? progress.nodes[slug]! : { hintLevel: 0, checkHistory: [] };
+
+/** The lessons of `tree.json`, and those that an accepted split added. */
+const toLessonMap = ({
+  course,
+  patches,
+}: Pick<CourseFiles, "course" | "patches">): ReadonlyArray<LearnMapLesson> => {
+  const slugs = new Set(course.nodes.map((node) => node.slug));
+  const splits = patches.flatMap(({ id, op, status }) => {
+    if (status !== "accepted" || op.op !== "split" || slugs.has(op.childSlug)) return [];
+    slugs.add(op.childSlug);
+    return [{ slug: op.childSlug, id: splitLessonId(id) }];
+  });
+  return [...course.nodes.map(({ mapId, slug }) => ({ slug, id: mapId })), ...splits];
+};
 
 const splitChildren = (
   upstream: ReadonlyArray<CourseNode>,
@@ -712,14 +809,21 @@ const nodeMasteryReadiness = (
       ? "ready"
       : "planned";
 
-const assemble = (
-  course: Course,
-  workspace: LearnOverlayService.LearnWorkspace,
-  patches: ReadonlyArray<LearnPatchRecord>,
-  progress: LearnOverlayService.LearnProgress,
-  journal: ReadonlyArray<LearnJournalEntry>,
-  journalProposals: ReadonlyArray<LearnJournalProposal>,
-): Assembled => {
+const describeCourse = (
+  files: CourseFiles,
+  lessons: ReadonlyArray<LearnLesson>,
+): DescribedCourse => {
+  const { course } = files;
+  const map = toLessonMap(files);
+  const followed = followMap(lessons, map);
+  const currentSlug = (slug: string) => {
+    const lesson = findLessonByName(followed, slug);
+    return lesson === undefined || lesson.removed ? slug : lesson.slug;
+  };
+  const patches = files.patches.map((patch) => ({
+    ...patch,
+    nodeSlug: currentSlug(patch.nodeSlug),
+  }));
   const all = [...course.nodes, ...splitChildren(course.nodes, patches)];
   const childrenOf = new Map<string, string[]>();
   for (const node of all) {
@@ -800,8 +904,25 @@ const assemble = (
     };
   });
   const compileReport = compileAssembled(course, partial);
+  return {
+    ...files,
+    map,
+    currentSlug,
+    compileReport,
+    nodes: partial.map((node) => ({
+      ...node,
+      readiness: nodeReadiness(compileReport, node),
+      masteryReadiness: nodeMasteryReadiness(compileReport, node),
+    })),
+  };
+};
+
+const withStatuses = (
+  nodes: DescribedCourse["nodes"],
+  progress: LearnOverlayService.LearnProgress,
+): ReadonlyArray<AssembledNode> => {
   const statuses = deriveLearnTreeStatuses(
-    partial.map((node) => {
+    nodes.map((node) => {
       const state = nodeProgress(progress, node.slug);
       const gate = evaluateLearnMasteryGate({
         cognitiveType: node.cognitiveType,
@@ -833,24 +954,54 @@ const assemble = (
       };
     }),
   );
-  const nodes = partial.map((node): AssembledNode => ({
-    ...node,
-    readiness: nodeReadiness(compileReport, node),
-    masteryReadiness: nodeMasteryReadiness(compileReport, node),
-    status: statuses.get(node.slug) ?? "active",
-  }));
+  return nodes.map((node) => ({ ...node, status: statuses.get(node.slug) ?? "active" }));
+};
+
+const assemble = (
+  described: DescribedCourse,
+  results: LearnCourseResults.LearnCourseState,
+): Assembled => {
+  const nodes = withStatuses(described.nodes, results.progress);
   return {
-    course,
-    compileReport,
-    workspace,
-    patches,
-    progress,
-    journal,
-    journalProposals,
+    ...described,
+    courseId: results.found.courseId,
+    results,
+    progress: results.progress,
     nodes,
     bySlug: new Map(nodes.map((node) => [node.slug, node])),
   };
 };
+
+const withFiles = (state: Assembled, changed: Partial<CourseFiles>) =>
+  assemble(describeCourse({ ...state, ...changed }, state.results.lessons), state.results);
+
+const continueSlug = (
+  { course }: Pick<CourseFiles, "course">,
+  nodes: ReadonlyArray<AssembledNode>,
+  progress: LearnOverlayService.LearnProgress,
+) =>
+  learnContinueSlug({
+    nodes: nodes.map((node) => ({ ...node, readAt: nodeProgress(progress, node.slug).readAt })),
+    recommendedGoal: course.recommendedGoal,
+  });
+
+const toCourseMap = (described: DescribedCourse): LearnCourseResults.LearnCourseMap => ({
+  map: described.map,
+  overview: (progress) => {
+    const nodes = withStatuses(described.nodes, progress);
+    const refOf = (slug: string | null | undefined) => {
+      const node = nodes.find((candidate) => candidate.slug === slug);
+      return node === undefined ? undefined : { slug: node.slug, title: node.title };
+    };
+    return {
+      title: described.course.title,
+      finished: nodes.filter((node) => node.status === "owned").length,
+      total: nodes.length,
+      activeLesson: refOf(progress.activeNodeSlug),
+      nextLesson: refOf(continueSlug(described, nodes, progress)),
+    };
+  },
+});
 
 export const normalizeExercisePath = (raw: string | undefined): string | undefined =>
   normalizeLearnWorkspacePath(raw);
@@ -887,11 +1038,25 @@ const withoutTestedOut = <T extends { readonly testedOut?: unknown }>({
   ...rest
 }: T): Omit<T, "testedOut"> => rest;
 
+// Redo clears only the cluster test-out outcome, keeping earlier read marks, steps, and attempts.
+const withoutTestOut = ({
+  testedOut: _testedOut,
+  lastCheck: _lastCheck,
+  lastCheckCriteria: _lastCheckCriteria,
+  fsrs: _fsrs,
+  ...rest
+}: LearnOverlayService.LearnNodeProgress): LearnOverlayService.LearnNodeProgress => rest;
+
 // Clears a stale pending twin rep once a cold pass or test-out owns the node.
 const withoutTwinRep = <T extends { readonly twinRep?: unknown }>({
   twinRep: _twinRep,
   ...rest
 }: T): Omit<T, "twinRep"> => rest;
+
+const lessonIdOf = ({ results }: Assembled, { slug }: AssembledNode) => {
+  const lessonId = results.lessonIds.get(slug);
+  return lessonId === undefined ? {} : { lessonId };
+};
 
 const toDocument = (state: Assembled, node: AssembledNode, nowIso: string): LearnNodeDocument => {
   const progress = nodeProgress(state.progress, node.slug);
@@ -914,8 +1079,10 @@ const toDocument = (state: Assembled, node: AssembledNode, nowIso: string): Lear
     (dispute) => dispute.nodeSlug === node.slug,
   );
   return {
-    courseId: state.course.id,
+    courseId: state.courseId,
     slug: node.slug,
+    ...lessonIdOf(state, node),
+    resultsKey: LearnCourseResults.learnResultsKeyOf(state.results.found),
     title: node.title,
     ...(node.parentSlug === undefined ? {} : { parentSlug: node.parentSlug }),
     childrenSlugs: node.childrenSlugs,
@@ -1042,23 +1209,13 @@ const referencedGlossary = (
 const defaultActiveSlug = (state: Assembled) =>
   state.progress.activeNodeSlug !== undefined && state.bySlug.has(state.progress.activeNodeSlug)
     ? state.progress.activeNodeSlug
-    : (learnContinueSlug({
-        nodes: state.nodes.map((node) => ({
-          ...node,
-          readAt: nodeProgress(state.progress, node.slug).readAt,
-        })),
-        recommendedGoal: state.course.recommendedGoal,
-      }) ?? undefined);
+    : (continueSlug(state, state.nodes, state.progress) ?? undefined);
 
 /** Saved routes with the steps the course no longer has; a choice that cannot apply is dropped. */
 const routesSnapshot = (
-  read: LearnOverlayService.LearnRoutesRead,
+  routes: LearnOverlayService.LearnRoutes,
   bySlug: ReadonlyMap<string, unknown>,
 ): LearnRoutesSnapshot => {
-  if (read.status === "unreadable") {
-    return { saved: [] };
-  }
-  const routes = read.routes;
   const active = routes.active;
   const activeApplies =
     active === undefined
@@ -1092,6 +1249,143 @@ const markOrphans = (state: Assembled): ReadonlyArray<LearnPatchRecord> => {
       );
 };
 
+/** The saved routes after one change by the learner. */
+const changeRoutes = (
+  { bySlug, courseId, results: { routes: current } }: Assembled,
+  change: LearnUpdateRoutesInput["change"] & {
+    readonly nowIso: string;
+    /** For a change that adds a route. */
+    readonly newRouteId: string;
+  },
+): Result.Result<LearnOverlayService.LearnRoutes, LearnError> =>
+  Result.gen(function* () {
+    const { newRouteId, nowIso } = change;
+    const findRoute = (routeId: string) => {
+      const route = current.routes.find((candidate) => candidate.id === routeId);
+      return route === undefined
+        ? Result.fail(new LearnRouteNotFoundError({ courseId, routeId }))
+        : Result.succeed(route);
+    };
+    const requireRoom = () =>
+      current.routes.length >= LEARN_SAVED_ROUTE_LIMIT
+        ? Result.fail(new LearnInvalidRequestError({ reason: "route-limit" }))
+        : Result.succeed(undefined);
+    const requireNodeSlug = (slug: string) =>
+      bySlug.has(slug)
+        ? Result.succeed(undefined)
+        : Result.fail(
+            new LearnInvalidRequestError({ reason: "route-step-unknown", nodeSlug: slug }),
+          );
+    // A step the course lost may stay on a route that already had it, so editing never forces
+    // the learner to drop it; a new step must exist.
+    const validateSteps = (steps: ReadonlyArray<string>, kept: ReadonlyArray<string>) =>
+      Result.gen(function* () {
+        const seen = new Set<string>();
+        for (const slug of steps) {
+          if (seen.has(slug)) {
+            return yield* Result.fail(
+              new LearnInvalidRequestError({ reason: "route-steps-repeat", nodeSlug: slug }),
+            );
+          }
+          seen.add(slug);
+          if (!kept.includes(slug)) yield* requireNodeSlug(slug);
+        }
+      });
+    const replace = (route: LearnSavedRoute) =>
+      current.routes.map((candidate) => (candidate.id === route.id ? route : candidate));
+    const { active: currentActive, ...withoutActive } = current;
+    const dropActiveIf = (routeId: string) =>
+      currentActive?.kind === "saved" && currentActive.routeId === routeId
+        ? withoutActive
+        : current;
+
+    switch (change.action) {
+      case "create": {
+        yield* requireRoom();
+        yield* validateSteps(change.steps, []);
+        if (change.goalSlug !== undefined) yield* requireNodeSlug(change.goalSlug);
+        const route: LearnSavedRoute = {
+          id: newRouteId,
+          name: change.name,
+          steps: change.steps,
+          ...(change.goalSlug === undefined ? {} : { goalSlug: change.goalSlug }),
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        return {
+          ...current,
+          routes: [...current.routes, route],
+          ...(change.activate === true
+            ? { active: { kind: "saved" as const, routeId: route.id } }
+            : {}),
+        };
+      }
+      case "update": {
+        const route = yield* findRoute(change.routeId);
+        if (change.steps !== undefined) yield* validateSteps(change.steps, route.steps);
+        return {
+          ...current,
+          routes: replace({
+            ...route,
+            ...(change.name === undefined ? {} : { name: change.name }),
+            ...(change.steps === undefined ? {} : { steps: change.steps }),
+            updatedAt: nowIso,
+          }),
+        };
+      }
+      case "fork": {
+        yield* requireRoom();
+        const source = yield* findRoute(change.routeId);
+        const fork: LearnSavedRoute = {
+          id: newRouteId,
+          name: change.name ?? source.name,
+          steps: source.steps,
+          ...(source.goalSlug === undefined ? {} : { goalSlug: source.goalSlug }),
+          forkedFrom: source.id,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        return {
+          ...current,
+          routes: [...current.routes, fork],
+          ...(change.activate === true
+            ? { active: { kind: "saved" as const, routeId: fork.id } }
+            : {}),
+        };
+      }
+      case "deactivate":
+      case "reactivate": {
+        const { deactivatedAt: pausedAt, ...route } = yield* findRoute(change.routeId);
+        const base = change.action === "deactivate" ? dropActiveIf(route.id) : current;
+        return {
+          ...base,
+          routes: replace({
+            ...route,
+            ...(change.action === "deactivate" ? { deactivatedAt: pausedAt ?? nowIso } : {}),
+            updatedAt: nowIso,
+          }),
+        };
+      }
+      case "delete": {
+        const route = yield* findRoute(change.routeId);
+        return {
+          ...dropActiveIf(route.id),
+          routes: current.routes.filter((candidate) => candidate.id !== route.id),
+        };
+      }
+      case "select": {
+        const { route } = change;
+        if (route === null) return withoutActive;
+        if (route.kind === "goal") {
+          yield* requireNodeSlug(route.goalSlug);
+        } else if ((yield* findRoute(route.routeId)).deactivatedAt !== undefined) {
+          return yield* Result.fail(new LearnInvalidRequestError({ reason: "route-inactive" }));
+        }
+        return { ...current, active: route };
+      }
+    }
+  });
+
 interface CheckAttachment {
   readonly attachmentId: string;
   /** A `learn-check` upload, deleted once its check ends. */
@@ -1105,12 +1399,16 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const overlay = yield* LearnOverlayService.LearnOverlayService;
+  const results = yield* LearnCourseResults.LearnCourseResults;
   const verifier = yield* LearnVerifierRunner.LearnVerifierRunner;
   const fileVerifier = yield* LearnFileVerifier.LearnFileVerifier;
   const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
   // One writer at a time keeps read-modify-write of the overlay files whole across clients.
   const writes = yield* Semaphore.make(1);
   const locked = writes.withPermits(1);
+
+  /** By course folder and run, which save was the newest when the run began. */
+  const runStarts = new Map<string, Map<string, number>>();
 
   const random = yield* SecureRandom.SecureRandom;
   const now = Effect.map(DateTime.now, DateTime.formatIso);
@@ -1297,45 +1595,45 @@ const make = Effect.gen(function* () {
     return issues;
   });
 
-  /**
-   * An identity v2 with a server-minted uid wins, since the server assigned that id. Otherwise an
-   * authored id wins, then the id pinned in `.heurel-learn`. Before anything is pinned the folder
-   * name decides, except that a course whose folder was renamed keeps the progress it already has:
-   * with no progress under the folder's name and exactly one progress file here, that id is kept.
-   */
-  const resolveCourseIdentity = Effect.fn("LearnService.resolveCourseIdentity")(function* (
+  /** The course map and which course it is, without reading any lesson. */
+  const readMap = Effect.fn("LearnService.readMap")(function* (
     workspace: LearnOverlayService.LearnWorkspace,
-    authoredId: string | undefined,
-  ): Effect.fn.Return<
-    {
-      readonly id: string;
-      readonly idSource: LearnCourseIdSource;
-      readonly courseUid?: string | undefined;
-    },
-    LearnError
-  > {
-    const identity = yield* overlay.readIdentity(workspace);
-    const courseUid = identity?.version === 2 ? identity.courseUid : undefined;
-    if (identity !== undefined && courseUid !== undefined) {
-      return { id: identity.courseId, idSource: "pinned", courseUid };
+    requestedCourseId: string | undefined,
+  ) {
+    const treePath = path.join(workspace.courseDir, "tree.json");
+    const treeJson = yield* readOptional(treePath);
+    const treeMarkdown = yield* readOptional(path.join(workspace.courseDir, "LEARNING_TREE.md"));
+    const fromMarkdown =
+      treeMarkdown === undefined ? undefined : parseLearningTreeMarkdown(treeMarkdown);
+    const fromJson = treeJson === undefined ? undefined : readLearnTreeText(treeJson);
+    // The other map may name other lessons, and results would follow it.
+    if (fromJson !== undefined && "problem" in fromJson) {
+      return yield* new LearnCourseMapError({ path: treePath, problem: fromJson.problem });
     }
-    const authored = deriveLearnCourseId({ workspaceRoot: workspace.root, metadataId: authoredId });
-    if (authoredId !== undefined && authored === authoredId) {
-      return { id: authored, idSource: "authored" };
+    const tree = fromJson?.tree ?? fromMarkdown;
+    if (tree === undefined) {
+      return yield* new LearnCourseNotFoundError({ courseDir: workspace.courseDir });
     }
-    if (identity !== undefined) return { id: identity.courseId, idSource: "pinned" };
-    const withProgress = yield* overlay.listProgressCourseIds(workspace);
-    const adopted =
-      !withProgress.includes(authored) && withProgress.length === 1 ? withProgress[0] : undefined;
-    return { id: adopted ?? authored, idSource: "folder" };
+    const found = yield* results.find(workspace, tree.courseId);
+    if (requestedCourseId !== undefined && requestedCourseId !== found.courseId) {
+      return yield* new LearnCourseIdMismatchError({
+        requested: requestedCourseId,
+        actual: found.courseId,
+      });
+    }
+    return {
+      found,
+      tree,
+      fromMarkdown,
+      title: tree.title ?? fromMarkdown?.title ?? found.courseId,
+      goal: tree.goal ?? fromMarkdown?.goal,
+    };
   });
 
   const loadCourse = Effect.fn("LearnService.loadCourse")(function* (
     workspace: LearnOverlayService.LearnWorkspace,
-    requestedCourseId: string | undefined,
+    { fromMarkdown, goal: courseGoal, title, tree }: Effect.Success<ReturnType<typeof readMap>>,
   ) {
-    const treeJson = yield* readOptional(path.join(workspace.courseDir, "tree.json"));
-    const treeMarkdown = yield* readOptional(path.join(workspace.courseDir, "LEARNING_TREE.md"));
     const glossaryMarkdown = yield* readOptional(path.join(workspace.courseDir, "glossary.md"));
     const relationshipsJson = yield* readOptional(
       path.join(workspace.courseDir, "relationships.json"),
@@ -1344,21 +1642,6 @@ const make = Effect.gen(function* () {
       relationshipsJson === undefined
         ? {}
         : parseLearnRelationshipsJson(Option.getOrUndefined(decodeJson(relationshipsJson)));
-    const fromJson =
-      treeJson === undefined
-        ? null
-        : parseLearnTreeJson(Option.getOrUndefined(decodeJson(treeJson)));
-    const fromMarkdown =
-      treeMarkdown === undefined ? undefined : parseLearningTreeMarkdown(treeMarkdown);
-    const tree = fromJson ?? fromMarkdown;
-    if (tree === undefined) {
-      return yield* new LearnCourseNotFoundError({ courseDir: workspace.courseDir });
-    }
-    const { id, idSource, courseUid } = yield* resolveCourseIdentity(workspace, tree.courseId);
-    if (requestedCourseId !== undefined && requestedCourseId !== id) {
-      return yield* new LearnCourseIdMismatchError({ requested: requestedCourseId, actual: id });
-    }
-    const courseGoal = tree.goal ?? fromMarkdown?.goal;
     const courseRecommendedGoal = tree.recommendedGoal ?? fromMarkdown?.recommendedGoal;
     const authoredTargetApp = tree.targetApp ?? fromMarkdown?.targetApp;
     const courseVerifierKind = tree.verifierKind ?? fromMarkdown?.verifierKind;
@@ -1412,6 +1695,7 @@ const make = Effect.gen(function* () {
           : [];
         return {
           slug: entry.slug,
+          ...(entry.id === undefined ? {} : { mapId: entry.id }),
           title: entry.title || source.title || entry.slug,
           parentSlug: entry.parentSlug,
           ...(mergedPrerequisites.length === 0 ? {} : { prerequisites: mergedPrerequisites }),
@@ -1436,10 +1720,7 @@ const make = Effect.gen(function* () {
       { concurrency: 8 },
     );
     return {
-      id,
-      idSource,
-      ...(courseUid === undefined ? {} : { courseUid }),
-      title: tree.title ?? fromMarkdown?.title ?? id,
+      title,
       ...(courseGoal === undefined ? {} : { goal: courseGoal }),
       ...(courseRecommendedGoal === undefined ? {} : { recommendedGoal: courseRecommendedGoal }),
       ...(courseTargetApp === undefined ? {} : { targetApp: courseTargetApp }),
@@ -1457,25 +1738,82 @@ const make = Effect.gen(function* () {
     } satisfies Course;
   });
 
-  const load = Effect.fn("LearnService.load")(function* (input: {
+  interface CourseInput {
     readonly workspaceRoot: string;
     readonly courseId?: string | undefined;
-  }) {
+    /** The results that a request was made for. */
+    readonly resultsKey?: string | undefined;
+  }
+
+  const readFiles = Effect.fn("LearnService.readFiles")(function* (input: CourseInput) {
     const workspace = yield* overlay.resolveWorkspace(input.workspaceRoot);
-    const course = yield* loadCourse(workspace, input.courseId);
-    const patches = yield* overlay.readPatches(workspace, course.id);
-    const progress = yield* overlay.readProgress(workspace, course.id);
-    const journal = yield* overlay.readJournal(workspace);
-    const journalProposals = yield* overlay.readJournalProposals(workspace, course.id);
-    return assemble(course, workspace, patches, progress, journal, journalProposals);
+    const mapRead = yield* readMap(workspace, input.courseId);
+    const { found } = mapRead;
+    const files: CourseFiles = {
+      workspace,
+      course: yield* loadCourse(workspace, mapRead),
+      patches: yield* overlay.readPatches(workspace, found.courseId),
+      journal: yield* overlay.readJournal(workspace),
+      journalProposals: yield* overlay.readJournalProposals(workspace, found.courseId),
+    };
+    return { found, files };
   });
 
-  const requireNode = (state: Assembled, nodeSlug: string) => {
-    const node = state.bySlug.get(nodeSlug);
+  const loadWith = Effect.fn("LearnService.load")(function* (
+    input: CourseInput,
+    readResults: "look" | "open",
+  ) {
+    const { files, found } = yield* readFiles(input);
+    const described = describeCourse(files, []);
+    const state = yield* results[readResults](found, toCourseMap(described));
+    if (
+      state.issue === undefined &&
+      input.resultsKey !== undefined &&
+      input.resultsKey !== LearnCourseResults.learnResultsKeyOf(state.found)
+    ) {
+      return yield* new LearnOtherResultsError({ workspaceRoot: files.workspace.root });
+    }
+    return assemble(
+      state.lessons.length === 0 ? described : describeCourse(files, state.lessons),
+      state,
+    );
+  });
+
+  const load = (input: CourseInput) => loadWith(input, "look");
+
+  const requireResults = ({ results: { issue } }: Assembled) =>
+    issue === undefined ? Effect.void : Effect.fail(new LearnResultsIssueError({ issue }));
+
+  /** For a client that would show a course without its results as one that nobody studied. */
+  const requireShown = (state: Assembled, input: LearnGetTreeInput) =>
+    input.showsResultsIssue === true ? Effect.void : requireResults(state);
+
+  /** For everything that changes the course, also what the results are not part of. */
+  const loadForChange = (input: CourseInput) => load(input).pipe(Effect.tap(requireResults));
+
+  /**
+   * The lesson that a request is about. Its id finds it under a new name. An id that nobody has
+   * belonged to the empty lesson that the tutor's rename left behind, so there the name counts.
+   */
+  const findNode = (
+    state: Assembled,
+    lesson: { readonly nodeSlug: string; readonly lessonId?: string | undefined },
+  ): Result.Result<AssembledNode, LearnError> => {
+    const { lessonIds, lessons } = state.results;
+    const isKnown = lessons.some(({ id }) => id === lesson.lessonId);
+    const slug = isKnown
+      ? [...lessonIds].find(([, id]) => id === lesson.lessonId)?.[0]
+      : lesson.nodeSlug;
+    const node = slug === undefined ? undefined : state.bySlug.get(slug);
     return node === undefined
-      ? Effect.fail(new LearnNodeNotFoundError({ courseId: state.course.id, nodeSlug }))
-      : Effect.succeed(node);
+      ? Result.fail(
+          new LearnNodeNotFoundError({ courseId: state.courseId, nodeSlug: lesson.nodeSlug }),
+        )
+      : Result.succeed(node);
   };
+
+  const requireNode = (state: Assembled, nodeSlug: string) =>
+    Effect.fromResult(findNode(state, { nodeSlug }));
 
   const snapshot = Effect.fn("LearnService.snapshot")(function* (state: Assembled) {
     const updatedAt = yield* now;
@@ -1487,23 +1825,27 @@ const make = Effect.gen(function* () {
       .filter(({ node, doc }) => node.status === "owned" && doc.fsrs?.isDue === true)
       .toSorted((a, b) => (a.doc.fsrs?.retrievability ?? 1) - (b.doc.fsrs?.retrievability ?? 1))
       .map(({ node }) => node.slug);
+    const withCurrentSlug = <A extends { readonly nodeSlug?: string | undefined }>(entry: A): A =>
+      entry.nodeSlug === undefined
+        ? entry
+        : { ...entry, nodeSlug: state.currentSlug(entry.nodeSlug) };
     const pendingJournalProposals = state.journalProposals.filter(
       (proposal) => proposal.status === "pending",
     );
-    const routes = yield* overlay.readRoutes(state.workspace, state.course.id);
     const { relationships } = resolveLearnRelationships(
       new Set(state.course.nodes.map((node) => node.slug)),
       state.course.relationships,
     );
     return {
-      courseId: state.course.id,
-      courseIdSource: state.course.idSource,
+      courseId: state.courseId,
+      courseIdSource: state.results.found.idSource,
       title: state.course.title,
       workspaceRoot: state.workspace.root,
       courseDir: state.workspace.courseDir,
       ...(activeNodeSlug === undefined ? {} : { activeNodeSlug }),
       nodes: docs.map(({ node, doc }) => ({
         slug: node.slug,
+        ...lessonIdOf(state, node),
         title: node.title,
         ...(node.parentSlug === undefined ? {} : { parentSlug: node.parentSlug }),
         childrenSlugs: node.childrenSlugs,
@@ -1568,10 +1910,12 @@ const make = Effect.gen(function* () {
         : { lastSessionHandoff: state.progress.lastSessionHandoff }),
       ...(state.course.clusters === undefined ? {} : { clusters: state.course.clusters }),
       ...(state.course.handsOn === undefined ? {} : { handsOn: state.course.handsOn }),
-      ...(state.journal.length === 0 ? {} : { journal: state.journal }),
-      ...(pendingJournalProposals.length === 0 ? {} : { pendingJournalProposals }),
+      ...(state.journal.length === 0 ? {} : { journal: state.journal.map(withCurrentSlug) }),
+      ...(pendingJournalProposals.length === 0
+        ? {}
+        : { pendingJournalProposals: pendingJournalProposals.map(withCurrentSlug) }),
       verificationTier: state.compileReport.verificationTier,
-      routes: routesSnapshot(routes, state.bySlug),
+      routes: routesSnapshot(state.results.routes, state.bySlug),
       ...(relationships.length === 0 ? {} : { relationships }),
       ...(yield* courseRoles(state)),
       ...(state.progress.introSeenAt === undefined
@@ -1580,21 +1924,21 @@ const make = Effect.gen(function* () {
       ...(state.progress.lastActiveAt === undefined
         ? {}
         : { lastActiveAt: state.progress.lastActiveAt }),
+      ...(state.results.issue === undefined ? {} : { resultsIssue: state.results.issue }),
+      resultsKey: LearnCourseResults.learnResultsKeyOf(state.results.found),
     } satisfies LearnTreeSnapshot;
   });
 
   // A copy at another path shares the identity's uid but not the original's registry entry.
   const courseRoles = Effect.fnUntraced(function* (state: Assembled) {
+    const uid = state.results.found.courseUid;
     const found = LearnRegistryRepository.findLearnRegistryEntryByWorkspace(
       yield* registry.list,
       state.workspace.root,
     );
     const entry =
-      found !== undefined &&
-      (state.course.courseUid === undefined || found.courseUid === state.course.courseUid)
-        ? found
-        : undefined;
-    const courseUid = state.course.courseUid ?? entry?.courseUid;
+      found !== undefined && (uid === undefined || found.courseUid === uid) ? found : undefined;
+    const courseUid = uid ?? entry?.courseUid;
     if (courseUid === undefined) return {};
     return {
       courseUid,
@@ -1609,13 +1953,58 @@ const make = Effect.gen(function* () {
 
   const getTree: LearnService["Service"]["getTree"] = Effect.fn("LearnService.getTree")(
     function* (input) {
-      return yield* snapshot(yield* load(input));
+      const state = yield* load(input);
+      yield* requireShown(state, input);
+      return yield* snapshot(state);
     },
   );
+
+  const openCourse: LearnService["Service"]["openCourse"] = Effect.fn("LearnService.openCourse")(
+    function* (input) {
+      const state = yield* loadWith(input, "open");
+      yield* requireShown(state, input);
+      return yield* snapshot(state);
+    },
+  );
+
+  const getOverview: LearnService["Service"]["getOverview"] = Effect.fn("LearnService.getOverview")(
+    function* (input) {
+      const workspace = yield* overlay.resolveWorkspace(input.workspaceRoot);
+      const { found, goal, title } = yield* readMap(workspace, undefined);
+      const course = {
+        courseId: found.courseId,
+        courseIdSource: found.idSource,
+        courseUid: found.courseUid,
+        ...(goal === undefined ? {} : { goal }),
+      };
+      // Only a course without a readable progress file needs its lessons for this.
+      const noted = yield* results.lookAtSummary(found, () =>
+        readFiles(input).pipe(Effect.map(({ files }) => toCourseMap(describeCourse(files, [])))),
+      );
+      return { ...noted, ...course, title };
+    },
+  );
+
+  /** Without the authored id, which only names a course that has nothing else to go by. */
+  const findUnread = Effect.fnUntraced(function* (workspaceRoot: string) {
+    return yield* results.find(yield* overlay.resolveWorkspace(workspaceRoot), undefined);
+  });
+
+  const findCourseUid: LearnService["Service"]["findCourseUid"] = Effect.fn(
+    "LearnService.findCourseUid",
+  )(function* ({ workspaceRoot }) {
+    const { contents, courseUid, identity } = yield* findUnread(workspaceRoot);
+    const isDamaged =
+      contents.status === "damaged" ||
+      identity.status === "broken" ||
+      identity.status === "newer-app";
+    return { courseUid, isUnreadable: courseUid === undefined && isDamaged };
+  });
 
   const readNode: LearnService["Service"]["readNode"] = Effect.fn("LearnService.readNode")(
     function* (input) {
       const state = yield* load(input);
+      yield* requireShown(state, input);
       return toDocument(state, yield* requireNode(state, input.nodeSlug), yield* now);
     },
   );
@@ -1623,7 +2012,7 @@ const make = Effect.gen(function* () {
   const proposePatch: LearnService["Service"]["proposePatch"] = Effect.fn(
     "LearnService.proposePatch",
   )(function* (input) {
-    const state = yield* load(input);
+    const state = yield* loadForChange(input);
     yield* requireNode(state, input.nodeSlug);
     if (input.op.op === "split" && state.bySlug.has(input.op.childSlug)) {
       return yield* new LearnInvalidRequestError({
@@ -1634,7 +2023,7 @@ const make = Effect.gen(function* () {
     const createdAt = yield* now;
     const record: LearnPatchRecord = {
       id: `patch-${yield* random.uuidV4()}`,
-      courseId: state.course.id,
+      courseId: state.courseId,
       nodeSlug: input.nodeSlug,
       op: input.op,
       ...(input.anchor === undefined ? {} : { anchor: input.anchor }),
@@ -1643,18 +2032,18 @@ const make = Effect.gen(function* () {
       createdAt,
       updatedAt: createdAt,
     };
-    yield* overlay.writePatches(state.workspace, state.course.id, [...state.patches, record]);
+    yield* overlay.writePatches(state.workspace, state.courseId, [...state.patches, record]);
     return record;
   }, locked);
 
   const resolvePatch: LearnService["Service"]["resolvePatch"] = Effect.fn(
     "LearnService.resolvePatch",
   )(function* (input) {
-    const state = yield* load(input);
+    const state = yield* loadForChange(input);
     const patch = state.patches.find((candidate) => candidate.id === input.patchId);
     if (patch === undefined) {
       return yield* new LearnPatchNotFoundError({
-        courseId: state.course.id,
+        courseId: state.courseId,
         patchId: input.patchId,
       });
     }
@@ -1703,99 +2092,111 @@ const make = Effect.gen(function* () {
         break;
     }
     const patches = state.patches.map((candidate) => (candidate.id === next.id ? next : candidate));
-    const updated = assemble(
-      state.course,
-      state.workspace,
-      patches,
-      state.progress,
-      state.journal,
-      state.journalProposals,
+    const settled = markOrphans(withFiles(state, { patches }));
+    yield* overlay.writePatches(state.workspace, state.courseId, settled);
+    const final = withFiles(state, { patches: settled });
+    return toDocument(
+      final,
+      yield* requireNode(final, final.currentSlug(patch.nodeSlug)),
+      updatedAt,
     );
-    const settled = markOrphans(updated);
-    yield* overlay.writePatches(state.workspace, state.course.id, settled);
-    const final = assemble(
-      state.course,
-      state.workspace,
-      settled,
-      state.progress,
-      state.journal,
-      state.journalProposals,
-    );
-    return toDocument(final, yield* requireNode(final, patch.nodeSlug), updatedAt);
   }, locked);
 
-  const writeProgressAndRead = Effect.fn("LearnService.writeProgressAndRead")(function* (
+  interface ProgressChange<A> {
+    readonly progress: LearnOverlayService.LearnProgress;
+    readonly routes?: LearnOverlayService.LearnRoutes | undefined;
+    readonly value: A;
+  }
+
+  /**
+   * Changes the newest results. Another app can have saved since `state` was read, so `change`
+   * decides everything from the state that it gets, and runs again when that app was faster.
+   */
+  const save = Effect.fn("LearnService.save")(function* <A>(
     state: Assembled,
-    progress: LearnOverlayService.LearnProgress,
-    slug: string,
-    nowIso: string,
+    change: (latest: Assembled) => Result.Result<ProgressChange<A>, LearnError>,
   ) {
-    const active = { ...progress, lastActiveAt: nowIso };
-    yield* overlay.writeProgress(state.workspace, state.course.id, active);
-    const final = assemble(
-      state.course,
-      state.workspace,
-      state.patches,
-      active,
-      state.journal,
-      state.journalProposals,
+    const saved = yield* results.save(state.results, toCourseMap(state), (latest) =>
+      Result.map(change(assemble(state, latest)), ({ progress, routes, value }) => ({
+        records: { progress, routes: routes ?? latest.routes },
+        value,
+      })),
     );
-    return toDocument(final, yield* requireNode(final, slug), nowIso);
+    return { value: saved.value, state: assemble(state, saved.state) };
   });
 
-  const writeNodeProgress = Effect.fn("LearnService.writeNodeProgress")(function* (
+  interface NodeChange {
+    readonly node: LearnOverlayService.LearnNodeProgress;
+    readonly mistakes?: ReadonlyArray<LearnMistakeEntry> | undefined;
+    readonly lastSessionHandoff?: LearnSessionHandoff | undefined;
+    /** Appended to the ledger, never replacing what is there. */
+    readonly evidence?: ReadonlyArray<LearnEvidenceEntry> | undefined;
+    readonly disputes?: ReadonlyArray<LearnDisputeEntry> | undefined;
+  }
+
+  /** Changes one lesson, which becomes the active one. */
+  const saveNode = Effect.fn("LearnService.saveNode")(function* (
     state: Assembled,
-    slug: string,
+    lesson: Parameters<typeof findNode>[1],
     nowIso: string,
-    update: (current: LearnOverlayService.LearnNodeProgress) => {
-      readonly node: LearnOverlayService.LearnNodeProgress;
-      readonly mistakes?: ReadonlyArray<LearnMistakeEntry> | undefined;
-      readonly lastSessionHandoff?: LearnSessionHandoff | undefined;
-      /** Appended to the ledger, never replacing what is there. */
-      readonly evidence?: ReadonlyArray<LearnEvidenceEntry> | undefined;
-      readonly disputes?: ReadonlyArray<LearnDisputeEntry> | undefined;
-    },
+    change: (latest: {
+      readonly node: AssembledNode;
+      readonly current: LearnOverlayService.LearnNodeProgress;
+      readonly progress: LearnOverlayService.LearnProgress;
+    }) => Result.Result<NodeChange, LearnError>,
   ) {
-    const next = update(nodeProgress(state.progress, slug));
-    const progress: LearnOverlayService.LearnProgress = {
-      ...state.progress,
-      activeNodeSlug: slug,
-      ...(next.mistakes === undefined ? {} : { mistakes: next.mistakes }),
-      ...(next.evidence === undefined || next.evidence.length === 0
-        ? {}
-        : { evidence: appendEvidence(state.progress, next.evidence) }),
-      ...(next.disputes === undefined || next.disputes.length === 0
-        ? {}
-        : { disputes: [...(state.progress.disputes ?? []), ...next.disputes] }),
-      ...(next.lastSessionHandoff === undefined
-        ? {}
-        : { lastSessionHandoff: next.lastSessionHandoff }),
-      nodes: { ...state.progress.nodes, [slug]: next.node },
-    };
-    return yield* writeProgressAndRead(state, progress, slug, nowIso);
+    const saved = yield* save(state, (latest) =>
+      Result.gen(function* () {
+        const { progress } = latest;
+        const node = yield* findNode(latest, lesson);
+        const next = yield* change({
+          node,
+          current: nodeProgress(progress, node.slug),
+          progress,
+        });
+        return {
+          progress: {
+            ...progress,
+            activeNodeSlug: node.slug,
+            lastActiveAt: nowIso,
+            ...(next.mistakes === undefined ? {} : { mistakes: next.mistakes }),
+            ...(next.evidence === undefined || next.evidence.length === 0
+              ? {}
+              : { evidence: appendEvidence(progress, next.evidence) }),
+            ...(next.disputes === undefined || next.disputes.length === 0
+              ? {}
+              : { disputes: [...(progress.disputes ?? []), ...next.disputes] }),
+            ...(next.lastSessionHandoff === undefined
+              ? {}
+              : { lastSessionHandoff: next.lastSessionHandoff }),
+            nodes: { ...progress.nodes, [node.slug]: next.node },
+          },
+          value: node.slug,
+        };
+      }),
+    );
+    return toDocument(saved.state, yield* requireNode(saved.state, saved.value), nowIso);
   });
 
   const requestHint: LearnService["Service"]["requestHint"] = Effect.fn("LearnService.requestHint")(
     function* (input) {
       const state = yield* load(input);
-      const node = yield* requireNode(state, input.nodeSlug);
       const quickHelp = input.mode === "quick-help";
-      // A capstone proves the course without help, and a locked node isn't open to work on yet.
-      if (quickHelp && (node.status === "locked" || resolveLearnNodeRole(node) === "capstone")) {
-        return yield* new LearnInvalidRequestError({
-          reason: "quick-help-unavailable",
-          nodeSlug: node.slug,
-        });
-      }
       const createdAt = yield* now;
       const twinId = `twin-${yield* random.uuidV4()}`;
       const evidenceId = `evidence-${yield* random.uuidV4()}`;
-      // Rep 2 asks the learner to run a check, so it exists only where there is one to run.
-      const canIssueTwinRep =
-        node.source.twinRep?.checkSpec !== undefined ||
-        node.source.twinRep?.visualCheck !== undefined ||
-        hasExecutableCheck(node);
-      return yield* writeNodeProgress(state, node.slug, createdAt, (current) => {
+      return yield* saveNode(state, input, createdAt, ({ current, node }) => {
+        // A capstone proves the course without help, and a locked node isn't open to work on yet.
+        if (quickHelp && (node.status === "locked" || resolveLearnNodeRole(node) === "capstone")) {
+          return Result.fail(
+            new LearnInvalidRequestError({ reason: "quick-help-unavailable", nodeSlug: node.slug }),
+          );
+        }
+        // Rep 2 asks the learner to run a check, so it exists only where there is one to run.
+        const canIssueTwinRep =
+          node.source.twinRep?.checkSpec !== undefined ||
+          node.source.twinRep?.visualCheck !== undefined ||
+          hasExecutableCheck(node);
         const hintLevel = quickHelp
           ? current.hintLevel >= ASSISTED_HINT_LEVEL
             ? current.hintLevel
@@ -1824,7 +2225,7 @@ const make = Effect.gen(function* () {
                 createdAt,
               }
             : undefined);
-        return {
+        return Result.succeed({
           node: { ...current, hintLevel, ...(twinRep === undefined ? {} : { twinRep }) },
           // Taking the reveal is help, not an error: it is noted, never logged as a mistake.
           ...(revealed
@@ -1852,7 +2253,7 @@ const make = Effect.gen(function* () {
             ).slice(0, 500),
             updatedAt: createdAt,
           },
-        };
+        });
       });
     },
     locked,
@@ -1862,26 +2263,21 @@ const make = Effect.gen(function* () {
     "LearnService.startTwinRep",
   )(function* (input) {
     const state = yield* load(input);
-    const node = yield* requireNode(state, input.nodeSlug);
-    const twinRep = nodeProgress(state.progress, node.slug).twinRep;
-    if (twinRep?.status !== "pending" || twinRep.assistedPassAt === undefined) {
-      return yield* new LearnInvalidRequestError({
-        reason: "twin-rep-not-ready",
-        nodeSlug: node.slug,
-      });
-    }
     const startedAt = yield* now;
-    return yield* writeNodeProgress(state, node.slug, startedAt, (current) => ({
-      node: {
-        ...current,
-        ...(current.twinRep === undefined ? {} : { twinRep: { ...current.twinRep, startedAt } }),
-      },
-      lastSessionHandoff: {
-        nodeSlug: node.slug,
-        summary: `Started Rep 2 (Twin-Rep) on ${node.title}.`.slice(0, 500),
-        updatedAt: startedAt,
-      },
-    }));
+    return yield* saveNode(state, input, startedAt, ({ current, node }) =>
+      current.twinRep?.status !== "pending" || current.twinRep.assistedPassAt === undefined
+        ? Result.fail(
+            new LearnInvalidRequestError({ reason: "twin-rep-not-ready", nodeSlug: node.slug }),
+          )
+        : Result.succeed({
+            node: { ...current, twinRep: { ...current.twinRep, startedAt } },
+            lastSessionHandoff: {
+              nodeSlug: node.slug,
+              summary: `Started Rep 2 (Twin-Rep) on ${node.title}.`.slice(0, 500),
+              updatedAt: startedAt,
+            },
+          }),
+    );
   }, locked);
 
   const isExerciseFile = (
@@ -1947,13 +2343,34 @@ const make = Effect.gen(function* () {
       .pipe(Effect.option, Effect.map(Option.getOrUndefined));
   });
 
+  /** The course again after a check. In those minutes, it or its results can become other ones. */
+  const loadAgain = Effect.fn("LearnService.loadAgain")(function* (
+    input: CourseInput,
+    before: Assembled,
+  ) {
+    const { courseId, workspaceRoot } = input;
+    const state = yield* loadForChange({ courseId, workspaceRoot });
+    const uid = before.results.found.courseUid;
+    if (
+      state.courseId !== before.courseId ||
+      (uid !== undefined && uid !== state.results.found.courseUid)
+    ) {
+      return yield* new LearnOtherCourseError({ workspaceRoot: before.workspace.root });
+    }
+    const { learnResultsKeyOf } = LearnCourseResults;
+    if (learnResultsKeyOf(state.results.found) !== learnResultsKeyOf(before.results.found)) {
+      return yield* new LearnOtherResultsError({ workspaceRoot: before.workspace.root });
+    }
+    return state;
+  });
+
   const runCheckWith = Effect.fn("LearnService.runCheckWith")(function* (
     input: LearnRunCheckInput,
     attachment: CheckAttachment | undefined,
   ) {
     const before = yield* load(input);
     const filePath = input.filePath;
-    const slug =
+    const requestedSlug =
       input.nodeSlug ??
       (filePath === undefined
         ? undefined
@@ -1961,10 +2378,17 @@ const make = Effect.gen(function* () {
             isExerciseFile(before.workspace, node.source.exercise, filePath),
           )?.slug) ??
       before.progress.activeNodeSlug;
-    if (slug === undefined) {
+    if (requestedSlug === undefined) {
       return yield* new LearnInvalidRequestError({ reason: "no-node-to-check" });
     }
-    const node = yield* requireNode(before, slug);
+    const node = yield* Effect.fromResult(
+      findNode(before, { nodeSlug: requestedSlug, lessonId: input.lessonId }),
+    );
+    const { slug } = node;
+    const lesson = {
+      nodeSlug: slug,
+      lessonId: before.results.lessonIds.get(slug) ?? input.lessonId,
+    };
     // Refused before anything runs, so an upload never starts a node's shell command.
     if (
       attachment !== undefined &&
@@ -1976,6 +2400,7 @@ const make = Effect.gen(function* () {
       });
     }
     const recordProgress = input.recordProgress !== false;
+    if (recordProgress) yield* requireResults(before);
     if (recordProgress && node.status === "locked") {
       return yield* new LearnInvalidRequestError({ reason: "node-locked", nodeSlug: slug });
     }
@@ -2059,19 +2484,21 @@ const make = Effect.gen(function* () {
     if (!isEnvironmentValid(result)) {
       const blockedDoc = yield* locked(
         Effect.gen(function* () {
-          const state = yield* load(input);
-          return yield* writeNodeProgress(state, slug, result.ranAt, (current) => ({
-            node: current,
-            evidence: [
-              checkEvidence({
-                id: evidenceId,
-                nodeSlug: slug,
-                result,
-                assessor,
-                assistance: "none",
-              }),
-            ],
-          }));
+          const state = yield* loadAgain(input, before);
+          return yield* saveNode(state, lesson, result.ranAt, ({ current, node: latest }) =>
+            Result.succeed({
+              node: current,
+              evidence: [
+                checkEvidence({
+                  id: evidenceId,
+                  nodeSlug: latest.slug,
+                  result,
+                  assessor,
+                  assistance: "none",
+                }),
+              ],
+            }),
+          );
         }),
       );
       return { ...blockedDoc, lastCheck: result };
@@ -2109,240 +2536,249 @@ const make = Effect.gen(function* () {
       ...(twinCheck?.passed === true ? (twinRep?.checkSpec?.misconceptionRules ?? []) : []),
     ].map((rule) => rule.tag);
     const mistakeId = `mistake-${yield* random.uuidV4()}`;
-    // The check ran unlocked; progress is re-read under the lock so concurrent writes survive.
+    // The check ran unlocked, so everything is decided again from the newest progress.
     return yield* locked(
       Effect.gen(function* () {
-        const state = yield* load(input);
-        const lockedNode = yield* requireNode(state, slug);
-        const blockedByReadiness = !isLearnReadinessCertifiable(lockedNode.masteryReadiness);
-        const recordedResult: LearnCheckResult =
-          blockedByReadiness && result.passed
-            ? { ...result, outcomeStatus: "inconclusive" }
-            : result;
-        const recordedTwinCheck =
-          blockedByReadiness && twinCheck?.passed === true
-            ? { ...twinCheck, outcomeStatus: "inconclusive" as const }
-            : twinCheck;
-        const recordedTwinRun =
-          blockedByReadiness && twinRun?.passed === true
-            ? { ...twinRun, outcomeStatus: "inconclusive" as const }
-            : twinRun;
-        return yield* writeNodeProgress(state, slug, recordedResult.ranAt, (current) => {
-          const settled =
-            current.twinRep === undefined
-              ? undefined
-              : settleLearnTwinRep(current.twinRep, {
-                  nodeCheckPassed:
-                    !blockedByReadiness &&
-                    recordedResult.passed &&
-                    evidenceSatisfiesCognitiveType({
-                      cognitiveType: lockedNode.cognitiveType,
-                      verifier: recordedResult.verifier,
-                      quizScore: recordedResult.score,
-                      outcomeStatus: recordedResult.outcomeStatus,
-                      readiness: lockedNode.masteryReadiness,
-                    }),
-                  twinCheck: recordedTwinCheck,
-                  ranAt: recordedResult.ranAt,
-                  checkStartedAt,
-                });
-          const twinFailure =
-            settled?.status === "pending" && recordedTwinCheck?.passed === false
-              ? recordedTwinCheck
-              : undefined;
-          const isCleanUnassistedPass = evaluateLearnMasteryGate({
-            cognitiveType: lockedNode.cognitiveType,
-            hasCheck: lockedNode.hasCheck,
-            locked: false,
-            checkPassed: recordedResult.passed,
-            verifier: recordedResult.verifier,
-            hintLevel: current.hintLevel,
-            twinRep: settled,
-            quizScore: recordedResult.score,
-            testedOut: false,
-            outcomeStatus: recordedResult.outcomeStatus,
-            readiness: lockedNode.masteryReadiness,
-          }).satisfiesGate;
-          const assistance = passAssistance({
-            hintLevel: current.hintLevel,
-            assisted: recordedResult.assisted,
-            settledTwinRep: current.twinRep?.status === "pending" && settled?.status === "passed",
-          });
-          const fsrs = isCleanUnassistedPass
-            ? reviewFsrsCard(current.fsrs, 3, recordedResult.ranAt)
-            : current.fsrs;
-          const existingMistakes = state.progress.mistakes ?? [];
-          const misconception =
-            !recordedResult.passed && recordedResult.misconceptionTag !== undefined
-              ? { run: recordedResult, tag: recordedResult.misconceptionTag }
-              : twinFailure?.misconceptionTag === undefined
+        const state = yield* loadAgain(input, before);
+        return yield* saveNode(
+          state,
+          lesson,
+          result.ranAt,
+          ({ current, node: latest, progress }) => {
+            const blockedByReadiness = !isLearnReadinessCertifiable(latest.masteryReadiness);
+            const recordedResult: LearnCheckResult =
+              blockedByReadiness && result.passed
+                ? { ...result, outcomeStatus: "inconclusive" }
+                : result;
+            const recordedTwinCheck =
+              blockedByReadiness && twinCheck?.passed === true
+                ? { ...twinCheck, outcomeStatus: "inconclusive" as const }
+                : twinCheck;
+            const recordedTwinRun =
+              blockedByReadiness && twinRun?.passed === true
+                ? { ...twinRun, outcomeStatus: "inconclusive" as const }
+                : twinRun;
+            const settled =
+              current.twinRep === undefined
                 ? undefined
-                : { run: twinFailure, tag: twinFailure.misconceptionTag };
-          const mistakes =
-            misconception !== undefined
-              ? upsertActiveMistake(existingMistakes, {
-                  id: mistakeId,
-                  nodeSlug: slug,
-                  category: "concept",
-                  summary: misconception.run.feedback ?? `Misconception: ${misconception.tag}`,
-                  detail: `tag:${misconception.tag}${
-                    misconception.run.output.trim() ? `\n${misconception.run.output.trim()}` : ""
-                  }`,
-                  matchTag: misconception.tag,
-                  nowIso: recordedResult.ranAt,
-                })
-              : isCleanUnassistedPass && assistance === "none"
-                ? advanceNodeMistakesOnCleanPass(existingMistakes, state.progress.evidence ?? [], {
-                    nodeSlug: slug,
-                    observedAt: recordedResult.ranAt,
-                    challengeInstanceId,
-                    detectableTags,
+                : settleLearnTwinRep(current.twinRep, {
+                    nodeCheckPassed:
+                      !blockedByReadiness &&
+                      recordedResult.passed &&
+                      evidenceSatisfiesCognitiveType({
+                        cognitiveType: latest.cognitiveType,
+                        verifier: recordedResult.verifier,
+                        quizScore: recordedResult.score,
+                        outcomeStatus: recordedResult.outcomeStatus,
+                        readiness: latest.masteryReadiness,
+                      }),
+                    twinCheck: recordedTwinCheck,
+                    ranAt: recordedResult.ranAt,
+                    checkStartedAt,
+                  });
+            const twinFailure =
+              settled?.status === "pending" && recordedTwinCheck?.passed === false
+                ? recordedTwinCheck
+                : undefined;
+            const isCleanUnassistedPass = evaluateLearnMasteryGate({
+              cognitiveType: latest.cognitiveType,
+              hasCheck: latest.hasCheck,
+              locked: false,
+              checkPassed: recordedResult.passed,
+              verifier: recordedResult.verifier,
+              hintLevel: current.hintLevel,
+              twinRep: settled,
+              quizScore: recordedResult.score,
+              testedOut: false,
+              outcomeStatus: recordedResult.outcomeStatus,
+              readiness: latest.masteryReadiness,
+            }).satisfiesGate;
+            const assistance = passAssistance({
+              hintLevel: current.hintLevel,
+              assisted: recordedResult.assisted,
+              settledTwinRep: current.twinRep?.status === "pending" && settled?.status === "passed",
+            });
+            const fsrs = isCleanUnassistedPass
+              ? reviewFsrsCard(current.fsrs, 3, recordedResult.ranAt)
+              : current.fsrs;
+            const existingMistakes = progress.mistakes ?? [];
+            const misconception =
+              !recordedResult.passed && recordedResult.misconceptionTag !== undefined
+                ? { run: recordedResult, tag: recordedResult.misconceptionTag }
+                : twinFailure?.misconceptionTag === undefined
+                  ? undefined
+                  : { run: twinFailure, tag: twinFailure.misconceptionTag };
+            const mistakes =
+              misconception !== undefined
+                ? upsertActiveMistake(existingMistakes, {
+                    id: mistakeId,
+                    nodeSlug: latest.slug,
+                    category: "concept",
+                    summary: misconception.run.feedback ?? `Misconception: ${misconception.tag}`,
+                    detail: `tag:${misconception.tag}${
+                      misconception.run.output.trim() ? `\n${misconception.run.output.trim()}` : ""
+                    }`,
+                    matchTag: misconception.tag,
+                    nowIso: recordedResult.ranAt,
                   })
-                : existingMistakes;
-          const handoffSummary = !recordedResult.passed
-            ? `Check failed on ${lockedNode.title}${
-                recordedResult.misconceptionTag === undefined
-                  ? ""
-                  : ` (${recordedResult.misconceptionTag})`
-              }.`
-            : twinFailure !== undefined
-              ? `Passed check on ${lockedNode.title}, but Rep 2 (Twin-Rep) failed${
-                  twinFailure.misconceptionTag === undefined
+                : isCleanUnassistedPass && assistance === "none"
+                  ? advanceNodeMistakesOnCleanPass(existingMistakes, progress.evidence ?? [], {
+                      nodeSlug: latest.slug,
+                      observedAt: recordedResult.ranAt,
+                      challengeInstanceId,
+                      detectableTags,
+                    })
+                  : existingMistakes;
+            const handoffSummary = !recordedResult.passed
+              ? `Check failed on ${latest.title}${
+                  recordedResult.misconceptionTag === undefined
                     ? ""
-                    : ` (${twinFailure.misconceptionTag})`
+                    : ` (${recordedResult.misconceptionTag})`
                 }.`
-              : `Passed check on ${lockedNode.title}.`;
-          const checkHistory = [
-            ...current.checkHistory,
-            {
-              ranAt: recordedResult.ranAt,
-              passed: recordedResult.passed,
-              ...(recordedResult.reasonCode === undefined
-                ? {}
-                : { reasonCode: recordedResult.reasonCode }),
-              ...(recordedResult.misconceptionTag === undefined
-                ? {}
-                : { misconceptionTag: recordedResult.misconceptionTag }),
-              ...(recordedResult.outcomeStatus === undefined
-                ? {}
-                : { outcomeStatus: recordedResult.outcomeStatus }),
-              ...(recordedResult.variant === undefined ? {} : { variant: recordedResult.variant }),
-              ...(recordedResult.assessmentRevision === undefined
-                ? {}
-                : { assessmentRevision: recordedResult.assessmentRevision }),
-              ...(recordedResult.sandboxed === undefined
-                ? {}
-                : { sandboxed: recordedResult.sandboxed }),
-            },
-          ].slice(-CHECK_HISTORY_LIMIT);
-          const keepsGold =
-            lockedNode.status === "owned" &&
-            (blockedByReadiness || (recordedResult.passed && !isCleanUnassistedPass));
-          const nextTwinRep =
-            settled?.status === "pending" &&
-            current.hintLevel < ASSISTED_HINT_LEVEL &&
-            isCleanUnassistedPass
-              ? undefined
-              : settled;
-          return {
-            node: keepsGold
-              ? { ...current, checkHistory }
-              : {
-                  ...withoutTwinRep(withoutTestedOut(withoutCheckCriteria(current))),
-                  lastCheck: recordedResult,
-                  ...(fsrs === undefined ? {} : { fsrs }),
-                  checkHistory,
-                  ...(nextTwinRep === undefined ? {} : { twinRep: nextTwinRep }),
-                },
-            mistakes,
-            evidence: [
-              checkEvidence({
-                id: evidenceId,
-                nodeSlug: slug,
-                result: recordedResult,
-                assessor,
-                assistance,
-                challengeInstanceId,
-              }),
-              ...(recordedTwinRun === undefined
-                ? []
-                : [
-                    checkEvidence({
-                      id: twinEvidenceId,
-                      nodeSlug: slug,
-                      result: recordedTwinRun,
-                      assessor,
-                      assistance: "none",
-                      challengeInstanceId: hashParts([
-                        "twin",
-                        recordedTwinRun.assessmentRevision ?? "",
-                        submission ?? recordedTwinRun.output,
-                      ]),
-                    }),
-                  ]),
-            ],
-            lastSessionHandoff: {
-              nodeSlug: slug,
-              summary: handoffSummary.slice(0, 500),
-              updatedAt: recordedResult.ranAt,
-            },
-          };
-        });
+              : twinFailure !== undefined
+                ? `Passed check on ${latest.title}, but Rep 2 (Twin-Rep) failed${
+                    twinFailure.misconceptionTag === undefined
+                      ? ""
+                      : ` (${twinFailure.misconceptionTag})`
+                  }.`
+                : `Passed check on ${latest.title}.`;
+            const checkHistory = [
+              ...current.checkHistory,
+              {
+                ranAt: recordedResult.ranAt,
+                passed: recordedResult.passed,
+                ...(recordedResult.reasonCode === undefined
+                  ? {}
+                  : { reasonCode: recordedResult.reasonCode }),
+                ...(recordedResult.misconceptionTag === undefined
+                  ? {}
+                  : { misconceptionTag: recordedResult.misconceptionTag }),
+                ...(recordedResult.outcomeStatus === undefined
+                  ? {}
+                  : { outcomeStatus: recordedResult.outcomeStatus }),
+                ...(recordedResult.variant === undefined
+                  ? {}
+                  : { variant: recordedResult.variant }),
+                ...(recordedResult.assessmentRevision === undefined
+                  ? {}
+                  : { assessmentRevision: recordedResult.assessmentRevision }),
+                ...(recordedResult.sandboxed === undefined
+                  ? {}
+                  : { sandboxed: recordedResult.sandboxed }),
+              },
+            ].slice(-CHECK_HISTORY_LIMIT);
+            const keepsGold =
+              latest.status === "owned" &&
+              (blockedByReadiness || (recordedResult.passed && !isCleanUnassistedPass));
+            const nextTwinRep =
+              settled?.status === "pending" &&
+              current.hintLevel < ASSISTED_HINT_LEVEL &&
+              isCleanUnassistedPass
+                ? undefined
+                : settled;
+            return Result.succeed({
+              node: keepsGold
+                ? { ...current, checkHistory }
+                : {
+                    ...withoutTwinRep(withoutTestedOut(withoutCheckCriteria(current))),
+                    lastCheck: recordedResult,
+                    ...(fsrs === undefined ? {} : { fsrs }),
+                    checkHistory,
+                    ...(nextTwinRep === undefined ? {} : { twinRep: nextTwinRep }),
+                  },
+              mistakes,
+              evidence: [
+                checkEvidence({
+                  id: evidenceId,
+                  nodeSlug: latest.slug,
+                  result: recordedResult,
+                  assessor,
+                  assistance,
+                  challengeInstanceId,
+                }),
+                ...(recordedTwinRun === undefined
+                  ? []
+                  : [
+                      checkEvidence({
+                        id: twinEvidenceId,
+                        nodeSlug: latest.slug,
+                        result: recordedTwinRun,
+                        assessor,
+                        assistance: "none",
+                        challengeInstanceId: hashParts([
+                          "twin",
+                          recordedTwinRun.assessmentRevision ?? "",
+                          submission ?? recordedTwinRun.output,
+                        ]),
+                      }),
+                    ]),
+              ],
+              lastSessionHandoff: {
+                nodeSlug: latest.slug,
+                summary: handoffSummary.slice(0, 500),
+                updatedAt: recordedResult.ranAt,
+              },
+            });
+          },
+        );
       }),
     );
   });
 
+  /** For a change that is not about one lesson. */
+  const saveProgress = Effect.fn("LearnService.saveProgress")(function* (
+    state: Assembled,
+    change: (
+      latest: Assembled,
+    ) => Result.Result<Omit<ProgressChange<unknown>, "value">, LearnError>,
+  ) {
+    const saved = yield* save(state, (latest) =>
+      Result.map(change(latest), (next) => ({ ...next, value: undefined })),
+    );
+    return saved.state;
+  });
+
   const setDepth: LearnService["Service"]["setDepth"] = Effect.fn("LearnService.setDepth")(
     function* (input) {
-      const state = yield* load(input);
-      const progress: LearnOverlayService.LearnProgress = {
-        ...state.progress,
-        depth: input.depth,
-      };
-      yield* overlay.writeProgress(state.workspace, state.course.id, progress);
-      return yield* snapshot(
-        assemble(
-          state.course,
-          state.workspace,
-          state.patches,
-          progress,
-          state.journal,
-          state.journalProposals,
-        ),
+      const saved = yield* saveProgress(yield* load(input), ({ progress }) =>
+        Result.succeed({ progress: { ...progress, depth: input.depth } }),
       );
+      return yield* snapshot(saved);
     },
     locked,
   );
 
   const markRead: LearnService["Service"]["markRead"] = Effect.fn("LearnService.markRead")(
     function* (input) {
-      const state = yield* load(input);
-      const node = yield* requireNode(state, input.nodeSlug);
-      const current = nodeProgress(state.progress, node.slug);
-      // Practice is finished by its check, never by reading past it.
-      const completesOnRead = learnNodeCompletesOnRead({
-        kind: node.kind,
-        hasCheck: node.hasCheck,
-        handsOn: node.handsOn,
-      });
-      if (current.readAt !== undefined || !completesOnRead) return yield* snapshot(state);
+      const state = yield* loadForChange(input);
       const readAt = yield* now;
-      const progress: LearnOverlayService.LearnProgress = {
-        ...state.progress,
-        lastActiveAt: readAt,
-        nodes: { ...state.progress.nodes, [node.slug]: { ...current, readAt } },
+      const needsNoSave = (latest: Assembled, node: AssembledNode) => {
+        // Practice is finished by its check, never by reading past it.
+        const completesOnRead = learnNodeCompletesOnRead({
+          kind: node.kind,
+          hasCheck: node.hasCheck,
+          handsOn: node.handsOn,
+        });
+        return !completesOnRead || nodeProgress(latest.progress, node.slug).readAt !== undefined;
       };
-      yield* overlay.writeProgress(state.workspace, state.course.id, progress);
-      return yield* snapshot(
-        assemble(
-          state.course,
-          state.workspace,
-          state.patches,
-          progress,
-          state.journal,
-          state.journalProposals,
-        ),
+      if (needsNoSave(state, yield* Effect.fromResult(findNode(state, input)))) {
+        return yield* snapshot(state);
+      }
+      const saved = yield* saveProgress(state, (latest) =>
+        Result.map(findNode(latest, input), (node) => {
+          const { progress } = latest;
+          if (needsNoSave(latest, node)) return { progress };
+          const read = { ...nodeProgress(progress, node.slug), readAt };
+          return {
+            progress: {
+              ...progress,
+              lastActiveAt: readAt,
+              nodes: { ...progress.nodes, [node.slug]: read },
+            },
+          };
+        }),
       );
+      return yield* snapshot(saved);
     },
     locked,
   );
@@ -2350,258 +2786,121 @@ const make = Effect.gen(function* () {
   const updateRoutes: LearnService["Service"]["updateRoutes"] = Effect.fn(
     "LearnService.updateRoutes",
   )(function* (input) {
-    const state = yield* load(input);
-    const courseId = state.course.id;
-    const routesRead = yield* overlay.readRoutes(state.workspace, courseId);
-    if (routesRead.status === "unreadable") {
-      return yield* routesRead.error;
-    }
-    const current = routesRead.routes;
-    const nowIso = yield* now;
-    const findRoute = (routeId: string) => {
-      const route = current.routes.find((candidate) => candidate.id === routeId);
-      return route === undefined
-        ? Effect.fail(new LearnRouteNotFoundError({ courseId, routeId }))
-        : Effect.succeed(route);
+    const change = {
+      ...input.change,
+      nowIso: yield* now,
+      newRouteId: `route-${yield* random.uuidV4()}`,
     };
-    const requireRoom = () =>
-      current.routes.length >= LEARN_SAVED_ROUTE_LIMIT
-        ? Effect.fail(new LearnInvalidRequestError({ reason: "route-limit" }))
-        : Effect.void;
-    const requireNodeSlug = (slug: string) =>
-      state.bySlug.has(slug)
-        ? Effect.void
-        : Effect.fail(
-            new LearnInvalidRequestError({ reason: "route-step-unknown", nodeSlug: slug }),
-          );
-    // A step the course lost may stay on a route that already had it, so editing never forces
-    // the learner to drop it; a new step must exist.
-    const validateSteps = Effect.fnUntraced(function* (
-      steps: ReadonlyArray<string>,
-      kept: ReadonlyArray<string>,
-    ) {
-      const seen = new Set<string>();
-      for (const slug of steps) {
-        if (seen.has(slug)) {
-          return yield* new LearnInvalidRequestError({
-            reason: "route-steps-repeat",
-            nodeSlug: slug,
-          });
-        }
-        seen.add(slug);
-        if (!kept.includes(slug)) yield* requireNodeSlug(slug);
-      }
-    });
-    const replace = (route: LearnSavedRoute) =>
-      current.routes.map((candidate) => (candidate.id === route.id ? route : candidate));
-    const { active: currentActive, ...withoutActive } = current;
-    const dropActiveIf = (routeId: string) =>
-      currentActive?.kind === "saved" && currentActive.routeId === routeId
-        ? withoutActive
-        : current;
-
-    const change = input.change;
-    let next: LearnOverlayService.LearnRoutes;
-    switch (change.action) {
-      case "create": {
-        yield* requireRoom();
-        yield* validateSteps(change.steps, []);
-        if (change.goalSlug !== undefined) yield* requireNodeSlug(change.goalSlug);
-        const route: LearnSavedRoute = {
-          id: `route-${yield* random.uuidV4()}`,
-          name: change.name,
-          steps: change.steps,
-          ...(change.goalSlug === undefined ? {} : { goalSlug: change.goalSlug }),
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        };
-        next = {
-          ...current,
-          routes: [...current.routes, route],
-          ...(change.activate === true ? { active: { kind: "saved", routeId: route.id } } : {}),
-        };
-        break;
-      }
-      case "update": {
-        const route = yield* findRoute(change.routeId);
-        if (change.steps !== undefined) yield* validateSteps(change.steps, route.steps);
-        next = {
-          ...current,
-          routes: replace({
-            ...route,
-            ...(change.name === undefined ? {} : { name: change.name }),
-            ...(change.steps === undefined ? {} : { steps: change.steps }),
-            updatedAt: nowIso,
-          }),
-        };
-        break;
-      }
-      case "fork": {
-        yield* requireRoom();
-        const source = yield* findRoute(change.routeId);
-        const fork: LearnSavedRoute = {
-          id: `route-${yield* random.uuidV4()}`,
-          name: change.name ?? source.name,
-          steps: source.steps,
-          ...(source.goalSlug === undefined ? {} : { goalSlug: source.goalSlug }),
-          forkedFrom: source.id,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        };
-        next = {
-          ...current,
-          routes: [...current.routes, fork],
-          ...(change.activate === true ? { active: { kind: "saved", routeId: fork.id } } : {}),
-        };
-        break;
-      }
-      case "deactivate":
-      case "reactivate": {
-        const { deactivatedAt: pausedAt, ...route } = yield* findRoute(change.routeId);
-        const base = change.action === "deactivate" ? dropActiveIf(route.id) : current;
-        next = {
-          ...base,
-          routes: replace({
-            ...route,
-            ...(change.action === "deactivate" ? { deactivatedAt: pausedAt ?? nowIso } : {}),
-            updatedAt: nowIso,
-          }),
-        };
-        break;
-      }
-      case "delete": {
-        const route = yield* findRoute(change.routeId);
-        next = {
-          ...dropActiveIf(route.id),
-          routes: current.routes.filter((candidate) => candidate.id !== route.id),
-        };
-        break;
-      }
-      case "select": {
-        const route = change.route;
-        if (route === null) {
-          next = withoutActive;
-        } else if (route.kind === "goal") {
-          yield* requireNodeSlug(route.goalSlug);
-          next = { ...current, active: route };
-        } else {
-          const saved = yield* findRoute(route.routeId);
-          if (saved.deactivatedAt !== undefined) {
-            return yield* new LearnInvalidRequestError({ reason: "route-inactive" });
-          }
-          next = { ...current, active: route };
-        }
-        break;
-      }
-    }
-    yield* overlay.writeRoutes(state.workspace, courseId, next);
-    return yield* snapshot(state);
+    const saved = yield* saveProgress(yield* load(input), (latest) =>
+      Result.map(changeRoutes(latest, change), (routes) => ({ progress: latest.progress, routes })),
+    );
+    return yield* snapshot(saved);
   }, locked);
 
   const recordReview: LearnService["Service"]["recordReview"] = Effect.fn(
     "LearnService.recordReview",
   )(function* (input) {
     const state = yield* load(input);
-    const node = yield* requireNode(state, input.nodeSlug);
-    if (node.status !== "owned") {
-      return yield* new LearnInvalidRequestError({ reason: "node-not-owned", nodeSlug: node.slug });
-    }
     const nowIso = yield* now;
-    return yield* writeNodeProgress(state, node.slug, nowIso, (current) => ({
-      node: {
-        ...current,
-        fsrs: reviewFsrsCard(current.fsrs, input.rating, nowIso),
-      },
-      lastSessionHandoff: {
-        nodeSlug: node.slug,
-        summary: `Reviewed ${node.title} (rating ${input.rating}/4).`.slice(0, 500),
-        updatedAt: nowIso,
-      },
-    }));
+    return yield* saveNode(state, input, nowIso, ({ current, node }) =>
+      node.status !== "owned"
+        ? Result.fail(
+            new LearnInvalidRequestError({ reason: "node-not-owned", nodeSlug: node.slug }),
+          )
+        : Result.succeed({
+            node: { ...current, fsrs: reviewFsrsCard(current.fsrs, input.rating, nowIso) },
+            lastSessionHandoff: {
+              nodeSlug: node.slug,
+              summary: `Reviewed ${node.title} (rating ${input.rating}/4).`.slice(0, 500),
+              updatedAt: nowIso,
+            },
+          }),
+    );
   }, locked);
 
   const recordMistake: LearnService["Service"]["recordMistake"] = Effect.fn(
     "LearnService.recordMistake",
   )(function* (input) {
     const state = yield* load(input);
-    const node = yield* requireNode(state, input.nodeSlug);
     const nowIso = yield* now;
     const mistakeId = `mistake-${yield* random.uuidV4()}`;
-    const mistakes = upsertActiveMistake(state.progress.mistakes ?? [], {
-      id: mistakeId,
-      nodeSlug: node.slug,
-      category: input.category,
-      summary: input.summary,
-      detail: input.detail,
-      requiredCleanReps: input.requiredCleanReps,
-      nowIso,
-    });
-    const progress: LearnOverlayService.LearnProgress = {
-      ...state.progress,
-      activeNodeSlug: node.slug,
-      mistakes,
-    };
-    return yield* writeProgressAndRead(state, progress, node.slug, nowIso);
+    return yield* saveNode(state, input, nowIso, ({ current, node, progress }) =>
+      Result.succeed({
+        node: current,
+        mistakes: upsertActiveMistake(progress.mistakes ?? [], {
+          id: mistakeId,
+          nodeSlug: node.slug,
+          category: input.category,
+          summary: input.summary,
+          detail: input.detail,
+          requiredCleanReps: input.requiredCleanReps,
+          nowIso,
+        }),
+      }),
+    );
   }, locked);
 
   const resolveMistake: LearnService["Service"]["resolveMistake"] = Effect.fn(
     "LearnService.resolveMistake",
   )(function* (input) {
     const state = yield* load(input);
-    const existing = state.progress.mistakes ?? [];
-    const target = existing.find((candidate) => candidate.id === input.mistakeId);
-    if (target === undefined) {
-      return yield* new LearnPatchNotFoundError({
-        courseId: state.course.id,
-        patchId: input.mistakeId,
-      });
-    }
     const nowIso = yield* now;
-    // Only earned clean reps resolve a mistake; anything else set aside is dismissed, reps intact.
-    const updated: LearnMistakeEntry =
-      input.action === "reopen"
-        ? { ...target, status: "active", cleanReps: 0, updatedAt: nowIso }
-        : input.action === "resolve" && target.cleanReps >= target.requiredCleanReps
-          ? { ...target, status: "resolved", updatedAt: nowIso }
-          : { ...target, status: "dismissed", updatedAt: nowIso };
-    const mistakes = existing.map((candidate) =>
-      candidate.id === input.mistakeId ? updated : candidate,
-    );
-    const progress: LearnOverlayService.LearnProgress = {
-      ...state.progress,
-      mistakes,
-    };
-    return yield* writeProgressAndRead(state, progress, target.nodeSlug, nowIso);
+    const saved = yield* save(state, ({ courseId, progress }) => {
+      const existing = progress.mistakes ?? [];
+      const target = existing.find((candidate) => candidate.id === input.mistakeId);
+      if (target === undefined) {
+        return Result.fail(new LearnPatchNotFoundError({ courseId, patchId: input.mistakeId }));
+      }
+      // Only earned clean reps resolve a mistake; anything else set aside is dismissed, reps intact.
+      const updated: LearnMistakeEntry =
+        input.action === "reopen"
+          ? { ...target, status: "active", cleanReps: 0, updatedAt: nowIso }
+          : input.action === "resolve" && target.cleanReps >= target.requiredCleanReps
+            ? { ...target, status: "resolved", updatedAt: nowIso }
+            : { ...target, status: "dismissed", updatedAt: nowIso };
+      return Result.succeed({
+        progress: {
+          ...progress,
+          lastActiveAt: nowIso,
+          mistakes: existing.map((candidate) => (candidate === target ? updated : candidate)),
+        },
+        value: target.nodeSlug,
+      });
+    });
+    return toDocument(saved.state, yield* requireNode(saved.state, saved.value), nowIso);
   }, locked);
 
   const recordExternalCheck: LearnService["Service"]["recordExternalCheck"] = Effect.fn(
     "LearnService.recordExternalCheck",
   )(function* (input) {
     const state = yield* load(input);
-    const node = yield* requireNode(state, input.nodeSlug);
-    if (node.status === "locked") {
-      return yield* new LearnInvalidRequestError({ reason: "node-locked", nodeSlug: node.slug });
-    }
     const ranAt = yield* now;
     const mistakeId = `mistake-${yield* random.uuidV4()}`;
     const evidenceId = `evidence-${yield* random.uuidV4()}`;
-    const blockedByReadiness = !isLearnReadinessCertifiable(node.masteryReadiness);
-    const result: LearnCheckResult = {
-      passed: input.passed,
-      exitCode: input.passed ? 0 : 1,
-      output: input.summary,
-      truncated: false,
-      ...(input.passed ? {} : { reasonCode: "exit_nonzero" as const }),
-      ...(input.misconceptionTag === undefined ? {} : { misconceptionTag: input.misconceptionTag }),
-      ...(input.feedback === undefined ? {} : { feedback: input.feedback }),
-      usedDirenv: false,
-      ranAt,
-      verifier: input.verifier ?? "agent",
-      ...(input.score === undefined ? {} : { score: input.score }),
-      ...(input.assisted === true ? { assisted: true } : {}),
-      ...(blockedByReadiness && input.passed ? { outcomeStatus: "inconclusive" as const } : {}),
-    };
-    return yield* writeNodeProgress(state, node.slug, ranAt, (current) => {
+    return yield* saveNode(state, input, ranAt, ({ current, node, progress }) => {
+      if (node.status === "locked") {
+        return Result.fail(
+          new LearnInvalidRequestError({ reason: "node-locked", nodeSlug: node.slug }),
+        );
+      }
+      const blockedByReadiness = !isLearnReadinessCertifiable(node.masteryReadiness);
+      const result: LearnCheckResult = {
+        passed: input.passed,
+        exitCode: input.passed ? 0 : 1,
+        output: input.summary,
+        truncated: false,
+        ...(input.passed ? {} : { reasonCode: "exit_nonzero" as const }),
+        ...(input.misconceptionTag === undefined
+          ? {}
+          : { misconceptionTag: input.misconceptionTag }),
+        ...(input.feedback === undefined ? {} : { feedback: input.feedback }),
+        usedDirenv: false,
+        ranAt,
+        verifier: input.verifier ?? "agent",
+        ...(input.score === undefined ? {} : { score: input.score }),
+        ...(input.assisted === true ? { assisted: true } : {}),
+        ...(blockedByReadiness && input.passed ? { outcomeStatus: "inconclusive" as const } : {}),
+      };
       const settled =
         current.twinRep === undefined
           ? undefined
@@ -2647,7 +2946,7 @@ const make = Effect.gen(function* () {
         String(input.score ?? ""),
       ]);
       const fsrs = isCleanUnassistedPass ? reviewFsrsCard(current.fsrs, 3, ranAt) : current.fsrs;
-      const existingMistakes = state.progress.mistakes ?? [];
+      const existingMistakes = progress.mistakes ?? [];
       const failedCriteria = (input.criteria ?? [])
         .filter((criterion) => !criterion.passed)
         .map((criterion) =>
@@ -2676,7 +2975,7 @@ const make = Effect.gen(function* () {
               nowIso: ranAt,
             })
           : isCleanUnassistedPass && assistance === "none"
-            ? advanceNodeMistakesOnCleanPass(existingMistakes, state.progress.evidence ?? [], {
+            ? advanceNodeMistakesOnCleanPass(existingMistakes, progress.evidence ?? [], {
                 nodeSlug: node.slug,
                 observedAt: ranAt,
                 challengeInstanceId,
@@ -2725,7 +3024,7 @@ const make = Effect.gen(function* () {
         isCleanUnassistedPass
           ? undefined
           : settled;
-      return {
+      return Result.succeed({
         evidence: [
           checkEvidence({
             id: evidenceId,
@@ -2753,7 +3052,7 @@ const make = Effect.gen(function* () {
           summary: handoffSummary.slice(0, 500),
           updatedAt: ranAt,
         },
-      };
+      });
     });
   }, locked);
 
@@ -2779,7 +3078,7 @@ const make = Effect.gen(function* () {
       });
     }
     const state = yield* load(input);
-    const node = yield* requireNode(state, input.nodeSlug);
+    const node = yield* Effect.fromResult(findNode(state, input));
     if (node.status === "locked") {
       return yield* new LearnInvalidRequestError({ reason: "node-locked", nodeSlug: node.slug });
     }
@@ -2813,7 +3112,7 @@ const make = Effect.gen(function* () {
       verifier: "uia",
       ...(blockedByReadiness && passed ? { outcomeStatus: "inconclusive" as const } : {}),
     };
-    const updatedNode = yield* writeNodeProgress(state, node.slug, ranAt, (current) => {
+    const updatedNode = yield* saveNode(state, input, ranAt, ({ current, node, progress }) => {
       const settled =
         current.twinRep === undefined
           ? undefined
@@ -2849,10 +3148,10 @@ const make = Effect.gen(function* () {
         settledTwinRep: current.twinRep?.status === "pending" && settled?.status === "passed",
       });
       const fsrs = isCleanUnassistedPass ? reviewFsrsCard(current.fsrs, 3, ranAt) : current.fsrs;
-      const existingMistakes = state.progress.mistakes ?? [];
+      const existingMistakes = progress.mistakes ?? [];
       const mistakes =
         isCleanUnassistedPass && assistance === "none"
-          ? advanceNodeMistakesOnCleanPass(existingMistakes, state.progress.evidence ?? [], {
+          ? advanceNodeMistakesOnCleanPass(existingMistakes, progress.evidence ?? [], {
               nodeSlug: node.slug,
               observedAt: ranAt,
               challengeInstanceId,
@@ -2879,7 +3178,7 @@ const make = Effect.gen(function* () {
         isCleanUnassistedPass
           ? undefined
           : settled;
-      return {
+      return Result.succeed({
         node: keepsGold
           ? { ...current, checkHistory }
           : {
@@ -2908,7 +3207,7 @@ const make = Effect.gen(function* () {
           summary: handoffSummary.slice(0, 500),
           updatedAt: ranAt,
         },
-      };
+      });
     });
     return {
       verdict: evaluation.verdict,
@@ -2920,7 +3219,7 @@ const make = Effect.gen(function* () {
   const proposeJournal: LearnService["Service"]["proposeJournal"] = Effect.fn(
     "LearnService.proposeJournal",
   )(function* (input) {
-    const state = yield* load(input);
+    const state = yield* loadForChange(input);
     if (input.nodeSlug !== undefined) {
       yield* requireNode(state, input.nodeSlug);
     }
@@ -2928,7 +3227,7 @@ const make = Effect.gen(function* () {
     const summary = (input.summary?.trim() || input.text.trim()).slice(0, 500);
     const proposal: LearnJournalProposal = {
       id: `journal-proposal-${yield* random.uuidV4()}`,
-      courseId: state.course.id,
+      courseId: state.courseId,
       kind: input.kind,
       text: input.text.trim(),
       summary,
@@ -2937,7 +3236,7 @@ const make = Effect.gen(function* () {
       createdAt,
       updatedAt: createdAt,
     };
-    yield* overlay.writeJournalProposals(state.workspace, state.course.id, [
+    yield* overlay.writeJournalProposals(state.workspace, state.courseId, [
       ...state.journalProposals,
       proposal,
     ]);
@@ -2947,7 +3246,7 @@ const make = Effect.gen(function* () {
   const appendJournal: LearnService["Service"]["appendJournal"] = Effect.fn(
     "LearnService.appendJournal",
   )(function* (input) {
-    const state = yield* load(input);
+    const state = yield* loadForChange(input);
     if (input.nodeSlug !== undefined) {
       yield* requireNode(state, input.nodeSlug);
     }
@@ -2960,7 +3259,7 @@ const make = Effect.gen(function* () {
           );
     if (input.proposalId !== undefined && proposal === undefined) {
       return yield* new LearnJournalEntryNotFoundError({
-        courseId: state.course.id,
+        courseId: state.courseId,
         entryId: input.proposalId,
       });
     }
@@ -2983,24 +3282,15 @@ const make = Effect.gen(function* () {
               : candidate,
           );
     if (proposal !== undefined) {
-      yield* overlay.writeJournalProposals(state.workspace, state.course.id, nextProposals);
+      yield* overlay.writeJournalProposals(state.workspace, state.courseId, nextProposals);
     }
-    return yield* snapshot(
-      assemble(
-        state.course,
-        state.workspace,
-        state.patches,
-        state.progress,
-        nextJournal,
-        nextProposals,
-      ),
-    );
+    return yield* snapshot({ ...state, journal: nextJournal, journalProposals: nextProposals });
   }, locked);
 
   const removeJournalEntry: LearnService["Service"]["removeJournalEntry"] = Effect.fn(
     "LearnService.removeJournalEntry",
   )(function* (input) {
-    const state = yield* load(input);
+    const state = yield* loadForChange(input);
     const updatedAt = yield* now;
     const pendingProposal = state.journalProposals.find(
       (candidate) => candidate.id === input.entryId && candidate.status === "pending",
@@ -3011,43 +3301,25 @@ const make = Effect.gen(function* () {
           ? { ...candidate, status: "discarded" as const, updatedAt }
           : candidate,
       );
-      yield* overlay.writeJournalProposals(state.workspace, state.course.id, nextProposals);
-      return yield* snapshot(
-        assemble(
-          state.course,
-          state.workspace,
-          state.patches,
-          state.progress,
-          state.journal,
-          nextProposals,
-        ),
-      );
+      yield* overlay.writeJournalProposals(state.workspace, state.courseId, nextProposals);
+      return yield* snapshot({ ...state, journalProposals: nextProposals });
     }
     const nextJournal = state.journal.filter((entry) => entry.id !== input.entryId);
     if (nextJournal.length === state.journal.length) {
       return yield* new LearnJournalEntryNotFoundError({
-        courseId: state.course.id,
+        courseId: state.courseId,
         entryId: input.entryId,
       });
     }
     yield* overlay.writeJournal(state.workspace, nextJournal);
-    return yield* snapshot(
-      assemble(
-        state.course,
-        state.workspace,
-        state.patches,
-        state.progress,
-        nextJournal,
-        state.journalProposals,
-      ),
-    );
+    return yield* snapshot({ ...state, journal: nextJournal });
   }, locked);
 
   const requireCluster = (state: Assembled, clusterId: string) => {
     const declared = state.course.clusters?.find((cluster) => cluster.id === clusterId);
     const members = state.nodes.filter((node) => node.cluster === clusterId);
     if (declared === undefined && members.length === 0) {
-      return Effect.fail(new LearnClusterNotFoundError({ courseId: state.course.id, clusterId }));
+      return Effect.fail(new LearnClusterNotFoundError({ courseId: state.courseId, clusterId }));
     }
     return Effect.succeed({
       id: clusterId,
@@ -3059,7 +3331,7 @@ const make = Effect.gen(function* () {
   const testOutCluster: LearnService["Service"]["testOutCluster"] = Effect.fn(
     "LearnService.testOutCluster",
   )(function* (input) {
-    const state = yield* load(input);
+    const state = yield* loadForChange(input);
     const cluster = yield* requireCluster(state, input.clusterId);
     const evaluation = evaluateClusterTestOut({
       nodes: cluster.members.map((node) => ({
@@ -3083,90 +3355,83 @@ const make = Effect.gen(function* () {
     const summary =
       input.summary?.trim() ||
       `Cluster diagnostic test-out passed (${Math.round(input.score * 100)}%).`;
-    const nextNodes = { ...state.progress.nodes };
-    const testedOut = new Set<string>();
-    const settled = new Set<string>();
-    // Testing out a node can unlock the next eligible one, so statuses are re-derived per round; a
-    // node still locked (e.g. behind an excluded procedure) is never written as tested out.
-    let current: Assembled = state;
-    let advanced = true;
-    while (advanced) {
-      advanced = false;
-      for (const slug of evaluation.eligibleSlugs) {
-        if (settled.has(slug)) continue;
-        const assembledNode = current.bySlug.get(slug);
-        if (assembledNode?.status === "locked") continue;
-        settled.add(slug);
-        const nodeState = nodeProgress(state.progress, slug);
-        // Preserve nodes the learner already earned directly so Redo never wipes real mastery.
-        if (assembledNode?.status === "owned" && nodeState.testedOut !== true) continue;
-        const result: LearnCheckResult = {
-          passed: true,
-          exitCode: 0,
-          output: summary,
-          truncated: false,
-          usedDirenv: false,
-          ranAt,
-          verifier: "quiz",
-          score: input.score,
-        };
-        nextNodes[slug] = {
-          ...withoutTwinRep(withoutCheckCriteria(nodeState)),
-          hintLevel: 0,
-          lastCheck: result,
-          fsrs: reviewFsrsCard(nodeState.fsrs, 3, ranAt),
-          testedOut: true,
-          checkHistory: [...nodeState.checkHistory, { ranAt, passed: true }].slice(
-            -CHECK_HISTORY_LIMIT,
-          ),
-        };
-        testedOut.add(slug);
-        advanced = true;
+    const saved = yield* save(state, (latest) => {
+      const { progress } = latest;
+      const nodes = { ...progress.nodes };
+      const testedOut = new Set<string>();
+      const settled = new Set<string>();
+      // Testing out a node can unlock the next eligible one, so statuses are re-derived per round; a
+      // node still locked (e.g. behind an excluded procedure) is never written as tested out.
+      let current = latest;
+      let advanced = true;
+      while (advanced) {
+        advanced = false;
+        for (const slug of evaluation.eligibleSlugs) {
+          if (settled.has(slug)) continue;
+          const assembledNode = current.bySlug.get(slug);
+          if (assembledNode?.status === "locked") continue;
+          settled.add(slug);
+          const nodeState = nodeProgress(progress, slug);
+          // Preserve nodes the learner already earned directly so Redo never wipes real mastery.
+          if (assembledNode?.status === "owned" && nodeState.testedOut !== true) continue;
+          const result: LearnCheckResult = {
+            passed: true,
+            exitCode: 0,
+            output: summary,
+            truncated: false,
+            usedDirenv: false,
+            ranAt,
+            verifier: "quiz",
+            score: input.score,
+          };
+          nodes[slug] = {
+            ...withoutTwinRep(withoutCheckCriteria(nodeState)),
+            hintLevel: 0,
+            lastCheck: result,
+            fsrs: reviewFsrsCard(nodeState.fsrs, 3, ranAt),
+            testedOut: true,
+            checkHistory: [...nodeState.checkHistory, { ranAt, passed: true }].slice(
+              -CHECK_HISTORY_LIMIT,
+            ),
+          };
+          testedOut.add(slug);
+          advanced = true;
+        }
+        if (advanced) {
+          current = assemble(latest, {
+            ...latest.results,
+            progress: { ...progress, nodes: { ...nodes } },
+          });
+        }
       }
-      if (advanced) {
-        current = assemble(
-          state.course,
-          state.workspace,
-          state.patches,
-          { ...state.progress, nodes: { ...nextNodes } },
-          state.journal,
-          state.journalProposals,
-        );
-      }
-    }
-    const testedOutSlugs = evaluation.eligibleSlugs.filter((slug) => testedOut.has(slug));
-    const progress: LearnOverlayService.LearnProgress = {
-      ...state.progress,
-      nodes: nextNodes,
-      lastActiveAt: ranAt,
-      ...(testedOutSlugs.length === 0
-        ? {}
-        : {
-            lastSessionHandoff: {
-              nodeSlug: testedOutSlugs[0]!,
-              summary:
-                `Tested out ${testedOutSlugs.length} node(s) in cluster ${cluster.title}.`.slice(
-                  0,
-                  500,
-                ),
-              updatedAt: ranAt,
-            },
-          }),
-    };
-    yield* overlay.writeProgress(state.workspace, state.course.id, progress);
-    const final = assemble(
-      state.course,
-      state.workspace,
-      state.patches,
-      progress,
-      state.journal,
-      state.journalProposals,
-    );
+      const testedOutSlugs = evaluation.eligibleSlugs.filter((slug) => testedOut.has(slug));
+      return Result.succeed({
+        progress: {
+          ...progress,
+          nodes,
+          lastActiveAt: ranAt,
+          ...(testedOutSlugs.length === 0
+            ? {}
+            : {
+                lastSessionHandoff: {
+                  nodeSlug: testedOutSlugs[0]!,
+                  summary:
+                    `Tested out ${testedOutSlugs.length} node(s) in cluster ${cluster.title}.`.slice(
+                      0,
+                      500,
+                    ),
+                  updatedAt: ranAt,
+                },
+              }),
+        },
+        value: testedOutSlugs,
+      });
+    });
     return {
       passed: true,
-      testedOutSlugs,
+      testedOutSlugs: saved.value,
       excludedSlugs: evaluation.excludedSlugs,
-      tree: yield* snapshot(final),
+      tree: yield* snapshot(saved.state),
     } satisfies LearnTestOutClusterResult;
   }, locked);
 
@@ -3175,43 +3440,40 @@ const make = Effect.gen(function* () {
       const state = yield* load(input);
       const cluster = yield* requireCluster(state, input.clusterId);
       const nowIso = yield* now;
-      const nextNodes = { ...state.progress.nodes };
-      let firstResetSlug: string | undefined;
-      for (const member of cluster.members) {
-        const current = state.progress.nodes[member.slug];
-        if (current?.testedOut !== true) continue;
-        delete nextNodes[member.slug];
-        firstResetSlug ??= member.slug;
-      }
-      const progress: LearnOverlayService.LearnProgress = {
-        ...state.progress,
-        nodes: nextNodes,
-        lastActiveAt: nowIso,
-        ...(firstResetSlug === undefined
-          ? {}
-          : {
-              lastSessionHandoff: {
-                nodeSlug: firstResetSlug,
-                summary:
-                  `Reset tested-out nodes in cluster ${cluster.title} to practice again.`.slice(
-                    0,
-                    500,
-                  ),
-                updatedAt: nowIso,
-              },
-            }),
-      };
-      yield* overlay.writeProgress(state.workspace, state.course.id, progress);
-      return yield* snapshot(
-        assemble(
-          state.course,
-          state.workspace,
-          state.patches,
-          progress,
-          state.journal,
-          state.journalProposals,
-        ),
-      );
+      const saved = yield* saveProgress(state, ({ progress }) => {
+        const testedOut = new Set(
+          cluster.members
+            .map((member) => member.slug)
+            .filter((slug) => nodeProgress(progress, slug).testedOut === true),
+        );
+        const [firstResetSlug] = testedOut;
+        return Result.succeed({
+          progress: {
+            ...progress,
+            nodes: Object.fromEntries(
+              Object.entries(progress.nodes).map(([slug, entry]) => [
+                slug,
+                testedOut.has(slug) ? withoutTestOut(entry) : entry,
+              ]),
+            ),
+            lastActiveAt: nowIso,
+            ...(firstResetSlug === undefined
+              ? {}
+              : {
+                  lastSessionHandoff: {
+                    nodeSlug: firstResetSlug,
+                    summary:
+                      `Reset tested-out nodes in cluster ${cluster.title} to practice again.`.slice(
+                        0,
+                        500,
+                      ),
+                    updatedAt: nowIso,
+                  },
+                }),
+          },
+        });
+      });
+      return yield* snapshot(saved);
     },
     locked,
   );
@@ -3244,9 +3506,16 @@ const make = Effect.gen(function* () {
   )(function* (input) {
     const state = yield* load(input);
     const report = state.compileReport;
-    if (input.dryRunChecks !== true) return report;
-    const errors: LearnCourseCompileIssue[] = [...report.errors];
-    const warnings: LearnCourseCompileIssue[] = [...report.warnings];
+    const lessonIds = checkLessonIds(
+      state.results.lessons,
+      state.map,
+      Math.min(...(runStarts.get(state.workspace.root)?.values() ?? [])),
+    );
+    const errors = [...report.errors, ...lessonIds.errors];
+    const warnings = [...report.warnings, ...lessonIds.warnings];
+    if (input.dryRunChecks !== true) {
+      return { ...report, valid: errors.length === 0, errors, warnings };
+    }
     // Dry runs record nothing: each check runs once against the workspace as it stands.
     const staticCheckFailureCodes = new Set([
       "unsafe_check_command",
@@ -3366,44 +3635,44 @@ const make = Effect.gen(function* () {
   const recordWager: LearnService["Service"]["recordWager"] = Effect.fn("LearnService.recordWager")(
     function* (input) {
       const state = yield* load(input);
-      const node = yield* requireNode(state, input.nodeSlug);
-      const wager = node.source.wager;
-      if (
-        wager === undefined ||
-        wager.id !== input.wagerId ||
-        !wager.options.some((option) => option.id === input.selectedOptionId)
-      ) {
-        return yield* new LearnInvalidRequestError({
-          reason: "wager-mismatch",
-          nodeSlug: node.slug,
-        });
-      }
       const observedAt = yield* now;
       const evidenceId = `evidence-${yield* random.uuidV4()}`;
-      const correct = input.selectedOptionId === wager.correctOptionId;
-      const graded = wager.verificationTier !== "ungraded-study-aid";
       const summary = input.reasoning?.trim();
       // A prediction is evidence only: it never moves status, reviews, or the mistake journal.
-      return yield* writeNodeProgress(state, node.slug, observedAt, (current) => ({
-        node: current,
-        evidence: [
-          {
-            id: evidenceId,
-            kind: "prediction_wager",
-            nodeSlug: node.slug,
-            observedAt,
-            criterionId: wager.id,
-            verdict: correct ? "supports" : "contradicts",
-            assessor: graded ? "deterministic" : "self",
-            assistance: current.hintLevel > 0 ? "hint" : "none",
-            environmentValid: true,
-            confidence: input.confidence,
-            selectedOptionId: input.selectedOptionId,
-            correct,
-            ...(summary ? { summary } : {}),
-          } satisfies LearnEvidenceEntry,
-        ],
-      }));
+      return yield* saveNode(state, input, observedAt, ({ current, node }) => {
+        const { wager } = node.source;
+        if (
+          wager === undefined ||
+          wager.id !== input.wagerId ||
+          !wager.options.some((option) => option.id === input.selectedOptionId)
+        ) {
+          return Result.fail(
+            new LearnInvalidRequestError({ reason: "wager-mismatch", nodeSlug: node.slug }),
+          );
+        }
+        const correct = input.selectedOptionId === wager.correctOptionId;
+        const graded = wager.verificationTier !== "ungraded-study-aid";
+        return Result.succeed({
+          node: current,
+          evidence: [
+            {
+              id: evidenceId,
+              kind: "prediction_wager",
+              nodeSlug: node.slug,
+              observedAt,
+              criterionId: wager.id,
+              verdict: correct ? "supports" : "contradicts",
+              assessor: graded ? "deterministic" : "self",
+              assistance: current.hintLevel > 0 ? "hint" : "none",
+              environmentValid: true,
+              confidence: input.confidence,
+              selectedOptionId: input.selectedOptionId,
+              correct,
+              ...(summary ? { summary } : {}),
+            } satisfies LearnEvidenceEntry,
+          ],
+        });
+      });
     },
     locked,
   );
@@ -3412,63 +3681,154 @@ const make = Effect.gen(function* () {
     "LearnService.disputeEvidence",
   )(function* (input) {
     const state = yield* load(input);
-    const node = yield* requireNode(state, input.nodeSlug);
     const createdAt = yield* now;
     const disputeId = `dispute-${yield* random.uuidV4()}`;
     const evidenceId = `evidence-${yield* random.uuidV4()}`;
     const learnerClaim = input.learnerClaim.trim();
-    return yield* writeNodeProgress(state, node.slug, createdAt, (current) => ({
-      node: current,
-      disputes: [
-        {
-          id: disputeId,
-          nodeSlug: node.slug,
-          ...(input.criterionId === undefined ? {} : { criterionId: input.criterionId }),
-          learnerClaim,
-          status: "contested",
-          createdAt,
-          updatedAt: createdAt,
-        } satisfies LearnDisputeEntry,
-      ],
-      evidence: [
-        {
-          id: evidenceId,
-          kind: "dispute",
-          nodeSlug: node.slug,
-          observedAt: createdAt,
-          ...(input.criterionId === undefined ? {} : { criterionId: input.criterionId }),
-          verdict: "inconclusive",
-          assessor: "self",
-          assistance: "none",
-          environmentValid: true,
-          summary: learnerClaim,
-        } satisfies LearnEvidenceEntry,
-      ],
-    }));
+    return yield* saveNode(state, input, createdAt, ({ current, node }) =>
+      Result.succeed({
+        node: current,
+        disputes: [
+          {
+            id: disputeId,
+            nodeSlug: node.slug,
+            ...(input.criterionId === undefined ? {} : { criterionId: input.criterionId }),
+            learnerClaim,
+            status: "contested",
+            createdAt,
+            updatedAt: createdAt,
+          } satisfies LearnDisputeEntry,
+        ],
+        evidence: [
+          {
+            id: evidenceId,
+            kind: "dispute",
+            nodeSlug: node.slug,
+            observedAt: createdAt,
+            ...(input.criterionId === undefined ? {} : { criterionId: input.criterionId }),
+            verdict: "inconclusive",
+            assessor: "self",
+            assistance: "none",
+            environmentValid: true,
+            summary: learnerClaim,
+          } satisfies LearnEvidenceEntry,
+        ],
+      }),
+    );
   }, locked);
 
   const recordOpened: LearnService["Service"]["recordOpened"] = Effect.fn(
     "LearnService.recordOpened",
   )(function* (input) {
     const state = yield* load({ workspaceRoot: input.workspaceRoot });
+    // The learner looks at the course while the question about its results waits.
+    if (state.results.issue !== undefined) return;
     const openedAt = yield* now;
-    const nodeSlug =
-      input.nodeSlug !== undefined && state.bySlug.has(input.nodeSlug) ? input.nodeSlug : undefined;
-    const progress: LearnOverlayService.LearnProgress = {
-      ...state.progress,
-      // Only looking at the course is not studying it, so it never becomes the lesson to resume.
-      ...(input.introSeen === true && nodeSlug === undefined ? {} : { lastActiveAt: openedAt }),
-      ...(nodeSlug === undefined ? {} : { activeNodeSlug: nodeSlug }),
-      ...(input.introSeen === true && state.progress.introSeenAt === undefined
-        ? { introSeenAt: openedAt }
-        : {}),
-    };
-    yield* overlay.writeProgress(state.workspace, state.course.id, progress);
+    yield* saveProgress(state, ({ bySlug, progress }) => {
+      const nodeSlug =
+        input.nodeSlug !== undefined && bySlug.has(input.nodeSlug) ? input.nodeSlug : undefined;
+      return Result.succeed({
+        progress: {
+          ...progress,
+          // Only looking at the course is not studying it, so it never becomes the lesson to resume.
+          ...(input.introSeen === true && nodeSlug === undefined ? {} : { lastActiveAt: openedAt }),
+          ...(nodeSlug === undefined ? {} : { activeNodeSlug: nodeSlug }),
+          ...(input.introSeen === true && progress.introSeenAt === undefined
+            ? { introSeenAt: openedAt }
+            : {}),
+        },
+      });
+    });
+  }, locked);
+
+  /** The course before anybody knows which results it uses. */
+  const readForResults = Effect.fnUntraced(function* (input: CourseInput) {
+    const { files, found } = yield* readFiles(input);
+    return { found, course: toCourseMap(describeCourse(files, [])) };
+  });
+
+  const listResults: LearnService["Service"]["listResults"] = Effect.fn("LearnService.listResults")(
+    function* (input) {
+      const { course, found } = yield* readForResults(input);
+      return yield* results.list(found, course);
+    },
+  );
+
+  const chooseResults: LearnService["Service"]["chooseResults"] = Effect.fn(
+    "LearnService.chooseResults",
+  )(function* (input) {
+    const { course, found } = yield* readForResults(input);
+    yield* results.choose(found, course, input);
+    // A folder that had lost its identity has a course id again, maybe another one, and the
+    // chosen results can have an older format.
+    return yield* snapshot(yield* loadWith({ workspaceRoot: input.workspaceRoot }, "open"));
+  }, locked);
+
+  const separateCourse: LearnService["Service"]["separateCourse"] = Effect.fn(
+    "LearnService.separateCourse",
+  )(function* ({ original, workspaceRoot, ...identity }) {
+    const workspace = yield* overlay.resolveWorkspace(workspaceRoot);
+    const { found } = yield* readMap(workspace, undefined);
+    yield* results.separate(found, identity, original);
+  }, locked);
+
+  const keepResults: LearnService["Service"]["keepResults"] = Effect.fn("LearnService.keepResults")(
+    function* ({ workspaceRoot }) {
+      // A course that cannot be shown can still have results.
+      const readWithoutMap = Effect.gen(function* () {
+        const found = yield* findUnread(workspaceRoot);
+        const overview = () => ({ title: found.courseId, finished: 0, total: 0 });
+        return { found, course: { map: [], overview } };
+      });
+      const { course, found } = yield* readForResults({ workspaceRoot }).pipe(
+        Effect.catchTags({
+          LearnCourseNotFoundError: () => readWithoutMap,
+          LearnCourseMapError: () => readWithoutMap,
+        }),
+      );
+      yield* results.keepBeforeDelete(found, course);
+    },
+    locked,
+  );
+
+  const startRun: LearnService["Service"]["startRun"] = Effect.fn("LearnService.startRun")(
+    function* ({ runId, workspaceRoot }) {
+      const workspace = yield* overlay.resolveWorkspace(workspaceRoot);
+      const { contents } = yield* findUnread(workspaceRoot);
+      if (contents.status !== "good") return;
+      const runs = runStarts.get(workspace.root) ?? new Map<string, number>();
+      if (!runs.has(runId)) runs.set(runId, contents.head.rev);
+      runStarts.set(workspace.root, runs);
+    },
+  );
+
+  const endRun: LearnService["Service"]["endRun"] = Effect.fn("LearnService.endRun")(function* ({
+    runId,
+    workspaceRoot,
+  }) {
+    const workspace = yield* overlay.resolveWorkspace(workspaceRoot);
+    const runs = runStarts.get(workspace.root);
+    const startRev = runs?.get(runId);
+    runs?.delete(runId);
+    if (runs?.size === 0) runStarts.delete(workspace.root);
+    // Most runs are not in a course at all.
+    if ((yield* findUnread(workspaceRoot)).contents.status !== "good") return;
+    const state = yield* load({ workspaceRoot });
+    yield* results.followMap(state.results.found, toCourseMap(state), startRev);
   }, locked);
 
   return LearnService.of({
     recordOpened,
     getTree,
+    openCourse,
+    getOverview,
+    findCourseUid,
+    listResults,
+    chooseResults,
+    separateCourse,
+    keepResults,
+    startRun,
+    endRun,
     readNode,
     proposePatch,
     resolvePatch,
@@ -3503,6 +3863,7 @@ export const layerWithFileVerifier = <E, R>(
     Layer.provide(
       Layer.mergeAll(
         LearnOverlayService.layer,
+        LearnCourseResults.layer,
         LearnRegistryRepository.layer,
         LearnVerifierRunner.layer,
         fileVerifier,
