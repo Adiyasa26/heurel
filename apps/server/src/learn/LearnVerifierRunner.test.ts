@@ -6,9 +6,15 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
+import * as ServerConfig from "../config.ts";
 import * as LearnVerifierRunner from "./LearnVerifierRunner.ts";
 
-const layerTest = LearnVerifierRunner.layer.pipe(Layer.provideMerge(NodeServices.layer));
+const layerTest = LearnVerifierRunner.layer.pipe(
+  Layer.provideMerge(
+    ServerConfig.layerTest(process.cwd(), { prefix: "heurel-learn-verify-home-" }),
+  ),
+  Layer.provideMerge(NodeServices.layer),
+);
 
 const workspace = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -256,6 +262,39 @@ describe("LearnVerifierRunner.run", () => {
       expect(seen.home).toContain("heurel-learn-check-");
       const fileSystem = yield* FileSystem.FileSystem;
       expect(yield* fileSystem.exists(seen.home)).toBe(false);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("keeps Go's build files between checks but never a test result", () =>
+    Effect.gen(function* () {
+      const runner = yield* LearnVerifierRunner.LearnVerifierRunner;
+      const { providerStatusCacheDir } = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const workspaceRoot = yield* workspace;
+      yield* writeScript(
+        workspaceRoot,
+        "env.mjs",
+        "const { GOCACHE, GOFLAGS, HOME } = process.env\nconsole.log(JSON.stringify({ GOCACHE, GOFLAGS, HOME }))\n",
+      );
+      const goEnv = Effect.fnUntraced(function* (command: string) {
+        const result = yield* runner.run({ workspaceRoot, checkSpec: { command } });
+        expect(result.passed).toBe(true);
+        const env: { GOCACHE: string; GOFLAGS: string; HOME: string } = JSON.parse(result.output);
+        expect(env.GOFLAGS).toBe("-count=1");
+        return env;
+      });
+
+      const shared = path.join(providerStatusCacheDir, "learn-go-build");
+      expect((yield* goEnv("node env.mjs")).GOCACHE).toBe(shared);
+      expect(yield* fileSystem.exists(shared)).toBe(true);
+      const fuzzing = yield* goEnv("node env.mjs -fuzz=FuzzAdd");
+      expect(path.dirname(fuzzing.GOCACHE)).toBe(fuzzing.HOME);
+
+      yield* fileSystem.remove(shared, { recursive: true });
+      yield* fileSystem.writeFileString(shared, "a file where the folder should be");
+      const fallback = yield* goEnv("node env.mjs");
+      expect(path.dirname(fallback.GOCACHE)).toBe(fallback.HOME);
     }).pipe(Effect.provide(layerTest)),
   );
 

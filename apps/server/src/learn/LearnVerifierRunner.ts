@@ -27,6 +27,7 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import * as ServerConfig from "../config.ts";
 import {
   LearnInvalidRequestError,
   LearnPathEscapeError,
@@ -69,12 +70,13 @@ const readHostEnv = (
 /**
  * The whole environment of a check: the host's PATH and locale, home and temp folders inside
  * `tempHome`, and offline toolchain settings. Keys, tokens, and anything else the server holds
- * never reach the course's code.
+ * never reach the course's code. Without `goCacheDir`, Go builds from zero inside `tempHome`.
  */
 export function buildSanitizedCheckEnv(
   tempHome: string,
   hostEnv: Readonly<Record<string, string | undefined>>,
   platform: NodeJS.Platform,
+  goCacheDir?: string,
 ): Record<string, string> {
   const env: Record<string, string> = {};
   const names =
@@ -95,7 +97,10 @@ export function buildSanitizedCheckEnv(
     GOPROXY: "off",
     GOWORK: "off",
     GOPATH: inHome("go"),
-    GOCACHE: inHome("go-build"),
+    GOCACHE: goCacheDir ?? inHome("go-build"),
+    // A kept GOCACHE also keeps test passes, and Go replays one even after a program the test
+    // starts has changed. `-count=1` makes every test really run.
+    GOFLAGS: "-count=1",
     NPM_CONFIG_OFFLINE: "true",
     CARGO_NET_OFFLINE: "true",
   });
@@ -194,6 +199,7 @@ const make = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const { providerStatusCacheDir } = yield* ServerConfig.ServerConfig;
 
   const exists = (candidate: string) =>
     fileSystem.exists(candidate).pipe(Effect.orElseSucceed(() => false));
@@ -313,6 +319,16 @@ const make = Effect.gen(function* () {
     return false;
   });
 
+  /** Go's build files, kept between checks. Undefined when the folder cannot be written. */
+  const sharedGoCache = Effect.gen(function* () {
+    const directory = path.join(providerStatusCacheDir, "learn-go-build");
+    yield* fileSystem.makeDirectory(directory, { recursive: true });
+    // A new entry each time: overwriting an old one can work where creating is denied.
+    const probe = yield* fileSystem.makeTempDirectory({ directory, prefix: "write-probe-" });
+    yield* fileSystem.remove(probe, { recursive: true }).pipe(Effect.ignore);
+    return directory;
+  }).pipe(Effect.orElseSucceed(() => undefined));
+
   type Prepared =
     | {
         readonly kind: "ready";
@@ -334,7 +350,14 @@ const make = Effect.gen(function* () {
     const [executable, ...args] = input.argv;
     const base = executableBaseName(executable).toLowerCase();
     const env = {
-      ...buildSanitizedCheckEnv(input.tempHome, hostEnv, platform),
+      ...buildSanitizedCheckEnv(
+        input.tempHome,
+        hostEnv,
+        platform,
+        // Go keeps fuzz inputs by package name, not content, so a shared folder would mix two
+        // exercises that have the same module name.
+        args.some((arg) => /^--?(test\.)?fuzz(=|$)/.test(arg)) ? undefined : yield* sharedGoCache,
+      ),
       ...(base === "cargo" || base === "rustc"
         ? rustToolchainEnv(hostEnv, platform, hostHome, (...parts) => path.join(...parts))
         : {}),
