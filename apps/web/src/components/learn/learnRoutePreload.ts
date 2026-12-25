@@ -1,12 +1,22 @@
+import { loadOptionalChunk } from "../../lib/chunkReloadGuard";
 import { lazyPanel } from "../../lib/lazyPanel";
 
-export const LearnRouteView = lazyPanel(async () => ({
-  default: (await import("./LearnRouteView")).LearnRouteView,
-}));
+const load = async () => ({ default: (await import("./LearnRouteView")).LearnRouteView });
 
-/** Loads Learn beside the chat layout, so a page that opens on Learn does not wait for it twice. */
-export function preloadLearnRoute(pathname: string) {
-  if (pathname === "/" || pathname === "/learn" || pathname.startsWith("/learn/")) {
-    LearnRouteView.preload();
-  }
+export const LearnRouteView = lazyPanel(load);
+
+/**
+ * Settles once Learn can render at once. A failed load settles too: the mounted view retries it
+ * and reports the error.
+ */
+export async function preloadLearnRoute() {
+  LearnRouteView.preload();
+  await loadOptionalChunk(load).catch(() => {});
+}
+
+/** Fetches Learn once the opened page is idle, so the first switch to it does not wait for a download. */
+export function preloadLearnRouteWhenIdle() {
+  // Safari has no requestIdleCallback.
+  if (typeof requestIdleCallback === "function") requestIdleCallback(LearnRouteView.preload);
+  else setTimeout(LearnRouteView.preload, 2_000);
 }
