@@ -1477,6 +1477,10 @@ export function LearnWorkspaceView({
     toggleHadFocus.current = false;
     return () => {
       toggleHadFocus.current = ownerDocument.activeElement === toggle;
+      // A move puts the new toggle in place at once. One that appears later must not take focus.
+      queueMicrotask(() => {
+        toggleHadFocus.current = false;
+      });
     };
   };
   const threadsToggle = threadsAvailable ? (

@@ -421,6 +421,13 @@ it("keeps keyboard focus on the conversations toggle when the panel closes and o
   await userEvent.keyboard("{Enter}");
   await expect.element(sidebar).toBeVisible();
   await expect.element(hide).toHaveFocus();
+
+  // A learner whose focus was not on the toggle keeps it that way.
+  hide.element().blur();
+  useLearnStudioStore.getState().setTutorOpen(false);
+  await expect.element(sidebar).not.toBeInTheDocument();
+  await expect.element(show).toBeVisible();
+  await expect.element(show).not.toHaveFocus();
 });
 
 it("hides Snap window in the desktop Electron shell and on insecure LAN HTTP", async () => {
