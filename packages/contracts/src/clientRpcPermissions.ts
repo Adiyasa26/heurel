@@ -69,6 +69,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Creates a project, as projects.createNew does.
   [WS_METHODS.learnCreateCourseFolder]: AuthOrchestrationOperateScope,
   [WS_METHODS.learnMarkRead]: AuthFilesystemWriteScope,
+  [WS_METHODS.learnChooseResults]: AuthFilesystemWriteScope,
   [WS_METHODS.learnUpdateRoutes]: AuthFilesystemWriteScope,
   [WS_METHODS.learnRecordReview]: AuthFilesystemWriteScope,
   [WS_METHODS.learnRecordMistake]: AuthFilesystemWriteScope,

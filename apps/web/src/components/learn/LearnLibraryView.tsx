@@ -29,13 +29,12 @@ export function LearnLibraryView() {
   const empty = library && !library.courses.length && !drafts.length && !archivedDrafts.length;
   const searching = query.trim().length > 0;
   const courseCount = groups.active.length + groups.completed.length;
-  const inProgress = groups.active.filter(
+  // Until the learner chose the results of a course, nobody knows its progress.
+  const known = [...groups.active, ...groups.completed].filter((c) => !c.resultsIssue);
+  const inProgress = known.filter(
     (c) => c.progress.mastered > 0 && c.progress.mastered < c.progress.total,
   ).length;
-  const masteredModules = [...groups.active, ...groups.completed].reduce(
-    (sum, c) => sum + c.progress.mastered,
-    0,
-  );
+  const masteredModules = known.reduce((sum, c) => sum + c.progress.mastered, 0);
   return (
     <div className="surface-grain flex min-h-0 flex-1 flex-col bg-background">
       <LearnPageHeader

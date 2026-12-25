@@ -173,6 +173,7 @@ Write `course/tree.json` first and validate it against the **Discriminability Ru
 - `target`: where the course is practiced, as `{ "surface", "appId"?, "displayName"?, "versionRange"?, "tier0"? }`. `surface` is `desktop-app`, `web-app`, `code`, or `concept` (no app: Heurel attaches no window until the learner picks one). Keep `targetApp` as well for legacy clients.
 - `clusters[]`: `id` (kebab-case slug), `title` (at most 120 characters), `color`, and optional `description` (at most 300 characters) and `icon`.
 - `nodes[]`, in topological order: `slug`, `title`, `kind`, `cluster`, `prerequisites` (direct ones only), and when they apply `role` (default `core`), `landmark: true`, `companionOf` (the article a `hands-on` node practices), `icon`, and `handsOn`.
+- Heurel adds an `id` to each node. It ties the learner's results to the lesson, so keep it when you rename or move the node, and never invent or copy one.
 - Slugs are lowercase kebab-case, at most 64 characters, and unique. No numeric prefixes such as `01-`: order comes from the array.
 
 | Field   | Values                                                                                                                                                  |

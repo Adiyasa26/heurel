@@ -31,6 +31,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
@@ -41,7 +42,7 @@ import {
   LearnWorkspaceInvalidError,
 } from "./LearnErrors.ts";
 
-const LearnCheckHistoryEntry = Schema.Struct({
+export const LearnCheckHistoryEntry = Schema.Struct({
   ranAt: Schema.String,
   passed: Schema.Boolean,
   reasonCode: Schema.optional(LearnCheckReasonCode),
@@ -68,7 +69,7 @@ export const LearnNodeProgress = Schema.Struct({
 });
 export type LearnNodeProgress = typeof LearnNodeProgress.Type;
 
-const LearnProgressFile = Schema.Struct({
+export const LearnProgressFile = Schema.Struct({
   version: Schema.Literal(1),
   activeNodeSlug: Schema.optional(LearnSlug),
   depth: Schema.optional(LearnCourseDepth),
@@ -95,16 +96,16 @@ const LearnJournalProposalsFile = Schema.Struct({
 });
 
 /**
- * Pins a course's id to its workspace, so moving or renaming the folder keeps its progress.
- * Version 2 adds the server-minted `courseUid`, which tells a moved folder from a copied one, and
- * wins over an id authored in `course/tree.json`. Only explicit pins, archives and forks write it.
+ * Pins a course's id to its folder. Version 2 adds the server-minted `courseUid`, which tells a
+ * moved folder from a copied one and wins over an authored id. Version 3 says that the results are
+ * in `progress.sqlite`; a Heurel from before cannot read it, so it never saves next to that file.
  */
 const LearnIdentityV1 = Schema.Struct({
   version: Schema.Literal(1),
   courseId: LearnCourseId,
 });
 
-const LearnIdentityV2 = Schema.Struct({
+export const LearnIdentityV2 = Schema.Struct({
   version: Schema.Literal(2),
   courseId: LearnCourseId,
   courseUid: Schema.optional(LearnCourseUid),
@@ -120,29 +121,54 @@ const LearnIdentityV2 = Schema.Struct({
 });
 export type LearnIdentityV2 = typeof LearnIdentityV2.Type;
 
-const LearnIdentityFile = Schema.Union([LearnIdentityV1, LearnIdentityV2]);
+const LearnIdentityV3 = Schema.Struct({
+  ...LearnIdentityV2.fields,
+  version: Schema.Literal(3),
+  courseUid: LearnCourseUid,
+});
+export type LearnIdentityV3 = typeof LearnIdentityV3.Type;
+
+const LearnIdentityFile = Schema.Union([LearnIdentityV1, LearnIdentityV2, LearnIdentityV3]);
 export type LearnIdentity = typeof LearnIdentityFile.Type;
 
-const LearnRoutesFile = Schema.Struct({
+export type LearnIdentityRead =
+  | { readonly status: "ok"; readonly identity: LearnIdentity }
+  | { readonly status: "missing" | "broken" | "newer-app" };
+
+export const learnIdentityOf = (read: LearnIdentityRead) =>
+  read.status === "ok" ? read.identity : undefined;
+
+export const learnIdentityUid = (identity: LearnIdentity | undefined) =>
+  identity === undefined || identity.version === 1 ? undefined : identity.courseUid;
+
+export const learnIdentityArchivedAt = (identity: LearnIdentity | undefined) =>
+  identity === undefined || identity.version === 1 ? undefined : identity.archivedAt;
+
+export const LearnRoutesFile = Schema.Struct({
   version: Schema.Literal(1),
   routes: Schema.Array(LearnSavedRoute),
   active: Schema.optional(LearnActiveRoute),
 });
 export type LearnRoutes = typeof LearnRoutesFile.Type;
 
-export type LearnRoutesRead =
-  | { readonly status: "ok"; readonly routes: LearnRoutes }
-  | { readonly status: "unreadable"; readonly error: LearnStorageError };
-
-const EMPTY_LEARN_ROUTES: LearnRoutes = { version: 1, routes: [] };
+export interface LearnProgressRecords {
+  readonly progress: LearnProgress;
+  readonly routes: LearnRoutes;
+}
 
 const isLearnCourseId = Schema.is(LearnCourseId);
-const decodeIdentity = Schema.decodeUnknownEffect(Schema.fromJsonString(LearnIdentityFile));
-const encodeIdentity = Schema.encodeEffect(Schema.fromJsonString(LearnIdentityFile));
+const decodeJsonObject = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+const encodeJsonObject = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+const decodeIdentity = Schema.decodeUnknownOption(LearnIdentityFile);
+const encodeIdentity = Schema.encodeEffect(LearnIdentityFile);
+const IDENTITY_FIELDS = new Set(Object.keys(LearnIdentityV3.fields));
+const LATEST_IDENTITY_VERSION = 3;
 const decodeRoutes = Schema.decodeUnknownEffect(Schema.fromJsonString(LearnRoutesFile));
-const encodeRoutes = Schema.encodeEffect(Schema.fromJsonString(LearnRoutesFile));
 const decodeProgress = Schema.decodeUnknownEffect(Schema.fromJsonString(LearnProgressFile));
-const encodeProgress = Schema.encodeEffect(Schema.fromJsonString(LearnProgressFile));
 const decodePatches = Schema.decodeUnknownEffect(Schema.fromJsonString(LearnPatchesFile));
 const encodePatches = Schema.encodeEffect(Schema.fromJsonString(LearnPatchesFile));
 const decodeJournalProposals = Schema.decodeUnknownEffect(
@@ -152,7 +178,12 @@ const encodeJournalProposals = Schema.encodeEffect(
   Schema.fromJsonString(LearnJournalProposalsFile),
 );
 
-const EMPTY_LEARN_PROGRESS: LearnProgress = { version: 1, nodes: {} };
+export const EMPTY_LEARN_RECORDS: LearnProgressRecords = {
+  progress: { version: 1, nodes: {} },
+  routes: { version: 1, routes: [] },
+};
+
+export const LEARN_PROGRESS_FILE = "progress.sqlite";
 
 /** Real paths: `root` is resolved, and the other two are named under it. */
 export interface LearnWorkspace {
@@ -165,9 +196,9 @@ const LEARN_DATA_DIR = ".heurel-learn";
 const LEARN_DATA_GITIGNORE = "*\n";
 
 /**
- * Everything Learn writes lives under `<workspace>/.heurel-learn`, or the folder's older name in a
- * course that already has it: patch overlays and progress per course. Nothing here writes to `course/`, and every write checks its real path first, so a
- * symlink planted in the workspace cannot redirect a write outside `.heurel-learn`.
+ * The text files in `<workspace>/.heurel-learn`, or in the folder's older name where it exists. The
+ * JSON results from before `progress.sqlite` are only read. Every write checks its real path first,
+ * so a symlink planted in the workspace cannot redirect it.
  */
 export class LearnOverlayService extends Context.Service<
   LearnOverlayService,
@@ -175,21 +206,26 @@ export class LearnOverlayService extends Context.Service<
     readonly resolveWorkspace: (
       workspaceRoot: string,
     ) => Effect.Effect<LearnWorkspace, LearnWorkspaceInvalidError | LearnStorageError>;
-    /** The id pinned to this workspace, or undefined before any progress was saved. */
-    readonly readPinnedCourseId: (
+    /** Where the course's `progress.sqlite` is or will be. */
+    readonly progressFile: (
       workspace: LearnWorkspace,
-    ) => Effect.Effect<string | undefined, LearnStorageError | LearnPathEscapeError>;
-    /** The whole `.heurel-learn/identity.json`, or undefined when none was pinned. Never writes. */
+    ) => Effect.Effect<string, LearnStorageError | LearnPathEscapeError>;
+    /** Makes the private folder when the course has none yet. */
+    readonly ensureDataFolder: (
+      workspace: LearnWorkspace,
+    ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
+    /** `.heurel-learn/identity.json`. Fails only when nobody can say what is in it. Never writes. */
     readonly readIdentity: (
       workspace: LearnWorkspace,
-    ) => Effect.Effect<LearnIdentity | undefined, LearnStorageError | LearnPathEscapeError>;
+    ) => Effect.Effect<LearnIdentityRead, LearnStorageError | LearnPathEscapeError>;
+    /** Replaces every field that this Heurel knows and keeps the others. */
     readonly writeIdentity: (
       workspace: LearnWorkspace,
-      identity: LearnIdentityV2,
+      identity: LearnIdentity,
     ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
     /**
-     * Copies one course id's progress, routes and overlay files to another id in the same
-     * workspace, leaving the originals and any file the new id already has.
+     * Copies one course id's old results and overlay files to another id in the same workspace,
+     * leaving the originals and any file the new id already has.
      */
     readonly copyCourseData: (
       workspace: LearnWorkspace,
@@ -200,15 +236,11 @@ export class LearnOverlayService extends Context.Service<
     readonly listProgressCourseIds: (
       workspace: LearnWorkspace,
     ) => Effect.Effect<ReadonlyArray<string>, LearnStorageError | LearnPathEscapeError>;
-    readonly readRoutes: (
+    /** The JSON results from before `progress.sqlite`, or undefined when the course has none. */
+    readonly readOldResults: (
       workspace: LearnWorkspace,
       courseId: string,
-    ) => Effect.Effect<LearnRoutesRead, LearnPathEscapeError>;
-    readonly writeRoutes: (
-      workspace: LearnWorkspace,
-      courseId: string,
-      routes: LearnRoutes,
-    ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
+    ) => Effect.Effect<LearnProgressRecords | undefined, LearnStorageError | LearnPathEscapeError>;
     readonly readPatches: (
       workspace: LearnWorkspace,
       courseId: string,
@@ -217,15 +249,6 @@ export class LearnOverlayService extends Context.Service<
       workspace: LearnWorkspace,
       courseId: string,
       patches: ReadonlyArray<LearnPatchRecord>,
-    ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
-    readonly readProgress: (
-      workspace: LearnWorkspace,
-      courseId: string,
-    ) => Effect.Effect<LearnProgress, LearnStorageError | LearnPathEscapeError>;
-    readonly writeProgress: (
-      workspace: LearnWorkspace,
-      courseId: string,
-      progress: LearnProgress,
     ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
     readonly readJournal: (
       workspace: LearnWorkspace,
@@ -325,24 +348,26 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const writeData = Effect.fn("LearnOverlayService.writeData")(function* (
-    workspace: LearnWorkspace,
-    segments: ReadonlyArray<string>,
-    contents: string,
-  ) {
-    const target = path.join(workspace.dataDir, ...segments);
-    const toWriteError = (cause: PlatformError.PlatformError) =>
-      new LearnStorageError({ operation: "write", path: target, cause });
-    const writeAtomically = (filePath: string, text: string) =>
-      writeFileStringAtomically({ filePath, contents: text }).pipe(
-        Effect.provideService(FileSystem.FileSystem, fileSystem),
-        Effect.provideService(Path.Path, path),
-        Effect.catchTags({ PlatformError: (cause) => Effect.fail(toWriteError(cause)) }),
-      );
+  const toWriteError = (target: string) => (cause: unknown) =>
+    new LearnStorageError({ operation: "write", path: target, cause });
+
+  const writeAtomically = (filePath: string, contents: string) =>
+    writeFileStringAtomically({ filePath, contents }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+      Effect.mapError(toWriteError(filePath)),
+    );
+
+  const makeFolder = (folder: string) =>
+    fileSystem
+      .makeDirectory(folder, { recursive: true })
+      .pipe(Effect.mapError(toWriteError(folder)));
+
+  const ensureDataFolder: LearnOverlayService["Service"]["ensureDataFolder"] = Effect.fn(
+    "LearnOverlayService.ensureDataFolder",
+  )(function* (workspace) {
     yield* assertInsideData(workspace, workspace.dataDir);
-    yield* fileSystem
-      .makeDirectory(workspace.dataDir, { recursive: true })
-      .pipe(Effect.catchTags({ PlatformError: (cause) => Effect.fail(toWriteError(cause)) }));
+    yield* makeFolder(workspace.dataDir);
     yield* assertInsideData(workspace, workspace.dataDir);
     const gitignore = path.join(workspace.dataDir, ".gitignore");
     yield* assertInsideData(workspace, gitignore);
@@ -350,16 +375,29 @@ const make = Effect.gen(function* () {
       Effect.map((text) => text === LEARN_DATA_GITIGNORE),
       Effect.orElseSucceed(() => false),
     );
-    if (!ignored) {
-      yield* writeAtomically(gitignore, LEARN_DATA_GITIGNORE);
-    }
+    if (!ignored) yield* writeAtomically(gitignore, LEARN_DATA_GITIGNORE);
+  });
+
+  const writeData = Effect.fn("LearnOverlayService.writeData")(function* (
+    workspace: LearnWorkspace,
+    segments: ReadonlyArray<string>,
+    contents: string,
+  ) {
+    const target = path.join(workspace.dataDir, ...segments);
+    yield* ensureDataFolder(workspace);
     const parent = path.dirname(target);
-    yield* fileSystem
-      .makeDirectory(parent, { recursive: true })
-      .pipe(Effect.catchTags({ PlatformError: (cause) => Effect.fail(toWriteError(cause)) }));
+    yield* makeFolder(parent);
     yield* assertInsideData(workspace, parent);
     yield* assertInsideData(workspace, target);
     yield* writeAtomically(target, contents);
+  });
+
+  const progressFile: LearnOverlayService["Service"]["progressFile"] = Effect.fn(
+    "LearnOverlayService.progressFile",
+  )(function* (workspace) {
+    const file = path.join(workspace.dataDir, LEARN_PROGRESS_FILE);
+    yield* assertInsideData(workspace, file);
+    return file;
   });
 
   const readData = Effect.fn("LearnOverlayService.readData")(function* (
@@ -386,8 +424,8 @@ const make = Effect.gen(function* () {
     "journal-proposals.json",
   ];
   const journalPath = () => ["journal.md"];
-  const progressPath = (courseId: string) => ["progress", `${courseId}.json`];
-  const routesPath = (courseId: string) => ["routes", `${courseId}.json`];
+  const oldProgressPath = (courseId: string) => ["progress", `${courseId}.json`];
+  const oldRoutesPath = (courseId: string) => ["routes", `${courseId}.json`];
   const identityPath = () => ["identity.json"];
 
   const corrupt =
@@ -402,28 +440,29 @@ const make = Effect.gen(function* () {
     "LearnOverlayService.readIdentity",
   )(function* (workspace) {
     const text = yield* readData(workspace, identityPath());
-    if (text === undefined) return undefined;
-    return yield* decodeIdentity(text).pipe(Effect.mapError(corrupt(workspace, identityPath())));
-  });
-
-  const readPinnedCourseId: LearnOverlayService["Service"]["readPinnedCourseId"] = Effect.fn(
-    "LearnOverlayService.readPinnedCourseId",
-  )(function* (workspace) {
-    return (yield* readIdentity(workspace))?.courseId;
+    if (text === undefined) return { status: "missing" };
+    const json = Option.getOrUndefined(decodeJsonObject(text));
+    if (typeof json?.version === "number" && json.version > LATEST_IDENTITY_VERSION) {
+      return { status: "newer-app" };
+    }
+    return Option.match(decodeIdentity(json), {
+      onNone: (): LearnIdentityRead => ({ status: "broken" }),
+      onSome: (identity): LearnIdentityRead => ({ status: "ok", identity }),
+    });
   });
 
   const writeIdentity: LearnOverlayService["Service"]["writeIdentity"] = Effect.fn(
     "LearnOverlayService.writeIdentity",
   )(function* (workspace, identity) {
+    const existing = yield* readData(workspace, identityPath());
+    const unknownFields = Object.entries(
+      Option.getOrElse(decodeJsonObject(existing), (): Record<string, unknown> => ({})),
+    ).filter(([field]) => !IDENTITY_FIELDS.has(field));
     const text = yield* encodeIdentity(identity).pipe(
-      Effect.mapError(
-        (cause) =>
-          new LearnStorageError({
-            operation: "write",
-            path: path.join(workspace.dataDir, ...identityPath()),
-            cause,
-          }),
+      Effect.flatMap((fields) =>
+        encodeJsonObject({ ...Object.fromEntries(unknownFields), ...fields }),
       ),
+      Effect.mapError(toWriteError(path.join(workspace.dataDir, ...identityPath()))),
     );
     yield* writeData(workspace, identityPath(), text);
   });
@@ -445,8 +484,8 @@ const make = Effect.gen(function* () {
         yield* rewrite(text).pipe(Effect.mapError(corrupt(workspace, from))),
       );
     });
-    yield* copy(progressPath(fromCourseId), progressPath(toCourseId));
-    yield* copy(routesPath(fromCourseId), routesPath(toCourseId));
+    yield* copy(oldProgressPath(fromCourseId), oldProgressPath(toCourseId));
+    yield* copy(oldRoutesPath(fromCourseId), oldRoutesPath(toCourseId));
     // Patches and journal proposals name their course, so the copies take the new id.
     yield* copy(patchesPath(fromCourseId), patchesPath(toCourseId), (text) =>
       decodePatches(text).pipe(
@@ -475,18 +514,9 @@ const make = Effect.gen(function* () {
     workspace: LearnWorkspace,
     courseId: string,
   ) {
-    if ((yield* readPinnedCourseId(workspace)) !== undefined) return;
-    const text = yield* encodeIdentity({ version: 1, courseId }).pipe(
-      Effect.mapError(
-        (cause) =>
-          new LearnStorageError({
-            operation: "write",
-            path: path.join(workspace.dataDir, ...identityPath()),
-            cause,
-          }),
-      ),
-    );
-    yield* writeData(workspace, identityPath(), text);
+    if ((yield* readIdentity(workspace)).status === "missing") {
+      yield* writeIdentity(workspace, { version: 1, courseId });
+    }
   });
 
   const listProgressCourseIds: LearnOverlayService["Service"]["listProgressCourseIds"] = Effect.fn(
@@ -509,50 +539,29 @@ const make = Effect.gen(function* () {
       .toSorted();
   });
 
-  // Untraced: called inside readRoutes/writeRoutes so one operation emits one span.
-  const readRoutesStrict = Effect.fnUntraced(function* (
-    workspace: LearnWorkspace,
-    courseId: string,
-  ) {
-    const text = yield* readData(workspace, routesPath(courseId));
-    if (text === undefined) return EMPTY_LEARN_ROUTES;
-    return yield* decodeRoutes(text).pipe(
-      Effect.mapError(corrupt(workspace, routesPath(courseId))),
-    );
-  });
-
-  const readRoutes: LearnOverlayService["Service"]["readRoutes"] = Effect.fn(
-    "LearnOverlayService.readRoutes",
+  const readOldResults: LearnOverlayService["Service"]["readOldResults"] = Effect.fn(
+    "LearnOverlayService.readOldResults",
   )(function* (workspace, courseId) {
-    return yield* readRoutesStrict(workspace, courseId).pipe(
-      Effect.map((routes): LearnRoutesRead => ({ status: "ok", routes })),
-      Effect.catchTags({
-        LearnStorageError: (error) =>
-          Effect.logWarning("Ignoring unreadable Learn routes preferences.", {
-            courseId,
-            path: error.path,
-          }).pipe(Effect.as<LearnRoutesRead>({ status: "unreadable", error })),
-      }),
-    );
-  });
-
-  const writeRoutes: LearnOverlayService["Service"]["writeRoutes"] = Effect.fn(
-    "LearnOverlayService.writeRoutes",
-  )(function* (workspace, courseId, routes) {
-    // Refuse to overwrite an unreadable routes file instead of clobbering user data.
-    yield* readRoutesStrict(workspace, courseId);
-    const text = yield* encodeRoutes(routes).pipe(
-      Effect.mapError(
-        (cause) =>
-          new LearnStorageError({
-            operation: "write",
-            path: path.join(workspace.dataDir, ...routesPath(courseId)),
-            cause,
-          }),
-      ),
-    );
-    yield* pinCourseId(workspace, courseId);
-    yield* writeData(workspace, routesPath(courseId), text);
+    const progressText = yield* readData(workspace, oldProgressPath(courseId));
+    const routesText = yield* readData(workspace, oldRoutesPath(courseId));
+    if (progressText === undefined && routesText === undefined) return undefined;
+    const progress =
+      progressText === undefined
+        ? EMPTY_LEARN_RECORDS.progress
+        : yield* decodeProgress(progressText).pipe(
+            Effect.mapError(corrupt(workspace, oldProgressPath(courseId))),
+          );
+    // A broken list of routes was never shown, and it must not keep the results from the learner.
+    const routes =
+      routesText === undefined
+        ? EMPTY_LEARN_RECORDS.routes
+        : yield* decodeRoutes(routesText).pipe(
+            Effect.tapError(() =>
+              Effect.logWarning("Ignoring unreadable Learn routes.", { courseId }),
+            ),
+            Effect.orElseSucceed(() => EMPTY_LEARN_RECORDS.routes),
+          );
+    return { progress, routes };
   });
 
   const readPatches: LearnOverlayService["Service"]["readPatches"] = Effect.fn(
@@ -581,33 +590,6 @@ const make = Effect.gen(function* () {
     );
     yield* pinCourseId(workspace, courseId);
     yield* writeData(workspace, patchesPath(courseId), text);
-  });
-
-  const readProgress: LearnOverlayService["Service"]["readProgress"] = Effect.fn(
-    "LearnOverlayService.readProgress",
-  )(function* (workspace, courseId) {
-    const text = yield* readData(workspace, progressPath(courseId));
-    if (text === undefined) return EMPTY_LEARN_PROGRESS;
-    return yield* decodeProgress(text).pipe(
-      Effect.mapError(corrupt(workspace, progressPath(courseId))),
-    );
-  });
-
-  const writeProgress: LearnOverlayService["Service"]["writeProgress"] = Effect.fn(
-    "LearnOverlayService.writeProgress",
-  )(function* (workspace, courseId, progress) {
-    const text = yield* encodeProgress(progress).pipe(
-      Effect.mapError(
-        (cause) =>
-          new LearnStorageError({
-            operation: "write",
-            path: path.join(workspace.dataDir, ...progressPath(courseId)),
-            cause,
-          }),
-      ),
-    );
-    yield* pinCourseId(workspace, courseId);
-    yield* writeData(workspace, progressPath(courseId), text);
   });
 
   const readJournal: LearnOverlayService["Service"]["readJournal"] = Effect.fn(
@@ -654,17 +636,15 @@ const make = Effect.gen(function* () {
 
   return LearnOverlayService.of({
     resolveWorkspace,
-    readPinnedCourseId,
+    progressFile,
+    ensureDataFolder,
     readIdentity,
     writeIdentity,
     copyCourseData,
     listProgressCourseIds,
-    readRoutes,
-    writeRoutes,
+    readOldResults,
     readPatches,
     writePatches,
-    readProgress,
-    writeProgress,
     readJournal,
     writeJournal,
     readJournalProposals,

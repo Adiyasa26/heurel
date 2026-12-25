@@ -1,3 +1,4 @@
+import { learnLessonRef } from "@heurel/client-runtime/state/learn";
 import type { DesktopLearnQuickHelp } from "@heurel/contracts";
 import type { LearnNodeDocument } from "@heurel/contracts/learn";
 import { createContext, useEffect, useRef, useState } from "react";
@@ -118,8 +119,7 @@ export function useLearnQuickHelp(input: {
     setPendingKey(key);
     const result: LearnCallResult<LearnNodeDocument> = await input.learnClient.requestHint({
       workspaceRoot,
-      courseId: node.courseId,
-      nodeSlug: node.slug,
+      ...learnLessonRef(node),
       mode: "quick-help",
     });
     setPendingKey((current) => (current === key ? null : current));

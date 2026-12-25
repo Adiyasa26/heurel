@@ -153,6 +153,7 @@ export class ManagedProjectFolders extends Context.Service<
     readonly recordLearnCourseChanges: (input: {
       readonly workspaceRoot: string;
       readonly trigger: "check" | "resume";
+      readonly afterwards?: Effect.Effect<void> | undefined;
     }) => Effect.Effect<void>;
   }
 >()("heurel/project/ManagedProjectFolders") {}
