@@ -15,6 +15,7 @@ import {
   type LearnCheckArgvParse,
   parseSafeCheckArgv,
 } from "@heurel/shared/learnCompiler";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -38,6 +39,8 @@ import {
 const LEARN_CHECK_TIMEOUT_CEILING_MS = 30_000;
 export const LEARN_CHECK_OUTPUT_TAIL_BYTES = 16 * 1024;
 const FORCE_KILL_AFTER = "1 second";
+const GO_CACHE_FILL_TIMEOUT = "5 minutes";
+const GO_CACHE_FILL_ATTEMPTS = 2;
 const MAX_REVISION_FILE_BYTES = 1024 * 1024;
 
 const WINDOWS_EXECUTABLE_SUFFIX = /\.(?:exe|cmd|bat|com)$/i;
@@ -155,6 +158,11 @@ export class LearnVerifierRunner extends Context.Service<
       readonly runtime?: string | undefined;
       readonly cwd: string;
     }) => Effect.Effect<LearnPreflightResult>;
+    /**
+     * Builds what most Go checks need into the kept build folder, so the first one fits its time
+     * limit. Runs no course code. Does nothing unless one of the course's `commands` starts Go.
+     */
+    readonly fillGoCache: (commands: ReadonlyArray<string>) => Effect.Effect<void>;
   }
 >()("heurel/learn/LearnVerifierRunner") {}
 
@@ -192,6 +200,23 @@ const matchMisconception = (
       return output.includes(rule.pattern);
     }
   });
+
+const startsGo = (command: string) => {
+  const parsed = parseSafeCheckArgv(command);
+  return parsed.ok && executableBaseName(parsed.argv[0]).toLowerCase() === "go";
+};
+
+// `testing` already builds fmt, strings, errors, sort, sync, os and time; `encoding/json` is the
+// common extra. net/http is left out: it is large, and small exercises rarely need it.
+const GO_CACHE_FILL_TEST = `package fill
+
+import (
+	_ "encoding/json"
+	"testing"
+)
+
+func TestFill(t *testing.T) {}
+`;
 
 const quoteForCmd = (arg: string) => (/[\s"]/.test(arg) || arg.length === 0 ? `"${arg}"` : arg);
 
@@ -601,7 +626,61 @@ const make = Effect.gen(function* () {
     } satisfies LearnPreflightResult;
   });
 
-  return LearnVerifierRunner.of({ run, preflight });
+  const fillGoCacheOnce = Effect.gen(function* () {
+    // Without the kept folder, the build files would be deleted with the scratch home.
+    if ((yield* sharedGoCache) === undefined) return false;
+    const tempHome = yield* scratchHome;
+    const cwd = path.join(tempHome, "fill");
+    yield* fileSystem.makeDirectory(cwd);
+    yield* fileSystem.writeFileString(path.join(cwd, "go.mod"), "module fill\n\ngo 1.18\n");
+    yield* fileSystem.writeFileString(path.join(cwd, "fill_test.go"), GO_CACHE_FILL_TEST);
+    const prepared = yield* prepareCommand({
+      workspaceRoot: cwd,
+      cwd,
+      argv: ["go", "test", "."],
+      tempHome,
+    });
+    if (prepared.kind !== "ready") return false;
+    // Its own scope, so Go has stopped before the scratch home is removed.
+    const exitCode = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* spawner.spawn(prepared.command);
+        yield* Stream.runDrain(handle.all);
+        return yield* handle.exitCode;
+      }),
+    ).pipe(Effect.timeout(GO_CACHE_FILL_TIMEOUT));
+    return Number(exitCode) === 0;
+  }).pipe(
+    Effect.scoped,
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause)
+        ? Effect.interrupt
+        : Effect.logDebug("Go's build files for Learn checks were not prepared", cause).pipe(
+            Effect.as(false),
+          ),
+    ),
+  );
+
+  // Clients open a course again on every refresh, so tries are counted, not only kept apart.
+  let goCacheFillsLeft = GO_CACHE_FILL_ATTEMPTS;
+  let fillingGoCache = false;
+  const fillGoCache: LearnVerifierRunner["Service"]["fillGoCache"] = Effect.fn(
+    "LearnVerifierRunner.fillGoCache",
+  )(function* (commands) {
+    if (fillingGoCache || goCacheFillsLeft === 0 || !commands.some(startsGo)) return;
+    fillingGoCache = true;
+    goCacheFillsLeft -= 1;
+    const filled = yield* fillGoCacheOnce.pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          fillingGoCache = false;
+        }),
+      ),
+    );
+    if (filled) goCacheFillsLeft = 0;
+  });
+
+  return LearnVerifierRunner.of({ run, preflight, fillGoCache });
 });
 
 export const layer = Layer.effect(LearnVerifierRunner, make);

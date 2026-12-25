@@ -1,10 +1,15 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import { describe, expect, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerConfig from "../config.ts";
 import * as LearnVerifierRunner from "./LearnVerifierRunner.ts";
@@ -379,6 +384,74 @@ describe("LearnVerifierRunner.run", () => {
         expect(result).toMatchObject({ passed: true, outcomeStatus: "passed" });
         expect(result.output).toContain("shim-ran hello world");
       }).pipe(Effect.provide(layerTest)),
+  );
+});
+
+describe("LearnVerifierRunner.fillGoCache", () => {
+  it.live("runs once for a Go course with Go installed, and tries again only after a failure", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const bin = yield* workspace;
+      const spawned = yield* Deferred.make<void>();
+      const firstExit = yield* Deferred.make<number>();
+      let spawns = 0;
+      const spawner = ChildProcessSpawner.make(() =>
+        Effect.gen(function* () {
+          spawns += 1;
+          const code = spawns === 1 ? Deferred.await(firstExit) : Effect.succeed(0);
+          yield* Deferred.succeed(spawned, undefined);
+          return ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(1),
+            exitCode: Effect.map(code, (exit) => ChildProcessSpawner.ExitCode(exit)),
+            exitStatus: Effect.map(code, (exit) => ({
+              _tag: "Exited" as const,
+              code: ChildProcessSpawner.ExitCode(exit),
+            })),
+            isRunning: Effect.succeed(false),
+            kill: () => Effect.void,
+            unref: Effect.succeed(Effect.void),
+            stdin: Sink.drain,
+            stdout: Stream.empty,
+            stderr: Stream.empty,
+            all: Stream.empty,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+          });
+        }),
+      );
+      const makeRunner = LearnVerifierRunner.LearnVerifierRunner.pipe(
+        Effect.provide(
+          Layer.fresh(LearnVerifierRunner.layer).pipe(
+            Layer.provide(Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner)),
+          ),
+        ),
+      );
+      const withPath = Effect.provideService(HostProcess.Environment, { PATH: bin });
+      const goCourse = ["node check.mjs", "go test ./..."];
+
+      const withoutGo = yield* makeRunner;
+      yield* withoutGo.fillGoCache(goCourse).pipe(withPath);
+      expect(spawns).toBe(0);
+
+      yield* fileSystem.writeFileString(path.join(bin, "go"), "");
+      yield* fileSystem.writeFileString(path.join(bin, "go.exe"), "");
+      const runner = yield* makeRunner;
+      yield* runner.fillGoCache(["node check.mjs", "cargo test"]).pipe(withPath);
+      expect(spawns).toBe(0);
+
+      const first = yield* runner.fillGoCache(goCourse).pipe(withPath, Effect.forkChild);
+      yield* Deferred.await(spawned);
+      yield* runner.fillGoCache(goCourse).pipe(withPath);
+      expect(spawns).toBe(1);
+
+      yield* Deferred.succeed(firstExit, 1);
+      yield* Fiber.join(first);
+      yield* runner.fillGoCache(goCourse).pipe(withPath);
+      expect(spawns).toBe(2);
+      yield* runner.fillGoCache(goCourse).pipe(withPath);
+      expect(spawns).toBe(2);
+    }).pipe(Effect.provide(layerTest)),
   );
 });
 
