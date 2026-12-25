@@ -3,6 +3,7 @@ package expo.modules.heurelreviewdiff
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.kotlin.views.ViewDefinitionBuilder
 
 private val REVIEW_DIFF_EVENTS = arrayOf(
   "onDebug",
@@ -69,38 +70,42 @@ class HeurelReviewDiffModule : Module() {
 
       Events(REVIEW_DIFF_EVENTS)
 
-      AsyncFunction("scrollToFile") {
-          view: HeurelReviewDiffView,
-          fileId: String,
-          animated: Boolean
-        ->
-        view.scrollToFile(fileId, animated)
-      }
-      AsyncFunction("scrollToTop") { view: HeurelReviewDiffView, animated: Boolean ->
-        view.scrollToTop(animated)
-      }
-      AsyncFunction("setRowsJson") {
-          view: HeurelReviewDiffView,
-          rowsJson: String,
-          resetKey: String
-        ->
-        view.setContentResetKey(resetKey)
-        view.setRowsJson(rowsJson)
-      }
-      AsyncFunction("setTokensJson") { view: HeurelReviewDiffView, tokensJson: String ->
-        view.setTokensJson(tokensJson)
-      }
-      AsyncFunction("setTokensPatchJson") {
-          view: HeurelReviewDiffView,
-          tokensPatchJson: String,
-          promise: Promise
-        ->
-        view.setTokensPatchJson(tokensPatchJson) { accepted -> promise.resolve(accepted) }
-      }
+      defineCommands()
 
       OnViewDestroys { view: HeurelReviewDiffView ->
         view.cleanup()
       }
+    }
+  }
+
+  private fun ViewDefinitionBuilder<HeurelReviewDiffView>.defineCommands() {
+    AsyncFunction("scrollToFile") {
+        view: HeurelReviewDiffView,
+        fileId: String,
+        animated: Boolean
+      ->
+      view.scrollToFile(fileId, animated)
+    }
+    AsyncFunction("scrollToTop") { view: HeurelReviewDiffView, animated: Boolean ->
+      view.scrollToTop(animated)
+    }
+    AsyncFunction("setRowsJson") {
+        view: HeurelReviewDiffView,
+        rowsJson: String,
+        resetKey: String
+      ->
+      view.setContentResetKey(resetKey)
+      view.setRowsJson(rowsJson)
+    }
+    AsyncFunction("setTokensJson") { view: HeurelReviewDiffView, tokensJson: String ->
+      view.setTokensJson(tokensJson)
+    }
+    AsyncFunction("setTokensPatchJson") {
+        view: HeurelReviewDiffView,
+        tokensPatchJson: String,
+        promise: Promise
+      ->
+      view.setTokensPatchJson(tokensPatchJson) { accepted -> promise.resolve(accepted) }
     }
   }
 }
