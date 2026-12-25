@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
+import "../../index.css";
 import { AppRoot } from "~/AppRoot";
 // The route loads ChatView lazily, and its first transform takes seconds; importing it here
 // keeps that out of the test's timeout.
@@ -446,6 +447,7 @@ it("hides Snap window in the desktop Electron shell and on insecure LAN HTTP", a
     const reopen = page.getByRole("button", { name: "Show conversations" });
     await expect.element(reopen).toBeEnabled();
     reopen.element().focus();
+    await expect.element(reopen).toHaveFocus();
     await userEvent.keyboard("{Enter}");
     await expect.element(page.getByTestId("learn-threads-sidebar")).toBeVisible();
     await expect.element(attach).toBeVisible();

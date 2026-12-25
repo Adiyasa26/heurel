@@ -50,7 +50,9 @@ class HeurelNativeControlsModule : Module() {
       HeurelDpopKeys.matches(privateKey, publicKey)
     }
 
-    AsyncFunction("signDpop") { key: ByteArray, input: ByteArray -> HeurelDpopKeys.sign(key, input) }
+    AsyncFunction("signDpop") { key: ByteArray, input: ByteArray ->
+      HeurelDpopKeys.sign(key, input)
+    }
 
     AsyncFunction("openFile") { uri: String, mimeType: String, promise: Promise ->
       check(filePreviewPromise == null) { "A document viewer is already open." }
@@ -96,16 +98,7 @@ class HeurelNativeControlsModule : Module() {
       appContext.currentActivity?.intent?.getStringExtra("showcasePairingUrl")
     }
 
-    Function("getShowcaseScene") {
-      val storedScene = appContext.reactContext
-        ?.filesDir
-        ?.resolve("heurel-showcase-scene")
-        ?.takeIf { it.isFile }
-        ?.readText()
-        ?.trim()
-        ?.takeIf { it.isNotEmpty() }
-      storedScene ?: appContext.currentActivity?.intent?.getStringExtra("showcaseScene")
-    }
+    Function("getShowcaseScene") { readShowcaseScene() }
 
     // The palette is fixed for the whole capture, so it only ever arrives as a
     // launch extra — unlike the scene, which the runner rewrites in place.
@@ -123,6 +116,17 @@ class HeurelNativeControlsModule : Module() {
         ?.resolve("heurel-showcase-ready")
         ?.writeText(scene)
     }
+  }
+
+  private fun readShowcaseScene(): String? {
+    val storedScene = appContext.reactContext
+      ?.filesDir
+      ?.resolve("heurel-showcase-scene")
+      ?.takeIf { it.isFile }
+      ?.readText()
+      ?.trim()
+      ?.takeIf { it.isNotEmpty() }
+    return storedScene ?: appContext.currentActivity?.intent?.getStringExtra("showcaseScene")
   }
 
   // Clears a consumed cold-start navigation intent so an in-process JS reload
