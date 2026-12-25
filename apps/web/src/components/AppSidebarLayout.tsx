@@ -10,7 +10,7 @@ import {
 } from "react";
 import { useLocation, useMatches, useRouter, type AnyRouter } from "@tanstack/react-router";
 
-import { moveWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
+import { moveWorkspaceFocus } from "../lib/workspaceFocus";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { isElectron } from "../env";
 import {
@@ -39,6 +39,7 @@ import {
   usePanelAnimationSettings,
   usePanelNavigationSuppression,
 } from "../panelAnimations";
+import { AppSidebar, AppSidebarWidthContext } from "./AppSidebar";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
@@ -54,15 +55,14 @@ import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
 import {
   clampThreadSidebarWidth,
   resolveInitialThreadSidebarWidth,
+  resolveLearnSidebarMaximumWidth,
   resolveThreadSidebarMaximumWidth,
   resolveThreadSidebarMinimumWidth,
   THREAD_MAIN_CONTENT_MIN_WIDTH,
   THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
 } from "./threadSidebarWidth";
 import {
-  Sidebar,
   SidebarProvider,
-  SidebarRail,
   SidebarTrigger,
   useMobileSidebarSheetMounted,
   useSidebar,
@@ -441,10 +441,9 @@ export function AppSidebarLayout({
   // Heurel draws its own left sidebar beside its page, so the thread sidebar stays out of it
   // and the modals over it. The toggle stays for every Learn page, including course planning.
   const effectiveShowSidebar = showSidebar && !isLearnSidebarPage(pathname);
-  const showSidebarControl =
-    effectiveShowSidebar || (showSidebar && isLearnStudioSidebarPage(pathname));
+  const showsLearnSidebar = showSidebar && isLearnStudioSidebarPage(pathname);
+  const showSidebarControl = effectiveShowSidebar || showsLearnSidebar;
   const sidebarLabel = gt`Threads`;
-  const sidebarArea = workspaceAreaProps("sidebar", 0, sidebarLabel);
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
     pendingKey: null,
@@ -466,7 +465,9 @@ export function AppSidebarLayout({
   const [brandWidth, setBrandWidth] = useState(0);
   const interfaceFontSize = useClientSettings((settings) => settings.fontSizeInterface);
   const sidebarMinimumWidth = resolveThreadSidebarMinimumWidth(brandWidth, interfaceFontSize);
-  const sidebarMaximumWidth = resolveThreadSidebarMaximumWidth(viewportWidth, sidebarMinimumWidth);
+  const sidebarMaximumWidth = showsLearnSidebar
+    ? resolveLearnSidebarMaximumWidth(viewportWidth, sidebarMinimumWidth)
+    : resolveThreadSidebarMaximumWidth(viewportWidth, sidebarMinimumWidth);
   const resetSidebarWidth = () => {
     try {
       removeLocalStorageItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY);
@@ -499,34 +500,31 @@ export function AppSidebarLayout({
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
       >
-        {effectiveShowSidebar ? (
-          <>
-            <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
-            <Sidebar
-              side="left"
-              collapsible="offcanvas"
-              data-app-sidebar=""
-              {...sidebarArea}
-              role="navigation"
-              aria-label={sidebarLabel}
-              resizable={{
-                collapseOnResize: true,
-                maxWidth: sidebarMaximumWidth,
-                minWidth: sidebarMinimumWidth,
-                shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
-                  nextWidth <= currentWidth ||
-                  wrapper.clientWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
-                storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
-                onResize: setSidebarWidth,
-              }}
-              style={windowControlsInsetStyle}
-            >
-              <ThreadSidebar routeReveal={sidebarRouteReveal} />
-              <SidebarRail onDoubleClick={resetSidebarWidth} />
-            </Sidebar>
-          </>
+        {showSidebarControl ? (
+          <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
         ) : null}
-        {children}
+        <AppSidebarWidthContext
+          value={{
+            resizable: {
+              collapseOnResize: true,
+              maxWidth: sidebarMaximumWidth,
+              minWidth: sidebarMinimumWidth,
+              shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
+                nextWidth <= currentWidth ||
+                wrapper.clientWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
+              storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
+              onResize: setSidebarWidth,
+            },
+            resetWidth: resetSidebarWidth,
+          }}
+        >
+          {effectiveShowSidebar ? (
+            <AppSidebar data-app-sidebar="" label={sidebarLabel} style={windowControlsInsetStyle}>
+              <ThreadSidebar routeReveal={sidebarRouteReveal} />
+            </AppSidebar>
+          ) : null}
+          {children}
+        </AppSidebarWidthContext>
         <BackgroundThreadAnnouncer />
         <RecentThreadSwitcher />
         <SidebarControl showSidebar={showSidebarControl} />

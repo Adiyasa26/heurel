@@ -255,7 +255,7 @@ export function LearnLessonReader({
       data-slot="learn-reader"
       data-testid="learn-lesson-reader"
       data-kind={kind ?? undefined}
-      className="relative flex min-h-0 flex-1 flex-col bg-background"
+      className="relative flex min-h-0 flex-1 flex-col bg-background lg:min-w-80"
     >
       <div
         ref={progressRef}
