@@ -13,13 +13,7 @@ import { getOnboardingProviderState } from "./providerReadiness.logic";
 
 type ComputerSettings = Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">;
 
-export const HEUREL_TUTOR_DRIVERS = [
-  "codex",
-  "claudeAgent",
-  "antigravity",
-  "cursor",
-  "opencode",
-] as const;
+const HEUREL_TUTOR_DRIVERS = ["codex", "claudeAgent", "antigravity", "cursor", "opencode"] as const;
 type TutorDriver = (typeof HEUREL_TUTOR_DRIVERS)[number];
 
 const TUTOR_NAMES: Record<TutorDriver, string> = {

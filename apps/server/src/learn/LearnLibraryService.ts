@@ -130,7 +130,7 @@ interface Binding {
  * Binds each live course folder to a registry entry. A uid whose recorded folder is gone moved
  * with the folder; a uid or course id at a second live folder is a copy, flagged `duplicate`.
  */
-export const reconcileLearnLibrary = (input: {
+const reconcileLearnLibrary = (input: {
   readonly entries: ReadonlyArray<LearnRegistryEntry>;
   readonly scanned: ReadonlyArray<ScannedCourse>;
   /** Registry folders that are still on disk, whether or not a project lists them. */
