@@ -47,7 +47,7 @@ const shared = {
 const LearnReadNodeTool = Tool.make("learn_read_node", {
   ...shared,
   description:
-    "Read a Heurel tree and, with nodeSlug, its material, pending proposals, hints, and last check.",
+    "Read a Heurel tree or, with nodeSlug, a node's material, pending proposals, hints, last check.",
   parameters: Schema.Struct({
     workspaceRoot: TrimmedNonEmptyString.annotate({
       description: "Folder holding course/.",
@@ -56,7 +56,7 @@ const LearnReadNodeTool = Tool.make("learn_read_node", {
     nodeSlug: Schema.optionalKey(LearnSlug),
   }),
   success: Schema.Struct({
-    tree: LearnTreeSnapshot,
+    tree: Schema.optionalKey(LearnTreeSnapshot),
     node: Schema.optionalKey(LearnNodeDocument),
   }),
 })

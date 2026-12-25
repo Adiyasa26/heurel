@@ -144,6 +144,8 @@ const callAs = (
     readonly nodeOverride?: LearnNodeDocument;
     readonly variant?: "main" | "twin";
     readonly dryRunChecks?: boolean;
+    /** Read the course tree instead of one node. */
+    readonly readTree?: boolean;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -256,7 +258,10 @@ const callAs = (
           Effect.map((parts) => parts.at(-1)?.result),
         );
       return {
-        read: yield* run("learn_read_node", { workspaceRoot, nodeSlug: "type-narrowing" }),
+        read: yield* run("learn_read_node", {
+          workspaceRoot,
+          ...(options.readTree === true ? {} : { nodeSlug: "type-narrowing" }),
+        }),
         preflight: yield* run("learn_preflight", { workspaceRoot, runtime: "go" }),
         compile: yield* run("learn_compile_course", {
           workspaceRoot,
@@ -287,7 +292,7 @@ const callAs = (
 it.effect("lets every caller read, but writes and runs checks only within the caller's grant", () =>
   Effect.gen(function* () {
     const readOnly = yield* callAs({ client: "read-only" });
-    expect(readOnly.read).toEqual({ tree, node });
+    expect(readOnly.read).toEqual({ node });
     expect(readOnly.preflight).toEqual(preflightResult);
     expect(readOnly.compile).toEqual(compileReport);
     expect(readOnly.propose).toMatchObject({ code: "capability_denied" });
@@ -295,7 +300,11 @@ it.effect("lets every caller read, but writes and runs checks only within the ca
     expect(readOnly.externalCheck).toMatchObject({ code: "capability_denied" });
     expect(readOnly.mistake).toMatchObject({ code: "capability_denied" });
     expect(readOnly.journalProposal).toMatchObject({ code: "capability_denied" });
-    expect(readOnly.calls).toEqual(["getTree", "readNode", "preflight", "compileCourse"]);
+    expect(readOnly.calls).toEqual(["readNode", "preflight", "compileCourse"]);
+
+    const treeOnly = yield* callAs({ client: "read-only" }, { readTree: true });
+    expect(treeOnly.read).toEqual({ tree });
+    expect(treeOnly.calls).toEqual(["getTree", "preflight", "compileCourse"]);
 
     const plan = yield* callAs({ runtimeMode: "full-access", interactionMode: "plan" });
     expect(plan.propose).toMatchObject({ code: "capability_denied" });
@@ -326,7 +335,6 @@ it.effect("lets every caller read, but writes and runs checks only within the ca
       status: "pending",
     });
     expect(sandboxed.calls).toEqual([
-      "getTree",
       "readNode",
       "preflight",
       "compileCourse",
@@ -346,7 +354,6 @@ it.effect("lets every caller read, but writes and runs checks only within the ca
       { workspaceRoot, nodeSlug: "type-narrowing", recordProgress: false },
     ]);
     expect(full.calls).toEqual([
-      "getTree",
       "readNode",
       "preflight",
       "compileCourse",
