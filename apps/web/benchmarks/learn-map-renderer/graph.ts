@@ -11,7 +11,7 @@ import {
 import { linkVertical } from "d3-shape";
 
 export const TOKEN_SIZE = 44;
-export const RANK_GAP = 120;
+const RANK_GAP = 120;
 export const MIN_ZOOM = 0.25;
 export const MAX_ZOOM = 1.6;
 
@@ -52,7 +52,7 @@ export interface View {
   readonly zoom: number;
 }
 
-export function mulberry32(seed: number) {
+function mulberry32(seed: number) {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;

@@ -24,10 +24,10 @@ import { ProjectPickerCombobox, useProjectPickerEntries } from "../ProjectPicker
 import { resolveLearnWorkspaceProject } from "./learnPane.logic";
 
 /** Pins Heurel to the workspace it shows while Settings or Usage, with their own URL, open over it. */
-export const LearnWorkspaceSearchContext = createContext<LearnWorkspaceSearch | null>(null);
+const LearnWorkspaceSearchContext = createContext<LearnWorkspaceSearch | null>(null);
 
 /** The project Heurel shows, read from the `/learn` URL. */
-export function useLearnWorkspace() {
+function useLearnWorkspace() {
   // Primitive projections, so other pages' search params (Settings scopes) never re-render this.
   const routeEnv = useSearch({
     strict: false,

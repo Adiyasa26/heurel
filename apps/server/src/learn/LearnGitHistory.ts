@@ -37,7 +37,7 @@ export type LearnHistoryResult =
   | { readonly _tag: "Clean" }
   | { readonly _tag: "Committed"; readonly kind: LearnHistoryKind; readonly message: string };
 
-export const LEARN_COURSE_BRANCH = "master";
+const LEARN_COURSE_BRANCH = "master";
 
 /** How long a resume waits before looking for outside changes in the same course again. */
 const RESUME_INTERVAL_MS = 60_000;
@@ -63,6 +63,8 @@ export class LearnGitHistory extends Context.Service<
     readonly commitInBackground: (input: {
       readonly workspaceRoot: string;
       readonly trigger: LearnHistoryTrigger;
+      /** Runs once the course has nothing left to commit. Never for a folder it did not create. */
+      readonly afterwards?: Effect.Effect<void> | undefined;
     }) => Effect.Effect<void>;
   }
 >()("heurel/learn/LearnGitHistory") {}
@@ -263,6 +265,9 @@ const make = Effect.gen(function* () {
     yield* FiberSet.run(
       background,
       commitChanges(input).pipe(
+        Effect.tap((result) =>
+          result._tag === "Unmanaged" ? Effect.void : (input.afterwards ?? Effect.void),
+        ),
         Effect.catchCause((cause) =>
           Effect.logWarning("learn course history commit failed", {
             workspaceRoot: input.workspaceRoot,

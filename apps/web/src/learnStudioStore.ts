@@ -82,6 +82,9 @@ interface LearnStudioState extends LearnTreeViewState {
   readonly handsOnPreviewOpen: boolean;
   readonly workspaceActions: LearnWorkspaceActions | null;
   readonly beatLesson: LearnBeatLessonActions | null;
+  /** Goes up when an open course has to read its results again. */
+  readonly resultsRevision: number;
+  reloadResults: () => void;
   syncCourseSnapshot: (snapshot: LearnCourseSnapshot) => void;
   setActiveSlug: (slug: string | null) => void;
   setHoistSlug: (slug: string | null) => void;
@@ -125,6 +128,7 @@ const INITIAL_STATE = {
   handsOnPreviewOpen: false,
   workspaceActions: null,
   beatLesson: null,
+  resultsRevision: 0,
 } satisfies Partial<LearnStudioState>;
 
 export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
@@ -220,11 +224,13 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
     ),
   setWorkspaceActions: (workspaceActions) => set({ workspaceActions }),
   setBeatLesson: (beatLesson) => set({ beatLesson }),
+  reloadResults: () => set((state) => ({ resultsRevision: state.resultsRevision + 1 })),
   // The workspace's own registration outlives a project switch; it clears it on unmount.
   reset: () =>
     set((state) => ({
       ...INITIAL_STATE,
       workspaceActions: state.workspaceActions,
       beatLesson: state.beatLesson,
+      resultsRevision: state.resultsRevision,
     })),
 }));
