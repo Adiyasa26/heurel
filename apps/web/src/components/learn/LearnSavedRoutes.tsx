@@ -121,12 +121,10 @@ export function LearnSavedRoutes({
     if (pendingRef.current) return false;
     pendingRef.current = true;
     setPending(true);
-    try {
-      return await onChange(change);
-    } finally {
+    return await onChange(change).finally(() => {
       pendingRef.current = false;
       setPending(false);
-    }
+    });
   };
   const resume = (route: LearnSavedRouteView) => {
     const steps = presentLearnRouteSteps(route);

@@ -284,7 +284,11 @@ export function MapSurface({
     retarget(state, index, edges, animate);
     let frame = 0;
     const render = (settle: boolean) => {
-      const palette = (paletteRef.current ??= mapPalette(el));
+      let palette = paletteRef.current;
+      if (!palette) {
+        palette = mapPalette(el);
+        paletteRef.current = palette;
+      }
       const moving = drag.current;
       if (moving) {
         const spring = state.springs.get(moving.id);
