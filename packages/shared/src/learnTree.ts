@@ -82,6 +82,8 @@ const learnNodeHref = (slug: string) => `#learn/${slug}`;
 
 export interface LearnTreeEntry {
   readonly slug: string;
+  /** The lesson's permanent id, which only Heurel gives. As written, so possibly wrong. */
+  readonly id?: string | undefined;
   readonly title: string;
   readonly parentSlug?: string | undefined;
   readonly prerequisites?: ReadonlyArray<string> | undefined;
@@ -229,7 +231,7 @@ export function parseLearningTreeMarkdown(markdown: string): ParsedLearnTree {
   };
 }
 
-/** `{ id?, title?, goal?, recommendedGoal?, target?, targetApp?, verifierKind?, handsOn?, clusters?, relationships?, nodes: [{ slug, title?, prerequisites?, role?, kind?, landmark?, companionOf?, cluster?, icon?, tier?, targetApp?, verifierKind?, handsOn?, children? }] }`; null when it is not that shape. */
+/** `{ id?, title?, goal?, recommendedGoal?, target?, targetApp?, verifierKind?, handsOn?, clusters?, relationships?, nodes: [{ slug, id?, title?, prerequisites?, role?, kind?, landmark?, companionOf?, cluster?, icon?, tier?, targetApp?, verifierKind?, handsOn?, children? }] }`; null when it is not that shape. */
 export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
@@ -244,6 +246,7 @@ export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
       if (!isLearnSlug(slug) || seen.has(slug)) continue;
       seen.add(slug);
       const title = typeof item.title === "string" && item.title.trim() ? item.title.trim() : slug;
+      const id = readString(item.id);
       const prerequisites = readPrerequisites(item.prerequisites, slug);
       const role = readNodeRole(item.role);
       const tier = readNonNegativeInt(item.tier);
@@ -260,6 +263,7 @@ export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
       entries.push({
         slug,
         title,
+        ...(id === undefined ? {} : { id }),
         ...(parentSlug === undefined ? {} : { parentSlug }),
         ...(prerequisites === undefined ? {} : { prerequisites }),
         ...(role === undefined ? {} : { role }),
@@ -303,6 +307,59 @@ export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
     ...(clusters === undefined ? {} : { clusters }),
     entries,
   };
+}
+
+/** Reports up to five nodes that `parseLearnTreeJson` would silently skip, with their JSON paths. */
+const findSkippedNodes = (nodes: ReadonlyArray<unknown>): ReadonlyArray<string> => {
+  const problems: string[] = [];
+  const seenSlugs = new Map<string, string>();
+  const visit = (list: ReadonlyArray<unknown>, listPath: string) => {
+    for (const [index, node] of list.entries()) {
+      const nodePath = `${listPath}[${index}]`;
+      if (typeof node !== "object" || node === null || Array.isArray(node)) {
+        problems.push(`${nodePath} is not a node object.`);
+        continue;
+      }
+      const { children, slug } = node as Record<string, unknown>;
+      if (typeof slug !== "string" || !isLearnSlug(slug)) {
+        problems.push(`${nodePath} has no lowercase kebab-case "slug" of at most 64 characters.`);
+      } else {
+        const firstPath = seenSlugs.get(slug);
+        if (firstPath !== undefined) {
+          problems.push(`${nodePath} repeats the slug "${slug}" of ${firstPath}.`);
+        } else {
+          seenSlugs.set(slug, nodePath);
+        }
+      }
+      if (Array.isArray(children)) visit(children, `${nodePath}.children`);
+      else if (children !== undefined && children !== null) {
+        problems.push(`${nodePath}.children is not a list.`);
+      }
+    }
+  };
+  visit(nodes, "nodes");
+  return problems.slice(0, 5);
+};
+
+/**
+ * Parses `course/tree.json` strictly: a lenient parser would drop malformed lessons, making them
+ * look removed and hiding their progress.
+ */
+export function readLearnTreeText(
+  text: string,
+): { readonly tree: ParsedLearnTree } | { readonly problem: string } {
+  let value: unknown;
+  try {
+    value = JSON.parse(text.replace(/^\uFEFF/, ""));
+  } catch (cause) {
+    return {
+      problem: `It is not valid JSON: ${cause instanceof Error ? cause.message : "unreadable"}`,
+    };
+  }
+  const tree = parseLearnTreeJson(value);
+  if (tree === null) return { problem: 'It has no "nodes" list.' };
+  const skipped = findSkippedNodes((value as { nodes: ReadonlyArray<unknown> }).nodes);
+  return skipped.length === 0 ? { tree } : { problem: skipped.join(" ") };
 }
 
 const decodeRelationship = Schema.decodeUnknownOption(LearnKnowledgeRelationship);

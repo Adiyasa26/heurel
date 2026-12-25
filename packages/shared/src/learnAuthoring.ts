@@ -360,6 +360,7 @@ Write \`course/tree.json\` first and validate it against the **Discriminability 
 - \`target\`: where the course is practiced, as \`{ "surface", "appId"?, "displayName"?, "versionRange"?, "tier0"? }\`. \`surface\` is \`desktop-app\`, \`web-app\`, \`code\`, or \`concept\` (no app: Heurel attaches no window until the learner picks one). Keep \`targetApp\` as well for legacy clients.
 - \`clusters[]\`: \`id\` (kebab-case slug), \`title\` (at most 120 characters), \`color\`, and optional \`description\` (at most 300 characters) and \`icon\`.
 - \`nodes[]\`, in topological order: \`slug\`, \`title\`, \`kind\`, \`cluster\`, \`prerequisites\` (direct ones only), and when they apply \`role\` (default \`core\`), \`landmark: true\`, \`companionOf\` (the article a \`hands-on\` node practices), \`icon\`, and \`handsOn\`.
+- Heurel adds an \`id\` to each node. It ties the learner's results to the lesson, so keep it when you rename or move the node, and never invent or copy one.
 - Slugs are lowercase kebab-case, at most 64 characters, and unique. No numeric prefixes such as \`01-\`: order comes from the array.
 
 | Field   | Values                                                                                                                                                  |
@@ -850,7 +851,7 @@ export function buildLearnCourseAuthoringPrompt(spec: LearnGenerateCourseSpec): 
     "",
     "## Before you write",
     expand
-      ? "Read the existing `course/` folder, including `course/LEARNING_TASTE.md` when present, and call `learn_read_node` with this workspaceRoot to see the current tree. Keep existing nodes, slugs, clusters, and the course id. Attach new nodes to the existing DAG (inside an existing cluster, as a new cluster opened by a `landmark` article, as a `side` node, or as a new converging capstone), never as detached roots."
+      ? "Read the existing `course/` folder, including `course/LEARNING_TASTE.md` when present, and call `learn_read_node` with this workspaceRoot to see the current tree. Keep existing nodes, slugs, clusters, and the course id, and the `id` of each node. Attach new nodes to the existing DAG (inside an existing cluster, as a new cluster opened by a `landmark` article, as a `side` node, or as a new converging capstone), never as detached roots."
       : "If `course/` already exists, replace its tree and node files with the new course.",
     "Never touch `.heurel-learn/` (`.t3learn/` in an older course): it holds the learner's progress and accepted patches. Never touch `AGENTS.md`.",
     expand
