@@ -10,7 +10,7 @@ import {
 } from "@heurel/contracts";
 import { T, useGT } from "gt-react";
 import { BookOpenIcon } from "lucide-react";
-import { createContext, type ReactNode, use, useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import {
   ComposerAmbientContext,
   type ComposerAmbientContextValue,
@@ -33,17 +33,9 @@ import {
 } from "~/rpc/learn";
 import { useQuietThreadShell } from "~/state/entities";
 import { LearnCourseGeneration } from "./LearnCourseGeneration";
+import { LearnPlanningChatContext } from "./LearnPlanningProposalCard";
 import { LearnPlanSummary, LearnProposalEditor } from "./LearnProposalEditor";
 import { learnRequestError, useLearnDraft } from "./useLearnLibrary";
-
-export interface LearnPlanningChatHost {
-  readonly draft: LearnDraft;
-  readonly viewPlan: () => void;
-}
-export const LearnPlanningChatContext = createContext<LearnPlanningChatHost | null>(null);
-export function useLearnPlanningChat() {
-  return use(LearnPlanningChatContext);
-}
 
 export function BoundLearnPlanningChat({
   history = false,
@@ -393,50 +385,5 @@ export function LearnPlanningChatProvider({
         </Dialog>
       </LearnPlanningChatContext>
     </ComposerAmbientContext>
-  );
-}
-
-export function LearnPlanningProposalCard({
-  block,
-  messageId,
-}: {
-  block: LearnDraftProposal;
-  messageId?: string | undefined;
-}) {
-  const host = useLearnPlanningChat();
-  const current = host?.draft.proposal;
-  const suggestion = host?.draft.pendingAssistantProposal;
-  if (host && suggestion && suggestion.messageId === messageId) {
-    return (
-      <section className="my-2 grid gap-3 rounded-xl border bg-card p-4">
-        <LearnPlanSummary block={suggestion.proposal} />
-        <Button variant="outline" size="sm" onClick={host.viewPlan}>
-          <T>Tutor suggestion · Review</T>
-        </Button>
-      </section>
-    );
-  }
-  if (
-    !host ||
-    !current ||
-    !messageId ||
-    host.draft.proposalBasis?.origin === "learner" ||
-    host.draft.proposalBasis?.messageId !== messageId
-  )
-    return (
-      <details className="my-2 rounded-xl border p-3">
-        <summary className="cursor-pointer text-sm font-medium">
-          <T>View earlier plan</T>
-        </summary>
-        <LearnPlanSummary block={block} />
-      </details>
-    );
-  return (
-    <section className="my-2 grid gap-3 rounded-xl border bg-card p-4">
-      <LearnPlanSummary block={current} />
-      <Button variant="outline" size="sm" onClick={host.viewPlan}>
-        <T>View plan</T>
-      </Button>
-    </section>
   );
 }
