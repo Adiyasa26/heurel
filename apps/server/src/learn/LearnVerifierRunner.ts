@@ -18,6 +18,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -41,6 +42,8 @@ export const LEARN_CHECK_OUTPUT_TAIL_BYTES = 16 * 1024;
 const FORCE_KILL_AFTER = "1 second";
 const GO_CACHE_FILL_TIMEOUT = "5 minutes";
 const GO_CACHE_FILL_ATTEMPTS = 2;
+/** With a check's own 30 seconds, it stays under the 60 many agents give a tool call. */
+const GO_CACHE_FILL_WAIT = "25 seconds";
 const MAX_REVISION_FILE_BYTES = 1024 * 1024;
 
 const WINDOWS_EXECUTABLE_SUFFIX = /\.(?:exe|cmd|bat|com)$/i;
@@ -454,6 +457,9 @@ const make = Effect.gen(function* () {
     }),
   );
 
+  /** Completed when the fill ends, however it ends. */
+  let runningGoCacheFill: Deferred.Deferred<void> | undefined;
+
   const run: LearnVerifierRunner["Service"]["run"] = Effect.fn("LearnVerifierRunner.run")(
     function* ({ workspaceRoot, checkSpec, variant }) {
       const cwd = yield* resolveCwd(workspaceRoot, checkSpec.cwd);
@@ -483,6 +489,10 @@ const make = Effect.gen(function* () {
           ranAt: yield* ranAtNow,
           ...common,
         } satisfies LearnCheckResult;
+      }
+      // Beside a fill, both build the same packages and the check runs out of time.
+      if (runningGoCacheFill !== undefined && startsGo(checkSpec.command)) {
+        yield* Deferred.await(runningGoCacheFill).pipe(Effect.timeoutOption(GO_CACHE_FILL_WAIT));
       }
       const [, ...args] = parsed.argv;
       const assessmentRevision = yield* assessmentRevisionOf(checkSpec, cwd, args);
@@ -663,17 +673,20 @@ const make = Effect.gen(function* () {
 
   // Clients open a course again on every refresh, so tries are counted, not only kept apart.
   let goCacheFillsLeft = GO_CACHE_FILL_ATTEMPTS;
-  let fillingGoCache = false;
   const fillGoCache: LearnVerifierRunner["Service"]["fillGoCache"] = Effect.fn(
     "LearnVerifierRunner.fillGoCache",
   )(function* (commands) {
-    if (fillingGoCache || goCacheFillsLeft === 0 || !commands.some(startsGo)) return;
-    fillingGoCache = true;
+    if (runningGoCacheFill !== undefined || goCacheFillsLeft === 0 || !commands.some(startsGo)) {
+      return;
+    }
+    const ended = Deferred.makeUnsafe<void>();
+    runningGoCacheFill = ended;
     goCacheFillsLeft -= 1;
     const filled = yield* fillGoCacheOnce.pipe(
       Effect.ensuring(
-        Effect.sync(() => {
-          fillingGoCache = false;
+        Effect.suspend(() => {
+          runningGoCacheFill = undefined;
+          return Deferred.succeed(ended, undefined);
         }),
       ),
     );

@@ -9,6 +9,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
+import type * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerConfig from "../config.ts";
@@ -388,18 +389,19 @@ describe("LearnVerifierRunner.run", () => {
 });
 
 describe("LearnVerifierRunner.fillGoCache", () => {
-  it.live("runs once for a Go course with Go installed, and tries again only after a failure", () =>
+  it.effect("fills once at a time, only for Go, and only Go checks wait for it", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const bin = yield* workspace;
       const spawned = yield* Deferred.make<void>();
       const firstExit = yield* Deferred.make<number>();
-      let spawns = 0;
-      const spawner = ChildProcessSpawner.make(() =>
+      const spawns: Array<string> = [];
+      const spawner = ChildProcessSpawner.make((command) =>
         Effect.gen(function* () {
-          spawns += 1;
-          const code = spawns === 1 ? Deferred.await(firstExit) : Effect.succeed(0);
+          const { args, options } = command as ChildProcess.StandardCommand;
+          spawns.push(path.basename(options.cwd ?? "") === "fill" ? "fill" : args.join(" "));
+          const code = spawns.length === 1 ? Deferred.await(firstExit) : Effect.succeed(0);
           yield* Deferred.succeed(spawned, undefined);
           return ChildProcessSpawner.makeHandle({
             pid: ChildProcessSpawner.ProcessId(1),
@@ -432,25 +434,35 @@ describe("LearnVerifierRunner.fillGoCache", () => {
 
       const withoutGo = yield* makeRunner;
       yield* withoutGo.fillGoCache(goCourse).pipe(withPath);
-      expect(spawns).toBe(0);
+      expect(spawns).toEqual([]);
 
-      yield* fileSystem.writeFileString(path.join(bin, "go"), "");
-      yield* fileSystem.writeFileString(path.join(bin, "go.exe"), "");
+      for (const name of ["go", "go.exe", "node", "node.exe"]) {
+        yield* fileSystem.writeFileString(path.join(bin, name), "");
+      }
       const runner = yield* makeRunner;
       yield* runner.fillGoCache(["node check.mjs", "cargo test"]).pipe(withPath);
-      expect(spawns).toBe(0);
+      expect(spawns).toEqual([]);
 
       const first = yield* runner.fillGoCache(goCourse).pipe(withPath, Effect.forkChild);
       yield* Deferred.await(spawned);
       yield* runner.fillGoCache(goCourse).pipe(withPath);
-      expect(spawns).toBe(1);
+      expect(spawns).toEqual(["fill"]);
+
+      const check = (command: string) =>
+        runner.run({ workspaceRoot: bin, checkSpec: { command } }).pipe(withPath);
+      const goCheck = yield* check("go test ./...").pipe(Effect.forkChild);
+      // The test clock never moves, so a node check that waited would never end.
+      yield* check("node check.mjs");
+      expect(spawns).toEqual(["fill", "check.mjs"]);
 
       yield* Deferred.succeed(firstExit, 1);
       yield* Fiber.join(first);
+      expect((yield* Fiber.join(goCheck)).passed).toBe(true);
+      expect(spawns).toEqual(["fill", "check.mjs", "test ./..."]);
+
       yield* runner.fillGoCache(goCourse).pipe(withPath);
-      expect(spawns).toBe(2);
       yield* runner.fillGoCache(goCourse).pipe(withPath);
-      expect(spawns).toBe(2);
+      expect(spawns.filter((spawn) => spawn === "fill")).toHaveLength(2);
     }).pipe(Effect.provide(layerTest)),
   );
 });
