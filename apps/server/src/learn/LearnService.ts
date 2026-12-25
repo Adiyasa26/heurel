@@ -1411,6 +1411,7 @@ const make = Effect.gen(function* () {
   const runStarts = new Map<string, Map<string, number>>();
 
   const random = yield* SecureRandom.SecureRandom;
+  const serviceScope = yield* Effect.scope;
   const now = Effect.map(DateTime.now, DateTime.formatIso);
 
   const readOptional = (filePath: string) =>
@@ -1963,6 +1964,14 @@ const make = Effect.gen(function* () {
     function* (input) {
       const state = yield* loadWith(input, "open");
       yield* requireShown(state, input);
+      // In the server's scope: opening never waits for it, and it stops with the server.
+      yield* verifier
+        .fillGoCache(
+          state.nodes.flatMap(({ checkSpec, source }) =>
+            [checkSpec, source.twinRep?.checkSpec].flatMap((spec) => spec?.command ?? []),
+          ),
+        )
+        .pipe(Effect.forkIn(serviceScope));
       return yield* snapshot(state);
     },
   );
