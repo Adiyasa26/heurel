@@ -174,6 +174,9 @@ const browserTestProject = {
       headless: true,
       provider: playwright(),
       instances: [{ browser: "chromium" }],
+      // The first run bundles dependencies before the page connects. Past the default 60 s the run
+      // exits and discards that bundle, so a slow machine would fail the same way every time.
+      connectTimeout: 300_000,
       screenshotFailures: false,
       commands: {
         // Playwright's mouse outlives each test, so whatever mounts under its last
