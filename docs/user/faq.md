@@ -27,7 +27,7 @@ No. Heurel is an unofficial fork based on the T3 Code source code. It is not aff
 
 ## Where do the facts in a course come from?
 
-Before your tutor plans a course, it looks the subject up on the web and reads a few pages. Each new lesson ends with the pages it used, so you can open them yourself. A lesson that ends with "Not checked online" comes from what the AI already knew, for example because your tutor had no web access. Older lessons have neither line.
+When your tutor has web access, it looks the subject up and reads a few pages before it writes a course. The lessons it writes end with the pages behind them, so you can open them yourself. "Not checked online" means the lesson comes from what the AI already knew. Quizzes and older lessons have neither line.
 
 ## Can I bring my old courses?
 

@@ -66,4 +66,6 @@ twinRep:
 # Implement Display
 
 Your inventory report prints `Item { name: "bolt", qty: 3 }`, which is Debug output for developers. Customers should see `bolt x3`. Implement `Display` for `Item` in `exercises/src/display.rs` so `format!("{item}")` produces that line.
+
+Sources: [std::fmt::Display](https://doc.rust-lang.org/std/fmt/trait.Display.html)
 ```
