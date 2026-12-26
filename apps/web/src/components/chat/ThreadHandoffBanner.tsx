@@ -26,7 +26,7 @@ import {
   threadHandoffEnvironment,
 } from "~/state/threadHandoff";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { openLinkedThreadRead } from "../../lib/sideChatPane";
+import { canReadLinkedThread, openLinkedThreadRead } from "../../lib/sideChatPane";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -175,40 +175,46 @@ export function useThreadHandoffBannerItem(
       return { id, variant: "info", icon, title: gt`Moving to ${{ machine }}…` };
     case "departed": {
       const there = scopeThreadRef(handoff.environmentId, handoff.threadId);
+      const here = scopeThreadRef(shell.environmentId, shell.id);
       return {
         id,
         variant: "info",
         icon,
         title: gt`This thread continues on ${{ machine }}`,
         description: gt`This copy is read-only.`,
-        actions: (
-          <Button
-            size="xs"
-            variant="ghost"
-            onClick={() => {
-              // Without a connection to that machine, this one reads the thread over its link.
-              if (!connected.includes(handoff.environmentId)) {
-                openLinkedThreadRead({
-                  panelRef: scopeThreadRef(shell.environmentId, shell.id),
-                  target: {
-                    viaEnvironmentId: shell.environmentId,
-                    ...there,
-                    label: machine,
-                    title: null,
-                  },
-                });
-                return;
-              }
-              void navigate({
-                to: "/$environmentId/$threadId",
-                params: buildThreadRouteParams(there),
-              });
-            }}
-          >
-            {gt`Open on ${{ machine }}`}
-            <ArrowUpRightIcon />
-          </Button>
-        ),
+        // Without a connection, only a side panel can show it, and a pop-out has none.
+        ...(!connected.includes(handoff.environmentId) && !canReadLinkedThread(here)
+          ? {}
+          : {
+              actions: (
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => {
+                    // Without a connection to that machine, this one reads the thread over its link.
+                    if (!connected.includes(handoff.environmentId)) {
+                      openLinkedThreadRead({
+                        panelRef: here,
+                        target: {
+                          viaEnvironmentId: shell.environmentId,
+                          ...there,
+                          label: machine,
+                          title: null,
+                        },
+                      });
+                      return;
+                    }
+                    void navigate({
+                      to: "/$environmentId/$threadId",
+                      params: buildThreadRouteParams(there),
+                    });
+                  }}
+                >
+                  {gt`Open on ${{ machine }}`}
+                  <ArrowUpRightIcon />
+                </Button>
+              ),
+            }),
       };
     }
     case "failed":

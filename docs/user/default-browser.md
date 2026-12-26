@@ -8,6 +8,5 @@ Choose **Heurel** in **System Settings → Desktop & Dock → Default web browse
 
 ## How links open
 
-- If the active thread has its browser panel open, the link opens as a new tab there; otherwise Heurel opens a new no-project thread with the browser panel maximized so you can ask an agent about the page right away.
-- Pull request links for connected projects open in the active thread's side panel (when **Open pull requests in Heurel** is enabled). Without an active thread they open like any other link.
-- [Prompt links](./prompt-links.md) to an existing thread fill in its composer.
+- If the active thread has its browser panel open, the link opens as a new tab there. Otherwise Heurel tells you that it could not open the link.
+- With a thread open, pull request links open in its side panel (when **Open pull requests in Heurel** is enabled and the thread's machine can read that source control host).

@@ -2,7 +2,7 @@
 
 A prompt link opens the Heurel mobile app with a prefilled draft, so you can share a prompt.
 
-> On web and desktop, a link that starts a new thread opens Learn without the prompt. Links to an existing thread work everywhere.
+> On web and desktop, a link that starts a new thread opens Learn without the prompt. A link to an existing thread also works on web.
 
 Links **never** auto-send or change your permission mode, branch, or worktree. They only open a draft for you to review and send.
 
@@ -35,7 +35,7 @@ In the mobile app:
 - **`repo`**: Opens in your most recent project for that repo (or offers **Clone** / **Use without project**).
 - **`provider` / `model`**: Applied if configured; otherwise falls back to your default with a notice.
 - **`pr`**: Opens the thread linked to that PR, or prepares a new worktree draft on the PR branch after you confirm checkout.
-- **Thread prompt link** (`https://app.heurel.invalid/<environment>/<thread>?prompt=…`): Prefills that thread's composer (asks before overwriting an existing draft).
+- **Thread prompt link**, also on web (`https://app.heurel.invalid/<environment>/<thread>?prompt=…`): Prefills that thread's composer (asks before overwriting an existing draft).
 
 `repo` and `pr` URLs work on any source control host Heurel supports, such as GitLab or Bitbucket Cloud. Links to other hosts are refused, and a repository off GitHub is always shown with its host.
 

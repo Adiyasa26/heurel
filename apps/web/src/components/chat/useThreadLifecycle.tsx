@@ -94,6 +94,7 @@ import { Atom } from "effect/reactivity";
 import { environmentThreadDetails } from "../../state/threads";
 import { type SideThreadOpenIntent, sideThreadKindOf } from "@heurel/client-runtime/side-thread";
 import {
+  canReadLinkedThread,
   openLinkedThreadRead,
   openSideThread,
   resolveThreadOpenRoute,
@@ -518,6 +519,10 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       const open = await readLinkedThreadOpen(environmentId, threadEnvironmentId);
       if (superseded()) return;
       if (open === "linked") {
+        if (!canReadLinkedThread(activeThreadRef)) {
+          toastManager.add({ type: "info", title: messages(msg("Return to main window")) });
+          return;
+        }
         openLinkedThreadRead({
           panelRef: activeThreadRef,
           target: {
