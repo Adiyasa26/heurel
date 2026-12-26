@@ -1,3 +1,4 @@
+import { filePreviewKind } from "@heurel/shared/filePreview";
 import { useGT } from "gt-react";
 import { use } from "react";
 import { AttachmentFilePreview } from "../files/AttachmentFilePreview";
@@ -34,7 +35,7 @@ export function LearnFileView({ file, onClose }: { file: LearnOpenFile; onClose?
             onOpenOrigin: sources ? () => sources.show(source.sourceId) : undefined,
           }
         : {})}
-      sourceOnly={/\.html?$/i.test(file.name)}
+      sourceOnly={filePreviewKind(file) === "html"}
       pdfReveal={file.reveal}
       {...(onClose ? { onClose } : {})}
     />

@@ -18,6 +18,7 @@ export function useLearnCourseMaterials(
     show: () => void;
     /** Unset while there is no sidebar to show a file in, which then opens in a dialog. */
     openFile: ((file: LearnOpenFile) => void) | undefined;
+    onList: (courseUid: string, list: LearnMaterialList) => void;
   },
 ) {
   const actions = useLearnLibraryRpcClient(environmentId);
@@ -40,6 +41,12 @@ export function useLearnCourseMaterials(
   const request = useRef(0);
   const loaded = useRef<string | null>(null);
   const key = client ? JSON.stringify([environmentId, courseUid]) : null;
+  const [dialogKey, setDialogKey] = useState(key);
+  if (key !== null && key !== dialogKey) {
+    setDialogKey(key);
+    setDialogOpen(false);
+    setDialogFile(null);
+  }
   const refresh = async () => {
     if (!client || loaded.current !== key) return;
     const seq = ++request.current;
@@ -50,6 +57,7 @@ export function useLearnCourseMaterials(
         courseUid: client.owner.courseUid,
         ...(response.ok ? { list: response.data } : {}),
       });
+      if (response.ok) details?.onList(client.owner.courseUid, response.data);
     }
   };
   const read = useEffectEvent(refresh);
@@ -85,7 +93,8 @@ export function useLearnCourseMaterials(
       if (details?.openFile) details.openFile(file);
       else setDialogFile(file);
     },
-    dialogFile: dialogFile && (liveLearnFiles([dialogFile], courseUid, list)[0] ?? null),
+    dialogFile:
+      dialogFile && (liveLearnFiles([dialogFile], environmentId, courseUid, list)[0] ?? null),
     closeDialogFile: () => setDialogFile(null),
     show: (sourceId: string) => {
       setDialogFile(null);

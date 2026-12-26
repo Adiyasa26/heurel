@@ -102,18 +102,26 @@ export function createUnsentTopicSaver({
   const isAbandoned = () => left && typed?.text === "";
   // Uploads end first, outside `writes`: one that still waits for its turn calls `ensure`.
   const drop = async () => {
-    await uploads;
+    // The learner can come back, add another file and leave again meanwhile.
+    for (let seen: unknown; seen !== uploads;) {
+      seen = uploads;
+      await seen;
+    }
     writes = writes.then(async () => {
       if (!isAbandoned() || sending || !known || isSent(known)) return;
       if (learnDraftMaterials(known).length) return;
-      await actions.deleteDraft({ draftId: known.id, onlyIfEmpty: true });
+      const result = await actions.deleteDraft({ draftId: known.id, onlyIfEmpty: true });
+      if (result.ok) known = null;
     });
     await writes;
+    if (isAbandoned() && !sending) letGo();
   };
   const close = () => {
+    // `release` closes once the running write is done.
+    if (sending) return;
     flush();
     // An emptied draft is on its way out, so its old text never flashes back onto the shelves.
-    if (isAbandoned()) void drop().then(letGo);
+    if (isAbandoned()) void drop();
     else letGo();
   };
 

@@ -1,5 +1,5 @@
 import { T } from "gt-react";
-import { type ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 
 import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "./ui/sheet";
 
@@ -8,7 +8,10 @@ export function RightPanelSheet(props: {
   children: ReactNode;
   open: boolean;
   onClose: () => void;
+  /** Focuses the active tab: the first one, focused by default, scrolls it out of view. */
+  focusActiveTab?: boolean;
 }) {
+  const popupRef = useRef<HTMLDivElement>(null);
   return (
     <Sheet
       open={props.open}
@@ -26,6 +29,15 @@ export function RightPanelSheet(props: {
         side="right"
         showCloseButton={false}
         keepMounted
+        ref={popupRef}
+        {...(props.focusActiveTab
+          ? {
+              initialFocus: () =>
+                popupRef.current?.querySelector<HTMLElement>(
+                  "[data-active-tab='true'] [aria-pressed]",
+                ) ?? true,
+            }
+          : {})}
         className="w-[min(42vw,28rem)] min-w-80 max-w-[28rem] max-[760px]:w-[min(88vw,24rem)] max-[760px]:min-w-0 wco:mt-(--workspace-topbar-height) wco:h-[calc(100%-var(--workspace-topbar-height))] wco:max-h-[calc(100%-var(--workspace-topbar-height))]"
       >
         <SheetHeader className="sr-only">

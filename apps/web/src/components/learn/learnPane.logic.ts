@@ -587,15 +587,16 @@ export function learnChatFile(
 /** A course's file goes with its course, and once the learner removed or replaced it. */
 export function liveLearnFiles(
   files: ReadonlyArray<LearnOpenFile>,
+  environmentId: EnvironmentId | null,
   courseUid: string | undefined,
   list: LearnMaterialList | undefined,
 ): ReadonlyArray<LearnOpenFile> {
-  return files.filter(
-    ({ source }) =>
-      source.kind === "attachment" ||
+  const isLive = ({ source, ...file }: LearnOpenFile) =>
+    file.environmentId === environmentId &&
+    (source.kind === "attachment" ||
       (source.courseUid === courseUid &&
-        (!list || list.materials.some((item) => item.sourceId === source.sourceId))),
-  );
+        (!list || list.materials.some((item) => item.sourceId === source.sourceId))));
+  return files.every(isLive) ? files : files.filter(isLive);
 }
 
 /** A tab in the threads sidebar: a project thread, or an unsent draft that becomes one. */

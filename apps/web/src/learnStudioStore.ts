@@ -1,4 +1,4 @@
-import type { EnvironmentId, ProjectId } from "@heurel/contracts";
+import type { EnvironmentId, LearnMaterialList, ProjectId } from "@heurel/contracts";
 import type { LearnCourseDepth, LearnTreeSnapshot } from "@heurel/contracts/learn";
 import { resolveLearnNodeRole } from "@heurel/shared/learnTree";
 import { create } from "zustand";
@@ -8,6 +8,7 @@ import {
   type LearnOpenFile,
   type LearnThreadTab,
   learnThreadTabKey,
+  liveLearnFiles,
 } from "./components/learn/learnPane.logic";
 import type { DraftId } from "./composerDraftStore";
 
@@ -100,6 +101,8 @@ interface LearnStudioState extends LearnTreeViewState {
   openFile: (file: LearnOpenFile) => void;
   showFile: (key: string | null) => void;
   closeFile: (key: string) => void;
+  /** Closes the files that left the course's list. */
+  keepListedFiles: (courseUid: string, list: LearnMaterialList) => void;
   setSelectedFilter: (filter: LearnSkillTreeFilter) => void;
   setDetailsOpen: (open: boolean) => void;
   setLessonOpen: (open: boolean) => void;
@@ -140,6 +143,14 @@ const INITIAL_STATE = {
   beatLesson: null,
   resultsRevision: 0,
 } satisfies Partial<LearnStudioState>;
+
+const withFiles = (
+  shownFile: string | null,
+  files: ReadonlyArray<LearnOpenFile>,
+): Pick<LearnStudioState, "files" | "shownFile"> => ({
+  files,
+  shownFile: files.some(({ key }) => key === shownFile) ? shownFile : null,
+});
 
 export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
   ...INITIAL_STATE,
@@ -193,8 +204,19 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
         depth: snapshot.tree?.depth ?? (sameWorkspace ? state.depth : null),
         activeDraftId: sameWorkspace ? state.activeDraftId : null,
         threadTabs: sameWorkspace ? state.threadTabs : NO_THREAD_TABS,
-        files: sameWorkspace ? state.files : NO_FILES,
-        shownFile: sameWorkspace ? state.shownFile : null,
+        ...withFiles(
+          state.shownFile,
+          !sameWorkspace
+            ? NO_FILES
+            : snapshot.tree
+              ? liveLearnFiles(
+                  state.files,
+                  snapshot.environmentId,
+                  snapshot.tree.courseUid,
+                  undefined,
+                )
+              : state.files,
+        ),
       };
     }),
   setActiveSlug: (activeSlug) =>
@@ -243,6 +265,11 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
         files: state.files.filter((file) => file.key !== key),
         shownFile: state.shownFile === key ? (neighbor?.key ?? null) : state.shownFile,
       };
+    }),
+  keepListedFiles: (courseUid, list) =>
+    set((state) => {
+      const files = liveLearnFiles(state.files, state.environmentId, courseUid, list);
+      return files === state.files ? state : withFiles(state.shownFile, files);
     }),
   setSelectedFilter: (selectedFilter) =>
     set((state) => (state.selectedFilter === selectedFilter ? state : { selectedFilter })),

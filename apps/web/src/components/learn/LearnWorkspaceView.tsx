@@ -983,9 +983,10 @@ export function LearnWorkspaceView({
       if (handsOnPreviewOpen) useLearnStudioStore.getState().setHandsOnPreviewOpen(false);
       openDetails();
     },
+    onList: useLearnStudioStore((state) => state.keepListedFiles),
     openFile: threadsAvailable && !handsOnPreviewOpen ? openFile : undefined,
   });
-  const files = liveLearnFiles(openFiles, materials.courseUid, materials.list);
+  const files = liveLearnFiles(openFiles, environmentId, materials.courseUid, materials.list);
   const readLearnContext = nodeDoc
     ? () =>
         buildLearnContextRecord(nodeDoc, {
@@ -2298,6 +2299,7 @@ function LearnThreadsPanel(props: {
   }
   return (
     <RightPanelSheet
+      focusActiveTab
       animationDurationMs={props.sheetAnimationDurationMs}
       open={props.open}
       onClose={props.onCloseSheet}
