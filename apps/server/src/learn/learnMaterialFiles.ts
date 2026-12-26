@@ -37,6 +37,7 @@ const LearnMaterialIndexJson = Schema.fromJsonString(LearnMaterialIndex);
 const decodeIndex = Schema.decodeUnknownEffect(LearnMaterialIndexJson);
 const encodeIndex = Schema.encodeEffect(LearnMaterialIndexJson);
 
+const PART = ".part";
 const INDEX = "index.json";
 export const LEARN_COURSE_FILES_FOLDER = "learn-files";
 export const LEARN_DRAFT_FILES_FOLDER = "draft-files";
@@ -65,8 +66,12 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
   const originalName = (sourceId: string, extension: string) => `${sourceId}.original${extension}`;
   const idOf = (name: string) => name.split(".", 1)[0]!;
 
+  const isLink = (target: string) =>
+    fileSystem.readLink(target).pipe(Effect.option, Effect.map(Option.isSome));
+
   /** The plain files of a folder; none when it does not exist. A link never counts. */
   const listFiles = Effect.fnUntraced(function* (folder: string) {
+    if (yield* isLink(folder)) return [];
     const names = yield* fileSystem.readDirectory(folder).pipe(
       Effect.catchTags({
         PlatformError: (cause) =>
@@ -76,21 +81,32 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
     return yield* Effect.filter(names, (name) => {
       const file = path.join(folder, name);
       return Effect.gen(function* () {
-        if (Option.isSome(yield* fileSystem.readLink(file).pipe(Effect.option))) return false;
+        if (yield* isLink(file)) return false;
         return (yield* fileSystem.stat(file)).type === "File";
-      });
+      }).pipe(
+        Effect.catchTags({
+          PlatformError: (cause) =>
+            cause.reason._tag === "NotFound" ? Effect.succeed(false) : Effect.fail(cause),
+        }),
+      );
     });
   });
 
-  // Windows refuses a rename while a virus scanner still holds a new file open.
-  const rename = (from: string, to: string) =>
-    fileSystem
-      .rename(from, to)
-      .pipe(Effect.retry({ times: 5, schedule: Schedule.exponential("100 millis") }));
+  // Windows refuses to rename or delete a file while a virus scanner still holds it open.
+  const patiently = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(Effect.retry({ times: 5, schedule: Schedule.exponential("100 millis") }));
+  const rename = (from: string, to: string) => patiently(fileSystem.rename(from, to));
+  const discard = (target: string) =>
+    patiently(fileSystem.remove(target, { recursive: true, force: true }));
 
+  /** The copy gets its name last, so one that a crash cut short is never taken for the file. */
   const copyFile = Effect.fnUntraced(function* (from: string, to: string) {
-    yield* fileSystem.copyFile(from, to);
-    const [before, after] = yield* Effect.all([fileSystem.readFile(from), fileSystem.readFile(to)]);
+    const part = `${to}${PART}`;
+    yield* fileSystem.copyFile(from, part);
+    const [before, after] = yield* Effect.all([
+      fileSystem.readFile(from),
+      fileSystem.readFile(part),
+    ]);
     if (!Buffer.from(before).equals(after)) {
       return yield* new LearnStorageError({
         operation: "write",
@@ -98,11 +114,22 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
         cause: new Error("The copy differs from its original."),
       });
     }
+    yield* rename(part, to);
   });
 
-  /** Finishes a swap that a crash cut in half: the only copy left has its old name. */
+  /**
+   * Finishes a swap that a crash cut in half: either the only copy left has its old name, or the
+   * new one is in place and files that the learner removed are still beside it.
+   */
   const recover = Effect.fnUntraced(function* (folder: string) {
-    if (yield* fileSystem.exists(folder)) return;
+    if (yield* fileSystem.exists(folder)) {
+      for (const leftover of [`${folder}.old`, `${folder}.new`]) {
+        if (yield* fileSystem.exists(leftover)) {
+          yield* discard(leftover).pipe(Effect.ignore({ log: true }));
+        }
+      }
+      return;
+    }
     if (yield* fileSystem.exists(`${folder}.old`)) yield* rename(`${folder}.old`, folder);
   });
 
@@ -113,7 +140,6 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
   ) {
     const staging = `${folder}.new`;
     const old = `${folder}.old`;
-    const discard = (target: string) => fileSystem.remove(target, { recursive: true, force: true });
     yield* recover(folder);
     yield* discard(staging);
     yield* Effect.gen(function* () {
@@ -176,19 +202,30 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
   const removeItem = Effect.fnUntraced(function* (folder: string, sourceId: string) {
     for (const name of yield* listFiles(folder)) {
       if (idOf(name) === sourceId) {
-        yield* fileSystem.remove(path.join(folder, name), { force: true });
+        yield* discard(path.join(folder, name));
       }
     }
   });
 
-  const listedIn = Effect.fnUntraced(function* (input: {
-    readonly to: string;
-    readonly listed?: ReadonlySet<string> | undefined;
-  }) {
-    if (input.listed !== undefined) return input.listed;
-    const index = yield* readIndex(input.to);
+  const listedIn = Effect.fnUntraced(function* (
+    folder: string,
+    listed: ReadonlySet<string> | undefined,
+  ) {
+    if (listed !== undefined) return listed;
+    const index = yield* readIndex(folder);
     return new Set<string>(index?.items.map((item) => item.sourceId));
   });
+
+  /** The folder as it stands, also when a crash left it with its old name. */
+  const findFolder = Effect.fnUntraced(function* (folder: string) {
+    for (const candidate of [folder, `${folder}.old`]) {
+      if (yield* fileSystem.exists(candidate)) return candidate;
+    }
+    return undefined;
+  });
+
+  const finishedFiles = (folder: string) =>
+    listFiles(folder).pipe(Effect.map((names) => names.filter((name) => !name.endsWith(PART))));
 
   /**
    * Copies a whole owner's folder. Where the target already has one, only files that its list names
@@ -201,21 +238,21 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
     readonly listed?: ReadonlySet<string> | undefined;
   }) {
     const { from, to } = input;
-    const source = (yield* fileSystem.exists(from)) ? from : `${from}.old`;
-    if (!(yield* fileSystem.exists(source))) return;
+    const source = yield* findFolder(from);
+    if (source === undefined || (yield* isLink(source))) return;
     yield* recover(to);
     if (!(yield* fileSystem.exists(to))) {
       return yield* replaceFolder(to, (staging) =>
         Effect.gen(function* () {
-          for (const name of yield* listFiles(source)) {
+          for (const name of yield* finishedFiles(source)) {
             yield* copyFile(path.join(source, name), path.join(staging, name));
           }
         }),
       );
     }
-    const listed = yield* listedIn(input);
+    const listed = yield* listedIn(to, input.listed);
     const present = new Set(yield* listFiles(to));
-    for (const name of yield* listFiles(source)) {
+    for (const name of yield* finishedFiles(source)) {
       if (name === INDEX || present.has(name) || !listed.has(idOf(name))) continue;
       yield* copyFile(path.join(source, name), path.join(to, name));
     }
@@ -223,12 +260,15 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
 
   /** Whether `copyFolder` with the same input would copy anything. */
   const lacksFiles = Effect.fnUntraced(function* (input: Parameters<typeof copyFolder>[0]) {
-    const { from, to } = input;
-    if (!(yield* fileSystem.exists(from))) return false;
-    if (!(yield* fileSystem.exists(to))) return !(yield* fileSystem.exists(`${to}.old`));
+    const from = yield* findFolder(input.from);
+    if (from === undefined || (yield* isLink(from))) return false;
+    const to = yield* findFolder(input.to);
+    if (to === undefined) return true;
     const present = new Set(yield* listFiles(to));
-    const listed = yield* listedIn(input);
-    return (yield* listFiles(from)).some((name) => !present.has(name) && listed.has(idOf(name)));
+    const listed = yield* listedIn(to, input.listed);
+    return (yield* finishedFiles(from)).some(
+      (name) => !present.has(name) && listed.has(idOf(name)),
+    );
   });
 
   return {
@@ -246,6 +286,7 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
     writeIndex,
     writeText,
     copyItems,
+    discard,
     removeItem,
     copyFolder,
     lacksFiles,

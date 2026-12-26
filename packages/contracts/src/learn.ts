@@ -2066,7 +2066,8 @@ export const LearnAddMaterialInput = Schema.Struct({
   item: Schema.Union([
     Schema.TaggedStruct("File", {
       attachmentId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
-      name: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
+      /** Longer than any system allows; the server shortens it for the list. */
+      name: TrimmedNonEmptyString.check(Schema.isMaxLength(1_024)),
     }),
     Schema.TaggedStruct("Course", { courseUid: LearnCourseUid }),
   ]),

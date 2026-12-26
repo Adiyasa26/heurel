@@ -91,7 +91,10 @@ export async function readDocument(path: string, extension: string): Promise<Doc
   if (extension === ".pdf" || looksLikePdf) {
     if (!looksLikePdf) return { reason: "unreadable" };
     const { readPdf } = await import("./pdfText.ts");
-    return readPdf(bytes, MAX_TEXT_BYTES);
+    const read = await readPdf(bytes, MAX_TEXT_BYTES);
+    // Notes or code about the PDF format can name its header too.
+    const isText = extension !== ".pdf" && "reason" in read && read.reason === "unreadable";
+    return isText ? readPlainText(bytes) : read;
   }
   return readPlainText(bytes);
 }

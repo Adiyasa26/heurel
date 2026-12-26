@@ -109,11 +109,14 @@ const withoutUndefined = <A extends object>(value: A) =>
     [K in keyof A]: Exclude<A[K], undefined>;
   };
 
-const cleanName = (name: string) =>
-  Array.from(name.replace(/\p{Cc}+/gu, " ").trim())
-    .slice(0, NAME_MAX_CHARS)
-    .join("")
+/** At most `max` UTF-16 units, which is what the contract counts, without half an emoji. */
+const cutName = (name: string, max: number) =>
+  name
+    .slice(0, max)
+    .replace(/[\uD800-\uDBFF]$/, "")
     .trim();
+
+const cleanName = (name: string) => cutName(name.replace(/\p{Cc}+/gu, " ").trim(), NAME_MAX_CHARS);
 
 /** "notes.pdf" becomes "notes (2).pdf" beside another item with that name. */
 const uniqueName = (wanted: string, taken: ReadonlySet<string>) => {
@@ -123,7 +126,7 @@ const uniqueName = (wanted: string, taken: ReadonlySet<string>) => {
   const stem = name.slice(0, name.length - extension.length);
   for (let copy = 2; ; copy += 1) {
     const suffix = ` (${copy})${extension}`;
-    const candidate = `${stem.slice(0, NAME_MAX_CHARS - suffix.length)}${suffix}`;
+    const candidate = `${cutName(stem, NAME_MAX_CHARS - suffix.length)}${suffix}`;
     if (!taken.has(candidate)) return candidate;
   }
 };
@@ -205,7 +208,10 @@ const make = Effect.gen(function* () {
   const documents = yield* DocumentText.DocumentText;
   const files = yield* makeLearnMaterialFiles;
   const courseLocks = yield* KeyedLock.make<string>();
-  /** Items whose files are on disk before their list says so; the start-up sweep spares them. */
+  /**
+   * Items whose files are on disk before their list says so. The start-up sweep spares them, and
+   * an add that stops here takes its files away again.
+   */
   const arriving = new Set<string>();
 
   const withLock = <A, E, R>(owner: LearnMaterialOwner, effect: Effect.Effect<A, E, R>) =>
@@ -296,6 +302,15 @@ const make = Effect.gen(function* () {
       .pipe(writing(folder));
   });
 
+  /** A course that is just being deleted loses its folder first, so nothing is added to it after. */
+  const requireOwnerFolder = Effect.fnUntraced(function* (owner: LearnMaterialOwner) {
+    if (owner._tag === "Draft") return;
+    const { workspaceRoot } = yield* requireCourse(owner.courseUid);
+    if (!(yield* fileSystem.exists(workspaceRoot).pipe(reading(workspaceRoot)))) {
+      return yield* new LearnLibraryCourseNotFoundError({ courseUid: owner.courseUid });
+    }
+  });
+
   /** Refuses an item that the list has no room for. */
   const checkRoom = Effect.fnUntraced(function* (
     owner: LearnMaterialOwner,
@@ -313,12 +328,11 @@ const make = Effect.gen(function* () {
       item.kind === "course"
         ? entry.courseUid === item.courseUid
         : item.contentHash !== undefined && entry.contentHash === item.contentHash;
-    if (state.items.some((entry) => entry.kind === item.kind && isSame(entry))) {
-      return yield* refuse("already-added");
-    }
+    // The replaced item does not count: adding a file again is how one that got lost comes back.
     const others = state.items.filter(
       (entry) => entry.sourceId !== replaces && entry.kind === item.kind,
     );
+    if (others.some(isSame)) return yield* refuse("already-added");
     if (item.kind === "course") {
       if (owner._tag === "Course" && owner.courseUid === item.courseUid) {
         return yield* refuse("same-course");
@@ -426,6 +440,7 @@ const make = Effect.gen(function* () {
       Effect.uninterruptible(
         Effect.gen(function* () {
           yield* requireEditable(owner);
+          yield* requireOwnerFolder(owner);
           const state = yield* readState(owner);
           yield* checkRoom(owner, state, prepared.record, replaces);
           const kept = state.items.filter((item) => item.sourceId !== replaces);
@@ -443,6 +458,7 @@ const make = Effect.gen(function* () {
                 : [...state.removed, { sourceId: replaced.sourceId, number: replaced.number }],
             nextNumber: state.nextNumber + 1,
           });
+          arriving.delete(sourceId);
           if (replaced !== undefined) {
             yield* files.removeItem(folder, replaced.sourceId).pipe(Effect.ignore({ log: true }));
           }
@@ -467,6 +483,7 @@ const make = Effect.gen(function* () {
           owner,
           Effect.gen(function* () {
             yield* requireEditable(owner);
+            yield* requireOwnerFolder(owner);
             yield* checkRoom(owner, yield* readState(owner), candidate, input.replaces);
           }),
         );
@@ -482,8 +499,11 @@ const make = Effect.gen(function* () {
       });
       arriving.add(sourceId);
       return yield* run.pipe(
+        // Also when the request is cut off, but never once the list has the item.
         Effect.onError(() =>
-          files.removeItem(files.folderOf(owner), sourceId).pipe(Effect.ignore({ log: true })),
+          arriving.has(sourceId)
+            ? files.removeItem(files.folderOf(owner), sourceId).pipe(Effect.ignore({ log: true }))
+            : Effect.void,
         ),
         Effect.ensuring(Effect.sync(() => arriving.delete(sourceId))),
         Effect.ensuring(
@@ -551,8 +571,13 @@ const make = Effect.gen(function* () {
   const list: LearnMaterialService["Service"]["list"] = Effect.fn("LearnMaterialService.list")(
     function* (owner) {
       const folder = files.folderOf(owner);
-      const state = yield* withLock(owner, readState(owner));
-      const present = new Set(yield* files.listFiles(folder).pipe(reading(folder)));
+      const { present, state } = yield* withLock(
+        owner,
+        Effect.gen(function* () {
+          const state = yield* readState(owner);
+          return { state, present: new Set(yield* files.listFiles(folder).pipe(reading(folder))) };
+        }),
+      );
       return {
         materials: state.items.map((item) => ({
           ...toMaterial(item),
@@ -566,16 +591,20 @@ const make = Effect.gen(function* () {
   const read: LearnMaterialService["Service"]["read"] = Effect.fn("LearnMaterialService.read")(
     function* (owner, sourceId) {
       const folder = files.folderOf(owner);
-      const state = yield* withLock(owner, readState(owner));
-      const item = state.items.find((entry) => entry.sourceId === sourceId);
-      if (item === undefined || item.needsConsent === true) return undefined;
-      return yield* fileSystem.readFileString(path.join(folder, files.textName(sourceId))).pipe(
-        Effect.map((text): string | undefined => text),
-        Effect.catchTags({
-          PlatformError: (cause) =>
-            cause.reason._tag === "NotFound" ? Effect.undefined : Effect.fail(cause),
+      return yield* withLock(
+        owner,
+        Effect.gen(function* () {
+          const item = (yield* readState(owner)).items.find((entry) => entry.sourceId === sourceId);
+          if (item === undefined || item.needsConsent === true) return undefined;
+          return yield* fileSystem.readFileString(path.join(folder, files.textName(sourceId))).pipe(
+            Effect.map((text): string | undefined => text),
+            Effect.catchTags({
+              PlatformError: (cause) =>
+                cause.reason._tag === "NotFound" ? Effect.undefined : Effect.fail(cause),
+            }),
+            reading(folder),
+          );
         }),
-        reading(folder),
       );
     },
   );
@@ -634,11 +663,9 @@ const make = Effect.gen(function* () {
     "LearnMaterialService.removeOwner",
   )(function* (owner) {
     const folder = files.folderOf(owner);
-    const discard = Effect.forEach(
-      [folder, `${folder}.new`, `${folder}.old`],
-      (target) => fileSystem.remove(target, { recursive: true, force: true }),
-      { discard: true },
-    ).pipe(writing(folder));
+    const discard = Effect.forEach([folder, `${folder}.new`, `${folder}.old`], files.discard, {
+      discard: true,
+    }).pipe(writing(folder));
     yield* owner._tag === "Draft" ? discard : withLock(owner, discard);
   });
 

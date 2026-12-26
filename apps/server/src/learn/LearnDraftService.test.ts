@@ -1487,11 +1487,14 @@ describe("LearnMaterialService", () => {
         yield* materials.remove({ owner, sourceId: secret.sourceId });
 
         const list = yield* materials.list(owner);
-        expect(list.materials.map((item) => item.number)).toEqual([2, 4]);
+        expect(list.materials.map((item) => item.number)).toEqual([second.number, 4]);
         expect(list.removed.map((item) => item.number)).toEqual([first.number, 3]);
         expect(filesIn(stateDir, "learn-state", "draft-files", "draft-1")).toEqual(
           [...filesOf(second.sourceId), ...filesOf(replacement.sourceId)].toSorted(),
         );
+        // The same file again brings back one that got lost.
+        const again = yield* add("new.txt", "Slices come last.", replacement.sourceId);
+        expect(yield* materials.read(owner, again.sourceId)).toBe("Slices come last.");
         expect(filesIn(attachmentsDir)).toEqual([]);
       }).pipe(Effect.provide(makeHarness(baseDir).layer)),
     ),
@@ -1679,7 +1682,7 @@ describe("LearnMaterialService", () => {
         const drafts = yield* LearnDraftService.LearnDraftService;
         const materials = yield* LearnMaterialService.LearnMaterialService;
         const { draftId } = draftOwner;
-        yield* drafts.ensureDraft({ draftId, unsentTopic: "Rust", topicText: "Rust" });
+        yield* drafts.ensureDraft({ draftId, topicText: "Rust" });
         const { sourceId } = yield* materials.add({
           owner: draftOwner,
           item: yield* upload("one.txt", "One."),
@@ -1687,7 +1690,6 @@ describe("LearnMaterialService", () => {
         yield* drafts.deleteDraft({ draftId, onlyIfEmpty: true });
         const kept = (yield* drafts.get({ draftId }))!;
         expect(kept.sources).toHaveLength(1);
-        expect(kept.unsentTopic).toBeUndefined();
         expect(kept.topicText).toBeUndefined();
         yield* materials.remove({ owner: draftOwner, sourceId });
         yield* drafts.deleteDraft({ draftId, onlyIfEmpty: true });

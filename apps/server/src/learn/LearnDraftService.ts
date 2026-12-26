@@ -1003,8 +1003,8 @@ const make = Effect.gen(function* () {
           if (draft.topic !== undefined || draft.brief?.goal !== undefined || draft.proposal)
             return;
           if (learnDraftMaterials(draft).length > 0) {
-            const { topicText: _text, unsentTopic, ...kept } = draft;
-            if (unsentTopic !== undefined) yield* save(kept, {});
+            const { topicText, unsentTopic, ...kept } = draft;
+            if (unsentTopic !== undefined || topicText !== undefined) yield* save(kept, {});
             return;
           }
         }

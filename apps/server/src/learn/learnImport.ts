@@ -1,4 +1,5 @@
 import { CommandId, type LearnDraft, ProjectId } from "@heurel/contracts";
+import { learnDraftMaterials } from "@heurel/shared/learnMaterials";
 import { normalizeProjectPathForComparison } from "@heurel/shared/path";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -206,14 +207,11 @@ export const planLearnImport = Effect.fn("learnImport.plan")(function* (oldHome:
     if (draft === undefined) unreadableDrafts.push(filePath);
     else if (!knownDrafts.has(draft.id)) drafts.set(draft.id, draft);
   }
-  if (courses.length === 0 && drafts.size === 0 && unreadableDrafts.length === 0) {
-    return yield* new LearnImportSourceError({ reason: "no-courses", path: from });
-  }
   const files = yield* makeLearnMaterialFiles;
   const listedHere = new Map(
     (yield* draftRepository.list).map((draft) => [
       draft.id,
-      new Set(draft.sources.map((source): string => source.sourceId)),
+      new Set(learnDraftMaterials(draft).map((item): string => item.sourceId)),
     ]),
   );
   const owners = [
@@ -227,6 +225,8 @@ export const planLearnImport = Effect.fn("learnImport.plan")(function* (oldHome:
       found.flatMap(({ draft }) => {
         if (draft === undefined) return [];
         const listed = listedHere.get(draft.id);
+        // Both apps can have a draft with this ID; only the one that is imported brings its files.
+        if (listed === undefined && drafts.get(draft.id) !== draft) return [];
         return [
           {
             from: path.join(
@@ -243,11 +243,16 @@ export const planLearnImport = Effect.fn("learnImport.plan")(function* (oldHome:
       }),
     ),
   ];
+  const materials = yield* Effect.filter(owners, files.lacksFiles);
+  const isEmpty = [courses, [...drafts], unreadableDrafts, materials].every(
+    (found) => found.length === 0,
+  );
+  if (isEmpty) return yield* new LearnImportSourceError({ reason: "no-courses", path: from });
   return {
     from,
     courses,
     drafts: [...drafts.values()],
-    materials: yield* Effect.filter(owners, files.lacksFiles),
+    materials,
     unreadableDrafts,
     pinned: states.flatMap((state) => state.shelf?.pinned ?? []),
     order: states.flatMap((state) => state.shelf?.order ?? []),

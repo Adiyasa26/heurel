@@ -40,6 +40,7 @@ const readable: ReadonlyArray<
     { text: "One\f\fThree\f", pages: 4, textPages: 2 },
   ],
   ["long.pdf", pdfFixture(Array.from({ length: 1001 }, () => "x")), { cut: true, pages: 1001 }],
+  ["about.md", Buffer.from("# Headers\n%PDF-1.7 starts a PDF."), { cut: false }],
   ["report.docx", docxFixture(docxParagraph("Quarter")), { cut: false }],
   ["utf16.txt", Buffer.from("\ufeffGrüße", "utf16le"), { text: "Grüße", cut: false }],
   ["windows.csv", Buffer.from("K\xe4se;caf\xe9", "latin1"), { text: "Käse;café" }],

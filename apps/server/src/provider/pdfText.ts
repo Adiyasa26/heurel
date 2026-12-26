@@ -3,7 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 
-import type { DocumentRead } from "./documentRead.ts";
+import { cutToBytes, type DocumentRead } from "./documentRead.ts";
 
 const MAX_PAGES = 1_000;
 
@@ -51,10 +51,11 @@ export async function readPdf(bytes: Uint8Array, maxBytes: number): Promise<Docu
       useWasm: false,
     }).promise;
     const pages: string[] = [];
-    let size = 0;
+    let left = maxBytes;
+    let cut = document.numPages > MAX_PAGES;
     let textPages = 0;
     const last = Math.min(document.numPages, MAX_PAGES);
-    for (let number = 1; number <= last; number += 1) {
+    for (let number = 1; number <= last && left > 0; number += 1) {
       const page = await document.getPage(number);
       const { items } = await page.getTextContent();
       const text = items
@@ -64,15 +65,16 @@ export async function readPdf(bytes: Uint8Array, maxBytes: number): Promise<Docu
         .replace(/[\u0000\f]/g, " ")
         .trim();
       page.cleanup();
-      size += Buffer.byteLength(text) + 1;
-      if (size > maxBytes) break;
-      if (text) textPages += 1;
-      pages.push(text);
+      const fitting = cutToBytes(text, left);
+      left -= Buffer.byteLength(fitting.text) + 1;
+      cut ||= fitting.cut;
+      if (fitting.text) textPages += 1;
+      pages.push(fitting.text);
     }
-    if (textPages === 0) return { reason: size > maxBytes ? "unreadable" : "only-pictures" };
+    if (textPages === 0) return { reason: "only-pictures" };
     return {
       text: pages.join("\f"),
-      cut: pages.length < document.numPages,
+      cut: cut || pages.length < last,
       pages: document.numPages,
       textPages,
     };
