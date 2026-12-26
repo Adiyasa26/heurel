@@ -67,6 +67,8 @@ export const removeLearnCourseStorage = Effect.fn("learnCourseCleanup.removeLear
     readonly commandId: CommandId;
     /** Runs right before the folder is removed, which its failure prevents. */
     readonly prepareFolder: Effect.Effect<"remove" | "other-course", LearnError>;
+    /** Runs only when the folder was deleted just now, never when it was already missing. */
+    readonly afterFolderRemoved: Effect.Effect<void, LearnError>;
     /** `strict` fails on refusal or mid-way error; `best-effort` warns and continues cleanup. */
     readonly mode: "strict" | "best-effort";
     readonly logLabel: string;
@@ -112,17 +114,19 @@ export const removeLearnCourseStorage = Effect.fn("learnCourseCleanup.removeLear
         workspaceRoot: folderStatus.realPath,
       });
     } else if (folderStatus.status === "deletable") {
-      const removeFolder = fileSystem.remove(folderStatus.realPath, {
-        recursive: true,
-        force: true,
-      });
+      const removeFolder = fileSystem
+        .remove(folderStatus.realPath, { recursive: true, force: true })
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new LearnStorageError({ operation: "write", path: folderStatus.realPath, cause }),
+          ),
+          Effect.andThen(
+            input.afterFolderRemoved.pipe(Effect.catch(warn("remove the learner's files"))),
+          ),
+        );
       yield* input.mode === "strict"
-        ? removeFolder.pipe(
-            Effect.mapError(
-              (cause) =>
-                new LearnStorageError({ operation: "write", path: folderStatus.realPath, cause }),
-            ),
-          )
+        ? removeFolder
         : removeFolder.pipe(Effect.catch(warn("remove its folder")));
     }
 

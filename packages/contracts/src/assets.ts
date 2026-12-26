@@ -134,12 +134,13 @@ const fileAttachmentCreateUploadUrlInput = (maxBytes: number) =>
     /**
      * `learn-check` stages a file for one Learn check: capped at `LEARN_CHECK_MAX_FILE_BYTES`, never
      * extracted to text or claimable by a thread, and deleted once graded or 15 minutes old.
+     * `learn-material` stages one for `learn.addMaterial` in the same way.
      */
-    purpose: Schema.optionalKey(Schema.Literal("learn-check")),
+    purpose: Schema.optionalKey(Schema.Literals(["learn-check", "learn-material"])),
   }).check(
     Schema.makeFilter(
-      (input) => input.purpose !== "learn-check" || input.sizeBytes <= LEARN_CHECK_MAX_FILE_BYTES,
-      { expected: "a learn-check upload of at most 16 MiB" },
+      (input) => input.purpose === undefined || input.sizeBytes <= LEARN_CHECK_MAX_FILE_BYTES,
+      { expected: "a Learn upload of at most 16 MiB" },
     ),
   );
 

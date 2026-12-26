@@ -39,6 +39,7 @@ import {
   mergeLearnDraftBrief,
 } from "@heurel/shared/learnPlanning";
 import { deriveLearnCourseId } from "@heurel/shared/learnTree";
+import { learnDraftMaterials } from "@heurel/shared/learnMaterials";
 import { latestRootProviderFailure } from "@heurel/shared/orchestrationV2ThreadError";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -50,6 +51,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
@@ -65,9 +67,11 @@ import {
   LearnDraftConflictError,
   LearnDraftNotFoundError,
   type LearnError,
+  LearnMaterialError,
 } from "./LearnErrors.ts";
 import * as LearnDraftRepository from "./LearnDraftRepository.ts";
 import * as LearnIntakeService from "./LearnIntakeService.ts";
+import * as LearnMaterialService from "./LearnMaterialService.ts";
 import * as LearnOverlayService from "./LearnOverlayService.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 import * as LearnService from "./LearnService.ts";
@@ -118,6 +122,8 @@ export class LearnDraftService extends Context.Service<
 
 const clip = (text: string, max: number) => (text.length > max ? text.slice(0, max) : text);
 
+const isMaterialError = Schema.is(LearnMaterialError);
+
 const written = (draft: LearnDraft): LearnDraftWriteResult => ({ _tag: "Written", draft });
 const stale = (current: LearnDraft): LearnDraftWriteResult => ({ _tag: "Stale", current });
 
@@ -154,6 +160,7 @@ const make = Effect.gen(function* () {
   const overlay = yield* LearnOverlayService.LearnOverlayService;
   const learn = yield* LearnService.LearnService;
   const intake = yield* LearnIntakeService.LearnIntakeService;
+  const materials = yield* LearnMaterialService.LearnMaterialService;
   const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const projects = yield* ProjectService.ProjectService;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
@@ -243,6 +250,7 @@ const make = Effect.gen(function* () {
             : input.unsentTopic === undefined
               ? {}
               : { unsentTopic: input.unsentTopic }),
+          ...(input.topicText === undefined ? {} : { topicText: input.topicText }),
           ...(brief === undefined ? {} : { brief }),
           ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
           ...(input.proposal === undefined
@@ -319,6 +327,9 @@ const make = Effect.gen(function* () {
         // An autosave that lands after the topic was sent must not make the draft unsent again.
         const sent = draft.topic ?? draft.brief?.goal ?? draft.proposal;
         const typed = sends || sent !== undefined ? undefined : input.unsentTopic;
+        const clearsUnsent =
+          input.clearUnsentTopic === true && sent === undefined && typed === undefined && !sends;
+        const rewords = sends || typed !== undefined || clearsUnsent;
         const next: Partial<LearnDraft> = {
           ...plan,
           ...(brief === undefined ? {} : { brief }),
@@ -327,10 +338,14 @@ const make = Effect.gen(function* () {
           ...(input.title === undefined ? {} : { title: input.title }),
           ...(input.topic === undefined ? {} : { topic: input.topic }),
           ...(typed === undefined ? {} : { unsentTopic: typed }),
+          ...(!rewords || input.topicText === undefined ? {} : { topicText: input.topicText }),
           ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
         };
-        if (changesNothing(draft, next) && !clearsPending) return written(draft);
-        const { pendingAssistantProposal: waiting, unsentTopic, ...kept } = draft;
+        const drops =
+          (rewords && input.topicText === undefined && draft.topicText !== undefined) ||
+          (clearsUnsent && draft.unsentTopic !== undefined);
+        if (changesNothing(draft, next) && !clearsPending && !drops) return written(draft);
+        const { pendingAssistantProposal: waiting, topicText, unsentTopic, ...kept } = draft;
         return written(
           yield* save(
             {
@@ -338,7 +353,8 @@ const make = Effect.gen(function* () {
               ...(clearsPending || waiting === undefined
                 ? {}
                 : { pendingAssistantProposal: waiting }),
-              ...(sends || unsentTopic === undefined ? {} : { unsentTopic }),
+              ...(sends || clearsUnsent || unsentTopic === undefined ? {} : { unsentTopic }),
+              ...(rewords || topicText === undefined ? {} : { topicText }),
             },
             next,
           ),
@@ -749,6 +765,7 @@ const make = Effect.gen(function* () {
                 }
                 const destination = yield* claimDestination(generating, courseTitle, attempt);
                 const withDestination = yield* save(generating, { destination, modelSelection });
+                yield* materials.claimForCourse(withDestination, destination.courseUid);
                 yield* registerDestination({
                   destination,
                   draft: withDestination,
@@ -824,6 +841,9 @@ const make = Effect.gen(function* () {
           return written(
             yield* endAttempt(current, "launch-failed", {
               failureReason: launchFailureReason(Option.getOrUndefined(error)),
+              ...(Option.isSome(error) && isMaterialError(error.value)
+                ? { message: error.value.message }
+                : {}),
             }),
           );
         }),
@@ -895,6 +915,10 @@ const make = Effect.gen(function* () {
       projectId: destination.projectId,
       commandId: CommandId.make(`learn-draft-delete:${draftId}`),
       prepareFolder: Effect.as(learn.keepResults({ workspaceRoot }), "remove" as const),
+      afterFolderRemoved: materials.removeOwner({
+        _tag: "Course",
+        courseUid: destination.courseUid,
+      }),
       mode: "best-effort",
       logLabel: "learn draft cleanup",
       logContext: { draftId },
@@ -911,6 +935,16 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** Files that stay behind here are deleted at the next start. */
+  const removeDraftFiles = (draftId: string) =>
+    materials
+      .removeOwner({ _tag: "Draft", draftId })
+      .pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("learn draft could not remove its files", { draftId, cause }),
+        ),
+      );
+
   const deleteDraft: LearnDraftService["Service"]["deleteDraft"] = Effect.fn(
     "LearnDraftService.deleteDraft",
   )(function* (input) {
@@ -922,6 +956,15 @@ const make = Effect.gen(function* () {
         if (draft.phase === "generating") {
           return yield* new LearnDraftConflictError({ draftId: draft.id, reason: "not-editable" });
         }
+        if (input.onlyIfEmpty === true) {
+          if (draft.topic !== undefined || draft.brief?.goal !== undefined || draft.proposal)
+            return;
+          if (learnDraftMaterials(draft).length > 0) {
+            const { topicText: _text, unsentTopic, ...kept } = draft;
+            if (unsentTopic !== undefined) yield* save(kept, {});
+            return;
+          }
+        }
         const destination = draft.destination;
         // A ready course is the learner's course now; deleting its draft never touches it.
         if (
@@ -932,6 +975,7 @@ const make = Effect.gen(function* () {
           yield* removePartialCourse(draft.id, destination);
         }
         yield* drafts.remove(draft.id);
+        yield* removeDraftFiles(draft.id);
         latestWizardPlan.delete(draft.id);
         yield* shelf.removeKey(draft.id).pipe(
           Effect.catch((cause) =>
@@ -996,6 +1040,8 @@ const make = Effect.gen(function* () {
           }),
         );
         yield* endAttempt(draft, "succeeded");
+        // The course has its own copy since the attempt began.
+        yield* removeDraftFiles(draft.id);
         // The ready course inherits its draft's pin and shelf order, never failing the settle.
         yield* shelf.replaceKey(draft.id, courseUid).pipe(
           Effect.catchCause((cause) =>
@@ -1014,6 +1060,7 @@ const make = Effect.gen(function* () {
 
   const reconcileOnStart: LearnDraftService["Service"]["reconcileOnStart"] = Effect.gen(
     function* () {
+      yield* materials.sweepDrafts;
       for (const draft of yield* drafts.list) {
         if (draft.phase !== "generating") continue;
         const attempt = draft.lastAttempt;
@@ -1074,6 +1121,7 @@ export const layer = Layer.effect(LearnDraftService, make).pipe(
       LearnRegistryRepository.layer,
       LearnShelfRepository.layer,
       LearnOverlayService.layer,
+      LearnMaterialService.layer,
     ),
   ),
 );

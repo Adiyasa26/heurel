@@ -77,6 +77,9 @@ const formatPlan = (plan: LearnImportPlan, base: string) => {
       "source",
     ),
     ...(plan.drafts.length === 0 ? [] : ["", `Course plans to copy: ${plan.drafts.length}`]),
+    ...(plan.materials.length === 0
+      ? []
+      : ["", `Folders with your attached files to copy: ${plan.materials.length}`]),
     ...(plan.unreadableDrafts.length === 0
       ? []
       : ["", "Skipped, could not be read:", ...plan.unreadableDrafts.map((file) => `  ${file}`)]),
@@ -146,7 +149,9 @@ export const importCommand = Command.make("import", {
       );
       yield* Console.log(formatPlan(plan, config.baseDir));
       const pending =
-        plan.courses.filter((course) => course.status === "copy").length + plan.drafts.length;
+        plan.courses.filter((course) => course.status === "copy").length +
+        plan.drafts.length +
+        plan.materials.length;
       const unfinished = plan.courses.some((course) => course.status === "unfinished");
       if (pending === 0 && !unfinished) {
         yield* Console.log("\nNothing new to copy.");

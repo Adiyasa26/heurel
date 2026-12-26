@@ -1789,6 +1789,7 @@ export type LearnCourseSize = typeof LearnCourseSize.Type;
 
 const LearnDraftTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(200));
 const LearnDraftTopic = TrimmedNonEmptyString.check(Schema.isMaxLength(300));
+const LearnDraftTopicText = Schema.String.check(Schema.isMaxLength(8_000));
 const LearnWorkspaceRoot = TrimmedNonEmptyString.check(Schema.isMaxLength(4_096));
 
 /** The one plan a draft generates from: the `learn-course-proposal` block, as edited. */
@@ -1988,7 +1989,104 @@ export const LearnDraftWizardAnswer = Schema.Struct({
 });
 export type LearnDraftWizardAnswer = typeof LearnDraftWizardAnswer.Type;
 
-/** Material a draft builds on. Phase 1 drafts carry none or attached references only. */
+export const LEARN_MATERIAL_MAX_FILE_BYTES = LEARN_CHECK_MAX_FILE_BYTES;
+export const LEARN_MATERIAL_MAX_FILES = 10;
+export const LEARN_MATERIAL_MAX_TOTAL_BYTES = 100 * 1024 * 1024;
+export const LEARN_MATERIAL_MAX_COURSES = 3;
+
+/** Names a file on the server, so only the characters of the UUID that Heurel gives it. */
+export const LearnMaterialId = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(64),
+  Schema.isPattern(/^[a-z0-9-]+$/),
+);
+export type LearnMaterialId = typeof LearnMaterialId.Type;
+
+const LearnMaterialName = TrimmedNonEmptyString.check(Schema.isMaxLength(200));
+
+const LearnMaterialFactFields = {
+  /** The `1` of "File 1", the only name lessons and models get. Never used for another item. */
+  number: Schema.optional(PositiveInt),
+  /** The text probably holds a password or key, so nobody gets it before the learner allows it. */
+  needsConsent: Schema.optional(Schema.Boolean),
+};
+const LearnMaterialFileFactFields = {
+  sizeBytes: Schema.optional(NonNegativeInt),
+  pages: Schema.optional(NonNegativeInt),
+  /** How many of `pages` have text; the others are pictures. */
+  textPages: Schema.optional(NonNegativeInt),
+  /** The file was too long: only its first part is used. */
+  cut: Schema.optional(Schema.Boolean),
+};
+const LearnMaterialCourseProgress = Schema.Struct({
+  passed: NonNegativeInt,
+  total: NonNegativeInt,
+});
+
+/** One file or course that a draft or course builds on, as the learner sees it. */
+export const LearnMaterial = Schema.Struct({
+  sourceId: LearnMaterialId,
+  kind: Schema.Literals(["file", "course"]),
+  /** A course's title, or the learner's file name, which never goes to a model or a lesson. */
+  name: LearnMaterialName,
+  ...LearnMaterialFactFields,
+  number: PositiveInt,
+  ...LearnMaterialFileFactFields,
+  courseUid: Schema.optional(LearnCourseUid),
+  progress: Schema.optional(LearnMaterialCourseProgress),
+  /** Its text is gone from this computer. */
+  missing: Schema.optional(Schema.Boolean),
+});
+export type LearnMaterial = typeof LearnMaterial.Type;
+
+/** An item that was taken away. Lessons can still name its number. */
+export const LearnRemovedMaterial = Schema.Struct({
+  sourceId: LearnMaterialId,
+  number: PositiveInt,
+});
+export type LearnRemovedMaterial = typeof LearnRemovedMaterial.Type;
+
+export const LearnMaterialList = Schema.Struct({
+  materials: Schema.Array(LearnMaterial),
+  removed: Schema.Array(LearnRemovedMaterial),
+});
+export type LearnMaterialList = typeof LearnMaterialList.Type;
+
+/** Until a course is ready its draft owns the material; from then on the course does. */
+export const LearnMaterialOwner = Schema.Union([
+  Schema.TaggedStruct("Draft", { draftId: LearnDraftId }),
+  Schema.TaggedStruct("Course", { courseUid: LearnCourseUid }),
+]);
+export type LearnMaterialOwner = typeof LearnMaterialOwner.Type;
+
+/** `file`: a `learn-material` upload, which is used up whatever the answer is. */
+export const LearnAddMaterialInput = Schema.Struct({
+  owner: LearnMaterialOwner,
+  item: Schema.Union([
+    Schema.TaggedStruct("File", {
+      attachmentId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+      name: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
+    }),
+    Schema.TaggedStruct("Course", { courseUid: LearnCourseUid }),
+  ]),
+  /** Takes this item's place. It goes only once the new one is ready. */
+  replaces: Schema.optional(LearnMaterialId),
+});
+export type LearnAddMaterialInput = typeof LearnAddMaterialInput.Type;
+
+export const LearnRemoveMaterialInput = Schema.Struct({
+  owner: LearnMaterialOwner,
+  sourceId: LearnMaterialId,
+});
+export type LearnRemoveMaterialInput = typeof LearnRemoveMaterialInput.Type;
+
+/** The learner lets their tutor read an item with `needsConsent`. */
+export const LearnAllowMaterialInput = LearnRemoveMaterialInput;
+export type LearnAllowMaterialInput = typeof LearnAllowMaterialInput.Type;
+
+export const LearnListMaterialsInput = Schema.Struct({ owner: LearnMaterialOwner });
+export type LearnListMaterialsInput = typeof LearnListMaterialsInput.Type;
+
+/** Material a draft builds on. */
 export const LearnDraftSourceRef = Schema.Struct({
   sourceId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
   kind: Schema.Literals(["file", "url", "note", "attachment"]),
@@ -1996,6 +2094,8 @@ export const LearnDraftSourceRef = Schema.Struct({
   label: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
   contentHash: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
   privacy: Schema.Literals(["course", "private"]),
+  ...LearnMaterialFactFields,
+  ...LearnMaterialFileFactFields,
 });
 export type LearnDraftSourceRef = typeof LearnDraftSourceRef.Type;
 
@@ -2004,6 +2104,11 @@ export const LearnDraftLinkedCourse = Schema.Struct({
   course: LearnCourseRef,
   role: Schema.Literal("context"),
   note: Schema.optional(Schema.String.check(Schema.isMaxLength(500))),
+  sourceId: Schema.optional(LearnMaterialId),
+  ...LearnMaterialFactFields,
+  /** The course's title when it was linked. */
+  title: Schema.optional(LearnMaterialName),
+  progress: Schema.optional(LearnMaterialCourseProgress),
 });
 export type LearnDraftLinkedCourse = typeof LearnDraftLinkedCourse.Type;
 
@@ -2069,6 +2174,8 @@ export const LearnDraft = Schema.Struct({
    * a topic: nothing plans or generates from it.
    */
   unsentTopic: Schema.optional(LearnDraftTopic),
+  /** `topic` or `unsentTopic` as typed, with a reference where the learner named an item. */
+  topicText: Schema.optional(LearnDraftTopicText),
   proposal: Schema.optional(LearnDraftProposal),
   /** Where `proposal` came from; a learner edit keeps the assistant message it started from. */
   proposalBasis: Schema.optional(
@@ -2088,6 +2195,8 @@ export const LearnDraft = Schema.Struct({
   modelSelection: Schema.optional(ModelSelection),
   sources: Schema.Array(LearnDraftSourceRef).check(Schema.isMaxLength(100)),
   linkedCourses: Schema.Array(LearnDraftLinkedCourse).check(Schema.isMaxLength(50)),
+  nextMaterialNumber: Schema.optional(PositiveInt),
+  removedMaterials: Schema.optional(Schema.Array(LearnRemovedMaterial)),
   /** Claimed by the first generation attempt and reused by every retry. */
   destination: Schema.optional(LearnDraftDestination),
   frozenPlanningSummary: Schema.optional(Schema.String.check(Schema.isMaxLength(8_000))),
@@ -2224,6 +2333,7 @@ export const LearnEnsureDraftInput = Schema.Struct({
   topic: Schema.optional(LearnDraftTopic),
   /** Saves typed text as an unsent draft; ignored beside a `topic`. */
   unsentTopic: Schema.optional(LearnDraftTopic),
+  topicText: Schema.optional(LearnDraftTopicText),
   brief: Schema.optional(LearnDraftBriefPatch),
   proposal: Schema.optional(LearnDraftProposal),
   modelSelection: Schema.optional(ModelSelection),
@@ -2245,6 +2355,10 @@ export const LearnUpdateDraftInput = Schema.Struct({
   topic: Schema.optional(LearnDraftTopic),
   /** Newer typed text for an unsent draft; ignored once the draft was sent. */
   unsentTopic: Schema.optional(LearnDraftTopic),
+  /** Belongs to the `topic` or `unsentTopic` beside it. Without it the draft keeps none. */
+  topicText: Schema.optional(LearnDraftTopicText),
+  /** The learner emptied an unsent draft's text; ignored once the draft was sent. */
+  clearUnsentTopic: Schema.optional(Schema.Boolean),
   proposal: Schema.optional(LearnDraftProposal),
   acceptPendingProposal: Schema.optional(Schema.Boolean),
   discardPendingProposal: Schema.optional(Schema.Boolean),
@@ -2294,6 +2408,11 @@ export const LearnDeleteDraftInput = Schema.Struct({
   draftId: LearnDraftId,
   /** Also removes the course folder a failed attempt left, when no ready course lives there. */
   removePartialFolder: Schema.optional(Schema.Boolean),
+  /**
+   * Deletes the draft only when nothing was sent and no material is attached, which another window
+   * may have done. An unsent draft with material stays, without its text.
+   */
+  onlyIfEmpty: Schema.optional(Schema.Boolean),
 });
 export type LearnDeleteDraftInput = typeof LearnDeleteDraftInput.Type;
 
@@ -2375,8 +2494,32 @@ export const LearnSaveProblem = Schema.Union([
 ]);
 export type LearnSaveProblem = typeof LearnSaveProblem.Type;
 
+/** Why a file or course could not be added. The client has a sentence for each. */
+export const LearnMaterialProblem = Schema.Literals([
+  "encrypted",
+  "no-text",
+  "only-pictures",
+  "convert-first",
+  "too-large",
+  "timeout",
+  "unreadable",
+  "unsupported",
+  "failed",
+  "already-added",
+  "too-many-files",
+  "too-many-courses",
+  "too-much-together",
+  "upload-gone",
+  "course-unreadable",
+  "same-course",
+  "disk-full",
+  "not-editable",
+]);
+export type LearnMaterialProblem = typeof LearnMaterialProblem.Type;
+
 export class LearnRpcError extends Schema.TaggedError<LearnRpcError>()("LearnRpcError", {
   code: LearnRpcErrorCode,
   message: TrimmedNonEmptyString,
   saveProblem: Schema.optional(LearnSaveProblem),
+  materialProblem: Schema.optional(LearnMaterialProblem),
 }) {}

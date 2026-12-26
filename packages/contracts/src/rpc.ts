@@ -542,6 +542,8 @@ import {
 import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 import {
+  LearnAddMaterialInput,
+  LearnAllowMaterialInput,
   LearnAppendJournalInput,
   LearnCompileCourseInput,
   LearnCreateCourseFolderInput,
@@ -552,6 +554,8 @@ import {
   LearnGenerateWarmupResult,
   LearnGetTreeInput,
   LearnMarkReadInput,
+  LearnMaterial,
+  LearnMaterialList,
   LearnNodeDocument,
   LearnPatchRecord,
   LearnPlanIntakeInput,
@@ -566,6 +570,7 @@ import {
   LearnRecordWagerInput,
   LearnRedoClusterInput,
   LearnRemoveJournalEntryInput,
+  LearnRemoveMaterialInput,
   LearnRequestHintInput,
   LearnResolveMistakeInput,
   LearnResolvePatchInput,
@@ -589,6 +594,7 @@ import {
   LearnLibraryCourse,
   LearnLibrarySnapshot,
   LearnListLibraryInput,
+  LearnListMaterialsInput,
   LearnRecordCourseOpenedInput,
   LearnDeleteCourseInput,
   LearnRegenerateTitleInput,
@@ -900,6 +906,10 @@ export const WS_METHODS = {
   learnPlanDraftWizard: "learn.planDraftWizard",
   learnSetDraftArchived: "learn.setDraftArchived",
   learnDeleteDraft: "learn.deleteDraft",
+  learnAddMaterial: "learn.addMaterial",
+  learnRemoveMaterial: "learn.removeMaterial",
+  learnAllowMaterial: "learn.allowMaterial",
+  learnListMaterials: "learn.listMaterials",
   learnSetCourseArchived: "learn.setCourseArchived",
   learnRecordCourseOpened: "learn.recordCourseOpened",
   learnSeparateDuplicateCourse: "learn.separateDuplicateCourse",
@@ -2052,6 +2062,30 @@ const WsLearnSetDraftArchivedRpc = Rpc.make(WS_METHODS.learnSetDraftArchived, {
 const WsLearnDeleteDraftRpc = Rpc.make(WS_METHODS.learnDeleteDraft, {
   payload: LearnDeleteDraftInput,
   success: Schema.Void,
+  error: LearnRpcFailure,
+});
+
+const WsLearnAddMaterialRpc = Rpc.make(WS_METHODS.learnAddMaterial, {
+  payload: LearnAddMaterialInput,
+  success: LearnMaterial,
+  error: LearnRpcFailure,
+});
+
+const WsLearnRemoveMaterialRpc = Rpc.make(WS_METHODS.learnRemoveMaterial, {
+  payload: LearnRemoveMaterialInput,
+  success: Schema.Void,
+  error: LearnRpcFailure,
+});
+
+const WsLearnAllowMaterialRpc = Rpc.make(WS_METHODS.learnAllowMaterial, {
+  payload: LearnAllowMaterialInput,
+  success: Schema.Void,
+  error: LearnRpcFailure,
+});
+
+const WsLearnListMaterialsRpc = Rpc.make(WS_METHODS.learnListMaterials, {
+  payload: LearnListMaterialsInput,
+  success: LearnMaterialList,
   error: LearnRpcFailure,
 });
 
@@ -3248,6 +3282,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnPlanDraftWizardRpc,
   WsLearnSetDraftArchivedRpc,
   WsLearnDeleteDraftRpc,
+  WsLearnAddMaterialRpc,
+  WsLearnRemoveMaterialRpc,
+  WsLearnAllowMaterialRpc,
+  WsLearnListMaterialsRpc,
   WsLearnSetCourseArchivedRpc,
   WsLearnRecordCourseOpenedRpc,
   WsLearnSeparateDuplicateCourseRpc,

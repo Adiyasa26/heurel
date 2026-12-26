@@ -1,6 +1,9 @@
 import {
+  LEARN_MATERIAL_MAX_COURSES,
+  LEARN_MATERIAL_MAX_FILES,
   LEARN_OBSERVATION_MAX_BYTES,
   LEARN_SAVED_ROUTE_LIMIT,
+  LearnMaterialProblem,
   LearnResultsIssue,
   LearnRpcError,
   type LearnRpcErrorCode,
@@ -343,6 +346,62 @@ export class LearnResultsChangedError extends Schema.TaggedError<LearnResultsCha
   }
 }
 
+export class LearnMaterialNotFoundError extends Schema.TaggedError<LearnMaterialNotFoundError>()(
+  "LearnMaterialNotFoundError",
+  { sourceId: Schema.String },
+) {
+  override get message(): string {
+    return "That file is not attached any more.";
+  }
+}
+
+/** A file or course could not be added. */
+export class LearnMaterialError extends Schema.TaggedError<LearnMaterialError>()(
+  "LearnMaterialError",
+  { reason: LearnMaterialProblem, cause: Schema.optional(Schema.Defect()) },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "encrypted":
+        return "This file has a password. Save it without one, then add it.";
+      case "no-text":
+        return "There is no text in this file.";
+      case "only-pictures":
+        return "This file has only pictures. Heurel cannot read those yet.";
+      case "convert-first":
+        return "Save it as PDF or Word first, then add it.";
+      case "too-large":
+        return "This file is larger than 16 MB.";
+      case "timeout":
+        return "Reading this file took too long.";
+      case "unreadable":
+        return "This file cannot be read.";
+      case "unsupported":
+        return "Heurel cannot read this kind of file yet.";
+      case "failed":
+        return "The file could not be read right now. Try again.";
+      case "already-added":
+        return "You already added this.";
+      case "too-many-files":
+        return `A course can use ${LEARN_MATERIAL_MAX_FILES} files.`;
+      case "too-many-courses":
+        return `A course can build on ${LEARN_MATERIAL_MAX_COURSES} of your courses.`;
+      case "too-much-together":
+        return "All files together can have 100 MB.";
+      case "upload-gone":
+        return "The upload is gone. Add the file again.";
+      case "course-unreadable":
+        return "This course cannot be opened right now.";
+      case "same-course":
+        return "A course cannot build on itself.";
+      case "disk-full":
+        return "There is not enough space on the disk.";
+      case "not-editable":
+        return "This course is being created, so its files cannot change now.";
+    }
+  }
+}
+
 export class LearnStorageError extends Schema.TaggedError<LearnStorageError>()(
   "LearnStorageError",
   {
@@ -406,6 +465,8 @@ export type LearnError =
   | LearnRouteNotFoundError
   | LearnPatchConflictError
   | LearnInvalidRequestError
+  | LearnMaterialNotFoundError
+  | LearnMaterialError
   | LearnStorageError
   | LearnGenerationError
   | LearnDraftNotFoundError
@@ -431,6 +492,8 @@ const RPC_CODES = {
   LearnRouteNotFoundError: "not_found",
   LearnPatchConflictError: "conflict",
   LearnInvalidRequestError: "invalid_request",
+  LearnMaterialNotFoundError: "not_found",
+  LearnMaterialError: "invalid_request",
   LearnStorageError: "unavailable",
   LearnGenerationError: "unavailable",
   LearnDraftNotFoundError: "not_found",
@@ -475,5 +538,6 @@ export const toLearnRpcError = (error: LearnError) => {
     code: RPC_CODES[error._tag],
     message: error.message,
     ...(saveProblem === undefined ? {} : { saveProblem }),
+    ...(error._tag === "LearnMaterialError" ? { materialProblem: error.reason } : {}),
   });
 };

@@ -15,6 +15,11 @@ import * as ServerConfig from "../config.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { isStrictlyInside } from "./learnCourseCleanup.ts";
 import * as LearnDraftRepository from "./LearnDraftRepository.ts";
+import {
+  LEARN_COURSE_FILES_FOLDER,
+  LEARN_DRAFT_FILES_FOLDER,
+  makeLearnMaterialFiles,
+} from "./learnMaterialFiles.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 import * as LearnShelfRepository from "./LearnShelfRepository.ts";
 
@@ -66,6 +71,12 @@ export interface LearnImportPlan {
   readonly from: string;
   readonly courses: ReadonlyArray<LearnImportCourse>;
   readonly drafts: ReadonlyArray<LearnDraft>;
+  /** Folders with the learner's own files, of a course or draft that is copied or already here. */
+  readonly materials: ReadonlyArray<{
+    readonly from: string;
+    readonly to: string;
+    readonly listed?: ReadonlySet<string>;
+  }>;
   /** Draft files that do not decode. They stay where they are. */
   readonly unreadableDrafts: ReadonlyArray<string>;
   readonly pinned: ReadonlyArray<string>;
@@ -198,10 +209,45 @@ export const planLearnImport = Effect.fn("learnImport.plan")(function* (oldHome:
   if (courses.length === 0 && drafts.size === 0 && unreadableDrafts.length === 0) {
     return yield* new LearnImportSourceError({ reason: "no-courses", path: from });
   }
+  const files = yield* makeLearnMaterialFiles;
+  const listedHere = new Map(
+    (yield* draftRepository.list).map((draft) => [
+      draft.id,
+      new Set(draft.sources.map((source): string => source.sourceId)),
+    ]),
+  );
+  const owners = [
+    ...courses
+      .filter((course) => course.status !== "missing" && course.status !== "outside")
+      .map(({ entry: { courseUid } }) => ({
+        from: path.join(from, LEARN_COURSE_FILES_FOLDER, courseUid),
+        to: files.folderOf({ _tag: "Course", courseUid }),
+      })),
+    ...states.flatMap(({ drafts: found }, index) =>
+      found.flatMap(({ draft }) => {
+        if (draft === undefined) return [];
+        const listed = listedHere.get(draft.id);
+        return [
+          {
+            from: path.join(
+              from,
+              STATE_FOLDERS[index]!,
+              "learn-state",
+              LEARN_DRAFT_FILES_FOLDER,
+              draft.id,
+            ),
+            to: files.folderOf({ _tag: "Draft", draftId: draft.id }),
+            ...(listed === undefined ? {} : { listed }),
+          },
+        ];
+      }),
+    ),
+  ];
   return {
     from,
     courses,
     drafts: [...drafts.values()],
+    materials: yield* Effect.filter(owners, files.lacksFiles),
     unreadableDrafts,
     pinned: states.flatMap((state) => state.shelf?.pinned ?? []),
     order: states.flatMap((state) => state.shelf?.order ?? []),
@@ -353,6 +399,10 @@ export const runLearnImport = Effect.fn("learnImport.run")(function* (plan: Lear
     }
     yield* saveEntry({ ...entry, projectId });
   });
+
+  // Before the course or draft that names them, so a stopped run never leaves one without its files.
+  const files = yield* makeLearnMaterialFiles;
+  for (const material of plan.materials) yield* files.copyFolder(material);
 
   const copied: Array<LearnImportCourse> = [];
   const failed: Array<{ course: LearnImportCourse; reason: string }> = [];
