@@ -40,7 +40,8 @@ the tutor about. The rules, the checker's messages, and the tutor's instructions
 so change them together.
 
 Heurel writes the IDs into `tree.json` only in courses that it made, and only while no agent works
-there. Everywhere else they stay in the progress file.
+there. Everywhere else they stay in the progress file, also in an older course whose Git history
+Heurel took over.
 
 A request names the lesson by its ID as well as its name, since a check can take minutes and end
 after a rename. The reply to a course read carries `resultsIssue` only for clients that say they can

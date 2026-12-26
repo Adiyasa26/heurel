@@ -690,6 +690,7 @@ it.effect("takes over the history of an older course and leaves likely secrets o
         yield* write("exercises/moves/index.mjs", "export {};\n");
         yield* write("exercises/moves/config.json", '{"apiKey": "q8Zr41LmXv07TbNc"}\n');
         yield* write("exercises/moves/dist/index.js", "built\n");
+        yield* write("course/nodes/build/material.md", "# Build\n");
         yield* write(".env", "A=b\n");
         yield* write(".heurel-learn/progress.sqlite", "progress");
         yield* write("README.md", "my own edit\n");
@@ -697,15 +698,18 @@ it.effect("takes over the history of an older course and leaves likely secrets o
         assert.deepStrictEqual(yield* commit, {
           _tag: "Committed",
           kind: "update",
-          message: "learn(update): moves, tree",
+          message: "learn(update): build, moves, tree",
           leftOut: [".env", "exercises/moves/config.json", "exercises/moves/dist/"],
         });
         assert.equal(yield* gitOutput(workspaceRoot, ["rev-parse", "HEAD~1"]), firstCommit);
         assert.equal(
           yield* gitOutput(workspaceRoot, ["show", "--format=", "--name-only", "HEAD"]),
-          ["course/nodes/moves/material.md", "course/tree.json", "exercises/moves/index.mjs"].join(
-            "\n",
-          ),
+          [
+            "course/nodes/build/material.md",
+            "course/nodes/moves/material.md",
+            "course/tree.json",
+            "exercises/moves/index.mjs",
+          ].join("\n"),
         );
         assert.equal(yield* gitOutput(workspaceRoot, ["diff", "--name-only"]), "README.md");
 
@@ -717,7 +721,10 @@ it.effect("takes over the history of an older course and leaves likely secrets o
           message: "learn(update): README.md, moves",
           leftOut: ["exercises/moves/config.json"],
         });
-        assert.deepStrictEqual(yield* commit, { _tag: "Clean" });
+        assert.deepStrictEqual(yield* commit, {
+          _tag: "Clean",
+          leftOut: ["exercises/moves/config.json"],
+        });
 
         const own = yield* makeOlderCourse("Own History");
         yield* git(own.workspaceRoot, [

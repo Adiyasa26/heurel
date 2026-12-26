@@ -39,12 +39,12 @@ export class LearnHistoryError extends Schema.TaggedError<LearnHistoryError>()(
 
 export type LearnHistoryResult =
   | { readonly _tag: "Unmanaged" }
-  | { readonly _tag: "Clean" }
+  | { readonly _tag: "Clean"; readonly leftOut?: ReadonlyArray<string> }
   | {
       readonly _tag: "Committed";
       readonly kind: LearnHistoryKind;
       readonly message: string;
-      /** Files that stay out of the history, when there are any. */
+      /** What stays out of the history, when there is anything. */
       readonly leftOut?: ReadonlyArray<string>;
     };
 
@@ -76,7 +76,7 @@ export class LearnGitHistory extends Context.Service<
     readonly commitInBackground: (input: {
       readonly workspaceRoot: string;
       readonly trigger: LearnHistoryTrigger;
-      /** Runs once the course has nothing left to commit. Never for a folder it does not manage. */
+      /** Runs once the course has nothing left to commit. Only for a course that Heurel made. */
       readonly afterwards?: Effect.Effect<void> | undefined;
     }) => Effect.Effect<void>;
   }
@@ -161,16 +161,15 @@ const make = Effect.gen(function* () {
     return real.value;
   });
 
-  /** An older course with only the commit that came with its folder; checkpoints are not counted. */
+  /** An older course with only the commit that came with its folder; checkpoints do not count. */
   const canTakeOver = Effect.fnUntraced(function* (root: string) {
     const map = yield* fileSystem
       .readFileString(path.join(root, "course", "tree.json"))
       .pipe(Effect.option);
     if (map._tag === "None" || "problem" in readLearnTreeText(map.value)) return false;
     if ((yield* run(root, "remote", ["remote"])).trim() !== "") return false;
-    return (
-      (yield* run(root, "count", ["rev-list", "--count", "HEAD", "--branches"])).trim() === "1"
-    );
+    const commits = yield* run(root, "log", ["log", "--format=%s", "HEAD", "--branches"]);
+    return commits.trim() === "Initial commit";
   });
 
   const managedCourse = Effect.fnUntraced(function* (workspaceRoot: string) {
@@ -231,7 +230,7 @@ const make = Effect.gen(function* () {
     );
     yield* run(root, "commit", ["commit", "--quiet", "--message", message]).pipe(
       // Leave the index as it was so the next attempt is not refused as staged work.
-      Effect.tapError(() =>
+      Effect.onError(() =>
         run(
           root,
           "unstage",
@@ -313,13 +312,16 @@ const make = Effect.gen(function* () {
         const changes = isTakeOver
           ? status.changes.filter(({ change }) => change === "added")
           : status.changes;
-        const likelySecrets = yield* Effect.filter(planFor(changes)?.paths ?? [], (file) =>
-          holdsLikelySecret(root, file),
-        );
-        const plan = planFor(changes.filter(({ path: file }) => !likelySecrets.includes(file)));
-        if (plan !== null) yield* stageAndCommit(root, plan.paths, plan.message);
+        // Git reports a repository inside the course as one folder and would save only a link to it.
+        const isRepository = (file: string) => file.endsWith("/");
+        const paths = planFor(changes)?.paths ?? [];
+        const likelySecrets = yield* Effect.filter(paths, (file) => holdsLikelySecret(root, file));
+        const skipped = new Set([...paths.filter(isRepository), ...likelySecrets]);
+        const plan = planFor(changes.filter((change) => !skipped.has(change.path)));
+        // First, because a course with this commit but no marker would look like someone else's.
         if (isTakeOver) yield* markCourse(root);
-        const leftOut = isTakeOver ? yield* untrackedPaths(root) : likelySecrets;
+        if (plan !== null) yield* stageAndCommit(root, plan.paths, plan.message);
+        const leftOut = isTakeOver ? yield* untrackedPaths(root) : [...skipped];
         if (leftOut.length > 0) {
           yield* Effect.logWarning("learn left files out of the course history", {
             workspaceRoot: root,
@@ -327,13 +329,9 @@ const make = Effect.gen(function* () {
             likelySecrets,
           });
         }
-        if (plan === null) return { _tag: "Clean" } as const;
-        return {
-          _tag: "Committed",
-          kind: plan.kind,
-          message: plan.message,
-          ...(leftOut.length === 0 ? {} : { leftOut }),
-        } as const;
+        const named = leftOut.length === 0 ? {} : { leftOut };
+        if (plan === null) return { _tag: "Clean", ...named } as const;
+        return { _tag: "Committed", kind: plan.kind, message: plan.message, ...named } as const;
       }),
     );
   });
@@ -352,7 +350,11 @@ const make = Effect.gen(function* () {
       background,
       commitChanges(input).pipe(
         Effect.tap((result) =>
-          result._tag === "Unmanaged" ? Effect.void : (input.afterwards ?? Effect.void),
+          Effect.gen(function* () {
+            if (input.afterwards === undefined || result._tag === "Unmanaged") return;
+            if ((yield* repositoryIn(coursesRoot, input.workspaceRoot)) === undefined) return;
+            yield* input.afterwards;
+          }),
         ),
         Effect.catchCause((cause) =>
           Effect.logWarning("learn course history commit failed", {

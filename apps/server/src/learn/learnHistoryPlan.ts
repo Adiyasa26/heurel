@@ -78,7 +78,14 @@ export const LEARN_OLDER_COURSE_EXCLUDE = [
   "build/",
   "__pycache__/",
   ".venv/",
+  "obj/",
   "*.exe",
+  "*.o",
+  "*.obj",
+  "*.pdb",
+  "*.class",
+  "# A lesson can have one of these names",
+  "!/course/nodes/*/",
   "",
 ].join("\n");
 
