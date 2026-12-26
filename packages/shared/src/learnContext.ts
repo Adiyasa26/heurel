@@ -1,7 +1,7 @@
 import { LEARN_CONTEXT_LIMITS, type LearnContextRecord } from "@heurel/contracts";
 import type { LearnNodeDocument } from "@heurel/contracts/learn";
 
-import { resolveLearnNodeKind, resolveLearnNodeRole } from "./learnTree.ts";
+import { isLearnCheckTimedOut, resolveLearnNodeKind, resolveLearnNodeRole } from "./learnTree.ts";
 
 import {
   sanitizeComposerContextLabel,
@@ -89,11 +89,13 @@ function lastCheckTail(node: LearnContextNode): string | undefined {
   const verdict =
     check.outcomeStatus === "environment_blocked"
       ? "environment_blocked (setup/toolchain issue, not learner mistake)"
-      : check.passed
-        ? "passed"
-        : check.exitCode === null
-          ? "failed (no exit code)"
-          : `failed (exit ${check.exitCode})`;
+      : isLearnCheckTimedOut(check)
+        ? "ran out of time, not graded (slow computer or code that never finishes, not a wrong answer)"
+        : check.passed
+          ? "passed"
+          : check.exitCode === null
+            ? "failed (no exit code)"
+            : `failed (exit ${check.exitCode})`;
   return [verdict, check.feedback?.trim(), check.output.trim()]
     .filter((part): part is string => part !== undefined && part.length > 0)
     .join("\n");
@@ -161,7 +163,15 @@ function buildHoldBackPolicy(
   if (environmentBlocked) {
     return "Environment or toolchain blocked the check: help fix local setup first, never treat it as a conceptual failure, and never claim formal mastery from prose explain-back.";
   }
-  if (session.quickHelp === true || resolveLearnNodeRole(node) === "side") {
+  const directHelp = session.quickHelp === true || resolveLearnNodeRole(node) === "side";
+  if (isLearnCheckTimedOut(node.lastCheck)) {
+    return `The last check ran out of time and was not graded: the computer may have been slow or the code may never finish. Help find out which, and do not look for a mistake as if the answer were wrong. ${
+      directHelp
+        ? "Direct help is active: answer clearly"
+        : `Hold back full solutions unless explicitly asked (rung ${node.hintLevel})`
+    }, and never claim formal mastery from prose explain-back.`;
+  }
+  if (directHelp) {
     return "Direct help is active for this step: answer clearly without recording a mistake, and never claim formal mastery from prose explain-back.";
   }
   if (wagerMismatch) {

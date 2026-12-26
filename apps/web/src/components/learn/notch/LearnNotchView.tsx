@@ -82,6 +82,7 @@ import {
   useLearnSecondClock,
   useLearnStepPanelState,
 } from "./LearnHandsOnParts";
+import { LearnUngradedLabel } from "../LearnUngradedLabel";
 import { LearnObservationConsentChip, LearnObservationShareDot } from "./LearnObservationConsent";
 import { LearnOverlaySettingsControls } from "./LearnOverlaySettingsControls";
 
@@ -437,7 +438,8 @@ function RestingPill({
       break;
     case "environment_blocked":
     case "inconclusive":
-      content = state === "environment_blocked" ? <T>Environment blocked</T> : <T>Inconclusive</T>;
+    case "timeout":
+      content = <LearnUngradedLabel status={state} />;
       break;
     case "checking":
       content = (

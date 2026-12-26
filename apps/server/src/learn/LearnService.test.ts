@@ -3572,6 +3572,66 @@ describe("LearnService evidence ledger", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.live("keeps a mastered lesson and saves nothing when a check runs out of time", () =>
+    Effect.gen(function* () {
+      const learn = yield* LearnService.LearnService;
+      const workspaceRoot = yield* makeWorkspace;
+      yield* writeWorkspaceFile(
+        workspaceRoot,
+        "course/tree.json",
+        JSON.stringify({ id: "slow", title: "Slow", nodes: [{ slug: "loop", kind: "challenge" }] }),
+      );
+      yield* writeWorkspaceFile(workspaceRoot, "checks/pass.mjs", "console.log('PASS loop')\n");
+      yield* writeWorkspaceFile(
+        workspaceRoot,
+        "checks/hang.mjs",
+        "console.log('FAIL loop')\nsetInterval(function () {}, 1000)\n",
+      );
+      const hang = {
+        command: "node checks/hang.mjs",
+        timeoutMs: 1500,
+        misconceptionRules: [{ pattern: "FAIL", tag: "anything", feedback: "Never logged." }],
+      };
+      const writeLesson = (check: unknown) =>
+        writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/loop/material.md",
+          `---\ncheck: ${JSON.stringify(check)}\nparentQuestion: Loop\ntwinRep: ${JSON.stringify({ prompt: "Again", check: { ...hang, command: `${hang.command} --twin` } })}\n---\n# Loop\n`,
+        );
+      const lesson = { workspaceRoot, nodeSlug: "loop" };
+
+      yield* writeLesson("node checks/pass.mjs");
+      expect((yield* learn.runCheck(lesson)).status).toBe("owned");
+      yield* writeLesson(hang);
+      const before = yield* learn.readNode(lesson);
+      const slow = yield* learn.runCheck(lesson);
+      const after = yield* learn.readNode(lesson);
+      expect(after.status).toBe("owned");
+      expect(after).toEqual(before);
+      expect(slow).toMatchObject({
+        status: "owned",
+        lastCheck: { passed: false, reasonCode: "timeout", outcomeStatus: "inconclusive" },
+      });
+
+      const report = yield* learn.compileCourse({ workspaceRoot, dryRunChecks: true });
+      expect(report.errors.filter((issue) => issue.code === "check_not_runnable")).toEqual([]);
+      expect(report.warnings.filter((issue) => issue.code === "check_timed_out")).toHaveLength(2);
+
+      yield* writeLesson("node checks/pass.mjs");
+      for (let rung = 0; rung < 3; rung += 1) yield* learn.requestHint(lesson);
+      const twinSlow = yield* learn.runCheck(lesson);
+      expect(twinSlow.lastCheck?.passed).toBe(true);
+      expect(twinSlow.twinRep?.lastCheck).toMatchObject({
+        reasonCode: "timeout",
+        outcomeStatus: "inconclusive",
+      });
+      const stored = yield* learn.readNode(lesson);
+      expect(stored.twinRep).toMatchObject({ status: "pending" });
+      expect(stored.twinRep?.lastCheck).toBeUndefined();
+      expect(stored.evidence?.some((entry) => entry.kind === "transfer_attempt")).toBe(false);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.live("dry-runs a node's twin check on its own without recording it", () =>
     Effect.gen(function* () {
       const learn = yield* LearnService.LearnService;

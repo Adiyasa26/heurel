@@ -96,6 +96,7 @@ import {
 import { LearnNodeStatus, LearnNodeStatusIcon } from "./LearnNodeStatus";
 import { LearnMasteryRule } from "./LearnMasteryRule";
 import { useLearnShortcutLabel } from "./learnShortcuts";
+import { LearnUngradedLabel } from "./LearnUngradedLabel";
 import { LearnNativeAppOpenLabel, useOpenLearnExercise } from "./notch/LearnHandsOnParts";
 import {
   activeLearnMistakes,
@@ -1517,9 +1518,7 @@ function CheckListBlock({
       ""
     )
   ) : pending ? (
-    <span>
-      {pending === "environment_blocked" ? <T>Environment blocked</T> : <T>Inconclusive</T>}
-    </span>
+    <LearnUngradedLabel status={pending} />
   ) : node.lastCheck === undefined ? (
     gt`Not checked`
   ) : passing ? (
@@ -1563,6 +1562,7 @@ function CheckListBlock({
       <ThreadDetailsControl
         aria-expanded={expanded}
         data-testid="learn-check-list-toggle"
+        multiline={pending === "timeout"}
         onClick={() => setExpanded(!expanded)}
       >
         <ListChecksIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
@@ -1571,7 +1571,11 @@ function CheckListBlock({
         </span>
         <span
           data-testid="learn-check-list-summary"
-          className={cn("shrink-0 text-xs font-normal tabular-nums", summaryTone)}
+          className={cn(
+            "text-xs font-normal tabular-nums",
+            pending === "timeout" ? "min-w-0 text-right whitespace-normal" : "shrink-0",
+            summaryTone,
+          )}
         >
           {summary}
         </span>

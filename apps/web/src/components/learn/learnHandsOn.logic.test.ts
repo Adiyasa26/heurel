@@ -30,6 +30,7 @@ import {
   nextLearnNotchTab,
   resolveHandsOnTargetLockInput,
   tallyLearnCheck,
+  ungradedCheck,
 } from "./learnHandsOn.logic";
 
 const check = (passed: boolean): LearnCheckResult => ({
@@ -276,6 +277,16 @@ describe("learnTwinRepCheckCriteria and isLearnCheckPassing", () => {
         targetLock: null,
       }),
     ).toBe("environment_blocked");
+    const timeout = { ...check(false), reasonCode: "timeout" as const, output: "FAIL a\n" };
+    const timedOut = { ...timeout, outcomeStatus: "inconclusive" as const };
+    expect(ungradedCheck({ lastCheck: timedOut })).toBe("timeout");
+    expect(learnCheckCriteria({ lastCheck: timedOut })).toEqual([]);
+    expect(
+      learnTwinRepCheckCriteria({ twinRep: { ...pendingTwinRep, lastCheck: timedOut } }),
+    ).toMatchObject({ state: "pending", criteria: [] });
+    // Saved before timeouts stopped being graded.
+    const savedTimeout = { ...timeout, outcomeStatus: "failed" as const };
+    expect(ungradedCheck({ lastCheck: savedTimeout })).toBeUndefined();
     expect(isLearnCheckPassing({ lastCheck: check(true) })).toBe(true);
     expect(isLearnCheckPassing({ lastCheck: check(true), twinRep: pendingTwinRep })).toBe(false);
     expect(

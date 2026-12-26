@@ -217,7 +217,7 @@ describe("LearnVerifierRunner.run", () => {
         passed: false,
         exitCode: null,
         reasonCode: "timeout",
-        outcomeStatus: "failed",
+        outcomeStatus: "inconclusive",
       });
     }).pipe(Effect.provide(layerTest)),
   );

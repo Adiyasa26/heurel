@@ -460,6 +460,13 @@ it.effect(
     Effect.gen(function* () {
       const isolatedNode: LearnNodeDocument = {
         ...node,
+        lastCheck: {
+          ...node.lastCheck!,
+          passed: false,
+          exitCode: null,
+          reasonCode: "timeout",
+          outcomeStatus: "inconclusive",
+        },
         checkSpec: { command: "node exercises/checks/v0-fix-has-stock.mjs" },
         twinRep: {
           id: "twin-1",
@@ -496,6 +503,9 @@ it.effect(
       expect(full.checkInputs).toEqual([
         { workspaceRoot, nodeSlug: "type-narrowing", recordProgress: false, variant: "twin" },
       ]);
+      expect(full.check).toMatchObject({
+        check: { feedback: expect.stringContaining("ran out of time") },
+      });
       const checkResult = full.check as { readonly twinRep?: LearnNodeDocument["twinRep"] };
       expect(checkResult.twinRep?.checkSpec).toBeUndefined();
       expect(full.compile).toEqual(compileReport);

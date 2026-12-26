@@ -251,6 +251,23 @@ describe("buildLearnContextRecord", () => {
     expect(record.lastCheckTail).toContain("environment_blocked");
   });
 
+  it("tells the tutor a check ran out of time instead of that it failed", () => {
+    const record = buildLearnContextRecord({
+      ...node,
+      lastCheck: {
+        ...node.lastCheck!,
+        passed: false,
+        exitCode: null,
+        reasonCode: "timeout",
+        outcomeStatus: "inconclusive",
+      },
+    });
+    expect(record.lastCheckTail).toContain("ran out of time");
+    expect(record.lastCheckTail).not.toContain("failed (");
+    expect(record.holdBackPolicy).toContain("ran out of time");
+    expect(record.holdBackPolicy).not.toContain("failing invariant");
+  });
+
   it("omits wagerMismatch once a newer wager succeeds and respects the 3 KB cap with many misconceptions", () => {
     const record = buildLearnContextRecord(
       {

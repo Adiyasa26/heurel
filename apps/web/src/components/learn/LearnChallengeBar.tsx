@@ -24,6 +24,7 @@ import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
 
 import { ungradedCheck, isLearnObservationCheck } from "./learnHandsOn.logic";
+import { LearnUngradedLabel } from "./LearnUngradedLabel";
 import type { LearnQuickHelpControl } from "./learnQuickHelpStore";
 import { isLearnNodeAssistedAwaitingTwinRep, nextLearnHintKindLabel } from "./learnPane.logic";
 
@@ -148,7 +149,7 @@ export function LearnChallengeBar({
     if (pending)
       return (
         <Badge size="sm" variant="warning">
-          {pending === "environment_blocked" ? <T>Environment blocked</T> : <T>Inconclusive</T>}
+          <LearnUngradedLabel status={pending} />
         </Badge>
       );
     if (node.lastCheck.passed) {
@@ -241,7 +242,7 @@ export function LearnChallengeBar({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {checkFailed && onAskTutorAboutFailure ? (
+          {checkFailed && !pending && onAskTutorAboutFailure ? (
             <Button size="xs" variant="outline" onClick={onAskTutorAboutFailure}>
               <MessageCircleQuestionMarkIcon />
               <T>Explain failure</T>

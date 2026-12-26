@@ -2026,6 +2026,11 @@ export function deriveLearnTreeStatuses(
   return ordered;
 }
 
+/** The run hit its time limit, so it was not graded. Older saved timeouts were graded as failed. */
+export const isLearnCheckTimedOut = (
+  check: Pick<LearnCheckResult, "outcomeStatus" | "reasonCode"> | undefined,
+): boolean => check?.outcomeStatus === "inconclusive" && check.reasonCode === "timeout";
+
 /**
  * The twin rep after a check run, keeping its latest own-check result. A run passes when the node
  * check and any twin check pass. The first is Rep 1 (`assistedPassAt`); only a run begun after

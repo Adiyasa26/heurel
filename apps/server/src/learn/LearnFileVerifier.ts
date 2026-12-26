@@ -191,6 +191,7 @@ export const makeWithWorker = Effect.fn("LearnFileVerifier.make")(function* (
           output,
           truncated: false,
           reasonCode,
+          ...(reasonCode === "timeout" ? { outcomeStatus: "inconclusive" as const } : {}),
           usedDirenv: false,
           ranAt: DateTime.formatIso(now),
           verifier: "file",

@@ -2,12 +2,14 @@ import { OrchestratorMcpFailure } from "@heurel/contracts";
 import * as Effect from "effect/Effect";
 
 import type {
+  LearnCheckResult,
   LearnCompileCourseInput,
   LearnNodeDocument,
   LearnObservationResponseInput,
   LearnRunCheckInput,
   LearnTwinRep,
 } from "@heurel/contracts";
+import { isLearnCheckTimedOut } from "@heurel/shared/learnTree";
 
 import type { LearnError } from "../../../learn/LearnErrors.ts";
 import * as LearnService from "../../../learn/LearnService.ts";
@@ -37,6 +39,16 @@ const refusePlanMode = loadCaller().pipe(
   ),
 );
 
+/** Added here because the app shows learners its own translated line instead. */
+const withTimeoutNote = (check: LearnCheckResult): LearnCheckResult =>
+  isLearnCheckTimedOut(check)
+    ? {
+        ...check,
+        feedback:
+          "This check ran out of time, so it was not graded or saved. The computer may have been slow, or the code may never finish. Do not treat it as a wrong answer.",
+      }
+    : check;
+
 const redactTwinRepForMcp = (twinRep: LearnTwinRep, isolated: boolean): LearnTwinRep => {
   if (!isolated || twinRep.checkSpec === undefined) return twinRep;
   const { checkSpec: _hiddenCheckSpec, ...rest } = twinRep;
@@ -61,11 +73,21 @@ const runCheck = Effect.fn("LearnMcp.runCheck")(function* (input: LearnRunCheckI
     .pipe(Effect.mapError(toMcpFailure));
   if (node.lastCheck === undefined) return yield* unavailable();
   const isolated = node.assessmentCapability !== undefined;
+  const { twinRep } = node;
   return {
     nodeSlug: node.slug,
     status: node.status,
-    check: node.lastCheck,
-    ...(node.twinRep === undefined ? {} : { twinRep: redactTwinRepForMcp(node.twinRep, isolated) }),
+    check: withTimeoutNote(node.lastCheck),
+    ...(twinRep === undefined
+      ? {}
+      : {
+          twinRep: redactTwinRepForMcp(
+            twinRep.lastCheck === undefined
+              ? twinRep
+              : { ...twinRep, lastCheck: withTimeoutNote(twinRep.lastCheck) },
+            isolated,
+          ),
+        }),
   };
 });
 

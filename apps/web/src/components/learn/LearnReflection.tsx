@@ -30,6 +30,7 @@ import {
   LearnTierBadge,
   type LearnEvidenceActions,
 } from "./LearnWagerCard";
+import { LearnUngradedLabel } from "./LearnUngradedLabel";
 import type { LearnSaveAnswer } from "./useLearnUnsavedAnswers";
 import { latestLearnCheck, learnEvidenceQuizAttemptAt, ungradedCheck } from "./learnHandsOn.logic";
 
@@ -279,10 +280,8 @@ export function LearnReflection({
                 tier={node.assessmentCapability?.verificationTier ?? node.verificationTier}
               />
               <Badge variant={pending ? "warning" : status === "passed" ? "success" : "error"}>
-                {pending === "environment_blocked" ? (
-                  <T>Environment blocked</T>
-                ) : pending ? (
-                  <T>Inconclusive</T>
+                {pending ? (
+                  <LearnUngradedLabel status={pending} />
                 ) : status === "passed" ? (
                   <T>Check passed</T>
                 ) : (

@@ -40,6 +40,7 @@ import { LearnFileCheckControl, type LearnFileCheckControlProps } from "./LearnF
 import { LEARN_NODE_ICONS, learnNodeKindMeta } from "./learnNodeMeta";
 import { useLearnShortcutLabel } from "./learnShortcuts";
 import { peekLearnTransfer, useLearnTransferMark } from "./learnTransferStore";
+import { LearnUngradedLabel } from "./LearnUngradedLabel";
 import { LearnOpenExerciseButton } from "./notch/LearnHandsOnParts";
 
 export interface LearnHandsOnCardSession {
@@ -136,7 +137,7 @@ export function LearnHandsOnCard({
       data-testid="learn-hands-on-card-status"
       data-state={pending}
     >
-      {pending === "environment_blocked" ? <T>Environment blocked</T> : <T>Inconclusive</T>}
+      <LearnUngradedLabel status={pending} />
     </Badge>
   ) : lastCheck ? (
     <Badge
