@@ -65,7 +65,7 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
   const textName = (sourceId: string) => `${sourceId}.txt`;
   const originalName = (sourceId: string, extension: string) => `${sourceId}.original${extension}`;
   const isOriginal = (name: string, sourceId: string) =>
-    name.startsWith(originalName(sourceId, "")) && !name.endsWith(PART);
+    name === originalName(sourceId, path.extname(name));
   const idOf = (name: string) => name.split(".", 1)[0]!;
 
   const isLink = (target: string) =>

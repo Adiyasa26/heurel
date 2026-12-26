@@ -137,6 +137,7 @@ import {
   FilesystemBrowseError,
   AssetWorkspaceContextNotFoundError,
   AssetWorkspaceAssetInspectionError,
+  AssetWorkspaceAssetNotFoundError,
   AssetWorkspaceContextResolutionError,
   SOURCE_CONTROL_MEDIA_ASSET,
   ChatAttachmentId,
@@ -4950,8 +4951,11 @@ const layerWsRpc = (
                 const learnMaterialPath = yield* learnMaterials
                   .findOriginal(resource.courseUid, resource.sourceId)
                   .pipe(
-                    Effect.mapError(
-                      (cause) => new AssetWorkspaceAssetInspectionError({ resource, cause }),
+                    // Only the kind of error: its details can hold a path or a file's name.
+                    Effect.mapError((error) =>
+                      error._tag === "LearnLibraryCourseNotFoundError"
+                        ? new AssetWorkspaceAssetNotFoundError({ resource })
+                        : new AssetWorkspaceAssetInspectionError({ resource, cause: error._tag }),
                     ),
                   );
                 return yield* issueAssetUrl({ resource, learnMaterialPath });

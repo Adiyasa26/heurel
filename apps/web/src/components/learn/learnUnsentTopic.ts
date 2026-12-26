@@ -53,14 +53,8 @@ export function createUnsentTopicSaver({
     const patch = text
       ? { unsentTopic: text, ...(topicText ? { topicText } : {}) }
       : { clearUnsentTopic: true };
-    if (!text) {
-      // Emptied text is often about to be retyped, so its draft goes only when the learner leaves.
-      if (!known || !learnDraftMaterials(known).length) {
-        if (left) await uploads;
-        if (left && known) await actions.deleteDraft({ draftId: known.id, onlyIfEmpty: true });
-        return;
-      }
-    }
+    // Emptied text is often about to be retyped, so its draft goes only when the learner leaves.
+    if (!text && (!known || !learnDraftMaterials(known).length)) return;
     const matches = (item: LearnDraft) =>
       item.unsentTopic === (text || undefined) && item.topicText === topicText;
     if (known && matches(known)) return;
@@ -105,13 +99,31 @@ export function createUnsentTopicSaver({
     if (useTypedDraft.getState()?.id === draftId) useTypedDraft.setState(null, true);
   };
 
+  const isAbandoned = () => left && typed?.text === "";
+  // Uploads end first, outside `writes`: one that still waits for its turn calls `ensure`.
+  const drop = async () => {
+    await uploads;
+    writes = writes.then(async () => {
+      if (!isAbandoned() || sending || !known || isSent(known)) return;
+      if (learnDraftMaterials(known).length) return;
+      await actions.deleteDraft({ draftId: known.id, onlyIfEmpty: true });
+    });
+    await writes;
+  };
+  const close = () => {
+    flush();
+    // An emptied draft is on its way out, so its old text never flashes back onto the shelves.
+    if (isAbandoned()) void drop().then(letGo);
+    else letGo();
+  };
+
   return {
     observe(next: LearnDraft) {
       if (!known || next.revision > known.revision) known = next;
     },
     async ensure(modelSelection: ModelSelection | null) {
       writes = writes.then(async () => {
-        if (known) return;
+        if (known || isAbandoned()) return;
         const result = await actions.ensureDraft({
           draftId,
           ...(modelSelection ? { modelSelection } : {}),
@@ -124,10 +136,10 @@ export function createUnsentTopicSaver({
         if (!left) onSaved(known, true);
       });
       await writes;
-      return known;
+      return isAbandoned() ? null : known;
     },
     track(upload: Promise<void>) {
-      uploads = Promise.all([uploads, upload]);
+      uploads = Promise.allSettled([uploads, upload]);
     },
     type(text: string, modelSelection: ModelSelection | null, topicText?: string) {
       if (useTypedDraft.getState()?.id !== draftId)
@@ -146,7 +158,7 @@ export function createUnsentTopicSaver({
       sending = false;
       known = saved ?? known;
       if (known && isSent(known)) letGo();
-      if (left) flush();
+      if (left) close();
       else if (typed) schedule();
     },
     enter() {
@@ -154,10 +166,7 @@ export function createUnsentTopicSaver({
     },
     leave() {
       left = true;
-      flush();
-      // An emptied draft is on its way out, so its old text never flashes back onto the shelves.
-      if (typed?.text === "") void writes.then(letGo);
-      else letGo();
+      close();
     },
   };
 }

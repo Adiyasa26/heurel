@@ -95,8 +95,12 @@ export function useLearnVolumeMenu(
     const unsent = draft && !archived && learnPaperStatus(draft) === "unsent" ? draft : null;
     const discard = async (listed: LearnDraft) => {
       // The open draft is listed as it was on arrival, and another window can have added files.
-      const latest = await actions.getDraft({ draftId: listed.id });
-      const target = (latest.ok && latest.data) || studio.live?.get(listed.id) || listed;
+      const latest = await actions.getDraft({ draftId: listed.id }).catch(() => null);
+      if (!latest?.ok) {
+        setError(learnRequestError(gt, latest?.code ?? "unknown"));
+        return;
+      }
+      const target = latest.data ?? listed;
       if (learnDraftMaterials(target).length) {
         setEdit({ item: target, title, kind: "delete" });
         return;

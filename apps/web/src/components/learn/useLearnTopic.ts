@@ -233,15 +233,16 @@ export function useLearnTopic(
     setChanging(false);
     return ok;
   };
-  const omit = (id: string) =>
-    change(
-      replaceLearnTopicReferences(raw, (reference) => {
+  const omit = (id: string) => {
+    setDirty(true);
+    setError(undefined);
+    setRaw((current) =>
+      replaceLearnTopicReferences(current, (reference) => {
         const source = parseLearnTopicReference(reference)?.sourceId;
-        return source && (aliases.get(source)?.sourceId ?? source) === id
-          ? ""
-          : raw.slice(reference.start, reference.end);
+        return source && (aliases.get(source)?.sourceId ?? source) === id ? "" : reference.source;
       }),
     );
+  };
   return {
     value: raw,
     edit,
@@ -272,9 +273,9 @@ export function useLearnTopic(
     removeBeforeSend: () => mutate(sync.remove),
     allow: (item: LearnMaterial) => mutate([item], true),
     omit,
-    remove: (item: LearnMaterial) => {
-      omit(item.sourceId);
-      return mutate([item]);
+    /** The reference goes last, so the learner can try again when the server did not answer. */
+    remove: async (item: LearnMaterial) => {
+      if (await mutate([item])) omit(item.sourceId);
     },
   };
 }

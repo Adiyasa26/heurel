@@ -370,7 +370,9 @@ export function LearnCourseWizard({
     while (unsavedModel.current) {
       const modelSelection: ModelSelection = unsavedModel.current;
       unsavedModel.current = null;
-      if (!(await save({ modelSelection }))) return;
+      if (await save({ modelSelection })) continue;
+      unsavedModel.current = null;
+      setModel(undefined);
     }
   };
   const selected = providers.find((provider) => provider.instanceId === modelSelection?.instanceId);

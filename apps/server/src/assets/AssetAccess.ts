@@ -935,12 +935,22 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       if (input.learnMaterialPath === undefined) {
         return yield* new AssetWorkspaceAssetNotFoundError({ resource: input.resource });
       }
+      const { resource } = input;
       const finalized = yield* finalizeAbsoluteMediaFileAsset({
         requestedPath: input.learnMaterialPath,
         workspaceRoot: path.dirname(input.learnMaterialPath),
-        resource: input.resource,
+        resource,
         expiresAt,
-      });
+      }).pipe(
+        // The client never named a path, so it does not learn one from an error.
+        Effect.mapError((error) =>
+          error._tag === "AssetWorkspaceAssetInspectionError"
+            ? new AssetWorkspaceAssetInspectionError({ resource, cause: "unreadable" })
+            : error._tag === "AssetWorkspaceAssetNotFoundError"
+              ? new AssetWorkspaceAssetNotFoundError({ resource })
+              : error,
+        ),
+      );
       claims = finalized.claims;
       fileName = finalized.fileName;
       imageDimensions = finalized.imageDimensions;
