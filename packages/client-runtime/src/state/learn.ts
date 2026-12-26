@@ -1,3 +1,4 @@
+import { learnDraftMaterials } from "@heurel/shared/learnMaterials";
 import type {
   LearnDraft,
   LearnDraftStreamEvent,
@@ -93,7 +94,8 @@ export function learnDraftStatus(draft: LearnDraft): LearnDraftStatus {
   if (draft.phase === "ready") return "ready";
   if (draft.unsentTopic !== undefined) return "unsent";
   if (waitsOnTutorPlan(draft)) return "review-proposal";
-  if (!namesSomethingToLearn(draft)) return "needs-plan";
+  if (!namesSomethingToLearn(draft))
+    return learnDraftMaterials(draft).length ? "unsent" : "needs-plan";
   const outcome = draft.lastAttempt?.outcome;
   if (outcome === "failed" || outcome === "launch-failed") return "failed";
   if (outcome === "interrupted") return "interrupted";

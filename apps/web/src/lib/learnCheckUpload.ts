@@ -20,6 +20,15 @@ export async function uploadLearnCheckFile(
   environmentId: EnvironmentId,
   file: File,
 ): Promise<LearnFileUploadResult> {
+  return uploadLearnFile(environmentId, file, "learn-check");
+}
+
+export async function uploadLearnFile(
+  environmentId: EnvironmentId,
+  file: File,
+  purpose: "learn-check" | "learn-material",
+  onProgress?: (progress: number) => void,
+): Promise<LearnFileUploadResult> {
   const m = await getMessages();
   if (!canOperate(environmentId)) {
     return { ok: false, message: m(msg("This connection cannot upload attachments.")) };
@@ -33,7 +42,7 @@ export async function uploadLearnCheckFile(
       environmentId,
       upload: {
         type: "file",
-        purpose: "learn-check",
+        purpose,
         name: file.name,
         mimeType,
         sizeBytes: file.size,
@@ -44,7 +53,8 @@ export async function uploadLearnCheckFile(
       },
       transport: (url) =>
         Effect.tryPromise({
-          try: (signal) => uploadBytes({ url, file, mimeType, signal }),
+          try: (signal) =>
+            uploadBytes({ url, file, mimeType, signal, ...(onProgress ? { onProgress } : {}) }),
           catch: attachmentUploadError,
         }),
     }),

@@ -295,6 +295,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(heurel-m
   --color-update: var(--update);
   --color-success-foreground: var(--success-foreground);
   --color-success: var(--success);
+  --color-learn-course: light-dark(#207b71, #6dc6b4);
   --color-diff-addition: var(--diff-addition);
   --color-diff-deletion: var(--diff-deletion);
   --color-diff-addition-foreground: var(--diff-addition-foreground);

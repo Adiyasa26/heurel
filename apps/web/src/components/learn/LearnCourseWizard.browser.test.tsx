@@ -1,4 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
+import { createModelCapabilities } from "@heurel/shared/model";
 import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
@@ -6,6 +7,11 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type LearnDraft,
+  type LearnAddMaterialInput,
+  type LearnTreeSnapshot,
+  type LearnLibraryCourse,
+  type LearnMaterial,
+  type LearnRemoveMaterialInput,
   type LearnDraftWizard,
   type LearnUpdateDraftInput,
   type LearnEnsureDraftInput,
@@ -17,7 +23,9 @@ import {
   mergeLearnDraftBrief,
 } from "@heurel/shared/learnPlanning";
 import { useRouterState } from "@tanstack/react-router";
-import { AtomRegistry } from "effect/reactivity";
+import { AtomRegistry, AsyncResult } from "effect/reactivity";
+import { learnTreeQuery } from "~/rpc/learn";
+import { learnMaterialKey } from "@heurel/shared/learnMaterials";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "../../index.css";
@@ -29,6 +37,38 @@ import { useTypedDraft } from "./learnUnsentTopic";
 import { parseLearnStudioSearch } from "./learnRouteSearch";
 
 const env = EnvironmentId.make("study");
+const course: LearnLibraryCourse = {
+  courseUid: "camera",
+  courseId: "camera",
+  courseIdSource: "authored",
+  workspaceRoot: "/camera",
+  title: "Camera basics",
+  edition: 1,
+  status: "archived",
+  authoringThreadIds: [],
+  progress: { mastered: 12, total: 20 },
+};
+function materialRegistry() {
+  const registry = AtomRegistry.make();
+  const query = learnTreeQuery({
+    environmentId: env,
+    input: {
+      workspaceRoot: course.workspaceRoot,
+      courseId: course.courseId,
+      showsResultsIssue: true,
+    },
+  });
+  registry.mount(query);
+  registry.ensureNode(query).setInitialValue(
+    AsyncResult.success({
+      nodes: [
+        { slug: "exposure", title: "Exposure triangle" },
+        { slug: "light", title: "Natural light" },
+      ],
+    } as unknown as LearnTreeSnapshot),
+  );
+  return registry;
+}
 const now = "2026-12-01T00:00:00Z";
 const topic = "Figma for UI design";
 const tutor: ServerProvider = {
@@ -59,7 +99,7 @@ const base: LearnDraft = {
 const fallback = buildWizardFallback(topic, now);
 const wizard: LearnDraftWizard = { ...fallback, steps: [{ ...fallback.steps[0]!, multi: true }] };
 
-function setup(initial = base, readOnly = false) {
+function setup(initial = base, readOnly = false, supportsMaterial = false) {
   let draft = initial;
   let pending = Promise.withResolvers<{ ok: true; data: LearnDraft }>();
   const planDraftWizard = vi.fn(() => {
@@ -75,6 +115,63 @@ function setup(initial = base, readOnly = false) {
   });
   const deleteDraft = vi.fn(async () => ({ ok: true, data: undefined }) as never);
   const getDraft = async () => ({ ok: true, data: draft }) as const;
+  const addMaterial = vi.fn(async ({ item }: LearnAddMaterialInput) => {
+    const material: LearnMaterial =
+      item._tag === "File"
+        ? {
+            sourceId: "file",
+            kind: "file",
+            name: item.name,
+            number: 1,
+            pages: 34,
+            textPages: 28,
+            needsConsent: item.name === "secret.pdf",
+          }
+        : {
+            sourceId: "course",
+            kind: "course",
+            name: course.title,
+            courseUid: course.courseUid,
+            number: 2,
+          };
+    draft = {
+      ...draft,
+      revision: draft.revision + 1,
+      ...(item._tag === "File"
+        ? {
+            sources: [
+              {
+                ...material,
+                kind: "file" as const,
+                uri: "file",
+                label: item.name,
+                privacy: "private" as const,
+              },
+            ],
+          }
+        : {
+            linkedCourses: [{ ...material, role: "context" as const, course, title: course.title }],
+          }),
+    };
+    return { ok: true, data: material } as const;
+  });
+  const removeMaterial = vi.fn(async ({ sourceId }: LearnRemoveMaterialInput) => {
+    draft = {
+      ...draft,
+      revision: draft.revision + 1,
+      sources: draft.sources.filter((item) => item.sourceId !== sourceId),
+      linkedCourses: draft.linkedCourses.filter((item) => item.sourceId !== sourceId),
+    };
+    return { ok: true, data: undefined } as const;
+  });
+  const allowMaterial = vi.fn(async () => {
+    draft = {
+      ...draft,
+      revision: draft.revision + 1,
+      sources: draft.sources.map((item) => ({ ...item, needsConsent: false })),
+    };
+    return { ok: true, data: undefined } as const;
+  });
   const updateDraft = vi.fn(async (input: LearnUpdateDraftInput) => {
     if (input.expectedRevision !== draft.revision)
       return { ok: true, data: { _tag: "Stale", current: draft } } as const;
@@ -90,6 +187,7 @@ function setup(initial = base, readOnly = false) {
       brief: mergeLearnDraftBrief(answered, input.brief ?? {}, "learner"),
       ...(input.topic ? { topic: input.topic, unsentTopic: undefined } : {}),
       ...(input.unsentTopic ? { unsentTopic: input.unsentTopic } : {}),
+      ...(input.topic || input.unsentTopic ? { topicText: input.topicText } : {}),
       ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
       ...(input.proposal ? { proposal: input.proposal } : {}),
     };
@@ -122,8 +220,15 @@ function setup(initial = base, readOnly = false) {
       <LearnLibraryContext
         value={{
           ...studio,
+          materialUpload: supportsMaterial
+            ? async () => ({ ok: true, attachmentId: "upload" })
+            : null,
+          library: { courses: [course], drafts: [] },
           actions: {
             ...studio.actions,
+            addMaterial,
+            removeMaterial,
+            allowMaterial,
             ensureDraft,
             deleteDraft,
             getDraft,
@@ -133,6 +238,7 @@ function setup(initial = base, readOnly = false) {
           },
           permissions: {
             ...studio.permissions,
+            canChangeMaterial: !readOnly,
             canEnsureDraft: true,
             canUpdateDraft: !readOnly,
             canGenerateDraft: !readOnly,
@@ -148,6 +254,9 @@ function setup(initial = base, readOnly = false) {
   }
   return {
     Planner,
+    addMaterial,
+    removeMaterial,
+    allowMaterial,
     ensureDraft,
     deleteDraft,
     updateDraft,
@@ -160,7 +269,7 @@ function setup(initial = base, readOnly = false) {
       draft = {
         ...draft,
         revision: draft.revision + 1,
-        wizard: { ...wizard, topic: draft.topic! },
+        wizard: { ...wizard, topic: draft.topic!, materialKey: learnMaterialKey(draft) },
         brief: { ...draft.brief, ...extracted },
       };
       pending.resolve({ ok: true, data: draft });
@@ -169,6 +278,157 @@ function setup(initial = base, readOnly = false) {
 }
 
 const button = (name: string) => page.getByRole("button", { name, exact: true });
+
+async function pasteFile(name: string, size = 1) {
+  const data = new DataTransfer();
+  data.items.add(new File([new Uint8Array(size)], name, { type: "application/pdf" }));
+  await act(() => {
+    page
+      .getByRole("textbox")
+      .element()
+      .dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+  });
+}
+
+it("keeps an inline file across a return, hides its name from the tutor and removes it only on send", async () => {
+  const test = setup(base, false, true);
+  const registry = materialRegistry();
+  using _cleanup = { [Symbol.dispose]: () => registry.dispose() };
+  let draftId: string;
+  {
+    await using screen = await render(
+      <RegistryContext value={registry}>
+        <test.Planner />
+      </RegistryContext>,
+      { router: "/learn/new" },
+    );
+    await expect.element(button("Add material")).toBeVisible();
+    await pasteFile("Portrait lighting.pdf");
+    await expect.element(screen.getByText("Write what you want to learn from this")).toBeVisible();
+    await expect.element(button("Send to your tutor")).toBeDisabled();
+    draftId = test.ensureDraft.mock.calls[0]![0].draftId!;
+    await userEvent.keyboard("Teach me portraits");
+    await expect.element(button("Send to your tutor")).toBeEnabled();
+  }
+  await expect
+    .poll(() => test.updateDraft.mock.calls.at(-1)?.[0])
+    .toMatchObject({
+      unsentTopic: "File 1 Teach me portraits",
+      topicText: expect.stringContaining("Portrait lighting.pdf"),
+    });
+  await using screen = await render(
+    <RegistryContext value={registry}>
+      <test.Planner />
+    </RegistryContext>,
+    { router: "/learn/new?draft=" + draftId },
+  );
+  const input = screen.getByRole("textbox");
+  await expect.element(screen.getByRole("img", { name: /Portrait lighting/ })).toBeVisible();
+  await userEvent.click(input);
+  await userEvent.keyboard("{Control>}a{/Control}Teach me portraits");
+  expect(test.removeMaterial).not.toHaveBeenCalled();
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .poll(() => test.planDraftWizard.mock.calls)
+    .toEqual([[{ draftId, topic: "Teach me portraits" }]]);
+  expect(test.removeMaterial).toHaveBeenCalledExactlyOnceWith({
+    owner: { _tag: "Draft", draftId },
+    sourceId: "file",
+  });
+});
+
+it("names a past course and a lesson inline and links their course only once", async () => {
+  const test = setup(base, false, true);
+  const registry = materialRegistry();
+  using _cleanup = { [Symbol.dispose]: () => registry.dispose() };
+  await using screen = await render(
+    <RegistryContext value={registry}>
+      <test.Planner />
+    </RegistryContext>,
+    { router: "/learn/new" },
+  );
+  const input = screen.getByRole("textbox");
+  await userEvent.click(input);
+  await act(() => {
+    const model = {
+      slug: "course-tutor",
+      name: "GPT 6.3 Astra",
+      isCustom: false,
+      capabilities: createModelCapabilities({
+        optionDescriptors: [
+          {
+            type: "select",
+            id: "reasoningEffort",
+            role: "reasoning",
+            label: "Reasoning",
+            currentValue: "medium",
+            options: ["Low", "Medium", "High", "Extra High", "Max", "Ultra"].map((label) => ({
+              label,
+              id: label.toLowerCase(),
+            })),
+          },
+        ],
+      }),
+    };
+    registry
+      .ensureNode(providersByEnvironmentIgnoringCheckedAtAtom)
+      .setInitialValue(new Map([[env, [{ ...tutor, models: [model] }]]]));
+    registry.ensureNode(serverEnvironment.settingsValueAtom(env)).setInitialValue({
+      ...DEFAULT_SERVER_SETTINGS,
+      defaultModelSelection: { instanceId: tutor.instanceId, model: "course-tutor" },
+    });
+  });
+  await userEvent.keyboard("Teach me to shoot portraits in natural light using ");
+  await pasteFile("Portrait lighting.pdf");
+  await expect.element(button("Send to your tutor")).toBeEnabled();
+  await userEvent.keyboard("and build on @");
+  await expect.element(page.getByRole("option", { name: /Exposure triangle/ })).toBeVisible();
+  await userEvent.keyboard("{Enter}with @exposure");
+  await expect.element(page.getByRole("option", { name: /Exposure triangle/ })).toBeVisible();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(screen.getByRole("img", { name: /Exposure triangle/ })).toBeVisible();
+  await expect.element(button("Send to your tutor")).toBeEnabled();
+  await userEvent.click(page.getByText(/6.3 Astra/).first());
+  await expect.element(page.getByText("High", { exact: true })).toBeVisible();
+  await userEvent.click(page.getByText("High", { exact: true }));
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(input);
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => test.planDraftWizard.mock.calls.length).toBe(1);
+  expect(test.addMaterial).toHaveBeenCalledTimes(2);
+  const save = test.updateDraft.mock.calls.at(-1)![0];
+  expect(save.topicText).toContain("course_exposure");
+  expect(save.topic).toContain('File 1 and build on "Camera basics" with "Exposure triangle"');
+  expect(save.brief?.goal).toBe(save.topic);
+  expect(JSON.stringify(save.modelSelection?.options)).toContain("high");
+});
+
+it("blocks rejected material and waits for explicit consent before sharing", async () => {
+  const test = setup(base, false, true);
+  const registry = materialRegistry();
+  using _cleanup = { [Symbol.dispose]: () => registry.dispose() };
+  await using screen = await render(
+    <RegistryContext value={registry}>
+      <test.Planner />
+    </RegistryContext>,
+    { router: "/learn/new" },
+  );
+  await userEvent.click(screen.getByRole("textbox"));
+  await userEvent.keyboard("Explain ");
+  await pasteFile("large.pdf", 16 * 1024 * 1024 + 1);
+  await expect.element(screen.getByText(/Choose a file up to 16 MB/)).toBeVisible();
+  await expect.element(button("Send to your tutor")).toBeDisabled();
+  expect(test.addMaterial).not.toHaveBeenCalled();
+  await click("Remove");
+  await pasteFile("secret.pdf");
+  await expect.element(button("Use it anyway")).toBeVisible();
+  await expect.element(button("Send to your tutor")).toBeDisabled();
+  await click("Use it anyway");
+  await expect.element(button("Send to your tutor")).toBeEnabled();
+  expect(test.allowMaterial).toHaveBeenCalledOnce();
+});
 const click = (name: string) => userEvent.click(button(name));
 const stageText = () => page.getByRole("complementary").element().textContent;
 const heading = (name: string) =>
@@ -345,7 +605,9 @@ it("saves text typed just before leaving, and drops an unsent draft left empty",
     await userEvent.fill(input, "");
     expect(reopened.deleteDraft).not.toHaveBeenCalled();
   }
-  await expect.poll(() => reopened.deleteDraft.mock.calls).toEqual([[{ draftId: "design" }]]);
+  await expect
+    .poll(() => reopened.deleteDraft.mock.calls)
+    .toEqual([[{ draftId: "design", onlyIfEmpty: true }]]);
   expect(reopened.planDraftWizard).not.toHaveBeenCalled();
 });
 

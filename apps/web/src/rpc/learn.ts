@@ -326,6 +326,7 @@ const learnEnvironment = {
 
 /** Library Home's snapshot query atom, keyed `{ environmentId, input: {} }`. */
 export const learnLibraryQuery = learnEnvironment.listLibraryQuery;
+export const learnTreeQuery = learnEnvironment.getTreeQuery;
 
 /**
  * Follows every draft on an environment's server, calling `onChange` with the whole set after

@@ -1,3 +1,10 @@
+import {
+  learnDraftTopicForDisplay,
+  learnPlanMatches,
+  learnTopicStarter,
+} from "@heurel/client-runtime/learn-topic-text";
+import { learnDraftMaterials } from "@heurel/shared/learnMaterials";
+import { useLearnTopic, type TopicMaterialClient } from "./useLearnTopic";
 import type {
   LearnCourseSize,
   LearnDraft,
@@ -28,6 +35,9 @@ import { learnDraftName } from "./learnLibrary.logic";
 
 type DeskProps = {
   seed: string;
+  editing: boolean;
+  setEditing: (editing: boolean) => void;
+  material: TopicMaterialClient | null;
   draft: LearnDraft | null;
   topic: string;
   /** The tutor has the topic. Until then the box holds unsent text. */
@@ -44,7 +54,7 @@ type DeskProps = {
   error: string | null;
   planFailed: boolean;
   onRetry: () => void;
-  onType: (text: string) => void;
+  onType: (text: string, topicText?: string) => void;
   onSave: (patch: WizardPatch) => Promise<boolean>;
   onMove: (index: number) => void;
   onGenerate: (() => void) | null;
@@ -117,6 +127,9 @@ function PaperCard({
 
 export function LearnWizardDesk({
   seed,
+  editing,
+  setEditing,
+  material,
   draft,
   topic,
   sent,
@@ -140,8 +153,11 @@ export function LearnWizardDesk({
 }: DeskProps) {
   const gt = useGT();
   const brief = draft?.brief;
-  const [goal, setGoal] = useState(topic);
-  const [editing, setEditing] = useState(false);
+  const initial = material ? (draft?.topicText ?? topic) : topic;
+  const state = useLearnTopic(material, draft, initial, sent, onType);
+  const { value: goal, edit } = state;
+  const items = draft ? learnDraftMaterials(draft) : [];
+  const displayTopic = (draft && learnDraftTopicForDisplay(draft)) ?? topic;
   const [sending, setSending] = useState(false);
   const [draftDepth, setDraftDepth] = useState<LearnCourseSize | null>(null);
   const [draftHours, setDraftHours] = useState<number | null>(null);
@@ -204,7 +220,8 @@ export function LearnWizardDesk({
   const disabled = busy || readOnly;
   const skippable = pick || (step.kind === "choice-cards" && step.question.skippable);
   const isTool = pick || step.kind === "tool-familiarity" || step.kind === "tool-installed";
-  const named = draft?.wizard?.topic === topic ? learnDraftName(draft) : null;
+  const currentPlan = !!draft && learnPlanMatches(draft, topic);
+  const named = currentPlan ? learnDraftName(draft) : null;
   const composing = step.kind === "topic" && (!sent || editing || planFailed);
   const naming = step.kind === "topic" && (planning || sending);
   const stepNames: Record<WizardStep["kind"], string> = {
@@ -222,7 +239,19 @@ export function LearnWizardDesk({
     ];
     switch (item.kind) {
       case "topic":
-        return row(stepNames.topic, topic);
+        return [
+          ...row(stepNames.topic, displayTopic),
+          ...(items.length
+            ? [
+                {
+                  key: "material",
+                  label: gt`Material`,
+                  value: items.map((item) => item.name).join(", "),
+                  index: 0,
+                },
+              ]
+            : []),
+        ];
       case "depth-pace":
         return row(stepNames["depth-pace"], [depths[depth], pace].join(" · "));
       case "choice-cards": {
@@ -254,24 +283,25 @@ export function LearnWizardDesk({
   let helper: string;
   let fields: ReactNode;
   let patch: WizardPatch | null = null;
-  const type = (next: string) => {
-    setGoal(next);
-    if (!sent) onType(next);
-  };
-  const send = async (next: string) => {
-    if (sent && next === topic) {
-      onRetry();
-      setEditing(false);
-      return;
-    }
+  const unchanged =
+    sent &&
+    edit.topic === topic &&
+    edit.topicText === (material ? draft?.topicText : undefined) &&
+    currentPlan &&
+    state.items.length === edit.attached.length;
+  const send = async () => {
+    if (!state.ready || sending || busy) return;
     setSending(true);
-    const saved = await onSave({
-      topic: next,
-      brief: { goal: next, ...(sent ? { ready: false } : {}) },
-    });
+    const saved =
+      (await state.removeBeforeSend()) &&
+      (await onSave({
+        topic: edit.topic,
+        ...(edit.topicText ? { topicText: edit.topicText } : {}),
+        brief: { goal: edit.topic, ...(sent ? { ready: false } : {}) },
+      }));
     setSending(false);
     if (saved) {
-      setGoal(next);
+      onRetry();
       setEditing(false);
     }
   };
@@ -295,17 +325,19 @@ export function LearnWizardDesk({
         <>
           <LearnTopicComposer
             label={heading}
-            value={goal}
-            sent={sent ? topic : ""}
+            state={state}
+            material={material}
+            tutor={agent?.label ?? gt`your tutor`}
+            sent={sent}
+            unchanged={unchanged}
             mode={naming ? "loading" : composing ? "editing" : "locked"}
             resend={planFailed}
             readOnly={readOnly}
             picker={picker}
-            onChange={type}
-            onSend={(next) => void send(next)}
+            onSend={() => void send()}
             onEdit={() => setEditing(true)}
             onKeep={() => {
-              setGoal(topic);
+              state.keep();
               setEditing(false);
             }}
           />
@@ -322,7 +354,7 @@ export function LearnWizardDesk({
                     className="learn-wizard-chip"
                     key={label}
                     aria-pressed={goal === label}
-                    onClick={() => type(label)}
+                    onClick={() => state.change(learnTopicStarter(label, goal))}
                   >
                     {label}
                   </button>
@@ -594,6 +626,17 @@ export function LearnWizardDesk({
             </div>
             <h1>{heading}</h1>
             <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{helper}</p>
+            {draft?.wizard?.source === "fallback" &&
+              currentPlan &&
+              items.length > 0 &&
+              (step.kind === "choice-cards" || pick) && (
+                <p className="mt-3 text-sm text-muted-foreground">
+                  <T>
+                    Your tutor could not read your material for these questions. It will still use
+                    it in the course.
+                  </T>
+                </p>
+              )}
             {step.kind === "topic" ? (
               <div className="mt-6 grid min-w-0 gap-4">{fields}</div>
             ) : (
@@ -692,8 +735,13 @@ export function LearnWizardDesk({
             title={
               naming
                 ? null
-                : (named ?? (sent ? null : learnDraftName(draft)) ?? (goal.trim() || null))
+                : (named ??
+                  (sent ? null : learnDraftName(draft)) ??
+                  learnDraftTopicForDisplay({ topicText: goal }) ??
+                  items[0]?.name ??
+                  null)
             }
+            materialCount={edit.attached.length}
             status={sent ? "draft" : draft ? "unsent" : null}
             naming={naming}
             agent={agent}
@@ -729,7 +777,10 @@ export function LearnWizardDesk({
         ) : (
           <LearnBriefSheet
             title={named}
-            rows={rows.filter((row) => row.index > 0 && row.index <= index)}
+            rows={rows.filter(
+              (row) => (row.index > 0 || row.key === "material") && row.index <= index,
+            )}
+            onMaterial={() => onMove(0)}
             current={index}
             notes={[
               gt`~${{ count: estimate.steps }} steps, about ${{ duration }}`,

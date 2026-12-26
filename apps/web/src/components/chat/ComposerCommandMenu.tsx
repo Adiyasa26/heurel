@@ -48,6 +48,7 @@ import { ComposerBanner } from "./ComposerBanner";
 import { resolvePullRequestState } from "../pullRequest/pullRequestPresentation";
 
 export type ComposerCommandItem =
+  | { type: "reference"; id: string; label: string; description: string; icon: React.ReactNode }
   | {
       id: string;
       type: "path";
@@ -132,6 +133,7 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
   isLoading: boolean;
   triggerKind: ComposerTriggerKind | null;
   emptyStateText?: string;
+  listLabel?: string;
   activeItemId: string | null;
   onHighlightedItemChange: (itemId: string | null) => void;
   onSelect: (item: ComposerCommandItem) => void;
@@ -260,7 +262,8 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
           <CommandList
             id={props.listId}
             aria-label={
-              props.triggerKind ? m(LISTBOX_LABEL_BY_TRIGGER[props.triggerKind]) : undefined
+              props.listLabel ??
+              (props.triggerKind ? m(LISTBOX_LABEL_BY_TRIGGER[props.triggerKind]) : undefined)
             }
             className="min-h-0 scroll-pb-6"
             scrollAreaClassName="max-h-72"
@@ -361,6 +364,7 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
         props.onSelect(props.item);
       }}
     >
+      {props.item.type === "reference" ? props.item.icon : null}
       {props.item.type === "path" ? (
         <PierreEntryIcon
           pathValue={props.item.path}

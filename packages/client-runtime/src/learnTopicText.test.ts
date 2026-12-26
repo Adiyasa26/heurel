@@ -34,6 +34,14 @@ describe("learnTopicFromText", () => {
       'Portraits using File 2 and "Camera basics", from "Exposure triangle" ("Camera basics")',
     );
     expect([...learnTopicSourceIds(text)]).toEqual([file.sourceId, course.sourceId]);
+    const fenced = ["```", formatLearnMaterialReference(file), "```", "~~~", lesson, "~~~"].join(
+      "\n",
+    );
+    expect([learnTopicFromText(fenced, [file, course]), ...learnTopicSourceIds(fenced)]).toEqual([
+      '``` File 2 ``` ~~~ "Exposure triangle" ("Camera basics") ~~~',
+      file.sourceId,
+      course.sourceId,
+    ]);
     expect(learnDraftTopicForDisplay({ topicText: text })).toBe(
       "Portraits using Divorce Smith .pdf and Camera basics, from Exposure triangle",
     );

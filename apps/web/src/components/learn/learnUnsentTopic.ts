@@ -1,4 +1,5 @@
 import type { LearnDraft, ModelSelection } from "@heurel/contracts";
+import { learnDraftMaterials } from "@heurel/shared/learnMaterials";
 import { create } from "zustand";
 import type { LearnCallResult, LearnLibraryRpcClient } from "~/rpc/learn";
 
@@ -35,7 +36,11 @@ export function createUnsentTopicSaver({
   onError: (code: Extract<LearnCallResult<unknown>, { ok: false }>["code"]) => void;
 }) {
   let known = draft;
-  let typed: { text: string; modelSelection: ModelSelection | null } | null = null;
+  let typed: {
+    text: string;
+    topicText?: string | undefined;
+    modelSelection: ModelSelection | null;
+  } | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let writes = Promise.resolve();
   let sending = false;
@@ -43,18 +48,25 @@ export function createUnsentTopicSaver({
 
   const write = async () => {
     if (!typed || sending || (known && isSent(known))) return;
-    const { text, modelSelection } = typed;
+    const { text, topicText, modelSelection } = typed;
+    const patch = text
+      ? { unsentTopic: text, ...(topicText ? { topicText } : {}) }
+      : { clearUnsentTopic: true };
     if (!text) {
       // Emptied text is often about to be retyped, so its draft goes only when the learner leaves.
-      if (left && known) await actions.deleteDraft({ draftId: known.id });
-      return;
+      if (!known || !learnDraftMaterials(known).length) {
+        if (left && known) await actions.deleteDraft({ draftId: known.id, onlyIfEmpty: true });
+        return;
+      }
     }
-    if (known?.unsentTopic === text) return;
+    const matches = (item: LearnDraft) =>
+      item.unsentTopic === (text || undefined) && item.topicText === topicText;
+    if (known && matches(known)) return;
     const created = !known;
     if (!known) {
       const result = await actions.ensureDraft({
         draftId,
-        unsentTopic: text,
+        ...patch,
         ...(modelSelection ? { modelSelection } : {}),
       });
       if (!result.ok) {
@@ -64,11 +76,11 @@ export function createUnsentTopicSaver({
       known = result.data;
     }
     for (let tries = 0; tries < 2; tries += 1) {
-      if (isSent(known) || known.unsentTopic === text) break;
+      if (isSent(known) || matches(known)) break;
       const result = await actions.updateDraft({
         draftId: known.id,
         expectedRevision: known.revision,
-        unsentTopic: text,
+        ...patch,
       });
       if (!result.ok) {
         if (!left) onError(result.code);
@@ -92,10 +104,30 @@ export function createUnsentTopicSaver({
   };
 
   return {
-    type(text: string, modelSelection: ModelSelection | null) {
+    observe(next: LearnDraft) {
+      if (!known || next.revision > known.revision) known = next;
+    },
+    async ensure(modelSelection: ModelSelection | null) {
+      writes = writes.then(async () => {
+        if (known) return;
+        const result = await actions.ensureDraft({
+          draftId,
+          ...(modelSelection ? { modelSelection } : {}),
+        });
+        if (!result.ok) {
+          if (!left) onError(result.code);
+          return;
+        }
+        known = result.data;
+        if (!left) onSaved(known, true);
+      });
+      await writes;
+      return known;
+    },
+    type(text: string, modelSelection: ModelSelection | null, topicText?: string) {
       if (useTypedDraft.getState()?.id !== draftId)
         useTypedDraft.setState({ id: draftId, listedAs: known }, true);
-      typed = { text: text.trim().replace(/\s+/g, " "), modelSelection };
+      typed = { text: text.trim().replace(/\s+/g, " "), modelSelection, topicText };
       schedule();
     },
     /** Holds autosaves back while another write runs. Resolves to the draft as last saved. */

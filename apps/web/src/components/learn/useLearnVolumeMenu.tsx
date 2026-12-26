@@ -4,6 +4,7 @@ import type {
   LearnDraft,
   LearnLibraryCourse,
 } from "@heurel/contracts";
+import { learnDraftMaterials } from "@heurel/shared/learnMaterials";
 import { DEFAULT_HOSTED_APP_URL } from "@heurel/shared/connectAuth";
 import { msg, T, useGT } from "gt-react";
 import { EllipsisIcon, HourglassIcon, XIcon } from "lucide-react";
@@ -95,6 +96,10 @@ export function useLearnVolumeMenu(
     const discard = async (listed: LearnDraft) => {
       // The open draft is listed as it was on arrival; undo restores its newest text.
       const target = studio.live?.get(listed.id) ?? listed;
+      if (learnDraftMaterials(target).length) {
+        setEdit({ item: target, title, kind: "delete" });
+        return;
+      }
       if (await run(target, () => discardLearnDraft(target, actions))) onDeleted?.(target);
     };
     const menu = async (position: { x: number; y: number }, source: ContextMenuSource) => {
