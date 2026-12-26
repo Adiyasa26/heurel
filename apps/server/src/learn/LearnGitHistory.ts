@@ -1,4 +1,5 @@
 import * as KeyedLock from "@heurel/shared/KeyedLock";
+import { readLearnTreeText } from "@heurel/shared/learnTree";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -11,14 +12,18 @@ import * as Schema from "effect/Schema";
 import * as ServerConfig from "../config.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import {
+  isLearnPrivateFolder,
   LEARN_COURSE_GITIGNORE,
   LEARN_HISTORY_AUTHOR,
+  LEARN_OLDER_COURSE_EXCLUDE,
+  type LearnHistoryChange,
   type LearnHistoryKind,
   type LearnHistoryTrigger,
   parseLearnHistoryStatus,
   planLearnHistoryCommit,
   readLearnHistoryNodes,
 } from "./learnHistoryPlan.ts";
+import { hasLikelySecret } from "./learnSecrets.ts";
 
 export class LearnHistoryError extends Schema.TaggedError<LearnHistoryError>()(
   "LearnHistoryError",
@@ -35,16 +40,24 @@ export class LearnHistoryError extends Schema.TaggedError<LearnHistoryError>()(
 export type LearnHistoryResult =
   | { readonly _tag: "Unmanaged" }
   | { readonly _tag: "Clean" }
-  | { readonly _tag: "Committed"; readonly kind: LearnHistoryKind; readonly message: string };
+  | {
+      readonly _tag: "Committed";
+      readonly kind: LearnHistoryKind;
+      readonly message: string;
+      /** Files that stay out of the history, when there are any. */
+      readonly leftOut?: ReadonlyArray<string>;
+    };
 
 const LEARN_COURSE_BRANCH = "master";
+const COURSE_MARKER = "heurel-course";
 
 /** How long a resume waits before looking for outside changes in the same course again. */
 const RESUME_INTERVAL_MS = 60_000;
 
 /**
- * Git history for Learn-managed course folders (`<baseDir>/learn/<slug>`) only. It never pushes,
- * never stages what is already staged, and never touches a folder it did not create.
+ * Git history for Learn-managed course folders only: `<baseDir>/learn/<slug>`, and older courses in
+ * `<baseDir>/projects/<slug>`, which it takes over as long as nobody else keeps their history. It
+ * never pushes, never stages what is already staged, and never touches any other folder.
  */
 export class LearnGitHistory extends Context.Service<
   LearnGitHistory,
@@ -63,7 +76,7 @@ export class LearnGitHistory extends Context.Service<
     readonly commitInBackground: (input: {
       readonly workspaceRoot: string;
       readonly trigger: LearnHistoryTrigger;
-      /** Runs once the course has nothing left to commit. Never for a folder it did not create. */
+      /** Runs once the course has nothing left to commit. Never for a folder it does not manage. */
       readonly afterwards?: Effect.Effect<void> | undefined;
     }) => Effect.Effect<void>;
   }
@@ -95,6 +108,7 @@ const make = Effect.gen(function* () {
   const lastResume = new Map<string, number>();
 
   const coursesRoot = path.resolve(config.baseDir, "learn");
+  const olderCoursesRoot = path.resolve(config.baseDir, "projects");
 
   const fail = (workspaceRoot: string, detail: string) =>
     new LearnHistoryError({ workspaceRoot, detail });
@@ -129,10 +143,10 @@ const make = Effect.gen(function* () {
         ),
       );
 
-  /** The course folder's real path when it is a direct child of `coursesRoot` with its own repo. */
-  const managedRoot = Effect.fnUntraced(function* (workspaceRoot: string) {
+  /** The folder's real path when it is a direct child of `parent` with its own repo. */
+  const repositoryIn = Effect.fnUntraced(function* (parent: string, workspaceRoot: string) {
     const real = yield* fileSystem.realPath(path.resolve(workspaceRoot)).pipe(Effect.option);
-    const realRoot = yield* fileSystem.realPath(coursesRoot).pipe(Effect.option);
+    const realRoot = yield* fileSystem.realPath(parent).pipe(Effect.option);
     if (real._tag === "None" || realRoot._tag === "None") return undefined;
     const relative = path.relative(realRoot.value, real.value);
     if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) return undefined;
@@ -144,14 +158,65 @@ const make = Effect.gen(function* () {
     const actualGitRoot = yield* fileSystem.realPath(gitRoot).pipe(Effect.option);
     if (actualGitRoot._tag === "None" || path.relative(gitRoot, actualGitRoot.value) !== "")
       return undefined;
-    if (
-      !(yield* fileSystem
-        .exists(path.join(gitRoot, "heurel-course"))
-        .pipe(Effect.orElseSucceed(() => false)))
-    )
-      return undefined;
     return real.value;
   });
+
+  /** An older course with only the commit that came with its folder; checkpoints are not counted. */
+  const canTakeOver = Effect.fnUntraced(function* (root: string) {
+    const map = yield* fileSystem
+      .readFileString(path.join(root, "course", "tree.json"))
+      .pipe(Effect.option);
+    if (map._tag === "None" || "problem" in readLearnTreeText(map.value)) return false;
+    if ((yield* run(root, "remote", ["remote"])).trim() !== "") return false;
+    return (
+      (yield* run(root, "count", ["rev-list", "--count", "HEAD", "--branches"])).trim() === "1"
+    );
+  });
+
+  const managedCourse = Effect.fnUntraced(function* (workspaceRoot: string) {
+    const newer = yield* repositoryIn(coursesRoot, workspaceRoot);
+    const root = newer ?? (yield* repositoryIn(olderCoursesRoot, workspaceRoot));
+    if (root === undefined) return undefined;
+    const isMarked = yield* fileSystem
+      .exists(path.join(root, ".git", COURSE_MARKER))
+      .pipe(Effect.orElseSucceed(() => false));
+    if (isMarked) return { root, isTakeOver: false };
+    if (newer !== undefined || !(yield* canTakeOver(root))) return undefined;
+    return { root, isTakeOver: true };
+  });
+
+  const markCourse = (root: string) =>
+    fileSystem
+      .writeFileString(path.join(root, ".git", COURSE_MARKER), "1\n")
+      .pipe(Effect.mapError((cause) => fail(root, cause.message)));
+
+  /** The ignore rules of a new course, kept inside `.git` so the older course's files stay as is. */
+  const excludeInOlderCourse = Effect.fnUntraced(
+    function* (root: string) {
+      const file = path.join(root, ".git", "info", "exclude");
+      const before = yield* fileSystem.readFileString(file).pipe(Effect.orElseSucceed(() => ""));
+      if (before.includes(LEARN_OLDER_COURSE_EXCLUDE)) return;
+      yield* fileSystem.makeDirectory(path.dirname(file), { recursive: true });
+      const separator = before === "" || before.endsWith("\n") ? "" : "\n";
+      yield* fileSystem.writeFileString(file, `${before}${separator}${LEARN_OLDER_COURSE_EXCLUDE}`);
+    },
+    (effect, root) => effect.pipe(Effect.mapError((cause) => fail(root, cause.message))),
+  );
+
+  const holdsLikelySecret = (root: string, file: string) =>
+    fileSystem.readFile(path.join(root, file)).pipe(
+      Effect.map(hasLikelySecret),
+      // A deleted file or a link to a folder has no contents to commit.
+      Effect.orElseSucceed(() => false),
+    );
+
+  /** Everything on disk that is not in Git, except the learner's private folder. */
+  const untrackedPaths = (root: string) =>
+    run(root, "untracked", ["ls-files", "--others", "--directory", "-z"]).pipe(
+      Effect.map((stdout) =>
+        stdout.split("\0").filter((file) => file !== "" && !isLearnPrivateFolder(file)),
+      ),
+    );
 
   const stageAndCommit = Effect.fnUntraced(function* (
     root: string,
@@ -189,17 +254,16 @@ const make = Effect.gen(function* () {
     yield* fileSystem
       .writeFileString(path.join(root, ".gitignore"), LEARN_COURSE_GITIGNORE)
       .pipe(Effect.mapError((cause) => fail(root, cause.message)));
-    yield* fileSystem
-      .writeFileString(path.join(root, ".git", "heurel-course"), "1\n")
-      .pipe(Effect.mapError((cause) => fail(root, cause.message)));
+    yield* markCourse(root);
     yield* stageAndCommit(root, [".gitignore"], `learn(init): ${input.title.trim() || "course"}`);
   });
 
   const commitChanges: LearnGitHistory["Service"]["commitChanges"] = Effect.fn(
     "LearnGitHistory.commitChanges",
   )(function* (input) {
-    const root = yield* managedRoot(input.workspaceRoot);
-    if (root === undefined) return { _tag: "Unmanaged" } as const;
+    const course = yield* managedCourse(input.workspaceRoot);
+    if (course === undefined) return { _tag: "Unmanaged" } as const;
+    const { root, isTakeOver } = course;
     return yield* locks.withLock(
       root,
       Effect.gen(function* () {
@@ -214,6 +278,7 @@ const make = Effect.gen(function* () {
           "CHERRY_PICK_HEAD",
           "REVERT_HEAD",
           "sequencer",
+          "index.lock",
         ]) {
           if (
             yield* fileSystem
@@ -222,6 +287,7 @@ const make = Effect.gen(function* () {
           )
             return yield* fail(root, "A Git operation is in progress.");
         }
+        if (isTakeOver) yield* excludeInOlderCourse(root);
         const status = parseLearnHistoryStatus(
           yield* run(root, "status", [
             "status",
@@ -240,14 +306,34 @@ const make = Effect.gen(function* () {
         const treeJson = yield* fileSystem
           .readFileString(path.join(root, "course", "tree.json"))
           .pipe(Effect.option);
-        const plan = planLearnHistoryCommit({
-          trigger: input.trigger,
-          changes: status.changes,
-          nodes: readLearnHistoryNodes(treeJson._tag === "Some" ? treeJson.value : undefined),
-        });
+        const nodes = readLearnHistoryNodes(treeJson._tag === "Some" ? treeJson.value : undefined);
+        const planFor = (changes: ReadonlyArray<LearnHistoryChange>) =>
+          planLearnHistoryCommit({ trigger: input.trigger, changes, nodes });
+        // An edit to a file that the older course already had in Git is not part of taking it over.
+        const changes = isTakeOver
+          ? status.changes.filter(({ change }) => change === "added")
+          : status.changes;
+        const likelySecrets = yield* Effect.filter(planFor(changes)?.paths ?? [], (file) =>
+          holdsLikelySecret(root, file),
+        );
+        const plan = planFor(changes.filter(({ path: file }) => !likelySecrets.includes(file)));
+        if (plan !== null) yield* stageAndCommit(root, plan.paths, plan.message);
+        if (isTakeOver) yield* markCourse(root);
+        const leftOut = isTakeOver ? yield* untrackedPaths(root) : likelySecrets;
+        if (leftOut.length > 0) {
+          yield* Effect.logWarning("learn left files out of the course history", {
+            workspaceRoot: root,
+            leftOut,
+            likelySecrets,
+          });
+        }
         if (plan === null) return { _tag: "Clean" } as const;
-        yield* stageAndCommit(root, plan.paths, plan.message);
-        return { _tag: "Committed", kind: plan.kind, message: plan.message } as const;
+        return {
+          _tag: "Committed",
+          kind: plan.kind,
+          message: plan.message,
+          ...(leftOut.length === 0 ? {} : { leftOut }),
+        } as const;
       }),
     );
   });

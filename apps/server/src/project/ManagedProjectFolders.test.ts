@@ -657,3 +657,85 @@ it.effect("gives each Learn course its own folder and commits its history as Heu
     ),
   ),
 );
+
+it.effect("takes over the history of an older course and leaves likely secrets out", () =>
+  withScratch(() =>
+    withGitEnv(
+      TEST_IDENTITY,
+      Effect.gen(function* () {
+        const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+        const history = yield* LearnGitHistory.LearnGitHistory;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+
+        const makeOlderCourse = Effect.fnUntraced(function* (name: string) {
+          const { workspaceRoot } = yield* folders.createNamedProject({ name });
+          const write = Effect.fnUntraced(function* (relative: string, text: string) {
+            const file = path.join(workspaceRoot, ...relative.split("/"));
+            yield* fileSystem.makeDirectory(path.dirname(file), { recursive: true });
+            yield* fileSystem.writeFileString(file, text);
+          });
+          yield* git(workspaceRoot, ["branch", "-M", "master"]);
+          yield* write(
+            "course/tree.json",
+            '{"title":"Moves","nodes":[{"slug":"moves","title":"Moves","kind":"article"}]}',
+          );
+          yield* write("course/nodes/moves/material.md", "# Moves\n");
+          const commit = history.commitChanges({ workspaceRoot, trigger: "resume" });
+          return { workspaceRoot, write, commit };
+        });
+
+        const { workspaceRoot, write, commit } = yield* makeOlderCourse("Older Course");
+        const firstCommit = yield* gitOutput(workspaceRoot, ["rev-parse", "HEAD"]);
+        yield* write("exercises/moves/index.mjs", "export {};\n");
+        yield* write("exercises/moves/config.json", '{"apiKey": "q8Zr41LmXv07TbNc"}\n');
+        yield* write("exercises/moves/dist/index.js", "built\n");
+        yield* write(".env", "A=b\n");
+        yield* write(".heurel-learn/progress.sqlite", "progress");
+        yield* write("README.md", "my own edit\n");
+
+        assert.deepStrictEqual(yield* commit, {
+          _tag: "Committed",
+          kind: "update",
+          message: "learn(update): moves, tree",
+          leftOut: [".env", "exercises/moves/config.json", "exercises/moves/dist/"],
+        });
+        assert.equal(yield* gitOutput(workspaceRoot, ["rev-parse", "HEAD~1"]), firstCommit);
+        assert.equal(
+          yield* gitOutput(workspaceRoot, ["show", "--format=", "--name-only", "HEAD"]),
+          ["course/nodes/moves/material.md", "course/tree.json", "exercises/moves/index.mjs"].join(
+            "\n",
+          ),
+        );
+        assert.equal(yield* gitOutput(workspaceRoot, ["diff", "--name-only"]), "README.md");
+
+        // From now on it is saved like any other course, and the secret still stays out.
+        yield* write("course/nodes/moves/material.md", "# Moves, longer\n");
+        assert.deepStrictEqual(yield* commit, {
+          _tag: "Committed",
+          kind: "update",
+          message: "learn(update): README.md, moves",
+          leftOut: ["exercises/moves/config.json"],
+        });
+        assert.deepStrictEqual(yield* commit, { _tag: "Clean" });
+
+        const own = yield* makeOlderCourse("Own History");
+        yield* git(own.workspaceRoot, [
+          "-c",
+          "user.name=Me",
+          "-c",
+          "user.email=me@test.com",
+          "commit",
+          "--allow-empty",
+          "-m",
+          "mine",
+        ]);
+        assert.deepStrictEqual(yield* own.commit, { _tag: "Unmanaged" });
+
+        const busy = yield* makeOlderCourse("Busy");
+        yield* busy.write(".git/index.lock", "");
+        assert.include((yield* Effect.flip(busy.commit)).message, "operation is in progress");
+      }),
+    ),
+  ),
+);

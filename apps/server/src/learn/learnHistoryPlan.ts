@@ -69,9 +69,26 @@ export const LEARN_COURSE_GITIGNORE = [
   "",
 ].join("\n");
 
+/** An older course has no `.gitignore` of its own, so what its exercises build is listed too. */
+export const LEARN_OLDER_COURSE_EXCLUDE = [
+  LEARN_COURSE_GITIGNORE.trimEnd(),
+  "# Build output",
+  "target/",
+  "dist/",
+  "build/",
+  "__pycache__/",
+  ".venv/",
+  "*.exe",
+  "",
+].join("\n");
+
+const PRIVATE_DIRECTORIES: ReadonlyArray<string> = [".heurel-learn", LEGACY_LEARN_DATA_DIR];
+
+export const isLearnPrivateFolder = (relativePath: string): boolean =>
+  PRIVATE_DIRECTORIES.includes(relativePath.split("/")[0] ?? "");
+
 const EXCLUDED_DIRECTORIES = new Set([
-  ".heurel-learn",
-  LEGACY_LEARN_DATA_DIR,
+  ...PRIVATE_DIRECTORIES,
   ".git",
   "secrets",
   ".secrets",
