@@ -1,4 +1,5 @@
-import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@heurel/contracts";
+import { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import { scopedThreadKey } from "@heurel/client-runtime/environment";
 import { expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../test/render";

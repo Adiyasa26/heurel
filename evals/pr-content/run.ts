@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import * as NodeUtil from "node:util";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { CodexSettings, ProviderInstanceId } from "@heurel/contracts";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import { CodexSettings } from "@heurel/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";

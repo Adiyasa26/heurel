@@ -8,8 +8,8 @@ import {
   squashAtomCommandFailure,
 } from "@heurel/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@heurel/client-runtime/state/shell";
-import type { EnvironmentId } from "@heurel/contracts";
-import type { AtomRegistry } from "effect/reactivity";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { getMessages, msg } from "gt-react";
 import { useContext } from "react";
 

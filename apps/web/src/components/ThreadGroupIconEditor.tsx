@@ -1,4 +1,4 @@
-import type { ProjectIconOverride } from "@heurel/contracts";
+import type { ProjectIconOverride } from "@heurel/contracts/project";
 import { T } from "gt-react";
 import { useState } from "react";
 

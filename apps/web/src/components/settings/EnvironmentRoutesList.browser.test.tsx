@@ -5,7 +5,7 @@ import {
   type ConnectionRoute,
   mergeLearnedRoutes,
 } from "@heurel/client-runtime/connection";
-import { EnvironmentId } from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import { expect, it, vi } from "vite-plus/test";
 

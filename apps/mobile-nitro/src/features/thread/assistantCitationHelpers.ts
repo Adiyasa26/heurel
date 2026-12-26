@@ -1,7 +1,5 @@
-import {
-  ASSISTANT_CITATION_MAX_TEXT_LENGTH,
-  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
-} from "@heurel/contracts";
+import { ASSISTANT_CITATION_MAX_TEXT_LENGTH } from "@heurel/contracts/assistantCitations";
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@heurel/contracts/chatAttachment";
 import {
   expandAssistantCitationsForProvider,
   splitsSurrogatePair,

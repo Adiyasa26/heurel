@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "../errors/translatable.ts";
-import { MessageId, type ProviderUploadFeedbackResult } from "@heurel/contracts";
+import { MessageId } from "@heurel/contracts/baseSchemas";
+import type { ProviderUploadFeedbackResult } from "@heurel/contracts/provider";
 
 import {
   isAtomCommandInterrupted,

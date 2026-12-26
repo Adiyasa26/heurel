@@ -2,7 +2,7 @@ import {
   createFilesystemEnvironmentAtoms,
   resolveFilesystemReadAccess,
 } from "@heurel/client-runtime/state/filesystem";
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useMessages } from "gt-react";

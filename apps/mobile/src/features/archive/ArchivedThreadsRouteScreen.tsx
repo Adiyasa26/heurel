@@ -1,5 +1,5 @@
 import { orderPinnedEnvironmentsFirst } from "@heurel/client-runtime/state/presentation";
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 import { useFocusEffect } from "@react-navigation/native";

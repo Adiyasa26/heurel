@@ -4,7 +4,7 @@ import {
   isModifierPairShortcut,
   type SnapShotModifier,
   type SnapShotShortcut,
-} from "@heurel/contracts";
+} from "@heurel/contracts/settings";
 import { parseKeybindingShortcut } from "@heurel/shared/keybindings";
 import { useMessages, useGT } from "gt-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";

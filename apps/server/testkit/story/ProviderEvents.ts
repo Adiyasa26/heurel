@@ -1,23 +1,25 @@
 import {
   MessageId,
-  type ModelSelection,
   NodeId,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2PendingBackgroundTask,
-  type OrchestrationV2ProviderFailure,
-  type OrchestrationV2ProviderRetry,
-  type OrchestrationV2ProviderTurn,
-  type OrchestrationV2RuntimeRequest,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2TurnItem,
   PlanId,
   ProviderThreadId,
   ProviderTurnId,
   RuntimeRequestId,
-  type ProviderInstanceId,
-  type ThreadId,
   TurnItemId,
-} from "@heurel/contracts";
+  type ThreadId,
+} from "@heurel/contracts/baseSchemas";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2PendingBackgroundTask,
+  OrchestrationV2ProviderFailure,
+  OrchestrationV2ProviderRetry,
+  OrchestrationV2ProviderTurn,
+  OrchestrationV2RuntimeRequest,
+  OrchestrationV2Subagent,
+  OrchestrationV2TurnItem,
+} from "@heurel/contracts/orchestrationV2";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import * as IdAllocator from "@heurel/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@heurel/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
@@ -290,7 +292,10 @@ export const ProviderEvents = {
       }),
     ),
 
-  turnInterrupted: (threadId: ThreadId, options: { readonly promptDropped?: true } = {}) =>
+  turnInterrupted: (
+    threadId: ThreadId,
+    options: { readonly promptDropped?: true; readonly childTurnsContinue?: true } = {},
+  ) =>
     builder(
       threadId,
       "turn interrupted",

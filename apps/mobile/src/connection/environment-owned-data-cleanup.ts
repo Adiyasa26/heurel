@@ -1,7 +1,7 @@
 import { safeErrorLogAttributes } from "@heurel/client-runtime/errors";
 import { Persistence } from "@heurel/client-runtime/platform";
 import { clearIssueCommentDraftsEnvironment } from "@heurel/client-runtime/state/issues";
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";

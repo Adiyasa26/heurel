@@ -4,11 +4,14 @@ import {
   buildHomeProjectScopes,
   homeProjectIconFallbacksByKey,
 } from "@heurel/client-runtime/state/home-project-scopes";
-import type { ComposerContextRecord, EnvironmentId, ScopedThreadRef } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ComposerContextRecord } from "@heurel/contracts/composerContext";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import type { FaviconColorScheme } from "@heurel/shared/projectFaviconColorScheme";
 import { parseThreadLinkHref } from "@heurel/shared/threadLinks";
 import * as Equal from "effect/Equal";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { threadChipTargets, type ThreadChipTarget } from "../../lib/enrichedLinkPresentation";

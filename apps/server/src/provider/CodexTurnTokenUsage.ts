@@ -1,4 +1,4 @@
-import type { TurnTokenUsage } from "@heurel/contracts";
+import type { TurnTokenUsage } from "@heurel/contracts/providerRuntime";
 import type * as EffectCodexSchema from "effect-codex-app-server/schema";
 
 type CodexCumulativeTokenUsage = {

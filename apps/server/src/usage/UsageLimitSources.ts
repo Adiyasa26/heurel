@@ -1,16 +1,18 @@
+import type { ProviderDriverKind } from "@heurel/contracts/providerInstance";
 import {
-  DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL,
   HttpQuotaResponse,
   UsageLimitSourceError,
   type UsageLimitSourceConsumeResetCreditInput,
   type ProviderConsumeResetCreditResult,
-  type ProviderDriverKind,
-  type ServerSettings,
-  UsageLimitSourceConfig,
-  settingsSecretLiteral,
-  type UsageLimitSourceId,
   type UsageLimitSourceSnapshot,
-} from "@heurel/contracts";
+} from "@heurel/contracts/providerUsageLimits";
+import {
+  DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL,
+  UsageLimitSourceConfig,
+  type ServerSettings,
+} from "@heurel/contracts/settings";
+import { settingsSecretLiteral } from "@heurel/contracts/settingsSecretValue";
+import type { UsageLimitSourceId } from "@heurel/contracts/usageLimitSourceId";
 import { resolveServerBackgroundActivitySettings } from "@heurel/shared/backgroundActivitySettings";
 import { hubRoutes, windowLimitsModel } from "@heurel/shared/usageLimits";
 import * as Context from "effect/Context";
@@ -25,7 +27,10 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as HttpClientError from "effect/http/HttpClientError";
-import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as SecretResolver from "@heurel/secret-provider-core/server/SecretResolver";

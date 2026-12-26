@@ -2,7 +2,8 @@ import {
   pullRequestRepositoryKey,
   type AssignableProject,
 } from "@heurel/client-runtime/pull-request-list-merge";
-import type { EnvironmentId, EnvironmentMachineKind, ProjectId } from "@heurel/contracts";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@heurel/contracts/environment";
 
 export interface PickableEnvironment {
   readonly environmentId: EnvironmentId;

@@ -1,8 +1,6 @@
-import type {
-  ExecutionEnvironmentCapabilities,
-  ThreadId,
-  ThreadPullRequestKey,
-} from "@heurel/contracts";
+import type { ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ExecutionEnvironmentCapabilities } from "@heurel/contracts/environment";
+import type { ThreadPullRequestKey } from "@heurel/contracts/threadPullRequest";
 import type { EnvironmentThreadShell } from "./state/models.ts";
 import { normalizeThreadPullRequestKey } from "./threadPullRequests.ts";
 

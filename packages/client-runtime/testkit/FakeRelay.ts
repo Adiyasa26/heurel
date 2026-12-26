@@ -1,4 +1,5 @@
-import { EnvironmentId, type ExecutionEnvironmentDescriptor } from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ExecutionEnvironmentDescriptor } from "@heurel/contracts/environment";
 import {
   RelayAccessTokenType,
   RelayMobileClientId,

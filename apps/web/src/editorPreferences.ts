@@ -1,10 +1,9 @@
 import {
   AuthOrchestrationOperateScope,
-  EDITORS,
-  EditorId,
   EnvironmentAuthorizationError,
-  EnvironmentId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/auth";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { EDITORS, EditorId } from "@heurel/contracts/editor";
 import {
   mapAtomCommandResult,
   type AtomCommandFailure,
@@ -14,7 +13,7 @@ import { parseFileUrlHref, splitFilePathPosition } from "@heurel/shared/fileLink
 import { safeDecodeURIComponent } from "@heurel/shared/markdownLinks";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages, msg } from "gt-react";
 import { getLocalStorageItem, setLocalStorageItem, useLocalStorage } from "./hooks/useLocalStorage";
 import { markedTextEnglish, type MarkedText } from "@heurel/client-runtime/errors";

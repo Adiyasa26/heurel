@@ -2,9 +2,9 @@ import {
   AuthEnvironmentMaintainScope,
   sessionGrantsScope,
   type AuthSessionState,
-  type ExecutionEnvironmentCapabilities,
-  type ServerProvider,
-} from "@heurel/contracts";
+} from "@heurel/contracts/auth";
+import type { ExecutionEnvironmentCapabilities } from "@heurel/contracts/environment";
+import type { ServerProvider } from "@heurel/contracts/server";
 import {
   CLI_RELEASES_PAGE_URL,
   cliReleaseChannelOf,

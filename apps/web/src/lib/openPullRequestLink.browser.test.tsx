@@ -1,6 +1,7 @@
-import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@heurel/contracts";
+import { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import { scopeThreadRef, scopedThreadKey } from "@heurel/client-runtime/environment";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../test/render";

@@ -1,9 +1,9 @@
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   isProviderSendTurnSupportedImageMimeType,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
-  type ServerConfig,
-} from "@heurel/contracts";
+} from "@heurel/contracts/chatAttachment";
+import type { ServerConfig } from "@heurel/contracts/server";
 import {
   indirectUploadRoute,
   type IndirectUploadRoute,

@@ -1,7 +1,10 @@
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
-import { HeurelProjectFile, HEUREL_PROJECT_FILE_SCHEMA_URL } from "@heurel/contracts";
+import {
+  HeurelProjectFile,
+  HEUREL_PROJECT_FILE_SCHEMA_URL,
+} from "@heurel/contracts/heurelProjectFile";
 
 import { fromLenientJson } from "./schemaJson.ts";
 

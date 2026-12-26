@@ -1,6 +1,6 @@
 import { formatFilePathForClipboard } from "@heurel/client-runtime/media-actions";
 import { fileBasename } from "@heurel/shared/path";
-import type { ThreadId } from "@heurel/contracts";
+import type { ThreadId } from "@heurel/contracts/baseSchemas";
 import { resolveMarkdownLinkPresentation } from "../../lib/markdownLinks";
 import type { MarkdownFileContextMenu } from "../../native/SelectableMarkdownText.types";
 import { hostPreviewMimeTypeFromExtension } from "@heurel/shared/filePreview";

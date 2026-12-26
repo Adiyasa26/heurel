@@ -1,9 +1,9 @@
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@heurel/contracts/chatAttachment";
 import {
-  EnvironmentId,
   ORCHESTRATION_PROTOCOL_VERSION,
-  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   type ExecutionEnvironmentDescriptor,
-} from "@heurel/contracts";
+} from "@heurel/contracts/environment";
 import { findVoiceDecoder } from "@heurel/shared/m4a";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import { MAX_SOCKET_ACK_WINDOW } from "@heurel/shared/socketFrameParts";
@@ -250,15 +250,19 @@ export const make = Effect.gen(function* () {
       threadAutoSettlement: true,
       storageCleanup: true,
       storageCleanupRun: true,
+      deleteOldToolCalls: true,
       databaseStorage: true,
       otlpEndpointCheck: true,
       textGeneratorUpdates: true,
       agentMcpServerUpdates: true,
+      projectMcpServerEdits: true,
       secretSourceCheck: true,
       projectWorktreeCleanup: true,
       settledWorktreeCleanup: true,
       worktreesDirectory: true,
-      ...(hostPlatform === "darwin" ? { fastWorktreeCheckout: true } : {}),
+      fastWorktreeCheckout: true,
+      // A Mac clones its cached checkout instead, which is about as fast.
+      ...(hostPlatform === "darwin" ? {} : { createWorktreeAhead: true }),
       threadAutoSettlementScope: true,
       threadRestartContinuation: true,
       projectSettingsOverrides: true,
@@ -295,6 +299,7 @@ export const make = Effect.gen(function* () {
       projectOrganization: true,
       ignoredFileListing: true,
       ignoredFileSearch: true,
+      base64FileTransfer: true,
       windowsDrivePaths,
       triage: true,
       oneTimeSchedules: true,
@@ -330,6 +335,7 @@ export const make = Effect.gen(function* () {
       mcpHostedApproval: true,
       shellThreadFamilies: true,
       shellOlderSettled: true,
+      wrappedHistory: true,
       htmlPreviewTheme: true,
       agentFeedback: true,
       cloudMintKeyManifests: true,

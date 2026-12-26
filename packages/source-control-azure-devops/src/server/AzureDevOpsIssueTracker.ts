@@ -17,7 +17,7 @@ import {
   type IssueInvolvement,
   type IssueLinkedPullRequest,
   type IssueViewerPermissions,
-} from "@heurel/contracts";
+} from "@heurel/contracts/issue";
 import {
   IssueTrackerError,
   type IssueTrackerApi,

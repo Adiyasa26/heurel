@@ -1,4 +1,5 @@
-import { ProviderDriverKind, TextGenerationError } from "@heurel/contracts";
+import { TextGenerationError } from "@heurel/contracts/git";
+import { ProviderDriverKind } from "@heurel/contracts/providerInstance";
 import { KiroSettings } from "../settings.ts";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import * as Effect from "effect/Effect";

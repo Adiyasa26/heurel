@@ -5,17 +5,15 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@heurel/client-runtime/state/runtime";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import type { ScopedProjectRef, ScopedThreadRef } from "@heurel/contracts/environment";
 import type {
-  EnvironmentId,
-  ProjectId,
   PullRequestAction,
   PullRequestDetail,
   PullRequestMergeMethod,
   PullRequestRef,
   PullRequestSummary,
-  ScopedProjectRef,
-  ScopedThreadRef,
-} from "@heurel/contracts";
+} from "@heurel/contracts/pullRequest";
 import { useMessages, msg, select, plural, part } from "gt-react";
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";

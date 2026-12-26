@@ -1,6 +1,10 @@
 import { type M, msg, useGT, useMessages } from "gt-react";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
-import { errorDisplayMessage, thrownErrorMessage } from "@heurel/client-runtime/errors";
+import {
+  errorDisplayMessage,
+  gitCommandErrorDetail,
+  thrownErrorMessage,
+} from "@heurel/client-runtime/errors";
 import type { EnvironmentServerConfig } from "@heurel/client-runtime/connection";
 import type { EnvironmentThreadShell } from "@heurel/client-runtime/state/shell";
 import { threadRuntimeCanArchive } from "@heurel/client-runtime/state/models";
@@ -19,16 +23,11 @@ import {
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useDeadlinePassed, useNowAfter } from "../../hooks/useDeadline";
 import type { usePendingThreadRequests } from "./usePendingThreadRequests";
-import {
-  AuthOrchestrationOperateScope,
-  AuthSourceControlWriteScope,
-  type EnvironmentId,
-  type ProviderDriverKind,
-  type ScopedThreadRef,
-  type ThreadId,
-  ProviderInteractionMode,
-  RuntimeMode,
-} from "@heurel/contracts";
+import { AuthOrchestrationOperateScope, AuthSourceControlWriteScope } from "@heurel/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type { ProviderDriverKind } from "@heurel/contracts/providerInstance";
+import { ProviderInteractionMode, RuntimeMode } from "@heurel/contracts/providerPolicy";
 import { effectiveSnoozed, threadWokeAt } from "@heurel/client-runtime/state/thread-settled";
 import {
   BACKGROUND_WORK_STOP_RETRY_AFTER_MS,
@@ -91,7 +90,7 @@ import {
 import { useForceStopThread } from "./useForceStopThread";
 import { useAtomValue } from "@effect/atom-react";
 import type { RunStopPresentation } from "@heurel/client-runtime/state/thread-execution";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { environmentThreadDetails } from "../../state/threads";
 import { type SideThreadOpenIntent, sideThreadKindOf } from "@heurel/client-runtime/side-thread";
 import { openSideThread, resolveThreadOpenRoute } from "../../lib/sideChatPane";
@@ -99,7 +98,11 @@ import type { useLocalDispatchState } from "./useLocalDispatchState";
 const RELATED_THREAD_SHELL_WAIT_MS = 1_000;
 
 function actionErrorMessage(error: unknown, m: M): string {
-  return errorDisplayMessage(error, m) ?? chatActionErrorMessage(error, m);
+  return (
+    gitCommandErrorDetail(error) ??
+    errorDisplayMessage(error, m) ??
+    chatActionErrorMessage(error, m)
+  );
 }
 const NO_RUN_STOP_ATOM = Atom.make<RunStopPresentation | null>(null).pipe(
   Atom.withLabel("web-thread-run-stop:empty"),
@@ -514,7 +517,17 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     if (intent === undefined) {
       const open = await readLinkedThreadOpen(environmentId, threadEnvironmentId);
       if (superseded()) return;
-      if (open === "linked") {
+      // Work from there took a link from there to here, which never promised one back.
+      const detail =
+        threadDetailRef === null
+          ? null
+          : appAtomRegistry.get(environmentThreadDetails.threadAtom(threadDetailRef))?.projection;
+      const cameFromThere = [
+        activeThread?.delegatedFrom,
+        detail?.thread.launchedFrom,
+        ...(detail?.messages.map((message) => message.linkedSender) ?? []),
+      ].some((from) => from?.environmentId === threadEnvironmentId && from.threadId === threadId);
+      if (open === "linked" || (open === "unavailable" && !cameFromThere)) {
         void navigate({
           to: "/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId",
           params: linkedThreadRouteParams({ viaEnvironmentId: environmentId, ...threadRef }),
@@ -678,6 +691,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       ? runStopNowItem({
           resolve: messages,
           locale,
+          environmentId,
           threadId: activeThread.id,
           stop: runStop,
           canForceStop: forceStop.canForceStop,

@@ -17,23 +17,24 @@ import {
   AuthFilesystemReadScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
+} from "@heurel/contracts/auth";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { SecretProviderId } from "@heurel/contracts/secretReference";
+import { isSecretReference, type SettingsSecretValue } from "@heurel/contracts/settingsSecretValue";
+import {
   CLOUD_SPEECH_LABELS,
   CLOUD_SPEECH_PROVIDER_NAMES,
   CloudSpeechApiKey,
   CloudSpeechModelId,
   CloudSpeechProvider,
-  isSecretReference,
   type CloudSpeechModel,
-  type EnvironmentId,
   type EnvironmentSpeechModel,
-  type SecretProviderId,
-  type SettingsSecretValue,
   type SpeechBenchmarkTier,
-} from "@heurel/contracts";
+} from "@heurel/contracts/speech";
 import { formatBytes } from "@heurel/shared/formatBytes";
 import { chooseSetupSpeechModel, speechModelDownloadPercent } from "@heurel/shared/speech";
 import { cloudSpeechDisclosure } from "@heurel/shared/speechCopy";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
 import { msg, part, plural, type Msg } from "gt-i18n";
 import { useEffect, useState } from "react";

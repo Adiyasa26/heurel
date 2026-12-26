@@ -1,4 +1,4 @@
-import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@heurel/contracts";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@heurel/contracts/chatAttachment";
 import type { IncomingSharePayload } from "app-heurelplatform";
 
 export interface ParsedIncomingShare {

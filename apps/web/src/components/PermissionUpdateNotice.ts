@@ -1,8 +1,9 @@
-import { sessionHasLegacyPermissions, type EnvironmentId } from "@heurel/contracts";
+import { sessionHasLegacyPermissions } from "@heurel/contracts/auth";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 import * as Schema from "effect/Schema";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { getLocalStorageItem, setLocalStorageItem } from "../hooks/useLocalStorage";
 import type { MessageResolver } from "../i18n/messages";

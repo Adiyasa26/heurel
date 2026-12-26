@@ -1,4 +1,4 @@
-import type { ServerProviderSkill } from "@heurel/contracts";
+import type { ServerProviderSkill } from "@heurel/contracts/server";
 import { providerSkillSearchText } from "@heurel/client-runtime/providerSkills";
 import { scoreQueryMatch } from "@heurel/shared/searchRanking";
 

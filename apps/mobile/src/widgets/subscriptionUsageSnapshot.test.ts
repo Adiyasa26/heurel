@@ -1,15 +1,14 @@
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { UsageLimitSourceSnapshot } from "@heurel/contracts/providerUsageLimits";
 import {
   applyServerProviderCheckStamps,
   applyUsageLimitSourceCheckStamps,
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   serverProviderCheckStamps,
-  UsageLimitSourceId,
   usageLimitSourceCheckStamps,
   type ServerProvider,
-  type UsageLimitSourceSnapshot,
-} from "@heurel/contracts";
+} from "@heurel/contracts/server";
+import { UsageLimitSourceId } from "@heurel/contracts/usageLimitSourceId";
 import { describe, expect, it } from "vite-plus/test";
 import { buildSubscriptionUsageSnapshot } from "./subscriptionUsageSnapshot";
 

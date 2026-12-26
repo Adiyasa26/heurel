@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { ModelCapabilities } from "@heurel/contracts";
+import type { ModelCapabilities } from "@heurel/contracts/model";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import { createModelCapabilities } from "@heurel/shared/model";
 import * as Effect from "effect/Effect";

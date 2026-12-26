@@ -1,21 +1,26 @@
+import type {
+  ManagedProviderInstance,
+  ManagedProviderLimits,
+  ManagedPolicySummary,
+} from "@heurel/contracts/managedPolicy";
 import {
-  AntigravitySettings,
-  ClaudeSettings,
-  CodexSettings,
   defaultInstanceIdForDriver,
-  disallowedProviderMessage,
-  type ManagedProviderInstance,
-  type ManagedProviderLimits,
-  type ManagedPolicySummary,
   ProviderDriverKind,
   type ProviderInstanceConfig,
   type ProviderInstanceEnvironmentVariable,
   type ProviderInstanceId,
+} from "@heurel/contracts/providerInstance";
+import type { RuntimeMode } from "@heurel/contracts/providerPolicy";
+import {
+  AntigravitySettings,
+  ClaudeSettings,
+  CodexSettings,
+  disallowedProviderMessage,
   resolveProviderInstanceEnabled,
-  type RuntimeMode,
   type ServerSettings,
-} from "@heurel/contracts";
+} from "@heurel/contracts/settings";
 import { acpRegistryClient } from "@heurel/provider-acp-registry/client";
+import { copilotClient } from "@heurel/provider-copilot/client";
 import { cursorClient } from "@heurel/provider-cursor/client";
 import { fxClient } from "@heurel/provider-fx/client";
 import { kiroClient } from "@heurel/provider-kiro/client";
@@ -42,6 +47,7 @@ const known = (
   ] as const;
 
 const PACKAGED_CLIENTS: ReadonlyArray<ProviderClientDefinition> = [
+  copilotClient,
   cursorClient,
   fxClient,
   kiroClient,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { EnvironmentProject } from "@heurel/client-runtime/state/models";
 import type { EnvironmentConnectionPhase } from "@heurel/client-runtime/connection";
-import { EnvironmentId } from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { pullRequestFallbackEnvironment } from "./pullRequestEnvironmentFallback";
 
 const project = (environmentId: string, id: string, canonicalKey: string) =>

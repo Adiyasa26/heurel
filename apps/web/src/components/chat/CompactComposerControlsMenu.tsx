@@ -1,4 +1,4 @@
-import type { RuntimeMode } from "@heurel/contracts";
+import type { RuntimeMode } from "@heurel/contracts/providerPolicy";
 import { useGT } from "gt-react";
 import { memo, useRef } from "react";
 import { EllipsisIcon } from "lucide-react";

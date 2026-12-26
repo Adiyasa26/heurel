@@ -14,7 +14,8 @@ import {
 } from "@heurel/client-runtime/link-request";
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
 import type { PeerLinkHealth } from "@heurel/client-runtime/state/peerLinks";
-import { AuthAccessWriteScope, type EnvironmentId } from "@heurel/contracts";
+import { AuthAccessWriteScope } from "@heurel/contracts/auth";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { useGT, useMessages, plural, part, n } from "gt-react";

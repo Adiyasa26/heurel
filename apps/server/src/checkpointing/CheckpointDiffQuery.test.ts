@@ -6,14 +6,16 @@ import {
   CheckpointRef,
   CheckpointScopeId,
   NodeId,
-  OrchestrationGetTurnDiffResult,
-  type OrchestrationV2Checkpoint,
-  type OrchestrationV2CheckpointScope,
-  type OrchestrationV2Run,
   ProviderThreadId,
   RunId,
   ThreadId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/baseSchemas";
+import { OrchestrationGetTurnDiffResult } from "@heurel/contracts/checkpointDiff";
+import type {
+  OrchestrationV2Checkpoint,
+  OrchestrationV2CheckpointScope,
+  OrchestrationV2Run,
+} from "@heurel/contracts/orchestrationV2";
 import * as IdAllocator from "@heurel/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

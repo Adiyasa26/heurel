@@ -1,10 +1,10 @@
-import {
-  type EnvironmentId,
-  type PullRequestRefreshEvent,
-  type PullRequestRefreshScope,
-  type PullRequestRefreshSignal,
-  WS_METHODS,
-} from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type {
+  PullRequestRefreshEvent,
+  PullRequestRefreshScope,
+  PullRequestRefreshSignal,
+} from "@heurel/contracts/pullRequest";
+import { WS_METHODS } from "@heurel/contracts/rpc";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

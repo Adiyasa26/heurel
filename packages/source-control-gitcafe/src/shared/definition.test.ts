@@ -79,3 +79,21 @@ describe("GitCafe issue URLs", () => {
     }
   });
 });
+
+describe("GitCafe repository page URLs", () => {
+  const repositoryUrl = (url: string) => definition.repositoryUrlFromPage?.(new URL(url)) ?? null;
+
+  it("reads repository URLs from commits, releases and list pages but not reserved paths", () => {
+    for (const [pageUrl, expected] of [
+      ["https://git.cafe/adiyasa26/heurel/commits/main", "https://git.cafe/adiyasa26/heurel"],
+      ["https://git.cafe/Adiyasa26/heurel/releases", "https://git.cafe/adiyasa26/heurel"],
+      [
+        "https://alice:tok@staging.git.cafe:8443/adiyasa26/heurel/pulls/?state=open#top",
+        "https://alice:tok@staging.git.cafe:8443/adiyasa26/heurel",
+      ],
+    ] as const) {
+      expect(repositoryUrl(pageUrl), pageUrl).toBe(expected);
+    }
+    expect(repositoryUrl("https://git.cafe/SETTINGS/tokens/releases")).toBeNull();
+  });
+});

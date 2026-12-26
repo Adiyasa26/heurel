@@ -7,9 +7,9 @@ import {
   type DescriptionDraft,
 } from "@heurel/client-runtime/pull-request-editing";
 import { squashAtomCommandFailure } from "@heurel/client-runtime/state/runtime";
-import type { PullRequestDetail } from "@heurel/contracts";
+import type { PullRequestDetail } from "@heurel/contracts/pullRequest";
 import { setMarkdownTaskChecked } from "@heurel/shared/markdownTaskEdits";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages, useGT } from "gt-react-native";
 import { useRef, useState } from "react";
 import * as Dialog from "../../components/ui/Dialog";

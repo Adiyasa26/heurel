@@ -1,4 +1,4 @@
-import type { UsageProviderKind } from "@heurel/contracts";
+import type { UsageProviderKind } from "@heurel/contracts/usage";
 import type { DailyTotals } from "@heurel/shared/usageMerge";
 
 import { PROVIDER_ORDER } from "./usageProviders";

@@ -1,9 +1,6 @@
-import type {
-  EnvironmentId,
-  PullRequestArtifactsInput,
-  PullRequestRef,
-  ScopedThreadRef,
-} from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type { PullRequestArtifactsInput, PullRequestRef } from "@heurel/contracts/pullRequest";
 import { pullRequestArtifactDocument } from "@heurel/shared/pullRequestArtifact";
 import { T, useGT } from "gt-react";
 import {

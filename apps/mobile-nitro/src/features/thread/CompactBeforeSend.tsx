@@ -1,8 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { compactBeforeSendTokens } from "@heurel/client-runtime/state/context-window";
-import type { ModelSelection, ScopedThreadRef, ServerConfig } from "@heurel/contracts";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
+import type { ServerConfig } from "@heurel/contracts/server";
 import { formatTokens } from "@heurel/shared/usageFormat";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { Text } from "nitro-ui-renderer";
 
 import { keepFullHistoryAtom, setKeepFullHistory } from "../../state/composerDrafts.ts";

@@ -1,6 +1,6 @@
 import { T, useGT, Var } from "gt-react-native";
 import { Pressable } from "react-native";
-import type { EnvironmentMachineKind } from "@heurel/contracts";
+import type { EnvironmentMachineKind } from "@heurel/contracts/environment";
 import type { EnvironmentConnectionPhase } from "@heurel/client-runtime/connection";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import { AppText as Text } from "../../components/ui/AppText";

@@ -1,5 +1,5 @@
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
-import { EnvironmentId, MessageId, ThreadId } from "@heurel/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@heurel/contracts/baseSchemas";
 import { messageMatcher } from "@heurel/shared/paletteSearch";
 import { countThreadSearchOccurrences } from "@heurel/shared/threadSearch";
 import { describe, expect, it, vi } from "vite-plus/test";

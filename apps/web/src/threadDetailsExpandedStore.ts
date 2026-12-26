@@ -1,5 +1,5 @@
 import { scopedThreadKey } from "@heurel/client-runtime/environment";
-import type { ScopedThreadRef } from "@heurel/contracts";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import { useSyncExternalStore } from "react";
 
 import { createMemoryStorage } from "./lib/storage";

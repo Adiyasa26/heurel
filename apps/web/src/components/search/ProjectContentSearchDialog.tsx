@@ -1,5 +1,6 @@
 import { Spinner } from "~/components/ui/spinner";
-import { AuthFilesystemReadScope, type ProjectContentMatch } from "@heurel/contracts";
+import { AuthFilesystemReadScope } from "@heurel/contracts/auth";
+import type { ProjectContentMatch } from "@heurel/contracts/project";
 
 import { plural, T, useGT, useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";
@@ -14,6 +15,7 @@ import {
   contentSearchFileCount,
   groupContentMatches,
 } from "@heurel/client-runtime/project-content-search";
+import { projectPanelPath } from "@heurel/client-runtime/project-entry-path";
 import { readEnvironmentScope } from "~/state/session";
 
 import { PierreEntryIcon } from "../chat/PierreEntryIcon";
@@ -148,7 +150,9 @@ function OpenContentSearchDialog(props: {
       return;
     }
     props.onOpenChange(false);
-    useRightPanelStore.getState().openFile(target.threadRef, match.path, match.lineNumber);
+    useRightPanelStore
+      .getState()
+      .openFile(target.threadRef, projectPanelPath(match.path), match.lineNumber);
   };
   const fileCount = contentSearchFileCount(matches);
   const showSearchStatus =

@@ -4,17 +4,17 @@ import * as NodeNet from "node:net";
 import * as NodeTls from "node:tls";
 
 import * as NodeStream from "@effect/platform-node/NodeStream";
+import type { DesktopUpdateChannel } from "@heurel/contracts/ipc";
 import {
   DesktopHostTelemetryMessage,
+  DesktopTelemetryControlMessage,
   type DesktopHostTelemetryMessage as DesktopHostTelemetryMessageValue,
   type DesktopHostTelemetrySnapshot,
   type DesktopShellEnvironmentSnapshot,
-  DesktopTelemetryControlMessage,
-  type DesktopUpdateChannel,
   type DesktopRendererGoneReport,
   type DesktopUpdateStatusReport,
   type ResourceTelemetrySourceStatus,
-} from "@heurel/contracts";
+} from "@heurel/contracts/resourceTelemetry";
 import { resolveServerBackgroundActivitySettings } from "@heurel/shared/backgroundActivitySettings";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import { applyShellEnvironment } from "@heurel/shared/shell";

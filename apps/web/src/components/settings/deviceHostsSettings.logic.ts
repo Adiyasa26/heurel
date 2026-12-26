@@ -1,4 +1,5 @@
-import type { EnvironmentId, SshDeviceHostConfig } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { SshDeviceHostConfig } from "@heurel/contracts/device";
 import { msg } from "gt-react";
 
 import { translatableError } from "@heurel/client-runtime/errors";

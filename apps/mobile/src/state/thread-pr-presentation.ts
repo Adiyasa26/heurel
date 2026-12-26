@@ -1,10 +1,10 @@
 import type { EnvironmentThreadShell } from "@heurel/client-runtime/state/shell";
+import type { VcsStatusResult } from "@heurel/contracts/git";
+import type { PullRequestSummary } from "@heurel/contracts/pullRequest";
 import type {
-  PullRequestSummary,
   ThreadPullRequestKey,
   ThreadPullRequestLink,
-  VcsStatusResult,
-} from "@heurel/contracts";
+} from "@heurel/contracts/threadPullRequest";
 import {
   sourceControlClients,
   type ChangeRequestTerminology,

@@ -1,3 +1,4 @@
+import type { HostPowerSnapshot } from "@heurel/contracts/background";
 import {
   DesktopHostTelemetryMessage,
   type DesktopHostTelemetrySnapshot,
@@ -6,8 +7,7 @@ import {
   type DesktopTelemetryCommitDesktopUpdate,
   type DesktopTelemetryRequestDesktopUpdate,
   type DesktopUpdateStatusReport,
-  type HostPowerSnapshot,
-} from "@heurel/contracts";
+} from "@heurel/contracts/resourceTelemetry";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

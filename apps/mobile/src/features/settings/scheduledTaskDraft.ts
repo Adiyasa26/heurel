@@ -1,15 +1,15 @@
-import { isWebhookDedupeTemplate, scheduledTaskThreadMode } from "@heurel/contracts";
-import type {
-  ModelSelection,
-  ProjectId,
-  RuntimeMode,
-  ScheduledTask,
-  ScheduledTaskThreadMode,
-  ScheduledTaskSendMode,
-  ScheduledTaskUpsertSchedule,
-  ScheduledTaskWebhookSignature,
-  ThreadId,
-} from "@heurel/contracts";
+import type { ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
+import type { RuntimeMode } from "@heurel/contracts/providerPolicy";
+import {
+  isWebhookDedupeTemplate,
+  scheduledTaskThreadMode,
+  type ScheduledTask,
+  type ScheduledTaskThreadMode,
+  type ScheduledTaskSendMode,
+  type ScheduledTaskUpsertSchedule,
+  type ScheduledTaskWebhookSignature,
+} from "@heurel/contracts/scheduledTask";
 
 import {
   parseMaxDeliveryAge,

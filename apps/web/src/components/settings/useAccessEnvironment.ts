@@ -1,7 +1,7 @@
-import type { EnvironmentId } from "@heurel/contracts";
+import { resolveAccessEnvironmentId } from "@heurel/client-runtime/environment-access";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
-import { resolveAccessEnvironmentId } from "./ConnectionsSettings.logic";
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 
 /**

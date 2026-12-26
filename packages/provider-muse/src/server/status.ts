@@ -1,4 +1,4 @@
-import { ServerProviderModel } from "@heurel/contracts";
+import { ServerProviderModel } from "@heurel/contracts/server";
 import { MuseSettings } from "../settings.ts";
 import { resolveSpawnCommand } from "@heurel/shared/shell";
 import * as HostProcess from "@heurel/shared/HostProcess";
@@ -104,7 +104,7 @@ export const checkMuseProviderStatus = Effect.fn("checkMuseProviderStatus")(func
       auth: { status: "unknown" },
       message: missing
         ? "Muse Code CLI (`muse`) was not found. Install Muse Code and run `muse login` on this Heurel server host."
-        : "Failed to execute Muse Code CLI. Check its binary path on this Heurel server host.",
+        : "Could not start Muse Code CLI. Check Settings → Providers → Muse Code → Command.",
     });
   }
   if (Option.isNone(versionResult.success)) {

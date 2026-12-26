@@ -1,5 +1,6 @@
 import type { RunResult } from "@cursor/sdk";
-import { ProviderInstanceId, TextGenerationError } from "@heurel/contracts";
+import { TextGenerationError } from "@heurel/contracts/git";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import { CursorSettings } from "../settings.ts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

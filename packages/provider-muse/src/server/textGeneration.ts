@@ -1,10 +1,10 @@
+import { TextGenerationError } from "@heurel/contracts/git";
 import {
   DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
   MUSE_DEFAULT_MODEL,
-  type ModelSelection,
-  type ServerProviderModel,
-  TextGenerationError,
-} from "@heurel/contracts";
+} from "@heurel/contracts/model";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
+import type { ServerProviderModel } from "@heurel/contracts/server";
 import type { MuseSettings } from "../settings.ts";
 import { sanitizeBranchFragment, sanitizeFeatureBranchName } from "@heurel/shared/git";
 import { getModelSelectionStringOptionValue } from "@heurel/shared/model";
@@ -384,7 +384,10 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
       ...buildThreadTitlePrompt(input),
       modelSelection: input.modelSelection,
     });
-    return { title: yield* generatedThreadTitle(generated.title) };
+    return {
+      title: yield* generatedThreadTitle(generated.title),
+      ...("declined" in generated && generated.declined ? { declined: true } : {}),
+    };
   });
   const generateTranscriptionPostProcessing: ProviderTextGeneration["generateTranscriptionPostProcessing"] =
     Effect.fn("MuseTextGeneration.generateTranscriptionPostProcessing")(function* (input) {

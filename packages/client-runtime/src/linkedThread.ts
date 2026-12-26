@@ -1,12 +1,11 @@
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadStreamItem,
-  PeerLinkClientPairingResult,
-  ThreadId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/orchestrationV2";
+import type { PeerLinkClientPairingResult } from "@heurel/contracts/peerLink";
 import * as Deferred from "effect/Deferred";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

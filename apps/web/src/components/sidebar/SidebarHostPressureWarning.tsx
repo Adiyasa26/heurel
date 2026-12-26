@@ -12,14 +12,14 @@ import {
   macOSMemoryMessage,
   shownHostPressureKinds,
 } from "@heurel/client-runtime/host-pressure-dismissals";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   HOST_PRESSURE_KINDS,
+  hostPressureRanking,
   type HostPressure,
   type HostPressureAgent,
   type HostPressureKind,
-  hostPressureRanking,
-} from "@heurel/contracts";
+} from "@heurel/contracts/resourceTelemetry";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages, plural, part } from "gt-react";
 import { CalendarClockIcon, CircleCheckIcon, ClockIcon, TriangleAlertIcon } from "lucide-react";
@@ -80,7 +80,7 @@ export const SidebarHostPressureWarning = memo(function SidebarHostPressureWarni
     setDismissals((current) => hideHostPressure(current, strained, choice, Date.now()));
   const canHideUntilClear = canHideHostPressureUntilClear(strained);
   return (
-    <SidebarMenuItem className="ms-auto shrink-0 [[data-sidebar-update]+&]:ms-0 @max-[14.5rem]:[[data-sidebar-update]+&]:-ms-0.5">
+    <SidebarMenuItem className="ms-auto shrink-0 [&+[data-sidebar-update]]:ms-0 @max-[14.5rem]:[&+[data-sidebar-update]]:-ms-0.5">
       <Popover>
         <SharedTooltipTrigger
           render={

@@ -1,6 +1,7 @@
-import { PullRequestContextMetadata } from "@heurel/contracts";
+import { PullRequestContextMetadata } from "@heurel/contracts/composerContext";
 import { serializeComposerFileLink } from "@heurel/shared/composerTrigger";
-import { Option, Schema } from "effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 export const COMPOSER_MENTION_DRAG_TYPE = "application/x-heurel-composer-mention";
 

@@ -1,9 +1,7 @@
 import { resolveProviderProbeTimeoutMs } from "@heurel/provider-core/server/snapshotProbe";
-import {
-  ProviderDriverKind,
-  settingsSecretLiteral,
-  type ServerProviderModel,
-} from "@heurel/contracts";
+import { ProviderDriverKind } from "@heurel/contracts/providerInstance";
+import type { ServerProviderModel } from "@heurel/contracts/server";
+import { settingsSecretLiteral } from "@heurel/contracts/settingsSecretValue";
 import { OpenCodeSettings } from "../settings.ts";
 import * as Cause from "effect/Cause";
 import * as Digest from "effect/crypto/Digest";

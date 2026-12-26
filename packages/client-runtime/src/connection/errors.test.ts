@@ -1,4 +1,4 @@
-import { EnvironmentAuthInvalidError } from "@heurel/contracts";
+import { EnvironmentAuthInvalidError } from "@heurel/contracts/environmentHttp";
 import { RelayEnvironmentConnectNotAuthorizedError } from "@heurel/contracts/relay";
 import { describe, expect, it } from "@effect/vitest";
 

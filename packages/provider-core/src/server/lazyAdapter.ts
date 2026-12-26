@@ -1,9 +1,6 @@
-import {
-  type OrchestrationV2ProviderCapabilities,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-  TextGenerationError,
-} from "@heurel/contracts";
+import { TextGenerationError } from "@heurel/contracts/git";
+import type { OrchestrationV2ProviderCapabilities } from "@heurel/contracts/orchestrationV2";
+import type { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import * as Cache from "effect/Cache";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

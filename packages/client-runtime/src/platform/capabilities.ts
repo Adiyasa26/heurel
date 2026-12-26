@@ -1,9 +1,9 @@
-import {
-  type AuthClientPresentationMetadata,
-  type DesktopSshEnvironmentBootstrap,
-  type DesktopSshEnvironmentTarget,
-  EnvironmentId,
-} from "@heurel/contracts";
+import type { AuthClientPresentationMetadata } from "@heurel/contracts/auth";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type {
+  DesktopSshEnvironmentBootstrap,
+  DesktopSshEnvironmentTarget,
+} from "@heurel/contracts/ipc";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";

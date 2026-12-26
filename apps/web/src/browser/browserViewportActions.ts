@@ -1,6 +1,7 @@
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
 import { runAtomCommand, squashAtomCommandFailure } from "@heurel/client-runtime/state/runtime";
-import type { PreviewViewportSetting, ScopedThreadRef } from "@heurel/contracts";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type { PreviewViewportSetting } from "@heurel/contracts/preview";
 import * as Schema from "effect/Schema";
 import { getMessages, msg } from "gt-react";
 

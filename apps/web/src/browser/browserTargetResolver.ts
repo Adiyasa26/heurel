@@ -1,8 +1,8 @@
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type {
   BrowserNavigationTarget,
-  EnvironmentId,
   PreviewUrlResolution,
-} from "@heurel/contracts";
+} from "@heurel/contracts/previewAutomation";
 import { isLoopbackHost, normalizePreviewUrl } from "@heurel/shared/preview";
 import {
   isLocalLoopbackHost,

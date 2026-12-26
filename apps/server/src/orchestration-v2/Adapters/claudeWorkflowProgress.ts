@@ -3,7 +3,7 @@ import type {
   OrchestrationV2WorkflowAgent,
   OrchestrationV2WorkflowPhase,
   OrchestrationV2WorkflowRunHandles,
-} from "@heurel/contracts";
+} from "@heurel/contracts/orchestrationV2";
 
 import { field, text } from "../unknownField.ts";
 

@@ -1,4 +1,4 @@
-import { SecretProviderKind } from "@heurel/contracts";
+import { SecretProviderKind } from "@heurel/contracts/settings";
 import { defineSecretProvider } from "@heurel/secret-provider-core/shared/definition";
 import * as Schema from "effect/Schema";
 

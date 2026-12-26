@@ -4,21 +4,22 @@ import * as NodeOS from "node:os";
 
 import { expect, it } from "@effect/vitest";
 import {
-  type AgentFeedbackMode,
   CommandId,
   EventId,
   MessageId,
   NodeId,
-  type OrchestrationV2Run,
-  type OrchestrationV2TurnItem,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   RunId,
-  type ServerProvider,
   ThreadId,
   TurnItemId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/baseSchemas";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2TurnItem,
+} from "@heurel/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ServerProvider } from "@heurel/contracts/server";
+import type { AgentFeedbackMode } from "@heurel/contracts/settings";
 import type * as ProviderAdapter from "@heurel/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

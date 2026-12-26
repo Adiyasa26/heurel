@@ -1,6 +1,6 @@
 import { managedCapabilityDenial } from "@heurel/client-runtime/contract-labels";
-import type { EnvironmentId } from "@heurel/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentPresentations } from "~/state/presentation";
 import { serverEnvironment } from "~/state/server";

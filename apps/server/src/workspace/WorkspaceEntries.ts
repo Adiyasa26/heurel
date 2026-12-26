@@ -11,9 +11,8 @@ import * as Path from "effect/Path";
 import * as RcMap from "effect/RcMap";
 import * as Schema from "effect/Schema";
 
+import type { FilesystemBrowseInput, FilesystemBrowseResult } from "@heurel/contracts/filesystem";
 import type {
-  FilesystemBrowseInput,
-  FilesystemBrowseResult,
   ProjectEntry,
   ProjectListEntriesInput,
   ProjectListEntriesResult,
@@ -23,7 +22,7 @@ import type {
   ProjectSearchContentsResult,
   ProjectSearchEntriesInput,
   ProjectSearchEntriesResult,
-} from "@heurel/contracts";
+} from "@heurel/contracts/project";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import { isExplicitRelativePath, isNetworkPath, isWindowsAbsolutePath } from "@heurel/shared/path";
 import { PATH_QUERY_PREFIX_PATTERN } from "@heurel/shared/searchRanking";

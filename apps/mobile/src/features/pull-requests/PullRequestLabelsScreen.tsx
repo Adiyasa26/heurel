@@ -12,9 +12,9 @@ import {
   selectionChanges,
   toggleSelection,
 } from "@heurel/client-runtime/pull-request-selection";
-import type { PullRequestLabelCandidate } from "@heurel/contracts";
+import type { PullRequestLabelCandidate } from "@heurel/contracts/pullRequest";
 import { withTextDirectionMark } from "@heurel/shared/textDirection";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages, T, useGT } from "gt-react-native";
 import { useEffectEvent, useEffect, useState } from "react";
 import { Platform, View } from "react-native";

@@ -1,4 +1,5 @@
-import { ProviderInstanceId, type ServerProvider } from "@heurel/contracts";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ServerProvider } from "@heurel/contracts/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { resolveUnstartedThreadModelSelection } from "./unstartedThreadModel.ts";

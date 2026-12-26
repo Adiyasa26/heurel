@@ -1,4 +1,4 @@
-import { WS_METHODS } from "@heurel/contracts";
+import { WS_METHODS } from "@heurel/contracts/rpc";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Socket from "effect/socket/Socket";

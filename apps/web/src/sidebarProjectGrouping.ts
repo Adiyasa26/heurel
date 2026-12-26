@@ -1,8 +1,6 @@
-import type {
-  EnvironmentId,
-  ScopedProjectRef,
-  SidebarProjectGroupingMode,
-} from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@heurel/contracts/environment";
+import type { SidebarProjectGroupingMode } from "@heurel/contracts/settings";
 import {
   buildProjectGroups,
   derivePhysicalProjectKey,

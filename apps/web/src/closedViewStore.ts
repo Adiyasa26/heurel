@@ -1,10 +1,8 @@
 import { scopedThreadKey } from "@heurel/client-runtime/environment";
-import {
-  ChatFileAttachment,
-  INCOGNITO_BROWSER_PROFILE_ID,
-  PreviewSessionSnapshot,
-  ScopedThreadRef,
-} from "@heurel/contracts";
+import { INCOGNITO_BROWSER_PROFILE_ID } from "@heurel/contracts/browserProfile";
+import { ChatFileAttachment } from "@heurel/contracts/chatAttachment";
+import { ScopedThreadRef } from "@heurel/contracts/environment";
+import { PreviewSessionSnapshot } from "@heurel/contracts/preview";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";

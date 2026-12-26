@@ -3,8 +3,8 @@ import { scopedThreadKey } from "@heurel/client-runtime/environment";
 import { parseThreadKey, threadKey } from "@heurel/client-runtime/state/entities";
 import { threadWokeAt } from "@heurel/client-runtime/state/thread-settled";
 import { createThreadVisitTracker } from "@heurel/client-runtime/state/thread-visits";
-import { type ScopedThreadRef } from "@heurel/contracts";
-import { Atom } from "effect/reactivity";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentCatalog } from "../../connection/catalog";
 import { useThreadHtmlPreviewTheme } from "../../hooks/useHtmlRenderTheme";

@@ -1,10 +1,10 @@
 import { translatableError, thrownErrorMessage } from "@heurel/client-runtime/errors";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import {
   type DeviceHostSummary,
   type DevicePlatformAvailability,
-  type EnvironmentId,
   SshDeviceHostConfig,
-} from "@heurel/contracts";
+} from "@heurel/contracts/device";
 import * as Schema from "effect/Schema";
 import { getMessages, msg } from "gt-react";
 

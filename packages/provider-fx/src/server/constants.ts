@@ -1,9 +1,7 @@
-import {
-  ProviderDriverKind,
-  type OrchestrationV2ProviderCapabilities,
-  type ProviderOptionDescriptor,
-  type RuntimeMode,
-} from "@heurel/contracts";
+import type { ProviderOptionDescriptor } from "@heurel/contracts/model";
+import type { OrchestrationV2ProviderCapabilities } from "@heurel/contracts/orchestrationV2";
+import { ProviderDriverKind } from "@heurel/contracts/providerInstance";
+import type { RuntimeMode } from "@heurel/contracts/providerPolicy";
 import { AcpProviderCapabilities } from "@heurel/provider-acp/server/capabilities";
 
 export const FX_DRIVER_KIND = ProviderDriverKind.make("fx");

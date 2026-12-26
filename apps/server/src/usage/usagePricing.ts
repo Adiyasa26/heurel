@@ -1,9 +1,5 @@
-import type {
-  UsageCategoryCost,
-  UsageCostSource,
-  UsageModelPriceOverride,
-  UsageTokenTotals,
-} from "@heurel/contracts";
+import type { UsageModelPriceOverride } from "@heurel/contracts/settings";
+import type { UsageCategoryCost, UsageCostSource, UsageTokenTotals } from "@heurel/contracts/usage";
 
 import type { UsageRecord, UsageSpeed } from "@heurel/provider-core/server/usage";
 

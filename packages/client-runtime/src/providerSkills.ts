@@ -1,15 +1,15 @@
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ProjectReadFileResult } from "@heurel/contracts/project";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import {
-  type EnvironmentId,
-  type ProjectReadFileResult,
   isProviderWorkspaceSnapshotCurrent,
   isProviderWorkspaceSnapshotPending,
   PROVIDER_WORKSPACE_SNAPSHOT_TTL_MS,
-  type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderSkill,
   type ServerProviderSlashCommand,
-} from "@heurel/contracts";
-import { Atom } from "effect/reactivity";
+} from "@heurel/contracts/server";
+import * as Atom from "effect/reactivity/Atom";
 
 import { deadlineStore } from "./clock.ts";
 import { maskMarkdownFrontmatter } from "@heurel/shared/markdownFrontmatter";

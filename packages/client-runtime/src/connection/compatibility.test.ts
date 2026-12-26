@@ -1,8 +1,8 @@
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import {
-  EnvironmentId,
   ORCHESTRATION_PROTOCOL_VERSION,
   type ExecutionEnvironmentDescriptor,
-} from "@heurel/contracts";
+} from "@heurel/contracts/environment";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

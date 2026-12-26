@@ -1,17 +1,15 @@
+import { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import {
-  EnvironmentId,
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2ShellHttpSnapshot,
   OrchestrationV2ShellStreamItem,
-  ServerConfig,
-  ThreadId,
-  WS_METHODS,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ShellStreamItem as OrchestrationV2ShellStreamItemType,
   type OrchestrationV2ThreadShell,
-  type ServerConfig as ServerConfigType,
-  type ThreadPullRequestLink,
-} from "@heurel/contracts";
+} from "@heurel/contracts/orchestrationV2";
+import { WS_METHODS } from "@heurel/contracts/rpc";
+import { ServerConfig, type ServerConfig as ServerConfigType } from "@heurel/contracts/server";
+import type { ThreadPullRequestLink } from "@heurel/contracts/threadPullRequest";
 import { expect } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -490,12 +488,17 @@ export const Shell = {
     };
   },
 
-  threadRemoved(sequence: number, threadId: string | ThreadId): OrchestrationV2ShellStreamItemType {
+  threadRemoved(
+    sequence: number,
+    threadId: string | ThreadId,
+    options?: { readonly deleted?: true },
+  ): OrchestrationV2ShellStreamItemType {
     return {
       kind: "thread.removed",
       sequence,
       location: "active",
       threadId: typeof threadId === "string" ? ThreadId.make(threadId) : threadId,
+      ...options,
     };
   },
 

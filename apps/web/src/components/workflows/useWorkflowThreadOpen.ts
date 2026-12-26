@@ -2,7 +2,7 @@ import {
   type LinkedThreadOpen,
   resolveLinkedThreadOpen,
 } from "@heurel/client-runtime/linked-thread";
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 
 import { useConnectedEnvironmentIds, useEnvironmentLabel } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";

@@ -14,13 +14,10 @@ import {
   squashAtomCommandFailure,
 } from "@heurel/client-runtime/state/runtime";
 import { hasFeatureFlag } from "@heurel/client-runtime/state/server";
-import {
-  AuthProvidersManageScope,
-  type EnvironmentId,
-  type SecretProviderId,
-  type ServerSettings,
-  type ThreadId,
-} from "@heurel/contracts";
+import { AuthProvidersManageScope } from "@heurel/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { SecretProviderId } from "@heurel/contracts/secretReference";
+import type { ServerSettings } from "@heurel/contracts/settings";
 import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { ScrollView, View } from "react-native";

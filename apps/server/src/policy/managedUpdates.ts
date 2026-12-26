@@ -2,7 +2,7 @@ import {
   managedNightlyDeniedMessage,
   managedUpdatesMessage,
   type ManagedPolicyDocument,
-} from "@heurel/contracts";
+} from "@heurel/contracts/managedPolicy";
 import type { CliReleaseChannel } from "@heurel/shared/cliRelease";
 
 /**

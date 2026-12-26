@@ -7,20 +7,20 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@heurel/client-runtime/state/runtime";
-import {
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  type OrchestrationV2TurnItem,
-  type ProjectId,
-  type ProviderThreadId,
-  type ServerSettings,
-  type ThreadId,
-} from "@heurel/contracts";
+import { AuthSettingsWriteScope } from "@heurel/contracts/auth";
+import type {
+  EnvironmentId,
+  ProjectId,
+  ProviderThreadId,
+  ThreadId,
+} from "@heurel/contracts/baseSchemas";
+import type { OrchestrationV2TurnItem } from "@heurel/contracts/orchestrationV2";
+import type { ServerSettings } from "@heurel/contracts/settings";
 import { isAgentMcpServerOff, isHeurelMcpServer } from "@heurel/shared/agentTools";
 import { HeurelUIKit } from "app-heureluikit";
 import * as DateTime from "effect/DateTime";
 import { msg } from "gt-i18n";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useRef, useState } from "react";
 import { renderRoot, Text, ViewController } from "nitro-ui-renderer";
 
@@ -115,6 +115,8 @@ export function openMcpSignInSheet(target: SheetTarget) {
     },
   );
 }
+
+export const isMcpSignInSheetOpen = () => appAtomRegistry.get(sheetTargetAtom) !== null;
 
 const isOpen = (session: number) => appAtomRegistry.get(sheetTargetAtom)?.session === session;
 

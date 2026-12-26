@@ -1,6 +1,6 @@
 import "../../composer-markdown-math";
 import { isProviderSkillUserInvocable } from "@heurel/client-runtime/providerSkills";
-import type { ServerProviderSkill } from "@heurel/contracts";
+import type { ServerProviderSkill } from "@heurel/contracts/server";
 import { assistantCitationLabel } from "@heurel/shared/assistantCitations";
 import { formatProviderSkillDisplayName } from "@heurel/shared/inlineSkills";
 import { voiceMessageDuration } from "@heurel/shared/speech";

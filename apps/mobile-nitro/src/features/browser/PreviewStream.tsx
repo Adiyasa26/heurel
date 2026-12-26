@@ -6,7 +6,8 @@ import {
   type PreviewStreamFileChooser,
   type PreviewStreamInput,
 } from "@heurel/client-runtime/preview/server-browser-stream";
-import type { EnvironmentId, PreviewStreamHostSetup } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { PreviewStreamHostSetup } from "@heurel/contracts/preview";
 import { msg } from "gt-i18n";
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { Text, View } from "nitro-ui-renderer";

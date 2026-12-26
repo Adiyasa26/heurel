@@ -4,9 +4,10 @@ import {
   createLinkedPullRequestSummaryAtomFamily,
   pullRequestDetailToVcsStatus,
 } from "@heurel/client-runtime/state/pull-requests";
-import type { EnvironmentId, PullRequestSummary } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { PullRequestSummary } from "@heurel/contracts/pullRequest";
 import * as Effect from "effect/Effect";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useMessages } from "gt-react-native";
 import { use, useMemo } from "react";
 

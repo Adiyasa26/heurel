@@ -1,5 +1,5 @@
 import { rankComposerModelMentions } from "@heurel/client-runtime/composer-model-mentions";
-import type { ProviderInstanceId } from "@heurel/contracts";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 
 import { isProviderInstancePickerReady, type ProviderInstanceEntry } from "../../providerInstances";
 import type { ComposerCommandItem } from "./ComposerCommandMenu";

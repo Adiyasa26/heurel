@@ -1,14 +1,8 @@
-import {
-  NodeId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderThreadId,
-  ProviderTurnId,
-  RunId,
-  type OrchestrationV2ProviderTurn,
-  type ServerProvider,
-  type TurnTokenUsage,
-} from "@heurel/contracts";
+import { NodeId, ProviderThreadId, ProviderTurnId, RunId } from "@heurel/contracts/baseSchemas";
+import type { OrchestrationV2ProviderTurn } from "@heurel/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { TurnTokenUsage } from "@heurel/contracts/providerRuntime";
+import type { ServerProvider } from "@heurel/contracts/server";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

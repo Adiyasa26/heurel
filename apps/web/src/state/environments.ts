@@ -5,9 +5,10 @@ import {
   type EnvironmentPresentation as BaseEnvironmentPresentation,
 } from "@heurel/client-runtime/connection";
 import { Discovery } from "@heurel/client-runtime/relay";
-import { resolveEnvironmentMachineKind, type EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { resolveEnvironmentMachineKind } from "@heurel/contracts/server";
 import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useState } from "react";
 
 import { environmentCatalog } from "../connection/catalog";

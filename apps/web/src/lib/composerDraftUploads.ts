@@ -1,4 +1,4 @@
-import type { ScopedProjectRef, ScopedThreadRef } from "@heurel/contracts";
+import type { ScopedProjectRef, ScopedThreadRef } from "@heurel/contracts/environment";
 import { scopedThreadKey } from "@heurel/client-runtime/environment";
 
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";

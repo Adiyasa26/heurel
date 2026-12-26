@@ -4,18 +4,19 @@ import {
   composerModelMentionsToPlainText,
 } from "@heurel/client-runtime/composer-model-mentions";
 import { queuedRunEditBlockedReason } from "@heurel/client-runtime/queued-run-edit";
+import { atomCommandFailureMessage } from "@heurel/client-runtime/state/runtime";
 import { queuedRunMoves } from "@heurel/client-runtime/state/thread-workflows";
 import {
   resolveUserMessagePresentation,
   withoutVoiceReferences,
 } from "@heurel/client-runtime/user-message";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type RunId,
-  type ScheduledTaskId,
-  type ThreadId,
-} from "@heurel/contracts";
+import { AuthOrchestrationOperateScope } from "@heurel/contracts/auth";
+import type {
+  EnvironmentId,
+  RunId,
+  ScheduledTaskId,
+  ThreadId,
+} from "@heurel/contracts/baseSchemas";
 import { assistantCitationsToPlainText } from "@heurel/shared/assistantCitations";
 import {
   isAttachmentOnlyBootstrapPrompt,
@@ -29,8 +30,7 @@ import {
 } from "@heurel/shared/composerInlineTokens";
 import { markdownMathRanges } from "@heurel/shared/markdownMath";
 import { HeurelUIKit } from "app-heureluikit";
-import * as Cause from "effect/Cause";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { msg, plural, part } from "gt-i18n";
 import { useEffect, useRef, useState } from "react";
 import { renderRoot, Text, View, ViewController } from "nitro-ui-renderer";
@@ -188,7 +188,7 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
           : await sendQueuedRunNow(target, runId);
     setBusyRunId(null);
     if (action !== "remove" && result?._tag === "Failure") {
-      const reason = Cause.pretty(result.cause).split("\n")[0] ?? mNow(msg("Try again."));
+      const reason = atomCommandFailureMessage(result, mNow);
       setFailure({ reason, move: beforeRunId !== undefined });
     }
   };
@@ -209,8 +209,7 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
               void resumeQueue(target).then((result) => {
                 setResuming(false);
                 if (result._tag === "Failure") {
-                  const reason =
-                    Cause.pretty(result.cause).split("\n")[0] ?? mNow(msg("Try again."));
+                  const reason = atomCommandFailureMessage(result, mNow);
                   setFailure({ reason });
                 }
               });
@@ -311,7 +310,7 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
                   <Text fontSize={11} color={theme.primary}>
                     {m(
                       msg({ context: "status badge on the queued message being edited" })`Editing`,
-                    ).toLocaleUpperCase()}
+                    ).toUpperCase()}
                   </Text>
                 ) : null}
                 <MenuOverlay

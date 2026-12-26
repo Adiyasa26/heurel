@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
-import { EnvironmentId, ProviderDriverKind, ThreadId } from "@heurel/contracts";
+import { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import { ProviderDriverKind } from "@heurel/contracts/providerInstance";
 import { expect, it } from "vite-plus/test";
 
 import { composerTargetKey, useComposerDraftStore } from "../../composerDraftStore";

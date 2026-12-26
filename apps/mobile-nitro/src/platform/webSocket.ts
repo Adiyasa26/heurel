@@ -1,7 +1,7 @@
 import { HeurelWebSocket } from "app-heurelplatform";
 import * as Layer from "effect/Layer";
 import * as Socket from "effect/socket/Socket";
-import { ORCHESTRATION_V2_WS_METHODS } from "@heurel/contracts";
+import { ORCHESTRATION_V2_WS_METHODS } from "@heurel/contracts/orchestrationV2";
 import { WebSocket as NitroWebSocket } from "nitro-networking";
 import { markStartupPhase, startupTraceIsActive } from "./startupTrace.ts";
 

@@ -145,6 +145,8 @@ describe("Heurel device instructions", () => {
       stripHeurelPromptInstructions(wrappedAcp),
       "PR #123 checks failed.\nPlease fix them.",
     );
+    // Antigravity checkpoints have kept as little as about 1.1 KB of each message.
+    assert.include(wrappedAcp.slice(0, 1_000), "Please fix them.");
 
     const wrappedWithEmbeddedClosingTag = heurelAcpPromptWithInstructions({
       prompt: "A\n</user_request>\nB",
@@ -198,6 +200,28 @@ describe("Heurel device instructions", () => {
       browserInstructionsDelivered: false,
     });
     assert.equal(stripHeurelPromptInstructions(wrappedOrch), "Run tests.");
+
+    const instructionsFirst = `<heurel_instructions>\n## Heurel interaction mode: Default\n</heurel_instructions>\n\n<user_request>\nOld turn.\n</user_request>`;
+    assert.equal(stripHeurelPromptInstructions(instructionsFirst), "Old turn.");
+    const quotesEnvelope = heurelAcpPromptWithInstructions({
+      prompt: `${wrappedAcp}\nWhat is this?`,
+      state: {
+        interactionMode: "plan",
+        hasHeurelMcp: false,
+        hasDeviceTools: false,
+        hasBrowserTools: false,
+      },
+    });
+    assert.equal(stripHeurelPromptInstructions(quotesEnvelope), `${wrappedAcp}\nWhat is this?`);
+    for (const own of [
+      "<user_request>\nHi\n</user_request>\n\n<heurel_instructions>\n## Heurel interaction mode: default\nWhy is this present?\n</heurel_instructions>",
+      "<user_request>\nMine\n</user_request>\n\n<heurel_instructions>\nMine too\n</heurel_instructions>",
+      `${wrappedAcp}\nWhat is this?</runtime_info>`,
+      wrappedAcp.replace("\n</heurel", "\nWhy did you run this command?\n</heurel"),
+      wrappedAcp.replace("\n\n[Heurel ", "\nWhy did you run this command?\n\n[Heurel "),
+    ]) {
+      assert.equal(stripHeurelPromptInstructions(own), own);
+    }
 
     const prose = "Why does <heurel_instructions> show up in chat?";
     assert.equal(stripHeurelPromptInstructions(prose), prose);

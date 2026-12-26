@@ -1,9 +1,7 @@
-import {
-  AuthSettingsWriteScope,
-  ENVIRONMENT_NAME_MAX_LENGTH,
-  type EnvironmentId,
-  type ServerConfig,
-} from "@heurel/contracts";
+import { AuthSettingsWriteScope } from "@heurel/contracts/auth";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { ENVIRONMENT_NAME_MAX_LENGTH } from "@heurel/contracts/environment";
+import type { ServerConfig } from "@heurel/contracts/server";
 import { useRef, useState } from "react";
 import { T, useGT } from "gt-react";
 

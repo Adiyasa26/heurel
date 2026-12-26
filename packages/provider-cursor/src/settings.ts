@@ -1,4 +1,6 @@
-import { CustomModelSetting, makeProviderSettingsSchema, TrimmedString } from "@heurel/contracts";
+import { TrimmedString } from "@heurel/contracts/baseSchemas";
+import { CustomModelSetting } from "@heurel/contracts/model";
+import { makeProviderSettingsSchema } from "@heurel/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

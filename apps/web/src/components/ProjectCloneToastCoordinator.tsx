@@ -6,12 +6,8 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@heurel/client-runtime/state/runtime";
-import {
-  projectCloneDisplayName,
-  type EnvironmentId,
-  type ProjectCloneSnapshot,
-  type ProjectId,
-} from "@heurel/contracts";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import { projectCloneDisplayName, type ProjectCloneSnapshot } from "@heurel/contracts/projectClone";
 import { projectCloneProgressSummary } from "@heurel/client-runtime/contract-labels";
 import { useEffect, useRef } from "react";
 import { getMessages, useLocale, useMessages, msg } from "gt-react";

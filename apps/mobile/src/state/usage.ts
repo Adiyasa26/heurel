@@ -1,13 +1,12 @@
+import { AuthProvidersManageScope, AuthDiagnosticsReadScope } from "@heurel/contracts/auth";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import {
-  AuthProvidersManageScope,
-  AuthDiagnosticsReadScope,
   USAGE_CONTRACT_VERSION,
-  type EnvironmentId,
   type UsageAccessRequest,
   type UsageProviderKind,
   type UsageSummary,
   type UsageSummaryInput,
-} from "@heurel/contracts";
+} from "@heurel/contracts/usage";
 import {
   refreshUsage,
   usageSummaryInput,
@@ -18,7 +17,8 @@ import {
   unansweredUsageAccessRequests,
 } from "@heurel/client-runtime/state/usage-access";
 import { mergeUsage, type EnvironmentUsage, type MergedUsage } from "@heurel/shared/usageMerge";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { mSource, msg, useMessages } from "gt-react-native";
 import { use, useCallback, useMemo } from "react";
 

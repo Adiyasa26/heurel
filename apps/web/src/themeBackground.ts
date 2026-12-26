@@ -1,6 +1,6 @@
 import { resolveAssetUrl } from "@heurel/client-runtime/state/assets";
 import { executeAtomQuery } from "@heurel/client-runtime/state/runtime";
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 
 import { appAtomRegistry, subscribeAtomChanges } from "./rpc/atomRegistry";
 import { assetEnvironment } from "./state/assets";

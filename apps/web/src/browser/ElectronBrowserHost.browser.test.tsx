@@ -1,12 +1,8 @@
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
-import {
-  DEFAULT_CLIENT_SETTINGS,
-  EnvironmentId,
-  ThreadId,
-  type ClientSettings,
-  type DesktopPreviewBridge,
-  type PreviewSessionSnapshot,
-} from "@heurel/contracts";
+import { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { DesktopPreviewBridge } from "@heurel/contracts/ipc";
+import type { PreviewSessionSnapshot } from "@heurel/contracts/preview";
+import { DEFAULT_CLIENT_SETTINGS, type ClientSettings } from "@heurel/contracts/settings";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, fakeTimers, render } from "../../test/render";

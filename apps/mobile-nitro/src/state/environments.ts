@@ -6,7 +6,7 @@ import {
   createEnvironmentSnapshotAtom,
 } from "@heurel/client-runtime/state/shell";
 import { createMcpFailuresAtom } from "@heurel/client-runtime/tools-settings";
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";

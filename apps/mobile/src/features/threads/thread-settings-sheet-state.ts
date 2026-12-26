@@ -1,6 +1,7 @@
 import { rankModelPickerSearch } from "@heurel/client-runtime/model-search";
 import type { ModelOption, ProviderGroup } from "../../lib/modelOptions";
-import type { ModelSelection, ProviderInstanceId } from "@heurel/contracts";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 
 export function modelFavoriteKey(provider: ProviderInstanceId, model: string): string {
   return `${provider}:${model}`;

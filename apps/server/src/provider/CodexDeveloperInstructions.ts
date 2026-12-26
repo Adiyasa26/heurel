@@ -1,4 +1,4 @@
-import type { AgentFeedbackMode } from "@heurel/contracts";
+import type { AgentFeedbackMode } from "@heurel/contracts/settings";
 import type { V2AdditionalContextEntry } from "effect-codex-app-server/schema";
 import { buildRuntimeInstructions } from "@heurel/provider-core/server/runtimeInstructions";
 

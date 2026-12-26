@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
-import type { EnvironmentId, SourceControlSignInPrompt } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { SourceControlSignInPrompt } from "@heurel/contracts/sourceControl";
 import {
   readHostCredentialSettings,
   type SourceControlAppSignIn,

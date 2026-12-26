@@ -1,9 +1,9 @@
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   type HostPressure,
   HostPressureKind,
   hostPressureWarningKinds,
-} from "@heurel/contracts";
+} from "@heurel/contracts/resourceTelemetry";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-i18n";
 

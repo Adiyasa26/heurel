@@ -6,7 +6,8 @@ import {
   issueCommentDraftAtom,
 } from "@heurel/client-runtime/state/issues";
 import { squashAtomCommandFailure } from "@heurel/client-runtime/state/runtime";
-import type { EnvironmentId, IssueCommentAudience, IssueRef } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { IssueCommentAudience, IssueRef } from "@heurel/contracts/issue";
 import { useMessages, msg, useGT } from "gt-react";
 import { ArrowUpIcon, ChevronDownIcon } from "lucide-react";
 import { useContext, useRef } from "react";

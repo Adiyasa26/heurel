@@ -1,7 +1,8 @@
 import { sourceControlClients } from "@heurel/client-runtime/source-control-clients";
 import { canPerformPullRequestAction } from "@heurel/client-runtime/pull-request-actions";
 import { useAtomCommand } from "~/state/use-atom-command";
-import type { EnvironmentId, PullRequestDetailView, PullRequestRef } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { PullRequestDetailView, PullRequestRef } from "@heurel/contracts/pullRequest";
 import { SendIcon } from "lucide-react";
 import { getMessages, msg, T, useGT, select } from "gt-react";
 import { useEffect, useState, type RefObject } from "react";

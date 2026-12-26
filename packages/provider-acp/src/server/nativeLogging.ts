@@ -1,4 +1,5 @@
-import type { ProviderDriverKind, ThreadId } from "@heurel/contracts";
+import type { ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ProviderDriverKind } from "@heurel/contracts/providerInstance";
 import { causeErrorTag } from "@heurel/shared/observability";
 import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";

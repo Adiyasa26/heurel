@@ -5,8 +5,8 @@ import {
   ProviderSessionId,
   ProviderTurnId,
   ThreadId,
-  type OrchestrationV2ProviderTurn,
-} from "@heurel/contracts";
+} from "@heurel/contracts/baseSchemas";
+import type { OrchestrationV2ProviderTurn } from "@heurel/contracts/orchestrationV2";
 import * as AdapterHarness from "@heurel/provider-testing/adapterHarness";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

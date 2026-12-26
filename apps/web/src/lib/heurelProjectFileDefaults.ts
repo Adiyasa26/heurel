@@ -1,13 +1,13 @@
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ProjectReadFileResult } from "@heurel/contracts/project";
 import {
   HEUREL_PROJECT_FILE_NAME,
-  type EnvironmentId,
-  type ProjectReadFileResult,
   type HeurelProjectFile,
-} from "@heurel/contracts";
+} from "@heurel/contracts/heurelProjectFile";
 import { parseHeurelProjectFile } from "@heurel/shared/heurelProjectFile";
 import { executeAtomQuery } from "@heurel/client-runtime/state/runtime";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import {
   getProjectFileQueryAtom,

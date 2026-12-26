@@ -1,11 +1,11 @@
 import { mSource, useMessages, T, msg, useGT } from "gt-react";
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
 import type { MessageResolver } from "~/i18n/messages";
-import {
-  type OrchestrationV2LimitRecovery,
-  type OrchestrationV2LimitRecoveryUpdate,
-  type RunId,
-} from "@heurel/contracts";
+import type { RunId } from "@heurel/contracts/baseSchemas";
+import type {
+  OrchestrationV2LimitRecovery,
+  OrchestrationV2LimitRecoveryUpdate,
+} from "@heurel/contracts/orchestrationV2";
 import { type TimestampFormat } from "@heurel/contracts/settings";
 import { deadlineStore } from "@heurel/client-runtime/clock";
 import { limitRecoveryOwnsSnooze } from "@heurel/client-runtime/state/thread-execution";

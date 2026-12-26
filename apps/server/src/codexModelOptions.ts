@@ -1,4 +1,4 @@
-import type { ModelSelection } from "@heurel/contracts";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import {
   getModelSelectionBooleanOptionValue,
   getModelSelectionStringOptionValue,

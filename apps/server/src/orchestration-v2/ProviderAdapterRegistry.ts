@@ -1,9 +1,7 @@
-import {
-  ProviderInstanceId,
-  ProviderSetupError,
-  type OrchestrationV2ProviderCapabilities,
-  type ServerProvider,
-} from "@heurel/contracts";
+import type { OrchestrationV2ProviderCapabilities } from "@heurel/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import { ProviderSetupError } from "@heurel/contracts/providerSetup";
+import type { ServerProvider } from "@heurel/contracts/server";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

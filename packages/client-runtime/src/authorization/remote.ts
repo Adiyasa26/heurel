@@ -1,13 +1,13 @@
 import {
   AuthAccessTokenType,
-  type AuthClientPresentationMetadata,
   AuthEnvironmentBootstrapTokenType,
   AuthTokenExchangeGrantType,
-  type ClientConnectionMethod,
+  type AuthClientPresentationMetadata,
   type AuthEnvironmentScope,
   type AuthWebSocketTicketResult,
   type AuthWebSocketTicketUse,
-} from "@heurel/contracts";
+} from "@heurel/contracts/auth";
+import type { ClientConnectionMethod } from "@heurel/contracts/baseSchemas";
 import { encodeOAuthScope } from "@heurel/shared/oauthScope";
 import { hashTelemetryId } from "@heurel/shared/telemetryId";
 import * as Effect from "effect/Effect";

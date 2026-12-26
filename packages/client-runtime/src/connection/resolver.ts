@@ -1,6 +1,6 @@
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
-import type { ExecutionEnvironmentDescriptor } from "@heurel/contracts";
+import type { ExecutionEnvironmentDescriptor } from "@heurel/contracts/environment";
 import { withRelayClientTracing } from "@heurel/shared/relayTracing";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

@@ -1,5 +1,6 @@
 import { scopedThreadKey } from "@heurel/client-runtime/environment";
-import type { ScopedThreadRef, SnapShotSource } from "@heurel/contracts";
+import type { SnapShotSource } from "@heurel/contracts/chatAttachment";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 
 import type { DraftId } from "../composerDraftStore";
 import { getDesktopSnapShotBridge } from "./desktopSnapShot";

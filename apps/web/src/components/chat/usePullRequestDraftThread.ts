@@ -1,7 +1,7 @@
 import { useMessages, msg } from "gt-react";
 
 import type { EnvironmentProject } from "@heurel/client-runtime/state/shell";
-import type { UnifiedSettings } from "@heurel/contracts";
+import type { UnifiedSettings } from "@heurel/contracts/settings";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { scopeProjectRef } from "@heurel/client-runtime/environment";
 import { resolveProjectSettings } from "@heurel/shared/projectSettings";

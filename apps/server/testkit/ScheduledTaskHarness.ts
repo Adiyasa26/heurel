@@ -1,11 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
-  type OrchestrationV2ThreadProjection,
-} from "@heurel/contracts";
+import { ThreadId } from "@heurel/contracts/baseSchemas";
+import type { OrchestrationV2ThreadProjection } from "@heurel/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import * as IdAllocator from "@heurel/provider-core/server/IdAllocator";
 import type * as ProviderAdapter from "@heurel/provider-core/server/ProviderAdapter";
 import * as TextGenerationOperations from "@heurel/provider-core/server/textGenerationOperations";
@@ -214,6 +211,7 @@ function makeScheduledTaskDepsLayer(options: ScheduledTaskDepsOptions = {}) {
         layerGit,
         layerGitWorkflow,
         layerNode,
+        layerDatabase,
       ),
     ),
   );

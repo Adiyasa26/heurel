@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, ThreadId } from "@heurel/contracts";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import { normalizePreviewUrl, previewPdfAssetUrl } from "@heurel/shared/preview";
 import { msg } from "gt-i18n";
 import { useEffect, useRef, useState } from "react";

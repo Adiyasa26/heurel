@@ -3,9 +3,10 @@ import { useMessages, T, useGT } from "gt-react-native";
 
 import { Button } from "./ui/Button";
 import { settlePromise, squashAtomCommandFailure } from "@heurel/client-runtime/state/runtime";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Dialog from "./ui/Dialog";
-import type { ComposerContextRecord, EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ComposerContextRecord } from "@heurel/contracts/composerContext";
 import { Pressable, View } from "react-native";
 import { Image } from "expo-image";
 import { use, useEffect, useId, useRef, useState } from "react";

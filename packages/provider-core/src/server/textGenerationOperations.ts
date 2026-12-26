@@ -2,7 +2,9 @@ import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { type ChatAttachment, type ModelSelection, TextGenerationError } from "@heurel/contracts";
+import type { ChatAttachment } from "@heurel/contracts/chatAttachment";
+import { TextGenerationError } from "@heurel/contracts/git";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@heurel/shared/git";
 import { extractJsonObject } from "@heurel/shared/schemaJson";
 
@@ -216,6 +218,7 @@ export function fromRunner(
     return {
       title: yield* generatedThreadTitle(generated.title),
       ...(generated.needsRefinement ? { needsRefinement: true } : {}),
+      ...("declined" in generated && generated.declined ? { declined: true } : {}),
     };
   });
 

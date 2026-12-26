@@ -1,14 +1,9 @@
-import {
-  type ApplicationProjectEvent,
-  IsoDateTime,
-  ModelSelection,
-  type OrchestrationProjectShell,
-  StoredProjectIcon,
-  ProjectId,
-  ProjectScript,
-  ProjectTrackedFolders,
-  ThreadEnvMode,
-} from "@heurel/contracts";
+import type { ApplicationProjectEvent } from "@heurel/contracts/applicationEvent";
+import { IsoDateTime, ProjectId } from "@heurel/contracts/baseSchemas";
+import { ThreadEnvMode } from "@heurel/contracts/environment";
+import { ModelSelection } from "@heurel/contracts/modelSelection";
+import type { OrchestrationProjectShell } from "@heurel/contracts/orchestrationProject";
+import { StoredProjectIcon, ProjectScript, ProjectTrackedFolders } from "@heurel/contracts/project";
 import * as Context from "effect/Context";
 import * as NodeSqliteClient from "@heurel/shared/nodeSqliteClient";
 import { isWindowsAbsolutePath, normalizeProjectPathForComparison } from "@heurel/shared/path";

@@ -1,7 +1,7 @@
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
 
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { isWindowsAbsolutePath } from "@heurel/shared/path";
 import { msg, useGT, useMessages } from "gt-react";
 import { useState } from "react";

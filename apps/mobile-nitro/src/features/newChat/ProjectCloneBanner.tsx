@@ -6,7 +6,7 @@ import {
   squashAtomCommandFailure,
 } from "@heurel/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@heurel/client-runtime/state/shell";
-import { projectCloneDisplayName, type ProjectCloneSnapshot } from "@heurel/contracts";
+import { projectCloneDisplayName, type ProjectCloneSnapshot } from "@heurel/contracts/projectClone";
 import { msg } from "gt-i18n";
 import { Text, View } from "nitro-ui-renderer";
 

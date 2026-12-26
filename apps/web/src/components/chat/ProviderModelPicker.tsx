@@ -1,10 +1,7 @@
-import {
-  ANTIGRAVITY_DEFAULT_MODEL,
-  type ProviderInstanceId,
-  type EnvironmentId,
-  type ProviderDriverKind,
-  type ResolvedKeybindingsConfig,
-} from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ResolvedKeybindingsConfig } from "@heurel/contracts/keybindings";
+import { ANTIGRAVITY_DEFAULT_MODEL } from "@heurel/contracts/model";
+import type { ProviderInstanceId, ProviderDriverKind } from "@heurel/contracts/providerInstance";
 import { RegistryContext } from "@effect/atom-react";
 import { T, useGT, plural, part } from "gt-react";
 import {

@@ -1,7 +1,7 @@
 import {
   GUEST_MESSAGE_MAX_ATTACHMENT_BYTES,
   GUEST_MESSAGE_MAX_ATTACHMENTS,
-} from "@heurel/contracts";
+} from "@heurel/contracts/guestShare";
 import { splitsSurrogatePair } from "@heurel/shared/assistantCitations";
 import { imageMimeType } from "@heurel/shared/image";
 import { markdownDestinationHostPath } from "@heurel/shared/markdownLinks";

@@ -1,16 +1,13 @@
 import { resolveModelShortName } from "@heurel/client-runtime/provider-clients";
 import { resolveProviderInstanceDisplayName } from "@heurel/client-runtime/state/provider-instance-display";
-import {
-  isManagedDriverAllowed,
-  isProviderDriverKind,
-  resolveReportedProviderEnabled,
-  type ModelCapabilities,
-  type ModelSelection,
-  type ProjectId,
-  type ProviderOptionSelection,
-  type RuntimeMode,
-  type ServerConfig,
-} from "@heurel/contracts";
+import type { ProjectId } from "@heurel/contracts/baseSchemas";
+import { isManagedDriverAllowed } from "@heurel/contracts/managedPolicy";
+import type { ModelCapabilities, ProviderOptionSelection } from "@heurel/contracts/model";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
+import { isProviderDriverKind } from "@heurel/contracts/providerInstance";
+import type { RuntimeMode } from "@heurel/contracts/providerPolicy";
+import type { ServerConfig } from "@heurel/contracts/server";
+import { resolveReportedProviderEnabled } from "@heurel/contracts/settings";
 import { getProviderOptionDescriptors } from "@heurel/shared/model";
 
 export type ModelOption = {
@@ -23,6 +20,7 @@ export type ModelOption = {
   readonly driver: string;
   readonly isDefault: boolean;
   readonly isLegacy: boolean;
+  readonly notice?: string;
   readonly supportsAudioInput?: boolean;
   readonly capabilities: ModelCapabilities | null;
   readonly supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined;
@@ -166,6 +164,7 @@ function computeModelOptions(
         driver: provider.driver,
         isDefault: model.isDefault === true,
         isLegacy: model.isLegacy === true,
+        ...(model.notice ? { notice: model.notice } : {}),
         supportsAudioInput: model.supportsAudioInput === true,
         capabilities: model.capabilities,
         supportedRuntimeModes: provider.supportedRuntimeModes,

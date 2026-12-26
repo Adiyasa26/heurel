@@ -3,16 +3,18 @@ import * as HostProcess from "@heurel/shared/HostProcess";
 import { resolveTelemetryStatus } from "@heurel/shared/otelEnvironment";
 import { hashTelemetryId } from "@heurel/shared/telemetryId";
 import { scrubErrorTag, scrubModelId } from "@heurel/shared/telemetryScrub";
+import type { ClientOs } from "@heurel/contracts/baseSchemas";
 import {
-  type ClientOs,
-  isTelemetryTierBelow,
   sendingTelemetryTier,
-  type ServerSetTelemetryTierInput,
-  type ServerSettingsError,
-  type ServerTelemetryStatus,
   TelemetryLockedError,
+  type ServerSetTelemetryTierInput,
+  type ServerTelemetryStatus,
+} from "@heurel/contracts/server";
+import {
+  isTelemetryTierBelow,
+  type ServerSettingsError,
   type TelemetryTier,
-} from "@heurel/contracts";
+} from "@heurel/contracts/settings";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";

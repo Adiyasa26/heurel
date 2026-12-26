@@ -1,5 +1,5 @@
 import type { EnvironmentThreadShell } from "@heurel/client-runtime/state/shell";
-import type { ThreadPullRequestLink } from "@heurel/contracts";
+import type { ThreadPullRequestLink } from "@heurel/contracts/threadPullRequest";
 import { sourceControlClients } from "@heurel/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import {

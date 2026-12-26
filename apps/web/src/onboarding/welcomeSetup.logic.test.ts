@@ -1,11 +1,7 @@
-import {
-  type ProviderAuthState,
-  ProviderDriverKind,
-  type ProviderInstallState,
-  ProviderInstanceId,
-  type ServerProvider,
-  type ServerSettings,
-} from "@heurel/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ProviderAuthState, ProviderInstallState } from "@heurel/contracts/providerSetup";
+import type { ServerProvider } from "@heurel/contracts/server";
+import type { ServerSettings } from "@heurel/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

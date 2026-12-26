@@ -1,4 +1,5 @@
-import type { ComposerContextRecord, EnvironmentId, ThreadId } from "@heurel/contracts";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ComposerContextRecord } from "@heurel/contracts/composerContext";
 import {
   composerChipSizeSuffix,
   contextChipIcon,

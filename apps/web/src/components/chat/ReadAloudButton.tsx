@@ -1,7 +1,8 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useGT } from "gt-react";
 import { Volume2Icon } from "lucide-react";
-import type { EnvironmentId, ReadAloudSettings } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ReadAloudSettings } from "@heurel/contracts/readAloud";
 import { useClientSettings } from "../../hooks/useSettings";
 import { readAloudButtonAction } from "@heurel/client-runtime/read-aloud";
 import { readAloudController, warmReadAloud } from "../../speech/readAloud";

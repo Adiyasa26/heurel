@@ -1,4 +1,4 @@
-import type { ScopedProjectRef } from "@heurel/contracts";
+import type { ScopedProjectRef } from "@heurel/contracts/environment";
 import { resolveProjectSettings } from "@heurel/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@heurel/shared/usageLimits";
 

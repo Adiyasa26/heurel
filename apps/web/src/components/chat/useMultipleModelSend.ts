@@ -1,12 +1,9 @@
 import { useMessages, msg, plural, part } from "gt-react";
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
 
-import {
-  type EnvironmentId,
-  type ModelSelection,
-  type RuntimeMode,
-  type ThreadId,
-} from "@heurel/contracts";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
+import type { RuntimeMode } from "@heurel/contracts/providerPolicy";
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
 import { settlePromise, squashAtomCommandFailure } from "@heurel/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@heurel/client-runtime/state/shell";

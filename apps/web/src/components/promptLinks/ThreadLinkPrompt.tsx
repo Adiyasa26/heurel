@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@heurel/contracts";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import { withoutPromptLinkParams } from "@heurel/shared/promptLinks";
 import { parseThreadLinkPrompt } from "@heurel/shared/promptLinksCopy";
 import { useLocation, useNavigate } from "@tanstack/react-router";

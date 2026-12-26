@@ -1,13 +1,9 @@
-import {
-  AntigravitySettings,
-  ClaudeSettings,
-  CodexSettings,
-  isProviderDriverKind,
-  ProviderDriverKind,
-} from "@heurel/contracts";
+import { isProviderDriverKind, ProviderDriverKind } from "@heurel/contracts/providerInstance";
+import { AntigravitySettings, ClaudeSettings, CodexSettings } from "@heurel/contracts/settings";
 import { acpRegistryClient } from "@heurel/provider-acp-registry/client";
 import { makeProviderClientRegistry, type ProviderIcon } from "@heurel/provider-core/client";
 import { modelShortName } from "@heurel/provider-core/modelShortName";
+import { copilotClient } from "@heurel/provider-copilot/client";
 import { cursorClient } from "@heurel/provider-cursor/client";
 import { fxClient } from "@heurel/provider-fx/client";
 import { kiroClient } from "@heurel/provider-kiro/client";
@@ -65,6 +61,7 @@ export const providerClients = makeProviderClientRegistry([
   cursorClient,
   fxClient,
   openCodeClient,
+  copilotClient,
   {
     driverKind: ProviderDriverKind.make("antigravity"),
     label: "Antigravity",

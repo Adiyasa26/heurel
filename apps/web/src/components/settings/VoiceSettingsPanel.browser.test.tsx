@@ -4,11 +4,8 @@ import {
   RelayConnectionTarget,
   type PreparedConnection,
 } from "@heurel/client-runtime/connection";
-import {
-  EnvironmentId,
-  type EnvironmentSpeechModel,
-  type EnvironmentSpeechStatus,
-} from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { EnvironmentSpeechModel, EnvironmentSpeechStatus } from "@heurel/contracts/speech";
 import { useState } from "react";
 import type { VoiceInputState } from "@heurel/client-runtime/voice-input";
 import { expect, it, vi } from "vite-plus/test";

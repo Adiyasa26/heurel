@@ -3,7 +3,7 @@ import {
   resolveNewThreadProject,
 } from "@heurel/client-runtime/state/new-thread-project";
 import type { EnvironmentProject } from "@heurel/client-runtime/state/shell";
-import { AuthOrchestrationOperateScope } from "@heurel/contracts";
+import { AuthOrchestrationOperateScope } from "@heurel/contracts/auth";
 
 import { appAtomRegistry } from "./atom-registry";
 import { connectedEnvironmentIdsAtom } from "./presentation";

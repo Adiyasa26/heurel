@@ -1,4 +1,5 @@
-import type { ManagedPolicySummary, TelemetryTier } from "@heurel/contracts";
+import type { ManagedPolicySummary } from "@heurel/contracts/managedPolicy";
+import type { TelemetryTier } from "@heurel/contracts/settings";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import {
   nodeProcessRuntimeAttributes,

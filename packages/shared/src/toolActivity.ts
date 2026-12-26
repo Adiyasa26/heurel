@@ -1,8 +1,8 @@
 import type {
   OrchestrationV2Notification,
   OrchestrationV2TurnItem,
-  ToolLifecycleItemType,
-} from "@heurel/contracts";
+} from "@heurel/contracts/orchestrationV2";
+import type { ToolLifecycleItemType } from "@heurel/contracts/providerRuntime";
 
 const MULTI_COMMAND_NOTIFICATION_JOINER =
   /"(?: (?:finished|failed|was stopped|updated))?(?: \(exit -?\d+\))?(?: and command "|, command(?: "|(?: (?:finished|failed|was stopped|updated))?(?: \(exit -?\d+\))? and command "))/u;

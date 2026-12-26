@@ -1,10 +1,10 @@
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
+import type { OrchestrationProjectShell } from "@heurel/contracts/orchestrationProject";
 import type {
-  ModelSelection,
   OrchestrationV2TurnItemStatus,
   OrchestrationV2ThreadShell,
-  OrchestrationProjectShell,
-  ServerProvider,
-} from "@heurel/contracts";
+} from "@heurel/contracts/orchestrationV2";
+import type { ServerProvider } from "@heurel/contracts/server";
 import { formatModelSlugName, resolveSelectableModel } from "@heurel/shared/model";
 import { fileDisplayName } from "@heurel/shared/path";
 import { graphemeCutIndex, trimCutPrefix } from "@heurel/shared/String";

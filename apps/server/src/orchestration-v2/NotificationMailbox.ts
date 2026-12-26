@@ -1,11 +1,11 @@
+import type { MessageId } from "@heurel/contracts/baseSchemas";
 import {
   latestProviderTurnForAttempt,
-  type MessageId,
+  withMessageSenderNote,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
-  withMessageSenderNote,
-} from "@heurel/contracts";
+} from "@heurel/contracts/orchestrationV2";
 import * as IdAllocator from "@heurel/provider-core/server/IdAllocator";
 import type { ProviderAdapterSessionRuntime } from "@heurel/provider-core/server/ProviderAdapter";
 

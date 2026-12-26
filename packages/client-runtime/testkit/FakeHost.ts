@@ -1,17 +1,18 @@
+import { AuthStandardClientScopes, type AuthEnvironmentScope } from "@heurel/contracts/auth";
+import { ClientActivityReportInput } from "@heurel/contracts/background";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import {
-  AuthStandardClientScopes,
-  ClientActivityReportInput,
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
   ORCHESTRATION_PROTOCOL_VERSION,
+  type ExecutionEnvironmentDescriptor,
+} from "@heurel/contracts/environment";
+import { WS_METHODS } from "@heurel/contracts/rpc";
+import {
   ServerConfig,
   ServerConfigStreamEvent,
-  WS_METHODS,
-  type AuthEnvironmentScope,
-  type ExecutionEnvironmentDescriptor,
   type ServerConfig as ServerConfigType,
   type ServerConfigStreamEvent as ServerConfigStreamEventType,
-} from "@heurel/contracts";
+} from "@heurel/contracts/server";
+import { DEFAULT_SERVER_SETTINGS } from "@heurel/contracts/settings";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

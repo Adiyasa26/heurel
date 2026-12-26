@@ -1,10 +1,10 @@
 import { managedCapabilityDenial } from "@heurel/client-runtime/contract-labels";
 import { squashAtomCommandFailure } from "@heurel/client-runtime/state/runtime";
-import {
-  AuthTerminalOperateScope,
-  type WorktreeLayoutCommand,
-  type WorktreeLayoutCommandKind,
-} from "@heurel/contracts";
+import { AuthTerminalOperateScope } from "@heurel/contracts/auth";
+import type {
+  WorktreeLayoutCommand,
+  WorktreeLayoutCommandKind,
+} from "@heurel/contracts/workspaceFolders";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 

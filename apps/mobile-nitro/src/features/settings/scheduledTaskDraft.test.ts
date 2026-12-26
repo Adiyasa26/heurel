@@ -1,12 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  ProjectId,
-  EnvironmentId,
-  ProviderInstanceId,
-  type ScheduledTask,
-  ScheduledTaskId,
-  ThreadId,
-} from "@heurel/contracts";
+import { ProjectId, EnvironmentId, ScheduledTaskId, ThreadId } from "@heurel/contracts/baseSchemas";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ScheduledTask } from "@heurel/contracts/scheduledTask";
 import { cannotInheritWebhookSettings } from "@heurel/client-runtime/scheduled-task-webhook";
 
 import {

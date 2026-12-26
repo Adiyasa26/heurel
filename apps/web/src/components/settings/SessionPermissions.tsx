@@ -1,4 +1,5 @@
-import { type EnvironmentId, sessionGrantsScope } from "@heurel/contracts";
+import { sessionGrantsScope } from "@heurel/contracts/auth";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import {
   AUTH_SCOPE_OPTIONS,
   sessionPermissionsUnavailableMessage,

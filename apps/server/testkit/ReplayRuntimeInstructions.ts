@@ -1,4 +1,5 @@
-import type { ProviderDriverKind, ProviderReplayTranscript } from "@heurel/contracts";
+import type { ProviderReplayTranscript } from "@heurel/contracts/orchestrationV2";
+import type { ProviderDriverKind } from "@heurel/contracts/providerInstance";
 
 import { buildRuntimeInstructions } from "@heurel/provider-core/server/runtimeInstructions";
 

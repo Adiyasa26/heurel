@@ -1,4 +1,5 @@
-import type { EnvironmentId, UsageLimitsReport } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { UsageLimitsReport } from "@heurel/contracts/providerUsageLimits";
 import type { TimestampFormat } from "@heurel/contracts/settings";
 import { limitsNotice } from "@heurel/shared/usageLimitsCopy";
 import { mSource, msg, T, useGT, useMessages, plural, part } from "gt-react";

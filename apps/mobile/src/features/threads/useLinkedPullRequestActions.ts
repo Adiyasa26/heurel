@@ -18,7 +18,8 @@ import {
 } from "@heurel/client-runtime/thread-pull-request-compatibility";
 import { sourceControlClients } from "@heurel/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
-import { AuthOrchestrationOperateScope, type ThreadPullRequestLink } from "@heurel/contracts";
+import { AuthOrchestrationOperateScope } from "@heurel/contracts/auth";
+import type { ThreadPullRequestLink } from "@heurel/contracts/threadPullRequest";
 import * as Clipboard from "expo-clipboard";
 import { useMessages, useGT, select } from "gt-react-native";
 

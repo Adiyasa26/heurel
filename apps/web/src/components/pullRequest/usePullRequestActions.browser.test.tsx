@@ -1,5 +1,6 @@
 import { scopedProjectKey } from "@heurel/client-runtime/environment";
-import { EnvironmentId, ProjectId, ThreadId, type PullRequestRef } from "@heurel/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { PullRequestRef } from "@heurel/contracts/pullRequest";
 import { sourceControlClients } from "@heurel/client-runtime/source-control-clients";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";

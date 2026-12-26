@@ -1,10 +1,10 @@
 import { BearerConnectionTarget } from "@heurel/client-runtime/connection";
 import { VoiceInputController } from "@heurel/client-runtime/voice-input";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import {
   DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
-  EnvironmentId,
   type EnvironmentSpeechStatus,
-} from "@heurel/contracts";
+} from "@heurel/contracts/speech";
 import { decodeSpeechPcmRequest } from "@heurel/shared/speech";
 import { expect, it, vi } from "vite-plus/test";
 

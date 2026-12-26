@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
-import { EnvironmentId, ThreadId, type ComposerContextId } from "@heurel/contracts";
+import { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ComposerContextId } from "@heurel/contracts/composerContext";
 import { formatComposerContextReference } from "@heurel/shared/composerContextReferences";
 import { parseNewThreadLink } from "@heurel/client-runtime/prompt-links";
 import { describe, expect, it } from "vite-plus/test";

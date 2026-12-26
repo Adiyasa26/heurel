@@ -1,4 +1,4 @@
-import type { IssueState, IssueTrackerKind } from "@heurel/contracts";
+import type { IssueState, IssueTrackerKind } from "@heurel/contracts/issue";
 import { sourceControlClients } from "@heurel/client-runtime/source-control-clients";
 import { CircleCheckIcon, CircleDotIcon, CircleSlashIcon, TicketIcon } from "lucide-react";
 

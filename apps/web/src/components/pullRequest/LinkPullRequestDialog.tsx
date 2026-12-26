@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
-import type { EnvironmentId, ProjectId, ScopedThreadRef } from "@heurel/contracts";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import {
   pullRequestLinkProject,
   resolveLinkPullRequestInput,
@@ -23,7 +24,7 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { textDirection } from "~/textDirection";
 import { threadPopoutWindow } from "~/threadPopoutStore";
 import { registerChatOverlay } from "../chat/threadOverlayRetention";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { Button } from "../ui/button";
 import {
   Dialog,

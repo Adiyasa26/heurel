@@ -1,19 +1,20 @@
-import { SpeechSynthesisError } from "@heurel/contracts";
-import { hasM4aHeader } from "@heurel/shared/m4a";
-import { decodeSpeechUpload } from "@heurel/shared/speech";
 import {
   AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
   type AuthEnvironmentScope,
+} from "@heurel/contracts/auth";
+import {
   EnvironmentAuthenticatedPrincipal,
   EnvironmentHttpApi,
-  type EnvironmentSpeechModels,
-  type SpeechSynthesisCatalog,
   EnvironmentVoiceBodyLimit,
-  requiredScopesForServerSettingsPatch,
-  TextGenerationError,
-} from "@heurel/contracts";
+} from "@heurel/contracts/environmentHttp";
+import { TextGenerationError } from "@heurel/contracts/git";
+import { SpeechSynthesisError, type SpeechSynthesisCatalog } from "@heurel/contracts/readAloud";
+import { requiredScopesForServerSettingsPatch } from "@heurel/contracts/settings";
+import type { EnvironmentSpeechModels } from "@heurel/contracts/speech";
+import { hasM4aHeader } from "@heurel/shared/m4a";
+import { decodeSpeechUpload } from "@heurel/shared/speech";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -70,6 +71,7 @@ const mapSpeechError = <A, R>(effect: Effect.Effect<A, SpeechService.SpeechError
       SpeechBusyError: () => failEnvironmentInvalidRequest("speech_busy"),
       SpeechDownloadCancelledError: () => failEnvironmentInvalidRequest("speech_busy"),
       SpeechModelNotFoundError: () => failEnvironmentInvalidRequest("invalid_command"),
+      SpeechModelUnmatchedError: () => failEnvironmentInvalidRequest("speech_model_unmatched"),
       SpeechOperationError: (error) =>
         failEnvironmentInternal(
           "internal_error",

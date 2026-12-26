@@ -1,4 +1,5 @@
-import type { ComposerContextRecord, EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ComposerContextRecord } from "@heurel/contracts/composerContext";
 import { imageMimeType } from "@heurel/shared/image";
 import type { FilePreviewItem } from "../components/ui/FilePreviewModal.types";
 import { composerImageGallery } from "./composerImageGallery";

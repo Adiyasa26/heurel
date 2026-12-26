@@ -1,5 +1,7 @@
 import { scopedThreadKey, scopeThreadRef } from "@heurel/client-runtime/environment";
-import type { DevicePlatform, ScopedThreadRef, ThreadId } from "@heurel/contracts";
+import type { ThreadId } from "@heurel/contracts/baseSchemas";
+import type { DevicePlatform } from "@heurel/contracts/device";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import { create } from "zustand";
 
 export interface PreviewMiniPlayerPosition {

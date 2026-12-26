@@ -6,8 +6,13 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import { HEUREL_PROJECT_FILE_NAME, type HeurelProjectFile } from "@heurel/contracts";
+import {
+  HEUREL_PROJECT_FILE_NAME,
+  type HeurelProjectFile,
+} from "@heurel/contracts/heurelProjectFile";
 import { HeurelProjectFileFromJson } from "@heurel/shared/heurelProjectFile";
+
+import { projectFileProbe } from "../workspace/WorkspacePaths.ts";
 
 const decodeHeurelProjectFileJson = Schema.decodeEffect(HeurelProjectFileFromJson);
 
@@ -28,8 +33,13 @@ export class HeurelProjectFileLoadError extends Schema.TaggedError<HeurelProject
 export class HeurelProjectFileLoader extends Context.Service<
   HeurelProjectFileLoader,
   {
-    /** Never fails; missing/unreadable/invalid files return none, with warnings for invalid files. */
-    readonly load: (workspaceRoot: string) => Effect.Effect<Option.Option<HeurelProjectFile>>;
+    /**
+     * Missing/unreadable/invalid files return none, with warnings for invalid files. Fails only when
+     * the read timed out, because then the file may exist and callers must not cache its absence.
+     */
+    readonly load: (
+      workspaceRoot: string,
+    ) => Effect.Effect<Option.Option<HeurelProjectFile>, HeurelProjectFileLoadError>;
   }
 >()("heurel/project/HeurelProjectFileLoader") {}
 
@@ -52,20 +62,21 @@ export const make = Effect.gen(function* () {
     "HeurelProjectFileLoader.load",
   )(function* (workspaceRoot) {
     const filePath = path.join(workspaceRoot, HEUREL_PROJECT_FILE_NAME);
-    const raw = yield* fileSystem.readFileString(filePath).pipe(
+    const raw = yield* projectFileProbe(fileSystem.readFileString(filePath)).pipe(
       Effect.asSome,
       Effect.catchTags({
-        PlatformError: (error) =>
-          error.reason._tag === "NotFound"
-            ? Effect.succeed(Option.none<string>())
-            : logHeurelProjectFileLoadError(
-                new HeurelProjectFileLoadError({
-                  operation: "read",
-                  workspaceRoot,
-                  filePath,
-                  cause: error,
-                }),
-              ).pipe(Effect.as(Option.none<string>())),
+        PlatformError: (error) => {
+          if (error.reason._tag === "NotFound") return Effect.succeed(Option.none<string>());
+          const failure = new HeurelProjectFileLoadError({
+            operation: "read",
+            workspaceRoot,
+            filePath,
+            cause: error,
+          });
+          return error.reason._tag === "TimedOut"
+            ? Effect.fail(failure)
+            : logHeurelProjectFileLoadError(failure).pipe(Effect.as(Option.none<string>()));
+        },
       }),
     );
     if (Option.isNone(raw)) {

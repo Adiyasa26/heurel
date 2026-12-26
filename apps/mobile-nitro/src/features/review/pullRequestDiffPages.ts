@@ -1,5 +1,5 @@
 import { orderDiffFilesForReview } from "@heurel/client-runtime/diff-file-order";
-import type { PullRequestDiffResult } from "@heurel/contracts";
+import type { PullRequestDiffResult } from "@heurel/contracts/pullRequest";
 
 import { msg } from "gt-i18n";
 

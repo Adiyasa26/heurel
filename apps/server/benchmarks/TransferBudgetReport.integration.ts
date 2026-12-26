@@ -1,4 +1,4 @@
-import type { ProviderDriverKind } from "@heurel/contracts";
+import type { ProviderDriverKind } from "@heurel/contracts/providerInstance";
 
 import type {
   HttpTransferMeasurement,

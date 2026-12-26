@@ -17,11 +17,8 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@heurel/client-runtime/state/runtime";
-import {
-  type EnvironmentId,
-  resolveEnvironmentMachineKind,
-  type ServerConfig,
-} from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { resolveEnvironmentMachineKind, type ServerConfig } from "@heurel/contracts/server";
 import type {
   RelayClientEnvironmentRecord,
   RelayEnvironmentStatusResponse,

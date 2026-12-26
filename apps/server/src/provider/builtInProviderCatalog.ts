@@ -1,4 +1,5 @@
-import type { ProviderDriverKind, ProviderInstanceId, ServerProvider } from "@heurel/contracts";
+import type { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ServerProvider } from "@heurel/contracts/server";
 import type * as Stream from "effect/Stream";
 import type { ManagedServerProvider } from "@heurel/provider-core/server/snapshot";
 

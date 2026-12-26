@@ -1,4 +1,7 @@
-import { isCompactionCommandMessage, isDelegatedAppThread } from "@heurel/contracts";
+import {
+  isCompactionCommandMessage,
+  isDelegatedAppThread,
+} from "@heurel/contracts/orchestrationV2";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@heurel/shared/composerContextReferences";
 import { causeErrorTag } from "@heurel/shared/observability";
 import * as Effect from "effect/Effect";

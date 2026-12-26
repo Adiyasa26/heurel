@@ -1,4 +1,4 @@
-import type { DesktopPreviewRecordingInput } from "@heurel/contracts";
+import type { DesktopPreviewRecordingInput } from "@heurel/contracts/ipc";
 
 import { readPreviewAnnotationTheme } from "./annotationTheme";
 

@@ -19,8 +19,8 @@ import type {
   IssueLinkedPullRequest,
   IssueState,
   IssueTemplate,
-  PullRequestState,
-} from "@heurel/contracts";
+} from "@heurel/contracts/issue";
+import type { PullRequestState } from "@heurel/contracts/pullRequest";
 import { decodeJsonResult } from "@heurel/shared/schemaJson";
 import type { TrackerIssueSummary } from "@heurel/source-control-core/server/IssueTracker";
 

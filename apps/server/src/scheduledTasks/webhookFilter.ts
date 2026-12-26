@@ -1,4 +1,4 @@
-import type { ScheduledTaskWebhookFilter } from "@heurel/contracts";
+import type { ScheduledTaskWebhookFilter } from "@heurel/contracts/scheduledTask";
 
 import {
   hasWebhookWildcard,

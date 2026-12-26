@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, PreviewSessionSnapshot, ThreadId } from "@heurel/contracts";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { PreviewSessionSnapshot } from "@heurel/contracts/preview";
 import { previewPdfAssetUrl } from "@heurel/shared/preview";
 import { useState } from "react";
 import { View } from "nitro-ui-renderer";

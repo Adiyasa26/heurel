@@ -1,4 +1,4 @@
-import { AuthMcpClientAccess } from "@heurel/contracts";
+import { AuthMcpClientAccess } from "@heurel/contracts/auth";
 import { T, useMessages } from "gt-react";
 import { useId } from "react";
 

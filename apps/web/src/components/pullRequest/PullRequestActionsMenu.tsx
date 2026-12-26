@@ -6,14 +6,14 @@ import {
 } from "@heurel/client-runtime/pull-request-editing";
 import type { ChangeRequestTerminology } from "@heurel/client-runtime/source-control-clients";
 import { squashAtomCommandFailure } from "@heurel/client-runtime/state/runtime";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import type {
-  EnvironmentId,
   PullRequestAction,
   PullRequestDetail,
   PullRequestMergeMethod,
   PullRequestRef,
-  ScopedThreadRef,
-} from "@heurel/contracts";
+} from "@heurel/contracts/pullRequest";
 import {
   ArrowUpRightIcon,
   BookOpenIcon,

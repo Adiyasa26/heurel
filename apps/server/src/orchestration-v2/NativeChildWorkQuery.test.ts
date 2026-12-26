@@ -4,14 +4,13 @@ import { expect, it } from "@effect/vitest";
 import {
   EventId,
   NodeId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderThreadId,
   RunAttemptId,
   RunId,
   ThreadId,
-  type OrchestrationV2DomainEvent,
-} from "@heurel/contracts";
+} from "@heurel/contracts/baseSchemas";
+import type { OrchestrationV2DomainEvent } from "@heurel/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

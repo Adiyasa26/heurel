@@ -7,14 +7,10 @@ import type {
   EnvironmentThread,
   EnvironmentThreadShell,
 } from "@heurel/client-runtime/state/shell";
-import {
-  allowsPreviewTunnel,
-  EnvironmentId,
-  ThreadId,
-  type ScopedProjectRef,
-  type ScopedThreadRef,
-  type ServerConfig,
-} from "@heurel/contracts";
+import { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ScopedProjectRef, ScopedThreadRef } from "@heurel/contracts/environment";
+import { allowsPreviewTunnel } from "@heurel/contracts/managedPolicy";
+import type { ServerConfig } from "@heurel/contracts/server";
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
 import { quietThreadShellList } from "@heurel/client-runtime/state/threads";
 import {
@@ -26,7 +22,8 @@ import {
 } from "@heurel/shared/threadLinks";
 import { relabelThreadLinks } from "@heurel/shared/threadLinksCopy";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { msg, useGT, useMessages } from "gt-react-native";
 
 import { orchestrationEnvironment } from "./orchestration";

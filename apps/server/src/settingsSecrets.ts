@@ -1,20 +1,20 @@
+import { EasDeviceHostConfig, SimlockDeviceHostConfig } from "@heurel/contracts/device";
+import type {
+  ProviderInstanceConfig,
+  ProviderInstanceId,
+} from "@heurel/contracts/providerInstance";
 import {
   AntigravitySettings,
   ClaudeSettings,
   CloudSpeechCredentials,
   CodexSettings,
-  EasDeviceHostConfig,
-  type ProviderInstanceConfig,
-  type ProviderInstanceId,
-  type ServerSettings,
-  type SettingsSecretValue,
-  SimlockDeviceHostConfig,
   TextGeneratorConfig,
   UsageLimitSourceConfig,
-  type UsageLimitSourceId,
-  isSecretReference,
   secretSettingsFields,
-} from "@heurel/contracts";
+  type ServerSettings,
+} from "@heurel/contracts/settings";
+import { type SettingsSecretValue, isSecretReference } from "@heurel/contracts/settingsSecretValue";
+import type { UsageLimitSourceId } from "@heurel/contracts/usageLimitSourceId";
 import * as Predicate from "effect/Predicate";
 import { acpRegistryClient } from "@heurel/provider-acp-registry/client";
 import { cursorClient } from "@heurel/provider-cursor/client";

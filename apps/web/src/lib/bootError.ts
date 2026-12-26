@@ -1,4 +1,4 @@
-import type { DesktopBridge, DesktopUpdateState } from "@heurel/contracts";
+import type { DesktopBridge, DesktopUpdateState } from "@heurel/contracts/ipc";
 
 const FALLBACK_TRIAGE_COMMAND = "npx heurel triage";
 const DOWNLOAD_URL = "https://github.com/Adiyasa26/heurel/releases";

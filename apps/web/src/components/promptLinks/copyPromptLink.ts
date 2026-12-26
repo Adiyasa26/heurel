@@ -6,11 +6,9 @@ import {
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
 } from "@heurel/shared/composerContextReferences";
-import {
-  type ModelSelection,
-  repositoryGroupingKeyOf,
-  type ServerProvider,
-} from "@heurel/contracts";
+import { repositoryGroupingKeyOf } from "@heurel/contracts/environment";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
+import type { ServerProvider } from "@heurel/contracts/server";
 import { trimMessageText } from "@heurel/shared/model";
 import {
   buildNewThreadLink,

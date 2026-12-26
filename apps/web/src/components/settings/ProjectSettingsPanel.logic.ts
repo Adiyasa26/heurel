@@ -1,5 +1,5 @@
 import { deriveProjectGroupLabel } from "@heurel/client-runtime/state/project-grouping";
-import type { ProjectIconOverride } from "@heurel/contracts";
+import type { ProjectIconOverride } from "@heurel/contracts/project";
 
 import type {
   SidebarProjectGroupMember,

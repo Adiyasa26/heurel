@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { TimestampFormat } from "@heurel/contracts/settings";
 import { mSource, msg } from "gt-react";
 import {

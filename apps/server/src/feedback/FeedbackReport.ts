@@ -1,4 +1,4 @@
-import { AgentFeedbackKind, AgentFeedbackTrace } from "@heurel/contracts";
+import { AgentFeedbackKind, AgentFeedbackTrace } from "@heurel/contracts/agentFeedback";
 import { resolveHeurelMcpToolId } from "@heurel/shared/heurelMcpToolPresentation";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -175,6 +175,8 @@ const HEUREL_CLI_COMMANDS: ReadonlyArray<string> = [
   "heurel thread send",
   "heurel thread show",
   "heurel thread configure",
+  "heurel thread settle",
+  "heurel thread unsettle",
   "heurel usage",
   "heurel usage limits",
   "heurel usage tokens",
@@ -218,6 +220,7 @@ const HEUREL_CLI_COMMANDS: ReadonlyArray<string> = [
   "heurel policy check",
   "heurel policy templates",
   "heurel policy settings",
+  "heurel policy sign",
   "heurel triage",
   "heurel connect",
   "heurel connect link",

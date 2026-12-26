@@ -1,14 +1,14 @@
+import { worstHostPressureLevel } from "@heurel/contracts/resourceTelemetry";
 import {
   applyServerProviderCheckStamps,
   applyServerProviderDeltas,
-  applyServerSettingsWirePatch,
   applyUsageLimitSourceCheckStamps,
   expandCompactServerConfig,
   expandProviderModelCapabilities,
-  worstHostPressureLevel,
   type ServerConfig,
   type ServerConfigStreamEvent,
-} from "@heurel/contracts";
+} from "@heurel/contracts/server";
+import { applyServerSettingsWirePatch } from "@heurel/contracts/settings";
 import { mergeWithDefaultKeybindings } from "@heurel/shared/keybindings";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
@@ -369,6 +369,9 @@ export function applyServerConfigProjection(
               ? {}
               : { shellRevealInFileManagerKind: payload.shellRevealInFileManagerKind }),
           };
+        }
+        if (payload.refusedUpdates !== undefined) {
+          next = { ...next, refusedUpdates: payload.refusedUpdates };
         }
         if (payload.remoteOpenTargets !== undefined) {
           next = {

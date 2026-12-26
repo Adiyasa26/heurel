@@ -13,9 +13,10 @@ import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { EDITORS } from "@heurel/contracts";
+import { EDITORS } from "@heurel/contracts/editor";
 import { resolveEditorCommand } from "@heurel/shared/editor";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import { SpawnExecutableResolution } from "@heurel/shared/shell";

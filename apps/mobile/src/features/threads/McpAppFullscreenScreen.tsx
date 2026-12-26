@@ -1,5 +1,5 @@
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId, ThreadId, TurnItemId } from "@heurel/contracts";
+import { EnvironmentId, ThreadId, TurnItemId } from "@heurel/contracts/baseSchemas";
 import type { EnvironmentThreadShell } from "@heurel/client-runtime/state/shell";
 import { turnItemDetailRevision } from "@heurel/client-runtime/work-log/item-detail";
 import { mcpAppFromToolItem } from "@heurel/shared/toolOutput";

@@ -241,7 +241,7 @@ const config: ExpoConfig = {
   slug: "heurel",
   platforms: ["ios", "android"],
   scheme: variant.scheme,
-  version: repoEnv.HEUREL_MOBILE_VERSION ?? "2.6.2",
+  version: repoEnv.HEUREL_MOBILE_VERSION ?? "2.6.3",
   runtimeVersion: {
     // Skip costly fingerprinting on dev launches; preview and production OTAs require matching native projects.
     policy: runtimeVersionPolicy,
