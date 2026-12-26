@@ -13,6 +13,7 @@ import { isLearnCheckTimedOut } from "@heurel/shared/learnTree";
 
 import type { LearnError } from "../../../learn/LearnErrors.ts";
 import * as LearnService from "../../../learn/LearnService.ts";
+import * as LearnSourceReader from "../../../learn/LearnSourceReader.ts";
 import * as LearnObservationBroker from "../../LearnObservationBroker.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -106,6 +107,17 @@ export const layer = McpToolAccess.toLayer(LearnToolkit, {
       if (nodeSlug === undefined) return { tree: yield* learn.getTree(target) };
       return { node: projectNodeForMcp(yield* learn.readNode({ ...target, nodeSlug })) };
     }).pipe(Effect.mapError(toMcpFailure)),
+  ),
+  learn_read_source: McpToolAccess.readsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { caller } = yield* loadCaller();
+      if (caller === undefined) return yield* unavailable();
+      const reader = yield* LearnSourceReader.LearnSourceReader;
+      const text = yield* reader
+        .read({ ...input, caller: { threadId: caller.id, projectId: caller.projectId } })
+        .pipe(Effect.mapError(toMcpFailure));
+      return { text };
+    }),
   ),
   learn_propose_patch: McpToolAccess.writesWithCapability((input) =>
     Effect.gen(function* () {

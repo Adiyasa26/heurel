@@ -145,6 +145,11 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
       "route-inactive",
       "route-limit",
       "course-not-duplicate",
+      "other-course-material",
+      "material-unknown",
+      "material-removed",
+      "material-missing",
+      "material-needs-consent",
     ]),
     nodeSlug: Schema.optional(Schema.String),
     cause: Schema.optional(Schema.Defect()),
@@ -192,6 +197,16 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
         return `Quick Help is off on node ${this.nodeSlug ?? ""}: it is locked, or a capstone that proves the course without help.`;
       case "course-not-duplicate":
         return "That folder holds the only copy of this course, so there is nothing to separate.";
+      case "other-course-material":
+        return "You can only read the learner's files of the course in this chat's own project folder.";
+      case "material-unknown":
+        return "This course has no file with that sourceId. Leave sourceId out to list its files.";
+      case "material-removed":
+        return "The learner removed this file, so it cannot be read any more.";
+      case "material-missing":
+        return "This file is not on this computer. The learner can add it again under Your material.";
+      case "material-needs-consent":
+        return "This file waits for the learner's permission. They can allow it under Your material.";
     }
   }
 }

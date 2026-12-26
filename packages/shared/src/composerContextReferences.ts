@@ -427,6 +427,9 @@ export const LEARN_PLAYBOOK_LINE = "Setup node: help directly; no rung cap.";
 export const LEARN_UI_LOOKUP_LINE =
   "UI locations, shortcuts and version differences: answer directly at any rung; never record them as mistakes.";
 
+const LEARN_MATERIAL_LINE =
+  "The learner's own files for this course are in learn_read_source. Read them only when the question needs them.";
+
 function formatComposerContextProviderPayload(record: KnownComposerContextRecord): string {
   switch (record.kind) {
     case "image":
@@ -530,6 +533,7 @@ function formatComposerContextProviderPayload(record: KnownComposerContextRecord
       if (record.rubric) lines.push("rubric:", indent(record.rubric));
       if (record.deltaPack) lines.push("version notes:", indent(record.deltaPack));
       lines.push(LEARN_UI_LOOKUP_LINE);
+      if (record.hasMaterial) lines.push(LEARN_MATERIAL_LINE);
       return lines.join("\n");
     }
     case "learn-brief":

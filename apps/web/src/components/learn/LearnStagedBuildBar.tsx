@@ -27,7 +27,14 @@ import type { LearnTutorController } from "./useLearnTutor";
 
 type StagedTree = Pick<
   LearnTreeSnapshot,
-  "courseId" | "title" | "workspaceRoot" | "nodes" | "clusters" | "recommendedGoal" | "mistakes"
+  | "courseId"
+  | "title"
+  | "workspaceRoot"
+  | "nodes"
+  | "clusters"
+  | "recommendedGoal"
+  | "mistakes"
+  | "hasMaterial"
 >;
 
 /** A course still being written in stages, and the one action that writes its next part. */
@@ -97,6 +104,7 @@ export function useLearnCourseWriting({
       nodes: tree.nodes,
       progress,
       learner: learnStagedLearnerEvidence(tree.nodes, tree.mistakes ?? [], next.slugs),
+      hasMaterial: tree.hasMaterial,
     });
     if (turn === null) return;
     setSending(true);

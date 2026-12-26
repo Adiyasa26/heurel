@@ -44,6 +44,8 @@ export interface LearnContextSession {
   readonly deltaPack?: string | undefined;
   /** The learner chose Quick Help on this node; see `isQuickHelpActive`. */
   readonly quickHelp?: boolean | undefined;
+  /** The course has files or courses that the learner attached. */
+  readonly hasMaterial?: boolean | undefined;
 }
 
 type OptionalField = "holdBackPolicy" | "stepIntent" | "lastCheckTail" | "rubric" | "deltaPack";
@@ -217,6 +219,7 @@ export function buildLearnContextRecord(
     ...(verificationTier !== undefined ? { verificationTier } : {}),
     ...(environmentBlocked ? { environmentBlocked: true } : {}),
     ...(wagerMismatch ? { wagerMismatch: true } : {}),
+    ...(session.hasMaterial === true ? { hasMaterial: true } : {}),
   };
   let result: LearnContextRecord = baseRecord;
   if (activeMisconceptions !== undefined) {

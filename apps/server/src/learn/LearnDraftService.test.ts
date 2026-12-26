@@ -28,6 +28,7 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
+import { pdfFixture } from "../../testkit/pdfFixture.ts";
 import {
   createPendingAttachmentId,
   PENDING_LEARN_ATTACHMENT_THREAD_SEGMENT,
@@ -50,6 +51,7 @@ import * as LearnIntakeService from "./LearnIntakeService.ts";
 import { planLearnImport, runLearnImport } from "./learnImport.ts";
 import * as LearnLibraryService from "./LearnLibraryService.ts";
 import * as LearnMaterialService from "./LearnMaterialService.ts";
+import * as LearnSourceReader from "./LearnSourceReader.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 import * as LearnService from "./LearnService.ts";
 import * as LearnShelfRepository from "./LearnShelfRepository.ts";
@@ -193,7 +195,10 @@ const makeHarness = (
     getById: (projectId: string) =>
       Effect.succeed(
         projects.has(projectId)
-          ? Option.some({ id: projectId } as unknown as Project)
+          ? Option.some({
+              id: projectId,
+              workspaceRoot: projects.get(projectId),
+            } as unknown as Project)
           : Option.none(),
       ),
     getByWorkspaceRoot: () => Effect.succeedNone,
@@ -265,7 +270,11 @@ const makeHarness = (
     listInstances: Effect.succeed(agents),
   } as unknown as ProviderInstanceRegistry.ProviderInstanceRegistry["Service"]);
 
-  const layer = Layer.mergeAll(LearnDraftService.layer, LearnLibraryService.layer).pipe(
+  const layer = Layer.mergeAll(
+    LearnDraftService.layer,
+    LearnLibraryService.layer,
+    LearnSourceReader.layer,
+  ).pipe(
     Layer.provideMerge(LearnMaterialService.layer),
     Layer.provideMerge(LearnService.layer),
     Layer.provide(
@@ -1696,6 +1705,62 @@ describe("LearnMaterialService", () => {
         expect(yield* drafts.get({ draftId })).toBeNull();
       }).pipe(Effect.provide(makeHarness(baseDir).layer)),
     ),
+  );
+
+  it.effect("hands the author only this course's files, in pieces, up to a limit", () =>
+    withBaseDir((baseDir) => {
+      const harness = makeHarness(baseDir);
+      return Effect.gen(function* () {
+        const materials = yield* LearnMaterialService.LearnMaterialService;
+        const reader = yield* LearnSourceReader.LearnSourceReader;
+        const add = (name: string, contents: string | Uint8Array) =>
+          upload(name, contents).pipe(
+            Effect.flatMap((item) => materials.add({ owner: draftOwner, item })),
+          );
+        yield* startDraft();
+        const slides = yield* add(
+          "Prof. Kowalski.pdf",
+          pdfFixture(["Ownership", "Each value has\none owner", "Moves"]),
+        );
+        const book = yield* add("book.txt", "A line about lifetimes.\n".repeat(6_000));
+        const secret = yield* add("keys.txt", 'password = "Tr0ub4dor99"');
+        const attempt = yield* generate();
+        expect(harness.launches[0]!.message).toContain("learn_read_source");
+        const { projectId, workspaceRoot } = attempt.destination!;
+        const caller = { threadId: attempt.lastAttempt!.threadId, projectId };
+        const read = (options: { sourceId?: string; page?: number; find?: string }) =>
+          reader.read({ caller, workspaceRoot, ...options });
+
+        const list = yield* read({});
+        expect(list).toContain(`File 1 (PDF, 3 pages), `);
+        expect(list).toContain("page 2: Each value has");
+        expect(list).toContain("File 3: waits for the learner's permission");
+        expect(list).not.toContain("Kowalski");
+        const { sourceId } = slides;
+        const found = yield* read({ sourceId, find: "HAS one" });
+        expect(found).toContain("[page 2] …Each value has\none owner…");
+        const fromTwo = yield* read({ sourceId, page: 2 });
+        expect(fromTwo).toContain("[page 3]\nMoves");
+        expect(fromTwo).not.toContain("Ownership");
+        expect(yield* Effect.flip(read({ sourceId: secret.sourceId }))).toMatchObject({
+          reason: "material-needs-consent",
+        });
+        const elsewhere = reader.read({ caller, workspaceRoot: baseDir, sourceId });
+        expect(yield* Effect.flip(elsewhere)).toMatchObject({ reason: "other-course-material" });
+
+        const answers = yield* Effect.forEach(
+          [1, 2, 3, 4, 5, 6, 7, 8],
+          (page) => read({ sourceId: book.sourceId, page }),
+          { concurrency: "unbounded" },
+        );
+        expect(Math.max(...answers.map((text) => text.length))).toBeLessThanOrEqual(20_000);
+        expect(answers.join("").length).toBeLessThanOrEqual(120_000);
+        expect(answers.at(-1)).toContain("The limit for reading");
+        yield* writeCourse(workspaceRoot);
+        yield* settle(attempt, "completed");
+        expect(yield* read({ sourceId: book.sourceId, page: 8 })).toContain("[part 8]");
+      }).pipe(Effect.provide(harness.layer));
+    }),
   );
 
   it.effect("links a finished course as what was taught and shown there", () =>

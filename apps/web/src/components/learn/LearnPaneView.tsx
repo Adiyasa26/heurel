@@ -950,7 +950,12 @@ export function LearnPaneView({
     steps: nodeDoc?.steps,
   });
   const readLearnContext = nodeDoc
-    ? () => buildLearnContextRecord(nodeDoc, { quickHelp: quickHelp.active, deltaPack })
+    ? () =>
+        buildLearnContextRecord(nodeDoc, {
+          quickHelp: quickHelp.active,
+          deltaPack,
+          hasMaterial: tree?.hasMaterial,
+        })
     : undefined;
   const askTutor = (request: {
     readonly prompt: string;

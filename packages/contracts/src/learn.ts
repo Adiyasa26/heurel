@@ -1245,6 +1245,8 @@ export const LearnTreeSnapshot = Schema.Struct({
   resultsIssue: Schema.optional(LearnResultsIssue),
   /** Send it back with a save. */
   resultsKey: Schema.optional(LearnResultsKey),
+  /** The learner's own files or courses are attached, and a tutor may read at least one. */
+  hasMaterial: Schema.optional(Schema.Boolean),
 });
 export type LearnTreeSnapshot = typeof LearnTreeSnapshot.Type;
 

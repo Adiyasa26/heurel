@@ -821,6 +821,7 @@ const make = Effect.gen(function* () {
                   workspaceRoot: destination.workspaceRoot,
                   briefId: attemptId,
                   isRetry: draft.destination !== undefined,
+                  hasMaterial: learnMaterialKey(draft) !== undefined,
                 });
                 yield* threadLaunch.launch({
                   commandId: attempt.commandId,

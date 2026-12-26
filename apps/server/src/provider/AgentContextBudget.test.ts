@@ -33,6 +33,7 @@ import * as IssueTrackerConnections from "../issue/IssueTrackerConnections.ts";
 import * as IssueTrackerRegistry from "../issue/IssueTrackerRegistry.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as LearnService from "../learn/LearnService.ts";
+import * as LearnSourceReader from "../learn/LearnSourceReader.ts";
 import * as LearnObservationBroker from "../mcp/LearnObservationBroker.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
@@ -302,6 +303,7 @@ const layerPeerClients = PeerMcpClient.layer.pipe(Layer.provideMerge(layerPeerCo
 const layerPeerForwarding = PeerForwarding.layer.pipe(Layer.provideMerge(layerPeerClients));
 
 const layerPeersAndHandoff = Layer.mergeAll(
+  LearnSourceReader.layer,
   PeerLinkRequests.layer,
   RemoteDelegation.layer,
   ThreadHandoff.layer,
