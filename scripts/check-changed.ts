@@ -43,6 +43,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { decide, readWorkspace } from "../.github/scripts/ci-changes.cjs";
 import { vitePlusCommand } from "./check-changed-command.ts";
+import { failureReport } from "./check-failures.ts";
 
 const GiB = 1024 ** 3;
 
@@ -136,14 +137,17 @@ export const runSteps = Effect.fn("checkChanged.runSteps")(function* <R>(
           outcome === "TIMEOUT"
             ? `killed after ${options.timeoutSeconds}s`
             : `${seconds.toFixed(1)}s`;
+        const output = Option.match(result, {
+          onNone: () => "",
+          onSome: (value) => value.output.trimEnd(),
+        });
         if (!options.compact || outcome !== "pass") {
           yield* Console.log(`\n> vp ${step.name}  ${outcome}  ${time}`);
-          const output = Option.getOrUndefined(result)?.output.trimEnd();
           if (output) {
             yield* Console.log(options.compact ? compactStepOutput(output) : output);
           }
         }
-        return { name: step.name, outcome, time };
+        return { name: step.name, outcome, time, output };
       });
       const slots = Math.min(step.weight ?? 1, options.concurrency);
       const limited = Effect.acquireUseRelease(
@@ -489,6 +493,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     readonly name: string;
     readonly outcome: Outcome;
     readonly time: string;
+    readonly output: string;
   }> = [];
   if (input.format) {
     const initialPresent = yield* Effect.filter(files, (file) => fs.exists(inRoot(file)));
@@ -764,7 +769,11 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   if (!runKnip) summary.push("  knip skipped: no code or manifest changed");
   yield* Console.log(`\n${summary.join("\n")}`);
 
-  if (results.some((result) => result.outcome !== "pass")) return false;
+  const failed = results.filter((result) => result.outcome !== "pass");
+  if (failed.length > 0) {
+    yield* Console.log(`\n${failureReport(failed)}`);
+    return false;
+  }
   // Recompute after a passing run so edits made during it are never cached as passing.
   const after = yield* inputSnapshot;
   if (after.key !== snapshot.key) {

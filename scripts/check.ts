@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- A command entry point: it only starts other tools and passes their exit code on.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- A command entry point: it only starts other tools, repeats their failures and passes their exit code on.
 // `vp run check [paths]`: format, lint and type errors, plus `astro check` for the marketing site.
 // `astro check` always reads the whole site, so paths the site cannot import leave it out.
 import * as NodeChildProcess from "node:child_process";
@@ -6,6 +6,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import { vitePlusCommand } from "./check-changed-command.ts";
+import { failureReport } from "./check-failures.ts";
 
 const root = NodePath.join(import.meta.dirname, "..");
 
@@ -45,22 +46,52 @@ function canAffectSite(paths: Array<string>) {
   });
 }
 
-function run(command: string, args: Array<string>) {
-  const result = NodeChildProcess.spawnSync(command, args, { cwd: root, stdio: "inherit" });
-  if (result.error) console.error(result.error.message);
-  return result.status ?? 1;
+/** Shows the tool's output as it arrives, and repeats its failures at the end if it fails. */
+async function run(name: string, command: string, args: Array<string>) {
+  const child = NodeChildProcess.spawn(command, args, {
+    cwd: root,
+    stdio: ["inherit", "pipe", "pipe"],
+    // Output is piped, so keep the colors a terminal would get.
+    env: process.stdout.isTTY ? { ...process.env, FORCE_COLOR: "1" } : process.env,
+  });
+  const chunks: Array<Buffer> = [];
+  for (const [from, to] of [
+    [child.stdout, process.stdout],
+    [child.stderr, process.stderr],
+  ] as const) {
+    from.on("data", (chunk: Buffer) => {
+      chunks.push(chunk);
+      to.write(chunk);
+    });
+  }
+  const status = await new Promise<number>((resolve) => {
+    child.on("error", (error) => {
+      console.error(error.message);
+      chunks.push(Buffer.from(error.message));
+      resolve(1);
+    });
+    child.on("close", (code) => resolve(code ?? 1));
+  });
+  if (status !== 0) {
+    const output = Buffer.concat(chunks).toString("utf8");
+    console.log(`\n${failureReport([{ name, outcome: "FAIL", output }])}`);
+  }
+  return status;
 }
 
 const args = process.argv.slice(2);
 const paths = args.filter((arg) => !arg.startsWith("-"));
 let status = 0;
 if (paths.length === 0 || canAffectSite(paths)) {
-  status = run(...vitePlusCommand(["run", "--filter", "@heurel/marketing", "typecheck"]));
+  status = await run(
+    "astro check",
+    ...vitePlusCommand(["run", "--filter", "@heurel/marketing", "typecheck"]),
+  );
 } else {
   console.log("Skipped astro check: the marketing site does not use these paths.");
 }
 if (status === 0) {
-  status = run(process.execPath, [
+  status = await run("format, lint and types", process.execPath, [
     NodePath.join(root, "node_modules/@effect/tsgo/dist/effect-tsgo.cjs"),
     "vp",
     "check",
