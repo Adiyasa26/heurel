@@ -20,9 +20,9 @@ import { type LearnError, LearnInvalidRequestError, LearnStorageError } from "./
 import * as LearnMaterialService from "./LearnMaterialService.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 
-export const LEARN_SOURCE_ANSWER_MAX_CHARS = 20_000;
+const LEARN_SOURCE_ANSWER_MAX_CHARS = 20_000;
 /** What the chat that writes a new course may read in all, over every answer. */
-export const LEARN_SOURCE_CREATION_MAX_CHARS = 120_000;
+const LEARN_SOURCE_CREATION_MAX_CHARS = 120_000;
 
 const PART_MAX_CHARS = 18_000;
 const OUTLINE_MAX_CHARS = 15_000;

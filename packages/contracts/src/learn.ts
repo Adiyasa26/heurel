@@ -1993,7 +1993,6 @@ export const LearnDraftWizardAnswer = Schema.Struct({
 });
 export type LearnDraftWizardAnswer = typeof LearnDraftWizardAnswer.Type;
 
-export const LEARN_MATERIAL_MAX_FILE_BYTES = LEARN_CHECK_MAX_FILE_BYTES;
 export const LEARN_MATERIAL_MAX_FILES = 10;
 export const LEARN_MATERIAL_MAX_TOTAL_BYTES = 100 * 1024 * 1024;
 export const LEARN_MATERIAL_MAX_COURSES = 3;

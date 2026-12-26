@@ -1,5 +1,6 @@
 import {
   type ComposerContextId,
+  LEARN_CHECK_MAX_FILE_BYTES,
   LEARN_SLUG_PATTERN,
   type LearnDraft,
   type LearnMaterial,
@@ -8,7 +9,6 @@ import {
   type LearnLibraryCourse,
   type LearnTreeSnapshot,
   LEARN_MATERIAL_MAX_FILES,
-  LEARN_MATERIAL_MAX_FILE_BYTES,
   LEARN_MATERIAL_MAX_COURSES,
   LEARN_MATERIAL_MAX_TOTAL_BYTES,
 } from "@heurel/contracts";
@@ -25,8 +25,8 @@ export const LEARN_MATERIAL_REFERENCE_KIND = "learn-material";
 /** One lesson of a linked course. Its course is the item that the tutor reads. */
 export const LEARN_LESSON_REFERENCE_KIND = "learn-lesson";
 
-export const LEARN_TOPIC_MAX_CHARS = 300;
-export const LEARN_TOPIC_TEXT_MAX_CHARS = 8000;
+const LEARN_TOPIC_MAX_CHARS = 300;
+const LEARN_TOPIC_TEXT_MAX_CHARS = 8000;
 
 export function learnPlanMatches(draft: LearnDraft, topic: string) {
   return draft.wizard?.topic === topic && draft.wizard.materialKey === learnMaterialKey(draft);
@@ -40,7 +40,7 @@ export function learnMaterialLimit(
   const same = items.filter((item) => item.kind === next.kind);
   if (next.kind === "course")
     return same.length >= LEARN_MATERIAL_MAX_COURSES ? "too-many-courses" : null;
-  if ((next.sizeBytes ?? 0) > LEARN_MATERIAL_MAX_FILE_BYTES) return "too-large";
+  if ((next.sizeBytes ?? 0) > LEARN_CHECK_MAX_FILE_BYTES) return "too-large";
   if (same.length >= LEARN_MATERIAL_MAX_FILES) return "too-many-files";
   if (
     same.reduce((total, item) => total + (item.sizeBytes ?? 0), next.sizeBytes ?? 0) >
