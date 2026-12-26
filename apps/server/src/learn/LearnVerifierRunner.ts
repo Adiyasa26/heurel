@@ -15,8 +15,10 @@ import {
   type LearnCheckArgvParse,
   parseSafeCheckArgv,
 } from "@heurel/shared/learnCompiler";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -27,6 +29,7 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import * as ServerConfig from "../config.ts";
 import {
   LearnInvalidRequestError,
   LearnPathEscapeError,
@@ -37,6 +40,10 @@ import {
 const LEARN_CHECK_TIMEOUT_CEILING_MS = 30_000;
 export const LEARN_CHECK_OUTPUT_TAIL_BYTES = 16 * 1024;
 const FORCE_KILL_AFTER = "1 second";
+const GO_CACHE_FILL_TIMEOUT = "5 minutes";
+const GO_CACHE_FILL_ATTEMPTS = 2;
+/** With a check's own 30 seconds, it stays under the 60 many agents give a tool call. */
+const GO_CACHE_FILL_WAIT = "25 seconds";
 const MAX_REVISION_FILE_BYTES = 1024 * 1024;
 
 const WINDOWS_EXECUTABLE_SUFFIX = /\.(?:exe|cmd|bat|com)$/i;
@@ -69,12 +76,13 @@ const readHostEnv = (
 /**
  * The whole environment of a check: the host's PATH and locale, home and temp folders inside
  * `tempHome`, and offline toolchain settings. Keys, tokens, and anything else the server holds
- * never reach the course's code.
+ * never reach the course's code. Without `goCacheDir`, Go builds from zero inside `tempHome`.
  */
 export function buildSanitizedCheckEnv(
   tempHome: string,
   hostEnv: Readonly<Record<string, string | undefined>>,
   platform: NodeJS.Platform,
+  goCacheDir?: string,
 ): Record<string, string> {
   const env: Record<string, string> = {};
   const names =
@@ -95,7 +103,10 @@ export function buildSanitizedCheckEnv(
     GOPROXY: "off",
     GOWORK: "off",
     GOPATH: inHome("go"),
-    GOCACHE: inHome("go-build"),
+    GOCACHE: goCacheDir ?? inHome("go-build"),
+    // A kept GOCACHE also keeps test passes, and Go replays one even after a program the test
+    // starts has changed. `-count=1` makes every test really run.
+    GOFLAGS: "-count=1",
     NPM_CONFIG_OFFLINE: "true",
     CARGO_NET_OFFLINE: "true",
   });
@@ -150,6 +161,11 @@ export class LearnVerifierRunner extends Context.Service<
       readonly runtime?: string | undefined;
       readonly cwd: string;
     }) => Effect.Effect<LearnPreflightResult>;
+    /**
+     * Builds what most Go checks need into the kept build folder, so the first one fits its time
+     * limit. Runs no course code. Does nothing unless one of the course's `commands` starts Go.
+     */
+    readonly fillGoCache: (commands: ReadonlyArray<string>) => Effect.Effect<void>;
   }
 >()("heurel/learn/LearnVerifierRunner") {}
 
@@ -188,12 +204,30 @@ const matchMisconception = (
     }
   });
 
+const startsGo = (command: string) => {
+  const parsed = parseSafeCheckArgv(command);
+  return parsed.ok && executableBaseName(parsed.argv[0]).toLowerCase() === "go";
+};
+
+// `testing` already builds fmt, strings, errors, sort, sync, os and time; `encoding/json` is the
+// common extra. net/http is left out: it is large, and small exercises rarely need it.
+const GO_CACHE_FILL_TEST = `package fill
+
+import (
+	_ "encoding/json"
+	"testing"
+)
+
+func TestFill(t *testing.T) {}
+`;
+
 const quoteForCmd = (arg: string) => (/[\s"]/.test(arg) || arg.length === 0 ? `"${arg}"` : arg);
 
 const make = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const { providerStatusCacheDir } = yield* ServerConfig.ServerConfig;
 
   const exists = (candidate: string) =>
     fileSystem.exists(candidate).pipe(Effect.orElseSucceed(() => false));
@@ -313,6 +347,16 @@ const make = Effect.gen(function* () {
     return false;
   });
 
+  /** Go's build files, kept between checks. Undefined when the folder cannot be written. */
+  const sharedGoCache = Effect.gen(function* () {
+    const directory = path.join(providerStatusCacheDir, "learn-go-build");
+    yield* fileSystem.makeDirectory(directory, { recursive: true });
+    // A new entry each time: overwriting an old one can work where creating is denied.
+    const probe = yield* fileSystem.makeTempDirectory({ directory, prefix: "write-probe-" });
+    yield* fileSystem.remove(probe, { recursive: true }).pipe(Effect.ignore);
+    return directory;
+  }).pipe(Effect.orElseSucceed(() => undefined));
+
   type Prepared =
     | {
         readonly kind: "ready";
@@ -334,7 +378,14 @@ const make = Effect.gen(function* () {
     const [executable, ...args] = input.argv;
     const base = executableBaseName(executable).toLowerCase();
     const env = {
-      ...buildSanitizedCheckEnv(input.tempHome, hostEnv, platform),
+      ...buildSanitizedCheckEnv(
+        input.tempHome,
+        hostEnv,
+        platform,
+        // Go keeps fuzz inputs by package name, not content, so a shared folder would mix two
+        // exercises that have the same module name.
+        args.some((arg) => /^--?(test\.)?fuzz(=|$)/.test(arg)) ? undefined : yield* sharedGoCache,
+      ),
       ...(base === "cargo" || base === "rustc"
         ? rustToolchainEnv(hostEnv, platform, hostHome, (...parts) => path.join(...parts))
         : {}),
@@ -406,6 +457,9 @@ const make = Effect.gen(function* () {
     }),
   );
 
+  /** Completed when the fill ends, however it ends. */
+  let runningGoCacheFill: Deferred.Deferred<void> | undefined;
+
   const run: LearnVerifierRunner["Service"]["run"] = Effect.fn("LearnVerifierRunner.run")(
     function* ({ workspaceRoot, checkSpec, variant }) {
       const cwd = yield* resolveCwd(workspaceRoot, checkSpec.cwd);
@@ -435,6 +489,10 @@ const make = Effect.gen(function* () {
           ranAt: yield* ranAtNow,
           ...common,
         } satisfies LearnCheckResult;
+      }
+      // Beside a fill, both build the same packages and the check runs out of time.
+      if (runningGoCacheFill !== undefined && startsGo(checkSpec.command)) {
+        yield* Deferred.await(runningGoCacheFill).pipe(Effect.timeoutOption(GO_CACHE_FILL_WAIT));
       }
       const [, ...args] = parsed.argv;
       const assessmentRevision = yield* assessmentRevisionOf(checkSpec, cwd, args);
@@ -578,7 +636,64 @@ const make = Effect.gen(function* () {
     } satisfies LearnPreflightResult;
   });
 
-  return LearnVerifierRunner.of({ run, preflight });
+  const fillGoCacheOnce = Effect.gen(function* () {
+    // Without the kept folder, the build files would be deleted with the scratch home.
+    if ((yield* sharedGoCache) === undefined) return false;
+    const tempHome = yield* scratchHome;
+    const cwd = path.join(tempHome, "fill");
+    yield* fileSystem.makeDirectory(cwd);
+    yield* fileSystem.writeFileString(path.join(cwd, "go.mod"), "module fill\n\ngo 1.18\n");
+    yield* fileSystem.writeFileString(path.join(cwd, "fill_test.go"), GO_CACHE_FILL_TEST);
+    const prepared = yield* prepareCommand({
+      workspaceRoot: cwd,
+      cwd,
+      argv: ["go", "test", "."],
+      tempHome,
+    });
+    if (prepared.kind !== "ready") return false;
+    // Its own scope, so Go has stopped before the scratch home is removed.
+    const exitCode = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* spawner.spawn(prepared.command);
+        yield* Stream.runDrain(handle.all);
+        return yield* handle.exitCode;
+      }),
+    ).pipe(Effect.timeout(GO_CACHE_FILL_TIMEOUT));
+    return Number(exitCode) === 0;
+  }).pipe(
+    Effect.scoped,
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause)
+        ? Effect.interrupt
+        : Effect.logDebug("Go's build files for Learn checks were not prepared", cause).pipe(
+            Effect.as(false),
+          ),
+    ),
+  );
+
+  // Clients open a course again on every refresh, so tries are counted, not only kept apart.
+  let goCacheFillsLeft = GO_CACHE_FILL_ATTEMPTS;
+  const fillGoCache: LearnVerifierRunner["Service"]["fillGoCache"] = Effect.fn(
+    "LearnVerifierRunner.fillGoCache",
+  )(function* (commands) {
+    if (runningGoCacheFill !== undefined || goCacheFillsLeft === 0 || !commands.some(startsGo)) {
+      return;
+    }
+    const ended = Deferred.makeUnsafe<void>();
+    runningGoCacheFill = ended;
+    goCacheFillsLeft -= 1;
+    const filled = yield* fillGoCacheOnce.pipe(
+      Effect.ensuring(
+        Effect.suspend(() => {
+          runningGoCacheFill = undefined;
+          return Deferred.succeed(ended, undefined);
+        }),
+      ),
+    );
+    if (filled) goCacheFillsLeft = 0;
+  });
+
+  return LearnVerifierRunner.of({ run, preflight, fillGoCache });
 });
 
 export const layer = Layer.effect(LearnVerifierRunner, make);

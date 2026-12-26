@@ -406,6 +406,30 @@ it("offers Snap window in the tutor attach menu on web, lands the JPEG without s
     .not.toBeInTheDocument();
 });
 
+it("keeps keyboard focus on the conversations toggle when the panel closes and opens", async () => {
+  await page.viewport(1400, 900);
+  using _environment = installFakeEnvironment(THREADS, { acceptCommands: true });
+  await using _app = await openTutorChat(BROWSER_SNAP_HIDDEN_THREAD.id);
+  const sidebar = page.getByTestId("learn-threads-sidebar");
+  const hide = page.getByRole("button", { name: "Hide conversations" });
+  hide.element().focus();
+  await expect.element(hide).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(sidebar).not.toBeInTheDocument();
+  const show = page.getByRole("button", { name: "Show conversations" });
+  await expect.element(show).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(sidebar).toBeVisible();
+  await expect.element(hide).toHaveFocus();
+
+  // A learner whose focus was not on the toggle keeps it that way.
+  hide.element().blur();
+  useLearnStudioStore.getState().setTutorOpen(false);
+  await expect.element(sidebar).not.toBeInTheDocument();
+  await expect.element(show).toBeVisible();
+  await expect.element(show).not.toHaveFocus();
+});
+
 it("hides Snap window in the desktop Electron shell and on insecure LAN HTTP", async () => {
   await page.viewport(1400, 900);
   using _environment = installFakeEnvironment(THREADS, { acceptCommands: true });
@@ -437,7 +461,8 @@ it("hides Snap window in the desktop Electron shell and on insecure LAN HTTP", a
     await expect.element(page.getByTestId("learn-threads-sidebar")).not.toBeInTheDocument();
     await expect.element(attach).not.toBeInTheDocument();
     Reflect.set(window, "desktopBridge", {
-      getLocalEnvironmentEnabled: () => false,
+      // When off, the app's 3-second environment poll removes this test's environment.
+      getLocalEnvironmentEnabled: () => true,
       getLocalEnvironmentBootstraps: () => [],
       getWindowZoomFactor: () => 1,
       getClientPlatform: () => "win32",

@@ -81,10 +81,8 @@ export const layer = McpToolAccess.toLayer(LearnToolkit, {
     Effect.gen(function* () {
       const learn = yield* LearnService.LearnService;
       const target = { workspaceRoot, ...(courseId === undefined ? {} : { courseId }) };
-      const tree = yield* learn.getTree(target);
-      if (nodeSlug === undefined) return { tree };
-      const node = yield* learn.readNode({ ...target, nodeSlug });
-      return { tree, node: projectNodeForMcp(node) };
+      if (nodeSlug === undefined) return { tree: yield* learn.getTree(target) };
+      return { node: projectNodeForMcp(yield* learn.readNode({ ...target, nodeSlug })) };
     }).pipe(Effect.mapError(toMcpFailure)),
   ),
   learn_propose_patch: McpToolAccess.writesWithCapability((input) =>

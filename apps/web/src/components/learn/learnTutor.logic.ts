@@ -547,6 +547,6 @@ export function buildFreshTutorChatPrompt(
   return lines(
     "We are continuing my course in a fresh tutor chat because the previous one grew too long. My progress, mastery, and check history are saved in the course files.",
     handoff && summary ? `Where the last session ended (${handoff.nodeSlug}): ${summary}` : null,
-    "In two or three sentences, recap where I am and suggest my next step. Do not repeat earlier explanations unless I ask.",
+    "Call `learn_read_node` without `nodeSlug` first to see my whole course and any due reviews. In two or three sentences, recap where I am and suggest my next step. Do not repeat earlier explanations unless I ask.",
   );
 }

@@ -1,4 +1,8 @@
-import { HTML_RENDER_DEFAULT_FONTS, htmlRenderTheme } from "@heurel/shared/htmlRender";
+import {
+  HTML_RENDER_DEFAULT_FONTS,
+  htmlRenderTheme,
+  readHtmlRenderContentHeight,
+} from "@heurel/shared/htmlRender";
 import { HEUREL_DARK_THEME_COLORS, HEUREL_LIGHT_THEME_COLORS } from "@heurel/shared/themePalettes";
 import { isMacPlatform } from "@heurel/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -45,6 +49,7 @@ import {
 import { MarkdownInteractiveHtmlCodeBlock } from "./MarkdownInteractiveHtmlCodeBlock";
 
 // Reports each boot and each theme message, so a test can tell a live update from a reload.
+// A height message resizes the page, which then reports its new height itself.
 const PROBE_HTML = `<button id="count">Count</button><script>
 parent.postMessage({ probe: "boot" }, "*");
 addEventListener("message", function (event) {
@@ -54,6 +59,9 @@ addEventListener("message", function (event) {
   }
   if (data && data.type === "heurel-learn:seed") {
     parent.postMessage({ probe: "seed", seed: data.seed }, "*");
+  }
+  if (data && data.probeHeight) {
+    document.documentElement.style.height = data.probeHeight + "px";
   }
 });
 </script>`;
@@ -88,15 +96,27 @@ function recordProbes() {
   };
 }
 
-async function reportHeight(target: HTMLIFrameElement, height: number) {
-  await act(() => {
-    window.dispatchEvent(
-      new MessageEvent("message", {
-        source: target.contentWindow,
-        data: { jsonrpc: "2.0", method: "ui/notifications/size-changed", params: { height } },
-      }),
-    );
-  });
+// A made-up report could be overwritten by the page's own first report, so the page sends them all.
+async function resizePage(target: HTMLIFrameElement, height: number) {
+  const reports: Array<number | undefined> = [];
+  const onMessage = (event: MessageEvent) => {
+    if (event.source === target.contentWindow) {
+      reports.push(readHtmlRenderContentHeight(event.data) ?? reports.at(-1));
+    }
+  };
+  window.addEventListener("message", onMessage);
+  try {
+    await act(async () => {
+      await expect
+        .poll(() => {
+          target.contentWindow?.postMessage({ probeHeight: height }, "*");
+          return reports.at(-1);
+        })
+        .toBe(height);
+    });
+  } finally {
+    window.removeEventListener("message", onMessage);
+  }
 }
 
 // Insecure origins (a LAN or tailnet address over plain http) have no async clipboard.
@@ -208,11 +228,11 @@ describe("MarkdownInteractiveHtmlCodeBlock", () => {
 
   it("fits the inline frame to the page between 140 and 680px, starting at the author's height", async () => {
     await using screen = await render(widget({}));
-    await reportHeight(frame(), 5000);
+    await resizePage(frame(), 5000);
     expect(frame().style.height).toBe("680px");
-    await reportHeight(frame(), 20);
+    await resizePage(frame(), 20);
     expect(frame().style.height).toBe("140px");
-    await reportHeight(frame(), 300);
+    await resizePage(frame(), 300);
     expect(frame().style.height).toBe("300px");
 
     // Messages from other windows never resize the frame.
@@ -232,11 +252,11 @@ describe("MarkdownInteractiveHtmlCodeBlock", () => {
 
     // The author's height is the floor; wrapped content taller than it still shows.
     await screen.rerender(widget({ heightHint: 420 }));
-    await reportHeight(frame(), 200);
+    await resizePage(frame(), 200);
     expect(frame().style.height).toBe("420px");
-    await reportHeight(frame(), 520);
+    await resizePage(frame(), 520);
     expect(frame().style.height).toBe("520px");
-    await reportHeight(frame(), 900);
+    await resizePage(frame(), 900);
     expect(frame().style.height).toBe("680px");
   });
 
@@ -295,7 +315,7 @@ describe("MarkdownInteractiveHtmlCodeBlock", () => {
     const zoom = page.getByTestId("learn-interactive-html-zoom");
     const expandedFrame = zoom.element().querySelector("iframe")!;
     expect(expandedFrame.getAttribute("sandbox")).toBe("allow-scripts allow-forms");
-    await reportHeight(expandedFrame, 5000);
+    await resizePage(expandedFrame, 5000);
     expect(expandedFrame.style.height).toBe("2000px");
 
     await userEvent.click(page.getByRole("button", { name: "Zoom in" }));

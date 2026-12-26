@@ -16,6 +16,8 @@ import { LEARN_SNAP_PROMPTS } from "./learnTutor.logic";
 import { snapBrowserWindow } from "./learnWindowSnap";
 import type { LearnTutorController } from "./useLearnTutor";
 
+const loadImageCompression = () => import("~/lib/imageCompression");
+
 interface LessonToolsProps {
   readonly inReader?: boolean;
   readonly node: LearnNodeDocument;
@@ -76,8 +78,7 @@ function ScreenHelp({
         }
         file = snap.file;
       }
-      const { prepareImageForAttachment, readFileAsDataUrl } =
-        await import("~/lib/imageCompression");
+      const { prepareImageForAttachment, readFileAsDataUrl } = await loadImageCompression();
       const prepared = await prepareImageForAttachment(file, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES);
       if (!prepared.ok) {
         setError(gt`Choose a smaller screenshot in PNG or JPEG format.`);
