@@ -450,10 +450,15 @@ const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMe
         checkedPath: input.requestedPath,
       });
     }
+    const previewMimeType = hostPreviewMimeTypeFromExtension(path.extname(canonicalFile));
     const download =
-      (input.resource._tag === "media-file" || input.resource._tag === "draft-workspace-file") &&
-      input.resource.disposition === "attachment";
-    if (!download && hostPreviewMimeTypeFromExtension(path.extname(canonicalFile)) === null) {
+      input.resource._tag === "learn-material"
+        ? // Viewers read text themselves, and a learner's web page never runs.
+          previewMimeType === null || previewMimeType === "text/html"
+        : (input.resource._tag === "media-file" ||
+            input.resource._tag === "draft-workspace-file") &&
+          input.resource.disposition === "attachment";
+    if (!download && previewMimeType === null) {
       return yield* new AssetPreviewTypeValidationError({ resource: input.resource });
     }
     const wantsDimensions = HEADER_IMAGE_EXTENSIONS.has(path.extname(canonicalFile).toLowerCase());
@@ -627,6 +632,8 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
   readonly resource: AssetResource;
   readonly workspaceRoot?: string;
   readonly projectFaviconPath?: string;
+  /** Where the file of a `learn-material` resource is. Undefined when it is gone. */
+  readonly learnMaterialPath?: string | undefined;
   /** Where a cloned project's checkout stands, while the clone tracker still knows it. */
   readonly projectCheckout?: "pending" | "cloned";
 }) {
@@ -922,6 +929,22 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       };
       fileName = `image-${input.resource.index + 1}.${image.mimeType.slice("image/".length)}`;
       imageDimensions = readImageDimensions(image.bytes);
+      break;
+    }
+    case "learn-material": {
+      if (input.learnMaterialPath === undefined) {
+        return yield* new AssetWorkspaceAssetNotFoundError({ resource: input.resource });
+      }
+      const finalized = yield* finalizeAbsoluteMediaFileAsset({
+        requestedPath: input.learnMaterialPath,
+        workspaceRoot: path.dirname(input.learnMaterialPath),
+        resource: input.resource,
+        expiresAt,
+      });
+      claims = finalized.claims;
+      fileName = finalized.fileName;
+      imageDimensions = finalized.imageDimensions;
+      fileRevision = finalized.fileRevision;
       break;
     }
     case "environment-theme-background": {

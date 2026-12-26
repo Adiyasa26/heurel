@@ -77,6 +77,11 @@ export class LearnMaterialService extends Context.Service<
       owner: LearnMaterialOwner,
       sourceId: string,
     ) => Effect.Effect<string | undefined, LearnError>;
+    /** Where a course's file is as it came, or undefined when it is gone or was never a file. */
+    readonly findOriginal: (
+      courseUid: string,
+      sourceId: string,
+    ) => Effect.Effect<string | undefined, LearnError>;
     /**
      * Gives the course a draft is about to write its own copy, replacing one that an earlier
      * attempt made. The caller holds the draft's lock.
@@ -608,6 +613,24 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const findOriginal: LearnMaterialService["Service"]["findOriginal"] = Effect.fn(
+    "LearnMaterialService.findOriginal",
+  )(function* (courseUid, sourceId) {
+    const owner = { _tag: "Course", courseUid } as const;
+    const folder = files.folderOf(owner);
+    return yield* withLock(
+      owner,
+      Effect.gen(function* () {
+        const { items } = yield* readState(owner);
+        if (!items.some((item) => item.sourceId === sourceId)) return undefined;
+        const name = (yield* files.listFiles(folder).pipe(reading(folder))).find((entry) =>
+          files.isOriginal(entry, sourceId),
+        );
+        return name === undefined ? undefined : path.join(folder, name);
+      }),
+    );
+  });
+
   const claimForCourse: LearnMaterialService["Service"]["claimForCourse"] = Effect.fn(
     "LearnMaterialService.claimForCourse",
   )(function* (draft, courseUid) {
@@ -726,6 +749,7 @@ const make = Effect.gen(function* () {
     allow,
     list,
     read,
+    findOriginal,
     claimForCourse,
     copyToCourse,
     removeOwner,

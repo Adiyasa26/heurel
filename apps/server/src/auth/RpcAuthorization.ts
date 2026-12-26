@@ -353,6 +353,8 @@ const requiredScopesForRpcCall = (
   }
   if (method === WS_METHODS.assetsCreateUrl) {
     const { resource } = decodeAssetCreateUrlInput(payload);
+    // The same as `learn.listMaterials`, which names these files.
+    if (resource._tag === "learn-material") return [AuthOrchestrationOperateScope];
     return [
       resource._tag === "workspace-file" ||
       resource._tag === "media-file" ||

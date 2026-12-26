@@ -136,6 +136,7 @@ import {
   type FilesystemBrowseFailure,
   FilesystemBrowseError,
   AssetWorkspaceContextNotFoundError,
+  AssetWorkspaceAssetInspectionError,
   AssetWorkspaceContextResolutionError,
   SOURCE_CONTROL_MEDIA_ASSET,
   ChatAttachmentId,
@@ -4943,6 +4944,17 @@ const layerWsRpc = (
                   !isNetworkPath(input.resource.path))
               ) {
                 return yield* issueAssetUrl({ resource: input.resource });
+              }
+              if (input.resource._tag === "learn-material") {
+                const { resource } = input;
+                const learnMaterialPath = yield* learnMaterials
+                  .findOriginal(resource.courseUid, resource.sourceId)
+                  .pipe(
+                    Effect.mapError(
+                      (cause) => new AssetWorkspaceAssetInspectionError({ resource, cause }),
+                    ),
+                  );
+                return yield* issueAssetUrl({ resource, learnMaterialPath });
               }
               if (input.resource._tag === "draft-workspace-file") {
                 return yield* issueAssetUrl({

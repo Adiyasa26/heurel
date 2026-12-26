@@ -935,6 +935,11 @@ it.effect("separates host file URLs from readable attachment URLs", () =>
         requiredPermission: AuthFilesystemReadScope,
       });
     }
+    expect(
+      yield* client[WS_METHODS.assetsCreateUrl]({
+        resource: { _tag: "learn-material", courseUid: "course", sourceId: "file" },
+      }).pipe(Effect.flip),
+    ).toMatchObject({ requiredPermission: AuthOrchestrationOperateScope });
     expect(handled).toBe(2);
   }),
 );

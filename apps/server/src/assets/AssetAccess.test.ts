@@ -415,6 +415,34 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("shows a learner's PDF but never runs their web page", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "heurel-learn-material-" });
+      const resource = { _tag: "learn-material", courseUid: "course", sourceId: "file" } as const;
+      const served = Effect.fnUntraced(function* (extension: string) {
+        const learnMaterialPath = path.join(root, `file.original${extension}`);
+        yield* fs.writeFileString(learnMaterialPath, "<script></script>");
+        const { relativeUrl } = yield* issueAssetUrl({ resource, learnMaterialPath });
+        const [token = "", name = ""] = relativeUrl
+          .slice(`${ASSET_ROUTE_PREFIX}/`.length)
+          .split("/");
+        return yield* resolveAsset(token, name);
+      });
+      expect(yield* served(".pdf")).toMatchObject({ mimeType: "application/pdf" });
+      for (const extension of [".html", ".md"]) {
+        expect(yield* served(extension)).toMatchObject({
+          mimeType: "application/octet-stream",
+          download: true,
+        });
+      }
+      expect(yield* issueAssetUrl({ resource }).pipe(Effect.flip)).toMatchObject({
+        _tag: "AssetWorkspaceAssetNotFoundError",
+      });
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("resolves relative media paths from the thread workspace, including outside it", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

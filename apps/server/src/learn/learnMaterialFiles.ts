@@ -64,6 +64,8 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
       : path.join(courseFilesRoot, owner.courseUid);
   const textName = (sourceId: string) => `${sourceId}.txt`;
   const originalName = (sourceId: string, extension: string) => `${sourceId}.original${extension}`;
+  const isOriginal = (name: string, sourceId: string) =>
+    name.startsWith(originalName(sourceId, "")) && !name.endsWith(PART);
   const idOf = (name: string) => name.split(".", 1)[0]!;
 
   const isLink = (target: string) =>
@@ -301,6 +303,7 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
     folderOf,
     textName,
     originalName,
+    isOriginal,
     idOf,
     listFiles,
     copyFile,

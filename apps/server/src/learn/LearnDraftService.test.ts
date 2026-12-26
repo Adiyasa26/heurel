@@ -1612,6 +1612,9 @@ describe("LearnMaterialService", () => {
             materials: [{ number: 2 }, { number: 3 }],
             removed: [{ sourceId: one.sourceId, number: 1 }],
           });
+          const original = yield* materials.findOriginal(courseUid, two.sourceId);
+          expect(NodeFS.readFileSync(original!, "utf8")).toBe("Two.");
+          expect(yield* materials.findOriginal(courseUid, one.sourceId)).toBeUndefined();
 
           // The folder is only somewhere else, such as on a drive that is not connected.
           NodeFS.renameSync(workspaceRoot, `${workspaceRoot}-away`);

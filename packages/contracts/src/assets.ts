@@ -7,7 +7,7 @@ import {
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
 } from "./chatAttachment.ts";
-import { LEARN_CHECK_MAX_FILE_BYTES } from "./learn.ts";
+import { LEARN_CHECK_MAX_FILE_BYTES, LearnCourseUid, LearnMaterialId } from "./learn.ts";
 import { ProjectFaviconPath } from "./project.ts";
 import { ToolActivityNativeAppReference } from "./providerRuntime.ts";
 import { EnvironmentThemeId } from "./server.ts";
@@ -73,6 +73,11 @@ export const AssetResource = Schema.Union([
   // names the change request's repository, which can differ from the checkout at `cwd`.
   Schema.TaggedStruct("environment-theme-background", {
     themeId: EnvironmentThemeId,
+  }),
+  /** The file a learner gave a course, as it came. The server knows where it is. */
+  Schema.TaggedStruct("learn-material", {
+    courseUid: LearnCourseUid,
+    sourceId: LearnMaterialId,
   }),
   Schema.TaggedStruct(SOURCE_CONTROL_MEDIA_ASSET, {
     cwd: TrimmedNonEmptyString.check(Schema.isMaxLength(ASSET_PATH_MAX_LENGTH)),
