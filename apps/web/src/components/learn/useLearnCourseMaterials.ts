@@ -1,13 +1,24 @@
 import { learnHasMaterial } from "@heurel/client-runtime/learn-topic-text";
-import type { EnvironmentId, LearnMaterialList, LearnTreeSnapshot } from "@heurel/contracts";
+import type {
+  EnvironmentId,
+  LearnMaterial,
+  LearnMaterialList,
+  LearnTreeSnapshot,
+} from "@heurel/contracts";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useLearnLibraryPermissions, useLearnLibraryRpcClient } from "~/rpc/learn";
+import { learnMaterialFile, type LearnOpenFile, liveLearnFiles } from "./learnPane.logic";
 import { useLearnMaterialUpload } from "./useLearnLibrary";
 
 export function useLearnCourseMaterials(
   environmentId: EnvironmentId | null,
   tree: LearnTreeSnapshot | null,
-  details?: { open: boolean; show: () => void },
+  details?: {
+    open: boolean;
+    show: () => void;
+    /** Unset while there is no sidebar to show a file in, which then opens in a dialog. */
+    openFile: ((file: LearnOpenFile) => void) | undefined;
+  },
 ) {
   const actions = useLearnLibraryRpcClient(environmentId);
   const { canChangeMaterial } = useLearnLibraryPermissions(environmentId);
@@ -24,6 +35,7 @@ export function useLearnCourseMaterials(
   }>();
   const [focus, setFocus] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [dialogFile, setDialogFile] = useState<LearnOpenFile | null>(null);
   const open = details?.open ?? dialogOpen;
   const request = useRef(0);
   const loaded = useRef<string | null>(null);
@@ -66,7 +78,17 @@ export function useLearnCourseMaterials(
     clearFocus: () => setFocus(null),
     dialogOpen,
     setDialogOpen,
+    openFile: (item: LearnMaterial, page?: number) => {
+      if (!client) return;
+      const { environmentId, owner } = client;
+      const file = learnMaterialFile(environmentId, owner.courseUid, item, page);
+      if (details?.openFile) details.openFile(file);
+      else setDialogFile(file);
+    },
+    dialogFile: dialogFile && (liveLearnFiles([dialogFile], courseUid, list)[0] ?? null),
+    closeDialogFile: () => setDialogFile(null),
     show: (sourceId: string) => {
+      setDialogFile(null);
       setFocus(sourceId);
       if (details) details.show();
       else setDialogOpen(true);

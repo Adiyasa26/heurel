@@ -1,5 +1,5 @@
 import { useLearnCourseMaterials } from "../useLearnCourseMaterials";
-import { LearnMaterialDetailsDialog } from "../LearnCourseMaterials";
+import { LearnMaterialDialogs } from "../LearnCourseMaterials";
 import { LearnSources, renderLearnSourceLink } from "../LearnSourceLink";
 import { useAtomValue } from "@effect/atom-react";
 import { minuteTick, secondTick } from "@heurel/client-runtime/clock";
@@ -1099,7 +1099,7 @@ export function LearnStepPanel({
 
   return (
     <LearnSources value={shared ?? materials}>
-      {materials.dialogOpen && <LearnMaterialDetailsDialog state={materials} />}
+      <LearnMaterialDialogs state={materials} />
       <PanelBody density={density}>
         <SessionErrorAlert session={session} />
         {density === "companion" || progress.total > 0 ? (

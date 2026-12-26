@@ -4,6 +4,7 @@ import {
   type SideThreadOpenIntent,
 } from "@heurel/client-runtime/side-thread";
 import type {
+  EnvironmentId,
   OrchestrationV2ThreadShell,
   ScopedThreadRef,
   SideThreadOpenTarget,
@@ -11,6 +12,7 @@ import type {
 } from "@heurel/contracts";
 
 import type { DraftId } from "../composerDraftStore";
+import type { ChatFileAttachment } from "../types";
 
 import type { ToolCallDiffTarget } from "../diffPanelStore";
 import type { LinkedThreadTarget } from "@heurel/client-runtime/linked-thread";
@@ -40,6 +42,10 @@ export interface SideChatParentPanel {
     | ((opened: { readonly draftId: DraftId; readonly threadId: ThreadId }) => void)
     | undefined;
   readonly onOpenThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
+  /** Shows a sent file where the host has no right panel of its own for it. */
+  readonly onOpenAttachment?:
+    | ((environmentId: EnvironmentId, attachment: ChatFileAttachment) => void)
+    | undefined;
 }
 
 /**

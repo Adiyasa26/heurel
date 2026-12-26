@@ -268,12 +268,21 @@ function PdfPage(props: {
   );
 }
 
+/** A page to show, counted from 0. Each new object is a new request, even for the same page. */
+export interface PdfReveal {
+  readonly page: number | null;
+}
+
+// A reveal counts once, so coming back to the document restores the reader's own place.
+const revealed = new WeakSet<PdfReveal>();
+
 export default function PdfViewer(props: {
   src: string;
   title: string;
   isLocalFile?: boolean | undefined;
   positionKey?: string;
   initialView?: PdfViewState;
+  reveal?: PdfReveal | undefined;
   onViewChange?: (view: PdfViewState) => void;
   onOpenLink?: (url: string, event: MouseEvent) => void;
   actions?: ReactNode;
@@ -285,9 +294,11 @@ export default function PdfViewer(props: {
   const [savedPosition] = useState(() =>
     props.positionKey === undefined ? undefined : positions.get(props.positionKey),
   );
-  const [initialView] = useState<PdfViewState>(
-    () => savedPosition ?? props.initialView ?? { page: 0, offset: 0, zoom: null, left: 0 },
-  );
+  const [initialView] = useState<PdfViewState>(() => {
+    const view = savedPosition ?? props.initialView ?? { page: 0, offset: 0, zoom: null, left: 0 };
+    const page = props.reveal && !revealed.has(props.reveal) ? props.reveal.page : null;
+    return page === null ? view : { page, offset: 0, zoom: view.zoom, left: 0 };
+  });
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [downloadTooLarge, setDownloadTooLarge] = useState<PreviewFailure | null>(null);
@@ -490,11 +501,19 @@ export default function PdfViewer(props: {
     });
     setScrolled({ top: node.scrollTop, width, pdf });
     saveView(node);
+    if (props.reveal) revealed.add(props.reveal);
   });
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- Restore the saved PDF scroll position after the loaded document's page layout commits.
   useLayoutEffect(() => {
     if (pdf) restoreView();
   }, [pdf]);
+  const { reveal } = props;
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- Scroll the loaded document to a page asked for from outside, such as a link in a lesson.
+  useLayoutEffect(() => {
+    if (!pdf || !reveal || revealed.has(reveal)) return;
+    revealed.add(reveal);
+    if (reveal.page !== null) jumpToPage(Math.min(reveal.page, pdf.numPages - 1));
+  }, [pdf, reveal]);
   const showPage = (index: number) => {
     scroll.current?.scrollTo({ top: pdfPageScrollTop(offsets, index) });
   };

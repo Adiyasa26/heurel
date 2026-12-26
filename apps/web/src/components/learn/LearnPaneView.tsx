@@ -1,6 +1,6 @@
 import { LearnSources } from "./LearnSourceLink";
 import { useLearnCourseMaterials } from "./useLearnCourseMaterials";
-import { LearnMaterialDetailsDialog } from "./LearnCourseMaterials";
+import { LearnMaterialDialogs } from "./LearnCourseMaterials";
 import { learnLessonRef } from "@heurel/client-runtime/state/learn";
 import { LearnResultsNotices } from "./LearnResultsNotices";
 import { useLearnResultsReload } from "./useLearnResultsReload";
@@ -1100,7 +1100,7 @@ export function LearnPaneView({
 
   const content = (
     <LearnQuickHelpContext value={quickHelp}>
-      {materials.dialogOpen && <LearnMaterialDetailsDialog state={materials} />}
+      <LearnMaterialDialogs state={materials} />
       <div className="flex h-full min-h-0 w-full flex-col bg-background text-foreground">
         <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 px-3 py-2">
           <div className="flex min-w-0 flex-1 items-center gap-1.5">

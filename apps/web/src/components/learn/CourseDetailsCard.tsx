@@ -331,7 +331,10 @@ export function CourseDetailsCard({
               onToggle={() => setModuleOpen((open) => !open)}
             />
           ) : null}
-          <LearnCourseMaterials key={tree.courseUid} state={materials} />
+          <LearnCourseMaterials
+            key={JSON.stringify([materials.environmentId, materials.courseUid])}
+            state={materials}
+          />
           {!lessonOpen ? (
             <>
               {mapMode === "graph" ? (

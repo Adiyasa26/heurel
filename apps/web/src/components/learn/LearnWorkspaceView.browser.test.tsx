@@ -47,6 +47,7 @@ import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { SidebarProvider } from "../ui/sidebar";
 import { readLocalLearnQuickHelp, setLearnQuickHelp } from "./learnQuickHelpStore";
 import { forgetLearnMapCameras } from "./LearnSkillTreeCanvas";
+import { learnChatFile } from "./learnPane.logic";
 import { learnShortcutLabel } from "./learnShortcuts";
 import { LEARN_SNAP_PROMPTS } from "./learnTutor.logic";
 import { clearLearnBrowserSnaps } from "./learnWindowSnap";
@@ -3810,6 +3811,39 @@ describe("LearnWorkspaceView", () => {
     const scrolledTo = viewport.scrollLeft;
     await userEvent.click(scrollLeft);
     await expect.poll(() => viewport.scrollLeft).toBeLessThan(scrolledTo);
+  });
+
+  it("opens files as tabs over the conversation, which returns when they close", async () => {
+    await reset();
+    tutor.canUseTutor = true;
+    useLearnStudioStore.getState().setTutorOpen(true);
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace projectId={PROJECT} />, { router: "/learn" });
+    sidebarPicks.threadId = "thread-1";
+    await userEvent.click(page.getByRole("button", { name: "Pick thread" }));
+    const room = page.getByTestId("learn-chat-room");
+    await expect.element(room).toHaveTextContent("thread-1");
+
+    const file = (id: string) =>
+      learnChatFile(ENVIRONMENT, {
+        id,
+        name: `${id}.pdf`,
+        mimeType: "application/pdf",
+        sizeBytes: 9,
+      });
+    const tab = (name: string) => page.getByRole("button", { name, exact: true });
+    const { openFile } = useLearnStudioStore.getState();
+    await act(() => openFile(file("one")));
+    await act(() => openFile(file("two")));
+    await act(() => openFile(file("one")));
+    await expect.element(tab("one.pdf")).toHaveAttribute("aria-pressed", "true");
+    await expect.element(tab("two.pdf")).toHaveAttribute("aria-pressed", "false");
+    await expect.element(room).not.toBeInTheDocument();
+
+    await userEvent.click(page.getByRole("button", { name: "Close one.pdf" }));
+    await expect.element(tab("two.pdf")).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(page.getByRole("button", { name: "Close two.pdf" }));
+    await expect.element(room).toHaveTextContent("thread-1");
   });
 
   it("starts New conversation as a client draft that keeps its tab once typed and becomes its thread when sent", async () => {

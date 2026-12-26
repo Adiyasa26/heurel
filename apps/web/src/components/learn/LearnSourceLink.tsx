@@ -2,7 +2,7 @@ import {
   parseLearnFileHref,
   resolveLearnFileSource,
 } from "@heurel/client-runtime/learn-topic-text";
-import type { EnvironmentId, LearnMaterialList } from "@heurel/contracts";
+import type { EnvironmentId, LearnMaterial, LearnMaterialList } from "@heurel/contracts";
 import { T, useGT } from "gt-react";
 import { createContext, use, useRef, useState } from "react";
 import { Button } from "../ui/button";
@@ -13,7 +13,11 @@ export const LearnSources = createContext<{
   courseUid: string | undefined;
   list: LearnMaterialList | undefined;
   show: (sourceId: string) => void;
+  openFile: (item: LearnMaterial, page?: number) => void;
 } | null>(null);
+
+const SOURCE_LINK_CLASS =
+  "cursor-pointer rounded-xs text-start wrap-anywhere text-primary underline decoration-current/40 underline-offset-2 select-none hover:decoration-current focus-visible:outline-2 focus-visible:outline-ring";
 
 export function renderLearnSourceLink(href: string, label: string) {
   const sourceId = parseLearnFileHref(href);
@@ -44,6 +48,24 @@ function SourceLink({ sourceId, label }: { sourceId: string; label: string }) {
   }
   const { item, page } = source;
   const pageLabel = page ? gt`page ${{ page }}` : null;
+  const name = (
+    <>
+      <bdi>{item.name}</bdi>
+      {pageLabel && `, ${pageLabel}`}
+    </>
+  );
+  if (item.kind === "file" && !item.missing)
+    return (
+      <button
+        type="button"
+        data-learn-source-label={label}
+        data-markdown-copy={label}
+        className={SOURCE_LINK_CLASS}
+        onClick={() => sources.openFile(item, page ? Number(page) : undefined)}
+      >
+        {name}
+      </button>
+    );
   return (
     <Popover
       open={open}
@@ -55,15 +77,9 @@ function SourceLink({ sourceId, label }: { sourceId: string; label: string }) {
       <PopoverTrigger
         data-learn-source-label={label}
         data-markdown-copy={label}
-        render={
-          <button
-            type="button"
-            className="cursor-pointer rounded-xs text-start wrap-anywhere text-primary underline decoration-current/40 underline-offset-2 select-none hover:decoration-current focus-visible:outline-2 focus-visible:outline-ring"
-          />
-        }
+        render={<button type="button" className={SOURCE_LINK_CLASS} />}
       >
-        <bdi>{item.name}</bdi>
-        {pageLabel && `, ${pageLabel}`}
+        {name}
       </PopoverTrigger>
       <PopoverPopup padding="compact" width="sm" finalFocus={() => !showingRow.current}>
         <div className="flex flex-col items-start gap-1.5 py-1">

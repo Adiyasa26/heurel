@@ -58,6 +58,8 @@ import type { SidebarRouteReveal } from "../sidebar/routeReveal";
 import {
   closeLearnThreadTab,
   isLiveLearnDraftTab,
+  learnChatFile,
+  type LearnOpenFile,
   type LearnThreadTab,
   learnThreadTabKey,
   promoteLearnThreadTabs,
@@ -66,6 +68,8 @@ import {
 } from "./learnPane.logic";
 import { LearnCreationActivity } from "./LearnCourseGeneration";
 import { BoundLearnPlanningChat } from "./LearnPlanningInChat";
+import { LearnFileView } from "./LearnFileView";
+import { MaterialIcon } from "./LearnTopicReferences";
 import { LearnLookBeaconActions } from "./LearnLookBeaconActions";
 import { LearnTutorThread, useLearnTutorTurnSettled } from "./LearnTutorPane";
 import type { LearnTutorController } from "./useLearnTutor";
@@ -75,6 +79,9 @@ export interface LearnThreadsSidebarProps {
   readonly authoringThreadIds?: readonly ThreadId[] | undefined;
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
+  /** Files open as tabs after the conversations, and the one shown in place of them. */
+  readonly files: ReadonlyArray<LearnOpenFile>;
+  readonly file: LearnOpenFile | null;
   readonly tutor: LearnTutorController;
   readonly view: LearnThreadsView;
   readonly onViewChange: (view: LearnThreadsView) => void;
@@ -111,7 +118,13 @@ function useLearnDraftTitle(draftId: DraftId | null): string {
   return composerDraftHasUserContent(composer) ? preview : gt`New conversation`;
 }
 
-function LearnThreadTabButton(props: {
+function LearnThreadTabButton({
+  environmentId,
+  tab,
+  onActivate,
+  onClose,
+  ...props
+}: {
   readonly environmentId: EnvironmentId;
   readonly tab: LearnThreadTab;
   readonly active: boolean;
@@ -120,25 +133,53 @@ function LearnThreadTabButton(props: {
   readonly onClose: (tab: LearnThreadTab) => void;
 }) {
   const gt = useGT();
-  const { tab, onActivate, onClose } = props;
   const shell = useQuietThreadShell(
-    tab.kind === "thread" ? scopeThreadRef(props.environmentId, tab.threadId) : null,
+    tab.kind === "thread" ? scopeThreadRef(environmentId, tab.threadId) : null,
   );
   const draftTitle = useLearnDraftTitle(tab.kind === "draft" ? tab.draftId : null);
   const title = tab.kind === "draft" ? draftTitle : (shell?.title ?? gt`New conversation`);
   return (
+    <SidebarTab
+      {...props}
+      tabKey={learnThreadTabKey(tab)}
+      title={title}
+      icon={
+        tab.kind === "draft" ? (
+          <SquarePenIcon aria-hidden className={draftPenClassName} />
+        ) : (
+          <MessagesSquare className="size-3 shrink-0" />
+        )
+      }
+      onActivate={() => onActivate(tab)}
+      onClose={() => onClose(tab)}
+    />
+  );
+}
+
+function SidebarTab(props: {
+  readonly tabKey: string;
+  readonly title: string;
+  readonly icon: ReactNode;
+  readonly active: boolean;
+  readonly ownsDesktopTitleBar: boolean;
+  readonly onActivate: () => void;
+  readonly onClose: () => void;
+}) {
+  const gt = useGT();
+  const { title, onActivate, onClose } = props;
+  return (
     <div
       data-active-tab={props.active}
-      data-learn-thread-tab={learnThreadTabKey(tab)}
+      data-learn-thread-tab={props.tabKey}
       onClick={(event) => {
-        if (event.target === event.currentTarget) onActivate(tab);
+        if (event.target === event.currentTarget) onActivate();
       }}
       onMouseDown={preventMiddleButtonDefault}
       onMouseUp={preventMiddleButtonDefault}
       onAuxClick={(event) => {
         if (event.button !== 1) return;
         event.preventDefault();
-        onClose(tab);
+        onClose();
       }}
       className={cn(
         "cursor-pointer group/tab flex h-6 max-w-36 shrink-0 items-center gap-0.5 rounded-md pr-2 pl-1.5 text-xs",
@@ -148,12 +189,8 @@ function LearnThreadTabButton(props: {
           : "text-muted-foreground hover:bg-control-hover hover:text-foreground",
       )}
     >
-      <PanelTabCloseButton label={gt`Close ${{ title }}`} onClick={() => onClose(tab)}>
-        {tab.kind === "draft" ? (
-          <SquarePenIcon aria-hidden className={draftPenClassName} />
-        ) : (
-          <MessagesSquare className="size-3 shrink-0" />
-        )}
+      <PanelTabCloseButton label={gt`Close ${{ title }}`} onClick={onClose}>
+        {props.icon}
       </PanelTabCloseButton>
       <SharedTooltipTrigger
         render={
@@ -161,7 +198,7 @@ function LearnThreadTabButton(props: {
             type="button"
             className="cursor-pointer flex min-w-0 items-center"
             aria-pressed={props.active}
-            onClick={() => onActivate(tab)}
+            onClick={onActivate}
           />
         }
         label={title}
@@ -178,6 +215,8 @@ export function LearnThreadsSidebar({
   authoringThreadIds,
   environmentId,
   projectId,
+  files,
+  file,
   tutor,
   view,
   onViewChange,
@@ -328,8 +367,11 @@ export function LearnThreadsSidebar({
 
   const ownsDesktopTitleBar = isElectron && mode === "inline";
   const { attachTabList, tabScrollState, scrollTabs } = useRightPanelTabScroll(
-    chat ? learnThreadTabKey(chat.tab) : null,
+    file ? file.key : chat ? learnThreadTabKey(chat.tab) : null,
   );
+  const openFile = useLearnStudioStore((state) => state.openFile);
+  const showFile = useLearnStudioStore((state) => state.showFile);
+  const closeFile = useLearnStudioStore((state) => state.closeFile);
   // Outlives the list while the chat room replaces it, as the app sidebar's outlives its remounts.
   const [listReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
@@ -345,6 +387,7 @@ export function LearnThreadsSidebar({
     );
 
   const openThread = (threadId: ThreadId) => {
+    showFile(null);
     if (authoringThreadIds?.includes(threadId) || threadId === planningThreadId) {
       setHistory(threadId);
       return;
@@ -357,6 +400,7 @@ export function LearnThreadsSidebar({
   };
 
   const openDraft = (draftId: DraftId) => {
+    showFile(null);
     setHistory(null);
     keepTabsWith({ kind: "draft", draftId });
     useLearnStudioStore.getState().setActiveDraftId(draftId);
@@ -414,6 +458,7 @@ export function LearnThreadsSidebar({
     hostRef: null,
     onOpenDraft: ({ draftId }) => openDraftFromChat(draftId),
     onOpenThread: (ref) => openThreadFromChat(ref.threadId),
+    onOpenAttachment: (id, attachment) => openFile(learnChatFile(id, attachment)),
   };
 
   return (
@@ -454,10 +499,22 @@ export function LearnThreadsSidebar({
                 key={learnThreadTabKey(tab)}
                 environmentId={environmentId}
                 tab={tab}
-                active={sameLearnThreadTab(tab, chat?.tab ?? null)}
+                active={file === null && sameLearnThreadTab(tab, chat?.tab ?? null)}
                 ownsDesktopTitleBar={ownsDesktopTitleBar}
                 onActivate={activateTab}
                 onClose={closeTab}
+              />
+            ))}
+            {files.map((open) => (
+              <SidebarTab
+                key={open.key}
+                tabKey={open.key}
+                title={open.name}
+                icon={<MaterialIcon file={open.name} />}
+                active={open.key === file?.key}
+                ownsDesktopTitleBar={ownsDesktopTitleBar}
+                onActivate={() => showFile(open.key)}
+                onClose={() => closeFile(open.key)}
               />
             ))}
             <SharedTooltipTrigger
@@ -492,7 +549,9 @@ export function LearnThreadsSidebar({
         ) : null}
       </div>
 
-      {view === "list" && history && history === planningThreadId ? (
+      {file !== null ? (
+        <LearnFileView key={file.key} file={file} />
+      ) : view === "list" && history && history === planningThreadId ? (
         <>
           <div className="flex items-center justify-between border-b px-3 py-2 text-sm">
             <T>Course planning</T>

@@ -42,7 +42,7 @@ import {
 import { isElectron } from "~/env";
 import { FileSurfaceLoading } from "./fileSurfaceChrome";
 import { createPositionMemory, PreviewPositionKey } from "./previewPosition";
-import type { PdfViewState } from "./PdfViewer";
+import type { PdfReveal, PdfViewState } from "./PdfViewer";
 
 import { useOpenLink } from "~/browser/useOpenLink";
 import { ExpandedImageDialog } from "~/components/chat/ExpandedImageDialog";
@@ -91,6 +91,7 @@ function PdfDocument(props: {
   title: string;
   documentKey: string;
   isLocalFile: boolean;
+  reveal: PdfReveal | undefined;
   threadRef: ScopedThreadRef | undefined;
   actions?: ReactNode;
 }) {
@@ -103,6 +104,7 @@ function PdfDocument(props: {
       isLocalFile={props.isLocalFile}
       positionKey={props.documentKey}
       initialView={view}
+      reveal={props.reveal}
       onViewChange={setView}
       threadRef={props.threadRef}
       actions={props.actions}
@@ -117,6 +119,7 @@ function PdfDocumentRevision(props: {
   isLocalFile: boolean;
   positionKey: string;
   initialView: PdfViewState;
+  reveal: PdfReveal | undefined;
   onViewChange: (view: PdfViewState) => void;
   threadRef: ScopedThreadRef | undefined;
   actions?: ReactNode;
@@ -127,6 +130,7 @@ function PdfDocumentRevision(props: {
   // expose only the first page, even when pdfViewerEnabled reports support.
   const native =
     props.isLocalFile &&
+    props.reveal === undefined &&
     !isElectron &&
     navigator.pdfViewerEnabled &&
     !/iPad|iPhone|iPod/.test(navigator.userAgent) &&
@@ -146,6 +150,7 @@ function PdfDocumentRevision(props: {
         isLocalFile={props.isLocalFile}
         positionKey={props.positionKey}
         initialView={props.initialView}
+        reveal={props.reveal}
         onViewChange={props.onViewChange}
         onOpenLink={(url, event) => {
           void openLink(url, { event }).catch((cause: unknown) => console.error(cause));
@@ -173,6 +178,8 @@ export function BrowserDocumentFrame(props: {
   readonly documentId?: string | undefined;
   /** Toolbar actions for the in-app PDF viewer; Chromium's own viewer brings its own. */
   readonly pdfActions?: ReactNode;
+  /** Always opens PDFs in the in-app viewer, which can go to a page. */
+  readonly pdfReveal?: PdfReveal | undefined;
 }) {
   const key = props.documentKey ?? props.src;
   return props.pdf ? (
@@ -182,6 +189,7 @@ export function BrowserDocumentFrame(props: {
       isLocalFile={props.isLocalFile === true || props.src.startsWith("blob:")}
       src={props.src}
       title={props.title}
+      reveal={props.pdfReveal}
       threadRef={props.threadRef}
       actions={props.pdfActions}
     />

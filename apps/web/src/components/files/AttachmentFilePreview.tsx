@@ -55,6 +55,7 @@ import { previewFailureText } from "./previewFailureMessages";
 import { PreviewImage } from "./PreviewImage";
 import { AudioPreview, browserCanPlayAudio } from "./AudioPreview";
 import { BrowserDocumentFrame } from "./BrowserDocumentFrame";
+import type { PdfReveal } from "./PdfViewer";
 import { DelimitedTablePreview } from "./DelimitedTablePreview";
 import {
   FILE_SURFACE_SUBHEADER_CLASS,
@@ -134,13 +135,19 @@ export function AttachmentFilePreview(props: {
     | { environmentId: EnvironmentId; attachmentId: string }
     | {
         environmentId: EnvironmentId;
-        resource: Extract<AssetResource, { _tag: "media-file" | "draft-workspace-file" }>;
+        resource: Extract<
+          AssetResource,
+          { _tag: "media-file" | "draft-workspace-file" | "learn-material" }
+        >;
       };
   htmlRender?: boolean;
   /** Shows the source only, for a host that owns the rendered view and its toggle. */
   sourceOnly?: boolean;
+  pdfReveal?: PdfReveal | undefined;
   threadRef?: ScopedThreadRef;
   origin?: string;
+  /** Makes the origin a way back to where the file is listed. */
+  onOpenOrigin?: (() => void) | undefined;
   onAttachFile?: AttachPreviewFile | undefined;
   onRemove?: () => void;
   onClose?: () => void;
@@ -176,7 +183,10 @@ export function AttachmentFilePreview(props: {
   const readMessages = useEffectEvent(() => messages);
   const fileContextMenu = useFileContextMenu(props.asset?.environmentId ?? null);
   // Files read from the host can be shown in its file manager when that host is this machine.
-  const hostPath = props.asset && "resource" in props.asset ? props.asset.resource.path : undefined;
+  const hostPath =
+    props.asset && "resource" in props.asset && "path" in props.asset.resource
+      ? props.asset.resource.path
+      : undefined;
   const revealLabel = hostPath ? fileContextMenu.capabilities.revealLabel : undefined;
   const reveal = () => {
     if (!hostPath || !props.asset) return;
@@ -215,7 +225,7 @@ export function AttachmentFilePreview(props: {
     : null;
   const resource = assetResource ?? attachmentResource;
   const downloadResource = resource
-    ? resource._tag === "draft-workspace-file"
+    ? resource._tag === "draft-workspace-file" || resource._tag === "learn-material"
       ? resource
       : { ...resource, disposition: "attachment" as const }
     : null;
@@ -474,6 +484,7 @@ export function AttachmentFilePreview(props: {
       pdf={kind === "pdf"}
       isLocalFile={isLocalFile}
       htmlRender={props.htmlRender === true}
+      pdfReveal={props.pdfReveal}
       threadRef={props.threadRef}
       // Each mount signs or creates a new URL, so the URL cannot identify the file across visits.
       // A draft keeps its Blob key after upload, so finishing the upload does not reload the PDF.
@@ -484,7 +495,9 @@ export function AttachmentFilePreview(props: {
             ? blobKey(props.file)
             : props.asset && "attachmentId" in props.asset
               ? `${props.asset.environmentId}:${props.asset.attachmentId}`
-              : undefined
+              : resource?._tag === "learn-material"
+                ? `${props.asset?.environmentId}:${resource.courseUid}:${resource.sourceId}`
+                : undefined
       }
     />
   ) : kind === "audio" && browserCanPlayAudio(props) ? (
@@ -538,9 +551,19 @@ export function AttachmentFilePreview(props: {
   const title = voiceMessageDuration(props) === null ? props.name : gt`Audio preview`;
   const breadcrumb = (
     <div className="flex min-w-0 flex-1 items-center text-xs">
-      <span className="shrink-0 px-0.5 text-muted-foreground">
-        {props.origin ?? gt`Attachment`}
-      </span>
+      {props.onOpenOrigin ? (
+        <button
+          type="button"
+          onClick={props.onOpenOrigin}
+          className="relative shrink-0 cursor-pointer rounded-sm px-0.5 text-left text-muted-foreground outline-none pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-3 hover:bg-control-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        >
+          {props.origin}
+        </button>
+      ) : (
+        <span className="shrink-0 px-0.5 text-muted-foreground">
+          {props.origin ?? gt`Attachment`}
+        </span>
+      )}
       <ChevronRightIcon className="mx-1 size-3.5 shrink-0 text-muted-foreground/60" />
       <span
         aria-current="page"

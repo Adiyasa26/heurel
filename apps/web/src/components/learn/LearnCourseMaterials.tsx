@@ -19,15 +19,23 @@ import { Button } from "../ui/button";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { LearnFileDialog } from "./LearnFileView";
 import { LearnMaterialMenu } from "./LearnMaterialMenu";
 import { learnMaterialProblem } from "./learnMaterialProblem";
 import { MaterialIcon, materialTooltip } from "./LearnTopicReferences";
 import type { CourseMaterials } from "./useLearnCourseMaterials";
 import { addLearnMaterial } from "./useLearnTopic";
 
-export function LearnMaterialDetailsDialog({ state }: { state: CourseMaterials }) {
+/** Your material and an open file, for a host with no place beside the lesson for them. */
+export function LearnMaterialDialogs({ state }: { state: CourseMaterials }) {
+  if (state.dialogFile)
+    return <LearnFileDialog file={state.dialogFile} onClose={state.closeDialogFile} />;
+  return state.dialogOpen ? <DetailsDialog state={state} /> : null;
+}
+
+function DetailsDialog({ state }: { state: CourseMaterials }) {
   return (
-    <Dialog open={state.dialogOpen} onOpenChange={state.setDialogOpen}>
+    <Dialog open onOpenChange={state.setDialogOpen}>
       <DialogPopup initialFocus={false}>
         <DialogHeader>
           <DialogTitle>
@@ -35,7 +43,10 @@ export function LearnMaterialDetailsDialog({ state }: { state: CourseMaterials }
           </DialogTitle>
         </DialogHeader>
         <DialogPanel>
-          <LearnCourseMaterials key={state.courseUid} state={state} />
+          <LearnCourseMaterials
+            key={JSON.stringify([state.environmentId, state.courseUid])}
+            state={state}
+          />
         </DialogPanel>
       </DialogPopup>
     </Dialog>
@@ -153,10 +164,18 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
               <SharedTooltipTrigger
                 label={materialTooltip(gt, item, item.name)}
                 render={
-                  <span
-                    tabIndex={0}
-                    className="flex min-w-0 flex-1 items-center gap-1.5 rounded-xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                  />
+                  item.kind === "file" && !item.missing ? (
+                    <button
+                      type="button"
+                      onClick={() => state.openFile(item)}
+                      className="group/file flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-xs text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    />
+                  ) : (
+                    <span
+                      tabIndex={0}
+                      className="flex min-w-0 flex-1 items-center gap-1.5 rounded-xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    />
+                  )
                 }
               >
                 <MaterialIcon file={item.kind === "file" ? item.name : undefined} />
@@ -166,7 +185,7 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
                     : gt`Course ${{ number: item.number }}`}{" "}
                   ·
                 </span>
-                <bdi dir="auto" className="truncate">
+                <bdi dir="auto" className="truncate underline-offset-2 group-hover/file:underline">
                   {item.name}
                 </bdi>
               </SharedTooltipTrigger>
@@ -264,7 +283,7 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
         <PastCourses
           environmentId={materialClient.environmentId}
           courseUid={owner.courseUid}
-          materials={items}
+          materials={items.filter((item) => item.sourceId !== picker.replaces)}
           close={() => setPicker(null)}
           pick={(course) => {
             setPicker(null);
@@ -283,10 +302,9 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
             <AlertDialogHeader>
               <AlertDialogTitle>{gt`Remove ${{ name: removing.name }}?`}</AlertDialogTitle>
               <AlertDialogDescription>
-                <T>
-                  Finished lessons stay. Their sources will show 'File removed'. What your tutor
-                  already read stays in its chat.
-                </T>
+                {removing.kind === "file"
+                  ? gt`Finished lessons stay. They will show "File ${{ number: removing.number }} (removed)" as the source. What your tutor already read stays in its chat.`
+                  : gt`Finished lessons stay. What your tutor already read stays in its chat.`}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

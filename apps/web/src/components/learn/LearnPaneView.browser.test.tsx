@@ -1052,6 +1052,7 @@ describe("LearnPaneView AI tutor", () => {
     const link = "[File 1, page 4](#learn-file/source)";
     const material = `## Chapter ${link}\n\nRead ${link} for context.`;
     const ask = vi.fn();
+    const openFile = vi.fn();
     const propose = vi.fn(async () => true);
     const node = makeNarrowingNode({
       zoomContent: { ...makeNarrowingNode().zoomContent, material },
@@ -1064,6 +1065,7 @@ describe("LearnPaneView AI tutor", () => {
             courseUid: "ts",
             list: { materials: [file], removed: [] },
             show: vi.fn(),
+            openFile,
           }}
         >
           <LearnMaterialCanvas
@@ -1084,6 +1086,8 @@ describe("LearnPaneView AI tutor", () => {
     );
     const passage = screen.getByText(/for context\./);
     await expect.element(passage).toHaveTextContent(`Read ${name}, page 4 for context.`);
+    await userEvent.click(passage.getByRole("button", { name: `${name}, page 4` }));
+    expect(openFile).toHaveBeenCalledWith(file, 4);
     const selectPassage = async () => {
       await userEvent.click(passage, { position: { x: 6, y: 8 } });
       const range = document.createRange();

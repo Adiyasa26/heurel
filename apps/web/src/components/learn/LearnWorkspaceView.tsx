@@ -1,5 +1,6 @@
 import { LearnSources } from "./LearnSourceLink";
 import { useLearnCourseMaterials } from "./useLearnCourseMaterials";
+import { LearnMaterialDialogs } from "./LearnCourseMaterials";
 import { type LearnLessonRef, learnLessonRef } from "@heurel/client-runtime/state/learn";
 import {
   activeLearnSavedRoute,
@@ -149,6 +150,7 @@ import {
 import {
   buildLearnTreeDisplayRows,
   isLiveLearnDraftTab,
+  liveLearnFiles,
   isSameLearnWorkspaceRoot,
   type LearnThreadTab,
   pickInitialLearnNodeSlug,
@@ -257,6 +259,13 @@ export function LearnWorkspaceView({
   const [mapMode, setMapMode] = useState<"path" | "graph">("path");
   const [graphSelected, setGraphSelected] = useState(false);
   const detailsOpen = useLearnStudioStore((state) => state.detailsOpen);
+  const openFiles = useLearnStudioStore((state) => state.files);
+  const openFile = useLearnStudioStore((state) => state.openFile);
+  const shownFile = useLearnStudioStore((state) => state.shownFile);
+  // The lesson needs the room more than the details card while a file is open beside it.
+  const crowded = useMediaQuery("(max-width: 1499px)");
+  const [detailsKeptBy, setDetailsKeptBy] = useState<string | null>(null);
+  if (detailsKeptBy !== null && shownFile === null) setDetailsKeptBy(null);
   const storedLessonOpen = useLearnStudioStore((state) => state.lessonOpen);
   const lessonOpen = view === undefined ? storedLessonOpen : view === "lesson";
   const mode = useLearnStudioStore((state) => state.studioMode);
@@ -922,6 +931,7 @@ export function LearnWorkspaceView({
       ),
     );
     studio.setActiveDraftId(null);
+    studio.showFile(null);
     studio.setThreadsView("chat");
     studio.setTutorOpen(true);
   };
@@ -954,10 +964,18 @@ export function LearnWorkspaceView({
     target: nodeDoc?.target ?? tree?.target,
     steps: nodeDoc?.steps,
   });
-  const effectiveDetailsOpen = isNarrowViewport ? narrowDetailsOpen : detailsOpen;
+  const threadsAvailable = tutorEnabled && environmentId !== null && projectId !== null;
+  const detailsGiveWay =
+    crowded && threadsAvailable && tutorOpen && shownFile !== null && detailsKeptBy !== shownFile;
+  const effectiveDetailsOpen = isNarrowViewport
+    ? narrowDetailsOpen
+    : detailsOpen && !detailsGiveWay;
   const openDetails = () => {
     if (isNarrowViewport) setNarrowDetailsOpen(true);
-    else useLearnStudioStore.getState().setDetailsOpen(true);
+    else {
+      setDetailsKeptBy(shownFile);
+      useLearnStudioStore.getState().setDetailsOpen(true);
+    }
   };
   const materials = useLearnCourseMaterials(environmentId, tree, {
     open: effectiveDetailsOpen,
@@ -965,7 +983,9 @@ export function LearnWorkspaceView({
       if (handsOnPreviewOpen) useLearnStudioStore.getState().setHandsOnPreviewOpen(false);
       openDetails();
     },
+    openFile: threadsAvailable && !handsOnPreviewOpen ? openFile : undefined,
   });
+  const files = liveLearnFiles(openFiles, materials.courseUid, materials.list);
   const readLearnContext = nodeDoc
     ? () =>
         buildLearnContextRecord(nodeDoc, {
@@ -1449,7 +1469,6 @@ export function LearnWorkspaceView({
     };
   })();
 
-  const threadsAvailable = tutorEnabled && environmentId !== null && projectId !== null;
   const threadsShown = tutorOpen && threadsAvailable;
   if (maximizeRequested && (!threadsShown || shouldUseRightPanelSheet)) setMaximizeRequested(false);
   const rightPanelMaximized = maximizeRequested && threadsShown && !shouldUseRightPanelSheet;
@@ -1638,8 +1657,10 @@ export function LearnWorkspaceView({
                     onPressedChange={(pressed) => {
                       if (isNarrowViewport) {
                         setNarrowDetailsOpen(pressed);
+                      } else if (pressed) {
+                        openDetails();
                       } else {
-                        useLearnStudioStore.getState().setDetailsOpen(pressed);
+                        useLearnStudioStore.getState().setDetailsOpen(false);
                       }
                     }}
                     aria-label={
@@ -2202,6 +2223,8 @@ export function LearnWorkspaceView({
               <LearnThreadsSidebar
                 environmentId={environmentId}
                 projectId={threadsPresence.value}
+                files={files}
+                file={files.find((file) => file.key === shownFile) ?? null}
                 tutor={tutor}
                 planningThreadId={tree?.planningThreadId}
                 authoringThreadIds={tree?.authoringThreadIds}
@@ -2221,6 +2244,7 @@ export function LearnWorkspaceView({
           </LearnThreadsPanel>
         ) : null}
 
+        <LearnMaterialDialogs state={materials} />
         {handsOnPreviewOpen ? (
           <LearnHandsOnPreview
             background={background}
