@@ -572,7 +572,9 @@ const make = Effect.gen(function* () {
         ? "passed"
         : toolchainBlocked || outcome.kind === "spawn_error"
           ? "environment_blocked"
-          : "failed";
+          : outcome.kind === "timeout"
+            ? "inconclusive"
+            : "failed";
       const misconception =
         outcomeStatus === "failed"
           ? matchMisconception(checkSpec.misconceptionRules ?? [], text)

@@ -2,19 +2,25 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { beforeEach, vi } from "vite-plus/test";
 
-const { getSourcesMock, getFileIconMock, activeWindowMock, loadEnumerationApiMock } = vi.hoisted(
-  () => ({
-    getSourcesMock: vi.fn(),
-    getFileIconMock: vi.fn(),
-    activeWindowMock: vi.fn(),
-    loadEnumerationApiMock: vi.fn(),
-  }),
-);
+const {
+  ownWindowsMock,
+  getSourcesMock,
+  getFileIconMock,
+  activeWindowMock,
+  loadEnumerationApiMock,
+} = vi.hoisted(() => ({
+  ownWindowsMock: vi.fn(() => [] as unknown[]),
+  getSourcesMock: vi.fn(),
+  getFileIconMock: vi.fn(),
+  activeWindowMock: vi.fn(),
+  loadEnumerationApiMock: vi.fn(),
+}));
 
 vi.mock("electron", () => ({
   app: {
     getFileIcon: getFileIconMock,
   },
+  BrowserWindow: { getAllWindows: ownWindowsMock },
   desktopCapturer: {
     getSources: getSourcesMock,
   },
@@ -488,7 +494,7 @@ describe("learnTargetLock", () => {
           address: "0x3c4d",
           pid: 2020,
           class: "code-url-handler",
-          title: "app.ts - VS Code",
+          title: "~/.heurel/learn/spanish - VS Code",
           mapped: true,
           hidden: false,
           workspace: { id: 1 },
@@ -528,14 +534,14 @@ describe("learnTargetLock", () => {
           hwnd: "502",
           processId: 88,
           processName: "blender",
-          title: "donut.blend - Blender",
+          title: "donut.blend - heurel - Blender",
           x: 10,
           y: 20,
           width: 1200,
           height: 900,
         },
       ]),
-      77,
+      99,
     );
     assert.equal(win.length, 1);
     assert.equal(win[0]!.id, "hwnd:502");
@@ -706,6 +712,24 @@ describe("learnTargetLock", () => {
       assert.equal(captured.reason, "target-not-found");
       assert.isUndefined(captured.dataUrl);
       assert.deepEqual(getSourcesMock.mock.calls[0]?.[0]?.types, ["window"]);
+    }),
+  );
+
+  it.effect("never snaps Heurel's own window, whatever its title says", () =>
+    Effect.gen(function* () {
+      ownWindowsMock.mockReturnValueOnce([
+        { isDestroyed: () => false, getMediaSourceId: () => "window:5:1" },
+      ]);
+      getSourcesMock.mockResolvedValue([fakeSource("window:5:0", "heurel / Blender basics")]);
+
+      const captured = yield* captureTargetContext({
+        platform: "win32",
+        env: {},
+        lock: { appName: "Blender", connected: true },
+      });
+
+      assert.isFalse(captured.captured);
+      assert.equal(captured.reason, "target-not-found");
     }),
   );
 

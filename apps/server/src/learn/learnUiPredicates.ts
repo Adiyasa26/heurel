@@ -268,14 +268,20 @@ export function evaluateLearnUiPredicates(
   const elements = collected?.all ?? [];
   const inspectable = collected !== undefined && hasInspectableElements(collected.descendants);
 
+  // In a cut-off tree the element that meets the predicate may be in the part that was not read.
+  const settle = (outcome: SinglePredicateOutcome): SinglePredicateOutcome =>
+    observation.truncated && outcome.status === "fail"
+      ? { status: "inconclusive", label: outcome.label }
+      : outcome;
+
   const outcomes = predicates.map((predicate): SinglePredicateOutcome => {
     switch (predicate.kind) {
       case "title":
         return evaluateTitle(predicate, title);
       case "element":
-        return evaluateElement(predicate, elements, inspectable);
+        return settle(evaluateElement(predicate, elements, inspectable));
       case "value":
-        return evaluateValue(predicate, elements, inspectable);
+        return settle(evaluateValue(predicate, elements, inspectable));
     }
   });
 

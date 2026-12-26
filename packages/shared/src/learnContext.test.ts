@@ -251,6 +251,46 @@ describe("buildLearnContextRecord", () => {
     expect(record.lastCheckTail).toContain("environment_blocked");
   });
 
+  it("tells the tutor a check ran out of time instead of that it failed", () => {
+    const record = buildLearnContextRecord({
+      ...node,
+      lastCheck: {
+        ...node.lastCheck!,
+        passed: false,
+        exitCode: null,
+        reasonCode: "timeout",
+        outcomeStatus: "inconclusive",
+      },
+    });
+    expect(record.lastCheckTail).toContain("ran out of time");
+    expect(record.lastCheckTail).not.toContain("failed (");
+    expect(record.holdBackPolicy).toContain("ran out of time");
+    expect(record.holdBackPolicy).not.toContain("failing invariant");
+
+    const passed = { ...node.lastCheck!, passed: true, exitCode: 0 };
+    const soloLap = buildLearnContextRecord({
+      ...node,
+      lastCheck: passed,
+      twinRep: {
+        id: "twin-1",
+        nodeSlug: node.slug,
+        conceptTag: "loops",
+        prompt: "Again",
+        createdAt: "2026-12-26T00:00:00.000Z",
+        status: "pending",
+        lastCheck: {
+          ...passed,
+          passed: false,
+          exitCode: null,
+          reasonCode: "timeout",
+          outcomeStatus: "inconclusive",
+        },
+      },
+    });
+    expect(soloLap.lastCheckTail).toContain("solo lap ran out of time");
+    expect(soloLap.holdBackPolicy).not.toContain("failing invariant");
+  });
+
   it("omits wagerMismatch once a newer wager succeeds and respects the 3 KB cap with many misconceptions", () => {
     const record = buildLearnContextRecord(
       {

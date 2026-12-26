@@ -98,6 +98,7 @@ import {
   type LearnNodeSource,
   type LearnProjection,
   learnContinueSlug,
+  isLearnCheckTimedOut,
   learnNodeCompletesOnRead,
   nextLearnHintLevel,
   normalizeLearnTarget,
@@ -2482,9 +2483,18 @@ const make = Effect.gen(function* () {
               })),
               verifier: "shell",
             };
-    // A file that could not be read says nothing about the learner, so progress stays put.
-    if (!recordProgress || fileOutcome?.graded === false) {
+    if (!recordProgress) {
       return { ...withoutCheckCriteria(toDocument(before, node, result.ranAt)), lastCheck: result };
+    }
+    // A file that could not be read, or a check that ran out of time, says nothing about the
+    // learner, so progress stays put. A hint taken during the run is still in the answer.
+    if (fileOutcome?.graded === false || isLearnCheckTimedOut(result)) {
+      const latest = yield* locked(loadAgain(input, before));
+      const current = yield* Effect.fromResult(findNode(latest, lesson));
+      return {
+        ...withoutCheckCriteria(toDocument(latest, current, result.ranAt)),
+        lastCheck: result,
+      };
     }
     const evidenceId = `evidence-${yield* random.uuidV4()}`;
     const assessor: LearnEvidenceAssessor = "deterministic";
@@ -2517,7 +2527,7 @@ const make = Effect.gen(function* () {
       beforeProgress.hintLevel >= ASSISTED_HINT_LEVEL ? beforeProgress.twinRep : undefined;
     // Rep 2 runs beside every node check so the learner sees its state, passing or not.
     // An upload runs no shell command, so a twin rep with its own command stays pending.
-    const twinRun: LearnCheckResult | undefined =
+    const twinAttempt: LearnCheckResult | undefined =
       attachment === undefined && twinRep?.status === "pending" && twinRep.checkSpec !== undefined
         ? {
             ...(yield* verifier.run({
@@ -2528,6 +2538,8 @@ const make = Effect.gen(function* () {
             verifier: "shell",
           }
         : undefined;
+    const twinTimedOut = isLearnCheckTimedOut(twinAttempt);
+    const twinRun = twinTimedOut ? undefined : twinAttempt;
     // A twin run the environment blocked neither settles Rep 2 nor logs a mistake.
     const twinCheck = twinRun !== undefined && isEnvironmentValid(twinRun) ? twinRun : undefined;
     const twinEvidenceId = `evidence-${yield* random.uuidV4()}`;
@@ -2546,7 +2558,7 @@ const make = Effect.gen(function* () {
     ].map((rule) => rule.tag);
     const mistakeId = `mistake-${yield* random.uuidV4()}`;
     // The check ran unlocked, so everything is decided again from the newest progress.
-    return yield* locked(
+    const recorded = yield* locked(
       Effect.gen(function* () {
         const state = yield* loadAgain(input, before);
         return yield* saveNode(
@@ -2732,6 +2744,10 @@ const make = Effect.gen(function* () {
         );
       }),
     );
+    // Shown but not saved, and never over a failure of the node's own check.
+    return twinTimedOut && result.passed && recorded.twinRep?.status === "pending"
+      ? { ...recorded, twinRep: { ...recorded.twinRep, lastCheck: twinAttempt } }
+      : recorded;
   });
 
   /** For a change that is not about one lesson. */
@@ -3566,6 +3582,12 @@ const make = Effect.gen(function* () {
                 1_000,
               ),
           });
+        } else if (isLearnCheckTimedOut(fileOutcome.outcome.result)) {
+          warnings.push({
+            code: "check_timed_out",
+            nodeSlug: node.slug,
+            message: `The fileCheck on "${node.slug}" ran out of time, so the dry run could not test it: this computer may be slow or the file may be very large.`,
+          });
         } else if (
           !fileOutcome.outcome.graded &&
           fileOutcome.outcome.result.reasonCode !== "file_missing"
@@ -3607,6 +3629,15 @@ const make = Effect.gen(function* () {
             code: "check_not_runnable",
             nodeSlug: node.slug,
             message: `${label} cannot run: ${outcome.error.message}`.slice(0, 1_000),
+          });
+        } else if (isLearnCheckTimedOut(outcome.result)) {
+          warnings.push({
+            code: "check_timed_out",
+            nodeSlug: node.slug,
+            message:
+              `${label} ran out of time, so the dry run could not test it: this computer may be slow or the check may never finish. ${outcome.result.output}`
+                .trim()
+                .slice(0, 1_000),
           });
         } else if (outcome.result.outcomeStatus === "inconclusive") {
           errors.push({

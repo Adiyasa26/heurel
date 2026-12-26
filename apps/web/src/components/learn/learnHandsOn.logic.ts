@@ -18,6 +18,7 @@ import type {
 } from "@heurel/contracts/learn";
 import { isLearnAppBrowserTab } from "@heurel/shared/learnApps";
 import {
+  isLearnCheckTimedOut,
   learnContinueSlug,
   resolveLearnNodeHandsOn,
   resolveLearnNodeKind,
@@ -102,13 +103,19 @@ export function learnEvidenceQuizAttemptAt(
   return checks?.length === 1 ? entry.observedAt : undefined;
 }
 
-export function ungradedCheck(node: Pick<LearnNodeDocument, "lastCheck" | "twinRep">) {
-  const status = latestLearnCheck(node)?.outcomeStatus;
+export type LearnUngradedCheck = "environment_blocked" | "inconclusive" | "timeout";
+
+function ungradedStatus(check: LearnCheckResult | undefined): LearnUngradedCheck | undefined {
+  if (isLearnCheckTimedOut(check)) return "timeout";
+  const status = check?.outcomeStatus;
   return status === "environment_blocked" || status === "inconclusive" ? status : undefined;
 }
+
+export const ungradedCheck = (node: Pick<LearnNodeDocument, "lastCheck" | "twinRep">) =>
+  ungradedStatus(latestLearnCheck(node));
+
 export type LearnNotchRestingState =
-  | "environment_blocked"
-  | "inconclusive"
+  | LearnUngradedCheck
   | "idle"
   | "target-locked"
   | "target-lost"
@@ -216,10 +223,14 @@ export function parseLearnCheckOutputCriteria(output: string): ReadonlyArray<Lea
   return criteria;
 }
 
-/** The verifier's criteria, else pass/fail lines parsed from the check's output. */
+/**
+ * The verifier's criteria, else pass/fail lines parsed from the check's output. A run that ran out
+ * of time has none: its lines are partial.
+ */
 export function learnCheckCriteria(
   node: Pick<LearnNodeDocument, "lastCheck" | "lastCheckCriteria">,
 ): ReadonlyArray<LearnCheckCriterion> {
+  if (isLearnCheckTimedOut(node.lastCheck)) return [];
   const reported = node.lastCheckCriteria ?? [];
   if (reported.length > 0 || !node.lastCheck) return reported;
   return parseLearnCheckOutputCriteria(node.lastCheck.output);
@@ -252,12 +263,17 @@ export function learnTwinRepCheckCriteria(
   const { twinRep } = node;
   if (twinRep === undefined) return null;
   const { lastCheck } = twinRep;
+  const timedOut = isLearnCheckTimedOut(lastCheck);
   return {
     // A passing Rep 1 also writes a passing lastCheck while Rep 2 is still pending.
     state:
-      twinRep.status === "passed" ? "passed" : lastCheck?.passed === false ? "failed" : "pending",
+      twinRep.status === "passed"
+        ? "passed"
+        : lastCheck?.passed === false && !timedOut
+          ? "failed"
+          : "pending",
     prompt: twinRep.prompt,
-    criteria: lastCheck ? parseLearnCheckOutputCriteria(lastCheck.output) : [],
+    criteria: lastCheck && !timedOut ? parseLearnCheckOutputCriteria(lastCheck.output) : [],
     lastCheck,
   };
 }

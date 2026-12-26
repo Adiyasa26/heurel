@@ -283,6 +283,21 @@ describe("evaluateLearnUiPredicates", () => {
     }
   });
 
+  it("never fails an element or value check on a cut-off tree, but still passes what it read", () => {
+    const cutOff: SnapShotAccessibility = { ...inspectedTree, truncated: true };
+    for (const predicate of [
+      { kind: "element", nameContains: "Not Read Yet" },
+      { kind: "value", nameContains: "Segments", equals: "5" },
+    ] satisfies ReadonlyArray<LearnUiPredicate>) {
+      expect(evaluateLearnUiPredicates(inspectedTree, [predicate]).verdict).toBe("fail");
+      expect(evaluateLearnUiPredicates(cutOff, [predicate]).verdict).toBe("inconclusive");
+    }
+    expect(
+      evaluateLearnUiPredicates(cutOff, [{ kind: "value", nameContains: "Segments", equals: "3" }])
+        .verdict,
+    ).toBe("pass");
+  });
+
   it("distinguishes partial inconclusive from definite fail under 3-valued AND logic", () => {
     // Title passes, element is uninspectable on a canvas tree -> inconclusive (not pass, not fail).
     expect(
