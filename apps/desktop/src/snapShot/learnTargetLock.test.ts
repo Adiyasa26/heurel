@@ -2,19 +2,25 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { beforeEach, vi } from "vite-plus/test";
 
-const { getSourcesMock, getFileIconMock, activeWindowMock, loadEnumerationApiMock } = vi.hoisted(
-  () => ({
-    getSourcesMock: vi.fn(),
-    getFileIconMock: vi.fn(),
-    activeWindowMock: vi.fn(),
-    loadEnumerationApiMock: vi.fn(),
-  }),
-);
+const {
+  ownWindowsMock,
+  getSourcesMock,
+  getFileIconMock,
+  activeWindowMock,
+  loadEnumerationApiMock,
+} = vi.hoisted(() => ({
+  ownWindowsMock: vi.fn(() => [] as unknown[]),
+  getSourcesMock: vi.fn(),
+  getFileIconMock: vi.fn(),
+  activeWindowMock: vi.fn(),
+  loadEnumerationApiMock: vi.fn(),
+}));
 
 vi.mock("electron", () => ({
   app: {
     getFileIcon: getFileIconMock,
   },
+  BrowserWindow: { getAllWindows: ownWindowsMock },
   desktopCapturer: {
     getSources: getSourcesMock,
   },
@@ -706,6 +712,24 @@ describe("learnTargetLock", () => {
       assert.equal(captured.reason, "target-not-found");
       assert.isUndefined(captured.dataUrl);
       assert.deepEqual(getSourcesMock.mock.calls[0]?.[0]?.types, ["window"]);
+    }),
+  );
+
+  it.effect("never snaps Heurel's own window, whatever its title says", () =>
+    Effect.gen(function* () {
+      ownWindowsMock.mockReturnValueOnce([
+        { isDestroyed: () => false, getMediaSourceId: () => "window:5:1" },
+      ]);
+      getSourcesMock.mockResolvedValue([fakeSource("window:5:0", "heurel / Blender basics")]);
+
+      const captured = yield* captureTargetContext({
+        platform: "win32",
+        env: {},
+        lock: { appName: "Blender", connected: true },
+      });
+
+      assert.isFalse(captured.captured);
+      assert.equal(captured.reason, "target-not-found");
     }),
   );
 

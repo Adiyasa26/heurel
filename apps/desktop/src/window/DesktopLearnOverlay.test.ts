@@ -87,6 +87,7 @@ vi.mock("electron", () => ({
     dipToScreenRect: dipToScreenRectMock,
     getDisplayMatching: getDisplayMatchingMock,
   },
+  BrowserWindow: { getAllWindows: () => [] },
   desktopCapturer: {
     getSources: desktopCapturerGetSourcesMock,
   },
