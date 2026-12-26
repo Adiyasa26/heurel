@@ -101,17 +101,22 @@ for (const { from, to } of moves) {
     folder = NodePath.dirname(folder);
   }
 }
-// Windows has no executable bit on disk, so Git would record a moved script without it.
-const executables = new Set(
+// Windows keeps neither executable bits nor symlinks on disk, so Git would record a moved one as a
+// plain file. The "git add" that follows reads the renamed content and keeps the mode set here.
+const special = new Map(
   run("git", ["ls-files", "-s", "-z"], root)
     .split("\0")
-    .filter((entry) => entry.startsWith("100755 "))
-    .map((entry) => entry.slice(entry.indexOf("\t") + 1)),
+    .filter((entry) => /^(?:100755|120000) /.test(entry))
+    .map((entry) => {
+      const [mode, blob] = entry.split(" ");
+      return [entry.slice(entry.indexOf("\t") + 1), [mode, blob].join(",")] as const;
+    }),
 );
-const movedExecutables = moves.flatMap(({ from, to }) => (executables.has(from) ? [to] : []));
-if (movedExecutables.length > 0) {
-  run("git", ["update-index", "--add", "--chmod=+x", "--", ...movedExecutables], root);
-}
+const movedSpecial = moves.flatMap(({ from, to }) => {
+  const entry = special.get(from);
+  return entry ? ["--cacheinfo", [entry, to].join(",")] : [];
+});
+if (movedSpecial.length > 0) run("git", ["update-index", "--add", ...movedSpecial], root);
 console.log(`Edited ${edits.length} files and moved ${moves.length}.`);
 
 if (edits.length > 0) {
