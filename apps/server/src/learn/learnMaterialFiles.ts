@@ -100,22 +100,26 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
     patiently(fileSystem.remove(target, { recursive: true, force: true }));
 
   /** The copy gets its name last, so one that a crash cut short is never taken for the file. */
-  const copyFile = Effect.fnUntraced(function* (from: string, to: string) {
-    const part = `${to}${PART}`;
-    yield* fileSystem.copyFile(from, part);
-    const [before, after] = yield* Effect.all([
-      fileSystem.readFile(from),
-      fileSystem.readFile(part),
-    ]);
-    if (!Buffer.from(before).equals(after)) {
-      return yield* new LearnStorageError({
-        operation: "write",
-        path: to,
-        cause: new Error("The copy differs from its original."),
-      });
-    }
-    yield* rename(part, to);
-  });
+  const copyFile = Effect.fnUntraced(
+    function* (from: string, to: string) {
+      const part = `${to}${PART}`;
+      yield* fileSystem.copyFile(from, part);
+      const [before, after] = yield* Effect.all([
+        fileSystem.readFile(from),
+        fileSystem.readFile(part),
+      ]);
+      if (!Buffer.from(before).equals(after)) {
+        return yield* new LearnStorageError({
+          operation: "write",
+          path: to,
+          cause: new Error("The copy differs from its original."),
+        });
+      }
+      yield* rename(part, to);
+    },
+    (effect, _from, to) =>
+      effect.pipe(Effect.onError(() => discard(`${to}${PART}`).pipe(Effect.ignore({ log: true })))),
+  );
 
   /**
    * Finishes a swap that a crash cut in half: either the only copy left has its old name, or the
@@ -161,6 +165,10 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
 
   const readIndex = Effect.fnUntraced(function* (folder: string) {
     const filePath = path.join(folder, INDEX);
+    // An error, because "no list" would let the next change write a new one there.
+    if (yield* isLink(folder)) {
+      return yield* storageError("read", folder)(new Error("The folder is a link."));
+    }
     const text = yield* fileSystem.readFileString(filePath).pipe(
       Effect.map((contents): string | undefined => contents),
       Effect.catchTags({
@@ -188,12 +196,17 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
       Effect.mapError(storageError("write", filePath)),
     );
 
+  const finishedFiles = (folder: string) =>
+    listFiles(folder).pipe(Effect.map((names) => names.filter((name) => !name.endsWith(PART))));
+
   const copyItems = Effect.fnUntraced(function* (
     from: string,
     to: string,
     wants: (sourceId: string) => boolean,
   ) {
-    const names = (yield* listFiles(from)).filter((name) => name !== INDEX && wants(idOf(name)));
+    const names = (yield* finishedFiles(from)).filter(
+      (name) => name !== INDEX && wants(idOf(name)),
+    );
     yield* Effect.forEach(names, (name) => copyFile(path.join(from, name), path.join(to, name)), {
       discard: true,
     });
@@ -224,9 +237,6 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
     return undefined;
   });
 
-  const finishedFiles = (folder: string) =>
-    listFiles(folder).pipe(Effect.map((names) => names.filter((name) => !name.endsWith(PART))));
-
   /**
    * Copies a whole owner's folder. Where the target already has one, only files that its list names
    * and that are gone from it, so running this again repairs a copy and never undoes a removal.
@@ -239,12 +249,13 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
   }) {
     const { from, to } = input;
     const source = yield* findFolder(from);
-    if (source === undefined || (yield* isLink(source))) return;
+    if (source === undefined || (yield* isLink(source)) || (yield* isLink(to))) return;
     yield* recover(to);
     if (!(yield* fileSystem.exists(to))) {
       return yield* replaceFolder(to, (staging) =>
         Effect.gen(function* () {
           for (const name of yield* finishedFiles(source)) {
+            if (input.listed?.has(idOf(name)) === false) continue;
             yield* copyFile(path.join(source, name), path.join(staging, name));
           }
         }),
@@ -261,9 +272,14 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
   /** Whether `copyFolder` with the same input would copy anything. */
   const lacksFiles = Effect.fnUntraced(function* (input: Parameters<typeof copyFolder>[0]) {
     const from = yield* findFolder(input.from);
-    if (from === undefined || (yield* isLink(from))) return false;
+    if (from === undefined || (yield* isLink(from)) || (yield* isLink(input.to))) return false;
     const to = yield* findFolder(input.to);
-    if (to === undefined) return true;
+    if (to === undefined) {
+      const { listed } = input;
+      return (
+        listed === undefined || (yield* finishedFiles(from)).some((name) => listed.has(idOf(name)))
+      );
+    }
     const present = new Set(yield* listFiles(to));
     const listed = yield* listedIn(to, input.listed);
     return (yield* finishedFiles(from)).some(
@@ -287,6 +303,7 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
     writeText,
     copyItems,
     discard,
+    findFolder,
     removeItem,
     copyFolder,
     lacksFiles,

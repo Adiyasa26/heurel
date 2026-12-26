@@ -126,7 +126,7 @@ const uniqueName = (wanted: string, taken: ReadonlySet<string>) => {
   const stem = name.slice(0, name.length - extension.length);
   for (let copy = 2; ; copy += 1) {
     const suffix = ` (${copy})${extension}`;
-    const candidate = `${cutName(stem, NAME_MAX_CHARS - suffix.length)}${suffix}`;
+    const candidate = `${cutName(stem, NAME_MAX_CHARS - suffix.length)}${suffix}`.trim();
     if (!taken.has(candidate)) return candidate;
   }
 };
@@ -596,14 +596,12 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const item = (yield* readState(owner)).items.find((entry) => entry.sourceId === sourceId);
           if (item === undefined || item.needsConsent === true) return undefined;
-          return yield* fileSystem.readFileString(path.join(folder, files.textName(sourceId))).pipe(
-            Effect.map((text): string | undefined => text),
-            Effect.catchTags({
-              PlatformError: (cause) =>
-                cause.reason._tag === "NotFound" ? Effect.undefined : Effect.fail(cause),
-            }),
-            reading(folder),
-          );
+          const textName = files.textName(sourceId);
+          const present = yield* files.listFiles(folder).pipe(reading(folder));
+          if (!present.includes(textName)) return undefined;
+          return yield* fileSystem
+            .readFileString(path.join(folder, textName))
+            .pipe(reading(folder));
         }),
       );
     },
@@ -707,7 +705,7 @@ const make = Effect.gen(function* () {
               const listed = new Set(draftState(draft).items.map((item) => item.sourceId));
               for (const name of present) {
                 if (listed.has(files.idOf(name) as LearnMaterial["sourceId"])) continue;
-                yield* fileSystem.remove(path.join(folder, name), { force: true });
+                yield* files.discard(path.join(folder, name));
               }
             }),
           )

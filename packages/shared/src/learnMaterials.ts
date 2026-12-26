@@ -85,9 +85,16 @@ export function describeLearnMaterial(
 const PAGE_BREAK = "\f";
 const OUTLINE_LINE_MAX_CHARS = 100;
 
+/** Only a PDF has pages; an old text file can hold the same page break and is still one text. */
+const splitLearnPages = (item: Pick<LearnMaterial, "pages">, text: string) =>
+  item.pages === undefined ? [text] : text.split(PAGE_BREAK);
+
 /** The first line of each page, or a text's own headings. */
-export function learnMaterialOutline(text: string): ReadonlyArray<string> {
-  const pages = text.split(PAGE_BREAK);
+export function learnMaterialOutline(
+  item: Pick<LearnMaterial, "pages">,
+  text: string,
+): ReadonlyArray<string> {
+  const pages = splitLearnPages(item, text);
   const lines =
     pages.length > 1
       ? pages.flatMap((page, index) => {
@@ -113,8 +120,8 @@ export function formatLearnReferences(
   maxChars: number,
 ): string {
   const entries = items.map(({ item, text }) => {
-    const outline = item.kind === "course" ? [] : learnMaterialOutline(text);
-    const pages = text.split(PAGE_BREAK);
+    const outline = item.kind === "course" ? [] : learnMaterialOutline(item, text);
+    const pages = splitLearnPages(item, text);
     return {
       head: [
         `## ${describeLearnMaterial(item)}`,

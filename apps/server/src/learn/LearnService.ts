@@ -1945,8 +1945,13 @@ const make = Effect.gen(function* () {
     const courseUid = uid ?? entry?.courseUid;
     if (courseUid === undefined) return {};
     const material = yield* materialFiles
-      .readIndex(materialFiles.folderOf({ _tag: "Course", courseUid }))
-      .pipe(Effect.orElseSucceed(() => undefined));
+      .findFolder(materialFiles.folderOf({ _tag: "Course", courseUid }))
+      .pipe(
+        Effect.flatMap((folder) =>
+          folder === undefined ? Effect.undefined : materialFiles.readIndex(folder),
+        ),
+        Effect.orElseSucceed(() => undefined),
+      );
     return {
       ...(material?.items.some((item) => item.needsConsent !== true) ? { hasMaterial: true } : {}),
       courseUid,

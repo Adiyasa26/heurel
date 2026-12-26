@@ -87,7 +87,7 @@ function readPages(
     shown.push(clip(`[${unit} ${next}, cut: use find for the rest]\n${pages[next - 1]!}`, room));
     next += 1;
   }
-  if (next <= pages.length) shown.push(`More: page ${next} of ${pages.length}.`);
+  if (next <= pages.length) shown.push(`More: ${unit} ${next} of ${pages.length}.`);
   return shown.join("\n\n");
 }
 
@@ -130,7 +130,7 @@ function describeList(
     if (text === undefined) {
       return `- ${learnMaterialLabel(item)}: not on this computer, so it cannot be read.`;
     }
-    const outline = item.kind === "course" ? "" : learnMaterialOutline(text).join("\n  ");
+    const outline = item.kind === "course" ? "" : learnMaterialOutline(item, text).join("\n  ");
     return [
       `- ${describeLearnMaterial(item)}, ${text.length} characters, sourceId ${item.sourceId}`,
       ...(outline === "" ? [] : [clip(`  ${outline}`, outlineRoom)]),
@@ -143,7 +143,7 @@ function describeList(
     DATA_NOTICE,
     ...entries,
     ...removed.map((item) => `- ${learnMaterialLabel(item)}: removed by the learner.`),
-    "Read one with its sourceId and `find` (words to look for) or `page` (where to start).",
+    "Read one with its sourceId and `find` (words to look for) or `page` (the page or part to start at).",
   ].join("\n");
 }
 
