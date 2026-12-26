@@ -1,3 +1,5 @@
+import { LearnSources } from "./LearnSourceLink";
+import { useLearnCourseMaterials } from "./useLearnCourseMaterials";
 import { type LearnLessonRef, learnLessonRef } from "@heurel/client-runtime/state/learn";
 import {
   activeLearnSavedRoute,
@@ -952,8 +954,25 @@ export function LearnWorkspaceView({
     target: nodeDoc?.target ?? tree?.target,
     steps: nodeDoc?.steps,
   });
+  const effectiveDetailsOpen = isNarrowViewport ? narrowDetailsOpen : detailsOpen;
+  const openDetails = () => {
+    if (isNarrowViewport) setNarrowDetailsOpen(true);
+    else useLearnStudioStore.getState().setDetailsOpen(true);
+  };
+  const materials = useLearnCourseMaterials(environmentId, tree, {
+    open: effectiveDetailsOpen,
+    show: () => {
+      if (handsOnPreviewOpen) useLearnStudioStore.getState().setHandsOnPreviewOpen(false);
+      openDetails();
+    },
+  });
   const readLearnContext = nodeDoc
-    ? () => buildLearnContextRecord(nodeDoc, { quickHelp: quickHelp.active, deltaPack })
+    ? () =>
+        buildLearnContextRecord(nodeDoc, {
+          quickHelp: quickHelp.active,
+          deltaPack,
+          hasMaterial: materials.hasMaterial,
+        })
     : undefined;
   const askTutor = (request: { readonly prompt: string; readonly titleSeed: string }) => {
     if (!tutorEnabled) return;
@@ -1330,15 +1349,10 @@ export function LearnWorkspaceView({
   }, [unseenRoot]);
   const courseWriting = useLearnCourseWriting({
     environmentId,
-    tree,
+    tree: tree && { ...tree, hasMaterial: materials.hasMaterial },
     tutor,
     onStageSent: openThreadChat,
   });
-  const effectiveDetailsOpen = isNarrowViewport ? narrowDetailsOpen : detailsOpen;
-  const openDetails = () => {
-    if (isNarrowViewport) setNarrowDetailsOpen(true);
-    else useLearnStudioStore.getState().setDetailsOpen(true);
-  };
   const detailsShown = effectiveDetailsOpen && tree !== null && workspaceRoot !== null;
   const detailsInset = detailsShown && !isNarrowViewport ? DETAILS_WIDTH + DETAILS_GAP * 2 : 0;
   const blockedNode =
@@ -1543,7 +1557,7 @@ export function LearnWorkspaceView({
       ) : null}
     </LearnHeading>
   );
-  return (
+  const content = (
     <LearnQuickHelpContext value={quickHelp}>
       <div
         ref={setWorkspaceLayoutElement}
@@ -2087,6 +2101,7 @@ export function LearnWorkspaceView({
             )}
             {detailsShown && tree ? (
               <CourseDetailsCard
+                materials={materials}
                 mapMode={mapMode}
                 mapControlsRef={setMapControls}
                 mapFooterRef={setMapFooter}
@@ -2220,6 +2235,7 @@ export function LearnWorkspaceView({
       </div>
     </LearnQuickHelpContext>
   );
+  return <LearnSources value={materials}>{content}</LearnSources>;
 }
 
 /** The threads sidebar, resizable beside the stage or a sheet over it on narrow windows. */

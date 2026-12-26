@@ -117,9 +117,19 @@ export function useLearnShelf(
   return { shelf, arrange, arranging: local?.pending };
 }
 
+export function useLearnMaterialUpload(
+  environmentId: EnvironmentId | null,
+  canChangeMaterial: boolean,
+) {
+  const configs = useServerConfigs();
+  return environmentId &&
+    canChangeMaterial &&
+    configs.get(environmentId)?.environment.capabilities.learnMaterials === true
+    ? uploadLearnFile
+    : null;
+}
+
 export function useLearnLibrary(environmentId: EnvironmentId) {
-  const supportsMaterial =
-    useServerConfigs().get(environmentId)?.environment.capabilities.learnMaterials === true;
   const navigate = useNavigate();
   const client = useLearnLibraryRpcClient(environmentId);
   const permissions = useLearnLibraryPermissions(environmentId);
@@ -162,7 +172,7 @@ export function useLearnLibrary(environmentId: EnvironmentId) {
   return {
     environmentId,
     actions: client,
-    materialUpload: supportsMaterial && permissions.canChangeMaterial ? uploadLearnFile : null,
+    materialUpload: useLearnMaterialUpload(environmentId, permissions.canChangeMaterial),
     permissions,
     library,
     live,

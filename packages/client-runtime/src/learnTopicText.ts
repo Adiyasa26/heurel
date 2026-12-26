@@ -3,6 +3,7 @@ import {
   LEARN_SLUG_PATTERN,
   type LearnDraft,
   type LearnMaterial,
+  type LearnMaterialList,
   type LearnMaterialProblem,
   type LearnLibraryCourse,
   type LearnTreeSnapshot,
@@ -116,6 +117,7 @@ export function reconcileLearnTopic(
 export function learnTopicCourses(
   courses: readonly LearnLibraryCourse[],
   drafts: readonly LearnDraft[],
+  exclude?: { courseUid: string; materials: readonly LearnMaterial[] },
 ) {
   const writing = new Set(
     drafts
@@ -123,7 +125,13 @@ export function learnTopicCourses(
       .map((draft) => draft.destination?.courseUid),
   );
   return courses
-    .filter((course) => !course.issue && !writing.has(course.courseUid))
+    .filter(
+      (course) =>
+        !course.issue &&
+        !writing.has(course.courseUid) &&
+        course.courseUid !== exclude?.courseUid &&
+        !exclude?.materials.some((item) => item.courseUid === course.courseUid),
+    )
     .sort((a, b) => (b.lastActiveAt ?? "").localeCompare(a.lastActiveAt ?? ""));
 }
 
@@ -263,4 +271,36 @@ export function learnDraftTopicForDisplay(
 ): string | undefined {
   if (draft.topicText === undefined) return draft.unsentTopic ?? draft.topic;
   return collapse(replaceLearnTopicReferences(draft.topicText, ({ label }) => label)) || undefined;
+}
+
+export function parseLearnFileHref(href: string) {
+  return /^#learn-file\/([a-z0-9-]{1,64})$/.exec(href)?.[1] ?? null;
+}
+
+export function resolveLearnFileSource(
+  sourceId: string,
+  label: string,
+  list: LearnMaterialList | undefined,
+) {
+  if (!list) return { state: "unavailable" } as const;
+  const match = /^File ([1-9]\d{0,8})(?:, page ([1-9]\d{0,8}))?$/i.exec(label.trim());
+  const item = list.materials.find((entry) => entry.sourceId === sourceId);
+  if (item) {
+    return {
+      state: item.missing ? "missing" : "present",
+      item,
+      page: match?.[2],
+    } as const;
+  }
+  const removed = list.removed.find((entry) => entry.sourceId === sourceId);
+  return removed
+    ? ({ state: "removed", number: removed.number } as const)
+    : ({ state: "unknown", number: match?.[1] } as const);
+}
+
+export function learnHasMaterial(
+  list: LearnMaterialList | undefined,
+  tree: LearnTreeSnapshot | null,
+) {
+  return list?.materials.some((item) => !item.needsConsent && !item.missing) ?? tree?.hasMaterial;
 }

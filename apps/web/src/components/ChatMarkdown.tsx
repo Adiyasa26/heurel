@@ -316,6 +316,7 @@ interface ChatMarkdownProps {
   onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
   /** Keep one object per configuration (a module constant): it keys the shared parse cache. */
   extensions?: MarkdownExtensions | undefined;
+  renderFragmentLink?: ((href: string, label: string) => ReactNode) | undefined;
   renderContextReference?: ((reference: ChatMarkdownContextReference) => ReactNode) | undefined;
   /** Loads media a source control host keeps behind a credential through the server, which holds
       `cwd`'s; without it a private repository's uploads load unauthenticated and 404. */
@@ -794,6 +795,7 @@ function useChatMarkdownState(
     workspaceMutationId,
     onImageExpand,
     renderContextReference,
+    renderFragmentLink,
     headingLevelOffset = 0,
     sourceControlMedia = false,
     sourceControlMediaRepository,
@@ -1401,6 +1403,7 @@ function useChatMarkdownState(
     sourceControlMedia,
     sourceControlMediaRepository,
     renderContextReference,
+    renderFragmentLink,
     headingLevelOffset,
     homeDirectory,
     imageBaseDir,
@@ -1660,9 +1663,14 @@ const CHAT_MARKDOWN_COMPONENTS = {
       updateThreadPullRequestLink,
       fileLinkChip,
       renderContextReference,
+      renderFragmentLink,
       windowsDrivePaths,
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
+    if (renderFragmentLink && href?.startsWith("#")) {
+      const fragment = renderFragmentLink(href, hastPlainTextDeep(node));
+      if (fragment != null) return fragment;
+    }
     const citation = href ? parseAssistantCitationHref(href) : null;
     const before = node?.position?.start.offset;
     const after = node?.position?.end.offset;

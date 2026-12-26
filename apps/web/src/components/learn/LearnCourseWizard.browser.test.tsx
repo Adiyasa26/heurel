@@ -424,6 +424,11 @@ it("blocks rejected material and waits for explicit consent before sharing", asy
   await click("Remove");
   await pasteFile("secret.pdf");
   await expect.element(button("Use it anyway")).toBeVisible();
+  // A refused file leaves the computer at once, not only when the topic is sent.
+  await click("Remove");
+  await expect.poll(() => test.removeMaterial.mock.calls.length).toBe(1);
+  await pasteFile("secret.pdf");
+  await expect.element(button("Use it anyway")).toBeVisible();
   await expect.element(button("Send to your tutor")).toBeDisabled();
   await click("Use it anyway");
   await expect.element(button("Send to your tutor")).toBeEnabled();
@@ -664,6 +669,22 @@ it("locks a sent topic until the learner edits it, and asks the tutor again only
   await click("Continue");
   await expect.element(button("Deep")).toHaveAttribute("aria-pressed", "true");
   await expect.element(button("7 hrs")).toHaveAttribute("aria-pressed", "true");
+});
+
+it("takes back a file added while editing a sent topic when the learner keeps the old one", async () => {
+  const test = setup({ ...base, title: "Design basics", wizard }, false, true);
+  await using screen = await render(<test.Planner />, { router: "/learn/new?draft=design" });
+  await click("Step 1");
+  await click("Edit your topic");
+  await pasteFile("Portrait lighting.pdf");
+  await expect.element(screen.getByRole("img", { name: /Portrait lighting/ })).toBeVisible();
+  await expect.element(button("Send to your tutor")).toBeEnabled();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(button("Edit your topic")).toBeVisible();
+  expect(test.removeMaterial).toHaveBeenCalledExactlyOnceWith({
+    owner: { _tag: "Draft", draftId: "design" },
+    sourceId: "file",
+  });
 });
 
 it("asks about an extracted tool without asking the learner to pick it again", async () => {

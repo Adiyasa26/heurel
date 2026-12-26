@@ -153,11 +153,11 @@ export function LearnWizardDesk({
 }: DeskProps) {
   const gt = useGT();
   const brief = draft?.brief;
-  const initial = material ? (draft?.topicText ?? topic) : topic;
+  const displayTopic = (draft && learnDraftTopicForDisplay(draft)) ?? topic;
+  const initial = material ? (draft?.topicText ?? topic) : readOnly ? displayTopic : topic;
   const state = useLearnTopic(material, draft, initial, sent, onType);
   const { value: goal, edit } = state;
   const items = draft ? learnDraftMaterials(draft) : [];
-  const displayTopic = (draft && learnDraftTopicForDisplay(draft)) ?? topic;
   const [sending, setSending] = useState(false);
   const [draftDepth, setDraftDepth] = useState<LearnCourseSize | null>(null);
   const [draftHours, setDraftHours] = useState<number | null>(null);
@@ -337,8 +337,9 @@ export function LearnWizardDesk({
             onSend={() => void send()}
             onEdit={() => setEditing(true)}
             onKeep={() => {
-              state.keep();
-              setEditing(false);
+              void state.keep().then((kept) => {
+                if (kept) setEditing(false);
+              });
             }}
           />
           {composing && !naming && !readOnly ? (

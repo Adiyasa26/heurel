@@ -74,6 +74,7 @@ vi.mock(import("../../rpc/learn"), async (original) => ({
     canDeleteCourse: false,
     canRegenerateTitle: false,
     canChooseResults: false,
+    canChangeMaterial: false,
   }),
   useLearnPermissions: (): LearnStudioPermissions => ({
     canProposePatch: true,

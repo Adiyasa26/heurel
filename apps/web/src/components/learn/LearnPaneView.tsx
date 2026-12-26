@@ -1,3 +1,6 @@
+import { LearnSources } from "./LearnSourceLink";
+import { useLearnCourseMaterials } from "./useLearnCourseMaterials";
+import { LearnMaterialDetailsDialog } from "./LearnCourseMaterials";
 import { learnLessonRef } from "@heurel/client-runtime/state/learn";
 import { LearnResultsNotices } from "./LearnResultsNotices";
 import { useLearnResultsReload } from "./useLearnResultsReload";
@@ -949,12 +952,13 @@ export function LearnPaneView({
     target: nodeDoc?.target ?? tree?.target,
     steps: nodeDoc?.steps,
   });
+  const materials = useLearnCourseMaterials(environmentId, tree);
   const readLearnContext = nodeDoc
     ? () =>
         buildLearnContextRecord(nodeDoc, {
           quickHelp: quickHelp.active,
           deltaPack,
-          hasMaterial: tree?.hasMaterial,
+          hasMaterial: materials.hasMaterial,
         })
     : undefined;
   const askTutor = (request: {
@@ -1094,8 +1098,9 @@ export function LearnPaneView({
   const hostDiagnostics = hostContext?.diagnostics ?? [];
   const hostErrorCount = hostDiagnostics.filter((d) => d.severity === "error").length;
 
-  return (
+  const content = (
     <LearnQuickHelpContext value={quickHelp}>
+      {materials.dialogOpen && <LearnMaterialDetailsDialog state={materials} />}
       <div className="flex h-full min-h-0 w-full flex-col bg-background text-foreground">
         <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 px-3 py-2">
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -1301,7 +1306,7 @@ export function LearnPaneView({
         {tree && workspaceRoot !== null ? (
           <LearnStagedBuildBar
             environmentId={environmentId}
-            tree={tree}
+            tree={{ ...tree, hasMaterial: materials.hasMaterial }}
             tutor={tutor}
             onStageSent={() => showTutor(true)}
             activeSlug={activeSlug}
@@ -1756,6 +1761,7 @@ export function LearnPaneView({
       </div>
     </LearnQuickHelpContext>
   );
+  return <LearnSources value={materials}>{content}</LearnSources>;
 }
 
 function LearnNodePager({

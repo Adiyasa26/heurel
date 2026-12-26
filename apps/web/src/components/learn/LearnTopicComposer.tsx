@@ -1,5 +1,5 @@
 import { T, useGT } from "gt-react";
-import { CheckIcon, PencilIcon, PaperclipIcon, BookOpenIcon, FileIcon } from "lucide-react";
+import { CheckIcon, PencilIcon, PaperclipIcon } from "lucide-react";
 import { LEARN_MATERIAL_REFERENCE_KIND } from "@heurel/client-runtime/learn-topic-text";
 import {
   ComposerPromptEditorTiptap,
@@ -8,7 +8,7 @@ import {
 } from "../ComposerPromptEditorTiptap";
 import { EMPTY_COMPOSER_CONTEXT_RECORDS } from "../composerContextPresentation";
 import { Button } from "../ui/button";
-import { Menu, MenuTrigger, MenuPopup, MenuItem } from "../ui/menu";
+import { LearnMaterialMenu } from "./LearnMaterialMenu";
 import { LearnTopicReference, TopicReferences } from "./LearnTopicReferences";
 import { useLearnTopicMenu } from "./useLearnTopicMenu";
 import type { LearnTopicState, TopicMaterialClient } from "./useLearnTopic";
@@ -54,7 +54,6 @@ export function LearnTopicComposer({
 }) {
   const gt = useGT();
   const input = useRef<HTMLTextAreaElement>(null);
-  const files = useRef<HTMLInputElement>(null);
   const editor = useRef<ComposerPromptEditorHandle>(null);
   const [cursor, setCursor] = useState(state.value.length);
   const { value, edit } = state;
@@ -193,37 +192,15 @@ export function LearnTopicComposer({
               )}
               <div className="flex items-center gap-2 p-2 pt-1">
                 {material && editing && (
-                  <>
-                    <input
-                      type="file"
-                      multiple
-                      hidden
-                      ref={files}
-                      onChange={(event) => {
-                        intake(Array.from(event.target.files ?? []));
-                        event.target.value = "";
-                      }}
-                    />
-                    <Menu>
-                      <MenuTrigger
-                        render={
-                          <Button variant="ghost" size="icon-sm" aria-label={gt`Add material`} />
-                        }
-                      >
+                  <LearnMaterialMenu
+                    onFiles={intake}
+                    onCourses={menu.openCourses}
+                    trigger={
+                      <Button variant="ghost" size="icon-sm" aria-label={gt`Add material`}>
                         <PaperclipIcon />
-                      </MenuTrigger>
-                      <MenuPopup align="start" finalFocus={false}>
-                        <MenuItem onClick={() => files.current?.click()}>
-                          <FileIcon />
-                          <T>Files...</T>
-                        </MenuItem>
-                        <MenuItem onClick={menu.openCourses}>
-                          <BookOpenIcon />
-                          <T>Past courses...</T>
-                        </MenuItem>
-                      </MenuPopup>
-                    </Menu>
-                  </>
+                      </Button>
+                    }
+                  />
                 )}
                 <div className="ms-auto min-w-0">{picker ?? <T>Default tutor</T>}</div>
                 {!readOnly && (
@@ -292,7 +269,7 @@ export function LearnTopicComposer({
                 size="sm"
                 variant="outline"
                 disabled={state.changing}
-                onClick={() => state.omit(item.sourceId)}
+                onClick={() => void state.remove(item)}
               >
                 <T>Remove</T>
               </Button>
@@ -301,7 +278,7 @@ export function LearnTopicComposer({
               </Button>
             </div>
           ))}
-          {!state.consent.length && state.problem && (
+          {(state.failed || !state.consent.length) && state.problem && (
             <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
               {state.problem}
               {state.failed && (

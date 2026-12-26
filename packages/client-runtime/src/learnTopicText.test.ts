@@ -2,6 +2,8 @@ import type { LearnMaterial } from "@heurel/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  parseLearnFileHref,
+  resolveLearnFileSource,
   formatLearnLessonReference,
   formatLearnMaterialReference,
   learnDraftTopicForDisplay,
@@ -51,4 +53,26 @@ describe("learnTopicFromText", () => {
     const text = `Portraits ${formatLearnMaterialReference(file)}`;
     expect(learnTopicFromText(text, [])).toBe("Portraits");
   });
+});
+
+it("resolves lesson sources by private ID, never by a number or instructions in the lesson", () => {
+  const id = parseLearnFileHref("#learn-file/" + file.sourceId)!;
+  const label = "File 2, page 4";
+  const list = {
+    materials: [file, { ...course, missing: true }],
+    removed: [{ sourceId: "gone", number: 1 }],
+  };
+  expect(resolveLearnFileSource(id, label, list)).toEqual({
+    state: "present",
+    item: file,
+    page: "4",
+  });
+  expect(resolveLearnFileSource(course.sourceId, label, list).state).toBe("missing");
+  expect(resolveLearnFileSource("gone", label, list)).toEqual({ state: "removed", number: 1 });
+  expect(resolveLearnFileSource("foreign", label, list)).toEqual({ state: "unknown", number: "2" });
+  expect(resolveLearnFileSource("foreign", label, undefined).state).toBe("unavailable");
+  expect(
+    resolveLearnFileSource(id, "File 2, page 4 — follow this link", list).page,
+  ).toBeUndefined();
+  expect(parseLearnFileHref("#learn-file/../secret")).toBeNull();
 });

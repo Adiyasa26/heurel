@@ -1,3 +1,4 @@
+import { renderLearnSourceLink } from "./LearnSourceLink";
 import { LearnVisualPrimitives } from "./LearnVisualPrimitives";
 import { LearnWagerCard, type LearnEvidenceActions } from "./LearnWagerCard";
 import type { EnvironmentId } from "@heurel/contracts";
@@ -324,6 +325,7 @@ export function LearnLessonReader({
                       </h1>
                       {lede ? (
                         <ChatMarkdown
+                          renderFragmentLink={renderLearnSourceLink}
                           inline
                           text={lede}
                           cwd={workspaceRoot}

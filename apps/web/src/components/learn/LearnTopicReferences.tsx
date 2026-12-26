@@ -6,6 +6,7 @@ import { useTheme } from "~/hooks/useTheme";
 import { cn } from "~/lib/utils";
 import { PierreEntryIcon } from "../chat/PierreEntryIcon";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import type { LearnMaterial } from "@heurel/contracts";
 import type { LearnTopicState } from "./useLearnTopic";
 
 export function MaterialIcon({ file }: { file?: string | undefined }) {
@@ -21,6 +22,29 @@ export function MaterialIcon({ file }: { file?: string | undefined }) {
 
 export const TopicReferences = createContext<Pick<LearnTopicState, "items" | "adds"> | null>(null);
 
+export function materialTooltip(
+  gt: ReturnType<typeof useGT>,
+  item: LearnMaterial | undefined,
+  label: string,
+  error?: string | null,
+) {
+  const { pages, textPages, progress } = item ?? {};
+  const facts = progress
+    ? gt`${{ passed: progress.passed }} of ${{ total: progress.total }} passed`
+    : pages && textPages !== undefined && pages !== textPages
+      ? gt`${{ textPages }} of ${{ pages }} pages have text`
+      : pages
+        ? gt`${plural({ pages }, { one: part`${{ pages }} page`, other: part`${{ pages }} pages` })}`
+        : null;
+  return [
+    label,
+    error ?? facts,
+    item?.cut ? gt`This file is long. Your tutor will only use the first part.` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 export function LearnTopicReference(props: { kind: string; contextId: string; label: string }) {
   const gt = useGT();
   const state = use(TopicReferences);
@@ -33,14 +57,6 @@ export function LearnTopicReference(props: { kind: string; contextId: string; la
   const label = target?.lessonSlug ? props.label : (item?.name ?? props.label);
   const error =
     add?.error ?? (!item && !add ? gt`Remove the unavailable reference and add it again.` : null);
-  const { pages, textPages, progress } = item ?? {};
-  const facts = progress
-    ? gt`${{ passed: progress.passed }} of ${{ total: progress.total }} passed`
-    : pages && textPages !== undefined && pages !== textPages
-      ? gt`${{ textPages }} of ${{ pages }} pages have text`
-      : pages
-        ? gt`${plural({ pages }, { one: part`${{ pages }} page`, other: part`${{ pages }} pages` })}`
-        : null;
   const status = error
     ? null
     : !item
@@ -50,13 +66,7 @@ export function LearnTopicReference(props: { kind: string; contextId: string; la
       : item.cut
         ? gt`First part only`
         : null;
-  const tooltip = [
-    label,
-    error ?? facts,
-    item?.cut ? gt`This file is long. Your tutor will only use the first part.` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const tooltip = materialTooltip(gt, item, label, error);
   return (
     <SharedTooltipTrigger
       label={tooltip}

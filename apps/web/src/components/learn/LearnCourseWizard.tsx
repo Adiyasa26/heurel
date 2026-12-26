@@ -13,7 +13,7 @@ import type {
   ModelSelection,
 } from "@heurel/contracts";
 import { useGT, useMessages } from "gt-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { getCustomModelOptionsByInstance } from "~/modelSelection";
 import {
@@ -148,6 +148,7 @@ export function LearnCourseWizard({
   const [written, setWritten] = useState<LearnDraft | null>(null);
   const draft = written && (!remote || written.revision > remote.revision) ? written : remote;
   const [model, setModel] = useState<ModelSelection>();
+  const unsavedModel = useRef<ModelSelection | null>(null);
   const agentFor = useLearnAgent(environmentId);
   const instanceEntries = providerInstanceEntriesFor(providers, settings, null);
   const modelOptionsByInstance = getCustomModelOptionsByInstance(settings, providers);
@@ -361,12 +362,19 @@ export function LearnCourseWizard({
     return true;
   };
   const readOnly = !editable || !(draft ? permissions.canUpdateDraft : permissions.canEnsureDraft);
-  const choose = (next: ModelSelection) => {
+  const choose = async (next: ModelSelection) => {
     setModel(next);
-    if (draft) void save({ modelSelection: next });
+    unsavedModel.current = next;
+    if (!draft || busy) return;
+    // The picker stays open while the first choice is being saved, so another can follow it.
+    while (unsavedModel.current) {
+      const modelSelection: ModelSelection = unsavedModel.current;
+      unsavedModel.current = null;
+      if (!(await save({ modelSelection }))) return;
+    }
   };
   const selected = providers.find((provider) => provider.instanceId === modelSelection?.instanceId);
-  const traits: TraitsSelectionInput | null =
+  const shownTraits: TraitsSelectionInput | null =
     selected && modelSelection
       ? {
           provider: selected.driver,
@@ -375,15 +383,20 @@ export function LearnCourseWizard({
           model: modelSelection.model,
           modelOptions: modelSelection.options,
           allowPromptInjectedEffort: false,
-          onModelOptionsChange: (options) =>
-            choose({
-              instanceId: selected.instanceId,
-              model: modelSelection.model,
-              ...(options ? { options } : {}),
-            }),
+          onModelOptionsChange: () => {},
         }
       : null;
-  const effort = describeComposerEffort(traits, "label", "sm", messages);
+  const traits: TraitsSelectionInput | null = shownTraits && {
+    ...shownTraits,
+    onModelOptionsChange: (options) =>
+      void choose({
+        instanceId: shownTraits.instanceId!,
+        model: shownTraits.model!,
+        ...(options ? { options } : {}),
+      }),
+  };
+  // Drawing the label must not touch `choose`, which reads a ref.
+  const effort = describeComposerEffort(shownTraits, "label", "sm", messages);
   const picker = modelSelection && (
     <ProviderModelPicker
       environmentId={environmentId}
@@ -398,14 +411,18 @@ export function LearnCourseWizard({
       effortColumn={<ComposerEffortColumn traits={traits} />}
       onInstanceModelChange={(instanceId, model) => {
         if (instanceId !== modelSelection.instanceId || model !== modelSelection.model)
-          choose({ instanceId, model });
+          void choose({ instanceId, model });
       }}
       disabled={busy || readOnly || !!planId}
     />
   );
   return (
     <LearnWizardDesk
-      key={step.kind === "choice-cards" ? "choice:" + step.question.stepId : step.kind}
+      // The box keeps its text as references or as plain words, so it starts over between the two.
+      key={JSON.stringify([
+        step.kind === "choice-cards" ? step.question.stepId : step.kind,
+        !!supportsMaterial,
+      ])}
       seed={draftId}
       editing={editing}
       setEditing={setEditing}
@@ -417,6 +434,7 @@ export function LearnCourseWizard({
               actions,
               upload: materialUpload,
               ensure: () => saver.ensure(modelSelection),
+              track: saver.track,
               remember: (next) => {
                 saver.observe(next);
                 remember(next);

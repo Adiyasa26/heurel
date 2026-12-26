@@ -5,6 +5,7 @@ import {
   type EnvironmentId,
   type LearnDraft,
   type LearnMaterial,
+  type LearnMaterialOwner,
   type LearnLibraryCourse,
 } from "@heurel/contracts";
 import { learnDraftMaterials } from "@heurel/shared/learnMaterials";
@@ -31,7 +32,38 @@ export interface TopicMaterialClient {
     "addMaterial" | "removeMaterial" | "allowMaterial" | "getDraft"
   >;
   ensure: () => Promise<LearnDraft | null>;
+  /** Keeps an emptied draft until its last upload has ended. */
+  track: (upload: Promise<void>) => void;
   remember: (draft: LearnDraft) => void;
+}
+
+export async function addLearnMaterial(
+  client: Pick<TopicMaterialClient, "environmentId" | "upload" | "actions">,
+  gt: ReturnType<typeof useGT>,
+  owner: LearnMaterialOwner,
+  input: File | LearnLibraryCourse,
+  progress: (value: number) => void,
+  replaces?: string,
+) {
+  const upload =
+    "courseUid" in input
+      ? null
+      : await client.upload(client.environmentId, input, "learn-material", progress);
+  if (upload && !upload.ok) return { error: upload.message };
+  progress(1);
+  const result = await client.actions.addMaterial({
+    owner,
+    item:
+      "courseUid" in input
+        ? { _tag: "Course", courseUid: input.courseUid }
+        : { _tag: "File", attachmentId: upload!.attachmentId, name: input.name },
+    ...(replaces ? { replaces } : {}),
+  });
+  if (!result.ok) {
+    if (upload) deletePendingUpload(client.environmentId, upload.attachmentId);
+    return { error: learnMaterialProblem(gt, result.materialProblem) };
+  }
+  return { item: result.data };
 }
 
 type Addition = {
@@ -47,7 +79,9 @@ type Addition = {
 function createQueue() {
   const slots = [Promise.resolve(), Promise.resolve()];
   return (run: () => Promise<void>) => {
-    slots.push(slots.shift()!.then(run));
+    const done = slots.shift()!.then(run);
+    slots.push(done);
+    return done;
   };
 }
 
@@ -157,34 +191,19 @@ export function useLearnTopic(
       }
       reserved.push(addition);
       setAdds((current) => [...current, addition]);
-      queue(async () => {
+      const upload = queue(async () => {
         const fail = (message: string) => update(id, { error: message });
         try {
           if (!(await client.ensure())) return fail(learnMaterialProblem(gt));
-          const upload =
-            "courseUid" in input
-              ? null
-              : await client.upload(client.environmentId, input, "learn-material", (progress) =>
-                  update(id, { progress }),
-                );
-          if (upload && !upload.ok) return fail(upload.message);
-          update(id, { progress: 1 });
-          const result = await client.actions.addMaterial({
-            owner,
-            item:
-              "courseUid" in input
-                ? { _tag: "Course", courseUid: input.courseUid }
-                : { _tag: "File", attachmentId: upload!.attachmentId, name: input.name },
-          });
-          if (!result.ok) {
-            if (upload) deletePendingUpload(client.environmentId, upload.attachmentId);
-            return fail(learnMaterialProblem(gt, result.materialProblem));
-          }
-          update(id, { item: result.data });
+          const result = await addLearnMaterial(client, gt, owner, input, (progress) =>
+            update(id, { progress }),
+          );
+          update(id, result);
         } catch {
           fail(learnMaterialProblem(gt));
         }
       });
+      client.track(upload);
       return [id];
     });
   };
@@ -214,6 +233,15 @@ export function useLearnTopic(
     setChanging(false);
     return ok;
   };
+  const omit = (id: string) =>
+    change(
+      replaceLearnTopicReferences(raw, (reference) => {
+        const source = parseLearnTopicReference(reference)?.sourceId;
+        return source && (aliases.get(source)?.sourceId ?? source) === id
+          ? ""
+          : raw.slice(reference.start, reference.end);
+      }),
+    );
   return {
     value: raw,
     edit,
@@ -228,18 +256,26 @@ export function useLearnTopic(
     change,
     addItems,
     setError,
-    keep: () => setRaw(client ? reconcileLearnTopic(initial, items, new Set()).text : initial),
+    /** Goes back to the sent topic, without what was added since. False when it cannot yet. */
+    keep: async () => {
+      if (pending.length || changing) return false;
+      const sentIds = learnTopicSourceIds(initial);
+      const added = items.filter(
+        ({ sourceId }) =>
+          !sentIds.has(sourceId) && adds.some((add) => add.item?.sourceId === sourceId),
+      );
+      if (!(await mutate(added))) return false;
+      const kept = items.filter((item) => !added.includes(item));
+      setRaw(client ? reconcileLearnTopic(initial, kept, new Set()).text : initial);
+      return true;
+    },
     removeBeforeSend: () => mutate(sync.remove),
     allow: (item: LearnMaterial) => mutate([item], true),
-    omit: (id: string) =>
-      change(
-        replaceLearnTopicReferences(raw, (reference) => {
-          const source = parseLearnTopicReference(reference)?.sourceId;
-          return source && (aliases.get(source)?.sourceId ?? source) === id
-            ? ""
-            : raw.slice(reference.start, reference.end);
-        }),
-      ),
+    omit,
+    remove: (item: LearnMaterial) => {
+      omit(item.sourceId);
+      return mutate([item]);
+    },
   };
 }
 

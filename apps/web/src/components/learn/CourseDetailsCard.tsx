@@ -1,3 +1,5 @@
+import { LearnCourseMaterials } from "./LearnCourseMaterials";
+import type { CourseMaterials } from "./useLearnCourseMaterials";
 import { LearnEvidenceLedger } from "./LearnReflection";
 import {
   type LearnCourseWriting,
@@ -153,6 +155,7 @@ function readResume(tree: LearnTreeSnapshot, now: number) {
 }
 
 export interface CourseDetailsCardProps {
+  readonly materials: CourseMaterials;
   readonly mapMode: "path" | "graph";
   readonly mapControlsRef?: Ref<HTMLDivElement>;
   readonly mapFooterRef?: Ref<HTMLDivElement>;
@@ -218,6 +221,7 @@ export interface CourseDetailsCardProps {
  * route, the selected module, its check list, and mastery.
  */
 export function CourseDetailsCard({
+  materials,
   mapMode,
   mapControlsRef,
   mapFooterRef,
@@ -327,6 +331,7 @@ export function CourseDetailsCard({
               onToggle={() => setModuleOpen((open) => !open)}
             />
           ) : null}
+          <LearnCourseMaterials key={tree.courseUid} state={materials} />
           {!lessonOpen ? (
             <>
               {mapMode === "graph" ? (

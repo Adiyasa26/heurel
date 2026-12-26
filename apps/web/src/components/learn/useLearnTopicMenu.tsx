@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId, LearnLibraryCourse } from "@heurel/contracts";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { type RefObject, use, useState, useId, useRef } from "react";
@@ -18,6 +19,28 @@ import { ComposerCommandMenuLayer } from "../chat/ComposerCommandMenuLayer";
 import { LearnLibraryContext } from "./useLearnLibrary";
 import { MaterialIcon } from "./LearnTopicReferences";
 import type { LearnTopicState } from "./useLearnTopic";
+
+type TreeInputs = {
+  environmentId: EnvironmentId;
+  courses: Pick<LearnLibraryCourse, "workspaceRoot" | "courseId">[];
+};
+/** Keyed by text: an atom made in render would start every query again on each render. */
+const courseTrees = Atom.family((key: string) => {
+  const inputs: TreeInputs | null = JSON.parse(key);
+  return Atom.make((get) =>
+    (inputs?.courses ?? []).map(({ workspaceRoot, courseId }) =>
+      AsyncResult.getOrElse(
+        get(
+          learnTreeQuery({
+            environmentId: inputs!.environmentId,
+            input: { workspaceRoot, courseId, showsResultsIssue: true },
+          }),
+        ),
+        () => null,
+      ),
+    ),
+  );
+});
 
 export function useLearnTopicMenu(
   editor: RefObject<ComposerPromptEditorHandle | null>,
@@ -39,23 +62,16 @@ export function useLearnTopicMenu(
   const courses = open
     ? learnTopicCourses(library?.library?.courses ?? [], library?.library?.drafts ?? [])
     : [];
-  const trees = useAtomValue(
-    Atom.make((get) =>
-      !library || !open || coursesOnly
-        ? []
-        : courses.slice(0, 12).map(({ workspaceRoot, courseId }) =>
-            AsyncResult.getOrElse(
-              get(
-                learnTreeQuery({
-                  environmentId: library.environmentId,
-                  input: { workspaceRoot, courseId, showsResultsIssue: true },
-                }),
-              ),
-              () => null,
-            ),
-          ),
-    ),
-  );
+  const treeInputs: TreeInputs | null =
+    library && open && !coursesOnly
+      ? {
+          environmentId: library.environmentId,
+          courses: courses
+            .slice(0, 12)
+            .map(({ workspaceRoot, courseId }) => ({ workspaceRoot, courseId })),
+        }
+      : null;
+  const trees = useAtomValue(courseTrees(JSON.stringify(treeInputs)));
   const suggestions = open
     ? learnTopicSuggestions(courses, trees, state.items, mention?.query ?? "", coursesOnly)
     : [];
@@ -89,7 +105,10 @@ export function useLearnTopicMenu(
       editor.current?.focus();
     },
     move: (position: number, changed: boolean) => {
-      if (changed) setHighlight(null);
+      if (changed) {
+        setHighlight(null);
+        setCoursesOnly(false);
+      }
       setCaret(position);
     },
     key: (key: string) => {

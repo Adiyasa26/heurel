@@ -1,0 +1,369 @@
+import { useAtomValue } from "@effect/atom-react";
+import { learnMaterialLimit, learnTopicCourses } from "@heurel/client-runtime/learn-topic-text";
+import type { EnvironmentId, LearnLibraryCourse, LearnMaterial } from "@heurel/contracts";
+import { AsyncResult } from "effect/reactivity";
+import { T, useGT } from "gt-react";
+import { EllipsisIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
+import { useId, useRef, useState } from "react";
+import { learnLibraryQuery } from "~/rpc/learn";
+import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
+import {
+  AlertDialog,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
+import { Button } from "../ui/button";
+import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { LearnMaterialMenu } from "./LearnMaterialMenu";
+import { learnMaterialProblem } from "./learnMaterialProblem";
+import { MaterialIcon, materialTooltip } from "./LearnTopicReferences";
+import type { CourseMaterials } from "./useLearnCourseMaterials";
+import { addLearnMaterial } from "./useLearnTopic";
+
+export function LearnMaterialDetailsDialog({ state }: { state: CourseMaterials }) {
+  return (
+    <Dialog open={state.dialogOpen} onOpenChange={state.setDialogOpen}>
+      <DialogPopup initialFocus={false}>
+        <DialogHeader>
+          <DialogTitle>
+            <T>Course details</T>
+          </DialogTitle>
+        </DialogHeader>
+        <DialogPanel>
+          <LearnCourseMaterials key={state.courseUid} state={state} />
+        </DialogPanel>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
+  const gt = useGT();
+  const headingId = useId();
+  const { list, refresh, materialClient } = state;
+  const [progress, setProgress] = useState<number | null>(null);
+  const [error, setError] = useState<string>();
+  const [removing, setRemoving] = useState<LearnMaterial | null>(null);
+  const [picker, setPicker] = useState<{ replaces?: string } | null>(null);
+  const replacement = useRef<HTMLInputElement>(null);
+  const busy = progress !== null;
+
+  if (!materialClient || (!list && !state.failed)) return null;
+  const { actions, owner } = materialClient;
+  const items = list?.materials ?? [];
+  const change = async (run: () => Promise<string | undefined>) => {
+    if (busy) return;
+    setProgress(1);
+    setError(undefined);
+    const problem = await run().catch(() => learnMaterialProblem(gt));
+    setError(problem);
+    await refresh();
+    setProgress(null);
+  };
+  const add = (inputs: readonly (File | LearnLibraryCourse)[], replaces?: string) => {
+    void change(async () => {
+      const kept = items.filter((item) => item.sourceId !== replaces);
+      for (const input of inputs) {
+        const limit = learnMaterialLimit(
+          kept,
+          "courseUid" in input ? { kind: "course" } : { kind: "file", sizeBytes: input.size },
+        );
+        if (limit) return learnMaterialProblem(gt, limit);
+        const result = await addLearnMaterial(
+          materialClient,
+          gt,
+          owner,
+          input,
+          setProgress,
+          replaces,
+        );
+        if (!result.item) return result.error;
+        kept.push(result.item);
+      }
+      return undefined;
+    });
+  };
+  const replace = (item: LearnMaterial) => {
+    if (item.kind === "course") setPicker({ replaces: item.sourceId });
+    else if (replacement.current) {
+      replacement.current.dataset.replaces = item.sourceId;
+      replacement.current.click();
+    }
+  };
+  const mutate = (item: LearnMaterial, action: "allowMaterial" | "removeMaterial") => {
+    void change(async () => {
+      const result = await actions[action]({ owner, sourceId: item.sourceId });
+      return result.ok ? undefined : learnMaterialProblem(gt, result.materialProblem);
+    });
+  };
+
+  return (
+    <ThreadDetailsSection
+      headingId={headingId}
+      title={gt`Your material`}
+      actions={
+        list && (
+          <LearnMaterialMenu
+            trigger={
+              <Button variant="ghost" size="xs" disabled={busy}>
+                <PlusIcon />
+                <T>Add</T>
+              </Button>
+            }
+            onFiles={add}
+            onCourses={() => setPicker({})}
+          />
+        )
+      }
+    >
+      <div className="flex flex-col gap-1 px-2.5 text-xs">
+        <input
+          type="file"
+          hidden
+          ref={replacement}
+          onChange={(event) => {
+            const input = event.currentTarget;
+            const file = input.files?.[0];
+            if (file && input.dataset.replaces) add([file], input.dataset.replaces);
+            input.value = "";
+          }}
+        />
+        {items.map((item) => (
+          <div
+            key={item.sourceId}
+            tabIndex={-1}
+            ref={
+              state.focus === item.sourceId
+                ? (row) => {
+                    if (!row) return;
+                    row.focus({ preventScroll: true });
+                    row.scrollIntoView({ block: "nearest" });
+                    state.clearFocus();
+                  }
+                : undefined
+            }
+            className="-mx-1 flex scroll-my-2 flex-col gap-1 rounded-md px-1 outline-none focus:ring-2 focus:ring-inset focus:ring-ring"
+          >
+            <div className="flex min-w-0 items-center gap-1.5">
+              <SharedTooltipTrigger
+                label={materialTooltip(gt, item, item.name)}
+                render={
+                  <span
+                    tabIndex={0}
+                    className="flex min-w-0 flex-1 items-center gap-1.5 rounded-xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  />
+                }
+              >
+                <MaterialIcon file={item.kind === "file" ? item.name : undefined} />
+                <span className="shrink-0 text-muted-foreground">
+                  {item.kind === "file"
+                    ? gt`File ${{ number: item.number }}`
+                    : gt`Course ${{ number: item.number }}`}{" "}
+                  ·
+                </span>
+                <bdi dir="auto" className="truncate">
+                  {item.name}
+                </bdi>
+              </SharedTooltipTrigger>
+              <Menu>
+                <MenuTrigger
+                  disabled={busy}
+                  render={
+                    <Button
+                      size="icon-xs"
+                      variant="ghost-muted"
+                      aria-label={gt`Actions for ${{ name: item.name }}`}
+                    />
+                  }
+                >
+                  <EllipsisIcon />
+                </MenuTrigger>
+                <MenuPopup align="end">
+                  <MenuItem onClick={() => replace(item)}>
+                    <RefreshCwIcon />
+                    <T>Replace</T>
+                  </MenuItem>
+                  <MenuItem variant="destructive" onClick={() => setRemoving(item)}>
+                    <Trash2Icon />
+                    <T>Remove</T>
+                  </MenuItem>
+                </MenuPopup>
+              </Menu>
+            </div>
+            {item.missing ? (
+              <div className="flex flex-wrap items-center justify-between gap-1 ps-4.5 pb-1 text-destructive">
+                <span>
+                  <T>File is missing</T>
+                </span>
+                <Button size="xs" variant="outline" disabled={busy} onClick={() => replace(item)}>
+                  <T>Replace</T>
+                </Button>
+              </div>
+            ) : item.needsConsent ? (
+              <div role="alert" className="flex flex-col items-start gap-1.5 ps-4.5 pb-1">
+                <p className="text-warning-foreground">
+                  <T>This file may contain a password or key. Your tutor does not get it.</T>
+                </p>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => mutate(item, "allowMaterial")}
+                >
+                  <T>Use it anyway</T>
+                </Button>
+              </div>
+            ) : null}
+            {item.cut && (
+              <span className="ps-4.5 pb-1 text-muted-foreground">
+                <T>First part only</T>
+              </span>
+            )}
+          </div>
+        ))}
+        {busy && (
+          <p role="status">
+            {progress < 1
+              ? gt`Uploading ${{ percent: Math.round(progress * 100) }}%`
+              : gt`Reading…`}
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="text-destructive">
+            {error}
+          </p>
+        )}
+        {state.failed ? (
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <T>Could not load your material.</T>
+            <Button size="xs" variant="outline" onClick={() => void refresh()}>
+              <T>Try again</T>
+            </Button>
+          </div>
+        ) : (
+          <p className="pt-0.5 text-muted-foreground">
+            {!state.planned ? (
+              <T>Your tutor can use it when you ask a question.</T>
+            ) : items.length ? (
+              <T>
+                New material is used in chapters that are not written yet. Finished lessons stay as
+                they are.
+              </T>
+            ) : (
+              <T>Add material for upcoming chapters.</T>
+            )}
+          </p>
+        )}
+      </div>
+      {picker && (
+        <PastCourses
+          environmentId={materialClient.environmentId}
+          courseUid={owner.courseUid}
+          materials={items}
+          close={() => setPicker(null)}
+          pick={(course) => {
+            setPicker(null);
+            add([course], picker.replaces);
+          }}
+        />
+      )}
+      {removing && (
+        <AlertDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setRemoving(null);
+          }}
+        >
+          <AlertDialogPopup>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{gt`Remove ${{ name: removing.name }}?`}</AlertDialogTitle>
+              <AlertDialogDescription>
+                <T>
+                  Finished lessons stay. Their sources will show 'File removed'. What your tutor
+                  already read stays in its chat.
+                </T>
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <Button variant="outline" onClick={() => setRemoving(null)}>
+                <T>Cancel</T>
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={() => {
+                  setRemoving(null);
+                  mutate(removing, "removeMaterial");
+                }}
+              >
+                <T>Remove</T>
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogPopup>
+        </AlertDialog>
+      )}
+    </ThreadDetailsSection>
+  );
+}
+
+function PastCourses({
+  environmentId,
+  courseUid,
+  materials,
+  close,
+  pick,
+}: {
+  environmentId: EnvironmentId;
+  courseUid: string;
+  materials: readonly LearnMaterial[];
+  close: () => void;
+  pick: (course: LearnLibraryCourse) => void;
+}) {
+  const query = useAtomValue(learnLibraryQuery({ environmentId, input: {} }));
+  const courses = AsyncResult.isSuccess(query)
+    ? learnTopicCourses(query.value.courses, query.value.drafts, { courseUid, materials })
+    : [];
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
+      <DialogPopup>
+        <DialogHeader>
+          <DialogTitle>
+            <T>Past courses</T>
+          </DialogTitle>
+        </DialogHeader>
+        <DialogPanel>
+          <div className="flex flex-col text-sm">
+            {courses.map((course) => (
+              <button
+                key={course.courseUid}
+                type="button"
+                onClick={() => pick(course)}
+                className="flex items-center gap-2 rounded-md p-2 text-start hover:bg-control-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              >
+                <MaterialIcon />
+                <bdi className="truncate">{course.title}</bdi>
+              </button>
+            ))}
+            {!courses.length &&
+              (AsyncResult.isInitial(query) ? (
+                <T>Loading…</T>
+              ) : AsyncResult.isFailure(query) ? (
+                <T>Your library is unavailable. Check your connection and try again.</T>
+              ) : (
+                <T>No matching material.</T>
+              ))}
+          </div>
+        </DialogPanel>
+      </DialogPopup>
+    </Dialog>
+  );
+}

@@ -43,6 +43,7 @@ export function createUnsentTopicSaver({
   } | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let writes = Promise.resolve();
+  let uploads: Promise<unknown> = Promise.resolve();
   let sending = false;
   let left = false;
 
@@ -55,6 +56,7 @@ export function createUnsentTopicSaver({
     if (!text) {
       // Emptied text is often about to be retyped, so its draft goes only when the learner leaves.
       if (!known || !learnDraftMaterials(known).length) {
+        if (left) await uploads;
         if (left && known) await actions.deleteDraft({ draftId: known.id, onlyIfEmpty: true });
         return;
       }
@@ -123,6 +125,9 @@ export function createUnsentTopicSaver({
       });
       await writes;
       return known;
+    },
+    track(upload: Promise<void>) {
+      uploads = Promise.all([uploads, upload]);
     },
     type(text: string, modelSelection: ModelSelection | null, topicText?: string) {
       if (useTypedDraft.getState()?.id !== draftId)
