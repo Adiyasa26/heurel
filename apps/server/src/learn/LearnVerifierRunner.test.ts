@@ -347,6 +347,15 @@ describe("LearnVerifierRunner.run", () => {
       );
       const blocked = yield* runner.run({ workspaceRoot, checkSpec: { command: "node _run.mjs" } });
       expect(blocked).toMatchObject({ passed: false, outcomeStatus: "environment_blocked" });
+
+      // What direnv prints for an .envrc nobody has allowed yet.
+      yield* writeScript(
+        workspaceRoot,
+        "_envrc.mjs",
+        "console.error('\\x1b[31mdirenv: error /course/.envrc is blocked. Run direnv allow\\x1b[0m')\nprocess.exit(1)\n",
+      );
+      const envrc = yield* runner.run({ workspaceRoot, checkSpec: { command: "node _envrc.mjs" } });
+      expect(envrc).toMatchObject({ passed: false, outcomeStatus: "environment_blocked" });
     }).pipe(Effect.provide(layerTest)),
   );
 
