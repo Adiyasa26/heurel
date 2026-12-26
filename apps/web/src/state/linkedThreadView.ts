@@ -1,6 +1,5 @@
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@heurel/client-runtime/environment";
-import type { SideThreadOpenIntent } from "@heurel/client-runtime/side-thread";
 import {
   connectLinkedEnvironment,
   type LinkedThreadOpen,
@@ -17,7 +16,7 @@ import {
   useRightPanelStore,
 } from "../rightPanelStore";
 import { connectPairing, reachesEnvironment } from "../connection/onboarding";
-import { openLinkedThreadRead } from "../lib/sideChatPane";
+import { canReadLinkedThread, openLinkedThreadRead } from "../lib/sideChatPane";
 import type { LinkedThreadSurface } from "../linkedThreadSurface";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { executeAtomQuery } from "@heurel/client-runtime/state/runtime";
@@ -49,10 +48,15 @@ export function useLinkedThreadOpen(
   return resolved === "direct" ? "direct" : "linked";
 }
 
+/** A connected thread opens on the main screen only, a linked one in the side panel only. */
+export const sideThreadPlaces = (mode: Exclude<LinkedThreadOpen, "unavailable">) => ({
+  panel: mode === "linked",
+  main: mode !== "linked",
+});
+
 /**
  * How a click opens a thread `panelRef` says is on a linked environment: in place when this client
- * is connected there, else read-only through `panelRef`'s environment, in its right panel or on
- * the main screen as the click asks.
+ * is connected there, else read-only through `panelRef`'s environment, in its right panel.
  */
 export function useLinkedThreadOpener(
   panelRef: ScopedThreadRef,
@@ -66,16 +70,16 @@ export function useLinkedThreadOpener(
   title: string | null,
 ): {
   readonly mode: Exclude<LinkedThreadOpen, "unavailable">;
-  readonly open: (intent: SideThreadOpenIntent) => void;
+  readonly open: () => void;
 } | null {
   const navigate = useNavigate();
   const viaEnvironmentId = panelRef.environmentId;
   const ownLabel = useEnvironmentLabel(thread?.environmentId ?? null);
   const mode = useLinkedThreadOpen(viaEnvironmentId, thread?.environmentId ?? null);
-  if (thread === undefined) return null;
+  if (thread === undefined || (mode === "linked" && !canReadLinkedThread(panelRef))) return null;
   return {
     mode,
-    open: (intent) => {
+    open: () => {
       if (mode === "linked") {
         openLinkedThreadRead({
           panelRef,
@@ -86,8 +90,6 @@ export function useLinkedThreadOpener(
             label: ownLabel ?? thread.label,
             title,
           },
-          intent,
-          navigate,
         });
         return;
       }
@@ -121,6 +123,20 @@ export async function readLinkedThreadOpen(
     names.value.links.some((link) => link.environmentId === environmentId)
     ? "linked"
     : "direct";
+}
+
+/** The name of a linked environment, once `readLinkedThreadOpen` has asked for it. */
+export function readLinkedThreadLabel(
+  viaEnvironmentId: EnvironmentId,
+  environmentId: EnvironmentId,
+): string {
+  const own = readEnvironment(environmentId);
+  if (own !== null) return own.label;
+  const names = AsyncResult.getOrElse(
+    appAtomRegistry.get(peerLinkEnvironment.names({ environmentId: viaEnvironmentId, input: {} })),
+    () => null,
+  );
+  return names?.links.find((link) => link.environmentId === environmentId)?.label ?? environmentId;
 }
 
 type TabKey = readonly [

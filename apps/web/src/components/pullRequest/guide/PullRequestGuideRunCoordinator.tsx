@@ -13,7 +13,6 @@ import {
 } from "~/threadNotifications";
 
 import { toastManager } from "../../ui/toast";
-import { readPullRequestListPreferences } from "../pullRequestListPreferences";
 import { useGuideRunStore, type GuideRunWatch } from "./guideRunStore";
 import type { MessageResolver } from "~/i18n/messages";
 
@@ -98,20 +97,6 @@ function watchGuideRun(
       watch.title ??
       observedPullRequestTitle(registry, watch.environmentId, watch.reference) ??
       `${watch.reference.repository} #${watch.reference.number}`;
-    const open = () => {
-      useGuideRunStore.getState().showPageDetailTab(runKey, "guide");
-      void router.navigate({
-        to: "/pull-requests",
-        search: {
-          ...readPullRequestListPreferences(),
-          repository: watch.reference.repository,
-          number: watch.reference.number,
-          selectedProjectId: watch.reference.projectId,
-          selectedEnvironmentId: watch.environmentId,
-          ...(watch.reference.host === undefined ? {} : { selectedHost: watch.reference.host }),
-        },
-      });
-    };
     const mode = getClientSettings().notificationMode;
     if (hasNotificationSound(mode)) {
       void playNotificationSound(failure === null ? "completion" : "input", () =>
@@ -119,7 +104,7 @@ function watchGuideRun(
       );
     }
     if (looking) {
-      const toastId = toastManager.add({
+      toastManager.add({
         type: failure === null ? "success" : "error",
         title,
         description: failure === null ? body : `${body}: ${failure}`,
@@ -131,13 +116,6 @@ function watchGuideRun(
             ) : (
               <CircleAlertIcon aria-hidden className="size-4 text-destructive-foreground" />
             ),
-        },
-        actionProps: {
-          children: m(msg("Open guide")),
-          onClick: () => {
-            toastManager.close(toastId);
-            open();
-          },
         },
       });
       return;
@@ -153,7 +131,6 @@ function watchGuideRun(
       notification.addEventListener("click", () => {
         notification.close();
         window.focus();
-        open();
       });
     } catch {
       // Some browsers expose Notification but reject desktop presentation.

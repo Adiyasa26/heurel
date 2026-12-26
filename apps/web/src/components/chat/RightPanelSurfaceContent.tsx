@@ -110,7 +110,7 @@ interface RightPanelSurfaceContentProps {
   readonly sideChatParentPanel: SideChatParentPanel;
   readonly onBackToSubagents?: (() => void) | undefined;
   readonly onOpenInMainView?:
-    | ((surface: Extract<RightPanelSurface, { kind: "thread" | "linked-thread" }>) => void)
+    | ((surface: Extract<RightPanelSurface, { kind: "thread" }>) => void)
     | undefined;
 }
 
@@ -449,9 +449,6 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
           surface={surface}
           visible={visible && props.activeSurfaceId === surface.id}
           onBackToSubagents={props.onBackToSubagents}
-          onOpenInMainView={
-            props.onOpenInMainView ? () => props.onOpenInMainView?.(surface) : undefined
-          }
           onClose={() => onCloseSurface(surface)}
         />
       );

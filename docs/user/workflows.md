@@ -13,7 +13,7 @@ Turn on **Settings → Labs → Workflows** on the server that will run them (or
 Place `.ts` files in `~/.heurel/workflows/` (or the path in `HEUREL_WORKFLOWS`). The server watches the folder and hot-reloads valid edits.
 
 - **With an agent (recommended)**: Copy the [`heurel-workflows` skill](https://github.com/Adiyasa26/heurel/blob/master/skills/heurel-workflows/SKILL.md) into your agent's skills folder (e.g. `~/.claude/skills/` or `~/.agents/skills/`) and describe what you want.
-- **Directly**: Edit files in `~/.heurel/workflows/` or use **Definitions** on the Workflows page (**Open workflows** in the command palette; saving/deleting in the app requires terminal access).
+- **Directly**: Edit files in `~/.heurel/workflows/`.
 
 Example (`~/.heurel/workflows/release.ts`):
 
@@ -90,7 +90,9 @@ heurel workflow store set <key> '<json>'
 
 ## Follow runs, agent threads, and failures
 
-Open **Open workflows** from the command palette (web/desktop). **Needs you** lists the questions waiting on you and moves to the next one once you answer; **All runs** lists recent runs, along with any older ones that still need you. Either way, pick a run to answer its question right there (press a number, then Enter), open its linked issue or pull request with L, read its steps and agent threads, or resume or cancel it. J and K move through the list.
+Web and desktop have no page for workflows. Follow runs with the [CLI commands](#cli-commands) or in the mobile app.
+
+In the mobile app, **Needs you** lists the questions waiting on you and moves to the next one once you answer; **All runs** lists recent runs, along with any older ones that still need you. Either way, pick a run to answer its question right there, open its linked issue or pull request, read its steps and agent threads, or resume or cancel it.
 
 - **Agent steps**: Each `agent` step runs in a regular thread (hidden from sidebar lists) that you can open live from the run. Supports custom `workspace`, `runtimeMode`, `interactionMode`, `title`, typed `returns`, and [linked environments](./remote-access.md#link-another-environment).
 - **Retries & pausing**: Failed code steps auto-retry after 5, 20, and 80 minutes (or immediately on **Resume**). Failed or timed-out agent steps pause for manual resume (offline-start failures auto-retry). Cancelling stops active agent turns and child runs permanently.

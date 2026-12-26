@@ -110,7 +110,6 @@ import {
   useThreadModelSelection,
 } from "../../state/entities";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import { linkedThreadRouteParams } from "../../linkedThreadSurface";
 import { useLinkedThreadOpen } from "../../state/linkedThreadView";
 import { useThreadTitle } from "../../state/threadTitles";
 import { threadReferenceRef } from "@heurel/client-runtime/thread-origin";
@@ -1143,13 +1142,9 @@ function ScheduledTaskThreadLink({
       {title}
     </Link>
   ) : (
-    <Link
-      to="/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId"
-      params={linkedThreadRouteParams({ viaEnvironmentId: environmentId, ...ref })}
-      {...linkProps}
-    >
+    <span className="max-w-64 truncate" dir={textDirection(title)}>
       {title}
-    </Link>
+    </span>
   );
 }
 

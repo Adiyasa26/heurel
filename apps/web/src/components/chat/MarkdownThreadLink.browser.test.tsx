@@ -283,12 +283,10 @@ it.for([{ name: "a machine only this environment links to", linkedId: "linked-vm
     await chip.click();
     expect(panel().surfaces).toHaveLength(1);
     expect(screen.router?.state.location.pathname).toBe("/");
-    // The modifier reads it on the main screen instead, through the same environment.
+    // Only the panel can show it, so the modifier does not leave the thread either.
     await chip.click({ modifiers: [isMacPlatform(navigator.platform) ? "Meta" : "Control"] });
-    await vi.waitFor(() =>
-      expect(screen.router?.state.location.pathname).toBe(`/linked/environment/${linkedId}/there`),
-    );
     expect(panel().surfaces).toHaveLength(1);
+    expect(screen.router?.state.location.pathname).toBe("/");
   },
 );
 

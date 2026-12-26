@@ -1,13 +1,14 @@
 # Prompt links
 
-A prompt link opens Heurel with a prefilled draft—useful for sharing prompts or adding one-click fixes in pull request comments.
+A prompt link opens the Heurel mobile app with a prefilled draft, so you can share a prompt.
+
+> On web and desktop, a link that starts a new thread opens Learn without the prompt. A link to an existing thread also works on web.
 
 Links **never** auto-send or change your permission mode, branch, or worktree. They only open a draft for you to review and send.
 
 ## Create a link
 
-- **From the composer**: Open the command palette and choose **Copy prompt link** (or **Copy prompt link with repo and model** in a project with a recognized source control host).
-- **From a sent message**: Click **Copy prompt link**.
+- **From a sent message in the mobile app**: Choose **Copy prompt link**.
 - **By hand** (URL-encode the prompt, e.g. with `encodeURIComponent`):
 
 ```text
@@ -28,13 +29,13 @@ https://app.heurel.invalid/new?pr=owner/name/123&prompt=Fix%20the%20failing%20ch
 
 > `app.heurel.invalid` is a placeholder. Heurel has no public web address yet, so these links open inside Heurel but not in an ordinary browser tab.
 
-Opening a link on `app.heurel.invalid` asks whether to use the desktop/mobile app, the current browser, or the download page (**Remember my choice** skips this next time).
+In the mobile app:
 
 - **No `repo`**: Opens a no-project draft on your last-used machine.
 - **`repo`**: Opens in your most recent project for that repo (or offers **Clone** / **Use without project**).
 - **`provider` / `model`**: Applied if configured; otherwise falls back to your default with a notice.
 - **`pr`**: Opens the thread linked to that PR, or prepares a new worktree draft on the PR branch after you confirm checkout.
-- **Thread prompt link** (`https://app.heurel.invalid/<environment>/<thread>?prompt=…`): Prefills that thread's composer (asks before overwriting an existing draft).
+- **Thread prompt link**, also on web (`https://app.heurel.invalid/<environment>/<thread>?prompt=…`): Prefills that thread's composer (asks before overwriting an existing draft).
 
 `repo` and `pr` URLs work on any source control host Heurel supports, such as GitLab or Bitbucket Cloud. Links to other hosts are refused, and a repository off GitHub is always shown with its host.
 

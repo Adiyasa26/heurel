@@ -104,7 +104,6 @@ import { parseAssistantCitationHref } from "@heurel/shared/assistantCitations";
 import { parseComposerContextHref } from "@heurel/shared/composerContextReferences";
 import { parseThreadLinkHref } from "@heurel/shared/threadLinks";
 import { parseWorkflowRunHref } from "@heurel/shared/workflowRunLinks";
-import { Link } from "@tanstack/react-router";
 import { AssistantCitationEmbed } from "./chat/AssistantCitationChip";
 import { MarkdownThreadLink, threadLinkOrigins } from "./chat/MarkdownThreadLink";
 import { artifactTemplateFromHastProperties } from "@heurel/shared/codexArtifactTemplates";
@@ -1698,19 +1697,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
         <span>{label}</span>
       );
     }
-    const workflowRun = href ? parseWorkflowRunHref(href) : null;
-    if (workflowRun) {
-      return (
-        <Link
-          to="/workflows"
-          search={{ env: workflowRun.environmentId, run: workflowRun.runId }}
-          className={props.className}
-          data-markdown-image-link={!hastHasText(node) || undefined}
-        >
-          <MarkdownLinkContext value>{children}</MarkdownLinkContext>
-        </Link>
-      );
-    }
+    if (href && parseWorkflowRunHref(href)) return <span>{children}</span>;
     // Prose is linked by its shape alone. On a host that cannot open drive paths, `C:\x` names a
     // file on another machine, so it stays text instead of a chip that opens nothing.
     if (windowsDrivePaths === false && "data-bare-drive-path" in props) return children;

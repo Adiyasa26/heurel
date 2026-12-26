@@ -26,7 +26,10 @@ export function useSideThreadTrigger() {
   const gt = useGT();
   const canOpen = use(SideThreadsOpenContext);
   const view = useOwnerWindow();
-  return (open: (intent: SideThreadOpenIntent) => void, options?: { readonly panel?: boolean }) => {
+  return (
+    open: (intent: SideThreadOpenIntent) => void,
+    options?: { readonly panel?: boolean; readonly main?: boolean },
+  ) => {
     if (!canOpen) return {};
     const mac = isMacPlatform(navigator.platform);
     return {
@@ -54,8 +57,11 @@ export function useSideThreadTrigger() {
           ...(view !== window || options?.panel === false
             ? []
             : ([{ id: "panel", label: gt`Open in side panel` }] as const)),
-          { id: "main", label: gt`Open in main view` },
-        ] as const;
+          ...(options?.main === false
+            ? []
+            : ([{ id: "main", label: gt`Open in main view` }] as const)),
+        ];
+        if (items.length === 0) return;
         void api.contextMenu
           .show(items, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event))
           .then(

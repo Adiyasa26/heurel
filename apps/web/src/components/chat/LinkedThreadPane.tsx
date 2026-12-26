@@ -275,27 +275,24 @@ export function LinkedThreadPane(props: {
   /** Whether the tab is showing. */
   readonly visible: boolean;
   readonly onBackToSubagents?: (() => void) | undefined;
-  readonly onOpenInMainView?: (() => void) | undefined;
   readonly onClose?: (() => void) | undefined;
 }) {
-  const renderHeader =
-    props.onBackToSubagents || props.onOpenInMainView
-      ? (title: string) => (
-          <SubagentPaneHeader
-            title={title}
-            onBackToSubagents={props.onBackToSubagents}
-            onOpenInMainView={props.onOpenInMainView}
-            onClose={props.onClose}
-            trailing={
-              <span className="shrink-0 text-2xs text-muted-foreground">
-                <T>
-                  on <Var>{props.surface.label}</Var>
-                </T>
-              </span>
-            }
-          />
-        )
-      : undefined;
+  const renderHeader = props.onBackToSubagents
+    ? (title: string) => (
+        <SubagentPaneHeader
+          title={title}
+          onBackToSubagents={props.onBackToSubagents}
+          onClose={props.onClose}
+          trailing={
+            <span className="shrink-0 text-2xs text-muted-foreground">
+              <T>
+                on <Var>{props.surface.label}</Var>
+              </T>
+            </span>
+          }
+        />
+      )
+    : undefined;
   return (
     <LinkedThread
       panelRef={props.panelRef}

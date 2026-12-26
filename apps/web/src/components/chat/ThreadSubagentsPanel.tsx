@@ -69,7 +69,7 @@ import {
   useEnvironmentConnected,
   useEnvironmentProvidersIgnoringCheckedAt,
 } from "~/state/environments";
-import { useLinkedThreadOpener } from "~/state/linkedThreadView";
+import { sideThreadPlaces, useLinkedThreadOpener } from "~/state/linkedThreadView";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
@@ -430,7 +430,7 @@ function RemoteSubagentRow(props: {
           ) : null
         }
         updatedAt={!row.active && row.updatedAt ? DateTime.formatIso(row.updatedAt) : null}
-        triggerProps={opener ? trigger(opener.open, { panel: opener.mode === "linked" }) : null}
+        triggerProps={opener ? trigger(opener.open, sideThreadPlaces(opener.mode)) : null}
         tooltip={
           <TooltipPopup side="left">
             <span className="block font-medium">{title}</span>

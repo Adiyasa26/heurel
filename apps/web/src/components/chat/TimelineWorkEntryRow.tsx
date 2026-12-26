@@ -202,29 +202,20 @@ export function ThreadReadLabel({
     dir,
     children: label.title,
   };
-  const title = !linked ? (
-    // Not `truncate`: the live row's `background-clip: text` shine paints a right-to-left
-    // scroll container's text at the wrong offset, so this clips without scrolling.
-    <span className="min-w-0 overflow-clip text-ellipsis whitespace-nowrap" dir={dir}>
-      {label.title}
-    </span>
-  ) : label.useLinkedRoute || links.has(label.environmentId) ? (
-    <Link
-      {...linkProps}
-      to="/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId"
-      params={{
-        viaEnvironmentId: label.sourceEnvironmentId,
-        linkedEnvironmentId: label.environmentId,
-        linkedThreadId: label.threadId,
-      }}
-    />
-  ) : (
-    <Link
-      {...linkProps}
-      to="/$environmentId/$threadId"
-      params={{ environmentId: label.environmentId, threadId: label.threadId }}
-    />
-  );
+  const title =
+    !linked || label.useLinkedRoute || links.has(label.environmentId) ? (
+      // Not `truncate`: the live row's `background-clip: text` shine paints a right-to-left
+      // scroll container's text at the wrong offset, so this clips without scrolling.
+      <span className="min-w-0 overflow-clip text-ellipsis whitespace-nowrap" dir={dir}>
+        {label.title}
+      </span>
+    ) : (
+      <Link
+        {...linkProps}
+        to="/$environmentId/$threadId"
+        params={{ environmentId: label.environmentId, threadId: label.threadId }}
+      />
+    );
   return (
     <span className="flex min-w-0">
       {label.status === "completed" ? (
