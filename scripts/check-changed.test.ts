@@ -191,6 +191,7 @@ function launcherFixture() {
   for (const file of [
     "scripts/check-changed.ts",
     "scripts/check-changed-command.ts",
+    "scripts/check-failures.ts",
     ".github/scripts/ci-changes.cjs",
   ]) {
     write(file, NodeFS.readFileSync(NodePath.join(import.meta.dirname, "..", file), "utf8"));
@@ -230,7 +231,7 @@ function launcherFixture() {
     if (process.env.NOISY_STEP === args[0]) {
       for (let i = 1; i <= 50; i += 1) console.log('✓ ok line ' + i);
       console.log('FAIL packages/example/foo.test.ts');
-      console.error('AssertionError: expected 1 to be 2');
+      console.log('AssertionError: expected 1 to be 2');
     } else {
       console.log('fixture stdout: ' + args[0]);
       console.error('fixture stderr: ' + args[0]);
@@ -426,12 +427,19 @@ it("--compact omits passing step output, shows failing diagnostics, preserves ex
   expect(failed.stdout).toContain("earlier lines omitted");
   expect(failed.stdout).toContain("pass  format");
   expect(failed.stdout).toContain("FAIL  check");
+  // An agent that reads only the end of the output still sees what failed.
+  expect(failed.stdout.trimEnd().split("\n").slice(-3)).toEqual([
+    "Failures:",
+    "  FAIL  check",
+    "    packages/example/foo.test.ts: AssertionError: expected 1 to be 2",
+  ]);
 
   const passed = project.run("", ["--compact"]);
   expect(passed.status, passed.stdout + passed.stderr).toBe(0);
   expect(passed.stdout).not.toContain("fixture stdout:");
   expect(passed.stdout).toContain("check:changed summary");
   expect(passed.stdout).toContain("  cache: updated");
+  expect(passed.stdout).not.toContain("Failures");
 
   const cached = project.run("", ["--compact"]);
   expect(cached.status, cached.stdout + cached.stderr).toBe(0);
