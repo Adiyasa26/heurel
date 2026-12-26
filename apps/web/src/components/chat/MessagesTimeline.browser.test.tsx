@@ -414,7 +414,7 @@ describe("MessagesTimeline work rows", () => {
     { targetEnvironment: ENVIRONMENT_ID, href: `/${ENVIRONMENT_ID}/older-thread`, refresh: true },
     {
       targetEnvironment: "linked-machine",
-      href: `/linked/${ENVIRONMENT_ID}/linked-machine/older-thread`,
+      href: null,
       refresh: false,
     },
   ])(
@@ -455,9 +455,10 @@ describe("MessagesTimeline work rows", () => {
           <MessagesTimeline {...props} timelineEntries={entries} />
         </RegistryContext>,
       );
-      await expect
-        .element(screen.getByRole("link", { name: "Recorded title" }))
-        .toHaveAttribute("href", href);
+      await expect.element(screen.getByText("Recorded title")).toBeVisible();
+      const link = screen.getByRole("link", { name: "Recorded title" });
+      if (href === null) await expect.element(link).not.toBeInTheDocument();
+      else await expect.element(link).toHaveAttribute("href", href);
       if (refresh) {
         expect(new Set(environmentQuery.titleEnvironments)).toEqual(new Set([targetEnvironment]));
         await act(() =>
@@ -468,7 +469,7 @@ describe("MessagesTimeline work rows", () => {
         );
         await expect
           .element(screen.getByRole("link", { name: "Current title" }))
-          .toHaveAttribute("href", href);
+          .toHaveAttribute("href", href!);
       } else {
         expect(environmentQuery.titleEnvironments).toEqual([]);
       }

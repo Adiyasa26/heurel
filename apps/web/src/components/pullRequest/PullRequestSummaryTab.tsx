@@ -3,7 +3,6 @@ import { parsePullRequestAnchor } from "@heurel/shared/pullRequestAnchor";
 import { holdLinkedNodeInView, holdScrollTop } from "./holdLinkedNodeInView";
 import { useAtomValue } from "@effect/atom-react";
 import { sourceControlClients } from "@heurel/client-runtime/source-control-clients";
-import { workflowRunsAboutPullRequest } from "@heurel/client-runtime/workflows";
 import { useAtomCommand } from "~/state/use-atom-command";
 import {
   type EnvironmentId,
@@ -115,7 +114,6 @@ import { PullRequestConversationGhost } from "./PullRequestGhosts";
 import { sectionCollapseAnchorScrollTop } from "./pullRequestSummaryScroll.logic";
 
 import { changeRequestTermKind } from "./changeRequestTerm";
-import { WorkflowRunsAbout } from "../workflows/WorkflowRunsAbout";
 
 function reviewerKey(login: string): string {
   return login.toLowerCase();
@@ -1099,7 +1097,6 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
             </PullRequestMetaRow>
           ) : null}
         </div>
-        <WorkflowRunsAbout item={workflowRunsAboutPullRequest(reference, detail.url)} />
       </section>
 
       <PullRequestSection

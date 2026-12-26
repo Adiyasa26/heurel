@@ -1,7 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@heurel/client-runtime/state/models";
 import type { EnvironmentId, ScopedThreadRef } from "@heurel/contracts";
-import { useNavigate } from "@tanstack/react-router";
 import { Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
 import { MessagesSquareIcon } from "lucide-react";
@@ -19,7 +18,7 @@ import { useThreadRefs } from "../../state/entities";
 import { readPreparedConnection } from "../../state/session";
 import { useEnvironmentConnected, useEnvironmentSaved } from "../../state/environments";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
-import { openLinkedThreadRead } from "../../lib/sideChatPane";
+import { canReadLinkedThread, openLinkedThreadRead } from "../../lib/sideChatPane";
 import { useLinkedEnvironmentLabel } from "../../state/peerLinks";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
@@ -60,7 +59,6 @@ export function MarkdownThreadLink(props: {
 }) {
   const gt = useGT();
   const messages = useMessages();
-  const navigate = useNavigate();
   const trigger = useSideThreadTrigger();
   const panelRef = props.threadRef ?? null;
   const candidates = threadLinkCandidates(props.link, props.environmentId);
@@ -112,6 +110,7 @@ export function MarkdownThreadLink(props: {
   if (linked && linkedLabel !== undefined) {
     const knownTitle = props.label ?? written?.title ?? null;
     const title = knownTitle ?? gt`Thread on ${{ label: linkedLabel }}`;
+    if (!canReadLinkedThread(panelRef)) return <UnresolvedChip label={title} tooltip={title} />;
     return (
       <SharedTooltipTrigger
         render={
@@ -121,7 +120,7 @@ export function MarkdownThreadLink(props: {
               <button
                 type="button"
                 {...trigger(
-                  (intent) =>
+                  () =>
                     openLinkedThreadRead({
                       panelRef,
                       target: {
@@ -130,11 +129,8 @@ export function MarkdownThreadLink(props: {
                         label: linkedLabel,
                         title: knownTitle,
                       },
-                      intent,
-                      navigate,
                     }),
-                  // Outside a thread there is no panel to read it in.
-                  { panel: panelRef !== null },
+                  { main: false },
                 )}
               />
             }

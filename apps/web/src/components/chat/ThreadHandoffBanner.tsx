@@ -26,7 +26,7 @@ import {
   threadHandoffEnvironment,
 } from "~/state/threadHandoff";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { linkedThreadRouteParams } from "../../linkedThreadSurface";
+import { openLinkedThreadRead } from "../../lib/sideChatPane";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -50,8 +50,7 @@ export function threadHandoffSendBlockReason(
 
 /**
  * Takes the client to where a moved thread continues, so the conversation reads as one thread:
- * its own connection to that machine when it has one, else a view over the link that pairs
- * with the machine by itself. A machine the user switched off is not followed: this copy stays.
+ * its own connection to that machine. Without one, or when the user switched it off, this copy stays.
  */
 export function ThreadHandoffFollower({
   shell,
@@ -64,16 +63,8 @@ export function ThreadHandoffFollower({
   if (shell == null || handoff?.state !== "departed") return null;
   if (environmentTurnedOff(catalog, handoff.environmentId)) return null;
   const there = scopeThreadRef(handoff.environmentId, handoff.threadId);
-  return connected.includes(handoff.environmentId) ? (
-    <Navigate to="/$environmentId/$threadId" params={buildThreadRouteParams(there)} replace />
-  ) : (
-    <Navigate
-      to="/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId"
-      params={linkedThreadRouteParams({ viaEnvironmentId: shell.environmentId, ...there })}
-      search={{ connect: true }}
-      replace
-    />
-  );
+  if (!connected.includes(handoff.environmentId)) return null;
+  return <Navigate to="/$environmentId/$threadId" params={buildThreadRouteParams(there)} replace />;
 }
 
 /**
@@ -194,21 +185,25 @@ export function useThreadHandoffBannerItem(
           <Button
             size="xs"
             variant="ghost"
-            onClick={() =>
+            onClick={() => {
               // Without a connection to that machine, this one reads the thread over its link.
-              void (connected.includes(handoff.environmentId)
-                ? navigate({
-                    to: "/$environmentId/$threadId",
-                    params: buildThreadRouteParams(there),
-                  })
-                : navigate({
-                    to: "/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId",
-                    params: linkedThreadRouteParams({
-                      viaEnvironmentId: shell.environmentId,
-                      ...there,
-                    }),
-                  }))
-            }
+              if (!connected.includes(handoff.environmentId)) {
+                openLinkedThreadRead({
+                  panelRef: scopeThreadRef(shell.environmentId, shell.id),
+                  target: {
+                    viaEnvironmentId: shell.environmentId,
+                    ...there,
+                    label: machine,
+                    title: null,
+                  },
+                });
+                return;
+              }
+              void navigate({
+                to: "/$environmentId/$threadId",
+                params: buildThreadRouteParams(there),
+              });
+            }}
           >
             {gt`Open on ${{ machine }}`}
             <ArrowUpRightIcon />

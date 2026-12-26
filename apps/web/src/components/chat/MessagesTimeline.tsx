@@ -337,7 +337,7 @@ interface MessagesTimelineProps {
     /** Where it runs, when that is another environment. */
     readonly environmentLabel?: string;
     /** What this thread is to it, when not its subagent or side chat: `Step of`, say. */
-    readonly relation?: { readonly label: string; readonly actionLabel: string };
+    readonly relation?: { readonly label: string };
     readonly open?: () => void;
   } | null;
   workflowOpening?: WorkflowOpening | null;
@@ -1628,7 +1628,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
             {...(parentThreadLink.open === undefined
               ? {}
               : {
-                  actionLabel: parentThreadLink.relation?.actionLabel ?? gt`Open parent thread`,
+                  actionLabel: gt`Open parent thread`,
                   onAction: parentThreadLink.open,
                 })}
           />

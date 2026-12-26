@@ -2979,13 +2979,13 @@ export default function ChatView(props: ChatViewProps) {
   const originLink = (() => {
     if (origin === null) return null;
     if (origin.kind === "workflow") {
-      const { environmentId: env, runId: run, workflow, step } = origin.run;
+      const { workflow, step } = origin.run;
       const title = `${workflow} · ${step}`;
       return {
         kind: origin.kind,
         title,
-        description: gt`Open workflow run: ${{ title }}`,
-        open: (): void => void navigate({ to: "/workflows", search: { env, run } }),
+        description: title,
+        open: undefined,
       };
     }
     const { ref } = origin;
@@ -3028,7 +3028,7 @@ export default function ChatView(props: ChatViewProps) {
             ? { environmentLabel: originLink.environmentLabel }
             : {}),
           ...(originLink.kind === "workflow"
-            ? { relation: { label: gt`Step of the workflow run`, actionLabel: gt`Open run` } }
+            ? { relation: { label: gt`Step of the workflow run` } }
             : {}),
           ...(originLink.open === undefined ? {} : { open: openOriginStable }),
         };
@@ -4214,7 +4214,7 @@ export default function ChatView(props: ChatViewProps) {
                   : (originEnvironmentLabel ?? activeThreadShell.linkOrigin.label)
               }
               activeProject={activeProject ?? null}
-              originTitle={originLink?.title ?? null}
+              originTitle={originLink?.kind === "workflow" ? null : (originLink?.title ?? null)}
               originDescription={originLink?.description ?? null}
               onOpenOrigin={openOriginStable}
               rightPanelOpen={inlineRightPanelOwnsTitleBar}

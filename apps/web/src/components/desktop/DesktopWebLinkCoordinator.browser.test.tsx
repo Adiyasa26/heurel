@@ -1,5 +1,5 @@
 import { EnvironmentId, ProjectId, ThreadId } from "@heurel/contracts";
-import { scopeThreadRef } from "@heurel/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@heurel/client-runtime/environment";
 import type { EnvironmentProject } from "@heurel/client-runtime/state/shell";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
@@ -121,18 +121,6 @@ const project = {
   },
 } as EnvironmentProject;
 const pullRequestUrl = "https://github.com/Effect-TS/effect/pull/9339";
-const pullRequestView = {
-  to: "/pull-requests",
-  search: {
-    involvement: "all",
-    state: "all",
-    repository: "effect-ts/effect",
-    number: 9339,
-    selectedHost: "github.com",
-    selectedProjectId: projectId,
-    selectedEnvironmentId: environmentId,
-  },
-};
 
 const pairingUrl = "https://vps.example.com/pair#token=ABC123";
 const pairLink = `heurel://pair?pairingUrl=${encodeURIComponent(pairingUrl)}`;
@@ -179,24 +167,25 @@ async function mount(...urls: string[]) {
   return stack.move();
 }
 
-it("holds a launch PR link until project discovery settles, then opens the PR view", async () => {
-  setup();
-  await using _coordinator = await mount(pullRequestUrl);
-  expect(state.navigate).not.toHaveBeenCalled();
-
-  state.projects = [project];
-  const navigated = new Promise<void>((resolve) => {
-    state.navigate.mockImplementationOnce(async () => resolve());
-  });
-  await act(async () => {
-    appAtomRegistry.set(discoverySettled, true);
-    await navigated;
-  });
-  expect(state.navigate).toHaveBeenCalledExactlyOnceWith(pullRequestView);
-});
-
 const sha = "a".repeat(40);
 const threadRef = scopeThreadRef(environmentId, ThreadId.make("thread"));
+
+it("holds a launch PR link until project discovery settles, then opens it beside the active thread", async () => {
+  setup();
+  state.routeParams = { environmentId, threadId: threadRef.threadId };
+  await using _coordinator = await mount(pullRequestUrl);
+  expect(useRightPanelStore.getState().byThreadKey).toEqual({});
+
+  state.projects = [project];
+  await act(async () => appAtomRegistry.set(discoverySettled, true));
+  await vi.waitFor(() =>
+    expect(useRightPanelStore.getState().byThreadKey[scopedThreadKey(threadRef)]).toMatchObject({
+      isOpen: true,
+      surfaces: [{ kind: "pull-request", projectId, number: 9339 }],
+    }),
+  );
+  expect(state.navigate).not.toHaveBeenCalled();
+});
 
 it.each([["github.com", "pull/9339/commits"]])(
   "opens a %s/%s commit in the active thread's Diff pane after discovery",

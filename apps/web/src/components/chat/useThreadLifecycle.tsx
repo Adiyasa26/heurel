@@ -62,9 +62,8 @@ import { popOutThread, useReturnToMainWindow } from "../../threadPopoutActions";
 import { threadPopoutsSupported } from "../../threadPopoutStore";
 import { composerDraftHasUserContent, useComposerDraftStore } from "../../composerDraftStore";
 import { useEnvironmentScope, useEnvironmentScopeDenied } from "~/state/session";
-import { readLinkedThreadOpen } from "../../state/linkedThreadView";
+import { readLinkedThreadLabel, readLinkedThreadOpen } from "../../state/linkedThreadView";
 import { threadTitlesRead } from "../../state/orchestration";
-import { linkedThreadRouteParams } from "../../linkedThreadSurface";
 import { threadEnvironment } from "../../state/threads";
 import { vcsEnvironment } from "../../state/vcs";
 import { useChildThreadInputs, readThreadShell, waitForThreadShell } from "../../state/entities";
@@ -94,7 +93,11 @@ import type { RunStopPresentation } from "@heurel/client-runtime/state/thread-ex
 import { Atom } from "effect/reactivity";
 import { environmentThreadDetails } from "../../state/threads";
 import { type SideThreadOpenIntent, sideThreadKindOf } from "@heurel/client-runtime/side-thread";
-import { openSideThread, resolveThreadOpenRoute } from "../../lib/sideChatPane";
+import {
+  openLinkedThreadRead,
+  openSideThread,
+  resolveThreadOpenRoute,
+} from "../../lib/sideChatPane";
 import type { useLocalDispatchState } from "./useLocalDispatchState";
 const RELATED_THREAD_SHELL_WAIT_MS = 1_000;
 
@@ -515,9 +518,14 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       const open = await readLinkedThreadOpen(environmentId, threadEnvironmentId);
       if (superseded()) return;
       if (open === "linked") {
-        void navigate({
-          to: "/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId",
-          params: linkedThreadRouteParams({ viaEnvironmentId: environmentId, ...threadRef }),
+        openLinkedThreadRead({
+          panelRef: activeThreadRef,
+          target: {
+            viaEnvironmentId: environmentId,
+            ...threadRef,
+            label: readLinkedThreadLabel(environmentId, threadEnvironmentId),
+            title: null,
+          },
         });
         return;
       }
