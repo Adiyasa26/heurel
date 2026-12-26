@@ -104,6 +104,7 @@ import {
   useDesktopLearnOverlayState,
 } from "~/lib/desktopLearnOverlay";
 import { isEditableFocused } from "~/lib/editableFocus";
+import { observeResize } from "~/lib/observeResize";
 import { getTerminalFocusOwner } from "~/lib/terminalFocus";
 import { cn } from "~/lib/utils";
 import { usePanelAnimationSettings, usePanelPresence } from "~/panelAnimations";
@@ -181,6 +182,7 @@ const THREADS_PANEL_MAX_WIDTH_FRACTION = 0.5;
 const THREADS_PANEL_MIN_SIBLING_WIDTH = 560;
 const DETAILS_WIDTH = 288;
 const DETAILS_GAP = 12;
+const DETAILS_INSET = DETAILS_WIDTH + DETAILS_GAP * 2;
 
 function nodeDocumentKey(courseId: string, slug: string) {
   return `${courseId}\u0000${slug}`;
@@ -262,8 +264,19 @@ export function LearnWorkspaceView({
   const openFiles = useLearnStudioStore((state) => state.files);
   const openFile = useLearnStudioStore((state) => state.openFile);
   const shownFile = useLearnStudioStore((state) => state.shownFile);
-  // The lesson needs the room more than the details card while a file is open beside it.
-  const crowded = useMediaQuery("(max-width: 1499px)");
+  const [crowded, setCrowded] = useState(false);
+  // The floating card changes the reader's inset but never the stage width.
+  const observeStage = (stage: HTMLDivElement | null) => {
+    if (!stage) return;
+    let previous: boolean | undefined;
+    return observeResize(stage, ([entry]) => {
+      if (!entry) return;
+      const next = entry.contentRect.width < THREADS_PANEL_MIN_SIBLING_WIDTH + DETAILS_INSET;
+      if (next === previous) return;
+      previous = next;
+      setCrowded(next);
+    });
+  };
   const [detailsKeptBy, setDetailsKeptBy] = useState<string | null>(null);
   if (detailsKeptBy !== null && shownFile === null) setDetailsKeptBy(null);
   const storedLessonOpen = useLearnStudioStore((state) => state.lessonOpen);
@@ -981,12 +994,14 @@ export function LearnWorkspaceView({
     open: effectiveDetailsOpen,
     show: () => {
       if (handsOnPreviewOpen) useLearnStudioStore.getState().setHandsOnPreviewOpen(false);
+      setMaximizeRequested(false);
       openDetails();
     },
     onList: useLearnStudioStore((state) => state.keepListedFiles),
     openFile: threadsAvailable && !handsOnPreviewOpen ? openFile : undefined,
   });
   const files = liveLearnFiles(openFiles, environmentId, materials.courseUid, materials.list);
+  const activeFile = files.find((file) => file.key === shownFile) ?? null;
   const readLearnContext = nodeDoc
     ? () =>
         buildLearnContextRecord(nodeDoc, {
@@ -1375,7 +1390,7 @@ export function LearnWorkspaceView({
     onStageSent: openThreadChat,
   });
   const detailsShown = effectiveDetailsOpen && tree !== null && workspaceRoot !== null;
-  const detailsInset = detailsShown && !isNarrowViewport ? DETAILS_WIDTH + DETAILS_GAP * 2 : 0;
+  const detailsInset = detailsShown && !isNarrowViewport ? DETAILS_INSET : 0;
   const blockedNode =
     nodeDoc && ungradedCheck(nodeDoc) === "environment_blocked" ? nodeDoc.slug : undefined;
   const editablePath =
@@ -1585,6 +1600,7 @@ export function LearnWorkspaceView({
       >
         {rightPanelControlsAtRoot ? titlebarControls : null}
         <div
+          ref={observeStage}
           className={cn(
             "flex min-h-0 min-w-0 flex-col overflow-x-hidden",
             rightPanelMaximized ? "w-0 flex-none" : "flex-1",
@@ -2208,6 +2224,7 @@ export function LearnWorkspaceView({
         {threadsPresent && environmentId !== null && threadsPresence.value !== null ? (
           <LearnThreadsPanel
             sheet={shouldUseRightPanelSheet}
+            fileReading={activeFile !== null}
             open={threadsShown}
             maximized={rightPanelMaximized}
             workspaceLayoutElement={workspaceLayoutElement}
@@ -2225,7 +2242,7 @@ export function LearnWorkspaceView({
                 environmentId={environmentId}
                 projectId={threadsPresence.value}
                 files={files}
-                file={files.find((file) => file.key === shownFile) ?? null}
+                file={activeFile}
                 tutor={tutor}
                 planningThreadId={tree?.planningThreadId}
                 authoringThreadIds={tree?.authoringThreadIds}
@@ -2266,6 +2283,7 @@ export function LearnWorkspaceView({
 /** The threads sidebar, resizable beside the stage or a sheet over it on narrow windows. */
 function LearnThreadsPanel(props: {
   readonly sheet: boolean;
+  readonly fileReading: boolean;
   readonly open: boolean;
   readonly maximized: boolean;
   readonly workspaceLayoutElement: HTMLElement | null;
@@ -2300,6 +2318,7 @@ function LearnThreadsPanel(props: {
   return (
     <RightPanelSheet
       focusActiveTab
+      fileReading={props.fileReading}
       animationDurationMs={props.sheetAnimationDurationMs}
       open={props.open}
       onClose={props.onCloseSheet}

@@ -42,6 +42,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { type LearnThreadsView, useLearnStudioStore } from "~/learnStudioStore";
 import type { SideChatParentPanel } from "~/lib/sideChatPane";
 import { cn } from "~/lib/utils";
+import { textDirection } from "~/textDirection";
 import { useQuietThreadShell } from "~/state/entities";
 import type { ThreadRouteTarget } from "~/threadRoutes";
 
@@ -143,6 +144,7 @@ function LearnThreadTabButton({
       {...props}
       tabKey={learnThreadTabKey(tab)}
       title={title}
+      dir={textDirection(title) ?? "auto"}
       icon={
         tab.kind === "draft" ? (
           <SquarePenIcon aria-hidden className={draftPenClassName} />
@@ -159,6 +161,7 @@ function LearnThreadTabButton({
 function SidebarTab(props: {
   readonly tabKey: string;
   readonly title: string;
+  readonly dir: "ltr" | "rtl" | "auto";
   readonly icon: ReactNode;
   readonly active: boolean;
   readonly ownsDesktopTitleBar: boolean;
@@ -185,7 +188,7 @@ function SidebarTab(props: {
         "cursor-pointer group/tab flex h-6 max-w-36 shrink-0 items-center gap-0.5 rounded-md pr-2 pl-1.5 text-xs",
         props.ownsDesktopTitleBar && "[-webkit-app-region:no-drag]",
         props.active
-          ? "bg-accent text-foreground"
+          ? "bg-accent text-foreground forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
           : "text-muted-foreground hover:bg-control-hover hover:text-foreground",
       )}
     >
@@ -203,7 +206,9 @@ function SidebarTab(props: {
         }
         label={title}
       >
-        <span className="truncate">{title}</span>
+        <span dir={props.dir} className="truncate">
+          {title}
+        </span>
       </SharedTooltipTrigger>
     </div>
   );
@@ -510,6 +515,7 @@ export function LearnThreadsSidebar({
                 key={open.key}
                 tabKey={open.key}
                 title={open.name}
+                dir="auto"
                 icon={<MaterialIcon file={open.name} />}
                 active={open.key === file?.key}
                 ownsDesktopTitleBar={ownsDesktopTitleBar}

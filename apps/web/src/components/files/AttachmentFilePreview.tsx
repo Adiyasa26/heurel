@@ -37,11 +37,11 @@ import { type MessageResolver } from "~/i18n/messages";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 
 import { useAssetUrlRefresh } from "~/assets/assetUrls";
-import { textDirection } from "~/textDirection";
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { maskMarkdownFrontmatter } from "@heurel/shared/markdownFrontmatter";
 import { Button } from "~/components/ui/button";
 import { ScrollArea } from "~/components/ui/scroll-area";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { toastManager } from "~/components/ui/toast";
 import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -550,7 +550,7 @@ export function AttachmentFilePreview(props: {
 
   const title = voiceMessageDuration(props) === null ? props.name : gt`Audio preview`;
   const breadcrumb = (
-    <div className="flex min-w-0 flex-1 items-center text-xs">
+    <div className="@container flex min-w-0 flex-1 items-center text-xs">
       {props.onOpenOrigin ? (
         <button
           type="button"
@@ -565,15 +565,20 @@ export function AttachmentFilePreview(props: {
         </span>
       )}
       <ChevronRightIcon className="mx-1 size-3.5 shrink-0 text-muted-foreground/60" />
-      <span
-        aria-current="page"
-        dir={textDirection(title)}
-        className="min-w-0 truncate px-0.5 font-medium text-foreground"
+      <SharedTooltipTrigger
+        label={title}
+        render={
+          <span
+            aria-current="page"
+            dir="auto"
+            className="min-w-0 truncate px-0.5 font-medium text-foreground"
+          />
+        }
       >
         {title}
-      </span>
+      </SharedTooltipTrigger>
       {props.sizeBytes > 0 ? (
-        <span className="ml-2 shrink-0 text-muted-foreground">
+        <span className="ml-2 hidden shrink-0 text-muted-foreground @min-[16rem]:inline">
           {formatAttachmentSize(props.sizeBytes, messages, locale)}
         </span>
       ) : null}

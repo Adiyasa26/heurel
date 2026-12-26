@@ -28,12 +28,11 @@ import { addLearnMaterial } from "./useLearnTopic";
 
 /** Your material and an open file, for a host with no place beside the lesson for them. */
 export function LearnMaterialDialogs({ state }: { state: CourseMaterials }) {
-  if (state.dialogFile)
-    return <LearnFileDialog file={state.dialogFile} onClose={state.closeDialogFile} />;
-  return state.dialogOpen ? <DetailsDialog state={state} /> : null;
-}
-
-function DetailsDialog({ state }: { state: CourseMaterials }) {
+  const preview = state.dialogFile ? (
+    <LearnFileDialog file={state.dialogFile} onClose={state.closeDialogFile} />
+  ) : null;
+  // Keep the opener mounted so the nested preview can return focus to the same file.
+  if (!state.dialogOpen) return preview;
   return (
     <Dialog open onOpenChange={state.setDialogOpen}>
       <DialogPopup initialFocus={false}>
@@ -49,6 +48,7 @@ function DetailsDialog({ state }: { state: CourseMaterials }) {
           />
         </DialogPanel>
       </DialogPopup>
+      {preview}
     </Dialog>
   );
 }
@@ -168,7 +168,7 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
                     <button
                       type="button"
                       onClick={() => state.openFile(item)}
-                      className="group/file flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-xs text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                      className="group/file -mx-1 flex min-h-6 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md px-1 text-start outline-none hover:bg-control-hover focus-visible:bg-control-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                     />
                   ) : (
                     <span
@@ -185,7 +185,10 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
                     : gt`Course ${{ number: item.number }}`}{" "}
                   ·
                 </span>
-                <bdi dir="auto" className="truncate underline-offset-2 group-hover/file:underline">
+                <bdi
+                  dir="auto"
+                  className="truncate underline-offset-2 group-hover/file:underline group-focus-visible/file:underline"
+                >
                   {item.name}
                 </bdi>
               </SharedTooltipTrigger>
