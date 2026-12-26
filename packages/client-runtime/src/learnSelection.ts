@@ -1,4 +1,5 @@
 import type { LearnSelectionAnchor } from "@heurel/contracts/learn";
+import { GITHUB_ALERT_MARKER } from "@heurel/shared/markdownGithubAlerts";
 import type { Nodes } from "mdast";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
@@ -8,10 +9,9 @@ const parser = unified().use(remarkParse).use(remarkGfm);
 
 const MAX_ANCHOR_TEXT = 20_000;
 const CONTEXT = 32;
-/** A match on one side only needs enough text there to mean something. */
-const ONE_SIDED_CONTEXT = 8;
+// A summary is a button on the page, so its text cannot be selected.
 const HTML_TAG =
-  /<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1>|<(\/?)([a-z][\w-]*)[^>]*?(\/?)>/gi;
+  /<!--[\s\S]*?-->|<(script|style|summary)\b[\s\S]*?<\/\1>|<(\/?)([a-z][\w-]*)[^>]*?(\/?)>/gi;
 const VOID_TAGS = new Set(["area", "br", "col", "hr", "img", "input", "source", "wbr"]);
 const ESCAPABLE = /[!-/:-@[-`{-~]/;
 const ENTITY = /^&(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);/i;
@@ -31,6 +31,7 @@ class ShownText {
   readonly starts: number[] = [];
   readonly ends: number[] = [];
   readonly markup: Markup[] = [];
+  quoteDepth = 0;
   readonly tags: Array<{ readonly at: number; readonly depth: 1 | -1 }> = [];
 
   /** Offsets of -1 mark a character the Markdown does not hold as such. */
@@ -42,6 +43,13 @@ class ShownText {
   }
 }
 
+function isSpaceEntity(entity: string): boolean {
+  const code = /^&#(x?)([\da-f]+);$/i.exec(entity);
+  if (code === null) return /(?:sp|&tab|&newline);$/i.test(entity);
+  const point = Number.parseInt(code[2]!, code[1] ? 16 : 10);
+  return point <= 0xffff && /\s/.test(String.fromCharCode(point));
+}
+
 /** Finds each character of a node's value in its source, past quote marks, indents and escapes. */
 function addValue(
   shown: ShownText,
@@ -49,13 +57,21 @@ function addValue(
   source: string,
   range: { readonly from: number; readonly end: number; readonly escapes: boolean },
 ) {
+  const quoteMarks = new RegExp(`\\n(?:[ \\t]*>){0,${shown.quoteDepth}}`, "y");
   let at = range.from;
   for (let index = 0; index < value.length; index += 1) {
     const char = value[index]!;
     if (/\s/.test(char)) continue;
     let length = 1;
-    for (; at < range.end; at += 1) {
-      if (range.escapes && source[at] === "\\" && source[at + 1] === char && ESCAPABLE.test(char)) {
+    while (at < range.end) {
+      if (source[at] === "\n") {
+        quoteMarks.lastIndex = at;
+        at += quoteMarks.exec(source)![0].length;
+        continue;
+      }
+      // Inside code only a table cell escapes, and only the bar.
+      const escaped = range.escapes ? ESCAPABLE.test(char) : char === "|";
+      if (escaped && source[at] === "\\" && source[at + 1] === char) {
         length = 2;
         break;
       }
@@ -63,11 +79,16 @@ function addValue(
         range.escapes && source[at] === "&"
           ? ENTITY.exec(source.slice(at, at + 40))?.[0]
           : undefined;
+      if (entity !== undefined && isSpaceEntity(entity)) {
+        at += entity.length;
+        continue;
+      }
       if (entity !== undefined && !value.startsWith(entity, index)) {
         length = entity.length;
         break;
       }
       if (source[at] === char) break;
+      at += 1;
     }
     const found = at < range.end;
     shown.add(char, found ? at : -1, found ? at + length : -1);
@@ -86,9 +107,16 @@ function readMarkdown(source: string): ShownText {
     const from = shown.chars.length;
     const raw = source.slice(start, end);
     switch (node.type) {
-      case "text":
-        addValue(shown, node.value, source, { from: start, end, escapes: true });
+      case "text": {
+        const marker = shown.quoteDepth > 0 ? GITHUB_ALERT_MARKER.exec(node.value) : null;
+        const skipped = marker?.[0].trimEnd().length ?? 0;
+        addValue(shown, node.value.slice(skipped), source, {
+          from: start + skipped,
+          end,
+          escapes: true,
+        });
         return;
+      }
       case "inlineCode":
         addValue(shown, node.value, source, {
           from: start + /^`*/.exec(raw)![0].length,
@@ -127,7 +155,9 @@ function readMarkdown(source: string): ShownText {
           return;
         }
     }
+    if (node.type === "blockquote") shown.quoteDepth += 1;
     if ("children" in node) for (const child of node.children) visit(child);
+    if (node.type === "blockquote") shown.quoteDepth -= 1;
     if (
       node.position !== undefined &&
       from < shown.chars.length &&
@@ -176,20 +206,11 @@ function matchCopy(page: string, from: number, to: number, source: string): numb
   const copiesOnPage = occurrencesOf(page, needle);
   if (copies.length === 1 && copiesOnPage.length === 1) return copies[0]!;
   const alike = copies.filter((at) => matchesBefore(source, at) && matchesAfter(source, at));
-  if (alike.length === 1) return alike[0]!;
-  if (alike.length > 1) {
-    const alikeOnPage = copiesOnPage.filter(
-      (at) => matchesBefore(page, at) && matchesAfter(page, at),
-    );
-    return alikeOnPage.length === alike.length ? alike[alikeOnPage.indexOf(from)]! : null;
-  }
-  // A code block's title or a callout's heading is on the page only, beside the selection.
-  const oneSided = copies.filter(
-    (at) =>
-      (before.length >= ONE_SIDED_CONTEXT && matchesBefore(source, at)) ||
-      (after.length >= ONE_SIDED_CONTEXT && matchesAfter(source, at)),
+  if (alike.length < 2) return alike[0] ?? null;
+  const alikeOnPage = copiesOnPage.filter(
+    (at) => matchesBefore(page, at) && matchesAfter(page, at),
   );
-  return oneSided.length === 1 ? oneSided[0]! : null;
+  return alikeOnPage.length === alike.length ? alike[alikeOnPage.indexOf(from)]! : null;
 }
 
 /**
@@ -225,9 +246,12 @@ export function buildLearnSelectionAnchor(
     start = Math.min(start, markup.start);
     end = Math.max(end, markup.end);
   }
-  const openTags = shown.tags
-    .filter((tag) => tag.at >= start && tag.at < end)
-    .reduce((depth, tag) => depth + tag.depth, 0);
+  let openTags = 0;
+  for (const tag of shown.tags) {
+    if (tag.at < start || tag.at >= end) continue;
+    openTags += tag.depth;
+    if (openTags < 0) return null;
+  }
   if (start >= end || openTags !== 0 || end - start > MAX_ANCHOR_TEXT) return null;
 
   return {

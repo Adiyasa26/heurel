@@ -84,12 +84,25 @@ describe("buildLearnSelectionAnchor", () => {
     expect(edited(note, "A tuple1.\nUse a tuple here.\nA tuple is fixed.\n", "tuple", 1)).toBe(
       note.replace("Use a tuple", "Use a @"),
     );
-    // Only the page shows a code block's title, only the Markdown an image's name.
+    // An image's name and a code block's title are not selectable text.
     const titled =
       "![total.ts](a.png)\n\nPlease open total.ts now.\n\n~~~ts title=total.ts\nx\n~~~\n";
-    expect(edited(titled, "Please open total.ts now.\ntotal.ts\nx\n", "total.ts")).toBe(
+    expect(edited(titled, "Please open total.ts now.\nx\n", "total.ts")).toBe(
       titled.replace("open total.ts", "open @"),
     );
+
+    // What a closed section hides is never taken for the selected text.
+    const solved =
+      "Fix the loop.\n\n<details>\n<summary>Solution</summary>\n\nStart at 1 to fix the loop.\n\n</details>\n\nRun it.\n";
+    expect(edited(solved, "Fix the loop.\nRun it.\n", "the loop.")).toBeNull();
+    const hint = "## Hint\n\n<details>\n<summary>Hint</summary>\n\nUse a map.\n\n</details>\n";
+    expect(edited(hint, "Hint\nUse a map.\n", "Hint")).toBe(hint.replace("## Hint", "## @"));
+
+    const keys = "Press <kbd>Ctrl</kbd> or <b>Cmd</b> now.\n";
+    expect(edited(keys, "Press Ctrl or Cmd now.\n", "Ctrl or Cmd")).toBeNull();
+    const prompt = "> [!TIP]\n> ~~~py\n> >>> 1 + 1\n> ~~~\n";
+    expect(edited(prompt, ">>> 1 + 1\n", ">>> 1 + 1")).toBe(prompt.replace(">>> 1 + 1", "@"));
+    expect(edited("Use 5&nbsp;% now.\n", "Use 5\u00a0% now.\n", "%")).toBe("Use 5&nbsp;@ now.\n");
 
     const long = "a".repeat(20_001);
     expect(edited(long, long, long)).toBeNull();
