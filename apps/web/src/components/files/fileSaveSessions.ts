@@ -333,12 +333,11 @@ export function dropFileDraft(target: FileSaveTarget): void {
   clearProjectFileQueryData(target.environmentId, target.cwd, target.relativePath);
 }
 
-// A reload drops every draft, so save now and ask while one is not saved. No question on desktop,
-// where a prevented unload keeps the window open without a word.
+// A reload drops every draft, so save now and ask while one is not saved. The desktop app shows
+// the question itself.
 if (typeof window !== "undefined") {
   window.addEventListener?.("beforeunload", (event) => {
     fileSaveSessions.flushAll();
-    if (window.desktopBridge !== undefined) return;
     // An edit taken back counts as saved, but not while its own save can still reach the file.
     if (hasUnsavedProjectFile() || fileSaveSessions.isWritingOlderDraft()) event.preventDefault();
   });

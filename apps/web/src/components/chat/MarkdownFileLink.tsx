@@ -50,6 +50,8 @@ interface MarkdownFileLinkProps {
   theme: "light" | "dark";
   /** Whether `onOpenInPanel` has a surface to open the file in. */
   opensInPanel?: boolean | undefined;
+  /** Whether that surface can also show a folder. */
+  opensFoldersInPanel?: boolean | undefined;
   onOpen?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
   onOpenInPanel: (panelPath: string, isDirectory: boolean) => void;
   /** Opens the file in the thread's diff, or null when no turn changed it. */
@@ -82,6 +84,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   copyMarkdown,
   theme,
   opensInPanel = false,
+  opensFoldersInPanel = opensInPanel,
   onOpen,
   onOpenInPanel,
   resolveOpenInDiff,
@@ -100,6 +103,8 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   const gt = useGT();
   const nativeDrag = useNativeFileDrag(environmentId, resolveDragPath);
   const isDirectory = useFileMetadata(environmentId, iconPath)?.kind === "directory";
+  const canOpenInPanel =
+    opensInPanel && Boolean(panelPath) && (!isDirectory || opensFoldersInPanel);
   const handleOpenInEditor = () => {
     if (!onOpen) {
       return;
@@ -139,7 +144,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   };
 
   const handleOpenInFilePreview = () => {
-    if (opensInPanel && panelPath) {
+    if (canOpenInPanel && panelPath) {
       onOpenInPanel(panelPath, isDirectory);
       return;
     }
@@ -352,7 +357,6 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
 
   const canOpenInEditor = onOpen !== undefined;
   const canOpenInBrowser = onOpenInBrowser !== undefined;
-  const canOpenInPanel = opensInPanel && Boolean(panelPath);
   const hasPrimaryAction = hasMarkdownFilePrimaryAction({
     canOpenInEditor,
     canOpenInBrowser,
@@ -487,6 +491,7 @@ function areMarkdownFileLinkPropsEqual(
     previous.copyMarkdown === next.copyMarkdown &&
     previous.theme === next.theme &&
     previous.opensInPanel === next.opensInPanel &&
+    previous.opensFoldersInPanel === next.opensFoldersInPanel &&
     previous.isAppBundle === next.isAppBundle &&
     previous.onOpen === next.onOpen &&
     previous.onOpenInPanel === next.onOpenInPanel &&

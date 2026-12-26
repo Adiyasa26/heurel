@@ -292,7 +292,7 @@ import {
 } from "./ComposerPrimaryActions";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
 import { FileLinkOpenerContext } from "../files/fileLinkOpener";
-import { openFileLinkFromChat } from "../files/FilePreviewDialog";
+import { useChatFileLinkOpener } from "../files/FilePreviewDialog";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
 import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
@@ -755,6 +755,7 @@ function createComposerCitationVoiceDraft(input: {
 export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps) {
   const gt = useGT();
   const m = useMessages();
+  const openFileLink = useChatFileLinkOpener();
   const ambientContext = useComposerAmbientContext();
   const {
     composerDraftTarget,
@@ -5146,7 +5147,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             <ComposerBanner.Attachment>
               <ComposerBanner.Root data-chat-composer-top-drawer="true" variant="info">
                 {pendingUserInputs.length > 0 ? (
-                  <FileLinkOpenerContext value={openFileLinkFromChat}>
+                  <FileLinkOpenerContext value={openFileLink}>
                     <ComposerPendingUserInputPanel
                       pendingUserInputs={pendingUserInputs}
                       cwd={gitCwd ?? undefined}

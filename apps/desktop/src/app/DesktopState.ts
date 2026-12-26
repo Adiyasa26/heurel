@@ -18,7 +18,8 @@ export class DesktopState extends Context.Service<
   {
     readonly backendReady: Ref.Ref<boolean>;
     readonly quitting: Ref.Ref<boolean>;
-    // A plain quit destroyed every window and waits on shutdown; no restart or install owns the exit.
+    // A plain quit closes every window, then waits on shutdown; no restart or install owns the exit.
+    // Reset when the person stays on a page with unsaved changes.
     readonly quitClosedWindows: Ref.Ref<boolean>;
     // Set by DesktopUpdates.configure, which runs before the first backend start.
     readonly canInstallUpdates: Ref.Ref<boolean>;

@@ -151,6 +151,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
       }),
     destroyAll: Effect.sync(() => {
       installSteps.push("destroyAll");
+      return true;
     }),
     syncAllAppearance: () => Effect.void,
   } satisfies ElectronWindow.ElectronWindow["Service"]);

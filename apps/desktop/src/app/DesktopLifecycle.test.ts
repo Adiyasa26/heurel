@@ -65,7 +65,7 @@ const layerElectronTheme = Layer.succeed(ElectronTheme.ElectronTheme, {
   onUpdated: () => Effect.void,
 });
 
-function layerElectronWindow(destroyAll: Effect.Effect<void> = Effect.void) {
+function layerElectronWindow(destroyAll: Effect.Effect<boolean> = Effect.succeed(true)) {
   return Layer.succeed(ElectronWindow.ElectronWindow, {
     create: () => Effect.die("unexpected window creation"),
     main: Effect.die("unexpected main window read"),
@@ -128,6 +128,7 @@ describe("DesktopLifecycle", () => {
           layerElectronWindow(
             Effect.sync(() => {
               windowsDestroyed = true;
+              return true;
             }),
           ),
         ),
@@ -167,7 +168,7 @@ describe("DesktopLifecycle", () => {
     },
   );
 
-  it.effect("destroys windows before waiting for backend shutdown", () =>
+  it.effect("destroys windows before waiting for backend shutdown, unless the person stays", () =>
     Effect.gen(function* () {
       const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
       const shutdownRequested = yield* Deferred.make<void>();
@@ -178,8 +179,10 @@ describe("DesktopLifecycle", () => {
       const quit = Effect.sync(() => {
         events.push("quit");
       }).pipe(Effect.andThen(Deferred.succeed(quitRequested, undefined)), Effect.asVoid);
+      let stays = true;
       const destroyAll = Effect.sync(() => {
-        events.push("destroy");
+        events.push(stays ? "stay" : "destroy");
+        return !stays;
       });
       const flushMainWindowBounds = Effect.sync(() => {
         events.push("flush");
@@ -222,6 +225,13 @@ describe("DesktopLifecycle", () => {
           assert.deepEqual(events, ["prevent"]);
 
           yield* Ref.set(installing, false);
+          const state = yield* DesktopState.DesktopState;
+          appListeners.get("before-quit")?.(event);
+          assert.deepEqual(events.splice(0), ["prevent", "prevent", "flush", "stay"]);
+          assert.isFalse(yield* Ref.get(state.quitting));
+          assert.isFalse(yield* Ref.get(state.quitClosedWindows));
+
+          stays = false;
           appListeners.get("before-quit")?.(event);
 
           yield* Deferred.await(shutdownRequested);
@@ -229,8 +239,8 @@ describe("DesktopLifecycle", () => {
           yield* Deferred.succeed(allowShutdown, undefined);
           yield* Deferred.await(quitRequested);
 
-          assert.deepEqual(beforeCleanup, ["prevent", "prevent", "flush", "destroy", "request"]);
-          assert.isTrue(yield* Ref.get((yield* DesktopState.DesktopState).quitClosedWindows));
+          assert.deepEqual(beforeCleanup, ["prevent", "flush", "destroy", "request"]);
+          assert.isTrue(yield* Ref.get(state.quitClosedWindows));
           assert.deepEqual(events, [...beforeCleanup, "quit"]);
         }),
       ).pipe(Effect.provide(layer));

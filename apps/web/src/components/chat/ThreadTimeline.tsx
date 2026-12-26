@@ -10,7 +10,7 @@ import {
   timelineHasEphemeralPreviewUrls,
 } from "../ChatView.logic";
 import { FileLinkOpenerContext } from "../files/fileLinkOpener";
-import { openFileLinkFromChat } from "../files/FilePreviewDialog";
+import { useChatFileLinkOpener } from "../files/FilePreviewDialog";
 import { MessagesTimeline } from "./MessagesTimeline";
 
 /**
@@ -38,6 +38,7 @@ export function ThreadTimeline({
   syncing: boolean;
   detailLoading: boolean;
 }) {
+  const openFileLink = useChatFileLinkOpener();
   const visibleTurnItems = useTimelineVisibleTurnItems(threadDetailRef);
   const nodes = useThreadNodes(threadDetailRef);
   const remembered = peekRememberedThreadTimeline<ReadonlyArray<TimelineEntry>>(activeThreadKey);
@@ -65,7 +66,7 @@ export function ThreadTimeline({
     rememberReadyThreadTimeline({ threadKey: activeThreadKey, entries });
   }, [activeThreadKey, detailLoading, entries]);
   return (
-    <FileLinkOpenerContext value={openFileLinkFromChat}>
+    <FileLinkOpenerContext value={openFileLink}>
       <MessagesTimeline {...timelineProps} syncing={syncing} timelineEntries={displayedEntries} />
     </FileLinkOpenerContext>
   );

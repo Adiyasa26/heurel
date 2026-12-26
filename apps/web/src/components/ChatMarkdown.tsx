@@ -168,7 +168,7 @@ import { hostEnvironmentIdAtom, primaryEnvironmentIdAtom } from "../state/primar
 import { cn } from "../lib/utils";
 import { resolveRemoteOpenState, useRemoteOpenResolution } from "../remoteOpen";
 import { rightPanelHostRef, startPanelOpen, useRightPanelStore } from "../rightPanelStore";
-import { FileLinkOpenerContext } from "./files/fileLinkOpener";
+import { FileLinkOpenerContext, NoSidePanelContext } from "./files/fileLinkOpener";
 import { useDiffPanelStore } from "../diffPanelStore";
 import { findLatestTurnChangingFile } from "@heurel/client-runtime/state/thread-checkpoints";
 import { useOpenIssueLink } from "../lib/openIssueLink";
@@ -864,6 +864,7 @@ function useChatMarkdownState(
     reportFailure: false,
   });
   const openFileLink = use(FileLinkOpenerContext);
+  const noSidePanel = use(NoSidePanelContext);
   const pullRequestLinking = usePullRequestLinking(threadRef?.environmentId);
   const environmentId = threadRef?.environmentId ?? explicitEnvironmentId ?? null;
   const canOperateHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
@@ -1259,9 +1260,9 @@ function useChatMarkdownState(
     }
     if (!threadRef) return;
     if (isDirectory) {
-      useRightPanelStore
-        .getState()
-        .openFile(threadRef, resolvePanelFilePath(threadRef, panelPath, cwd));
+      const folderPath = resolvePanelFilePath(threadRef, panelPath, cwd);
+      if (noSidePanel) openFileLink(threadRef, folderPath, undefined);
+      else useRightPanelStore.getState().openFile(threadRef, folderPath);
       return;
     }
     const openAt = (path: string) =>
@@ -1362,6 +1363,7 @@ function useChatMarkdownState(
         copyMarkdown={copyMarkdown}
         theme={resolvedTheme}
         opensInPanel={onOpenWorkspaceFile !== undefined || threadRef !== undefined}
+        opensFoldersInPanel={threadRef !== undefined}
         onOpen={
           canOpenApp
             ? async () =>

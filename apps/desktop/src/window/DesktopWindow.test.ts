@@ -265,7 +265,7 @@ function layerTest(input: {
     bounds: DesktopAppSettings.DesktopWindowBounds,
   ) => Effect.Effect<void>;
   readonly setPreviewMainWindow?: (window: Electron.BrowserWindow) => Effect.Effect<void>;
-  readonly destroyAll?: Effect.Effect<void>;
+  readonly destroyAll?: Effect.Effect<boolean>;
   readonly onWindowCreate?: Effect.Effect<void>;
   readonly openedExternalUrls?: unknown[];
   readonly onCopyText?: (text: string) => Effect.Effect<void>;
@@ -344,7 +344,7 @@ function layerTest(input: {
     prepareReveal: () => Effect.succeed(false),
     reveal: (window) => Effect.sync(() => input.onReveal?.(window)),
     sendAll: () => Effect.void,
-    destroyAll: input.destroyAll ?? Effect.void,
+    destroyAll: input.destroyAll ?? Effect.succeed(true),
     syncAllAppearance: (sync) =>
       input.appearanceWindows === undefined
         ? sync(input.window, { titleBarOverlay: true })

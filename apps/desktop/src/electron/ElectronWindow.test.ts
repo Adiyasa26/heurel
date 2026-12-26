@@ -110,10 +110,11 @@ describe("ElectronWindow", () => {
   );
 
   // regression: #65664 quitting dropped the text typed just before it
-  it.effect("lets the main page unload before destroying windows, but not forever", () =>
+  it.effect("lets the main page unload or stay before destroying windows, but not forever", () =>
     Effect.gen(function* () {
       const events: string[] = [];
       let answerClose: (() => void) | undefined;
+      let blockUnload: ((event: { readonly defaultPrevented: boolean }) => void) | undefined;
       const main = {
         isDestroyed: () => false,
         once: (_event: "closed", listener: () => void) => {
@@ -121,6 +122,11 @@ describe("ElectronWindow", () => {
         },
         close: () => events.push("close"),
         destroy: () => events.push("destroy"),
+        webContents: {
+          once: (_event: "will-prevent-unload", listener: typeof blockUnload) => {
+            blockUnload = listener;
+          },
+        },
       } as unknown as Electron.BrowserWindow;
       getAllWindowsMock.mockReturnValue([main]);
       const electronWindow = yield* ElectronWindow.ElectronWindow;
@@ -130,14 +136,20 @@ describe("ElectronWindow", () => {
         startImmediately: true,
       });
       assert.deepEqual(events, ["close"]);
+      blockUnload?.({ defaultPrevented: true });
       answerClose?.();
-      yield* Fiber.join(answered);
+      assert.isTrue(yield* Fiber.join(answered));
       assert.deepEqual(events, ["close", "destroy"]);
 
       const hung = yield* Effect.forkChild(electronWindow.destroyAll, { startImmediately: true });
       yield* TestClock.adjust("1 second");
-      yield* Fiber.join(hung);
+      assert.isTrue(yield* Fiber.join(hung));
       assert.deepEqual(events, ["close", "destroy", "close", "destroy"]);
+
+      const stayed = yield* Effect.forkChild(electronWindow.destroyAll, { startImmediately: true });
+      blockUnload?.({ defaultPrevented: false });
+      assert.isFalse(yield* Fiber.join(stayed));
+      assert.deepEqual(events, ["close", "destroy", "close", "destroy", "close"]);
     }).pipe(Effect.provide(layerTest)),
   );
 });

@@ -135,8 +135,11 @@ export class ElectronWindow extends Context.Service<
     readonly prepareReveal: (window: Electron.BrowserWindow) => Effect.Effect<boolean>;
     readonly reveal: (window: Electron.BrowserWindow) => Effect.Effect<void>;
     readonly sendAll: (channel: string, ...args: readonly unknown[]) => Effect.Effect<void>;
-    /** Closes the main window first, so its page can save what it still holds. */
-    readonly destroyAll: Effect.Effect<void>;
+    /**
+     * Closes the main window first, so its page can save what it still holds. False when the person
+     * answered to stay on that page: every window is then left open.
+     */
+    readonly destroyAll: Effect.Effect<boolean>;
     readonly syncAllAppearance: <E, R>(
       sync: (
         window: Electron.BrowserWindow,
@@ -198,14 +201,19 @@ export const make = Effect.gen(function* () {
     return main;
   });
 
-  // `destroy()` skips `beforeunload`, where the page saves pending drafts.
+  // `destroy()` skips `beforeunload`, where the page saves pending drafts or asks to stay.
   const closeMain = Effect.gen(function* () {
     const main = yield* liveMain;
-    if (Option.isNone(main)) return;
-    yield* Effect.callback<void>((resume) => {
-      main.value.once("closed", () => resume(Effect.void));
+    if (Option.isNone(main)) return true;
+    const closed = yield* Effect.callback<boolean>((resume) => {
+      main.value.once("closed", () => resume(Effect.succeed(true)));
+      // Runs after DesktopWindow's listener, which asks and prevents the default to leave.
+      main.value.webContents.once("will-prevent-unload", (event) => {
+        if (!event.defaultPrevented) resume(Effect.succeed(false));
+      });
       main.value.close();
     }).pipe(Effect.timeoutOption(MAIN_WINDOW_CLOSE_TIMEOUT));
+    return Option.getOrElse(closed, () => true);
   });
 
   const currentMainOrFirst = Effect.gen(function* () {
@@ -420,6 +428,7 @@ export const make = Effect.gen(function* () {
       }),
     destroyAll: Effect.gen(function* () {
       const closed = yield* Effect.exit(closeMain);
+      if (Exit.isSuccess(closed) && !closed.value) return false;
       let firstFailure: Cause.Cause<never> | undefined = Exit.isFailure(closed)
         ? closed.cause
         : undefined;
@@ -444,6 +453,7 @@ export const make = Effect.gen(function* () {
       if (firstFailure !== undefined) {
         return yield* Effect.failCause(firstFailure);
       }
+      return true;
     }),
     syncAllAppearance: Effect.fn("desktop.electron.window.syncAllAppearance")(function* <E, R>(
       sync: (

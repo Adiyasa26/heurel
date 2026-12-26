@@ -6,7 +6,7 @@ import type { ResolvedKeybindingsConfig } from "@heurel/contracts/keybindings";
 import * as Schema from "effect/Schema";
 import { T } from "gt-react";
 import { PanelRightIcon } from "lucide-react";
-import { type KeyboardEvent as ReactKeyboardEvent, Suspense, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, Suspense, use, useState } from "react";
 
 import type { DraftId } from "../../composerDraftStore";
 import { readLocalStorageValue, writeLocalStorageValue } from "../../hooks/useLocalStorage";
@@ -18,6 +18,7 @@ import { FILE_PREVIEW_DIALOG_ID } from "../../lib/previewFocus";
 import { isMacPlatform } from "../../lib/utils";
 import {
   nextFileRevealRequestId,
+  normalizeWorkspaceFilePath,
   rightPanelHostRef,
   useRightPanelStore,
 } from "../../rightPanelStore";
@@ -29,7 +30,7 @@ import {
 } from "../chat/ChatOverlayHosts";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
-import { FileLinkOpenerContext } from "./fileLinkOpener";
+import { FileLinkOpenerContext, NoSidePanelContext } from "./fileLinkOpener";
 import {
   isMarkdownPreviewFile,
   RENDER_MARKDOWN_IN_DIALOG_STORAGE_KEY,
@@ -92,7 +93,7 @@ function passFindToCode(
 }
 
 /** Opens a file link where the user chose: in a dialog over the chat, or in the side panel. */
-export function openFileLinkFromChat(
+function openFileLinkFromChat(
   threadRef: ScopedThreadRef,
   relativePath: string,
   line: number | undefined,
@@ -106,15 +107,32 @@ export function openFileLinkFromChat(
     panels.openFile(threadRef, relativePath, line);
     return;
   }
+  openInFileDialog(threadRef, relativePath, line);
+}
+
+/** Also takes a folder; "." is the workspace itself. */
+function openInFileDialog(
+  threadRef: ScopedThreadRef,
+  relativePath: string,
+  line: number | undefined,
+): void {
   // A side chat's links open over the thread whose panel holds it.
   const hostRef = rightPanelHostRef(threadRef);
   // An earlier link may still be looking up its file; the newer click wins.
-  panels.markUserAction(hostRef);
+  useRightPanelStore.getState().markUserAction(hostRef);
   appAtomRegistry.set(filePreviewDialogAtom, {
     threadKey: scopedThreadKey(hostRef),
-    value: { relativePath, line, revealRequestId: nextFileRevealRequestId() },
+    value: {
+      relativePath: normalizeWorkspaceFilePath(relativePath),
+      line,
+      revealRequestId: nextFileRevealRequestId(),
+    },
   });
 }
+
+/** How a file link opens in this chat; a chat without a side panel has only the dialog. */
+export const useChatFileLinkOpener = () =>
+  use(NoSidePanelContext) ? openInFileDialog : openFileLinkFromChat;
 
 function settleDialogFileReveal(
   threadKey: string,
@@ -170,6 +188,8 @@ export function FilePreviewDialogHost(props: {
   const { threadRef, workspaceRoot, projectName } = props;
   const threadKey = scopedThreadKey(threadRef);
   const file = useThreadOverlay(filePreviewDialogAtom, threadKey);
+  const noSidePanel = use(NoSidePanelContext);
+  const openFileLink = useChatFileLinkOpener();
   const open = file !== null && workspaceRoot !== undefined && projectName !== null;
   const doc = useOwnerWindow().document;
   const [opener, setOpener] = useState(() => readOpener(doc));
@@ -219,19 +239,21 @@ export function FilePreviewDialogHost(props: {
         {open ? (
           <>
             <DialogTitle className="sr-only" dir="ltr">
-              {file.relativePath}
+              {file.relativePath === "." ? projectName : file.relativePath}
             </DialogTitle>
-            <div className="flex shrink-0 justify-end py-2 pe-10">
-              <Button
-                variant="ghost"
-                size="xs"
-                onClick={() => openInPanel(file.relativePath, file.line)}
-              >
-                <PanelRightIcon />
-                <T>Open in panel</T>
-              </Button>
+            <div className="flex min-h-10 shrink-0 justify-end py-2 pe-10">
+              {noSidePanel ? null : (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => openInPanel(file.relativePath, file.line)}
+                >
+                  <PanelRightIcon />
+                  <T>Open in panel</T>
+                </Button>
+              )}
             </div>
-            <FileLinkOpenerContext value={openFileLinkFromChat}>
+            <FileLinkOpenerContext value={openFileLink}>
               <Suspense fallback={null}>
                 <FilePreviewPanel
                   dialog
@@ -244,14 +266,18 @@ export function FilePreviewDialogHost(props: {
                   keybindings={props.keybindings}
                   availableEditors={props.availableEditors}
                   openInShortcutEnabled
-                  relativePath={file.relativePath}
+                  relativePath={file.relativePath === "." ? null : file.relativePath}
                   revealLine={file.line ?? null}
                   revealRequestId={file.revealRequestId}
                   onSettleReveal={(relativePath, revealRequestId) =>
                     settleDialogFileReveal(threadKey, relativePath, revealRequestId)
                   }
-                  onOpenFile={(path) => openFileLinkFromChat(threadRef, path, undefined)}
-                  onNavigateFolder={(path) => openPanelFile(path || ".")}
+                  onOpenFile={(path) => openFileLink(threadRef, path, undefined)}
+                  onNavigateFolder={(path) =>
+                    noSidePanel
+                      ? openInFileDialog(threadRef, path || ".", undefined)
+                      : openPanelFile(path || ".")
+                  }
                   folderTrail={undefined}
                   onPendingChange={props.onPendingChange}
                   selectedFilePending={props.pendingSurfaceIds.has(`file:${file.relativePath}`)}

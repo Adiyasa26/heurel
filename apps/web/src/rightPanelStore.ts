@@ -387,7 +387,7 @@ export function isPreviewFileSurface(
 }
 
 // Workspace entry paths use '/', including on Windows.
-function normalizeWorkspaceFilePath(requestedPath: string): string {
+export function normalizeWorkspaceFilePath(requestedPath: string): string {
   return /^[A-Za-z]:\/+$/.test(requestedPath)
     ? requestedPath
     : requestedPath.replace(/\/+$/, "") || requestedPath;

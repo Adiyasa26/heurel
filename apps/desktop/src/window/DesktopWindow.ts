@@ -1202,7 +1202,21 @@ export const make = Effect.gen(function* () {
     });
     // The app blocks a reload or close while something of the user would be lost with it.
     window.webContents.on("will-prevent-unload", (event) => {
-      if (runSync(askToLeavePage(window, environment.platform))) event.preventDefault();
+      const leave = Effect.gen(function* () {
+        // A restart, an install or a signal cannot be called off, so staying is no choice there.
+        if (
+          (yield* Ref.get(desktopState.quitting)) &&
+          !(yield* Ref.get(desktopState.quitClosedWindows))
+        )
+          return true;
+        // Hold-to-quit made the windows transparent, and a tray quit can find this one hidden.
+        for (const shown of [window, ...threadPopouts.values()]) {
+          if (!shown.isDestroyed()) shown.setOpacity(1);
+        }
+        if (!window.isVisible()) window.show();
+        return yield* askToLeavePage(window, environment.platform);
+      });
+      if (runSync(leave)) event.preventDefault();
     });
     // While a pop-out holds throttling off, this page reads as visible even when minimized or hidden.
     const sendHiddenState = () => {
