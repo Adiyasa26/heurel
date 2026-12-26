@@ -1,11 +1,7 @@
-import {
-  EnvironmentId,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-  SourceControlProviderKind,
-} from "@heurel/contracts";
+import { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ServerProvider } from "@heurel/contracts/server";
+import { SourceControlProviderKind } from "@heurel/contracts/sourceControl";
 import { mSource, type M } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 

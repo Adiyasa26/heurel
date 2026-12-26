@@ -1,4 +1,5 @@
-import { EnvironmentId, type ScopedThreadRef, ThreadId } from "@heurel/contracts";
+import { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import { describe, expect, it } from "@effect/vitest";
 
 import { messageLinkTarget, threadLinkRef } from "./messageLinks.ts";

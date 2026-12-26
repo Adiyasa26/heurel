@@ -5,14 +5,15 @@ import { Image } from "expo-image";
 import { memo, useLayoutEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 import type { EnvironmentProject } from "@heurel/client-runtime/state/models";
-import type { EnvironmentId, ProjectIconOverride } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ProjectIconOverride } from "@heurel/contracts/project";
 import {
   getProjectFaviconCacheKey,
   getProjectFaviconResourceKey,
   isProjectFaviconFallbackUrl,
 } from "@heurel/shared/projectFavicon";
 import { useAtomValue } from "@effect/atom-react";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
 import { projectFaviconUrlAtom } from "../state/assets";
 import {

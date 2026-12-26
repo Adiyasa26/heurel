@@ -4,13 +4,9 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@heurel/client-runtime/environment";
-import {
-  EnvironmentId,
-  type KnownComposerContextRecord,
-  ProjectId,
-  ThreadId,
-  type ScopedThreadRef,
-} from "@heurel/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { KnownComposerContextRecord } from "@heurel/contracts/composerContext";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import type {
   LearnCourseDepth,
   LearnDraft,
@@ -20,7 +16,7 @@ import type {
   LearnTreeSnapshot,
 } from "@heurel/contracts/learn";
 import { isMacPlatform } from "@heurel/shared/keybindings";
-import { AuthTerminalOperateScope, AuthTerminalReadScope } from "@heurel/contracts";
+import { AuthTerminalOperateScope, AuthTerminalReadScope } from "@heurel/contracts/auth";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

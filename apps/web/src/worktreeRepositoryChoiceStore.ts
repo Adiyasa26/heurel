@@ -1,4 +1,4 @@
-import type { EnvironmentId, ProjectId } from "@heurel/contracts";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 

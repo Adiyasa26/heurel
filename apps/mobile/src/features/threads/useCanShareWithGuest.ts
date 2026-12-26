@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { canShareWithGuest } from "@heurel/client-runtime/state/guest-share";
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 

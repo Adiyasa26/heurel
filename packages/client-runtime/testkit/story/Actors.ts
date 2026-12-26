@@ -1,8 +1,6 @@
-import {
-  EnvironmentId,
-  type ExecutionEnvironmentDescriptor,
-  type ServerConfigStreamEvent,
-} from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ExecutionEnvironmentDescriptor } from "@heurel/contracts/environment";
+import type { ServerConfigStreamEvent } from "@heurel/contracts/server";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

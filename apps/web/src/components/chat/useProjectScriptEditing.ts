@@ -1,15 +1,11 @@
 import { useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
 
-import type {
-  KeybindingCommand,
-  ProjectId,
-  ProjectScript,
-  EnvironmentId,
-  ServerSettings,
-} from "@heurel/contracts";
-import { AuthSettingsWriteScope, EnvironmentAuthorizationError } from "@heurel/contracts";
-import type { UnifiedSettings } from "@heurel/contracts/settings";
+import { AuthSettingsWriteScope, EnvironmentAuthorizationError } from "@heurel/contracts/auth";
+import type { ProjectId, EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { KeybindingCommand } from "@heurel/contracts/keybindings";
+import type { ProjectScript } from "@heurel/contracts/project";
+import type { ServerSettings, UnifiedSettings } from "@heurel/contracts/settings";
 import {
   isAtomCommandInterrupted,
   mapAtomCommandResult,
@@ -19,7 +15,7 @@ import {
 import type { EnvironmentProject } from "@heurel/client-runtime/state/shell";
 import { resolveProjectScripts } from "@heurel/shared/projectScripts";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRef } from "react";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import {

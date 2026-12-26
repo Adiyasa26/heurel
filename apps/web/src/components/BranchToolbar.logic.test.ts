@@ -1,4 +1,6 @@
-import { EnvironmentId, ProviderInstanceId, RunId, type VcsRef } from "@heurel/contracts";
+import { EnvironmentId, RunId } from "@heurel/contracts/baseSchemas";
+import type { VcsRef } from "@heurel/contracts/git";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import { describe, expect, it } from "vite-plus/test";
 import { dedupeRemoteBranchesWithLocalMatches } from "@heurel/shared/git";
 import {

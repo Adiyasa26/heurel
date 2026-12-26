@@ -14,8 +14,8 @@ import { REASONING_EFFORT_OPTION_IDS } from "@heurel/client-runtime/state/thread
 import {
   orchestrationV2SubagentDisplayStatus,
   type OrchestrationV2Subagent,
-  type ServerProvider,
-} from "@heurel/contracts";
+} from "@heurel/contracts/orchestrationV2";
+import type { ServerProvider } from "@heurel/contracts/server";
 import { resolveSelectableModel } from "@heurel/shared/model";
 import { mSource, msg } from "gt-react-native";
 

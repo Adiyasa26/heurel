@@ -1,4 +1,4 @@
-import type { PullRequestDetail } from "@heurel/contracts";
+import type { PullRequestDetail } from "@heurel/contracts/pullRequest";
 import { msg } from "gt-i18n";
 import { View } from "nitro-ui-renderer";
 

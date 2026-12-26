@@ -1,9 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import type {
-  ClientSettings,
-  DesktopLearnOverlayState,
-  DesktopLearnTargetLock,
-} from "@heurel/contracts";
+import type { DesktopLearnOverlayState, DesktopLearnTargetLock } from "@heurel/contracts/ipc";
+import type { ClientSettings } from "@heurel/contracts/settings";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

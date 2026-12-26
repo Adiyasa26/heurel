@@ -1,12 +1,10 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import {
-  AuthOrchestrationOperateScope,
-  DEFAULT_SERVER_SETTINGS,
-  ProviderInstanceId,
-  TextGenerationError,
-  WS_METHODS,
-} from "@heurel/contracts";
+import { AuthOrchestrationOperateScope } from "@heurel/contracts/auth";
+import { TextGenerationError } from "@heurel/contracts/git";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import { WS_METHODS } from "@heurel/contracts/rpc";
+import { DEFAULT_SERVER_SETTINGS } from "@heurel/contracts/settings";
 import { fromRunner } from "@heurel/provider-core/server/textGenerationOperations";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

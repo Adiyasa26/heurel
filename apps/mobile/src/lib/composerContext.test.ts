@@ -1,11 +1,9 @@
+import { EnvironmentId, MessageId, ThreadId } from "@heurel/contracts/baseSchemas";
 import {
   ComposerContextId,
-  EnvironmentId,
-  MessageId,
-  ThreadId,
   type OrchestrationMessageContext,
-  type ServerProviderSkill,
-} from "@heurel/contracts";
+} from "@heurel/contracts/composerContext";
+import type { ServerProviderSkill } from "@heurel/contracts/server";
 import { collectComposerInlineTokens } from "@heurel/shared/composerInlineTokens";
 import { markdownMathRanges } from "@heurel/shared/markdownMath";
 import { serializeAssistantCitation } from "@heurel/shared/assistantCitations";

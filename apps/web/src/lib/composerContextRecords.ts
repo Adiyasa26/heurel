@@ -2,6 +2,8 @@ import {
   capitalizeTerm,
   sourceControlClients,
 } from "@heurel/client-runtime/source-control-clients";
+import type { EnvironmentId, MessageId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ChatFileAttachment, ChatImageAttachment } from "@heurel/contracts/chatAttachment";
 import {
   COMPOSER_CONTEXT_ELEMENT_STYLES_MAX_CHARS,
   COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS,
@@ -11,27 +13,20 @@ import {
   COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS,
   COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS,
   COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS,
-} from "@heurel/contracts";
-import type {
-  ChatFileAttachment,
-  ChatImageAttachment,
-  ComposerContextId,
-  ComposerContextRecord,
-  EnvironmentContextRecord,
-  EnvironmentId,
-  FileContextRecord,
-  ImageContextRecord,
-  KnownComposerContextRecord,
-  MessageId,
-  OrchestrationMessageContext,
-  PreviewAnnotationContextRecord,
-  PreviewAnnotationPayload,
-  ResponseContextRecord,
-  ReviewCommentContextRecord,
-  TerminalContextRecord,
-  ThreadContextRecord,
-  ThreadId,
-} from "@heurel/contracts";
+  type ComposerContextId,
+  type ComposerContextRecord,
+  type EnvironmentContextRecord,
+  type FileContextRecord,
+  type ImageContextRecord,
+  type KnownComposerContextRecord,
+  type OrchestrationMessageContext,
+  type PreviewAnnotationContextRecord,
+  type ResponseContextRecord,
+  type ReviewCommentContextRecord,
+  type TerminalContextRecord,
+  type ThreadContextRecord,
+} from "@heurel/contracts/composerContext";
+import type { PreviewAnnotationPayload } from "@heurel/contracts/ipc";
 import { mSource, msg, plural as gtPlural, part, select } from "gt-react";
 import { upgradeLegacyContextMessage } from "@heurel/shared/composerContextLegacy";
 import { graphemeCutIndex, trimCutPrefix } from "@heurel/shared/String";

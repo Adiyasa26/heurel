@@ -10,7 +10,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import type { ChatAttachment } from "@heurel/contracts";
+import type { ChatAttachment } from "@heurel/contracts/chatAttachment";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import { extractedTextPath, hasVersionedText } from "../attachmentPaths.ts";
 import { attachmentFileExtension, resolveAttachmentPath } from "../attachmentStore.ts";

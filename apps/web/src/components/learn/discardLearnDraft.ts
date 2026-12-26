@@ -1,6 +1,6 @@
 import * as ThreadUndo from "@heurel/client-runtime/state/thread-undo";
-import type { LearnDraft } from "@heurel/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { LearnDraft } from "@heurel/contracts/learn";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { getMessages, msg } from "gt-react";
 import { showThreadUndoNotice } from "~/hooks/showThreadUndoNotice";
 import type { LearnLibraryRpcClient } from "~/rpc/learn";

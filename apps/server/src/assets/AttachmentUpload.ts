@@ -3,10 +3,10 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import {
   ATTACHMENT_UPLOAD_URL_TTL_MS,
-  type AttachmentCreateUploadUrlInput,
   AttachmentUploadSigningKeyError,
-  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
-} from "@heurel/contracts";
+  type AttachmentCreateUploadUrlInput,
+} from "@heurel/contracts/assets";
+import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@heurel/contracts/chatAttachment";
 import { isSvgAttachment } from "@heurel/shared/image";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

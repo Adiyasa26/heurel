@@ -6,7 +6,7 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
-import { CodexSettings } from "@heurel/contracts";
+import { CodexSettings } from "@heurel/contracts/settings";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import {
   CodexShadowHomeEntryConflictError,

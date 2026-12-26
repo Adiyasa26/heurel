@@ -1,13 +1,8 @@
-import {
-  AuthOrchestrationOperateScope,
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  type AuthEnvironmentScope,
-  type EditorId,
-  type ThreadPullRequestLink,
-} from "@heurel/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { AuthOrchestrationOperateScope, type AuthEnvironmentScope } from "@heurel/contracts/auth";
+import { EnvironmentId, ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { EditorId } from "@heurel/contracts/editor";
+import type { ThreadPullRequestLink } from "@heurel/contracts/threadPullRequest";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 

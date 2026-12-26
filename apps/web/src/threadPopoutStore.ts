@@ -1,5 +1,6 @@
 import { scopedThreadKey } from "@heurel/client-runtime/environment";
-import type { AssistantCitation, ScopedThreadRef } from "@heurel/contracts";
+import type { AssistantCitation } from "@heurel/contracts/assistantCitations";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import { isMacPlatform } from "@heurel/shared/keybindings";
 import { create } from "zustand";
 

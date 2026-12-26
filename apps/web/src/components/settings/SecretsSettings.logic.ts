@@ -1,21 +1,24 @@
+import { EasDeviceHostConfig, SimlockDeviceHostConfig } from "@heurel/contracts/device";
 import {
-  CLOUD_SPEECH_LABELS,
-  CloudSpeechProvider,
-  EasDeviceHostConfig,
-  isSecretReference,
-  secretReferencesInSettings,
   type ServerSettings,
-  SimlockDeviceHostConfig,
   TextGeneratorConfig,
   UsageLimitSourceConfig,
-} from "@heurel/contracts";
+} from "@heurel/contracts/settings";
+import {
+  isSecretReference,
+  secretReferencesInSettings,
+} from "@heurel/contracts/settingsSecretValue";
+import { CLOUD_SPEECH_LABELS, CloudSpeechProvider } from "@heurel/contracts/speech";
 import { getProviderClient } from "@heurel/client-runtime/provider-clients";
 import { sourceControlClients } from "@heurel/client-runtime/source-control-clients";
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
 
-import { deriveProviderSettingsFields, type SettingsFormDefinition } from "./ProviderSettingsForm";
+import {
+  deriveProviderSettingsFields,
+  type SettingsFormDefinition,
+} from "@heurel/client-runtime/provider-settings-form";
 
 type SecretUseSettings = Pick<
   ServerSettings,

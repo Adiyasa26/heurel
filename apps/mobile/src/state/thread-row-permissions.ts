@@ -2,12 +2,13 @@ import { offersLinkedEnvironments } from "@heurel/client-runtime/link-request";
 import { sessionDeniesScope } from "@heurel/client-runtime/state/session";
 import {
   AuthOrchestrationOperateScope,
-  type AuthSessionState,
-  type EnvironmentId,
-  type ServerConfig,
   sessionGrantsScope,
-} from "@heurel/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+  type AuthSessionState,
+} from "@heurel/contracts/auth";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ServerConfig } from "@heurel/contracts/server";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { canShareWithGuest } from "@heurel/client-runtime/state/guest-share";
 

@@ -1,4 +1,6 @@
-import type { AssetResource, ProjectReadFileError, ScopedThreadRef } from "@heurel/contracts";
+import type { AssetResource } from "@heurel/contracts/assets";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type { ProjectReadFileError } from "@heurel/contracts/project";
 import { mediaFileReference } from "@heurel/client-runtime/media-reference";
 import { isHostPath, workspaceRelativeFilePath } from "@heurel/shared/path";
 import { mSource, msg } from "gt-react";
@@ -9,6 +11,9 @@ export function resolveFilePreviewPath(path: string | null, cwd: string): string
   if (path === null) return null;
   return path === "." || workspaceRelativeFilePath(path, cwd) === "." ? null : path;
 }
+
+export const RENDER_MARKDOWN_STORAGE_KEY = "heurel.renderMarkdown";
+export const RENDER_MARKDOWN_IN_DIALOG_STORAGE_KEY = "heurel.renderMarkdownInDialog";
 
 export const isMarkdownPreviewFile = (path: string): boolean =>
   /\.(?:md|mdx|markdown|mdown|mkd)$/i.test(path);

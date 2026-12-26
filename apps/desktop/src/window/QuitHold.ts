@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/global-timers -- Synchronous before-input-event handler; key events must be timed and the watchdog scheduled outside any Effect runtime.
 
-import type { QuitConfirmationMode, QuitShortcutHintEvent } from "@heurel/contracts";
+import type { QuitShortcutHintEvent } from "@heurel/contracts/ipc";
+import type { QuitConfirmationMode } from "@heurel/contracts/settings";
 import { resolveEventKeys } from "@heurel/shared/keybindingMatching";
 
 export const QUIT_HOLD_DURATION_MS = 1200;

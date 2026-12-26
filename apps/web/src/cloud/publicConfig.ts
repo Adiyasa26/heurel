@@ -2,7 +2,7 @@ import {
   clerkFrontendApiHostnameFromPublishableKey,
   relayClerkTokenOptions,
 } from "@heurel/shared/relayAuth";
-import type { TelemetryTier } from "@heurel/contracts";
+import type { TelemetryTier } from "@heurel/contracts/settings";
 import { makeConsent } from "@heurel/shared/relayTracing";
 import { normalizeSecureRelayUrl } from "@heurel/shared/relayUrl";
 import * as Schema from "effect/Schema";

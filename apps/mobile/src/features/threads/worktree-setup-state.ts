@@ -1,4 +1,5 @@
-import type { ThreadId, WorktreeSetupSnapshot } from "@heurel/contracts";
+import type { ThreadId } from "@heurel/contracts/baseSchemas";
+import type { WorktreeSetupSnapshot } from "@heurel/contracts/worktreeSetup";
 import {
   holdWorktreeSetupSnapshot,
   worktreeSetupSettledTurn,

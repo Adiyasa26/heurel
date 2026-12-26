@@ -1,8 +1,5 @@
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type ThreadId,
-} from "@heurel/contracts";
+import { AuthOrchestrationOperateScope } from "@heurel/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

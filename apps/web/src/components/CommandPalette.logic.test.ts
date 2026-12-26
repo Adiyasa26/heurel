@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@heurel/contracts";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@heurel/contracts/baseSchemas";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import type { Thread } from "../types";
 import { makeThreadFixture } from "../test-fixtures";
 import {

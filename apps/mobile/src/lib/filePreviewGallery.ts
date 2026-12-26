@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { safeDecodeURIComponent } from "@heurel/shared/markdownLinks";
 import type { FilePreviewItem, FilePreviewSource } from "../components/ui/FilePreviewModal.types";
 

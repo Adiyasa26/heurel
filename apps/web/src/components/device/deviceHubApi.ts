@@ -1,6 +1,6 @@
 import { withDeviceHubQuery } from "@heurel/client-runtime/state/deviceHubAccess";
 import type { DeviceHubAccess } from "@heurel/client-runtime/state/deviceHubAccess";
-import type { DevicePlatform } from "@heurel/contracts";
+import type { DevicePlatform } from "@heurel/contracts/device";
 
 export interface DeviceAxElement {
   readonly id: string;

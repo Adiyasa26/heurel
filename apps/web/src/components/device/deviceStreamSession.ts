@@ -7,9 +7,10 @@ import {
   type DeviceStreamStatus,
 } from "@heurel/client-runtime/device/stream";
 import type { DeviceHubAccess } from "@heurel/client-runtime/state/deviceHubAccess";
-import type { DevicePlatform, EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { DevicePlatform } from "@heurel/contracts/device";
 import type { M } from "gt-react";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { refreshDeviceHubAccess } from "~/state/device";
 import { deviceStreamScreenAtom } from "./deviceStreamScreen";

@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { CHATGPT_USAGE_URL } from "@heurel/shared/usageLimits";
 import { collectExternalUsageLinks } from "@heurel/shared/usageLimitsCopy";
 import { T, useMessages, Var } from "gt-react-native";

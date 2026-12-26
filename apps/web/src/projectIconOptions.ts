@@ -1,5 +1,5 @@
 import { searchIconNames } from "@heurel/client-runtime/icon-search";
-import { ProjectMonogramText } from "@heurel/contracts";
+import { ProjectMonogramText } from "@heurel/contracts/project";
 import { countProjectMonogramGraphemes } from "@heurel/shared/projectMonogram";
 import * as Schema from "effect/Schema";
 import { msg, type Msg } from "gt-react";

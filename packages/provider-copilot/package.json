@@ -1,0 +1,24 @@
+{
+  "name": "@heurel/provider-copilot",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./client": "./src/client.ts",
+    "./settings": "./src/settings.ts",
+    "./server": "./src/server.ts"
+  },
+  "dependencies": {
+    "@heurel/contracts": "workspace:*",
+    "@heurel/provider-acp": "workspace:*",
+    "@heurel/provider-core": "workspace:*",
+    "@heurel/shared": "workspace:*",
+    "@microsoft/copilot-sdk": "2.0.16",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@heurel/provider-testing": "workspace:*",
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

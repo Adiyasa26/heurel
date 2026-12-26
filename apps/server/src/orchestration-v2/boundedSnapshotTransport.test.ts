@@ -1,34 +1,39 @@
 import { assert, describe, it } from "@effect/vitest";
+import { AuthOrchestrationReadScope } from "@heurel/contracts/auth";
 import {
-  AuthOrchestrationReadScope,
   AuthSessionId,
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
-  EnvironmentAuthenticatedAuth,
-  EnvironmentAuthenticatedPrincipal,
-  EnvironmentHttpApi,
   EnvironmentId,
   EventId,
   MessageId,
   NodeId,
-  ORCHESTRATION_PROTOCOL_HEADER,
-  ORCHESTRATION_PROTOCOL_VERSION,
-  OrchestrationV2ThreadBoundedSnapshot,
-  OrchestrationV2ThreadHistoryPage,
-  OrchestrationV2ThreadStreamItem,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   RunId,
   ThreadId,
   TurnItemId,
+} from "@heurel/contracts/baseSchemas";
+import {
+  ORCHESTRATION_PROTOCOL_HEADER,
+  ORCHESTRATION_PROTOCOL_VERSION,
+} from "@heurel/contracts/environment";
+import {
+  EnvironmentAuthenticatedAuth,
+  EnvironmentAuthenticatedPrincipal,
+  EnvironmentHttpApi,
+} from "@heurel/contracts/environmentHttp";
+import {
+  OrchestrationV2ThreadBoundedSnapshot,
+  OrchestrationV2ThreadHistoryPage,
+  OrchestrationV2ThreadStreamItem,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2StoredEvent,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
-} from "@heurel/contracts";
+} from "@heurel/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import { boundedSnapshotProjection } from "@heurel/shared/orchestrationV2BoundedSnapshot";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -41,7 +46,8 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import { Etag, HttpRouter } from "effect/http";
+import * as Etag from "effect/http/Etag";
+import * as HttpRouter from "effect/http/HttpRouter";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";

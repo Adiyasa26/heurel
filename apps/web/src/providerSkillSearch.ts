@@ -1,5 +1,5 @@
 import { formatProviderSkillDisplayName } from "@heurel/shared/inlineSkills";
-import type { ServerProviderSkill } from "@heurel/contracts";
+import type { ServerProviderSkill } from "@heurel/contracts/server";
 import {
   dedupeProviderSkillsByName,
   isProviderSkillUserInvocable,

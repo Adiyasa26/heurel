@@ -1,5 +1,5 @@
 import { learnDraftStatus } from "@heurel/client-runtime/state/learn";
-import type { LearnDraft, LearnLibraryCourse, LearnShelf } from "@heurel/contracts";
+import type { LearnDraft, LearnLibraryCourse, LearnShelf } from "@heurel/contracts/learn";
 
 /** The name a tutor or learner gave the draft, or null while it only has the learner's prompt. */
 export function learnDraftName(draft: LearnDraft | null | undefined) {

@@ -9,7 +9,7 @@ import {
   noIssuePicks,
 } from "@heurel/client-runtime/issue-selection";
 import { isSelected, toggleSelection } from "@heurel/client-runtime/pull-request-selection";
-import type { IssueLabelCandidate } from "@heurel/contracts";
+import type { IssueLabelCandidate } from "@heurel/contracts/issue";
 import { withTextDirectionMark } from "@heurel/shared/textDirection";
 import { useMessages, msg, useGT } from "gt-react-native";
 import { useEffectEvent, useEffect, useState } from "react";

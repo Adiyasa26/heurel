@@ -5,6 +5,8 @@ import {
   AuthOrchestrationOperateScope,
   AuthAdministrativeClientScopes,
   AuthStandardClientScopes,
+  authScopeResponse,
+  mcpClientScopes,
   type AuthAccessTokenResult,
   type AuthBrowserSessionResult,
   type AuthClientMetadata,
@@ -14,19 +16,21 @@ import {
   type AuthEnvironmentScope,
   type AuthPairingLink,
   type AuthPairingCredentialResult,
-  type AuthSessionId,
   type AuthSessionState,
-  authScopeResponse,
   type ServerAuthDescriptor,
   type ServerAuthSessionMethod,
   type AuthWebSocketTicketResult,
   type AuthWebSocketTicketUse,
-  DpopFailureReason,
+} from "@heurel/contracts/auth";
+import {
+  type AuthSessionId,
   type DpopFailureReason as DpopFailureReasonType,
+  DpopFailureReason,
+} from "@heurel/contracts/baseSchemas";
+import {
   EnvironmentAuthCredentialFailureReason,
   type EnvironmentAuthCredentialFailureReason as EnvironmentAuthCredentialFailureReasonType,
-  mcpClientScopes,
-} from "@heurel/contracts";
+} from "@heurel/contracts/environmentHttp";
 import { isLocalLoopbackHost } from "@heurel/shared/hostClassification";
 import { encodeOAuthScope } from "@heurel/shared/oauthScope";
 import * as Context from "effect/Context";
@@ -1239,7 +1243,11 @@ export const make = Effect.gen(function* () {
                   replaceActiveForSubjectAndMethod: grant.method === "desktop-bootstrap",
                   client: {
                     ...requestMetadata,
-                    ...(grant.label ? { label: grant.label } : {}),
+                    // A pairing link's label may be a name someone chose. Heurel Connect's is fixed.
+                    ...(grant.label &&
+                    !(grant.subject === CLOUD_CONNECT_SUBJECT && requestMetadata.label)
+                      ? { label: grant.label }
+                      : {}),
                   },
                 })
                 .pipe(

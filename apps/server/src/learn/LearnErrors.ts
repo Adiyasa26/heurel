@@ -5,7 +5,7 @@ import {
   LearnRpcError,
   type LearnRpcErrorCode,
   type LearnSaveProblem,
-} from "@heurel/contracts";
+} from "@heurel/contracts/learn";
 import * as Schema from "effect/Schema";
 
 export class LearnWorkspaceInvalidError extends Schema.TaggedError<LearnWorkspaceInvalidError>()(

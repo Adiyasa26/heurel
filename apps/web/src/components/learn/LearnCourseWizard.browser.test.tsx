@@ -1,23 +1,21 @@
 import { RegistryContext } from "@effect/atom-react";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  MessageId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type LearnDraft,
-  type LearnDraftWizard,
-  type LearnUpdateDraftInput,
-  type LearnEnsureDraftInput,
-  type ServerProvider,
-} from "@heurel/contracts";
+import { EnvironmentId, MessageId } from "@heurel/contracts/baseSchemas";
+import type {
+  LearnDraft,
+  LearnDraftWizard,
+  LearnUpdateDraftInput,
+  LearnEnsureDraftInput,
+} from "@heurel/contracts/learn";
+import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ServerProvider } from "@heurel/contracts/server";
+import { DEFAULT_SERVER_SETTINGS } from "@heurel/contracts/settings";
 import {
   applyLearnWizardAnswers,
   buildWizardFallback,
   mergeLearnDraftBrief,
 } from "@heurel/shared/learnPlanning";
 import { useRouterState } from "@tanstack/react-router";
-import { AtomRegistry } from "effect/reactivity";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "../../index.css";

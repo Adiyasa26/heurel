@@ -73,6 +73,9 @@ final class HybridHeurelMarkdownView: HybridHeurelMarkdownViewSpec {
     }
   }
 
+  var mathJson: String = ""
+  var mathScrollKey: String = ""
+
   var literalMath: Bool = false {
     didSet {
       guard literalMath != oldValue else { return }
@@ -143,7 +146,7 @@ final class HybridHeurelMarkdownView: HybridHeurelMarkdownViewSpec {
     }
   }
 
-  func prewarm(markdown: String, styleJson: String, linksJson: String, width: Double) throws {
+  func prewarm(markdown: String, styleJson: String, linksJson: String, width: Double, mathJson: String) throws {
     HeurelNitroMarkdownView.prewarm(
       markdown: markdown,
       styleJSON: styleJson,

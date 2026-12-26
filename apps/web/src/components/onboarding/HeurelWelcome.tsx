@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { T, useGT } from "gt-react";
 import { ArrowRightIcon, BookOpenIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";

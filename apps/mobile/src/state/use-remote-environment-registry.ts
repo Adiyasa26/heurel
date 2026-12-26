@@ -2,10 +2,11 @@ import * as Dialog from "../components/ui/Dialog";
 import { errorDisplayMessage } from "@heurel/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import { Discovery } from "@heurel/client-runtime/relay";
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import { getMessages, useMessages, msg, type Msg, type M } from "gt-react-native";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { runAtomCommand } from "@heurel/client-runtime/state/runtime";
 
 import { hasCloudPublicConfig } from "../features/cloud/publicConfig";

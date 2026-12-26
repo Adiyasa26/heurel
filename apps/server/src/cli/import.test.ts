@@ -10,7 +10,7 @@ import { LEGACY_LEARN_DATA_DIR } from "@heurel/shared/legacyNames";
 import * as NetService from "@heurel/shared/Net";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { FetchHttpClient } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import { runCliWith } from "../binCli.ts";
 

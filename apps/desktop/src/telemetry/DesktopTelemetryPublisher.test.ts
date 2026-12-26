@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import type { HostPowerSnapshot } from "@heurel/contracts";
+import type { HostPowerSnapshot } from "@heurel/contracts/background";
 import * as Deferred from "effect/Deferred";
 import * as Context from "effect/Context";
 import * as Option from "effect/Option";

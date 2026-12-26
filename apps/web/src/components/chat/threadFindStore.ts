@@ -1,8 +1,6 @@
-import type {
-  OrchestrationThreadSearchMatch,
-  OrchestrationV2SearchThreadResult,
-  ScopedThreadRef,
-} from "@heurel/contracts";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type { OrchestrationV2SearchThreadResult } from "@heurel/contracts/orchestrationV2";
+import type { OrchestrationThreadSearchMatch } from "@heurel/contracts/threadSearch";
 import { parseScopedThreadKey, scopedThreadKey } from "@heurel/client-runtime/environment";
 import {
   findMessagePhrase,

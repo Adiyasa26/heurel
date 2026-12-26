@@ -1,4 +1,5 @@
-import { EnvironmentId, ProviderInstanceId, ThreadId } from "@heurel/contracts";
+import { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import { mSource, type M } from "gt-i18n";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 

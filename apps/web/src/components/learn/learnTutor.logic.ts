@@ -1,12 +1,12 @@
 import type { LearnSelectionAnchor } from "@heurel/contracts/learn";
+import type { ThreadId } from "@heurel/contracts/baseSchemas";
+import type { LearnBriefContextRecord } from "@heurel/contracts/composerContext";
 import type {
   DesktopLearnCaptureTargetResult,
   DesktopLearnOverlayState,
   DesktopLearnQuickHelp,
-  LearnBriefContextRecord,
-  OrchestrationV2ShellThreadStatus,
-  ThreadId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/ipc";
+import type { OrchestrationV2ShellThreadStatus } from "@heurel/contracts/orchestrationV2";
 import type {
   LearnCourseDepth,
   LearnNodeDocument,

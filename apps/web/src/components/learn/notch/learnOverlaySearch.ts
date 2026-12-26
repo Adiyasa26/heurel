@@ -1,4 +1,4 @@
-import type { DesktopLearnOverlayState } from "@heurel/contracts";
+import type { DesktopLearnOverlayState } from "@heurel/contracts/ipc";
 
 /** Lets an overlay route open straight onto a lesson, e.g. in a browser preview without the desktop host. */
 export interface LearnOverlaySearch {

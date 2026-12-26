@@ -8,9 +8,9 @@ import {
   toggleSelection,
 } from "@heurel/client-runtime/pull-request-selection";
 import { runAtomCommand } from "@heurel/client-runtime/state/runtime";
-import type { PullRequestLabelCandidate } from "@heurel/contracts";
+import type { PullRequestLabelCandidate } from "@heurel/contracts/pullRequest";
 import { withTextDirectionMark } from "@heurel/shared/textDirection";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg } from "gt-i18n";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRoute } from "nitro-ui-navigation";

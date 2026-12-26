@@ -1,8 +1,5 @@
-import type {
-  DesktopLearnTargetWindow,
-  LearnDiscoveredApp,
-  LearnTargetSurface,
-} from "@heurel/contracts";
+import type { DesktopLearnTargetWindow, LearnDiscoveredApp } from "@heurel/contracts/ipc";
+import type { LearnTargetSurface } from "@heurel/contracts/learn";
 
 /** Domain category for a learnable application in {@link LEARN_APP_REGISTRY}. */
 export type LearnAppCategory = "code" | "office" | "3d" | "design" | "media" | "knowledge" | "math";

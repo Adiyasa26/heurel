@@ -1,15 +1,14 @@
+import { ClientActivityReportInput } from "@heurel/contracts/background";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { WS_METHODS } from "@heurel/contracts/rpc";
 import {
-  ClientActivityReportInput,
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
   ServerConfig,
   ServerConfigStreamEvent,
-  WS_METHODS,
   compactProviderModelCapabilities,
-  encodeSparseServerSettings,
   type ServerConfig as ServerConfigType,
   type ServerConfigStreamEvent as ServerConfigStreamEventType,
-} from "@heurel/contracts";
+} from "@heurel/contracts/server";
+import { DEFAULT_SERVER_SETTINGS, encodeSparseServerSettings } from "@heurel/contracts/settings";
 import { splitSocketFrame } from "@heurel/shared/socketFrameParts";
 import { expect } from "@effect/vitest";
 import * as Clock from "effect/Clock";

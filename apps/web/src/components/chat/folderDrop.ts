@@ -1,10 +1,8 @@
 import type { PreparedConnection } from "@heurel/client-runtime/connection";
-import {
-  PRIMARY_LOCAL_ENVIRONMENT_ID,
-  type EnvironmentId,
-  type ProviderRuntimeModeLimit,
-  type RuntimeMode,
-} from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@heurel/contracts/ipc";
+import type { RuntimeMode } from "@heurel/contracts/providerPolicy";
+import type { ProviderRuntimeModeLimit } from "@heurel/contracts/server";
 
 import { desktopLocalBackendId, isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { isLoopbackHostname } from "~/environments/primary/target";

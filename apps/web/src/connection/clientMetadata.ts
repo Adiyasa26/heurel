@@ -1,9 +1,9 @@
 import type {
   AuthClientMetadataDeviceType,
   AuthClientPresentationMetadata,
-  ClientOs,
-  DesktopBridge,
-} from "@heurel/contracts";
+} from "@heurel/contracts/auth";
+import type { ClientOs } from "@heurel/contracts/baseSchemas";
+import type { DesktopBridge } from "@heurel/contracts/ipc";
 
 export interface BrowserIdentity {
   readonly userAgent: string;

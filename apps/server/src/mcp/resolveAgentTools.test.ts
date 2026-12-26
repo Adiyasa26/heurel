@@ -1,10 +1,7 @@
-import {
-  DEFAULT_SERVER_SETTINGS,
-  ProjectId,
-  ProviderInstanceId,
-  type ServerProvider,
-  type ServerSettings,
-} from "@heurel/contracts";
+import { ProjectId } from "@heurel/contracts/baseSchemas";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ServerProvider } from "@heurel/contracts/server";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@heurel/contracts/settings";
 import { isAgentMcpServerOff } from "@heurel/shared/agentTools";
 import { describe, expect, it } from "vite-plus/test";
 

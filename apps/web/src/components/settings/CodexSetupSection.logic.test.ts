@@ -1,4 +1,4 @@
-import type { ProviderAuthState, ProviderInstallState } from "@heurel/contracts";
+import type { ProviderAuthState, ProviderInstallState } from "@heurel/contracts/providerSetup";
 import { describe, expect, it } from "vite-plus/test";
 
 import { settleAuthorizationPage, settleProviderInstall } from "./CodexSetupSection.logic";

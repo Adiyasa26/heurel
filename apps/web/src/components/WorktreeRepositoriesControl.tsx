@@ -4,7 +4,7 @@ import {
   type WorktreeRepositoryChoice,
 } from "@heurel/client-runtime/state/thread-repositories";
 import type { EnvironmentProject } from "@heurel/client-runtime/state/shell";
-import { trimAsciiWhitespace } from "@heurel/contracts";
+import { trimAsciiWhitespace } from "@heurel/contracts/baseSchemas";
 import { foldSearchText } from "@heurel/shared/path";
 import { FolderGitIcon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";

@@ -1,10 +1,10 @@
-import {
-  EnvironmentId,
-  type LearnDraft,
-  type LearnLibraryCourse,
-  type LearnRenameCourseInput,
-  type LearnShelf,
-} from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type {
+  LearnDraft,
+  LearnLibraryCourse,
+  LearnRenameCourseInput,
+  LearnShelf,
+} from "@heurel/contracts/learn";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "../../index.css";

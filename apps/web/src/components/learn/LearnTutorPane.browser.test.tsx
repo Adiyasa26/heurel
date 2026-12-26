@@ -1,6 +1,7 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
-import { ChatAttachmentId, WS_METHODS } from "@heurel/contracts";
+import { ChatAttachmentId } from "@heurel/contracts/chatAttachment";
+import { WS_METHODS } from "@heurel/contracts/rpc";
 import type { LearnNodeDocument, LearnTreeSnapshot } from "@heurel/contracts/learn";
 import { DEFAULT_CLIENT_SETTINGS } from "@heurel/contracts/settings";
 import type * as Context from "effect/Context";

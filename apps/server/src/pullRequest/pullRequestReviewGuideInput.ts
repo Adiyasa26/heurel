@@ -2,7 +2,7 @@ import {
   pullRequestConversationThreads,
   type PullRequestActivity,
   type PullRequestDetail,
-} from "@heurel/contracts";
+} from "@heurel/contracts/pullRequest";
 import type { ReviewGuideGenerationInput } from "@heurel/provider-core/server/textGeneration";
 import { graphemePrefix } from "@heurel/shared/graphemes";
 

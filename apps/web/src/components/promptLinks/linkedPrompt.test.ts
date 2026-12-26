@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId, ThreadId } from "@heurel/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
 import { scopeProjectRef, scopeThreadRef } from "@heurel/client-runtime/environment";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";

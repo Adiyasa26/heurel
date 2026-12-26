@@ -1,6 +1,7 @@
 import { assetImageCacheKey } from "@heurel/client-runtime/state/asset-image-cache-key";
 import type { AssetUrlState } from "@heurel/client-runtime/state/assets";
-import type { AssetResource, EnvironmentId } from "@heurel/contracts";
+import type { AssetResource } from "@heurel/contracts/assets";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { ImageLoader } from "nitro-ui-renderer/hybrids";
 import { useLayoutEffect } from "react";
 

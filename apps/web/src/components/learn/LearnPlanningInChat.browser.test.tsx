@@ -1,11 +1,6 @@
 import { findLatestLearnCourseProposal } from "@heurel/shared/learnPlanning";
-import {
-  EnvironmentId,
-  MessageId,
-  ThreadId,
-  type LearnDraft,
-  type LearnDraftProposal,
-} from "@heurel/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { LearnDraft, LearnDraftProposal } from "@heurel/contracts/learn";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

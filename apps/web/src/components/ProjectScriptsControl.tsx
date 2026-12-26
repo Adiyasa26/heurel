@@ -1,11 +1,9 @@
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
 import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
-import {
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  type ProjectScript,
-  type HeurelProjectFileScript,
-} from "@heurel/contracts";
+import { AuthSettingsWriteScope } from "@heurel/contracts/auth";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ProjectScript } from "@heurel/contracts/project";
+import type { HeurelProjectFileScript } from "@heurel/contracts/heurelProjectFile";
 import { useAtomValue } from "@effect/atom-react";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@heurel/shared/keybindings";
 import {

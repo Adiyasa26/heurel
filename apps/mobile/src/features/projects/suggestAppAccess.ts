@@ -1,8 +1,8 @@
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   SourceControlAppAccess,
   SourceControlAppAccessInput,
-} from "@heurel/contracts";
+} from "@heurel/contracts/sourceControl";
 import { appSignInTargetForRemote } from "@heurel/client-runtime/source-control-clients";
 import type { AtomCommandResult } from "@heurel/client-runtime/state/runtime";
 import { getMessages, msg } from "gt-react-native";

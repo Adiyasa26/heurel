@@ -1,4 +1,4 @@
-import type { EnvironmentId, ProjectId } from "@heurel/contracts";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
 
 interface FilterProject {
   readonly id: ProjectId;

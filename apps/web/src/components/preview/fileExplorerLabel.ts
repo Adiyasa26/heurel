@@ -1,4 +1,5 @@
-import type { ExecutionEnvironmentPlatformOs, FileManagerRevealKind } from "@heurel/contracts";
+import type { FileManagerRevealKind } from "@heurel/contracts/editor";
+import type { ExecutionEnvironmentPlatformOs } from "@heurel/contracts/environment";
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";

@@ -1,4 +1,4 @@
-import { OrchestratorMcpFailure } from "@heurel/contracts";
+import { OrchestratorMcpFailure } from "@heurel/contracts/orchestratorMcp";
 import * as Effect from "effect/Effect";
 
 import {

@@ -1,18 +1,20 @@
+import { PROVIDER_DISPLAY_NAMES } from "@heurel/contracts/model";
 import {
-  PROVIDER_DISPLAY_NAMES,
-  providerInstanceConfigEnabledFlag,
   ProviderInstanceId,
   type ProviderInstanceConfig,
   type ProviderInstanceConfigMap,
   type ProviderInstanceEnvironment,
   type ProviderDriverKind,
   type ResolvedProviderInstanceEnvironment,
-  type SecretReference,
+} from "@heurel/contracts/providerInstance";
+import type { SecretReference } from "@heurel/contracts/secretReference";
+import type { ServerProvider } from "@heurel/contracts/server";
+import { providerInstanceConfigEnabledFlag } from "@heurel/contracts/settings";
+import {
   secretReferencesInSettings,
-  type ServerProvider,
-  type SettingsSecretSlot,
   withSettingsSecrets,
-} from "@heurel/contracts";
+  type SettingsSecretSlot,
+} from "@heurel/contracts/settingsSecretValue";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

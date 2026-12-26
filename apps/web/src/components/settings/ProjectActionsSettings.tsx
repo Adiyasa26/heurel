@@ -2,8 +2,9 @@ import { thrownErrorMessage } from "@heurel/client-runtime/errors";
 
 import { useScopedSettingsWriteAllowed } from "./useScopedSettings";
 import { scopedSettingsTargetMember } from "./scopedSettings";
-import { AuthSettingsWriteScope } from "@heurel/contracts";
-import { EnvironmentId, type HeurelProjectFileScript } from "@heurel/contracts";
+import { AuthSettingsWriteScope } from "@heurel/contracts/auth";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { HeurelProjectFileScript } from "@heurel/contracts/heurelProjectFile";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { SourceControlDefinition } from "@heurel/client-runtime/source-control-clients";
 import * as Equal from "effect/Equal";
 import { T } from "gt-react";

@@ -1,10 +1,9 @@
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
 import type {
-  EnvironmentId,
-  ProjectId,
   PullRequestDetailView,
   PullRequestRef,
   PullRequestReferenceCandidate,
-} from "@heurel/contracts";
+} from "@heurel/contracts/pullRequest";
 import {
   debouncedPullRequestCompletionSearch,
   detectPullRequestComposerTrigger,

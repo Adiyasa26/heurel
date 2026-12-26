@@ -1,4 +1,5 @@
-import { PROVIDER_DISPLAY_NAMES, type ServerProvider } from "@heurel/contracts";
+import { PROVIDER_DISPLAY_NAMES } from "@heurel/contracts/model";
+import type { ServerProvider } from "@heurel/contracts/server";
 import { foldSearchText } from "@heurel/shared/path";
 import { compareSemverVersions, parseSemver } from "@heurel/shared/semver";
 import { mSource, msg, select, part } from "gt-i18n";

@@ -1,4 +1,5 @@
-import type { EnvironmentId, PullRequestRef } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { PullRequestRef } from "@heurel/contracts/pullRequest";
 import { create } from "zustand";
 
 import type { PullRequestDetailTab } from "~/rightPanelStore";

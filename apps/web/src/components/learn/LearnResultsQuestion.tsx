@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { LearnResultsList } from "@heurel/contracts/learn";
 import { useEffect, useEffectEvent, useState } from "react";
 

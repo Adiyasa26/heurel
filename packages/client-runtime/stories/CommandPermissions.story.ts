@@ -8,12 +8,10 @@ import {
   AuthSettingsWriteScope,
   AuthSourceControlWriteScope,
   AuthTerminalOperateScope,
-  EnvironmentId,
-  ScheduledTaskId,
-  ThreadId,
-  WS_METHODS,
-  type PeerLinkSummary,
-} from "@heurel/contracts";
+} from "@heurel/contracts/auth";
+import { EnvironmentId, ScheduledTaskId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { PeerLinkSummary } from "@heurel/contracts/peerLink";
+import { WS_METHODS } from "@heurel/contracts/rpc";
 import { describe, expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

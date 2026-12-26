@@ -1,7 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { ThreadPullRequestLink, type EnvironmentId, type PullRequestRef } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { PullRequestRef } from "@heurel/contracts/pullRequest";
+import { ThreadPullRequestLink } from "@heurel/contracts/threadPullRequest";
 import { useMessages } from "gt-react";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { savedPullRequestStack } from "@heurel/client-runtime/pull-request-stack";
 import { pullRequestStackView } from "../components/pullRequest/pullRequestStackSnapshot";

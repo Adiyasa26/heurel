@@ -7,7 +7,7 @@ import {
   type LearnCheckResult,
   type LearnFileAssertion,
   type LearnFileCheckSpec,
-} from "@heurel/contracts";
+} from "@heurel/contracts/learn";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

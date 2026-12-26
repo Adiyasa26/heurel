@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { errorDisplayMessage } from "@heurel/client-runtime/errors";
 import type { AtomCommandResult } from "@heurel/client-runtime/state/runtime";
 import {

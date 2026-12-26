@@ -1,11 +1,8 @@
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
-import {
-  type EnvironmentId,
-  type ProjectId,
-  type ScopedThreadRef,
-  type ThreadLinkedPullRequest,
-  type VcsStatusResult,
-} from "@heurel/contracts";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type { VcsStatusResult } from "@heurel/contracts/git";
+import type { ThreadLinkedPullRequest } from "@heurel/contracts/threadPullRequest";
 import { scopedThreadKey } from "@heurel/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
@@ -15,6 +12,7 @@ import { useMessages, msg } from "gt-react";
 import { useEffectEvent, useEffect, useRef } from "react";
 
 import {
+  openPanelInPlace,
   selectActiveRightPanelSurface,
   useRightPanelStore,
   withPullRequestUrlHost,
@@ -81,9 +79,11 @@ export function useThreadLinkedPullRequest(input: {
       openSurface.repository.toLowerCase() === persisted.repository.toLowerCase() &&
       openSurface.number === persisted.number
     ) {
-      useRightPanelStore
-        .getState()
-        .openPullRequest(serverThreadRef, withPullRequestUrlHost(replacement));
+      openPanelInPlace(() =>
+        useRightPanelStore
+          .getState()
+          .openPullRequest(serverThreadRef, withPullRequestUrlHost(replacement)),
+      );
     }
 
     relinkWriteRef.current = relinkWriteRef.current.then(async () => {

@@ -1,4 +1,4 @@
-import type { ProviderInstanceId } from "@heurel/contracts";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import * as ProviderHost from "@heurel/provider-core/server/ProviderHost";
 import type { ProviderUsageScan } from "@heurel/provider-core/server/usage";
 import { writeFileStringAtomically } from "@heurel/shared/atomicWrite";

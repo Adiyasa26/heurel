@@ -1,9 +1,8 @@
+import { DESKTOP_LEARN_SHORTCUTS, type DesktopLearnShortcutAction } from "@heurel/contracts/ipc";
 import {
-  DESKTOP_LEARN_SHORTCUTS,
   resolveDesktopLearnShortcuts,
-  type DesktopLearnShortcutAction,
   type DesktopLearnShortcutOverrides,
-} from "@heurel/contracts";
+} from "@heurel/contracts/settings";
 import {
   matchesKeybindingShortcut,
   parseKeybindingShortcut,

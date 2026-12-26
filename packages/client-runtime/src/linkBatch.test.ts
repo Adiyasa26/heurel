@@ -1,4 +1,5 @@
-import { EnvironmentId, PeerLinkError } from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { PeerLinkError } from "@heurel/contracts/peerLink";
 import * as Result from "effect/Result";
 import { describe, expect, it } from "vite-plus/test";
 

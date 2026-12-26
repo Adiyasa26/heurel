@@ -3,11 +3,8 @@ import {
   createPeerPairingCodeCommand,
 } from "@heurel/client-runtime/state/peerPairingCode";
 import { runAtomCommand, squashAtomCommandFailure } from "@heurel/client-runtime/state/runtime";
-import type {
-  AuthMcpClientAccess,
-  AuthPairingCredentialResult,
-  EnvironmentId,
-} from "@heurel/contracts";
+import type { AuthMcpClientAccess, AuthPairingCredentialResult } from "@heurel/contracts/auth";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import * as Result from "effect/Result";
 
 import { connectionAtomRuntime } from "../connection/runtime";

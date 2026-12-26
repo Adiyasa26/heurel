@@ -9,7 +9,7 @@ import type {
   PullRequestReaction,
   PullRequestReactionContent,
   PullRequestReviewThread,
-} from "@heurel/contracts";
+} from "@heurel/contracts/pullRequest";
 import type { ProviderChangeRequest } from "@heurel/source-control-core/server/PullRequestProvider";
 import { dedupeChecks } from "@heurel/source-control-core/server/pullRequestChecks";
 import { forgejoHeadBranch, isForgejoWipTitle } from "./forgejoPullRequests.ts";

@@ -1,4 +1,4 @@
-import type { KeybindingCommand } from "@heurel/contracts";
+import type { KeybindingCommand } from "@heurel/contracts/keybindings";
 
 export interface SwitcherOpen {
   readonly order: readonly string[];

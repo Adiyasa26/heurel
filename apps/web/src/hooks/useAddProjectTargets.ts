@@ -1,6 +1,7 @@
 import { canCreateProjectInEnvironment } from "@heurel/client-runtime/operations/projects";
 import type { EnvironmentProject } from "@heurel/client-runtime/state/shell";
-import { AuthSourceControlWriteScope, resolveEnvironmentMachineKind } from "@heurel/contracts";
+import { AuthSourceControlWriteScope } from "@heurel/contracts/auth";
+import { resolveEnvironmentMachineKind } from "@heurel/contracts/server";
 
 import type { EnvironmentOption } from "../components/BranchToolbar.logic";
 import { useEnvironments } from "../state/environments";

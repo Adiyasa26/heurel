@@ -1,4 +1,5 @@
-import type { ProviderDriverKind, ServerProvider } from "@heurel/contracts";
+import type { ProviderDriverKind } from "@heurel/contracts/providerInstance";
+import type { ServerProvider } from "@heurel/contracts/server";
 import { mSource, msg } from "gt-react";
 import { BotIcon, type LucideIcon } from "lucide-react";
 import type { MessageResolver } from "../../i18n/messages";

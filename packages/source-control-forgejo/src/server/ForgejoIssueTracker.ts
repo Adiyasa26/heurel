@@ -15,7 +15,7 @@ import {
   type IssueInvolvement,
   type IssueLinkedPullRequest,
   type IssueViewerPermissions,
-} from "@heurel/contracts";
+} from "@heurel/contracts/issue";
 import { decodeJsonResult } from "@heurel/shared/schemaJson";
 import {
   IssueTrackerError,

@@ -4,8 +4,10 @@ import {
   percentOf,
   summarizeHostStorage,
 } from "@heurel/client-runtime/host-storage";
-import type { EnvironmentId, HostPressureLevel, HostResourcesSnapshot } from "@heurel/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { HostPressureLevel, HostResourcesSnapshot } from "@heurel/contracts/resourceTelemetry";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT, plural, part } from "gt-react";
 import { use, useState, useSyncExternalStore } from "react";
 

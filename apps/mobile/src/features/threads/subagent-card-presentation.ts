@@ -1,5 +1,5 @@
 import { isActiveSubagentStatus } from "@heurel/client-runtime/state/subagentRuntime";
-import type { OrchestrationV2Subagent } from "@heurel/contracts";
+import type { OrchestrationV2Subagent } from "@heurel/contracts/orchestrationV2";
 import { formatDuration, formatLiveDuration } from "@heurel/shared/orchestrationTimingCopy";
 import * as DateTime from "effect/DateTime";
 

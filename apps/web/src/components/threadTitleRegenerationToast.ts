@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
-import type { ThreadTitleRegenerationOutcome } from "@heurel/contracts";
+import type { ThreadTitleRegenerationOutcome } from "@heurel/contracts/threadTitle";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,

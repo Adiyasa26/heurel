@@ -2,10 +2,10 @@ import {
   retainTerminalSnapshotHistory,
   skipTerminalSnapshotContinuation,
   TERMINAL_SEQUENCE_GROUND,
-  type TerminalSessionSnapshot,
   terminalSequenceEnd,
   terminalSequenceStateAfter,
-} from "@heurel/contracts";
+  type TerminalSessionSnapshot,
+} from "@heurel/contracts/terminal";
 
 export interface TerminalOutputChunk {
   readonly startOffset: number;

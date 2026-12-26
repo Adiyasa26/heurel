@@ -1,9 +1,6 @@
-import type {
-  ModelSelection,
-  ProviderDriverKind,
-  ProviderInteractionMode,
-  RuntimeMode,
-} from "@heurel/contracts";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
+import type { ProviderDriverKind } from "@heurel/contracts/providerInstance";
+import type { ProviderInteractionMode, RuntimeMode } from "@heurel/contracts/providerPolicy";
 import { modelSelectionsEqual } from "@heurel/shared/model";
 
 import type { ProviderContinuationIdentity } from "@heurel/provider-core/server/driver";

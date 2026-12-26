@@ -3,7 +3,7 @@ import {
   DESKTOP_LEARN_NOTCH_SIZES,
   resolveLearnNotchMode,
   showsLearnObservationChrome,
-} from "@heurel/contracts";
+} from "@heurel/contracts/ipc";
 
 import {
   FOCUS_TIMER_DURATIONS_SEC,

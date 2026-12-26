@@ -5,13 +5,16 @@ import {
   canEditPullRequestMaintainerEdits,
   canResolvePullRequestThread,
 } from "@heurel/client-runtime/pull-request-editing";
-import { canReactPullRequestComment } from "@heurel/client-runtime/pull-request-reactions";
+import {
+  canReactPullRequestComment,
+  canReactPullRequestDescription,
+} from "@heurel/client-runtime/pull-request-reactions";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   PullRequestComment,
   PullRequestDetail,
   PullRequestReviewThread,
-} from "@heurel/contracts";
+} from "@heurel/contracts/pullRequest";
 
 import { useMemo } from "react";
 
@@ -89,7 +92,7 @@ export function usePullRequestPermissions(
         pr?.capabilities.labels === true &&
         pr.viewerPermissions.labels !== false,
       canSetLabels,
-      canReact: connected && canSetReaction && pr?.capabilities.reactions === true,
+      canReact: connected && canSetReaction && pr !== null && canReactPullRequestDescription(pr),
       canReactComment: (comment: Pick<PullRequestComment, "kind">) =>
         connected && canSetReaction && pr !== null && canReactPullRequestComment(pr, comment),
       canRequestReviewers:

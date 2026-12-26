@@ -13,7 +13,8 @@ import {
   type WorkflowRunNode,
   withWorkflowRun,
 } from "@heurel/client-runtime/workflows";
-import { EnvironmentId, type WorkflowQuestion } from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { WorkflowQuestion } from "@heurel/contracts/workflow";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { T, Var, useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";

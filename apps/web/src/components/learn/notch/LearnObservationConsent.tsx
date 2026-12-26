@@ -2,7 +2,7 @@ import type {
   DesktopLearnObservationDecision,
   DesktopLearnObservationGrantSummary,
   DesktopLearnPendingObservationRequest,
-} from "@heurel/contracts";
+} from "@heurel/contracts/ipc";
 import { T, useGT } from "gt-react";
 import { EyeIcon } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef } from "react";

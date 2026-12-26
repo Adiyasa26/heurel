@@ -1,4 +1,5 @@
-import { EnvironmentId, type PeerLinkSummary } from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { PeerLinkSummary } from "@heurel/contracts/peerLink";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

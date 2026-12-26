@@ -1,15 +1,14 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   ThreadId,
   TurnItemId,
-  type McpAppRequestError,
-  type OrchestrationV2AppThread,
-} from "@heurel/contracts";
+} from "@heurel/contracts/baseSchemas";
+import type { McpAppRequestError } from "@heurel/contracts/mcpApps";
+import type { OrchestrationV2AppThread } from "@heurel/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import * as ProviderAdapter from "@heurel/provider-core/server/ProviderAdapter";
 import { assert, describe, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";

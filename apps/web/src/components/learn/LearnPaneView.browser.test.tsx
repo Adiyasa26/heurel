@@ -1,9 +1,5 @@
-import {
-  EnvironmentId,
-  type KnownComposerContextRecord,
-  ProjectId,
-  type ThreadId,
-} from "@heurel/contracts";
+import { EnvironmentId, ProjectId, type ThreadId } from "@heurel/contracts/baseSchemas";
+import type { KnownComposerContextRecord } from "@heurel/contracts/composerContext";
 import type {
   LearnNodeDocument,
   LearnPatchRecord,

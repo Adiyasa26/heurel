@@ -47,8 +47,15 @@ const RUST = /^native\/(resource-monitor|kde-snap-shot|hyprland-snap-shot)\//;
 
 // These tests read other packages without declaring dependencies.
 const TEST_ONLY_DEPS = {
-  // Evals import the server's source to test its real model-facing text.
-  "@heurel/evals": ["heurel"],
+  // Evals import the server's source to test its real model-facing text, and each client's search
+  // order to test where results land.
+  "@heurel/evals": [
+    "heurel",
+    "@heurel/client-runtime",
+    "@heurel/mobile",
+    "@heurel/mobile-nitro",
+    "@heurel/web",
+  ],
   "@heurel/provider-pi": ["@heurel/client-runtime"],
   "@heurel/scripts": [
     "@heurel/desktop",
@@ -81,7 +88,46 @@ const DESKTOP_LAUNCH = [
 
 const OWN_TEST_JOB = new Set(["heurel", "@heurel/web", "@heurel/monorepo"]);
 // Packages whose `test` task lives in vite.config.ts (for Vite+ caching) rather than package.json scripts.
-const VITE_TASK_TEST_PACKAGES = new Set(["@heurel/mobile"]);
+const VITE_TASK_TEST_PACKAGES = new Set([
+  "@heurel/client-runtime",
+  "@heurel/contracts",
+  "@heurel/desktop",
+  "@heurel/evals",
+  "@heurel/issue-tracker-jira",
+  "@heurel/issue-tracker-linear",
+  "@heurel/marketing",
+  "@heurel/mobile",
+  "@heurel/oxlint-plugin-heurel",
+  "@heurel/provider-acp",
+  "@heurel/provider-acp-registry",
+  "@heurel/provider-core",
+  "@heurel/provider-cursor",
+  "@heurel/provider-fx",
+  "@heurel/provider-kiro",
+  "@heurel/provider-muse",
+  "@heurel/provider-opencode",
+  "@heurel/provider-pi",
+  "@heurel/provider-testing",
+  "@heurel/secret-provider-core",
+  "@heurel/secret-provider-onepassword",
+  "@heurel/shared",
+  "@heurel/source-control-azure-devops",
+  "@heurel/source-control-bitbucket",
+  "@heurel/source-control-bitbucket-data-center",
+  "@heurel/source-control-core",
+  "@heurel/source-control-cursor-origin",
+  "@heurel/source-control-forgejo",
+  "@heurel/source-control-gitcafe",
+  "@heurel/source-control-github",
+  "@heurel/source-control-gitlab",
+  "@heurel/source-control-tanstack-source",
+  "@heurel/ssh",
+  "@heurel/tailscale",
+  "@heurel/task-cache",
+  "effect-acp",
+  "effect-codex-app-server",
+  "heurel-relay",
+]);
 
 function readWorkspace() {
   const patterns = [];

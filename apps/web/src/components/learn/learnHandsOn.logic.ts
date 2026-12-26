@@ -1,11 +1,11 @@
+import { EDITORS } from "@heurel/contracts/editor";
 import {
-  EDITORS,
   learnTargetAppNamesMatch,
   type DesktopLearnNotchTab,
   type DesktopLearnTargetLock,
   type DesktopLearnTargetLockInput,
   type DesktopLearnTargetWindow,
-} from "@heurel/contracts";
+} from "@heurel/contracts/ipc";
 import type {
   LearnCheckCriterion,
   LearnCheckResult,

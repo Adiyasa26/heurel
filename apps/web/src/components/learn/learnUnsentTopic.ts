@@ -1,4 +1,5 @@
-import type { LearnDraft, ModelSelection } from "@heurel/contracts";
+import type { LearnDraft } from "@heurel/contracts/learn";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import { create } from "zustand";
 import type { LearnCallResult, LearnLibraryRpcClient } from "~/rpc/learn";
 

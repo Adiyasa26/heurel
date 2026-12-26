@@ -1,12 +1,11 @@
+import { TrimmedNonEmptyString } from "@heurel/contracts/baseSchemas";
+import type { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import { ProviderSetupError } from "@heurel/contracts/providerSetup";
 import {
-  ProviderSetupError,
-  TrimmedNonEmptyString,
   ServerProviderCompatibilityStatus,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderCompatibilityAdvisory,
-} from "@heurel/contracts";
+} from "@heurel/contracts/server";
 import { brokenVersionDetail } from "@heurel/provider-core/server/compatibility";
 import { satisfiesSemverRange } from "@heurel/shared/semver";
 import * as Schema from "effect/Schema";

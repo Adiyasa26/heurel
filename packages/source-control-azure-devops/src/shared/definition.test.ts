@@ -1,4 +1,4 @@
-import { SourceControlProviderKind } from "@heurel/contracts";
+import { SourceControlProviderKind } from "@heurel/contracts/sourceControl";
 import type { ChangeRequestProjectIdentity } from "@heurel/source-control-core/shared/definition";
 import {
   makeSourceControlDefinitionRegistry,

@@ -9,13 +9,13 @@ import { sourceControlClients } from "@heurel/client-runtime/source-control-clie
 import { visibleLinkedThreads } from "@heurel/client-runtime/state/threads";
 import { threadPullRequestLinkMode } from "@heurel/client-runtime/thread-pull-request-compatibility";
 import { normalizeThreadPullRequestKey } from "@heurel/client-runtime/thread-pull-requests";
-import {
-  AuthOrchestrationOperateScope,
-  AuthSourceControlWriteScope,
-  type PullRequestDetail,
-  type PullRequestLinkedThreadsResult,
-} from "@heurel/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AuthOrchestrationOperateScope, AuthSourceControlWriteScope } from "@heurel/contracts/auth";
+import type {
+  PullRequestDetail,
+  PullRequestLinkedThreadsResult,
+} from "@heurel/contracts/pullRequest";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { msg, select } from "gt-i18n";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 

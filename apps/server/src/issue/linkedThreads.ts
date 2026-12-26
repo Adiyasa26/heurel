@@ -3,7 +3,7 @@ import {
   IssueOperationError,
   threadIssueKeysEqual,
   type ThreadIssueKey,
-} from "@heurel/contracts";
+} from "@heurel/contracts/issue";
 import * as NodeSqliteClient from "@heurel/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

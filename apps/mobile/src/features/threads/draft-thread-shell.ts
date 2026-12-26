@@ -1,12 +1,7 @@
 import { presentThreadShell } from "@heurel/client-runtime/state/shell";
-import type {
-  EnvironmentId,
-  ThreadId,
-  ProjectId,
-  ModelSelection,
-  RuntimeMode,
-  ProviderInteractionMode,
-} from "@heurel/contracts";
+import type { EnvironmentId, ThreadId, ProjectId } from "@heurel/contracts/baseSchemas";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
+import type { RuntimeMode, ProviderInteractionMode } from "@heurel/contracts/providerPolicy";
 import * as DateTime from "effect/DateTime";
 import { mSource, msg } from "gt-react-native";
 

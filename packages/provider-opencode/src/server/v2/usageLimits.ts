@@ -1,4 +1,4 @@
-import type { ServerProviderUsageWindow } from "@heurel/contracts";
+import type { ServerProviderUsageWindow } from "@heurel/contracts/providerUsageLimits";
 import {
   clampPercent,
   makeUnavailableUsageLimits,

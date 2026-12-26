@@ -1,4 +1,4 @@
-import type { AuthConnectDevice } from "@heurel/contracts";
+import type { AuthConnectDevice } from "@heurel/contracts/auth";
 
 /**
  * Heurel Connect device keys first seen on a host after `seenThrough`, a host-clock watermark each

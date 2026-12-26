@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { LearnNodeDocument } from "@heurel/contracts/learn";
 import { T, useGT } from "gt-react";
 import { FileUpIcon } from "lucide-react";

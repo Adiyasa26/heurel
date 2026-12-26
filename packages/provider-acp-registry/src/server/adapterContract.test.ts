@@ -1,4 +1,4 @@
-import { ProviderInstanceId } from "@heurel/contracts";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import { makeAcpContractDriver } from "@heurel/provider-acp/testing";
 import * as AdapterContract from "@heurel/provider-testing/adapterContract";
 import { resolveSelfInvocation } from "@heurel/shared/nodeRuntime";

@@ -1,10 +1,6 @@
-import {
-  isListedThreadLineage,
-  type EnvironmentId,
-  type EnvironmentMachineKind,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@heurel/contracts";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { EnvironmentMachineKind, ScopedThreadRef } from "@heurel/contracts/environment";
+import { isListedThreadLineage } from "@heurel/contracts/orchestrationV2";
 import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@heurel/shared/paletteSearch";
 import { fileBasename } from "@heurel/shared/path";
 

@@ -1,4 +1,5 @@
-import type { OrchestrationV2RunStatus, ProjectId, ThreadId } from "@heurel/contracts";
+import type { ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { OrchestrationV2RunStatus } from "@heurel/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";

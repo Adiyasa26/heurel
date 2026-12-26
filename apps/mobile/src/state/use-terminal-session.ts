@@ -6,13 +6,9 @@ import {
   type KnownTerminalSession,
   type TerminalSessionState,
 } from "@heurel/client-runtime/state/terminal";
-import {
-  AuthTerminalReadScope,
-  AuthTerminalOperateScope,
-  ThreadId,
-  type EnvironmentId,
-  type TerminalAttachInput,
-} from "@heurel/contracts";
+import { AuthTerminalReadScope, AuthTerminalOperateScope } from "@heurel/contracts/auth";
+import { ThreadId, type EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { TerminalAttachInput } from "@heurel/contracts/terminal";
 import { useMemo } from "react";
 
 import { useEnvironmentQuery } from "./query";

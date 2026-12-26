@@ -7,7 +7,7 @@ import {
 } from "@heurel/shared/observability";
 import * as OtelEnvironment from "@heurel/shared/otelEnvironment";
 import { parsePersistedServerObservabilitySettings } from "@heurel/shared/serverSettings";
-import { DesktopBackendBootstrap } from "@heurel/contracts";
+import { DesktopBackendBootstrap } from "@heurel/contracts/desktopBootstrap";
 import * as Config from "effect/Config";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

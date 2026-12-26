@@ -1,4 +1,5 @@
-import type { OrchestrationV2ProviderCapabilities, RuntimeMode } from "@heurel/contracts";
+import type { OrchestrationV2ProviderCapabilities } from "@heurel/contracts/orchestrationV2";
+import type { RuntimeMode } from "@heurel/contracts/providerPolicy";
 import { AcpProviderCapabilities } from "@heurel/provider-acp/server/capabilities";
 
 /**

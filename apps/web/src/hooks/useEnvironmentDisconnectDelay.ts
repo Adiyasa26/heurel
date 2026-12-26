@@ -1,5 +1,5 @@
 import { deadlineAfter } from "@heurel/client-runtime/clock";
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { useState } from "react";
 
 import { useDeadlinePassed } from "./useDeadline";

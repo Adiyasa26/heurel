@@ -1,4 +1,6 @@
-import { linkOriginIsFenced, ProjectId, type ProjectScript, ThreadId } from "@heurel/contracts";
+import { ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
+import { linkOriginIsFenced } from "@heurel/contracts/orchestrationV2";
+import type { ProjectScript } from "@heurel/contracts/project";
 import { splitsSurrogatePair } from "@heurel/shared/assistantCitations";
 import {
   projectScriptRuntimeEnv,
@@ -253,7 +255,11 @@ function wrapCommandForCompletion(
         // Parse the script at run time: a syntax error or a throw would otherwise drop the sentinel.
         // Only the script itself sees its `$?`: record it at the end of its last block, inside a named block's braces.
         // A native success leaves `$LASTEXITCODE` at 0 through a later cmdlet failure, so a zero code defers to `$?`.
-        "try { $__heurela = [scriptblock]::Create($__heurels).Ast; $__heurele = @($__heurela.EndBlock, $__heurela.ProcessBlock, $__heurela.BeginBlock) | Where-Object { $_ } | Select-Object -First 1; if ($__heurele) { $__heurels = $__heurels.Insert($__heurele.Extent.EndOffset - [int](-not $__heurele.Unnamed), [char]13 + '$global:__heurelok = $?' + [char]13) }; & ([scriptblock]::Create($__heurels)); $__heurelc = if ($LASTEXITCODE) { $LASTEXITCODE } elseif ($false -eq $__heurelok) { 1 } else { 0 } } catch { $_ | Out-Host; $__heurelc = 1 }",
+        // `exit` ends this shell, so a script with one that fits a Windows command line runs in a child.
+        "try { $__heurela = [scriptblock]::Create($__heurels).Ast; $__heurele = @($__heurela.EndBlock, $__heurela.ProcessBlock, $__heurela.BeginBlock) | Where-Object { $_ } | Select-Object -First 1; if ($__heurele) { $__heurels = $__heurels.Insert($__heurele.Extent.EndOffset - [int](-not $__heurele.Unnamed), [char]13 + '$global:__heurelok = $?' + [char]13) };\r" +
+          // On macOS the terminal holds a line over 1,023 bytes until the shell reads raw. PowerShell then
+          // waits for a cursor reply and garbles the line when no viewer sends one, so keep each line shorter.
+          "$__heurelq = $__heurels -replace '[''\\u2018-\\u201b]', '$0$0'; if ($__heurelq.Length -lt 10000 -and $__heurela.Find({ $args[0] -is [System.Management.Automation.Language.ExitStatementAst] }, $true)) { & (Get-Process -Id $PID).Path -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes('$global:LASTEXITCODE = $null; try { & ([scriptblock]::Create(''' + $__heurelq + ''')) } catch { $_ | Out-Host; exit 1 }; exit $(if ($LASTEXITCODE) { $LASTEXITCODE } elseif ($false -eq $global:__heurelok) { 1 } else { 0 })'))) } else { & ([scriptblock]::Create($__heurels)) }; $__heurelc = if ($LASTEXITCODE) { $LASTEXITCODE } elseif ($false -eq $__heurelok) { 1 } else { 0 } } catch { $_ | Out-Host; $__heurelc = 1 }",
         `Write-Host "${sentinel}$__heurelc"`,
       ].join("; ");
     }

@@ -2,7 +2,7 @@ import {
   pastedSecretNameProblem,
   secretRequestPrivacyNote,
 } from "@heurel/client-runtime/secret-request";
-import type { SecretReference } from "@heurel/contracts";
+import type { SecretReference } from "@heurel/contracts/secretReference";
 import { T, useGT, useMessages } from "gt-react";
 import {
   ChevronDownIcon,

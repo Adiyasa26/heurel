@@ -1,5 +1,5 @@
 import { BearerConnectionTarget, SshConnectionTarget } from "@heurel/client-runtime/connection";
-import { EnvironmentId } from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { canFallbackLocalFileToPath, folderDropTarget } from "./folderDrop";

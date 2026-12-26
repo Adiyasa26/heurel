@@ -1,4 +1,4 @@
-import type { LearnDraft, LearnDraftProposal } from "@heurel/contracts";
+import type { LearnDraft, LearnDraftProposal } from "@heurel/contracts/learn";
 import { T } from "gt-react";
 import { createContext, use } from "react";
 

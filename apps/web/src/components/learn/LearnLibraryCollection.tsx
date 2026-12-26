@@ -1,4 +1,4 @@
-import type { LearnDraft, LearnLibraryCourse } from "@heurel/contracts";
+import type { LearnDraft, LearnLibraryCourse } from "@heurel/contracts/learn";
 import { T, useGT } from "gt-react";
 import { use, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "~/lib/utils";

@@ -5,13 +5,13 @@ import {
   secretRequestPrivacyNote,
 } from "@heurel/client-runtime/secret-request";
 import * as Dialog from "./ui/Dialog";
-import { ComposerContextId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { ComposerContextId } from "@heurel/contracts/composerContext";
 import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { settlePromise, squashAtomCommandFailure } from "@heurel/client-runtime/state/runtime";
 import { useMessages, T, useGT, plural, part } from "gt-react-native";
 import { useEffect, useState } from "react";
-import type { EnvironmentId } from "@heurel/contracts";
 import { encodeComposerContextFragment } from "@heurel/shared/composerContextClipboard";
 import { collectComposerContextReferences } from "@heurel/shared/composerContextReferences";
 import { resolveComposerChipRange } from "@heurel/shared/composerInlineTokens";
@@ -155,6 +155,7 @@ export function ComposerEditor({
           draftKey,
           { ...result, context: { ...result.context, records } },
           insertion,
+          operation.addition,
         )
       ) {
         Dialog.alert(

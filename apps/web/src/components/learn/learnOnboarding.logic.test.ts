@@ -1,9 +1,6 @@
-import {
-  type LearnDiscoveredApp,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-} from "@heurel/contracts";
+import type { LearnDiscoveredApp } from "@heurel/contracts/ipc";
+import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ServerProvider } from "@heurel/contracts/server";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

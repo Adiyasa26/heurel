@@ -1,19 +1,17 @@
+import type { EnvironmentId, ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { RuntimeMode } from "@heurel/contracts/providerPolicy";
 import {
   scheduledTaskThreadMode,
-  type EnvironmentId,
-  type ModelSelection,
-  type ProjectId,
-  type ProviderInstanceId,
-  type RuntimeMode,
   type ScheduledTask,
   type ScheduledTaskSendMode,
   type ScheduledTaskThreadMode,
-  type ServerProviderModel,
-  type ThreadId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/scheduledTask";
+import type { ServerProviderModel } from "@heurel/contracts/server";
 import { webhookFilterDraftsChanged } from "@heurel/client-runtime/scheduled-task-webhook";
 import { withImplicitFastModeDefault } from "@heurel/shared/model";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
 
 import type { MessageResolver } from "../../i18n/messages.ts";

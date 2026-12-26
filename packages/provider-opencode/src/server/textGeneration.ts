@@ -2,12 +2,10 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 
-import {
-  NonNegativeInt,
-  ProviderDriverKind,
-  settingsSecretLiteral,
-  TextGenerationError,
-} from "@heurel/contracts";
+import { NonNegativeInt } from "@heurel/contracts/baseSchemas";
+import { TextGenerationError } from "@heurel/contracts/git";
+import { ProviderDriverKind } from "@heurel/contracts/providerInstance";
+import { settingsSecretLiteral } from "@heurel/contracts/settingsSecretValue";
 import { brokenVersionDetail } from "@heurel/provider-core/server/compatibility";
 import type { OpenCodeSettings } from "../settings.ts";
 import { getModelSelectionStringOptionValue } from "@heurel/shared/model";

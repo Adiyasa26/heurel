@@ -5,7 +5,8 @@ import {
 } from "@heurel/client-runtime/state/new-thread-project";
 import { selectProjectGroupingSettings } from "@heurel/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@heurel/client-runtime/state/shell";
-import { AuthOrchestrationOperateScope, type ScopedProjectRef } from "@heurel/contracts";
+import { AuthOrchestrationOperateScope } from "@heurel/contracts/auth";
+import type { ScopedProjectRef } from "@heurel/contracts/environment";
 
 import { getClientSettings } from "../hooks/useSettings";
 import { appAtomRegistry } from "../rpc/atomRegistry";

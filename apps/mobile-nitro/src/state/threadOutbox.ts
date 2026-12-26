@@ -1,6 +1,7 @@
 import { errorDisplayMessage } from "@heurel/client-runtime/errors";
 import { scopedThreadKey } from "@heurel/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@heurel/client-runtime/state/shell";
+import { currentThreadGroup } from "@heurel/client-runtime/state/thread-groups";
 import { asLaunchingThread } from "@heurel/client-runtime/state/thread-inbox";
 import { provideAtomRuntime, runAtomCommand } from "@heurel/client-runtime/state/runtime";
 import {
@@ -9,25 +10,25 @@ import {
   shouldRetryThreadOutboxDelivery,
   threadOutboxRetryDelayMs,
 } from "@heurel/client-runtime/state/thread-outbox";
+import { AuthOrchestrationOperateScope } from "@heurel/contracts/auth";
 import {
-  AuthOrchestrationOperateScope,
-  type ChatAttachment,
   CommandId,
   EnvironmentId,
   MessageId,
-  ModelSelection,
-  OrchestrationMessageContext,
   ProjectId,
-  ProviderInteractionMode,
-  RuntimeMode,
   ThreadId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/baseSchemas";
+import type { ChatAttachment } from "@heurel/contracts/chatAttachment";
+import { OrchestrationMessageContext } from "@heurel/contracts/composerContext";
+import { ModelSelection } from "@heurel/contracts/modelSelection";
+import { ThreadGroup } from "@heurel/contracts/orchestrationV2";
+import { ProviderInteractionMode, RuntimeMode } from "@heurel/contracts/providerPolicy";
 import { restoreAttachmentOnlyBootstrapPrompt } from "@heurel/shared/composerContextReferences";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";
@@ -39,7 +40,7 @@ import { unsentAttachmentsAtom, uploadAttachmentsForSend } from "./composerAttac
 import { environmentShell } from "./environments.ts";
 import { alert } from "../ui/uikit.ts";
 import { appAtomRegistry } from "./registry.ts";
-import { environmentSession, sessionHasScope } from "./server.ts";
+import { environmentSession, serverEnvironment, sessionHasScope } from "./server.ts";
 import { workspaceConnections } from "./threadList.ts";
 import {
   environmentThreadShells,
@@ -81,6 +82,8 @@ const QueuedNewChat = Schema.Struct({
   repositories: Schema.optional(Schema.Array(Schema.String)),
   /** A pull request whose worktree the thread runs in, checked out at its head first. */
   pullRequestReference: Schema.optional(Schema.String),
+  /** The group the thread starts in, under the group's name when it is sent. */
+  group: Schema.optional(ThreadGroup),
   /** Context chips the first message carries, such as the pull request it is about. */
   context: Schema.optional(OrchestrationMessageContext),
   createdAt: Schema.String,
@@ -395,6 +398,15 @@ async function deliver(chat: QueuedNewChat) {
               branch: workspace.branch,
               worktreePath: workspace.worktreePath,
               createdAt: chat.createdAt,
+              ...(chat.group &&
+              appAtomRegistry.get(serverEnvironment.threadGroupsEnabledAtom(chat.environmentId))
+                ? {
+                    group: currentThreadGroup(
+                      chat.group,
+                      appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
+                    ),
+                  }
+                : {}),
             },
             ...(isWorktree
               ? {

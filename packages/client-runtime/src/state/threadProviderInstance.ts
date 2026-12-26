@@ -1,8 +1,6 @@
-import {
-  resolveOfficialAcpRegistryIconUrl,
-  type EnvironmentId,
-  type ProviderDriverKind,
-} from "@heurel/contracts";
+import { resolveOfficialAcpRegistryIconUrl } from "@heurel/contracts/acpRegistry";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ProviderDriverKind } from "@heurel/contracts/providerInstance";
 
 import type { EnvironmentThreadShell } from "./models.ts";
 import {

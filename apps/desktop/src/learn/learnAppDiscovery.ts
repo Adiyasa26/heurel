@@ -9,7 +9,7 @@ import type {
   DesktopLearnDiscoverAppsInput,
   DesktopLearnTargetWindow,
   LearnDiscoveredApp,
-} from "@heurel/contracts";
+} from "@heurel/contracts/ipc";
 import {
   matchInstalledAppFingerprints,
   mergeDiscoveredLearnApps,

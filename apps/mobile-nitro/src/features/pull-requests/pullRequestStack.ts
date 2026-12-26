@@ -5,8 +5,9 @@ import {
 } from "@heurel/client-runtime/pull-request-stack";
 import { sourceControlClients } from "@heurel/client-runtime/source-control-clients";
 import { threadPullRequestLinkMode } from "@heurel/client-runtime/thread-pull-request-compatibility";
-import type { PullRequestDetail, PullRequestStack } from "@heurel/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import type { PullRequestDetail, PullRequestStack } from "@heurel/contracts/pullRequest";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { msg, select } from "gt-i18n";
 import { useCallback, useMemo, useRef } from "react";
 

@@ -1,6 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@heurel/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { useQuietThreadShellSelector } from "./entities";
 import { orchestrationEnvironment } from "./orchestration";

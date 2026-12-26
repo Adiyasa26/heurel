@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { ORCHESTRATION_PROTOCOL_VERSION } from "@heurel/contracts";
+import { ORCHESTRATION_PROTOCOL_VERSION } from "@heurel/contracts/environment";
 import { expect, it } from "@effect/vitest";
 import { afterEach, beforeEach, vi } from "vite-plus/test";
 import * as SecureRandom from "effect/crypto/SecureRandom";

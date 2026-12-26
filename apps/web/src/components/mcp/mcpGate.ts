@@ -1,13 +1,16 @@
 import type {
   EnvironmentCloudLinkStateResult,
   EnvironmentConnectReachability,
-} from "@heurel/contracts";
+} from "@heurel/contracts/environmentHttp";
 import type { Discovery } from "@heurel/client-runtime/relay";
 import type { RelayManagedEndpoint } from "@heurel/contracts/relay";
 
 import { mSource, msg } from "gt-react";
 
-import { isManagedTunnelActive, heurelConnectMcpUrl } from "~/cloud/heurelConnectState";
+import {
+  isManagedTunnelActive,
+  heurelConnectMcpUrl,
+} from "@heurel/client-runtime/heurel-connect-state";
 import type { MessageResolver } from "~/i18n/messages";
 
 type Unreachable = Extract<EnvironmentConnectReachability, { readonly status: "unreachable" }>;

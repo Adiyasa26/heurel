@@ -1,4 +1,5 @@
-import { OrchestrationV2TurnItem, RunId, ThreadId, TurnItemId } from "@heurel/contracts";
+import { RunId, ThreadId, TurnItemId } from "@heurel/contracts/baseSchemas";
+import { OrchestrationV2TurnItem } from "@heurel/contracts/orchestrationV2";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

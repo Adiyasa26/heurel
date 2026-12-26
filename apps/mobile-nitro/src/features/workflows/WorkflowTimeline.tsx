@@ -11,7 +11,7 @@ import {
   type WorkflowFeedRow,
   type WorkflowRunNode,
 } from "@heurel/client-runtime/workflows";
-import type { WorkflowQuestion } from "@heurel/contracts";
+import type { WorkflowQuestion } from "@heurel/contracts/workflow";
 import { themeColorWithAlpha } from "@heurel/shared/mobileTheme";
 import { msg, plural, part } from "gt-i18n";
 import type { ReactNode } from "react";

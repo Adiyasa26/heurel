@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId } from "@heurel/contracts";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import { useState } from "react";
 
 interface TerminalLocationLike {

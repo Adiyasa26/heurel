@@ -1,4 +1,5 @@
-import { type EnvironmentId, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@heurel/contracts/chatAttachment";
 import type { LearnNodeDocument } from "@heurel/contracts/learn";
 import { resolveLearnNodeKind } from "@heurel/shared/learnTree";
 import { T, useGT } from "gt-react";

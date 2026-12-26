@@ -1,7 +1,10 @@
-import { CommandId, ProviderInstanceId, ThreadId } from "@heurel/contracts";
+import { CommandId, ThreadId } from "@heurel/contracts/baseSchemas";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import { HEUREL_HOME } from "../e2e.config.ts";
 import { ScenarioError } from "./shell.ts";

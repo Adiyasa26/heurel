@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { LearnNodeDocument } from "@heurel/contracts/learn";
 import { getLearnAppFingerprint, resolveLearnAppHandoff } from "@heurel/shared/learnApps";
 import { msg, T, useGT, useMessages, Var } from "gt-react";

@@ -3,7 +3,7 @@ import {
   type NewProjectPublishTarget,
 } from "@heurel/client-runtime/operations/projects";
 import { sourceControlClients } from "@heurel/client-runtime/source-control-clients";
-import type { SourceControlProviderKind } from "@heurel/contracts";
+import type { SourceControlProviderKind } from "@heurel/contracts/sourceControl";
 import { FolderGit2Icon, LinkIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { T, useGT } from "gt-react";

@@ -1,11 +1,8 @@
-import {
-  isManagedDriverAllowed,
-  isProviderDriverKind,
-  resolveReportedProviderEnabled,
-  type ProjectId,
-  type ServerConfig,
-  type ServerProvider,
-} from "@heurel/contracts";
+import type { ProjectId } from "@heurel/contracts/baseSchemas";
+import { isManagedDriverAllowed } from "@heurel/contracts/managedPolicy";
+import { isProviderDriverKind } from "@heurel/contracts/providerInstance";
+import type { ServerConfig, ServerProvider } from "@heurel/contracts/server";
+import { resolveReportedProviderEnabled } from "@heurel/contracts/settings";
 
 import type { EnvironmentProject } from "./models.ts";
 import {

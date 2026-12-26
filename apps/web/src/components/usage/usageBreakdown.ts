@@ -1,4 +1,4 @@
-import type { UsageTokenTotals } from "@heurel/contracts";
+import type { UsageTokenTotals } from "@heurel/contracts/usage";
 import {
   isModelCostUnknown,
   splitOutputTokens,

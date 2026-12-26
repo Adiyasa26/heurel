@@ -2,14 +2,10 @@ import {
   resolveProviderSkillSourceKind,
   type ProviderSkillSourceKind,
 } from "@heurel/client-runtime/providerSkills";
-import type {
-  EnvironmentId,
-  EnvironmentMachineKind,
-  PullRequestContextMetadata,
-  ScopedThreadRef,
-  ServerProviderSkill,
-  ServerProviderSlashCommand,
-} from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { PullRequestContextMetadata } from "@heurel/contracts/composerContext";
+import type { EnvironmentMachineKind, ScopedThreadRef } from "@heurel/contracts/environment";
+import type { ServerProviderSkill, ServerProviderSlashCommand } from "@heurel/contracts/server";
 import type { ComposerTriggerKind } from "@heurel/shared/composerTrigger";
 import { formatProviderSkillDisplayName } from "@heurel/shared/inlineSkills";
 import { type M, msg, useMessages } from "gt-react-native";
@@ -258,8 +254,8 @@ export const ComposerCommandPopover = memo(function ComposerCommandPopover(
     <PopoverSurface>
       {label ? (
         <View className="px-3.5 pt-2.5 pb-1">
-          <Text className="text-3xs font-heurel-bold tracking-[0.8px] uppercase text-foreground-muted">
-            {label}
+          <Text className="text-3xs font-heurel-bold tracking-[0.8px] text-foreground-muted">
+            {label.toUpperCase()}
           </Text>
         </View>
       ) : null}

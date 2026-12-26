@@ -1,5 +1,5 @@
 import { reviewGuideState } from "@heurel/client-runtime/review-guide-tour";
-import type { PullRequestReviewGuideResult } from "@heurel/contracts";
+import type { PullRequestReviewGuideResult } from "@heurel/contracts/pullRequestReviewGuide";
 import { mSource, msg } from "gt-react-native";
 
 import type { MessageResolver } from "../../../i18n/messages";

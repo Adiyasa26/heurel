@@ -1,4 +1,5 @@
-import { EnvironmentId, type ThreadPullRequestLink } from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ThreadPullRequestLink } from "@heurel/contracts/threadPullRequest";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../test/render";

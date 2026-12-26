@@ -1,4 +1,5 @@
-import { EnvironmentId, LEARN_CHECK_MAX_FILE_BYTES } from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { LEARN_CHECK_MAX_FILE_BYTES } from "@heurel/contracts/learn";
 import type { LearnNodeDocument } from "@heurel/contracts/learn";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

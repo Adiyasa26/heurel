@@ -1,5 +1,5 @@
 import { resolveCheckoutBranch } from "@heurel/client-runtime/checkout-branch";
-import type { EnvironmentId, ThreadId } from "@heurel/contracts";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import {
   buildMenuItems,
   type GitActionMenuItem,

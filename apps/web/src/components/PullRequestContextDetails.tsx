@@ -1,4 +1,4 @@
-import type { PullRequestContextMetadata } from "@heurel/contracts";
+import type { PullRequestContextMetadata } from "@heurel/contracts/composerContext";
 import { sourceControlClients } from "@heurel/client-runtime/source-control-clients";
 import { useGT, useMessages, select } from "gt-react";
 import { ArrowRightIcon } from "lucide-react";

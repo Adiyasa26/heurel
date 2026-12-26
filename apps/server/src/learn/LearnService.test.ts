@@ -4,15 +4,15 @@ import * as NodeFS from "node:fs";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import { ThreadId } from "@heurel/contracts/baseSchemas";
+import type { SnapShotAccessibility } from "@heurel/contracts/chatAttachment";
 import {
   LEARN_CHECK_MAX_FILE_BYTES,
   LEARN_OBSERVATION_MAX_BYTES,
   LEARN_START_FROM_ZERO,
   LearnRunCheckInput,
   type LearnSelectionAnchor,
-  type SnapShotAccessibility,
-  ThreadId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/learn";
 import { LEGACY_LEARN_DATA_DIR } from "@heurel/shared/legacyNames";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

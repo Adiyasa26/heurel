@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { readWorkflowQuestion } from "@heurel/client-runtime/workflows";
-import type { WorkflowRunsAboutInput } from "@heurel/contracts";
+import type { WorkflowRunsAboutInput } from "@heurel/contracts/workflow";
 import { useGT } from "gt-react";
 
 import { serverEnvironment } from "../../state/server";

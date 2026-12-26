@@ -1,5 +1,6 @@
-import { type DeviceToolVersions, WS_METHODS } from "@heurel/contracts";
-import { Atom } from "effect/reactivity";
+import type { DeviceToolVersions } from "@heurel/contracts/device";
+import { WS_METHODS } from "@heurel/contracts/rpc";
+import * as Atom from "effect/reactivity/Atom";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import {

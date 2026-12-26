@@ -1,17 +1,16 @@
 import {
-  ChatAttachmentId,
   EventId,
   GuestMessageId,
   GuestShareId,
   MessageId,
-  ProviderDriverKind,
   RunId,
   TurnItemId,
-  type GuestShareView,
-  type GuestStreamEvent,
-  type OrchestrationV2TurnItem,
-  type ThreadGuestMessage,
-} from "@heurel/contracts";
+} from "@heurel/contracts/baseSchemas";
+import { ChatAttachmentId } from "@heurel/contracts/chatAttachment";
+import type { ThreadGuestMessage } from "@heurel/contracts/guestShare";
+import type { GuestShareView, GuestStreamEvent } from "@heurel/contracts/guestStream";
+import type { OrchestrationV2TurnItem } from "@heurel/contracts/orchestrationV2";
+import { ProviderDriverKind } from "@heurel/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

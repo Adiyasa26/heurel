@@ -1,7 +1,9 @@
-import { AuthOrchestrationOperateScope, EnvironmentId, type EditorId } from "@heurel/contracts";
+import { AuthOrchestrationOperateScope } from "@heurel/contracts/auth";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { EditorId } from "@heurel/contracts/editor";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@heurel/shared/keybindings";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { createPortal } from "react-dom";
 import { describe, expect, it, vi } from "vite-plus/test";
 

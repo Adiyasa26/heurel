@@ -1,10 +1,10 @@
+import { requireSettingsSecretLiteral } from "@heurel/contracts/settingsSecretValue";
 import {
-  requireSettingsSecretLiteral,
   SourceControlProviderError,
   type ChangeRequest,
   type SourceControlProviderAuth,
   type SourceControlProviderDiscoveryItem,
-} from "@heurel/contracts";
+} from "@heurel/contracts/sourceControl";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import {
   isExecutableOnPath,

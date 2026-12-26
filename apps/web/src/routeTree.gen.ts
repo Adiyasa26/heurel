@@ -9,6 +9,7 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as WrappedRouteImport } from './routes/wrapped'
 import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as PairRouteImport } from './routes/pair'
 import { Route as LearnPaneRouteImport } from './routes/learn-pane'
@@ -64,6 +65,11 @@ import { Route as ChatDraftDraftIdRouteImport } from './routes/_chat.draft.$draf
 import { Route as ChatEnvironmentIdThreadIdRouteImport } from './routes/_chat.$environmentId.$threadId'
 import { Route as ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRouteImport } from './routes/_chat.linked.$viaEnvironmentId.$linkedEnvironmentId.$linkedThreadId'
 
+const WrappedRoute = WrappedRouteImport.update({
+  id: '/wrapped',
+  path: '/wrapped',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const WelcomeRoute = WelcomeRouteImport.update({
   id: '/welcome',
   path: '/welcome',
@@ -354,6 +360,7 @@ export interface FileRoutesByFullPath {
   '/learn-pane': typeof LearnPaneRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
+  '/wrapped': typeof WrappedRoute
   '/heurel': typeof ChatHeurelRoute
   '/issues': typeof ChatIssuesRoute
   '/learn': typeof ChatLearnRouteWithChildren
@@ -408,6 +415,7 @@ export interface FileRoutesByTo {
   '/learn-pane': typeof LearnPaneRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
+  '/wrapped': typeof WrappedRoute
   '/heurel': typeof ChatHeurelRoute
   '/issues': typeof ChatIssuesRoute
   '/learn': typeof ChatLearnRouteWithChildren
@@ -465,6 +473,7 @@ export interface FileRoutesById {
   '/learn-pane': typeof LearnPaneRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
+  '/wrapped': typeof WrappedRoute
   '/_chat/heurel': typeof ChatHeurelRoute
   '/_chat/issues': typeof ChatIssuesRoute
   '/_chat/learn': typeof ChatLearnRouteWithChildren
@@ -523,6 +532,7 @@ export interface FileRouteTypes {
     | '/learn-pane'
     | '/pair'
     | '/welcome'
+    | '/wrapped'
     | '/heurel'
     | '/issues'
     | '/learn'
@@ -577,6 +587,7 @@ export interface FileRouteTypes {
     | '/learn-pane'
     | '/pair'
     | '/welcome'
+    | '/wrapped'
     | '/heurel'
     | '/issues'
     | '/learn'
@@ -633,6 +644,7 @@ export interface FileRouteTypes {
     | '/learn-pane'
     | '/pair'
     | '/welcome'
+    | '/wrapped'
     | '/_chat/heurel'
     | '/_chat/issues'
     | '/_chat/learn'
@@ -690,12 +702,20 @@ export interface RootRouteChildren {
   LearnPaneRoute: typeof LearnPaneRoute
   PairRoute: typeof PairRoute
   WelcomeRoute: typeof WelcomeRoute
+  WrappedRoute: typeof WrappedRoute
   ProjectsProjectKeyRoute: typeof ProjectsProjectKeyRoute
   ThreadsEnvironmentIdThreadIdRoute: typeof ThreadsEnvironmentIdThreadIdRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/wrapped': {
+      id: '/wrapped'
+      path: '/wrapped'
+      fullPath: '/wrapped'
+      preLoaderRoute: typeof WrappedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/welcome': {
       id: '/welcome'
       path: '/welcome'
@@ -1201,6 +1221,7 @@ const rootRouteChildren: RootRouteChildren = {
   LearnPaneRoute: LearnPaneRoute,
   PairRoute: PairRoute,
   WelcomeRoute: WelcomeRoute,
+  WrappedRoute: WrappedRoute,
   ProjectsProjectKeyRoute: ProjectsProjectKeyRoute,
   ThreadsEnvironmentIdThreadIdRoute: ThreadsEnvironmentIdThreadIdRoute,
 }

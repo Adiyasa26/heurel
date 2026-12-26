@@ -20,6 +20,7 @@ export class FileSaveCoordinator<A = unknown, E = unknown> {
   private confirmedRevision = 0;
   private lastChangeAt = 0;
   private saving = false;
+  private sentContents = "";
   private disposed = false;
   private flushing = false;
   private flushWaiters: Array<(saved: boolean) => void> = [];
@@ -42,6 +43,12 @@ export class FileSaveCoordinator<A = unknown, E = unknown> {
   /** The newest contents not yet written, which is the last write this coordinator will make. */
   get unconfirmedContents(): string | null {
     return this.latestRevision === this.confirmedRevision ? null : this.latestContents;
+  }
+
+  /** Whether the running write sends text that the newest draft has already replaced. */
+  get isWritingOlderDraft(): boolean {
+    const newest = this.unconfirmedContents;
+    return this.saving && newest !== null && newest !== this.sentContents;
   }
 
   /**
@@ -100,6 +107,7 @@ export class FileSaveCoordinator<A = unknown, E = unknown> {
 
     this.saving = true;
     const contents = this.latestContents;
+    this.sentContents = contents;
     const sentRevision = this.latestRevision;
     const result = await this.options.persist(contents);
     const succeeded = result._tag === "Success";

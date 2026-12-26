@@ -3,16 +3,16 @@ import { parseScopedThreadKey, scopedThreadKey } from "@heurel/client-runtime/en
 import { PREVIEW_STREAM_BASE_PATH } from "@heurel/client-runtime/preview/server-browser-stream";
 import { createPreviewEnvironmentAtoms } from "@heurel/client-runtime/state/preview";
 import { resolveDeviceHubAccess } from "@heurel/client-runtime/state/deviceHubAccess";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   PreviewEvent,
   PreviewListResult,
   PreviewSessionSnapshot,
-  ThreadId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/preview";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "./atom-registry";

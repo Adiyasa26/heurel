@@ -1,4 +1,4 @@
-import type { LearnResultsKey, LearnSaveProblem } from "@heurel/contracts";
+import type { LearnResultsKey, LearnSaveProblem } from "@heurel/contracts/learn";
 
 import type { LearnLessonRef } from "./learn.ts";
 

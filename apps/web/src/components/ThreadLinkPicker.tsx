@@ -11,14 +11,10 @@ import {
   threadPullRequestKeysEqual,
   visibleThreadPullRequests,
 } from "@heurel/client-runtime/thread-pull-requests";
-import {
-  type EnvironmentId,
-  type ThreadId,
-  type ThreadIssueLink,
-  type ThreadPullRequestLink,
-  threadIssueKeysEqual,
-} from "@heurel/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import { type ThreadIssueLink, threadIssueKeysEqual } from "@heurel/contracts/issue";
+import type { ThreadPullRequestLink } from "@heurel/contracts/threadPullRequest";
+import * as Atom from "effect/reactivity/Atom";
 import { CheckIcon, MessageSquareIcon } from "lucide-react";
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";

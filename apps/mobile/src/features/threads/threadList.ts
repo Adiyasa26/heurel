@@ -7,7 +7,7 @@ import {
   resolveSnoozePresets,
   type SnoozePreset,
 } from "@heurel/client-runtime/state/thread-settled";
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { SnoozePresetSetting } from "@heurel/contracts/settings";
 import { mSource, msg, part as gtPart, plural } from "gt-react-native";
 

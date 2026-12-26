@@ -1,10 +1,10 @@
-import { type ServerConfig, ServerNpmReleaseError } from "@heurel/contracts";
+import { type ServerConfig, ServerNpmReleaseError } from "@heurel/contracts/server";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { cliReleaseRepository } from "@heurel/shared/cliRelease";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../i18n/messages";

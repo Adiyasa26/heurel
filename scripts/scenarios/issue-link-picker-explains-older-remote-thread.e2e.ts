@@ -1,4 +1,5 @@
-import { CommandId, ProviderInstanceId, ThreadId } from "@heurel/contracts";
+import { CommandId, ThreadId } from "@heurel/contracts/baseSchemas";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

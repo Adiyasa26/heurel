@@ -1,8 +1,6 @@
-import type {
-  ProviderUsageLimitsUpdate,
-  ServerProvider,
-  ServerSettingsError,
-} from "@heurel/contracts";
+import type { ProviderUsageLimitsUpdate } from "@heurel/contracts/providerUsageLimits";
+import type { ServerProvider } from "@heurel/contracts/server";
+import type { ServerSettingsError } from "@heurel/contracts/settings";
 import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
 import type { ProviderMaintenanceCapabilities } from "./maintenance.ts";

@@ -1,4 +1,4 @@
-import { LearnCourseUid } from "@heurel/contracts";
+import { LearnCourseUid } from "@heurel/contracts/learn";
 import { isWindowsRenameLock } from "@heurel/shared/atomicWrite";
 import * as KeyedLock from "@heurel/shared/KeyedLock";
 import { normalizeProjectPathForComparison } from "@heurel/shared/path";

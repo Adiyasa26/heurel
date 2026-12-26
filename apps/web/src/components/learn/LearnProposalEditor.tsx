@@ -1,7 +1,7 @@
 import type {
   LearnDraftProposal as LearnCourseProposalBlock,
   LearnCourseSize,
-} from "@heurel/contracts";
+} from "@heurel/contracts/learn";
 import { T, useGT } from "gt-react";
 import {
   ArrowDownIcon,

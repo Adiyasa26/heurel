@@ -1,4 +1,4 @@
-import { trimUnescapedCliArgEdges } from "@heurel/contracts";
+import { trimUnescapedCliArgEdges } from "@heurel/contracts/baseSchemas";
 import { tokenizeCliArgs } from "@heurel/shared/cliArgs";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

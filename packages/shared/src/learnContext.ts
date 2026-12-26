@@ -1,4 +1,4 @@
-import { LEARN_CONTEXT_LIMITS, type LearnContextRecord } from "@heurel/contracts";
+import { LEARN_CONTEXT_LIMITS, type LearnContextRecord } from "@heurel/contracts/composerContext";
 import type { LearnNodeDocument } from "@heurel/contracts/learn";
 
 import { isLearnCheckTimedOut, resolveLearnNodeKind, resolveLearnNodeRole } from "./learnTree.ts";

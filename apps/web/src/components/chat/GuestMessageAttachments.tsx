@@ -1,4 +1,4 @@
-import type { ChatAttachment } from "@heurel/contracts";
+import type { ChatAttachment } from "@heurel/contracts/chatAttachment";
 import { useGT, useMessages } from "gt-react";
 import { formatAttachmentSize } from "@heurel/client-runtime/state/attachments";
 import { useFormattingLocale } from "~/i18n/I18nProvider";

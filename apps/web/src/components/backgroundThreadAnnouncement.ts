@@ -1,4 +1,5 @@
-import type { OrchestrationV2RunStatus, RunId } from "@heurel/contracts";
+import type { RunId } from "@heurel/contracts/baseSchemas";
+import type { OrchestrationV2RunStatus } from "@heurel/contracts/orchestrationV2";
 import {
   backgroundWorkHoldsCompletion,
   monitorHoldsWakeCompletion,

@@ -1,9 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  defaultInstanceIdForDriver,
-  ProviderDriverKind,
-  type ServerProvider,
-} from "@heurel/contracts";
+import { defaultInstanceIdForDriver, ProviderDriverKind } from "@heurel/contracts/providerInstance";
+import type { ServerProvider } from "@heurel/contracts/server";
 import { createModelCapabilities } from "@heurel/shared/model";
 import { assert, it } from "@effect/vitest";
 

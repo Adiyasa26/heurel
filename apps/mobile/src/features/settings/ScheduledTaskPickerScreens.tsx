@@ -7,7 +7,7 @@ import {
   scheduledTaskBaseBranches,
   scheduledTaskWorktreeBaseRef,
 } from "@heurel/client-runtime/scheduled-task-worktree";
-import { trimAsciiWhitespace } from "@heurel/contracts";
+import { trimAsciiWhitespace } from "@heurel/contracts/baseSchemas";
 import { sanitizeNewRefName } from "@heurel/shared/git";
 import * as Haptics from "expo-haptics";
 import { useMemo, useState } from "react";

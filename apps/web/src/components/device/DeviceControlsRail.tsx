@@ -1,4 +1,4 @@
-import type { DeviceHostSummary, DevicePlatform } from "@heurel/contracts";
+import type { DeviceHostSummary, DevicePlatform } from "@heurel/contracts/device";
 import {
   Camera,
   ChevronLeft,

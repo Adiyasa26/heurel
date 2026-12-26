@@ -1,5 +1,6 @@
 import { providerClients } from "@heurel/client-runtime/provider-clients";
-import type { EnvironmentId, UsageLimitsReport } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { UsageLimitsReport } from "@heurel/contracts/providerUsageLimits";
 import { T, useGT } from "gt-react-native";
 import { Pressable, ScrollView, View } from "react-native";
 

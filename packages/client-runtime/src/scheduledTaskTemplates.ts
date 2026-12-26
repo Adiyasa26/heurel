@@ -1,4 +1,4 @@
-import type { ScheduledTask } from "@heurel/contracts";
+import type { ScheduledTask } from "@heurel/contracts/scheduledTask";
 import { msg } from "gt-i18n";
 
 export interface ScheduledTaskTemplate {

@@ -35,11 +35,8 @@ vi.mock("../electron/WindowsForeground.ts", () => ({
   loadWindowsWindowEnumerationApi: loadEnumerationApiMock,
 }));
 
-import type {
-  DesktopLearnTargetLock,
-  DesktopLearnTargetWindow,
-  SnapShotAccessibility,
-} from "@heurel/contracts";
+import type { SnapShotAccessibility } from "@heurel/contracts/chatAttachment";
+import type { DesktopLearnTargetLock, DesktopLearnTargetWindow } from "@heurel/contracts/ipc";
 import type * as Electron from "electron";
 import type { WindowsWindowEnumerationApi } from "../electron/WindowsForeground.ts";
 import type { SnapShotAccessibilityRequest } from "./SnapShotAccessibility.ts";

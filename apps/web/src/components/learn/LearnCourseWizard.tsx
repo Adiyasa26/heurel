@@ -1,12 +1,12 @@
 import { canGenerateLearnDraft, learnDraftStatus } from "@heurel/client-runtime/state/learn";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   LearnDraft,
   LearnDraftWizardStep,
   LearnDraftWizardTool,
   LearnUpdateDraftInput,
-  ModelSelection,
-} from "@heurel/contracts";
+} from "@heurel/contracts/learn";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import { useGT } from "gt-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useEnvironmentSettings } from "~/hooks/useSettings";

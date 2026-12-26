@@ -1,4 +1,8 @@
-import { type LearnShelf, LearnShelfKey, type LearnUpdateShelfInput } from "@heurel/contracts";
+import {
+  type LearnShelf,
+  LearnShelfKey,
+  type LearnUpdateShelfInput,
+} from "@heurel/contracts/learn";
 import { writeFileStringAtomically } from "@heurel/shared/atomicWrite";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

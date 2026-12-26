@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId, TurnItemId } from "@heurel/contracts";
+import type { EnvironmentId, ThreadId, TurnItemId } from "@heurel/contracts/baseSchemas";
 import {
   makeMcpAppHost,
   McpAppHostRefusal,

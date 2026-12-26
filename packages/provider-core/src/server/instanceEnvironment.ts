@@ -1,4 +1,4 @@
-import type { ProviderInstanceEnvironment } from "@heurel/contracts";
+import type { ProviderInstanceEnvironment } from "@heurel/contracts/providerInstance";
 import { stripAppImageRuntimeEnv } from "@heurel/shared/appImageRuntimeEnv";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import { vendorCliInstallDirectories } from "@heurel/shared/vendorCliInstall";

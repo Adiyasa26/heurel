@@ -1,5 +1,6 @@
 import { graphemePrefixByCodePoints } from "@heurel/shared/graphemes";
-import type { RunId, ScreenReaderAnnouncements } from "@heurel/contracts";
+import type { RunId } from "@heurel/contracts/baseSchemas";
+import type { ScreenReaderAnnouncements } from "@heurel/contracts/settings";
 import * as DateTime from "effect/DateTime";
 import { workEntryFileAction } from "@heurel/client-runtime/work-log/presentation";
 import { searchToolLabelParts } from "@heurel/shared/toolActivity";

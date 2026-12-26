@@ -1,14 +1,14 @@
-import { OrchestratorMcpFailure } from "@heurel/contracts";
+import { OrchestratorMcpFailure } from "@heurel/contracts/orchestratorMcp";
 import * as Effect from "effect/Effect";
 
 import type {
   LearnCheckResult,
   LearnCompileCourseInput,
   LearnNodeDocument,
-  LearnObservationResponseInput,
   LearnRunCheckInput,
   LearnTwinRep,
-} from "@heurel/contracts";
+} from "@heurel/contracts/learn";
+import type { LearnObservationResponseInput } from "@heurel/contracts/learnObservation";
 import { isLearnCheckTimedOut } from "@heurel/shared/learnTree";
 
 import type { LearnError } from "../../../learn/LearnErrors.ts";

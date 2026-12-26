@@ -2,7 +2,7 @@ import {
   isNumericLearnTargetWindowId,
   learnTargetAppNamesMatch,
   type DesktopLearnObservationAskReason,
-} from "@heurel/contracts";
+} from "@heurel/contracts/ipc";
 
 /**
  * The client host surface running the overlay (Electron desktop shell, web browser, or mobile

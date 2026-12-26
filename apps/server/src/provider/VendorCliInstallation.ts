@@ -1,4 +1,5 @@
-import { ProviderDriverKind, type ProviderInstallState } from "@heurel/contracts";
+import { ProviderDriverKind } from "@heurel/contracts/providerInstance";
+import type { ProviderInstallState } from "@heurel/contracts/providerSetup";
 import { collectUint8StreamText } from "@heurel/provider-core/server/collectStreamText";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import {

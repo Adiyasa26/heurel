@@ -3,7 +3,7 @@ import {
   createPreviewStreamClient,
   type PreviewStreamClient,
 } from "@heurel/client-runtime/preview/server-browser-stream";
-import type { EnvironmentId, ThreadId } from "@heurel/contracts";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import { scopedThreadKey } from "@heurel/client-runtime/environment";
 import { previewPdfAssetUrl } from "@heurel/shared/preview";
 import { useSyncExternalStore } from "react";

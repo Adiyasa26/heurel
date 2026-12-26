@@ -6,8 +6,11 @@ import {
   type ObservedPullRequestStatus,
 } from "@heurel/client-runtime/state/pull-requests";
 import { threadPullRequestKeyOf } from "@heurel/client-runtime/thread-pull-requests";
-import type { EnvironmentId, PullRequestSummary, ThreadPullRequestLink } from "@heurel/contracts";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { PullRequestSummary } from "@heurel/contracts/pullRequest";
+import type { ThreadPullRequestLink } from "@heurel/contracts/threadPullRequest";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { rememberBounded } from "./thread-pr-presentation";
 

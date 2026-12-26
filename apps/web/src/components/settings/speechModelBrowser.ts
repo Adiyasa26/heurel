@@ -1,4 +1,4 @@
-import type { EnvironmentSpeechModel, SpeechBenchmarkTier } from "@heurel/contracts";
+import type { EnvironmentSpeechModel, SpeechBenchmarkTier } from "@heurel/contracts/speech";
 import { speechModelMatchesSearch } from "@heurel/client-runtime/speech-model-search";
 import { recommendSpeechModels } from "@heurel/shared/speech";
 

@@ -2,8 +2,8 @@ import {
   AuthOrchestrationOperateScope,
   AuthPreviewOperateScope,
   AuthTerminalOperateScope,
-  type ScopedThreadRef,
-} from "@heurel/contracts";
+} from "@heurel/contracts/auth";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
 import { getTerminalLabel } from "@heurel/shared/terminalLabelsCopy";
 import { agentControlledBrowserCloseConfirmation } from "../components/ChatView.logic";

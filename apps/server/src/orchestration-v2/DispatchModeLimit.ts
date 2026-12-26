@@ -1,10 +1,10 @@
+import type { ThreadId } from "@heurel/contracts/baseSchemas";
+import type { OrchestrationV2DomainEvent } from "@heurel/contracts/orchestrationV2";
 import {
   isRuntimeModeAbove,
-  type OrchestrationV2DomainEvent,
   type ProviderInteractionMode,
   type RuntimeMode,
-  type ThreadId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/providerPolicy";
 import * as Context from "effect/Context";
 import type * as Ref from "effect/Ref";
 

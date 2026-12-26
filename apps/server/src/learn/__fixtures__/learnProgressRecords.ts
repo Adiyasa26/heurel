@@ -2,7 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import type { LearnEvidenceEntry } from "@heurel/contracts";
+import type { LearnEvidenceEntry } from "@heurel/contracts/learn";
 
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

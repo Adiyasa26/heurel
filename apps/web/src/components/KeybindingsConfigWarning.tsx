@@ -1,9 +1,7 @@
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
-import {
-  AuthOrchestrationOperateScope,
-  type EditorId,
-  type EnvironmentId,
-} from "@heurel/contracts";
+import { AuthOrchestrationOperateScope } from "@heurel/contracts/auth";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { EditorId } from "@heurel/contracts/editor";
 import { squashAtomCommandFailure } from "@heurel/client-runtime/state/runtime";
 import { useMessages, T, useGT, Var } from "gt-react";
 

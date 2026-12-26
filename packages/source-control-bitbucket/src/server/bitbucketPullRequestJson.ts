@@ -8,6 +8,7 @@ import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import { TrimmedNonEmptyString } from "@heurel/contracts/baseSchemas";
 import type {
   PullRequestActor,
   PullRequestCheckStatus,
@@ -17,8 +18,7 @@ import type {
   PullRequestReviewThread,
   PullRequestReviewerCandidate,
   PullRequestState,
-} from "@heurel/contracts";
-import { TrimmedNonEmptyString } from "@heurel/contracts";
+} from "@heurel/contracts/pullRequest";
 import { decodeJsonResult } from "@heurel/shared/schemaJson";
 
 import { dedupeChecks } from "@heurel/source-control-core/server/pullRequestChecks";

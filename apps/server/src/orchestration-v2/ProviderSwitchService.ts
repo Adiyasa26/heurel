@@ -1,9 +1,6 @@
-import {
-  ModelSelection,
-  OrchestrationV2ThreadProjection,
-  ProviderSessionId,
-  ThreadId,
-} from "@heurel/contracts";
+import { ProviderSessionId, ThreadId } from "@heurel/contracts/baseSchemas";
+import { ModelSelection } from "@heurel/contracts/modelSelection";
+import { OrchestrationV2ThreadProjection } from "@heurel/contracts/orchestrationV2";
 import { modelSelectionsEqual } from "@heurel/shared/model";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

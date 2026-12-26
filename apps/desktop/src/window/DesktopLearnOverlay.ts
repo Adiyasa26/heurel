@@ -9,11 +9,12 @@ import {
   desktopLearnOverlayPreferencesOf,
   isNumericLearnTargetWindowId,
   learnTargetAppNamesMatch,
-  resolveDesktopLearnShortcuts,
   showsLearnObservationChrome,
   showsLearnTutor,
   toggleLearnTutorUpdate,
-} from "@heurel/contracts";
+} from "@heurel/contracts/ipc";
+import { resolveDesktopLearnShortcuts } from "@heurel/contracts/settings";
+import type { SnapShotSource } from "@heurel/contracts/chatAttachment";
 import type {
   DesktopLearnCaptureTargetResult,
   DesktopLearnDiscoverAppsInput,
@@ -34,7 +35,6 @@ import type {
   DesktopLearnResolveObservationRequestInput,
   DesktopLearnReturnToAppInput,
   DesktopLearnShortcutAction,
-  DesktopLearnShortcutOverrides,
   DesktopLearnShowBeaconInput,
   DesktopLearnShowBeaconResult,
   DesktopLearnSnapRegionInput,
@@ -44,8 +44,8 @@ import type {
   DesktopLearnTargetLockInput,
   DesktopLearnTargetWindow,
   LearnDiscoveredApp,
-  SnapShotSource,
-} from "@heurel/contracts";
+} from "@heurel/contracts/ipc";
+import type { DesktopLearnShortcutOverrides } from "@heurel/contracts/settings";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

@@ -1,4 +1,4 @@
-import { TextGenerationError } from "@heurel/contracts";
+import { TextGenerationError } from "@heurel/contracts/git";
 import { readCustomModelEntries } from "@heurel/shared/model";
 import * as FileSystem from "effect/FileSystem";
 import * as Effect from "effect/Effect";

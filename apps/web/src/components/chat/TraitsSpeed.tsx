@@ -1,5 +1,6 @@
 import { serviceTierSpeed } from "@heurel/client-runtime/model-traits";
-import type { ProviderDriverKind, ProviderOptionDescriptor } from "@heurel/contracts";
+import type { ProviderOptionDescriptor } from "@heurel/contracts/model";
+import type { ProviderDriverKind } from "@heurel/contracts/providerInstance";
 import { getProviderOptionCurrentValue } from "@heurel/shared/model";
 import { mSource, msg, T } from "gt-react";
 import { ZapIcon } from "lucide-react";

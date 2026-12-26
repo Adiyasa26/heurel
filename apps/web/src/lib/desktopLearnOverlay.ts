@@ -26,7 +26,7 @@ import {
   type DesktopLearnTargetLockInput,
   type DesktopLearnTargetWindow,
   type LearnDiscoveredApp,
-} from "@heurel/contracts";
+} from "@heurel/contracts/ipc";
 import * as Schema from "effect/Schema";
 import { getMessages, msg } from "gt-react";
 import { useEffect } from "react";

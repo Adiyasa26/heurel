@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { LearnSaveProblem } from "@heurel/contracts";
+import type { LearnSaveProblem } from "@heurel/contracts/learn";
 
 import { createLearnAnswerQueue } from "./learnAnswerQueue.ts";
 

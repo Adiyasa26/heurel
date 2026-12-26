@@ -17,7 +17,7 @@ Heurel is an unofficial fork based on the [T3 Code](https://github.com/pingdotgg
 
 Heurel runs the coding agents on your machine and gives them one fast interface. It also turns them into a tutor: ask for a course, and an agent writes the lessons for you.
 
-It works with Claude Code, Codex, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, and any [ACP](./docs/user/providers-acp.md) agent. If an agent is set up on your computer, Heurel can control it.
+It works with Claude Code, Codex, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, GitHub Copilot, and any [ACP](./docs/user/providers-acp.md) agent. If an agent is set up on your computer, Heurel can control it.
 
 ## What you get
 

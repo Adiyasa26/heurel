@@ -1,4 +1,5 @@
-import { type EnvironmentId, SourceControlProviderKind } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { SourceControlProviderKind } from "@heurel/contracts/sourceControl";
 
 // The GitHub star prompt's rules, shared by every client: when to ask, what counts as a
 // dismissal, and which servers still need one written.

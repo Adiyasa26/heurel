@@ -1,4 +1,5 @@
-import type { ScopedThreadRef } from "@heurel/contracts";
+import { projectPanelPath } from "@heurel/client-runtime/project-entry-path";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import { joinPath } from "@heurel/shared/fileLinks";
 import {
   isAbsolutePath,
@@ -130,7 +131,7 @@ export function openDiffFilePrimaryAction({
   if (!workspaceFilePath) return;
 
   if (threadRef) {
-    useRightPanelStore.getState().openFile(threadRef, workspaceFilePath);
+    useRightPanelStore.getState().openFile(threadRef, projectPanelPath(workspaceFilePath));
     return;
   }
 

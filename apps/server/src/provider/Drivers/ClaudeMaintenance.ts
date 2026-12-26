@@ -1,4 +1,4 @@
-import { ProviderDriverKind } from "@heurel/contracts";
+import { ProviderDriverKind } from "@heurel/contracts/providerInstance";
 import {
   makeCachedProviderMaintenanceResolution,
   makePackageManagedProviderMaintenanceResolver,

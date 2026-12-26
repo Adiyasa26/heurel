@@ -15,7 +15,7 @@ import {
   normalizeProjectPathForComparison,
   workspaceRelativeFilePath,
 } from "@heurel/shared/path";
-import type { ThreadId } from "@heurel/contracts";
+import type { ThreadId } from "@heurel/contracts/baseSchemas";
 
 import type { DraftId } from "~/composerDraftStore";
 import { isEditableFocused } from "~/lib/editableFocus";

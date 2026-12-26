@@ -1,8 +1,8 @@
+import type { ThreadId } from "@heurel/contracts/baseSchemas";
 import type {
   LearnObservationRequestEvent,
   LearnObservationResponseInput,
-  ThreadId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/learnObservation";
 import type * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";

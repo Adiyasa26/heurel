@@ -10,7 +10,7 @@ import {
   noIssuePicks,
 } from "@heurel/client-runtime/issue-selection";
 import { isSelected, toggleSelection } from "@heurel/client-runtime/pull-request-selection";
-import type { IssueAssigneeCandidate } from "@heurel/contracts";
+import type { IssueAssigneeCandidate } from "@heurel/contracts/issue";
 import { useMessages, msg, useGT } from "gt-react-native";
 import { useEffectEvent, useEffect, useState } from "react";
 

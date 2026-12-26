@@ -1,4 +1,5 @@
-import { SourceControlProviderKind, type VcsError, VcsProcessSpawnError } from "@heurel/contracts";
+import { SourceControlProviderKind } from "@heurel/contracts/sourceControl";
+import { type VcsError, VcsProcessSpawnError } from "@heurel/contracts/vcs";
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";

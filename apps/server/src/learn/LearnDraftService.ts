@@ -1,8 +1,5 @@
+import { CommandId, ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
 import {
-  CommandId,
-  DEFAULT_MODEL_BY_PROVIDER,
-  DEFAULT_RUNTIME_MODE,
-  isProviderAvailable,
   LEARN_SLUG_PATTERN,
   type LearnDeleteDraftInput,
   type LearnDraft,
@@ -17,14 +14,17 @@ import {
   type LearnPlanDraftWizardInput,
   type LearnSetDraftArchivedInput,
   type LearnUpdateDraftInput,
-  type ModelSelection,
-  type OrchestrationV2RunStatus,
-  ProjectId,
-  type ProviderInstanceId,
+} from "@heurel/contracts/learn";
+import { DEFAULT_MODEL_BY_PROVIDER } from "@heurel/contracts/model";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
+import type { OrchestrationV2RunStatus } from "@heurel/contracts/orchestrationV2";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import { DEFAULT_RUNTIME_MODE } from "@heurel/contracts/providerPolicy";
+import { isProviderAvailable } from "@heurel/contracts/server";
+import {
   resolveProjectProviderInstanceEnabled,
   type ServerSettings as ServerSettingsValue,
-  ThreadId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/settings";
 import {
   formatComposerContextReference,
   replaceComposerContextReferences,
