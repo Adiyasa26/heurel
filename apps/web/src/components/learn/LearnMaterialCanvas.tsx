@@ -1,3 +1,4 @@
+import { buildLearnSelectionAnchor } from "@heurel/client-runtime/learn-selection";
 import type { EnvironmentId } from "@heurel/contracts";
 import type {
   LearnNodeDocument,
@@ -50,7 +51,7 @@ import {
 import { cn } from "~/lib/utils";
 import { mathWrapperOf } from "@heurel/shared/markdownClipboard";
 
-import { buildLearnSelectionAnchor, parseLearnNodeHref } from "./learnPane.logic";
+import { parseLearnNodeHref } from "./learnPane.logic";
 
 const LEARN_SOURCE_ATTRIBUTE = "data-learn-material-source";
 const LEARN_SOURCE_SELECTOR = `[${LEARN_SOURCE_ATTRIBUTE}]`;

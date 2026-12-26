@@ -1,7 +1,6 @@
 import {
   LEARN_SLUG_PATTERN,
   type LearnNodeDocument,
-  type LearnSelectionAnchor,
   type LearnTreeNodeSummary,
   type LearnTreeSnapshot,
   type LearnZoomLevel,
@@ -267,130 +266,6 @@ export const isSameLesson = (
   a: Pick<LearnNodeDocument, "courseId" | "slug">,
   b: Pick<LearnNodeDocument, "courseId" | "slug">,
 ): boolean => a.slug === b.slug && a.courseId === b.courseId;
-
-// What a rendered page leaves out of its Markdown: fence lines, table rules, list markers, link
-// targets, tags and marks. Both sides go through it, so text a code block does show still matches.
-const UNRENDERED_MARKDOWN =
-  /^[ \t>]*(?:`{3,}|~{3,})[^\n]*$|^[ \t>|:-]*-{2,}[ \t|:-]*$|^[ \t>]*(?:[-+*]|\d+[.)])[ \t]+|\]\((?:[^()\n]|\([^()\n]*\))*\)|<\/?[a-z][^<>\n]*>|\n|[^\S\n]+|[*_`~[\]#>|\\!]+/gim;
-
-interface ComparableText {
-  readonly text: string;
-  /** Where each kept character stands in the original. */
-  readonly offsets: ReadonlyArray<number>;
-}
-
-function comparableText(source: string): ComparableText {
-  const parts: string[] = [];
-  const offsets: number[] = [];
-  const keep = (from: number, to: number) => {
-    parts.push(source.slice(from, to));
-    for (let at = from; at < to; at += 1) offsets.push(at);
-  };
-  let kept = 0;
-  for (const match of source.matchAll(UNRENDERED_MARKDOWN)) {
-    keep(kept, match.index);
-    kept = match.index + match[0].length;
-  }
-  keep(kept, source.length);
-  return { text: parts.join(""), offsets };
-}
-
-function occurrencesOf(text: string, needle: string): ReadonlyArray<number> {
-  const starts: number[] = [];
-  for (let at = text.indexOf(needle); at !== -1; at = text.indexOf(needle, at + 1)) starts.push(at);
-  return starts;
-}
-
-const COMPARED_CONTEXT = 32;
-
-const FORMAT_MARKS = ["*", "_", "~", "`"] as const;
-
-/** Whether replacing `slice` leaves no half of a bold, code or link pair the page does not show. */
-function hasWholeFormatting(slice: string, shown: string): boolean {
-  // An address may hold any of these marks as plain characters.
-  const marked = slice.replace(/\]\((?:[^()\n]|\([^()\n]*\))*\)/g, "]");
-  const hidden = (mark: string) => marked.split(mark).length - shown.split(mark).length;
-  return FORMAT_MARKS.every((mark) => hidden(mark) % 2 === 0) && hidden("[") === hidden("]");
-}
-
-/**
- * Finds the selected passage in the Markdown behind the page: the same copy, counted from the
- * top, or the only one with the same surroundings. Null rather than a guess.
- */
-function locateLearnSelection(
-  material: string,
-  page: { readonly text: string; readonly start: number; readonly end: number },
-): { readonly start: number; readonly end: number } | null {
-  const rendered = comparableText(page.text);
-  const from = rendered.offsets.findIndex((offset) => offset >= page.start);
-  if (from === -1) return null;
-  const past = rendered.offsets.findIndex((offset) => offset >= page.end);
-  const to = past === -1 ? rendered.text.length : past;
-  const needle = rendered.text.slice(from, to);
-  if (needle.length === 0) return null;
-
-  const source = comparableText(material);
-  const copies = occurrencesOf(source.text, needle);
-  const pageCopies = occurrencesOf(rendered.text, needle);
-  let copy: number | undefined;
-  if (copies.length === pageCopies.length) {
-    copy = copies[pageCopies.indexOf(from)];
-  } else {
-    const before = rendered.text.slice(Math.max(0, from - COMPARED_CONTEXT), from);
-    const after = rendered.text.slice(to, to + COMPARED_CONTEXT);
-    const alike = copies.filter(
-      (at) =>
-        source.text.slice(0, at).endsWith(before) &&
-        source.text.startsWith(after, at + needle.length),
-    );
-    if (alike.length === 1) copy = alike[0];
-  }
-  if (copy === undefined) return null;
-
-  const shown = page.text.slice(page.start, page.end);
-  const start = source.offsets[copy]!;
-  const end = source.offsets[copy + needle.length - 1]! + 1;
-  const opening = /[*_~`[]*$/.exec(material.slice(0, start))![0].length;
-  const closing = /^[*_~`]*(?:\]\((?:[^()\n]|\([^()\n]*\))*\))?[*_~`]*/.exec(
-    material.slice(end),
-  )![0].length;
-  for (const [left, right] of [
-    [0, 0],
-    [0, closing],
-    [opening, 0],
-    [opening, closing],
-  ] as const) {
-    if (hasWholeFormatting(material.slice(start - left, end + right), shown)) {
-      return { start: start - left, end: end + right };
-    }
-  }
-  return null;
-}
-
-/**
- * The anchor of a page selection in the node's Markdown, which the server resolves an edit with.
- * Null when the passage cannot be told apart: an edit there could change the wrong one.
- */
-export function buildLearnSelectionAnchor(
-  material: string,
-  page: {
-    readonly text: string;
-    readonly start: number;
-    readonly end: number;
-    readonly headingPath?: string | undefined;
-  },
-): LearnSelectionAnchor | null {
-  const range = locateLearnSelection(material, page);
-  if (range === null) return null;
-  return {
-    text: material.slice(range.start, range.end),
-    start: range.start,
-    end: range.end,
-    prefix: material.slice(Math.max(0, range.start - 32), range.start),
-    suffix: material.slice(range.end, range.end + 32),
-    ...(page.headingPath ? { headingPath: page.headingPath.slice(0, 512) } : {}),
-  };
-}
 
 /** Maps keyboard keys `1`/`2`/`3` to zoom levels when focus is outside editable fields. */
 export function zoomLevelForShortcutKey(key: string): LearnZoomLevel | null {
