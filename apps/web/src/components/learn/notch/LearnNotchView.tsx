@@ -438,8 +438,22 @@ function RestingPill({
       break;
     case "environment_blocked":
     case "inconclusive":
-    case "timeout":
       content = <LearnUngradedLabel status={state} />;
+      break;
+    case "timeout":
+      content = (
+        <>
+          <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
+          {moduleTitle}
+        </>
+      );
+      action = (
+        <PillAction
+          label={gt`Ran out of time. This was not counted.`}
+          icon={<TimerIcon className="text-warning" />}
+          onClick={() => open("check")}
+        />
+      );
       break;
     case "checking":
       content = (

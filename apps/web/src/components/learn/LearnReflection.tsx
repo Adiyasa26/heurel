@@ -297,11 +297,13 @@ export function LearnReflection({
                   {check.output}
                 </pre>
               ) : null}
-              <LearnDispute
-                criterionId={criterionId}
-                disputes={node.disputes}
-                onDisputeEvidence={onDisputeEvidence}
-              />
+              {pending === "timeout" ? null : (
+                <LearnDispute
+                  criterionId={criterionId}
+                  disputes={node.disputes}
+                  onDisputeEvidence={onDisputeEvidence}
+                />
+              )}
             </div>
           ) : (
             <T>Not checked</T>

@@ -2448,10 +2448,15 @@ describe("LearnService", () => {
       Effect.gen(function* () {
         const started = yield* Deferred.make<void>();
         let hang = false;
+        let duringCheck: Effect.Effect<unknown> = Effect.void;
         const worker: LearnFileVerifier.LearnFileWorker = () =>
           hang
             ? Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never))
-            : Effect.fail(new LearnFileVerifier.LearnFileWorkerError({ reason: "timeout" }));
+            : duringCheck.pipe(
+                Effect.andThen(
+                  Effect.fail(new LearnFileVerifier.LearnFileWorkerError({ reason: "timeout" })),
+                ),
+              );
         const layer = LearnService.layerWithFileVerifier(
           Layer.effect(
             LearnFileVerifier.LearnFileVerifier,
@@ -2470,6 +2475,14 @@ describe("LearnService", () => {
             yield* learn.runCheck({ workspaceRoot, nodeSlug, attachmentId: timedOutId }),
           ).toMatchObject({ status: "active", lastCheck: { reasonCode: "timeout" } });
           expect(NodeFS.existsSync(timedOutPath)).toBe(false);
+
+          // An answer from before the hint would hide it, and the next click would spend another.
+          duringCheck = learn.requestHint({ workspaceRoot, nodeSlug }).pipe(Effect.orDie);
+          const retryId = learnCheckId();
+          yield* stage(retryId, Fixtures.excelWorkbook());
+          expect(
+            yield* learn.runCheck({ workspaceRoot, nodeSlug, attachmentId: retryId }),
+          ).toMatchObject({ hintLevel: 1, lastCheck: { reasonCode: "timeout" } });
 
           hang = true;
           const interruptedId = learnCheckId();

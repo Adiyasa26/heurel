@@ -2483,10 +2483,18 @@ const make = Effect.gen(function* () {
               })),
               verifier: "shell",
             };
-    // A file that could not be read, or a check that ran out of time, says nothing about the
-    // learner, so progress stays put.
-    if (!recordProgress || fileOutcome?.graded === false || isLearnCheckTimedOut(result)) {
+    if (!recordProgress) {
       return { ...withoutCheckCriteria(toDocument(before, node, result.ranAt)), lastCheck: result };
+    }
+    // A file that could not be read, or a check that ran out of time, says nothing about the
+    // learner, so progress stays put. A hint taken during the run is still in the answer.
+    if (fileOutcome?.graded === false || isLearnCheckTimedOut(result)) {
+      const latest = yield* locked(loadAgain(input, before));
+      const current = yield* Effect.fromResult(findNode(latest, lesson));
+      return {
+        ...withoutCheckCriteria(toDocument(latest, current, result.ranAt)),
+        lastCheck: result,
+      };
     }
     const evidenceId = `evidence-${yield* random.uuidV4()}`;
     const assessor: LearnEvidenceAssessor = "deterministic";
@@ -3573,6 +3581,12 @@ const make = Effect.gen(function* () {
                 0,
                 1_000,
               ),
+          });
+        } else if (isLearnCheckTimedOut(fileOutcome.outcome.result)) {
+          warnings.push({
+            code: "check_timed_out",
+            nodeSlug: node.slug,
+            message: `The fileCheck on "${node.slug}" ran out of time, so the dry run could not test it: this computer may be slow or the file may be very large.`,
           });
         } else if (
           !fileOutcome.outcome.graded &&

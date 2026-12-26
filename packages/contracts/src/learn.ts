@@ -604,7 +604,8 @@ export type LearnCheckVariant = typeof LearnCheckVariant.Type;
 
 /**
  * What a check run proved. `environment_blocked` (missing toolchain, sandbox refusal) and
- * `inconclusive` (such as a run that hit its time limit) say nothing about the learner, so neither may count as a failed attempt.
+ * `inconclusive` (such as a run that hit its time limit) say nothing about the learner, so neither
+ * may count as a failed attempt.
  */
 export const LearnCheckOutcomeStatus = Schema.Literals([
   "passed",
