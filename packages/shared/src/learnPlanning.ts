@@ -451,7 +451,12 @@ function clipAtSafeBoundary(text: string, maxChars: number): string {
  * Strips conversational English lead-ins, keeps the subject's casing, and clips around 60 chars.
  */
 export function deriveLearnTitleFromTopic(topic: string): string {
-  const collapsed = readLine(topic, 300);
+  // An attached file is "File 1" in the topic, which says nothing in a title.
+  const named = topic.replace(
+    /(?:\s+(?:and|based on|from|in|using|with))*\s*\bFile \d{1,3}\b/giu,
+    "",
+  );
+  const collapsed = readLine(named, 300) ?? readLine(topic, 300);
   if (!collapsed) return "Untitled course";
   let text = collapsed.replace(/^(['"`])((?:(?!\1).)*)\1$/, "$2").trim();
   for (let pass = 0; pass < 3; pass += 1) {

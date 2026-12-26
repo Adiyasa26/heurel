@@ -249,14 +249,15 @@ const make = Effect.gen(function* () {
 
   /** The owner's list as it is now. The caller holds its lock. */
   const readState = Effect.fnUntraced(function* (owner: LearnMaterialOwner) {
+    const folder = files.folderOf(owner);
     if (owner._tag === "Draft") {
       const draft = yield* drafts.get(owner.draftId);
       if (draft === undefined) {
         return yield* new LearnDraftNotFoundError({ draftId: owner.draftId });
       }
+      yield* files.recover(folder).pipe(reading(folder));
       return draftState(draft);
     }
-    const folder = files.folderOf(owner);
     const entry = yield* requireCourse(owner.courseUid);
     yield* files.recover(folder).pipe(reading(folder));
     const index = yield* files.readIndex(folder);
@@ -704,7 +705,8 @@ const make = Effect.gen(function* () {
               if (draft === undefined) return;
               const listed = new Set(draftState(draft).items.map((item) => item.sourceId));
               for (const name of present) {
-                if (listed.has(files.idOf(name) as LearnMaterial["sourceId"])) continue;
+                const isListed = listed.has(files.idOf(name) as LearnMaterial["sourceId"]);
+                if (isListed && !name.endsWith(".part")) continue;
                 yield* files.discard(path.join(folder, name));
               }
             }),

@@ -68,6 +68,10 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
 
   const isLink = (target: string) =>
     fileSystem.readLink(target).pipe(Effect.option, Effect.map(Option.isSome));
+  /** `recover` can give the `.old` folder this name, so a link there counts too. */
+  const isLinkedFolder = Effect.fnUntraced(function* (folder: string) {
+    return (yield* isLink(folder)) || (yield* isLink(`${folder}.old`));
+  });
 
   /** The plain files of a folder; none when it does not exist. A link never counts. */
   const listFiles = Effect.fnUntraced(function* (folder: string) {
@@ -126,6 +130,9 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
    * new one is in place and files that the learner removed are still beside it.
    */
   const recover = Effect.fnUntraced(function* (folder: string) {
+    if (yield* isLinkedFolder(folder)) {
+      return yield* storageError("write", folder)(new Error("The folder is a link."));
+    }
     if (yield* fileSystem.exists(folder)) {
       for (const leftover of [`${folder}.old`, `${folder}.new`]) {
         if (yield* fileSystem.exists(leftover)) {
@@ -249,7 +256,7 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
   }) {
     const { from, to } = input;
     const source = yield* findFolder(from);
-    if (source === undefined || (yield* isLink(source)) || (yield* isLink(to))) return;
+    if (source === undefined || (yield* isLink(source)) || (yield* isLinkedFolder(to))) return;
     yield* recover(to);
     if (!(yield* fileSystem.exists(to))) {
       return yield* replaceFolder(to, (staging) =>
@@ -272,7 +279,8 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
   /** Whether `copyFolder` with the same input would copy anything. */
   const lacksFiles = Effect.fnUntraced(function* (input: Parameters<typeof copyFolder>[0]) {
     const from = yield* findFolder(input.from);
-    if (from === undefined || (yield* isLink(from)) || (yield* isLink(input.to))) return false;
+    if (from === undefined || (yield* isLink(from)) || (yield* isLinkedFolder(input.to)))
+      return false;
     const to = yield* findFolder(input.to);
     if (to === undefined) {
       const { listed } = input;

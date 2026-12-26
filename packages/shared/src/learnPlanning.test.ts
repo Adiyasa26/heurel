@@ -393,6 +393,9 @@ describe("learnPlanning wizard", () => {
     expect(deriveLearnTitleFromTopic("Teach me how to build REST APIs in Go")).toBe(
       "build REST APIs in Go",
     );
+    expect(deriveLearnTitleFromTopic("Teach me portrait lighting with File 1 and File 2")).toBe(
+      "portrait lighting",
+    );
     expect(deriveLearnTitleFromTopic("How do I use SQL window functions?")).toBe(
       "use SQL window functions",
     );
