@@ -198,9 +198,13 @@ function matchCopy(page: string, from: number, to: number, source: string): numb
   const needle = page.slice(from, to);
   const before = page.slice(Math.max(0, from - CONTEXT), from);
   const after = page.slice(to, to + CONTEXT);
+  // Shorter surroundings mean the edge of the page, so they count only at the edge of the source.
   const matchesBefore = (text: string, at: number) =>
-    text.slice(Math.max(0, at - before.length), at) === before;
-  const matchesAfter = (text: string, at: number) => text.startsWith(after, at + needle.length);
+    text.slice(Math.max(0, at - before.length), at) === before &&
+    (before.length === CONTEXT || at === before.length);
+  const matchesAfter = (text: string, at: number) =>
+    text.startsWith(after, at + needle.length) &&
+    (after.length === CONTEXT || at + needle.length + after.length === text.length);
 
   const copies = occurrencesOf(source, needle);
   const copiesOnPage = occurrencesOf(page, needle);

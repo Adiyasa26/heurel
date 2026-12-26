@@ -95,6 +95,8 @@ describe("buildLearnSelectionAnchor", () => {
     const solved =
       "Fix the loop.\n\n<details>\n<summary>Solution</summary>\n\nStart at 1 to fix the loop.\n\n</details>\n\nRun it.\n";
     expect(edited(solved, "Fix the loop.\nRun it.\n", "the loop.")).toBeNull();
+    const repeated = solved.replace("to fix the loop", "now. Fix the loop");
+    expect(edited(repeated, "Fix the loop.\nRun it.\n", "Fix the loop.")).toBeNull();
     const hint = "## Hint\n\n<details>\n<summary>Hint</summary>\n\nUse a map.\n\n</details>\n";
     expect(edited(hint, "Hint\nUse a map.\n", "Hint")).toBe(hint.replace("## Hint", "## @"));
 
