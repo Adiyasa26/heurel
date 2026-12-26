@@ -701,30 +701,50 @@ export function retractLearnWizardAnswers(
 
 const sameTopic = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
+/** Whether `topic` asks for the same course as the wizard's, whatever material goes with it. */
+export const isLearnWizardTopic = (wizard: LearnDraftWizard | undefined, topic: string) =>
+  wizard !== undefined && sameTopic(wizard.topic, topic);
+
+/** New questions reuse step ids such as `background`, so an earlier answer gets an id of its own. */
+function keepAnswersAsPast(brief: LearnDraftBrief, previous: LearnDraftWizard): LearnDraftBrief {
+  const stepIds = new Set(previous.steps.map((step) => step.stepId));
+  if (!brief.answers?.some((answer) => stepIds.has(answer.questionId))) return brief;
+  return {
+    ...brief,
+    answers: brief.answers.map((answer) =>
+      stepIds.has(answer.questionId)
+        ? { ...answer, questionId: `past:${answer.questionId}:${previous.generatedAt}` }
+        : answer,
+    ),
+  };
+}
+
 /**
  * The brief a re-planned wizard starts from: when its topic changed, facts extracted from the old
  * topic and answers to the old wizard's steps (with what they filled) go; the learner's own stay.
+ * When only the material changed, the answers still hold and stay beside the new questions.
  */
 export function briefForReplannedWizard(
   brief: LearnDraftBrief | undefined,
   previous: LearnDraftWizard | undefined,
-  topic: string,
+  next: Pick<LearnDraftWizard, "topic" | "materialKey">,
 ): LearnDraftBrief | undefined {
-  if (brief === undefined || previous === undefined || sameTopic(previous.topic, topic)) {
-    return brief;
+  if (brief === undefined || previous === undefined) return brief;
+  if (sameTopic(previous.topic, next.topic)) {
+    return previous.materialKey === next.materialKey ? brief : keepAnswersAsPast(brief, previous);
   }
   const stepIds = new Set(previous.steps.map((step) => step.stepId));
   const retracted = retractLearnWizardAnswers(brief, stepIds, { dropAnswers: true }) ?? {};
   const learnerFields = new Set(retracted.learnerFields ?? []);
-  const next: Record<string, unknown> = { ...retracted };
+  const kept: Record<string, unknown> = { ...retracted };
   // A tool picked for the old topic never carries over, even the learner's own pick.
   for (const field of TOOL_FIELDS) learnerFields.delete(field);
   for (const field of [...SCALAR_FIELDS, ...LIST_FIELDS]) {
-    if (!learnerFields.has(field)) delete next[field];
+    if (!learnerFields.has(field)) delete kept[field];
   }
-  if (learnerFields.size > 0) next.learnerFields = [...learnerFields];
-  else delete next.learnerFields;
-  return next as LearnDraftBrief;
+  if (learnerFields.size > 0) kept.learnerFields = [...learnerFields];
+  else delete kept.learnerFields;
+  return kept as LearnDraftBrief;
 }
 
 /**

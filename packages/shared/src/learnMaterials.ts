@@ -59,6 +59,94 @@ export function learnMaterialKey(draft: Pick<LearnDraft, "sources" | "linkedCour
   return ids.length === 0 ? undefined : ids.join(",");
 }
 
+const FILE_TYPES: Record<string, string> = {
+  pdf: "PDF",
+  docx: "Word",
+  pptx: "PowerPoint",
+  xlsx: "Excel",
+};
+
+/** "File 1 (PDF, 34 pages)": all that a model learns about an item besides its text. */
+export function describeLearnMaterial(
+  item: Pick<LearnMaterial, "number" | "kind" | "name" | "pages" | "cut">,
+): string {
+  if (item.kind === "course") {
+    return `${learnMaterialLabel(item)} (a course the learner already has)`;
+  }
+  const extension = item.name.split(".").at(-1)?.toLowerCase() ?? "";
+  const facts = [
+    FILE_TYPES[extension] ?? "text",
+    ...(item.pages === undefined ? [] : [`${item.pages} pages`]),
+    ...(item.cut === true ? ["only the first part could be read"] : []),
+  ];
+  return `${learnMaterialLabel(item)} (${facts.join(", ")})`;
+}
+
+const PAGE_BREAK = "\f";
+const OUTLINE_LINE_MAX_CHARS = 100;
+
+/** The first line of each page, or a text's own headings. */
+export function learnMaterialOutline(text: string): ReadonlyArray<string> {
+  const pages = text.split(PAGE_BREAK);
+  const lines =
+    pages.length > 1
+      ? pages.flatMap((page, index) => {
+          const first = page.trimStart().split("\n", 1)[0]!.trim();
+          return first === "" ? [] : [`page ${index + 1}: ${first}`];
+        })
+      : Array.from(text.matchAll(/^#{1,6}[ \t]+(\S.*)$/gm), (match) => match[1]!.trim());
+  return lines.map((line) => clipText(line, OUTLINE_LINE_MAX_CHARS));
+}
+
+// Half an emoji serializes to a lone surrogate, which provider JSON parsers reject.
+const clipText = (text: string, max: number) =>
+  text.length <= max ? text : text.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
+
+const REFERENCE_OUTLINE_MAX_CHARS = 600;
+
+/**
+ * Several items in one request of `maxChars`: each has its number, type, and headings, and the
+ * room left is shared evenly. What a short item does not need goes to the longer ones.
+ */
+export function formatLearnReferences(
+  items: ReadonlyArray<{ readonly item: LearnMaterial; readonly text: string }>,
+  maxChars: number,
+): string {
+  const entries = items.map(({ item, text }) => {
+    const outline = item.kind === "course" ? [] : learnMaterialOutline(text);
+    const pages = text.split(PAGE_BREAK);
+    return {
+      head: [
+        `## ${describeLearnMaterial(item)}`,
+        ...(outline.length === 0
+          ? []
+          : [clipText(`Contents: ${outline.join(" | ")}`, REFERENCE_OUTLINE_MAX_CHARS)]),
+        "",
+      ].join("\n"),
+      body:
+        pages.length === 1
+          ? text.trim()
+          : pages.map((page, index) => `[page ${index + 1}]\n${page.trim()}`).join("\n"),
+    };
+  });
+  const separator = "\n\n";
+  let left =
+    maxChars -
+    entries.reduce((total, { head }) => total + head.length, 0) -
+    separator.length * Math.max(0, entries.length - 1);
+  const shares = new Map<(typeof entries)[number], number>();
+  const shortestFirst = [...entries].sort((a, b) => a.body.length - b.body.length);
+  shortestFirst.forEach((entry, index) => {
+    const even = Math.max(0, Math.floor(left / (entries.length - index)));
+    const share = Math.min(entry.body.length, even);
+    shares.set(entry, share);
+    left -= share;
+  });
+  return entries
+    .map((entry) => entry.head + clipText(entry.body, shares.get(entry)!))
+    .join(separator);
+}
+
 type CourseTree = Pick<
   LearnTreeSnapshot,
   "title" | "goal" | "targetApp" | "nodes" | "clusters" | "mistakes" | "resultsIssue"

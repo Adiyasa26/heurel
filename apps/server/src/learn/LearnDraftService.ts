@@ -25,6 +25,7 @@ import {
   type ServerSettings as ServerSettingsValue,
   ThreadId,
 } from "@heurel/contracts";
+import { LEARN_WIZARD_REFERENCES_MAX_CHARS } from "@heurel/provider-core/server/learnGenerationPrompts";
 import {
   formatComposerContextReference,
   replaceComposerContextReferences,
@@ -36,10 +37,15 @@ import {
   buildGenerateCourseTurn,
   deriveLearnTitleFromTopic,
   isLearnProposalDraft,
+  isLearnWizardTopic,
   mergeLearnDraftBrief,
 } from "@heurel/shared/learnPlanning";
 import { deriveLearnCourseId } from "@heurel/shared/learnTree";
-import { learnDraftMaterials } from "@heurel/shared/learnMaterials";
+import {
+  formatLearnReferences,
+  learnDraftMaterials,
+  learnMaterialKey,
+} from "@heurel/shared/learnMaterials";
 import { latestRootProviderFailure } from "@heurel/shared/orchestrationV2ThreadError";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -363,6 +369,26 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** What the tutor's questions may use of the draft's material. What cannot be read stays out. */
+  const wizardReferences = Effect.fnUntraced(function* (draft: LearnDraft) {
+    const owner = { _tag: "Draft", draftId: draft.id } as const;
+    const read = yield* Effect.forEach(learnDraftMaterials(draft), (item) =>
+      materials.read(owner, item.sourceId).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("A course draft's material could not be read for its questions.", {
+            draftId: draft.id,
+            cause,
+          }).pipe(Effect.as(undefined)),
+        ),
+        Effect.map((text) => (text === undefined ? [] : [{ item, text }])),
+      ),
+    );
+    const items = read.flat();
+    return items.length === 0
+      ? undefined
+      : formatLearnReferences(items, LEARN_WIZARD_REFERENCES_MAX_CHARS);
+  });
+
   const planDraftWizard: LearnDraftService["Service"]["planDraftWizard"] = Effect.fn(
     "LearnDraftService.planDraftWizard",
   )(function* (input) {
@@ -371,30 +397,47 @@ const make = Effect.gen(function* () {
         const draft = yield* requireDraft(input.draftId).pipe(Effect.flatMap(requireEditable));
         nextWizardPlan += 1;
         latestWizardPlan.set(draft.id, nextWizardPlan);
-        return {
-          token: nextWizardPlan,
-          topic: draft.topic,
-          modelSelection: draft.modelSelection,
-        };
+        return { token: nextWizardPlan, draft, materialKey: learnMaterialKey(draft) };
       }),
     );
+    const { answers } = request.draft.brief ?? {};
+    const hasNewMaterial =
+      isLearnWizardTopic(request.draft.wizard, input.topic) &&
+      request.draft.wizard?.materialKey !== request.materialKey;
+    const references =
+      request.materialKey === undefined ? undefined : yield* wizardReferences(request.draft);
     // The provider can take seconds; edits to the draft meanwhile must not wait on it.
-    const selectedModel = input.modelSelection ?? request.modelSelection;
+    const selected = input.modelSelection ?? request.draft.modelSelection;
     const plan = yield* intake.planWizard({
       topic: input.topic,
-      ...(selectedModel === undefined ? {} : { modelSelection: selectedModel }),
+      ...(selected === undefined
+        ? {}
+        : {
+            // The learner waits for these questions; how hard to think is for writing the course.
+            modelSelection: { instanceId: selected.instanceId, model: selected.model },
+          }),
+      ...(references === undefined ? {} : { references }),
+      ...(hasNewMaterial && answers !== undefined && answers.length > 0
+        ? { answered: answers.map(({ answer, question }) => ({ question, answer })) }
+        : {}),
     });
+    const wizard =
+      request.materialKey === undefined
+        ? plan.wizard
+        : { ...plan.wizard, materialKey: request.materialKey };
     return yield* drafts.withLock(input.draftId)(
       Effect.gen(function* () {
         const draft = yield* requireDraft(input.draftId);
         const latest = latestWizardPlan.get(draft.id) === request.token;
         if (latest) latestWizardPlan.delete(draft.id);
-        // A newer plan, a generation start, or a topic edited meanwhile wins over this answer.
-        const topicMoved = draft.topic !== request.topic && draft.topic !== input.topic;
-        if (!latest || topicMoved || draft.phase !== "drafting" || draft.archivedAt !== undefined) {
+        // A newer plan, a generation start, or a topic or file changed meanwhile wins over this one.
+        const moved =
+          (draft.topic !== request.draft.topic && draft.topic !== input.topic) ||
+          learnMaterialKey(draft) !== request.materialKey;
+        if (!latest || moved || draft.phase !== "drafting" || draft.archivedAt !== undefined) {
           return draft;
         }
-        const replanned = briefForReplannedWizard(draft.brief, draft.wizard, plan.wizard.topic);
+        const replanned = briefForReplannedWizard(draft.brief, draft.wizard, wizard);
         const extractedTitle = plan.extractedBrief.title ?? deriveLearnTitleFromTopic(input.topic);
         const extractedBrief =
           plan.extractedBrief.title !== undefined
@@ -406,7 +449,7 @@ const make = Effect.gen(function* () {
         const { title: _previousTitle, unsentTopic: _sent, ...untitled } = draft;
         return yield* save(untitled, {
           brief,
-          wizard: plan.wizard,
+          wizard,
           topic: input.topic,
           title,
         });

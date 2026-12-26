@@ -159,7 +159,12 @@ const makeHarness = (
   } = {},
 ) => {
   const launches: Array<LaunchRecord> = [];
-  const wizardRequests: Array<{ readonly topic: string; readonly model?: string }> = [];
+  const wizardRequests: Array<
+    Pick<
+      Parameters<LearnIntakeService.LearnIntakeService["Service"]["planWizard"]>[0],
+      "topic" | "references" | "answered"
+    > & { readonly model?: string }
+  > = [];
   const coursesCreated: Array<string> = [];
   const projects = new Map<string, string>();
   let courseCount = 0;
@@ -234,9 +239,13 @@ const makeHarness = (
   } as unknown as GitVcsDriver.GitVcsDriver["Service"]);
   // Drafts only plan wizards through intake; its other operations stay out of reach.
   const intake = Layer.succeed(LearnIntakeService.LearnIntakeService, {
-    planWizard: (input: { readonly topic: string; readonly modelSelection?: ModelSelection }) => {
+    planWizard: (
+      input: Parameters<LearnIntakeService.LearnIntakeService["Service"]["planWizard"]>[0],
+    ) => {
       wizardRequests.push({
         topic: input.topic,
+        ...(input.references === undefined ? {} : { references: input.references }),
+        ...(input.answered === undefined ? {} : { answered: input.answered }),
         ...(input.modelSelection === undefined ? {} : { model: input.modelSelection.model }),
       });
       return (
@@ -1485,6 +1494,61 @@ describe("LearnMaterialService", () => {
         );
         expect(filesIn(attachmentsDir)).toEqual([]);
       }).pipe(Effect.provide(makeHarness(baseDir).layer)),
+    ),
+  );
+
+  it.effect("asks the tutor again when the material changes, and keeps the answers", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const harness = makeHarness(baseDir, {
+          planWizard: ({ topic }) =>
+            Effect.succeed({
+              extractedBrief: {},
+              wizard: buildWizardFallback(topic, "2026-12-26T00:00:00.000Z"),
+            }),
+        });
+        yield* Effect.gen(function* () {
+          const materials = yield* LearnMaterialService.LearnMaterialService;
+          const drafts = yield* LearnDraftService.LearnDraftService;
+          const { draftId } = draftOwner;
+          const topic = "Rust ownership";
+          const plan = drafts.planDraftWizard({ draftId, topic });
+          yield* startDraft();
+          const first = yield* plan;
+          written(
+            yield* drafts.updateDraft({
+              draftId,
+              expectedRevision: first.revision,
+              wizardAnswers: [{ stepId: "background", answer: "I know C" }],
+            }),
+          );
+          const long = yield* materials.add({
+            owner: draftOwner,
+            item: yield* upload("Private name.txt", `# Moves\n${"long ".repeat(9_000)}`),
+          });
+          const short = yield* materials.add({
+            owner: draftOwner,
+            item: yield* upload("short.txt", "Borrows come later."),
+          });
+          const again = yield* plan;
+          expect(again.wizard?.materialKey).toBe(`${long.sourceId},${short.sourceId}`);
+          expect(again.brief).toMatchObject({
+            background: "I know C",
+            answers: [{ answer: "I know C" }],
+          });
+          expect(again.brief?.answers?.[0]?.questionId).not.toBe("background");
+
+          const [without, withFiles] = harness.wizardRequests;
+          expect(without).toEqual({ topic });
+          expect(withFiles?.answered).toMatchObject([{ answer: "I know C" }]);
+          const sent = withFiles?.references ?? "";
+          expect(sent.length).toBeLessThanOrEqual(12_000);
+          expect(sent.length).toBeGreaterThan(11_900);
+          expect(sent).toContain("## File 1 (text)\nContents: Moves");
+          expect(sent.endsWith("## File 2 (text)\nBorrows come later.")).toBe(true);
+          expect(sent).not.toContain("Private name");
+        }).pipe(Effect.provide(harness.layer));
+      }),
     ),
   );
 
