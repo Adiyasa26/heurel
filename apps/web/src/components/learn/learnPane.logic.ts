@@ -264,6 +264,39 @@ export function learnPathBasename(filePath: string): string {
   );
 }
 
+export const isSameLesson = (
+  a: Pick<LearnNodeDocument, "courseId" | "slug">,
+  b: Pick<LearnNodeDocument, "courseId" | "slug">,
+): boolean => a.slug === b.slug && a.courseId === b.courseId;
+
+/** Drops the marks a rendered page does not show, so its text compares with the markdown's. */
+const withoutMarkdownSyntax = (markdown: string): string =>
+  markdown
+    .replace(/\]\([^)]*\)/g, "")
+    .replace(/^\s*(?:[-+*]|\d+[.)])\s+/gm, "")
+    .replace(/[\s*_`~[\]#>|\\!]/g, "");
+
+/** The one copy of `text` whose surroundings match the page's, or null rather than a guess. */
+function findSelectedCopy(
+  material: string,
+  text: string,
+  context: { readonly prefix: string; readonly suffix: string },
+): number | null {
+  const starts: number[] = [];
+  for (let at = material.indexOf(text); at !== -1; at = material.indexOf(text, at + 1)) {
+    starts.push(at);
+  }
+  if (starts.length <= 1) return starts[0] ?? null;
+  const prefix = withoutMarkdownSyntax(context.prefix);
+  const suffix = withoutMarkdownSyntax(context.suffix);
+  const matches = starts.filter(
+    (at) =>
+      withoutMarkdownSyntax(material.slice(0, at)).endsWith(prefix) &&
+      withoutMarkdownSyntax(material.slice(at + text.length)).startsWith(suffix),
+  );
+  return matches.length === 1 ? matches[0]! : null;
+}
+
 /**
  * Resolves a DOM text selection into a `LearnSelectionAnchor` aligned with the node's markdown
  * `material` whenever possible so server-side `resolveLearnSelectionAnchor` succeeds reliably.
@@ -294,8 +327,8 @@ export function buildLearnSelectionAnchor(
   // Try matching trimmed text inside markdown when rendered whitespace differs slightly.
   const trimmed = captured.text.trim();
   if (trimmed.length > 0) {
-    const idx = material.indexOf(trimmed);
-    if (idx !== -1) {
+    const idx = findSelectedCopy(material, trimmed, captured);
+    if (idx !== null) {
       const end = idx + trimmed.length;
       return {
         text: trimmed,

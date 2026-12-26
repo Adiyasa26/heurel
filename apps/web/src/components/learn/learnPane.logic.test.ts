@@ -304,6 +304,29 @@ describe("learnPane.logic", () => {
     expect(anchor.headingPath).toBe("Type Narrowing");
   });
 
+  it("anchors a repeated passage to the copy that was selected, or to none", () => {
+    const material =
+      "A tuple is ordered.\n\nThe **first** tuple is ordered. See [the docs](https://x.dev/tuple).\n";
+    const text = "tuple is ordered";
+    const select = (rendered: string, start: number) =>
+      buildLearnSelectionAnchor(material, {
+        text,
+        start,
+        end: start + text.length,
+        prefix: rendered.slice(Math.max(0, start - 32), start),
+        suffix: rendered.slice(start + text.length, start + text.length + 32),
+      });
+
+    const page = "A tuple is ordered.\nThe first tuple is ordered. See the docs.\n";
+    expect(select(page, page.lastIndexOf(text)).start).toBe(material.lastIndexOf(text));
+    expect(select(page, page.indexOf(text)).start).toBe(material.indexOf(text));
+
+    const unknown = "Some other tuple is ordered here";
+    expect(
+      resolveLearnSelectionAnchor(material, select(unknown, unknown.indexOf(text))),
+    ).toBeNull();
+  });
+
   it("maps zoom keys, hint ladder steps, basenames, and pending counts", () => {
     expect(zoomLevelForShortcutKey("1")).toBe("material");
     expect(zoomLevelForShortcutKey("2")).toBe("sheet");

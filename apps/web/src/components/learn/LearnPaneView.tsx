@@ -117,6 +117,7 @@ import {
   type LearnOpenedFile,
   learnPathBasename,
   nodeDirectionForShortcutKey,
+  isSameLesson,
   normalizeLearnWorkspaceRelativePath,
   pickInitialLearnNodeSlug,
   resolveLearnEditorFilePath,
@@ -145,9 +146,6 @@ const LearnTutorPane = lazy(() =>
 type LearnMobilePane = "lesson" | "code" | "tutor";
 
 /** An injected client may carry the studio's progress writes; the pane uses whichever it has. */
-const isSameLesson = (a: LearnNodeDocument, b: LearnNodeDocument) =>
-  a.slug === b.slug && a.courseId === b.courseId;
-
 type LearnPaneClient = LearnRpcClient &
   Partial<
     Pick<
@@ -631,14 +629,17 @@ export function LearnPaneView({
     return () => window.removeEventListener("keydown", handleShortcutKeyDown);
   }, [zoomShortcutsEnabled]);
 
+  /** The learner may have gone on to another lesson while the answer was on its way. */
+  const showUpdatedLesson = (doc: LearnNodeDocument) =>
+    setNodeDoc((current) => (current !== null && isSameLesson(current, doc) ? doc : current));
+
   const wager = nodeDoc?.wager ?? nodeDoc?.assessmentCapability?.wager;
   const evidenceActions = learnEvidenceActions(
     client,
     permissions,
     workspaceRoot,
     nodeDoc,
-    (doc) =>
-      setNodeDoc((current) => (current !== null && isSameLesson(current, doc) ? doc : current)),
+    showUpdatedLesson,
     unsaved.save,
   );
   const handleProposePatch = async (input: {
@@ -661,7 +662,13 @@ export function LearnPaneView({
       setActionError(result.message);
       return false;
     }
-    await loadNode(workspaceRoot, nodeDoc.slug, nodeDoc.courseId);
+    const reread = await client.readNode({
+      workspaceRoot,
+      courseId: nodeDoc.courseId,
+      nodeSlug: nodeDoc.slug,
+    });
+    if (reread.ok) showUpdatedLesson(reread.data);
+    else setActionError(reread.message);
     await refreshTreeOnly(workspaceRoot, nodeDoc.courseId);
     return true;
   };
@@ -681,7 +688,7 @@ export function LearnPaneView({
       setActionError(result.message);
       return;
     }
-    setNodeDoc(result.data);
+    showUpdatedLesson(result.data);
     await refreshTreeOnly(workspaceRoot, nodeDoc.courseId);
   };
 
@@ -705,7 +712,7 @@ export function LearnPaneView({
       return false;
     }
     setReanchoringPatch(null);
-    setNodeDoc(result.data);
+    showUpdatedLesson(result.data);
     await refreshTreeOnly(workspaceRoot, nodeDoc.courseId);
     return true;
   };
@@ -723,7 +730,7 @@ export function LearnPaneView({
       setActionError(result.message);
       return;
     }
-    setNodeDoc(result.data);
+    showUpdatedLesson(result.data);
     await refreshTreeOnly(workspaceRoot, nodeDoc.courseId);
   };
 
@@ -742,7 +749,7 @@ export function LearnPaneView({
       setActionError(result.message);
       return;
     }
-    setNodeDoc(result.data);
+    showUpdatedLesson(result.data);
     await refreshTreeOnly(workspaceRoot, nodeDoc.courseId);
   };
 
@@ -878,7 +885,7 @@ export function LearnPaneView({
         setRunningCheck(false);
         if (outcome.kind === "recorded") {
           celebrateLearnCheck(nodeDoc.status, outcome.node.status);
-          setNodeDoc(outcome.node);
+          showUpdatedLesson(outcome.node);
           await refreshTreeOnly(workspaceRoot, outcome.node.courseId);
           return;
         }
@@ -1677,7 +1684,7 @@ export function LearnPaneView({
                               }
                               onChecked={(checked) => {
                                 celebrateLearnCheck(nodeDoc.status, checked.status);
-                                setNodeDoc(checked);
+                                showUpdatedLesson(checked);
                                 void refreshTreeOnly(workspaceRoot, checked.courseId);
                               }}
                             />

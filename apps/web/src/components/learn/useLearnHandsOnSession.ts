@@ -19,7 +19,7 @@ import {
 import { tryLearnObservationVerify } from "./learnObservationCheck";
 import { celebrateLearnNotchCheck, unlockLearnAudioForCheck } from "./learnRewards";
 import { clearLearnQuickHelp, useLearnQuickHelp } from "./learnQuickHelpStore";
-import { pickInitialLearnNodeSlug } from "./learnPane.logic";
+import { isSameLesson, pickInitialLearnNodeSlug } from "./learnPane.logic";
 
 export interface LearnHandsOnTarget {
   readonly environmentId: string | null;
@@ -120,10 +120,14 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
   };
 
   const applyNode = async (next: LearnNodeDocument) => {
-    setNode(next);
+    // The learner may have switched steps while the answer was on its way.
+    setNode((current) => (current !== null && isSameLesson(current, next) ? next : current));
     if (workspaceRoot === null) return;
     const treeResult = await client.getTree({ workspaceRoot, courseId: next.courseId });
-    if (treeResult.ok) setTree(treeResult.data);
+    if (!treeResult.ok) return;
+    setTree((current) =>
+      current === null || current.courseId === treeResult.data.courseId ? treeResult.data : current,
+    );
   };
 
   const canRunCheck = permissions.canRunCheck && node !== null && canCheckLearnNode(node);
