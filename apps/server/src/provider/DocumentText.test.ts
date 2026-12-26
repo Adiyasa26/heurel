@@ -13,8 +13,11 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 
 import { docxFixture, docxParagraph } from "../../testkit/docxFixture.ts";
+import { pdfFixture } from "../../testkit/pdfFixture.ts";
 import { extractedTextPath } from "../attachmentPaths.ts";
 import * as ServerConfig from "../config.ts";
+import { bombWorkbook } from "../learn/__fixtures__/ooxmlFixtures.ts";
+import type { DocumentContent } from "./documentRead.ts";
 import * as DocumentText from "./DocumentText.ts";
 
 const layer = Layer.merge(
@@ -22,7 +25,82 @@ const layer = Layer.merge(
   DocumentText.layer,
 ).pipe(Layer.provideMerge(NodeServices.layer));
 
+/** Real readers run in a process each, so one test covers what they accept and what they refuse. */
+const readable: ReadonlyArray<
+  readonly [name: string, bytes: Uint8Array, expected: Partial<DocumentContent>]
+> = [
+  [
+    "pages.pdf",
+    pdfFixture(["First (page)", "Second page", "Third"]),
+    { text: "First (page)\fSecond page\fThird", cut: false, pages: 3, textPages: 3 },
+  ],
+  [
+    "half-scanned.pdf",
+    pdfFixture(["One", "", "Three", ""]),
+    { text: "One\f\fThree\f", pages: 4, textPages: 2 },
+  ],
+  ["long.pdf", pdfFixture(Array.from({ length: 1001 }, () => "x")), { cut: true, pages: 1001 }],
+  ["report.docx", docxFixture(docxParagraph("Quarter")), { cut: false }],
+  ["utf16.txt", Buffer.from("\ufeffGrüße", "utf16le"), { text: "Grüße", cut: false }],
+  ["windows.csv", Buffer.from("K\xe4se;caf\xe9", "latin1"), { text: "Käse;café" }],
+  ["huge.txt", Buffer.from("é".repeat(600_000)), { text: "é".repeat(524_288), cut: true }],
+];
+const refused: ReadonlyArray<readonly [name: string, bytes: Uint8Array, reason: string]> = [
+  ["scan.pdf", pdfFixture(["", ""]), "only-pictures"],
+  ["locked.pdf", pdfFixture(["secret"], { password: true }), "encrypted"],
+  ["broken.pdf", Buffer.from("%PDF-1.4\nnonsense"), "unreadable"],
+  ["renamed.pdf", Buffer.from("\x89PNG\r\n\x1a\n\0\0", "latin1"), "unreadable"],
+  [
+    "locked.docx",
+    Buffer.concat([
+      Buffer.from("d0cf11e0a1b11ae1", "hex"),
+      Buffer.from("EncryptedPackage", "utf16le"),
+    ]),
+    "encrypted",
+  ],
+  ["bomb.xlsx", bombWorkbook(65), "unreadable"],
+  ["photo.png", Buffer.from("\x89PNG"), "only-pictures"],
+  ["renamed.txt", Buffer.from("\x89PNG\r\n\x1a\n\0\0", "latin1"), "unsupported"],
+  ["old.doc", Buffer.from("text"), "convert-first"],
+  ["blank.txt", Buffer.from(" \n"), "no-text"],
+  ["big.txt", Buffer.alloc(16 * 1024 * 1024 + 1, "a"), "too-large"],
+];
+
 describe("DocumentText", () => {
+  it.effect("reads each supported file and says why it refuses the others", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const documents = yield* DocumentText.DocumentText;
+      const read = (name: string, bytes: Uint8Array) => {
+        const path = NodePath.join(config.attachmentsDir, name);
+        NodeFS.writeFileSync(path, bytes);
+        return documents.read({ path, extension: NodePath.extname(name) });
+      };
+      yield* Effect.forEach(
+        readable,
+        ([name, bytes, expected]) =>
+          Effect.map(read(name, bytes), (content) =>
+            expect({ name, ...content }).toMatchObject({ name, ...expected }),
+          ),
+        { concurrency: 2 },
+      );
+      yield* Effect.forEach(
+        refused,
+        ([name, bytes, reason]) =>
+          Effect.map(Effect.flip(read(name, bytes)), (error) =>
+            expect({ name, reason: error.reason }).toEqual({ name, reason }),
+          ),
+        { concurrency: 2 },
+      );
+      // Reading for a course leaves nothing beside the file.
+      expect(
+        NodeFS.readdirSync(config.attachmentsDir).filter((file) =>
+          /-v\d+\.txt|\.pdf\.txt/.test(file),
+        ),
+      ).toEqual([]);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("extracts Office files as Markdown", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;
