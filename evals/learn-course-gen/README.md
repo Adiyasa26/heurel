@@ -43,7 +43,7 @@ pnpm learn-course-gen --runs-dir runs/my-batch --out runs/my-batch-report --dry-
 pnpm learn-course-gen --runs-dir runs/candidate --baseline runs/baseline/results.json --out runs/candidate-report
 ```
 
-- `--out <dir>` writes `results.json` (structured report + deltas) and `summary.md` (tables + findings).
+- `--out <dir>` writes `results.json` (structured report + deltas) and `summary.md` (tables + findings). Both list folders that name no known case, which are not graded.
 - Cost: **$0** for grading itself (deterministic local evaluation; no LLM calls).
 
 ## Add a Case
