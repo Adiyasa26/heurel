@@ -286,45 +286,57 @@ describe("learnPane.logic", () => {
     expect(pickInitialLearnNodeSlug(tree)).toBe("discriminated-unions");
   });
 
-  it("aligns DOM selection anchors with the source markdown so server resolution succeeds", () => {
-    const material =
-      "# Type Narrowing\n\nTypeScript narrows union types using control flow analysis and discriminant tags.\n";
-    const anchor = buildLearnSelectionAnchor(material, {
-      text: "control flow analysis",
-      start: 42,
-      end: 63,
-      prefix: "union types using ",
-      suffix: " and discriminant",
-      headingPath: "Type Narrowing",
-    });
-
-    const resolved = resolveLearnSelectionAnchor(material, anchor);
-    expect(resolved).not.toBeNull();
-    expect(material.slice(resolved!.start, resolved!.end)).toBe("control flow analysis");
-    expect(anchor.headingPath).toBe("Type Narrowing");
-  });
-
-  it("anchors a repeated passage to the copy that was selected, or to none", () => {
-    const material =
-      "A tuple is ordered.\n\nThe **first** tuple is ordered. See [the docs](https://x.dev/tuple).\n";
-    const text = "tuple is ordered";
-    const select = (rendered: string, start: number) =>
-      buildLearnSelectionAnchor(material, {
-        text,
+  it("anchors a page selection to the same copy in the Markdown, or to none", () => {
+    /** Selects the copy of `text` numbered `copy` on the page and returns what an edit would replace. */
+    const edited = (material: string, page: string, text: string, copy = 0) => {
+      let start = page.indexOf(text);
+      for (let seen = 0; seen < copy; seen += 1) start = page.indexOf(text, start + 1);
+      const anchor = buildLearnSelectionAnchor(material, {
+        text: page,
         start,
         end: start + text.length,
-        prefix: rendered.slice(Math.max(0, start - 32), start),
-        suffix: rendered.slice(start + text.length, start + text.length + 32),
+        headingPath: "Tuples",
       });
+      if (anchor === null) return null;
+      expect(anchor.headingPath).toBe("Tuples");
+      const range = resolveLearnSelectionAnchor(material, anchor)!;
+      expect(range).toEqual({ start: anchor.start, end: anchor.end });
+      return material.slice(0, range.start) + "@" + material.slice(range.end);
+    };
 
-    const page = "A tuple is ordered.\nThe first tuple is ordered. See the docs.\n";
-    expect(select(page, page.lastIndexOf(text)).start).toBe(material.lastIndexOf(text));
-    expect(select(page, page.indexOf(text)).start).toBe(material.indexOf(text));
-
-    const unknown = "Some other tuple is ordered here";
-    expect(
-      resolveLearnSelectionAnchor(material, select(unknown, unknown.indexOf(text))),
-    ).toBeNull();
+    // Formatting around, and an address that repeats the word.
+    const link = "A tuple.\n\nThe **first** tuple. See [a tuple](https://x.dev/tuple_(js)).\n";
+    const linkPage = "A tuple.\nThe first tuple. See a tuple.\n";
+    expect(edited(link, linkPage, "tuple", 1)).toBe(link.replace("** tuple", "** @"));
+    expect(edited(link, linkPage, "a tuple")).toBe(link.replace("[a tuple]", "[@]"));
+    expect(edited(link, linkPage, "See a tuple")).toBe("A tuple.\n\nThe **first** tuple. @.\n");
+    // Marks the page does show are text, not formatting.
+    expect(edited("Set `max_size` to 2 * 3.\n", "Set max_size to 2 * 3.\n", "max_size")).toBe(
+      "Set `@` to 2 * 3.\n",
+    );
+    // Formatting inside, while a heading holds the only plain copy.
+    const code = "## Narrowing with typeof\n\nNarrowing with `typeof` is safe.\n";
+    const codePage = "Narrowing with typeof\nNarrowing with typeof is safe.\n";
+    expect(edited(code, codePage, "Narrowing with typeof", 1)).toBe(
+      "## Narrowing with typeof\n\n@ is safe.\n",
+    );
+    // Same surroundings, far apart in the Markdown only.
+    const far =
+      "Run npm test now.\n\n[docs](https://x.dev/" + "a".repeat(200) + ")\n\nRun npm test now.\n";
+    const farPage = "Run npm test now.\ndocs\nRun npm test now.\n";
+    expect(edited(far, farPage, "npm test", 1)).toBe(far.slice(0, -14) + "@ now.\n");
+    // Fences and table rules are not on the page.
+    const fence =
+      "~~~ts title=total\nlet total = 1;\n~~~\n\n| total | n |\n| --- | --- |\n\n- Now add total\n";
+    const fencePage = "let total = 1;\ntotal\nn\nNow add total\n";
+    expect(edited(fence, fencePage, "total", 1)).toBe(fence.replace("| total", "| @"));
+    expect(edited(fence, fencePage, "total", 2)).toBe(fence.replace("add total", "add @"));
+    const twice = "Intro.\n\n~~~total\nGo total on.\n~~~\n\n> - Go total on.\n";
+    expect(edited(twice, "Intro.\nGo total on.\nGo total on.\n", "total", 1)).toBe(
+      twice.replace("> - Go total", "> - Go @"),
+    );
+    // The page does not show one copy and the surroundings are the same: no guess.
+    expect(edited("Go on.\n\nGo on.\n\nGo on.\n", "Go on.\nGo on.\n", "Go", 1)).toBeNull();
   });
 
   it("maps zoom keys, hint ladder steps, basenames, and pending counts", () => {
