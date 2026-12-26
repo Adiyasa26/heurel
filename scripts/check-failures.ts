@@ -10,7 +10,11 @@ const LINT_ERROR = /^\s*[x×] (.+)$/;
 const LINT_WARNING = /^\s*[!⚠] /;
 const LINT_LOCATION = /^\s*(?:,-|╭─)\[(.+:\d+:\d+)\]/;
 const TYPE_ERROR = /^(\S.*:\d+:\d+) - error (.+)$/;
+const LINT_RULE = /^[\w-]+\(.+?\): /;
 const TEST_FAILURE = /^\s*FAIL\s+(.+)$/;
+const UNHANDLED_ERROR = /^⎯+ (Unhandled (?!Errors)\w+|Uncaught \w+) ⎯+$/;
+const NODE_TEST_FAILURE = /^test at (.+:\d+:\d+)$/;
+const NODE_TEST_NAME = /^✖ (.+) \(\d+(?:\.\d+)?ms\)$/;
 const TEST_LOCATION = /^\s*❯ (?:.* )?(\S+:\d+:\d+)$/;
 
 /** One line per failure, or the last lines of the output when no tool's format matches. */
@@ -22,7 +26,12 @@ export function failureLines(output: string): ReadonlyArray<string> {
   const failures: Array<string> = [];
   let inFormat = false;
   let lint: string | undefined;
-  let test: { readonly names: Array<string>; error: string } | undefined;
+  // Some errors, such as an invalid tsconfig, have no location.
+  const endLint = () => {
+    if (lint && LINT_RULE.test(lint)) failures.push(lint);
+    lint = undefined;
+  };
+  let test: { names: Array<string>; error: string } | undefined;
   const endTest = (location?: string) => {
     if (!test) return;
     const { names, error } = test;
@@ -45,7 +54,18 @@ export function failureLines(output: string): ReadonlyArray<string> {
       }
       continue;
     }
+    const newTest = UNHANDLED_ERROR.exec(line)?.[1] ?? NODE_TEST_FAILURE.exec(line)?.[1];
+    if (newTest) {
+      endTest();
+      test = { names: [newTest], error: "" };
+      continue;
+    }
     if (test) {
+      const nodeName = test.error ? undefined : NODE_TEST_NAME.exec(line)?.[1];
+      if (nodeName) {
+        test.names = test.names.map((name) => `${name} ${nodeName}`);
+        continue;
+      }
       const location = TEST_LOCATION.exec(line)?.[1];
       if (location) endTest(location);
       else if (!test.error) test.error = line.trim();
@@ -60,9 +80,16 @@ export function failureLines(output: string): ReadonlyArray<string> {
     else if (lintLocation && lint) {
       failures.push(`${lintLocation} ${lint}`);
       lint = undefined;
-    } else if (LINT_WARNING.test(line)) lint = undefined;
-    else lint = LINT_ERROR.exec(line)?.[1] ?? lint;
+    } else if (LINT_WARNING.test(line)) endLint();
+    else {
+      const error = LINT_ERROR.exec(line)?.[1];
+      if (error) {
+        endLint();
+        lint = error;
+      }
+    }
   }
+  endLint();
   endTest();
   if (failures.length > 0) return [...new Set(failures)];
   const rest = [...new Set(lines.map((line) => line.trimEnd()).filter(Boolean))];
@@ -78,7 +105,7 @@ export function failureReport(
     readonly output: string;
   }>,
 ): string {
-  const report = ["Failures (full output above):"];
+  const report = ["Failures:"];
   for (const { name, outcome, output } of steps) {
     report.push(`  ${outcome}  ${name}`);
     const failures = failureLines(output);

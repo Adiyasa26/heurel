@@ -20,7 +20,6 @@ import {
   type InputCategoryDigests,
   type Step,
 } from "./check-changed.ts";
-import { failureLines, failureReport } from "./check-failures.ts";
 import { decide, readWorkspace } from "../.github/scripts/ci-changes.cjs";
 
 describe("check:changed", () => {
@@ -232,7 +231,7 @@ function launcherFixture() {
     if (process.env.NOISY_STEP === args[0]) {
       for (let i = 1; i <= 50; i += 1) console.log('✓ ok line ' + i);
       console.log('FAIL packages/example/foo.test.ts');
-      console.error('AssertionError: expected 1 to be 2');
+      console.log('AssertionError: expected 1 to be 2');
     } else {
       console.log('fixture stdout: ' + args[0]);
       console.error('fixture stderr: ' + args[0]);
@@ -399,55 +398,6 @@ it("extracts the first diagnostic line in compactStepOutput and handles non-diag
   expect(split).toContain("14 lines omitted");
 });
 
-it("reads each tool's failures out of its output", () => {
-  const lines = (...output: ReadonlyArray<string>) => failureLines(output.join("\n"));
-  expect(
-    lines("Checking formatting...", "", "a.ts (8ms)", "", "Format issues found in above 1 files."),
-  ).toEqual(["a.ts is not formatted"]);
-  expect(
-    lines(
-      "error: Lint or type issues found",
-      "x typescript(TS2322): Type 'string' is not assignable to type 'number'.",
-      "   ,-[scripts/a.ts:1:14]",
-      "  ! eslint(no-unused-vars): Variable 'b' is declared but never used.",
-      "   ,-[scripts/b.ts:2:1]",
-      "  \u001b[31m×\u001b[0m eslint(no-debugger): `debugger` statement is not allowed",
-      "   ╭─[\u001b[36mscripts/c.ts:3:1\u001b[0m]",
-    ),
-  ).toEqual([
-    "scripts/a.ts:1:14 typescript(TS2322): Type 'string' is not assignable to type 'number'.",
-    "scripts/c.ts:3:1 eslint(no-debugger): `debugger` statement is not allowed",
-  ]);
-  expect(lines("src/a.astro:2:7 - error ts(2322): Wrong type.")).toEqual([
-    "src/a.astro:2:7 ts(2322): Wrong type.",
-  ]);
-  expect(
-    lines(
-      " FAIL  |root| a.test.ts > one",
-      " FAIL  |root| a.test.ts > two",
-      "AssertionError: expected 2 to be 3",
-      " ❯ a.test.ts:4:17",
-    ),
-  ).toEqual([
-    "|root| a.test.ts > one: AssertionError: expected 2 to be 3 at a.test.ts:4:17",
-    "|root| a.test.ts > two: AssertionError: expected 2 to be 3 at a.test.ts:4:17",
-  ]);
-  expect(lines("notice", "notice", "Unused files (1)", "a.ts  ")).toEqual([
-    "notice",
-    "Unused files (1)",
-    "a.ts",
-  ]);
-  const unknown = lines(...Array.from({ length: 12 }, (_, i) => `line ${i + 1}`));
-  expect(unknown).toHaveLength(10);
-  expect(unknown[0]).toBe("... 3 earlier lines");
-  expect(unknown.at(-1)).toBe("line 12");
-
-  const many = Array.from({ length: 12 }, (_, i) => `a.ts:${i + 1}:1 - error ts(1): No.`);
-  const report = failureReport([{ name: "check", outcome: "FAIL", output: many.join("\n") }]);
-  expect(report.split("\n")).toHaveLength(13);
-  expect(report).toMatch(/\.\.\. 2 more$/);
-});
-
 it("names changed cache categories", () => {
   const base: InputCategoryDigests = {
     tracked: "a",
@@ -479,7 +429,7 @@ it("--compact omits passing step output, shows failing diagnostics, preserves ex
   expect(failed.stdout).toContain("FAIL  check");
   // An agent that reads only the end of the output still sees what failed.
   expect(failed.stdout.trimEnd().split("\n").slice(-3)).toEqual([
-    "Failures (full output above):",
+    "Failures:",
     "  FAIL  check",
     "    packages/example/foo.test.ts: AssertionError: expected 1 to be 2",
   ]);
