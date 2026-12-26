@@ -38,7 +38,9 @@ export const CAPTURE_MAX_EDGE = { ac: 1_600, battery: 1_280 } as const;
 const CAPTURE_JPEG_QUALITY = 80;
 const SNAP_SHOT_ICON_DATA_URL_MAX_CHARS = 100_000;
 
-const SELF_WINDOW_TOKENS = ["heurel", "heurel-learn-pane", "heurel"];
+/** Titles Heurel gives its own windows, which a second running copy also shows. */
+const SELF_WINDOW_TITLE =
+  /^heurel(?: \([^)]*\)| tutor| beacon| region picker| snapshot animation|-learn-pane)?$/i;
 
 /** Shell and overlay windows Windows reports as visible top-level windows that nobody works in. */
 const WINDOWS_NOISE_TITLES = new Set(["program manager", "discord overlay"]);
@@ -251,8 +253,7 @@ function normalizeAppName(value: string): string {
 }
 
 function isSelfWindow(appName: string, title: string): boolean {
-  const haystack = `${appName} ${title}`.toLowerCase();
-  return SELF_WINDOW_TOKENS.some((token) => haystack.includes(token));
+  return appName.toLowerCase().includes("heurel") || SELF_WINDOW_TITLE.test(title.trim());
 }
 
 function isWindowsNoiseWindow(processName: string, title: string): boolean {
@@ -692,7 +693,7 @@ function activeWindowToTarget(active: ActiveWindow): DesktopLearnTargetWindow | 
   const appName = active.owner.name.replace(/\.exe$/i, "").trim() || active.owner.name;
   const realTitle = active.title.trim();
   const title = realTitle || appName;
-  if (isSelfWindow(appName, title)) return null;
+  if (active.owner.processId === NodeProcess.pid || isSelfWindow(appName, title)) return null;
   return withFallbackTitle(
     withIconPath(
       {
@@ -833,6 +834,18 @@ export function matchDesktopCapturerSource(
   return candidates.find((source) => normalizeAppName(source.name).includes(appHint));
 }
 
+/** A thread or course can give Heurel's window any title, so its own windows go by their id. */
+function withoutOwnWindows(
+  sources: readonly Electron.DesktopCapturerSource[],
+): readonly Electron.DesktopCapturerSource[] {
+  const own = new Set(
+    Electron.BrowserWindow.getAllWindows()
+      .filter((window) => !window.isDestroyed())
+      .map((window) => window.getMediaSourceId().split(":")[1]),
+  );
+  return sources.filter((source) => !own.has(source.id.split(":")[1]));
+}
+
 export type EncodedLearnCapture = { readonly dataUrl: string; readonly size: Electron.Size };
 
 /** Resizes a captured image to `maxEdge` (long edge) and encodes JPEG q80 with honest post-resize size. */
@@ -915,7 +928,11 @@ export const captureTargetContext = Effect.fn("learnTargetLock.captureTargetCont
       catch: () => [] as Electron.DesktopCapturerSource[],
     }).pipe(Effect.orElseSucceed(() => [] as Electron.DesktopCapturerSource[]));
 
-    const matchedSource = matchDesktopCapturerSource(sources, target, input.lock);
+    const matchedSource = matchDesktopCapturerSource(
+      withoutOwnWindows(sources),
+      target,
+      input.lock,
+    );
     const encoded =
       matchedSource === undefined
         ? undefined
