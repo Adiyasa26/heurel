@@ -50,7 +50,8 @@ const WINDOWS_EXECUTABLE_SUFFIX = /\.(?:exe|cmd|bat|com)$/i;
 const WINDOWS_SHIM_SUFFIX = /\.(?:cmd|bat)$/i;
 /** cmd.exe still expands or escapes these inside quotes, so a shim never receives them. */
 const CMD_SHIM_UNSAFE = /["%^!]/;
-const TOOLCHAIN_BLOCKED = /^FAIL toolchain\b/m;
+/** The second is direnv refusing an `.envrc` that nobody has allowed yet. */
+const TOOLCHAIN_BLOCKED = /^FAIL toolchain\b|direnv: error .*\.envrc is blocked\b/m;
 
 export { type LearnCheckArgvParse, parseSafeCheckArgv };
 
