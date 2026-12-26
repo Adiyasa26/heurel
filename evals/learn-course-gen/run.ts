@@ -29,6 +29,8 @@ export interface LearnCourseBatchReport {
   readonly generatedAt: string;
   readonly dryRunChecks: boolean;
   readonly results: ReadonlyArray<LearnCourseEvalResult>;
+  /** Folders in the runs directory that name no known case, so nothing in them was graded. */
+  readonly skippedDirs: ReadonlyArray<string>;
   readonly deltas: ReadonlyArray<LearnCourseEvalDelta>;
   readonly summary: {
     readonly totalRuns: number;
@@ -148,6 +150,7 @@ export function buildBatchReport(
   options: {
     readonly dryRunChecks: boolean;
     readonly baselineResults?: ReadonlyArray<LearnCourseEvalResult> | undefined;
+    readonly skippedDirs?: ReadonlyArray<string> | undefined;
     readonly generatedAt?: string | undefined;
   },
 ): LearnCourseBatchReport {
@@ -170,6 +173,7 @@ export function buildBatchReport(
     generatedAt: options.generatedAt ?? new Date().toISOString(),
     dryRunChecks: options.dryRunChecks,
     results,
+    skippedDirs: options.skippedDirs ?? [],
     deltas,
     summary: {
       totalRuns,
@@ -192,6 +196,11 @@ export function formatSummaryMarkdown(report: LearnCourseBatchReport): string {
   if (report.summary.averageDelta !== undefined) {
     lines.push(
       `- **Average delta vs baseline:** ${formatSignedDelta(report.summary.averageDelta)}`,
+    );
+  }
+  if (report.skippedDirs.length > 0) {
+    lines.push(
+      `- **NOT GRADED (no known case):** ${report.skippedDirs.map((name) => `\`${name}\``).join(", ")}`,
     );
   }
   lines.push("");
@@ -283,6 +292,7 @@ export async function evaluateRunsDirectory(
   options?: {
     readonly caseIds?: ReadonlyArray<string> | undefined;
     readonly dryRunChecks?: boolean | undefined;
+    readonly onSkipped?: ((directoryName: string) => void) | undefined;
   },
 ): Promise<ReadonlyArray<LearnCourseEvalResult>> {
   const resolvedRunsDir = NodePath.resolve(runsDir);
@@ -302,7 +312,10 @@ export async function evaluateRunsDirectory(
   for (const entry of entries) {
     const subDir = NodePath.join(resolvedRunsDir, entry.name);
     const meta = parseRunDirectoryMeta(subDir);
-    if (meta === null) continue;
+    if (meta === null) {
+      options?.onSkipped?.(entry.name);
+      continue;
+    }
     if (caseFilter !== undefined && !caseFilter.has(meta.caseId)) continue;
     const evalCase = getLearnCourseGenCase(meta.caseId);
     if (evalCase === undefined) continue;
@@ -347,15 +360,17 @@ async function main(): Promise<void> {
   const dryRunChecks = values["dry-run-checks"] === true;
   const baselineResults = values.baseline ? loadBaselineResults(values.baseline) : undefined;
   let results: ReadonlyArray<LearnCourseEvalResult>;
+  const skippedDirs: string[] = [];
 
   if (values["runs-dir"]) {
     results = await evaluateRunsDirectory(values["runs-dir"], {
       caseIds: values.case,
       dryRunChecks,
+      onSkipped: (name) => skippedDirs.push(name),
     });
     if (results.length === 0) {
       throw new Error(
-        `No gradeable run directories found under ${NodePath.resolve(values["runs-dir"])}. Expected <caseId>__<modelSlug> or eval-meta.json.`,
+        `No gradeable run directories found under ${NodePath.resolve(values["runs-dir"])}. Expected <caseId>__<modelSlug> or eval-meta.json.${skippedDirs.length > 0 ? ` No known case: ${skippedDirs.join(", ")}.` : ""}`,
       );
     }
   } else if (values.course) {
@@ -382,6 +397,7 @@ async function main(): Promise<void> {
   const report = buildBatchReport(results, {
     dryRunChecks,
     baselineResults,
+    skippedDirs,
   });
   const markdown = formatSummaryMarkdown(report);
 
