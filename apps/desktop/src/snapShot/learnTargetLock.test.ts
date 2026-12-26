@@ -488,7 +488,7 @@ describe("learnTargetLock", () => {
           address: "0x3c4d",
           pid: 2020,
           class: "code-url-handler",
-          title: "app.ts - VS Code",
+          title: "~/.heurel/learn/spanish - VS Code",
           mapped: true,
           hidden: false,
           workspace: { id: 1 },
@@ -528,14 +528,14 @@ describe("learnTargetLock", () => {
           hwnd: "502",
           processId: 88,
           processName: "blender",
-          title: "donut.blend - Blender",
+          title: "donut.blend - heurel - Blender",
           x: 10,
           y: 20,
           width: 1200,
           height: 900,
         },
       ]),
-      77,
+      99,
     );
     assert.equal(win.length, 1);
     assert.equal(win[0]!.id, "hwnd:502");

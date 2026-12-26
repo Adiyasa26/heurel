@@ -38,7 +38,8 @@ export const CAPTURE_MAX_EDGE = { ac: 1_600, battery: 1_280 } as const;
 const CAPTURE_JPEG_QUALITY = 80;
 const SNAP_SHOT_ICON_DATA_URL_MAX_CHARS = 100_000;
 
-const SELF_WINDOW_TOKENS = ["heurel", "heurel-learn-pane", "heurel"];
+/** Titles of Heurel's own windows: another running copy, the Learn pane, and the tutor. */
+const SELF_WINDOW_TITLE = /^heurel(?: \([^)]*\)| tutor|-learn-pane)?$/i;
 
 /** Shell and overlay windows Windows reports as visible top-level windows that nobody works in. */
 const WINDOWS_NOISE_TITLES = new Set(["program manager", "discord overlay"]);
@@ -251,8 +252,7 @@ function normalizeAppName(value: string): string {
 }
 
 function isSelfWindow(appName: string, title: string): boolean {
-  const haystack = `${appName} ${title}`.toLowerCase();
-  return SELF_WINDOW_TOKENS.some((token) => haystack.includes(token));
+  return appName.toLowerCase().includes("heurel") || SELF_WINDOW_TITLE.test(title.trim());
 }
 
 function isWindowsNoiseWindow(processName: string, title: string): boolean {
