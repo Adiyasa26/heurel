@@ -1974,6 +1974,8 @@ export type LearnDraftWizardTool = typeof LearnDraftWizardTool.Type;
  */
 export const LearnDraftWizard = Schema.Struct({
   topic: LearnWizardText300,
+  /** The files and courses it was planned from (`learnMaterialKey`). New ones need a new plan. */
+  materialKey: Schema.optional(Schema.String.check(Schema.isMaxLength(2_000))),
   steps: Schema.Array(LearnDraftWizardStep).check(Schema.isMaxLength(LEARN_WIZARD_MAX_STEPS)),
   tool: Schema.optional(LearnDraftWizardTool),
   generatedAt: IsoDateTime,

@@ -48,6 +48,17 @@ export function learnDraftMaterials(
   return [...files, ...courses].sort((a, b) => a.number - b.number);
 }
 
+/**
+ * Which items the tutor's questions were written from. An item that waits for the learner's
+ * consent was not read, so allowing it asks for new questions.
+ */
+export function learnMaterialKey(draft: Pick<LearnDraft, "sources" | "linkedCourses">) {
+  const ids = learnDraftMaterials(draft)
+    .filter((item) => item.needsConsent !== true)
+    .map((item) => item.sourceId);
+  return ids.length === 0 ? undefined : ids.join(",");
+}
+
 type CourseTree = Pick<
   LearnTreeSnapshot,
   "title" | "goal" | "targetApp" | "nodes" | "clusters" | "mistakes" | "resultsIssue"
