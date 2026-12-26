@@ -1,11 +1,9 @@
 import { ThreadId } from "@heurel/contracts";
 import type { LearnTreeNodeSummary, LearnTreeSnapshot } from "@heurel/contracts/learn";
-import { resolveLearnSelectionAnchor } from "@heurel/shared/learnTree";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildLearnBreadcrumb,
-  buildLearnSelectionAnchor,
   buildLearnTreeDisplayRows,
   clampLearnSplitRatio,
   closeLearnThreadTab,
@@ -284,24 +282,6 @@ describe("learnPane.logic", () => {
     expect(pickInitialLearnNodeSlug(tree, "exhaustiveness")).toBe("exhaustiveness");
     expect(pickInitialLearnNodeSlug(tree, "missing")).toBe("discriminated-unions");
     expect(pickInitialLearnNodeSlug(tree)).toBe("discriminated-unions");
-  });
-
-  it("aligns DOM selection anchors with the source markdown so server resolution succeeds", () => {
-    const material =
-      "# Type Narrowing\n\nTypeScript narrows union types using control flow analysis and discriminant tags.\n";
-    const anchor = buildLearnSelectionAnchor(material, {
-      text: "control flow analysis",
-      start: 42,
-      end: 63,
-      prefix: "union types using ",
-      suffix: " and discriminant",
-      headingPath: "Type Narrowing",
-    });
-
-    const resolved = resolveLearnSelectionAnchor(material, anchor);
-    expect(resolved).not.toBeNull();
-    expect(material.slice(resolved!.start, resolved!.end)).toBe("control flow analysis");
-    expect(anchor.headingPath).toBe("Type Narrowing");
   });
 
   it("maps zoom keys, hint ladder steps, basenames, and pending counts", () => {

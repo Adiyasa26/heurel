@@ -1,3 +1,4 @@
+import { buildLearnSelectionAnchor } from "@heurel/client-runtime/learn-selection";
 import type { EnvironmentId } from "@heurel/contracts";
 import type {
   LearnNodeDocument,
@@ -50,7 +51,7 @@ import {
 import { cn } from "~/lib/utils";
 import { mathWrapperOf } from "@heurel/shared/markdownClipboard";
 
-import { buildLearnSelectionAnchor, parseLearnNodeHref } from "./learnPane.logic";
+import { parseLearnNodeHref } from "./learnPane.logic";
 
 const LEARN_SOURCE_ATTRIBUTE = "data-learn-material-source";
 const LEARN_SOURCE_SELECTOR = `[${LEARN_SOURCE_ATTRIBUTE}]`;
@@ -59,7 +60,7 @@ const PENDING_HIGHLIGHT_NAME = "heurel-learn-anchor-pending";
 const ACTIVE_HIGHLIGHT_NAME = "heurel-learn-anchor-active";
 
 const CONTROL_SELECTOR = "button, input, textarea, select, [role=button], [contenteditable]";
-const EXCLUDED_SELECTOR = `${CONTROL_SELECTOR}, [hidden], [aria-hidden=true], script, style, template, noscript, svg, [data-learn-interactive-html], iframe`;
+const EXCLUDED_SELECTOR = `${CONTROL_SELECTOR}, [hidden], [aria-hidden=true], script, style, template, noscript, svg, [data-learn-interactive-html], iframe, .chat-markdown-codeblock-header, [data-markdown-alert-label]`;
 const BLOCK_SELECTOR =
   "address, article, aside, blockquote, dd, div, dl, dt, figcaption, figure, footer, h1, h2, h3, h4, h5, h6, header, hr, li, main, nav, ol, p, pre, section, table, td, th, tr, ul";
 
@@ -69,6 +70,8 @@ interface CapturedLearnSelection {
   readonly source: HTMLElement;
   readonly range: Range;
   readonly anchor: LearnSelectionAnchor;
+  /** False when the passage was not found in the Markdown, so it can be explained but not edited. */
+  readonly editable: boolean;
   readonly placement: Pick<
     Parameters<typeof resolveSelectionToolbarPosition>[0],
     "bounds" | "selection" | "anchorLeft"
@@ -174,6 +177,7 @@ function captureLearnSelection(
   readonly source: HTMLElement;
   readonly range: Range;
   readonly anchor: LearnSelectionAnchor;
+  readonly editable: boolean;
 } | null {
   if (selection === null || selection.isCollapsed || selection.rangeCount !== 1) return null;
   const range = selection.getRangeAt(0).cloneRange();
@@ -216,8 +220,17 @@ function captureLearnSelection(
   const selector = createAssistantTextSelector(stream.text, rawStart, rawEnd);
   if (selector === null) return null;
   const headingPath = resolveHeadingPath(source, range);
-  const anchor = buildLearnSelectionAnchor(material, { ...selector, headingPath });
-  return { source, range, anchor };
+  const placed = buildLearnSelectionAnchor(material, {
+    text: stream.text,
+    start: rawStart,
+    end: rawEnd,
+    headingPath,
+  });
+  const anchor = placed ?? {
+    ...selector,
+    ...(headingPath ? { headingPath: headingPath.slice(0, 512) } : {}),
+  };
+  return { source, range, anchor, editable: placed !== null };
 }
 
 function setNamedHighlights(name: string, ranges: ReadonlyArray<Range>): () => void {
@@ -380,6 +393,7 @@ export function LearnMaterialCanvas({
         source: captured.source,
         range: captured.range,
         anchor: captured.anchor,
+        editable: captured.editable,
         placement: {
           bounds: viewportRect,
           selection: rect,
@@ -702,7 +716,7 @@ export function LearnMaterialCanvas({
                   type="button"
                   size="sm"
                   variant="ghost"
-                  disabled={!canProposePatch}
+                  disabled={!canProposePatch || !selection.editable}
                   aria-label={gt`Re-anchor patch to selected text`}
                   onClick={() => openInlineComposer("answer")}
                 >
@@ -721,7 +735,7 @@ export function LearnMaterialCanvas({
                     <Button
                       size="sm"
                       variant="ghost"
-                      disabled={!canProposePatch}
+                      disabled={!canProposePatch || !selection.editable}
                       onClick={() => openInlineComposer("ai")}
                     >
                       <BotIcon aria-hidden="true" />
@@ -732,7 +746,7 @@ export function LearnMaterialCanvas({
                     type="button"
                     size="sm"
                     variant="ghost"
-                    disabled={!canProposePatch}
+                    disabled={!canProposePatch || !selection.editable}
                     onClick={() => openInlineComposer("rewrite")}
                   >
                     <MessageSquarePlusIcon aria-hidden="true" />

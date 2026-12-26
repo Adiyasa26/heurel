@@ -1390,6 +1390,31 @@ describe("LearnPaneView node navigation", () => {
     expect(onNodeChange).not.toHaveBeenCalled();
   });
 
+  it("keeps the lesson the learner went on to when an earlier lesson's hint arrives", async () => {
+    const client = navClient();
+    const hint = Promise.withResolvers<Awaited<ReturnType<LearnRpcClient["requestHint"]>>>();
+    vi.mocked(client.requestHint).mockReturnValue(hint.promise);
+    await using screen = await render(
+      <SharedTooltipProvider>
+        <LearnPaneView
+          workspaceRoot="/workspace/ts-starter"
+          client={client}
+          permissions={FULL_PERMISSIONS}
+        />
+      </SharedTooltipProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Hint (0/4)" }));
+    await userEvent.click(screen.getByRole("button", { name: /Next\s*Exhaustiveness/ }));
+    await expect.element(screen.getByText(/Assign unhandled cases to/)).toBeVisible();
+
+    const treeReads = vi.mocked(client.getTree).mock.calls.length;
+    hint.resolve({ ok: true, data: makeNarrowingNode({ hintLevel: 1 }) });
+    await vi.waitFor(() =>
+      expect(vi.mocked(client.getTree).mock.calls.length).toBeGreaterThan(treeReads),
+    );
+    await expect.element(screen.getByText(/Assign unhandled cases to/)).toBeVisible();
+  });
+
   it("leaves node and zoom keys alone while a dialog is open", async () => {
     const view = (generateCourseDialogOpen: boolean) => (
       <SharedTooltipProvider>

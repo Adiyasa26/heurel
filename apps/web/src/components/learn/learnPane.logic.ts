@@ -1,7 +1,6 @@
 import {
   LEARN_SLUG_PATTERN,
   type LearnNodeDocument,
-  type LearnSelectionAnchor,
   type LearnTreeNodeSummary,
   type LearnTreeSnapshot,
   type LearnZoomLevel,
@@ -10,7 +9,6 @@ import {
   isLearnNodeOpenable,
   learnNodeDirectPrerequisites,
   resolveLearnNodeRole,
-  resolveLearnSelectionAnchor,
 } from "@heurel/shared/learnTree";
 import {
   isAbsolutePath,
@@ -264,59 +262,10 @@ export function learnPathBasename(filePath: string): string {
   );
 }
 
-/**
- * Resolves a DOM text selection into a `LearnSelectionAnchor` aligned with the node's markdown
- * `material` whenever possible so server-side `resolveLearnSelectionAnchor` succeeds reliably.
- */
-export function buildLearnSelectionAnchor(
-  material: string,
-  captured: {
-    readonly text: string;
-    readonly start: number;
-    readonly end: number;
-    readonly prefix: string;
-    readonly suffix: string;
-    readonly headingPath?: string | undefined;
-  },
-): LearnSelectionAnchor {
-  const direct = resolveLearnSelectionAnchor(material, captured);
-  if (direct !== null) {
-    return {
-      text: material.slice(direct.start, direct.end),
-      start: direct.start,
-      end: direct.end,
-      prefix: material.slice(Math.max(0, direct.start - 32), direct.start),
-      suffix: material.slice(direct.end, Math.min(material.length, direct.end + 32)),
-      ...(captured.headingPath ? { headingPath: captured.headingPath } : {}),
-    };
-  }
-
-  // Try matching trimmed text inside markdown when rendered whitespace differs slightly.
-  const trimmed = captured.text.trim();
-  if (trimmed.length > 0) {
-    const idx = material.indexOf(trimmed);
-    if (idx !== -1) {
-      const end = idx + trimmed.length;
-      return {
-        text: trimmed,
-        start: idx,
-        end,
-        prefix: material.slice(Math.max(0, idx - 32), idx),
-        suffix: material.slice(end, Math.min(material.length, end + 32)),
-        ...(captured.headingPath ? { headingPath: captured.headingPath } : {}),
-      };
-    }
-  }
-
-  return {
-    text: captured.text.slice(0, 20_000),
-    start: Math.max(0, Math.floor(captured.start)),
-    end: Math.max(Math.max(0, Math.floor(captured.start)), Math.floor(captured.end)),
-    prefix: captured.prefix.slice(-512),
-    suffix: captured.suffix.slice(0, 512),
-    ...(captured.headingPath ? { headingPath: captured.headingPath.slice(0, 512) } : {}),
-  };
-}
+export const isSameLesson = (
+  a: Pick<LearnNodeDocument, "courseId" | "slug">,
+  b: Pick<LearnNodeDocument, "courseId" | "slug">,
+): boolean => a.slug === b.slug && a.courseId === b.courseId;
 
 /** Maps keyboard keys `1`/`2`/`3` to zoom levels when focus is outside editable fields. */
 export function zoomLevelForShortcutKey(key: string): LearnZoomLevel | null {

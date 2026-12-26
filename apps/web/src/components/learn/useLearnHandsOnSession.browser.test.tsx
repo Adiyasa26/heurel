@@ -184,6 +184,37 @@ it("checks every checkable step: a command for shell, a snap for the tutor other
   });
 });
 
+it("keeps the step the learner switched to when an earlier step's check finishes", async () => {
+  state.connected = ["primary"];
+  const step = (slug: string) => ({
+    courseId: "c",
+    slug,
+    hasCheck: true,
+    status: "active",
+    verifierKind: "shell",
+    checkSpec: { command: "node", args: ["check.js"] },
+  });
+  state.getTree.mockReset().mockResolvedValue({ ok: true, data: { courseId: "c", nodes: [] } });
+  state.readNode
+    .mockReset()
+    .mockImplementation(async ({ nodeSlug }: { readonly nodeSlug: string }) => ({
+      ok: true,
+      data: step(nodeSlug),
+    }));
+  const check = Promise.withResolvers<unknown>();
+  state.runCheck.mockReset().mockReturnValue(check.promise);
+  const session = { environmentId: null, workspaceRoot: "/ws", courseId: "c" };
+  await using screen = await render(<CheckProbe {...session} nodeSlug="first" />);
+  await userEvent.click(screen.getByRole("button", { name: "Check first" }));
+  await screen.rerender(<CheckProbe {...session} nodeSlug="second" />);
+  await expect.element(screen.getByRole("button", { name: "Check second" })).toBeVisible();
+
+  const treeReads = state.getTree.mock.calls.length;
+  check.resolve({ ok: true, data: step("first") });
+  await vi.waitFor(() => expect(state.getTree.mock.calls.length).toBeGreaterThan(treeReads));
+  await expect.element(screen.getByRole("button", { name: "Check second" })).toBeVisible();
+});
+
 function ObservationProbe(props: LearnHandsOnTarget) {
   const session = useLearnHandsOnSession(props);
   return (
