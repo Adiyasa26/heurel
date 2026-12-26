@@ -82,6 +82,7 @@ import {
   useLearnSecondClock,
   useLearnStepPanelState,
 } from "./LearnHandsOnParts";
+import { LearnUngradedLabel } from "../LearnUngradedLabel";
 import { LearnObservationConsentChip, LearnObservationShareDot } from "./LearnObservationConsent";
 import { LearnOverlaySettingsControls } from "./LearnOverlaySettingsControls";
 
@@ -437,7 +438,22 @@ function RestingPill({
       break;
     case "environment_blocked":
     case "inconclusive":
-      content = state === "environment_blocked" ? <T>Environment blocked</T> : <T>Inconclusive</T>;
+      content = <LearnUngradedLabel status={state} />;
+      break;
+    case "timeout":
+      content = (
+        <>
+          <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
+          {moduleTitle}
+        </>
+      );
+      action = (
+        <PillAction
+          label={gt`Ran out of time. This was not counted.`}
+          icon={<TimerIcon className="text-warning" />}
+          onClick={() => open("check")}
+        />
+      );
       break;
     case "checking":
       content = (

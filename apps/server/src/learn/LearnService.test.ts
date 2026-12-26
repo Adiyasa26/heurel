@@ -2448,10 +2448,15 @@ describe("LearnService", () => {
       Effect.gen(function* () {
         const started = yield* Deferred.make<void>();
         let hang = false;
+        let duringCheck: Effect.Effect<unknown> = Effect.void;
         const worker: LearnFileVerifier.LearnFileWorker = () =>
           hang
             ? Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never))
-            : Effect.fail(new LearnFileVerifier.LearnFileWorkerError({ reason: "timeout" }));
+            : duringCheck.pipe(
+                Effect.andThen(
+                  Effect.fail(new LearnFileVerifier.LearnFileWorkerError({ reason: "timeout" })),
+                ),
+              );
         const layer = LearnService.layerWithFileVerifier(
           Layer.effect(
             LearnFileVerifier.LearnFileVerifier,
@@ -2470,6 +2475,14 @@ describe("LearnService", () => {
             yield* learn.runCheck({ workspaceRoot, nodeSlug, attachmentId: timedOutId }),
           ).toMatchObject({ status: "active", lastCheck: { reasonCode: "timeout" } });
           expect(NodeFS.existsSync(timedOutPath)).toBe(false);
+
+          // An answer from before the hint would hide it, and the next click would spend another.
+          duringCheck = learn.requestHint({ workspaceRoot, nodeSlug }).pipe(Effect.orDie);
+          const retryId = learnCheckId();
+          yield* stage(retryId, Fixtures.excelWorkbook());
+          expect(
+            yield* learn.runCheck({ workspaceRoot, nodeSlug, attachmentId: retryId }),
+          ).toMatchObject({ hintLevel: 1, lastCheck: { reasonCode: "timeout" } });
 
           hang = true;
           const interruptedId = learnCheckId();
@@ -3569,6 +3582,66 @@ describe("LearnService evidence ledger", () => {
       expect(stored.status).toBe("active");
       expect(stored.lastCheck).toBeUndefined();
       expect(stored.fsrs).toBeUndefined();
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("keeps a mastered lesson and saves nothing when a check runs out of time", () =>
+    Effect.gen(function* () {
+      const learn = yield* LearnService.LearnService;
+      const workspaceRoot = yield* makeWorkspace;
+      yield* writeWorkspaceFile(
+        workspaceRoot,
+        "course/tree.json",
+        JSON.stringify({ id: "slow", title: "Slow", nodes: [{ slug: "loop", kind: "challenge" }] }),
+      );
+      yield* writeWorkspaceFile(workspaceRoot, "checks/pass.mjs", "console.log('PASS loop')\n");
+      yield* writeWorkspaceFile(
+        workspaceRoot,
+        "checks/hang.mjs",
+        "console.log('FAIL loop')\nsetInterval(function () {}, 1000)\n",
+      );
+      const hang = {
+        command: "node checks/hang.mjs",
+        timeoutMs: 1500,
+        misconceptionRules: [{ pattern: "FAIL", tag: "anything", feedback: "Never logged." }],
+      };
+      const writeLesson = (check: unknown) =>
+        writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/loop/material.md",
+          `---\ncheck: ${JSON.stringify(check)}\nparentQuestion: Loop\ntwinRep: ${JSON.stringify({ prompt: "Again", check: { ...hang, command: `${hang.command} --twin` } })}\n---\n# Loop\n`,
+        );
+      const lesson = { workspaceRoot, nodeSlug: "loop" };
+
+      yield* writeLesson("node checks/pass.mjs");
+      expect((yield* learn.runCheck(lesson)).status).toBe("owned");
+      yield* writeLesson(hang);
+      const before = yield* learn.readNode(lesson);
+      const slow = yield* learn.runCheck(lesson);
+      const after = yield* learn.readNode(lesson);
+      expect(after.status).toBe("owned");
+      expect(after).toEqual(before);
+      expect(slow).toMatchObject({
+        status: "owned",
+        lastCheck: { passed: false, reasonCode: "timeout", outcomeStatus: "inconclusive" },
+      });
+
+      const report = yield* learn.compileCourse({ workspaceRoot, dryRunChecks: true });
+      expect(report.errors.filter((issue) => issue.code === "check_not_runnable")).toEqual([]);
+      expect(report.warnings.filter((issue) => issue.code === "check_timed_out")).toHaveLength(2);
+
+      yield* writeLesson("node checks/pass.mjs");
+      for (let rung = 0; rung < 3; rung += 1) yield* learn.requestHint(lesson);
+      const twinSlow = yield* learn.runCheck(lesson);
+      expect(twinSlow.lastCheck?.passed).toBe(true);
+      expect(twinSlow.twinRep?.lastCheck).toMatchObject({
+        reasonCode: "timeout",
+        outcomeStatus: "inconclusive",
+      });
+      const stored = yield* learn.readNode(lesson);
+      expect(stored.twinRep).toMatchObject({ status: "pending" });
+      expect(stored.twinRep?.lastCheck).toBeUndefined();
+      expect(stored.evidence?.some((entry) => entry.kind === "transfer_attempt")).toBe(false);
     }).pipe(Effect.provide(layerTest)),
   );
 

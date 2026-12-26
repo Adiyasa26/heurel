@@ -13,6 +13,7 @@ import type {
   LearnTreeNodeSummary,
   LearnTreeSnapshot,
 } from "@heurel/contracts/learn";
+import { isLearnCheckTimedOut } from "@heurel/shared/learnTree";
 import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import {
   AppWindowIcon,
@@ -106,6 +107,7 @@ import { LearnFileCheckControl } from "../LearnFileCheckControl";
 import type { LearnQuickHelpControl } from "../learnQuickHelpStore";
 import { useLearnShortcutLabel } from "../learnShortcuts";
 import { LearnTargetWindowMenu, TargetAppIcon } from "../LearnTargetWindowMenu";
+import { LearnUngradedLabel } from "../LearnUngradedLabel";
 
 // The lesson's Markdown renders only once a learner opens it, so the notch window starts light.
 const LessonMarkdown = lazy(() => import("~/components/ChatMarkdown"));
@@ -844,7 +846,7 @@ function StepCheckStatus({ node }: { readonly node: LearnNodeDocument }) {
   if (pending)
     return (
       <Badge variant="warning">
-        {pending === "environment_blocked" ? <T>Environment blocked</T> : <T>Inconclusive</T>}
+        <LearnUngradedLabel status={pending} />
       </Badge>
     );
   const label = passed ? gt`Check passed` : gt`Check failed`;
@@ -1375,7 +1377,8 @@ function CheckOutput({
 }: {
   readonly command: string;
   readonly output: string;
-  readonly passed: boolean;
+  /** Undefined when the run was not graded. */
+  readonly passed: boolean | undefined;
 }) {
   return (
     <div className="flex items-start gap-2 rounded-lg border border-border px-3 py-2 font-mono text-xs">
@@ -1385,7 +1388,11 @@ function CheckOutput({
         <pre
           className={cn(
             "whitespace-pre-wrap break-words",
-            passed ? "text-success" : "text-destructive",
+            passed === undefined
+              ? "text-muted-foreground"
+              : passed
+                ? "text-success"
+                : "text-destructive",
           )}
         >
           {output.trim().split("\n").slice(-3).join("\n")}
@@ -1448,6 +1455,7 @@ export function LearnCheckPanel({
   const passed = isLearnCheckPassing(node);
   const pending = ungradedCheck(node);
   const ownPassed = lastCheck?.passed === true;
+  const ownTimedOut = isLearnCheckTimedOut(lastCheck);
   // Rep 1 passing with Rep 2 still to run is unfinished, not failed.
   const rep2Pending = ownPassed && twin?.state === "pending";
   const feedback =
@@ -1460,9 +1468,19 @@ export function LearnCheckPanel({
       <PanelBody density={density}>
         <SessionErrorAlert session={session} />
         {pending ? (
-          <div role="status">
-            {pending === "environment_blocked" ? <T>Environment blocked</T> : <T>Inconclusive</T>}
-            <p>{latestLearnCheck(node)?.feedback ?? latestLearnCheck(node)?.output}</p>
+          <div
+            role="status"
+            className={
+              pending === "timeout"
+                ? "rounded-lg bg-warning/16 px-3 py-2 text-sm font-medium text-warning"
+                : undefined
+            }
+          >
+            <LearnUngradedLabel status={pending} />
+            {/* A timeout's partial output is below, with the command. */}
+            {pending === "timeout" ? null : (
+              <p>{latestLearnCheck(node)?.feedback ?? latestLearnCheck(node)?.output}</p>
+            )}
           </div>
         ) : lastCheck && tally ? (
           <div
@@ -1498,7 +1516,7 @@ export function LearnCheckPanel({
             <T>No check has run for this step yet.</T>
           </div>
         )}
-        <div className="flex gap-3">
+        <div className={cn("flex gap-3", ownTimedOut && !twin && "hidden")}>
           <ul className="flex min-w-0 flex-1 flex-col gap-1.5 rounded-lg border border-border px-3 py-2">
             {criteria.length > 0 ? (
               criteria.map((criterion) => (
@@ -1509,13 +1527,13 @@ export function LearnCheckPanel({
                   detail={criterion.detail}
                 />
               ))
-            ) : lastCheck ? (
+            ) : lastCheck && !ownTimedOut ? (
               <CheckCriterionItem
                 passed={ownPassed}
                 label={ownPassed ? <T>Check passed</T> : <T>Check failed</T>}
                 detail={lastCheck.misconceptionTag || lastCheck.feedback}
               />
-            ) : (
+            ) : ownTimedOut ? null : (
               <li className="text-xs text-muted-foreground">
                 <T>Criteria appear after the first check.</T>
               </li>
@@ -1539,7 +1557,7 @@ export function LearnCheckPanel({
                 : (node.checkSpec?.command ?? node.fileCheck?.path ?? "")
             }
             output={lastCheck.output}
-            passed={ownPassed}
+            passed={ownTimedOut ? undefined : ownPassed}
           />
         ) : null}
         {twinOutput?.trim() && node.twinRep?.checkSpec ? (
