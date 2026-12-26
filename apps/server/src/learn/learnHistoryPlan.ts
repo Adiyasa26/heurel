@@ -116,6 +116,7 @@ const EXCLUDED_BASENAMES: ReadonlyArray<RegExp> = [
   /\.(tmp|temp|swp|swo|bak|orig)$/i,
   /~$/,
   /^~\$/,
+  /^progress\.sqlite(-\w+)?$/i,
   /^(\.ds_store|thumbs\.db|desktop\.ini)$/i,
 ];
 

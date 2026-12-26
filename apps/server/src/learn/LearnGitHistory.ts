@@ -54,6 +54,10 @@ const COURSE_MARKER = "heurel-course";
 /** How long a resume waits before looking for outside changes in the same course again. */
 const RESUME_INTERVAL_MS = 60_000;
 
+const GIT_TIMEOUT_MS = 30_000;
+/** A Git that is stopped while it writes leaves a lock behind, so only a hung one runs into this. */
+const GIT_WRITE_TIMEOUT_MS = 600_000;
+
 /**
  * Git history for Learn-managed course folders only: `<baseDir>/learn/<slug>`, and older courses in
  * `<baseDir>/projects/<slug>`, which it takes over as long as nobody else keeps their history. It
@@ -126,7 +130,8 @@ const make = Effect.gen(function* () {
         args: [...commitConfig, ...args],
         env: historyEnv,
         allowNonZeroExit: true,
-        timeoutMs: 30_000,
+        timeoutMs:
+          operation === "add" || operation === "commit" ? GIT_WRITE_TIMEOUT_MS : GIT_TIMEOUT_MS,
         ...(stdin === undefined ? {} : { stdin }),
       })
       .pipe(
@@ -217,29 +222,20 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  const stageAndCommit = Effect.fnUntraced(function* (
-    root: string,
-    paths: ReadonlyArray<string>,
-    message: string,
-  ) {
-    yield* run(
-      root,
-      "add",
-      ["add", "--all", "--pathspec-from-file=-", "--pathspec-file-nul"],
-      `${paths.join("\0")}\0`,
-    );
-    yield* run(root, "commit", ["commit", "--quiet", "--message", message]).pipe(
+  /** Finishes even when Heurel stops meanwhile: half a save would block every later one. */
+  const stageAndCommit = (root: string, paths: ReadonlyArray<string>, message: string) => {
+    const pathspec = `${paths.join("\0")}\0`;
+    const fromInput = ["--pathspec-from-file=-", "--pathspec-file-nul"];
+    return run(root, "add", ["add", "--all", ...fromInput], pathspec).pipe(
+      Effect.andThen(run(root, "commit", ["commit", "--quiet", "--message", message])),
       // Leave the index as it was so the next attempt is not refused as staged work.
-      Effect.onError(() =>
-        run(
-          root,
-          "unstage",
-          ["reset", "--quiet", "--pathspec-from-file=-", "--pathspec-file-nul"],
-          `${paths.join("\0")}\0`,
-        ).pipe(Effect.ignore),
+      Effect.tapError(() =>
+        run(root, "unstage", ["reset", "--quiet", ...fromInput], pathspec).pipe(Effect.ignore),
       ),
+      Effect.asVoid,
+      Effect.uninterruptible,
     );
-  });
+  };
 
   const initCourse: LearnGitHistory["Service"]["initCourse"] = Effect.fn(
     "LearnGitHistory.initCourse",
