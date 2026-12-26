@@ -525,12 +525,19 @@ export const DesktopRendererGoneReport = Schema.Struct({
 });
 export type DesktopRendererGoneReport = typeof DesktopRendererGoneReport.Type;
 
+/** The desktop is about to kill the server: finish what a kill would damage and answer. */
+export const DesktopFinishSavesRequest = Schema.Struct({
+  version: Schema.Literal(1),
+  type: Schema.Literal("finishSaves"),
+});
+
 export const DesktopHostTelemetryMessage = Schema.Union([
   DesktopHostTelemetryHello,
   DesktopShellEnvironmentSnapshot,
   DesktopHostTelemetrySnapshot,
   DesktopUpdateStatusReport,
   DesktopRendererGoneReport,
+  DesktopFinishSavesRequest,
 ]);
 export type DesktopHostTelemetryMessage = typeof DesktopHostTelemetryMessage.Type;
 
@@ -589,8 +596,15 @@ export const DesktopTelemetryRevealItemInFolder = Schema.Struct({
   path: Schema.NonEmptyString,
 });
 
+/** The answer to `finishSaves`: the server can be killed. */
+export const DesktopTelemetrySavesFinished = Schema.Struct({
+  version: Schema.Literal(1),
+  type: Schema.Literal("savesFinished"),
+});
+
 export const DesktopTelemetryControlMessage = Schema.Union([
   DesktopTelemetryServerReady,
+  DesktopTelemetrySavesFinished,
   DesktopTelemetryRevealItemInFolder,
   DesktopTelemetrySetDiagnosticsDemand,
   DesktopTelemetrySetHostPowerIntervals,

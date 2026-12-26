@@ -21,6 +21,7 @@ import { applyShellEnvironment } from "@heurel/shared/shell";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -192,6 +193,9 @@ export class DesktopTelemetryReceiver extends Context.Service<
     ) => Effect.Effect<void, DesktopTelemetryControlError>;
     /** Tells the desktop parent that the server accepts requests, so it can skip readiness polling. */
     readonly announceServerReady: Effect.Effect<void, DesktopTelemetryControlError>;
+    /** Completes when the desktop parent is about to kill this server and waits for its saves. */
+    readonly finishSavesRequested: Effect.Effect<void>;
+    readonly announceSavesFinished: Effect.Effect<void, DesktopTelemetryControlError>;
     readonly requestDesktopUpdate: (
       requestId: string,
       target?: DesktopUpdateTarget,
@@ -452,6 +456,7 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
   const latestUpdateReport = yield* Ref.make(Option.none<DesktopUpdateStatusReport>());
   const updateReportChanges = yield* PubSub.sliding<DesktopUpdateStatusReport>(16);
   const rendererGoneChanges = yield* PubSub.sliding<DesktopRendererGoneReport["reason"]>(16);
+  const finishSavesRequested = yield* Deferred.make<void>();
   const controlMutex = yield* Semaphore.make(1);
   const snapshotMutex = yield* Semaphore.make(1);
   const health = yield* Ref.make<DesktopTelemetryReceiverHealth>({
@@ -639,6 +644,10 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
           );
         }
 
+        if (message.type === "finishSaves") {
+          return Deferred.succeed(finishSavesRequested, undefined).pipe(Effect.asVoid);
+        }
+
         if (message.type === "desktopUpdateStatus") {
           return recordContact.pipe(
             Effect.andThen(Ref.set(latestUpdateReport, Option.some(message))),
@@ -760,6 +769,10 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
     announceServerReady: sendControlMessage({ version: 1, type: "serverReady" }).pipe(
       Effect.withSpan("DesktopTelemetryReceiver.announceServerReady"),
     ),
+    finishSavesRequested: Deferred.await(finishSavesRequested),
+    announceSavesFinished: sendControlMessage({ version: 1, type: "savesFinished" }).pipe(
+      Effect.withSpan("DesktopTelemetryReceiver.announceSavesFinished"),
+    ),
     requestDesktopUpdate: Effect.fn("DesktopTelemetryReceiver.requestDesktopUpdate")(
       function (requestId, target) {
         return sendControlMessage({
@@ -838,6 +851,8 @@ export const layerTest = (
         return Effect.void;
       }),
       announceServerReady: Effect.void,
+      finishSavesRequested: Effect.never,
+      announceSavesFinished: Effect.void,
       requestDesktopUpdate: Effect.fn("DesktopTelemetryReceiver.requestDesktopUpdate")(function () {
         return Effect.void;
       }),

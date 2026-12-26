@@ -163,6 +163,7 @@ interface MakeInstanceInput {
     PlatformError.PlatformError
   >;
   readonly desktopTelemetryStream?: Stream.Stream<Uint8Array>;
+  readonly platform?: NodeJS.Platform;
   readonly desktopTelemetryPublisher?: Partial<
     DesktopTelemetryPublisher.DesktopTelemetryPublisher["Service"]
   >;
@@ -218,7 +219,10 @@ function makeTestInstance(input: MakeInstanceInput) {
     ...(input.onMigrationProgress ? { onMigrationProgress: input.onMigrationProgress } : {}),
   });
 
-  return instance.pipe(Effect.provide(layerServices));
+  return instance.pipe(
+    Effect.provide(layerServices),
+    Effect.provideService(HostProcess.Platform, input.platform ?? "linux"),
+  );
 }
 
 describe("DesktopBackendManager", () => {
@@ -701,6 +705,70 @@ describe("DesktopBackendManager", () => {
       assert.equal(stoppedSnapshot.desiredRunning, false);
       assert.equal(stoppedSnapshot.ready, false);
       assert.equal(Option.isNone(stoppedSnapshot.activePid), true);
+    }),
+  );
+
+  it.effect("on Windows a stop lets the server finish its saves before the spawner kills it", () =>
+    Effect.gen(function* () {
+      const events: Array<string> = [];
+      const ready = yield* Deferred.make<void>();
+      const asked = yield* Deferred.make<void>();
+      const exited = yield* Deferred.make<void>();
+      const layerSpawner = Layer.succeed(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make((command) =>
+          Effect.gen(function* () {
+            yield* Effect.addFinalizer(() =>
+              Effect.sync(() => void events.push("killed")).pipe(
+                Effect.andThen(Deferred.succeed(exited, undefined)),
+              ),
+            );
+            const fd4 =
+              command._tag === "StandardCommand" ? command.options.additionalFds?.fd4 : undefined;
+            if (typeof fd4 !== "object" || fd4.type !== "input" || !fd4.stream)
+              return makeProcess();
+            yield* fd4.stream.pipe(
+              Stream.decodeText(),
+              Stream.runForEach((line) =>
+                Effect.sync(() => void events.push(line.trim())).pipe(
+                  Effect.andThen(Deferred.succeed(asked, undefined)),
+                ),
+              ),
+              Effect.forkScoped,
+            );
+            return makeProcess({
+              getOutputFd: (fd) =>
+                fd === 5
+                  ? Stream.concat(
+                      Stream.make(readyLine),
+                      Stream.fromEffect(
+                        Deferred.await(asked).pipe(
+                          Effect.andThen(Effect.sync(() => void events.push("finished"))),
+                          Effect.as(
+                            encodeDesktopTelemetryControl({ version: 1, type: "savesFinished" }),
+                          ),
+                        ),
+                      ),
+                    ).pipe(
+                      Stream.map((line) => `${line}\n`),
+                      Stream.encodeText,
+                    )
+                  : Stream.empty,
+              exitCode: Deferred.await(exited).pipe(Effect.as(ChildProcessSpawner.ExitCode(0))),
+            });
+          }),
+        ),
+      );
+      const instance = yield* makeTestInstance({
+        platform: "win32",
+        spawnerLayer: layerSpawner,
+        desktopTelemetryStream: Stream.never,
+        onReady: Deferred.succeed(ready, undefined).pipe(Effect.asVoid),
+      });
+      yield* instance.start;
+      yield* Deferred.await(ready);
+      yield* instance.stop();
+      assert.deepEqual(events, ['{"version":1,"type":"finishSaves"}', "finished", "killed"]);
     }),
   );
 

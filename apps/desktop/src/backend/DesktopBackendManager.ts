@@ -29,11 +29,13 @@ import {
   DesktopTelemetryControlMessage,
   type DesktopTelemetryControlMessage as DesktopTelemetryControlMessageValue,
   type DatabaseMigrationProgress,
+  DesktopHostTelemetryMessage,
 } from "@heurel/contracts";
 import {
   databaseMigrationProgress,
   isRunningDatabaseMigrations,
 } from "@heurel/shared/databaseMigrationLog";
+import * as HostProcess from "@heurel/shared/HostProcess";
 import * as NetService from "@heurel/shared/Net";
 import { waitForHttpReady as waitForHttpReadyShared } from "@heurel/shared/httpReadiness";
 import { manageTailscaleServe } from "@heurel/tailscale";
@@ -59,6 +61,11 @@ export const BACKEND_QUIT_STOP_TIMEOUT = Duration.sum(
   DEFAULT_BACKEND_TERMINATE_GRACE,
   Duration.seconds(2),
 );
+const FINISH_SAVES_LINE = new TextEncoder().encode(
+  `${Schema.encodeSync(Schema.fromJsonString(DesktopHostTelemetryMessage))({ version: 1, type: "finishSaves" })}\n`,
+);
+// With the grace and the exit wait, a quit stays under DesktopLifecycle's stall threshold.
+const FINISH_SAVES_TIMEOUT = Duration.seconds(3);
 const DEFAULT_BACKEND_OUTPUT_DRAIN_TIMEOUT = Duration.seconds(5);
 const BACKEND_READINESS_PATH = "/.well-known/heurel/environment";
 // Three restarts without readiness is about 2 s of backoff: past a blip, early enough to help.
@@ -224,6 +231,7 @@ export type BackendProcessError = typeof BackendProcessError.Type;
 type TrackBackendProcess = (pid: number) => Effect.Effect<Effect.Effect<void>>;
 
 interface RunBackendProcessOptions extends DesktopBackendStartConfig {
+  readonly isWindows?: boolean;
   readonly desktopTelemetryStream: Stream.Stream<Uint8Array>;
   readonly desktopBrowserStream?: Stream.Stream<Uint8Array>;
   readonly onDesktopBrowserCommand?: (line: string) => Effect.Effect<void>;
@@ -530,6 +538,16 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
     ),
   );
   const onOutput = options.onOutput ?? (() => Effect.void);
+  // Windows has no SIGTERM: the spawner's first kill is already `taskkill /T /F`, which cuts off a
+  // running save. So there the server is first asked to finish its saves. It does not exit by
+  // itself, because then the tree kill could no longer reach what its terminals started.
+  const canAskToFinish =
+    options.isWindows === true &&
+    options.bootstrapDelivery === "fd3" &&
+    options.bootstrap.desktopTelemetryFd !== undefined &&
+    options.bootstrap.desktopTelemetryControlFd !== undefined;
+  const finishAsked = yield* Deferred.make<void>();
+  const savesFinished = yield* Deferred.make<void>();
   const bootstrapStream = Stream.encodeText(Stream.make(`${bootstrapJson}\n`));
   const additionalFds: Record<`fd${number}`, ChildProcess.AdditionalFdConfig> = {};
   if (options.bootstrapDelivery === "fd3") {
@@ -540,7 +558,13 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
     if (options.bootstrap.desktopTelemetryFd !== undefined) {
       additionalFds[`fd${options.bootstrap.desktopTelemetryFd}`] = {
         type: "input",
-        stream: options.desktopTelemetryStream,
+        stream: canAskToFinish
+          ? Stream.merge(
+              options.desktopTelemetryStream,
+              Stream.fromEffect(Deferred.await(finishAsked).pipe(Effect.as(FINISH_SAVES_LINE))),
+              { haltStrategy: "left" },
+            )
+          : options.desktopTelemetryStream,
       };
     }
     if (options.bootstrap.desktopTelemetryControlFd !== undefined) {
@@ -606,7 +630,9 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
           Effect.flatMap((message) =>
             message.type === "serverReady"
               ? Deferred.succeed(serverReady, undefined)
-              : handleControl(message),
+              : message.type === "savesFinished"
+                ? Deferred.succeed(savesFinished, undefined)
+                : handleControl(message),
           ),
           Effect.catchCause((cause) =>
             logBackendProcessWarning("ignored invalid desktop telemetry control message", {
@@ -769,6 +795,21 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
     yield* Effect.addFinalizer(() => stopHostServe);
   }
 
+  if (canAskToFinish) {
+    // Added last, so it runs while both pipes are still open and before the spawner's kill.
+    yield* Effect.addFinalizer(
+      Effect.fnUntraced(function* () {
+        // A server that is still starting has nobody listening and nothing to save.
+        if (!(yield* Deferred.isDone(serverReady))) return;
+        yield* Deferred.succeed(finishAsked, undefined);
+        yield* Effect.raceFirst(Deferred.await(savesFinished), Effect.exit(handle.exitCode)).pipe(
+          Effect.timeoutOption(FINISH_SAVES_TIMEOUT),
+          Effect.withSpan("desktop.backendProcess.finishSaves"),
+        );
+      }),
+    );
+  }
+
   const exit = yield* handle.exitCode.pipe(
     Effect.withSpan("desktop.backendProcess.awaitExit"),
     Effect.map((exitCode) => ({
@@ -836,6 +877,7 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
   | DesktopWslEnvironment.DesktopWslEnvironment
   | Scope.Scope
 > {
+  const isWindows = yield* HostProcess.isWindows;
   const parentScope = yield* Scope.Scope;
   const fileSystem = yield* FileSystem.FileSystem;
   const backendOutputLogFactory = yield* DesktopObservability.DesktopBackendOutputLogFactory;
@@ -1130,6 +1172,7 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
 
           const program = runBackendProcess({
             ...config.value,
+            isWindows,
             ...(spec.trackProcess === undefined ? {} : { trackProcess: spec.trackProcess }),
             desktopTelemetryStream: desktopTelemetryPublisher.encoded,
             desktopBrowserStream: desktopBrowserHost.events,

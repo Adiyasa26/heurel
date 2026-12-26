@@ -1,15 +1,20 @@
+import * as HostProcess from "@heurel/shared/HostProcess";
 import * as KeyedLock from "@heurel/shared/KeyedLock";
 import { readLearnTreeText } from "@heurel/shared/learnTree";
+import { windowsPowerShellPath } from "@heurel/shared/windowsSystem";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FiberSet from "effect/FiberSet";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
+import * as ProcessRunner from "../processRunner.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import {
   isLearnPrivateFolder,
@@ -50,6 +55,10 @@ export type LearnHistoryResult =
 
 const LEARN_COURSE_BRANCH = "master";
 const COURSE_MARKER = "heurel-course";
+/** The paths of a running save. A save that Heurel or Windows cut off leaves this file behind. */
+const SAVE_NOTE = "heurel-saving";
+/** What a Git killed during `git add` or `git commit` leaves behind, inside `.git`. */
+const GIT_SAVE_LOCKS = ["index.lock", "HEAD.lock", `refs/heads/${LEARN_COURSE_BRANCH}.lock`];
 
 /** How long a resume waits before looking for outside changes in the same course again. */
 const RESUME_INTERVAL_MS = 60_000;
@@ -83,6 +92,8 @@ export class LearnGitHistory extends Context.Service<
       /** Runs once the course has nothing left to commit. Only for a course that Heurel made. */
       readonly afterwards?: Effect.Effect<void> | undefined;
     }) => Effect.Effect<void>;
+    /** Waits for the running saves and lets no new one start: Heurel is about to be killed. */
+    readonly finishSaves: Effect.Effect<void>;
   }
 >()("heurel/learn/LearnGitHistory") {}
 
@@ -102,11 +113,45 @@ const commitConfig = [
   "commit.gpgsign=false",
 ];
 
-const make = Effect.gen(function* () {
+// Single quotes only: Windows argument quoting would escape double quotes for PowerShell's parser.
+const LIST_WINDOWS_GIT_SCRIPT =
+  "$ErrorActionPreference = 'Stop'; Get-CimInstance Win32_Process -Filter 'Name = ''git.exe''' " +
+  "| ForEach-Object { $_.CreationDate.ToUniversalTime().ToString('o') + ' ' + $_.CommandLine }";
+
+/** Process start times have whole seconds, and a file system may round its times too. */
+const LOCK_TIME_MARGIN_MS = 2_000;
+
+/**
+ * When the listed process started, if it could be a Git that holds a course's lock. A line is a
+ * start time and a command line. Paths can hold spaces without quotes, so `git` is matched loosely:
+ * a wrong match only postpones a save, and a missed Git would lose its lock.
+ */
+const gitStartTime = (line: string, isWindows: boolean): number | undefined => {
+  const [, start = "", command = line] =
+    /^\s*(\S+Z|\w{3} +\w{3} +\d+ +[\d:]+ +\d{4})(?: +(.*))?$/.exec(line) ?? [];
+  const git = /(?:^|[\\/])git(?:\.exe)?"?(?=\s|$)/i.exec(command);
+  // The Windows list holds nothing but Git.
+  if (git === null && !isWindows) return undefined;
+  if (git !== null) {
+    const rest = command.slice(git.index + git[0].length);
+    if (/^\s+(?:fsmonitor|credential-cache)--daemon\b/.test(rest)) return undefined;
+  }
+  const time = Date.parse(isWindows ? start : `${start} UTC`);
+  return Number.isNaN(time) ? 0 : time;
+};
+
+/** @public */
+export const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const git = yield* GitVcsDriver.GitVcsDriver;
+  const processes = yield* ProcessRunner.ProcessRunner;
+  const isWindows = yield* HostProcess.isWindows;
+  const environment = yield* HostProcess.Environment;
+  const savesFinished = yield* Deferred.make<void>();
+  let runningSaves = 0;
+  let isStopping = false;
   const locks = yield* KeyedLock.make<string>();
   const background = yield* FiberSet.make<void, never>();
   const lastResume = new Map<string, number>();
@@ -222,20 +267,135 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  const removeSaveNote = (root: string) =>
+    fileSystem.remove(path.join(root, ".git", SAVE_NOTE), { force: true });
+
+  /** Counts the save for `finishSaves`, and refuses a new one once that has been asked for. */
+  const whileNotStopping = (root: string, save: Effect.Effect<void, LearnHistoryError>) =>
+    Effect.suspend(() => {
+      if (isStopping) return Effect.fail(fail(root, "Heurel is stopping."));
+      runningSaves += 1;
+      return save.pipe(
+        Effect.ensuring(
+          Effect.suspend(() => {
+            runningSaves -= 1;
+            return isStopping && runningSaves === 0
+              ? Deferred.succeed(savesFinished, undefined)
+              : Effect.void;
+          }),
+        ),
+      );
+    });
+
   /** Finishes even when Heurel stops meanwhile: half a save would block every later one. */
   const stageAndCommit = (root: string, paths: ReadonlyArray<string>, message: string) => {
     const pathspec = `${paths.join("\0")}\0`;
     const fromInput = ["--pathspec-from-file=-", "--pathspec-file-nul"];
-    return run(root, "add", ["add", "--all", ...fromInput], pathspec).pipe(
+    return fileSystem.writeFileString(path.join(root, ".git", SAVE_NOTE), pathspec).pipe(
+      Effect.mapError((cause) => fail(root, cause.message)),
+      Effect.andThen(run(root, "add", ["add", "--all", ...fromInput], pathspec)),
       Effect.andThen(run(root, "commit", ["commit", "--quiet", "--message", message])),
+      Effect.tap(() => removeSaveNote(root).pipe(Effect.ignore)),
       // Leave the index as it was so the next attempt is not refused as staged work.
       Effect.tapError(() =>
-        run(root, "unstage", ["reset", "--quiet", ...fromInput], pathspec).pipe(Effect.ignore),
+        run(root, "unstage", ["reset", "--quiet", ...fromInput], pathspec).pipe(
+          // With a lock left, every later save would fail too: the note lets the next one clean up.
+          Effect.andThen(
+            Effect.forEach(GIT_SAVE_LOCKS, (name) =>
+              fileSystem.exists(path.join(root, ".git", name)),
+            ),
+          ),
+          Effect.flatMap((found) => (found.includes(true) ? Effect.void : removeSaveNote(root))),
+          Effect.ignore,
+        ),
       ),
       Effect.asVoid,
+      (save) => whileNotStopping(root, save),
       Effect.uninterruptible,
     );
   };
+
+  /** When the oldest running Git started: `Infinity` without one, nothing if that is unknown. */
+  const oldestGitStart = processes
+    .run(
+      isWindows
+        ? {
+            command: windowsPowerShellPath(environment),
+            args: ["-NoProfile", "-NonInteractive", "-Command", LIST_WINDOWS_GIT_SCRIPT],
+            timeout: "60 seconds",
+          }
+        : {
+            command: "ps",
+            args: ["-A", "-ww", "-o", "lstart=,args="],
+            env: { LC_ALL: "C", TZ: "UTC" },
+            timeout: "20 seconds",
+          },
+    )
+    .pipe(
+      Effect.map((result) => {
+        const lines = result.stdout.split(/\r?\n/).filter((line) => line.trim() !== "");
+        if (result.code !== 0 || (!isWindows && lines.length === 0)) return undefined;
+        return Math.min(...lines.map((line) => gitStartTime(line, isWindows) ?? Infinity));
+      }),
+      Effect.orElseSucceed(() => undefined),
+    );
+
+  const lockTime = (file: string) =>
+    fileSystem.stat(file).pipe(
+      Effect.map((info) => Option.getOrUndefined(info.mtime)?.getTime()),
+      Effect.orElseSucceed(() => undefined),
+    );
+
+  /**
+   * Undoes a save that was cut off, for example by a forced stop, so the next one can run. The
+   * owner of a lock started before the lock was made, so without such a Git the lock has no owner.
+   */
+  const undoCutOffSave = Effect.fnUntraced(
+    function* (root: string) {
+      const note = path.join(root, ".git", SAVE_NOTE);
+      if (!(yield* fileSystem.exists(note))) return;
+      const left: Array<{ readonly file: string; readonly time: number }> = [];
+      for (const name of GIT_SAVE_LOCKS) {
+        const file = path.join(root, ".git", name);
+        const time = yield* lockTime(file);
+        if (time !== undefined) left.push({ file, time });
+      }
+      if (left.length > 0) {
+        const start = yield* oldestGitStart;
+        if (start === undefined) {
+          return yield* fail(
+            root,
+            "the last save was cut off, and it is unknown whether its Git still runs.",
+          );
+        }
+        if (left.some(({ time }) => start <= time + LOCK_TIME_MARGIN_MS)) {
+          return yield* fail(root, "the last save was cut off, and its Git may still be running.");
+        }
+        for (const { file, time } of left) {
+          // Another Git may have released it and a new one taken it since the first look.
+          if ((yield* lockTime(file)) === time) yield* fileSystem.remove(file, { force: true });
+        }
+      }
+      // A note without a complete list was cut off before Git staged anything. An empty list would
+      // unstage everything, also what the learner staged.
+      if (/[^\0]\0$/.test(yield* fileSystem.readFileString(note))) {
+        yield* run(root, "unstage", [
+          "reset",
+          "--quiet",
+          `--pathspec-from-file=${note}`,
+          "--pathspec-file-nul",
+        ]);
+      }
+      yield* removeSaveNote(root);
+      yield* Effect.logWarning("learn cleaned up a course save that was cut off", {
+        workspaceRoot: root,
+      });
+    },
+    (effect, root) =>
+      effect.pipe(
+        Effect.mapError((cause) => fail(root, "detail" in cause ? cause.detail : cause.message)),
+      ),
+  );
 
   const initCourse: LearnGitHistory["Service"]["initCourse"] = Effect.fn(
     "LearnGitHistory.initCourse",
@@ -273,8 +433,10 @@ const make = Effect.gen(function* () {
           "CHERRY_PICK_HEAD",
           "REVERT_HEAD",
           "sequencer",
-          "index.lock",
+          ...GIT_SAVE_LOCKS,
         ]) {
+          // Only now, because a merge of the learner's must keep its index.
+          if (file === GIT_SAVE_LOCKS[0]) yield* undoCutOffSave(root);
           if (
             yield* fileSystem
               .exists(path.join(root, ".git", file))
@@ -364,7 +526,16 @@ const make = Effect.gen(function* () {
     );
   });
 
-  return LearnGitHistory.of({ coursesRoot, initCourse, commitChanges, commitInBackground });
+  return LearnGitHistory.of({
+    coursesRoot,
+    initCourse,
+    commitChanges,
+    commitInBackground,
+    finishSaves: Effect.suspend(() => {
+      isStopping = true;
+      return runningSaves === 0 ? Effect.void : Deferred.await(savesFinished);
+    }),
+  });
 });
 
-export const layer = Layer.effect(LearnGitHistory, make);
+export const layer = Layer.effect(LearnGitHistory, make).pipe(Layer.provide(ProcessRunner.layer));
