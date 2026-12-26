@@ -22,6 +22,7 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
+import { ChildProcessSpawner } from "effect/process";
 
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
@@ -62,11 +63,41 @@ const layerEnrichment = ProjectEnrichmentService.layer.pipe(
 const layerRealGit = GitVcsDriver.layer.pipe(Layer.provide(VcsProcess.layer));
 
 interface HarnessOptions {
+  /** The command lines that the machine's process list shows to Learn's course history. */
+  readonly runningProcesses?: () => string;
+  readonly beforeCourseCommit?: Effect.Effect<void>;
   readonly vcsProcess?: Layer.Layer<VcsProcess.VcsProcess>;
   readonly projects?: (
     real: ProjectService.ProjectService["Service"],
   ) => ProjectService.ProjectService["Service"];
 }
+
+const layerProcessList = (list: () => string) =>
+  Layer.succeed(ProcessRunner.ProcessRunner, {
+    run: () =>
+      Effect.sync(() => ({
+        stdout: list(),
+        stderr: "",
+        code: ChildProcessSpawner.ExitCode(0),
+        timedOut: false,
+        stdoutTruncated: false,
+        stderrTruncated: false,
+        stdoutInvalidUtf8: false,
+        stderrInvalidUtf8: false,
+      })),
+  });
+
+const layerGitWithPause = (beforeCommit: Effect.Effect<void>) =>
+  Layer.effect(
+    GitVcsDriver.GitVcsDriver,
+    Effect.map(GitVcsDriver.GitVcsDriver, (real) => ({
+      ...real,
+      execute: (input) =>
+        input.operation === "LearnGitHistory.commit"
+          ? Effect.andThen(beforeCommit, real.execute(input))
+          : real.execute(input),
+    })),
+  );
 
 const layer = (baseDir: string, options?: HarnessOptions) =>
   ManagedProjectFolders.layer.pipe(
@@ -79,7 +110,15 @@ const layer = (baseDir: string, options?: HarnessOptions) =>
           ),
     ),
     Layer.provideMerge(RuntimeLayer.layerProjectService),
-    Layer.provideMerge(LearnGitHistory.layer),
+    Layer.provideMerge(
+      options?.runningProcesses === undefined
+        ? LearnGitHistory.layer
+        : Layer.effect(LearnGitHistory.LearnGitHistory, LearnGitHistory.make).pipe(
+            Layer.provide(layerProcessList(options.runningProcesses)),
+            Layer.provide(layerGitWithPause(options.beforeCourseCommit ?? Effect.void)),
+            Layer.provide(Layer.succeed(HostProcess.Platform, "linux")),
+          ),
+    ),
     Layer.provideMerge(layerEnrichment),
     Layer.provideMerge(WorkspacePaths.layer),
     Layer.provideMerge(layerGitWorkflow(options?.vcsProcess)),
@@ -656,6 +695,124 @@ it.effect("gives each Learn course its own folder and commits its history as Heu
       }),
     ),
   ),
+);
+
+it.effect("saves a course again after a save was cut off, but never while Git runs", () => {
+  let running = "";
+  return withScratch(
+    () =>
+      withGitEnv(
+        TEST_IDENTITY,
+        Effect.gen(function* () {
+          const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+          const history = yield* LearnGitHistory.LearnGitHistory;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const { workspaceRoot } = yield* folders.createLearnCourse({ title: "Cut Off" });
+          const at = (file: string) => path.join(workspaceRoot, file);
+          const commit = history.commitChanges({ workspaceRoot, trigger: "check" });
+          const locks = [".git/index.lock", ".git/HEAD.lock", ".git/refs/heads/master.lock"];
+
+          // A save killed after `git add`, during `git commit`.
+          yield* fileSystem.writeFileString(at("notes.md"), "mine\n");
+          yield* git(workspaceRoot, ["add", "notes.md"]);
+          yield* fileSystem.writeFileString(at(".git/heurel-saving"), "notes.md\0");
+          for (const lock of locks) yield* fileSystem.writeFileString(at(lock), "");
+
+          // Any Git older than the lock may own it.
+          for (const line of [
+            "Wed Jan  1 00:00:00 2020 /usr/bin/git add .",
+            "Wed Jan  1 00:00:00 2020 /Applications/GitHub Desktop.app/git/bin/git commit",
+            "Wed Jan  1 00:00:00 2020 git commit -m fix git fsmonitor--daemon",
+            "git status",
+          ]) {
+            running = `Wed Jan  1 00:00:00 2020 /sbin/init\n${line}\n`;
+            assert.include((yield* Effect.flip(commit)).message, "may still be running");
+          }
+          for (const lock of locks) assert.isTrue(yield* fileSystem.exists(at(lock)));
+
+          running = [
+            "Wed Jan  1 00:00:00 2020 git fsmonitor--daemon run --detach",
+            "Wed Jan  1 00:00:00 2020 /opt/github-desktop",
+            "Thu Jan  1 00:00:00 2099 git status",
+          ].join("\n");
+          assert.deepStrictEqual(yield* commit, {
+            _tag: "Committed",
+            kind: "progress",
+            message: "learn(progress): notes.md",
+          });
+          assert.isFalse(yield* fileSystem.exists(at(".git/heurel-saving")));
+
+          // Without a cut-off save of Heurel, a lock belongs to someone else.
+          yield* fileSystem.writeFileString(at("notes.md"), "longer\n");
+          for (const lock of locks) {
+            yield* fileSystem.writeFileString(at(lock), "");
+            assert.include((yield* Effect.flip(commit)).message, "operation is in progress");
+            assert.isTrue(yield* fileSystem.exists(at(lock)));
+            yield* fileSystem.remove(at(lock));
+          }
+
+          // Only what the save staged is undone, not what the learner staged. A note that was
+          // itself cut off names nothing, and undoes nothing.
+          yield* fileSystem.writeFileString(at("theirs.md"), "staged by the learner\n");
+          yield* git(workspaceRoot, ["add", "notes.md", "theirs.md"]);
+          for (const note of ["notes.md\0", "", "\0\0", "theirs.m"]) {
+            yield* fileSystem.writeFileString(at(".git/heurel-saving"), note);
+            assert.include((yield* Effect.flip(commit)).message, "1 staged change(s)");
+            assert.isFalse(yield* fileSystem.exists(at(".git/heurel-saving")));
+          }
+          assert.equal(
+            yield* gitOutput(workspaceRoot, ["diff", "--cached", "--name-only"]),
+            "theirs.md",
+          );
+        }),
+      ),
+    { runningProcesses: () => running },
+  );
+});
+
+it.effect("finishes the running course save before a stop and starts no new one", () =>
+  Effect.gen(function* () {
+    const committing = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    let isPaused = false;
+    yield* withScratch(
+      () =>
+        withGitEnv(
+          TEST_IDENTITY,
+          Effect.gen(function* () {
+            const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+            const history = yield* LearnGitHistory.LearnGitHistory;
+            const fileSystem = yield* FileSystem.FileSystem;
+            const path = yield* Path.Path;
+            const [first, second] = yield* Effect.forEach(["First", "Second"], (title) =>
+              Effect.gen(function* () {
+                const { workspaceRoot } = yield* folders.createLearnCourse({ title });
+                yield* fileSystem.writeFileString(path.join(workspaceRoot, "notes.md"), "mine\n");
+                return history.commitChanges({ workspaceRoot, trigger: "check" });
+              }),
+            );
+            isPaused = true;
+            const running = yield* Effect.forkChild(first!);
+            yield* Deferred.await(committing);
+            const stop = yield* Effect.forkChild(history.finishSaves, { startImmediately: true });
+            assert.include((yield* Effect.flip(second!)).message, "Heurel is stopping");
+            assert.isUndefined(stop.pollUnsafe());
+            yield* Deferred.succeed(release, undefined);
+            yield* Fiber.join(stop);
+            assert.equal((yield* Fiber.join(running))._tag, "Committed");
+          }),
+        ),
+      {
+        runningProcesses: () => "",
+        beforeCourseCommit: Effect.suspend(() =>
+          isPaused
+            ? Deferred.succeed(committing, undefined).pipe(Effect.andThen(Deferred.await(release)))
+            : Effect.void,
+        ),
+      },
+    );
+  }),
 );
 
 it.effect("takes over the history of an older course and leaves likely secrets out", () =>

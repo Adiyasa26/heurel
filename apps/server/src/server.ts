@@ -853,8 +853,17 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.effectDiscard(
     Effect.gen(function* () {
       yield* (yield* LearnHistoryReactor.LearnHistoryReactor).start();
+      const desktop = yield* DesktopTelemetryReceiver.DesktopTelemetryReceiver;
+      const history = yield* LearnGitHistory.LearnGitHistory;
+      yield* desktop.finishSavesRequested.pipe(
+        Effect.andThen(history.finishSaves),
+        Effect.andThen(desktop.announceSavesFinished),
+        Effect.catch((error) => Effect.logWarning("Failed to answer the desktop app", { error })),
+        Effect.forkScoped,
+      );
     }),
   ).pipe(
+    Layer.provide(layerDesktopTelemetryReceiver),
     Layer.provide(LearnHistoryReactor.layer),
     Layer.provide(LearnMapIds.layer),
     Layer.provide(Layer.merge(LearnGitHistory.layer, LearnService.layer)),
