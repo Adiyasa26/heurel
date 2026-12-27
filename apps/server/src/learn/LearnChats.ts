@@ -108,12 +108,12 @@ const make = Effect.gen(function* () {
     const thread = yield* projections.findThread(threadId);
     if (thread === null || thread.deletedAt !== null) return { _tag: "Gone" };
     const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
+    if (closing && runs.some((run) => run.status === "queued")) return { _tag: "Waiting" };
     const live = runs.filter(isLiveLearnRun);
     if (live.some((run) => run.status !== "queued")) return { _tag: "Working" };
     const run = latestExecutedRun(runs);
     if (live.length > 0) {
-      // Closing still needs to cancel a blocked message, even if it cannot start now.
-      if (closing || !runs.some((item) => item.status === "failed")) return { _tag: "Waiting" };
+      if (!runs.some((item) => item.status === "failed")) return { _tag: "Waiting" };
       const records = yield* projections.getThreadRecords(
         threadId,
         ["messages", "turnItems", "providerSessions"],
@@ -171,9 +171,26 @@ const make = Effect.gen(function* () {
     }
   });
 
-  /** A helper that ends can still leave its chat a message, so they are taken back every time. */
+  // A delayed Resume must not restart a writer after the draft is gone. Helpers can also
+  // leave messages for their parent as they finish, so revisit the whole family each time.
+  const closeQueues = Effect.fnUntraced(function* (threadId: ThreadId) {
+    for (const member of yield* familyOf(threadId)) {
+      const thread = yield* projections.findThread(member);
+      if (thread === null || thread.deletedAt !== null) continue;
+      if (thread.courseCreation !== "closed") {
+        yield* threads.dispatch({
+          type: "thread.metadata.update",
+          commandId: yield* commandId("close"),
+          threadId: member,
+          closeCourseCreation: true,
+        });
+      }
+      yield* takeBackMessages(member);
+    }
+  });
+
   const isQuiet = (threadId: ThreadId) =>
-    takeBackMessages(threadId).pipe(
+    closeQueues(threadId).pipe(
       Effect.andThen(workingIn(threadId)),
       Effect.map((working) => working.length === 0),
     );
@@ -228,20 +245,10 @@ const make = Effect.gen(function* () {
 
   const closeNow = Effect.fn("LearnChats.closeNow")(
     function* (threadId: ThreadId) {
-      yield* takeBackMessages(threadId);
+      yield* closeQueues(threadId);
       // Stop reaches the helpers and an automatic resume too. A deleted chat passes nothing on.
       const thread = yield* projections.findThread(threadId);
       const isGone = thread === null || thread.deletedAt !== null;
-      // Fence off delayed Resume requests before Stop checks for writers. The draft itself
-      // may be deleted afterwards, and settling a chat is reversible.
-      if (!isGone && thread.courseCreation !== "closed") {
-        yield* threads.dispatch({
-          type: "thread.metadata.update",
-          commandId: yield* commandId("close"),
-          threadId,
-          closeCourseCreation: true,
-        });
-      }
       for (const target of isGone ? yield* workingIn(threadId) : [threadId]) {
         yield* tryDispatch(
           {
@@ -289,15 +296,18 @@ const make = Effect.gen(function* () {
     );
 
   const hasSomethingToEnd = Effect.fnUntraced(function* (threadId: ThreadId) {
-    const thread = yield* projections.findThread(threadId);
-    if (thread === null || thread.deletedAt !== null) return false;
-    return (
-      thread.courseCreation !== "closed" ||
-      thread.autoSettleDisabledAt != null ||
-      thread.limitRecovery?.autoResume === true ||
-      (yield* queuedRuns(threadId)).length > 0 ||
-      (yield* workingIn(threadId)).length > 0
-    );
+    for (const member of yield* familyOf(threadId)) {
+      const thread = yield* projections.findThread(member);
+      if (thread === null || thread.deletedAt !== null) continue;
+      if (
+        thread.courseCreation !== "closed" ||
+        (member === threadId && thread.autoSettleDisabledAt != null) ||
+        thread.limitRecovery?.autoResume === true ||
+        (yield* isWorking(member))
+      )
+        return true;
+    }
+    return false;
   });
 
   return LearnChats.of({

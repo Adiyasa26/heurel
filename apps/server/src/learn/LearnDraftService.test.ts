@@ -678,7 +678,15 @@ describe("LearnDraftService", () => {
           yield* harness.endRun(attempt, "failed", usageLimit);
           harness.chats.startRun(threadId, "queued");
           harness.chats.chat(threadId).runs.at(-1)!.queueHeld = true;
-          harness.chats.add(`${name}-helper`, { helperOf: threadId });
+          const helper = `${name}-helper`;
+          const nested = `${name}-nested`;
+          harness.chats.add(helper, { helperOf: threadId });
+          harness.chats.add(nested, { helperOf: helper });
+          harness.chats.endRun(nested, "interrupted");
+          for (const member of [helper, nested]) {
+            harness.chats.startRun(member, "queued");
+            harness.chats.chat(member).runs.at(-1)!.queueHeld = true;
+          }
           const paused = (yield* drafts.get({ draftId: name }))!;
           expect(paused.lastAttempt?.pausedAt, name).toBeDefined();
 
@@ -707,10 +715,11 @@ describe("LearnDraftService", () => {
           }
           // Waits for the closing that goes on in the background.
           yield* (yield* LearnChats.LearnChats).close(threadId);
-          const statuses = [threadId, `${name}-helper`].flatMap((id) =>
+          const statuses = [threadId, helper, nested].flatMap((id) =>
             harness.chats.chat(id).runs.map((run) => run.status),
           );
-          expect(harness.chats.chat(threadId).isClosed, name).toBe(true);
+          for (const member of [threadId, helper, nested])
+            expect(harness.chats.chat(member).isClosed, name).toBe(true);
           expect(statuses, name).not.toContain("running");
           expect(statuses, name).not.toContain("queued");
         }
