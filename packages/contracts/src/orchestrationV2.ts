@@ -526,8 +526,6 @@ export const OrchestrationV2LimitRecovery = Schema.Struct({
   runId: RunId,
   resetAt: IsoDateTime,
   autoResume: Schema.Boolean,
-  /** A refused continuation needs another explicit choice. */
-  once: Schema.optional(Schema.Boolean),
   snooze: Schema.optional(Schema.Boolean),
 });
 export type OrchestrationV2LimitRecovery = typeof OrchestrationV2LimitRecovery.Type;
@@ -536,7 +534,6 @@ export const OrchestrationV2LimitRecoveryUpdate = Schema.Struct({
   runId: RunId,
   resetAt: IsoDateTime,
   autoResume: Schema.optional(Schema.Boolean),
-  once: Schema.optional(Schema.Boolean),
   snooze: Schema.optional(Schema.Boolean),
 }).check(
   Schema.makeFilter(
@@ -693,6 +690,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   lastTitleRegeneration: Schema.optional(Schema.NullOr(OrchestrationV2LastTitleRegeneration)),
   /** Set by a rename or a naming launch until a generated title replaces it; absent reads false. */
   titleRenamed: Schema.optional(Schema.Boolean),
+  courseCreation: Schema.optional(Schema.Literals(["open", "closed"])),
   rollbackRequestId: Schema.optional(CommandId),
   rollbackFailure: Schema.optional(
     Schema.NullOr(
@@ -3690,6 +3688,7 @@ export const OrchestrationV2Command = Schema.Union([
     projectId: ProjectId,
     title: TrimmedNonEmptyString,
     titleRenamed: Schema.optional(Schema.Boolean),
+    courseCreation: Schema.optional(Schema.Literal(true)),
     modelSelection: ModelSelection,
     runtimeMode: RuntimeMode,
     interactionMode: ProviderInteractionMode,
@@ -3876,6 +3875,7 @@ export const OrchestrationV2Command = Schema.Union([
     threadId: ThreadId,
     title: Schema.optional(TrimmedNonEmptyString),
     regenerateTitle: Schema.optional(Schema.Boolean),
+    closeCourseCreation: Schema.optional(Schema.Literal(true)),
     branch: Schema.optional(Schema.NullOr(GitRefName)),
     worktreePath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
     expectedWorktreePath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),

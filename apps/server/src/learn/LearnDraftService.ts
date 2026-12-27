@@ -925,6 +925,7 @@ const make = Effect.gen(function* () {
                   projectId: destination.projectId,
                   title: clip(`Create course: ${courseTitle}`, 200),
                   titleRenamed: true,
+                  courseCreation: true,
                   modelSelection,
                   runtimeMode: runtime.runtimeMode ?? DEFAULT_RUNTIME_MODE,
                   interactionMode: "default",

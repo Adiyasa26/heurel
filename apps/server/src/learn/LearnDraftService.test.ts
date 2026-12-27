@@ -677,6 +677,7 @@ describe("LearnDraftService", () => {
           const statuses = [threadId, `${name}-helper`].flatMap((id) =>
             harness.chats.chat(id).runs.map((run) => run.status),
           );
+          expect(harness.chats.chat(threadId).isClosed, name).toBe(true);
           expect(statuses, name).not.toContain("running");
           expect(statuses, name).not.toContain("queued");
         }

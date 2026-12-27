@@ -24,6 +24,7 @@ interface FakeChat {
   readonly runs: Array<FakeRun>;
   readonly helpers: Array<string>;
   isDeleted: boolean;
+  isClosed: boolean;
   isSettled: boolean;
   isAutoSettleOff: boolean;
   /** What it takes to end the running run; `never` stands for a process that cannot be killed. */
@@ -52,6 +53,7 @@ export const makeLearnChatFixtures = () => {
       runs: [],
       helpers: [],
       isDeleted: false,
+      isClosed: false,
       isSettled: false,
       isAutoSettleOff: false,
       stopsWith: "stop",
@@ -86,6 +88,9 @@ export const makeLearnChatFixtures = () => {
           if (run !== undefined) run.status = "cancelled";
           return;
         }
+        case "thread.metadata.update":
+          if (command.closeCourseCreation) target.isClosed = true;
+          return;
         case "thread.stop":
           for (const id of [command.threadId, ...target.helpers]) {
             if (chat(id).stopsWith === "stop") interrupt(id);
@@ -120,6 +125,7 @@ export const makeLearnChatFixtures = () => {
         return {
           id: threadId,
           deletedAt: found.isDeleted ? at : null,
+          courseCreation: found.isClosed ? "closed" : "open",
           autoSettleDisabledAt: found.isAutoSettleOff ? at : null,
         };
       }),

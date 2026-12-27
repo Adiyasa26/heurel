@@ -210,7 +210,18 @@ const make = Effect.gen(function* () {
     function* (threadId: ThreadId) {
       yield* takeBackMessages(threadId);
       // Stop reaches the helpers and an automatic resume too. A deleted chat passes nothing on.
-      const isGone = (yield* read(threadId))._tag === "Gone";
+      const thread = yield* projections.findThread(threadId);
+      const isGone = thread === null || thread.deletedAt !== null;
+      // Fence off delayed Resume requests before Stop checks for writers. The draft itself
+      // may be deleted afterwards, and settling a chat is reversible.
+      if (!isGone && thread.courseCreation !== "closed") {
+        yield* threads.dispatch({
+          type: "thread.metadata.update",
+          commandId: yield* commandId("close"),
+          threadId,
+          closeCourseCreation: true,
+        });
+      }
       for (const target of isGone ? yield* workingIn(threadId) : [threadId]) {
         yield* tryDispatch(
           {
@@ -261,6 +272,7 @@ const make = Effect.gen(function* () {
     const thread = yield* projections.findThread(threadId);
     if (thread === null || thread.deletedAt !== null) return false;
     return (
+      thread.courseCreation !== "closed" ||
       thread.autoSettleDisabledAt != null ||
       thread.limitRecovery?.autoResume === true ||
       (yield* queuedRuns(threadId)).length > 0 ||

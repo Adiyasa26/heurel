@@ -74,6 +74,23 @@ describe("Spec: Provider turn startup", () => {
     );
   });
 
+  it.effect("rejects delayed Resume after Learn closes the writing chat", () => {
+    const thread = Thread.ref("closed-course");
+    return story(
+      Story.runningTurn(thread, "Write a course"),
+      Story.emit(Provider.turnFailed(thread, { message: "Quota reached", class: "usage_limit" })),
+      Story.when(Thread.updateMetadata(thread, { closeCourseCreation: true })),
+      Story.when(Thread.stop(thread)),
+      Story.when(Thread.settle(thread)),
+      Story.call(Provider.unloadThread, { threadId: thread }),
+      Story.succeed(Provider.unloadThread),
+      Story.when(Thread.unsettle(thread)),
+      Story.when(Thread.continue(thread)),
+      Story.rejected("OrchestratorDispatchError", /course creation has ended/),
+      Story.runs(thread, ["failed"]),
+    );
+  });
+
   it.effect("gives actionable guidance when native resume needs a new message", () => {
     const thread = Thread.ref("resume-unsupported");
     return Story.make({ name: "resume-unsupported" })(

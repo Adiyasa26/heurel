@@ -96,7 +96,6 @@ export function LearnCreationPause({
                 runId: latestRun.runId,
                 resetAt,
                 autoResume: !scheduled,
-                once: true,
               },
             },
           });
