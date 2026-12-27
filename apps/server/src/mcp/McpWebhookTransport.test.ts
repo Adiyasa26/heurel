@@ -8,6 +8,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
+import { isGloballyRoutable } from "../net/publicAddress.ts";
 import * as McpWebhookTransport from "./McpWebhookTransport.ts";
 
 it.each([
@@ -20,7 +21,7 @@ it.each([
   ["8.8.8.8", true],
   ["2606:4700:4700::1111", true],
 ])("treats %s as globally routable: %s", (address, routable) => {
-  expect(McpWebhookTransport.isGloballyRoutable(address)).toBe(routable);
+  expect(isGloballyRoutable(address)).toBe(routable);
 });
 
 it.effect("refuses private callbacks unless allowlisted, and the client never reaches them", () =>
@@ -55,7 +56,7 @@ it.effect("refuses private callbacks unless allowlisted, and the client never re
     const pinned = yield* Effect.flip(client.post(`http://localhost:${port}/target`));
     expect(pinned.reason._tag).toBe("TransportError");
     expect(String((pinned.reason as { readonly cause?: unknown }).cause)).toContain(
-      "localhost is not a public address",
+      "is not a public address",
     );
   }).pipe(Effect.scoped, Effect.provide(NodeHttpServer.layerTest)),
 );

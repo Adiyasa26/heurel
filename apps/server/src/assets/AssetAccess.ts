@@ -451,7 +451,7 @@ const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMe
     }
     const previewMimeType = hostPreviewMimeTypeFromExtension(path.extname(canonicalFile));
     const download =
-      input.resource._tag === "learn-material"
+      input.resource._tag === "learn-material" || input.resource._tag === "learn-draft-material"
         ? // Viewers read text themselves, and a learner's web page never runs.
           previewMimeType === null || previewMimeType === "text/html"
         : (input.resource._tag === "media-file" ||
@@ -631,7 +631,7 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
   readonly resource: AssetResource;
   readonly workspaceRoot?: string;
   readonly projectFaviconPath?: string;
-  /** Where the file of a `learn-material` resource is. Undefined when it is gone. */
+  /** Where the file of a `learn-material` or `learn-draft-material` is. Undefined when gone. */
   readonly learnMaterialPath?: string | undefined;
   /** Where a cloned project's checkout stands, while the clone tracker still knows it. */
   readonly projectCheckout?: "pending" | "cloned";
@@ -932,6 +932,7 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       imageDimensions = readImageDimensions(image.bytes);
       break;
     }
+    case "learn-draft-material":
     case "learn-material": {
       if (input.learnMaterialPath === undefined) {
         return yield* new AssetWorkspaceAssetNotFoundError({ resource: input.resource });

@@ -949,11 +949,14 @@ it.effect("separates host file URLs from readable attachment URLs", () =>
         requiredPermission: AuthFilesystemReadScope,
       });
     }
-    expect(
-      yield* client[WS_METHODS.assetsCreateUrl]({
-        resource: { _tag: "learn-material", courseUid: "course", sourceId: "file" },
-      }).pipe(Effect.flip),
-    ).toMatchObject({ requiredPermission: AuthOrchestrationOperateScope });
+    for (const resource of [
+      { _tag: "learn-material", courseUid: "course", sourceId: "file" },
+      { _tag: "learn-draft-material", draftId: "draft", sourceId: "file" },
+    ] as const) {
+      expect(
+        yield* client[WS_METHODS.assetsCreateUrl]({ resource }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthOrchestrationOperateScope });
+    }
     expect(handled).toBe(2);
   }),
 );

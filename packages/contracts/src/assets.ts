@@ -7,7 +7,12 @@ import {
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
 } from "./chatAttachment.ts";
-import { LEARN_CHECK_MAX_FILE_BYTES, LearnCourseUid, LearnMaterialId } from "./learn.ts";
+import {
+  LEARN_CHECK_MAX_FILE_BYTES,
+  LearnCourseUid,
+  LearnDraftId,
+  LearnMaterialId,
+} from "./learn.ts";
 import { ProjectFaviconPath } from "./project.ts";
 import { ToolActivityNativeAppReference } from "./providerRuntime.ts";
 import { EnvironmentThemeId } from "./server.ts";
@@ -77,6 +82,11 @@ export const AssetResource = Schema.Union([
   /** The file a learner gave a course, as it came. The server knows where it is. */
   Schema.TaggedStruct("learn-material", {
     courseUid: LearnCourseUid,
+    sourceId: LearnMaterialId,
+  }),
+  /** The same for a course that does not exist yet. */
+  Schema.TaggedStruct("learn-draft-material", {
+    draftId: LearnDraftId,
     sourceId: LearnMaterialId,
   }),
   Schema.TaggedStruct(SOURCE_CONTROL_MEDIA_ASSET, {

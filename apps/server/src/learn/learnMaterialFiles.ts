@@ -46,10 +46,10 @@ const storageError = (operation: "read" | "write", path: string) => (cause: unkn
   new LearnStorageError({ operation, path, cause });
 
 /**
- * Where the learner's files live: a draft's under `<stateDir>/learn-state/draft-files/<draftId>`,
- * a course's under `<baseDir>/learn-files/<courseUid>`. Never in the course folder, which can be in
- * Git, shared, or cleaned. Every name is an ID that Heurel made: `<sourceId>.txt` is the text and
- * `<sourceId>.original.<type>` the file as it came.
+ * Where the learner's files live. Never in the course folder, which can be in Git, shared, or
+ * cleaned. Every name is an ID: `<sourceId>.txt` is the text, `<sourceId>.original.<type>` the
+ * file as it came, and `<sourceId>.address` where a page was read. That address can hold a private
+ * key, so no list has it.
  */
 export const makeLearnMaterialFiles = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
@@ -64,6 +64,7 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
       : path.join(courseFilesRoot, owner.courseUid);
   const textName = (sourceId: string) => `${sourceId}.txt`;
   const originalName = (sourceId: string, extension: string) => `${sourceId}.original${extension}`;
+  const addressName = (sourceId: string) => `${sourceId}.address`;
   const isOriginal = (name: string, sourceId: string) =>
     name === originalName(sourceId, path.extname(name));
   const idOf = (name: string) => name.split(".", 1)[0]!;
@@ -303,6 +304,7 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
     folderOf,
     textName,
     originalName,
+    addressName,
     isOriginal,
     idOf,
     listFiles,

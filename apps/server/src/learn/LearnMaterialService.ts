@@ -8,6 +8,7 @@ import {
   type LearnMaterial,
   type LearnMaterialList,
   type LearnMaterialOwner,
+  type LearnMaterialPage,
   type LearnMaterialProblem,
   type LearnRemoveMaterialInput,
 } from "@heurel/contracts/learn";
@@ -18,6 +19,7 @@ import {
   learnCourseMaterialProgress,
   learnDraftMaterials,
 } from "@heurel/shared/learnMaterials";
+import { pageAddressKey, pageSite, parsePageAddress } from "@heurel/shared/pageAddress";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -27,6 +29,7 @@ import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Semaphore from "effect/Semaphore";
 
 import { deletePendingAttachment } from "../assets/AttachmentUpload.ts";
 import {
@@ -36,7 +39,9 @@ import {
   resolveAttachmentPathById,
 } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as PublicPage from "../net/PublicPage.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
+import type { DocumentContent } from "../provider/documentRead.ts";
 import { unavailableReason } from "./LearnCourseResults.ts";
 import {
   LearnDraftConflictError,
@@ -53,11 +58,13 @@ import {
   makeLearnMaterialFiles,
   toMaterialStorageError,
 } from "./learnMaterialFiles.ts";
+import { isVideoPage, pageDocumentName, pageFileType, pageTitle } from "./learnPageFile.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 import { hasLikelySecret } from "./learnSecrets.ts";
 import * as LearnService from "./LearnService.ts";
 
 const NAME_MAX_CHARS = 200;
+const PAGES_AT_ONCE = 2;
 
 /**
  * The learner's own files and courses that a draft or course builds on. Everything becomes text
@@ -77,9 +84,12 @@ export class LearnMaterialService extends Context.Service<
       owner: LearnMaterialOwner,
       sourceId: string,
     ) => Effect.Effect<string | undefined, LearnError>;
-    /** Where a course's file is as it came, or undefined when it is gone or was never a file. */
+    /**
+     * Where a file is as it came, or undefined when it is gone or was never a file. A web page has
+     * only the text that was saved from it.
+     */
     readonly findOriginal: (
-      courseUid: string,
+      owner: LearnMaterialOwner,
       sourceId: string,
     ) => Effect.Effect<string | undefined, LearnError>;
     /**
@@ -107,6 +117,17 @@ interface PreparedItem {
   readonly record: Omit<LearnMaterialRecord, "number">;
   readonly text: string;
   readonly original?: { readonly filePath: string; readonly extension: string };
+  /** Of a web page: the learner's address first, then where it led. */
+  readonly addresses?: ReadonlyArray<URL>;
+}
+
+/** What `checkRoom` compares with the items that are there. */
+interface Candidate {
+  readonly kind: LearnMaterial["kind"];
+  readonly sizeBytes?: number | undefined;
+  readonly contentHash?: string | undefined;
+  readonly courseUid?: string | undefined;
+  readonly addresses?: ReadonlyArray<URL> | undefined;
 }
 
 const withoutUndefined = <A extends object>(value: A) =>
@@ -172,6 +193,7 @@ const toDraftFields = (draft: LearnDraft, state: MaterialState): Partial<LearnDr
               textPages: item.textPages,
               cut: item.cut,
               needsConsent: item.needsConsent,
+              page: item.page,
             }),
           ]
         : [],
@@ -199,6 +221,24 @@ const toDraftFields = (draft: LearnDraft, state: MaterialState): Partial<LearnDr
   removedMaterials: state.removed,
 });
 
+/** What the reader found out about a file, for its item in the list. */
+const documentFacts = (content: DocumentContent) => ({
+  ...(content.pages === undefined ? {} : { pages: content.pages }),
+  ...(content.textPages === undefined ? {} : { textPages: content.textPages }),
+  ...(content.cut ? { cut: true } : {}),
+  ...(hasLikelySecret(Buffer.from(content.text)) ? { needsConsent: true } : {}),
+});
+
+/** Text that says its encoding only in the website's answer, which no viewer sees later. */
+const toUtf8 = ({ bytes, charset }: Pick<PublicPage.FetchedPage, "bytes" | "charset">) => {
+  if (charset === undefined || /^(?:utf-?8|us-ascii)$/i.test(charset)) return bytes;
+  try {
+    return Buffer.from(new TextDecoder(charset).decode(bytes));
+  } catch {
+    return bytes;
+  }
+};
+
 const refuse = (reason: LearnMaterialProblem) => Effect.fail(new LearnMaterialError({ reason }));
 
 const make = Effect.gen(function* () {
@@ -211,13 +251,20 @@ const make = Effect.gen(function* () {
   const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
   const learn = yield* LearnService.LearnService;
   const documents = yield* DocumentText.DocumentText;
+  const publicPages = yield* PublicPage.PublicPage;
   const files = yield* makeLearnMaterialFiles;
   const courseLocks = yield* KeyedLock.make<string>();
   /**
    * Items whose files are on disk before their list says so. The start-up sweep spares them, and
-   * an add that stops here takes its files away again.
+   * an add that stops here takes its files away again. `isStopped`: the learner removed it first.
    */
-  const arriving = new Set<string>();
+  const arriving = new Map<string, { isStopped: boolean }>();
+  const arrivalKey = (owner: LearnMaterialOwner, sourceId: string) =>
+    path.join(files.folderOf(owner), sourceId);
+  const readingPages = yield* Semaphore.make(PAGES_AT_ONCE);
+  /** Pages on their way from the website to the reader. */
+  const downloadsFolder = path.join(config.stateDir, "learn-state", "page-downloads");
+  const downloads = new Set<string>();
 
   const withLock = <A, E, R>(owner: LearnMaterialOwner, effect: Effect.Effect<A, E, R>) =>
     owner._tag === "Draft"
@@ -317,14 +364,23 @@ const make = Effect.gen(function* () {
     }
   });
 
+  /** Where a page was read. None for any other item, or when the file with it is gone. */
+  const readAddresses = Effect.fnUntraced(function* (
+    owner: LearnMaterialOwner,
+    item: Pick<LearnMaterialRecord, "sourceId" | "page">,
+  ) {
+    if (item.page === undefined) return [];
+    const text = yield* fileSystem
+      .readFileString(path.join(files.folderOf(owner), files.addressName(item.sourceId)))
+      .pipe(Effect.orElseSucceed(() => ""));
+    return text.split("\n").flatMap((line) => parsePageAddress(line) ?? []);
+  });
+
   /** Refuses an item that the list has no room for. */
   const checkRoom = Effect.fnUntraced(function* (
     owner: LearnMaterialOwner,
     state: MaterialState,
-    item: { readonly kind: LearnMaterial["kind"]; readonly sizeBytes?: number | undefined } & {
-      readonly contentHash?: string | undefined;
-      readonly courseUid?: string | undefined;
-    },
+    item: Candidate,
     replaces: string | undefined,
   ) {
     if (replaces !== undefined && !state.items.some((entry) => entry.sourceId === replaces)) {
@@ -339,6 +395,13 @@ const make = Effect.gen(function* () {
       (entry) => entry.sourceId !== replaces && entry.kind === item.kind,
     );
     if (others.some(isSame)) return yield* refuse("already-added");
+    const wanted = new Set(item.addresses?.map(pageAddressKey));
+    for (const entry of wanted.size === 0 ? [] : others) {
+      const known = yield* readAddresses(owner, entry);
+      if (known.some((url) => wanted.has(pageAddressKey(url)))) {
+        return yield* refuse("already-added");
+      }
+    }
     if (item.kind === "course") {
       if (owner._tag === "Course" && owner.courseUid === item.courseUid) {
         return yield* refuse("same-course");
@@ -389,15 +452,110 @@ const make = Effect.gen(function* () {
         name: item.name,
         sizeBytes: bytes.byteLength,
         contentHash,
-        ...(content.pages === undefined ? {} : { pages: content.pages }),
-        ...(content.textPages === undefined ? {} : { textPages: content.textPages }),
-        ...(content.cut ? { cut: true } : {}),
-        ...(hasLikelySecret(Buffer.from(content.text)) ? { needsConsent: true } : {}),
+        ...documentFacts(content),
       },
       text: content.text,
       original: { filePath, extension },
     } satisfies PreparedItem;
   });
+
+  /** Keeps what a website sent as a file until the item is saved. */
+  const holdDownload = Effect.fnUntraced(function* (bytes: Uint8Array, extension: string) {
+    const name = `${yield* random.uuidV4().pipe(Effect.orDie)}${extension}`;
+    const filePath = path.join(downloadsFolder, name);
+    yield* Effect.acquireRelease(
+      Effect.sync(() => downloads.add(name)),
+      () =>
+        files
+          .discard(filePath)
+          .pipe(
+            Effect.ignore({ log: true }),
+            Effect.ensuring(Effect.sync(() => downloads.delete(name))),
+          ),
+    );
+    yield* fileSystem.makeDirectory(downloadsFolder, { recursive: true });
+    yield* fileSystem.writeFile(filePath, bytes);
+    return filePath;
+  }, writing(downloadsFolder));
+
+  /** Errors keep no cause here: it could hold the page's address, or its text. */
+  const pageProblem = ({ reason }: { readonly reason: LearnMaterialProblem }) =>
+    new LearnMaterialError({ reason });
+
+  const readPage = Effect.fn("LearnMaterialService.readPage")(
+    function* (
+      item: Extract<LearnAddMaterialInput["item"], { readonly _tag: "Page" }>,
+      checkFits: (candidate: Candidate) => Effect.Effect<void, LearnError>,
+    ) {
+      const address = parsePageAddress(item.url);
+      if (address === undefined) return yield* refuse("bad-address");
+      if (isVideoPage(address)) return yield* refuse("video");
+      yield* checkFits({ kind: "file", addresses: [address] });
+      const fetched = yield* publicPages.open(address).pipe(Effect.mapError(pageProblem));
+      if (isVideoPage(fetched.url)) return yield* refuse("video");
+      const addresses =
+        fetched.url.href === address.href ? [address] : ([address, fetched.url] as const);
+      yield* checkFits({ kind: "file", addresses });
+
+      const file = pageFileType(fetched);
+      if (file.type === "video" || file.type === "unsupported") return yield* refuse(file.type);
+      const site = pageSite(fetched.url);
+      const page = (type: "html" | "document") =>
+        Effect.map(DateTime.now, (now) => ({ site, readAt: DateTime.formatIso(now), type }));
+      const hashOf = (bytes: Uint8Array) =>
+        digest.digest(Digest.sha256, bytes).pipe(Effect.map(Hex.encode), Effect.orDie);
+
+      if (file.type === "html") {
+        const filePath = yield* holdDownload(fetched.bytes, ".html");
+        const { cut, text, title } = yield* documents
+          .readPage({ path: filePath, charset: fetched.charset })
+          .pipe(Effect.mapError(pageProblem));
+        const bytes = Buffer.from(text);
+        return {
+          record: {
+            sourceId: item.sourceId,
+            kind: "file",
+            name: pageTitle(title, site),
+            sizeBytes: bytes.byteLength,
+            // A page's bytes change on every visit, even when it still says the same.
+            contentHash: yield* hashOf(bytes),
+            page: yield* page("html"),
+            ...(cut ? { cut } : {}),
+            ...(hasLikelySecret(bytes) ? { needsConsent: true } : {}),
+          },
+          text,
+          addresses,
+        } satisfies PreparedItem;
+      }
+
+      const { extension } = file;
+      const contentHash = yield* hashOf(fetched.bytes);
+      const sizeBytes = fetched.bytes.byteLength;
+      yield* checkFits({ kind: "file", addresses, sizeBytes, contentHash });
+      const filePath = yield* holdDownload(
+        extension === ".txt" ? toUtf8(fetched) : fetched.bytes,
+        extension,
+      );
+      const content = yield* documents
+        .read({ path: filePath, extension })
+        .pipe(Effect.mapError(pageProblem));
+      return {
+        record: {
+          sourceId: item.sourceId,
+          kind: "file",
+          name: pageDocumentName(fetched.url, extension, site),
+          sizeBytes,
+          contentHash,
+          page: yield* page("document"),
+          ...documentFacts(content),
+        },
+        text: content.text,
+        original: { filePath, extension },
+        addresses,
+      } satisfies PreparedItem;
+    },
+    (effect) => readingPages.withPermits(1)(effect),
+  );
 
   /** What a new course may know about an older one, as text that stays when that course changes. */
   const readCourse = Effect.fn("LearnMaterialService.readCourse")(function* (
@@ -428,7 +586,7 @@ const make = Effect.gen(function* () {
   });
 
   const addPrepared = Effect.fnUntraced(function* (
-    { owner, replaces }: LearnAddMaterialInput,
+    { owner, replaces }: Pick<LearnAddMaterialInput, "owner" | "replaces">,
     prepared: PreparedItem,
   ) {
     const folder = files.folderOf(owner);
@@ -439,16 +597,30 @@ const make = Effect.gen(function* () {
         const { extension, filePath } = prepared.original;
         yield* files.copyFile(filePath, path.join(folder, files.originalName(sourceId, extension)));
       }
+      if (prepared.addresses !== undefined) {
+        yield* files.writeText(
+          path.join(folder, files.addressName(sourceId)),
+          prepared.addresses.map((address) => address.href).join("\n"),
+        );
+      }
       yield* files.writeText(path.join(folder, files.textName(sourceId)), prepared.text);
     }).pipe(writing(folder));
     return yield* withLock(
       owner,
       Effect.uninterruptible(
         Effect.gen(function* () {
+          if (arriving.get(arrivalKey(owner, sourceId))?.isStopped === true) {
+            return yield* new LearnMaterialNotFoundError({ sourceId });
+          }
           yield* requireEditable(owner);
           yield* requireOwnerFolder(owner);
           const state = yield* readState(owner);
-          yield* checkRoom(owner, state, prepared.record, replaces);
+          yield* checkRoom(
+            owner,
+            state,
+            { ...prepared.record, addresses: prepared.addresses },
+            replaces,
+          );
           const kept = state.items.filter((item) => item.sourceId !== replaces);
           const replaced = state.items.find((item) => item.sourceId === replaces);
           const record: LearnMaterialRecord = {
@@ -464,7 +636,7 @@ const make = Effect.gen(function* () {
                 : [...state.removed, { sourceId: replaced.sourceId, number: replaced.number }],
             nextNumber: state.nextNumber + 1,
           });
-          arriving.delete(sourceId);
+          arriving.delete(arrivalKey(owner, sourceId));
           if (replaced !== undefined) {
             yield* files.removeItem(folder, replaced.sourceId).pipe(Effect.ignore({ log: true }));
           }
@@ -483,8 +655,24 @@ const make = Effect.gen(function* () {
   const add: LearnMaterialService["Service"]["add"] = Effect.fn("LearnMaterialService.add")(
     function* (input) {
       const { item, owner } = input;
-      const sourceId = yield* random.uuidV4().pipe(Effect.orDie);
-      const checkFits = (candidate: Parameters<typeof checkRoom>[2]) =>
+      const sourceId =
+        item._tag === "Page" ? item.sourceId : yield* random.uuidV4().pipe(Effect.orDie);
+      const key = arrivalKey(owner, sourceId);
+      // An ID stands for one item forever, or a finished lesson would open another one's text.
+      const claimId = withLock(
+        owner,
+        Effect.gen(function* () {
+          if (item._tag === "Page") {
+            const { items, removed } = yield* readState(owner);
+            const isTaken =
+              arriving.has(key) ||
+              [...items, ...removed].some((entry) => entry.sourceId === sourceId);
+            if (isTaken) return yield* refuse("failed");
+          }
+          arriving.set(key, { isStopped: false });
+        }),
+      );
+      const checkFits = (candidate: Candidate) =>
         withLock(
           owner,
           Effect.gen(function* () {
@@ -500,18 +688,27 @@ const make = Effect.gen(function* () {
         const prepared: PreparedItem =
           item._tag === "File"
             ? yield* readUpload(item, sourceId, checkFits)
-            : yield* readCourse(item.courseUid, sourceId);
+            : item._tag === "Page"
+              ? yield* readPage(item, checkFits)
+              : yield* readCourse(item.courseUid, sourceId);
         return toMaterial(yield* addPrepared(input, prepared));
-      });
-      arriving.add(sourceId);
-      return yield* run.pipe(
+      }).pipe(Effect.scoped);
+      return yield* Effect.acquireUseRelease(
+        claimId,
+        () => run,
         // Also when the request is cut off, but never once the list has the item.
-        Effect.onError(() =>
-          arriving.has(sourceId)
-            ? files.removeItem(files.folderOf(owner), sourceId).pipe(Effect.ignore({ log: true }))
-            : Effect.void,
-        ),
-        Effect.ensuring(Effect.sync(() => arriving.delete(sourceId))),
+        () =>
+          Effect.suspend(() =>
+            arriving.has(key)
+              ? files
+                  .removeItem(files.folderOf(owner), sourceId)
+                  .pipe(
+                    Effect.ignore({ log: true }),
+                    Effect.ensuring(Effect.sync(() => arriving.delete(key))),
+                  )
+              : Effect.void,
+          ),
+      ).pipe(
         Effect.ensuring(
           item._tag === "File" &&
             parseThreadSegmentFromAttachmentId(item.attachmentId) ===
@@ -549,6 +746,11 @@ const make = Effect.gen(function* () {
     yield* withLock(
       input.owner,
       Effect.gen(function* () {
+        const arrival = arriving.get(arrivalKey(input.owner, input.sourceId));
+        if (arrival !== undefined) {
+          arrival.isStopped = true;
+          return;
+        }
         yield* change(input, (state, item) => ({
           ...state,
           items: state.items.filter((entry) => entry !== item),
@@ -584,13 +786,18 @@ const make = Effect.gen(function* () {
           return { state, present: new Set(yield* files.listFiles(folder).pipe(reading(folder))) };
         }),
       );
-      return {
-        materials: state.items.map((item) => ({
+      const materials = yield* Effect.forEach(state.items, (item) =>
+        Effect.map(readAddresses(owner, item), ([address]): LearnMaterial => ({
           ...toMaterial(item),
+          ...(item.page === undefined || address === undefined
+            ? {}
+            : {
+                page: { ...item.page, url: address.href as NonNullable<LearnMaterialPage["url"]> },
+              }),
           ...(present.has(files.textName(item.sourceId)) ? {} : { missing: true }),
         })),
-        removed: state.removed,
-      };
+      );
+      return { materials, removed: state.removed };
     },
   );
 
@@ -615,16 +822,18 @@ const make = Effect.gen(function* () {
 
   const findOriginal: LearnMaterialService["Service"]["findOriginal"] = Effect.fn(
     "LearnMaterialService.findOriginal",
-  )(function* (courseUid, sourceId) {
-    const owner = { _tag: "Course", courseUid } as const;
+  )(function* (owner, sourceId) {
     const folder = files.folderOf(owner);
     return yield* withLock(
       owner,
       Effect.gen(function* () {
         const { items } = yield* readState(owner);
-        if (!items.some((item) => item.sourceId === sourceId)) return undefined;
+        const item = items.find((entry) => entry.sourceId === sourceId);
+        if (item === undefined) return undefined;
         const name = (yield* files.listFiles(folder).pipe(reading(folder))).find((entry) =>
-          files.isOriginal(entry, sourceId),
+          item.page?.type === "html"
+            ? entry === files.textName(sourceId)
+            : files.isOriginal(entry, sourceId),
         );
         return name === undefined ? undefined : path.join(folder, name);
       }),
@@ -703,7 +912,14 @@ const make = Effect.gen(function* () {
     return index !== undefined;
   });
 
+  const sweepDownloads = Effect.gen(function* () {
+    for (const name of yield* files.listFiles(downloadsFolder)) {
+      if (!downloads.has(name)) yield* files.discard(path.join(downloadsFolder, name));
+    }
+  }).pipe(Effect.ignore({ log: true }));
+
   const sweepDrafts: LearnMaterialService["Service"]["sweepDrafts"] = Effect.gen(function* () {
+    yield* sweepDownloads;
     const root = files.draftFilesRoot;
     const names = yield* fileSystem.readDirectory(root).pipe(Effect.orElseSucceed(() => []));
     yield* Effect.forEach(
@@ -712,9 +928,10 @@ const make = Effect.gen(function* () {
         drafts
           .withLock(draftId)(
             Effect.gen(function* () {
-              const folder = files.folderOf({ _tag: "Draft", draftId });
+              const owner = { _tag: "Draft", draftId } as const;
+              const folder = files.folderOf(owner);
               const present = yield* files.listFiles(folder);
-              if (present.some((name) => arriving.has(files.idOf(name)))) return;
+              if (present.some((name) => arriving.has(arrivalKey(owner, files.idOf(name))))) return;
               const draft = yield* drafts.get(draftId);
               // A draft that cannot be read is still the learner's, and so are its files.
               const isGone =
@@ -723,7 +940,7 @@ const make = Effect.gen(function* () {
                   path.join(config.stateDir, "learn-state", "drafts", `${draftId}.json`),
                 ));
               if (isGone || (draft !== undefined && (yield* isHandedOver(draft)))) {
-                return yield* removeOwner({ _tag: "Draft", draftId });
+                return yield* removeOwner(owner);
               }
               if (draft === undefined) return;
               const listed = new Set(draftState(draft).items.map((item) => item.sourceId));

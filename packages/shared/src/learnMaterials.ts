@@ -6,7 +6,7 @@ export function learnDraftMaterials(
   draft: Pick<LearnDraft, "sources" | "linkedCourses">,
 ): ReadonlyArray<LearnMaterial> {
   const files = draft.sources.flatMap((source): LearnMaterial[] => {
-    const { kind, label, number, sourceId, sizeBytes, pages, textPages, cut, needsConsent } =
+    const { kind, label, number, sourceId, sizeBytes, pages, textPages, cut, needsConsent, page } =
       source;
     if (kind !== "file" || number === undefined) return [];
     return [
@@ -20,6 +20,7 @@ export function learnDraftMaterials(
         ...(textPages === undefined ? {} : { textPages }),
         ...(cut === undefined ? {} : { cut }),
         ...(needsConsent === undefined ? {} : { needsConsent }),
+        ...(page === undefined ? {} : { page }),
       },
     ];
   });
@@ -59,16 +60,23 @@ const FILE_TYPES: Record<string, string> = {
   xlsx: "Excel",
 };
 
-/** "File 1 (PDF, 34 pages)": all that a model learns about an item besides its text. */
+/**
+ * "File 1 (PDF, 34 pages)": all that a model learns about an item besides its text. Of a web page
+ * it also gets the site, which helps it judge the text, but never the address or the title.
+ */
 export function describeLearnMaterial(
-  item: Pick<LearnMaterial, "number" | "kind" | "name" | "pages" | "cut">,
+  item: Pick<LearnMaterial, "number" | "kind" | "name" | "pages" | "cut" | "page">,
 ): string {
   if (item.kind === "course") {
     return `${learnMaterialLabel(item)} (a course the learner already has)`;
   }
   const extension = item.name.split(".").at(-1)?.toLowerCase() ?? "";
+  const { page } = item;
+  // A page's title can end like a file's name.
+  const type = page?.type === "html" ? "web page" : (FILE_TYPES[extension] ?? "text");
   const facts = [
-    FILE_TYPES[extension] ?? "text",
+    page === undefined ? type : `${type} from ${page.site}`,
+    ...(page === undefined ? [] : [`read ${page.readAt.slice(0, 10)}`]),
     ...(item.pages === undefined ? [] : [`${item.pages} pages`]),
     ...(item.cut === true ? ["only the first part could be read"] : []),
   ];

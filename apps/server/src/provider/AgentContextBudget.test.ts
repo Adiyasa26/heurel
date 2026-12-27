@@ -45,6 +45,7 @@ import {
   CLAUDE_PROVIDER,
   makeClaudeQueryOptions,
 } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import * as PublicPage from "../net/PublicPage.ts";
 import * as PendingSettleScripts from "../orchestration-v2/PendingSettleScripts.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStoreV2 from "../orchestration-v2/ProjectionStore.ts";
@@ -305,7 +306,7 @@ const layerPeerClients = PeerMcpClient.layer.pipe(Layer.provideMerge(layerPeerCo
 const layerPeerForwarding = PeerForwarding.layer.pipe(Layer.provideMerge(layerPeerClients));
 
 const layerPeersAndHandoff = Layer.mergeAll(
-  LearnSourceReader.layer,
+  LearnSourceReader.layer.pipe(Layer.provide(PublicPage.layer)),
   PeerLinkRequests.layer,
   RemoteDelegation.layer,
   ThreadHandoff.layer,
