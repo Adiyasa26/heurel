@@ -1569,6 +1569,9 @@ function OpenCommandPaletteDialog(props: {
   };
 
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
+  const advancedItems: typeof actionItems = [];
+  const codingItems =
+    pathname === "/learn" || pathname.startsWith("/learn/") ? advancedItems : actionItems;
 
   if (projects.length > 0) {
     const activeProjectTitle =
@@ -1577,7 +1580,7 @@ function OpenCommandPaletteDialog(props: {
       null;
 
     if (activeProjectTitle) {
-      actionItems.push({
+      codingItems.push({
         kind: "action",
         value: "action:new-thread",
         searchTerms: ["new thread", "chat", "create", "draft"],
@@ -1603,7 +1606,7 @@ function OpenCommandPaletteDialog(props: {
       });
     }
 
-    actionItems.push({
+    codingItems.push({
       kind: "submenu",
       value: "action:new-thread-in",
       searchTerms: ["new thread", "project", "pick", "choose", "select"],
@@ -1615,7 +1618,7 @@ function OpenCommandPaletteDialog(props: {
   }
 
   if (scratchTargetEnvironmentId !== null) {
-    actionItems.push({
+    codingItems.push({
       kind: "action",
       value: "action:new-thread-without-project",
       searchTerms: ["new thread", "no project", "without project", "none", "chat"],
@@ -1838,7 +1841,7 @@ function OpenCommandPaletteDialog(props: {
 
   actionItems.push(...currentThreadActionItems);
 
-  actionItems.push({
+  codingItems.push({
     kind: "action",
     value: "action:open-file-picker",
     searchTerms: ["go to file", "open file", "file picker", "find file", "quick open"],
@@ -1851,7 +1854,7 @@ function OpenCommandPaletteDialog(props: {
     },
   });
 
-  actionItems.push({
+  codingItems.push({
     kind: "action",
     value: "action:search-project-contents",
     searchTerms: ["search project", "find in files", "grep", "content search", "text search"],
@@ -1865,7 +1868,7 @@ function OpenCommandPaletteDialog(props: {
   });
 
   if (newProjectEnvironmentOptions.length > 0) {
-    actionItems.push({
+    codingItems.push({
       kind: "action",
       value: "action:new-project",
       searchTerms: ["new project", "create project", "empty", "repository", "repo", "git init"],
@@ -1907,10 +1910,10 @@ function OpenCommandPaletteDialog(props: {
       openAddProjectFlow();
     },
   };
-  actionItems.push(addProjectAction);
+  codingItems.push(addProjectAction);
 
   if (wslAddProjectEnvironmentOption) {
-    actionItems.push({
+    codingItems.push({
       kind: "action",
       value: "action:add-project:wsl-folder",
       searchTerms: ["add project", "open", "wsl", "linux", "folder", "directory"],
@@ -2470,6 +2473,9 @@ function OpenCommandPaletteDialog(props: {
   }
 
   const rootGroups = buildRootGroups({ actionItems, recentThreadItems }, messages);
+  if (advancedItems.length > 0) {
+    rootGroups.push({ value: "advanced", label: gt`Advanced`, items: advancedItems });
+  }
   const sourceSelectionViewValue =
     addProjectEnvironmentId === null ? null : `sources:${addProjectEnvironmentId}`;
   const activeGroups =
@@ -2515,7 +2521,10 @@ function OpenCommandPaletteDialog(props: {
         ? {
             allOptions: {
               rootGroups,
-              nestedItems: buildNestedSearchItems(actionItems, deferredQuery),
+              nestedItems: buildNestedSearchItems(
+                [...actionItems, ...advancedItems],
+                deferredQuery,
+              ),
             },
           }
         : {}),
