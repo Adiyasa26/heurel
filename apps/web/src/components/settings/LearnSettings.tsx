@@ -15,6 +15,7 @@ import {
   setLearnShortcutOverride,
 } from "../learn/learnShortcuts";
 import { setLearnSoundsEnabled } from "../learn/learnRewards";
+import { WebPageReaderSettings } from "./WebPageReaderSettings";
 import { LearnOverlaySettingsControls } from "../learn/notch/LearnOverlaySettingsControls";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
@@ -251,6 +252,7 @@ export function LearnSettingsPanel() {
         />
       </SettingsSection>
 
+      <WebPageReaderSettings />
       <SettingsSection id="learn-shortcuts" title={gt`Hands-On shortcuts`}>
         <p className="px-4 py-2.5 text-xs text-muted-foreground">
           {gt`Registered globally only while a Hands-On session is active and pause when you lock or sleep your machine.`}

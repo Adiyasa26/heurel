@@ -32,6 +32,12 @@ Heurel says what went wrong and what you can do about that page. The most common
 
 Choose **Paste the text** to copy the text from your own browser, or save the page as a PDF and add that file.
 
+For pages that need a browser, open **Settings → Learn → Web pages**. If you use several computers, choose the one that runs your course. **Install** checks for an existing copy of Firecrawl Local first. If a download is available, Heurel shows its size before you choose it. You can also skip this choice during setup and come back to it here.
+
+Firecrawl Local uses Chrome or Edge on that computer. It needs no account and sends no pages to Firecrawl. While it's on, your tutor can open up to 10 different public web addresses per run. The websites see requests from that computer.
+
+**Stop using** leaves your own copy in place. If Heurel installed it, you can switch it off or choose **Remove**. Your saved pages stay in your course.
+
 Click a page you added to see the text Heurel saved. This is the best way to check that it got the article and not a cookie message.
 
 ## Where your files go
