@@ -726,6 +726,7 @@ describe("course material", () => {
     await using screen = await render(<client.Course />);
     await check();
     await expect.element(button("Add")).toBeEnabled();
+    await expect.element(button("Actions for Lenses")).toBeEnabled();
     await screen.rerender(<client.Course open={false} />);
     await screen.rerender(<client.Course />);
     await expect.element(screen.getByText("Checking for changes…")).toBeVisible();
@@ -829,6 +830,7 @@ describe("course material", () => {
     await using screen = await render(<client.Course />);
     await check();
     await userEvent.click(button("Stop"));
+    await expect.element(button("Actions for Exposure")).toBeEnabled();
     expect(client.refreshMaterial.mock.calls[0]?.[1].aborted).toBe(true);
     await check();
     await expect.element(button("Actions for Exposure")).not.toBeInTheDocument();
@@ -845,11 +847,13 @@ describe("course material", () => {
     client.addMaterial.mockReturnValueOnce(late.promise);
     client.removeMaterial.mockResolvedValueOnce(ok(undefined));
     await using screen = await render(<client.Course />);
-    await userEvent.click(button("Actions for Exposure"));
+    button("Actions for Exposure").element().focus();
+    await userEvent.keyboard("{Enter}");
     await expect.element(menu("Replace")).toBeVisible();
     await expect.element(menu("Read again")).not.toBeInTheDocument();
-    await userEvent.click(menu("Replace"));
-    await userEvent.click(menu("Web page…"));
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.element(menu("File…")).toBeVisible();
+    await userEvent.keyboard("{ArrowDown}{Enter}");
     await userEvent.fill(
       page.getByRole("textbox", { name: "Page address" }),
       "https://photos.test/article",

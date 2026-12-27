@@ -1,7 +1,7 @@
 import { learnPageRecoveries } from "@heurel/client-runtime/learn-topic-text";
 import type { LearnMaterialProblem } from "@heurel/contracts/learn";
 import { parsePageAddress } from "@heurel/shared/pageAddress";
-import { T, useGT } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 import { useId, useRef, useState } from "react";
 import { Button } from "../ui/button";
 import {
@@ -65,8 +65,17 @@ export function LearnPageDialog(props: PageEntry & { close: () => void }) {
           </DialogHeader>
           <DialogPanel>
             <div className="grid gap-2 text-sm">
-              <label htmlFor={field} className="font-medium">
-                {props.paste ? gt`Text from ${{ site: props.site }}` : gt`Page address`}
+              <label htmlFor={field} className="wrap-anywhere font-medium">
+                {props.paste ? (
+                  <T>
+                    Text from{" "}
+                    <bdi dir="ltr">
+                      <Var>{props.site}</Var>
+                    </bdi>
+                  </T>
+                ) : (
+                  gt`Page address`
+                )}
               </label>
               {props.paste ? (
                 <Textarea

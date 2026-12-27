@@ -85,7 +85,27 @@ export function useLearnCourseMaterials(
         courseUid: client.owner.courseUid,
         ...(response.ok ? { list: response.data } : {}),
       });
-      if (response.ok) details?.onList(client.owner.courseUid, response.data);
+      if (response.ok) {
+        details?.onList(client.owner.courseUid, response.data);
+        if (!key || !response.data.removed.length) return;
+        setWorks((current) => {
+          const work = current.get(key);
+          if (!work) return current;
+          const removed = new Set(response.data.removed.map((item) => item.sourceId));
+          const kept = new Map(work);
+          for (const [id, task] of work) {
+            if (typeof id !== "string" || task.kind === "removed") continue;
+            if (removed.has(id)) kept.delete(id);
+            if (task.kind !== "checked") continue;
+            const result = task.result;
+            if (result.result === "changed" && removed.has(result.material.sourceId))
+              kept.delete(id);
+            if (result.result === "already-newest" && removed.has(result.existing.sourceId))
+              kept.delete(id);
+          }
+          return kept.size === work.size ? current : new Map(current).set(key, kept);
+        });
+      }
     }
   };
   const read = useEffectEvent(refresh);

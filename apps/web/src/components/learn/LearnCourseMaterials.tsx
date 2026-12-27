@@ -77,11 +77,12 @@ export function LearnMaterialDialogs({ state }: { state: CourseMaterials }) {
   );
 }
 
-function restoreFocusAfterRemoval(row: HTMLDivElement | null) {
-  if (!row) return;
+function restoreFocusAfterRemoval(element: HTMLDivElement | null) {
+  if (!element) return;
   return () => {
-    if (row.contains(row.ownerDocument.activeElement))
-      row.closest("section")?.querySelector("button")?.focus({ preventScroll: true });
+    if (!element.contains(element.ownerDocument.activeElement)) return;
+    const row = element.parentElement?.closest<HTMLElement>("[data-source-id]");
+    (row ?? element.closest("section")?.querySelector("button"))?.focus({ preventScroll: true });
   };
 }
 
@@ -98,7 +99,7 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
 
   if (!materialClient || (!list && !state.failed)) return null;
   const { actions, owner, pageReader } = materialClient;
-  const items = list?.materials ?? [];
+  const items = list?.materials.filter((item) => work.get(item.sourceId)?.kind !== "removed") ?? [];
   const focusRow = (id: WorkId) => {
     const root = section.current;
     const row =
@@ -118,7 +119,7 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
       pending.kind === "checking"
         ? { kind: "unreadable", problem: "failed" }
         : {
-            kind: "failed" as const,
+            kind: "failed",
             error: learnMaterialProblem(gt),
           },
     );
@@ -251,14 +252,24 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
     };
     switch (task.kind) {
       case "checking":
+      case "reading": {
+        const page = task.kind === "reading" ? task.page : null;
         return (
-          <div className="flex flex-wrap items-center justify-between gap-1">
-            <span role="status">
-              <T>Checking for changes…</T>
+          <div ref={restoreFocusAfterRemoval} className="flex items-center gap-1.5">
+            {page && <GlobeIcon aria-hidden="true" className="size-3 shrink-0" />}
+            <span role="status" className="min-w-0 flex-1 wrap-anywhere">
+              {page ? (
+                <>
+                  <bdi dir="ltr">{page.site}</bdi> · <T>Reading…</T>
+                </>
+              ) : (
+                <T>Checking for changes…</T>
+              )}
             </span>
             <Button
               size="xs"
               variant="outline"
+              aria-label={page ? gt`Stop reading ${{ site: page.site }}` : undefined}
               onClick={() => {
                 task.stop.abort();
                 dismiss();
@@ -268,6 +279,7 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
             </Button>
           </div>
         );
+      }
       case "checked":
       case "unreadable":
         if (!item || !materialClient.refreshReader) return null;
@@ -280,26 +292,6 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
             remove={() => setRemoving(item)}
             check={(replace) => readAgain(item, replace)}
           />
-        );
-      case "reading":
-        return (
-          <div className="flex items-center gap-1.5">
-            <GlobeIcon aria-hidden="true" className="size-3 shrink-0" />
-            <span role="status" className="min-w-0 flex-1 wrap-anywhere">
-              <bdi dir="ltr">{task.page.site}</bdi> · <T>Reading…</T>
-            </span>
-            <Button
-              size="xs"
-              variant="outline"
-              aria-label={gt`Stop reading ${{ site: task.page.site }}`}
-              onClick={() => {
-                task.stop.abort();
-                dismiss();
-              }}
-            >
-              <T>Stop</T>
-            </Button>
-          </div>
         );
       case "saving":
         return (
@@ -383,10 +375,7 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
         {items.map((item) => {
           const task = work.get(item.sourceId);
           const busy =
-            task?.kind === "saving" ||
-            task?.kind === "reading" ||
-            task?.kind === "checking" ||
-            task?.kind === "removed";
+            task?.kind === "saving" || task?.kind === "reading" || task?.kind === "checking";
           return (
             <div
               data-source-id={item.sourceId}
@@ -536,8 +525,7 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
           );
         })}
         {Array.from(work, ([id, task]) =>
-          typeof id === "string" &&
-          (task.kind !== "removed" || items.some((item) => item.sourceId === id)) ? null : (
+          typeof id === "string" && task.kind !== "removed" ? null : (
             <div key={typeof id === "string" ? id : id.add} className="wrap-anywhere">
               {notice(id, task)}
             </div>
