@@ -65,6 +65,7 @@ import { useWrappedUnopened } from "../../state/wrapped-notice";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { usageAxisDayLabel, usageAxisHourLabel } from "./usageAxisLabels";
 import type { UsageAccessPrompt } from "@heurel/client-runtime/state/usage-access";
+import { WRAPPED_ENABLED } from "@heurel/shared/wrappedEnabled";
 import { UsageAccessCard } from "./UsageAccessCard";
 import { UsageDailyChart } from "./UsageDailyChart";
 import { toggleUsageEnvironment } from "./usageEnvironmentSelection";
@@ -327,31 +328,33 @@ function UsageScreen(props: {
           }
         >
           <View className="w-full gap-4 self-center" style={{ maxWidth: MAX_CONTENT_WIDTH }}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={gt`Open Wrapped 2026`}
-              onPress={() =>
-                (navigation as { navigate: (name: string) => void }).navigate("Wrapped")
-              }
-              className="flex-row items-center justify-between rounded-[24px] border-continuous bg-grouped-card px-4 py-3.5 active:opacity-80"
-            >
-              <View className="flex-1 gap-0.5 pr-3">
-                <View className="flex-row items-center gap-1.5">
-                  <Text className="text-xs font-heurel-semibold text-primary">
-                    <T>Wrapped 2026</T>
+            {WRAPPED_ENABLED ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={gt`Open Wrapped 2026`}
+                onPress={() =>
+                  (navigation as { navigate: (name: string) => void }).navigate("Wrapped")
+                }
+                className="flex-row items-center justify-between rounded-[24px] border-continuous bg-grouped-card px-4 py-3.5 active:opacity-80"
+              >
+                <View className="flex-1 gap-0.5 pr-3">
+                  <View className="flex-row items-center gap-1.5">
+                    <Text className="text-xs font-heurel-semibold text-primary">
+                      <T>Wrapped 2026</T>
+                    </Text>
+                    {isWrappedUnopened ? <View className="size-2 rounded-full bg-primary" /> : null}
+                  </View>
+                  <Text className="text-base font-heurel-medium text-foreground">
+                    <T>See your year across connected machines</T>
                   </Text>
-                  {isWrappedUnopened ? <View className="size-2 rounded-full bg-primary" /> : null}
                 </View>
-                <Text className="text-base font-heurel-medium text-foreground">
-                  <T>See your year across connected machines</T>
-                </Text>
-              </View>
-              <SymbolView
-                name="chevron.right"
-                size={13}
-                tintColorClassName="accent-foreground-tertiary"
-              />
-            </Pressable>
+                <SymbolView
+                  name="chevron.right"
+                  size={13}
+                  tintColorClassName="accent-foreground-tertiary"
+                />
+              </Pressable>
+            ) : null}
             {wide ? (
               <View className="flex-row items-center gap-3">
                 {showingLimits ? (

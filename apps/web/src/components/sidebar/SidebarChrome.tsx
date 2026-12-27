@@ -1,3 +1,4 @@
+import { WRAPPED_ENABLED } from "@heurel/shared/wrappedEnabled";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -381,21 +382,23 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({ learn }: { learn: 
               onClick={handleUsageClick}
             />
           ) : null}
-          <SidebarUtilityItem
-            icon={
-              <>
-                <GiftIcon />
-                {isWrappedUnopened ? (
-                  <span
-                    aria-hidden
-                    className="absolute right-1 top-1 size-2 rounded-full bg-primary ring-2 ring-sidebar"
-                  />
-                ) : null}
-              </>
-            }
-            label={gt`Wrapped 2026`}
-            onClick={handleWrappedClick}
-          />
+          {WRAPPED_ENABLED ? (
+            <SidebarUtilityItem
+              icon={
+                <>
+                  <GiftIcon />
+                  {isWrappedUnopened ? (
+                    <span
+                      aria-hidden
+                      className="absolute right-1 top-1 size-2 rounded-full bg-primary ring-2 ring-sidebar"
+                    />
+                  ) : null}
+                </>
+              }
+              label={gt`Wrapped 2026`}
+              onClick={handleWrappedClick}
+            />
+          ) : null}
         </>
       )}
       <SidebarThreadUndoNotice />

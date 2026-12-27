@@ -1,5 +1,6 @@
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { WRAPPED_UNTIL } from "@heurel/shared/wrappedEveryone";
+import { WRAPPED_ENABLED } from "@heurel/shared/wrappedEnabled";
 import * as Atom from "effect/reactivity/Atom";
 
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
@@ -17,6 +18,7 @@ export function createHasWrappedYearAtom(input: {
   ) => Atom.Atom<{ readonly counts: ReadonlyMap<unknown, number> } | null>;
 }) {
   return Atom.make((get) => {
+    if (!WRAPPED_ENABLED) return false;
     if (get(input.threadShellsAtom).some((thread) => thread.createdAt < WRAPPED_UNTIL)) return true;
     // Threads settled a while ago are only counted, not listed.
     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {

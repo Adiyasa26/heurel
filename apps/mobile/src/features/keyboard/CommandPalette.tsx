@@ -68,6 +68,7 @@ import {
 } from "@heurel/client-runtime/state/peerLinks";
 import { threadRuntimeCanArchive } from "@heurel/client-runtime/state/models";
 import { pickTriageEnvironment } from "@heurel/client-runtime/state/triage-target";
+import { WRAPPED_ENABLED } from "@heurel/shared/wrappedEnabled";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { serverEnvironment } from "../../state/server";
@@ -401,13 +402,17 @@ export function CommandPalette(props: {
         searchTerms: ["tools", "mcp", "sign in", "oauth"],
         run: () => openSettings(navigation, "SettingsTools"),
       },
-      {
-        key: "wrapped",
-        kind: "action",
-        title: gt`Open Wrapped 2026`,
-        searchTerms: ["wrapped", "year", "recap", "review", "stats", "share"],
-        run: () => navigation.navigate("Wrapped"),
-      },
+      ...(WRAPPED_ENABLED
+        ? [
+            {
+              key: "wrapped",
+              kind: "action" as const,
+              title: gt`Open Wrapped 2026`,
+              searchTerms: ["wrapped", "year", "recap", "review", "stats", "share"],
+              run: () => navigation.navigate("Wrapped"),
+            },
+          ]
+        : []),
       {
         key: "usage",
         kind: "action",

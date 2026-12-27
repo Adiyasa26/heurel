@@ -333,6 +333,7 @@ import { buildSidebarProjectPickerEntries } from "../sidebarProjectGrouping";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { threadRecentUse } from "@heurel/shared/paletteSearch";
+import { WRAPPED_ENABLED } from "@heurel/shared/wrappedEnabled";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 const EMPTY_BROWSE_ENTRIES: FilesystemBrowseResult["entries"] = [];
@@ -2372,16 +2373,18 @@ function OpenCommandPaletteDialog(props: {
     },
   });
 
-  actionItems.push({
-    kind: "action",
-    value: "action:wrapped",
-    searchTerms: ["wrapped", "year", "recap", "review", "2026", "stats", "share"],
-    title: gt`Open Wrapped 2026`,
-    icon: <GiftIcon className={ITEM_ICON_CLASS} />,
-    run: async () => {
-      await navigate({ to: "/wrapped" });
-    },
-  });
+  if (WRAPPED_ENABLED) {
+    actionItems.push({
+      kind: "action",
+      value: "action:wrapped",
+      searchTerms: ["wrapped", "year", "recap", "review", "2026", "stats", "share"],
+      title: gt`Open Wrapped 2026`,
+      icon: <GiftIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/wrapped" });
+      },
+    });
+  }
 
   for (const direction of [1, -1] as const) {
     const title =

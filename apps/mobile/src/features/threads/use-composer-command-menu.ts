@@ -93,6 +93,7 @@ import type { MessageResolver } from "../../i18n/messages";
 import type { ComposerCommandItem } from "./ComposerCommandPopover";
 import { scoreSlashSkillQuery } from "./composerSlashSkillSearch";
 import { awaitAtomResult, settleAsyncResult } from "@heurel/client-runtime/state/runtime";
+import { WRAPPED_ENABLED } from "@heurel/shared/wrappedEnabled";
 import * as Effect from "effect/Effect";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { projectEnvironment } from "../../state/projects";
@@ -529,7 +530,7 @@ export function useComposerCommandMenu({
           offersFreshSession: onFreshSession !== undefined,
           offersSideChat,
           offersSecret: onAddSecret !== undefined,
-          offersWrapped: onOpenWrapped !== undefined,
+          offersWrapped: WRAPPED_ENABLED && onOpenWrapped !== undefined,
           selectedProviderStatus: selectedProviderStatus
             ? {
                 ...selectedProviderStatus,

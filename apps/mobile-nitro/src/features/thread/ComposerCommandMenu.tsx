@@ -72,6 +72,7 @@ import {
   scoreQueryMatch,
 } from "@heurel/shared/searchRanking";
 import { USAGE_LIMITS_COMMAND } from "@heurel/shared/usageLimits";
+import { WRAPPED_ENABLED } from "@heurel/shared/wrappedEnabled";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
@@ -323,7 +324,7 @@ function slashItems(input: {
     }
   };
   // Like /model, /wrapped and /secret work anywhere in a message.
-  local("wrapped", resolve(msg("Open your Heurel Wrapped 2026")));
+  if (WRAPPED_ENABLED) local("wrapped", resolve(msg("Open your Heurel Wrapped 2026")));
   if (input.offersSecret) local("secret", resolve(msg("Add a key or password, kept out of chat")));
   // Providers expand commands only at the start of a message, and Heurel's own run only there too.
   if (input.atPromptStart && input.local.sideChatUnavailableReason === null) {

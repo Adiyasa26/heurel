@@ -33,6 +33,7 @@ import {
 } from "@heurel/shared/paletteSearch";
 import { searchMatchHintLabel } from "@heurel/shared/paletteSearchCopy";
 import { POP_DIRECTIONAL_ISOLATE, textDirectionIsolate } from "@heurel/shared/textDirection";
+import { WRAPPED_ENABLED } from "@heurel/shared/wrappedEnabled";
 import { HeurelUIKit } from "app-heureluikit";
 import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
@@ -474,13 +475,17 @@ function OpenCommandPaletteContent() {
         searchTerms: ["widget"],
         run: () => openAppLink({ kind: "settings", screen: { name: "HomeWidgets" } }),
       },
-      {
-        key: "wrapped",
-        kind: "action",
-        title: m(msg("Open Wrapped 2026")),
-        searchTerms: ["wrapped", "year", "recap", "review", "stats", "share"],
-        run: () => openTabDetail("UsageTab", "Wrapped"),
-      },
+      ...(WRAPPED_ENABLED
+        ? [
+            {
+              key: "wrapped",
+              kind: "action" as const,
+              title: m(msg("Open Wrapped 2026")),
+              searchTerms: ["wrapped", "year", "recap", "review", "stats", "share"],
+              run: () => openTabDetail("UsageTab", "Wrapped"),
+            },
+          ]
+        : []),
       {
         key: "usage",
         kind: "action",
