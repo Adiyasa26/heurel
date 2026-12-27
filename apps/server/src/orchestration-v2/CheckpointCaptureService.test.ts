@@ -7,15 +7,16 @@ import {
   CheckpointScopeId,
   MessageId,
   NodeId,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2Run,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderThreadId,
   RunId,
   ThreadId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/baseSchemas";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2Run,
+} from "@heurel/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import * as IdAllocator from "@heurel/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

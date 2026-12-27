@@ -1,10 +1,8 @@
 import { msg } from "gt-i18n";
 import { detailFromError, translatableDetail } from "../errors/translatable.ts";
-import type {
-  DesktopSshEnvironmentTarget,
-  EnvironmentId,
-  ExecutionEnvironmentDescriptor,
-} from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ExecutionEnvironmentDescriptor } from "@heurel/contracts/environment";
+import type { DesktopSshEnvironmentTarget } from "@heurel/contracts/ipc";
 import { resolveRemotePairingTarget } from "@heurel/shared/remote";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

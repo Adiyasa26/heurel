@@ -5,18 +5,16 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@heurel/client-runtime/state/runtime";
-import {
-  AuthOrchestrationOperateScope,
-  DEFAULT_SERVER_SETTINGS,
-  type ChatAttachment,
-  type ModelSelection,
-  type EnvironmentId,
-  type LearnBriefContextRecord,
-  type LearnContextRecord,
-  type ProjectId,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@heurel/contracts";
+import { AuthOrchestrationOperateScope } from "@heurel/contracts/auth";
+import type { EnvironmentId, ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ChatAttachment } from "@heurel/contracts/chatAttachment";
+import type {
+  LearnBriefContextRecord,
+  LearnContextRecord,
+} from "@heurel/contracts/composerContext";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
+import { DEFAULT_SERVER_SETTINGS } from "@heurel/contracts/settings";
 import { useLearnLibraryPermissions, useLearnLibraryRpcClient } from "~/rpc/learn";
 import type { LearnTreeSnapshot, LearnSessionHandoff } from "@heurel/contracts/learn";
 import { resolveProjectSettings } from "@heurel/shared/projectSettings";

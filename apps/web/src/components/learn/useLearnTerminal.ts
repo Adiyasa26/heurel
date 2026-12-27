@@ -1,9 +1,6 @@
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
-import {
-  AuthTerminalOperateScope,
-  AuthTerminalReadScope,
-  type EnvironmentId,
-} from "@heurel/contracts";
+import { AuthTerminalOperateScope, AuthTerminalReadScope } from "@heurel/contracts/auth";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import { focusActiveDrawerTerminal } from "~/lib/terminalFocus";

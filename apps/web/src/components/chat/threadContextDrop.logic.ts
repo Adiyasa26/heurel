@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@heurel/contracts";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import { threadContextRecord } from "@heurel/shared/composerContextReferences";
 
 export type ThreadContextDropRef = ScopedThreadRef & { readonly title?: string };

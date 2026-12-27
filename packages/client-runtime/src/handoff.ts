@@ -1,12 +1,11 @@
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import type {
-  ModelSelection,
   OrchestrationV2ModelSwitch,
   OrchestrationV2Run,
   OrchestrationV2TurnItem,
-  ProviderInstanceId,
-  ServerProvider,
-  ServerProviderModel,
-} from "@heurel/contracts";
+} from "@heurel/contracts/orchestrationV2";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ServerProvider, ServerProviderModel } from "@heurel/contracts/server";
 import {
   DEFAULT_VARIANT_CHOICE_ID,
   getModelSelectionStringOptionValue,

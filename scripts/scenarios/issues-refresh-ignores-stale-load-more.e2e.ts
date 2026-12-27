@@ -1,10 +1,6 @@
 /// <reference lib="dom" />
-import type {
-  IssueListInput,
-  IssueListResult,
-  IssueTrackerKind,
-  ProjectId,
-} from "@heurel/contracts";
+import type { ProjectId } from "@heurel/contracts/baseSchemas";
+import type { IssueListInput, IssueListResult, IssueTrackerKind } from "@heurel/contracts/issue";
 import { expect } from "e2e";
 
 import { test, WEB } from "./heurel.ts";

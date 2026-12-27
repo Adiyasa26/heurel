@@ -1,7 +1,7 @@
-import type { DiscoveredLocalServer } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { DiscoveredLocalServer } from "@heurel/contracts/preview";
 import { isLoopbackHost } from "@heurel/shared/preview";
 
-import type { EnvironmentId } from "@heurel/contracts";
 import { resolveDiscoveredServerUrl } from "~/browser/browserTargetResolver";
 import { useDiscoveredPortsState } from "~/portDiscoveryState";
 

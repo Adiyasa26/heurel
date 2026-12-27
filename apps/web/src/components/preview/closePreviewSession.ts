@@ -1,10 +1,7 @@
 import type { AtomCommandResult } from "@heurel/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  PreviewCloseInput,
-  PreviewSessionSnapshot,
-  ScopedThreadRef,
-} from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type { PreviewCloseInput, PreviewSessionSnapshot } from "@heurel/contracts/preview";
 
 import { rendersServerTabNatively } from "~/browser/previewRuntime";
 import { useClosedViewStore } from "~/closedViewStore";

@@ -7,7 +7,7 @@ import {
   type ThreadSyncError,
   visibilityParentKey,
 } from "@heurel/client-runtime/state/threads";
-import type { ScopedThreadRef } from "@heurel/contracts";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import * as Option from "effect/Option";
 import { Link, Navigate, useNavigate, useRouterState } from "@tanstack/react-router";
 import { T, useMessages } from "gt-react";
@@ -253,7 +253,7 @@ export function ThreadRouteView({
     } else {
       redirect = <Navigate to="/" replace />;
     }
-  } else if (renderState === "unreachable") {
+  } else if (renderState === "unreachable" || (offShellBlocked && environmentUnreachable)) {
     view = <UnreachableEnvironmentState />;
   } else if (hiddenByTagFilter) {
     redirect = <Navigate to="/" replace />;

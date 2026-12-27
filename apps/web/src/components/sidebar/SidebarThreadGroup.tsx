@@ -4,6 +4,7 @@ import {
   threadGroupPinnable,
   threadGroupPullRequestCount,
   threadGroups,
+  type ThreadGroupDestination,
 } from "@heurel/client-runtime/state/thread-groups";
 import {
   canSnooze,
@@ -26,7 +27,9 @@ import { observeResize } from "~/lib/observeResize";
 import { useUiStateStore } from "../../uiStateStore";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import { requestCustomSnooze } from "../customSnoozeDialogStore";
-import type { ProjectIconColor, ScopedProjectRef, ThreadGroup } from "@heurel/contracts";
+import type { ScopedProjectRef } from "@heurel/contracts/environment";
+import type { ThreadGroup } from "@heurel/contracts/orchestrationV2";
+import type { ProjectIconColor } from "@heurel/contracts/project";
 import { T, useGT, useMessages } from "gt-react";
 import {
   AlarmClockOffIcon,
@@ -49,7 +52,6 @@ import {
   animateSidebarLayoutChanges,
   resolveThreadLastVisitedAt,
   type SidebarSection,
-  type ThreadGroupDestination,
 } from "../Sidebar.logic";
 import {
   SIDEBAR_GROUP_DRAG_OFFSET,

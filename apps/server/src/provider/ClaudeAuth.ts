@@ -1,8 +1,5 @@
-import {
-  type ProviderAuthMethod,
-  type ProviderInstanceId,
-  ProviderSetupError,
-} from "@heurel/contracts";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import { type ProviderAuthMethod, ProviderSetupError } from "@heurel/contracts/providerSetup";
 import type { ProviderAuthController } from "@heurel/provider-core/server/auth";
 import { collectUint8StreamText } from "@heurel/provider-core/server/collectStreamText";
 import * as ProviderAuthFlow from "@heurel/provider-core/server/providerAuthFlow";

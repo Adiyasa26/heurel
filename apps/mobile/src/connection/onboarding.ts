@@ -3,7 +3,7 @@ import {
   createAtomCommandScheduler,
   createRuntimeCommand,
 } from "@heurel/client-runtime/state/runtime";
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 
 import { connectionAtomRuntime } from "./runtime";

@@ -1,20 +1,20 @@
-import { SourceControlProviderKind } from "@heurel/contracts";
+import { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import type {
+  PullRequestDetail,
+  PullRequestListEntry,
+  PullRequestListInput,
+  PullRequestListResult,
+  PullRequestSummary,
+} from "@heurel/contracts/pullRequest";
+import { SourceControlProviderKind } from "@heurel/contracts/sourceControl";
 import { it as effectIt } from "@effect/vitest";
 import type { EnvironmentProject } from "@heurel/client-runtime/state/shell";
 import type { PullRequestAnswerHandlers } from "@heurel/client-runtime/state/pull-requests";
-import {
-  EnvironmentId,
-  ProjectId,
-  type PullRequestDetail,
-  type PullRequestListEntry,
-  type PullRequestListInput,
-  type PullRequestListResult,
-  type PullRequestSummary,
-} from "@heurel/contracts";
 import * as Cause from "effect/Cause";
 import * as TestClock from "effect/testing/TestClock";
 import * as Effect from "effect/Effect";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 const listAnswers = vi.hoisted(() => new Map<string, unknown>());

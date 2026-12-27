@@ -1,16 +1,15 @@
+import { type AuthEnvironmentScope, AuthStandardClientScopes } from "@heurel/contracts/auth";
+import type { AuthSessionId } from "@heurel/contracts/baseSchemas";
+import { EnvironmentHttpApi } from "@heurel/contracts/environmentHttp";
+import { managedCapabilityDenial } from "@heurel/contracts/managedPolicy";
 import {
-  type AuthEnvironmentScope,
-  type AuthSessionId,
-  AuthStandardClientScopes,
-  EnvironmentHttpApi,
-  managedCapabilityDenial,
   type PeerLinkClientPairingCredential,
   type PeerLinkClientPairingInput,
   type PeerLinkClientPairingRequest,
   type PeerLinkClientPairingResult,
-  PeerLinkError,
   type PeerLinkLinkPairingInput,
-} from "@heurel/contracts";
+  PeerLinkError,
+} from "@heurel/contracts/peerLink";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";

@@ -14,15 +14,16 @@ import {
 } from "@heurel/client-runtime/issue-list";
 import { issueTrackerDetailText } from "@heurel/client-runtime/state/issue-trackers";
 import { squashAtomCommandFailure } from "@heurel/client-runtime/state/runtime";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   IssueInvolvement,
   IssueListCursors,
   IssueListInput,
   IssueListSort,
   IssueListState,
-} from "@heurel/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+} from "@heurel/contracts/issue";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { msg, useGT, useMessages, type Msg } from "gt-react-native";
 import { use, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Keyboard, Platform, ScrollView, View } from "react-native";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId } from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
 
 import type { ProjectGroup } from "./projectGrouping.ts";
 import { isSettingsConfigPending, isSettingsScopeConfigPending } from "./sharedSettings.ts";

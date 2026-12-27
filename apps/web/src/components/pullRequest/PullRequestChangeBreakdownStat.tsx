@@ -1,5 +1,6 @@
 import { formatDiffCount } from "@heurel/client-runtime/diff-count";
-import type { EnvironmentId, PullRequestRef } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { PullRequestRef } from "@heurel/contracts/pullRequest";
 import { T } from "gt-react";
 import { useState } from "react";
 

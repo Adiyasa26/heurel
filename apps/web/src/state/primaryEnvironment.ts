@@ -1,5 +1,5 @@
-import type { EnvironmentId } from "@heurel/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentCatalog } from "../connection/catalog";
 import { appAtomRegistry } from "../rpc/atomRegistry";

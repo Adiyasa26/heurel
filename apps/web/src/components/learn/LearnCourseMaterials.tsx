@@ -1,7 +1,8 @@
+import type { LearnLibraryCourse, LearnMaterial } from "@heurel/contracts/learn";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
 import { learnMaterialLimit, learnTopicCourses } from "@heurel/client-runtime/learn-topic-text";
-import type { EnvironmentId, LearnLibraryCourse, LearnMaterial } from "@heurel/contracts";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT } from "gt-react";
 import { EllipsisIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 import { useId, useRef, useState } from "react";

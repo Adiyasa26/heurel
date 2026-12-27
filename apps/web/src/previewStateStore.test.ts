@@ -1,10 +1,6 @@
 import { scopedThreadKey, scopeThreadRef } from "@heurel/client-runtime/environment";
-import {
-  type EnvironmentId,
-  type PreviewEvent,
-  type PreviewSessionSnapshot,
-  ThreadId,
-} from "@heurel/contracts";
+import { type EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { PreviewEvent, PreviewSessionSnapshot } from "@heurel/contracts/preview";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {

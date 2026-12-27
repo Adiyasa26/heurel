@@ -1,5 +1,5 @@
 import { assetImageCacheKey } from "@heurel/client-runtime/state/asset-image-cache-key";
-import { EnvironmentId, ThreadId } from "@heurel/contracts";
+import { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { assetImageSource } from "./assetImageSource";

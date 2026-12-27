@@ -3,7 +3,8 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@heurel/client-runtime/state/runtime";
-import type { EnvironmentId, ResolvedKeybindingsConfig } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ResolvedKeybindingsConfig } from "@heurel/contracts/keybindings";
 import { useMessages, msg } from "gt-react";
 import type { KeyboardEvent } from "react";
 

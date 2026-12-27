@@ -1,4 +1,4 @@
-import { parseGoalCommand } from "@heurel/contracts";
+import { parseGoalCommand } from "@heurel/contracts/orchestrationV2";
 import { splitsSurrogatePair } from "@heurel/shared/assistantCitations";
 import * as Effect from "effect/Effect";
 import * as JsonSchema from "effect/JsonSchema";

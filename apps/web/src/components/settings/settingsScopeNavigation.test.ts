@@ -1,4 +1,5 @@
-import { EnvironmentId, ProviderInstanceId, ScheduledTaskId } from "@heurel/contracts";
+import { EnvironmentId, ScheduledTaskId } from "@heurel/contracts/baseSchemas";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import {
   createMemoryHistory,
   createRootRoute,

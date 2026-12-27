@@ -2,12 +2,10 @@ import {
   getPromptControlledTraits,
   getTraitSelectChange,
 } from "@heurel/client-runtime/model-traits";
-import {
-  ProviderInstanceId,
-  type ManagedPolicySummary,
-  type ProviderOptionDescriptor,
-  type RuntimeMode,
-} from "@heurel/contracts";
+import type { ManagedPolicySummary } from "@heurel/contracts/managedPolicy";
+import type { ProviderOptionDescriptor } from "@heurel/contracts/model";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { RuntimeMode } from "@heurel/contracts/providerPolicy";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

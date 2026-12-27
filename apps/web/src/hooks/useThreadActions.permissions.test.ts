@@ -1,13 +1,8 @@
-import {
-  AuthOrchestrationOperateScope,
-  AuthSourceControlWriteScope,
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  type ScopedThreadRef,
-} from "@heurel/contracts";
+import { AuthOrchestrationOperateScope, AuthSourceControlWriteScope } from "@heurel/contracts/auth";
+import { EnvironmentId, ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { scopedThreadKey, scopeThreadRef } from "@heurel/client-runtime/environment";

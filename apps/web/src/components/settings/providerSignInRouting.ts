@@ -1,5 +1,5 @@
 import type { PreparedConnection } from "@heurel/client-runtime/connection";
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { isLoopbackHost } from "@heurel/shared/preview";
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";

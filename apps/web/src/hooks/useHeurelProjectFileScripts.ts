@@ -1,9 +1,9 @@
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import {
   HEUREL_PROJECT_FILE_NAME,
-  type EnvironmentId,
   type HeurelProjectFile,
   type HeurelProjectFileScript,
-} from "@heurel/contracts";
+} from "@heurel/contracts/heurelProjectFile";
 import { parseHeurelProjectFile } from "@heurel/shared/heurelProjectFile";
 
 import { useProjectFileQuery } from "~/components/files/projectFilesQueryState";

@@ -4,7 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { describe, expect, it, vi } from "@effect/vitest";
-import type { DesktopLearnTargetWindow } from "@heurel/contracts";
+import type { DesktopLearnTargetWindow } from "@heurel/contracts/ipc";
 
 import {
   createLearnAppDiscoverySessionCache,

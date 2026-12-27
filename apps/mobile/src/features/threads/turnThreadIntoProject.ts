@@ -5,7 +5,7 @@ import {
 } from "@heurel/client-runtime/state/runtime";
 import { errorDisplayMessage } from "@heurel/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@heurel/client-runtime/state/shell";
-import { AuthOrchestrationOperateScope } from "@heurel/contracts";
+import { AuthOrchestrationOperateScope } from "@heurel/contracts/auth";
 import * as Haptics from "expo-haptics";
 import { getMessages, msg } from "gt-react-native";
 

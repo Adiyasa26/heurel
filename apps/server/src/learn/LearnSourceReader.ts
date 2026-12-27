@@ -1,9 +1,5 @@
-import {
-  type LearnMaterial,
-  type LearnMaterialList,
-  type ProjectId,
-  type ThreadId,
-} from "@heurel/contracts";
+import type { ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { LearnMaterial, LearnMaterialList } from "@heurel/contracts/learn";
 import {
   describeLearnMaterial,
   learnMaterialLabel,

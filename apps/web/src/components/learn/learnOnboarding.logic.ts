@@ -1,9 +1,6 @@
-import type {
-  DesktopLearnTargetLockInput,
-  LearnDiscoveredApp,
-  ServerProvider,
-  ServerSettings,
-} from "@heurel/contracts";
+import type { DesktopLearnTargetLockInput, LearnDiscoveredApp } from "@heurel/contracts/ipc";
+import type { ServerProvider } from "@heurel/contracts/server";
+import type { ServerSettings } from "@heurel/contracts/settings";
 import type { LearnLearnerClass, LearnTargetSurface } from "@heurel/contracts/learn";
 import { getLearnAppFingerprint } from "@heurel/shared/learnApps";
 import { welcomeAgentState } from "~/onboarding/welcomePage.logic";

@@ -8,12 +8,10 @@ import {
   projectSubdirectory,
 } from "@heurel/client-runtime/operations/projects";
 import { resolvePastedPath } from "@heurel/shared/path";
-import {
-  type EnvironmentId,
-  type ProjectIgnoredFile,
-  type ScopedProjectRef,
-  resolveEnvironmentMachineKind,
-} from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@heurel/contracts/environment";
+import type { ProjectIgnoredFile } from "@heurel/contracts/project";
+import { resolveEnvironmentMachineKind } from "@heurel/contracts/server";
 import {
   type CloneProtocol,
   cloneUrlForProtocol,
@@ -242,6 +240,9 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
           remoteUrl,
           destinationPath: destinationPath.trim(),
           files: [...selectedFiles.keys()],
+          base64:
+            capabilities?.base64FileTransfer === true &&
+            targetEnvironment?.serverConfig?.environment.capabilities.base64FileTransfer === true,
         },
         request.onReady ? { waitUntilReady: true } : undefined,
       );

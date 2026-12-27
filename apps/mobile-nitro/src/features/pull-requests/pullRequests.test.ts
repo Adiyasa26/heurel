@@ -3,15 +3,14 @@ import {
   DEFAULT_PR_LIST_CONTROLS,
   filterPullRequestList,
 } from "@heurel/client-runtime/pull-request-list";
-import {
-  EnvironmentId,
-  ProjectId,
-  type PullRequestActivity,
-  type PullRequestComment,
-  type PullRequestListEntry,
-  type PullRequestListResult,
-  SourceControlProviderKind,
-} from "@heurel/contracts";
+import { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import type {
+  PullRequestActivity,
+  PullRequestComment,
+  PullRequestListEntry,
+  PullRequestListResult,
+} from "@heurel/contracts/pullRequest";
+import { SourceControlProviderKind } from "@heurel/contracts/sourceControl";
 import { mSource } from "gt-i18n";
 
 import {

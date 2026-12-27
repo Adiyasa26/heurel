@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { SnapShotAccessibilityNode, SnapShotSource } from "@heurel/contracts";
+import type { SnapShotAccessibilityNode, SnapShotSource } from "@heurel/contracts/chatAttachment";
 
 import { parseLearnLook, parseLearnLookBox, snapLearnLookToAccessibility } from "./learnLook.ts";
 

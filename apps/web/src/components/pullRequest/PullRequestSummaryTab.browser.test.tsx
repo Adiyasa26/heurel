@@ -1,9 +1,7 @@
-import {
-  DEFAULT_CLIENT_SETTINGS,
-  SourceControlProviderKind,
-  type ClientSettings,
-} from "@heurel/contracts";
-import { EnvironmentId, ProjectId, type PullRequestDetailView } from "@heurel/contracts";
+import { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import type { PullRequestDetailView } from "@heurel/contracts/pullRequest";
+import { DEFAULT_CLIENT_SETTINGS, type ClientSettings } from "@heurel/contracts/settings";
+import { SourceControlProviderKind } from "@heurel/contracts/sourceControl";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 

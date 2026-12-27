@@ -228,9 +228,10 @@ export function renameText(path: string, text: string): string {
       );
   }
   // Tests compare an owner with the lower-case key made from it, and links to other pages of the
-  // repository with the constants in the source.
+  // repository with the constants in the source. Those constants are all on GitHub.
   if (isFixture(path)) {
     result = result
+      .replace(/(?<=\bgit\.cafe\/)pingdotgg\/t3code/g, "adiyasa26/heurel")
       .replace(
         /pingdotgg(\/|%2F|\\\/)t3code(?!\1(?:releases|blob|raw|tree)\b)/g,
         "adiyasa26$1heurel",

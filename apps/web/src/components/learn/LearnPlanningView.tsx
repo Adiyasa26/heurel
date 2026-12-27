@@ -1,5 +1,6 @@
 import { learnDraftStatus } from "@heurel/client-runtime/state/learn";
-import type { EnvironmentId, LearnDraft, ThreadId } from "@heurel/contracts";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { LearnDraft } from "@heurel/contracts/learn";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { Activity, use, useState } from "react";

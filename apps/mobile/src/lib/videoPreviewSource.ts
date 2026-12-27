@@ -1,9 +1,6 @@
-import {
-  SOURCE_CONTROL_MEDIA_ASSET,
-  type AssetResource,
-  type ChatFileAttachment,
-  type EnvironmentId,
-} from "@heurel/contracts";
+import { SOURCE_CONTROL_MEDIA_ASSET, type AssetResource } from "@heurel/contracts/assets";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ChatFileAttachment } from "@heurel/contracts/chatAttachment";
 import { videoMimeType } from "@heurel/shared/video";
 
 import type { DraftComposerFileAttachment } from "./composerImages";

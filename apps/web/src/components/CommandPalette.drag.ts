@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@heurel/contracts";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import { flushSync } from "react-dom";
 import { dispatchCommandPalette } from "../commandPaletteStore";
 import { SidebarPointerSensor } from "./Sidebar.pointer";

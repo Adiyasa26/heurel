@@ -1,17 +1,18 @@
 import {
   MessageId,
-  type ModelSelection,
   NodeId,
   ProjectId,
-  type ProviderInstanceId,
   RunAttemptId,
   RunId,
-  type OrchestrationV2ProviderThread,
   type ThreadId,
-  ProviderDriverKind,
-  ProviderReplayEntry,
+} from "@heurel/contracts/baseSchemas";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
+import {
+  type OrchestrationV2ProviderThread,
   type ProviderReplayTranscript,
-} from "@heurel/contracts";
+  ProviderReplayEntry,
+} from "@heurel/contracts/orchestrationV2";
+import { type ProviderInstanceId, ProviderDriverKind } from "@heurel/contracts/providerInstance";
 import type * as DateTime from "effect/DateTime";
 import type * as ProviderAdapter from "@heurel/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";

@@ -1,8 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@heurel/client-runtime/state/runtime";
-import type { PullRequestDetail } from "@heurel/contracts";
+import type { PullRequestDetail } from "@heurel/contracts/pullRequest";
 import { isTestChangedFile } from "@heurel/shared/changedFileKind";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useCallback, useMemo, useState } from "react";
 
 import { useLocale, useMessages } from "../../i18n/messages.ts";

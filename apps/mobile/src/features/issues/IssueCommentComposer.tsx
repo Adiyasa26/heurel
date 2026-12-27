@@ -5,7 +5,8 @@ import {
   finishIssueCommentPost,
   issueCommentDraftAtom,
 } from "@heurel/client-runtime/state/issues";
-import type { EnvironmentId, IssueCommentAudience } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { IssueCommentAudience } from "@heurel/contracts/issue";
 import { useMessages, useGT } from "gt-react-native";
 import { useContext, useRef, useState } from "react";
 import { Platform, View } from "react-native";

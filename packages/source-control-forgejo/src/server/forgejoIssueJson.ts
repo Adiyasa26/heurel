@@ -7,7 +7,7 @@
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import type { IssueComment, IssueEvent, IssueState, IssueTemplate } from "@heurel/contracts";
+import type { IssueComment, IssueEvent, IssueState, IssueTemplate } from "@heurel/contracts/issue";
 import type { TrackerIssueSummary } from "@heurel/source-control-core/server/IssueTracker";
 
 import {

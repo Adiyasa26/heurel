@@ -2,23 +2,23 @@ import type { ProviderMentionSkill } from "@heurel/client-runtime/providerSkills
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import type { SideThreadOpenIntent } from "@heurel/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@heurel/client-runtime/state/models";
-import type {
-  ProviderApprovalDecision,
-  ResponseContextRecord,
-  RuntimeRequestId,
-  WorktreeSetupSnapshot,
-} from "@heurel/contracts";
 import {
+  type RuntimeRequestId,
   type EnvironmentId,
   type MessageId,
-  type OrchestrationV2TurnItem,
   type RunAttemptId,
-  type ScopedThreadRef,
   type RunId,
-  ThreadId,
   type TurnItemId,
-} from "@heurel/contracts";
-import type { AsyncResult, Atom } from "effect/reactivity";
+  ThreadId,
+} from "@heurel/contracts/baseSchemas";
+import type { AssistantCitation } from "@heurel/contracts/assistantCitations";
+import type { ResponseContextRecord } from "@heurel/contracts/composerContext";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type { OrchestrationV2TurnItem } from "@heurel/contracts/orchestrationV2";
+import type { ProviderApprovalDecision } from "@heurel/contracts/providerPolicy";
+import type { WorktreeSetupSnapshot } from "@heurel/contracts/worktreeSetup";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as Atom from "effect/reactivity/Atom";
 import type { CommandOutputView } from "@heurel/client-runtime/state/command-output";
 import type { WorkflowOpening } from "@heurel/client-runtime/state/subagentRuntime";
 import { createContext, type MouseEvent, type ReactNode } from "react";
@@ -53,6 +53,8 @@ export interface TimelineRowSharedState {
   onRespondToApproval:
     | ((requestId: RuntimeRequestId, decision: ProviderApprovalDecision) => Promise<unknown>)
     | undefined;
+  onCiteAssistantText: ((citation: AssistantCitation) => boolean) | undefined;
+  onAskAssistantTextInSideChat: ((citation: AssistantCitation) => boolean) | undefined;
   citationRequest: AssistantCitationTarget | null;
   /** Absent hides "Reply", as in the guest view. */
   onReplyToResponse: ((response: ResponseContextRecord) => boolean) | undefined;

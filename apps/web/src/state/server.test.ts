@@ -4,14 +4,18 @@ import {
   RelayConnectionTarget,
   type EnvironmentConnectionPhase,
 } from "@heurel/client-runtime/connection";
-import { EnvironmentId, type KeybindingRule, type ServerConfig } from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { KeybindingRule } from "@heurel/contracts/keybindings";
+import type { ServerConfig } from "@heurel/contracts/server";
 import {
   DEFAULT_KEYBINDINGS,
   DEFAULT_RESOLVED_KEYBINDINGS,
   compileResolvedKeybindingsConfig,
   extractKeybindingOverrides,
 } from "@heurel/shared/keybindings";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {

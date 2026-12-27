@@ -1,4 +1,4 @@
-import type { DesktopLearnShowBeaconInput } from "@heurel/contracts";
+import type { DesktopLearnShowBeaconInput } from "@heurel/contracts/ipc";
 import { T } from "gt-react";
 import { LocateFixedIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";

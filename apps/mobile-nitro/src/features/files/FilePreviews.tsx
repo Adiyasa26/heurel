@@ -1,4 +1,5 @@
-import type { AssetResource, EnvironmentId } from "@heurel/contracts";
+import type { AssetResource } from "@heurel/contracts/assets";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { imageMimeType } from "@heurel/shared/image";
 import { videoMimeType } from "@heurel/shared/video";
 import { msg } from "gt-i18n";

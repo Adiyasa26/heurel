@@ -1,6 +1,7 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- a synchronous sha256 names a submission
 import * as NodeCrypto from "node:crypto";
 
+import type { ThreadId } from "@heurel/contracts/baseSchemas";
 import {
   LEARN_OBSERVATION_MAX_BYTES,
   LEARN_SAVED_ROUTE_LIMIT,
@@ -70,8 +71,7 @@ import {
   type LearnVerifyObservationInput,
   type LearnVerifyObservationResult,
   type LearnVisualCheckSpec,
-  type ThreadId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/learn";
 import {
   collectLearnGlossaryTerms,
   parseLearnGlossary,

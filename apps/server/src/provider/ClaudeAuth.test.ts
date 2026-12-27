@@ -1,7 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { type ProviderAuthState, ProviderInstanceId } from "@heurel/contracts";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ProviderAuthState } from "@heurel/contracts/providerSetup";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

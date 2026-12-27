@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@heurel/client-runtime/environment";
 import { selectProjectGroupingSettings } from "@heurel/client-runtime/state/project-grouping";
-import { EnvironmentId } from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { ChevronDownIcon, FolderIcon } from "lucide-react";

@@ -1,10 +1,6 @@
-import {
-  type EnvironmentId,
-  type EnvironmentMachineKind,
-  type VcsRef,
-  type ProjectId,
-  type WorktreeSubmodules,
-} from "@heurel/contracts";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import type { EnvironmentMachineKind, WorktreeSubmodules } from "@heurel/contracts/environment";
+import type { VcsRef } from "@heurel/contracts/git";
 import { gitCommandErrorDetail, thrownErrorMessage } from "@heurel/client-runtime/errors";
 import type { ThreadStructureRuntime } from "@heurel/client-runtime/state/shell";
 import * as Schema from "effect/Schema";
@@ -253,7 +249,7 @@ export interface BranchHold {
   readonly environmentId: EnvironmentId;
   /**
    * Each checkout the thread can show before it catches up, with the branch its status reported
-   * before the switch. A move from a worktree to the project root lists both.
+   * before the switch. A draft's move from a worktree to the project root lists both.
    */
   readonly checkouts: ReadonlyArray<{ readonly cwd: string; readonly replaces: string | null }>;
 }

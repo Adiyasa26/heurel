@@ -1,9 +1,8 @@
+import type { ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
 import {
   OrchestratorMcpFailure,
   type OrchestratorMcpThreadImportInput,
-  type ProjectId,
-  type ThreadId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/orchestratorMcp";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import { resolveProjectSettings } from "@heurel/shared/projectSettings";
 import * as Context from "effect/Context";

@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { MessageId, ProviderDriverKind, ProviderTurnId, ThreadId } from "@heurel/contracts";
+import { MessageId, ProviderTurnId, ThreadId } from "@heurel/contracts/baseSchemas";
+import { ProviderDriverKind } from "@heurel/contracts/providerInstance";
 import * as KeyedLock from "@heurel/shared/KeyedLock";
 import * as ProviderAdapter from "@heurel/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";

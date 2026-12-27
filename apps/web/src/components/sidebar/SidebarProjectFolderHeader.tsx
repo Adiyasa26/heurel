@@ -1,7 +1,7 @@
 import type { EnvironmentThreadShell } from "@heurel/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@heurel/client-runtime/environment";
 import { groupIconFallbacks } from "@heurel/client-runtime/state/project-grouping";
-import type { ContextMenuSource } from "@heurel/contracts";
+import type { ContextMenuSource } from "@heurel/contracts/ipc";
 import { ChevronDownIcon, PinIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo, useState } from "react";

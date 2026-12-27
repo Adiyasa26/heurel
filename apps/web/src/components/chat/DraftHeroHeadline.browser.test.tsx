@@ -1,5 +1,6 @@
 import { scopeProjectRef } from "@heurel/client-runtime/environment";
-import { ProjectId, WS_METHODS } from "@heurel/contracts";
+import { ProjectId } from "@heurel/contracts/baseSchemas";
+import { WS_METHODS } from "@heurel/contracts/rpc";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";

@@ -1,5 +1,5 @@
 import { isScratchProject } from "@heurel/client-runtime/state/projects";
-import { ProjectIconColor, type ProjectIconOverride } from "@heurel/contracts";
+import { ProjectIconColor, type ProjectIconOverride } from "@heurel/contracts/project";
 import { isProjectFaviconFallbackUrl } from "@heurel/shared/projectFavicon";
 import { projectMonogram } from "@heurel/shared/projectMonogram";
 import type { AppSymbolName } from "../components/ui/AppSymbol";

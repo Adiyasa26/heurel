@@ -1,4 +1,4 @@
-import type { RepositoryIdentity } from "@heurel/contracts";
+import type { RepositoryIdentity } from "@heurel/contracts/environment";
 import { canonicalizeGitCafePullRequestUrl } from "@heurel/source-control-definitions/registry";
 
 import { sourceControlClients, type ChangeRequestTerminology } from "./sourceControlClients.ts";

@@ -1,13 +1,12 @@
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import { isManagedSettingPath } from "@heurel/contracts/managedPolicy";
 import {
-  isManagedSettingPath,
   isNullableProjectSettingsOverride,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
-  type EnvironmentId,
-  type ProjectId,
   type ProjectScopedServerSettingKey,
   type ServerSettings,
   type ServerSettingsPatch,
-} from "@heurel/contracts";
+} from "@heurel/contracts/settings";
 import {
   clearProjectSettingsOverrides,
   resolveProjectSettings,

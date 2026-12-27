@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
-import type { EnvironmentId, ProjectEntry } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ProjectEntry } from "@heurel/contracts/project";
 import { useAtomMount, useAtomSubscribe } from "@effect/atom-react";
 import { executeAtomQuery } from "@heurel/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";

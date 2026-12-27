@@ -10,7 +10,7 @@ import {
   type LearnMaterialOwner,
   type LearnMaterialProblem,
   type LearnRemoveMaterialInput,
-} from "@heurel/contracts";
+} from "@heurel/contracts/learn";
 import * as KeyedLock from "@heurel/shared/KeyedLock";
 import { parseLearnGlossary } from "@heurel/shared/learnBeats";
 import {

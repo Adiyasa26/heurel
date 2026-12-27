@@ -10,23 +10,21 @@ import {
   configuredSecretSources,
   secretRequestReference,
 } from "@heurel/client-runtime/secret-request";
+import { AuthProvidersManageScope, AuthSettingsWriteScope } from "@heurel/contracts/auth";
+import type { SecretProviderId } from "@heurel/contracts/secretReference";
+import type { VoiceTranscriptionDestination } from "@heurel/contracts/settings";
+import { isSecretReference, type SettingsSecretValue } from "@heurel/contracts/settingsSecretValue";
 import {
-  AuthProvidersManageScope,
-  AuthSettingsWriteScope,
   CLOUD_SPEECH_LABELS,
   CLOUD_SPEECH_PROVIDER_NAMES,
   CloudSpeechProvider,
   CloudSpeechApiKey,
   DEFAULT_OPENROUTER_TRANSCRIPTION_MODEL,
   type CloudSpeechModelId,
-  isSecretReference,
   type CloudSpeechModel,
-  type SecretProviderId,
-  type SettingsSecretValue,
-  type VoiceTranscriptionDestination,
-} from "@heurel/contracts";
+} from "@heurel/contracts/speech";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { type ReactNode, useState } from "react";
 import { ScrollView, TextInput, View } from "react-native";
 import { Sheet } from "../../components/ui/Sheet";

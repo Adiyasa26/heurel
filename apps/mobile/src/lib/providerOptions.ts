@@ -1,11 +1,11 @@
 import type {
   ModelCapabilities,
-  ModelSelection,
-  ProviderInstanceId,
   ProviderOptionDescriptor,
   ProviderOptionSelection,
-  ServerProviderModel,
-} from "@heurel/contracts";
+} from "@heurel/contracts/model";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ServerProviderModel } from "@heurel/contracts/server";
 import {
   buildProviderOptionSelectionsFromDescriptors,
   getProviderOptionDescriptors,

@@ -5,7 +5,8 @@ import {
   type EnvironmentPresentation as BaseEnvironmentPresentation,
 } from "@heurel/client-runtime/connection";
 import type { ComposerEnvironmentCandidate } from "@heurel/client-runtime/composerThreadItems";
-import { type EnvironmentId, resolveEnvironmentMachineKind } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { resolveEnvironmentMachineKind } from "@heurel/contracts/server";
 
 import { environmentCatalog } from "../connection/catalog";
 import { environmentPresentations } from "./presentation";

@@ -1,11 +1,7 @@
 import { scopeProjectRef, scopeThreadRef } from "@heurel/client-runtime/environment";
-import type {
-  EnvironmentId,
-  LearnContextRecord,
-  ProjectId,
-  ScopedThreadRef,
-  ThreadId,
-} from "@heurel/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { LearnContextRecord } from "@heurel/contracts/composerContext";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import type { LearnSessionHandoff } from "@heurel/contracts/learn";
 import { T, useGT } from "gt-react";
 import {

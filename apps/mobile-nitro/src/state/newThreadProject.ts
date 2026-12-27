@@ -7,7 +7,7 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@heurel/client-runtime/state/shell";
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 
 import { environmentCatalog } from "./environments.ts";
 import { readPreferences } from "./preferences.ts";

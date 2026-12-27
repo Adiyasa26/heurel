@@ -8,7 +8,7 @@ import {
   wantedOlderSettledPages,
   type OlderSettledScope,
 } from "@heurel/client-runtime/state/threads";
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { appAtomRegistry } from "./registry.ts";

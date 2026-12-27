@@ -1,9 +1,7 @@
 import { managedRuntimeModeDenial } from "@heurel/client-runtime/contract-labels";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  type ModelSelection,
-  type WorktreeSubmodules,
-} from "@heurel/contracts";
+import type { WorktreeSubmodules } from "@heurel/contracts/environment";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
+import { DEFAULT_SERVER_SETTINGS } from "@heurel/contracts/settings";
 import { createModelSelection, pickModelSelection } from "@heurel/shared/model";
 import { resolveProjectSettings } from "@heurel/shared/projectSettings";
 import { useNavigate } from "@tanstack/react-router";
@@ -129,7 +127,11 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
     ? resolveProjectSettings(target.settings, null, null, null).settings
     : null;
 
-  const modelDisabledReason = useScopedModelDisabledReason(settings, entries);
+  const modelDisabledReason = useScopedModelDisabledReason(
+    "defaultModelSelection",
+    settings,
+    entries,
+  );
   const effortDisabledReason = selection
     ? modelDisabledReason(selection.instanceId, selection.model)
     : null;

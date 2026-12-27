@@ -14,8 +14,10 @@ import {
 } from "@heurel/client-runtime/state/peerLinks";
 import { createPeerPairingCodeCommand } from "@heurel/client-runtime/state/peerPairingCode";
 import { runAtomCommand, squashAtomCommandFailure } from "@heurel/client-runtime/state/runtime";
-import type { AuthMcpClientAccess, EnvironmentId } from "@heurel/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import type { AuthMcpClientAccess } from "@heurel/contracts/auth";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import * as Result from "effect/Result";
 import { useState } from "react";
 

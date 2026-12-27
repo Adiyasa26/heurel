@@ -1,9 +1,6 @@
-import {
-  EnvironmentId,
-  ProjectId,
-  type RepositoryIdentity,
-  SourceControlProviderKind,
-} from "@heurel/contracts";
+import { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import type { RepositoryIdentity } from "@heurel/contracts/environment";
+import { SourceControlProviderKind } from "@heurel/contracts/sourceControl";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

@@ -1,5 +1,4 @@
 import {
-  type ComposerContextId,
   LEARN_CHECK_MAX_FILE_BYTES,
   LEARN_SLUG_PATTERN,
   type LearnDraft,
@@ -11,7 +10,8 @@ import {
   LEARN_MATERIAL_MAX_FILES,
   LEARN_MATERIAL_MAX_COURSES,
   LEARN_MATERIAL_MAX_TOTAL_BYTES,
-} from "@heurel/contracts";
+} from "@heurel/contracts/learn";
+import type { ComposerContextId } from "@heurel/contracts/composerContext";
 import {
   collectComposerContextReferences,
   formatComposerContextReference,

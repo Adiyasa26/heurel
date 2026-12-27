@@ -1,4 +1,4 @@
-import type { ScheduledTaskWebhookEndpoint } from "@heurel/contracts";
+import type { ScheduledTaskWebhookEndpoint } from "@heurel/contracts/scheduledTask";
 import { isLocalLoopbackHost } from "@heurel/shared/hostClassification";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";

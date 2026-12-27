@@ -1,8 +1,8 @@
-import {
-  SourceControlProviderKind,
-  type PullRequestReviewCapabilities,
-  type PullRequestReviewerCapabilities,
-} from "@heurel/contracts";
+import type {
+  PullRequestReviewCapabilities,
+  PullRequestReviewerCapabilities,
+} from "@heurel/contracts/pullRequest";
+import { SourceControlProviderKind } from "@heurel/contracts/sourceControl";
 import {
   providerAuth,
   type SourceControlProviderDiscoverySpec,

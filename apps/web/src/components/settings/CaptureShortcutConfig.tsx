@@ -1,9 +1,9 @@
-import {
-  isModifierPairShortcut,
-  type DesktopCaptureConfigApplied,
-  type DesktopCaptureConfigPreview,
-  type DesktopSnapShotState,
-} from "@heurel/contracts";
+import type {
+  DesktopCaptureConfigApplied,
+  DesktopCaptureConfigPreview,
+  DesktopSnapShotState,
+} from "@heurel/contracts/ipc";
+import { isModifierPairShortcut } from "@heurel/contracts/settings";
 import { parseKeybindingShortcut } from "@heurel/shared/keybindings";
 import { FileDiff } from "@pierre/diffs/react";
 import { T, useGT, Var } from "gt-react";

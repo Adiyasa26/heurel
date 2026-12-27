@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { appSignInTargetForRemote } from "@heurel/client-runtime/source-control-clients";
 import { runAtomCommand } from "@heurel/client-runtime/state/runtime";
 import { getMessages, msg } from "gt-react";

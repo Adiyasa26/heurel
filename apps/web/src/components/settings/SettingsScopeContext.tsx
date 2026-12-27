@@ -1,11 +1,12 @@
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   HEUREL_PROJECT_FILE_NAME,
   type HeurelProjectFile,
-} from "@heurel/contracts";
+} from "@heurel/contracts/heurelProjectFile";
 import { parseHeurelProjectFile } from "@heurel/shared/heurelProjectFile";
 import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useMessages } from "gt-react";
 import { createContext, type ReactNode, useContext } from "react";
 

@@ -11,7 +11,7 @@ import type {
   LearnDraftWizardStep,
   LearnDraftWizardTool,
   LearnDraftToolFamiliarity,
-} from "@heurel/contracts";
+} from "@heurel/contracts/learn";
 import { part, plural, T, useGT } from "gt-react";
 import {
   ArrowLeftIcon,

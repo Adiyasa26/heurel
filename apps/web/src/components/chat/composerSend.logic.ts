@@ -1,4 +1,5 @@
-import type { EnvironmentId, ThreadContextRecord } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ThreadContextRecord } from "@heurel/contracts/composerContext";
 import { mSource, msg } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
 import { collectInlineContextIds } from "@heurel/client-runtime/composer-editor/inline-context-references";

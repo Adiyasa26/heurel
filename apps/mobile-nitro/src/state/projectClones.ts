@@ -1,6 +1,8 @@
 import { parseScopedProjectKey, scopedProjectKey } from "@heurel/client-runtime/environment";
-import type { EnvironmentId, ProjectCloneSnapshot, ProjectId } from "@heurel/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import type { ProjectCloneSnapshot } from "@heurel/contracts/projectClone";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { appAtomRegistry } from "./registry.ts";
 import { serverEnvironment } from "./server.ts";

@@ -4,7 +4,8 @@ import {
   workflowReferencePullRequest,
   workflowReferenceThreadId,
 } from "@heurel/client-runtime/workflows";
-import type { EnvironmentId, WorkflowRunSubject } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { WorkflowRunSubject } from "@heurel/contracts/workflow";
 import { StackActions, useNavigation } from "@react-navigation/native";
 
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";

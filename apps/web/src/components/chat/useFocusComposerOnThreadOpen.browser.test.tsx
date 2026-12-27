@@ -1,5 +1,5 @@
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
-import { EnvironmentId, ThreadId } from "@heurel/contracts";
+import { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import { useRef, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 

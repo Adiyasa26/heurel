@@ -1,8 +1,6 @@
-import {
-  DEFAULT_SERVER_SETTINGS,
-  type ScopedProjectRef,
-  type HeurelProjectFile,
-} from "@heurel/contracts";
+import type { ScopedProjectRef } from "@heurel/contracts/environment";
+import { DEFAULT_SERVER_SETTINGS } from "@heurel/contracts/settings";
+import type { HeurelProjectFile } from "@heurel/contracts/heurelProjectFile";
 import { resolveNewThreadEnvMode, resolveProjectSettings } from "@heurel/shared/projectSettings";
 
 import type { DraftSessionState } from "../composerDraftStore";

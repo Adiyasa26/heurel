@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { AuthTerminalOperateScope, type EnvironmentId } from "@heurel/contracts";
+import { AuthTerminalOperateScope } from "@heurel/contracts/auth";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { isWildcardHost } from "@heurel/shared/hostClassification";
 import { isLoopbackHost } from "@heurel/shared/preview";
 import { msg, useMessages } from "gt-react";

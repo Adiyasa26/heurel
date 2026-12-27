@@ -1,12 +1,11 @@
-import {
-  type DesktopLearnObservationGrantSummary,
-  type DesktopLearnPendingObservationRequest,
-  type DesktopLearnSnapGesture,
-  EnvironmentId,
-  type LearnContextRecord,
-  type ScopedThreadRef,
-  ThreadId,
-} from "@heurel/contracts";
+import { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { LearnContextRecord } from "@heurel/contracts/composerContext";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type {
+  DesktopLearnObservationGrantSummary,
+  DesktopLearnPendingObservationRequest,
+  DesktopLearnSnapGesture,
+} from "@heurel/contracts/ipc";
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
 import type { LearnNodeDocument, LearnTreeSnapshot } from "@heurel/contracts/learn";
 import type { ComponentType } from "react";

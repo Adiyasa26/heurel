@@ -1,4 +1,5 @@
-import { type AuthEnvironmentScope, EnvironmentHttpApi } from "@heurel/contracts";
+import type { AuthEnvironmentScope } from "@heurel/contracts/auth";
+import { EnvironmentHttpApi } from "@heurel/contracts/environmentHttp";
 import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

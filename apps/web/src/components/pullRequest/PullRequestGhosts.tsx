@@ -1,4 +1,5 @@
-import type { PullRequestListEntry, PullRequestSummary, ScopedThreadRef } from "@heurel/contracts";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type { PullRequestListEntry, PullRequestSummary } from "@heurel/contracts/pullRequest";
 import { textDirection } from "~/textDirection";
 import {
   ArrowLeftIcon,

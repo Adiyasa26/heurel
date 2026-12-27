@@ -1,4 +1,4 @@
-import { AuthStandardClientScopes } from "@heurel/contracts";
+import { AuthStandardClientScopes } from "@heurel/contracts/auth";
 import { LEGACY_APP_NAME, LEGACY_HOME_FOLDER } from "@heurel/shared/legacyNames";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
@@ -7,7 +7,10 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
-import { Command, Flag, GlobalFlag, Prompt } from "effect/cli";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as GlobalFlag from "effect/cli/GlobalFlag";
+import * as Prompt from "effect/cli/Prompt";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
@@ -22,7 +25,6 @@ import * as LearnRegistryRepository from "../learn/LearnRegistryRepository.ts";
 import * as LearnShelfRepository from "../learn/LearnShelfRepository.ts";
 import { expandHomePath } from "../os-jank.ts";
 import { authLocationFlags, resolveCliAuthConfig } from "./config.ts";
-import { makeProjectCliRuntimeLayer } from "./project.ts";
 import * as RunningServer from "./runningServer.ts";
 
 export class ImportServerRunningError extends Schema.TaggedError<ImportServerRunningError>()(
@@ -167,13 +169,13 @@ export const importCommand = Command.make("import", {
         scopes: AuthStandardClientScopes,
         // The server holds the course list in memory and would write its own copy back.
         viaServer: () => Effect.fail(new ImportServerRunningError({})),
-        locally: Effect.promise(() => import("../orchestration-v2/runtimeLayer.ts")).pipe(
-          Effect.flatMap(({ layerProjectService }) =>
+        locally: Effect.promise(() => import("./projectOffline.ts")).pipe(
+          Effect.flatMap(({ layerProjectOffline }) =>
             // Read again under the lock: the list may have changed while the question was open.
             planLearnImport(from).pipe(
               Effect.flatMap(runLearnImport),
               Effect.provide(
-                Layer.merge(layerLearnState, makeProjectCliRuntimeLayer(layerProjectService)).pipe(
+                Layer.merge(layerLearnState, layerProjectOffline).pipe(
                   Layer.provideMerge(layerConfig),
                   Layer.provide(layerLogLevel),
                 ),

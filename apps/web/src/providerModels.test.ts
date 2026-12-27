@@ -1,8 +1,6 @@
-import {
-  ProviderDriverKind,
-  type ModelCapabilities,
-  type ServerProviderModel,
-} from "@heurel/contracts";
+import type { ModelCapabilities } from "@heurel/contracts/model";
+import { ProviderDriverKind } from "@heurel/contracts/providerInstance";
+import type { ServerProviderModel } from "@heurel/contracts/server";
 import { describe, expect, it } from "vite-plus/test";
 
 import { getProviderModelCapabilities } from "./providerModels";

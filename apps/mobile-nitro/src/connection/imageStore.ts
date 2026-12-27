@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { imageMimeTypeFromBytes } from "@heurel/shared/image";
 
 const MAX_FOLDER_BYTES = 64 * 1024 * 1024;

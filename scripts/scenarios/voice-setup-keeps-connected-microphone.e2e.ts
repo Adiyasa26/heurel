@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import type { EnvironmentSpeechModel, EnvironmentSpeechStatus } from "@heurel/contracts";
+import type { EnvironmentSpeechModel, EnvironmentSpeechStatus } from "@heurel/contracts/speech";
 import { expect } from "e2e";
 
 import { test, WEB } from "./heurel.ts";

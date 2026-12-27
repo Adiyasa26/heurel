@@ -1,4 +1,4 @@
-import { type DesktopLearnOverlayState, showsLearnObservationChrome } from "@heurel/contracts";
+import { type DesktopLearnOverlayState, showsLearnObservationChrome } from "@heurel/contracts/ipc";
 import { T, useGT } from "gt-react";
 import { ArrowUpLeftIcon, CropIcon, EyeIcon, EyeOffIcon, SquareIcon, XIcon } from "lucide-react";
 

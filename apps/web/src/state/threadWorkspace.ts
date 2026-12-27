@@ -1,13 +1,10 @@
 import { scopedThreadKey } from "@heurel/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@heurel/client-runtime/state/models";
 import { threadCanChangeProject } from "@heurel/client-runtime/state/peerLinks";
-import type {
-  EnvironmentId,
-  ProjectId,
-  ScopedThreadRef,
-  ThreadWorkspaceDestination,
-} from "@heurel/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type { ThreadWorkspaceDestination } from "@heurel/contracts/rpc";
+import * as Atom from "effect/reactivity/Atom";
 
 import {
   dispatchCommandPalette,
@@ -32,7 +29,7 @@ export interface ThreadWorkspaceDialogRequest {
   readonly id: number;
   readonly thread: ScopedThreadRef;
   readonly mode: "project" | "scratch";
-  /** Preselected destination, set when the thread was dropped on a project folder. */
+  /** Listed first, set when the thread was dropped on a project folder. */
   readonly projectId?: ProjectId;
 }
 

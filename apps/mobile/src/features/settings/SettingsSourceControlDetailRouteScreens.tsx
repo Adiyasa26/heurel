@@ -9,11 +9,9 @@ import {
   sourceControlClients,
   sourceControlProviderSummary,
 } from "@heurel/client-runtime/source-control-clients";
-import {
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  type SourceControlProviderKind,
-} from "@heurel/contracts";
+import { AuthSettingsWriteScope } from "@heurel/contracts/auth";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { SourceControlProviderKind } from "@heurel/contracts/sourceControl";
 import * as Option from "effect/Option";
 import { T, useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";

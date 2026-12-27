@@ -1,6 +1,6 @@
 import { useMessages } from "gt-react";
 import { useLayoutEffect } from "react";
-import type { RunId } from "@heurel/contracts";
+import type { RunId } from "@heurel/contracts/baseSchemas";
 import type { ToolCallVisibility } from "@heurel/contracts/settings";
 import type { TimelineEntry } from "../../session-logic";
 import {

@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { LearnTreeSnapshot } from "@heurel/contracts/learn";
 import { describe, expect, it } from "vite-plus/test";
 

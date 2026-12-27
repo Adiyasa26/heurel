@@ -1,5 +1,5 @@
 import type { ProjectGroupingSettings } from "@heurel/client-runtime/state/project-grouping";
-import type { SidebarProjectGroupingMode } from "@heurel/contracts";
+import type { SidebarProjectGroupingMode } from "@heurel/contracts/settings";
 
 import type { Preferences } from "../persistence/mobile-preferences";
 

@@ -1,17 +1,17 @@
 import { canGenerateLearnDraft, learnDraftStatus } from "@heurel/client-runtime/state/learn";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { learnDraftMaterials, learnMaterialKey } from "@heurel/shared/learnMaterials";
 import { learnPlanMatches, learnTopicSourceIds } from "@heurel/client-runtime/learn-topic-text";
 import type { uploadLearnFile } from "~/lib/learnCheckUpload";
 import { ComposerEffortColumn, describeComposerEffort } from "../chat/ComposerModelEffort";
 import type { TraitsSelectionInput } from "../chat/TraitsPicker";
 import type {
-  EnvironmentId,
   LearnDraft,
   LearnDraftWizardStep,
   LearnDraftWizardTool,
   LearnUpdateDraftInput,
-  ModelSelection,
-} from "@heurel/contracts";
+} from "@heurel/contracts/learn";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import { useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useEnvironmentSettings } from "~/hooks/useSettings";

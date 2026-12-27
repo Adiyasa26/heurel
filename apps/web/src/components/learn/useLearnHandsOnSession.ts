@@ -1,7 +1,7 @@
 import { learnLessonRef } from "@heurel/client-runtime/state/learn";
 import { useLearnUnsavedText } from "./LearnResultsNotices";
 import { useLearnUnsavedAnswers } from "./useLearnUnsavedAnswers";
-import { EnvironmentId } from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { LearnNodeDocument, LearnTreeSnapshot } from "@heurel/contracts/learn";
 import { msg, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";

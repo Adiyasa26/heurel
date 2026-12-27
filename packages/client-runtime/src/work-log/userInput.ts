@@ -1,7 +1,5 @@
-import {
-  type OrchestrationV2TurnItem,
-  type UserInputAttachmentAnswerPayload,
-} from "@heurel/contracts";
+import type { OrchestrationV2TurnItem } from "@heurel/contracts/orchestrationV2";
+import type { UserInputAttachmentAnswerPayload } from "@heurel/contracts/providerPolicy";
 import { questionAnswerEntries } from "@heurel/shared/questionAnswers";
 import { mSource, msg, type M } from "gt-i18n";
 

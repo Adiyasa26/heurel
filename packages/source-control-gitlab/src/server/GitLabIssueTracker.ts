@@ -11,7 +11,7 @@ import {
   type IssueCapabilities,
   type IssueEvent,
   type IssueViewerPermissions,
-} from "@heurel/contracts";
+} from "@heurel/contracts/issue";
 import {
   IssueTrackerError,
   type IssueInvolvementFilter,

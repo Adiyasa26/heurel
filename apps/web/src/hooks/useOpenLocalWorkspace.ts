@@ -4,7 +4,7 @@ import {
   inferProjectTitleFromPath,
 } from "@heurel/client-runtime/state/projects";
 import { useAtomValue } from "@effect/atom-react";
-import type { DesktopAppActivationRequest } from "@heurel/contracts";
+import type { DesktopAppActivationRequest } from "@heurel/contracts/desktopAppActivation";
 import { useMessages, msg } from "gt-react";
 
 import { handleDesktopAppActivationRequest } from "../desktopAppActivation";

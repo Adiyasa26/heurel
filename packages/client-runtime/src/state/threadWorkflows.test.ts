@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { RunId, type OrchestrationV2ThreadProjection } from "@heurel/contracts";
+import { RunId } from "@heurel/contracts/baseSchemas";
+import type { OrchestrationV2ThreadProjection } from "@heurel/contracts/orchestrationV2";
 
 import {
   canForkProjectedAssistantItem,

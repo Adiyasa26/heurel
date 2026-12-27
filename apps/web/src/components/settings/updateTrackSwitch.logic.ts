@@ -1,5 +1,9 @@
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
-import type { DesktopBridge, DesktopUpdateChannel, DesktopUpdateState } from "@heurel/contracts";
+import type {
+  DesktopBridge,
+  DesktopUpdateChannel,
+  DesktopUpdateState,
+} from "@heurel/contracts/ipc";
 import { acceptsTrackSwitchRelease } from "@heurel/shared/cliRelease";
 import { mSource, getMessages, msg } from "gt-react";
 

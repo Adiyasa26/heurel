@@ -1,5 +1,5 @@
 import type { ThreadStructure } from "@heurel/client-runtime/state/models";
-import type { ChatAttachment, ChatImageAttachment } from "@heurel/contracts";
+import type { ChatAttachment, ChatImageAttachment } from "@heurel/contracts/chatAttachment";
 
 import { isImageAttachment } from "~/types";
 

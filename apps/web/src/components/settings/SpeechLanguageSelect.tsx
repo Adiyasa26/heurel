@@ -1,4 +1,4 @@
-import type { EnvironmentSpeechStatus } from "@heurel/contracts";
+import type { EnvironmentSpeechStatus } from "@heurel/contracts/speech";
 import { speechLanguageLabel } from "@heurel/client-runtime/speech-model-search";
 import { effectiveSpeechLanguage } from "@heurel/shared/speech";
 import { useGT, useLocale } from "gt-react";

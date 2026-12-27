@@ -3,7 +3,8 @@ import type {
   ModelParameterValue,
   SDKModel,
 } from "@cursor/sdk";
-import type { ModelSelection, ServerProviderModel } from "@heurel/contracts";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
+import type { ServerProviderModel } from "@heurel/contracts/server";
 import { getProviderOptionCurrentValue } from "@heurel/shared/model";
 
 const CURSOR_SDK_PARAMETER_TO_PROVIDER_OPTION: Readonly<Record<string, string>> = {

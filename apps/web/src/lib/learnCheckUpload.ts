@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { errorDisplayMessage } from "@heurel/client-runtime/errors";
 import { resolveAssetUrl } from "@heurel/client-runtime/state/assets";
 import { attachmentUploadError } from "@heurel/client-runtime/state/attachment-uploads";

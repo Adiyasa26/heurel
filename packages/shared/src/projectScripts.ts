@@ -1,4 +1,6 @@
-import type { ProjectId, ProjectScript, ServerSettings } from "@heurel/contracts";
+import type { ProjectId } from "@heurel/contracts/baseSchemas";
+import type { ProjectScript } from "@heurel/contracts/project";
+import type { ServerSettings } from "@heurel/contracts/settings";
 
 import { withLegacyScriptVariables } from "./legacyNames.ts";
 

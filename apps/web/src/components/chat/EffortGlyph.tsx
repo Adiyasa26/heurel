@@ -1,4 +1,4 @@
-import type { ProviderOptionDescriptor } from "@heurel/contracts";
+import type { ProviderOptionDescriptor } from "@heurel/contracts/model";
 import { DEFAULT_VARIANT_CHOICE_ID } from "@heurel/shared/model";
 import { ZapIcon } from "lucide-react";
 

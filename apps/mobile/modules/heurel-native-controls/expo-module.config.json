@@ -14,7 +14,8 @@
       "expo.modules.heurelnativecontrols.HeurelWorkspaceNavigationModule",
       "expo.modules.heurelnativecontrols.HeurelKeyboardCommandsModule",
       "expo.modules.heurelnativecontrols.HeurelFoldPostureModule",
-      "expo.modules.heurelnativecontrols.HeurelSecretInputModule"
+      "expo.modules.heurelnativecontrols.HeurelSecretInputModule",
+      "expo.modules.heurelnativecontrols.HeurelStoreUpdateModule"
     ]
   }
 }

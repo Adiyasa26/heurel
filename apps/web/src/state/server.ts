@@ -1,14 +1,13 @@
-import {
-  DEFAULT_SERVER_SETTINGS,
-  type EnvironmentId,
-  type EnvironmentTheme,
-  type ServerConfig,
-  type ServerConfigStreamEvent,
-  type ServerLifecycleLegacyThreadMigrationPayload,
-  type ServerLifecycleWelcomePayload,
-  type ServerProvider,
-  type ServerSettings,
-} from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type {
+  EnvironmentTheme,
+  ServerConfig,
+  ServerConfigStreamEvent,
+  ServerLifecycleLegacyThreadMigrationPayload,
+  ServerLifecycleWelcomePayload,
+  ServerProvider,
+} from "@heurel/contracts/server";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@heurel/contracts/settings";
 import {
   AVAILABLE_CONNECTION_STATE,
   presentConnectionState,
@@ -19,7 +18,8 @@ import { createOutdatedServerUpdateCommand } from "@heurel/client-runtime/state/
 import { createEnvironmentServerConfigsAtom } from "@heurel/client-runtime/state/shell";
 import { mergeWithDefaultKeybindings } from "@heurel/shared/keybindings";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { isConnectedWithConfig } from "../components/settings/scopedSettings";
 import { environmentCatalog } from "../connection/catalog";
@@ -28,10 +28,8 @@ import { environmentAtomList } from "./environmentAtomList";
 import { primaryEnvironmentIdAtom, localEnvironmentIdAtom } from "./primaryEnvironment";
 import { environmentSession } from "./session";
 import { reuseProvidersIgnoringCheckedAt } from "./serverProviders.logic";
-import {
-  reuseProviderUpdateCandidates,
-  type ProviderUpdateCandidate,
-} from "../components/ProviderUpdateLaunchNotification.logic";
+import { type ProviderUpdateCandidate } from "@heurel/client-runtime/provider-update-all";
+import { reuseProviderUpdateCandidates } from "../components/ProviderUpdateLaunchNotification.logic";
 
 export const serverEnvironment = createServerEnvironmentAtoms(connectionAtomRuntime, {
   initialConfigValueAtom: environmentSession.initialConfigValueAtom,

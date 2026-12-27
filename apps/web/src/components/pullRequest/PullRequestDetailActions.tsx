@@ -1,10 +1,10 @@
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   PullRequestAction,
   PullRequestMergeMethod,
   PullRequestRef,
   PullRequestUpdateMethod,
-} from "@heurel/contracts";
+} from "@heurel/contracts/pullRequest";
 import { squashAtomCommandFailure } from "@heurel/client-runtime/state/runtime";
 import {
   CheckIcon,

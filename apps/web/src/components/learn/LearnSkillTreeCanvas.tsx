@@ -1,5 +1,5 @@
 import { observeResize } from "~/lib/observeResize";
-import type { ContextMenuItem } from "@heurel/contracts";
+import type { ContextMenuItem } from "@heurel/contracts/ipc";
 import type { LearnAnalogyLens, LearnTreeSnapshot } from "@heurel/contracts/learn";
 import { isLearnNodeDone, unmetLearnPrerequisites } from "@heurel/shared/learnTree";
 import {

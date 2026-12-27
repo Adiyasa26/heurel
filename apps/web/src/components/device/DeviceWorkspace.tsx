@@ -1,7 +1,8 @@
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
 
 import * as Schema from "effect/Schema";
-import type { DeviceHostSummary, DeviceSummary, EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { DeviceHostSummary, DeviceSummary } from "@heurel/contracts/device";
 import { useMessages, useGT } from "gt-react";
 import { useRef, useState } from "react";
 import {

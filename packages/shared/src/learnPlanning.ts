@@ -1,4 +1,4 @@
-import type { LearnBriefContextRecord } from "@heurel/contracts";
+import type { LearnBriefContextRecord } from "@heurel/contracts/composerContext";
 import type {
   LearnCourseSize,
   LearnDraft,

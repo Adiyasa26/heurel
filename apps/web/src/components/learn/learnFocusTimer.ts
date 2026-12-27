@@ -1,7 +1,7 @@
 import type {
   DesktopLearnFocusTimerActionInput,
   DesktopLearnFocusTimerState,
-} from "@heurel/contracts";
+} from "@heurel/contracts/ipc";
 
 export type LearnFocusMode = DesktopLearnFocusTimerState["mode"];
 

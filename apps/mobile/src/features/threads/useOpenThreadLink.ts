@@ -1,6 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
 import { resolveLinkedThreadOpen } from "@heurel/client-runtime/linked-thread";
-import type { EnvironmentId, ScopedThreadRef } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import { useContext } from "react";
 
 import { useLinkedEnvironmentNameReader } from "../../state/peerLinks";

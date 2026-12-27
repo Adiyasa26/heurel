@@ -2,7 +2,7 @@ import { isPickableProjectMember } from "@heurel/client-runtime/state/project-gr
 import { resolveThreadListRowStatus } from "@heurel/client-runtime/state/thread-list";
 import { filterSearchableThreads } from "@heurel/client-runtime/state/thread-search";
 import type { EnvironmentThreadShell } from "@heurel/client-runtime/state/models";
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 
 /** Matches ios/HeurelIntents/HeurelIntentCatalog.swift. */
 export interface IntentCatalog {

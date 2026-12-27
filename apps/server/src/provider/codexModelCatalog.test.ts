@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import type { ServerProviderModel } from "@heurel/contracts";
+import type { ServerProviderModel } from "@heurel/contracts/server";
 import type * as ModelCatalog from "@heurel/provider-core/server/ModelCatalog";
 
 import { applyCodexModelCatalog } from "./codexModelCatalog.ts";

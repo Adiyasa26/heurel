@@ -1,8 +1,9 @@
 import { resolveFilesystemReadAccess } from "@heurel/client-runtime/state/filesystem";
 import { isScratchProject } from "@heurel/client-runtime/state/projects";
 import type { EnvironmentProject } from "@heurel/client-runtime/state/shell";
-import type { ProjectReadFileResult } from "@heurel/contracts";
-import { DEFAULT_SERVER_SETTINGS, HEUREL_PROJECT_FILE_NAME } from "@heurel/contracts";
+import type { ProjectReadFileResult } from "@heurel/contracts/project";
+import { DEFAULT_SERVER_SETTINGS } from "@heurel/contracts/settings";
+import { HEUREL_PROJECT_FILE_NAME } from "@heurel/contracts/heurelProjectFile";
 import { resolveNewThreadEnvMode, resolveProjectSettings } from "@heurel/shared/projectSettings";
 import { parseHeurelProjectFile } from "@heurel/shared/heurelProjectFile";
 

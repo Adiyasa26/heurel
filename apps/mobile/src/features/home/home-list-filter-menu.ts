@@ -1,5 +1,6 @@
 import { orderPinnedEnvironmentsFirst } from "@heurel/client-runtime/state/presentation";
-import type { EnvironmentId, EnvironmentMachineKind } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@heurel/contracts/environment";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 

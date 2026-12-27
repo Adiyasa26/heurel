@@ -1,14 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { resolvePullRequestDetailChecks } from "@heurel/client-runtime/pull-request-checks";
 import { pullRequestPendingEditsFor } from "@heurel/client-runtime/state/pull-requests";
-import {
-  AuthSourceControlWriteScope,
-  type EnvironmentId,
-  type PullRequestActivity,
-  type PullRequestListEntry,
-  type PullRequestRef,
-  type ProjectId,
-} from "@heurel/contracts";
+import { AuthSourceControlWriteScope } from "@heurel/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import type {
+  PullRequestActivity,
+  PullRequestListEntry,
+  PullRequestRef,
+} from "@heurel/contracts/pullRequest";
 import { useState } from "react";
 
 import { usePullRequestChecksRefresh } from "~/hooks/usePullRequestChecksRefresh";
@@ -219,6 +218,7 @@ export function usePullRequestDetail(
               },
           author: activity?.author ?? coreDetail.author,
           reviewers: activity?.reviewers ?? coreDetail.reviewers,
+          currentApprovers: activity?.currentApprovers,
           comments: activity?.comments ?? [],
           commentCount: Math.max(
             activity?.commentCount ?? 0,

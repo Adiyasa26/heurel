@@ -1,11 +1,8 @@
 import { ThreadDetailsMoreButton } from "./ThreadDetailsControl";
-import type {
-  EnvironmentId,
-  ProjectId,
-  ScopedThreadRef,
-  ThreadPullRequestLink,
-  VcsStatusResult,
-} from "@heurel/contracts";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type { VcsStatusResult } from "@heurel/contracts/git";
+import type { ThreadPullRequestLink } from "@heurel/contracts/threadPullRequest";
 import type { EnvironmentProject } from "@heurel/client-runtime/state/shell";
 import {
   pullRequestListLines,

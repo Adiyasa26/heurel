@@ -3,7 +3,8 @@ import {
   LEGACY_LEARN_WIDGET_RESULT_TYPE,
   LEGACY_LEARN_WIDGET_SEED_TYPE,
 } from "@heurel/shared/legacyNames";
-import { Option, Schema } from "effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { createContext } from "react";
 
 const LEARN_WIDGET_RESULT_TYPE = "heurel-learn:result";

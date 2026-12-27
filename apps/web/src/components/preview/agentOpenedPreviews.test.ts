@@ -1,12 +1,10 @@
 import { scopedThreadKey, scopeThreadRef } from "@heurel/client-runtime/environment";
-import {
-  type DeviceServiceState,
-  type EnvironmentId,
-  type PreviewSessionSnapshot,
-  type ServerConfig,
-  ThreadId,
-} from "@heurel/contracts";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { type EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { DeviceServiceState } from "@heurel/contracts/device";
+import type { PreviewSessionSnapshot } from "@heurel/contracts/preview";
+import type { ServerConfig } from "@heurel/contracts/server";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { browserMiniPlayerSource, usePreviewMiniPlayerStore } from "../../previewMiniPlayerStore";

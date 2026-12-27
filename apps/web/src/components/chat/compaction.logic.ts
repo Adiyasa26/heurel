@@ -1,4 +1,4 @@
-import type { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts";
+import type { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";

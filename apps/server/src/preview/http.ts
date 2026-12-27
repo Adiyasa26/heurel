@@ -1,4 +1,5 @@
-import { AuthPreviewOperateScope, EnvironmentHttpApi } from "@heurel/contracts";
+import { AuthPreviewOperateScope } from "@heurel/contracts/auth";
+import { EnvironmentHttpApi } from "@heurel/contracts/environmentHttp";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 

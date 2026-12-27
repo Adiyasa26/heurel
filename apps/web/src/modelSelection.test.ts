@@ -1,9 +1,6 @@
-import {
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-} from "@heurel/contracts";
+import { ProjectId } from "@heurel/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ServerProvider } from "@heurel/contracts/server";
 import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@heurel/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 import { createModelSelection } from "@heurel/shared/model";

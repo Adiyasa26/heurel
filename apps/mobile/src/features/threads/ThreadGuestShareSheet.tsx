@@ -6,7 +6,8 @@ import {
   squashAtomCommandFailure,
 } from "@heurel/client-runtime/state/runtime";
 import { threadErrorText } from "@heurel/client-runtime/state/threads";
-import type { EnvironmentId, ThreadGuestShare, ThreadId } from "@heurel/contracts";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ThreadGuestShare } from "@heurel/contracts/guestShare";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import * as DateTime from "effect/DateTime";
 import { useMemo, useState } from "react";

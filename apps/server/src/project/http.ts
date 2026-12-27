@@ -1,8 +1,6 @@
-import {
-  AuthOrchestrationReadScope,
-  EnvironmentHttpApi,
-  requiredScopesForProjectMutation,
-} from "@heurel/contracts";
+import { AuthOrchestrationReadScope } from "@heurel/contracts/auth";
+import { EnvironmentHttpApi } from "@heurel/contracts/environmentHttp";
+import { requiredScopesForProjectMutation } from "@heurel/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 

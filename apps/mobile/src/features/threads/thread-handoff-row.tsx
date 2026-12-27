@@ -12,15 +12,14 @@ import {
   resolveProviderInstanceDisplayName,
   shouldShowInstanceBadge,
 } from "@heurel/client-runtime/state/provider-instance-display";
-import { resolveEnvironmentMachineKind } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   OrchestrationV2ModelSwitch,
   OrchestrationV2ProjectedTurnItem,
-  ProviderInstanceId,
-  ServerProvider,
-} from "@heurel/contracts";
-import { Atom } from "effect/reactivity";
+} from "@heurel/contracts/orchestrationV2";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import { resolveEnvironmentMachineKind, type ServerProvider } from "@heurel/contracts/server";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT } from "gt-react-native";
 import { useMemo } from "react";
 import { Pressable, View, type ColorValue } from "react-native";

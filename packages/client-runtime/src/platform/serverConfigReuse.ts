@@ -1,4 +1,5 @@
-import type { EnvironmentId, ServerConfig } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ServerConfig } from "@heurel/contracts/server";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 

@@ -13,7 +13,7 @@ import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { BACKGROUND_WORK_TOOLTIP } from "./threadDetailsPanelStyles";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
 import { useAtomValue } from "@effect/atom-react";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { scopeThreadRef, scopeProjectRef } from "@heurel/client-runtime/environment";
 import { environmentThreadDetails } from "../../state/threads";
 import {
@@ -37,21 +37,18 @@ import {
   formatSubagentDisplayTitle,
   subagentCardDetail,
 } from "@heurel/client-runtime/state/subagent-display";
-import {
-  ProviderDriverKind,
-  type OrchestrationV2ModelSwitch,
-  type OrchestrationV2Notification,
-  type OrchestrationV2ThreadReference,
-  type OrchestrationV2TurnItem,
-  type OrchestrationV2RemoteTaskChild,
-  type OrchestrationV2Subagent,
-  type ProviderInstanceId,
-  type ServerProvider,
-  type ThreadId,
-  type EnvironmentId,
-  type NodeId,
-  type ScopedThreadRef,
-} from "@heurel/contracts";
+import type { ThreadId, EnvironmentId, NodeId } from "@heurel/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type {
+  OrchestrationV2ModelSwitch,
+  OrchestrationV2Notification,
+  OrchestrationV2ThreadReference,
+  OrchestrationV2TurnItem,
+  OrchestrationV2RemoteTaskChild,
+  OrchestrationV2Subagent,
+} from "@heurel/contracts/orchestrationV2";
+import { ProviderDriverKind, type ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ServerProvider } from "@heurel/contracts/server";
 import type { TimestampFormat } from "@heurel/contracts/settings";
 import {
   BotIcon,
@@ -84,6 +81,7 @@ import { ThreadNameLink } from "./ThreadNameLink";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import { subagentResumedSince } from "./V2LifecycleRow.logic";
 import { Button, InlineButton } from "../ui/button";
+import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { HeurelWordmark } from "../HeurelWordmark";
 
 export type { HandoffTimelineRun } from "@heurel/client-runtime/handoff";
@@ -581,7 +579,14 @@ function SubagentTimelineLink(props: {
       {...props}
       threadId={threadId}
       remote={remote}
-      elapsed={agent ? <AgentElapsed agent={projectedSubagentsToRuntime([agent])[0]!} /> : null}
+      elapsed={
+        agent ? (
+          <AgentElapsed
+            environmentId={props.parentRef.environmentId}
+            agent={projectedSubagentsToRuntime([agent])[0]!}
+          />
+        ) : null
+      }
       model={agent?.executedModel ?? agent?.model ?? null}
       modelSelection={agent?.modelSelection}
       status={liveStatus}
@@ -642,7 +647,7 @@ function SubagentTimelineLink(props: {
           </span>
           {timing.startedAt ? (
             <span className="min-w-8 shrink-0 text-end text-xs font-normal text-muted-foreground/70 tabular-nums">
-              <AgentElapsed agent={timing} compact />
+              <AgentElapsed environmentId={props.parentRef.environmentId} agent={timing} compact />
             </span>
           ) : null}
         </TooltipTrigger>
@@ -710,7 +715,7 @@ function SubagentTimelineLink(props: {
           </>
         ) : (
           <>
-            <AgentElapsed agent={timing} />
+            <AgentElapsed environmentId={props.parentRef.environmentId} agent={timing} />
             {failed ? (
               <XIcon aria-hidden className="size-3.5 text-destructive" />
             ) : liveStatus === "completed" ? (
@@ -766,7 +771,8 @@ function SubagentTimelineTooltip(
       : null;
   const child = useThreadShell(childRef)?.source;
   const modelSelection =
-    props.modelSelection ?? (props.origin === "app_owned" ? child?.modelSelection : undefined);
+    props.modelSelection ??
+    (props.origin === "app_owned" && !props.model?.trim() ? child?.modelSelection : undefined);
   const providerInstanceId = modelSelection?.instanceId ?? props.providerInstanceId;
   const parentProject = useProject(
     parent ? scopeProjectRef(environmentId, parent.projectId) : null,
@@ -831,6 +837,17 @@ export function useModelSwitchNote(
   if (label === null) return null;
   return (
     <span className="min-w-0 text-end text-xs text-muted-foreground wrap-break-word">{label}</span>
+  );
+}
+
+/** Ends a thread that a fork was merged into, until the next message takes the context along. */
+export function PendingMergeBackRow() {
+  const gt = useGT();
+  return (
+    <TimelineSystemDivider
+      label={gt`Context merged back. Your next message will include it.`}
+      icon={PullRequestGlyph.merged}
+    />
   );
 }
 

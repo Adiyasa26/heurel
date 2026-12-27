@@ -4,7 +4,7 @@ import {
   type LearnResultsChoice,
   type LearnResultsIssue,
   type LearnResultsList,
-} from "@heurel/contracts";
+} from "@heurel/contracts/learn";
 import * as KeyedLock from "@heurel/shared/KeyedLock";
 import { deriveLearnCourseId } from "@heurel/shared/learnTree";
 import * as Context from "effect/Context";

@@ -1,9 +1,6 @@
-import {
-  EnvironmentId,
-  ProjectId,
-  type PullRequestRef,
-  type PullRequestReviewGuide,
-} from "@heurel/contracts";
+import { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import type { PullRequestRef } from "@heurel/contracts/pullRequest";
+import type { PullRequestReviewGuide } from "@heurel/contracts/pullRequestReviewGuide";
 import type { FileDiffMetadata } from "@pierre/diffs";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";

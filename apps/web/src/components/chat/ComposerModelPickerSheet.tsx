@@ -1,14 +1,10 @@
 import { RegistryContext } from "@effect/atom-react";
 import { rankModelPickerSearch } from "@heurel/client-runtime/model-search";
 import { selectableProviderOptionChoices } from "@heurel/client-runtime/model-traits";
-import {
-  ANTIGRAVITY_DEFAULT_MODEL,
-  type EnvironmentId,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-  type ProviderOptionDescriptor,
-  type RuntimeMode,
-} from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { ANTIGRAVITY_DEFAULT_MODEL, type ProviderOptionDescriptor } from "@heurel/contracts/model";
+import type { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { RuntimeMode } from "@heurel/contracts/providerPolicy";
 import { resolveSelectableModel } from "@heurel/shared/model";
 import { T, useGT, useMessages } from "gt-react";
 import {
@@ -29,7 +25,7 @@ import {
   useToggleEnvironmentModelFavorite,
 } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
-import { providerModelKey, sortProviderModelItems } from "../../modelOrdering";
+import { providerModelKey, sortProviderModelItems } from "@heurel/client-runtime/model-ordering";
 import {
   isProviderInstancePickerReady,
   isProviderInstancePickerVisible,

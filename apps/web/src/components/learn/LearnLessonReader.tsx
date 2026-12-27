@@ -1,7 +1,7 @@
 import { renderLearnSourceLink } from "./LearnSourceLink";
 import { LearnVisualPrimitives } from "./LearnVisualPrimitives";
 import { LearnWagerCard, type LearnEvidenceActions } from "./LearnWagerCard";
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import {
   LEARN_MASTERY_QUIZ_THRESHOLD,
   type LearnCluster,

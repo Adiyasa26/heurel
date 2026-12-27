@@ -1,4 +1,6 @@
-import { type AntigravitySettings, ProviderInstanceId, UsageReadError } from "@heurel/contracts";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { AntigravitySettings } from "@heurel/contracts/settings";
+import { UsageReadError } from "@heurel/contracts/usage";
 import { expandHomePath } from "@heurel/provider-core/server/pathExpansion";
 import * as ProviderHost from "@heurel/provider-core/server/ProviderHost";
 import type {

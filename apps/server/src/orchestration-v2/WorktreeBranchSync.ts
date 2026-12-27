@@ -1,4 +1,4 @@
-import { CommandId } from "@heurel/contracts";
+import { CommandId } from "@heurel/contracts/baseSchemas";
 import { randomUuidV4 } from "@heurel/provider-core/server/randomUuid";
 import * as KeyedLock from "@heurel/shared/KeyedLock";
 import * as DateTime from "effect/DateTime";

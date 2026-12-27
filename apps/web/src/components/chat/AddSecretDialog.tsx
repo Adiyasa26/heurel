@@ -8,12 +8,10 @@ import {
   type SecretRequestSource,
 } from "@heurel/client-runtime/secret-request";
 import { hasFeatureFlag } from "@heurel/client-runtime/state/server";
-import {
-  AuthProvidersManageScope,
-  type EnvironmentId,
-  type SecretProviderId,
-  type ServerSettings,
-} from "@heurel/contracts";
+import { AuthProvidersManageScope } from "@heurel/contracts/auth";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { SecretProviderId } from "@heurel/contracts/secretReference";
+import type { ServerSettings } from "@heurel/contracts/settings";
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT, useMessages } from "gt-react";
 import { useId, useState } from "react";

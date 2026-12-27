@@ -1,4 +1,5 @@
-import { ProviderDriverKind, type ServerProvider } from "@heurel/contracts";
+import { ProviderDriverKind } from "@heurel/contracts/providerInstance";
+import type { ServerProvider } from "@heurel/contracts/server";
 import { MuseSettings } from "../settings.ts";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import * as Effect from "effect/Effect";

@@ -1,8 +1,5 @@
-import {
-  ProviderSetupError,
-  type ProviderAuthMethod,
-  type ProviderInstanceId,
-} from "@heurel/contracts";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import { ProviderSetupError, type ProviderAuthMethod } from "@heurel/contracts/providerSetup";
 import * as ProviderAuthFlow from "@heurel/provider-core/server/providerAuthFlow";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

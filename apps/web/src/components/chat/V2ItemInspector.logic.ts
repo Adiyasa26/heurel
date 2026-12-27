@@ -1,4 +1,7 @@
-import type { OrchestrationV2FileChangeDetail, OrchestrationV2TurnItem } from "@heurel/contracts";
+import type {
+  OrchestrationV2FileChangeDetail,
+  OrchestrationV2TurnItem,
+} from "@heurel/contracts/orchestrationV2";
 import { turnItemHasDetail } from "@heurel/client-runtime/work-log/item-detail";
 import { isHostPath, resolveWorkspaceFilePath } from "@heurel/shared/path";
 import { collectToolFilePaths } from "@heurel/shared/toolActivity";

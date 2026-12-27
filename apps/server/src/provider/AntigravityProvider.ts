@@ -1,16 +1,16 @@
 import { ANTIGRAVITY_BUILTIN_SKILL_SCOPE } from "./Drivers/AntigravitySkills.ts";
 import { resolveProviderProbeTimeoutMs } from "@heurel/provider-core/server/snapshotProbe";
-import {
-  ANTIGRAVITY_DEFAULT_MODEL,
-  ProviderDriverKind,
-  type AntigravitySettings,
-  type ProviderSetupError,
-  type RuntimeMode,
-  type ServerProvider,
-  type ServerProviderModel,
-  type ServerProviderSlashCommand,
-  type ServerProviderUsageLimits,
-} from "@heurel/contracts";
+import { ANTIGRAVITY_DEFAULT_MODEL } from "@heurel/contracts/model";
+import { ProviderDriverKind } from "@heurel/contracts/providerInstance";
+import type { RuntimeMode } from "@heurel/contracts/providerPolicy";
+import type { ProviderSetupError } from "@heurel/contracts/providerSetup";
+import type { ServerProviderUsageLimits } from "@heurel/contracts/providerUsageLimits";
+import type {
+  ServerProvider,
+  ServerProviderModel,
+  ServerProviderSlashCommand,
+} from "@heurel/contracts/server";
+import type { AntigravitySettings } from "@heurel/contracts/settings";
 import { createModelCapabilities } from "@heurel/shared/model";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

@@ -1,5 +1,5 @@
 import { pastedSecretReferenceFiles } from "@heurel/client-runtime/secret-request";
-import type { OrchestrationMessageContext } from "@heurel/contracts";
+import type { OrchestrationMessageContext } from "@heurel/contracts/composerContext";
 import { collectAssistantCitations } from "@heurel/shared/assistantCitations";
 import {
   collectComposerContextReferences,

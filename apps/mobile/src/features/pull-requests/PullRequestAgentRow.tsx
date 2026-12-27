@@ -1,4 +1,4 @@
-import type { PullRequestDetail } from "@heurel/contracts";
+import type { PullRequestDetail } from "@heurel/contracts/pullRequest";
 import { Menu } from "../../components/ui/Menu";
 import { PullRequestCardRow } from "./PullRequestControls";
 import type { PullRequestAgentTask } from "@heurel/client-runtime/pull-request-agent-tasks";

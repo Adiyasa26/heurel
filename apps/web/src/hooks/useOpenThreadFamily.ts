@@ -1,5 +1,5 @@
 import { parseScopedThreadKey, scopedThreadKey } from "@heurel/client-runtime/environment";
-import type { ScopedThreadRef } from "@heurel/contracts";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import { useEffect, useState } from "react";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { threadFamilies } from "~/state/threads";

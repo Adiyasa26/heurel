@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId, ThreadId } from "@heurel/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
 import { createRootRoute, createRoute, Outlet } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";

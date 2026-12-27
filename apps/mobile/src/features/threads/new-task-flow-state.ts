@@ -1,7 +1,7 @@
 import type { EnvironmentConnectionPhase } from "@heurel/client-runtime/connection";
 import type { EnvironmentShellStatus } from "@heurel/client-runtime/state/shell";
-import type { EnvironmentId, ProjectId } from "@heurel/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 
 import type { WorkspaceSelections } from "../../persistence/mobile-preferences";
 import { scopedProjectKey } from "../../lib/scopedEntities";

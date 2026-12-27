@@ -1,4 +1,4 @@
-import type { WorktreeLayoutCommandKind } from "@heurel/contracts";
+import type { WorktreeLayoutCommandKind } from "@heurel/contracts/workspaceFolders";
 import { msg, T, useMessages, Var } from "gt-react";
 import { useSyncExternalStore } from "react";
 

@@ -1,3 +1,4 @@
+import type { LearnMaterial } from "@heurel/contracts/learn";
 import { createContext, use } from "react";
 import { FileTextIcon, FolderIcon, CircleAlertIcon } from "lucide-react";
 import { part, plural, useGT } from "gt-react";
@@ -6,7 +7,6 @@ import { useTheme } from "~/hooks/useTheme";
 import { cn } from "~/lib/utils";
 import { PierreEntryIcon } from "../chat/PierreEntryIcon";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import type { LearnMaterial } from "@heurel/contracts";
 import type { LearnTopicState } from "./useLearnTopic";
 
 export function MaterialIcon({ file }: { file?: string | undefined }) {

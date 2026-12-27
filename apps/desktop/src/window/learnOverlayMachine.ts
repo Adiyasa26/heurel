@@ -6,7 +6,7 @@ import {
   sanitizeDesktopLearnOverlayPreferences,
   showsLearnObservationChrome,
   type DesktopLearnOverlayPreferences,
-} from "@heurel/contracts";
+} from "@heurel/contracts/ipc";
 import type {
   DesktopLearnFocusTimerActionInput,
   DesktopLearnFocusTimerState,
@@ -24,7 +24,7 @@ import type {
   DesktopLearnStartHandsOnInput,
   DesktopLearnTargetLock,
   DesktopLearnTargetLockInput,
-} from "@heurel/contracts";
+} from "@heurel/contracts/ipc";
 
 export type LearnRect = DesktopLearnRect;
 

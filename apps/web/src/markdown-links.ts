@@ -1,4 +1,4 @@
-import { isLocalEditorFileUrl } from "@heurel/contracts";
+import { isLocalEditorFileUrl } from "@heurel/contracts/editor";
 import { fileBasename, isAbsolutePath, workspaceRelativeFilePath } from "@heurel/shared/path";
 import {
   inlineCodeFilePathCandidate,

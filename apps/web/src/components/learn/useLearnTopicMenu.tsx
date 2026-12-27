@@ -1,6 +1,8 @@
+import type { LearnLibraryCourse } from "@heurel/contracts/learn";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, LearnLibraryCourse } from "@heurel/contracts";
-import { Atom, AsyncResult } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT } from "gt-react";
 import { type RefObject, use, useState, useId, useRef } from "react";
 import {

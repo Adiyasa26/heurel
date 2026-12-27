@@ -6,12 +6,9 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  ProviderInstanceId,
-  ProviderSessionId,
-  ThreadId,
-} from "@heurel/contracts";
+import { ProviderSessionId, ThreadId } from "@heurel/contracts/baseSchemas";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import { DEFAULT_SERVER_SETTINGS } from "@heurel/contracts/settings";
 import type { OpenCodeSettings } from "../settings.ts";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
@@ -680,12 +677,13 @@ const npmGlobalInstall = (prefix: string, packagePath: ReadonlyArray<string>, bi
   const link = NodePath.join(prefix, "bin", "opencode");
   NodeFS.mkdirSync(NodePath.dirname(link), { recursive: true });
   NodeFS.symlinkSync(target, link);
+  NodeFS.writeFileSync(NodePath.join(prefix, "bin", "npm"), "#!/bin/sh\n", { mode: 0o755 });
   return link;
 };
 const resolveUpdate = (generation: "v1" | "v2", binaryPath: string) =>
   ProviderMaintenance.resolveProviderMaintenanceCapabilitiesEffect(openCodeUpdateFor(generation), {
     binaryPath,
-    env: { PATH: "" },
+    env: { PATH: NodePath.dirname(binaryPath) },
   }).pipe(
     Effect.provideService(
       ChildProcessSpawner.ChildProcessSpawner,

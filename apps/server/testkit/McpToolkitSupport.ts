@@ -1,14 +1,9 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderThreadId,
-  ProviderTurnId,
-  type ExecutionEnvironmentDescriptor,
-  type OrchestrationV2ProviderCapabilities,
-} from "@heurel/contracts";
+import { EnvironmentId, ProviderThreadId, ProviderTurnId } from "@heurel/contracts/baseSchemas";
+import type { ExecutionEnvironmentDescriptor } from "@heurel/contracts/environment";
+import type { OrchestrationV2ProviderCapabilities } from "@heurel/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import * as IdAllocator from "@heurel/provider-core/server/IdAllocator";
 import type * as ProviderAdapter from "@heurel/provider-core/server/ProviderAdapter";
 import * as ProviderContinuationRequests from "@heurel/provider-core/server/ProviderContinuationRequests";

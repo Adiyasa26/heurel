@@ -1,11 +1,9 @@
+import { EnvironmentId, MessageId, ThreadId } from "@heurel/contracts/baseSchemas";
 import {
-  EnvironmentId,
-  MessageId,
   OrchestrationMessageContext,
-  ThreadId,
   type PreviewAnnotationContextRecord,
-  type PreviewAnnotationPayload,
-} from "@heurel/contracts";
+} from "@heurel/contracts/composerContext";
+import type { PreviewAnnotationPayload } from "@heurel/contracts/ipc";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 

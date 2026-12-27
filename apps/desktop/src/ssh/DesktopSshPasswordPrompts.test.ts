@@ -102,7 +102,7 @@ function layerElectronWindow(window: ReturnType<typeof makeTestWindow>["window"]
       prepareReveal: () => Effect.succeed(false),
       reveal: () => Effect.void,
       sendAll: () => Effect.void,
-      destroyAll: Effect.void,
+      destroyAll: Effect.succeed(true),
       syncAllAppearance: () => Effect.void,
     }),
   );

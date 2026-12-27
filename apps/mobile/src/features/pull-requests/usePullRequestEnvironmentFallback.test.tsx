@@ -1,6 +1,6 @@
 import type { EnvironmentConnectionPhase } from "@heurel/client-runtime/connection";
 import type { EnvironmentProject } from "@heurel/client-runtime/state/models";
-import { EnvironmentId } from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";

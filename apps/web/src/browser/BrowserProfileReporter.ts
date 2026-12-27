@@ -1,7 +1,8 @@
 import { type AtomCommandResult, runAtomCommand } from "@heurel/client-runtime/state/runtime";
-import { AuthPreviewOperateScope, type EnvironmentId } from "@heurel/contracts";
+import { AuthPreviewOperateScope } from "@heurel/contracts/auth";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { ClientSettings } from "@heurel/contracts/settings";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentCatalog } from "~/connection/catalog";
 import {

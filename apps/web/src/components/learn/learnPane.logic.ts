@@ -1,9 +1,13 @@
+import type { ChatFileAttachment } from "@heurel/contracts/chatAttachment";
 import {
   LEARN_SLUG_PATTERN,
   type LearnNodeDocument,
   type LearnTreeNodeSummary,
   type LearnTreeSnapshot,
   type LearnZoomLevel,
+  type LearnCourseUid,
+  type LearnMaterial,
+  type LearnMaterialList,
 } from "@heurel/contracts/learn";
 import {
   isLearnNodeOpenable,
@@ -15,14 +19,7 @@ import {
   normalizeProjectPathForComparison,
   workspaceRelativeFilePath,
 } from "@heurel/shared/path";
-import type {
-  ChatFileAttachment,
-  EnvironmentId,
-  LearnCourseUid,
-  LearnMaterial,
-  LearnMaterialList,
-  ThreadId,
-} from "@heurel/contracts";
+import type { ThreadId, EnvironmentId } from "@heurel/contracts/baseSchemas";
 
 import type { DraftId } from "~/composerDraftStore";
 import { isEditableFocused } from "~/lib/editableFocus";

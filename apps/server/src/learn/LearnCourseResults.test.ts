@@ -7,7 +7,7 @@ import * as NodeSqlite from "node:sqlite";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { LEARN_START_FROM_ZERO, type LearnTreeSnapshot } from "@heurel/contracts";
+import { LEARN_START_FROM_ZERO, type LearnTreeSnapshot } from "@heurel/contracts/learn";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";

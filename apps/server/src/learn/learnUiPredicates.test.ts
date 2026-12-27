@@ -1,8 +1,8 @@
 import type {
-  LearnUiPredicate,
   SnapShotAccessibility,
   SnapShotAccessibilityNode,
-} from "@heurel/contracts";
+} from "@heurel/contracts/chatAttachment";
+import type { LearnUiPredicate } from "@heurel/contracts/learn";
 import { describe, expect, it } from "vite-plus/test";
 
 import { evaluateLearnUiPredicates } from "./learnUiPredicates.ts";

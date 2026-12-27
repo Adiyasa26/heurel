@@ -1,4 +1,4 @@
-import { showsLearnObservationChrome } from "@heurel/contracts";
+import { showsLearnObservationChrome } from "@heurel/contracts/ipc";
 import { T, useGT, Var } from "gt-react";
 import { AppWindowIcon, XIcon } from "lucide-react";
 import { useEffect, useEffectEvent } from "react";

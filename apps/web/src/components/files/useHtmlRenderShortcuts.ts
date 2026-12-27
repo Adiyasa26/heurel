@@ -1,11 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   type KeybindingCommand,
   type KeybindingShortcut,
   MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
   THREAD_JUMP_KEYBINDING_COMMANDS,
-} from "@heurel/contracts";
+} from "@heurel/contracts/keybindings";
 import {
   type HtmlRenderShortcut,
   htmlRenderShortcutsMessage,

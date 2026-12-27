@@ -4,8 +4,9 @@ import {
   SshConnectionTarget,
   RelayConnectionTarget,
 } from "@heurel/client-runtime/connection";
-import { EnvironmentId } from "@heurel/contracts";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it } from "vite-plus/test";
 
 import { createLocalEnvironmentIdAtom } from "./primaryEnvironment";

@@ -1,4 +1,4 @@
-import type { IssueDetail, IssueState } from "@heurel/contracts";
+import type { IssueDetail, IssueState } from "@heurel/contracts/issue";
 import { describe, expect, it } from "vite-plus/test";
 
 import { issueWriteAccess } from "./issuePresentation.ts";

@@ -1,4 +1,4 @@
-import type { UsageProviderKind } from "@heurel/contracts";
+import type { UsageProviderKind } from "@heurel/contracts/usage";
 import type { TranscriptUsageFormat } from "@heurel/provider-core/server/usage";
 import { piUsageFormat } from "@heurel/provider-pi/server/usage";
 import { grokUsageFormat } from "./grokTranscriptUsage.ts";

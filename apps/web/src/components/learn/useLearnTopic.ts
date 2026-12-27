@@ -1,13 +1,13 @@
+import type {
+  LearnDraft,
+  LearnMaterial,
+  LearnMaterialOwner,
+  LearnLibraryCourse,
+} from "@heurel/contracts/learn";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { useEffect, useEffectEvent, useState } from "react";
 import { randomUUID } from "~/lib/utils";
 import { useGT } from "gt-react";
-import {
-  type EnvironmentId,
-  type LearnDraft,
-  type LearnMaterial,
-  type LearnMaterialOwner,
-  type LearnLibraryCourse,
-} from "@heurel/contracts";
 import { learnDraftMaterials } from "@heurel/shared/learnMaterials";
 import {
   learnTopicEdit,

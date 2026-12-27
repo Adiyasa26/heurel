@@ -1,7 +1,7 @@
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
 import { useRouter } from "@tanstack/react-router";
 import { squashAtomCommandFailure } from "@heurel/client-runtime/state/runtime";
-import type { ScopedProjectRef } from "@heurel/contracts";
+import type { ScopedProjectRef } from "@heurel/contracts/environment";
 import { useMessages, msg } from "gt-react";
 
 import { useComposerDraftStore } from "../composerDraftStore";

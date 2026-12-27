@@ -3,15 +3,11 @@ import { mSource, useGT, useMessages, select } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import type { AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
-import {
-  AuthSourceControlWriteScope,
-  EnvironmentId,
-  type GitRunStackedActionResult,
-  type ProjectScript,
-  ThreadId,
-  type ThreadPullRequestLink,
-  type VcsStatusResult,
-} from "@heurel/contracts";
+import { AuthSourceControlWriteScope } from "@heurel/contracts/auth";
+import { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { GitRunStackedActionResult, VcsStatusResult } from "@heurel/contracts/git";
+import type { ProjectScript } from "@heurel/contracts/project";
+import type { ThreadPullRequestLink } from "@heurel/contracts/threadPullRequest";
 import {
   type GitActionRequestInput,
   requiresDefaultBranchConfirmation,
@@ -23,7 +19,7 @@ import {
   threadPullRequestKeyOf,
 } from "@heurel/client-runtime/thread-pull-requests";
 import { useNavigation } from "@react-navigation/native";
-import { resolveCheckoutBranch } from "@heurel/client-runtime/checkout-branch";
+import { compactBranchLabel, resolveCheckoutBranch } from "@heurel/client-runtime/checkout-branch";
 import { sourceControlClients } from "@heurel/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 
@@ -35,7 +31,6 @@ import { useRemoteEnvironmentRuntime } from "../../state/use-remote-environment-
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { buildThreadTerminalMenu, type TerminalMenuSession } from "../terminal/terminalMenu";
 import {
-  compactMenuBranchLabel,
   compactMenuStatus,
   linkedPullRequestMenuIcon,
   linkedPullRequestMenuSubtitle,
@@ -365,7 +360,7 @@ export function useThreadGitMenuDefinition(props: ThreadGitMenuProps): AppBarMen
           : [
               {
                 id: "git-status",
-                title: compactMenuBranchLabel(props.currentBranch),
+                title: compactBranchLabel(props.currentBranch),
                 icon: "point.topleft.down.curvedto.point.bottomright.up",
                 disabled: true,
                 subtitle: gt`Repository worktrees`,
@@ -375,7 +370,7 @@ export function useThreadGitMenuDefinition(props: ThreadGitMenuProps): AppBarMen
         : [
             {
               id: "git-status",
-              title: compactMenuBranchLabel(model.currentBranchLabel),
+              title: compactBranchLabel(model.currentBranchLabel),
               icon: "point.topleft.down.curvedto.point.bottomright.up",
               disabled: true,
               subtitle: compactMenuStatus(props.gitStatus, messages),

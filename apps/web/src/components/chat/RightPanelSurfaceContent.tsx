@@ -1,16 +1,15 @@
 import { useGT } from "gt-react";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import type { EditorId } from "@heurel/contracts/editor";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type { PreviewAnnotationPayload } from "@heurel/contracts/ipc";
+import type { IssueTrackerKind } from "@heurel/contracts/issue";
+import type { ResolvedKeybindingsConfig } from "@heurel/contracts/keybindings";
+import type { ProjectScript } from "@heurel/contracts/project";
 import type {
-  EditorId,
-  EnvironmentId,
-  IssueTrackerKind,
-  PreviewAnnotationPayload,
-  ProjectId,
-  ProjectScript,
-  ResolvedKeybindingsConfig,
-  ScopedThreadRef,
   ThreadLinkedPullRequest,
   ThreadPullRequestLink,
-} from "@heurel/contracts";
+} from "@heurel/contracts/threadPullRequest";
 import { scopedThreadKey } from "@heurel/client-runtime/environment";
 import { lazy, Suspense, useState } from "react";
 import { LinkedThreadPane } from "./LinkedThreadPane";

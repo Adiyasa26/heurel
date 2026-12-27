@@ -2,6 +2,7 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeProcess from "node:process";
 
+import type { SnapShotSource } from "@heurel/contracts/chatAttachment";
 import {
   isNumericLearnTargetWindowId,
   learnTargetAppNamesMatch,
@@ -11,9 +12,8 @@ import {
   type DesktopLearnTargetLock,
   type DesktopLearnTargetLockInput,
   type DesktopLearnTargetWindow,
-  type LearnTargetSurface,
-  type SnapShotSource,
-} from "@heurel/contracts";
+} from "@heurel/contracts/ipc";
+import type { LearnTargetSurface } from "@heurel/contracts/learn";
 import { isLearnAppBrowserTab } from "@heurel/shared/learnApps";
 import { resolveLearnPlatformCapabilities } from "@heurel/shared/learnPlatformCapabilities";
 import * as DateTime from "effect/DateTime";

@@ -1,4 +1,4 @@
-import type { CommandId, ProjectId } from "@heurel/contracts";
+import type { CommandId, ProjectId } from "@heurel/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";

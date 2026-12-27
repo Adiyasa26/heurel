@@ -1,6 +1,6 @@
 import type { DeviceHubAccess } from "@heurel/client-runtime/device/hub-access";
 import { isMarked } from "@heurel/client-runtime/errors";
-import type { DevicePlatform } from "@heurel/contracts";
+import type { DevicePlatform } from "@heurel/contracts/device";
 
 export interface DeviceStreamConfiguration {
   readonly access: DeviceHubAccess;

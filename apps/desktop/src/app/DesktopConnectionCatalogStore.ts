@@ -13,7 +13,7 @@ import {
   ConnectionCatalogDocument as RuntimeConnectionCatalogDocument,
   type ConnectionCatalogDocument as RuntimeConnectionCatalogDocumentType,
 } from "@heurel/client-runtime/platform";
-import type { PersistedSavedEnvironmentRecord } from "@heurel/contracts";
+import type { PersistedSavedEnvironmentRecord } from "@heurel/contracts/ipc";
 import { fromLenientJson } from "@heurel/shared/schemaJson";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

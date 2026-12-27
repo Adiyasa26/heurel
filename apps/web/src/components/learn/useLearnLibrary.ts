@@ -2,17 +2,16 @@ import { useAtomValue } from "@effect/atom-react";
 import { useServerConfigs } from "~/state/entities";
 import { uploadLearnFile } from "~/lib/learnCheckUpload";
 import { listLearnDrafts, type LearnDraftsState } from "@heurel/client-runtime/state/learn";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   LearnDraft,
   LearnLibraryCourse,
   LearnShelf,
   LearnLibraryResumeTarget,
-  ThreadId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/learn";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { createContext, use, useEffect, useEffectEvent, useState } from "react";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {

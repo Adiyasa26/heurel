@@ -1,8 +1,9 @@
+import type { LearnMaterial, LearnMaterialList } from "@heurel/contracts/learn";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import {
   parseLearnFileHref,
   resolveLearnFileSource,
 } from "@heurel/client-runtime/learn-topic-text";
-import type { EnvironmentId, LearnMaterial, LearnMaterialList } from "@heurel/contracts";
 import { T, useGT } from "gt-react";
 import { createContext, use, useRef, useState } from "react";
 import { Button } from "../ui/button";

@@ -4,17 +4,12 @@ import {
   resolveProviderSkillSourceKind,
   type ProviderSkillSourceKind,
 } from "@heurel/client-runtime/providerSkills";
-import {
-  type EnvironmentId,
-  type EnvironmentMachineKind,
-  type ProjectEntry,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-  type PullRequestContextMetadata,
-  type ScopedThreadRef,
-  type ServerProviderSkill,
-  type ServerProviderSlashCommand,
-} from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { PullRequestContextMetadata } from "@heurel/contracts/composerContext";
+import type { EnvironmentMachineKind, ScopedThreadRef } from "@heurel/contracts/environment";
+import type { ProjectEntry } from "@heurel/contracts/project";
+import type { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ServerProviderSkill, ServerProviderSlashCommand } from "@heurel/contracts/server";
 import {
   BlocksIcon,
   FolderIcon,

@@ -7,13 +7,15 @@ import {
   revisionedQuery,
   workingTreeStatusRevision,
 } from "@heurel/client-runtime/state/revisionedQuery";
-import type { EnvironmentId, ScopedThreadRef, ThreadId, VcsStatusResult } from "@heurel/contracts";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type { VcsStatusResult } from "@heurel/contracts/git";
 import {
   buildReviewCommentTarget,
   formatReviewSelectedRangeLabel,
   getSelectedReviewCommentLines,
 } from "@heurel/shared/reviewCommentFormat";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, plural, part } from "gt-i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Platform } from "nitro-ui-core";
@@ -596,6 +598,7 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
           ) : null}
           <Pressable
             onPress={clearSelection}
+            accessibilityTitle={m(msg("Clear line selection"))}
             layout={{ width: 40, height: 40, alignItems: "center", justifyContent: "center" }}
           >
             <Icon name="xmark" size={15} color={theme.secondary} />

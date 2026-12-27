@@ -1,17 +1,17 @@
+import type { AuthMcpClientAccess } from "@heurel/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type {
+  OrchestrationV2LinkedSender,
+  OrchestrationV2ThreadReference,
+} from "@heurel/contracts/orchestrationV2";
+import { OrchestratorMcpFailure } from "@heurel/contracts/orchestratorMcp";
 import {
-  type AgentFeedbackMode,
-  type AuthMcpClientAccess,
-  type EnvironmentId,
   McpCapabilityUnavailableError,
-  OrchestratorMcpFailure,
   PreviewAutomationUnavailableError,
-  type ProviderInstanceId,
-  type ProviderInteractionMode,
-  type OrchestrationV2LinkedSender,
-  type OrchestrationV2ThreadReference,
-  type RuntimeMode,
-  type ThreadId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/previewAutomation";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ProviderInteractionMode, RuntimeMode } from "@heurel/contracts/providerPolicy";
+import type { AgentFeedbackMode } from "@heurel/contracts/settings";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

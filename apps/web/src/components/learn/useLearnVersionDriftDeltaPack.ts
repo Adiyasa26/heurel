@@ -1,4 +1,4 @@
-import type { LearnDiscoveredApp } from "@heurel/contracts";
+import type { LearnDiscoveredApp } from "@heurel/contracts/ipc";
 import type { LearnStepItem, LearnTarget } from "@heurel/contracts/learn";
 import { buildLearnVersionDeltaPack } from "@heurel/shared/learnVersionDrift";
 import { useEffect, useState } from "react";

@@ -9,38 +9,44 @@ import {
   CheckpointScopeId,
   CommandId,
   EnvironmentId,
+  NodeId,
+  ProjectId,
+  ProviderSessionId,
+  ThreadId,
+  TurnItemId,
+} from "@heurel/contracts/baseSchemas";
+import {
   IssueSummariesInput,
   IssueSummary,
   IssueTrackerKind,
-  NodeId,
+  type IssueRef,
+} from "@heurel/contracts/issue";
+import {
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2Command,
   OrchestrationV2GetThreadTitlesInput,
   OrchestrationV2ThreadProjection,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderSessionId,
-  PullRequestRef,
-  PullRequestRefreshSignal,
-  PullRequestSubscribeRefreshesInput,
-  PullRequestSummary,
-  ReviewDiffPreviewInput,
-  ReviewDiffPreviewResult,
-  ServerLifecycleStreamEvent,
-  SourceControlProviderKind,
-  ThreadId,
-  TurnItemId,
-  WS_METHODS,
-  type IssueRef,
   type OrchestrationV2Checkpoint,
   type OrchestrationV2CheckpointScope,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ProviderCapabilities,
   type OrchestrationV2ProviderSession,
   type OrchestrationV2TurnItem,
+} from "@heurel/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import {
+  PullRequestRef,
+  PullRequestRefreshSignal,
+  PullRequestSubscribeRefreshesInput,
+  PullRequestSummary,
+} from "@heurel/contracts/pullRequest";
+import { ReviewDiffPreviewInput, ReviewDiffPreviewResult } from "@heurel/contracts/review";
+import { WS_METHODS } from "@heurel/contracts/rpc";
+import {
+  ServerLifecycleStreamEvent,
   type ServerConfig as ServerConfigType,
-} from "@heurel/contracts";
+} from "@heurel/contracts/server";
+import { SourceControlProviderKind } from "@heurel/contracts/sourceControl";
 import { MAX_SOCKET_ACK_WINDOW } from "@heurel/shared/socketFrameParts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -52,7 +58,9 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import type { FakeWebSocket } from "../testkit/FakeHost.ts";
 import * as Story from "../testkit/story/Story.ts";

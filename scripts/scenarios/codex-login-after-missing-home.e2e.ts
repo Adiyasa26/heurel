@@ -1,4 +1,4 @@
-import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import { writeFakeCli } from "@heurel/provider-testing/fakeCli";
 import { expect } from "e2e";
 import * as Duration from "effect/Duration";

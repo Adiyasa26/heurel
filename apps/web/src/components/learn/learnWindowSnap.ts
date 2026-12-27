@@ -1,5 +1,5 @@
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
-import type { EnvironmentId, ThreadId } from "@heurel/contracts";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import { getMessages, msg } from "gt-react";
 import { thrownErrorMessage, translatableError } from "@heurel/client-runtime/errors";
 import { create } from "zustand";

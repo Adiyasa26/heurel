@@ -1,31 +1,30 @@
 import { RegistryContext } from "@effect/atom-react";
+import { EnvironmentId, MessageId } from "@heurel/contracts/baseSchemas";
+import type {
+  LearnDraft,
+  LearnDraftWizard,
+  LearnUpdateDraftInput,
+  LearnEnsureDraftInput,
+  LearnAddMaterialInput,
+  LearnTreeSnapshot,
+  LearnLibraryCourse,
+  LearnMaterial,
+  LearnRemoveMaterialInput,
+} from "@heurel/contracts/learn";
+import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ServerProvider } from "@heurel/contracts/server";
+import { DEFAULT_SERVER_SETTINGS } from "@heurel/contracts/settings";
 import { createModelCapabilities } from "@heurel/shared/model";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  MessageId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type LearnDraft,
-  type LearnAddMaterialInput,
-  type LearnTreeSnapshot,
-  type LearnLibraryCourse,
-  type LearnMaterial,
-  type LearnRemoveMaterialInput,
-  type LearnDraftWizard,
-  type LearnUpdateDraftInput,
-  type LearnEnsureDraftInput,
-  type ServerProvider,
-} from "@heurel/contracts";
 import {
   applyLearnWizardAnswers,
   buildWizardFallback,
   mergeLearnDraftBrief,
 } from "@heurel/shared/learnPlanning";
 import { useRouterState } from "@tanstack/react-router";
-import { AtomRegistry, AsyncResult } from "effect/reactivity";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { learnTreeQuery } from "~/rpc/learn";
 import { learnMaterialKey } from "@heurel/shared/learnMaterials";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "../../index.css";

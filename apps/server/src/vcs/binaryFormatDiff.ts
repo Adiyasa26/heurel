@@ -1,4 +1,4 @@
-import { CHECKPOINT_DIFF_TRUNCATED_MARKER } from "@heurel/contracts";
+import { CHECKPOINT_DIFF_TRUNCATED_MARKER } from "@heurel/contracts/checkpointDiff";
 import { filePreviewKind, type FilePreviewKind } from "@heurel/shared/filePreview";
 
 const BINARY_FILE_KINDS: ReadonlySet<FilePreviewKind> = new Set([

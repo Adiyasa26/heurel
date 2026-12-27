@@ -1,14 +1,11 @@
+import { ProviderDriverKind, type ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import {
-  AntigravitySettings,
-  ClaudeSettings,
-  CodexSettings,
-  ProviderDriverKind,
   type ProviderInstallCancelInput,
   type ProviderInstallState,
-  type ProviderInstanceId,
-  ProviderSetupError,
   type ProviderSetupInput,
-} from "@heurel/contracts";
+  ProviderSetupError,
+} from "@heurel/contracts/providerSetup";
+import { AntigravitySettings, ClaudeSettings, CodexSettings } from "@heurel/contracts/settings";
 import { resolveCommandPath } from "@heurel/shared/shell";
 import type { VendorCliInstallDriver } from "@heurel/shared/vendorCliInstall";
 import * as Context from "effect/Context";
@@ -221,7 +218,7 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
         instanceId,
         operation,
         detail:
-          "This instance uses a custom executable. Clear its binary path to manage installation in Heurel.",
+          "This provider runs a custom executable. Clear Command in its settings to manage installation in Heurel.",
       });
     // The vendor scripts install into these folders, so their verify step must look there too.
     const env = yield* withVendorCliInstallPath(

@@ -1,10 +1,8 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-import {
-  ClaudeSettings,
-  DEFAULT_SPEECH_POST_PROCESSING_PROMPT,
-  ProviderInstanceId,
-} from "@heurel/contracts";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import { ClaudeSettings } from "@heurel/contracts/settings";
+import { DEFAULT_SPEECH_POST_PROCESSING_PROMPT } from "@heurel/contracts/speech";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import { createModelSelection } from "@heurel/shared/model";
 import * as Effect from "effect/Effect";

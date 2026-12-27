@@ -1,13 +1,15 @@
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
 
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import type {
+  DesktopSnapShotShortcutAvailability,
+  DesktopSnapShotSetupAction,
+} from "@heurel/contracts/ipc";
 import {
   isModifierPairShortcut,
   type ClientSettingsPatch,
-  type DesktopSnapShotShortcutAvailability,
-  type DesktopSnapShotSetupAction,
   type SnapShotShortcut,
-} from "@heurel/contracts";
+} from "@heurel/contracts/settings";
 import { PlayIcon } from "lucide-react";
 import { settlePromise } from "@heurel/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";

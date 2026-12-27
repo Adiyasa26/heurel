@@ -1,8 +1,5 @@
-import {
-  SOURCE_CONTROL_MEDIA_ASSET,
-  type AssetResource,
-  type EnvironmentId,
-} from "@heurel/contracts";
+import { SOURCE_CONTROL_MEDIA_ASSET, type AssetResource } from "@heurel/contracts/assets";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 
 import { sourceControlClients } from "../sourceControlClients.ts";
 

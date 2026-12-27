@@ -1,4 +1,4 @@
-import type { DesktopBridge, DesktopLearnOverlayBridge } from "@heurel/contracts";
+import type { DesktopBridge, DesktopLearnOverlayBridge } from "@heurel/contracts/ipc";
 
 /**
  * Installs a desktop host on `platform` whose overlay state never arrives, so the page's own

@@ -1,10 +1,12 @@
 import type {
+  SnapShotAccessibility,
+  SnapShotAccessibilityNode,
+} from "@heurel/contracts/chatAttachment";
+import type {
   LearnCheckCriterion,
   LearnObservationVerdict,
   LearnUiPredicate,
-  SnapShotAccessibility,
-  SnapShotAccessibilityNode,
-} from "@heurel/contracts";
+} from "@heurel/contracts/learn";
 
 /** Result of evaluating deterministic UIA/AX predicates against one window observation. */
 export interface LearnUiPredicateEvaluation {

@@ -7,7 +7,7 @@ import {
   requiresDefaultBranchConfirmation,
 } from "@heurel/client-runtime/state/vcs";
 import type { ThreadRepositorySection } from "@heurel/client-runtime/state/thread-repositories";
-import { EnvironmentId, ThreadId } from "@heurel/contracts";
+import { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import { sourceControlClients } from "@heurel/client-runtime/source-control-clients";
 import { resolveCheckoutBranch } from "@heurel/client-runtime/checkout-branch";
 import { changeRequestTermKind } from "../../../lib/changeRequestTerm";

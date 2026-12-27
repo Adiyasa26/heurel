@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { leftOutEnvironmentIds, type WorkspaceEnvironment } from "./workspace.ts";

@@ -67,6 +67,7 @@ Look through the merged changes for these:
 - **Migrations.** Never change the number or name of a migration that has already run.
 - **Workflows.** Jobs that only run in `pingdotgg/t3code` keep that check, so they stay off here. Do not point them at this repository until it has its own secrets and store accounts.
 - **Pictures and other binary files.** The script only reads text. A new or changed logo, icon or screenshot from upstream must be replaced. A compiled file keeps the names it was built with, so the code that loads it must keep them too (`t3_write_pty` in the terminal is one). The recorded prompts in `evals/mcp-tool-use/templates/` were renamed by hand.
+- **Wrapped.** Its numbers describe T3 Code's users, so Heurel hides it with [`WRAPPED_ENABLED`](../../packages/shared/src/wrappedEnabled.ts). Check that switch at any new way to open it, and leave its section out of `docs/user/usage.md`.
 - **Copy.** Read new text that talks about T3 Code as a company or a service, not only as an app.
 
 When the script gets a name wrong, fix the rule in [`heurel-rename-rules.ts`](../../scripts/lib/heurel-rename-rules.ts), not the renamed file. To keep an old name on one line on purpose, add a comment with `heurel-rename: keep` to that line. The licence, `TRADEMARK.md`, `.repos/` and links to upstream issues are never renamed.

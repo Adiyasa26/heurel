@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { DesktopLearnTargetWindow } from "@heurel/contracts";
+import type { DesktopLearnTargetWindow } from "@heurel/contracts/ipc";
 
 import {
   getLearnAppFingerprint,

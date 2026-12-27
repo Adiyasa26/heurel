@@ -1,10 +1,3 @@
-import type {
-  LearnDraft,
-  LearnGlossaryEntry,
-  LearnMaterial,
-  LearnTreeSnapshot,
-} from "@heurel/contracts";
-
 /** The only name of an item that lessons and models get. */
 export const learnMaterialLabel = (item: Pick<LearnMaterial, "number">) => `File ${item.number}`;
 
@@ -218,3 +211,9 @@ export function formatLearnCourseMaterial(
       : ["", `Words it explained: ${glossary.map((entry) => entry.term).join(", ")}`]),
   ].join("\n");
 }
+import type {
+  LearnDraft,
+  LearnGlossaryEntry,
+  LearnMaterial,
+  LearnTreeSnapshot,
+} from "@heurel/contracts/learn";

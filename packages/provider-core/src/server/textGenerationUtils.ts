@@ -1,6 +1,6 @@
 import { graphemePrefix } from "@heurel/shared/graphemes";
 
-import { TextGenerationError } from "@heurel/contracts";
+import { TextGenerationError } from "@heurel/contracts/git";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

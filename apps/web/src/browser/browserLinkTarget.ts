@@ -1,8 +1,6 @@
-import {
-  AuthPreviewOperateScope,
-  type BrowserLinkTarget,
-  type ScopedThreadRef,
-} from "@heurel/contracts";
+import { AuthPreviewOperateScope } from "@heurel/contracts/auth";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type { BrowserLinkTarget } from "@heurel/contracts/settings";
 
 import { ensureClientSettingsHydrated, getClientSettings } from "~/hooks/useSettings";
 import { readEnvironmentScope } from "~/state/session";

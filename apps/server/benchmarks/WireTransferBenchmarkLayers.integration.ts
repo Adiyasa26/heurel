@@ -10,27 +10,27 @@ import { makeManualOnlyProviderMaintenanceCapabilities } from "@heurel/provider-
 import { fromRunner } from "@heurel/provider-core/server/textGenerationOperations";
 import * as FeatureFlags from "@heurel/shared/FeatureFlags";
 import * as SourceControlRateLimit from "@heurel/source-control-core/server/SourceControlRateLimit";
+import { AuthEnvironmentScope } from "@heurel/contracts/auth";
 import {
-  AuthEnvironmentScope,
   AuthSessionId,
-  CALM_HOST_PRESSURE,
   EventId,
   NodeId,
-  ORCHESTRATION_PROTOCOL_VERSION,
-  ProviderDriverKind,
-  ProviderInstanceId,
   RunId,
   TurnItemId,
-  VcsProcessSpawnError,
   type EnvironmentId,
-  type ProjectEntry,
-  type PullRequestDiffResult,
+} from "@heurel/contracts/baseSchemas";
+import { ORCHESTRATION_PROTOCOL_VERSION } from "@heurel/contracts/environment";
+import type { VcsStatusLocalResult, VcsStatusRemoteResult } from "@heurel/contracts/git";
+import type { ProjectEntry } from "@heurel/contracts/project";
+import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { PullRequestDiffResult } from "@heurel/contracts/pullRequest";
+import {
+  CALM_HOST_PRESSURE,
   type ResourceMonitorSnapshotEvent,
-  type ReviewDiffPreviewResult,
-  type ServerProvider,
-  type VcsStatusLocalResult,
-  type VcsStatusRemoteResult,
-} from "@heurel/contracts";
+} from "@heurel/contracts/resourceTelemetry";
+import type { ReviewDiffPreviewResult } from "@heurel/contracts/review";
+import type { ServerProvider } from "@heurel/contracts/server";
+import { VcsProcessSpawnError } from "@heurel/contracts/vcs";
 import * as Clock from "effect/Clock";
 import type * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -45,6 +45,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as EnvironmentAuth from "../src/auth/EnvironmentAuth.ts";
 import * as PairingGrantStore from "../src/auth/PairingGrantStore.ts";
 import * as ServerSecretStore from "../src/auth/ServerSecretStore.ts";
+import * as ServerSelfUpdate from "../src/cloud/selfUpdate.ts";
 import * as SessionStore from "../src/auth/SessionStore.ts";
 import * as BackgroundPolicy from "../src/background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../src/background/HostPowerMonitor.ts";
@@ -321,6 +322,7 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
       }),
     ),
     Layer.succeed(TerminalManager.TerminalManager, input.terminalManager),
+    ServerSelfUpdate.layerRefusedUpdates,
     Layer.succeed(
       HostResources.HostResources,
       HostResources.HostResources.of({

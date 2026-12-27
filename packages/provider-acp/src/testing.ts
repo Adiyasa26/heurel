@@ -1,4 +1,5 @@
-import type { ProviderDriverKind, ProviderReplayEntry } from "@heurel/contracts";
+import type { ProviderReplayEntry } from "@heurel/contracts/orchestrationV2";
+import type { ProviderDriverKind } from "@heurel/contracts/providerInstance";
 import type * as ProviderAdapter from "@heurel/provider-core/server/ProviderAdapter";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

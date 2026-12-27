@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 
 const isEnvironmentId = Schema.is(EnvironmentId);

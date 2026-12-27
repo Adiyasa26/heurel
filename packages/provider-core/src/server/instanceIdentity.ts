@@ -1,4 +1,5 @@
-import type { ProviderDriverKind, ServerProvider } from "@heurel/contracts";
+import type { ProviderDriverKind } from "@heurel/contracts/providerInstance";
+import type { ServerProvider } from "@heurel/contracts/server";
 
 import type { ProviderInstance } from "@heurel/provider-core/server/driver";
 import type { ServerProviderDraft } from "@heurel/provider-core/server/snapshotProbe";

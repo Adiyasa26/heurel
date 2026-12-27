@@ -19,7 +19,7 @@ import { useLearnResultsReload } from "./useLearnResultsReload";
 import { useLearnLibraryPermissions, useLearnLibraryRpcClient } from "~/rpc/learn";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@heurel/client-runtime/environment";
-import type { EnvironmentId, ProjectId } from "@heurel/contracts";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
 import type {
   LearnFsrsRating,
   LearnJournalProposal,

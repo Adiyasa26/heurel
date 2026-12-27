@@ -1,12 +1,11 @@
+import type { McpServerConfig } from "@heurel/contracts/agentTools";
+import { AuthProvidersManageScope, AuthSettingsWriteScope } from "@heurel/contracts/auth";
+import { ProjectId } from "@heurel/contracts/baseSchemas";
 import {
-  AuthProvidersManageScope,
-  AuthSettingsWriteScope,
   DEFAULT_SERVER_SETTINGS,
-  ProjectId,
   requiredScopesForServerSettingsPatch,
   ServerSettings,
-  type McpServerConfig,
-} from "@heurel/contracts";
+} from "@heurel/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
 import { applyThreadToolOverrides } from "./agentTools.ts";

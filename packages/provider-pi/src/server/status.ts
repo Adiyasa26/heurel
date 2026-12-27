@@ -1,10 +1,7 @@
 import { resolveProviderProbeTimeoutMs } from "@heurel/provider-core/server/snapshotProbe";
-import {
-  ProviderDriverKind,
-  type CustomModelSetting,
-  type ServerProvider,
-  type ServerProviderModel,
-} from "@heurel/contracts";
+import type { CustomModelSetting } from "@heurel/contracts/model";
+import { ProviderDriverKind } from "@heurel/contracts/providerInstance";
+import type { ServerProvider, ServerProviderModel } from "@heurel/contracts/server";
 import type { PiSettings } from "../settings.ts";
 import { causeErrorTag } from "@heurel/shared/observability";
 import { resolveSpawnCommand } from "@heurel/shared/shell";

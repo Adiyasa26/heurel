@@ -4,7 +4,8 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@heurel/client-runtime/state/runtime";
-import type { AuthClientPresentationMetadata, EnvironmentId } from "@heurel/contracts";
+import type { AuthClientPresentationMetadata } from "@heurel/contracts/auth";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { msg } from "gt-i18n";
 import { Platform } from "nitro-ui-core";
 

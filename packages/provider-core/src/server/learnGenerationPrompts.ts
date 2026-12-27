@@ -1,3 +1,4 @@
+import { TextGenerationError } from "@heurel/contracts/git";
 import {
   LEARN_INTAKE_MAX_HISTORY_TURNS,
   LEARN_WARMUP_HTML_MAX_BYTES,
@@ -6,8 +7,7 @@ import {
   type LearnIntakeIntent,
   LearnIntakeQuestionKind,
   LearnPlanIntakeResult,
-  TextGenerationError,
-} from "@heurel/contracts";
+} from "@heurel/contracts/learn";
 import { HTML_RENDER_LAYOUT_GUIDE, HTML_RENDER_THEME_GUIDE } from "@heurel/shared/htmlRender";
 import { LEGACY_LEARN_WIDGET_RESULT_TYPE } from "@heurel/shared/legacyNames";
 import * as Effect from "effect/Effect";

@@ -6,7 +6,7 @@ import {
   HEUREL_PROJECT_FILE_NAME,
   HEUREL_PROJECT_FILE_SCHEMA_URL,
   HeurelProjectFile,
-} from "@heurel/contracts";
+} from "@heurel/contracts/heurelProjectFile";
 
 import { LEGACY_PROJECT_FILE_NAME } from "./legacyNames.ts";
 import { fromLenientJson } from "./schemaJson.ts";

@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { RelayManagedEndpoint } from "@heurel/contracts/relay";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";

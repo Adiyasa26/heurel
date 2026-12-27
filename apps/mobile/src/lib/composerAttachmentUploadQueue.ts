@@ -1,4 +1,5 @@
-import { EnvironmentId, type ServerConfig } from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ServerConfig } from "@heurel/contracts/server";
 import { clampFileAttachmentUploadBytes } from "@heurel/client-runtime/state/attachments";
 import type { AttachmentUploadStatus } from "@heurel/client-runtime/state/attachment-uploads";
 import { mSource, msg } from "gt-react-native";

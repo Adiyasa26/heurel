@@ -1,5 +1,5 @@
 import { learnLessonRef } from "@heurel/client-runtime/state/learn";
-import type { DesktopLearnQuickHelp } from "@heurel/contracts";
+import type { DesktopLearnQuickHelp } from "@heurel/contracts/ipc";
 import type { LearnNodeDocument } from "@heurel/contracts/learn";
 import { createContext, useEffect, useRef, useState } from "react";
 import { create } from "zustand";

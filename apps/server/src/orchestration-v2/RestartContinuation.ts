@@ -1,13 +1,10 @@
 import { runRanAfter } from "@heurel/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@heurel/shared/projectSettings";
+import { CommandId, MessageId, type RunId, type ThreadId } from "@heurel/contracts/baseSchemas";
 import {
-  CommandId,
   isOrchestrationV2WorkActive,
-  MessageId,
   type OrchestrationV2Run,
-  type RunId,
-  type ThreadId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type {

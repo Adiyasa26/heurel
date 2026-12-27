@@ -1,4 +1,4 @@
-import type { ComposerContextClipboardFragment } from "@heurel/contracts";
+import type { ComposerContextClipboardFragment } from "@heurel/contracts/composerContextClipboard";
 import {
   formatComposerContextReference,
   replaceComposerContextReferences,

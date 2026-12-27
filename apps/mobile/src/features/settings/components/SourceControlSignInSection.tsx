@@ -1,6 +1,6 @@
 import { errorDisplayMessage } from "@heurel/client-runtime/errors";
 import { type M, useGT, useMessages } from "gt-react-native";
-import type { SourceControlSignInPrompt } from "@heurel/contracts";
+import type { SourceControlSignInPrompt } from "@heurel/contracts/sourceControl";
 import {
   readHostCredentialSettings,
   type SourceControlAppSignIn,

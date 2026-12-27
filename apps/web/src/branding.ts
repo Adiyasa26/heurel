@@ -1,4 +1,4 @@
-import type { DesktopAppBranding } from "@heurel/contracts";
+import type { DesktopAppBranding } from "@heurel/contracts/ipc";
 import { CLI_RELEASES_PAGE_URL } from "@heurel/shared/cliRelease";
 import {
   formatAppDisplayName,

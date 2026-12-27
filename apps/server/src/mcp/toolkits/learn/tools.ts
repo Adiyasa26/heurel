@@ -1,3 +1,4 @@
+import { TrimmedNonEmptyString, PositiveInt } from "@heurel/contracts/baseSchemas";
 import {
   LearnCheckResult,
   LearnCompileCourseInput,
@@ -8,8 +9,6 @@ import {
   LearnMistakeEntry,
   LearnNodeDocument,
   LearnNodeStatus,
-  LearnObservationScreenshotPayload,
-  LearnObservationStatus,
   LearnMaterialId,
   LearnPatchRecord,
   LearnPreflightInput,
@@ -18,19 +17,21 @@ import {
   LearnProposePatchInput,
   LearnRecordExternalCheckInput,
   LearnRecordMistakeInput,
-  LearnRequestSnapshotInput,
   LearnRunCheckInput,
   LearnSlug,
   LearnTreeSnapshot,
   LearnTwinRep,
-  OrchestratorMcpFailure,
-  PositiveInt,
-  TrimmedNonEmptyString,
-} from "@heurel/contracts";
+} from "@heurel/contracts/learn";
+import {
+  LearnObservationScreenshotPayload,
+  LearnObservationStatus,
+  LearnRequestSnapshotInput,
+} from "@heurel/contracts/learnObservation";
+import { OrchestratorMcpFailure } from "@heurel/contracts/orchestratorMcp";
 import * as Schema from "effect/Schema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
-import { McpSchema } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
 
 import * as LearnService from "../../../learn/LearnService.ts";
 import * as LearnSourceReader from "../../../learn/LearnSourceReader.ts";

@@ -1,9 +1,9 @@
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import {
   SimlockDeviceHostConfig,
-  type EnvironmentId,
-  type SettingsSecretValue,
   type SimlockDeviceHostConfig as SimlockDeviceHostConfigType,
-} from "@heurel/contracts";
+} from "@heurel/contracts/device";
+import type { SettingsSecretValue } from "@heurel/contracts/settingsSecretValue";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { mSource, msg, plural, part } from "gt-react";

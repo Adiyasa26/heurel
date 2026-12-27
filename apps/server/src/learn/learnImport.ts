@@ -1,4 +1,5 @@
-import { CommandId, type LearnDraft, ProjectId } from "@heurel/contracts";
+import { CommandId, ProjectId } from "@heurel/contracts/baseSchemas";
+import type { LearnDraft } from "@heurel/contracts/learn";
 import { learnDraftMaterials } from "@heurel/shared/learnMaterials";
 import { normalizeProjectPathForComparison } from "@heurel/shared/path";
 import * as Digest from "effect/crypto/Digest";

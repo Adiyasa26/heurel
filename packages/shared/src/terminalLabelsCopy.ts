@@ -1,4 +1,4 @@
-import type { TerminalSummary } from "@heurel/contracts";
+import type { TerminalSummary } from "@heurel/contracts/terminal";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 

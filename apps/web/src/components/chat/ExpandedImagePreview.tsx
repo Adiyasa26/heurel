@@ -1,13 +1,10 @@
-import type { SnapShotSource } from "@heurel/contracts";
+import type { AssetCreateUrlResult, AssetResource } from "@heurel/contracts/assets";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { SnapShotSource } from "@heurel/contracts/chatAttachment";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 
 import type { ComposerFileAttachment } from "../../composerDraftStore";
 import { type ChatFileAttachment, type ChatImageAttachment, isVideoAttachment } from "../../types";
-import type {
-  AssetCreateUrlResult,
-  AssetResource,
-  EnvironmentId,
-  ScopedThreadRef,
-} from "@heurel/contracts";
 import { imageMimeType } from "@heurel/shared/image";
 import { videoMimeType } from "@heurel/shared/video";
 import { getMessages, msg } from "gt-react";

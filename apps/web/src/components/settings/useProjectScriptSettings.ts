@@ -1,5 +1,9 @@
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
-import { AuthSettingsWriteScope, EnvironmentAuthorizationError } from "@heurel/contracts";
+import { AuthSettingsWriteScope, EnvironmentAuthorizationError } from "@heurel/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import type { ResolvedKeybindingsConfig } from "@heurel/contracts/keybindings";
+import type { ProjectScript } from "@heurel/contracts/project";
+import type { ServerSettings } from "@heurel/contracts/settings";
 import { readEnvironmentScope } from "../../state/session";
 import {
   isAtomCommandInterrupted,
@@ -7,17 +11,10 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@heurel/client-runtime/state/runtime";
-import {
-  type EnvironmentId,
-  type ProjectId,
-  type ProjectScript,
-  type ResolvedKeybindingsConfig,
-  type ServerSettings,
-} from "@heurel/contracts";
 import { resolveProjectScripts } from "@heurel/shared/projectScripts";
 import { clearProjectSettingsOverrides } from "@heurel/shared/projectSettings";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { type M, useMessages, msg } from "gt-react";
 import { useRef, useState } from "react";
 

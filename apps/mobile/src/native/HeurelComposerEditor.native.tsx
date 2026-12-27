@@ -1,5 +1,5 @@
 import { PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES } from "@heurel/client-runtime/text-paste";
-import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@heurel/contracts";
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@heurel/contracts/chatAttachment";
 import { collectComposerInlineTokens } from "@heurel/shared/composerInlineTokens";
 import { markdownMathRanges } from "@heurel/shared/markdownMath";
 import { fileDisplayName } from "@heurel/shared/path";

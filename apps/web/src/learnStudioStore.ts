@@ -1,5 +1,9 @@
-import type { EnvironmentId, LearnMaterialList, ProjectId } from "@heurel/contracts";
-import type { LearnCourseDepth, LearnTreeSnapshot } from "@heurel/contracts/learn";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import type {
+  LearnCourseDepth,
+  LearnTreeSnapshot,
+  LearnMaterialList,
+} from "@heurel/contracts/learn";
 import { resolveLearnNodeRole } from "@heurel/shared/learnTree";
 import { create } from "zustand";
 

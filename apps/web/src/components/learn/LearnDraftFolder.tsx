@@ -1,4 +1,4 @@
-import type { LearnDraft } from "@heurel/contracts";
+import type { LearnDraft } from "@heurel/contracts/learn";
 import { useGT } from "gt-react";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { learnDraftDisplayTitle, learnPaperStatus } from "./learnLibrary.logic";

@@ -1,10 +1,9 @@
+import { sameThreadGroup, type ThreadGroup } from "@heurel/contracts/orchestrationV2";
 import {
   ProjectMonogramText,
-  sameThreadGroup,
   type ProjectIconColor,
   type ProjectIconOverride,
-  type ThreadGroup,
-} from "@heurel/contracts";
+} from "@heurel/contracts/project";
 import { PROJECT_ICON_COLORS } from "@heurel/shared/mobileTheme";
 import { countProjectMonogramGraphemes, projectMonogram } from "@heurel/shared/projectMonogram";
 import * as Schema from "effect/Schema";

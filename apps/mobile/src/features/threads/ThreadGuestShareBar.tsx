@@ -5,14 +5,11 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@heurel/client-runtime/state/runtime";
-import {
-  AuthOrchestrationOperateScope,
-  type ChatAttachment,
-  type ScopedThreadRef,
-  type ThreadGuestMessage,
-  type ThreadGuestShare,
-} from "@heurel/contracts";
-import { Atom } from "effect/reactivity";
+import { AuthOrchestrationOperateScope } from "@heurel/contracts/auth";
+import type { ChatAttachment } from "@heurel/contracts/chatAttachment";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type { ThreadGuestMessage, ThreadGuestShare } from "@heurel/contracts/guestShare";
+import * as Atom from "effect/reactivity/Atom";
 import { type M, useMessages, msg, useGT } from "gt-react-native";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { View } from "react-native";

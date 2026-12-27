@@ -4,18 +4,17 @@ import * as NodeFS from "node:fs";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  type LearnDraftProposal,
-  type LearnDraftWizard,
-  type LearnDraftWriteResult,
-  type ModelSelection,
-  type OrchestrationV2DomainEvent,
-  type Project,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-} from "@heurel/contracts";
+import { ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type {
+  LearnDraftProposal,
+  LearnDraftWizard,
+  LearnDraftWriteResult,
+} from "@heurel/contracts/learn";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
+import type { OrchestrationV2DomainEvent } from "@heurel/contracts/orchestrationV2";
+import type { Project } from "@heurel/contracts/project";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import { DEFAULT_SERVER_SETTINGS } from "@heurel/contracts/settings";
 import type { ProviderInstance } from "@heurel/provider-core/server/driver";
 import { buildWizardFallback, type LearnWizardPlan } from "@heurel/shared/learnPlanning";
 import * as Deferred from "effect/Deferred";

@@ -45,6 +45,12 @@ describe("resolveHeurelMcpSummaryAction", () => {
     expect(resolveHeurelMcpSummaryAction("heurel_thread_configure", {})).toBe(
       "thread-configuration",
     );
+    expect(
+      resolveHeurelMcpSummaryAction("heurel_thread_configure", {
+        toolName: "heurel_thread_configure",
+        args: { modelSelection: { provider: "codex", model: "gpt-5" } },
+      }),
+    ).toBe("thread-configure");
     expect(resolveHeurelMcpSummaryAction("schedule_task", { scheduledTaskId: "task-1" })).toBe(
       "schedule-update",
     );

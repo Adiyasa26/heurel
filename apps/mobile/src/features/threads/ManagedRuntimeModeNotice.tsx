@@ -2,8 +2,8 @@ import { managedRuntimeModeDenial } from "@heurel/client-runtime/contract-labels
 import {
   clampManagedRuntimeMode,
   type ManagedPolicySummary,
-  type RuntimeMode,
-} from "@heurel/contracts";
+} from "@heurel/contracts/managedPolicy";
+import type { RuntimeMode } from "@heurel/contracts/providerPolicy";
 import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
 

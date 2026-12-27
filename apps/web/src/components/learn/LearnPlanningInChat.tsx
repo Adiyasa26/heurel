@@ -1,13 +1,12 @@
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
 import { canGenerateLearnDraft, learnDraftStatus } from "@heurel/client-runtime/state/learn";
-import {
-  type EnvironmentId,
-  type ThreadId,
-  type LearnDraft,
-  type LearnDraftProposal,
-  type LearnDraftWriteResult,
-  type LearnUpdateDraftInput,
-} from "@heurel/contracts";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type {
+  LearnDraft,
+  LearnDraftProposal,
+  LearnDraftWriteResult,
+  LearnUpdateDraftInput,
+} from "@heurel/contracts/learn";
 import { T, useGT } from "gt-react";
 import { BookOpenIcon } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";

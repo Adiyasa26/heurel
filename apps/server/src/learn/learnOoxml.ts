@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- runs in the isolated `__learn-file-check` worker.
 import * as NodePath from "node:path";
-import type { LearnFileAssertion } from "@heurel/contracts";
+import type { LearnFileAssertion } from "@heurel/contracts/learn";
 import { SaxesParser } from "saxes";
 
 import { archive, packagePartLookup, PackageLimitError } from "../provider/ooxmlPackage.ts";

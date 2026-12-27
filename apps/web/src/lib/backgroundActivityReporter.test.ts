@@ -3,7 +3,9 @@ import {
   EnvironmentRegistry,
   type SupervisorConnectionState,
 } from "@heurel/client-runtime/connection";
-import { type ClientActivityReportInput, EnvironmentId, WS_METHODS } from "@heurel/contracts";
+import type { ClientActivityReportInput } from "@heurel/contracts/background";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { WS_METHODS } from "@heurel/contracts/rpc";
 import { afterEach, beforeEach, describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

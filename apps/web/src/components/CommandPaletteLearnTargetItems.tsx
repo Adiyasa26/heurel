@@ -2,7 +2,7 @@ import {
   type DesktopLearnOverlayState,
   type DesktopLearnTargetWindow,
   showsLearnObservationChrome,
-} from "@heurel/contracts";
+} from "@heurel/contracts/ipc";
 import { useGT } from "gt-react";
 import { AppWindowIcon, UnlinkIcon } from "lucide-react";
 import { useEffect, useState } from "react";

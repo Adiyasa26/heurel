@@ -11,22 +11,17 @@ import {
   assistantCitationsToPlainText,
   collectAssistantCitations,
 } from "@heurel/shared/assistantCitations";
-import { collectComposerModelMentions } from "@heurel/client-runtime/composer-model-mentions";
+import { collectModelMentionsOutsideCodeBlocks } from "@heurel/client-runtime/composer-model-mentions";
 import { isSlashCommand } from "@heurel/shared/composerTrigger";
 import {
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
 } from "@heurel/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@heurel/shared/composerInlineTokens";
-import {
-  parseGoalCommand,
-  type ChatAttachment as ContractChatAttachment,
-  type EnvironmentId,
-  type KeybindingShortcut,
-  type MessageId,
-  type RunId,
-  type ThreadId,
-} from "@heurel/contracts";
+import type { EnvironmentId, MessageId, RunId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ChatAttachment as ContractChatAttachment } from "@heurel/contracts/chatAttachment";
+import type { KeybindingShortcut } from "@heurel/contracts/keybindings";
+import { parseGoalCommand } from "@heurel/contracts/orchestrationV2";
 import { resolveUserMessagePresentation } from "@heurel/client-runtime/user-message";
 import { Link } from "@tanstack/react-router";
 import {
@@ -574,7 +569,7 @@ function QueuedMessageText(props: {
   for (const { citation, start, end } of collectAssistantCitations(text)) {
     chips.push({ start, end, node: <AssistantCitationChip key={start} citation={citation} /> });
   }
-  for (const mention of collectComposerModelMentions(text)) {
+  for (const mention of collectModelMentionsOutsideCodeBlocks(text)) {
     chips.push({
       start: mention.start,
       end: mention.end,

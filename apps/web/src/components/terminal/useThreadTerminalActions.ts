@@ -1,8 +1,5 @@
-import {
-  AuthTerminalOperateScope,
-  AuthTerminalReadScope,
-  type ScopedThreadRef,
-} from "@heurel/contracts";
+import { AuthTerminalOperateScope, AuthTerminalReadScope } from "@heurel/contracts/auth";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import { scopeProjectRef } from "@heurel/client-runtime/environment";
 import { isAtomCommandInterrupted } from "@heurel/client-runtime/state/runtime";
 import { projectScriptCwd, projectScriptRuntimeEnv } from "@heurel/shared/projectScripts";

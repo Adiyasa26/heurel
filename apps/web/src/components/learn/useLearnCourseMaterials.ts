@@ -1,10 +1,6 @@
+import type { LearnMaterial, LearnMaterialList, LearnTreeSnapshot } from "@heurel/contracts/learn";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { learnHasMaterial } from "@heurel/client-runtime/learn-topic-text";
-import type {
-  EnvironmentId,
-  LearnMaterial,
-  LearnMaterialList,
-  LearnTreeSnapshot,
-} from "@heurel/contracts";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useLearnLibraryPermissions, useLearnLibraryRpcClient } from "~/rpc/learn";
 import { learnMaterialFile, type LearnOpenFile, liveLearnFiles } from "./learnPane.logic";

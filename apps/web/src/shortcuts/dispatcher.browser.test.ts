@@ -1,4 +1,4 @@
-import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@heurel/contracts";
+import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@heurel/contracts/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {

@@ -1,5 +1,5 @@
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
-import type { EnvironmentId, ThreadId } from "@heurel/contracts";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import type { LearnTreeNodeSummary, LearnTreeSnapshot } from "@heurel/contracts/learn";
 import {
   learnStagedLearnerEvidence,

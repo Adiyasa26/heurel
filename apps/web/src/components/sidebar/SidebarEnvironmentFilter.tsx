@@ -1,4 +1,5 @@
-import type { EnvironmentId, EnvironmentMachineKind } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@heurel/contracts/environment";
 import { useGT } from "gt-react";
 import { ChevronDownIcon, ChevronUpIcon, ServerIcon } from "lucide-react";
 import { useId, useState } from "react";

@@ -1,5 +1,5 @@
 import { scopeProjectRef, scopeThreadRef } from "@heurel/client-runtime/environment";
-import { EnvironmentId, ThreadId } from "@heurel/contracts";
+import { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useEffectEvent } from "react";
 import { useLearnLibraryRpcClient } from "~/rpc/learn";

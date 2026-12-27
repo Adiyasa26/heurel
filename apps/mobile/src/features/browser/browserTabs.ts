@@ -1,4 +1,4 @@
-import type { PreviewSessionSnapshot } from "@heurel/contracts";
+import type { PreviewSessionSnapshot } from "@heurel/contracts/preview";
 import { isLoopbackHost } from "@heurel/shared/preview";
 import { mSource, msg } from "gt-react-native";
 

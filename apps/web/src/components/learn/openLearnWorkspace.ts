@@ -1,5 +1,6 @@
 import type { EnvironmentProject } from "@heurel/client-runtime/state/shell";
-import type { EnvironmentId, ScopedProjectRef, ThreadId } from "@heurel/contracts";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@heurel/contracts/environment";
 
 import { useLearnStudioStore } from "../../learnStudioStore";
 import { readProject, waitForProject } from "../../state/entities";

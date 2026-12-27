@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { T } from "gt-react";
 import { useProjects } from "~/state/entities";

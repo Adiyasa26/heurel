@@ -3,7 +3,7 @@ import {
   type DesktopLearnTargetLock,
   type DesktopLearnTargetWindow,
   showsLearnObservationChrome,
-} from "@heurel/contracts";
+} from "@heurel/contracts/ipc";
 import type * as Electron from "electron";
 
 import {

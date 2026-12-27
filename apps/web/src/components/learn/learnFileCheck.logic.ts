@@ -1,4 +1,4 @@
-import { LEARN_CHECK_MAX_FILE_BYTES } from "@heurel/contracts";
+import { LEARN_CHECK_MAX_FILE_BYTES } from "@heurel/contracts/learn";
 import type { LearnNodeDocument } from "@heurel/contracts/learn";
 
 import type { BoundFileHandle, ShowOpenFilePicker } from "~/lib/browserCapabilities";

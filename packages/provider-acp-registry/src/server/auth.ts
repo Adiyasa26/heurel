@@ -1,9 +1,6 @@
 import { graphemePrefix } from "@heurel/shared/graphemes";
-import {
-  ProviderSetupError,
-  type ProviderAuthMethod,
-  type ProviderInstanceId,
-} from "@heurel/contracts";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import { ProviderSetupError, type ProviderAuthMethod } from "@heurel/contracts/providerSetup";
 import type { AcpRegistrySettings } from "../settings.ts";
 import * as NodeUtil from "node:util";
 import * as Cause from "effect/Cause";

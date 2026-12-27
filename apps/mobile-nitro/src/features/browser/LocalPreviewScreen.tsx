@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { normalizePreviewUrl } from "@heurel/shared/preview";
 import { msg } from "gt-i18n";
 import { useRef, useState } from "react";

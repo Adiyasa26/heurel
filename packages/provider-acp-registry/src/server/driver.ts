@@ -1,13 +1,12 @@
 import {
   officialAcpRegistryIconUrlForAgentId,
-  ProviderDriverKind,
   resolveOfficialAcpRegistryIconUrl,
   AcpRegistryOperationError,
   type AcpRegistryProbeModel,
-  type CustomModelSetting,
-  type ServerProvider,
-  type ServerProviderModel,
-} from "@heurel/contracts";
+} from "@heurel/contracts/acpRegistry";
+import type { CustomModelSetting } from "@heurel/contracts/model";
+import { ProviderDriverKind } from "@heurel/contracts/providerInstance";
+import type { ServerProvider, ServerProviderModel } from "@heurel/contracts/server";
 import { AcpRegistrySettings } from "../settings.ts";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import { createModelCapabilities } from "@heurel/shared/model";

@@ -1,8 +1,5 @@
-import {
-  DESKTOP_LEARN_SHORTCUTS,
-  type DesktopLearnShortcutAction,
-  type DesktopLearnShortcutOverrides,
-} from "@heurel/contracts";
+import { DESKTOP_LEARN_SHORTCUTS, type DesktopLearnShortcutAction } from "@heurel/contracts/ipc";
+import type { DesktopLearnShortcutOverrides } from "@heurel/contracts/settings";
 import { parseKeybindingShortcut } from "@heurel/shared/keybindings";
 import { T, useGT, useMessages } from "gt-react";
 import { msg } from "gt-react";

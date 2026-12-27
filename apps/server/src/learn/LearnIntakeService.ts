@@ -1,11 +1,11 @@
-import {
-  type LearnGenerateWarmupInput,
-  type LearnGenerateWarmupResult,
-  type LearnPlanIntakeInput,
-  type LearnPlanIntakeResult,
-  type ModelSelection,
-  TextGenerationError,
-} from "@heurel/contracts";
+import { TextGenerationError } from "@heurel/contracts/git";
+import type {
+  LearnGenerateWarmupInput,
+  LearnGenerateWarmupResult,
+  LearnPlanIntakeInput,
+  LearnPlanIntakeResult,
+} from "@heurel/contracts/learn";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import {
   buildWizardFallback,
   deriveLearnTitleFromTopic,

@@ -1,17 +1,14 @@
 import { graphemeSegmenter } from "@heurel/shared/graphemes";
 
-import {
-  type CommandId,
-  type EventId,
-  MAX_SCRIPT_ID_LENGTH,
-  type ModelSelection,
-  type ProjectIconOverride,
-  ProjectId,
-  type ProjectScript,
-  type ProjectTrackedFolder,
-  SCRIPT_RUN_COMMAND_PATTERN,
-  type ThreadEnvMode,
-} from "@heurel/contracts";
+import { type CommandId, type EventId, ProjectId } from "@heurel/contracts/baseSchemas";
+import type { ThreadEnvMode } from "@heurel/contracts/environment";
+import { MAX_SCRIPT_ID_LENGTH, SCRIPT_RUN_COMMAND_PATTERN } from "@heurel/contracts/keybindings";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
+import type {
+  ProjectIconOverride,
+  ProjectScript,
+  ProjectTrackedFolder,
+} from "@heurel/contracts/project";
 import { countProjectMonogramGraphemes } from "@heurel/shared/projectMonogram";
 import * as DateTime from "effect/DateTime";
 import * as Result from "effect/Result";

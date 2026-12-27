@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId, TurnItemId } from "@heurel/contracts";
+import { EnvironmentId, ThreadId, TurnItemId } from "@heurel/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {

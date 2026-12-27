@@ -1,12 +1,8 @@
 import { managedCapabilityDenial } from "@heurel/client-runtime/contract-labels";
 import { runAtomCommand, squashAtomCommandFailure } from "@heurel/client-runtime/state/runtime";
-import {
-  AuthFilesystemReadScope,
-  AuthTerminalOperateScope,
-  type EnvironmentId,
-  type ProjectId,
-  type WorktreeLayoutCommand,
-} from "@heurel/contracts";
+import { AuthFilesystemReadScope, AuthTerminalOperateScope } from "@heurel/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import type { WorktreeLayoutCommand } from "@heurel/contracts/workspaceFolders";
 import { getMessages, msg } from "gt-react";
 
 import { appAtomRegistry } from "./rpc/atomRegistry";

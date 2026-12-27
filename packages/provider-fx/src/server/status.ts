@@ -1,8 +1,8 @@
-import {
-  type ServerProviderAuth,
-  type ServerProviderModel,
-  type ServerProviderSubProvider,
-} from "@heurel/contracts";
+import type {
+  ServerProviderAuth,
+  ServerProviderModel,
+  ServerProviderSubProvider,
+} from "@heurel/contracts/server";
 import type { FxSettings } from "../settings.ts";
 import { createModelCapabilities } from "@heurel/shared/model";
 import { resolveSpawnCommand } from "@heurel/shared/shell";

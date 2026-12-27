@@ -20,11 +20,9 @@ import {
   type PullRequestListLine,
   threadPullRequestKeyOf,
 } from "@heurel/client-runtime/thread-pull-requests";
-import {
-  AuthOrchestrationOperateScope,
-  type ScopedThreadRef,
-  type ThreadPullRequestLink,
-} from "@heurel/contracts";
+import { AuthOrchestrationOperateScope } from "@heurel/contracts/auth";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type { ThreadPullRequestLink } from "@heurel/contracts/threadPullRequest";
 import { msg, select } from "gt-i18n";
 import { useState } from "react";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";

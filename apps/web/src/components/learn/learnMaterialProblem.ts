@@ -1,4 +1,4 @@
-import type { LearnMaterialProblem } from "@heurel/contracts";
+import type { LearnMaterialProblem } from "@heurel/contracts/learn";
 import type { useGT } from "gt-react";
 
 export function learnMaterialProblem(

@@ -1,14 +1,12 @@
+import type { ProviderOptionDescriptor, ProviderOptionSelection } from "@heurel/contracts/model";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import {
-  type ModelSelection,
   OrchestratorMcpFailure,
   type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpInteractionMode,
   type OrchestratorMcpRuntimeMode,
-  type ProviderInteractionMode,
-  type ProviderOptionDescriptor,
-  type ProviderOptionSelection,
-  type RuntimeMode,
-} from "@heurel/contracts";
+} from "@heurel/contracts/orchestratorMcp";
+import type { ProviderInteractionMode, RuntimeMode } from "@heurel/contracts/providerPolicy";
 import { ACP_SESSION_MODE_OPTION_ID } from "@heurel/provider-acp/server/sessionConfig";
 import { SLASH_COMMAND_PATTERN } from "@heurel/shared/model";
 import * as Effect from "effect/Effect";

@@ -4,19 +4,18 @@ import { findErrorTraceId } from "@heurel/client-runtime/errors";
 import { ManagedRelay, relayRequestFailureDetail } from "@heurel/client-runtime/relay";
 import { executeConnectedEnvironmentHttpRequest } from "@heurel/client-runtime/state/environmentHttpAuth";
 import { createEnvironmentCommand } from "@heurel/client-runtime/state/runtime";
+import { AuthRelayConfigureScope, AuthRelayWriteScope } from "@heurel/contracts/auth";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import {
-  AuthRelayConfigureScope,
-  AuthRelayWriteScope,
-  EnvironmentCloudEndpointUnavailableError,
   EnvironmentHttpBadRequestError,
   EnvironmentHttpConflictError,
   EnvironmentHttpForbiddenError,
   EnvironmentHttpInternalServerError,
   EnvironmentHttpUnauthorizedError,
-  type EnvironmentId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/environmentConnectHttp";
+import { EnvironmentCloudEndpointUnavailableError } from "@heurel/contracts/environmentHttp";
 import { RelayOkResponse, type RelayManagedEndpointProviderKind } from "@heurel/contracts/relay";
-import type { HttpClientResponse } from "effect/http";
+import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

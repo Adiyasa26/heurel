@@ -1,6 +1,7 @@
 import { type EnvironmentConnectionPhase } from "@heurel/client-runtime/connection";
 import type { MarkedText } from "@heurel/client-runtime/errors";
-import { EnvironmentId, ThreadId, type ServerConfig } from "@heurel/contracts";
+import { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ServerConfig } from "@heurel/contracts/server";
 
 export interface EnvironmentRuntimeState {
   readonly connectionState: EnvironmentConnectionPhase;

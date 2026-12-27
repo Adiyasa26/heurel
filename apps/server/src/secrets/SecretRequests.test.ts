@@ -7,20 +7,19 @@ import {
   MessageId,
   NodeId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
   RunAttemptId,
   RunId,
-  type OrchestrationV2ServerCommand,
-  SecretProviderId,
-  SecretProviderKind,
   SecretRef,
   ThreadId,
   TurnItemId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/baseSchemas";
+import type { OrchestrationV2ServerCommand } from "@heurel/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import { SecretProviderId } from "@heurel/contracts/secretReference";
+import { SecretProviderKind } from "@heurel/contracts/settings";
 import type * as ProviderAdapter from "@heurel/provider-core/server/ProviderAdapter";
 import { defineSecretProviderDriver } from "@heurel/secret-provider-core/server/driver";
 import * as SecretResolver from "@heurel/secret-provider-core/server/SecretResolver";

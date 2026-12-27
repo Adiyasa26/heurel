@@ -1,13 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
-import {
-  AuthPreviewOperateScope,
-  AuthTerminalOperateScope,
-  type DiscoveredLocalServer,
-  type EnvironmentId,
-  type ThreadId,
-} from "@heurel/contracts";
+import { AuthPreviewOperateScope, AuthTerminalOperateScope } from "@heurel/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { DiscoveredLocalServer } from "@heurel/contracts/preview";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

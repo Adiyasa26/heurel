@@ -1,8 +1,8 @@
 import type {
   ProviderApprovalOption,
   ProviderUserInputAnswers,
-  UserInputQuestion,
-} from "@heurel/contracts";
+} from "@heurel/contracts/providerPolicy";
+import type { UserInputQuestion } from "@heurel/contracts/providerRuntime";
 import { isWorkspaceImagePreviewPath } from "@heurel/shared/filePreview";
 import { resolveHeurelMcpToolId } from "@heurel/shared/heurelMcpToolPresentation";
 import {

@@ -1,4 +1,4 @@
-import type { LearnMaterial } from "@heurel/contracts";
+import type { LearnMaterial } from "@heurel/contracts/learn";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

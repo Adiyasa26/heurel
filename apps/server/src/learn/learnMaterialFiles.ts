@@ -1,10 +1,10 @@
+import { PositiveInt } from "@heurel/contracts/baseSchemas";
 import {
   LearnCourseRef,
   LearnMaterial,
   type LearnMaterialOwner,
   LearnRemovedMaterial,
-  PositiveInt,
-} from "@heurel/contracts";
+} from "@heurel/contracts/learn";
 import { writeFileStringAtomically } from "@heurel/shared/atomicWrite";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

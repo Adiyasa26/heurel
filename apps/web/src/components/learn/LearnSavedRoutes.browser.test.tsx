@@ -1,4 +1,4 @@
-import type { LearnTreeSnapshot } from "@heurel/contracts";
+import type { LearnTreeSnapshot } from "@heurel/contracts/learn";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 

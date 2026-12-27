@@ -1,10 +1,6 @@
-import {
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  type McpStartupFailure,
-  type ProviderThreadId,
-  type ThreadId,
-} from "@heurel/contracts";
+import { AuthSettingsWriteScope } from "@heurel/contracts/auth";
+import type { EnvironmentId, ProviderThreadId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { McpStartupFailure } from "@heurel/contracts/server";
 import { useAtomValue } from "@effect/atom-react";
 import { writeAgentMcpServerOff } from "@heurel/client-runtime/state/server";
 import { isAgentMcpServerOff, isHeurelMcpServer } from "@heurel/shared/agentTools";

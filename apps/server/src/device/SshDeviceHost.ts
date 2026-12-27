@@ -1,10 +1,10 @@
 import {
   type DeviceHostSummary,
+  type SshDeviceHostConfig,
   DevicePlatformAvailability,
   DeviceToolVersions,
   deviceToolInstallMessage,
-  type SshDeviceHostConfig,
-} from "@heurel/contracts";
+} from "@heurel/contracts/device";
 import { runSshCommand, baseSshArgs, resolveSshCommand } from "@heurel/ssh/command";
 import { SshCommandError } from "@heurel/ssh/errors";
 import * as NetService from "@heurel/shared/Net";

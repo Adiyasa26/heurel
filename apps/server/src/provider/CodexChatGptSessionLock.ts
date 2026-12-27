@@ -2,7 +2,8 @@
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 import { lock } from "proper-lockfile";
-import { ProviderSetupError, type ProviderInstanceId } from "@heurel/contracts";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import { ProviderSetupError } from "@heurel/contracts/providerSetup";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
