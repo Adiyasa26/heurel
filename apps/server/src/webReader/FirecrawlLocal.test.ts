@@ -282,6 +282,7 @@ it.live("does not use a copy of another version, or one behind a link", () =>
 
       // The user updated it.
       computer.putCopy("0.1.10");
+      expect(yield* reader.isOn).toBe(false);
       expect(yield* until((status) => status.problem !== null)).toMatchObject({
         enabled: false,
         problem: "copy-unusable",

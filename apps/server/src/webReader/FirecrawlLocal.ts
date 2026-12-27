@@ -395,8 +395,9 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
     if (!(yield* wanted)) return false;
     const copy = yield* look;
     if (copy === undefined) return false;
-    if (verdictOf(copy) === undefined) yield* recheck.pipe(Effect.forkIn(scope));
-    return verdictOf(copy) !== false;
+    const verified = verdictOf(copy);
+    if (verified === undefined) yield* recheck.pipe(Effect.forkIn(scope));
+    return verified === true;
   });
 
   const changes = Stream.unwrap(
