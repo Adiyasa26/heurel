@@ -20,7 +20,7 @@ export function parsePageAddress(text: string): URL | undefined {
 export const pageSite = (url: URL) => url.hostname.replace(/^www\.(?=.+\.)/, "").slice(0, 253);
 
 /** Some pages build themselves from what is behind `#`; elsewhere it is only a place in the page. */
-export const pageRoute = (url: URL) => (/^#[/!]/.test(url.hash) ? url.hash : "");
+const pageRoute = (url: URL) => (/^#[/!]/.test(url.hash) ? url.hash : "");
 
 /** Equal for two addresses of the same page. */
 export const pageAddressKey = (url: URL) =>
