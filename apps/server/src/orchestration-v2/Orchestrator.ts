@@ -3225,6 +3225,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null ||
+        projection.thread.courseCreation === "closed" ||
         // A thread waiting to move, moving or moved starts nothing more here.
         (projection.thread.handoff !== undefined && projection.thread.handoff.state !== "failed") ||
         projection.runs.some(isActiveRun)
@@ -15495,7 +15496,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     >,
     projection: Pick<
       OrchestrationV2ThreadProjection,
-      "runs" | "attempts" | "nodes" | "providerThreads" | "turnItems"
+      "thread" | "runs" | "attempts" | "nodes" | "providerThreads" | "turnItems"
     >,
   ) => {
     const run = projection.runs.find((candidate) => candidate.id === command.runId);
@@ -15514,6 +15515,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     if (
       run === undefined ||
+      (projection.thread.courseCreation === "closed" &&
+        (command.type === "prepared-run.retry" || command.type === "prepared-run.release")) ||
       (command.type === "prepared-run.retry"
         ? run.status !== "failed" && run.status !== "interrupted"
         : run.status !== "preparing") ||
@@ -19925,7 +19928,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           runStatuses: ["queued", "preparing", "starting", "running", "waiting"],
           includeLatestExecutedRun: true,
         });
-        if (thread.archivedAt !== null || thread.deletedAt !== null) {
+        if (
+          thread.archivedAt !== null ||
+          thread.deletedAt !== null ||
+          thread.courseCreation === "closed"
+        ) {
           return yield* new OrchestratorDispatchError({
             commandId: command.commandId,
             commandType: command.type,

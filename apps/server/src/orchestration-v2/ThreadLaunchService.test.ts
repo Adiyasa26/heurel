@@ -736,6 +736,26 @@ it.live.each([
           Effect.map(Option.getOrThrow),
         );
         yield* tracker.awaitWorkspaceRelease(threadId);
+        if (holdsAgent) {
+          yield* threads.dispatch({
+            type: "thread.metadata.update",
+            commandId: CommandId.make("command:close-course-helper"),
+            threadId,
+            closeCourseCreation: true,
+          });
+          const retry = yield* launches
+            .retryPreparation({
+              commandId: CommandId.make("command:retry-closed-helper"),
+              threadId,
+              runId: projection.runs[0]!.id,
+            })
+            .pipe(Effect.flip);
+          assert.equal(retry._tag, "OrchestratorDispatchError");
+          assert.equal(
+            (yield* threads.getThreadProjection(threadId)).runs[0]?.status,
+            "interrupted",
+          );
+        }
         const { thread } = yield* threads.getThreadProjection(threadId);
         assert.deepEqual(
           {
