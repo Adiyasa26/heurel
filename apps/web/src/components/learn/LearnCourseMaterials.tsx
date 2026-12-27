@@ -1,7 +1,11 @@
 import type { LearnLibraryCourse, LearnMaterial } from "@heurel/contracts/learn";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
-import { learnMaterialLimit, learnTopicCourses } from "@heurel/client-runtime/learn-topic-text";
+import {
+  learnMaterialLimit,
+  learnPageRecoveries,
+  learnTopicCourses,
+} from "@heurel/client-runtime/learn-topic-text";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT } from "gt-react";
 import {
@@ -110,12 +114,16 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
   ) => {
     if (typeof id === "string") focusRow(id);
     changeWork(id, pending);
-    const result = await run().catch(() => ({
-      kind: "failed" as const,
-      error: learnMaterialProblem(gt),
-    }));
-    if (pending.kind === "reading" && pending.stop.signal.aborted) {
-      if (result) changeWork({ add: randomUUID() }, result);
+    const result = await run().catch((): MaterialWork =>
+      pending.kind === "checking"
+        ? { kind: "unreadable", problem: "failed" }
+        : {
+            kind: "failed" as const,
+            error: learnMaterialProblem(gt),
+          },
+    );
+    if ("stop" in pending && pending.stop.signal.aborted) {
+      if (pending.kind === "reading" && result) changeWork({ add: randomUUID() }, result);
     } else if (result) {
       changeWork(id, result);
     } else {
@@ -130,6 +138,23 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
     kind: "removed",
     page: !!items.find((item) => item.sourceId === id)?.page,
   });
+  const readAgain = (item: LearnMaterial, replace = false) => {
+    if (!materialClient.refreshReader) return;
+    const stop = new AbortController();
+    const { sourceId } = item;
+    void change(sourceId, { kind: "checking", stop }, async () => {
+      const response = await actions.refreshMaterial(
+        { courseUid: owner.courseUid, sourceId, ...(replace ? { replace: true } : {}) },
+        stop.signal,
+      );
+      if (!response.ok) {
+        if (response.code === "not_found") return removed(sourceId);
+        return { kind: "unreadable", problem: response.materialProblem };
+      }
+      if (replace && response.data.result === "changed") return undefined;
+      return { kind: "checked", result: response.data };
+    });
+  };
   const addPage = (url: URL, replaces?: string) => {
     if (!pageReader) return;
     const page = { url: url.href, site: pageSite(url) };
@@ -225,6 +250,37 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
       changeWork(id, undefined);
     };
     switch (task.kind) {
+      case "checking":
+        return (
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <span role="status">
+              <T>Checking for changes?</T>
+            </span>
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => {
+                task.stop.abort();
+                dismiss();
+              }}
+            >
+              <T>Stop</T>
+            </Button>
+          </div>
+        );
+      case "checked":
+      case "unreadable":
+        if (!item || !materialClient.refreshReader) return null;
+        return (
+          <PageCheck
+            task={task}
+            reader={materialClient.refreshReader}
+            dismiss={dismiss}
+            view={state.openFile}
+            remove={() => setRemoving(item)}
+            check={(replace) => readAgain(item, replace)}
+          />
+        );
       case "reading":
         return (
           <div className="flex items-center gap-1.5">
@@ -326,7 +382,11 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
         />
         {items.map((item) => {
           const task = work.get(item.sourceId);
-          const busy = task?.kind === "saving" || task?.kind === "reading";
+          const busy =
+            task?.kind === "saving" ||
+            task?.kind === "reading" ||
+            task?.kind === "checking" ||
+            task?.kind === "removed";
           return (
             <div
               data-source-id={item.sourceId}
@@ -393,6 +453,12 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
                     <EllipsisIcon />
                   </MenuTrigger>
                   <MenuPopup align="end" width="content">
+                    {item.page && materialClient.refreshReader && (
+                      <MenuItem onClick={() => readAgain(item)}>
+                        <GlobeIcon />
+                        <T>Read again</T>
+                      </MenuItem>
+                    )}
                     {item.kind === "file" && pageReader ? (
                       <MenuSub>
                         <MenuSubTrigger>
@@ -559,6 +625,82 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
         </AlertDialog>
       )}
     </ThreadDetailsSection>
+  );
+}
+
+function PageCheck({
+  task,
+  reader,
+  dismiss,
+  view,
+  remove,
+  check,
+}: {
+  task: Extract<MaterialWork, { kind: "checked" | "unreadable" }>;
+  reader: { computer: string };
+  dismiss: () => void;
+  view: (material: LearnMaterial) => void;
+  remove: () => void;
+  check: (replace: boolean) => void;
+}) {
+  const gt = useGT();
+  const result = task.kind === "checked" ? task.result : undefined;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <p role="status">
+        {task.kind === "unreadable" ? (
+          <>
+            <span className="text-destructive">
+              {learnMaterialProblem(gt, task.problem, reader)}
+            </span>{" "}
+            <T>Your saved copy is still here</T>
+          </>
+        ) : result?.result === "same" ? (
+          <T>The page hasn't changed</T>
+        ) : result?.result === "changed" ? (
+          <T>This page has changed. You now have both texts.</T>
+        ) : result?.result === "already-newest" ? (
+          gt`You already have the newest text (File ${{ number: result.existing.number }}).`
+        ) : (
+          <T>This page has changed, but your list is full.</T>
+        )}
+      </p>
+      {result?.result === "no-room" && (
+        <p className="text-muted-foreground">
+          <T>If you replace it, finished lessons will no longer open the old text.</T>
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-1">
+        {task.kind === "unreadable" && learnPageRecoveries(task.problem).includes("retry") && (
+          <Button variant="outline" size="xs" onClick={() => check(false)}>
+            <T>Try again</T>
+          </Button>
+        )}
+        {result?.result === "changed" && (
+          <>
+            <Button variant="outline" size="xs-multiline" onClick={() => view(result.material)}>
+              <T>View new text</T>
+            </Button>
+            <Button variant="ghost-muted" size="xs-multiline" onClick={remove}>
+              <T>Remove the old text</T>
+            </Button>
+          </>
+        )}
+        {result?.result === "already-newest" && (
+          <Button variant="outline" size="xs" onClick={() => view(result.existing)}>
+            <T>View it</T>
+          </Button>
+        )}
+        {result?.result === "no-room" && (
+          <Button variant="outline" size="xs-multiline" onClick={() => check(true)}>
+            <T>Replace the old text</T>
+          </Button>
+        )}
+        <Button variant="ghost-muted" size="xs" onClick={dismiss}>
+          <T>Dismiss</T>
+        </Button>
+      </div>
+    </div>
   );
 }
 

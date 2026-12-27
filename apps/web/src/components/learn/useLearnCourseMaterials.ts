@@ -2,6 +2,7 @@ import type {
   LearnMaterial,
   LearnMaterialList,
   LearnMaterialProblem,
+  LearnRefreshMaterialResult,
   LearnTreeSnapshot,
 } from "@heurel/contracts/learn";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
@@ -14,6 +15,9 @@ import { useLearnMaterialUpload, useLearnPageReader } from "./useLearnLibrary";
 type CoursePage = { url: string; site: string };
 
 export type MaterialWork =
+  | { kind: "checking"; stop: AbortController }
+  | { kind: "checked"; result: LearnRefreshMaterialResult }
+  | { kind: "unreadable"; problem: LearnMaterialProblem | undefined }
   | { kind: "reading"; page: CoursePage; stop: AbortController }
   | { kind: "saving"; progress: number }
   | { kind: "failed"; error: string; page?: CoursePage; problem?: LearnMaterialProblem | undefined }
@@ -39,6 +43,7 @@ export function useLearnCourseMaterials(
   const { canChangeMaterial } = useLearnLibraryPermissions(environmentId);
   const upload = useLearnMaterialUpload(environmentId, canChangeMaterial);
   const pageReader = useLearnPageReader(environmentId, canChangeMaterial);
+  const refreshReader = useLearnPageReader(environmentId, canChangeMaterial, "learnPageRefresh");
   const courseUid = tree?.courseUid;
   const client =
     environmentId && courseUid && upload
@@ -46,6 +51,7 @@ export function useLearnCourseMaterials(
           environmentId,
           upload,
           pageReader,
+          refreshReader,
           actions,
           owner: { _tag: "Course", courseUid } as const,
         }
