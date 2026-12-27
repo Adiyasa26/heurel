@@ -1,4 +1,5 @@
 import type { DesktopUpdateState } from "@heurel/contracts/ipc";
+import { WRAPPED_ENABLED } from "@heurel/shared/wrappedEnabled";
 import { getMessages } from "gt-react";
 import type { CSSProperties } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -262,8 +263,8 @@ describe("SidebarUpdatePill install", () => {
 
 describe("SidebarChromeFooter at the narrowest sidebar", () => {
   it.each([
-    ["one update button", "up-to-date", 4],
-    ["the manual update notice and Update everything", "manual", 5],
+    ["one update button", "up-to-date", 3],
+    ["the manual update notice and Update everything", "manual", 4],
   ] as const)("keeps every button inside with %s", async (_, status, count) => {
     await page.viewport(1280, 800);
     setup({ ...nightlyUpdate([]), status }, { hasUpdates: true });
@@ -277,7 +278,7 @@ describe("SidebarChromeFooter at the narrowest sidebar", () => {
     const last = screen.getByRole("button", { name: "Update everything" });
     await expect.element(last).toBeVisible();
     const footer = last.element().closest('[data-sidebar="footer"]')!;
-    expect(footer.querySelectorAll("button")).toHaveLength(count);
+    expect(footer.querySelectorAll("button")).toHaveLength(count + (WRAPPED_ENABLED ? 1 : 0));
     expect(last.element().getBoundingClientRect().right).toBeLessThanOrEqual(
       footer.getBoundingClientRect().right,
     );
