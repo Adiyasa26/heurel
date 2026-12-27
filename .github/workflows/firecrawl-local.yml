@@ -1,0 +1,186 @@
+name: Build Firecrawl Local
+
+# Firecrawl offers no ready-made programs, only `cargo install`. This builds one version, unchanged,
+# into a draft release that only people with write access can see. A person publishes it, always with
+# `--latest=false`, so that it never becomes "the latest release" of Heurel.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: firecrawl-local
+  cancel-in-progress: false
+
+env:
+  VERSION: 0.1.1
+  TAG: firecrawl-local-0.1.1
+  GH_REPO: ${{ github.repository }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # One job makes the draft: GitHub allows several with one name, and five builds would make five.
+  prepare:
+    if: github.repository == 'Adiyasa26/heurel' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      release: ${{ steps.draft.outputs.release }}
+    steps:
+      # The licence asks for the source next to the program. The package has no licence file, so it
+      # comes from the commit that the package names.
+      - name: Fetch the source package and the licence
+        run: |
+          curl -fsSL --retry 3 -o "$TAG.crate" "https://static.crates.io/crates/firecrawl-local/$TAG.crate"
+          curl -fsSL --retry 3 -o LICENSE https://raw.githubusercontent.com/firecrawl/firecrawl/7c16513e6ada9df5d9a6cfa6a1a1cfda3c841f9d/LICENSE
+          sha256sum --check --strict <<EOF
+          5a0f837d8b3687aab45c6d4ad5c2dddf21849c883501e24145df4c32787be964  $TAG.crate
+          9b4649365c4f29d8f41301f4cda1e5bd9da51cf1bbb19ab9d568ff57d56e3b33  LICENSE
+          EOF
+          tar -xzf "$TAG.crate" --strip-components=1 "$TAG/Cargo.lock"
+
+      - name: Find or make the one draft and empty it
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq '.[] | select(.tag_name == env.TAG) | "\(.id) \(.draft)"' > found.txt
+          if grep -q ' false$' found.txt; then
+            echo "::error::$TAG is already public. A public file must never change."
+            exit 1
+          fi
+          if [ "$(wc -l < found.txt)" -gt 1 ]; then
+            echo "::error::There are several drafts named $TAG. Delete them and run this again."
+            exit 1
+          fi
+          cat > notes.md <<EOF
+          [Firecrawl Local](https://github.com/firecrawl/firecrawl/tree/7c16513e6ada9df5d9a6cfa6a1a1cfda3c841f9d/apps/local) $VERSION, built without changes from its published source package for Heurel. Heurel downloads it only when you choose to install it, and runs it as its own process.
+
+          Licence: AGPL-3.0, see \`LICENSE\`. Source: \`$TAG.crate\` and \`Cargo.lock\`, built with \`cargo install firecrawl-local --version $VERSION --locked\`.
+          EOF
+          release="$(cut -d' ' -f1 found.txt)"
+          if [ -z "$release" ]; then
+            release="$(gh api -X POST "repos/$GH_REPO/releases" -f tag_name="$TAG" \
+              -f name="INCOMPLETE $TAG" -F body=@notes.md -F draft=true --jq .id)"
+          else
+            gh api --silent -X PATCH "repos/$GH_REPO/releases/$release" -f tag_name="$TAG" \
+              -f name="INCOMPLETE $TAG" -F body=@notes.md -F draft=true
+            gh api --paginate "repos/$GH_REPO/releases/$release/assets?per_page=100" --jq '.[].id' > old.txt
+            while read -r id; do
+              gh api --silent -X DELETE "repos/$GH_REPO/releases/assets/$id"
+            done < old.txt
+          fi
+          for file in LICENSE Cargo.lock "$TAG.crate"; do
+            gh api --silent -X POST -H 'Content-Type: application/octet-stream' --input "$file" \
+              "https://uploads.github.com/repos/$GH_REPO/releases/$release/assets?name=$file"
+          done
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    # Code of the program's packages runs in a job that may write. Without artifacts, which anyone
+    # signed in to GitHub could download, there is no other way. So: no checkout, versions fixed by
+    # `--locked`, and the token only in the last step.
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, runner: windows-2022, extension: .exe }
+          - { name: macos-arm64, runner: macos-15 }
+          - { name: macos-x64, runner: macos-15-intel }
+          # The oldest Ubuntu, because the program needs at least the glibc it was built with.
+          - { name: linux-x64, runner: ubuntu-22.04 }
+          - { name: linux-arm64, runner: ubuntu-22.04-arm }
+    env:
+      FILE: firecrawl-local-0.1.1-${{ matrix.name }}${{ matrix.extension }}
+    steps:
+      - name: Build
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "12.0"
+          # Else Windows needs the Visual C++ runtime, which not every computer has.
+          RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal --no-self-update
+          cargo +1.101.0 install firecrawl-local --version "$VERSION" --locked --root built
+          cp "built/bin/firecrawl-local${{ matrix.extension }}" "$FILE"
+
+      - name: Install Chromium
+        if: matrix.name == 'linux-arm64'
+        run: |
+          npx --yes playwright@1.66.1 install --with-deps chromium
+          echo "FIRECRAWL_CHROME_PATH=$(find ~/.cache/ms-playwright -type f -name chrome | head -n 1)" >> "$GITHUB_ENV"
+
+      # The words exist only after the page's script has run, so a plain request cannot pass.
+      - name: Read a page that needs a browser
+        timeout-minutes: 5
+        env:
+          FIRECRAWL_CLOUD: "off"
+        run: |
+          test "$("./$FILE" --version | tr -d '\r')" = "firecrawl-local $VERSION"
+          cat > server.mjs <<'EOF'
+          import { createServer } from "node:http";
+          const page = '<!doctype html><title>Test</title><main></main><script>document.querySelector("main").textContent = ["written", "by", "script"].join("-")</script>';
+          createServer((_, response) => response.setHeader("content-type", "text/html").end(page)).listen(8123, "127.0.0.1");
+          EOF
+          node server.mjs &
+          server=$!
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 -o /dev/null http://127.0.0.1:8123/
+          "./$FILE" scrape http://127.0.0.1:8123/ --browser always --format rawHtml --timeout 40000 > answer.json || failed=1
+          kill "$server"
+          cat answer.json
+          test -z "${failed:-}"
+          grep -q 'written-by-script' answer.json
+          grep -Eq '"engine": *"local-browser"' answer.json
+
+      - name: Add the program to the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ needs.prepare.outputs.release }}
+        run: |
+          test "$(gh api "repos/$GH_REPO/releases/$RELEASE" --jq .draft)" = true
+          # Left by an earlier try of this build.
+          for id in $(gh api --paginate "repos/$GH_REPO/releases/$RELEASE/assets?per_page=100" \
+            --jq '.[] | select(.name == env.FILE) | .id'); do
+            gh api --silent -X DELETE "repos/$GH_REPO/releases/assets/$id"
+          done
+          stored="$(gh api -X POST -H 'Content-Type: application/octet-stream' --input "$FILE" \
+            "https://uploads.github.com/repos/$GH_REPO/releases/$RELEASE/assets?name=$FILE" --jq .digest)"
+          built="$(node -p 'crypto.createHash("sha256").update(fs.readFileSync(process.env.FILE)).digest("hex")')"
+          echo "$FILE $built"
+          test "$stored" = "sha256:$built"
+
+  verify:
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check all files and name the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ needs.prepare.outputs.release }}
+        run: |
+          gh api --paginate "repos/$GH_REPO/releases/$RELEASE/assets?per_page=100" \
+            --jq '.[] | select(.state == "uploaded" and .size > 0) | [.name, .size, .digest] | @tsv' | sort > files.tsv
+          cat files.tsv
+          printf '%s\n' LICENSE Cargo.lock "$TAG.crate" "$TAG"-{windows-x64.exe,macos-arm64,macos-x64,linux-x64,linux-arm64} | sort > expected.txt
+          cut -f1 files.tsv | diff expected.txt -
+          {
+            echo '| File | Bytes | SHA-256 |'
+            echo '| --- | --- | --- |'
+            awk -F'\t' '{ sub("sha256:", "", $3); print "| " $1 " | " $2 " | " $3 " |" }' files.tsv
+          } >> "$GITHUB_STEP_SUMMARY"
+          test "$(gh api "repos/$GH_REPO/releases/$RELEASE" --jq .draft)" = true
+          gh api --silent -X PATCH "repos/$GH_REPO/releases/$RELEASE" -f tag_name="$TAG" -f name="$TAG" -F draft=true
