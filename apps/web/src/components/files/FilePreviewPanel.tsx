@@ -61,6 +61,7 @@ import * as Schema from "effect/Schema";
 import {
   lazy,
   Suspense,
+  use,
   useContext,
   useEffect,
   useEffectEvent,
@@ -122,6 +123,7 @@ import { DelimitedTablePreview } from "./DelimitedTablePreview";
 import { PreviewImage } from "./PreviewImage";
 import FileBrowserPanel from "./FileBrowserPanel";
 import { FileExplorerPane } from "./FileExplorerPane";
+import { NoSidePanelContext } from "./fileLinkOpener";
 import { FileBreadcrumbs } from "./FileBreadcrumbs";
 import { breadcrumbPathOf, retainedBreadcrumbTrail, trailChildOf } from "./filePath";
 import { ChunkedMarkdown } from "./ChunkedMarkdown";
@@ -1647,7 +1649,10 @@ function FilePreviewPanelContent({
   const defaultWordWrap = useClientSettings((settings) => settings.wordWrap);
   const [wordWrapOverride, setWordWrapOverride] = useState<boolean | null>(null);
   const wordWrap = wordWrapOverride ?? defaultWordWrap;
-  const canOperatePreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
+  // The preview browser shows in the side panel.
+  const noSidePanel = use(NoSidePanelContext);
+  const canOperatePreview =
+    useEnvironmentScope(environmentId, AuthPreviewOperateScope) && !noSidePanel;
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const hostEnvironmentId = useAtomValue(hostEnvironmentIdAtom);
   const remoteOpenState = useRemoteOpenState(environmentId);

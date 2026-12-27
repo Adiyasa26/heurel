@@ -3,15 +3,12 @@ import {
   formatComposerContextHref,
   toComposerContextId,
 } from "@heurel/shared/composerContextReferences";
-import {
-  mapLearnGlossaryRefs,
-  resolveLearnGlossaryTerm,
-  stripLearnGlossaryRefs,
-} from "@heurel/shared/learnBeats";
+import { resolveLearnGlossaryTerm } from "@heurel/shared/learnBeats";
+import { mapLearnGlossaryRefs, stripLearnGlossaryRefs } from "@heurel/shared/learnGlossaryRefs";
 import type { ComponentProps } from "react";
 
 import ChatMarkdown, { type ChatMarkdownContextReference } from "~/components/ChatMarkdown";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
 import { renderLearnSourceLink } from "./LearnSourceLink";
 
@@ -33,10 +30,12 @@ export function LearnMarkdown({
   const entries = new Map<string, LearnGlossaryEntry>();
   const markdown = mapLearnGlossaryRefs(text, (ref) => {
     const entry = resolveLearnGlossaryTerm(glossary, ref.term);
-    if (entry === undefined) return ref.label;
+    if (entry === undefined || ref.inLink) return ref.label;
     const id = toComposerContextId(`t${glossary.indexOf(entry)}`);
     entries.set(id, entry);
-    return `[${ref.label}](${formatComposerContextHref(GLOSSARY_KIND, id)})`;
+    // A lone backslash at the end would escape the link's closing bracket.
+    const label = ref.label.replace(/(?<!\\)(?:\\\\)*\\$/, "$&\\");
+    return `[${label}](${formatComposerContextHref(GLOSSARY_KIND, id)})`;
   });
   const renderTerm = (reference: ChatMarkdownContextReference) => {
     const entry = reference.kind === GLOSSARY_KIND ? entries.get(reference.contextId) : undefined;
@@ -64,22 +63,26 @@ function LearnTerm({
   readonly entry: LearnGlossaryEntry;
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            tabIndex={0}
-            data-learn-glossary-term=""
-            className="cursor-help underline decoration-muted-foreground decoration-dotted underline-offset-4 outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-          />
-        }
-      >
-        {label}
-      </TooltipTrigger>
-      <TooltipPopup side="top">
-        <span className="font-semibold">{entry.term}</span>
-        <span className="text-muted-foreground"> · {stripLearnGlossaryRefs(entry.definition)}</span>
-      </TooltipPopup>
-    </Tooltip>
+    <SharedTooltipTrigger
+      render={
+        <span
+          role="term"
+          tabIndex={0}
+          data-learn-glossary-term=""
+          className="cursor-help underline decoration-muted-foreground decoration-dotted underline-offset-4 outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        />
+      }
+      label={
+        <>
+          <span className="font-semibold">{entry.term}</span>
+          <span className="text-muted-foreground">
+            {" "}
+            · {stripLearnGlossaryRefs(entry.definition)}
+          </span>
+        </>
+      }
+    >
+      {label}
+    </SharedTooltipTrigger>
   );
 }

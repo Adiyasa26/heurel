@@ -324,7 +324,6 @@ export function LearnLessonReader({
                       </h1>
                       {lede ? (
                         <LearnMarkdown
-                          glossary={node.glossary}
                           inline
                           text={lede}
                           cwd={workspaceRoot}

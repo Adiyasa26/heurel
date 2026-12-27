@@ -1,5 +1,5 @@
 import type { LearnSelectionAnchor } from "@heurel/contracts/learn";
-import { mapLearnGlossaryRefs } from "@heurel/shared/learnBeats";
+import { mapLearnGlossaryRefs } from "@heurel/shared/learnGlossaryRefs";
 import { GITHUB_ALERT_MARKER } from "@heurel/shared/markdownGithubAlerts";
 import type { Nodes } from "mdast";
 import remarkGfm from "remark-gfm";

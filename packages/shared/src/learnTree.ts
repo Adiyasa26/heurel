@@ -40,7 +40,7 @@ import * as Schema from "effect/Schema";
 import { parse as parseYaml } from "yaml";
 
 import { LEARN_APP_REGISTRY, type LearnAppFingerprint } from "./learnApps.ts";
-import { stripLearnGlossaryRefs } from "./learnBeats.ts";
+import { stripLearnGlossaryRefs } from "./learnGlossaryRefs.ts";
 
 const isLearnSlug = (value: string): boolean =>
   value.length > 0 && value.length <= 64 && LEARN_SLUG_PATTERN.test(value);

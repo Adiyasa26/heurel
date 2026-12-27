@@ -679,7 +679,6 @@ export function LearnMaterialCanvas({
               <T>Cue</T>
             </div>
             <LearnMarkdown
-              glossary={node.glossary}
               text={displayedMarkdown}
               cwd={cwd}
               environmentId={environmentId ?? undefined}

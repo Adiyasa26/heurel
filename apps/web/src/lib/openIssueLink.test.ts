@@ -7,7 +7,7 @@ const environmentId = EnvironmentId.make("env");
 
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
-  use: () => state.noSidePanel,
+  use: (context: unknown) => context === NoSidePanelContext && state.noSidePanel,
 }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
 vi.mock("../components/issue/issueListPreferences", () => ({
@@ -42,6 +42,7 @@ vi.mock("../state/entities", () => ({
   ],
 }));
 
+const { NoSidePanelContext } = await import("../components/files/fileLinkOpener");
 const { useOpenIssueLink } = await import("./openIssueLink");
 
 const url = "https://github.com/owner/repo/issues/1";

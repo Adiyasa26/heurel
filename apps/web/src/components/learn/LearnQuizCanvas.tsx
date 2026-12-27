@@ -11,6 +11,7 @@ import {
   type LearnQuizSpec,
   type LearnTreeNodeSummary,
 } from "@heurel/contracts/learn";
+import { stripLearnGlossaryRefs } from "@heurel/shared/learnGlossaryRefs";
 import { part, plural, T, useGT, Var } from "gt-react";
 import {
   ArrowLeftIcon,
@@ -139,7 +140,9 @@ function shuffledOrder(count: number, seed: string): ReadonlyArray<number> {
 function answerText(question: LearnQuizQuestion, response: QuizResponse): string {
   if (question.kind === "short-answer") return response.text;
   const options = question.options ?? [];
-  return response.picked.map((index) => options[index] ?? `#${index + 1}`).join("; ");
+  return response.picked
+    .map((index) => stripLearnGlossaryRefs(options[index] ?? `#${index + 1}`))
+    .join("; ");
 }
 
 function gradeLearnQuiz(
@@ -162,9 +165,11 @@ function gradeLearnQuiz(
     score,
     total,
     criteria: graded.map(({ question, correct }) => ({
-      label: clip(question.prompt, CRITERION_LABEL_LIMIT),
+      label: clip(stripLearnGlossaryRefs(question.prompt), CRITERION_LABEL_LIMIT),
       passed: correct,
-      ...(correct ? {} : { detail: clip(question.explanation, CRITERION_DETAIL_LIMIT) }),
+      ...(correct
+        ? {}
+        : { detail: clip(stripLearnGlossaryRefs(question.explanation), CRITERION_DETAIL_LIMIT) }),
     })),
     misconceptionTag: graded.find((entry) => !entry.correct)?.question.misconceptionTag,
     // oxlint-disable-next-line heurel/no-untranslated-copy -- recorded as the node's check output, which the Tutor reads in English
@@ -924,7 +929,7 @@ function QuizAttemptResult({
                 </div>
                 {entry.answer ? (
                   <p className="text-xs text-muted-foreground">
-                    {gt`Your answer: ${{ answer: entry.answer }}`}
+                    {gt`Your answer: ${{ answer: stripLearnGlossaryRefs(entry.answer) }}`}
                   </p>
                 ) : null}
                 {question ? (

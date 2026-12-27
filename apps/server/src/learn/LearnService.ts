@@ -77,6 +77,7 @@ import {
   parseLearnGlossary,
   resolveLearnGlossaryTerm,
 } from "@heurel/shared/learnBeats";
+import { stripLearnGlossaryRefs } from "@heurel/shared/learnGlossaryRefs";
 import {
   compileLearnCourseBlueprint,
   extractCheckScriptPath,
@@ -469,7 +470,10 @@ const splitChildren = (
         material: op.childMaterial,
         sheet: op.childSheet ?? deriveLearnSheet(op.childMaterial),
         hasExplicitSheet: op.childSheet !== undefined,
-        cue: op.childCue ?? deriveLearnCue(op.childMaterial, op.childTitle),
+        cue:
+          op.childCue === undefined
+            ? deriveLearnCue(op.childMaterial, op.childTitle)
+            : stripLearnGlossaryRefs(op.childCue),
         hints: [],
         checkSpec: op.checkSpec,
       },
@@ -1138,10 +1142,7 @@ const toDocument = (state: Assembled, node: AssembledNode, nowIso: string): Lear
     ...(evidence.length === 0 ? {} : { evidence }),
     ...(disputes.length === 0 ? {} : { disputes }),
     ...(node.source.format === undefined ? {} : { format: node.source.format }),
-    ...referencedGlossary(
-      state.course.glossary,
-      `${node.projection.material}\n${node.source.sheet}`,
-    ),
+    ...referencedGlossary(state.course.glossary, node.projection.material, node.source.sheet),
   };
 };
 
@@ -1196,11 +1197,11 @@ const learnNodeShape = (node: AssembledNode) => ({
 /** Only the entries a lesson references travel with it, never the whole glossary. */
 const referencedGlossary = (
   glossary: ReadonlyArray<LearnGlossaryEntry>,
-  material: string,
+  ...texts: ReadonlyArray<string>
 ): { readonly glossary?: ReadonlyArray<LearnGlossaryEntry> } => {
   if (glossary.length === 0) return {};
   const entries = new Set<LearnGlossaryEntry>();
-  for (const term of collectLearnGlossaryTerms(material)) {
+  for (const term of texts.flatMap(collectLearnGlossaryTerms)) {
     const entry = resolveLearnGlossaryTerm(glossary, term);
     if (entry !== undefined) entries.add(entry);
   }

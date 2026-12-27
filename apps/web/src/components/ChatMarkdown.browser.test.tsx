@@ -972,7 +972,7 @@ describe("ChatMarkdown workspace file opens", () => {
     );
 
     await vi.waitFor(() => expect(openFile).toHaveBeenCalledTimes(2));
-    expect(openFile.mock.lastCall?.slice(1)).toEqual(["/scratch/side/shot.png"]);
+    expect(openFile.mock.lastCall?.slice(1)).toEqual(["/scratch/side/shot.png", undefined]);
   });
 
   // regression: a reply cites a file its delegate wrote with a leading `./`
