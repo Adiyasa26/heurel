@@ -9,6 +9,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import {
+  ChevronRightIcon,
   CircleAlertIcon,
   ArchiveIcon,
   FlaskConicalIcon,
@@ -42,7 +43,14 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT, useMessages, part, plural } from "gt-react";
 
-import { mcpFailuresByEnvironmentAtom } from "../../state/presentation";
+import * as Schema from "effect/Schema";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+
+import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { environmentPresentations, mcpFailuresByEnvironmentAtom } from "../../state/presentation";
+import { sourceControlEnvironment } from "../../state/sourceControl";
+import { serverEnvironment } from "../../state/server";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
@@ -143,6 +151,38 @@ function SettingsSectionIcon({ to }: { to: SettingsPath }) {
   return <Icon className="size-4 shrink-0 text-(--sidebar-icon-color)" />;
 }
 
+const activeAdvancedPagesAtom = Atom.make((get) => {
+  const pages = new Set<SettingsPath>();
+  for (const [environmentId, environment] of get(environmentPresentations.presentationsAtom)) {
+    const settings = environment.serverConfig?.settings;
+    if (!settings || environment.connection.phase !== "connected") continue;
+    if (settings.enableDeviceSupport) pages.add("/settings/devices");
+    if (
+      Object.keys(settings.sourceControlHosts).length > 0 ||
+      get(sourceControlEnvironment.hasAccount(environmentId))
+    ) {
+      pages.add("/settings/source-control");
+    }
+    if (
+      Object.keys(settings.mcpServers).length > 0 ||
+      Object.values(settings.projectSettingsOverrides).some(
+        (project) => Object.keys(project.mcpServers ?? {}).length > 0,
+      )
+    )
+      pages.add("/settings/tools");
+    const tasks = get(
+      serverEnvironment.scheduledTasksLive({
+        environmentId,
+        input: {},
+      }),
+    );
+    if (AsyncResult.getOrElse(tasks, () => null)?.tasks.some((task) => task.enabled)) {
+      pages.add("/settings/scheduled-tasks");
+    }
+  }
+  return pages;
+});
+
 export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const gt = useGT();
   const m = useMessages();
@@ -160,6 +200,12 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const [scrollActiveResult, setScrollActiveResult] = useState(true);
   const mcpIssues = useAtomValue(mcpFailuresByEnvironmentAtom);
+  const [advancedOpen, setAdvancedOpen] = useLocalStorage(
+    "heurel.settings.advancedOpen",
+    false,
+    Schema.Boolean,
+  );
+  const activeAdvancedPages = useAtomValue(activeAdvancedPagesAtom);
   const searchableItems = useAvailableSettingsSearchItems();
   const navGroups = settingsNavGroups(useHasSecretProvidersEnvironment());
   const results = searchSettings(query, searchableItems, m);
@@ -513,24 +559,55 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                       key={group.heading}
                       className="flex flex-col gap-1 max-md:border-t max-md:border-sidebar-border max-md:pt-4 max-md:first:border-t-0 max-md:first:pt-0"
                     >
-                      <h3
-                        id={`settings-nav-group-${index}`}
-                        className={cn(
-                          "px-2 text-xs font-medium text-sidebar-muted-foreground/80",
-                          group.headingHidden ? "sr-only" : !compactSearchOpen && "max-md:sr-only",
-                        )}
-                      >
-                        {m(group.heading)}
-                      </h3>
+                      {group.advanced ? (
+                        <h3 id={`settings-nav-group-${index}`}>
+                          <SidebarMenuButton
+                            type="button"
+                            data-settings-section="advanced"
+                            aria-expanded={advancedOpen}
+                            title={m(group.heading)}
+                            onClick={() => setAdvancedOpen(!advancedOpen)}
+                          >
+                            <ChevronRightIcon
+                              aria-hidden
+                              className={advancedOpen ? "rotate-90" : undefined}
+                            />
+                            <span className={cn(!compactSearchOpen && "max-md:sr-only")}>
+                              {m(group.heading)}
+                            </span>
+                          </SidebarMenuButton>
+                        </h3>
+                      ) : (
+                        <h3
+                          id={`settings-nav-group-${index}`}
+                          className={cn(
+                            "px-2 text-xs font-medium text-sidebar-muted-foreground/80",
+                            group.headingHidden
+                              ? "sr-only"
+                              : !compactSearchOpen && "max-md:sr-only",
+                          )}
+                        >
+                          {m(group.heading)}
+                        </h3>
+                      )}
                       {/* The heading stays outside the group it names so NVDA does not read the name twice. */}
                       <div role="group" aria-labelledby={`settings-nav-group-${index}`}>
                         <SidebarMenu>
                           {group.paths.map((to) => {
                             const Icon = SETTINGS_SECTION_ICONS[to];
                             const isActive = activePath === to || activePath.startsWith(`${to}/`);
+                            if (
+                              group.advanced &&
+                              !advancedOpen &&
+                              !isActive &&
+                              !activeAdvancedPages.has(to) &&
+                              !(to === "/settings/tools" && mcpIssues.length > 0)
+                            )
+                              return null;
                             return (
                               <SidebarMenuItem key={to}>
                                 <SidebarMenuButton
+                                  ref={isActive ? scrollResultIntoView : undefined}
                                   data-settings-section={to}
                                   aria-current={isActive ? "page" : undefined}
                                   isActive={isActive}

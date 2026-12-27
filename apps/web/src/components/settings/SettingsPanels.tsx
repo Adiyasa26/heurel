@@ -135,6 +135,7 @@ import { useSearchableSetting } from "./settingsSearch";
 import { nativeLanguageName, SYSTEM_LANGUAGE } from "@heurel/client-runtime/locales";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
+import { SettingsGroup } from "./SettingsGroup";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { PullRequestLinksOpenInAppSetting } from "./IntegrationsSettings";
 import { StorageCleanupSections } from "./StorageSettings";
@@ -490,7 +491,7 @@ export function useSettingsRestore(onRestored?: () => void) {
   const isBackgroundActivityDirty = hasChangedBackgroundActivitySettings(settings);
 
   const changedSettingLabels = [
-    ...(hiddenNavigationEntries.length > 0 ? [gt`Navigation entries`] : []),
+    ...(hiddenNavigationEntries.includes("usage") ? [gt`Show Usage`] : []),
     ...(theme !== DEFAULT_THEME_ID ? [gt`Theme`] : []),
     ...(!followSystem ? [gt`Follow system`] : []),
     ...(themeHalves !== null ? [gt`Theme mix`] : []),
@@ -811,7 +812,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       pullRequestLinksOpenInApp: DEFAULT_UNIFIED_SETTINGS.pullRequestLinksOpenInApp,
       enableAgentBrowserAccess: DEFAULT_UNIFIED_SETTINGS.enableAgentBrowserAccess,
     });
-    setHiddenNavigationEntries([]);
+    setHiddenNavigationEntries((entries) => entries.filter((entry) => entry !== "usage"));
     setResizeImageAttachments(DEFAULT_RESIZE_IMAGE_ATTACHMENTS);
     onRestored?.();
   };
@@ -947,85 +948,6 @@ export function GeneralSettingsPanel() {
       <SettingsSection id="sidebar" title={gt`Sidebar`}>
         <SidebarNavigationSettings />
         <SettingsRow
-          {...setting("project-grouping")}
-          description={<T>Combine matching repositories across environments.</T>}
-          resetAction={
-            settings.sidebarProjectGroupingMode !==
-            DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset project grouping to default`}
-                onClick={() =>
-                  updateSettings({
-                    sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
-                  })
-                }
-              />
-            ) : null
-          }
-          control={
-            <Switch
-              checked={isProjectGroupingEnabled(settings.sidebarProjectGroupingMode)}
-              onCheckedChange={(checked) => {
-                if (!checked && settings.sidebarProjectGroupingMode !== "separate") {
-                  lastEnabledProjectGroupingMode.current = settings.sidebarProjectGroupingMode;
-                  rememberEnabledProjectGroupingMode(settings.sidebarProjectGroupingMode);
-                }
-                updateSettings({
-                  sidebarProjectGroupingMode: projectGroupingModeFromToggle(
-                    checked,
-                    lastEnabledProjectGroupingMode.current,
-                  ),
-                });
-              }}
-              aria-label={gt`Project grouping`}
-            />
-          }
-        />
-        <SettingsRow
-          {...setting("project-order")}
-          description={<T>Order of projects in the sidebar project picker and command palette.</T>}
-          resetAction={
-            settings.sidebarProjectSortOrder !==
-            DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset project order to default`}
-                onClick={() =>
-                  updateSettings({
-                    sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
-                  })
-                }
-              />
-            ) : null
-          }
-          control={
-            <Select
-              value={settings.sidebarProjectSortOrder}
-              onValueChange={(value) => {
-                if (isSidebarProjectSortOrder(value)) {
-                  updateSettings({ sidebarProjectSortOrder: value });
-                }
-              }}
-            >
-              <SelectTrigger
-                size="sm"
-                className="w-full sm:w-auto sm:min-w-44!"
-                aria-label={gt`Project order`}
-              >
-                <SelectValue>
-                  {m(SIDEBAR_PROJECT_SORT_ORDER_LABELS[settings.sidebarProjectSortOrder])}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectPopup align="end" alignItemWithTrigger={false}>
-                {SidebarProjectSortOrder.literals.map((sortOrder) => (
-                  <SelectItem hideIndicator key={sortOrder} value={sortOrder}>
-                    {m(SIDEBAR_PROJECT_SORT_ORDER_LABELS[sortOrder])}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          }
-        />
-        <SettingsRow
           {...setting("working-shelf")}
           description={
             <T>
@@ -1056,6 +978,98 @@ export function GeneralSettingsPanel() {
             />
           }
         />
+        <AdvancedSettings
+          summary={gt`Project grouping and order`}
+          targetIds={[setting("project-grouping").id, setting("project-order").id]}
+          changed={
+            settings.sidebarProjectGroupingMode !==
+              DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode ||
+            settings.sidebarProjectSortOrder !== DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder
+          }
+        >
+          <SettingsRow
+            {...setting("project-grouping")}
+            description={<T>Combine matching repositories across environments.</T>}
+            resetAction={
+              settings.sidebarProjectGroupingMode !==
+              DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode ? (
+                <SettingResetButton
+                  ariaLabel={gt`Reset project grouping to default`}
+                  onClick={() =>
+                    updateSettings({
+                      sidebarProjectGroupingMode:
+                        DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
+                    })
+                  }
+                />
+              ) : null
+            }
+            control={
+              <Switch
+                checked={isProjectGroupingEnabled(settings.sidebarProjectGroupingMode)}
+                onCheckedChange={(checked) => {
+                  if (!checked && settings.sidebarProjectGroupingMode !== "separate") {
+                    lastEnabledProjectGroupingMode.current = settings.sidebarProjectGroupingMode;
+                    rememberEnabledProjectGroupingMode(settings.sidebarProjectGroupingMode);
+                  }
+                  updateSettings({
+                    sidebarProjectGroupingMode: projectGroupingModeFromToggle(
+                      checked,
+                      lastEnabledProjectGroupingMode.current,
+                    ),
+                  });
+                }}
+                aria-label={gt`Project grouping`}
+              />
+            }
+          />
+          <SettingsRow
+            {...setting("project-order")}
+            description={
+              <T>Order of projects in the sidebar project picker and command palette.</T>
+            }
+            resetAction={
+              settings.sidebarProjectSortOrder !==
+              DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder ? (
+                <SettingResetButton
+                  ariaLabel={gt`Reset project order to default`}
+                  onClick={() =>
+                    updateSettings({
+                      sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
+                    })
+                  }
+                />
+              ) : null
+            }
+            control={
+              <Select
+                value={settings.sidebarProjectSortOrder}
+                onValueChange={(value) => {
+                  if (isSidebarProjectSortOrder(value)) {
+                    updateSettings({ sidebarProjectSortOrder: value });
+                  }
+                }}
+              >
+                <SelectTrigger
+                  size="sm"
+                  className="w-full sm:w-auto sm:min-w-44!"
+                  aria-label={gt`Project order`}
+                >
+                  <SelectValue>
+                    {m(SIDEBAR_PROJECT_SORT_ORDER_LABELS[settings.sidebarProjectSortOrder])}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="end" alignItemWithTrigger={false}>
+                  {SidebarProjectSortOrder.literals.map((sortOrder) => (
+                    <SelectItem hideIndicator key={sortOrder} value={sortOrder}>
+                      {m(SIDEBAR_PROJECT_SORT_ORDER_LABELS[sortOrder])}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            }
+          />
+        </AdvancedSettings>
       </SettingsSection>
 
       <SettingsSection id="confirmations" title={gt`Confirmations`}>
@@ -1524,104 +1538,6 @@ export function ChatSettingsPanel() {
         />
       </SettingsSection>
 
-      <SettingsSection id="side-threads" title={gt`Subagents and side chats`}>
-        <SettingsRow
-          {...setting("side-thread-open-target")}
-          description={
-            settings.sideThreadOpenTarget === "panel"
-              ? gt`Where a click opens a subagent, a side chat, or a thread on a linked environment. ${{ modifier: modifierLabel }}-click or middle-click opens it in the main view instead.`
-              : gt`Where a click opens a subagent, a side chat, or a thread on a linked environment. ${{ modifier: modifierLabel }}-click or middle-click opens it in the side panel instead.`
-          }
-          resetAction={
-            settings.sideThreadOpenTarget !== DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset where subagents and side chats open to default`}
-                onClick={() =>
-                  updateSettings({
-                    sideThreadOpenTarget: DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget,
-                  })
-                }
-              />
-            ) : null
-          }
-          control={
-            <Select
-              value={settings.sideThreadOpenTarget}
-              onValueChange={(value) => {
-                if (value === "panel" || value === "main") {
-                  updateSettings({ sideThreadOpenTarget: value });
-                }
-              }}
-            >
-              <SelectTrigger
-                size="sm"
-                className="w-auto min-w-0"
-                aria-label={gt`Open subagents and side chats in`}
-              >
-                <SelectValue>
-                  {settings.sideThreadOpenTarget === "panel" ? gt`Side panel` : gt`Main view`}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectPopup align="end" alignItemWithTrigger={false}>
-                <SelectItem value="panel">
-                  <T>Side panel</T>
-                </SelectItem>
-                <SelectItem value="main">
-                  <T>Main view</T>
-                </SelectItem>
-              </SelectPopup>
-            </Select>
-          }
-        />
-      </SettingsSection>
-
-      <SettingsSection id="file-links" title={gt`File links`}>
-        <SettingsRow
-          {...setting("file-link-open-target")}
-          description={gt`Where a click on a file in the chat opens it. The dialog leaves the side panel as it is.`}
-          resetAction={
-            settings.fileLinkOpenTarget !== DEFAULT_UNIFIED_SETTINGS.fileLinkOpenTarget ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset where file links open to default`}
-                onClick={() =>
-                  updateSettings({
-                    fileLinkOpenTarget: DEFAULT_UNIFIED_SETTINGS.fileLinkOpenTarget,
-                  })
-                }
-              />
-            ) : null
-          }
-          control={
-            <Select
-              value={settings.fileLinkOpenTarget}
-              onValueChange={(value) => {
-                if (value === "dialog" || value === "panel") {
-                  updateSettings({ fileLinkOpenTarget: value });
-                }
-              }}
-            >
-              <SelectTrigger
-                size="sm"
-                className="w-auto min-w-0"
-                aria-label={gt`Open file links in`}
-              >
-                <SelectValue>
-                  {settings.fileLinkOpenTarget === "dialog" ? gt`Dialog` : gt`Side panel`}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectPopup align="end" alignItemWithTrigger={false}>
-                <SelectItem value="dialog">
-                  <T>Dialog</T>
-                </SelectItem>
-                <SelectItem value="panel">
-                  <T>Side panel</T>
-                </SelectItem>
-              </SelectPopup>
-            </Select>
-          }
-        />
-      </SettingsSection>
-
       <SettingsSection id="opening-threads" title={gt`Opening threads`}>
         <SettingsRow
           {...setting("open-threads-at-last-user-message")}
@@ -1660,6 +1576,120 @@ export function ChatSettingsPanel() {
         <ScreenReaderAnnouncementsRow />
         <ScreenReaderWindowTitleRow />
       </SettingsSection>
+      <SettingsGroup>
+        <AdvancedSettings
+          sections
+          summary={gt`Side chats and file links`}
+          targetIds={[
+            "side-threads",
+            "file-links",
+            setting("side-thread-open-target").id,
+            setting("file-link-open-target").id,
+          ]}
+          changed={
+            settings.sideThreadOpenTarget !== DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget ||
+            settings.fileLinkOpenTarget !== DEFAULT_UNIFIED_SETTINGS.fileLinkOpenTarget
+          }
+        >
+          <SettingsSection id="side-threads" title={gt`Subagents and side chats`}>
+            <SettingsRow
+              {...setting("side-thread-open-target")}
+              description={
+                settings.sideThreadOpenTarget === "panel"
+                  ? gt`Where a click opens a subagent, a side chat, or a thread on a linked environment. ${{ modifier: modifierLabel }}-click or middle-click opens it in the main view instead.`
+                  : gt`Where a click opens a subagent, a side chat, or a thread on a linked environment. ${{ modifier: modifierLabel }}-click or middle-click opens it in the side panel instead.`
+              }
+              resetAction={
+                settings.sideThreadOpenTarget !== DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget ? (
+                  <SettingResetButton
+                    ariaLabel={gt`Reset where subagents and side chats open to default`}
+                    onClick={() =>
+                      updateSettings({
+                        sideThreadOpenTarget: DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget,
+                      })
+                    }
+                  />
+                ) : null
+              }
+              control={
+                <Select
+                  value={settings.sideThreadOpenTarget}
+                  onValueChange={(value) => {
+                    if (value === "panel" || value === "main") {
+                      updateSettings({ sideThreadOpenTarget: value });
+                    }
+                  }}
+                >
+                  <SelectTrigger
+                    size="sm"
+                    className="w-auto min-w-0"
+                    aria-label={gt`Open subagents and side chats in`}
+                  >
+                    <SelectValue>
+                      {settings.sideThreadOpenTarget === "panel" ? gt`Side panel` : gt`Main view`}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup align="end" alignItemWithTrigger={false}>
+                    <SelectItem value="panel">
+                      <T>Side panel</T>
+                    </SelectItem>
+                    <SelectItem value="main">
+                      <T>Main view</T>
+                    </SelectItem>
+                  </SelectPopup>
+                </Select>
+              }
+            />
+          </SettingsSection>
+
+          <SettingsSection id="file-links" title={gt`File links`}>
+            <SettingsRow
+              {...setting("file-link-open-target")}
+              description={gt`Where a click on a file in the chat opens it. The dialog leaves the side panel as it is.`}
+              resetAction={
+                settings.fileLinkOpenTarget !== DEFAULT_UNIFIED_SETTINGS.fileLinkOpenTarget ? (
+                  <SettingResetButton
+                    ariaLabel={gt`Reset where file links open to default`}
+                    onClick={() =>
+                      updateSettings({
+                        fileLinkOpenTarget: DEFAULT_UNIFIED_SETTINGS.fileLinkOpenTarget,
+                      })
+                    }
+                  />
+                ) : null
+              }
+              control={
+                <Select
+                  value={settings.fileLinkOpenTarget}
+                  onValueChange={(value) => {
+                    if (value === "dialog" || value === "panel") {
+                      updateSettings({ fileLinkOpenTarget: value });
+                    }
+                  }}
+                >
+                  <SelectTrigger
+                    size="sm"
+                    className="w-auto min-w-0"
+                    aria-label={gt`Open file links in`}
+                  >
+                    <SelectValue>
+                      {settings.fileLinkOpenTarget === "dialog" ? gt`Dialog` : gt`Side panel`}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup align="end" alignItemWithTrigger={false}>
+                    <SelectItem value="dialog">
+                      <T>Dialog</T>
+                    </SelectItem>
+                    <SelectItem value="panel">
+                      <T>Side panel</T>
+                    </SelectItem>
+                  </SelectPopup>
+                </Select>
+              }
+            />
+          </SettingsSection>
+        </AdvancedSettings>
+      </SettingsGroup>
     </SettingsPageContainer>
   );
 }
@@ -2196,68 +2226,22 @@ export function ThreadsSettingsPanel() {
   );
   const mixedAddProjectBaseDirectory = useScopedSettingsMixed(["addProjectBaseDirectory"]);
   const mixedTextGenerationModel = useScopedSettingsMixed(["textGenerationModelSelection"]);
+  const mixedCloneLayout = useScopedSettingsMixed(["ghqCloneLayout"]);
+  const mixedPrRules = useScopedSettingsMixed([
+    "sidebarAutoSettleOnMerge",
+    "sidebarAutoSettleKeepPullRequests",
+  ]);
+  const showKeepPullRequests =
+    settings.sidebarAutoSettleAfterDays !== null && supportsAutoSettlementScope;
 
   return (
-    <SettingsPageContainer>
-      <SettingsSection id="new-projects" title={gt`New projects`}>
-        <SettingsRow
-          serverScoped
-          settingKeys={["addProjectBaseDirectory"]}
-          {...setting("add-project-starts-in")}
-          description={gt`Leave empty to use "~/" when the Add Project browser opens.`}
-          resetAction={
-            settings.addProjectBaseDirectory !==
-            DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset add project base directory to default`}
-                onClick={() =>
-                  updateSettings({
-                    addProjectBaseDirectory: DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory,
-                  })
-                }
-              />
-            ) : null
-          }
-          control={
-            <DraftInput
-              size="sm"
-              className="w-full sm:w-72"
-              dir="ltr"
-              value={mixedAddProjectBaseDirectory ? "" : settings.addProjectBaseDirectory}
-              onCommit={(next) => updateSettings({ addProjectBaseDirectory: next })}
-              normalizeDraft={resolvePastedPath}
-              placeholder={mixedAddProjectBaseDirectory ? gt`Mixed` : "~/"}
-              spellCheck={false}
-              aria-label={gt`Add project base directory`}
-            />
-          }
-        />
-        <SettingsRow
-          serverScoped
-          settingKeys={["ghqCloneLayout"]}
-          {...setting("ghq-clone-layout")}
-          description={gt`Clones go to github.com/owner/repo under the folder above, like ghq.`}
-          resetAction={
-            settings.ghqCloneLayout !== DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset clone into host folders to default`}
-                onClick={() =>
-                  updateSettings({ ghqCloneLayout: DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout })
-                }
-              />
-            ) : null
-          }
-          control={
-            <ScopedSwitch
-              settingKeys={["ghqCloneLayout"]}
-              checked={settings.ghqCloneLayout}
-              onCheckedChange={(checked) => updateSettings({ ghqCloneLayout: Boolean(checked) })}
-              aria-label={gt`Clone into host folders`}
-            />
-          }
-        />
-      </SettingsSection>
-
+    <SettingsPageContainer
+      searchTargetFallbacks={
+        showKeepPullRequests
+          ? {}
+          : { "keep-threads-with-pull-requests": "auto-settle-inactive-threads" }
+      }
+    >
       <ProjectDefaultsSettings category="general" />
 
       {!isProjectScope ? (
@@ -2303,36 +2287,6 @@ export function ThreadsSettingsPanel() {
 
       {hasServerTargets ? (
         <SettingsSection id="auto-settle" title={gt`Auto-settle`}>
-          <SettingsRow
-            serverScoped
-            settingKeys={["sidebarAutoSettleOnMerge"]}
-            {...setting("auto-settle-merged-threads")}
-            description={gt`Settle a thread when its pull request merges. Closed pull requests still settle automatically.`}
-            resetAction={
-              settings.sidebarAutoSettleOnMerge !==
-              DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge ? (
-                <SettingResetButton
-                  ariaLabel={gt`Reset auto-settle on merge to default`}
-                  onClick={() =>
-                    updateSettings({
-                      sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
-                    })
-                  }
-                />
-              ) : null
-            }
-            control={
-              <ScopedSwitch
-                settingKeys={["sidebarAutoSettleOnMerge"]}
-                checked={settings.sidebarAutoSettleOnMerge}
-                onCheckedChange={(checked) =>
-                  updateSettings({ sidebarAutoSettleOnMerge: Boolean(checked) })
-                }
-                aria-label={gt`Auto-settle merged threads`}
-              />
-            }
-          />
-
           <SettingsRow
             serverScoped
             settingKeys={["sidebarAutoSettleAfterDays"]}
@@ -2381,24 +2335,69 @@ export function ThreadsSettingsPanel() {
               }
             />
           ) : null}
-          {settings.sidebarAutoSettleAfterDays !== null && supportsAutoSettlementScope ? (
+          <AdvancedSettings
+            summary={gt`Pull request rules`}
+            targetIds={[
+              setting("auto-settle-merged-threads").id,
+              setting("keep-threads-with-pull-requests").id,
+            ]}
+            changed={
+              mixedPrRules ||
+              settings.sidebarAutoSettleOnMerge !==
+                DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge ||
+              settings.sidebarAutoSettleKeepPullRequests !==
+                DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests
+            }
+          >
             <SettingsRow
               serverScoped
-              settingKeys={["sidebarAutoSettleKeepPullRequests"]}
-              title={gt`Keep threads with a PR`}
-              description={gt`Inactivity does not settle threads with a pull request. Merge and close still do.`}
+              settingKeys={["sidebarAutoSettleOnMerge"]}
+              {...setting("auto-settle-merged-threads")}
+              description={gt`Settle a thread when its pull request merges. Closed pull requests still settle automatically.`}
+              resetAction={
+                settings.sidebarAutoSettleOnMerge !==
+                DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge ? (
+                  <SettingResetButton
+                    ariaLabel={gt`Reset auto-settle on merge to default`}
+                    onClick={() =>
+                      updateSettings({
+                        sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
+                      })
+                    }
+                  />
+                ) : null
+              }
               control={
                 <ScopedSwitch
-                  settingKeys={["sidebarAutoSettleKeepPullRequests"]}
-                  checked={settings.sidebarAutoSettleKeepPullRequests}
+                  settingKeys={["sidebarAutoSettleOnMerge"]}
+                  checked={settings.sidebarAutoSettleOnMerge}
                   onCheckedChange={(checked) =>
-                    updateSettings({ sidebarAutoSettleKeepPullRequests: checked })
+                    updateSettings({ sidebarAutoSettleOnMerge: Boolean(checked) })
                   }
-                  aria-label={gt`Keep threads with a PR`}
+                  aria-label={gt`Auto-settle merged threads`}
                 />
               }
             />
-          ) : null}
+
+            {showKeepPullRequests ? (
+              <SettingsRow
+                serverScoped
+                settingKeys={["sidebarAutoSettleKeepPullRequests"]}
+                {...setting("keep-threads-with-pull-requests")}
+                description={gt`Inactivity does not settle threads with a pull request. Merge and close still do.`}
+                control={
+                  <ScopedSwitch
+                    settingKeys={["sidebarAutoSettleKeepPullRequests"]}
+                    checked={settings.sidebarAutoSettleKeepPullRequests}
+                    onCheckedChange={(checked) =>
+                      updateSettings({ sidebarAutoSettleKeepPullRequests: checked })
+                    }
+                    aria-label={gt`Keep threads with a PR`}
+                  />
+                }
+              />
+            ) : null}
+          </AdvancedSettings>
         </SettingsSection>
       ) : null}
 
@@ -2572,6 +2571,84 @@ export function ThreadsSettingsPanel() {
           />
         </AdvancedSettings>
       </SettingsSection>
+      <SettingsGroup>
+        <AdvancedSettings
+          sections
+          summary={gt`New projects`}
+          targetIds={[
+            "new-projects",
+            setting("add-project-starts-in").id,
+            setting("ghq-clone-layout").id,
+          ]}
+          changed={
+            mixedAddProjectBaseDirectory ||
+            mixedCloneLayout ||
+            settings.addProjectBaseDirectory !== DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory ||
+            settings.ghqCloneLayout !== DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout
+          }
+        >
+          <SettingsSection id="new-projects" title={gt`New projects`}>
+            <SettingsRow
+              serverScoped
+              settingKeys={["addProjectBaseDirectory"]}
+              {...setting("add-project-starts-in")}
+              description={gt`Leave empty to use "~/" when the Add Project browser opens.`}
+              resetAction={
+                settings.addProjectBaseDirectory !==
+                DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory ? (
+                  <SettingResetButton
+                    ariaLabel={gt`Reset add project base directory to default`}
+                    onClick={() =>
+                      updateSettings({
+                        addProjectBaseDirectory: DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory,
+                      })
+                    }
+                  />
+                ) : null
+              }
+              control={
+                <DraftInput
+                  size="sm"
+                  className="w-full sm:w-72"
+                  dir="ltr"
+                  value={mixedAddProjectBaseDirectory ? "" : settings.addProjectBaseDirectory}
+                  onCommit={(next) => updateSettings({ addProjectBaseDirectory: next })}
+                  normalizeDraft={resolvePastedPath}
+                  placeholder={mixedAddProjectBaseDirectory ? gt`Mixed` : "~/"}
+                  spellCheck={false}
+                  aria-label={gt`Add project base directory`}
+                />
+              }
+            />
+            <SettingsRow
+              serverScoped
+              settingKeys={["ghqCloneLayout"]}
+              {...setting("ghq-clone-layout")}
+              description={gt`Clones go to github.com/owner/repo under the folder above, like ghq.`}
+              resetAction={
+                settings.ghqCloneLayout !== DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout ? (
+                  <SettingResetButton
+                    ariaLabel={gt`Reset clone into host folders to default`}
+                    onClick={() =>
+                      updateSettings({ ghqCloneLayout: DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout })
+                    }
+                  />
+                ) : null
+              }
+              control={
+                <ScopedSwitch
+                  settingKeys={["ghqCloneLayout"]}
+                  checked={settings.ghqCloneLayout}
+                  onCheckedChange={(checked) =>
+                    updateSettings({ ghqCloneLayout: Boolean(checked) })
+                  }
+                  aria-label={gt`Clone into host folders`}
+                />
+              }
+            />
+          </SettingsSection>
+        </AdvancedSettings>
+      </SettingsGroup>
     </SettingsPageContainer>
   );
 }

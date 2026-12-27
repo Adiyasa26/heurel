@@ -27,6 +27,7 @@ import { TraitsPicker } from "../chat/TraitsPicker";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
 import { Switch } from "../ui/switch";
+import { AdvancedSettings } from "./AdvancedSettings";
 import { resolveDefaultModelSettingsPresentation } from "./ProjectDefaultsSettings.logic";
 import type { ProjectSettingsCategory } from "./ProjectSettingsPanel";
 import { ProjectSourceControlAccountRow } from "./SourceControlAccountSettings";
@@ -238,8 +239,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
       serverScoped
       settingKeys={["defaultThreadEnvMode"]}
       mixed={mixedWorkspace}
-      id={searchableSetting("new-threads").id}
-      title={gt`Workspace`}
+      {...searchableSetting("new-threads")}
       description={
         isProjectScope
           ? gt`Where new threads in this project start.`
@@ -449,7 +449,16 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
               </Select>
             }
           />
-          {workspaceRow}
+          <AdvancedSettings
+            summary={gt`Workspace`}
+            targetIds={[searchableSetting("new-threads").id]}
+            changed={
+              mixedWorkspace ||
+              settings.defaultThreadEnvMode !== DEFAULT_SERVER_SETTINGS.defaultThreadEnvMode
+            }
+          >
+            {workspaceRow}
+          </AdvancedSettings>
         </>
       ) : (
         <>

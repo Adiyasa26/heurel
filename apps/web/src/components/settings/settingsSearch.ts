@@ -145,6 +145,7 @@ export const SETTINGS_NAV_LABELS: Readonly<Record<SettingsPath, string | Msg>> =
 type SettingsNavGroup = {
   readonly heading: string;
   readonly headingHidden?: true;
+  readonly advanced?: true;
   readonly paths: ReadonlyArray<SettingsPath>;
 };
 
@@ -157,7 +158,6 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/general",
       "/settings/appearance",
       "/settings/chat",
-      "/settings/diffs",
       "/settings/keybindings",
       "/settings/voice",
       "/settings/snap-shot",
@@ -166,18 +166,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   },
   {
     heading: msg("Agents"),
-    paths: [
-      "/settings/providers",
-      "/settings/tools",
-      "/settings/threads",
-      "/settings/browser",
-      "/settings/devices",
-      "/settings/scheduled-tasks",
-    ],
-  },
-  {
-    heading: msg("Code"),
-    paths: ["/settings/projects", "/settings/source-control", "/settings/worktrees"],
+    paths: ["/settings/providers", "/settings/threads", "/settings/browser"],
   },
   {
     heading: msg("Connections"),
@@ -186,7 +175,21 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   {
     heading: msg("More"),
     headingHidden: true,
-    paths: ["/settings/maintenance", "/settings/labs", "/settings/about", "/settings/archived"],
+    paths: ["/settings/maintenance", "/settings/about", "/settings/archived"],
+  },
+  {
+    heading: msg("Advanced"),
+    advanced: true,
+    paths: [
+      "/settings/diffs",
+      "/settings/tools",
+      "/settings/devices",
+      "/settings/scheduled-tasks",
+      "/settings/projects",
+      "/settings/source-control",
+      "/settings/worktrees",
+      "/settings/labs",
+    ],
   },
 ];
 
@@ -558,9 +561,9 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "navigation-entries",
-    title: msg("Navigation entries"),
+    title: msg("Show Usage"),
     to: "/settings/general",
-    searchTerms: [msg("hide show sidebar tabs usage")],
+    searchTerms: [msg("Navigation entries"), msg("hide show sidebar tabs usage")],
   },
   {
     id: "project-order",
@@ -913,7 +916,6 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "keep-threads-with-pull-requests",
     title: msg("Keep threads with a PR"),
     to: "/settings/threads",
-    targetId: "auto-settle-inactive-threads",
     searchTerms: [msg("pull request inactivity auto-settle merge close sidebar")],
     requiresThreadAutoSettlement: true,
     scope: "project-defaults",
@@ -1121,10 +1123,10 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "new-threads",
-    title: msg("New threads"),
+    title: msg("Workspace"),
     to: "/settings/threads",
     scope: "project-defaults",
-    searchTerms: [msg("default workspace mode draft local worktree")],
+    searchTerms: [msg("New threads"), msg("default workspace mode draft local worktree")],
   },
   {
     id: "worktree-submodules",
@@ -1364,6 +1366,9 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/providers",
     searchTerms: [
       msg("Show in Usage"),
+      msg("More providers"),
+      "Muse Code",
+      "Pi",
       msg("Native sessions"),
       msg({ context: "settings field, the program a provider runs" })`Command`,
       msg("Display name"),
@@ -1583,6 +1588,7 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/source-control",
     scope: "environment-defaults",
     searchTerms: [
+      msg("Manage source control accounts"),
       msg("Source control providers"),
       msg("Version Control"),
       msg("Server environment"),

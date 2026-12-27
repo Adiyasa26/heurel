@@ -17,14 +17,20 @@ export const useAdvancedSettingsOpen = () => use(AdvancedSettingsOpenContext);
 export function AdvancedSettings({
   targetIds,
   keepsState = false,
+  summary,
+  changed = false,
+  sections = false,
   children,
 }: {
   readonly targetIds: ReadonlyArray<string>;
   /** Keeps the rows mounted once opened, for a fold holding work in progress such as a recording. */
   readonly keepsState?: boolean;
+  readonly summary?: string;
+  readonly changed?: boolean;
+  readonly sections?: boolean;
   readonly children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(changed);
   const [opened, setOpened] = useState(false);
   if (open && !opened) setOpened(true);
   const searchTargetId = useSettingsSearchTargetId();
@@ -42,9 +48,21 @@ export function AdvancedSettings({
           className="size-3.5 shrink-0 transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none"
         />
         <T>Advanced</T>
+        {summary && !open ? <span className="truncate font-normal">{summary}</span> : null}
+        {changed && !open ? (
+          <span className="ms-auto text-foreground">
+            <T>Customized</T>
+          </span>
+        ) : null}
       </CollapsibleTrigger>
       <CollapsiblePanel keepMounted={keepsState && opened}>
-        <div className="border-t border-border/50 *:not-first:border-t *:not-first:border-border/50 [&_[data-slot=settings-row]]:rounded-none">
+        <div
+          className={
+            sections
+              ? "space-y-6 p-3 sm:p-4"
+              : "border-t border-border/50 *:not-first:border-t *:not-first:border-border/50 [&_[data-slot=settings-row]]:rounded-none"
+          }
+        >
           <AdvancedSettingsOpenContext value={open}>{children}</AdvancedSettingsOpenContext>
         </div>
       </CollapsiblePanel>
