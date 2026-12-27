@@ -8,6 +8,7 @@ import {
   parseLearnGlossary,
   parseLearnStageSelectors,
   resolveLearnGlossaryTerm,
+  stripLearnGlossaryRefs,
   tokenizeLearnBeatProse,
 } from "./learnBeats.ts";
 
@@ -152,6 +153,11 @@ describe("glossary", () => {
       "A <Closure:closures> and `[[raw]]`.\n```\n[[fenced]]\n```\nAgain <closure:closure>.",
     );
     expect(collectLearnGlossaryTerms(markdown)).toEqual(["closure"]);
+    expect(
+      stripLearnGlossaryRefs(
+        "| [[closure\\|closures]] | see [[1]](https://x.dev) and [[missing]] |",
+      ),
+    ).toBe("| closures | see [[1]](https://x.dev) and missing |");
   });
 });
 

@@ -81,7 +81,8 @@ const INFO_TOKEN = /([A-Za-z][\w-]*)(?:=("[^"]*"|'[^']*'|[^\s"']+))?/g;
 const SECTION_HEADING = /^ {0,3}#{1,3}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/;
 const LINE_SELECTOR = /^L?(\d{1,5})(?:-L?(\d{1,5}))?$/i;
 const SYMBOL_SELECTOR = /^(?:sym:)?([A-Za-z_$][\w$.-]{0,79})$/;
-const GLOSSARY_REF = /\[\[([^[\]|\n]{1,200})(?:\|([^[\]\n]{1,200}))?\]\]/g;
+// A table escapes the bar, and `[[1]](url)` is a link whose text is `[1]`.
+const GLOSSARY_REF = /\[\[([^[\]|\n]{1,200}?)(?:\\?\|([^[\]\n]{1,200}))?\]\](?!\()/g;
 const MAX_SELECTORS = 32;
 
 const closesFence = (line: string, fence: string) => {
@@ -184,7 +185,7 @@ function splitBeatChunk(lines: ReadonlyArray<string>): {
 /** Applies `replace` to every `[[term]]` reference outside code spans and fenced blocks. */
 export function mapLearnGlossaryRefs(
   markdown: string,
-  replace: (ref: LearnGlossaryRef) => string,
+  replace: (ref: LearnGlossaryRef, written: string) => string,
 ): string {
   const output: string[] = [];
   let fence: string | undefined;
@@ -207,9 +208,9 @@ export function mapLearnGlossaryRefs(
         .map((piece, index) =>
           index % 2 === 1
             ? piece
-            : piece.replace(GLOSSARY_REF, (_whole, term: string, label: string | undefined) => {
+            : piece.replace(GLOSSARY_REF, (written, term: string, label: string | undefined) => {
                 const trimmedTerm = term.trim();
-                return replace({ term: trimmedTerm, label: label?.trim() || trimmedTerm });
+                return replace({ term: trimmedTerm, label: label?.trim() || trimmedTerm }, written);
               }),
         )
         .join(""),
@@ -217,6 +218,10 @@ export function mapLearnGlossaryRefs(
   }
   return output.join("\n");
 }
+
+/** The text with each reference as its label, for where no definition can open. */
+export const stripLearnGlossaryRefs = (markdown: string): string =>
+  mapLearnGlossaryRefs(markdown, (ref) => ref.label);
 
 /** Every distinct term a lesson references, normalized, in first-use order. */
 export function collectLearnGlossaryTerms(markdown: string): ReadonlyArray<string> {

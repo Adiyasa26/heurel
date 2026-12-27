@@ -1085,7 +1085,7 @@ export const LearnNodeDocument = Schema.Struct({
   hasSheet: Schema.optional(Schema.Boolean),
   handsOn: Schema.optional(Schema.Boolean),
   format: Schema.optional(LearnLessonFormat),
-  /** Only the course glossary entries this beat lesson references. */
+  /** Only the course glossary entries this lesson references. */
   glossary: Schema.optional(Schema.Array(LearnGlossaryEntry)),
   assessmentCapability: Schema.optional(LearnNodeAssessmentCapability),
   evidence: Schema.optional(Schema.Array(LearnEvidenceEntry)),

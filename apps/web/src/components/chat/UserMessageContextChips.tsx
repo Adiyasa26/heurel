@@ -6,7 +6,6 @@ import { resolvePathLinkTarget } from "@heurel/shared/fileLinks";
 import { documentChipKindForFileName } from "~/pierre-icons";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { ReadOnlySourcePreview } from "../files/AttachmentFilePreview";
-import { useRightPanelStore } from "~/rightPanelStore";
 import { readThreadShell } from "~/state/entities";
 import {
   COMPOSER_CONTEXT_KINDS,
@@ -72,6 +71,7 @@ import {
   skillPopoverDescription,
 } from "./SkillInlineText";
 import { preloadChunk, trackRequiredChunkLoad } from "../../lib/chunkReloadGuard";
+import { useSidePanelFileOpener } from "../files/fileLinkOpener";
 import { TimelineRowCtx } from "./timelineRowContext";
 import { userMessageFileLabel } from "./TimelineUserMessageRow.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -196,6 +196,7 @@ function UserMessageMentionChip(props: {
 }) {
   const gt = useGT();
   const ctx = use(TimelineRowCtx);
+  const openFile = useSidePanelFileOpener();
   const nativeDrag = useNativeFileDrag(ctx.activeThreadEnvironmentId, () =>
     resolvePathLinkTarget(props.record.path, ctx.workspaceRoot ?? ""),
   );
@@ -209,8 +210,7 @@ function UserMessageMentionChip(props: {
           aria-label={gt`Preview ${{ name: props.record.path }}`}
           data-markdown-copy={props.copyMarkdown}
           onClick={() => {
-            if (ctx.threadRef)
-              useRightPanelStore.getState().openFile(ctx.threadRef, props.record.path);
+            if (ctx.threadRef) openFile(ctx.threadRef, props.record.path, undefined);
           }}
         >
           <WorkspaceEntryIcon
@@ -241,13 +241,14 @@ function UserMessageSkillChip(props: {
   copyMarkdown: string;
 }) {
   const { skills, threadRef } = use(TimelineRowCtx);
+  const openFile = useSidePanelFileOpener();
   const skill = skills.find((candidate) => candidate.name === props.record.name);
   return (
     <SkillChipPopover
       label={props.record.label || props.record.name}
       description={skill ? skillPopoverDescription(skill) : null}
       copyMarkdown={props.copyMarkdown}
-      onViewInstructions={skillInstructionsOpener(threadRef, skill)}
+      onViewInstructions={skillInstructionsOpener(threadRef, skill, openFile)}
     />
   );
 }

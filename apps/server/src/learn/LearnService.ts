@@ -377,7 +377,7 @@ interface Course {
   /** Authored links from `tree.json` and `relationships.json`, unchecked against nodes. */
   readonly relationships: ReadonlyArray<LearnKnowledgeRelationship>;
   readonly relationshipIssues: ReadonlyArray<LearnCourseCompileIssue>;
-  /** Parsed `course/glossary.md`; beat lessons resolve `[[term]]` against it. */
+  /** Parsed `course/glossary.md`; lessons resolve `[[term]]` against it. */
   readonly glossary: ReadonlyArray<LearnGlossaryEntry>;
   readonly nodes: ReadonlyArray<CourseNode>;
 }
@@ -1137,12 +1137,11 @@ const toDocument = (state: Assembled, node: AssembledNode, nowIso: string): Lear
     assessmentCapability: assessmentCapability(state, node, progress.lastCheck?.assessmentRevision),
     ...(evidence.length === 0 ? {} : { evidence }),
     ...(disputes.length === 0 ? {} : { disputes }),
-    ...(node.source.format === undefined
-      ? {}
-      : {
-          format: node.source.format,
-          ...referencedGlossary(state.course.glossary, node.projection.material),
-        }),
+    ...(node.source.format === undefined ? {} : { format: node.source.format }),
+    ...referencedGlossary(
+      state.course.glossary,
+      `${node.projection.material}\n${node.source.sheet}`,
+    ),
   };
 };
 

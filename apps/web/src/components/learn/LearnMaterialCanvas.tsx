@@ -1,4 +1,3 @@
-import { renderLearnSourceLink } from "./LearnSourceLink";
 import { buildLearnSelectionAnchor } from "@heurel/client-runtime/learn-selection";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type {
@@ -29,7 +28,6 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import ChatMarkdown from "~/components/ChatMarkdown";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
@@ -52,6 +50,7 @@ import {
 import { cn } from "~/lib/utils";
 import { mathWrapperOf } from "@heurel/shared/markdownClipboard";
 
+import { LearnMarkdown } from "./LearnMarkdown";
 import { parseLearnNodeHref } from "./learnPane.logic";
 
 const LEARN_SOURCE_ATTRIBUTE = "data-learn-material-source";
@@ -626,8 +625,8 @@ export function LearnMaterialCanvas({
           </CollapsibleTrigger>
           <CollapsiblePanel animate={false}>
             <div className="border-t border-border/70 px-4 pt-3 pb-3.5">
-              <ChatMarkdown
-                renderFragmentLink={renderLearnSourceLink}
+              <LearnMarkdown
+                glossary={node.glossary}
                 text={quickReference}
                 cwd={cwd}
                 environmentId={environmentId ?? undefined}
@@ -679,8 +678,8 @@ export function LearnMaterialCanvas({
             <div className="mb-1.5 text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
               <T>Cue</T>
             </div>
-            <ChatMarkdown
-              renderFragmentLink={renderLearnSourceLink}
+            <LearnMarkdown
+              glossary={node.glossary}
               text={displayedMarkdown}
               cwd={cwd}
               environmentId={environmentId ?? undefined}
@@ -690,8 +689,8 @@ export function LearnMaterialCanvas({
             />
           </div>
         ) : (
-          <ChatMarkdown
-            renderFragmentLink={renderLearnSourceLink}
+          <LearnMarkdown
+            glossary={node.glossary}
             text={displayedMarkdown}
             cwd={cwd}
             environmentId={environmentId ?? undefined}

@@ -23,6 +23,7 @@ import { ExternalLinkIcon } from "lucide-react";
 import { memo, type ReactNode, Suspense, use } from "react";
 
 import { canOpenLinksInApp, resolveLinkTarget } from "../../browser/browserLinkTarget";
+import { NoSidePanelContext } from "../files/fileLinkOpener";
 import { useOpenLink } from "../../browser/useOpenLink";
 import { isElectron } from "../../env";
 import { useClientSettings } from "../../hooks/useSettings";
@@ -302,6 +303,7 @@ function WebSearchResultLink(props: {
   readonly children: ReactNode;
 }) {
   const openLink = useOpenLink(props.threadRef);
+  const noSidePanel = use(NoSidePanelContext);
   // Subscribe so the synchronous _blank decision sees hydrated settings, as ChatMarkdown does.
   const linkTargetPreference = useClientSettings((settings) => settings.browserLinkTarget);
   return (
@@ -316,7 +318,7 @@ function WebSearchResultLink(props: {
             url: props.href,
             event,
             preference: linkTargetPreference,
-            canOpenInApp: canOpenLinksInApp(props.threadRef),
+            canOpenInApp: !noSidePanel && canOpenLinksInApp(props.threadRef),
           }) !== "app" &&
           // Chromium downloads Alt-clicked links, so desktop sends them to the system browser itself.
           !(isElectron && event.altKey)

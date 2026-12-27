@@ -2,17 +2,10 @@ import { renderLearnSourceLink } from "./LearnSourceLink";
 import { LearnVisualPrimitives } from "./LearnVisualPrimitives";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { LearnNodeDocument } from "@heurel/contracts/learn";
-import {
-  formatComposerContextHref,
-  toComposerContextId,
-} from "@heurel/shared/composerContextReferences";
-import {
-  type LearnBeatLesson as LearnBeatLessonModel,
-  type LearnBeatStage,
-  type LearnStageSelector,
-  mapLearnGlossaryRefs,
-  normalizeLearnGlossaryTerm,
-  resolveLearnGlossaryTerm,
+import type {
+  LearnBeatLesson as LearnBeatLessonModel,
+  LearnBeatStage,
+  LearnStageSelector,
 } from "@heurel/shared/learnBeats";
 import { T, useGT } from "gt-react";
 import {
@@ -24,10 +17,9 @@ import {
 } from "lucide-react";
 import { Suspense, use, useEffect, useRef, useState, type KeyboardEvent } from "react";
 
-import ChatMarkdown, { type ChatMarkdownContextReference } from "~/components/ChatMarkdown";
+import ChatMarkdown from "~/components/ChatMarkdown";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { isEditableFocused } from "~/lib/editableFocus";
@@ -35,6 +27,7 @@ import { cn } from "~/lib/utils";
 import { useLearnStudioStore } from "~/learnStudioStore";
 import { unlockNotificationAudio } from "~/threadNotifications";
 
+import { LearnMarkdown } from "./LearnMarkdown";
 import {
   playLearnChime,
   readLearnRewardContext,
@@ -42,7 +35,6 @@ import {
   setLearnSoundsEnabled,
 } from "./learnRewards";
 
-const GLOSSARY_KIND = "learn-term";
 const BEAT_TRANSITION = "transition-[opacity,transform] duration-200 motion-reduce:transition-none";
 
 export interface LearnBeatLessonProps {
@@ -120,48 +112,6 @@ export function LearnBeatLesson({ node, lesson, cwd, environmentId }: LearnBeatL
     useLearnStudioStore.getState().setBeatLesson({ nextBeat: stableNextBeat });
     return () => useLearnStudioStore.getState().setBeatLesson(null);
   }, [stableNextBeat]);
-
-  const glossary = node.glossary ?? [];
-  const termKeys = new Map<string, string>();
-  const toBeatMarkdown = (markdown: string) =>
-    mapLearnGlossaryRefs(markdown, (ref) => {
-      const key = normalizeLearnGlossaryTerm(ref.term);
-      let id = termKeys.get(key);
-      if (id === undefined) {
-        id = `t${termKeys.size}`;
-        termKeys.set(key, id);
-      }
-      return `[${ref.label}](${formatComposerContextHref(GLOSSARY_KIND, toComposerContextId(id))})`;
-    });
-  const renderedBeats = beats
-    .slice(0, furthest + 1)
-    .map((beat) => ({ beat, markdown: toBeatMarkdown(beat.markdown) }));
-  const termsById = new Map([...termKeys].map(([term, id]) => [id, term]));
-  const renderTerm = (reference: ChatMarkdownContextReference) => {
-    const term = reference.kind === GLOSSARY_KIND ? termsById.get(reference.contextId) : undefined;
-    const entry = term === undefined ? undefined : resolveLearnGlossaryTerm(glossary, term);
-    return entry === undefined ? (
-      <span>{reference.label}</span>
-    ) : (
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <span
-              tabIndex={0}
-              data-learn-glossary-term=""
-              className="cursor-help underline decoration-muted-foreground decoration-dotted underline-offset-4 outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-            />
-          }
-        >
-          {reference.label}
-        </TooltipTrigger>
-        <TooltipPopup side="top">
-          <span className="font-semibold">{entry.term}</span>
-          <span className="text-muted-foreground"> · {entry.definition}</span>
-        </TooltipPopup>
-      </Tooltip>
-    );
-  };
 
   const sectionDone = (lastBeat: number) => finished || furthest > lastBeat;
 
@@ -252,7 +202,7 @@ export function LearnBeatLesson({ node, lesson, cwd, environmentId }: LearnBeatL
         ) : null}
 
         <ol className={cn("flex min-w-0 flex-col gap-3", stage === null && "md:col-span-2")}>
-          {renderedBeats.map(({ beat, markdown }) => (
+          {beats.slice(0, furthest + 1).map((beat) => (
             <li
               key={beat.index}
               ref={beat.index === active ? scrollIntoViewIfNeeded : undefined}
@@ -267,13 +217,12 @@ export function LearnBeatLesson({ node, lesson, cwd, environmentId }: LearnBeatL
                   : "border-transparent opacity-60 hover:opacity-90",
               )}
             >
-              {markdown === "" ? null : (
-                <ChatMarkdown
-                  renderFragmentLink={renderLearnSourceLink}
-                  text={markdown}
+              {beat.markdown === "" ? null : (
+                <LearnMarkdown
+                  text={beat.markdown}
+                  glossary={node.glossary}
                   cwd={cwd}
                   environmentId={environmentId ?? undefined}
-                  renderContextReference={renderTerm}
                   className="learn-lesson-markdown"
                 />
               )}

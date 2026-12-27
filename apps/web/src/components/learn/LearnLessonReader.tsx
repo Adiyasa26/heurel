@@ -1,4 +1,3 @@
-import { renderLearnSourceLink } from "./LearnSourceLink";
 import { LearnVisualPrimitives } from "./LearnVisualPrimitives";
 import { LearnWagerCard, type LearnEvidenceActions } from "./LearnWagerCard";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
@@ -19,7 +18,6 @@ import { part, plural, T, useGT, useMessages } from "gt-react";
 import { ArrowRightIcon, BookOpenIcon, LockIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type CSSProperties } from "react";
 
-import ChatMarkdown from "~/components/ChatMarkdown";
 import { Button } from "~/components/ui/button";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { ScrollArea } from "~/components/ui/scroll-area";
@@ -30,6 +28,7 @@ import { cn } from "~/lib/utils";
 import { LearnAdaptivePractice } from "./LearnAdaptivePractice";
 import { LearnBeatLesson } from "./LearnBeatLesson";
 import { LearnHandsOnCard, type LearnHandsOnCardProps } from "./LearnHandsOnCard";
+import { LearnMarkdown } from "./LearnMarkdown";
 import { LearnMasteryRule } from "./LearnMasteryRule";
 import { LearnMaterialCanvas } from "./LearnMaterialCanvas";
 import { LearnPatchProposalCard } from "./LearnPatchProposalCard";
@@ -324,8 +323,8 @@ export function LearnLessonReader({
                         {node.title}
                       </h1>
                       {lede ? (
-                        <ChatMarkdown
-                          renderFragmentLink={renderLearnSourceLink}
+                        <LearnMarkdown
+                          glossary={node.glossary}
                           inline
                           text={lede}
                           cwd={workspaceRoot}

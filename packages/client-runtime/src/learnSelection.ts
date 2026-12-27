@@ -1,4 +1,5 @@
 import type { LearnSelectionAnchor } from "@heurel/contracts/learn";
+import { mapLearnGlossaryRefs } from "@heurel/shared/learnBeats";
 import { GITHUB_ALERT_MARKER } from "@heurel/shared/markdownGithubAlerts";
 import type { Nodes } from "mdast";
 import remarkGfm from "remark-gfm";
@@ -14,6 +15,10 @@ const HTML_TAG =
   /<!--[\s\S]*?-->|<(script|style|summary)\b[\s\S]*?<\/\1>|<(\/?)([a-z][\w-]*)[^>]*?(\/?)>/gi;
 const VOID_TAGS = new Set(["area", "br", "col", "hr", "img", "input", "source", "wbr"]);
 const ESCAPABLE = /[!-/:-@[-`{-~]/;
+// Stand in for the marks around a glossary term, so offsets stay and no mark counts as shown.
+const TERM_OPEN = "\uE000";
+const TERM_CLOSE = "\uE001";
+const TERM = /\uE000+[^\uE000\uE001]+\uE001+/g;
 const ENTITY = /^&(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);/i;
 
 /** Markup that an edit must hold whole or stay inside of. Indexes count shown characters. */
@@ -23,6 +28,8 @@ interface Markup {
   readonly start: number;
   readonly end: number;
   readonly cell: boolean;
+  /** A glossary term, which an edit must hold whole. */
+  readonly term?: boolean;
 }
 
 /** The characters a page shows for some Markdown, without whitespace, and where each one is. */
@@ -36,7 +43,7 @@ class ShownText {
 
   /** Offsets of -1 mark a character the Markdown does not hold as such. */
   add(char: string, start: number, end: number) {
-    if (/\s/.test(char)) return;
+    if (char === TERM_OPEN || char === TERM_CLOSE || /\s/.test(char)) return;
     this.chars.push(char);
     this.starts.push(start);
     this.ends.push(end);
@@ -96,7 +103,16 @@ function addValue(
   }
 }
 
-function readMarkdown(source: string): ShownText {
+function hideTermMarks(material: string): string {
+  return mapLearnGlossaryRefs(material, ({ label }, written) => {
+    const at = written.lastIndexOf(label);
+    const after = written.length - at - label.length;
+    return TERM_OPEN.repeat(at) + label + TERM_CLOSE.repeat(after);
+  });
+}
+
+function readMarkdown(material: string): ShownText {
+  const source = hideTermMarks(material);
   const shown = new ShownText();
   const footnotes: Nodes[] = [];
   const footnoteNumbers = new Map<string, number>();
@@ -184,6 +200,15 @@ function readMarkdown(source: string): ShownText {
 
   visit(parser.parse(source));
   for (const footnote of footnotes) visit(footnote);
+  for (const term of source.matchAll(TERM)) {
+    const start = term.index;
+    const end = start + term[0].length;
+    const inTerm = (at: number) => at >= start && at < end;
+    const from = shown.starts.findIndex(inTerm);
+    if (from === -1) continue;
+    const to = shown.starts.findLastIndex(inTerm) + 1;
+    shown.markup.push({ from, to, start, end, cell: false, term: true });
+  }
   return shown;
 }
 
@@ -245,7 +270,7 @@ export function buildLearnSelectionAnchor(
 
   for (const markup of shown.markup) {
     if (to <= markup.from || from >= markup.to) continue;
-    if (from >= markup.from && to <= markup.to) continue;
+    if (!markup.term && from >= markup.from && to <= markup.to) continue;
     if (markup.cell || from > markup.from || to < markup.to) return null;
     start = Math.min(start, markup.start);
     end = Math.max(end, markup.end);

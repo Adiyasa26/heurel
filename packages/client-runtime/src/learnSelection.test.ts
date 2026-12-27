@@ -56,6 +56,14 @@ describe("buildLearnSelectionAnchor", () => {
     // The page does not show one copy and the surroundings are the same: no guess.
     expect(edited("Go on.\n\nGo on.\n\nGo on.\n", "Go on.\nGo on.\n", "Go", 1)).toBeNull();
 
+    // A glossary term shows without its marks, and an edit takes it whole.
+    const term = "A [[Closure|closure]] keeps **[[state]]** and state.\n";
+    const termPage = "A closure keeps state and state.\n";
+    expect(edited(term, termPage, "keeps")).toBe(term.replace("keeps", "@"));
+    expect(edited(term, termPage, "state", 1)).toBe(term.replace("and state", "and @"));
+    expect(edited(term, termPage, "closure")).toBe(term.replace("[[Closure|closure]]", "@"));
+    expect(edited(term, termPage, "clos")).toBeNull();
+
     // Bold text, links, cells and tags are replaced whole or from the inside, never in half.
     const bold = "Say foo **bar baz** qux.\n";
     const boldPage = "Say foo bar baz qux.\n";
