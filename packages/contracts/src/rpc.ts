@@ -609,6 +609,7 @@ import {
   LearnChooseResultsInput,
   LearnSetCourseArchivedInput,
   LearnSetDraftArchivedInput,
+  LearnStopGenerationInput,
   LearnSubscribeDraftsInput,
   LearnUpdateDraftInput,
   LearnPlanDraftWizardInput,
@@ -908,6 +909,7 @@ export const WS_METHODS = {
   learnPlanDraftWizard: "learn.planDraftWizard",
   learnSetDraftArchived: "learn.setDraftArchived",
   learnDeleteDraft: "learn.deleteDraft",
+  learnStopGeneration: "learn.stopGeneration",
   learnAddMaterial: "learn.addMaterial",
   learnRemoveMaterial: "learn.removeMaterial",
   learnAllowMaterial: "learn.allowMaterial",
@@ -2063,6 +2065,12 @@ const WsLearnPlanDraftWizardRpc = Rpc.make(WS_METHODS.learnPlanDraftWizard, {
 
 const WsLearnSetDraftArchivedRpc = Rpc.make(WS_METHODS.learnSetDraftArchived, {
   payload: LearnSetDraftArchivedInput,
+  success: LearnDraft,
+  error: LearnRpcFailure,
+});
+
+const WsLearnStopGenerationRpc = Rpc.make(WS_METHODS.learnStopGeneration, {
+  payload: LearnStopGenerationInput,
   success: LearnDraft,
   error: LearnRpcFailure,
 });
@@ -3290,6 +3298,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnPlanDraftWizardRpc,
   WsLearnSetDraftArchivedRpc,
   WsLearnDeleteDraftRpc,
+  WsLearnStopGenerationRpc,
   WsLearnAddMaterialRpc,
   WsLearnRemoveMaterialRpc,
   WsLearnAllowMaterialRpc,

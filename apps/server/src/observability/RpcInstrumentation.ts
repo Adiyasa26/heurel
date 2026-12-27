@@ -237,6 +237,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.learnPlanDraftWizard]: "learn",
   [WS_METHODS.learnSetDraftArchived]: "learn",
   [WS_METHODS.learnDeleteDraft]: "learn",
+  [WS_METHODS.learnStopGeneration]: "learn",
   [WS_METHODS.learnAddMaterial]: "learn",
   [WS_METHODS.learnRemoveMaterial]: "learn",
   [WS_METHODS.learnAllowMaterial]: "learn",

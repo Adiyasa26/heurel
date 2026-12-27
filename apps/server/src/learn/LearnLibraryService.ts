@@ -47,6 +47,7 @@ import { classifyLearnCourseFolder, removeLearnCourseStorage } from "./learnCour
 import { makeLearnCourseFiles } from "./learnCourseFiles.ts";
 import { hasLiveRunOnThreads, listProjectThreadIds } from "./learnCourseRuns.ts";
 import { updateLearningTreeMarkdownTitle, updateLearnTreeJsonTitle } from "./learnCourseTitle.ts";
+import { isAttemptOpen } from "./LearnChats.ts";
 import * as LearnDraftRepository from "./LearnDraftRepository.ts";
 import {
   LearnCourseConflictError,
@@ -459,11 +460,11 @@ const make = Effect.gen(function* () {
     row: LearnLibraryCourse,
     context: {
       readonly duplicateUids: ReadonlySet<string>;
-      readonly generatingUids: ReadonlySet<string>;
+      readonly unfinishedUids: ReadonlySet<string>;
     },
   ) {
     if (row.issue === "duplicate" || context.duplicateUids.has(row.courseUid)) return false;
-    if (context.generatingUids.has(row.courseUid)) return false;
+    if (context.unfinishedUids.has(row.courseUid)) return false;
     if (row.authoringThreadIds.length > 0 && (yield* hasLiveRun(row.authoringThreadIds))) {
       return false;
     }
@@ -484,9 +485,9 @@ const make = Effect.gen(function* () {
     const duplicateUids = new Set(
       rows.filter((row) => row.issue === "duplicate").map((row) => row.courseUid),
     );
-    const generatingUids = new Set(
+    const unfinishedUids = new Set(
       draftList.flatMap((draft) =>
-        draft.phase === "generating" && draft.destination !== undefined
+        isAttemptOpen(draft) && draft.destination !== undefined
           ? [draft.destination.courseUid]
           : [],
       ),
@@ -494,7 +495,7 @@ const make = Effect.gen(function* () {
     return yield* Effect.forEach(
       rows,
       Effect.fnUntraced(function* (row) {
-        const canDelete = yield* canDeleteRow(row, { duplicateUids, generatingUids });
+        const canDelete = yield* canDeleteRow(row, { duplicateUids, unfinishedUids });
         return { ...row, canDelete } satisfies LearnLibraryCourse;
       }),
       { concurrency: 8 },
@@ -907,7 +908,7 @@ const make = Effect.gen(function* () {
     const allDrafts = yield* drafts.list;
     if (
       allDrafts.some(
-        (draft) => draft.phase === "generating" && draft.destination?.courseUid === input.courseUid,
+        (draft) => isAttemptOpen(draft) && draft.destination?.courseUid === input.courseUid,
       )
     ) {
       return yield* new LearnCourseConflictError({

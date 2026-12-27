@@ -224,7 +224,13 @@ export class LearnDraftConflictError extends Schema.TaggedError<LearnDraftConfli
   "LearnDraftConflictError",
   {
     draftId: Schema.String,
-    reason: Schema.Literals(["not-editable", "pending-proposal", "no-proposal"]),
+    reason: Schema.Literals([
+      "not-editable",
+      "pending-proposal",
+      "no-proposal",
+      "tutor-stopping",
+      "no-tutor",
+    ]),
   },
 ) {
   override get message(): string {
@@ -235,6 +241,10 @@ export class LearnDraftConflictError extends Schema.TaggedError<LearnDraftConfli
         return "Your tutor suggested an updated plan. Keep your edits or use the new plan first.";
       case "no-proposal":
         return "This draft has no course goal to generate from yet.";
+      case "tutor-stopping":
+        return "Your old tutor is still stopping. Try again in a moment.";
+      case "no-tutor":
+        return "No tutor is connected to write this course.";
     }
   }
 }
@@ -574,5 +584,9 @@ export const toLearnRpcError = (error: LearnError) => {
     message: error.message,
     ...(saveProblem === undefined ? {} : { saveProblem }),
     ...(error._tag === "LearnMaterialError" ? { materialProblem: error.reason } : {}),
+    ...(error._tag === "LearnDraftConflictError" &&
+    (error.reason === "tutor-stopping" || error.reason === "no-tutor")
+      ? { draftProblem: error.reason }
+      : {}),
   });
 };

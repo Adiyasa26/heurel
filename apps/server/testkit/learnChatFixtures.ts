@@ -1,0 +1,162 @@
+import type { ThreadId } from "@heurel/contracts/baseSchemas";
+import type {
+  OrchestrationV2Command,
+  OrchestrationV2ProviderFailure,
+  OrchestrationV2RunStatus,
+} from "@heurel/contracts/orchestrationV2";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+
+import * as ProjectionStore from "../src/orchestration-v2/ProjectionStore.ts";
+import * as ThreadManagementService from "../src/orchestration-v2/ThreadManagementService.ts";
+
+interface FakeRun {
+  readonly id: string;
+  readonly ordinal: number;
+  status: OrchestrationV2RunStatus;
+  queueHeld?: boolean;
+  failure?: Pick<OrchestrationV2ProviderFailure, "class" | "message">;
+}
+
+interface FakeChat {
+  readonly runs: Array<FakeRun>;
+  readonly helpers: Array<string>;
+  isDeleted: boolean;
+  isSettled: boolean;
+  isAutoSettleOff: boolean;
+  /** What it takes to end the running run; `never` stands for a process that cannot be killed. */
+  stopsWith: "stop" | "force" | "never";
+  /** Completed with the first stop, from which on closing waits by the clock alone. */
+  readonly stopAsked: Deferred.Deferred<void>;
+}
+
+/** Chats in memory, with only the calls that Learn makes to read and to end them. */
+export const makeLearnChatFixtures = () => {
+  const chats = new Map<string, FakeChat>();
+  const commands: Array<OrchestrationV2Command["type"] | "force-stop"> = [];
+  const at = DateTime.makeUnsafe("2026-12-27T00:00:00.000Z");
+
+  const chat = (threadId: string) => {
+    const found = chats.get(threadId);
+    if (found === undefined) throw new Error(`No chat ${threadId}`);
+    return found;
+  };
+  const startRun = (threadId: string, status: OrchestrationV2RunStatus = "running") => {
+    const { runs } = chat(threadId);
+    runs.push({ id: `${threadId}-run-${runs.length + 1}`, ordinal: runs.length + 1, status });
+  };
+  const add = (threadId: string, options: { readonly helperOf?: string } = {}) => {
+    chats.set(threadId, {
+      runs: [],
+      helpers: [],
+      isDeleted: false,
+      isSettled: false,
+      isAutoSettleOff: false,
+      stopsWith: "stop",
+      stopAsked: Deferred.makeUnsafe(),
+    });
+    if (options.helperOf !== undefined) chat(options.helperOf).helpers.push(threadId);
+    startRun(threadId);
+  };
+  const endRun = (
+    threadId: string,
+    status: OrchestrationV2RunStatus,
+    failure?: FakeRun["failure"],
+  ) => {
+    const run = chat(threadId).runs.findLast((item) => item.status !== "queued");
+    if (run === undefined) throw new Error(`Nothing ran in ${threadId}`);
+    run.status = status;
+    if (failure !== undefined) run.failure = failure;
+  };
+  const isRunning = (run: FakeRun) => run.status === "running";
+  const interrupt = (threadId: string) => {
+    for (const run of chat(threadId).runs) if (isRunning(run)) run.status = "interrupted";
+  };
+
+  const dispatch = (command: OrchestrationV2Command) =>
+    Effect.sync(() => {
+      commands.push(command.type);
+      if (!("threadId" in command)) return;
+      const target = chat(command.threadId);
+      switch (command.type) {
+        case "queued-run.cancel": {
+          const run = target.runs.find((item) => item.id === command.runId);
+          if (run !== undefined) run.status = "cancelled";
+          return;
+        }
+        case "thread.stop":
+          for (const id of [command.threadId, ...target.helpers]) {
+            if (chat(id).stopsWith === "stop") interrupt(id);
+          }
+          Deferred.doneUnsafe(target.stopAsked, Effect.void);
+          return;
+        case "thread.auto-settle.set":
+          target.isAutoSettleOff = !command.enabled;
+          return;
+        case "thread.settle":
+          target.isSettled = true;
+          return;
+        default:
+          throw new Error(`Learn sent ${command.type}`);
+      }
+    });
+
+  const threads = Layer.succeed(ThreadManagementService.ThreadManagementService, {
+    dispatch,
+    forceStopThread: ({ threadId }: { readonly threadId: ThreadId }) =>
+      Effect.sync(() => {
+        commands.push("force-stop");
+        if (chat(threadId).stopsWith !== "never") interrupt(threadId);
+      }),
+  } as unknown as ThreadManagementService.ThreadManagementService["Service"]);
+
+  const projections = Layer.succeed(ProjectionStore.ProjectionStoreV2, {
+    findThread: (threadId: ThreadId) =>
+      Effect.sync(() => {
+        const found = chats.get(threadId);
+        if (found === undefined) return null;
+        return {
+          id: threadId,
+          deletedAt: found.isDeleted ? at : null,
+          autoSettleDisabledAt: found.isAutoSettleOff ? at : null,
+        };
+      }),
+    getThreadShell: (threadId: ThreadId) =>
+      Effect.sync(() =>
+        chats.has(threadId) ? { id: threadId, pendingBackgroundTasks: [] } : null,
+      ),
+    listAppOwnedChildThreadIds: (threadId: ThreadId) =>
+      Effect.sync(() => chats.get(threadId)?.helpers ?? []),
+    getThreadRecords: (threadId: ThreadId) =>
+      Effect.sync(() => {
+        const runs = (chats.get(threadId)?.runs ?? []).map((run) => ({
+          ...run,
+          rootNodeId: `${run.id}-root`,
+          startedAt: run.status === "queued" ? null : at,
+          completedAt: isRunning(run) || run.status === "queued" ? null : at,
+        }));
+        const turnItems = runs.flatMap((run) =>
+          run.failure === undefined
+            ? []
+            : [
+                {
+                  type: "error",
+                  status: "failed",
+                  id: `${run.id}-error`,
+                  runId: run.id,
+                  nodeId: run.rootNodeId,
+                  ordinal: 1,
+                  updatedAt: at,
+                  failure: run.failure,
+                },
+              ],
+        );
+        return { messages: [], runs, turnItems };
+      }),
+    getShellSnapshot: () => Effect.succeed({ threads: [], archivedThreads: [] }),
+  } as unknown as ProjectionStore.ProjectionStoreV2["Service"]);
+
+  return { add, chat, commands, endRun, startRun, layer: Layer.merge(threads, projections) };
+};

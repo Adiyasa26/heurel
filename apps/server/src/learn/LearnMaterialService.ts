@@ -19,6 +19,7 @@ import {
   learnCourseMaterialProgress,
   learnDraftMaterials,
 } from "@heurel/shared/learnMaterials";
+import { isLearnDraftEditable } from "@heurel/shared/learnPlanning";
 import { pageAddressKey, pageSite, parsePageAddress } from "@heurel/shared/pageAddress";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -42,6 +43,7 @@ import * as ServerConfig from "../config.ts";
 import * as PublicPage from "../net/PublicPage.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import type { DocumentContent } from "../provider/documentRead.ts";
+import * as LearnChats from "./LearnChats.ts";
 import { unavailableReason } from "./LearnCourseResults.ts";
 import {
   LearnDraftConflictError,
@@ -248,6 +250,7 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const digest = yield* Digest.Digest;
   const drafts = yield* LearnDraftRepository.LearnDraftRepository;
+  const chats = yield* LearnChats.LearnChats;
   const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
   const learn = yield* LearnService.LearnService;
   const documents = yield* DocumentText.DocumentText;
@@ -324,7 +327,7 @@ const make = Effect.gen(function* () {
   const requireEditable = Effect.fnUntraced(function* (owner: LearnMaterialOwner) {
     if (owner._tag === "Draft") {
       const draft = yield* drafts.get(owner.draftId);
-      if (draft !== undefined && (draft.phase !== "drafting" || draft.archivedAt !== undefined)) {
+      if (draft !== undefined && (!isLearnDraftEditable(draft) || draft.archivedAt !== undefined)) {
         return yield* new LearnDraftConflictError({ draftId: draft.id, reason: "not-editable" });
       }
       return;
@@ -345,14 +348,26 @@ const make = Effect.gen(function* () {
     if (draft === undefined) {
       return yield* new LearnDraftNotFoundError({ draftId: owner.draftId });
     }
+    const now = DateTime.formatIso(yield* DateTime.now);
+    // The old chat knows nothing of the new material, so it must not go on writing the course.
+    const givenUp = LearnChats.givenUpAttempt(draft, now);
     yield* drafts
       .put({
         ...draft,
         ...toDraftFields(draft, state),
+        ...givenUp,
         revision: draft.revision + 1,
-        updatedAt: DateTime.formatIso(yield* DateTime.now),
+        updatedAt: now,
       })
-      .pipe(writing(folder));
+      .pipe(
+        writing(folder),
+        Effect.andThen(
+          givenUp?.lastAttempt === undefined
+            ? Effect.void
+            : chats.closeInBackground(givenUp.lastAttempt.threadId),
+        ),
+        Effect.uninterruptible,
+      );
   });
 
   /** A course that is just being deleted loses its folder first, so nothing is added to it after. */
@@ -975,6 +990,11 @@ const make = Effect.gen(function* () {
 
 export const layer = Layer.effect(LearnMaterialService, make).pipe(
   Layer.provide(
-    Layer.mergeAll(LearnDraftRepository.layer, LearnRegistryRepository.layer, DocumentText.layer),
+    Layer.mergeAll(
+      LearnChats.layer,
+      LearnDraftRepository.layer,
+      LearnRegistryRepository.layer,
+      DocumentText.layer,
+    ),
   ),
 );

@@ -1,42 +1,43 @@
 import type { ThreadId } from "@heurel/contracts/baseSchemas";
-import type { OrchestrationV2Run } from "@heurel/contracts/orchestrationV2";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2Run,
+} from "@heurel/contracts/orchestrationV2";
 import * as KeyedLock from "@heurel/shared/KeyedLock";
-import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
+import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { forkParked } from "../serverActivation.ts";
 import { isTerminalLearnRunStatus } from "./learnCourseRuns.ts";
+import * as LearnDraftService from "./LearnDraftService.ts";
 import * as LearnGitHistory from "./LearnGitHistory.ts";
 import * as LearnMapIds from "./LearnMapIds.ts";
 import * as LearnService from "./LearnService.ts";
 
 /**
- * Tells Learn when an agent works in a course folder. After a completed turn it commits the changes
- * and writes the ids of new lessons into the course map.
+ * Tells Learn when an agent starts and stops working. In a course folder it commits the changes of
+ * a completed turn and writes the ids of new lessons into the course map. A course that is being
+ * made follows its chat. One reactor does both, so the save of a turn always goes first.
  */
-export class LearnHistoryReactor extends Context.Service<
-  LearnHistoryReactor,
-  { readonly start: () => Effect.Effect<void, never, Scope.Scope> }
->()("heurel/learn/LearnHistoryReactor") {}
-
 const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
+  const eventSink = yield* EventSink.EventSinkV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const projects = yield* ProjectService.ProjectService;
   const history = yield* LearnGitHistory.LearnGitHistory;
   const learn = yield* LearnService.LearnService;
   const mapIds = yield* LearnMapIds.LearnMapIds;
-  const reactions = yield* KeyedLock.makeRunner<string>();
+  const drafts = yield* LearnDraftService.LearnDraftService;
+  const reactions = yield* KeyedLock.makeRunner<ThreadId>();
   const startedRuns = new Set<string>();
 
-  const onRun = Effect.fnUntraced(function* (threadId: ThreadId, run: OrchestrationV2Run) {
+  const onCourseRun = Effect.fnUntraced(function* (threadId: ThreadId, run: OrchestrationV2Run) {
     const isOver = isTerminalLearnRunStatus(run.status);
     const shell = yield* projections.getThreadShell(threadId);
     if (shell === null) return;
@@ -70,31 +71,54 @@ const make = Effect.gen(function* () {
     return true;
   };
 
-  const start: LearnHistoryReactor["Service"]["start"] = () =>
-    forkParked(
-      Stream.runForEach(engine.streamDomainEvents, (event) =>
-        (event.type === "run.updated" || event.type === "run.created") &&
-        isTurningPoint(event.payload)
+  const logged = (message: string, threadId: ThreadId) =>
+    Effect.catchCause((cause) => Effect.logWarning(message, { threadId, cause }));
+
+  const follow = (threadId: ThreadId) =>
+    drafts
+      .follow(threadId)
+      .pipe(logged("learn could not follow the chat of a course that is being made", threadId));
+
+  // A slow reaction waits behind its own thread only, never behind the events of other threads.
+  const onEvent = (event: OrchestrationV2DomainEvent) => {
+    switch (event.type) {
+      case "run.created":
+      case "run.updated":
+        return isTurningPoint(event.payload)
           ? reactions.run(
               event.threadId,
-              onRun(event.threadId, event.payload).pipe(
-                Effect.catchCause((cause) =>
-                  Effect.logWarning("learn course history after a turn failed", {
-                    threadId: event.threadId,
-                    cause,
-                  }),
-                ),
+              onCourseRun(event.threadId, event.payload).pipe(
+                logged("learn course history after a turn failed", event.threadId),
+                Effect.andThen(follow(event.threadId)),
               ),
             )
-          : Effect.void,
+          : Effect.void;
+      case "thread.deleted":
+        return reactions.run(event.threadId, follow(event.threadId));
+      default:
+        return Effect.void;
+    }
+  };
+
+  yield* forkParked(
+    Effect.gen(function* () {
+      // Read before the drafts catch up, so a run that ends meanwhile is replayed after it.
+      const afterSequence = yield* eventSink.latestSequence().pipe(Effect.option);
+      yield* drafts.reconcileOnStart.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("learn drafts could not catch up with their chats", { cause }),
+        ),
+      );
+      yield* Stream.runForEach(
+        engine.streamReactorEvents("lifecycle", Option.getOrUndefined(afterSequence)),
+        onEvent,
       ).pipe(
         Effect.catchCause((cause) =>
-          Effect.logWarning("learn course history event stream failed", { cause }),
+          Effect.logWarning("learn thread event stream failed", { cause }),
         ),
-      ),
-    );
-
-  return LearnHistoryReactor.of({ start });
+      );
+    }),
+  );
 });
 
-export const layer = Layer.effect(LearnHistoryReactor, make);
+export const layer = Layer.effectDiscard(make);

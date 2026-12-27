@@ -706,6 +706,17 @@ export function retractLearnWizardAnswers(
 
 const sameTopic = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
+/** A client asks for the wizard with the draft's topic on one line and cut to this length. */
+const LEARN_PLANNED_TOPIC_CHARS = 300;
+
+/** Whether two topics are the same words, one of them maybe as a client sent it for planning. */
+export const isSameLearnTopic = (a: string, b: string) => {
+  const [left, right] = [a, b].map((topic) =>
+    topic.replace(/\s+/g, " ").trim().slice(0, LEARN_PLANNED_TOPIC_CHARS),
+  );
+  return sameTopic(left!, right!);
+};
+
 /** Whether `topic` asks for the same course as the wizard's, whatever material goes with it. */
 export const isLearnWizardTopic = (wizard: LearnDraftWizard | undefined, topic: string) =>
   wizard !== undefined && sameTopic(wizard.topic, topic);
@@ -1012,6 +1023,20 @@ function buildLearnBriefSummary(input: {
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+/** A usage limit stopped the tutor, and the draft's chat can still go on. */
+export function isLearnDraftPaused(draft: Pick<LearnDraft, "phase" | "lastAttempt">): boolean {
+  return (
+    draft.phase === "drafting" &&
+    draft.lastAttempt?.pausedAt !== undefined &&
+    draft.lastAttempt.closedAt === undefined
+  );
+}
+
+/** Whether the draft's plan may change. A paused tutor goes on with the plan it began with. */
+export function isLearnDraftEditable(draft: Pick<LearnDraft, "phase" | "lastAttempt">): boolean {
+  return draft.phase === "drafting" && !isLearnDraftPaused(draft);
 }
 
 /** A draft planned in chat before the brief existed: its proposal stays what it writes. */

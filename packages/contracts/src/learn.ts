@@ -2167,6 +2167,12 @@ export const LearnGenerationAttempt = Schema.Struct({
   outcome: Schema.optional(LearnGenerationOutcome),
   failureReason: Schema.optional(LearnGenerationFailureReason),
   message: Schema.optional(Schema.String.check(Schema.isMaxLength(1_000))),
+  /** A usage limit stopped the tutor. The attempt goes on when its chat does. */
+  pausedAt: Schema.optional(IsoDateTime),
+  /** Heurel gave up the attempt's chat, so nothing that happens there changes the draft. */
+  closedAt: Schema.optional(IsoDateTime),
+  /** The learner ended the attempt. `outcome` still says `interrupted`, for an older app. */
+  stopped: Schema.optional(Schema.Literal(true)),
 });
 export type LearnGenerationAttempt = typeof LearnGenerationAttempt.Type;
 
@@ -2429,6 +2435,10 @@ export const LearnSetDraftArchivedInput = Schema.Struct({
 });
 export type LearnSetDraftArchivedInput = typeof LearnSetDraftArchivedInput.Type;
 
+/** Ends the attempt that is being written or paused. The plan and the written lessons stay. */
+export const LearnStopGenerationInput = Schema.Struct({ draftId: LearnDraftId });
+export type LearnStopGenerationInput = typeof LearnStopGenerationInput.Type;
+
 export const LearnDeleteDraftInput = Schema.Struct({
   draftId: LearnDraftId,
   /** Also removes the course folder a failed attempt left, when no ready course lives there. */
@@ -2553,9 +2563,14 @@ export const LearnMaterialProblem = Schema.Literals([
 ]);
 export type LearnMaterialProblem = typeof LearnMaterialProblem.Type;
 
+/** Why a draft refused, when the client has a sentence for it. */
+export const LearnDraftProblem = Schema.Literals(["tutor-stopping", "no-tutor"]);
+export type LearnDraftProblem = typeof LearnDraftProblem.Type;
+
 export class LearnRpcError extends Schema.TaggedError<LearnRpcError>()("LearnRpcError", {
   code: LearnRpcErrorCode,
   message: TrimmedNonEmptyString,
   saveProblem: Schema.optional(LearnSaveProblem),
   materialProblem: Schema.optional(LearnMaterialProblem),
+  draftProblem: Schema.optional(LearnDraftProblem),
 }) {}

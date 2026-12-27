@@ -92,7 +92,10 @@ export class LearnGitHistory extends Context.Service<
       /** Runs once the course has nothing left to commit. Only for a course that Heurel made. */
       readonly afterwards?: Effect.Effect<void> | undefined;
     }) => Effect.Effect<void>;
-    /** Waits for the running saves and lets no new one start: Heurel is about to be killed. */
+    /**
+     * Waits for the saves that run or were handed over, also what they do `afterwards`, and lets
+     * no new one start: Heurel is about to be killed.
+     */
     readonly finishSaves: Effect.Effect<void>;
   }
 >()("heurel/learn/LearnGitHistory") {}
@@ -270,21 +273,22 @@ export const make = Effect.gen(function* () {
   const removeSaveNote = (root: string) =>
     fileSystem.remove(path.join(root, ".git", SAVE_NOTE), { force: true });
 
-  /** Counts the save for `finishSaves`, and refuses a new one once that has been asked for. */
+  const endSave = Effect.suspend(() => {
+    runningSaves -= 1;
+    return isStopping && runningSaves === 0
+      ? Deferred.succeed(savesFinished, undefined)
+      : Effect.void;
+  });
+
+  /**
+   * Counts the save for `finishSaves`, and refuses a new one once nothing is left to wait for. A
+   * save that was handed over before goes on, with the commits it is made of.
+   */
   const whileNotStopping = (root: string, save: Effect.Effect<void, LearnHistoryError>) =>
     Effect.suspend(() => {
-      if (isStopping) return Effect.fail(fail(root, "Heurel is stopping."));
+      if (isStopping && runningSaves === 0) return Effect.fail(fail(root, "Heurel is stopping."));
       runningSaves += 1;
-      return save.pipe(
-        Effect.ensuring(
-          Effect.suspend(() => {
-            runningSaves -= 1;
-            return isStopping && runningSaves === 0
-              ? Deferred.succeed(savesFinished, undefined)
-              : Effect.void;
-          }),
-        ),
-      );
+      return save.pipe(Effect.ensuring(endSave));
     });
 
   /** Finishes even when Heurel stops meanwhile: half a save would block every later one. */
@@ -504,6 +508,9 @@ export const make = Effect.gen(function* () {
       if (last !== undefined && now - last < RESUME_INTERVAL_MS) return;
       lastResume.set(key, now);
     }
+    if (isStopping) return;
+    // Counted from here, so a stop between the handing over and the first commit waits for it.
+    runningSaves += 1;
     yield* FiberSet.run(
       background,
       commitChanges(input).pipe(
@@ -522,6 +529,7 @@ export const make = Effect.gen(function* () {
           }),
         ),
         Effect.asVoid,
+        Effect.ensuring(endSave),
       ),
     );
   });

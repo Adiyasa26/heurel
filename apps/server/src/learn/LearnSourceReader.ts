@@ -157,7 +157,10 @@ const make = Effect.gen(function* () {
   const isCreationChat = Effect.fnUntraced(function* (threadId: ThreadId) {
     const writing = new Set(
       (yield* drafts.list).flatMap((draft) =>
-        draft.phase === "generating" && draft.lastAttempt !== undefined
+        // A pause does not start the count again, because the same chat goes on.
+        draft.phase !== "ready" &&
+        draft.lastAttempt !== undefined &&
+        draft.lastAttempt.closedAt === undefined
           ? [draft.lastAttempt.threadId]
           : [],
       ),
