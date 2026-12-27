@@ -556,7 +556,7 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
     ],
     (leftover) => discard(leftover).pipe(Effect.ignore({ log: true })),
     { discard: true },
-  ).pipe(Effect.forkScoped);
+  ).pipe(changing.withPermits(1), Effect.forkScoped);
 
   // The switch in Settings changes only the setting.
   const settingsChanges = yield* settings.subscribeChanges;

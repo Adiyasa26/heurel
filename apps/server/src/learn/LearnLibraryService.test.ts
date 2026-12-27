@@ -16,6 +16,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -29,6 +30,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as PublicPage from "../net/PublicPage.ts";
+import * as FirecrawlLocal from "../webReader/FirecrawlLocal.ts";
 import * as LearnDraftService from "./LearnDraftService.ts";
 import * as LearnGitHistory from "./LearnGitHistory.ts";
 import * as LearnIntakeService from "./LearnIntakeService.ts";
@@ -178,6 +180,7 @@ const makeHarness = (baseDir: string, options: HarnessOptions = {}) => {
   ).pipe(
     Layer.provideMerge(LearnService.layer),
     Layer.provide(PublicPage.layer),
+    Layer.provide(FirecrawlLocal.layer.pipe(Layer.provide(FetchHttpClient.layer))),
     Layer.provide(
       Layer.mergeAll(
         projectService,

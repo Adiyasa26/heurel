@@ -234,8 +234,16 @@ it.live("uses the copy on the computer after a click, and never lets it reach th
       computer.state.answer = JSON.stringify({ success: false, code: "RENDER_FAILED" });
       expect(yield* Effect.flip(reader.render(ADDRESS))).toMatchObject({ reason: "failed" });
 
+      computer.state.answer = answerFor() + " ".repeat(17 * 1024 * 1024);
+      expect(yield* Effect.flip(reader.render(ADDRESS))).toMatchObject({ reason: "failed" });
+
+      const before = NodeFS.readFileSync(computer.copy);
       expect(yield* reader.remove).toMatchObject({ enabled: false, copy: { source: "found" } });
-      expect(NodeFS.existsSync(computer.copy)).toBe(true);
+      expect(NodeFS.readFileSync(computer.copy).equals(before)).toBe(true);
+      yield* reader.install({ allowDownload: false });
+      NodeFS.rmSync(computer.copy);
+      expect(yield* Effect.flip(reader.render(ADDRESS))).toMatchObject({ reason: "off" });
+      expect(yield* until(() => true)).toMatchObject({ enabled: true, copy: null, work: null });
     }).pipe(
       Effect.provide(Layer.merge(computer.start(), Logger.layer([logger]))),
       Effect.withTracer(tracer),
@@ -294,10 +302,15 @@ it.live("downloads its own copy, once, and only starts the file it expects", () 
     computer.state.halfway = true;
     const layer = computer.start({ canDownload: true });
     const right = computer.state.file;
+    // Left by a server that stopped in the middle, and by an older version.
+    const { stateDir } = yield* ServerConfig.ServerConfig.pipe(Effect.provide(layer));
+    NodeFS.mkdirSync(NodePath.join(stateDir, "web-reader", "firecrawl-local-0.1.0"), {
+      recursive: true,
+    });
+    NodeFS.writeFileSync(NodePath.join(stateDir, "web-reader", "download.part"), "half");
     yield* Effect.gen(function* () {
       const reader = yield* FirecrawlLocal.FirecrawlLocal;
       const settings = yield* ServerSettings.ServerSettingsService;
-      const { stateDir } = yield* ServerConfig.ServerConfig;
       const filesIn = (...parts: string[]) =>
         NodeFS.readdirSync(NodePath.join(stateDir, "web-reader", ...parts));
       expect(yield* reader.install({ allowDownload: false })).toMatchObject({
