@@ -11,22 +11,18 @@ import { useLearnLibraryPermissions, useLearnLibraryRpcClient } from "~/rpc/lear
 import { learnMaterialFile, type LearnOpenFile, liveLearnFiles } from "./learnPane.logic";
 import { useLearnMaterialUpload, useLearnPageReader } from "./useLearnLibrary";
 
-export type CoursePage = {
-  sourceId: string;
-  url: string;
-  site: string;
-  stop: AbortController;
-  error?: string;
-  problem?: LearnMaterialProblem | undefined;
-};
+type CoursePage = { url: string; site: string };
 
-/** What a course's list is busy with. It outlives the closed course details. */
-interface MaterialWork {
-  pages: readonly CoursePage[];
-  progress: number | null;
-  error?: string | undefined;
-}
-const idle: MaterialWork = { pages: [], progress: null };
+export type MaterialWork =
+  | { kind: "reading"; page: CoursePage; stop: AbortController }
+  | { kind: "saving"; progress: number }
+  | { kind: "failed"; error: string; page?: CoursePage; problem?: LearnMaterialProblem | undefined }
+  | { kind: "removed"; page: boolean };
+
+// A replacement belongs to the old row. Each addition gets a separate key until it is saved.
+export type WorkId = string | { add: string };
+type CourseWork = ReadonlyMap<WorkId, MaterialWork>;
+const idle: CourseWork = new Map();
 
 export function useLearnCourseMaterials(
   environmentId: EnvironmentId | null,
@@ -59,7 +55,7 @@ export function useLearnCourseMaterials(
     courseUid: string;
     list?: LearnMaterialList;
   }>();
-  const [works, setWorks] = useState<ReadonlyMap<string, MaterialWork>>(new Map());
+  const [works, setWorks] = useState<ReadonlyMap<string, CourseWork>>(new Map());
   const [focus, setFocus] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [dialogFile, setDialogFile] = useState<LearnOpenFile | null>(null);
@@ -102,11 +98,16 @@ export function useLearnCourseMaterials(
   return {
     materialClient: client,
     work: (key && works.get(key)) || idle,
-    changeWork: (change: (work: MaterialWork) => Partial<MaterialWork>) => {
+    changeWork: (id: WorkId, next: MaterialWork | undefined) => {
       if (!key) return;
       setWorks((current) => {
-        const work = current.get(key) ?? idle;
-        return new Map(current).set(key, { ...work, ...change(work) });
+        const work = new Map(current.get(key));
+        if (next) work.set(id, next);
+        else work.delete(id);
+        const updated = new Map(current);
+        if (work.size) updated.set(key, work);
+        else updated.delete(key);
+        return updated;
       });
     },
     environmentId,

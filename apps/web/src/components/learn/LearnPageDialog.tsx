@@ -129,10 +129,12 @@ export function LearnMaterialFailure({
   first,
   error,
   announce,
+  dismiss,
 }: {
   first: boolean;
   error: string | undefined;
   announce?: boolean;
+  dismiss?: boolean;
   page: { site: string; url: string } | undefined;
   problem: LearnMaterialProblem | undefined;
   replace: (input: URL | File) => void;
@@ -196,7 +198,7 @@ export function LearnMaterialFailure({
           />
         )}
         <Button size="xs" variant="ghost-muted" disabled={disabled} onClick={remove}>
-          <T>Remove</T>
+          {dismiss ? <T>Dismiss</T> : <T>Remove</T>}
         </Button>
         {problem === "needs-browser" && (
           <a

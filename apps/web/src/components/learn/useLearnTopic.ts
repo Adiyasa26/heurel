@@ -80,6 +80,7 @@ export async function addLearnMaterial(
     if (upload) deletePendingUpload(client.environmentId, upload.attachmentId);
     const page = "sourceId" in input ? (client.pageReader ?? undefined) : undefined;
     return {
+      code: result.code,
       error: learnMaterialProblem(gt, result.materialProblem, page),
       problem: result.materialProblem,
     };
