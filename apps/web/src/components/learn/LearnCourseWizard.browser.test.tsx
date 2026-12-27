@@ -937,10 +937,14 @@ it("keeps a sent topic's web page until a new topic is sent, and never sends one
   await expect.element(button("Open saved text from second.test")).toBeVisible();
   const leaving = Promise.withResolvers<void>();
   const remove = test.removeMaterial.getMockImplementation()!;
+  const failure = { ok: false, code: "unavailable", message: "" } as never;
   test.removeMaterial.mockImplementationOnce(async (input) => {
     await leaving.promise;
-    return remove(input);
+    await remove(input);
+    return failure;
   });
+  // The first answer got lost, so the second request finds nothing to remove.
+  test.removeMaterial.mockResolvedValueOnce({ ok: false, code: "not_found", message: "" } as never);
   await userEvent.keyboard("{Backspace}{Backspace}x");
   await vi.waitFor(() => expect(test.removeMaterial).toHaveBeenCalledOnce());
   await expect.element(button("Send to your tutor")).toBeEnabled();
@@ -950,6 +954,20 @@ it("keeps a sent topic's web page until a new topic is sent, and never sends one
   expect(test.updateDraft).not.toHaveBeenCalled();
   await act(() => leaving.resolve());
   await vi.waitFor(() => expect(test.updateDraft).toHaveBeenCalledOnce());
+  expect(test.removeMaterial).toHaveBeenCalledTimes(2);
+  await act(() => test.planned());
+
+  await click("Step 1");
+  await click("Edit your topic");
+  await userEvent.keyboard(" https://third.test/x");
+  await click("Add web page");
+  await expect.element(button("Open saved text from third.test")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await click("Edit your topic");
+  test.removeMaterial.mockClear();
+  await userEvent.keyboard("{Control>}z{/Control}");
+  await expect.element(button("Try again")).toBeVisible();
+  expect(test.removeMaterial).not.toHaveBeenCalled();
 });
 
 it("asks about an extracted tool without asking the learner to pick it again", async () => {

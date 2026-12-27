@@ -87,8 +87,8 @@ export async function addLearnMaterial(
   return { item: result.data };
 }
 
-/** Takes a stopped page off the server, which may have saved it, given it up or never seen it. */
-export async function removeStoppedPage(
+/** Takes an item off the server. One that it does not have, such as a stopped page, is gone too. */
+export async function removeLearnMaterial(
   actions: Pick<LearnLibraryRpcClient, "removeMaterial">,
   owner: LearnMaterialOwner,
   sourceId: string,
@@ -266,19 +266,24 @@ export function useLearnTopic(
       return [id];
     });
   };
+  /** An undo can bring the chip back, which then offers to read the page again. */
+  const dropped = {
+    item: undefined,
+    error: gt`You removed this page. Read it again to use it.`,
+  };
   /** Stops a page that is being read, and takes one that was saved off the server at once. */
   const dropPage = (id: string) => {
     const page = reads.current.get(id);
     if (!client || !page) return;
     page.stop.abort();
-    update(id, { item: undefined, error: gt`You removed this page. Read it again to use it.` });
+    update(id, dropped);
     setRemoved((current) => [...current, id]);
     const drop = takeOff(client, id);
     drops.current.add(drop);
     void drop.finally(() => drops.current.delete(drop));
   };
   const takeOff = async ({ actions, draftId, remember }: TopicMaterialClient, id: string) => {
-    const gone = await removeStoppedPage(actions, owner, id).then(
+    const gone = await removeLearnMaterial(actions, owner, id).then(
       (problem) => !problem,
       () => false,
     );
@@ -309,20 +314,22 @@ export function useLearnTopic(
     setError(undefined);
     let ok = true;
     for (const { sourceId } of targets) {
-      const result = await (allow ? client.actions.allowMaterial : client.actions.removeMaterial)({
-        owner,
-        sourceId,
-      });
-      if (!result.ok) {
+      const result = allow
+        ? await client.actions.allowMaterial({ owner, sourceId })
+        : await removeLearnMaterial(client.actions, owner, sourceId);
+      if (result && !result.ok) {
         setError(learnMaterialProblem(gt, result.materialProblem));
         ok = false;
         break;
       }
-      if (!allow) setRemoved((previous) => [...previous, sourceId]);
+      if (allow) continue;
+      setRemoved((previous) => [...previous, sourceId]);
+      if (reads.current.has(sourceId)) update(sourceId, dropped);
     }
     const refreshed = await client.actions.getDraft({ draftId: client.draftId });
-    if (refreshed.ok && refreshed.data) client.remember(refreshed.data);
-    else {
+    if (refreshed.ok) {
+      if (refreshed.data) client.remember(refreshed.data);
+    } else {
       setError(learnMaterialProblem(gt));
       ok = false;
     }

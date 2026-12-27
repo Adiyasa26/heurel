@@ -29,7 +29,7 @@ import { LearnMaterialMenu } from "./LearnMaterialMenu";
 import { learnMaterialProblem } from "./learnMaterialProblem";
 import { MaterialIcon, materialTooltip } from "./LearnTopicReferences";
 import type { CourseMaterials, CoursePage } from "./useLearnCourseMaterials";
-import { addLearnMaterial, removeStoppedPage } from "./useLearnTopic";
+import { addLearnMaterial, removeLearnMaterial } from "./useLearnTopic";
 
 /** Your material and an open file, for a host with no place beside the lesson for them. */
 export function LearnMaterialDialogs({ state }: { state: CourseMaterials }) {
@@ -111,7 +111,7 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
           }));
       if (stop.signal.aborted) {
         // The server may have saved the page just before the learner stopped it.
-        const failed = await removeStoppedPage(actions, owner, sourceId);
+        const failed = await removeLearnMaterial(actions, owner, sourceId);
         if (failed) return learnMaterialProblem(gt, failed.materialProblem);
       } else if (result.error) {
         const failure = { ...page, error: result.error, problem: result.problem };
