@@ -123,7 +123,9 @@ describe("ElectronWindow", () => {
         },
         close: () => events.push("close"),
         destroy: () => events.push("destroy"),
-        removeListener: () => {},
+        removeListener: (_event: "closed", listener: () => void) => {
+          if (answerClose === listener) answerClose = undefined;
+        },
         webContents: {
           prependOnceListener: (_event: "will-prevent-unload", listener: () => void) => {
             ask = listener;
@@ -157,6 +159,7 @@ describe("ElectronWindow", () => {
       yield* TestClock.adjust("1 minute");
       blockUnload?.({ defaultPrevented: false });
       assert.isFalse(yield* Fiber.join(stayed));
+      assert.isUndefined(answerClose);
       assert.deepEqual(events, ["close", "destroy", "close", "destroy", "close"]);
     }).pipe(Effect.provide(layerTest)),
   );

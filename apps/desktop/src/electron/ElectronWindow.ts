@@ -207,6 +207,7 @@ export const make = Effect.gen(function* () {
     if (Option.isNone(main)) return true;
     const window = main.value;
     let question: "open" | "answered" | undefined;
+    let removeListeners = () => {};
     const closed = Effect.callback<boolean>((resume) => {
       const onClosed = () => resume(Effect.succeed(true));
       const onAsk = () => {
@@ -217,16 +218,16 @@ export const make = Effect.gen(function* () {
         question = "answered";
         if (!event.defaultPrevented) resume(Effect.succeed(false));
       };
-      window.once("closed", onClosed);
-      window.webContents.prependOnceListener("will-prevent-unload", onAsk);
-      window.webContents.once("will-prevent-unload", onAnswer);
-      window.close();
-      return Effect.sync(() => {
+      removeListeners = () => {
         if (window.isDestroyed()) return;
         window.removeListener("closed", onClosed);
         window.webContents.removeListener("will-prevent-unload", onAsk);
         window.webContents.removeListener("will-prevent-unload", onAnswer);
-      });
+      };
+      window.once("closed", onClosed);
+      window.webContents.prependOnceListener("will-prevent-unload", onAsk);
+      window.webContents.once("will-prevent-unload", onAnswer);
+      window.close();
     });
     // The person may take longer than a page to answer, so the wait starts again after that.
     const givenUp: Effect.Effect<boolean> = Effect.sleep(MAIN_WINDOW_CLOSE_TIMEOUT).pipe(
@@ -236,7 +237,9 @@ export const make = Effect.gen(function* () {
         return givenUp;
       }),
     );
-    return yield* Effect.raceFirst(closed, givenUp);
+    return yield* Effect.raceFirst(closed, givenUp).pipe(
+      Effect.ensuring(Effect.sync(() => removeListeners())),
+    );
   });
 
   const currentMainOrFirst = Effect.gen(function* () {
