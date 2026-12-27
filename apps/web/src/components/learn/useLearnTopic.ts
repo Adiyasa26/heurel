@@ -313,6 +313,7 @@ export function useLearnTopic(
     setChanging(true);
     setError(undefined);
     let ok = true;
+    const gone: string[] = [];
     for (const { sourceId } of targets) {
       const result = allow
         ? await client.actions.allowMaterial({ owner, sourceId })
@@ -322,11 +323,12 @@ export function useLearnTopic(
         ok = false;
         break;
       }
-      if (allow) continue;
-      setRemoved((previous) => [...previous, sourceId]);
-      if (reads.current.has(sourceId)) update(sourceId, dropped);
+      if (!allow) gone.push(sourceId);
     }
     const refreshed = await client.actions.getDraft({ draftId: client.draftId });
+    // Together with the caller's change of the text, so a chip never shows an error on its way out.
+    setRemoved((previous) => [...previous, ...gone]);
+    for (const id of gone) if (reads.current.has(id)) update(id, dropped);
     if (refreshed.ok) {
       if (refreshed.data) client.remember(refreshed.data);
     } else {

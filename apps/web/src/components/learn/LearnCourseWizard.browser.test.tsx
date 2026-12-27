@@ -962,8 +962,15 @@ it("keeps a sent topic's web page until a new topic is sent, and never sends one
   await userEvent.keyboard(" https://third.test/x");
   await click("Add web page");
   await expect.element(button("Open saved text from third.test")).toBeVisible();
+  let hasFlashed = false;
+  const watcher = new MutationObserver(() => {
+    hasFlashed ||= !!screen.getByText("Couldn't read").query();
+  });
+  watcher.observe(document.body, { childList: true, subtree: true, characterData: true });
   await userEvent.keyboard("{Escape}");
   await click("Edit your topic");
+  watcher.disconnect();
+  expect(hasFlashed).toBe(false);
   test.removeMaterial.mockClear();
   await userEvent.keyboard("{Control>}z{/Control}");
   await expect.element(button("Try again")).toBeVisible();
