@@ -94,6 +94,7 @@ describe("findLearnPageOffer", () => {
       "https://w.example/wiki/Function_(mathematics)",
     );
     expect(offered("「https://a.example/ja」を学びたい")?.words).toBe("https://a.example/ja");
+    expect(offered("هل أتعلم من https://a.example/ar؟")?.words).toBe("https://a.example/ar");
     expect(offered("Node.js/Express and me@www.example.com")).toBeNull();
   });
 

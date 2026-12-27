@@ -30,7 +30,7 @@ export function MaterialIcon({
 
 export const TopicReferences = createContext<
   | (Pick<LearnTopicState, "items" | "adds"> & {
-      openFile: (item: LearnMaterial) => void;
+      openFile: ((item: LearnMaterial) => void) | undefined;
       stop: ((id: string) => void) | undefined;
       focus: () => void;
     })
@@ -74,7 +74,8 @@ export function LearnTopicReference(props: { kind: string; contextId: string; la
   const file = (item ?? add)?.kind === "file";
   const label = target?.lessonSlug ? props.label : (item?.name ?? props.label);
   const error =
-    add?.error ?? (!item && !add ? gt`Remove the unavailable reference and add it again.` : null);
+    add?.error ??
+    (!item && (!add || add.item) ? gt`Remove the unavailable reference and add it again.` : null);
   const site = item?.page?.site ?? add?.page?.site;
   const status = error
     ? site
@@ -88,7 +89,7 @@ export function LearnTopicReference(props: { kind: string; contextId: string; la
         ? gt`First part only`
         : null;
   const tooltip = materialTooltip(gt, item, label, error);
-  const open = item && file && !item.missing && !error;
+  const open = state?.openFile && item && file && !item.missing && !error;
   const actionClass =
     "cursor-pointer rounded-sm outline-none hover:bg-control-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
   return (
@@ -122,7 +123,7 @@ export function LearnTopicReference(props: { kind: string; contextId: string; la
               data-reference-action=""
               aria-label={site ? gt`Open saved text from ${{ site }}` : gt`Open ${{ name: label }}`}
               onMouseDown={keepsCursor}
-              onClick={() => state?.openFile(item)}
+              onClick={() => state.openFile?.(item)}
               className={cn(
                 "inline-flex min-w-0 max-w-full items-center gap-1 text-start hover:underline [&>*]:pointer-events-none",
                 actionClass,

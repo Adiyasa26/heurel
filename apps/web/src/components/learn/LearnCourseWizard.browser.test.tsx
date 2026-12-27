@@ -439,6 +439,8 @@ it("stops a web page while reading and ignores a success that crossed the cancel
   await vi.waitFor(() => expect(test.addMaterial).toHaveBeenCalledOnce());
   const [{ item, owner }, signal] = test.addMaterial.mock.calls[0]!;
   if (item._tag !== "Page") throw new Error("Expected a page");
+  // The cancelled request can reach the server first, which then no longer knows the page.
+  test.removeMaterial.mockResolvedValueOnce({ ok: false, code: "not_found", message: "" } as never);
   await click("Stop reading photos.test");
   expect(signal?.aborted).toBe(true);
   expect(test.removeMaterial).toHaveBeenCalledExactlyOnceWith({ owner, sourceId: item.sourceId });
@@ -450,7 +452,9 @@ it("stops a web page while reading and ignores a success that crossed the cancel
   );
   await expect.poll(() => input.element().textContent).not.toMatch(/photos\.test/);
   await expect.poll(() => input.element().textContent).not.toMatch(/Too late/);
-  await expect.element(button("Send to your tutor")).toBeEnabled();
+  await click("Send to your tutor");
+  await vi.waitFor(() => expect(test.planDraftWizard).toHaveBeenCalledOnce());
+  expect(test.removeMaterial).toHaveBeenCalledOnce();
 });
 
 it.each([
@@ -905,6 +909,47 @@ it("takes back a file added while editing a sent topic when the learner keeps th
     owner: { _tag: "Draft", draftId: "design" },
     sourceId: "file",
   });
+});
+
+it("keeps a sent topic's web page until a new topic is sent, and never sends one that is still leaving", async () => {
+  const test = setup(base, false, true);
+  await using screen = await render(<test.Planner />, { router: "/learn/new" });
+  const input = screen.getByRole("textbox");
+  await userEvent.click(input);
+  await userEvent.keyboard("Study https://photos.test/light");
+  await click("Add web page");
+  await expect.element(button("Open saved text from photos.test")).toBeVisible();
+  await click("Send to your tutor");
+  await vi.waitFor(() => expect(test.planDraftWizard).toHaveBeenCalledOnce());
+  await act(() => test.planned());
+  await click("Step 1");
+  await click("Edit your topic");
+  await userEvent.keyboard("{Control>}a{/Control}Light");
+  await expect.element(button("Send to your tutor")).toBeEnabled();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(button("Edit your topic")).toBeVisible();
+  expect(test.removeMaterial).not.toHaveBeenCalled();
+  await expect.element(button("Open saved text from photos.test")).toBeVisible();
+
+  await click("Edit your topic");
+  await userEvent.keyboard(" and https://second.test/x");
+  await click("Add web page");
+  await expect.element(button("Open saved text from second.test")).toBeVisible();
+  const leaving = Promise.withResolvers<void>();
+  const remove = test.removeMaterial.getMockImplementation()!;
+  test.removeMaterial.mockImplementationOnce(async (input) => {
+    await leaving.promise;
+    return remove(input);
+  });
+  await userEvent.keyboard("{Backspace}{Backspace}x");
+  await vi.waitFor(() => expect(test.removeMaterial).toHaveBeenCalledOnce());
+  await expect.element(button("Send to your tutor")).toBeEnabled();
+  test.updateDraft.mockClear();
+  await click("Send to your tutor");
+  await expect.element(button("Your tutor is reading this")).toBeVisible();
+  expect(test.updateDraft).not.toHaveBeenCalled();
+  await act(() => leaving.resolve());
+  await vi.waitFor(() => expect(test.updateDraft).toHaveBeenCalledOnce());
 });
 
 it("asks about an extracted tool without asking the learner to pick it again", async () => {

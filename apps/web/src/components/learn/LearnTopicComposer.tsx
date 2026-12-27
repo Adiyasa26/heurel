@@ -47,7 +47,7 @@ export function LearnTopicComposer({
   label: string;
   state: LearnTopicState;
   material: TopicMaterialClient | null;
-  openFile: (item: LearnMaterial) => void;
+  openFile: ((item: LearnMaterial) => void) | undefined;
   tutor: string;
   unchanged: boolean;
   sent: boolean;

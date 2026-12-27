@@ -6,7 +6,7 @@ import type {
   LearnLibraryCourse,
 } from "@heurel/contracts/learn";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { randomUUID } from "~/lib/utils";
 import { part, plural, useGT } from "gt-react";
 import { learnDraftMaterials } from "@heurel/shared/learnMaterials";
@@ -87,6 +87,16 @@ export async function addLearnMaterial(
   return { item: result.data };
 }
 
+/** Takes a stopped page off the server, which may have saved it, given it up or never seen it. */
+export async function removeStoppedPage(
+  actions: Pick<LearnLibraryRpcClient, "removeMaterial">,
+  owner: LearnMaterialOwner,
+  sourceId: string,
+) {
+  const result = await actions.removeMaterial({ owner, sourceId });
+  return result.ok || result.code === "not_found" ? null : result;
+}
+
 export type Addition = {
   id: string;
   kind: "file" | "course";
@@ -118,6 +128,9 @@ export function useLearnTopic(
 ) {
   const gt = useGT();
   const [queue] = useState(createQueue);
+  const reads = useRef(new Map<string, NonNullable<Addition["page"]>>());
+  /** Pages on their way off the server. Each gives its ID when the server still has it. */
+  const drops = useRef(new Set<Promise<string | null>>());
   const [raw, setRaw] = useState(initial);
   const [dirty, setDirty] = useState(false);
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
@@ -211,6 +224,7 @@ export function useLearnTopic(
         input instanceof URL
           ? { url: input.href, site: pageSite(input), stop: new AbortController() }
           : undefined;
+      if (page) reads.current.set(id, page);
       const addition: Addition =
         input instanceof URL
           ? { id, kind: "file", page }
@@ -253,27 +267,43 @@ export function useLearnTopic(
     });
   };
   /** Stops a page that is being read, and takes one that was saved off the server at once. */
-  const dropPage = async ({ id, page }: Addition) => {
+  const dropPage = (id: string) => {
+    const page = reads.current.get(id);
     if (!client || !page) return;
     page.stop.abort();
     update(id, { item: undefined, error: gt`You removed this page. Read it again to use it.` });
     setRemoved((current) => [...current, id]);
-    const result = await client.actions.removeMaterial({ owner, sourceId: id });
-    const refreshed = await client.actions.getDraft({ draftId: client.draftId });
-    if (refreshed.ok && refreshed.data) client.remember(refreshed.data);
-    if (result.ok) return;
-    // If the server still has it, sending the topic removes it first, so the tutor never gets it.
+    const drop = takeOff(client, id);
+    drops.current.add(drop);
+    void drop.finally(() => drops.current.delete(drop));
+  };
+  const takeOff = async ({ actions, draftId, remember }: TopicMaterialClient, id: string) => {
+    const gone = await removeStoppedPage(actions, owner, id).then(
+      (problem) => !problem,
+      () => false,
+    );
+    const refreshed = await actions.getDraft({ draftId }).catch(() => null);
+    if (refreshed?.ok && refreshed.data) remember(refreshed.data);
+    if (gone) return null;
+    // Sending the topic tries again first, so the tutor never gets it.
     setShown((current) => new Set([...current, id]));
     setRemoved((current) => current.filter((sourceId) => sourceId !== id));
+    return id;
   };
+  /** Waits for the pages that are leaving, and returns those that the server still has. */
+  const stillThere = async () =>
+    (await Promise.all(drops.current)).flatMap((sourceId) => (sourceId ? [{ sourceId }] : []));
   const change = (text: string) => {
     setDirty(true);
     setRaw(text);
     setError(undefined);
     const named = learnTopicSourceIds(text);
-    for (const add of adds) if (add.page && !add.error && !named.has(add.id)) void dropPage(add);
+    // The sent topic can come back with "Keep this topic", so its pages stay until the next send.
+    const kept = sent ? learnTopicSourceIds(initial) : new Set<string>();
+    for (const add of adds)
+      if (add.page && !add.error && !named.has(add.id) && !kept.has(add.id)) dropPage(add.id);
   };
-  const mutate = async (targets: readonly LearnMaterial[], allow = false) => {
+  const mutate = async (targets: readonly Pick<LearnMaterial, "sourceId">[], allow = false) => {
     if (!client || !targets.length) return true;
     setChanging(true);
     setError(undefined);
@@ -343,18 +373,17 @@ export function useLearnTopic(
         ({ sourceId }) =>
           !sentIds.has(sourceId) && adds.some((add) => add.item?.sourceId === sourceId),
       );
-      if (!(await mutate(added))) return false;
+      if (!(await mutate([...added, ...(await stillThere())]))) return false;
       const kept = items.filter((item) => !added.includes(item));
       setRaw(client ? reconcileLearnTopic(initial, kept, new Set()).text : initial);
       return true;
     },
-    removeBeforeSend: () => mutate(sync.remove),
+    removeBeforeSend: async () => mutate([...sync.remove, ...(await stillThere())]),
     allow: (item: LearnMaterial) => mutate([item], true),
     omit,
     /** Stops a page and takes its chip away. */
     stop: (id: string) => {
-      const add = adds.find((row) => row.id === id);
-      if (add && !add.error) void dropPage(add);
+      if (!adds.find((row) => row.id === id)?.error) dropPage(id);
       omit(id);
     },
     /** The reference goes last, so the learner can try again when the server did not answer. */

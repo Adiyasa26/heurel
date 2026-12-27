@@ -1,10 +1,32 @@
-import type { LearnMaterial, LearnMaterialList, LearnTreeSnapshot } from "@heurel/contracts/learn";
+import type {
+  LearnMaterial,
+  LearnMaterialList,
+  LearnMaterialProblem,
+  LearnTreeSnapshot,
+} from "@heurel/contracts/learn";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { learnHasMaterial } from "@heurel/client-runtime/learn-topic-text";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useLearnLibraryPermissions, useLearnLibraryRpcClient } from "~/rpc/learn";
 import { learnMaterialFile, type LearnOpenFile, liveLearnFiles } from "./learnPane.logic";
 import { useLearnMaterialUpload, useLearnPageReader } from "./useLearnLibrary";
+
+export type CoursePage = {
+  sourceId: string;
+  url: string;
+  site: string;
+  stop: AbortController;
+  error?: string;
+  problem?: LearnMaterialProblem | undefined;
+};
+
+/** What a course's list is busy with. It outlives the closed course details. */
+interface MaterialWork {
+  pages: readonly CoursePage[];
+  progress: number | null;
+  error?: string | undefined;
+}
+const idle: MaterialWork = { pages: [], progress: null };
 
 export function useLearnCourseMaterials(
   environmentId: EnvironmentId | null,
@@ -37,6 +59,7 @@ export function useLearnCourseMaterials(
     courseUid: string;
     list?: LearnMaterialList;
   }>();
+  const [works, setWorks] = useState<ReadonlyMap<string, MaterialWork>>(new Map());
   const [focus, setFocus] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [dialogFile, setDialogFile] = useState<LearnOpenFile | null>(null);
@@ -78,6 +101,14 @@ export function useLearnCourseMaterials(
   const list = current?.list;
   return {
     materialClient: client,
+    work: (key && works.get(key)) || idle,
+    changeWork: (change: (work: MaterialWork) => Partial<MaterialWork>) => {
+      if (!key) return;
+      setWorks((current) => {
+        const work = current.get(key) ?? idle;
+        return new Map(current).set(key, { ...work, ...change(work) });
+      });
+    },
     environmentId,
     courseUid,
     list,

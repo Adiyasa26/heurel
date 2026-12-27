@@ -344,7 +344,8 @@ export function LearnWizardDesk({
             label={heading}
             state={state}
             material={material}
-            openFile={(item) => void openFile(item)}
+            // A server that cannot read pages cannot show a draft's files either.
+            openFile={material?.pageReader ? (item) => void openFile(item) : undefined}
             tutor={agent?.label ?? gt`your tutor`}
             sent={sent}
             unchanged={unchanged}

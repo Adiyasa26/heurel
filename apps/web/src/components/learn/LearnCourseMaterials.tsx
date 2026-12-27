@@ -1,8 +1,4 @@
-import type {
-  LearnLibraryCourse,
-  LearnMaterial,
-  LearnMaterialProblem,
-} from "@heurel/contracts/learn";
+import type { LearnLibraryCourse, LearnMaterial } from "@heurel/contracts/learn";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
 import { learnMaterialLimit, learnTopicCourses } from "@heurel/client-runtime/learn-topic-text";
@@ -32,8 +28,8 @@ import { LearnFileDialog } from "./LearnFileView";
 import { LearnMaterialMenu } from "./LearnMaterialMenu";
 import { learnMaterialProblem } from "./learnMaterialProblem";
 import { MaterialIcon, materialTooltip } from "./LearnTopicReferences";
-import type { CourseMaterials } from "./useLearnCourseMaterials";
-import { addLearnMaterial } from "./useLearnTopic";
+import type { CourseMaterials, CoursePage } from "./useLearnCourseMaterials";
+import { addLearnMaterial, removeStoppedPage } from "./useLearnTopic";
 
 /** Your material and an open file, for a host with no place beside the lesson for them. */
 export function LearnMaterialDialogs({ state }: { state: CourseMaterials }) {
@@ -62,23 +58,15 @@ export function LearnMaterialDialogs({ state }: { state: CourseMaterials }) {
   );
 }
 
-type CoursePage = {
-  sourceId: string;
-  url: string;
-  site: string;
-  stop: AbortController;
-  error?: string;
-  problem?: LearnMaterialProblem | undefined;
-};
-
 export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
   const gt = useGT();
   const headingId = useId();
   const locale = useFormattingLocale();
-  const [pages, setPages] = useState<CoursePage[]>([]);
-  const { list, refresh, materialClient } = state;
-  const [progress, setProgress] = useState<number | null>(null);
-  const [error, setError] = useState<string>();
+  const { list, refresh, materialClient, changeWork } = state;
+  const { pages, progress, error } = state.work;
+  const setProgress = (progress: number | null) => changeWork(() => ({ progress }));
+  const setPages = (change: (pages: readonly CoursePage[]) => readonly CoursePage[]) =>
+    changeWork((work) => ({ pages: change(work.pages) }));
   const [removing, setRemoving] = useState<LearnMaterial | null>(null);
   const [picker, setPicker] = useState<{ replaces?: string } | null>(null);
   const replacement = useRef<HTMLInputElement>(null);
@@ -89,12 +77,10 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
   const items = list?.materials ?? [];
   const change = async (run: () => Promise<string | undefined>) => {
     if (busy) return;
-    setProgress(1);
-    setError(undefined);
-    const problem = await run().catch(() => learnMaterialProblem(gt));
-    setError(problem);
+    changeWork(() => ({ progress: 1, error: undefined }));
+    const error = await run().catch(() => learnMaterialProblem(gt));
     await refresh();
-    setProgress(null);
+    changeWork(() => ({ progress: null, error }));
   };
   const dismiss = (id: string) =>
     setPages((current) => current.filter((page) => page.sourceId !== id));
@@ -123,13 +109,16 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
             error: learnMaterialProblem(gt, "failed", materialClient.pageReader ?? undefined),
             problem: "failed" as const,
           }));
-      if (stop.signal.aborted || !result.error) dismiss(sourceId);
-      else {
+      if (stop.signal.aborted) {
+        // The server may have saved the page just before the learner stopped it.
+        const failed = await removeStoppedPage(actions, owner, sourceId);
+        if (failed) return learnMaterialProblem(gt, failed.materialProblem);
+      } else if (result.error) {
         const failure = { ...page, error: result.error, problem: result.problem };
         setPages((current) =>
           current.map((entry) => (entry.sourceId === sourceId ? failure : entry)),
         );
-      }
+      } else dismiss(sourceId);
       return undefined;
     });
   };
@@ -340,7 +329,6 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
                 onClick={() => {
                   page.stop.abort();
                   dismiss(page.sourceId);
-                  void actions.removeMaterial({ owner, sourceId: page.sourceId }).then(refresh);
                 }}
               >
                 <T>Stop</T>

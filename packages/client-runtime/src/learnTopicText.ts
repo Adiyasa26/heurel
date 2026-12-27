@@ -231,7 +231,7 @@ export function findLearnTopicReference(text: string, sourceId: string) {
 }
 
 const ADDRESS_IN_TEXT =
-  /(?<![\p{L}\p{N}@./-])(?:https?:\/\/|www\.)[^\s<>"“”„«»、。，；：！？「」『』（）]+/giu;
+  /(?<![\p{L}\p{N}@./-])(?:https?:\/\/|www\.)[^\s<>"“”„«»、。，；：！？「」『』（）،؛؟۔।]+/giu;
 
 /** Punctuation after an address belongs to the sentence, and so does a bracket it did not open. */
 function trimAddress(text: string): string {
