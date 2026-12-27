@@ -162,7 +162,7 @@ const anchorOn = (material: string, text: string): LearnSelectionAnchor => {
 };
 
 describe("LearnService", () => {
-  it.effect("sends a beat lesson its format and only the glossary entries it references", () =>
+  it.effect("sends a lesson its format and only the glossary entries it references", () =>
     Effect.gen(function* () {
       const learn = yield* LearnService.LearnService;
       const workspaceRoot = yield* makeWorkspace;
@@ -198,7 +198,7 @@ describe("LearnService", () => {
       ]);
       const plain = yield* learn.readNode({ workspaceRoot, nodeSlug: "plain" });
       expect(plain.format).toBeUndefined();
-      expect(plain.glossary).toBeUndefined();
+      expect(plain.glossary).toEqual(beats.glossary);
     }).pipe(Effect.provide(layerTest)),
   );
 

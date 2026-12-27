@@ -3,8 +3,9 @@ import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import type { IssueTrackerConnectionList } from "@heurel/contracts/issue";
 import { resolveIssueLinkTarget } from "@heurel/client-runtime/issue-links";
 import { useNavigate } from "@tanstack/react-router";
-import type { MouseEvent } from "react";
+import { use, type MouseEvent } from "react";
 
+import { NoSidePanelContext } from "../components/files/fileLinkOpener";
 import { readIssueListPreferences } from "../components/issue/issueListPreferences";
 import { ISSUES_PANEL_REF, PULL_REQUESTS_PANEL_REF, useRightPanelStore } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -31,7 +32,9 @@ export function useOpenIssueLink(
   trackers?: IssueTrackerConnectionList,
 ) => boolean {
   const navigate = useNavigate();
+  const noSidePanel = use(NoSidePanelContext);
   return (event, targetUrl, targetEnvironmentId, trackers) => {
+    if (noSidePanel) return false;
     // Shift and Alt keep their browser meaning (new window, download), as on commit links.
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
     const resolvedPanelRef = panelRef ?? threadRef;

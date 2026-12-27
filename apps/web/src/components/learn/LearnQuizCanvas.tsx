@@ -11,6 +11,7 @@ import {
   type LearnQuizSpec,
   type LearnTreeNodeSummary,
 } from "@heurel/contracts/learn";
+import { stripLearnGlossaryRefs } from "@heurel/shared/learnGlossaryRefs";
 import { part, plural, T, useGT, Var } from "gt-react";
 import {
   ArrowLeftIcon,
@@ -32,7 +33,6 @@ import {
   useState,
 } from "react";
 
-import ChatMarkdown from "~/components/ChatMarkdown";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
@@ -45,6 +45,7 @@ import { isEditableFocused } from "~/lib/editableFocus";
 import { cn } from "~/lib/utils";
 import { formatDateTimeTimestamp } from "~/timestampFormat";
 
+import { LearnMarkdown } from "./LearnMarkdown";
 import { LearnUnlockedChips } from "./LearnUnlockedChips";
 
 const DEFAULT_PASS_THRESHOLD = 0.8;
@@ -139,7 +140,9 @@ function shuffledOrder(count: number, seed: string): ReadonlyArray<number> {
 function answerText(question: LearnQuizQuestion, response: QuizResponse): string {
   if (question.kind === "short-answer") return response.text;
   const options = question.options ?? [];
-  return response.picked.map((index) => options[index] ?? `#${index + 1}`).join("; ");
+  return response.picked
+    .map((index) => stripLearnGlossaryRefs(options[index] ?? `#${index + 1}`))
+    .join("; ");
 }
 
 function gradeLearnQuiz(
@@ -162,9 +165,11 @@ function gradeLearnQuiz(
     score,
     total,
     criteria: graded.map(({ question, correct }) => ({
-      label: clip(question.prompt, CRITERION_LABEL_LIMIT),
+      label: clip(stripLearnGlossaryRefs(question.prompt), CRITERION_LABEL_LIMIT),
       passed: correct,
-      ...(correct ? {} : { detail: clip(question.explanation, CRITERION_DETAIL_LIMIT) }),
+      ...(correct
+        ? {}
+        : { detail: clip(stripLearnGlossaryRefs(question.explanation), CRITERION_DETAIL_LIMIT) }),
     })),
     misconceptionTag: graded.find((entry) => !entry.correct)?.question.misconceptionTag,
     // oxlint-disable-next-line heurel/no-untranslated-copy -- recorded as the node's check output, which the Tutor reads in English
@@ -912,7 +917,7 @@ function QuizAttemptResult({
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <div className="font-medium text-foreground">
                   {question ? (
-                    <ChatMarkdown
+                    <LearnMarkdown
                       inline
                       text={question.prompt}
                       cwd={cwd}
@@ -924,11 +929,11 @@ function QuizAttemptResult({
                 </div>
                 {entry.answer ? (
                   <p className="text-xs text-muted-foreground">
-                    {gt`Your answer: ${{ answer: entry.answer }}`}
+                    {gt`Your answer: ${{ answer: stripLearnGlossaryRefs(entry.answer) }}`}
                   </p>
                 ) : null}
                 {question ? (
-                  <ChatMarkdown
+                  <LearnMarkdown
                     text={question.explanation}
                     cwd={cwd}
                     environmentId={environmentId ?? undefined}
@@ -983,7 +988,7 @@ function QuizQuestion({
       picked={response.picked.includes(index)}
       expected={expected.has(index)}
     >
-      <ChatMarkdown
+      <LearnMarkdown
         inline
         text={option}
         cwd={cwd}
@@ -1002,7 +1007,7 @@ function QuizQuestion({
       className="flex flex-col gap-3.5"
     >
       <div id={promptId} className="text-base leading-snug font-medium text-foreground">
-        <ChatMarkdown
+        <LearnMarkdown
           inline
           text={question.prompt}
           cwd={cwd}
@@ -1068,7 +1073,7 @@ function QuizQuestion({
               <span className="text-2xs font-semibold tracking-wider text-muted-foreground uppercase">
                 <T>Sample answer</T>
               </span>
-              <ChatMarkdown
+              <LearnMarkdown
                 text={question.sampleAnswer?.trim() || question.explanation}
                 cwd={cwd}
                 environmentId={environmentId ?? undefined}
@@ -1104,7 +1109,7 @@ function QuizQuestion({
             <CircleCheckIcon aria-hidden="true" className="size-4 text-success" />
             <T>Correct</T>
           </span>
-          <ChatMarkdown
+          <LearnMarkdown
             text={question.explanation}
             cwd={cwd}
             environmentId={environmentId ?? undefined}
@@ -1133,7 +1138,7 @@ function QuizQuestion({
               </Badge>
             ) : null}
           </div>
-          <ChatMarkdown
+          <LearnMarkdown
             text={question.explanation}
             cwd={cwd}
             environmentId={environmentId ?? undefined}

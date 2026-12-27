@@ -33,7 +33,8 @@ import {
 import type { MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
 import { DRIVE_COLON } from "@heurel/shared/markdownClipboard";
-import { rightPanelHostRef, useRightPanelStore } from "../../rightPanelStore";
+import { rightPanelHostRef } from "../../rightPanelStore";
+import { type FileLinkOpener, useSidePanelFileOpener } from "../files/fileLinkOpener";
 import { readProject, readThreadShell } from "../../state/entities";
 import { cancelDetachedImage } from "../media/cancelDetachedImage";
 import { MediaActions, type MediaActionSource } from "../media/MediaActions";
@@ -448,6 +449,7 @@ export function assetMediaActionsSource(input: {
   readonly downloadable?: boolean | undefined;
   /** The file may not exist yet: keep only actions that do not read it. */
   readonly pending?: boolean | undefined;
+  readonly openFile: FileLinkOpener;
 }): MediaActionSource {
   const { environmentId, resource } = input;
   const path =
@@ -476,12 +478,11 @@ export function assetMediaActionsSource(input: {
       ? {
           onOpenFile: () => {
             const target = { environmentId, threadId: resource.threadId };
-            useRightPanelStore
-              .getState()
-              .openFile(
-                target,
-                resolvePanelFilePath(target, projectPanelPath(relativePath), input.workspaceRoot),
-              );
+            input.openFile(
+              target,
+              resolvePanelFilePath(target, projectPanelPath(relativePath), input.workspaceRoot),
+              undefined,
+            );
           },
         }
       : {}),
@@ -559,7 +560,9 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
         : undefined);
   // Kept until the image decodes: an SVG's URL arrives without dimensions.
   const frameStyle = props.style ?? (knownSize ? style : unsizedImageFrameStyle(maxHeightRem));
+  const openFile = useSidePanelFileOpener();
   const actionsSource = assetMediaActionsSource({
+    openFile,
     environmentId: props.environmentId,
     resource,
     kind: props.kind ?? "image",

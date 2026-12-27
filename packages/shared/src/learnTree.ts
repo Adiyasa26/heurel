@@ -40,6 +40,7 @@ import * as Schema from "effect/Schema";
 import { parse as parseYaml } from "yaml";
 
 import { LEARN_APP_REGISTRY, type LearnAppFingerprint } from "./learnApps.ts";
+import { stripLearnGlossaryRefs } from "./learnGlossaryRefs.ts";
 
 const isLearnSlug = (value: string): boolean =>
   value.length > 0 && value.length <= 64 && LEARN_SLUG_PATTERN.test(value);
@@ -1099,7 +1100,7 @@ export function parseLearnNodeMarkdown(
   }
   const analogies = Option.getOrUndefined(decodeAnalogies(data.analogies));
   const landmark = readBoolean(data.landmark);
-  const summary = readString(data.summary)?.slice(0, 500);
+  const summary = stripTerms(readString(data.summary))?.slice(0, 500);
   const companionOf = readSlug(data.companionOf);
   const verificationTier = Option.getOrUndefined(decodeVerificationTier(data.verificationTier));
   const parentQuestion = readString(data.parentQuestion)?.slice(0, 500);
@@ -1131,7 +1132,8 @@ export function parseLearnNodeMarkdown(
     material: body,
     sheet: explicitSheet ?? deriveLearnSheet(body),
     hasExplicitSheet: explicitSheet !== undefined,
-    cue: readString(siblings.cue) ?? readString(data.cue) ?? deriveLearnCue(body, title),
+    cue:
+      stripTerms(readString(siblings.cue) ?? readString(data.cue)) ?? deriveLearnCue(body, title),
     hints: Array.isArray(data.hints)
       ? data.hints.flatMap((hint) => (typeof hint === "string" && hint.trim() ? [hint.trim()] : []))
       : [],
@@ -1173,13 +1175,17 @@ export function parseLearnNodeMarkdown(
   };
 }
 
+/** Cues and summaries show in lists and cards, where no definition can open. */
+const stripTerms = (text: string | undefined) =>
+  text === undefined ? undefined : stripLearnGlossaryRefs(text);
+
 const firstHeading = (body: string) => {
   const match = /^#{1,6}\s+(.+?)\s*#*\s*$/m.exec(body);
   return match === null ? undefined : stripInlineMarkdown(match[1] ?? "");
 };
 
 function stripInlineMarkdown(text: string): string {
-  return text
+  return stripLearnGlossaryRefs(text)
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/(\*\*|__)(.+?)\1/g, "$2")

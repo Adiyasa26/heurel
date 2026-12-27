@@ -168,7 +168,11 @@ import { hostEnvironmentIdAtom, primaryEnvironmentIdAtom } from "../state/primar
 import { cn } from "../lib/utils";
 import { resolveRemoteOpenState, useRemoteOpenResolution } from "../remoteOpen";
 import { rightPanelHostRef, startPanelOpen, useRightPanelStore } from "../rightPanelStore";
-import { FileLinkOpenerContext, NoSidePanelContext } from "./files/fileLinkOpener";
+import {
+  FileLinkOpenerContext,
+  NoSidePanelContext,
+  useSidePanelFileOpener,
+} from "./files/fileLinkOpener";
 import { useDiffPanelStore } from "../diffPanelStore";
 import { findLatestTurnChangingFile } from "@heurel/client-runtime/state/thread-checkpoints";
 import { useOpenIssueLink } from "../lib/openIssueLink";
@@ -866,11 +870,14 @@ function useChatMarkdownState(
     reportFailure: false,
   });
   const openFileLink = use(FileLinkOpenerContext);
+  const openSidePanelFile = useSidePanelFileOpener();
   const noSidePanel = use(NoSidePanelContext);
   const pullRequestLinking = usePullRequestLinking(threadRef?.environmentId);
   const environmentId = threadRef?.environmentId ?? explicitEnvironmentId ?? null;
   const canOperateHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const canOperatePreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
+  // The browser preview is a side panel tab.
+  const canOperatePreview =
+    useEnvironmentScope(environmentId, AuthPreviewOperateScope) && !noSidePanel;
   const isClientHost = useAtomValue(clientHostEnvironmentAtom(environmentId));
   const remoteOpen = useRemoteOpenResolution(environmentId);
   const downloadFile = useFileDownload(environmentId);
@@ -897,9 +904,11 @@ function useChatMarkdownState(
         createAssetUrl,
         onOpenFile: threadRef
           ? (path) =>
-              useRightPanelStore
-                .getState()
-                .openFile(threadRef, resolvePanelFilePath(threadRef, projectPanelPath(path), cwd))
+              openSidePanelFile(
+                threadRef,
+                resolvePanelFilePath(threadRef, projectPanelPath(path), cwd),
+                undefined,
+              )
           : undefined,
       });
     void resolvePreview().then(
@@ -1262,9 +1271,7 @@ function useChatMarkdownState(
     }
     if (!threadRef) return;
     if (isDirectory) {
-      const folderPath = resolvePanelFilePath(threadRef, panelPath, cwd);
-      if (noSidePanel) openFileLink(threadRef, folderPath, undefined);
-      else useRightPanelStore.getState().openFile(threadRef, folderPath);
+      openSidePanelFile(threadRef, resolvePanelFilePath(threadRef, panelPath, cwd), undefined);
       return;
     }
     const openAt = (path: string) =>
@@ -1296,7 +1303,8 @@ function useChatMarkdownState(
   // offers no diff.
   const resolveOpenInDiff = (fileLinkMeta: MarkdownFileLinkMeta) => {
     const linkPath = fileLinkMeta.workspaceRelativePath;
-    if (!threadRef || linkPath === null || !cwd || cwd !== threadPanelRoot(threadRef)) return null;
+    if (noSidePanel || !threadRef || linkPath === null || !cwd) return null;
+    if (cwd !== threadPanelRoot(threadRef)) return null;
     if (scopedThreadKey(rightPanelHostRef(threadRef)) !== scopedThreadKey(threadRef)) return null;
     const found = findLatestTurnChangingFile(readThreadCheckpointSummaries(threadRef), linkPath);
     if (found === null) return null;
@@ -2110,6 +2118,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       fileLinkChip,
       resolvedTheme,
     } = use(ChatMarkdownRendererContext);
+    const openSidePanelFile = useSidePanelFileOpener();
     const insideLink = use(MarkdownLinkContext);
     const imageExpand = insideLink ? undefined : expandMedia;
     const contextReference = typeof src === "string" ? parseComposerContextHref(src) : null;
@@ -2164,7 +2173,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
                   threadId: threadRef.threadId,
                   path: filePath,
                 },
-                onOpen: () => useRightPanelStore.getState().openFile(threadRef, filePath),
+                onOpen: () => openSidePanelFile(threadRef, filePath, undefined),
                 workspaceMutationId,
               }
             : imageSource._tag === "Direct"

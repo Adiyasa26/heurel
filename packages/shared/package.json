@@ -234,6 +234,7 @@
     "./learnCompiler": "./src/learnCompiler.ts",
     "./learnPlatformCapabilities": "./src/learnPlatformCapabilities.ts",
     "./learnBeats": "./src/learnBeats.ts",
+    "./learnGlossaryRefs": "./src/learnGlossaryRefs.ts",
     "./learnJournal": "./src/learnJournal.ts",
     "./learnApps": "./src/learnApps.ts",
     "./learnVersionDrift": "./src/learnVersionDrift.ts"

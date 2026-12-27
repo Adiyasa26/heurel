@@ -5,6 +5,7 @@ import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import * as Atom from "effect/reactivity/Atom";
 import { useGT, useMessages } from "gt-react";
 import { MessagesSquareIcon } from "lucide-react";
+import { use } from "react";
 import {
   formatHostedThreadLink,
   guessThreadLinkRef,
@@ -26,6 +27,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { environmentThreadShells } from "../../state/threads";
 import { ContextChip, ContextChipLabel } from "../ContextChip";
 import { UnresolvedChip } from "../contextChipParts";
+import { NoSidePanelContext } from "../files/fileLinkOpener";
 import { ThreadContextChip } from "../ThreadContextChip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -61,7 +63,8 @@ export function MarkdownThreadLink(props: {
   const gt = useGT();
   const messages = useMessages();
   const trigger = useSideThreadTrigger();
-  const panelRef = props.threadRef ?? null;
+  const noSidePanel = use(NoSidePanelContext);
+  const panelRef = noSidePanel ? null : (props.threadRef ?? null);
   const candidates = threadLinkCandidates(props.link, props.environmentId);
   const writtenRef = candidates[0]!;
   const written = useThreadLinkShellSummary(writtenRef);

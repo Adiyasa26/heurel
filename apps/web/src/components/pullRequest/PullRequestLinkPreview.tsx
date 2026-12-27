@@ -6,6 +6,7 @@ import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { PullRequestRef } from "@heurel/contracts/pullRequest";
 import {
   cloneElement,
+  use,
   useRef,
   useState,
   type ComponentPropsWithoutRef,
@@ -20,6 +21,7 @@ import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 import { useEnvironmentQuery } from "~/state/query";
 import { textDirection } from "~/textDirection";
 
+import { NoSidePanelContext } from "../files/fileLinkOpener";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { pullRequestLinkSubject, pullRequestReviewOutcome } from "./pullRequestDetail.logic";
@@ -92,8 +94,10 @@ export function PullRequestLinkPreview({
     reportFailure: false,
     reportDefect: false,
   });
+  // Without a side panel the browser follows the link, and only straight from the click.
+  const noSidePanel = use(NoSidePanelContext);
   const trigger =
-    confirmBeforeOpen === true
+    confirmBeforeOpen === true && !noSidePanel
       ? cloneElement(link, {
           onClick: (event: MouseEvent<HTMLAnchorElement | HTMLButtonElement>) => {
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

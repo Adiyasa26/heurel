@@ -13,7 +13,7 @@ import type { EnvironmentThreadShell } from "@heurel/client-runtime/state/shell"
 import { Navigate, useNavigate } from "@tanstack/react-router";
 import { mSource, msg, useGT } from "gt-react";
 import { ArrowUpRightIcon, MonitorUpIcon, TriangleAlertIcon } from "lucide-react";
-import { useState } from "react";
+import { use, useState } from "react";
 
 import { environmentCatalog } from "~/connection/catalog";
 import type { MessageResolver } from "~/i18n/messages";
@@ -29,6 +29,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { canReadLinkedThread, openLinkedThreadRead } from "../../lib/sideChatPane";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { Button } from "../ui/button";
+import { NoSidePanelContext } from "../files/fileLinkOpener";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 
@@ -81,6 +82,7 @@ export function useThreadHandoffBannerItem(
   const [adopting, setAdopting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const connected = useConnectedEnvironmentIds();
+  const noSidePanel = use(NoSidePanelContext);
   const dismissed = useAtomValue(dismissedThreadHandoffsAtom);
   const canMove = useAtomValue(
     canMoveThreadsAtom(shell?.environmentId ?? ("" as HandoffShell["environmentId"])),
@@ -175,7 +177,7 @@ export function useThreadHandoffBannerItem(
       return { id, variant: "info", icon, title: gt`Moving to ${{ machine }}…` };
     case "departed": {
       const there = scopeThreadRef(handoff.environmentId, handoff.threadId);
-      const here = scopeThreadRef(shell.environmentId, shell.id);
+      const here = noSidePanel ? null : scopeThreadRef(shell.environmentId, shell.id);
       return {
         id,
         variant: "info",

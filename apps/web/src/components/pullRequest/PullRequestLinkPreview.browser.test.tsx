@@ -50,7 +50,13 @@ vi.mock(import("~/state/pullRequests"), async (original) => {
 });
 
 import { render } from "../../../test/render";
+import { NoSidePanelContext } from "../files/fileLinkOpener";
 import { PullRequestLinkPreview } from "./PullRequestLinkPreview";
+
+const target = {
+  environmentId: EnvironmentId.make("environment"),
+  input: { projectId: ProjectId.make("project"), repository: "owner/repo", number: 1 },
+};
 
 function setup(next: Partial<typeof state> = {}) {
   Object.assign(state, { restoredPreview: null, activity: null }, next);
@@ -61,10 +67,7 @@ function renderPreview() {
     <PullRequestLinkPreview
       link={<a href={known.url}>#1</a>}
       originalUrl={known.url}
-      target={{
-        environmentId: EnvironmentId.make("environment"),
-        input: { projectId: ProjectId.make("project"), repository: "owner/repo", number: 1 },
-      }}
+      target={target}
     />,
   );
 }
@@ -90,4 +93,26 @@ it("keeps a refreshing preview's state and title over an older known summary", a
   await expect.element(page.getByText("Renamed title")).toBeVisible();
   await expect.element(page.getByText("Closed", { exact: true })).toBeVisible();
   expect(page.getByText("Known title").query()).toBeNull();
+});
+
+it("leaves a click to the browser in a chat without a side panel", async () => {
+  setup();
+  const onOpenPullRequest = vi.fn(() => true);
+  await using screen = await render(
+    <NoSidePanelContext value>
+      <PullRequestLinkPreview
+        link={<a href="#pull-request">#1</a>}
+        originalUrl={known.url}
+        target={target}
+        confirmBeforeOpen
+        onOpenPullRequest={onOpenPullRequest}
+      />
+    </NoSidePanelContext>,
+  );
+  const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+
+  screen.getByRole("link").element().dispatchEvent(click);
+
+  expect(click.defaultPrevented).toBe(false);
+  expect(onOpenPullRequest).not.toHaveBeenCalled();
 });

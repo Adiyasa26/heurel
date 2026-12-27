@@ -311,9 +311,9 @@ describe("LearnBeatLesson", () => {
       .element(page.getByText("A function plus the variables it captured.", { exact: false }))
       .toBeVisible();
     // A term the glossary lacks renders as plain text.
-    expect(
-      page.getByText("thunk", { exact: true }).element().hasAttribute("data-learn-glossary-term"),
-    ).toBe(false);
+    const lesson = screen.getByTestId("learn-beat-lesson");
+    await expect.element(lesson).toMatchTextContent(/So does a thunk\./);
+    expect(lesson.element().querySelectorAll("[data-learn-glossary-term]")).toHaveLength(1);
   });
 
   it("registers Next beat for the command palette while mounted", async () => {
