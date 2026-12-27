@@ -16,6 +16,7 @@ import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FiberHandle from "effect/FiberHandle";
 import * as FileSystem from "effect/FileSystem";
@@ -60,6 +61,7 @@ const RENDER_ARGUMENTS = [
 ];
 const MAX_ANSWER_BYTES = 16 * 1024 * 1024;
 const VERSION_TIMEOUT = "5 seconds";
+const DISCOVERY_WAIT = Duration.seconds(1);
 const MAX_VERSION_BYTES = 4 * 1024;
 const STALLED_DOWNLOAD = "1 minute";
 const PROGRESS_EVERY_MS = 250;
@@ -108,6 +110,8 @@ export class FirecrawlLocal extends Context.Service<
     readonly cancel: Effect.Effect<WebPageReaderStatus, WebPageReaderError>;
     /** Deletes Heurel's own copy, never one that the user installed. */
     readonly remove: Effect.Effect<WebPageReaderStatus, WebPageReaderError>;
+    /** Whether the user switched it on and there is a program for it. */
+    readonly isOn: Effect.Effect<boolean>;
     readonly render: (address: URL) => Effect.Effect<RenderedPage, FirecrawlLocalError>;
   }
 >()("heurel/webReader/FirecrawlLocal") {}
@@ -166,7 +170,6 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const platform = yield* HostProcess.Platform;
   const environment = yield* HostProcess.Environment;
-  const scope = yield* Effect.scope;
 
   const fileName = platform === "win32" ? `${PROGRAM}.exe` : PROGRAM;
   const root = path.join(config.stateDir, "web-reader");
@@ -186,6 +189,7 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
   const changing = yield* Semaphore.make(1);
   const running = yield* Semaphore.make(1);
   const downloading = yield* FiberHandle.make<void>();
+  const verifying = yield* FiberHandle.make<void, never>();
   const live = yield* SubscriptionRef.make<Pick<WebPageReaderStatus, "work" | "problem">>({
     work: null,
     problem: null,
@@ -372,12 +376,23 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
     }).pipe(Effect.ignore({ log: true })),
   );
 
+  // A tutor can cache its first tool list. All requests in the MCP handshake share one wait.
+  let waitUntilNanos = 0n;
+  const verifyInBackground = FiberHandle.run(
+    verifying,
+    Effect.gen(function* () {
+      waitUntilNanos = (yield* Clock.monotonicTimeNanos) + Duration.toNanosUnsafe(DISCOVERY_WAIT);
+      yield* recheck;
+    }),
+    { onlyIfMissing: true },
+  );
+
   const status = Effect.gen(function* () {
     const enabled = yield* wanted;
     const copy = yield* look;
     const { problem, work } = yield* SubscriptionRef.get(live);
     const needsCheck = enabled && copy !== undefined && verdictOf(copy) === undefined;
-    if (needsCheck) yield* recheck.pipe(Effect.forkIn(scope));
+    if (needsCheck) yield* verifyInBackground;
     const isUsable = copy !== undefined && verdictOf(copy) !== false;
     return {
       enabled,
@@ -388,6 +403,23 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
       problem,
     } satisfies WebPageReaderStatus;
   });
+
+  const isOn = Effect.gen(function* () {
+    if (!(yield* wanted)) return false;
+    const copy = yield* look;
+    if (copy === undefined) return false;
+    const verified = verdictOf(copy);
+    if (verified !== undefined) return verified;
+    yield* verifyInBackground;
+    const remaining = waitUntilNanos - (yield* Clock.monotonicTimeNanos);
+    if (remaining > 0n) {
+      yield* FiberHandle.awaitEmpty(verifying).pipe(
+        Effect.timeoutOption(Duration.nanos(remaining)),
+      );
+    }
+    const current = (yield* wanted) ? yield* look : undefined;
+    return current !== undefined && verdictOf(current) === true;
+  }).pipe(Effect.timeoutOrElse({ duration: DISCOVERY_WAIT, orElse: () => Effect.succeed(false) }));
 
   const changes = Stream.unwrap(
     settings.subscribeChanges.pipe(
@@ -574,7 +606,7 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
     Effect.forkScoped,
   );
 
-  return FirecrawlLocal.of({ changes, install, cancel, remove, render });
+  return FirecrawlLocal.of({ changes, install, cancel, remove, isOn, render });
 });
 
 const accountHome = () => {

@@ -80,10 +80,12 @@ const makeComputer = Effect.fnUntraced(function* () {
     file: Buffer.from(""),
     /** Whether a download stops halfway and waits. */
     halfway: false,
+    holdVersion: false,
   };
   const started = yield* Deferred.make<void>();
   const stopped = yield* Deferred.make<void>();
   const downloadClosed = yield* Deferred.make<void>();
+  let releaseVersion: () => void = () => {};
   let open = 0;
   const server = NodeHttp.createServer((request, response) => {
     if (request.url === "/download") {
@@ -95,6 +97,15 @@ const makeComputer = Effect.fnUntraced(function* () {
     request.on("data", (chunk) => (body += String(chunk)));
     request.on("end", () => {
       if (request.url === "/run") runs.push(JSON.parse(body) as Run);
+      if (
+        request.url === "/run" &&
+        state.holdVersion &&
+        runs.at(-1)?.arguments[0] === "--version"
+      ) {
+        releaseVersion = () => response.end();
+        Deferred.doneUnsafe(started, Effect.void);
+        return;
+      }
       const isScrape = request.url === "/run" && runs.at(-1)?.arguments[0] === "scrape";
       if (request.url !== "/helper" && !(isScrape && state.answer === "hang")) {
         return void response.end(isScrape ? state.answer : "");
@@ -128,8 +139,10 @@ const makeComputer = Effect.fnUntraced(function* () {
   state.file = Buffer.from(program(port, "0.1.1"));
 
   /** Starts the service, as one start of the server does. */
-  const start = (options: { readonly canDownload?: boolean } = {}) => {
-    const settings = ServerSettings.layerTest();
+  const start = (options: { readonly canDownload?: boolean; readonly enabled?: boolean } = {}) => {
+    const settings = ServerSettings.layerTest({
+      webPageReader: { enabled: options.enabled ?? false },
+    });
     const service = Layer.effect(
       FirecrawlLocal.FirecrawlLocal,
       FirecrawlLocal.make({
@@ -159,7 +172,18 @@ const makeComputer = Effect.fnUntraced(function* () {
       Layer.provideMerge(Layer.merge(NodeServices.layer, EffectNodeCrypto.layer)),
     );
   };
-  return { copy, downloadClosed, fileName, putCopy, runs, start, started, state, stopped };
+  return {
+    copy,
+    downloadClosed,
+    fileName,
+    putCopy,
+    releaseVersion: () => releaseVersion(),
+    runs,
+    start,
+    started,
+    state,
+    stopped,
+  };
 });
 
 const until = (matches: (status: WebPageReaderStatus) => boolean) =>
@@ -192,6 +216,7 @@ it.live("uses the copy on the computer after a click, and never lets it reach th
         work: null,
       });
       expect(yield* Effect.flip(reader.render(ADDRESS))).toMatchObject({ reason: "off" });
+      expect(yield* reader.isOn).toBe(false);
       expect(computer.runs).toEqual([]);
 
       expect(yield* reader.install({ allowDownload: false })).toMatchObject({
@@ -201,6 +226,7 @@ it.live("uses the copy on the computer after a click, and never lets it reach th
         problem: null,
       });
       expect(computer.runs.map((run) => run.arguments)).toEqual([["--version"]]);
+      expect(yield* reader.isOn).toBe(true);
 
       expect(yield* reader.render(ADDRESS)).toEqual({
         url: ADDRESS.href,
@@ -247,6 +273,7 @@ it.live("uses the copy on the computer after a click, and never lets it reach th
       NodeFS.rmSync(computer.copy);
       expect(yield* Effect.flip(reader.render(ADDRESS))).toMatchObject({ reason: "off" });
       expect(yield* until(() => true)).toMatchObject({ enabled: true, copy: null, work: null });
+      expect(yield* reader.isOn).toBe(false);
     }).pipe(
       Effect.provide(Layer.merge(computer.start(), Logger.layer([logger]))),
       Effect.withTracer(tracer),
@@ -260,6 +287,43 @@ it.live("uses the copy on the computer after a click, and never lets it reach th
     expect(written).toContain("RENDER_FAILED");
     expect(written).not.toContain("k3y");
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("the first tutor requests after restart share the saved reader's version check", () =>
+  Effect.gen(function* () {
+    const computer = yield* makeComputer();
+    computer.putCopy();
+    yield* Effect.gen(function* () {
+      const reader = yield* FirecrawlLocal.FirecrawlLocal;
+      expect(yield* Effect.all([reader.isOn, reader.isOn], { concurrency: 2 })).toEqual([
+        true,
+        true,
+      ]);
+      expect(computer.runs.map((run) => run.arguments)).toEqual([["--version"]]);
+    }).pipe(Effect.provide(computer.start({ enabled: true })));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "a stalled version check leaves other tools available and finishes in the background",
+  () =>
+    Effect.gen(function* () {
+      const computer = yield* makeComputer();
+      computer.putCopy();
+      computer.state.holdVersion = true;
+      yield* Effect.gen(function* () {
+        const reader = yield* FirecrawlLocal.FirecrawlLocal;
+        const first = yield* Effect.forkChild(reader.isOn);
+        yield* Deferred.await(computer.started);
+        yield* TestClock.adjust("1 second");
+        expect(yield* Fiber.join(first)).toBe(false);
+        expect(yield* reader.isOn).toBe(false);
+        computer.releaseVersion();
+        yield* until((status) => status.work === null);
+        expect(yield* reader.isOn).toBe(true);
+        expect(computer.runs).toHaveLength(1);
+      }).pipe(Effect.provide(computer.start({ enabled: true })));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.live("does not use a copy of another version, or one behind a link", () =>
@@ -279,6 +343,7 @@ it.live("does not use a copy of another version, or one behind a link", () =>
 
       // The user updated it.
       computer.putCopy("0.1.10");
+      expect(yield* reader.isOn).toBe(false);
       expect(yield* until((status) => status.problem !== null)).toMatchObject({
         enabled: false,
         problem: "copy-unusable",

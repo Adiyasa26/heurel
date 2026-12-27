@@ -176,6 +176,8 @@ export interface McpInvocationScope {
   readonly workflows?: boolean;
   /** True while Labs → Thread groups is on here; `/mcp` reads it per request. Unset is off. */
   readonly threadGroups?: boolean;
+  /** True while tutors here may open web pages; `/mcp` reads it per request. Unset is off. */
+  readonly webPages?: boolean;
   /**
    * The origin this `/mcp` request reached, e.g. a Heurel Connect tunnel. Hosted clients cannot
    * see the URL they were configured with, so links they must fetch carry it. Unset in-process.
@@ -246,6 +248,13 @@ export const hiddenWithoutBackgroundWait = (): boolean => {
   return (
     scope === undefined || (scope.thread !== undefined && scope.capabilities.has("background-wait"))
   );
+};
+
+/** `hiddenFromOutsideClients` and `hiddenFromSubagents`, and hidden while web pages are off here. */
+export const hiddenWhileWebPagesOff = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope?.webPages === true && scope.thread !== undefined && scope.thread.subagent !== true;
 };
 
 /** `McpSchema.EnabledWhen` for tools only a client outside a thread drives, such as the CLI. */

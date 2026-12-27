@@ -52,6 +52,7 @@ import {
   LearnDraftConflictError,
   LearnDraftNotFoundError,
   type LearnError,
+  LearnInvalidRequestError,
   LearnLibraryCourseNotFoundError,
   LearnMaterialError,
   LearnMaterialNotFoundError,
@@ -101,6 +102,12 @@ export class LearnMaterialService extends Context.Service<
       owner: LearnMaterialOwner,
       sourceId: string,
     ) => Effect.Effect<string | undefined, LearnError>;
+    /** Reads a page the way `add` does, and keeps nothing. */
+    readonly readWebPage: (input: {
+      readonly url: string;
+      /** For the page's own address and for the one it leads to. */
+      readonly maxAddressChars: number;
+    }) => Effect.Effect<LearnWebPage, LearnError>;
     /**
      * Gives the course a draft is about to write its own copy, replacing one that an earlier
      * attempt made. The caller holds the draft's lock.
@@ -119,6 +126,16 @@ export class LearnMaterialService extends Context.Service<
     readonly sweepDrafts: Effect.Effect<void, LearnError>;
   }
 >()("heurel/learn/LearnMaterialService") {}
+
+export interface LearnWebPage {
+  readonly name: string;
+  readonly site: string;
+  readonly text: string;
+  readonly isPdf: boolean;
+  /** Only the beginning of a very long page is read. */
+  readonly isCut: boolean;
+  readonly hasLikelySecret: boolean;
+}
 
 type MaterialState = Omit<LearnMaterialIndex, "version">;
 
@@ -618,6 +635,24 @@ const make = Effect.gen(function* () {
     },
     (effect) => readingPages.withPermits(1)(effect),
   );
+
+  const readWebPage: LearnMaterialService["Service"]["readWebPage"] = Effect.fn(
+    "LearnMaterialService.readWebPage",
+  )(function* ({ maxAddressChars, url }) {
+    const { record, text } = yield* readPage({ url, sourceId: "web-page" }, ({ addresses = [] }) =>
+      addresses.some(({ href }) => href.length > maxAddressChars)
+        ? Effect.fail(new LearnInvalidRequestError({ reason: "web-address-too-long" }))
+        : Effect.void,
+    );
+    return {
+      name: record.name,
+      site: record.page.site,
+      text,
+      isPdf: "pages" in record && record.pages !== undefined,
+      isCut: "cut" in record,
+      hasLikelySecret: "needsConsent" in record,
+    };
+  }, Effect.scoped);
 
   /** What a new course may know about an older one, as text that stays when that course changes. */
   const readCourse = Effect.fn("LearnMaterialService.readCourse")(function* (
@@ -1132,6 +1167,7 @@ const make = Effect.gen(function* () {
     list,
     read,
     findOriginal,
+    readWebPage,
     claimForCourse,
     copyToCourse,
     removeOwner,

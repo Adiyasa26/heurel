@@ -119,6 +119,26 @@ export const layer = McpToolAccess.toLayer(LearnToolkit, {
       return { text };
     }),
   ),
+  learn_read_page: McpToolAccess.actsAsCaller((input, runId) =>
+    Effect.gen(function* () {
+      const { caller, scope } = yield* loadCaller();
+      if (caller === undefined) return yield* unavailable();
+      if (scope.thread?.subagent === true) {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "Only the chat of a course can open web pages, not a helper it started.",
+        });
+      }
+      const reader = yield* LearnSourceReader.LearnSourceReader;
+      const text = yield* reader
+        .readWebPage({
+          ...input,
+          caller: { threadId: caller.id, projectId: caller.projectId, runId },
+        })
+        .pipe(Effect.mapError(toMcpFailure));
+      return { text };
+    }),
+  ),
   learn_propose_patch: McpToolAccess.writesWithCapability((input) =>
     Effect.gen(function* () {
       yield* refusePlanMode;

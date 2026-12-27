@@ -150,6 +150,11 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
       "material-removed",
       "material-missing",
       "material-needs-consent",
+      "web-pages-off",
+      "web-pages-no-course",
+      "web-pages-limit",
+      "web-address-too-long",
+      "web-page-secret",
     ]),
     nodeSlug: Schema.optional(Schema.String),
     cause: Schema.optional(Schema.Defect()),
@@ -207,6 +212,16 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
         return "This file is not on this computer. The learner can add it again under Your material.";
       case "material-needs-consent":
         return "This file waits for the learner's permission. They can allow it under Your material.";
+      case "web-pages-off":
+        return "Opening web pages is switched off here. Go on without it.";
+      case "web-pages-no-course":
+        return "Web pages can only be opened in the chat of a course.";
+      case "web-pages-limit":
+        return "The limit of different web pages for this turn is reached. Go on with what you have.";
+      case "web-address-too-long":
+        return "This address, or the one it leads to, is too long to be opened.";
+      case "web-page-secret":
+        return "This page may contain a password or key, so its text is not shown.";
     }
   }
 }
