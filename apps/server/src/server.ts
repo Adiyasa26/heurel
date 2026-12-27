@@ -88,6 +88,7 @@ import * as LearnMaterialService from "./learn/LearnMaterialService.ts";
 import * as LearnSourceReader from "./learn/LearnSourceReader.ts";
 import * as LearnService from "./learn/LearnService.ts";
 import * as LearnObservationBroker from "./mcp/LearnObservationBroker.ts";
+import * as PublicPage from "./net/PublicPage.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
 import * as IssueTrackerBindings from "./persistence/IssueTrackerBindings.ts";
 import * as IssueTrackerRegistry from "./issue/IssueTrackerRegistry.ts";
@@ -1156,6 +1157,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provideMerge(LearnDraftService.layer.pipe(Layer.provide(LearnIntakeService.layer))),
       Layer.provideMerge(LearnMaterialService.layer),
       Layer.provideMerge(LearnService.layer),
+      Layer.provide(PublicPage.layer),
       Layer.provide(Layer.merge(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink)),
     ),
   ),

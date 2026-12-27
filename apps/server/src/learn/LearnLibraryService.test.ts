@@ -28,6 +28,7 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as PublicPage from "../net/PublicPage.ts";
 import * as LearnDraftService from "./LearnDraftService.ts";
 import * as LearnGitHistory from "./LearnGitHistory.ts";
 import * as LearnIntakeService from "./LearnIntakeService.ts";
@@ -176,6 +177,7 @@ const makeHarness = (baseDir: string, options: HarnessOptions = {}) => {
     LearnMapIds.layer.pipe(Layer.provide(LearnGitHistory.layer)),
   ).pipe(
     Layer.provideMerge(LearnService.layer),
+    Layer.provide(PublicPage.layer),
     Layer.provide(
       Layer.mergeAll(
         projectService,

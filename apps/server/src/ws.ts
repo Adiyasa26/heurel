@@ -4988,14 +4988,23 @@ const layerWsRpc = (
               ) {
                 return yield* issueAssetUrl({ resource: input.resource });
               }
-              if (input.resource._tag === "learn-material") {
+              if (
+                input.resource._tag === "learn-material" ||
+                input.resource._tag === "learn-draft-material"
+              ) {
                 const { resource } = input;
                 const learnMaterialPath = yield* learnMaterials
-                  .findOriginal(resource.courseUid, resource.sourceId)
+                  .findOriginal(
+                    resource._tag === "learn-material"
+                      ? { _tag: "Course", courseUid: resource.courseUid }
+                      : { _tag: "Draft", draftId: resource.draftId },
+                    resource.sourceId,
+                  )
                   .pipe(
                     // Only the kind of error: its details can hold a path or a file's name.
                     Effect.mapError((error) =>
-                      error._tag === "LearnLibraryCourseNotFoundError"
+                      error._tag === "LearnLibraryCourseNotFoundError" ||
+                      error._tag === "LearnDraftNotFoundError"
                         ? new AssetWorkspaceAssetNotFoundError({ resource })
                         : new AssetWorkspaceAssetInspectionError({ resource, cause: error._tag }),
                     ),
