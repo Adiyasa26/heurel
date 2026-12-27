@@ -132,9 +132,10 @@ export function useLearnMaterialUpload(
 export function useLearnPageReader(
   environmentId: EnvironmentId | null,
   canChangeMaterial: boolean,
+  capability: "learnPages" | "learnPageRefresh" = "learnPages",
 ) {
   const environment = useServerConfigs().get(environmentId!)?.environment;
-  return canChangeMaterial && environment?.capabilities.learnPages === true
+  return canChangeMaterial && environment?.capabilities[capability] === true
     ? { computer: environment.label }
     : null;
 }

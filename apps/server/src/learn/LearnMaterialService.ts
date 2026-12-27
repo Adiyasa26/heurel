@@ -10,6 +10,8 @@ import {
   type LearnMaterialOwner,
   type LearnMaterialPage,
   type LearnMaterialProblem,
+  type LearnRefreshMaterialInput,
+  type LearnRefreshMaterialResult,
   type LearnRemoveMaterialInput,
 } from "@heurel/contracts/learn";
 import * as KeyedLock from "@heurel/shared/KeyedLock";
@@ -78,6 +80,10 @@ export class LearnMaterialService extends Context.Service<
     readonly add: (input: LearnAddMaterialInput) => Effect.Effect<LearnMaterial, LearnError>;
     readonly remove: (input: LearnRemoveMaterialInput) => Effect.Effect<void, LearnError>;
     readonly allow: (input: LearnAllowMaterialInput) => Effect.Effect<void, LearnError>;
+    /** Reads a web page again. Lessons keep the text they were written from: new text is a new item. */
+    readonly refresh: (
+      input: LearnRefreshMaterialInput,
+    ) => Effect.Effect<LearnRefreshMaterialResult, LearnError>;
     readonly list: (owner: LearnMaterialOwner) => Effect.Effect<LearnMaterialList, LearnError>;
     /** An item's text, or undefined when it is gone or waits for the learner's consent. */
     readonly read: (
@@ -484,7 +490,7 @@ const make = Effect.gen(function* () {
 
   const readPage = Effect.fn("LearnMaterialService.readPage")(
     function* (
-      item: Extract<LearnAddMaterialInput["item"], { readonly _tag: "Page" }>,
+      item: { readonly url: string; readonly sourceId: string },
       checkFits: (candidate: Candidate) => Effect.Effect<void, LearnError>,
     ) {
       const address = parsePageAddress(item.url);
@@ -584,13 +590,9 @@ const make = Effect.gen(function* () {
     } satisfies PreparedItem;
   });
 
-  const addPrepared = Effect.fnUntraced(function* (
-    { owner, replaces }: Pick<LearnAddMaterialInput, "owner" | "replaces">,
-    prepared: PreparedItem,
-  ) {
-    const folder = files.folderOf(owner);
-    const { sourceId } = prepared.record;
-    yield* Effect.gen(function* () {
+  const writeFiles = Effect.fnUntraced(
+    function* (folder: string, prepared: PreparedItem) {
+      const { sourceId } = prepared.record;
       yield* fileSystem.makeDirectory(folder, { recursive: true });
       if (prepared.original !== undefined) {
         const { extension, filePath } = prepared.original;
@@ -603,7 +605,47 @@ const make = Effect.gen(function* () {
         );
       }
       yield* files.writeText(path.join(folder, files.textName(sourceId)), prepared.text);
-    }).pipe(writing(folder));
+    },
+    (effect, folder) => effect.pipe(writing(folder)),
+  );
+
+  /** Puts an item whose files are written in the list. The caller holds the lock. */
+  const saveRecord = Effect.fnUntraced(function* (
+    owner: LearnMaterialOwner,
+    state: MaterialState,
+    prepared: PreparedItem,
+    replaces: string | undefined,
+  ) {
+    const kept = state.items.filter((item) => item.sourceId !== replaces);
+    const replaced = state.items.find((item) => item.sourceId === replaces);
+    const record: LearnMaterialRecord = {
+      ...prepared.record,
+      name: uniqueName(prepared.record.name, new Set(kept.map((item) => item.name))),
+      number: state.nextNumber,
+    };
+    yield* writeState(owner, {
+      items: [...kept, record],
+      removed:
+        replaced === undefined
+          ? state.removed
+          : [...state.removed, { sourceId: replaced.sourceId, number: replaced.number }],
+      nextNumber: state.nextNumber + 1,
+    });
+    arriving.delete(arrivalKey(owner, record.sourceId));
+    if (replaced !== undefined) {
+      yield* files
+        .removeItem(files.folderOf(owner), replaced.sourceId)
+        .pipe(Effect.ignore({ log: true }));
+    }
+    return record;
+  });
+
+  const addPrepared = Effect.fnUntraced(function* (
+    { owner, replaces }: Pick<LearnAddMaterialInput, "owner" | "replaces">,
+    prepared: PreparedItem,
+  ) {
+    const { sourceId } = prepared.record;
+    yield* writeFiles(files.folderOf(owner), prepared);
     return yield* withLock(
       owner,
       Effect.uninterruptible(
@@ -620,26 +662,7 @@ const make = Effect.gen(function* () {
             { ...prepared.record, addresses: prepared.addresses },
             replaces,
           );
-          const kept = state.items.filter((item) => item.sourceId !== replaces);
-          const replaced = state.items.find((item) => item.sourceId === replaces);
-          const record: LearnMaterialRecord = {
-            ...prepared.record,
-            name: uniqueName(prepared.record.name, new Set(kept.map((item) => item.name))),
-            number: state.nextNumber,
-          };
-          yield* writeState(owner, {
-            items: [...kept, record],
-            removed:
-              replaced === undefined
-                ? state.removed
-                : [...state.removed, { sourceId: replaced.sourceId, number: replaced.number }],
-            nextNumber: state.nextNumber + 1,
-          });
-          arriving.delete(arrivalKey(owner, sourceId));
-          if (replaced !== undefined) {
-            yield* files.removeItem(folder, replaced.sourceId).pipe(Effect.ignore({ log: true }));
-          }
-          return record;
+          return yield* saveRecord(owner, state, prepared, replaces);
         }),
       ),
     );
@@ -774,6 +797,91 @@ const make = Effect.gen(function* () {
       );
     },
   );
+
+  /** Gives an item back what is gone from the disk, from a page that still says the same. */
+  const restoreFiles = Effect.fnUntraced(function* (
+    folder: string,
+    { sourceId }: LearnMaterialRecord,
+    { original, text }: PreparedItem,
+  ) {
+    const present = yield* files.listFiles(folder).pipe(reading(folder));
+    yield* Effect.gen(function* () {
+      yield* fileSystem.makeDirectory(folder, { recursive: true });
+      if (original !== undefined && !present.some((name) => files.isOriginal(name, sourceId))) {
+        const name = files.originalName(sourceId, original.extension);
+        yield* files.copyFile(original.filePath, path.join(folder, name));
+      }
+      if (!present.includes(files.textName(sourceId))) {
+        yield* files.writeText(path.join(folder, files.textName(sourceId)), text);
+      }
+    }).pipe(writing(folder));
+  });
+
+  const refresh: LearnMaterialService["Service"]["refresh"] = Effect.fn(
+    "LearnMaterialService.refresh",
+  )(function* ({ courseUid, replace, sourceId }) {
+    const owner = { _tag: "Course", courseUid } as const;
+    const folder = files.folderOf(owner);
+    const find = Effect.gen(function* () {
+      yield* requireEditable(owner);
+      yield* requireOwnerFolder(owner);
+      const state = yield* readState(owner);
+      const item = state.items.find((entry) => entry.sourceId === sourceId);
+      return item === undefined
+        ? yield* new LearnMaterialNotFoundError({ sourceId })
+        : { item, state };
+    });
+    const [address] = yield* withLock(
+      owner,
+      Effect.flatMap(find, ({ item }) => readAddresses(owner, item)),
+    );
+    if (address === undefined) return yield* refuse("bad-address");
+    const prepared = yield* readPage(
+      { url: address.href, sourceId: yield* random.uuidV4().pipe(Effect.orDie) },
+      () => withLock(owner, find),
+    );
+
+    const save = Effect.gen(function* () {
+      const { item, state } = yield* find;
+      const { contentHash, page } = prepared.record;
+      const known = [item, ...state.items].find((entry) => entry.contentHash === contentHash);
+      if (known !== undefined) {
+        yield* restoreFiles(folder, known, prepared);
+        const readFrom = yield* readAddresses(owner, known);
+        const isThisPage = readFrom.some((url) => pageAddressKey(url) === pageAddressKey(address));
+        const current =
+          isThisPage && known.page !== undefined && page !== undefined
+            ? { ...known, page: { ...known.page, readAt: page.readAt } }
+            : known;
+        yield* writeState(owner, {
+          ...state,
+          items: state.items.map((entry) => (entry === known ? current : entry)),
+        });
+        return known === item
+          ? ({ result: "same", material: toMaterial(current) } as const)
+          : ({ result: "already-newest", existing: toMaterial(current) } as const);
+      }
+      const replaces = replace === true ? sourceId : undefined;
+      // Without its address, which the old text has too.
+      const problem = yield* checkRoom(owner, state, prepared.record, replaces).pipe(
+        Effect.catchTags({
+          LearnMaterialError: (error) =>
+            error.reason === "too-many-files" || error.reason === "too-much-together"
+              ? Effect.succeed(error.reason)
+              : Effect.fail(error),
+        }),
+      );
+      if (problem !== undefined) return { result: "no-room", problem } as const;
+      const record = yield* writeFiles(folder, prepared).pipe(
+        Effect.andThen(saveRecord(owner, state, prepared, replaces)),
+        Effect.onError(() =>
+          files.removeItem(folder, prepared.record.sourceId).pipe(Effect.ignore({ log: true })),
+        ),
+      );
+      return { result: "changed", material: toMaterial(record) } as const;
+    });
+    return yield* withLock(owner, Effect.uninterruptible(save));
+  }, Effect.scoped);
 
   const list: LearnMaterialService["Service"]["list"] = Effect.fn("LearnMaterialService.list")(
     function* (owner) {
@@ -963,6 +1071,7 @@ const make = Effect.gen(function* () {
     add,
     remove,
     allow,
+    refresh,
     list,
     read,
     findOriginal,

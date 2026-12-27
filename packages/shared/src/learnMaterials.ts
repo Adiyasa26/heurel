@@ -61,11 +61,36 @@ const FILE_TYPES: Record<string, string> = {
 };
 
 /**
+ * For each text that was read from a web page before another one of the same address: the number of
+ * the newest. Needs the addresses, which only `learn.listMaterials` has.
+ */
+export function newerLearnPages(
+  items: ReadonlyArray<Pick<LearnMaterial, "number" | "page">>,
+): ReadonlyMap<number, number> {
+  const versions = Map.groupBy(
+    items.flatMap(({ number, page }) => {
+      const url = page?.url === undefined ? undefined : parsePageAddress(page.url);
+      return page === undefined || url === undefined
+        ? []
+        : [{ number, readAt: Date.parse(page.readAt), key: pageAddressKey(url) }];
+    }),
+    ({ key }) => key,
+  );
+  return new Map(
+    [...versions.values()].flatMap((texts) => {
+      const [newest, ...older] = texts.sort((a, b) => b.readAt - a.readAt || b.number - a.number);
+      return older.map(({ number }): [number, number] => [number, newest!.number]);
+    }),
+  );
+}
+
+/**
  * "File 1 (PDF, 34 pages)": all that a model learns about an item besides its text. Of a web page
  * it also gets the site, which helps it judge the text, but never the address or the title.
  */
 export function describeLearnMaterial(
   item: Pick<LearnMaterial, "number" | "kind" | "name" | "pages" | "cut" | "page">,
+  newerNumber?: number,
 ): string {
   if (item.kind === "course") {
     return `${learnMaterialLabel(item)} (a course the learner already has)`;
@@ -78,6 +103,9 @@ export function describeLearnMaterial(
     page === undefined ? type : `${type} from ${page.site}`,
     ...(page === undefined ? [] : [`read ${page.readAt.slice(0, 10)}`]),
     ...(item.pages === undefined ? [] : [`${item.pages} pages`]),
+    ...(newerNumber === undefined
+      ? []
+      : [`older version of ${learnMaterialLabel({ number: newerNumber })}`]),
     ...(item.cut === true ? ["only the first part could be read"] : []),
   ];
   return `${learnMaterialLabel(item)} (${facts.join(", ")})`;
@@ -225,3 +253,5 @@ import type {
   LearnMaterial,
   LearnTreeSnapshot,
 } from "@heurel/contracts/learn";
+
+import { pageAddressKey, parsePageAddress } from "./pageAddress.ts";

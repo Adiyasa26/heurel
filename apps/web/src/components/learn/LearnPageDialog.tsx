@@ -1,7 +1,7 @@
 import { learnPageRecoveries } from "@heurel/client-runtime/learn-topic-text";
 import type { LearnMaterialProblem } from "@heurel/contracts/learn";
 import { parsePageAddress } from "@heurel/shared/pageAddress";
-import { T, useGT } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 import { useId, useRef, useState } from "react";
 import { Button } from "../ui/button";
 import {
@@ -65,8 +65,17 @@ export function LearnPageDialog(props: PageEntry & { close: () => void }) {
           </DialogHeader>
           <DialogPanel>
             <div className="grid gap-2 text-sm">
-              <label htmlFor={field} className="font-medium">
-                {props.paste ? gt`Text from ${{ site: props.site }}` : gt`Page address`}
+              <label htmlFor={field} className="wrap-anywhere font-medium">
+                {props.paste ? (
+                  <T>
+                    Text from{" "}
+                    <bdi dir="ltr">
+                      <Var>{props.site}</Var>
+                    </bdi>
+                  </T>
+                ) : (
+                  gt`Page address`
+                )}
               </label>
               {props.paste ? (
                 <Textarea
@@ -129,10 +138,12 @@ export function LearnMaterialFailure({
   first,
   error,
   announce,
+  dismiss,
 }: {
   first: boolean;
   error: string | undefined;
   announce?: boolean;
+  dismiss?: boolean;
   page: { site: string; url: string } | undefined;
   problem: LearnMaterialProblem | undefined;
   replace: (input: URL | File) => void;
@@ -196,7 +207,7 @@ export function LearnMaterialFailure({
           />
         )}
         <Button size="xs" variant="ghost-muted" disabled={disabled} onClick={remove}>
-          <T>Remove</T>
+          {dismiss ? <T>Dismiss</T> : <T>Remove</T>}
         </Button>
         {problem === "needs-browser" && (
           <a

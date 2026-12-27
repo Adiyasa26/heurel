@@ -29,6 +29,7 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
+import * as TestClock from "effect/testing/TestClock";
 
 import { pdfFixture } from "../../testkit/pdfFixture.ts";
 import {
@@ -1971,6 +1972,95 @@ describe("LearnMaterialService", () => {
         expect(filesIn(baseDir, "learn-files", "copy")).toContain("page-1.address");
       }).pipe(Effect.provide(makeHarness(baseDir, { openPage }).layer)),
     ),
+  );
+
+  it.effect("reads a page again without ever changing the text that lessons came from", () =>
+    withBaseDir((baseDir) => {
+      let words: string | undefined = "One.";
+      let meanwhile: Effect.Effect<void> = Effect.void;
+      const site: typeof openPage = (url) =>
+        Effect.suspend(() =>
+          words === undefined
+            ? Effect.fail(new PublicPage.PublicPageError({ reason: "site-down" }))
+            : Effect.succeed(fetched(url, `<title>Hooks</title><p>${words} ${text}</p>`)),
+        ).pipe(Effect.tap(() => meanwhile));
+      return Effect.gen(function* () {
+        const materials = yield* LearnMaterialService.LearnMaterialService;
+        const reader = yield* LearnSourceReader.LearnSourceReader;
+        yield* startDraft();
+        const url = `https://site.test/hooks?key=${KEY}`;
+        yield* materials.add({ owner: draftOwner, item: page("page-1", url) });
+        const attempt = yield* generate();
+        const { courseUid, projectId, workspaceRoot } = attempt.destination!;
+        const owner = { _tag: "Course", courseUid } as const;
+        const folder = [baseDir, "learn-files", courseUid];
+        const refresh = (sourceId: string, replace?: boolean) =>
+          materials.refresh({ courseUid, sourceId, ...(replace ? { replace } : {}) });
+        const numbers = Effect.map(materials.list(owner), (list) =>
+          list.materials.map((item) => item.number),
+        );
+        expect(yield* Effect.flip(refresh("page-1"))).toMatchObject({ reason: "not-editable" });
+        yield* writeCourse(workspaceRoot);
+        yield* settle(attempt, "completed");
+
+        // The same text: a new date, and a lost file is back.
+        NodeFS.rmSync([...folder, "page-1.txt"].join("/"));
+        yield* TestClock.adjust("2 days");
+        expect(yield* refresh("page-1")).toMatchObject({
+          result: "same",
+          material: { number: 1, page: { readAt: expect.stringMatching(/^1970-01-03/) } },
+        });
+        expect(yield* materials.read(owner, "page-1")).toContain("One.");
+
+        words = undefined;
+        expect(yield* Effect.flip(refresh("page-1"))).toMatchObject({ reason: "site-down" });
+        expect(yield* materials.read(owner, "page-1")).toContain("One.");
+
+        // Other text stands beside the old one, once.
+        words = "Two.";
+        yield* TestClock.adjust("2 days");
+        const changed = yield* refresh("page-1");
+        if (changed.result !== "changed") throw new Error(changed.result);
+        expect(changed.material).toMatchObject({ number: 2, name: "Hooks (2)" });
+        const second = changed.material.sourceId;
+        expect(yield* materials.read(owner, "page-1")).toContain("One.");
+        expect(yield* refresh("page-1")).toMatchObject({
+          result: "already-newest",
+          existing: { sourceId: second },
+        });
+        const seen = yield* reader.read({
+          caller: { threadId: ThreadId.make("tutor"), projectId },
+          workspaceRoot,
+        });
+        expect(seen).toMatch(/File 1 \([^)]*older version of File 2\)/);
+        expect(seen).toMatch(/File 2 \(web page from site\.test, read 1970-01-05\)/);
+        expect(seen).not.toContain(KEY);
+
+        // No room: nothing is saved until the learner lets go of the old text.
+        for (let count = 3; count <= 10; count += 1) {
+          const item = yield* upload(`${count}.txt`, `Note ${count}.`);
+          yield* materials.add({ owner, item });
+        }
+        words = "Three.";
+        const before = filesIn(...folder);
+        expect(yield* refresh(second)).toEqual({ result: "no-room", problem: "too-many-files" });
+        expect(filesIn(...folder)).toEqual(before);
+        const replaced = yield* refresh(second, true);
+        expect(replaced).toMatchObject({ result: "changed", material: { number: 11 } });
+        expect((yield* materials.list(owner)).removed).toEqual([{ sourceId: second, number: 2 }]);
+        expect(yield* numbers).toEqual([1, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+        expect(filesIn(...folder)?.filter((name) => name.startsWith(second))).toEqual([]);
+
+        // Another window removes the page while the website answers.
+        words = "Four.";
+        meanwhile = Effect.orDie(materials.remove({ owner, sourceId: "page-1" }));
+        expect(yield* Effect.flip(refresh("page-1"))).toMatchObject({
+          _tag: "LearnMaterialNotFoundError",
+        });
+        expect(yield* numbers).toEqual([3, 4, 5, 6, 7, 8, 9, 10, 11]);
+        expect(filesIn(...folder)?.filter((name) => name.endsWith(".address"))).toHaveLength(1);
+      }).pipe(Effect.provide(makeHarness(baseDir, { openPage: site }).layer));
+    }),
   );
 
   it.effect("saves nothing of a page that the learner stopped, whichever request is first", () =>
