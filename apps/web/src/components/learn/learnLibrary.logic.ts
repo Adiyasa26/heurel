@@ -41,7 +41,6 @@ export function learnPaperStatus(draft: LearnDraft): LearnPaperStatus {
       return "paused";
     case "failed":
     case "interrupted":
-    case "stopped":
       return "failed";
     default:
       return "draft";

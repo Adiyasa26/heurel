@@ -196,11 +196,13 @@ export function LearnPlanningChatProvider({
     );
   };
   const stop = async () => {
-    if (inFlight.current) return;
+    if (inFlight.current || !draft.lastAttempt) return;
     inFlight.current = true;
     setBusy(true);
     setError(null);
-    const result = await client.stopGeneration({ draftId: draft.id }).finally(finishRequest);
+    const result = await client
+      .stopGeneration({ draftId: draft.id, attemptId: draft.lastAttempt.attemptId })
+      .finally(finishRequest);
     if (result.ok) setWritten(result.data);
     else setError(learnRequestError(gt, result));
   };

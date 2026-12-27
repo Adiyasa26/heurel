@@ -194,6 +194,30 @@ const failedThread = (failedAgoMs: number, resetAgoMs: number) => {
 };
 
 describe("limitRecoveryCommand arming", () => {
+  it("does not carry a one-time choice over to a refused continuation", () => {
+    const source = RunId.make("run:source");
+    const candidate = {
+      ...failedThread(HOUR_MS, -HOUR_MS),
+      refusedContinuationOfRunId: source,
+      limitRecovery: {
+        runId: source,
+        resetAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
+        autoResume: true,
+      },
+    };
+    assert.equal(limitRecoveryCommand(candidate, false, nowMs)?.type, "thread.metadata.update");
+    assert.isNull(
+      limitRecoveryCommand(
+        {
+          ...candidate,
+          limitRecovery: { ...candidate.limitRecovery, once: true },
+        },
+        false,
+        nowMs,
+      ),
+    );
+  });
+
   it("does not freshly arm a failure whose reset passed days ago", () => {
     const thread = failedThread(5 * 24 * HOUR_MS, 4 * 24 * HOUR_MS);
     assert.isNull(limitRecoveryCommand(thread, true, nowMs));

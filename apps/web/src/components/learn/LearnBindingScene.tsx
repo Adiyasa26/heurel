@@ -16,7 +16,7 @@ export function LearnBindingScene({
   title: string | null;
   total: number;
   agent: LearnPaperStackProps["agent"];
-  status: "working" | "failed" | "ready";
+  status: "working" | "failed" | "ready" | "paused" | "stopped";
 }) {
   const gt = useGT();
   const name = title ?? gt`Your course`;
@@ -27,7 +27,7 @@ export function LearnBindingScene({
           <LearnPaperStack
             seed={seed}
             title={title}
-            status={status === "failed" ? "failed" : "working"}
+            status={status === "ready" ? null : status === "stopped" ? "draft" : status}
             agent={agent}
             size="desk"
           />

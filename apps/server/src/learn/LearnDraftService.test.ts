@@ -569,6 +569,18 @@ describe("LearnDraftService", () => {
           expect((yield* current).revision).toBe(paused.revision);
           const edit = { draftId: "draft-1", expectedRevision: paused.revision };
           expect(
+            yield* drafts
+              .generateDraft({
+                ...edit,
+                modelSelection: {
+                  instanceId: ProviderInstanceId.make("removed-agent"),
+                  model: "gone",
+                },
+              })
+              .pipe(Effect.flip),
+          ).toMatchObject({ reason: "no-tutor" });
+          expect((yield* current).lastAttempt).toEqual(paused.lastAttempt);
+          expect(
             yield* drafts.updateDraft({ ...edit, topic: "Go" }).pipe(Effect.flip),
           ).toMatchObject({ reason: "not-editable" });
           yield* drafts.updateDraft({ ...edit, title: "My course" });
@@ -596,7 +608,8 @@ describe("LearnDraftService", () => {
       Effect.gen(function* () {
         const drafts = yield* LearnDraftService.LearnDraftService;
         const actions = {
-          stop: ({ id: draftId }: LearnDraft) => drafts.stopGeneration({ draftId }),
+          stop: ({ id: draftId, lastAttempt }: LearnDraft) =>
+            drafts.stopGeneration({ draftId, attemptId: lastAttempt!.attemptId }),
           archive: ({ id: draftId }: LearnDraft) =>
             drafts.setDraftArchived({ draftId, archived: true }),
           retry: ({ id: draftId, revision }: LearnDraft) =>
@@ -620,6 +633,12 @@ describe("LearnDraftService", () => {
           else if (name === "retry") {
             expect(after?.phase).toBe("generating");
             expect(after?.lastAttempt?.threadId).not.toBe(threadId);
+            expect((yield* actions.stop(paused)).phase).toBe("generating");
+            harness.chats.chat(threadId).stopAsked = yield* Deferred.make<void>();
+            harness.chats.startRun(threadId);
+            yield* drafts.reconcileOnStart;
+            yield* Deferred.await(harness.chats.chat(threadId).stopAsked);
+            expect(harness.chats.chat(threadId).runs.at(-1)?.status).toBe("interrupted");
           } else {
             expect(after?.phase, name).toBe("drafting");
             expect(after?.lastAttempt).toMatchObject({
@@ -1489,6 +1508,11 @@ describe("LearnDraftService authoring agent", () => {
           outcome: "launch-failed",
           failureReason: "provider_unavailable",
         });
+        yield* Effect.gen(function* () {
+          const drafts = yield* LearnDraftService.LearnDraftService;
+          yield* drafts.deleteDraft({ draftId: failed.id });
+          expect(yield* drafts.get({ draftId: failed.id })).toBeNull();
+        }).pipe(Effect.provide(harness.layer));
       }),
     ),
   );

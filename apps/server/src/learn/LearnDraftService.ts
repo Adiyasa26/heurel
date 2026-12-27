@@ -496,14 +496,15 @@ const make = Effect.gen(function* () {
       .filter((text) => text.length > 0);
   });
 
-  /** A coding agent that is on, installed, signed in, and allowed outside any one project. */
+  /** A coding agent that is on, installed, signed in, and allowed in the course project. */
   const usableAgent = Effect.fnUntraced(function* (
     settings: ServerSettingsValue,
     instanceId: ProviderInstanceId,
+    projectId: ProjectId | null = null,
   ) {
     const instance = yield* providers.getInstance(instanceId);
     if (instance === undefined || !instance.enabled) return undefined;
-    if (!resolveProjectProviderInstanceEnabled(settings, null, instanceId)) return undefined;
+    if (!resolveProjectProviderInstanceEnabled(settings, projectId, instanceId)) return undefined;
     const snapshot = yield* instance.snapshot.getSnapshot;
     const usable =
       snapshot.enabled &&
@@ -557,10 +558,12 @@ const make = Effect.gen(function* () {
             .findThread(draft.planningThreadId)
             .pipe(Effect.orElseSucceed(() => null));
     const settings = Option.getOrUndefined(yield* serverSettings.getSettings.pipe(Effect.option));
+    const projectId = draft.destination?.projectId ?? null;
     const savedSelection =
+      requested === undefined &&
       draft.modelSelection !== undefined &&
       settings !== undefined &&
-      (yield* usableAgent(settings, draft.modelSelection.instanceId)) !== undefined
+      (yield* usableAgent(settings, draft.modelSelection.instanceId, projectId)) !== undefined
         ? draft.modelSelection
         : undefined;
     const modelSelection =
@@ -569,7 +572,13 @@ const make = Effect.gen(function* () {
       planning?.modelSelection ??
       (yield* defaultAgentSelection(settings));
     return {
-      modelSelection,
+      modelSelection:
+        draft.lastAttempt &&
+        modelSelection &&
+        modelSelection !== savedSelection &&
+        (!settings || !(yield* usableAgent(settings, modelSelection.instanceId, projectId)))
+          ? undefined
+          : modelSelection,
       runtimeMode: planning?.runtimeMode ?? settings?.defaultRuntimeMode,
     };
   });
@@ -1104,7 +1113,9 @@ const make = Effect.gen(function* () {
       yield* drafts.withLock(found.id)(
         Effect.gen(function* () {
           const draft = yield* drafts.get(found.id);
-          if (draft?.lastAttempt?.threadId !== threadId || draft.phase === "ready") return;
+          if (draft?.lastAttempt?.threadId !== threadId)
+            return yield* chats.finishClosing(threadId);
+          if (draft.phase === "ready") return;
           if (draft.lastAttempt.closedAt !== undefined) return yield* chats.finishClosing(threadId);
           if (draft.archivedAt === undefined) yield* followChat(draft, threadId);
         }),
@@ -1140,11 +1151,12 @@ const make = Effect.gen(function* () {
   )(function* (input) {
     // The tutor may have finished just now, and then there is a course and nothing to stop.
     const { lastAttempt } = yield* requireDraft(input.draftId);
-    if (lastAttempt !== undefined) yield* follow(lastAttempt.threadId);
+    if (lastAttempt?.attemptId === input.attemptId) yield* follow(lastAttempt.threadId);
     return yield* drafts.withLock(input.draftId)(
       Effect.gen(function* () {
         const draft = yield* requireDraft(input.draftId);
-        if (!LearnChats.isAttemptOpen(draft)) return draft;
+        if (draft.lastAttempt?.attemptId !== input.attemptId || !LearnChats.isAttemptOpen(draft))
+          return draft;
         return yield* saveAndGiveUp(draft, {}, { stopped: true });
       }),
     );
@@ -1329,6 +1341,21 @@ const make = Effect.gen(function* () {
     function* () {
       yield* materials.sweepDrafts;
       const unfinished = (yield* drafts.list).filter((draft) => draft.phase !== "ready");
+      const current = new Map(
+        unfinished.flatMap((draft) =>
+          draft.destination
+            ? [[draft.destination.courseUid, draft.lastAttempt?.threadId] as const]
+            : [],
+        ),
+      );
+      if (current.size > 0) {
+        for (const course of yield* registry.list) {
+          if (!current.has(course.courseUid)) continue;
+          for (const threadId of course.authoringThreadIds) {
+            if (threadId !== current.get(course.courseUid)) yield* follow(threadId);
+          }
+        }
+      }
       yield* Effect.forEach(unfinished, reconcileDraft, { discard: true });
     },
   ).pipe(Effect.withSpan("LearnDraftService.reconcileOnStart"));

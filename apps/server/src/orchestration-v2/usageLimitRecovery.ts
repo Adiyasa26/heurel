@@ -36,9 +36,9 @@ export function limitRecoveryCommand(
   if (recovery?.runId !== thread.latestRunId || recovery.resetAt !== thread.usageLimitResetAt) {
     if (nowMs - resetMs > MAX_OVERDUE_ARM_MS) return null;
     // A per-thread resume of the run a refused continuation retries still applies.
-    const resumes =
-      autoResume ||
-      (recovery?.autoResume === true && recovery.runId === thread.refusedContinuationOfRunId);
+    const refused =
+      recovery?.autoResume === true && recovery.runId === thread.refusedContinuationOfRunId;
+    const resumes = refused ? !recovery.once : autoResume;
     if (!resumes && (!snooze || resetMs <= nowMs)) return null;
     return {
       type: "thread.metadata.update",

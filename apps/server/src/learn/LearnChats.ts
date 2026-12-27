@@ -131,9 +131,10 @@ const make = Effect.gen(function* () {
     familyOf(threadId).pipe(Effect.flatMap((family) => Effect.filter(family, isWorking)));
 
   const queuedRuns = (threadId: ThreadId) =>
-    projections
-      .getThreadRecords(threadId, ["runs"], { runStatuses: ["queued"] })
-      .pipe(Effect.map(({ runs }) => runs.filter((run) => run.status === "queued")));
+    projections.getThreadRecords(threadId, ["runs"], { runStatuses: ["queued"] }).pipe(
+      Effect.map(({ runs }) => runs.filter((run) => run.status === "queued")),
+      Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.succeed([]) }),
+    );
 
   /** Also messages that Stop holds back: they would start with the next Resume. */
   const takeBackMessages = Effect.fnUntraced(function* (threadId: ThreadId) {
@@ -230,6 +231,7 @@ const make = Effect.gen(function* () {
         yield* Effect.logWarning("learn could not end everything in a course's chat", { threadId });
         return false;
       }
+      if (isGone) return true;
       yield* setInUse(threadId, false);
       yield* tryDispatch(
         { type: "thread.settle", commandId: yield* commandId("settle"), threadId },

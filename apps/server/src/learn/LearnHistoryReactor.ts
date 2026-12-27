@@ -84,6 +84,9 @@ const make = Effect.gen(function* () {
     switch (event.type) {
       case "run.created":
       case "run.updated":
+        if (event.payload.status === "queued" && event.payload.queueHeld) {
+          return reactions.run(event.threadId, follow(event.threadId));
+        }
         return isTurningPoint(event.payload)
           ? reactions.run(
               event.threadId,

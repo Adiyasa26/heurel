@@ -63,6 +63,17 @@ describe("Spec: Provider turn startup", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.effect("continues after a usage limit even when the provider needs a new message", () => {
+    const thread = Thread.ref("resume-limited");
+    return Story.make({ name: "resume-limited" })(
+      Story.runningTurn(thread, "Original request"),
+      Story.emit(Provider.turnFailed(thread, { message: "Quota reached", class: "usage_limit" })),
+      Story.when(Thread.continue(thread)),
+      Story.turnStarts(thread, "Continue where you left off."),
+      Story.runs(thread, ["failed", "running"]),
+    );
+  });
+
   it.effect("gives actionable guidance when native resume needs a new message", () => {
     const thread = Thread.ref("resume-unsupported");
     return Story.make({ name: "resume-unsupported" })(

@@ -29,7 +29,7 @@ interface FakeChat {
   /** What it takes to end the running run; `never` stands for a process that cannot be killed. */
   stopsWith: "stop" | "force" | "never";
   /** Completed with the first stop, from which on closing waits by the clock alone. */
-  readonly stopAsked: Deferred.Deferred<void>;
+  stopAsked: Deferred.Deferred<void>;
 }
 
 /** Chats in memory, with only the calls that Learn makes to read and to end them. */
@@ -129,32 +129,34 @@ export const makeLearnChatFixtures = () => {
       ),
     listAppOwnedChildThreadIds: (threadId: ThreadId) =>
       Effect.sync(() => chats.get(threadId)?.helpers ?? []),
-    getThreadRecords: (threadId: ThreadId) =>
-      Effect.sync(() => {
-        const runs = (chats.get(threadId)?.runs ?? []).map((run) => ({
-          ...run,
-          rootNodeId: `${run.id}-root`,
-          startedAt: run.status === "queued" ? null : at,
-          completedAt: isRunning(run) || run.status === "queued" ? null : at,
-        }));
-        const turnItems = runs.flatMap((run) =>
-          run.failure === undefined
-            ? []
-            : [
-                {
-                  type: "error",
-                  status: "failed",
-                  id: `${run.id}-error`,
-                  runId: run.id,
-                  nodeId: run.rootNodeId,
-                  ordinal: 1,
-                  updatedAt: at,
-                  failure: run.failure,
-                },
-              ],
-        );
-        return { messages: [], runs, turnItems };
-      }),
+    getThreadRecords: (threadId: ThreadId, fields: readonly string[]) =>
+      !chats.has(threadId) && fields.includes("runs")
+        ? Effect.fail(new ProjectionStore.ProjectionStoreThreadNotFoundError({ threadId }))
+        : Effect.sync(() => {
+            const runs = (chats.get(threadId)?.runs ?? []).map((run) => ({
+              ...run,
+              rootNodeId: `${run.id}-root`,
+              startedAt: run.status === "queued" ? null : at,
+              completedAt: isRunning(run) || run.status === "queued" ? null : at,
+            }));
+            const turnItems = runs.flatMap((run) =>
+              run.failure === undefined
+                ? []
+                : [
+                    {
+                      type: "error",
+                      status: "failed",
+                      id: `${run.id}-error`,
+                      runId: run.id,
+                      nodeId: run.rootNodeId,
+                      ordinal: 1,
+                      updatedAt: at,
+                      failure: run.failure,
+                    },
+                  ],
+            );
+            return { messages: [], runs, turnItems };
+          }),
     getShellSnapshot: () => Effect.succeed({ threads: [], archivedThreads: [] }),
   } as unknown as ProjectionStore.ProjectionStoreV2["Service"]);
 

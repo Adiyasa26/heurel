@@ -2458,7 +2458,10 @@ export const LearnSetDraftArchivedInput = Schema.Struct({
 export type LearnSetDraftArchivedInput = typeof LearnSetDraftArchivedInput.Type;
 
 /** Ends the attempt that is being written or paused. The plan and the written lessons stay. */
-export const LearnStopGenerationInput = Schema.Struct({ draftId: LearnDraftId });
+export const LearnStopGenerationInput = Schema.Struct({
+  draftId: LearnDraftId,
+  attemptId: LearnGenerationAttempt.fields.attemptId,
+});
 export type LearnStopGenerationInput = typeof LearnStopGenerationInput.Type;
 
 export const LearnDeleteDraftInput = Schema.Struct({

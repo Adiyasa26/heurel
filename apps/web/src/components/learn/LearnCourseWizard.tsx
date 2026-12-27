@@ -285,9 +285,13 @@ export function LearnCourseWizard({
     }
   };
   const stop = async (target: LearnDraft) => {
+    if (!target.lastAttempt) return;
     setBusy(true);
     setError(null);
-    const result = await actions.stopGeneration({ draftId: target.id });
+    const result = await actions.stopGeneration({
+      draftId: target.id,
+      attemptId: target.lastAttempt.attemptId,
+    });
     setBusy(false);
     if (result.ok) remember(result.data);
     else setError(learnRequestError(gt, result));
