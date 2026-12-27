@@ -1,13 +1,14 @@
-# Use your own files and courses
+# Use your own files, web pages, and courses
 
-A new Learn course can build on what you already have: lecture slides, notes, a book chapter, or a course you took before. This is optional. A course made from only a topic works the same as always.
+A new Learn course can build on what you already have: lecture slides, notes, a book chapter, an article on the web, or a course you took before. This is optional. A course made from only a topic works the same as always.
 
 ## Add material to a new course
 
 In the **New Course** box, write what you want to learn, then add your material where it belongs in the sentence:
 
-- Click the paperclip and choose **Files…** or **Past courses…**.
+- Click the paperclip and choose **Files…**, **Web page…**, or **Past courses…**.
 - Paste or drop a file into the box.
+- Write a web address. Heurel offers to use the page as a source. Until you choose **Add web page**, the address stays plain text and nothing is opened.
 - Type `@` to find a past course, or one lesson of a course.
 
 You always need a topic too: your tutor has to know what you want from the file. Your tutor reads the material before it asks its questions, and again while it writes the course.
@@ -16,23 +17,40 @@ You always need a topic too: your tutor has to know what you want from the file.
 
 - **Files**: PDF, Word, PowerPoint, Excel, and any plain text, such as notes, CSV, subtitles, or code.
 - **Not yet**: pictures, scanned pages, audio, video, and older formats like `.doc`. Save those documents as PDF or Word first.
-- **Limits**: 10 files of up to 16 MB each, and 3 past courses. From a very long file, only the first part is used. Heurel tells you when that happens.
+- **Web pages**: articles, documentation, and PDF or Office files by link, as long as everyone can open them without signing in. The computer that runs Heurel opens the page.
+- **Limits**: 10 files and web pages together, up to 16 MB each, and 3 past courses. From a very long file or page, only the first part is used. Heurel tells you when that happens.
 
 From a past course, your tutor gets the goal, the lesson titles, the glossary, and how far you got in each lesson. It does not get your answers, your journal, or your chats.
+
+## When a web page can't be read
+
+Heurel says what went wrong and what you can do about that page. The most common reasons:
+
+- The page needs a sign-in, or the website blocks programs like Heurel.
+- The page only shows its text after scripts have run in a browser.
+- It is a video. Paste its transcript instead.
+
+Choose **Paste the text** to copy the text from your own browser, or save the page as a PDF and add that file.
+
+Click a page you added to see the text Heurel saved. This is the best way to check that it got the article and not a cookie message.
 
 ## Where your files go
 
 Files are stored on the computer that runs Heurel, outside the course folder. So a course you share or put in Git does not contain them, and on another computer its lessons show "not on this computer" as the source.
 
-Only the text of a file goes to the AI provider you chose, never the original file or its name. If a file seems to contain a password or key, your tutor does not get it until you choose **Use it anyway**.
+Heurel saves a web page's text when you add it, so your lessons keep their source even if the website changes or goes away. The full address stays on the computer that runs Heurel. Your tutor sees only the name of the website, such as `react.dev`.
+
+Only the text of a file goes to the AI provider you chose, never the original file or its name. If a file or page seems to contain a password or key, your tutor does not get it until you choose **Use it anyway**.
 
 ## After the course is made
 
 Open the course details and find **Your material** to add, replace, or remove items.
 
 - New material is used in chapters that are not written yet, and when you ask your tutor a question. Finished lessons do not change.
-- Lessons name your file as a source. Click the name to open the file beside the lesson. A PDF opens on that page.
-- Click a file in **Your material** to open it at any time. You can save a copy from there.
+- Open the menu on a web page and choose **Read again** to check whether the website has changed. If it has, Heurel saves the new text beside the old one so finished lessons keep opening the text they were written from. If your list is full, you can choose to replace the old text.
+- Open the menu on a file or web page and choose **Replace** to swap it for another file or web page.
+- Lessons name your file or web page as a source. Click the name to open it beside the lesson. A PDF opens on that page.
+- Click a file or page in **Your material** to open it at any time. You can save a copy from there.
 - Removing a file deletes it from Heurel. What your provider already received cannot be taken back.
 - Deleting a course deletes its material too.
 

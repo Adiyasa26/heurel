@@ -92,7 +92,7 @@ export function useLearnTopicMenu(
       {
         kind: lesson ? LEARN_LESSON_REFERENCE_KIND : LEARN_MATERIAL_REFERENCE_KIND,
         contextId: lesson ? sourceId + "_" + lesson.slug : sourceId,
-        label: row.label,
+        label: "file" in row ? (row.file.page?.site ?? row.label) : row.label,
       },
     ]);
     dismiss();
@@ -151,10 +151,15 @@ export function useLearnTopicMenu(
             id: row.id,
             type: "reference" as const,
             label: row.label,
-            icon: <MaterialIcon file={"file" in row ? row.label : undefined} />,
+            icon: (
+              <MaterialIcon
+                file={"file" in row ? row.label : undefined}
+                page={"file" in row ? row.file.page : undefined}
+              />
+            ),
             description:
               "file" in row
-                ? gt`File`
+                ? (row.file.page?.site ?? gt`File`)
                 : row.lesson
                   ? gt`${{ course: row.course.title }} · Ch. ${{ chapter: row.lesson.chapter }}`
                   : gt`Course`,

@@ -25,6 +25,7 @@ import type { LearnLibraryPermissions, LearnLibraryRpcClient } from "~/rpc/learn
 import { useEnvironmentProvidersIgnoringCheckedAt } from "~/state/environments";
 import { EMPTY_SERVER_PROVIDERS } from "~/state/server";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
+import type { LearnPageReader } from "./useLearnLibrary";
 import { LearnCourseGeneration } from "./LearnCourseGeneration";
 import { LearnWizardDesk } from "./LearnWizardDesk";
 import { createUnsentTopicSaver } from "./learnUnsentTopic";
@@ -48,6 +49,7 @@ interface Props {
   draft: LearnDraft | null;
   starter?: string | undefined;
   materialUpload: typeof uploadLearnFile | null;
+  pageReader: LearnPageReader | null;
   actions: Pick<
     LearnLibraryRpcClient,
     | "ensureDraft"
@@ -59,6 +61,7 @@ interface Props {
     | "addMaterial"
     | "removeMaterial"
     | "allowMaterial"
+    | "listMaterials"
     | "getDraft"
   >;
   permissions: Pick<
@@ -136,6 +139,7 @@ export function LearnCourseWizard({
   draft: remote,
   starter,
   materialUpload,
+  pageReader,
   actions,
   permissions,
   background,
@@ -451,6 +455,7 @@ export function LearnCourseWizard({
               draftId,
               actions,
               upload: materialUpload,
+              pageReader,
               ensure: () => saver.ensure(modelSelection),
               track: saver.track,
               remember: (next) => {

@@ -545,6 +545,8 @@ import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 import {
   LearnAddMaterialInput,
   LearnAllowMaterialInput,
+  LearnRefreshMaterialInput,
+  LearnRefreshMaterialResult,
   LearnAppendJournalInput,
   LearnCompileCourseInput,
   LearnCreateCourseFolderInput,
@@ -913,6 +915,7 @@ export const WS_METHODS = {
   learnAddMaterial: "learn.addMaterial",
   learnRemoveMaterial: "learn.removeMaterial",
   learnAllowMaterial: "learn.allowMaterial",
+  learnRefreshMaterial: "learn.refreshMaterial",
   learnListMaterials: "learn.listMaterials",
   learnSetCourseArchived: "learn.setCourseArchived",
   learnRecordCourseOpened: "learn.recordCourseOpened",
@@ -2096,6 +2099,12 @@ const WsLearnRemoveMaterialRpc = Rpc.make(WS_METHODS.learnRemoveMaterial, {
 const WsLearnAllowMaterialRpc = Rpc.make(WS_METHODS.learnAllowMaterial, {
   payload: LearnAllowMaterialInput,
   success: Schema.Void,
+  error: LearnRpcFailure,
+});
+
+const WsLearnRefreshMaterialRpc = Rpc.make(WS_METHODS.learnRefreshMaterial, {
+  payload: LearnRefreshMaterialInput,
+  success: LearnRefreshMaterialResult,
   error: LearnRpcFailure,
 });
 
@@ -3302,6 +3311,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnAddMaterialRpc,
   WsLearnRemoveMaterialRpc,
   WsLearnAllowMaterialRpc,
+  WsLearnRefreshMaterialRpc,
   WsLearnListMaterialsRpc,
   WsLearnSetCourseArchivedRpc,
   WsLearnRecordCourseOpenedRpc,

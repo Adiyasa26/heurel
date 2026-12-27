@@ -2108,6 +2108,28 @@ export type LearnRemoveMaterialInput = typeof LearnRemoveMaterialInput.Type;
 export const LearnAllowMaterialInput = LearnRemoveMaterialInput;
 export type LearnAllowMaterialInput = typeof LearnAllowMaterialInput.Type;
 
+/** Reads a course's web page again. Only the text decides whether it changed. */
+export const LearnRefreshMaterialInput = Schema.Struct({
+  courseUid: LearnCourseUid,
+  sourceId: LearnMaterialId,
+  /** Other text takes the old one's place instead of standing beside it. */
+  replace: Schema.optional(Schema.Boolean),
+});
+export type LearnRefreshMaterialInput = typeof LearnRefreshMaterialInput.Type;
+
+export const LearnRefreshMaterialResult = Schema.Union([
+  Schema.Struct({ result: Schema.Literal("same"), material: LearnMaterial }),
+  /** `material` is a new item with a number of its own. */
+  Schema.Struct({ result: Schema.Literal("changed"), material: LearnMaterial }),
+  Schema.Struct({ result: Schema.Literal("already-newest"), existing: LearnMaterial }),
+  /** It changed, but nothing was saved. */
+  Schema.Struct({
+    result: Schema.Literal("no-room"),
+    problem: Schema.Literals(["too-many-files", "too-much-together"]),
+  }),
+]);
+export type LearnRefreshMaterialResult = typeof LearnRefreshMaterialResult.Type;
+
 export const LearnListMaterialsInput = Schema.Struct({ owner: LearnMaterialOwner });
 export type LearnListMaterialsInput = typeof LearnListMaterialsInput.Type;
 

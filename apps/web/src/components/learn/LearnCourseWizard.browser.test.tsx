@@ -9,6 +9,7 @@ import type {
   LearnTreeSnapshot,
   LearnLibraryCourse,
   LearnMaterial,
+  LearnMaterialProblem,
   LearnRemoveMaterialInput,
 } from "@heurel/contracts/learn";
 import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
@@ -22,8 +23,8 @@ import {
 } from "@heurel/shared/learnPlanning";
 import { useRouterState } from "@tanstack/react-router";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { learnTreeQuery } from "~/rpc/learn";
-import { learnMaterialKey } from "@heurel/shared/learnMaterials";
+import { learnTreeQuery, type LearnLibraryRpcClient } from "~/rpc/learn";
+import { learnDraftMaterials, learnMaterialKey } from "@heurel/shared/learnMaterials";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -114,46 +115,68 @@ function setup(initial = base, readOnly = false, supportsMaterial = false) {
   });
   const deleteDraft = vi.fn(async () => ({ ok: true, data: undefined }) as never);
   const getDraft = async () => ({ ok: true, data: draft }) as const;
-  const addMaterial = vi.fn(async ({ item }: LearnAddMaterialInput) => {
-    const material: LearnMaterial =
-      item._tag === "File"
-        ? {
-            sourceId: "file",
-            kind: "file",
-            name: item.name,
-            number: 1,
-            pages: 34,
-            textPages: 28,
-            needsConsent: item.name === "secret.pdf",
-          }
-        : {
-            sourceId: "course",
-            kind: "course",
-            name: course.title,
-            courseUid: course.courseUid,
-            number: 2,
-          };
-    draft = {
-      ...draft,
-      revision: draft.revision + 1,
-      ...(item._tag === "File"
-        ? {
-            sources: [
-              {
-                ...material,
-                kind: "file" as const,
-                uri: "file",
-                label: item.name,
-                privacy: "private" as const,
-              },
-            ],
-          }
-        : {
-            linkedCourses: [{ ...material, role: "context" as const, course, title: course.title }],
-          }),
-    };
-    return { ok: true, data: material } as const;
-  });
+  const addMaterial = vi.fn<LearnLibraryRpcClient["addMaterial"]>(
+    async ({ item }: LearnAddMaterialInput) => {
+      const material: LearnMaterial =
+        item._tag === "Page"
+          ? {
+              sourceId: item.sourceId,
+              kind: "file",
+              name: "دليل التصوير",
+              page: { site: new URL(item.url).hostname, readAt: now, type: "html" },
+              number: 1,
+            }
+          : item._tag === "File"
+            ? {
+                sourceId: "file",
+                kind: "file",
+                name: item.name,
+                number: 1,
+                pages: 34,
+                textPages: 28,
+                needsConsent: item.name === "secret.pdf",
+              }
+            : {
+                sourceId: "course",
+                kind: "course",
+                name: course.title,
+                courseUid: course.courseUid,
+                number: 2,
+              };
+      draft = {
+        ...draft,
+        revision: draft.revision + 1,
+        ...(item._tag !== "Course"
+          ? {
+              sources: [
+                {
+                  ...material,
+                  kind: "file" as const,
+                  uri: "file",
+                  label: material.name,
+                  privacy: "private" as const,
+                },
+              ],
+            }
+          : {
+              linkedCourses: [
+                { ...material, role: "context" as const, course, title: course.title },
+              ],
+            }),
+      };
+      return { ok: true, data: material } as const;
+    },
+  );
+  const listMaterials = async () => {
+    const added = addMaterial.mock.calls.flatMap(([{ item }]) =>
+      item._tag === "Page" ? [item] : [],
+    );
+    const materials = learnDraftMaterials(draft).map((material) => {
+      const url = added.find((item) => item.sourceId === material.sourceId)?.url;
+      return material.page && url ? { ...material, page: { ...material.page, url } } : material;
+    });
+    return { ok: true, data: { materials, removed: [] } } as const;
+  };
   const removeMaterial = vi.fn(async ({ sourceId }: LearnRemoveMaterialInput) => {
     draft = {
       ...draft,
@@ -219,6 +242,7 @@ function setup(initial = base, readOnly = false, supportsMaterial = false) {
       <LearnLibraryContext
         value={{
           ...studio,
+          pageReader: supportsMaterial ? { computer: "Study-PC" } : null,
           materialUpload: supportsMaterial
             ? async () => ({ ok: true, attachmentId: "upload" })
             : null,
@@ -228,6 +252,7 @@ function setup(initial = base, readOnly = false, supportsMaterial = false) {
             addMaterial,
             removeMaterial,
             allowMaterial,
+            listMaterials,
             ensureDraft,
             deleteDraft,
             getDraft,
@@ -291,6 +316,206 @@ async function pasteFile(name: string, size = 1) {
   });
 }
 
+async function openPageAddress() {
+  await click("Add material");
+  await userEvent.click(page.getByRole("menuitem", { name: "Web page..." }));
+  const address = page.getByRole("textbox", { name: "Page address" });
+  await expect.element(address).toHaveFocus();
+  return address;
+}
+
+it("validates a web page in place, cancels on Escape and saves only the site in the topic", async () => {
+  const test = setup(base, false, true);
+  await using screen = await render(<test.Planner />, { router: "/learn/new" });
+  const topic = screen.getByRole("textbox");
+  await userEvent.click(topic);
+  await userEvent.keyboard("Teach me ");
+  const address = await openPageAddress();
+  await userEvent.fill(address, "not an address");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByText("Enter a valid web address.")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(topic).toHaveFocus();
+  expect(test.addMaterial).not.toHaveBeenCalled();
+  await userEvent.fill(await openPageAddress(), "  photos.test/wiki/Light_(art)?key=private  ");
+  await userEvent.keyboard("{Enter}");
+  const chip = button("Open saved text from photos.test");
+  await expect.element(chip).toBeVisible();
+  expect(Array.from(chip.element().querySelectorAll("bdi"), (part) => part.textContent)).toEqual([
+    "دليل التصوير",
+    "photos.test",
+  ]);
+  await expect.element(topic).toHaveFocus();
+  expect(test.addMaterial.mock.calls[0]?.[0].item).toMatchObject({
+    _tag: "Page",
+    url: "https://photos.test/wiki/Light_(art)?key=private",
+  });
+  await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+  await expect.element(chip).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByRole("dialog", { name: "دليل التصوير" })).toBeVisible();
+  await expect
+    .element(page.getByRole("link", { name: "Open website" }))
+    .toHaveAttribute("href", "https://photos.test/wiki/Light_(art)?key=private");
+  expect(test.planDraftWizard).not.toHaveBeenCalled();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  await expect.element(button("Send to your tutor")).toBeEnabled();
+  await click("Send to your tutor");
+  await vi.waitFor(() => expect(test.planDraftWizard).toHaveBeenCalledOnce());
+  const saved = test.updateDraft.mock.calls.at(-1)?.[0];
+  expect(saved?.topicText).toContain("photos.test");
+  expect(saved?.topicText).not.toMatch(/private|دليل/);
+  expect(saved?.topic).toBe("Teach me File 1");
+});
+
+it("offers one web page at a time and undoes an accepted offer without restoring the saved page", async () => {
+  const test = setup(base, false, true);
+  await using screen = await render(<test.Planner />, { router: "/learn/new" });
+  const input = screen.getByRole("textbox");
+  const words = "Study https://first.test/x and https://photos.test/light";
+  await userEvent.click(input);
+  await userEvent.keyboard(words);
+  await click("Dismiss suggestion for first.test");
+  await expect.element(button("Dismiss suggestion for photos.test")).toBeVisible();
+  expect(test.addMaterial).not.toHaveBeenCalled();
+  await click("Add web page");
+  await expect.element(button("Open saved text from photos.test")).toBeVisible();
+  await expect.poll(() => input.element().textContent).not.toMatch(/photos\.test\/light/);
+  await userEvent.keyboard("{Control>}z{/Control}");
+  await expect.element(input).toHaveTextContent(words);
+  await expect.element(button("Add web page")).not.toBeInTheDocument();
+  expect(test.removeMaterial).toHaveBeenCalledOnce();
+  await userEvent.keyboard("{Control>}y{/Control}");
+  await expect.element(button("Send to your tutor")).toBeDisabled();
+  await click("Try again");
+  await expect.element(button("Send to your tutor")).toBeEnabled();
+  expect(test.addMaterial).toHaveBeenCalledTimes(2);
+});
+
+it("keeps each web page problem with its own chip", async () => {
+  const test = setup(base, false, true);
+  for (const materialProblem of ["video", "site-down", "page-not-found"] as const) {
+    test.addMaterial.mockResolvedValueOnce({
+      ok: false,
+      code: "unknown",
+      message: "",
+      materialProblem,
+    });
+  }
+  await using screen = await render(<test.Planner />, { router: "/learn/new" });
+  await userEvent.click(screen.getByRole("textbox"));
+  await userEvent.keyboard("Study https://a.test/x https://b.test/y https://c.test/z");
+  await click("Add web page");
+  await click("Add web page");
+  await click("Add web page");
+  await expect.element(screen.getByText("3 pages couldn't be read.")).toBeInTheDocument();
+  await expect.element(button("Paste the text")).toBeVisible();
+  await expect.element(button("Try again")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByText("This website is unavailable right now."));
+  await click("Try again");
+  await expect.element(button("Open saved text from b.test")).toBeVisible();
+  await expect
+    .element(screen.getByText("1 page added. 2 pages couldn't be read."))
+    .toBeInTheDocument();
+  await click("Remove a.test");
+  await expect.element(button("Edit address")).toBeVisible();
+  await click("Remove c.test");
+  await expect.element(button("Send to your tutor")).toBeEnabled();
+});
+
+it("stops a web page while reading and ignores a success that crossed the cancellation", async () => {
+  const test = setup(base, false, true);
+  const pending =
+    Promise.withResolvers<Awaited<ReturnType<LearnLibraryRpcClient["addMaterial"]>>>();
+  test.addMaterial.mockReturnValueOnce(pending.promise);
+  await using screen = await render(<test.Planner />, { router: "/learn/new" });
+  const input = screen.getByRole("textbox");
+  await userEvent.click(input);
+  await userEvent.keyboard("Study https://photos.test/light");
+  await click("Add web page");
+  await expect.element(screen.getByText("Reading 1 page…")).toBeVisible();
+  await expect.element(button("Send to your tutor")).toBeDisabled();
+  await vi.waitFor(() => expect(test.addMaterial).toHaveBeenCalledOnce());
+  const [{ item, owner }, signal] = test.addMaterial.mock.calls[0]!;
+  if (item._tag !== "Page") throw new Error("Expected a page");
+  // The cancelled request can reach the server first, which then no longer knows the page.
+  test.removeMaterial.mockResolvedValueOnce({ ok: false, code: "not_found", message: "" } as never);
+  await click("Stop reading photos.test");
+  expect(signal?.aborted).toBe(true);
+  expect(test.removeMaterial).toHaveBeenCalledExactlyOnceWith({ owner, sourceId: item.sourceId });
+  await act(() =>
+    pending.resolve({
+      ok: true,
+      data: { sourceId: item.sourceId, kind: "file", number: 1, name: "Too late" },
+    }),
+  );
+  await expect.poll(() => input.element().textContent).not.toMatch(/photos\.test/);
+  await expect.poll(() => input.element().textContent).not.toMatch(/Too late/);
+  await click("Send to your tutor");
+  await vi.waitFor(() => expect(test.planDraftWizard).toHaveBeenCalledOnce());
+  expect(test.removeMaterial).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ["page-not-found", ["Edit address"]],
+  ["no-connection", ["Try again"]],
+  ["timeout", ["Try again", "Paste the text"]],
+  ["video", ["Paste the text"]],
+  ["needs-browser", ["Paste the text", "Add a file"]],
+  ["encrypted", ["Add a file"]],
+  ["already-added", ["Remove"]],
+] satisfies [LearnMaterialProblem, string[]][])(
+  "recovers from a web page problem (%s) before sending",
+  async (problem, choices) => {
+    const test = setup(base, false, true);
+    test.addMaterial.mockResolvedValueOnce({
+      ok: false,
+      code: "unknown",
+      message: "",
+      materialProblem: problem,
+    });
+    await using screen = await render(<test.Planner />, { router: "/learn/new" });
+    const input = screen.getByRole("textbox");
+    await userEvent.click(input);
+    await userEvent.keyboard("Study https://photos.test/light");
+    await click("Add web page");
+    const send = button("Send to your tutor");
+    await expect.element(button("Remove")).toBeVisible();
+    await expect.element(send).toBeDisabled();
+    for (const choice of choices) await expect.element(button(choice)).toBeVisible();
+    if (problem === "needs-browser")
+      await expect.element(page.getByRole("link", { name: "Learn more" })).toBeVisible();
+    const choice = choices.at(-1)!;
+    await click(choice);
+    if (choice === "Edit address") {
+      const field = page.getByRole("textbox", { name: "Page address" });
+      await expect.element(field).toHaveValue("https://photos.test/light");
+      await userEvent.fill(field, "fixed.test/light");
+      await click("Add page");
+      await expect.element(button("Open saved text from fixed.test")).toBeVisible();
+    } else if (choice === "Paste the text") {
+      await userEvent.fill(
+        page.getByRole("textbox", { name: "Text from photos.test" }),
+        "Exposure and light",
+      );
+      await click("Add text");
+      await expect.element(button("Open photos.test (pasted).txt")).toBeVisible();
+    } else if (choice === "Add a file") {
+      await userEvent.upload(page.getByLabelText("Add a file"), new File(["Light"], "light.txt"));
+      await expect.element(button("Open light.txt")).toBeVisible();
+    }
+    await expect.element(button("Remove")).not.toBeInTheDocument();
+    await expect.element(send).toBeEnabled();
+    if (choice !== "Remove") {
+      await expect.element(input).toHaveFocus();
+      await userEvent.keyboard("{Control>}z{/Control}");
+      await expect.element(button("Remove")).toBeVisible();
+      await expect.element(send).toBeDisabled();
+    }
+  },
+);
+
 it("keeps an inline file across a return, hides its name from the tutor and removes it only on send", async () => {
   const test = setup(base, false, true);
   const registry = materialRegistry();
@@ -324,7 +549,7 @@ it("keeps an inline file across a return, hides its name from the tutor and remo
     { router: "/learn/new?draft=" + draftId },
   );
   const input = screen.getByRole("textbox");
-  await expect.element(screen.getByRole("img", { name: /Portrait lighting/ })).toBeVisible();
+  await expect.element(button("Open Portrait lighting.pdf")).toBeVisible();
   await userEvent.click(input);
   await userEvent.keyboard("{Control>}a{/Control}Teach me portraits");
   expect(test.removeMaterial).not.toHaveBeenCalled();
@@ -393,7 +618,8 @@ it("names a past course and a lesson inline and links their course only once", a
   await expect.element(page.getByText("High", { exact: true })).toBeVisible();
   await userEvent.click(page.getByText("High", { exact: true }));
   await userEvent.keyboard("{Escape}");
-  await userEvent.click(input);
+  // The first words. A click further on can hit a chip, which opens its file.
+  await userEvent.click(input, { position: { x: 8, y: 14 } });
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => test.planDraftWizard.mock.calls.length).toBe(1);
   expect(test.addMaterial).toHaveBeenCalledTimes(2);
@@ -672,11 +898,11 @@ it("locks a sent topic until the learner edits it, and asks the tutor again only
 
 it("takes back a file added while editing a sent topic when the learner keeps the old one", async () => {
   const test = setup({ ...base, title: "Design basics", wizard }, false, true);
-  await using screen = await render(<test.Planner />, { router: "/learn/new?draft=design" });
+  await using _screen = await render(<test.Planner />, { router: "/learn/new?draft=design" });
   await click("Step 1");
   await click("Edit your topic");
   await pasteFile("Portrait lighting.pdf");
-  await expect.element(screen.getByRole("img", { name: /Portrait lighting/ })).toBeVisible();
+  await expect.element(button("Open Portrait lighting.pdf")).toBeVisible();
   await expect.element(button("Send to your tutor")).toBeEnabled();
   await userEvent.keyboard("{Escape}");
   await expect.element(button("Edit your topic")).toBeVisible();
@@ -684,6 +910,65 @@ it("takes back a file added while editing a sent topic when the learner keeps th
     owner: { _tag: "Draft", draftId: "design" },
     sourceId: "file",
   });
+});
+
+it("keeps a sent topic's web page until a new topic is sent, and never sends one that is still leaving", async () => {
+  const test = setup(base, false, true);
+  await using screen = await render(<test.Planner />, { router: "/learn/new" });
+  const input = screen.getByRole("textbox");
+  await userEvent.click(input);
+  await userEvent.keyboard("Study https://photos.test/light");
+  await click("Add web page");
+  await expect.element(button("Open saved text from photos.test")).toBeVisible();
+  await click("Send to your tutor");
+  await vi.waitFor(() => expect(test.planDraftWizard).toHaveBeenCalledOnce());
+  await act(() => test.planned());
+  await click("Step 1");
+  await click("Edit your topic");
+  await userEvent.keyboard("{Control>}a{/Control}Light");
+  await expect.element(button("Send to your tutor")).toBeEnabled();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(button("Edit your topic")).toBeVisible();
+  expect(test.removeMaterial).not.toHaveBeenCalled();
+  await expect.element(button("Open saved text from photos.test")).toBeVisible();
+
+  await click("Edit your topic");
+  await userEvent.keyboard(" and https://second.test/x");
+  await click("Add web page");
+  await expect.element(button("Open saved text from second.test")).toBeVisible();
+  const leaving = Promise.withResolvers<void>();
+  const remove = test.removeMaterial.getMockImplementation()!;
+  const failure = { ok: false, code: "unavailable", message: "" } as never;
+  test.removeMaterial.mockImplementationOnce(async (input) => {
+    await leaving.promise;
+    await remove(input);
+    return failure;
+  });
+  // The first answer got lost, so the second request finds nothing to remove.
+  test.removeMaterial.mockResolvedValueOnce({ ok: false, code: "not_found", message: "" } as never);
+  await userEvent.keyboard("{Backspace}{Backspace}x");
+  await vi.waitFor(() => expect(test.removeMaterial).toHaveBeenCalledOnce());
+  await expect.element(button("Send to your tutor")).toBeEnabled();
+  test.updateDraft.mockClear();
+  await click("Send to your tutor");
+  await expect.element(button("Your tutor is reading this")).toBeVisible();
+  expect(test.updateDraft).not.toHaveBeenCalled();
+  await act(() => leaving.resolve());
+  await vi.waitFor(() => expect(test.updateDraft).toHaveBeenCalledOnce());
+  expect(test.removeMaterial).toHaveBeenCalledTimes(2);
+  await act(() => test.planned());
+
+  await click("Step 1");
+  await click("Edit your topic");
+  await userEvent.keyboard(" https://third.test/x");
+  await click("Add web page");
+  await expect.element(button("Open saved text from third.test")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await click("Edit your topic");
+  test.removeMaterial.mockClear();
+  await userEvent.keyboard("{Control>}z{/Control}");
+  await expect.element(button("Try again")).toBeVisible();
+  expect(test.removeMaterial).not.toHaveBeenCalled();
 });
 
 it("asks about an extracted tool without asking the learner to pick it again", async () => {
