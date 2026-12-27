@@ -3,7 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 
 import { isOfficeExtension, readOfficeDocument } from "./officeText.ts";
 
-const MAX_TEXT_BYTES = 1024 * 1024;
+export const MAX_TEXT_BYTES = 1024 * 1024;
 
 /** Why a file gave no text. The learner sees a sentence for each, so keep them distinct. */
 export const DOCUMENT_READ_REASONS = [

@@ -413,6 +413,26 @@ export class LearnMaterialError extends Schema.TaggedError<LearnMaterialError>()
         return "There is not enough space on the disk.";
       case "not-editable":
         return "This course is being created, so its files cannot change now.";
+      case "bad-address":
+        return "Enter a valid web address.";
+      case "private-address":
+        return "Heurel can only open public websites.";
+      case "no-such-site":
+        return "This website could not be found.";
+      case "no-connection":
+        return "This computer cannot connect to the internet.";
+      case "needs-sign-in":
+        return "You need to sign in to read this page.";
+      case "page-not-found":
+        return "This page could not be found.";
+      case "site-refused":
+        return "This website blocked Heurel.";
+      case "site-down":
+        return "This website is unavailable right now.";
+      case "needs-browser":
+        return "Heurel could not read the text on this page.";
+      case "video":
+        return "Heurel cannot read videos.";
     }
   }
 }

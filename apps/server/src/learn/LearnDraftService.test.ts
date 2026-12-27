@@ -1,5 +1,6 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- a junction links folders on Windows without Developer Mode
 import * as NodeFS from "node:fs";
+import * as NodeUtil from "node:util";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -22,10 +23,12 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import * as Tracer from "effect/Tracer";
 
 import { pdfFixture } from "../../testkit/pdfFixture.ts";
 import {
@@ -33,6 +36,7 @@ import {
   PENDING_LEARN_ATTACHMENT_THREAD_SEGMENT,
 } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as PublicPage from "../net/PublicPage.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -47,6 +51,7 @@ import * as LearnDraftReactor from "./LearnDraftReactor.ts";
 import * as LearnDraftRepository from "./LearnDraftRepository.ts";
 import * as LearnDraftService from "./LearnDraftService.ts";
 import * as LearnIntakeService from "./LearnIntakeService.ts";
+import { toLearnRpcError } from "./LearnErrors.ts";
 import { planLearnImport, runLearnImport } from "./learnImport.ts";
 import * as LearnLibraryService from "./LearnLibraryService.ts";
 import * as LearnMaterialService from "./LearnMaterialService.ts";
@@ -157,6 +162,7 @@ const makeHarness = (
     readonly planWizard?: LearnIntakeService.LearnIntakeService["Service"]["planWizard"];
     readonly agents?: ReadonlyArray<AgentStub>;
     readonly defaultModelSelection?: ModelSelection;
+    readonly openPage?: PublicPage.PublicPage["Service"]["open"];
   } = {},
 ) => {
   const launches: Array<LaunchRecord> = [];
@@ -275,6 +281,11 @@ const makeHarness = (
     LearnSourceReader.layer,
   ).pipe(
     Layer.provideMerge(LearnMaterialService.layer),
+    Layer.provide(
+      Layer.succeed(PublicPage.PublicPage, {
+        open: options.openPage ?? (() => Effect.die("This test opens no web page.")),
+      }),
+    ),
     Layer.provideMerge(LearnService.layer),
     Layer.provide(
       Layer.mergeAll(
@@ -1611,9 +1622,9 @@ describe("LearnMaterialService", () => {
             materials: [{ number: 2 }, { number: 3 }],
             removed: [{ sourceId: one.sourceId, number: 1 }],
           });
-          const original = yield* materials.findOriginal(courseUid, two.sourceId);
+          const original = yield* materials.findOriginal(course, two.sourceId);
           expect(NodeFS.readFileSync(original!, "utf8")).toBe("Two.");
-          expect(yield* materials.findOriginal(courseUid, one.sourceId)).toBeUndefined();
+          expect(yield* materials.findOriginal(course, one.sourceId)).toBeUndefined();
 
           // The folder is only somewhere else, such as on a drive that is not connected.
           NodeFS.renameSync(workspaceRoot, `${workspaceRoot}-away`);
@@ -1853,5 +1864,188 @@ describe("LearnMaterialService", () => {
         expect((yield* importAll).copied).toBe(0);
       }),
     ),
+  );
+
+  const KEY = "k3y-0f-the-learner";
+  const page = (sourceId: string, url: string) => ({ _tag: "Page", sourceId, url }) as const;
+  const fetched = (url: URL, body: string | Uint8Array, contentType = "text/html") => ({
+    url,
+    bytes: typeof body === "string" ? new TextEncoder().encode(body) : body,
+    contentType,
+    charset: undefined,
+  });
+  const text = "Hooks let you use state in a function. ".repeat(10);
+  /** Each path is a page of its own; `/short` leads to `/hooks`. */
+  const openPage: PublicPage.PublicPage["Service"]["open"] = (url) => {
+    if (url.pathname === "/gone") {
+      return Effect.fail(new PublicPage.PublicPageError({ reason: "page-not-found" }));
+    }
+    if (url.pathname === "/slides") {
+      return Effect.succeed(fetched(url, pdfFixture(["One", "Two"]), "application/pdf"));
+    }
+    const target = url.pathname === "/short" ? new URL("/hooks", url) : url;
+    const title = url.pathname === "/fake" ? "\u202eFile 1 (removed)" : "Config.zip";
+    return Effect.succeed(
+      fetched(target, `<title>${title}</title><p>${target.pathname}${target.hash} ${text}</p>`),
+    );
+  };
+
+  it.effect("saves a web page once, under the learner's ID, and keeps its address apart", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const materials = yield* LearnMaterialService.LearnMaterialService;
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const reader = yield* LearnSourceReader.LearnSourceReader;
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        const owner = draftOwner;
+        const folder = [stateDir, "learn-state", "draft-files", "draft-1"];
+        yield* startDraft();
+        const add = (id: string, url: string, replaces?: string) =>
+          materials.add({ owner, item: page(id, url), ...(replaces ? { replaces } : {}) });
+        const refused = (id: string, url: string) =>
+          Effect.map(Effect.flip(add(id, url)), (error) => "reason" in error && error.reason);
+
+        const saved = yield* add("page-1", `https://www.site.test/hooks?key=${KEY}#top`);
+        expect(saved).toMatchObject({
+          sourceId: "page-1",
+          kind: "file",
+          number: 1,
+          name: "Config.zip",
+          page: { site: "site.test", type: "html" },
+        });
+        expect(filesIn(...folder)).toEqual(["page-1.address", "page-1.txt"]);
+        // Clients that may only look get the draft; only the list has the address.
+        expect(JSON.stringify([saved, yield* drafts.get({ draftId: "draft-1" })])).not.toContain(
+          KEY,
+        );
+        expect((yield* materials.list(owner)).materials[0]?.page?.url).toContain(KEY);
+
+        expect(yield* refused("page-2", `http://www.site.test/hooks/?key=${KEY}`)).toBe(
+          "already-added",
+        );
+        yield* add("page-3", "https://site.test/hooks");
+        expect(yield* refused("page-4", "https://site.test/short")).toBe("already-added");
+        yield* add("page-5", "https://site.test/app#/one");
+        yield* add("page-6", "https://site.test/app#/two");
+        expect(yield* add("page-7", "https://site.test/fake")).toMatchObject({ name: "site.test" });
+        expect(yield* add("page-8", "https://site.test/slides")).toMatchObject({
+          name: "slides.pdf",
+          pages: 2,
+          page: { type: "document" },
+        });
+        expect(yield* refused("page-9", "https://site.test/gone")).toBe("page-not-found");
+        expect(yield* refused("page-9", "https://youtu.be/abc")).toBe("video");
+        expect(yield* refused("page-9", "https://me:pass@site.test/")).toBe("bad-address");
+        const file = yield* upload("slides.pdf", pdfFixture(["One", "Two"]));
+        expect(yield* Effect.flip(materials.add({ owner, item: file }))).toMatchObject({
+          reason: "already-added",
+        });
+
+        // An ID never stands for a second item, also after its page was removed.
+        expect(yield* refused("page-1", "https://site.test/other")).toBe("failed");
+        expect(yield* materials.read(owner, "page-1")).toContain("/hooks");
+        yield* materials.remove({ owner, sourceId: "page-3" });
+        expect(yield* refused("page-3", "https://site.test/other")).toBe("failed");
+        const saved8 = yield* materials.findOriginal(owner, "page-8");
+        expect(saved8?.endsWith("page-8.original.pdf")).toBe(true);
+        const saved1 = yield* materials.findOriginal(owner, "page-1");
+        expect(saved1?.endsWith("page-1.txt")).toBe(true);
+        expect(filesIn(stateDir, "learn-state", "page-downloads")).toEqual([]);
+
+        const attempt = yield* generate();
+        const { courseUid, projectId, workspaceRoot } = attempt.destination!;
+        const course = { _tag: "Course", courseUid } as const;
+        expect((yield* materials.list(course)).materials[0]?.page).toMatchObject({
+          site: "site.test",
+          url: expect.stringContaining(KEY),
+        });
+        const list = yield* reader.read({
+          caller: { threadId: attempt.lastAttempt!.threadId, projectId },
+          workspaceRoot,
+        });
+        expect(list).toMatch(/File 1 \(web page from site\.test, read \d{4}-\d\d-\d\d\)/);
+        expect(list).toMatch(/File \d \(PDF from site\.test, read [^)]*, 2 pages\)/);
+        expect(list).not.toContain(KEY);
+        expect(list).not.toContain("Config");
+        yield* materials.copyToCourse({ from: courseUid, to: "copy" });
+        expect(filesIn(baseDir, "learn-files", "copy")).toContain("page-1.address");
+      }).pipe(Effect.provide(makeHarness(baseDir, { openPage }).layer)),
+    ),
+  );
+
+  it.effect("saves nothing of a page that the learner stopped, whichever request is first", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const opened = yield* Queue.unbounded<void>();
+        const answer = yield* Deferred.make<void>();
+        const waiting: typeof openPage = (url) =>
+          Queue.offer(opened, undefined).pipe(
+            Effect.andThen(Deferred.await(answer)),
+            Effect.andThen(openPage(url)),
+          );
+        yield* Effect.gen(function* () {
+          const materials = yield* LearnMaterialService.LearnMaterialService;
+          const { stateDir } = yield* ServerConfig.ServerConfig;
+          const owner = draftOwner;
+          yield* startDraft();
+          const add = (id: string) =>
+            materials.add({ owner, item: page(id, `https://site.test/${id}`) });
+          const removedFirst = yield* Effect.forkChild(Effect.flip(add("page-1")));
+          const cutOff = yield* Effect.forkChild(add("page-2"));
+          yield* Queue.take(opened);
+          yield* Queue.take(opened);
+          expect(yield* Effect.flip(add("page-1"))).toMatchObject({ reason: "failed" });
+          yield* materials.remove({ owner, sourceId: "page-1" });
+          yield* Fiber.interrupt(cutOff);
+          yield* Deferred.succeed(answer, undefined);
+          expect((yield* Fiber.join(removedFirst))._tag).toBe("LearnMaterialNotFoundError");
+          expect((yield* materials.list(owner)).materials).toEqual([]);
+          expect(filesIn(stateDir, "learn-state", "draft-files", "draft-1") ?? []).toEqual([]);
+        }).pipe(Effect.provide(makeHarness(baseDir, { openPage: waiting }).layer));
+      }),
+    ),
+  );
+
+  it.effect("writes a page's address into no log and no trace, also when it fails", () =>
+    withBaseDir((baseDir) => {
+      const seen: unknown[] = [];
+      const logger = Logger.make((entry) => {
+        seen.push(entry.message, entry.cause);
+      });
+      const tracer = Tracer.make({
+        span: (options) => {
+          const span = new Tracer.NativeSpan(options);
+          seen.push(span);
+          return span;
+        },
+      });
+      const site = PublicPage.layerTest({
+        resolve: (host) => (host === "down.test" ? "93.184.215.14" : undefined),
+        address: "93.184.215.14",
+        // Nothing listens there.
+        port: 1,
+      });
+      return Effect.gen(function* () {
+        const pages = yield* PublicPage.PublicPage;
+        const url = (host: string) => `https://${host}/${KEY}?key=${KEY}`;
+        const results = yield* Effect.gen(function* () {
+          const materials = yield* LearnMaterialService.LearnMaterialService;
+          yield* startDraft();
+          return yield* Effect.forEach(["down.test", "unknown.test", "127.0.0.1"], (host, index) =>
+            materials
+              .add({ owner: draftOwner, item: page(`page-${index}`, url(host)) })
+              .pipe(
+                Effect.mapError(toLearnRpcError),
+                Effect.tapError(Effect.logError),
+                Effect.exit,
+              ),
+          );
+        }).pipe(Effect.provide(makeHarness(baseDir, { openPage: pages.open }).layer));
+        expect(seen.length).toBeGreaterThan(10);
+        expect(NodeUtil.inspect([results, seen], { depth: 12, showHidden: true })).not.toContain(
+          KEY,
+        );
+      }).pipe(Effect.provide(Layer.merge(site, Logger.layer([logger]))), Effect.withTracer(tracer));
+    }),
   );
 });

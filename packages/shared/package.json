@@ -226,6 +226,7 @@
     "./learnAuthoring": "./src/learnAuthoring.ts",
     "./learnContext": "./src/learnContext.ts",
     "./learnMaterials": "./src/learnMaterials.ts",
+    "./pageAddress": "./src/pageAddress.ts",
     "./learnPlanning": "./src/learnPlanning.ts",
     "./learnLook": "./src/learnLook.ts",
     "./learnFsrs": "./src/learnFsrs.ts",

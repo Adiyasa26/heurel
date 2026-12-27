@@ -2012,6 +2012,24 @@ const LearnMaterialFactFields = {
   /** The text probably holds a password or key, so nobody gets it before the learner allows it. */
   needsConsent: Schema.optional(Schema.Boolean),
 };
+/** Not the address itself, whose other parts can hold a private key. */
+const LearnPageSite = TrimmedNonEmptyString.check(Schema.isMaxLength(253));
+export const LearnPageUrl = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(2_000),
+  Schema.isPattern(/^https?:\/\//i),
+);
+
+/** Where a `file` came from that is a web page. */
+export const LearnMaterialPage = Schema.Struct({
+  site: LearnPageSite,
+  readAt: IsoDateTime,
+  /** `document`: a PDF, Office file or plain text by link, which kept its original. */
+  type: Schema.Literals(["html", "document"]),
+  /** Only in the answer of `learn.listMaterials`; a draft reaches clients that may only look. */
+  url: Schema.optional(LearnPageUrl),
+});
+export type LearnMaterialPage = typeof LearnMaterialPage.Type;
+
 const LearnMaterialFileFactFields = {
   sizeBytes: Schema.optional(NonNegativeInt),
   pages: Schema.optional(NonNegativeInt),
@@ -2019,6 +2037,7 @@ const LearnMaterialFileFactFields = {
   textPages: Schema.optional(NonNegativeInt),
   /** The file was too long: only its first part is used. */
   cut: Schema.optional(Schema.Boolean),
+  page: Schema.optional(LearnMaterialPage),
 };
 const LearnMaterialCourseProgress = Schema.Struct({
   passed: NonNegativeInt,
@@ -2071,6 +2090,8 @@ export const LearnAddMaterialInput = Schema.Struct({
       name: TrimmedNonEmptyString.check(Schema.isMaxLength(1_024)),
     }),
     Schema.TaggedStruct("Course", { courseUid: LearnCourseUid }),
+    /** The client picks the ID, a new one for every try, so it can remove what it stopped. */
+    Schema.TaggedStruct("Page", { url: LearnPageUrl, sourceId: LearnMaterialId }),
   ]),
   /** Takes this item's place. It goes only once the new one is ready. */
   replaces: Schema.optional(LearnMaterialId),
@@ -2518,6 +2539,17 @@ export const LearnMaterialProblem = Schema.Literals([
   "same-course",
   "disk-full",
   "not-editable",
+  // Only in the answer to a `Page`, so an older client never gets one.
+  "bad-address",
+  "private-address",
+  "no-such-site",
+  "no-connection",
+  "needs-sign-in",
+  "page-not-found",
+  "site-refused",
+  "site-down",
+  "needs-browser",
+  "video",
 ]);
 export type LearnMaterialProblem = typeof LearnMaterialProblem.Type;
 
