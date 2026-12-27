@@ -1155,8 +1155,9 @@ const layerMakeRoutes = Layer.mergeAll(
       LearnMapIds.layer.pipe(Layer.provide(LearnGitHistory.layer)),
     ).pipe(
       Layer.provideMerge(LearnDraftService.layer.pipe(Layer.provide(LearnIntakeService.layer))),
-      Layer.provideMerge(LearnMaterialService.layer.pipe(Layer.provide(PublicPage.layer))),
+      Layer.provideMerge(LearnMaterialService.layer),
       Layer.provideMerge(LearnService.layer),
+      Layer.provide(PublicPage.layer),
       Layer.provide(Layer.merge(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink)),
     ),
   ),
