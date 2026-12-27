@@ -40,6 +40,8 @@ export class PublicPageError extends Schema.TaggedError<PublicPageError>()("Publ
     "no-text",
     "unsupported",
   ]),
+  /** A browser may still get what the website did not give Heurel. */
+  mayOpenInBrowser: Schema.optionalKey(Schema.Boolean),
 }) {
   override get message(): string {
     return `Could not open the web page: ${this.reason}.`;
@@ -58,7 +60,14 @@ export interface FetchedPage {
 /** Opens a page of the public internet, and nothing else: no private network, sign-in or cookie. */
 export class PublicPage extends Context.Service<
   PublicPage,
-  { readonly open: (address: URL) => Effect.Effect<FetchedPage, PublicPageError> }
+  {
+    readonly open: (address: URL) => Effect.Effect<FetchedPage, PublicPageError>;
+    /** The same rules for a page that another program opened. Gives where it ended. */
+    readonly accept: (page: {
+      readonly url: string;
+      readonly status: number;
+    }) => Effect.Effect<URL, PublicPageError>;
+  }
 >()("heurel/net/PublicPage") {}
 
 const fail = (reason: PublicPageError["reason"]) => Effect.fail(new PublicPageError({ reason }));
@@ -217,7 +226,7 @@ const make = Effect.fnUntraced(function* (network: {
     }
     const problem = statusProblem(status);
     const encoding = (headers["content-encoding"] ?? "").trim().toLowerCase();
-    if (problem === "site-refused") return yield* fail(problem);
+    if (problem === "site-refused" && status !== 403) return yield* fail(problem);
     if (problem !== undefined) {
       const start = yield* readBody(response, HUMAN_CHECK_SCAN_CHARS).pipe(
         Effect.flatMap(({ bytes }) => unpack(bytes, encoding)),
@@ -225,7 +234,12 @@ const make = Effect.fnUntraced(function* (network: {
         Effect.timeout("3 seconds"),
         Effect.orElseSucceed(() => ""),
       );
-      return yield* fail(isHumanCheck(start) ? "site-refused" : problem);
+      if (isHumanCheck(start)) return yield* fail("site-refused");
+      return yield* new PublicPageError({
+        reason: problem,
+        // Some websites refuse every program that is not a browser.
+        ...(status === 403 ? { mayOpenInBrowser: true } : {}),
+      });
     }
     if (Number(headers["content-length"] ?? 0) > MAX_BYTES) return yield* fail("too-large");
     const body = yield* readBody(response, MAX_BYTES);
@@ -244,7 +258,7 @@ const make = Effect.fnUntraced(function* (network: {
         url = answer;
       }
       // Mostly a website that waits for a cookie to come back.
-      return yield* fail("needs-browser");
+      return yield* new PublicPageError({ reason: "needs-browser", mayOpenInBrowser: true });
     }).pipe(
       Effect.catchTags({
         HttpClientError: (error) => fail(connectionProblem(error)),
@@ -253,7 +267,18 @@ const make = Effect.fnUntraced(function* (network: {
     );
   });
 
-  return PublicPage.of({ open });
+  const accept = Effect.fn("PublicPage.accept")(function* (page: {
+    readonly url: string;
+    readonly status: number;
+  }) {
+    if (!URL.canParse(page.url)) return yield* fail("site-down");
+    const url = new URL(page.url);
+    yield* checkAddress(url);
+    const problem = statusProblem(page.status);
+    return problem === undefined ? url : yield* fail(problem);
+  });
+
+  return PublicPage.of({ open, accept });
 });
 
 const layerWith = (

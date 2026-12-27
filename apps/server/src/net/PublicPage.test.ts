@@ -145,6 +145,8 @@ it.effect("sends nothing of the learner's and says what the website answered", (
       "503": "site-down",
       loop: "needs-browser",
     });
+    const inBrowser = yield* Effect.flip(site.open("http://site.test/403"));
+    expect(inBrowser.mayOpenInBrowser).toBe(true);
     expect(yield* site.problem("http://unknown.example/")).toMatch(/^no-(such-site|connection)$/);
   }).pipe(Effect.scoped),
 );

@@ -31,6 +31,7 @@ import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Result from "effect/Result";
 import * as Semaphore from "effect/Semaphore";
 
 import { deletePendingAttachment } from "../assets/AttachmentUpload.ts";
@@ -44,6 +45,8 @@ import * as ServerConfig from "../config.ts";
 import * as PublicPage from "../net/PublicPage.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import type { DocumentContent } from "../provider/documentRead.ts";
+import type { PageContent } from "../provider/htmlText.ts";
+import * as FirecrawlLocal from "../webReader/FirecrawlLocal.ts";
 import { unavailableReason } from "./LearnCourseResults.ts";
 import {
   LearnDraftConflictError,
@@ -247,6 +250,9 @@ const toUtf8 = ({ bytes, charset }: Pick<PublicPage.FetchedPage, "bytes" | "char
 
 const refuse = (reason: LearnMaterialProblem) => Effect.fail(new LearnMaterialError({ reason }));
 
+const isProblem = (error: LearnError, reason: LearnMaterialProblem) =>
+  error._tag === "LearnMaterialError" && error.reason === reason;
+
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -258,6 +264,7 @@ const make = Effect.gen(function* () {
   const learn = yield* LearnService.LearnService;
   const documents = yield* DocumentText.DocumentText;
   const publicPages = yield* PublicPage.PublicPage;
+  const firecrawl = yield* FirecrawlLocal.FirecrawlLocal;
   const files = yield* makeLearnMaterialFiles;
   const courseLocks = yield* KeyedLock.make<string>();
   /**
@@ -488,6 +495,40 @@ const make = Effect.gen(function* () {
   const pageProblem = ({ reason }: { readonly reason: LearnMaterialProblem }) =>
     new LearnMaterialError({ reason });
 
+  const readHtml = Effect.fnUntraced(function* (page: PublicPage.FetchedPage) {
+    const filePath = yield* holdDownload(page.bytes, ".html");
+    const content = yield* documents
+      .readPage({ path: filePath, charset: page.charset })
+      .pipe(Effect.mapError(pageProblem));
+    return { ...content, url: page.url };
+  });
+
+  /** The page as a browser shows it. Without one that Heurel may use, `reason` stays. */
+  const readInBrowser = Effect.fnUntraced(function* (address: URL, reason: LearnMaterialProblem) {
+    const rendered = yield* firecrawl.render(address).pipe(
+      Effect.mapError(
+        (cause) =>
+          new LearnMaterialError({
+            reason: cause.reason === "timeout" ? "timeout" : reason,
+            cause,
+          }),
+      ),
+    );
+    const url = yield* publicPages.accept(rendered).pipe(Effect.mapError(pageProblem));
+    if (isVideoPage(url)) return yield* refuse("video");
+    const bytes = Buffer.from(rendered.html);
+    return yield* readHtml({ url, bytes, contentType: "text/html", charset: "utf-8" });
+  });
+
+  /** What the website refused to Heurel. An empty frame around a PDF is still a refusal. */
+  const readRefused = (address: URL, reason: LearnMaterialProblem) =>
+    readInBrowser(address, reason).pipe(
+      Effect.catchIf(
+        (error) => isProblem(error, "no-text") || isProblem(error, "needs-browser"),
+        () => refuse(reason),
+      ),
+    );
+
   const readPage = Effect.fn("LearnMaterialService.readPage")(
     function* (
       item: { readonly url: string; readonly sourceId: string },
@@ -496,27 +537,19 @@ const make = Effect.gen(function* () {
       const address = parsePageAddress(item.url);
       if (address === undefined) return yield* refuse("bad-address");
       if (isVideoPage(address)) return yield* refuse("video");
+      const addressesTo = (end: URL) => (end.href === address.href ? [address] : [address, end]);
       yield* checkFits({ kind: "file", addresses: [address] });
-      const fetched = yield* publicPages.open(address).pipe(Effect.mapError(pageProblem));
-      if (isVideoPage(fetched.url)) return yield* refuse("video");
-      const addresses =
-        fetched.url.href === address.href ? [address] : ([address, fetched.url] as const);
-      yield* checkFits({ kind: "file", addresses });
 
-      const file = pageFileType(fetched);
-      if (file.type === "video" || file.type === "unsupported") return yield* refuse(file.type);
-      const site = pageSite(fetched.url);
-      const page = (type: "html" | "document") =>
-        Effect.map(DateTime.now, (now) => ({ site, readAt: DateTime.formatIso(now), type }));
       const hashOf = (bytes: Uint8Array) =>
         digest.digest(Digest.sha256, bytes).pipe(Effect.map(Hex.encode), Effect.orDie);
-
-      if (file.type === "html") {
-        const filePath = yield* holdDownload(fetched.bytes, ".html");
-        const { cut, text, title } = yield* documents
-          .readPage({ path: filePath, charset: fetched.charset })
-          .pipe(Effect.mapError(pageProblem));
+      const page = (site: string, type: "html" | "document") =>
+        Effect.map(DateTime.now, (now) => ({ site, readAt: DateTime.formatIso(now), type }));
+      const htmlItem = Effect.fnUntraced(function* (content: PageContent & { readonly url: URL }) {
+        const { cut, text, title, url } = content;
+        const addresses = addressesTo(url);
+        yield* checkFits({ kind: "file", addresses });
         const bytes = Buffer.from(text);
+        const site = pageSite(url);
         return {
           record: {
             sourceId: item.sourceId,
@@ -525,16 +558,40 @@ const make = Effect.gen(function* () {
             sizeBytes: bytes.byteLength,
             // A page's bytes change on every visit, even when it still says the same.
             contentHash: yield* hashOf(bytes),
-            page: yield* page("html"),
+            page: yield* page(site, "html"),
             ...(cut ? { cut } : {}),
             ...(hasLikelySecret(bytes) ? { needsConsent: true } : {}),
           },
           text,
           addresses,
         } satisfies PreparedItem;
+      });
+
+      const opened = yield* Effect.result(publicPages.open(address));
+      if (Result.isFailure(opened)) {
+        const { mayOpenInBrowser, reason } = opened.failure;
+        if (mayOpenInBrowser !== true) return yield* refuse(reason);
+        return yield* htmlItem(yield* readRefused(address, reason));
+      }
+      const fetched = opened.success;
+      if (isVideoPage(fetched.url)) return yield* refuse("video");
+      const addresses = addressesTo(fetched.url);
+      yield* checkFits({ kind: "file", addresses });
+
+      const file = pageFileType(fetched);
+      if (file.type === "video" || file.type === "unsupported") return yield* refuse(file.type);
+      if (file.type === "html") {
+        const content = yield* readHtml(fetched).pipe(
+          Effect.catchIf(
+            (error) => isProblem(error, "needs-browser"),
+            () => readInBrowser(fetched.url, "needs-browser"),
+          ),
+        );
+        return yield* htmlItem(content);
       }
 
       const { extension } = file;
+      const site = pageSite(fetched.url);
       // Of the bytes as they came, so the same file from the learner's disk is found.
       const contentHash = yield* hashOf(fetched.bytes);
       const original = extension === ".txt" ? toUtf8(fetched) : fetched.bytes;
@@ -551,7 +608,7 @@ const make = Effect.gen(function* () {
           name: pageDocumentName(fetched.url, extension, site),
           sizeBytes,
           contentHash,
-          page: yield* page("document"),
+          page: yield* page(site, "document"),
           ...documentFacts(content),
         },
         text: content.text,
