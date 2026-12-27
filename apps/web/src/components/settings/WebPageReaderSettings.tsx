@@ -80,7 +80,7 @@ export function WebPageReaderSettings() {
   const computers = environments.filter(
     (item) =>
       item.connection.phase === "connected" &&
-      item.serverConfig?.environment.capabilities.webPageReader === true,
+      item.serverConfig?.environment.capabilities?.webPageReader === true,
   );
   const [selected, setSelected] = useState<string | null>(null);
   const current = computers.find((item) => item.environmentId === selected) ?? computers[0];

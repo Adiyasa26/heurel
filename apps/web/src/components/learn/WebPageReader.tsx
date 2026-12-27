@@ -25,7 +25,7 @@ export function useWebPageReader(environmentId: EnvironmentId) {
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const canRead = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const denied = useEnvironmentScopeDenied(environmentId, AuthOrchestrationReadScope);
-  const supported = canRead && config?.environment.capabilities.webPageReader === true;
+  const supported = canRead && config?.environment.capabilities?.webPageReader === true;
   const result = useAtomValue(
     supported ? reader.status({ environmentId, input: {} }) : unsupported,
   );
@@ -89,7 +89,7 @@ export function useWebPageReader(environmentId: EnvironmentId) {
     busy,
     failedAction,
     run,
-    offered: config?.settings.webPageReader.offered === true,
+    offered: config?.settings.webPageReader?.offered === true,
     loading:
       config === null || (!canRead && !denied) || (supported && AsyncResult.isInitial(result)),
   };
