@@ -82,6 +82,7 @@ export class FirecrawlLocalError extends Schema.TaggedError<FirecrawlLocalError>
 
 class DownloadError extends Schema.TaggedError<DownloadError>()("FirecrawlLocalDownloadError", {
   reason: Schema.String,
+  isUnverified: Schema.optionalKey(Schema.Boolean),
 }) {
   override get message(): string {
     return `Could not download Firecrawl Local: ${this.reason}.`;
@@ -422,7 +423,7 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
           Effect.gen(function* () {
             receivedBytes += chunk.byteLength;
             if (receivedBytes > expected.size) {
-              return yield* new DownloadError({ reason: "too large" });
+              return yield* new DownloadError({ reason: "too large", isUnverified: true });
             }
             const now = yield* Clock.currentTimeMillis;
             if (now - reportedAt < PROGRESS_EVERY_MS) return;
@@ -433,8 +434,11 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
         Stream.run(fileSystem.sink(partFile, { mode: 0o700 })),
       );
       yield* report({ work: { type: "checking" } });
-      if (receivedBytes !== expected.size || !(yield* isTheBuild(partFile, expected))) {
-        return yield* new DownloadError({ reason: "not the expected file" });
+      if (receivedBytes < expected.size) {
+        return yield* new DownloadError({ reason: "cut short" });
+      }
+      if (!(yield* isTheBuild(partFile, expected))) {
+        return yield* new DownloadError({ reason: "not the expected file", isUnverified: true });
       }
       yield* fileSystem.rename(partFile, ownFile).pipe(
         Effect.retry({
@@ -452,7 +456,10 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
             Effect.andThen(
               report({
                 work: null,
-                problem: error._tag === "PlatformError" ? "storage" : "download",
+                problem:
+                  error._tag === "FirecrawlLocalDownloadError" && error.isUnverified === true
+                    ? "unverified"
+                    : "download",
               }),
             ),
           ),

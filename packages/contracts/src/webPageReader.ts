@@ -23,8 +23,11 @@ export const WebPageReaderStatus = Schema.Struct({
       Schema.Struct({ type: Schema.Literal("checking") }),
     ]),
   ),
-  /** Why the last try to install it did not work. `copy-unusable`: the user's own copy. */
-  problem: Schema.NullOr(Schema.Literals(["copy-unusable", "download", "storage"])),
+  /**
+   * Why the last try to install it did not work. `copy-unusable`: the user's own copy.
+   * `unverified`: the download is not the file Heurel expects.
+   */
+  problem: Schema.NullOr(Schema.Literals(["copy-unusable", "download", "unverified"])),
 });
 export type WebPageReaderStatus = typeof WebPageReaderStatus.Type;
 

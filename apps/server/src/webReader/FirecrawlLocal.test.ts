@@ -342,7 +342,7 @@ it.live("downloads its own copy, once, and only starts the file it expects", () 
         enabled: true,
         copy: null,
         work: null,
-        problem: "download",
+        problem: "unverified",
       });
       expect(filesIn("firecrawl-local-0.1.1")).toEqual([]);
 
