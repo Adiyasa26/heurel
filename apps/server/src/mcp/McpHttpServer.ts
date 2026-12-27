@@ -50,6 +50,7 @@ import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as FirecrawlLocal from "../webReader/FirecrawlLocal.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as PullRequestWatchService from "../pullRequest/PullRequestWatchService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -362,6 +363,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       threadGroups: false,
     })),
   );
+  const webReader = yield* Effect.serviceOption(FirecrawlLocal.FirecrawlLocal);
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
@@ -492,6 +494,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const forge =
       limited.thread === undefined ? undefined : yield* lookupForge(limited.thread.threadId);
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
+    const webPages =
+      limited.thread !== undefined && Option.isSome(webReader) && (yield* webReader.value.isOn);
     return {
       ...limited,
       questionCursor:
@@ -502,6 +506,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       agentFeedback,
       workflows,
       threadGroups,
+      webPages,
       origin,
       ...(forge === undefined ? {} : { forge }),
       ...(toolExposure === undefined ? {} : { toolExposure }),

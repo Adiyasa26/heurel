@@ -422,6 +422,8 @@ export const McpToolUseCase = Schema.Struct({
     harness: Schema.optional(Schema.Literals(["claude", "codex"])),
     /** false: the project is on no forge Heurel reads, so Heurel hides its forge tools. */
     forge: Schema.optional(Schema.Boolean),
+    /** true: Firecrawl Local is on, so Heurel offers its tool for web pages to the thread. */
+    webPages: Schema.optional(Schema.Boolean),
     /** delegate_task `role` for a delegated child. Heurel builds the child's first message from it. */
     delegateRole: Schema.optional(OrchestratorMcpTaskRole),
     context: Schema.optional(Schema.String),
@@ -652,6 +654,8 @@ const defaultAgentFeedback = DEFAULT_SERVER_SETTINGS.agentFeedback.mode;
 const hiddenWhileFeedbackOff = enabledWhen(McpInvocationContext.hiddenWhileFeedbackOff);
 // Heurel lists PR and CI tools only to a thread whose project is on a forge it reads.
 const hiddenWithoutForge = enabledWhen(McpInvocationContext.hiddenWithoutForge);
+// Heurel offers this only while Firecrawl Local is on, and never to a delegated child.
+const hiddenWhileWebPagesOff = enabledWhen(McpInvocationContext.hiddenWhileWebPagesOff);
 /**
  * `tools` is Heurel as shipped. `raw` takes away Heurel's PR, CI and issue tools and their instructions,
  * so the agent works the forge with CLIs alone, to measure what the tools save.
@@ -669,6 +673,7 @@ const forArm = (value: string, arm: Arm | undefined) =>
 const visibleHeurelTools = (options: {
   readonly subagent?: boolean;
   readonly forge?: boolean;
+  readonly webPages?: boolean;
   readonly agentFeedback?: AgentFeedbackMode;
   readonly arm?: Arm;
 }) =>
@@ -678,6 +683,8 @@ const visibleHeurelTools = (options: {
       ((options.agentFeedback ?? defaultAgentFeedback) !== "off" ||
         !hiddenWhileFeedbackOff.has(tool.name)) &&
       (options.forge !== false || !hiddenWithoutForge.has(tool.name)) &&
+      ((options.webPages === true && options.subagent !== true) ||
+        !hiddenWhileWebPagesOff.has(tool.name)) &&
       !(options.subagent === true && hiddenFromSubagents.has(tool.name)),
   );
 
@@ -804,6 +811,7 @@ export const buildBase = (
     readonly keepUserInstructions: boolean;
     readonly subagent?: boolean;
     readonly forge?: boolean;
+    readonly webPages?: boolean;
     /** A native subagent starts from its task: Heurel appends nothing to its system prompt. */
     readonly nativeSubagent?: boolean;
     /** false: the thread has no agent device access, so Heurel's text leaves devices out. */
@@ -911,6 +919,7 @@ const buildCodexBase = (
     readonly effort?: string | undefined;
     readonly subagent?: boolean;
     readonly forge?: boolean;
+    readonly webPages?: boolean;
     /** false: the thread has no agent device access, so Heurel's text leaves devices out. */
     readonly deviceAccess?: boolean;
     /** false: the thread has no agent browser access, so Heurel's text leaves the browser out. */
@@ -3833,6 +3842,7 @@ const main = Effect.gen(function* () {
     browserAccess: boolean,
     forge: boolean,
     agentFeedback: AgentFeedbackMode = defaultAgentFeedback,
+    webPages = false,
   ): Effect.Effect<Base, Schema.SchemaError> =>
     codex
       ? decodeCodexCapture(template).pipe(
@@ -3843,6 +3853,7 @@ const main = Effect.gen(function* () {
               effort: flags.effort,
               subagent: role === "delegated-child",
               forge,
+              webPages,
               deviceAccess,
               browserAccess,
               agentFeedback,
@@ -3858,6 +3869,7 @@ const main = Effect.gen(function* () {
               subagent: role === "delegated-child",
               nativeSubagent: role === "native-subagent",
               forge,
+              webPages,
               deviceAccess,
               browserAccess,
               agentFeedback,
@@ -3872,14 +3884,15 @@ const main = Effect.gen(function* () {
         );
   // Codex has no native subagents; its cases with that role run as top-level threads.
   const baseKey = ({ setup }: McpToolUseCase) =>
-    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? defaultAgentFeedback}`;
+    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? defaultAgentFeedback}:${setup.webPages === true}`;
   const base = yield* buildFor("top", true, true, true);
-  const bases = new Map<string, Base>([[`top:true:true:true:${defaultAgentFeedback}`, base]]);
+  const bases = new Map<string, Base>([[`top:true:true:true:${defaultAgentFeedback}:false`, base]]);
   for (const testCase of selected) {
     const key = baseKey(testCase);
     if (bases.has(key)) continue;
-    const [role, device, browser, forge, feedback] = key.split(":") as [
+    const [role, device, browser, forge, feedback, webPages] = key.split(":") as [
       McpToolUseCase["setup"]["role"],
+      string,
       string,
       string,
       string,
@@ -3893,6 +3906,7 @@ const main = Effect.gen(function* () {
         browser === "true",
         forge === "true",
         feedback as AgentFeedbackMode,
+        webPages === "true",
       ),
     );
   }

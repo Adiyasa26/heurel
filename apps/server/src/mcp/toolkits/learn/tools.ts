@@ -87,6 +87,23 @@ const LearnReadSourceTool = Tool.make("learn_read_source", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
 
+const LearnReadPageTool = Tool.make("learn_read_page", {
+  ...shared,
+  description:
+    "Read the text of one public web page while you teach or write this chat's course. At most 10 pages per turn.",
+  parameters: Schema.Struct({
+    workspaceRoot: TrimmedNonEmptyString,
+    url: TrimmedNonEmptyString,
+    page: Schema.optionalKey(PositiveInt).annotate({ description: "Start here." }),
+  }),
+  success: Schema.Struct({ text: Schema.String }),
+  dependencies: [...shared.dependencies, LearnSourceReader.LearnSourceReader],
+})
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileWebPagesOff)
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, true);
+
 const LearnProposePatchTool = Tool.make("learn_propose_patch", {
   ...shared,
   description:
@@ -194,6 +211,7 @@ export const LearnSnapshotToolkit = Toolkit.make(LearnRequestSnapshotTool);
 export const LearnToolkit = Toolkit.make(
   LearnReadNodeTool,
   LearnReadSourceTool,
+  LearnReadPageTool,
   LearnProposePatchTool,
   LearnRunCheckTool,
   LearnPreflightTool,

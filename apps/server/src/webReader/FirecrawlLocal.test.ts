@@ -192,6 +192,7 @@ it.live("uses the copy on the computer after a click, and never lets it reach th
         work: null,
       });
       expect(yield* Effect.flip(reader.render(ADDRESS))).toMatchObject({ reason: "off" });
+      expect(yield* reader.isOn).toBe(false);
       expect(computer.runs).toEqual([]);
 
       expect(yield* reader.install({ allowDownload: false })).toMatchObject({
@@ -201,6 +202,7 @@ it.live("uses the copy on the computer after a click, and never lets it reach th
         problem: null,
       });
       expect(computer.runs.map((run) => run.arguments)).toEqual([["--version"]]);
+      expect(yield* reader.isOn).toBe(true);
 
       expect(yield* reader.render(ADDRESS)).toEqual({
         url: ADDRESS.href,
@@ -247,6 +249,7 @@ it.live("uses the copy on the computer after a click, and never lets it reach th
       NodeFS.rmSync(computer.copy);
       expect(yield* Effect.flip(reader.render(ADDRESS))).toMatchObject({ reason: "off" });
       expect(yield* until(() => true)).toMatchObject({ enabled: true, copy: null, work: null });
+      expect(yield* reader.isOn).toBe(false);
     }).pipe(
       Effect.provide(Layer.merge(computer.start(), Logger.layer([logger]))),
       Effect.withTracer(tracer),

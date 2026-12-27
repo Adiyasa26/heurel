@@ -108,6 +108,8 @@ export class FirecrawlLocal extends Context.Service<
     readonly cancel: Effect.Effect<WebPageReaderStatus, WebPageReaderError>;
     /** Deletes Heurel's own copy, never one that the user installed. */
     readonly remove: Effect.Effect<WebPageReaderStatus, WebPageReaderError>;
+    /** Whether the user switched it on and there is a program for it. */
+    readonly isOn: Effect.Effect<boolean>;
     readonly render: (address: URL) => Effect.Effect<RenderedPage, FirecrawlLocalError>;
   }
 >()("heurel/webReader/FirecrawlLocal") {}
@@ -389,6 +391,14 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
     } satisfies WebPageReaderStatus;
   });
 
+  const isOn = Effect.gen(function* () {
+    if (!(yield* wanted)) return false;
+    const copy = yield* look;
+    if (copy === undefined) return false;
+    if (verdictOf(copy) === undefined) yield* recheck.pipe(Effect.forkIn(scope));
+    return verdictOf(copy) !== false;
+  });
+
   const changes = Stream.unwrap(
     settings.subscribeChanges.pipe(
       Effect.map((settingsChanges) =>
@@ -574,7 +584,7 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
     Effect.forkScoped,
   );
 
-  return FirecrawlLocal.of({ changes, install, cancel, remove, render });
+  return FirecrawlLocal.of({ changes, install, cancel, remove, isOn, render });
 });
 
 const accountHome = () => {
