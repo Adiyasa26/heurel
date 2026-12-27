@@ -139,12 +139,16 @@ export function AttachmentFilePreview(props: {
         environmentId: EnvironmentId;
         resource: Extract<
           AssetResource,
-          { _tag: "media-file" | "draft-workspace-file" | "learn-material" }
+          {
+            _tag: "media-file" | "draft-workspace-file" | "learn-material" | "learn-draft-material";
+          }
         >;
       };
   htmlRender?: boolean;
   /** Shows the source only, for a host that owns the rendered view and its toggle. */
   sourceOnly?: boolean;
+  /** Shows the bytes as text whatever the name ends in, so nothing in them can load anything. */
+  plainText?: boolean;
   pdfReveal?: PdfReveal | undefined;
   threadRef?: ScopedThreadRef;
   origin?: string;
@@ -163,9 +167,11 @@ export function AttachmentFilePreview(props: {
   const isClientHost = useAtomValue(clientHostEnvironmentAtom(props.asset?.environmentId ?? null));
   const isLocalFile = !!props.file || isClientHost;
   const embedded = props.actionsTarget !== undefined;
-  const kind = filePreviewKind(props);
-  const officeKind = officePreviewKind(props);
-  const delimiter = filePreviewDelimiter(props);
+  const kind = props.plainText ? "text" : filePreviewKind(props);
+  const officeKind = props.plainText ? null : officePreviewKind(props);
+  const delimiter = props.plainText ? null : filePreviewDelimiter(props);
+  // A viewer picks its colors, and the computer its app, by how a name ends.
+  const fileName = props.plainText ? `${props.name}.txt` : props.name;
   const renderedMode = props.sourceOnly
     ? null
     : kind === "mermaid"
@@ -228,7 +234,9 @@ export function AttachmentFilePreview(props: {
     : null;
   const resource = assetResource ?? attachmentResource;
   const downloadResource = resource
-    ? resource._tag === "draft-workspace-file" || resource._tag === "learn-material"
+    ? resource._tag === "draft-workspace-file" ||
+      resource._tag === "learn-material" ||
+      resource._tag === "learn-draft-material"
       ? resource
       : { ...resource, disposition: "attachment" as const }
     : null;
@@ -416,7 +424,7 @@ export function AttachmentFilePreview(props: {
       setTimeout(() => URL.revokeObjectURL(downloadUrl), 30_000);
       const anchor = document.createElement("a");
       anchor.href = downloadUrl;
-      anchor.download = props.name;
+      anchor.download = fileName;
       anchor.click();
     }).then((result) => {
       if (!AsyncResult.isSuccess(result)) {
@@ -452,7 +460,7 @@ export function AttachmentFilePreview(props: {
     <Suspense fallback={<FileSurfaceLoading />}>
       <LargeTextViewer
         key={`${url}:${rendered}:${revision}`}
-        name={props.name}
+        name={fileName}
         src={url}
         sizeBytes={props.sizeBytes}
         isLocalFile={isLocalFile}
@@ -499,7 +507,7 @@ export function AttachmentFilePreview(props: {
         </ScrollArea>
       </RenderedMarkdownFind>
     ) : (
-      <ReadOnlySourcePreview name={props.name} text={content.text} wordWrap={wordWrap} />
+      <ReadOnlySourcePreview name={fileName} text={content.text} wordWrap={wordWrap} />
     )
   ) : kind === "archive" || kind === "sqlite" ? (
     <BinaryFilePreview
@@ -550,7 +558,9 @@ export function AttachmentFilePreview(props: {
               ? `${props.asset.environmentId}:${props.asset.attachmentId}`
               : resource?._tag === "learn-material"
                 ? `${props.asset?.environmentId}:${resource.courseUid}:${resource.sourceId}`
-                : undefined
+                : resource?._tag === "learn-draft-material"
+                  ? `${props.asset?.environmentId}:${resource.draftId}:${resource.sourceId}`
+                  : undefined
       }
     />
   ) : kind === "audio" && browserCanPlayAudio(props) ? (

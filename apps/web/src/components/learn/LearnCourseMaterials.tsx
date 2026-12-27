@@ -86,14 +86,9 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
           "courseUid" in input ? { kind: "course" } : { kind: "file", sizeBytes: input.size },
         );
         if (limit) return learnMaterialProblem(gt, limit);
-        const result = await addLearnMaterial(
-          materialClient,
-          gt,
-          owner,
-          input,
-          setProgress,
+        const result = await addLearnMaterial(materialClient, gt, owner, input, setProgress, {
           replaces,
-        );
+        });
         if (!result.item) return result.error;
         kept.push(result.item);
       }

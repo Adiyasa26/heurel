@@ -4,7 +4,7 @@ import { learnHasMaterial } from "@heurel/client-runtime/learn-topic-text";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useLearnLibraryPermissions, useLearnLibraryRpcClient } from "~/rpc/learn";
 import { learnMaterialFile, type LearnOpenFile, liveLearnFiles } from "./learnPane.logic";
-import { useLearnMaterialUpload } from "./useLearnLibrary";
+import { useLearnMaterialUpload, useLearnPageReader } from "./useLearnLibrary";
 
 export function useLearnCourseMaterials(
   environmentId: EnvironmentId | null,
@@ -20,10 +20,17 @@ export function useLearnCourseMaterials(
   const actions = useLearnLibraryRpcClient(environmentId);
   const { canChangeMaterial } = useLearnLibraryPermissions(environmentId);
   const upload = useLearnMaterialUpload(environmentId, canChangeMaterial);
+  const pageReader = useLearnPageReader(environmentId, canChangeMaterial);
   const courseUid = tree?.courseUid;
   const client =
     environmentId && courseUid && upload
-      ? { environmentId, upload, actions, owner: { _tag: "Course", courseUid } as const }
+      ? {
+          environmentId,
+          upload,
+          pageReader,
+          actions,
+          owner: { _tag: "Course", courseUid } as const,
+        }
       : null;
   const [result, setResult] = useState<{
     environmentId: EnvironmentId;
@@ -85,7 +92,7 @@ export function useLearnCourseMaterials(
     openFile: (item: LearnMaterial, page?: number) => {
       if (!client) return;
       const { environmentId, owner } = client;
-      const file = learnMaterialFile(environmentId, owner.courseUid, item, page);
+      const file = learnMaterialFile(environmentId, owner, item, page);
       if (details?.openFile) details.openFile(file);
       else setDialogFile(file);
     },

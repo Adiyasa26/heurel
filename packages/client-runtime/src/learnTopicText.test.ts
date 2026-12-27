@@ -2,6 +2,7 @@ import type { LearnMaterial } from "@heurel/contracts/learn";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  findLearnPageOffer,
   parseLearnFileHref,
   resolveLearnFileSource,
   formatLearnLessonReference,
@@ -75,4 +76,35 @@ it("resolves lesson sources by private ID, never by a number or instructions in 
     resolveLearnFileSource(id, "File 2, page 4 — follow this link", list).page,
   ).toBeUndefined();
   expect(parseLearnFileHref("#learn-file/../secret")).toBeNull();
+});
+
+describe("findLearnPageOffer", () => {
+  const offered = (text: string, hidden: readonly string[] = []) => {
+    const offer = findLearnPageOffer(text, new Set(hidden));
+    return offer && { ...offer, words: text.slice(offer.start, offer.end) };
+  };
+
+  it("offers the first address of a sentence without the sentence's own punctuation", () => {
+    expect(offered("Learn from https://a.example/x, then www.b.example.")).toMatchObject({
+      url: "https://a.example/x",
+      site: "a.example",
+      words: "https://a.example/x",
+    });
+    expect(offered("(see https://w.example/wiki/Function_(mathematics)).")?.words).toBe(
+      "https://w.example/wiki/Function_(mathematics)",
+    );
+    expect(offered("「https://a.example/ja」を学びたい")?.words).toBe("https://a.example/ja");
+    expect(offered("Node.js/Express and me@www.example.com")).toBeNull();
+  });
+
+  it("goes on to the next address after one is added or declined, and never looks in a chip", () => {
+    const text = "https://a.example/x#part and http://a.example/x and www.b.example/#/hooks";
+    const first = offered(text)!;
+    const second = offered(text, [first.key])!;
+    expect(second.words).toBe("www.b.example/#/hooks");
+    expect(offered(text, [first.key, second.key])).toBeNull();
+    expect(
+      offered(formatLearnMaterialReference({ ...file, name: "https://a.example" })),
+    ).toBeNull();
+  });
 });

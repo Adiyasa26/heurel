@@ -21,11 +21,18 @@ export function LearnFileView({ file, onClose }: { file: LearnOpenFile; onClose?
         source.kind === "material"
           ? {
               environmentId,
-              resource: {
-                _tag: "learn-material",
-                courseUid: source.courseUid,
-                sourceId: source.sourceId,
-              },
+              resource:
+                source.owner._tag === "Course"
+                  ? {
+                      _tag: "learn-material",
+                      courseUid: source.owner.courseUid,
+                      sourceId: source.sourceId,
+                    }
+                  : {
+                      _tag: "learn-draft-material",
+                      draftId: source.owner.draftId,
+                      sourceId: source.sourceId,
+                    },
             }
           : { environmentId, attachmentId: source.attachmentId }
       }
@@ -36,6 +43,7 @@ export function LearnFileView({ file, onClose }: { file: LearnOpenFile; onClose?
           }
         : {})}
       sourceOnly={filePreviewKind(file) === "html"}
+      plainText={file.page?.type === "html"}
       pdfReveal={file.reveal}
       {...(onClose ? { onClose } : {})}
     />

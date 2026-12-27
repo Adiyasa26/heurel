@@ -3826,12 +3826,16 @@ describe("LearnWorkspaceView", () => {
       mimeType: "application/pdf",
       sizeBytes: 9,
     });
-    const material = learnMaterialFile(ENVIRONMENT, "modeling", {
-      kind: "file",
-      sourceId: "two",
-      number: 1,
-      name: "two.pdf",
-    });
+    const material = learnMaterialFile(
+      ENVIRONMENT,
+      { _tag: "Course", courseUid: "modeling" },
+      {
+        kind: "file",
+        sourceId: "two",
+        number: 1,
+        name: "two.pdf",
+      },
+    );
     const tab = (name: string) => page.getByRole("button", { name, exact: true });
     const { openFile } = useLearnStudioStore.getState();
     await act(() => openFile(attachment));

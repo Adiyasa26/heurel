@@ -5,9 +5,10 @@ import {
   type LearnTreeNodeSummary,
   type LearnTreeSnapshot,
   type LearnZoomLevel,
-  type LearnCourseUid,
   type LearnMaterial,
   type LearnMaterialList,
+  type LearnMaterialOwner,
+  type LearnMaterialPage,
 } from "@heurel/contracts/learn";
 import {
   isLearnNodeOpenable,
@@ -541,27 +542,30 @@ export interface LearnOpenFile {
   readonly source:
     | {
         readonly kind: "material";
-        readonly courseUid: LearnCourseUid;
+        readonly owner: LearnMaterialOwner;
         readonly sourceId: LearnMaterial["sourceId"];
       }
     | { readonly kind: "attachment"; readonly attachmentId: string };
+  /** Set for a web page. Its `html` text is shown as it is and never drawn. */
+  readonly page?: LearnMaterialPage | undefined;
   /** The PDF page to show, counted from 0. A new object asks again. */
   readonly reveal: { readonly page: number | null };
 }
 
 export function learnMaterialFile(
   environmentId: EnvironmentId,
-  courseUid: LearnCourseUid,
+  owner: LearnMaterialOwner,
   item: LearnMaterial,
   page?: number,
 ): LearnOpenFile {
   return {
-    key: JSON.stringify([environmentId, courseUid, item.sourceId]),
+    key: JSON.stringify([environmentId, owner, item.sourceId]),
     environmentId,
     name: item.name,
     mimeType: "application/octet-stream",
     sizeBytes: item.sizeBytes ?? 0,
-    source: { kind: "material", courseUid, sourceId: item.sourceId },
+    source: { kind: "material", owner, sourceId: item.sourceId },
+    page: item.page,
     reveal: { page: page === undefined ? null : page - 1 },
   };
 }
@@ -591,7 +595,8 @@ export function liveLearnFiles(
   const isLive = ({ source, ...file }: LearnOpenFile) =>
     file.environmentId === environmentId &&
     (source.kind === "attachment" ||
-      (source.courseUid === courseUid &&
+      (source.owner._tag === "Course" &&
+        source.owner.courseUid === courseUid &&
         (!list || list.materials.some((item) => item.sourceId === source.sourceId))));
   return files.every(isLive) ? files : files.filter(isLive);
 }

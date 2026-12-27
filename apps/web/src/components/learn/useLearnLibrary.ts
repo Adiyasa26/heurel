@@ -128,6 +128,19 @@ export function useLearnMaterialUpload(
     : null;
 }
 
+/** Set where the learner can add a web page: the name of the computer that opens it. */
+export function useLearnPageReader(
+  environmentId: EnvironmentId | null,
+  canChangeMaterial: boolean,
+) {
+  const environment = useServerConfigs().get(environmentId!)?.environment;
+  return canChangeMaterial && environment?.capabilities.learnPages === true
+    ? { computer: environment.label }
+    : null;
+}
+
+export type LearnPageReader = NonNullable<ReturnType<typeof useLearnPageReader>>;
+
 export function useLearnLibrary(environmentId: EnvironmentId) {
   const navigate = useNavigate();
   const client = useLearnLibraryRpcClient(environmentId);
@@ -172,6 +185,7 @@ export function useLearnLibrary(environmentId: EnvironmentId) {
     environmentId,
     actions: client,
     materialUpload: useLearnMaterialUpload(environmentId, permissions.canChangeMaterial),
+    pageReader: useLearnPageReader(environmentId, permissions.canChangeMaterial),
     permissions,
     library,
     live,

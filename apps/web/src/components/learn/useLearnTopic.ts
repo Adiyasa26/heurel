@@ -1,4 +1,5 @@
 import type {
+  LearnMaterialProblem,
   LearnDraft,
   LearnMaterial,
   LearnMaterialOwner,
@@ -7,7 +8,7 @@ import type {
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { useEffect, useEffectEvent, useState } from "react";
 import { randomUUID } from "~/lib/utils";
-import { useGT } from "gt-react";
+import { part, plural, useGT } from "gt-react";
 import { learnDraftMaterials } from "@heurel/shared/learnMaterials";
 import {
   learnTopicEdit,
@@ -17,15 +18,26 @@ import {
   reconcileLearnTopic,
   resolveLearnTopicReferences,
   parseLearnTopicReference,
+  findLearnPageOffer,
 } from "@heurel/client-runtime/learn-topic-text";
 import { type LearnLibraryRpcClient } from "~/rpc/learn";
 import type { uploadLearnFile } from "~/lib/learnCheckUpload";
 import { deletePendingUpload } from "~/lib/attachmentUploadQueue";
+import { pageAddressKey, pageSite } from "@heurel/shared/pageAddress";
+import type { LearnPageReader } from "./useLearnLibrary";
 import { learnMaterialProblem } from "./learnMaterialProblem";
+
+/** A web page to read. Its address stays in memory: a saved topic names only the site. */
+export interface LearnPageInput {
+  readonly url: string;
+  readonly sourceId: string;
+}
+type LearnMaterialInput = File | LearnLibraryCourse | LearnPageInput;
 
 export interface TopicMaterialClient {
   environmentId: EnvironmentId;
   upload: typeof uploadLearnFile;
+  pageReader: LearnPageReader | null;
   draftId: string;
   actions: Pick<
     LearnLibraryRpcClient,
@@ -38,42 +50,54 @@ export interface TopicMaterialClient {
 }
 
 export async function addLearnMaterial(
-  client: Pick<TopicMaterialClient, "environmentId" | "upload" | "actions">,
+  client: Pick<TopicMaterialClient, "environmentId" | "upload" | "pageReader" | "actions">,
   gt: ReturnType<typeof useGT>,
   owner: LearnMaterialOwner,
-  input: File | LearnLibraryCourse,
+  input: LearnMaterialInput,
   progress: (value: number) => void,
-  replaces?: string,
+  { replaces, signal }: { replaces?: string | undefined; signal?: AbortSignal | undefined } = {},
 ) {
   const upload =
-    "courseUid" in input
+    "courseUid" in input || "sourceId" in input
       ? null
       : await client.upload(client.environmentId, input, "learn-material", progress);
   if (upload && !upload.ok) return { error: upload.message };
   progress(1);
-  const result = await client.actions.addMaterial({
-    owner,
-    item:
-      "courseUid" in input
-        ? { _tag: "Course", courseUid: input.courseUid }
-        : { _tag: "File", attachmentId: upload!.attachmentId, name: input.name },
-    ...(replaces ? { replaces } : {}),
-  });
+  const result = await client.actions.addMaterial(
+    {
+      owner,
+      item:
+        "courseUid" in input
+          ? { _tag: "Course", courseUid: input.courseUid }
+          : "sourceId" in input
+            ? { _tag: "Page", url: input.url, sourceId: input.sourceId }
+            : { _tag: "File", attachmentId: upload!.attachmentId, name: input.name },
+      ...(replaces ? { replaces } : {}),
+    },
+    signal,
+  );
   if (!result.ok) {
     if (upload) deletePendingUpload(client.environmentId, upload.attachmentId);
-    return { error: learnMaterialProblem(gt, result.materialProblem) };
+    const page = "sourceId" in input ? (client.pageReader ?? undefined) : undefined;
+    return {
+      error: learnMaterialProblem(gt, result.materialProblem, page),
+      problem: result.materialProblem,
+    };
   }
   return { item: result.data };
 }
 
-type Addition = {
+export type Addition = {
   id: string;
   kind: "file" | "course";
   sizeBytes?: number;
   courseUid?: string;
+  /** Set for a web page. `site` is all that the chip shows and the topic keeps. */
+  page?: { url: string; site: string; stop: AbortController } | undefined;
   progress?: number;
   error?: string;
-  item?: LearnMaterial;
+  problem?: LearnMaterialProblem | undefined;
+  item?: LearnMaterial | undefined;
 };
 
 function createQueue() {
@@ -101,7 +125,12 @@ export function useLearnTopic(
   const [error, setError] = useState<string>();
   const [changing, setChanging] = useState(false);
   const [removed, setRemoved] = useState<readonly string[]>([]);
-  const remote = draft ? learnDraftMaterials(draft) : [];
+  const [declined, setDeclined] = useState<readonly string[]>([]);
+  const pageIds = new Set(adds.flatMap((add) => (add.page ? [add.id] : [])));
+  // A page leaves with its chip. The draft that no longer lists it arrives a moment later.
+  const remote = (draft ? learnDraftMaterials(draft) : []).filter(
+    ({ sourceId }) => !(pageIds.has(sourceId) && removed.includes(sourceId)),
+  );
   const items = [...remote];
   const aliases = new Map<string, LearnMaterial>();
   for (const add of adds) {
@@ -127,13 +156,16 @@ export function useLearnTopic(
 
   const edit = learnTopicEdit(canonical, items);
   const ids = learnTopicSourceIds(canonical);
-  const failed = adds.find((add) => add.error && ids.has(add.id));
+  const failures = adds.filter((add) => add.error && ids.has(add.id));
+  const failed = failures[0];
   const missing = Array.from(ids).some((id) => !items.some((item) => item.sourceId === id));
   const consent = edit.attached.filter((item) => item.needsConsent);
   const problem =
     failed?.error ??
     (pending.length || changing
-      ? gt`Wait for Heurel to finish reading your material.`
+      ? pending.length && pending.every((add) => add.page)
+        ? gt`${plural({ count: pending.length }, { one: part`Reading ${{ count: pending.length }} page…`, other: part`Reading ${{ count: pending.length }} pages…` })}`
+        : gt`Wait for Heurel to finish reading your material.`
       : missing
         ? gt`Remove the unavailable reference and add it again.`
         : consent.length
@@ -161,15 +193,10 @@ export function useLearnTopic(
     if (autosave) save(restorable.topic, restorable.topicText);
   }, [autosave, restorable.topic, restorable.topicText]);
 
-  const change = (text: string) => {
-    setDirty(true);
-    setRaw(text);
-    setError(undefined);
-  };
   const update = (id: string, patch: Partial<Addition>) =>
     setAdds((current) => current.map((add) => (add.id === id ? { ...add, ...patch } : add)));
   const owner = { _tag: "Draft", draftId: client?.draftId ?? "" } as const;
-  const addItems = (inputs: readonly (File | LearnLibraryCourse)[]) => {
+  const addItems = (inputs: readonly (File | URL | LearnLibraryCourse)[]) => {
     const reserved: Pick<LearnMaterial, "kind" | "sizeBytes">[] = [...items, ...pending];
     return inputs.flatMap((input) => {
       if (!client) return [];
@@ -180,13 +207,22 @@ export function useLearnTopic(
         if (existing) return [existing];
       }
       const id = randomUUID();
+      const page =
+        input instanceof URL
+          ? { url: input.href, site: pageSite(input), stop: new AbortController() }
+          : undefined;
       const addition: Addition =
-        "courseUid" in input
-          ? { id, kind: "course", courseUid: input.courseUid }
-          : { id, kind: "file", sizeBytes: input.size, progress: 0 };
+        input instanceof URL
+          ? { id, kind: "file", page }
+          : "courseUid" in input
+            ? { id, kind: "course", courseUid: input.courseUid }
+            : { id, kind: "file", sizeBytes: input.size, progress: 0 };
       const limit = learnMaterialLimit(reserved, addition);
       if (limit) {
-        setAdds((current) => [...current, { ...addition, error: learnMaterialProblem(gt, limit) }]);
+        setAdds((current) => [
+          ...current,
+          { ...addition, error: learnMaterialProblem(gt, limit), problem: limit },
+        ]);
         return [id];
       }
       reserved.push(addition);
@@ -194,11 +230,20 @@ export function useLearnTopic(
       const upload = queue(async () => {
         const fail = (message: string) => update(id, { error: message });
         try {
-          if (!(await client.ensure())) return fail(learnMaterialProblem(gt));
-          const result = await addLearnMaterial(client, gt, owner, input, (progress) =>
-            update(id, { progress }),
+          const signal = page?.stop.signal;
+          if (signal?.aborted) return;
+          const ready = await client.ensure();
+          if (signal?.aborted) return;
+          if (!ready) return fail(learnMaterialProblem(gt));
+          const result = await addLearnMaterial(
+            client,
+            gt,
+            owner,
+            input instanceof URL ? { url: input.href, sourceId: id } : input,
+            (progress) => update(id, { progress }),
+            { signal },
           );
-          update(id, result);
+          if (!signal?.aborted) update(id, result);
         } catch {
           fail(learnMaterialProblem(gt));
         }
@@ -206,6 +251,27 @@ export function useLearnTopic(
       client.track(upload);
       return [id];
     });
+  };
+  /** Stops a page that is being read, and takes one that was saved off the server at once. */
+  const dropPage = async ({ id, page }: Addition) => {
+    if (!client || !page) return;
+    page.stop.abort();
+    update(id, { item: undefined, error: gt`You removed this page. Read it again to use it.` });
+    setRemoved((current) => [...current, id]);
+    const result = await client.actions.removeMaterial({ owner, sourceId: id });
+    const refreshed = await client.actions.getDraft({ draftId: client.draftId });
+    if (refreshed.ok && refreshed.data) client.remember(refreshed.data);
+    if (result.ok) return;
+    // If the server still has it, sending the topic removes it first, so the tutor never gets it.
+    setShown((current) => new Set([...current, id]));
+    setRemoved((current) => current.filter((sourceId) => sourceId !== id));
+  };
+  const change = (text: string) => {
+    setDirty(true);
+    setRaw(text);
+    setError(undefined);
+    const named = learnTopicSourceIds(text);
+    for (const add of adds) if (add.page && !add.error && !named.has(add.id)) void dropPage(add);
   };
   const mutate = async (targets: readonly LearnMaterial[], allow = false) => {
     if (!client || !targets.length) return true;
@@ -248,8 +314,20 @@ export function useLearnTopic(
     edit,
     items,
     adds,
+    offer: client?.pageReader
+      ? findLearnPageOffer(
+          raw,
+          new Set([
+            ...declined,
+            ...adds.flatMap(({ page }) => (page ? [pageAddressKey(new URL(page.url))] : [])),
+          ]),
+        )
+      : null,
+    declineOffer: (key: string) => setDeclined((current) => [...current, key]),
     error,
     problem,
+    /** Every item in the topic that could not be added, each with its own ways out. */
+    failures,
     failed,
     consent,
     changing,
@@ -273,6 +351,12 @@ export function useLearnTopic(
     removeBeforeSend: () => mutate(sync.remove),
     allow: (item: LearnMaterial) => mutate([item], true),
     omit,
+    /** Stops a page and takes its chip away. */
+    stop: (id: string) => {
+      const add = adds.find((row) => row.id === id);
+      if (add && !add.error) void dropPage(add);
+      omit(id);
+    },
     /** The reference goes last, so the learner can try again when the server did not answer. */
     remove: async (item: LearnMaterial) => {
       if (await mutate([item])) omit(item.sourceId);

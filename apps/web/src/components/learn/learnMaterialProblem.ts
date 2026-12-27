@@ -2,7 +2,11 @@ import type { LearnMaterialProblem } from "@heurel/contracts/learn";
 import type { useGT } from "gt-react";
 
 /** Sentences where a web page needs other words than a file does. */
-function learnPageProblem(gt: ReturnType<typeof useGT>, code: LearnMaterialProblem) {
+function learnPageProblem(
+  gt: ReturnType<typeof useGT>,
+  code: LearnMaterialProblem,
+  computer: string,
+) {
   switch (code) {
     case "encrypted":
       return gt`This document needs a password.`;
@@ -22,6 +26,8 @@ function learnPageProblem(gt: ReturnType<typeof useGT>, code: LearnMaterialProbl
       return gt`Heurel couldn't read the text on this page.`;
     case "failed":
       return gt`Heurel could not save this page.`;
+    case "no-connection":
+      return gt`${{ computer }} can't connect to the internet.`;
     default:
       return undefined;
   }
@@ -30,9 +36,10 @@ function learnPageProblem(gt: ReturnType<typeof useGT>, code: LearnMaterialProbl
 export function learnMaterialProblem(
   gt: ReturnType<typeof useGT>,
   code: LearnMaterialProblem = "failed",
-  kind: "file" | "page" = "file",
+  /** Set for a web page: the name of the computer that opens it. */
+  page?: { readonly computer: string },
 ) {
-  const forPage = kind === "page" ? learnPageProblem(gt, code) : undefined;
+  const forPage = page && learnPageProblem(gt, code, page.computer);
   if (forPage !== undefined) return forPage;
   switch (code) {
     case "encrypted":
@@ -53,6 +60,8 @@ export function learnMaterialProblem(
       return gt`Reading this file took too long.`;
     case "unreadable":
       return gt`Heurel could not read this file.`;
+    // Only a page can have no connection, and it has its own sentence above.
+    case "no-connection":
     case "failed":
       return gt`Heurel could not save this material.`;
     case "too-many-files":
@@ -77,8 +86,6 @@ export function learnMaterialProblem(
       return gt`Heurel can only open public websites.`;
     case "no-such-site":
       return gt`We couldn't find this website.`;
-    case "no-connection":
-      return gt`The computer that runs Heurel can't connect to the internet.`;
     case "needs-sign-in":
       return gt`You need to sign in to read this page.`;
     case "page-not-found":

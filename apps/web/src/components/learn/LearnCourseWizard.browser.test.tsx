@@ -219,6 +219,7 @@ function setup(initial = base, readOnly = false, supportsMaterial = false) {
       <LearnLibraryContext
         value={{
           ...studio,
+          pageReader: null,
           materialUpload: supportsMaterial
             ? async () => ({ ok: true, attachmentId: "upload" })
             : null,
