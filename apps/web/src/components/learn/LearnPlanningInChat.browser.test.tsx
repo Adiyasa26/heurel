@@ -82,7 +82,7 @@ describe("LearnPlanningInChat", () => {
   });
 
   it("retains edits across a stale save, and retries the same draft", async () => {
-    const requests = { updateDraft: vi.fn(), generateDraft: vi.fn() };
+    const requests = { updateDraft: vi.fn(), generateDraft: vi.fn(), stopGeneration: vi.fn() };
     const proposal: LearnDraftProposal = {
       title: "Original",
       topic: "Music",
@@ -140,7 +140,7 @@ describe("LearnPlanningInChat", () => {
         environmentId={EnvironmentId.make("remote")}
         draft={draft}
         actions={requests}
-        permissions={{ canUpdateDraft: true, canGenerateDraft: true }}
+        permissions={{ canUpdateDraft: true, canGenerateDraft: true, canStopGeneration: true }}
       >
         <PlanningComposer />
       </LearnPlanningChatProvider>,
@@ -227,8 +227,8 @@ describe("LearnPlanningInChat", () => {
       <LearnPlanningChatProvider
         environmentId={EnvironmentId.make("remote")}
         draft={draft}
-        actions={{ updateDraft, generateDraft }}
-        permissions={{ canUpdateDraft: true, canGenerateDraft: true }}
+        actions={{ updateDraft, generateDraft, stopGeneration: vi.fn() }}
+        permissions={{ canUpdateDraft: true, canGenerateDraft: true, canStopGeneration: true }}
       >
         <PlanningComposer />
       </LearnPlanningChatProvider>,

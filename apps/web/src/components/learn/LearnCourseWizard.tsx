@@ -1,4 +1,5 @@
 import { canGenerateLearnDraft, learnDraftStatus } from "@heurel/client-runtime/state/learn";
+import { isLearnDraftEditable } from "@heurel/shared/learnPlanning";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { learnDraftMaterials, learnMaterialKey } from "@heurel/shared/learnMaterials";
 import { learnPlanMatches, learnTopicSourceIds } from "@heurel/client-runtime/learn-topic-text";
@@ -54,6 +55,7 @@ interface Props {
     | "deleteDraft"
     | "planDraftWizard"
     | "generateDraft"
+    | "stopGeneration"
     | "addMaterial"
     | "removeMaterial"
     | "allowMaterial"
@@ -65,6 +67,7 @@ interface Props {
     | "canUpdateDraft"
     | "canPlanDraftWizard"
     | "canGenerateDraft"
+    | "canStopGeneration"
     | "canChangeMaterial"
   >;
   background: boolean;
@@ -173,13 +176,15 @@ export function LearnCourseWizard({
   const [returned, setReturned] = useState<string | null>(null);
   const status = draft && learnDraftStatus(draft);
   const recovery =
+    status === "paused" ||
     status === "failed" ||
     status === "interrupted" ||
+    status === "stopped" ||
     status === "ready" ||
     status === "generating";
-  const attempt = draft?.phase + ":" + draft?.lastAttempt?.attemptId;
+  const attempt = [draft?.phase, status, draft?.lastAttempt?.attemptId].join(":");
   const showStatus = recovery && returned !== attempt;
-  const editable = !draft?.archivedAt && (!draft || draft.phase === "drafting");
+  const editable = !draft?.archivedAt && (!draft || isLearnDraftEditable(draft));
   const topic = (draft?.topic ?? draft?.brief?.goal ?? draft?.wizard?.topic ?? "")
     .replace(/\s+/g, " ")
     .trim()
@@ -216,7 +221,7 @@ export function LearnCourseWizard({
         if (created) onCreated(next);
         else remember(next);
       },
-      onError: (code) => setError(learnRequestError(gt, code)),
+      onError: (code) => setError(learnRequestError(gt, { code })),
     }),
   );
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- text typed just before leaving still has to reach the server
@@ -256,17 +261,17 @@ export function LearnCourseWizard({
     setError(null);
     setPosition(next);
   };
-  const generate = async (target: LearnDraft) => {
+  const generate = async (target: LearnDraft, tutor = modelSelection) => {
     setBusy(true);
     setError(null);
     const result = await actions.generateDraft({
       draftId: target.id,
       expectedRevision: target.revision,
-      ...(modelSelection ? { modelSelection } : {}),
+      ...(tutor ? { modelSelection: tutor } : {}),
     });
     setBusy(false);
     if (!result.ok) {
-      setError(learnRequestError(gt, result.code));
+      setError(learnRequestError(gt, result));
     } else if (result.data._tag === "Stale") {
       remember(result.data.current);
       setError(gt`Your course changed. Check the details and try again.`);
@@ -275,6 +280,14 @@ export function LearnCourseWizard({
       setReturned(null);
     }
   };
+  const stop = async (target: LearnDraft) => {
+    setBusy(true);
+    setError(null);
+    const result = await actions.stopGeneration({ draftId: target.id });
+    setBusy(false);
+    if (result.ok) remember(result.data);
+    else setError(learnRequestError(gt, result));
+  };
   const canGenerate =
     !!draft && permissions.canGenerateDraft && canGenerateLearnDraft(draft) && !busy;
   if (draft && showStatus)
@@ -282,10 +295,13 @@ export function LearnCourseWizard({
       <LearnCourseGeneration
         environmentId={environmentId}
         draft={draft}
+        busy={busy}
         onRetry={canGenerate ? () => void generate(draft) : null}
+        onChooseTutor={permissions.canGenerateDraft ? (tutor) => void generate(draft, tutor) : null}
+        onStop={permissions.canStopGeneration ? () => void stop(draft) : null}
         onReturn={() => {
           setReturned(attempt);
-          move(draft.phase === "drafting" ? resume : steps.length - 1);
+          move(editable ? resume : steps.length - 1);
         }}
         error={error}
       />
@@ -303,7 +319,7 @@ export function LearnCourseWizard({
         ...(modelSelection ? { modelSelection } : {}),
       });
       if (!result.ok) {
-        setError(learnRequestError(gt, result.code));
+        setError(learnRequestError(gt, result));
         return null;
       }
       base = result.data;
@@ -334,7 +350,7 @@ export function LearnCourseWizard({
         result = await update(latest.revision);
     }
     if (!result.ok) {
-      setError(learnRequestError(gt, result.code));
+      setError(learnRequestError(gt, result));
       return null;
     }
     if (result.data._tag === "Stale") {

@@ -1,6 +1,7 @@
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
 import { learnDraftStatus } from "@heurel/client-runtime/state/learn";
 import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import type { LearnDraft, LearnGenerationFailureReason } from "@heurel/contracts/learn";
 import { useNavigate } from "@tanstack/react-router";
 import { T } from "gt-react";
@@ -126,7 +127,12 @@ export function LearnCourseGeneration({
 }: {
   environmentId: EnvironmentId;
   draft: LearnDraft;
+  /** A request of this page is on its way. */
+  busy: boolean;
   onRetry: (() => void) | null;
+  /** Starts again in a new chat with this tutor; a paused chat is closed for it. */
+  onChooseTutor: ((tutor: ModelSelection) => void) | null;
+  onStop: (() => void) | null;
   onReturn: () => void;
   error: string | null;
 }) {

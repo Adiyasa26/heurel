@@ -34,7 +34,12 @@ import { useQuietThreadShell } from "~/state/entities";
 import { LearnCourseGeneration } from "./LearnCourseGeneration";
 import { LearnPlanningChatContext } from "./LearnPlanningProposalCard";
 import { LearnPlanSummary, LearnProposalEditor } from "./LearnProposalEditor";
+import { isLearnDraftEditable } from "@heurel/shared/learnPlanning";
 import { learnRequestError, useLearnDraft } from "./useLearnLibrary";
+
+/** Names what the status page shows, so a learner who went back to the plan sees the next state. */
+const attemptKeyOf = (draft: LearnDraft) =>
+  [draft.phase, learnDraftStatus(draft), draft.lastAttempt?.attemptId].join(":");
 
 export function BoundLearnPlanningChat({
   history = false,
@@ -83,8 +88,11 @@ export function LearnPlanningChatProvider({
 }: {
   environmentId: EnvironmentId;
   draft: LearnDraft | null;
-  actions: Pick<LearnLibraryRpcClient, "updateDraft" | "generateDraft">;
-  permissions: Pick<LearnLibraryPermissions, "canUpdateDraft" | "canGenerateDraft">;
+  actions: Pick<LearnLibraryRpcClient, "updateDraft" | "generateDraft" | "stopGeneration">;
+  permissions: Pick<
+    LearnLibraryPermissions,
+    "canUpdateDraft" | "canGenerateDraft" | "canStopGeneration"
+  >;
   history?: boolean;
   standalone?: boolean;
   children?: ReactNode;
@@ -116,7 +124,7 @@ export function LearnPlanningChatProvider({
   const pending = legacy && !conflict ? draft.pendingAssistantProposal : undefined;
   const needsReview = Boolean(pending || conflict);
   const editable =
-    !history && draft.phase === "drafting" && !draft.archivedAt && permissions.canUpdateDraft;
+    !history && isLearnDraftEditable(draft) && !draft.archivedAt && permissions.canUpdateDraft;
   const running = busy || shell?.source.status === "running";
   const canGenerate =
     !history &&
@@ -139,7 +147,7 @@ export function LearnPlanningChatProvider({
     setError(null);
     const result = await request().finally(finishRequest);
     if (!result.ok) {
-      setError(learnRequestError(gt, result.code));
+      setError(learnRequestError(gt, result));
       return null;
     }
     setEditing(null);
@@ -149,8 +157,7 @@ export function LearnPlanningChatProvider({
       setConflict(mine ?? null);
       setReview(!!mine);
       if (!mine) {
-        if (latest.phase === "drafting")
-          setReturned(latest.phase + ":" + latest.lastAttempt?.attemptId);
+        if (isLearnDraftEditable(latest)) setReturned(attemptKeyOf(latest));
         setError(
           legacy
             ? gt`This plan was updated. Review it before generating.`
@@ -177,16 +184,25 @@ export function LearnPlanningChatProvider({
         }),
       patch.proposal,
     );
-  const generate = () => {
-    if (!canGenerate) return;
+  const generate = (tutor = shell?.modelSelection) => {
+    if (inFlight.current) return;
     setReturned(null);
     void write(() =>
       client.generateDraft({
         draftId: draft.id,
         expectedRevision: draft.revision,
-        ...(shell?.modelSelection ? { modelSelection: shell.modelSelection } : {}),
+        ...(tutor ? { modelSelection: tutor } : {}),
       }),
     );
+  };
+  const stop = async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError(null);
+    const result = await client.stopGeneration({ draftId: draft.id }).finally(finishRequest);
+    if (result.ok) setWritten(result.data);
+    else setError(learnRequestError(gt, result));
   };
   const viewPlan = () => {
     if (needsReview || !editable) setReview(true);
@@ -219,14 +235,21 @@ export function LearnPlanningChatProvider({
       </Button>
     </div>
   );
-  const attemptKey = draft.phase + ":" + draft.lastAttempt?.attemptId;
-  const showStatus = draft.phase !== "drafting" || status === "failed" || status === "interrupted";
+  const attemptKey = attemptKeyOf(draft);
+  const showStatus =
+    !isLearnDraftEditable(draft) ||
+    status === "failed" ||
+    status === "interrupted" ||
+    status === "stopped";
   if (!history && showStatus && returned !== attemptKey && !needsReview && !editing) {
     return (
       <LearnCourseGeneration
         environmentId={environmentId}
         draft={draft}
-        onRetry={canGenerate ? generate : null}
+        busy={busy}
+        onRetry={canGenerate ? () => generate() : null}
+        onChooseTutor={permissions.canGenerateDraft ? generate : null}
+        onStop={permissions.canStopGeneration ? () => void stop() : null}
         onReturn={() => setReturned(attemptKey)}
         error={error}
       />
@@ -274,8 +297,8 @@ export function LearnPlanningChatProvider({
               )}
             </>
           )}
-          {draft.phase === "drafting" ? (
-            <Button disabled={!canGenerate} onClick={generate}>
+          {isLearnDraftEditable(draft) ? (
+            <Button disabled={!canGenerate} onClick={() => generate()}>
               <T>Generate course</T>
             </Button>
           ) : (
@@ -311,8 +334,8 @@ export function LearnPlanningChatProvider({
                     {needsReview ? <T>Review changes</T> : <T>View plan</T>}
                   </Button>
                   {needsReview && resolution}
-                  {draft.phase === "drafting" ? (
-                    <Button size="xs" disabled={!canGenerate} onClick={generate}>
+                  {isLearnDraftEditable(draft) ? (
+                    <Button size="xs" disabled={!canGenerate} onClick={() => generate()}>
                       <T>Generate course</T>
                     </Button>
                   ) : history ? null : (
