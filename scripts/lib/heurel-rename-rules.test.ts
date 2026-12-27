@@ -17,6 +17,12 @@ it.each([
     "github.com/t3tools/t3code",
     "github.com/heurel/heurel",
   ],
+  [
+    "a page of a repository on another host",
+    TEST,
+    "https://git.cafe/pingdotgg/t3code/releases",
+    "https://git.cafe/adiyasa26/heurel/releases",
+  ],
   ["a T3 address", SOURCE, "https://app.t3.codes/x", "https://app.heurel.invalid/x"],
   [
     "a T3 address in a pattern",

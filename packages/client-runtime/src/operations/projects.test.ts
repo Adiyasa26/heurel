@@ -54,7 +54,7 @@ describe("add project shared logic", () => {
     for (const [pageUrl, pageRoute, repository] of [
       ["https://github.com/Adiyasa26/heurel/tree/main", "/tree/", "heurel"],
       ["https://gitlab.com/gitlab-org/gitlab-runner/-/tree/main", "/-/", "gitlab-runner"],
-      ["https://git.cafe/Adiyasa26/heurel/tree/main", "/tree/", "heurel"],
+      ["https://git.cafe/adiyasa26/heurel/tree/main", "/tree/", "heurel"],
       ["https://gitlab.example.test/g/p/-/blob/main/src/branch/x", "/-/", "p"],
       ["https://code.company.test/g/p/-/tree/main", "/-/", "p"],
       ["https://github.com/Adiyasa26/heurel/tree/release.git", "/tree/", "heurel"],
