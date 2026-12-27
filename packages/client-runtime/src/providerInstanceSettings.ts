@@ -322,6 +322,7 @@ export function deriveProviderInstanceRows(
   settings: Pick<ServerSettings, "providerInstances">,
   serverProviders: ReadonlyArray<Pick<ServerProvider, "instanceId">>,
   targetInstanceId?: ProviderInstanceId,
+  includeInactive = false,
 ): ReadonlyArray<ProviderInstanceRow> {
   const byDriver = new Map<ProviderDriverKind, ProviderInstanceRow[]>();
   for (const [id, instance] of Object.entries(settings.providerInstances ?? {})) {
@@ -340,6 +341,7 @@ export function deriveProviderInstanceRows(
     const driver = definition.driverKind;
     const defaultInstanceId = defaultInstanceIdForDriver(driver);
     if (
+      !includeInactive &&
       driver === CURSOR_DRIVER &&
       !serverProviders.some((provider) => provider.instanceId === defaultInstanceId)
     ) {
@@ -354,7 +356,8 @@ export function deriveProviderInstanceRows(
     if (
       hasDefaultSlot &&
       !slotTakenByOtherDriver &&
-      (ALWAYS_LISTED_DRIVERS.has(driver) ||
+      (includeInactive ||
+        ALWAYS_LISTED_DRIVERS.has(driver) ||
         explicitInstance !== undefined ||
         resolveProviderInstanceEnabled({ driver }) ||
         defaultInstanceId === targetInstanceId)

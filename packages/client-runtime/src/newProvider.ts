@@ -1,6 +1,10 @@
 import type { AcpRegistrySearchAgent } from "@heurel/contracts/acpRegistry";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
-import { isManagedSettingPath, type ManagedPolicySummary } from "@heurel/contracts/managedPolicy";
+import {
+  isManagedDriverAllowed,
+  isManagedSettingPath,
+  type ManagedPolicySummary,
+} from "@heurel/contracts/managedPolicy";
 import {
   defaultInstanceIdForDriver,
   ProviderDriverKind,
@@ -10,7 +14,7 @@ import {
   type ProviderInstanceMutation,
 } from "@heurel/contracts/providerInstance";
 import { isProviderAvailable, type ServerProvider } from "@heurel/contracts/server";
-import type { ServerSettings } from "@heurel/contracts/settings";
+import { resolveProviderInstanceEnabled, type ServerSettings } from "@heurel/contracts/settings";
 import { containsSecretReference } from "@heurel/contracts/settingsSecretValue";
 import type { ProviderClientDefinition } from "@heurel/provider-core/client";
 import { type M, mSource, msg, type Msg } from "gt-i18n";
@@ -29,7 +33,7 @@ import {
 } from "./environmentForm.ts";
 import { type EnvironmentWriteOutcome, writeToEnvironments } from "./environmentMatrix.ts";
 import type { ArgumentRow } from "./argumentRows.ts";
-import { providerClients } from "./providerClients.ts";
+import { HEUREL_TUTOR_DRIVERS, providerClients } from "./providerClients.ts";
 import {
   applyProviderDraft,
   EMPTY_PROVIDER_DRAFT,
@@ -44,10 +48,12 @@ import { deriveAvailableInstanceId, deriveInstanceId } from "./providerInstanceI
 import {
   canManageProviderAccount,
   describeProviderInstance,
+  deriveProviderInstanceRows,
   managedInstanceLocks,
   managedProviderEnableDenial,
   readProviderConfigText,
   type ProviderInstanceDescription,
+  type ProviderInstanceRow,
 } from "./providerInstanceSettings.ts";
 import {
   providerSecretDraft,
@@ -59,6 +65,7 @@ import {
   settleProviderVariable,
 } from "./providerSecretForms.ts";
 import { deriveProviderSettingsFields } from "./providerSettingsForm.ts";
+import { hasProviderCompatibilityWarning, isProviderUpdateActive } from "./providerUpdate.ts";
 import { getProviderSummary } from "./providerStatus.ts";
 import type { ProvidersEnvironment } from "./providersMatrix.ts";
 import {
@@ -101,6 +108,84 @@ const CHATGPT_OPTION: NewProviderOption = {
 /** The providers Add provider offers by name; ACP Registry agents are found by searching. */
 export const NEW_PROVIDER_DEFINITIONS: ReadonlyArray<ProviderClientDefinition> =
   providerClients.definitions.filter(({ driverKind }) => driverKind !== ACP_REGISTRY_DRIVER);
+
+const tutorOrder = new Map<string, number>(
+  HEUREL_TUTOR_DRIVERS.map((driver, index) => [driver, index]),
+);
+
+/** Settings and Add provider share the tutor order and keep configured accounts in sight. */
+export function groupProviderSettings(
+  settings: Pick<
+    ServerSettings,
+    | "providerInstances"
+    | "projectSettingsOverrides"
+    | "defaultModelSelection"
+    | "fallbackModelSelection"
+    | "textGenerationModelSelection"
+    | "sourceControlWriterModelSelection"
+    | "reviewGuideModelSelection"
+    | "speechPostProcessingModelSelection"
+  >,
+  providers: ReadonlyArray<ServerProvider>,
+  policy: ManagedPolicySummary | undefined,
+  openInstanceId?: ProviderInstanceId,
+) {
+  const selected = new Set<string | undefined>([
+    openInstanceId,
+    settings.fallbackModelSelection?.instanceId,
+    settings.speechPostProcessingModelSelection?.instanceId,
+  ]);
+  for (const scope of [settings, ...Object.values(settings.projectSettingsOverrides ?? {})]) {
+    selected.add(scope.defaultModelSelection?.instanceId);
+    selected.add(scope.textGenerationModelSelection?.instanceId);
+    selected.add(scope.sourceControlWriterModelSelection?.instanceId);
+    selected.add(scope.reviewGuideModelSelection?.instanceId);
+    for (const id of Object.keys(scope.providerInstances ?? {})) selected.add(id);
+  }
+  for (const provider of providers) {
+    if (
+      provider.enabled ||
+      provider.auth.status === "authenticated" ||
+      provider.status !== "disabled" ||
+      (provider.updateRequiredModels?.length ?? 0) > 0 ||
+      provider.availability === "unavailable" ||
+      provider.versionAdvisory?.status === "behind_latest" ||
+      provider.updateState?.status === "failed" ||
+      isProviderUpdateActive(provider) ||
+      hasProviderCompatibilityWarning(provider)
+    )
+      selected.add(provider.instanceId);
+  }
+
+  const rows = deriveProviderInstanceRows(settings, providers, openInstanceId, true);
+  const addedDrivers = new Set<ProviderDriverKind>();
+  const primary: ProviderInstanceRow[] = [];
+  const more: ProviderInstanceRow[] = [];
+  const primaryDrivers = new Set<string>(HEUREL_TUTOR_DRIVERS);
+  const rank = (driver: string) => tutorOrder.get(driver) ?? HEUREL_TUTOR_DRIVERS.length;
+  for (const row of rows) {
+    const inUse = selected.has(row.instanceId);
+    if (!inUse && !isManagedDriverAllowed(policy, row.driver)) continue;
+    if (row.explicitInstance || resolveProviderInstanceEnabled({ driver: row.driver }))
+      addedDrivers.add(row.driver);
+    if (inUse) primaryDrivers.add(row.driver);
+    if (inUse || tutorOrder.has(row.driver)) primary.push(row);
+    else more.push(row);
+  }
+  const rowRank = (row: ProviderInstanceRow) =>
+    row.isDefault ? rank(row.driver) : HEUREL_TUTOR_DRIVERS.length;
+  primary.sort((a, b) => rowRank(a) - rowRank(b));
+  // A managed environment may only offer drivers outside the tutor list.
+  if (primary.length === 0 && more.length > 0) {
+    const first = more.shift()!;
+    primary.push(first);
+    primaryDrivers.add(first.driver);
+  }
+  const options = NEW_PROVIDER_DEFINITIONS.filter(({ driverKind }) =>
+    isManagedDriverAllowed(policy, driverKind),
+  ).sort((a, b) => rank(a.driverKind) - rank(b.driverKind));
+  return { primary, more, options, primaryDrivers, addedDrivers };
+}
 
 const ACP_AGENT_KEY = "acp";
 const ACP_MANUAL_KEY = "acp-manual";

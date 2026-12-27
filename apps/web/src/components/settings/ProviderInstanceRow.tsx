@@ -1,6 +1,6 @@
 import type { ProviderInstanceConfig } from "@heurel/contracts/providerInstance";
 import type { ServerProvider } from "@heurel/contracts/server";
-import { useMessages } from "gt-react";
+import { T, useMessages } from "gt-react";
 import { ArrowUpCircleIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
@@ -77,7 +77,7 @@ export function ProviderInstanceRow({
               enabled ? "text-foreground" : "text-muted-foreground",
             )}
           >
-            {name}
+            {instance.driver === "codex" && !instance.displayName ? <T>ChatGPT (Codex)</T> : name}
           </span>
           {versionLabel ? (
             <span className="max-w-24 shrink-0 truncate text-xs text-muted-foreground tabular-nums">
