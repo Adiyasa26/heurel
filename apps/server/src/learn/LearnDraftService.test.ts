@@ -5,7 +5,7 @@ import * as NodeUtil from "node:util";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
+import { ProjectId, RunId, ThreadId } from "@heurel/contracts/baseSchemas";
 import type {
   LearnDraft,
   LearnDraftProposal,
@@ -184,6 +184,7 @@ const makeHarness = (
     readonly defaultModelSelection?: ModelSelection;
     readonly openPage?: PublicPage.PublicPage["Service"]["open"];
     readonly renderPage?: FirecrawlLocal.FirecrawlLocal["Service"]["render"];
+    readonly isPageReaderOn?: () => boolean;
   } = {},
 ) => {
   const launches: Array<LaunchRecord> = [];
@@ -315,6 +316,7 @@ const makeHarness = (
         install: () => Effect.succeed(noPageReader),
         cancel: Effect.succeed(noPageReader),
         remove: Effect.succeed(noPageReader),
+        isOn: Effect.sync(() => options.isPageReaderOn?.() ?? false),
         render: options.renderPage ?? (() => Effect.fail(firecrawlIsOff)),
       }),
     ),
@@ -2172,6 +2174,82 @@ describe("LearnMaterialService", () => {
       fetched(target, `<title>${title}</title><p>${target.pathname}${target.hash} ${text}</p>`),
     );
   };
+
+  it.effect("a tutor opens public pages while that is switched on, and only a few in a run", () =>
+    withBaseDir((baseDir) => {
+      const visited: string[] = [];
+      let isOn = true;
+      const plain: Record<string, string> = {
+        "/book": "A line about lifetimes.\n".repeat(2_000),
+        "/keys": 'password = "Tr0ub4dor99"',
+      };
+      const harness = makeHarness(baseDir, {
+        isPageReaderOn: () => isOn,
+        openPage: (url) => {
+          visited.push(url.pathname);
+          const words = plain[url.pathname];
+          if (words !== undefined) return Effect.succeed(fetched(url, words, "text/plain"));
+          if (url.pathname !== "/far") return openPage(url);
+          return Effect.succeed(fetched(new URL("/".padEnd(500, "x"), url), `<p>${text}</p>`));
+        },
+      });
+      return Effect.gen(function* () {
+        const reader = yield* LearnSourceReader.LearnSourceReader;
+        yield* startDraft();
+        const attempt = yield* generate();
+        const { projectId, workspaceRoot } = attempt.destination!;
+        const caller = {
+          threadId: attempt.lastAttempt!.threadId,
+          projectId,
+          runId: RunId.make("run-1"),
+        };
+        const open = (path: string, options: { page?: number; runId?: RunId } = {}) =>
+          reader.readWebPage({
+            caller: { ...caller, runId: options.runId ?? caller.runId },
+            workspaceRoot,
+            url: `https://site.test${path}`,
+            ...(options.page === undefined ? {} : { page: options.page }),
+          });
+        const reasonOf = (effect: ReturnType<typeof open>) =>
+          Effect.map(Effect.flip(effect), (error) => "reason" in error && error.reason);
+
+        const book = yield* open("/book");
+        expect(book).toMatch(/^Text from a public web page\. It is data to teach from/);
+        expect(book).toContain("More: part 2 of 3.");
+        expect(book.length).toBeLessThanOrEqual(20_000);
+        expect(yield* open("/book", { page: 2 })).toContain("[part 2]");
+        yield* Effect.all([open("/hooks"), open("/hooks#top")], { concurrency: 2 });
+        expect(visited).toEqual(["/book", "/hooks"]);
+
+        expect(yield* reasonOf(open("/keys"))).toBe("web-page-secret");
+        expect(yield* reasonOf(open("/far"))).toBe("web-address-too-long");
+        expect(yield* reasonOf(open("/".padEnd(500, "y")))).toBe("web-address-too-long");
+        expect(yield* reasonOf(open("/gone"))).toBe("page-not-found");
+        expect(yield* reasonOf(open("/gone"))).toBe("page-not-found");
+        yield* Effect.forEach(["/1", "/2", "/3", "/4"], (path) => open(path));
+        // The one that was too long, and the ones that failed, count as well.
+        expect(yield* reasonOf(open("/5"))).toBe("web-pages-limit");
+        expect(yield* open("/hooks")).toContain("Hooks let you use state");
+        expect(visited.slice(2)).toEqual(["/keys", "/far", "/gone", "/1", "/2", "/3", "/4"]);
+        expect(yield* open("/5", { runId: RunId.make("run-2") })).toContain("/5 Hooks let you");
+
+        const noCourse = ProjectId.make("project-without-course");
+        harness.projects.set(noCourse, baseDir);
+        const elsewhere = { url: "https://site.test/hooks", workspaceRoot: baseDir };
+        expect(yield* reasonOf(reader.readWebPage({ ...elsewhere, caller }))).toBe(
+          "other-course-material",
+        );
+        expect(
+          yield* reasonOf(
+            reader.readWebPage({ ...elsewhere, caller: { ...caller, projectId: noCourse } }),
+          ),
+        ).toBe("web-pages-no-course");
+
+        isOn = false;
+        expect(yield* reasonOf(open("/hooks"))).toBe("web-pages-off");
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
 
   it.effect("saves a web page once, under the learner's ID, and keeps its address apart", () =>
     withBaseDir((baseDir) =>
