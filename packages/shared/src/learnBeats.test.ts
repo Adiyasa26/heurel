@@ -170,6 +170,12 @@ describe("glossary", () => {
       "[the [[a|first]] `[[raw]]` page](https://x.dev)",
       "[the first `[[raw]]` page](https://x.dev)",
     ],
+    ["[a `b](c)` and [[a]] and `d`", "[a `b](c)` and <a> and `d`"],
+    [
+      "[see `a[0]` \\[1\\] ![i](i.png) [[a]]](https://x.dev) [[b]]",
+      "[see `a[0]` \\[1\\] ![i](i.png) a](https://x.dev) <b>",
+    ],
+    ["[see [[a]]] and [[ ]]", "[see <a>] and [[ ]]"],
   ])("reads references in %j as Markdown does", (markdown, expected) => {
     expect(
       mapLearnGlossaryRefs(markdown, (ref) => (ref.inLink ? ref.label : `<${ref.label}>`)),
