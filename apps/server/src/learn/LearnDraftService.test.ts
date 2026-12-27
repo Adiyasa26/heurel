@@ -578,7 +578,8 @@ describe("LearnDraftService", () => {
         const attempt = yield* startCourse("draft-1");
         const { threadId } = attempt.lastAttempt!;
         const current = drafts.get({ draftId: "draft-1" }).pipe(Effect.map((draft) => draft!));
-        for (const _limit of [1, 2]) {
+        for (const limit of [1, 2]) {
+          if (limit === 2) harness.chats.startRun(threadId, "queued");
           yield* harness.endRun(attempt, "failed", usageLimit);
           const paused = yield* current;
           expect(paused.phase).toBe("drafting");
@@ -609,6 +610,11 @@ describe("LearnDraftService", () => {
           ).toMatchObject({ reason: "not-editable" });
           yield* drafts.updateDraft({ ...edit, title: "My course" });
 
+          if (limit === 2) {
+            const queued = harness.chats.chat(threadId).runs.at(-1)!;
+            expect(queued.status).toBe("queued");
+            queued.status = "cancelled";
+          }
           harness.chats.startRun(threadId);
           yield* drafts.follow(threadId);
           const goesOn = yield* current;
@@ -1931,7 +1937,18 @@ describe("LearnMaterialService", () => {
         const { courseUid, workspaceRoot } = attempt.destination!;
         yield* writeCourse(workspaceRoot);
         yield* harness.endRun(attempt, "completed");
+        const { threadId } = attempt.lastAttempt!;
+        harness.chats.add("helper", { helperOf: threadId });
+        const helper = harness.chats.chat("helper");
+        helper.stopsWith = "never";
+        const refused = yield* Effect.forkChild(Effect.flip(library.deleteCourse({ courseUid })));
+        yield* Deferred.await(harness.chats.chat(threadId).stopAsked);
+        yield* TestClock.adjust("40 seconds");
+        expect(yield* Fiber.join(refused)).toMatchObject({ reason: "live-run" });
+        expect(filesIn(workspaceRoot)).not.toBeNull();
+        helper.stopsWith = "stop";
         yield* library.deleteCourse({ courseUid });
+        expect(helper.runs[0]?.status).toBe("interrupted");
         expect(filesIn(workspaceRoot)).toBeNull();
         expect(filesIn(baseDir, "learn-files", courseUid)).toBeNull();
       }),

@@ -1080,8 +1080,14 @@ const make = Effect.gen(function* () {
         ),
       );
     switch (chat._tag) {
-      case "Waiting":
+      case "Waiting": {
+        // A provider limit blocks the queue until Resume, even without queueHeld.
+        if (chat.run?.status !== "failed") return;
+        const end = yield* attemptEnd(draft, threadId, chat.run);
+        if ("isPaused" in end && end.isPaused && !saysSameEnd(draft, end))
+          yield* endAttempt(draft, end);
         return;
+      }
       case "Working":
         if (draft.phase === "generating" || draft.lastAttempt === undefined) return;
         yield* save(draft, {

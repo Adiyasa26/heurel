@@ -3296,7 +3296,7 @@ export const layer: Layer.Layer<
       if (needsPrompt) {
         const source = projection.runs.find((prior) => prior.id === run.manualContinuationOfRunId);
         const failure =
-          source?.status === "failed"
+          projection.thread.courseCreation === "open" && source?.status === "failed"
             ? latestRootProviderFailure(
                 source,
                 yield* projectionStore.getNodeErrorItems(

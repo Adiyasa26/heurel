@@ -26,7 +26,7 @@ const QUIET_CHECK_INTERVAL: Duration.Input = "500 millis";
 export type LearnChatState =
   | { readonly _tag: "Gone" }
   | { readonly _tag: "Working" }
-  | { readonly _tag: "Waiting" }
+  | { readonly _tag: "Waiting"; readonly run: OrchestrationV2Run | null }
   | { readonly _tag: "Ended"; readonly run: OrchestrationV2Run | null };
 
 /**
@@ -105,8 +105,9 @@ const make = Effect.gen(function* () {
     const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
     const live = runs.filter(isLiveLearnRun);
     if (live.some((run) => run.status !== "queued")) return { _tag: "Working" };
-    if (live.length > 0) return { _tag: "Waiting" };
-    return { _tag: "Ended", run: latestExecutedRun(runs) };
+    const run = latestExecutedRun(runs);
+    if (live.length > 0) return { _tag: "Waiting", run };
+    return { _tag: "Ended", run };
   });
 
   /** The chat and its helpers, also helpers of helpers. */
