@@ -4740,7 +4740,7 @@ it.effect("starts an agent pull request watch without reading runs Stop cannot h
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect(
+it.live(
   "checks steering once per running attempt and tolerates nested subagents without projections",
   () => {
     const warnings: Array<unknown> = [];

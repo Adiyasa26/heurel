@@ -16,8 +16,9 @@ interface FakeRun {
   readonly id: string;
   readonly ordinal: number;
   status: OrchestrationV2RunStatus;
+  providerInstanceId: string;
   queueHeld?: boolean;
-  failure?: Pick<OrchestrationV2ProviderFailure, "class" | "message">;
+  failure?: Pick<OrchestrationV2ProviderFailure, "class" | "message" | "resetAt">;
 }
 
 interface FakeChat {
@@ -46,7 +47,12 @@ export const makeLearnChatFixtures = () => {
   };
   const startRun = (threadId: string, status: OrchestrationV2RunStatus = "running") => {
     const { runs } = chat(threadId);
-    runs.push({ id: `${threadId}-run-${runs.length + 1}`, ordinal: runs.length + 1, status });
+    runs.push({
+      id: `${threadId}-run-${runs.length + 1}`,
+      ordinal: runs.length + 1,
+      providerInstanceId: "first",
+      status,
+    });
   };
   const add = (threadId: string, options: { readonly helperOf?: string } = {}) => {
     chats.set(threadId, {
@@ -141,6 +147,7 @@ export const makeLearnChatFixtures = () => {
         : Effect.sync(() => {
             const runs = (chats.get(threadId)?.runs ?? []).map((run) => ({
               ...run,
+              modelSelection: { instanceId: run.providerInstanceId, model: "test" },
               rootNodeId: `${run.id}-root`,
               startedAt: run.status === "queued" ? null : at,
               completedAt: isRunning(run) || run.status === "queued" ? null : at,
@@ -161,7 +168,7 @@ export const makeLearnChatFixtures = () => {
                     },
                   ],
             );
-            return { messages: [], runs, turnItems };
+            return { messages: [], runs, turnItems, providerSessions: [] };
           }),
     getShellSnapshot: () => Effect.succeed({ threads: [], archivedThreads: [] }),
   } as unknown as ProjectionStore.ProjectionStoreV2["Service"]);

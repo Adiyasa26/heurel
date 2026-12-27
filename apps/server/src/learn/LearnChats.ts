@@ -5,6 +5,7 @@ import { isLearnDraftPaused } from "@heurel/shared/learnPlanning";
 import { latestExecutedRun } from "@heurel/shared/orchestrationV2ThreadError";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -13,6 +14,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 
+import { usageLimitBlocksNextQueuedRun } from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { isLiveLearnRun } from "./learnCourseRuns.ts";
@@ -26,7 +28,7 @@ const QUIET_CHECK_INTERVAL: Duration.Input = "500 millis";
 export type LearnChatState =
   | { readonly _tag: "Gone" }
   | { readonly _tag: "Working" }
-  | { readonly _tag: "Waiting"; readonly run: OrchestrationV2Run | null }
+  | { readonly _tag: "Waiting" }
   | { readonly _tag: "Ended"; readonly run: OrchestrationV2Run | null };
 
 /**
@@ -99,14 +101,31 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  const read: LearnChats["Service"]["read"] = Effect.fn("LearnChats.read")(function* (threadId) {
+  const read = Effect.fn("LearnChats.read")(function* (
+    threadId: ThreadId,
+    closing = false,
+  ): Effect.fn.Return<LearnChatState, ProjectionStore.ProjectionStoreV2Error> {
     const thread = yield* projections.findThread(threadId);
     if (thread === null || thread.deletedAt !== null) return { _tag: "Gone" };
     const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
     const live = runs.filter(isLiveLearnRun);
     if (live.some((run) => run.status !== "queued")) return { _tag: "Working" };
     const run = latestExecutedRun(runs);
-    if (live.length > 0) return { _tag: "Waiting", run };
+    if (live.length > 0) {
+      // Closing still needs to cancel a blocked message, even if it cannot start now.
+      if (closing || !runs.some((item) => item.status === "failed")) return { _tag: "Waiting" };
+      const records = yield* projections.getThreadRecords(
+        threadId,
+        ["messages", "turnItems", "providerSessions"],
+        {
+          messageIds: live.map((item) => item.userMessageId),
+          turnItemTypes: ["error"],
+          turnItemStatuses: ["failed"],
+        },
+      );
+      if (!usageLimitBlocksNextQueuedRun({ ...records, thread, runs }, yield* DateTime.now))
+        return { _tag: "Waiting" };
+    }
     return { _tag: "Ended", run };
   });
 
@@ -121,7 +140,7 @@ const make = Effect.gen(function* () {
   });
 
   const isWorking = Effect.fnUntraced(function* (threadId: ThreadId) {
-    const state = yield* read(threadId);
+    const state = yield* read(threadId, true);
     if (state._tag === "Gone") return false;
     if (state._tag !== "Ended") return true;
     const shell = yield* projections.getThreadShell(threadId);

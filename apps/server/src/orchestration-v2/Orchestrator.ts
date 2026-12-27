@@ -1407,6 +1407,21 @@ function usageLimitHoldsQueue(
   return resetAt != null && Date.parse(resetAt) > DateTime.toEpochMillis(now);
 }
 
+/** A queued message that needs a limited provider cannot start until that provider recovers. */
+export function usageLimitBlocksNextQueuedRun(
+  projection: Pick<
+    OrchestrationV2ThreadProjection,
+    "thread" | "runs" | "messages" | "turnItems" | "providerSessions"
+  >,
+  now: DateTime.Utc,
+): boolean {
+  const next = nextQueuedRun(projection);
+  return (
+    next !== undefined &&
+    usageLimitHoldsQueue(projection, queuedRunModelSelection(projection, next).instanceId, now)
+  );
+}
+
 function pullRequestSnapshotEndsWatch(
   snapshot: ThreadPullRequestLink["snapshot"],
   watchStartedAt: ThreadPullRequestWatch["startedAt"],

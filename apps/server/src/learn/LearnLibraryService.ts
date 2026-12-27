@@ -488,7 +488,7 @@ const make = Effect.gen(function* () {
     );
     const unfinishedUids = new Set(
       draftList.flatMap((draft) =>
-        LearnChats.isAttemptOpen(draft) && draft.destination !== undefined
+        draft.phase !== "ready" && draft.destination !== undefined
           ? [draft.destination.courseUid]
           : [],
       ),
@@ -910,8 +910,7 @@ const make = Effect.gen(function* () {
       const allDrafts = yield* drafts.list;
       if (
         allDrafts.some(
-          (draft) =>
-            LearnChats.isAttemptOpen(draft) && draft.destination?.courseUid === input.courseUid,
+          (draft) => draft.phase !== "ready" && draft.destination?.courseUid === input.courseUid,
         )
       ) {
         return yield* new LearnCourseConflictError({

@@ -633,6 +633,31 @@ describe("LearnDraftService", () => {
     ),
   );
 
+  it.effect("waits only for messages whose provider can start them", () =>
+    withHarness((harness) =>
+      Effect.gen(function* () {
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const attempt = yield* startCourse("draft-1");
+        const { threadId } = attempt.lastAttempt!;
+        const chat = harness.chats.chat(threadId);
+        harness.chats.startRun(threadId, "queued");
+        chat.runs.at(-1)!.providerInstanceId = "second";
+        yield* harness.endRun(attempt, "failed", {
+          ...usageLimit,
+          resetAt: "2099-01-01T00:00:00Z",
+        });
+        const current = drafts.get({ draftId: attempt.id });
+        expect((yield* current)?.phase).toBe("generating");
+        chat.runs.at(-1)!.providerInstanceId = "first";
+        harness.chats.startRun(threadId);
+        chat.runs.at(-1)!.providerInstanceId = "second";
+        yield* writeCourse(attempt.destination!.workspaceRoot);
+        yield* harness.endRun(attempt, "completed");
+        expect((yield* current)?.phase).toBe("ready");
+      }),
+    ),
+  );
+
   it.effect("ends everything in a paused chat before anything else happens with its course", () =>
     withHarness((harness) =>
       Effect.gen(function* () {
@@ -757,6 +782,13 @@ describe("LearnDraftService", () => {
             }),
           );
           expect(renamed.lastAttempt?.closedAt).toBeUndefined();
+          const library = yield* LearnLibraryService.LearnLibraryService;
+          expect(
+            yield* library
+              .deleteCourse({ courseUid: attempt.destination!.courseUid })
+              .pipe(Effect.flip),
+          ).toMatchObject({ reason: "live-run" });
+          expect(harness.chats.chat(attempt.lastAttempt!.threadId).isClosed).toBe(false);
           const changed = written(
             yield* drafts.updateDraft({
               draftId: "draft-1",
