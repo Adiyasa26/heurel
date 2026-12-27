@@ -83,10 +83,15 @@ function decodeHtml(bytes: Buffer, charset: string | undefined): string | undefi
   }
 }
 
+/** How far to look for a formula's source: it comes last, and formulas can be nested without end. */
+const TEX_SCAN_NODES = 1_000;
+
 /** The formula as its author wrote it, which pages keep beside the drawn one. */
 function texOf(math: Element): string | undefined {
-  const pending: Node[] = [...math.childNodes];
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+  const pending: Node[] = [math];
+  for (let count = 0; count < TEX_SCAN_NODES; count += 1) {
+    const node = pending.pop();
+    if (node === undefined) return undefined;
     if (!isElement(node)) continue;
     if (
       node.tagName === "annotation" &&
@@ -113,8 +118,14 @@ function isLeftOut(element: Element, keepsForms: boolean): boolean {
     HIDING_STYLE.test(attribute(element, "style") ?? "");
   if (!isHidden) return false;
   // Wikipedia hides the readable formula behind its picture.
-  const [only] = element.childNodes;
-  return !(only !== undefined && isElement(only) && only.tagName === "math" && texOf(only));
+  const [formula, ...others] = element.childNodes;
+  return !(
+    formula !== undefined &&
+    others.length === 0 &&
+    isElement(formula) &&
+    formula.tagName === "math" &&
+    texOf(formula)
+  );
 }
 
 /** Goes over a tree with a list of its own: a hostile page nests deeper than any call stack. */
@@ -284,9 +295,10 @@ function writeText(root: Element, layout: PageLayout, keepsForms: boolean): stri
   let headings = 0;
   const leave = new Map<Element, () => void>();
 
+  const startedRows = new Set<Element>();
   const enterCell = (cell: Element, row: Element) => {
-    const isFirst = row.childNodes.find(isElement) === cell;
-    if (!isFirst) out.text(" | ");
+    if (startedRows.has(row)) out.text(" | ");
+    startedRows.add(row);
     out.cells += 1;
     leave.set(cell, () => {
       out.cells -= 1;

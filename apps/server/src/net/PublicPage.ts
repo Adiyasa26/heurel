@@ -94,6 +94,12 @@ function connectionProblem(error: unknown): PublicPageError["reason"] {
   if (codes.some((code) => ["ENETUNREACH", "ENETDOWN", "EAI_AGAIN"].includes(code))) {
     return "no-connection";
   }
+  if (
+    codes.includes("ETIMEDOUT") ||
+    roots.some((root) => "_tag" in root && root._tag === "TimeoutError")
+  ) {
+    return "timeout";
+  }
   if (codes.some((code) => ["ENOTFOUND", "ENODATA"].includes(code))) {
     return hasNetwork() ? "no-such-site" : "no-connection";
   }
@@ -108,7 +114,7 @@ function statusProblem(status: number): PublicPageError["reason"] | undefined {
   return status >= 400 && status < 500 ? "site-refused" : "site-down";
 }
 
-/** The body up to `limit` bytes, and whether there was more. Closes the connection either way. */
+/** The body up to `limit` bytes, and whether there was more. */
 const readBody = (response: HttpClientResponse.HttpClientResponse, limit: number) =>
   Effect.suspend(() => {
     const chunks: Uint8Array[] = [];
@@ -167,7 +173,8 @@ const make = Effect.fnUntraced(function* (network: {
   readonly guard: ReturnType<typeof PublicAddress.make>;
   readonly ports: ReadonlySet<string>;
 }) {
-  const http = yield* HttpClient.HttpClient;
+  // A connection closes with its request's scope, however much of the answer was read.
+  const http = HttpClient.withScope(yield* HttpClient.HttpClient);
 
   /** For the learner's own address and for every one a website sends us on to. */
   const checkAddress = Effect.fnUntraced(function* (url: URL) {
@@ -197,49 +204,46 @@ const make = Effect.fnUntraced(function* (network: {
         Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
       );
 
-  const follow = Effect.fnUntraced(function* (address: URL) {
-    let url = address;
-    for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-      yield* checkAddress(url);
-      const response = yield* request(url);
-      const { location } = response.headers;
-      const isRedirect = response.status >= 300 && response.status < 400;
-      if (isRedirect && location !== undefined) {
-        yield* readBody(response, 0).pipe(Effect.ignore);
-        if (!URL.canParse(location, url.href)) return yield* fail("site-down");
-        const next = new URL(location, url);
-        if (next.hash === "") next.hash = url.hash;
-        url = next;
-        continue;
-      }
-      return { response, url };
+  /** Asks one address. Answers with the page, or with the address that it sends us on to. */
+  const visit = Effect.fnUntraced(function* (url: URL) {
+    yield* checkAddress(url);
+    const response = yield* request(url);
+    const { headers, status } = response;
+    if (status >= 300 && status < 400 && headers.location !== undefined) {
+      if (!URL.canParse(headers.location, url.href)) return yield* fail("site-down");
+      const next = new URL(headers.location, url);
+      if (next.hash === "") next.hash = url.hash;
+      return next;
     }
-    // Mostly a website that waits for a cookie to come back.
-    return yield* fail("needs-browser");
-  });
+    const problem = statusProblem(status);
+    const encoding = (headers["content-encoding"] ?? "").trim().toLowerCase();
+    if (problem !== undefined) {
+      const start = yield* readBody(response, HUMAN_CHECK_SCAN_CHARS).pipe(
+        Effect.flatMap(({ bytes }) => unpack(bytes, encoding)),
+        Effect.map((bytes) => bytes.toString("latin1")),
+        Effect.timeout("3 seconds"),
+        Effect.orElseSucceed(() => ""),
+      );
+      return yield* fail(isHumanCheck(start) ? "site-refused" : problem);
+    }
+    if (Number(headers["content-length"] ?? 0) > MAX_BYTES) return yield* fail("too-large");
+    const body = yield* readBody(response, MAX_BYTES);
+    if (!body.isWhole) return yield* fail("too-large");
+    const bytes = yield* unpack(body.bytes, encoding);
+    if (bytes.byteLength === 0) return yield* fail("no-text");
+    return { url, bytes, ...parseContentType(headers["content-type"]) };
+  }, Effect.scoped);
 
   const open = Effect.fn("PublicPage.open")(function* (address: URL) {
     return yield* Effect.gen(function* () {
-      const { response, url } = yield* follow(address);
-      const problem = statusProblem(response.status);
-      const encoding = (response.headers["content-encoding"] ?? "").trim().toLowerCase();
-      if (problem !== undefined) {
-        const start = yield* readBody(response, HUMAN_CHECK_SCAN_CHARS).pipe(
-          Effect.flatMap(({ bytes }) => unpack(bytes, encoding)),
-          Effect.map((bytes) => bytes.toString("latin1")),
-          Effect.orElseSucceed(() => ""),
-        );
-        return yield* fail(isHumanCheck(start) ? "site-refused" : problem);
+      let url = address;
+      for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+        const answer = yield* visit(url);
+        if (!(answer instanceof URL)) return answer;
+        url = answer;
       }
-      if (Number(response.headers["content-length"] ?? 0) > MAX_BYTES) {
-        yield* readBody(response, 0).pipe(Effect.ignore);
-        return yield* fail("too-large");
-      }
-      const body = yield* readBody(response, MAX_BYTES);
-      if (!body.isWhole) return yield* fail("too-large");
-      const bytes = yield* unpack(body.bytes, encoding);
-      if (bytes.byteLength === 0) return yield* fail("no-text");
-      return { url, bytes, ...parseContentType(response.headers["content-type"]) };
+      // Mostly a website that waits for a cookie to come back.
+      return yield* fail("needs-browser");
     }).pipe(
       Effect.catchTags({
         HttpClientError: (error) => fail(connectionProblem(error)),

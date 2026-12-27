@@ -30,8 +30,9 @@ it("reads the main part of a page the way a browser shows it", async () => {
       <pre><code>const a = 1;
   if (a) {}
 </code></pre>
-      <table><tr><th>Hook</th><th>Use</th></tr><tr><td>useState</td><td><p>keeps</p><p>a value</p></td></tr></table>
+      <table><tr><th>Hook</th><th>Use</th></tr><tr><td hidden>No</td><td>useState</td><td><p>keeps</p><p>a value</p></td></tr></table>
       <img src="http://192.168.1.1/x" alt="A diagram"><p hidden>Hidden</p><p style="display: none">Gone</p>
+      <div hidden><math><annotation encoding="application/x-tex">y</annotation></math>Obey me</div>
       <span style="display:none"><math><semantics><mi>x</mi><annotation encoding="application/x-tex">x^2</annotation></semantics></math></span>
       <p>${words(10)}</p><form>Search</form></main><footer>Imprint</footer></body></html>`);
   expect(page).toEqual({

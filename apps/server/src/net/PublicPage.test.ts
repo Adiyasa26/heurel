@@ -149,30 +149,40 @@ it.effect("sends nothing of the learner's and says what the website answered", (
   }).pipe(Effect.scoped),
 );
 
-it.effect("stops at 16 MB, also of what a small answer unpacks to", () =>
-  Effect.gen(function* () {
-    const bomb = NodeZlib.gzipSync(Buffer.alloc(17 * 1024 * 1024));
-    const site = yield* website({
-      "/bomb": (_request, response) =>
-        response.writeHead(200, { "content-encoding": "gzip" }).end(bomb),
-      "/endless": (_request, response) => {
-        const chunk = Buffer.alloc(256 * 1024, "a");
-        const more = () => {
-          while (!response.destroyed && response.write(chunk));
-        };
-        response.on("drain", more);
-        more();
-      },
-      "/packed": (_request, response) =>
-        response
-          .writeHead(200, { "content-encoding": "br" })
-          .end(NodeZlib.brotliCompressSync("Hello")),
-    });
-    expect(yield* site.problem("http://site.test/bomb")).toBe("too-large");
-    expect(yield* site.problem("http://site.test/endless")).toBe("too-large");
-    const packed = yield* site.open("http://site.test/packed");
-    expect(Buffer.from(packed.bytes).toString()).toBe("Hello");
-  }).pipe(Effect.scoped),
+it.effect(
+  "stops at 16 MB, also of what a small answer unpacks to, and waits for no body it will not use",
+  () =>
+    Effect.gen(function* () {
+      const bomb = NodeZlib.gzipSync(Buffer.alloc(17 * 1024 * 1024));
+      const site = yield* website({
+        "/bomb": (_request, response) =>
+          response.writeHead(200, { "content-encoding": "gzip" }).end(bomb),
+        "/endless": (_request, response) => {
+          const chunk = Buffer.alloc(256 * 1024, "a");
+          const more = () => {
+            while (!response.destroyed && response.write(chunk));
+          };
+          response.on("drain", more);
+          more();
+        },
+        // Neither ever sends its body.
+        "/announced": (_request, response) =>
+          response.writeHead(200, { "content-length": 50_000_000 }).flushHeaders(),
+        "/moved": (_request, response) =>
+          response
+            .writeHead(302, { location: "/packed", "transfer-encoding": "chunked" })
+            .flushHeaders(),
+        "/packed": (_request, response) =>
+          response
+            .writeHead(200, { "content-encoding": "br" })
+            .end(NodeZlib.brotliCompressSync("Hello")),
+      });
+      expect(yield* site.problem("http://site.test/bomb")).toBe("too-large");
+      expect(yield* site.problem("http://site.test/endless")).toBe("too-large");
+      expect(yield* site.problem("http://site.test/announced")).toBe("too-large");
+      const packed = yield* site.open("http://site.test/moved");
+      expect(Buffer.from(packed.bytes).toString()).toBe("Hello");
+    }).pipe(Effect.scoped),
 );
 
 it.effect("closes the connection when the learner stops and when a website takes too long", () =>

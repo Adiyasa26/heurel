@@ -529,13 +529,12 @@ const make = Effect.gen(function* () {
       }
 
       const { extension } = file;
+      // Of the bytes as they came, so the same file from the learner's disk is found.
       const contentHash = yield* hashOf(fetched.bytes);
-      const sizeBytes = fetched.bytes.byteLength;
+      const original = extension === ".txt" ? toUtf8(fetched) : fetched.bytes;
+      const sizeBytes = original.byteLength;
       yield* checkFits({ kind: "file", addresses, sizeBytes, contentHash });
-      const filePath = yield* holdDownload(
-        extension === ".txt" ? toUtf8(fetched) : fetched.bytes,
-        extension,
-      );
+      const filePath = yield* holdDownload(original, extension);
       const content = yield* documents
         .read({ path: filePath, extension })
         .pipe(Effect.mapError(pageProblem));
