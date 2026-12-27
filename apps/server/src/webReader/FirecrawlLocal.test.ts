@@ -317,6 +317,7 @@ it.effect(
         yield* Deferred.await(computer.started);
         yield* TestClock.adjust("1 second");
         expect(yield* Fiber.join(first)).toBe(false);
+        expect(yield* reader.isOn).toBe(false);
         computer.releaseVersion();
         yield* until((status) => status.work === null);
         expect(yield* reader.isOn).toBe(true);

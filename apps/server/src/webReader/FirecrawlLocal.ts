@@ -16,6 +16,7 @@ import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FiberHandle from "effect/FiberHandle";
 import * as FileSystem from "effect/FileSystem";
@@ -60,6 +61,7 @@ const RENDER_ARGUMENTS = [
 ];
 const MAX_ANSWER_BYTES = 16 * 1024 * 1024;
 const VERSION_TIMEOUT = "5 seconds";
+const DISCOVERY_WAIT = Duration.seconds(1);
 const MAX_VERSION_BYTES = 4 * 1024;
 const STALLED_DOWNLOAD = "1 minute";
 const PROGRESS_EVERY_MS = 250;
@@ -374,7 +376,16 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
     }).pipe(Effect.ignore({ log: true })),
   );
 
-  const verifyInBackground = FiberHandle.run(verifying, recheck, { onlyIfMissing: true });
+  // A tutor can cache its first tool list. All requests in the MCP handshake share one wait.
+  let waitUntilNanos = 0n;
+  const verifyInBackground = FiberHandle.run(
+    verifying,
+    Effect.gen(function* () {
+      waitUntilNanos = (yield* Clock.monotonicTimeNanos) + Duration.toNanosUnsafe(DISCOVERY_WAIT);
+      yield* recheck;
+    }),
+    { onlyIfMissing: true },
+  );
 
   const status = Effect.gen(function* () {
     const enabled = yield* wanted;
@@ -399,12 +410,16 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
     if (copy === undefined) return false;
     const verified = verdictOf(copy);
     if (verified !== undefined) return verified;
-    // Tutors can cache the first tool list. A slow check must not consume the MCP startup window.
     yield* verifyInBackground;
-    yield* FiberHandle.awaitEmpty(verifying);
+    const remaining = waitUntilNanos - (yield* Clock.monotonicTimeNanos);
+    if (remaining > 0n) {
+      yield* FiberHandle.awaitEmpty(verifying).pipe(
+        Effect.timeoutOption(Duration.nanos(remaining)),
+      );
+    }
     const current = (yield* wanted) ? yield* look : undefined;
     return current !== undefined && verdictOf(current) === true;
-  }).pipe(Effect.timeoutOrElse({ duration: "1 second", orElse: () => Effect.succeed(false) }));
+  }).pipe(Effect.timeoutOrElse({ duration: DISCOVERY_WAIT, orElse: () => Effect.succeed(false) }));
 
   const changes = Stream.unwrap(
     settings.subscribeChanges.pipe(

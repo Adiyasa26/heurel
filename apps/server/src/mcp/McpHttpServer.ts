@@ -495,7 +495,11 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       limited.thread === undefined ? undefined : yield* lookupForge(limited.thread.threadId);
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
     const webPages =
-      limited.thread !== undefined && Option.isSome(webReader) && (yield* webReader.value.isOn);
+      limited.thread !== undefined &&
+      limited.thread.subagent !== true &&
+      request.headers[MCP_DIRECT_TOOLS_HEADER]?.trim() !== "1" &&
+      Option.isSome(webReader) &&
+      (yield* webReader.value.isOn);
     return {
       ...limited,
       questionCursor:
