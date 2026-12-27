@@ -217,6 +217,7 @@ const make = Effect.fnUntraced(function* (network: {
     }
     const problem = statusProblem(status);
     const encoding = (headers["content-encoding"] ?? "").trim().toLowerCase();
+    if (problem === "site-refused") return yield* fail(problem);
     if (problem !== undefined) {
       const start = yield* readBody(response, HUMAN_CHECK_SCAN_CHARS).pipe(
         Effect.flatMap(({ bytes }) => unpack(bytes, encoding)),

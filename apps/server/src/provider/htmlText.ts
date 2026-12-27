@@ -100,7 +100,8 @@ function texOf(math: Element): string | undefined {
       const [first] = node.childNodes;
       return first !== undefined && "value" in first ? first.value.trim() : undefined;
     }
-    for (const child of node.childNodes) pending.push(child);
+    // Read from the end, so no earlier child can get its turn.
+    pending.push(...node.childNodes.slice(-TEX_SCAN_NODES));
   }
   return undefined;
 }
@@ -118,7 +119,9 @@ function isLeftOut(element: Element, keepsForms: boolean): boolean {
     HIDING_STYLE.test(attribute(element, "style") ?? "");
   if (!isHidden) return false;
   // Wikipedia hides the readable formula behind its picture.
-  const [formula, ...others] = element.childNodes;
+  const [formula, ...others] = element.childNodes.filter(
+    (child) => !("value" in child && child.value.trim() === ""),
+  );
   return !(
     formula !== undefined &&
     others.length === 0 &&
