@@ -712,8 +712,21 @@ describe("LearnDraftService", () => {
         const started = yield* Effect.forkChild(generate);
         yield* Effect.yieldNow;
         yield* TestClock.adjust("40 seconds");
-        expect(written(yield* Fiber.join(started)).phase).toBe("generating");
+        const replacement = written(yield* Fiber.join(started));
+        expect(replacement.phase).toBe("generating");
         expect(harness.launches).toHaveLength(2);
+
+        yield* harness.endRun(replacement, "failed", usageLimit);
+        harness.chats.startRun(threadId);
+        chat.stopsWith = "never";
+        chat.stopAsked = yield* Deferred.make<void>();
+        const remove = yield* Effect.forkChild(
+          Effect.flip(drafts.deleteDraft({ draftId: "draft-1", removePartialFolder: true })),
+        );
+        yield* Deferred.await(chat.stopAsked);
+        yield* TestClock.adjust("40 seconds");
+        expect(yield* Fiber.join(remove)).toMatchObject({ reason: "tutor-stopping" });
+        expect(yield* drafts.get({ draftId: "draft-1" })).not.toBeNull();
       }),
     ),
   );
@@ -787,7 +800,7 @@ describe("LearnDraftService", () => {
         expect(yield* state("limited")).toEqual(["drafting", "paused"]);
         expect(yield* state("deleted")).toEqual(["drafting", "stopped"]);
         expect(yield* state("goes-on")).toEqual(["generating"]);
-        expect((yield* drafts.get({ draftId: "half-closed" }))!.phase).toBe("drafting");
+        expect(yield* state("half-closed")).toEqual(["drafting", "stopped"]);
         yield* (yield* LearnChats.LearnChats).close(thread("half-closed"));
         expect(harness.chats.chat(thread("half-closed")).runs[0]!.status).toBe("interrupted");
       }),

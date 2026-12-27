@@ -819,10 +819,25 @@ const make = Effect.gen(function* () {
     return { spec, writesProposal } as const;
   });
 
-  /** Fails when the chat of an earlier attempt still works: two tutors must not share a folder. */
-  const requireClosed = Effect.fnUntraced(function* (draftId: string, threadId: ThreadId) {
-    if (yield* chats.close(threadId)) return;
-    return yield* new LearnDraftConflictError({ draftId, reason: "tutor-stopping" });
+  /** Snapshot under the draft lock so a concurrent replacement cannot be mistaken for an old chat. */
+  const authoringChats = Effect.fnUntraced(function* (draft: LearnDraft) {
+    const ids = new Set<ThreadId>();
+    if (draft.lastAttempt) ids.add(draft.lastAttempt.threadId);
+    if (draft.destination) {
+      const course = (yield* registry.list).find(
+        (entry) => entry.courseUid === draft.destination?.courseUid,
+      );
+      for (const id of course?.authoringThreadIds ?? []) ids.add(id);
+    }
+    return ids;
+  });
+
+  const requireClosed = Effect.fnUntraced(function* (draftId: string, ids: ReadonlySet<ThreadId>) {
+    for (const threadId of ids) {
+      if (!(yield* chats.close(threadId))) {
+        return yield* new LearnDraftConflictError({ draftId, reason: "tutor-stopping" });
+      }
+    }
   });
 
   const generateDraft: LearnDraftService["Service"]["generateDraft"] = Effect.fn(
@@ -835,18 +850,18 @@ const make = Effect.gen(function* () {
         const check = yield* checkGeneration(draft, input.expectedRevision);
         if (check.answer !== undefined) return { answer: check.answer };
         const old = draft.lastAttempt;
-        if (old === undefined || old.closedAt !== undefined) return { draft };
+        const ids = yield* authoringChats(draft);
+        if (old === undefined || old.closedAt !== undefined) return { draft, ids };
         const { modelSelection } = yield* authoringRuntime(draft, input.modelSelection);
         if (modelSelection === undefined) {
           return yield* new LearnDraftConflictError({ draftId: draft.id, reason: "no-tutor" });
         }
-        return { draft: yield* saveAndGiveUp(draft) };
+        return { draft: yield* saveAndGiveUp(draft), ids };
       }),
     );
     if (checked.answer !== undefined) return checked.answer;
     // Without the lock, because an old tutor can take a while to stop.
-    const old = checked.draft.lastAttempt;
-    if (old !== undefined) yield* requireClosed(input.draftId, old.threadId);
+    yield* requireClosed(input.draftId, checked.ids);
     // Once `generating` is saved, its outcome is recorded even if the request is interrupted.
     return yield* drafts.withLock(input.draftId)(
       Effect.uninterruptibleMask((restore) =>
@@ -1265,7 +1280,7 @@ const make = Effect.gen(function* () {
       draft.phase === "generating"
         ? Effect.fail(new LearnDraftConflictError({ draftId: draft.id, reason: "not-editable" }))
         : Effect.void;
-    const oldThreadId = yield* drafts.withLock(input.draftId)(
+    const closing = yield* drafts.withLock(input.draftId)(
       Effect.gen(function* () {
         const draft = yield* drafts.get(input.draftId);
         if (draft === undefined) return;
@@ -1282,18 +1297,18 @@ const make = Effect.gen(function* () {
         const attempt = draft.phase === "ready" ? undefined : draft.lastAttempt;
         if (attempt === undefined) return yield* removeDraft(draft, input);
         if (attempt.closedAt === undefined) yield* saveAndGiveUp(draft);
-        return attempt.threadId;
+        return { threadId: attempt.threadId, ids: yield* authoringChats(draft) };
       }),
     );
-    if (oldThreadId === undefined) return;
-    yield* requireClosed(input.draftId, oldThreadId);
+    if (closing === undefined) return;
+    yield* requireClosed(input.draftId, closing.ids);
     yield* drafts.withLock(input.draftId)(
       Effect.gen(function* () {
         const draft = yield* drafts.get(input.draftId);
         if (draft === undefined) return;
         yield* refuseWhileWriting(draft);
         // Another window may have started the next attempt while the old chat was closed.
-        if (draft.lastAttempt?.threadId !== oldThreadId) {
+        if (draft.lastAttempt?.threadId !== closing.threadId) {
           return yield* new LearnDraftConflictError({
             draftId: draft.id,
             reason: "tutor-stopping",
@@ -1316,9 +1331,20 @@ const make = Effect.gen(function* () {
             return yield* endAttempt(draft, { outcome: "interrupted" });
           }
           // An older Heurel archived a course that was being made and left it so.
-          return draft.archivedAt === undefined && draft.lastAttempt.closedAt === undefined
+          if (draft.lastAttempt.closedAt !== undefined) {
+            return yield* save(draft, {
+              phase: "drafting",
+              lastAttempt: {
+                ...draft.lastAttempt,
+                endedAt: draft.lastAttempt.closedAt,
+                outcome: "interrupted",
+                stopped: true,
+              },
+            });
+          }
+          return draft.archivedAt === undefined
             ? draft
-            : yield* saveAndGiveUp({ ...draft, phase: "drafting" }, {}, { stopped: true });
+            : yield* saveAndGiveUp(draft, {}, { stopped: true });
         }),
       );
       const attempt = saved?.phase === "ready" ? undefined : saved?.lastAttempt;

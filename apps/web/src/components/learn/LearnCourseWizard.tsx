@@ -304,7 +304,7 @@ export function LearnCourseWizard({
         environmentId={environmentId}
         draft={draft}
         busy={busy}
-        onRetry={canGenerate ? () => void generate(draft) : null}
+        onRetry={canGenerate ? () => void generate(draft, draft.modelSelection) : null}
         onChooseTutor={permissions.canGenerateDraft ? (tutor) => void generate(draft, tutor) : null}
         onStop={permissions.canStopGeneration ? () => void stop(draft) : null}
         onReturn={() => {

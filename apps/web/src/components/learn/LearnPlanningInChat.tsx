@@ -249,7 +249,7 @@ export function LearnPlanningChatProvider({
         environmentId={environmentId}
         draft={draft}
         busy={busy}
-        onRetry={canGenerate ? () => generate() : null}
+        onRetry={canGenerate ? () => generate(draft.modelSelection) : null}
         onChooseTutor={permissions.canGenerateDraft ? generate : null}
         onStop={permissions.canStopGeneration ? () => void stop() : null}
         onReturn={() => setReturned(attemptKey)}
