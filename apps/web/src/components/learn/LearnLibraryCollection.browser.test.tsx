@@ -70,6 +70,10 @@ function Library({
         },
         actions: {
           ...studio.actions,
+          getDraft: async ({ draftId }) => ({
+            ok: true,
+            data: drafts.find((draft) => draft.id === draftId) ?? null,
+          }),
           ...draftActions,
           renameCourse: async (input) => {
             rename?.(input);

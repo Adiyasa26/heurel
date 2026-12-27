@@ -58,6 +58,8 @@ import {
 import { ComposerHandleContext } from "~/composerHandleContext";
 import { canSnapWindow } from "~/lib/browserCapabilities";
 import type { SideChatParentPanel } from "~/lib/sideChatPane";
+import { learnChatFile, type LearnOpenFile } from "./learnPane.logic";
+import { LearnFileDialog } from "./LearnFileView";
 import { useQuietThreadShell } from "~/state/entities";
 import { useEnvironmentShellStatus } from "~/state/shell";
 import { useEnvironmentThread } from "~/state/threads";
@@ -462,6 +464,12 @@ export function LearnTutorThread({
   readonly freshTutorChat?: LearnFreshTutorChat | undefined;
 }) {
   const composerRef = useRef<ChatComposerHandle | null>(null);
+  const [dialogFile, setDialogFile] = useState<LearnOpenFile | null>(null);
+  const host: SideChatParentPanel = {
+    onOpenAttachment: (environmentId, attachment) =>
+      setDialogFile(learnChatFile(environmentId, attachment)),
+    ...embeddedHost,
+  };
   const parentAmbient = use(ComposerAmbientContext);
   const isDraft = draftId !== null;
   const rotation = useLearnTutorRotationBanner(isDraft ? null : threadRef, freshTutorChat);
@@ -515,6 +523,7 @@ export function LearnTutorThread({
           <ComposerBannerStack items={parentAmbient.bannerItems} detached />
         </div>
       )}
+      {dialogFile && <LearnFileDialog file={dialogFile} onClose={() => setDialogFile(null)} />}
       <BackgroundThreadContext value>
         <ComposerHandleContext value={composerRef}>
           <ComposerAmbientContext value={parentAmbient ?? ambientContext}>
@@ -526,7 +535,7 @@ export function LearnTutorThread({
                     threadId={threadRef.threadId}
                     routeKind="draft"
                     draftId={draftId}
-                    embedded={embeddedHost}
+                    embedded={host}
                   />
                 ) : (
                   <ChatView
@@ -534,7 +543,7 @@ export function LearnTutorThread({
                     threadId={threadRef.threadId}
                     routeKind="server"
                     readOnly={readOnly}
-                    embedded={embeddedHost}
+                    embedded={host}
                   />
                 )}
               </NoSidePanelContext>

@@ -519,6 +519,7 @@ const HEUREL_MCP_TOOL_DEFINITIONS = {
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
   heurel_feedback: tool(["Write", "Writing", "Wrote", "Heurel feedback"], "feedback"),
   learn_read_node: tool(["Read", "Reading", "Read", "a course step"], "learn"),
+  learn_read_source: tool(["Read", "Reading", "Read", "your material"], "learn"),
   learn_preflight: tool(["Check", "Checking", "Checked", "a course"], "learn"),
   learn_compile_course: tool(["Compile", "Compiling", "Compiled", "a course"], "learn"),
   learn_propose_patch: tool(["Propose", "Proposing", "Proposed", "a course change"], "learn"),

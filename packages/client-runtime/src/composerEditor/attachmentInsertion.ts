@@ -18,10 +18,19 @@ import { markAsClipboardEdit } from "./undoGrouping.ts";
 const INSERTION_ORDER_META = "composerAttachmentInsertionOrder";
 let nextInsertionOrder = 0;
 
-export function captureComposerAttachmentInsertion(editor: Editor, readDraftKey: () => string) {
+export function captureComposerAttachmentInsertion(
+  editor: Editor,
+  readDraftKey: () => string,
+  range?: { start: number; end: number },
+) {
   const order = nextInsertionOrder++;
   const draftKey = readDraftKey();
   let { from, to } = editor.state.selection;
+  if (range) {
+    const map = serializeEditorDoc(editor.state.doc);
+    from = flatToPm(map, markdownToFlat(map, range.start));
+    to = flatToPm(map, markdownToFlat(map, range.end));
+  }
   let lost = false;
   let doc = editor.state.doc;
   // Switching threads swaps the draft without a transaction, so positions follow only this
@@ -108,7 +117,7 @@ export function captureComposerAttachmentInsertion(editor: Editor, readDraftKey:
         tr.split(from);
       tr.replaceWith(tr.mapping.map(from), tr.mapping.map(replaceEnd), content);
       const end = tr.mapping.map(replaceEnd, 1);
-      if (editor.state.selection.from === from && editor.state.selection.to === to) {
+      if (range || (editor.state.selection.from === from && editor.state.selection.to === to)) {
         tr.setSelection(Selection.near(tr.doc.resolve(end), -1));
       }
       editor.view.dispatch(

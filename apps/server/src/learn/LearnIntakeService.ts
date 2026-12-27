@@ -12,6 +12,7 @@ import {
   type LearnWizardPlan,
   parseLearnWizardPlan,
 } from "@heurel/shared/learnPlanning";
+import type { LearnWizardGenerationInput } from "@heurel/provider-core/server/textGeneration";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Cause from "effect/Cause";
@@ -71,6 +72,8 @@ export class LearnIntakeService extends Context.Service<
     readonly planWizard: (input: {
       readonly topic: string;
       readonly modelSelection?: ModelSelection | undefined;
+      readonly references?: string | undefined;
+      readonly answered?: LearnWizardGenerationInput["answered"];
     }) => Effect.Effect<LearnWizardPlan>;
   }
 >()("heurel/learn/LearnIntakeService") {}
@@ -149,6 +152,8 @@ const make = Effect.gen(function* () {
         return yield* textGeneration.generateLearnWizard({
           cwd,
           topic: input.topic,
+          ...(input.references === undefined ? {} : { references: input.references }),
+          ...(input.answered === undefined ? {} : { answered: input.answered }),
           modelSelection: input.modelSelection ?? settings.textGenerationModelSelection,
           responseTimeout: WIZARD_RESPONSE_TIMEOUT,
         });

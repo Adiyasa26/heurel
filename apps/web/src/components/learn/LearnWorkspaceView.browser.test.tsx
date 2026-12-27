@@ -43,6 +43,7 @@ import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { SidebarProvider } from "../ui/sidebar";
 import { readLocalLearnQuickHelp, setLearnQuickHelp } from "./learnQuickHelpStore";
 import { forgetLearnMapCameras } from "./LearnSkillTreeCanvas";
+import { learnChatFile, learnMaterialFile } from "./learnPane.logic";
 import { learnShortcutLabel } from "./learnShortcuts";
 import { LEARN_SNAP_PROMPTS } from "./learnTutor.logic";
 import { clearLearnBrowserSnaps } from "./learnWindowSnap";
@@ -70,6 +71,7 @@ vi.mock(import("../../rpc/learn"), async (original) => ({
     canDeleteCourse: false,
     canRegenerateTitle: false,
     canChooseResults: false,
+    canChangeMaterial: false,
   }),
   useLearnPermissions: (): LearnStudioPermissions => ({
     canProposePatch: true,
@@ -3805,6 +3807,48 @@ describe("LearnWorkspaceView", () => {
     const scrolledTo = viewport.scrollLeft;
     await userEvent.click(scrollLeft);
     await expect.poll(() => viewport.scrollLeft).toBeLessThan(scrolledTo);
+  });
+
+  it("opens files as tabs over the conversation, which returns when they close", async () => {
+    await reset(makeTree("standard", { courseUid: "modeling" }));
+    tutor.canUseTutor = true;
+    useLearnStudioStore.getState().setTutorOpen(true);
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace projectId={PROJECT} />, { router: "/learn" });
+    sidebarPicks.threadId = "thread-1";
+    await userEvent.click(page.getByRole("button", { name: "Pick thread" }));
+    const room = page.getByTestId("learn-chat-room");
+    await expect.element(room).toHaveTextContent("thread-1");
+
+    const attachment = learnChatFile(ENVIRONMENT, {
+      id: "one",
+      name: "one.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: 9,
+    });
+    const material = learnMaterialFile(ENVIRONMENT, "modeling", {
+      kind: "file",
+      sourceId: "two",
+      number: 1,
+      name: "two.pdf",
+    });
+    const tab = (name: string) => page.getByRole("button", { name, exact: true });
+    const { openFile } = useLearnStudioStore.getState();
+    await act(() => openFile(attachment));
+    await act(() => openFile(material));
+    await act(() => openFile(attachment));
+    await expect.element(tab("one.pdf")).toHaveAttribute("aria-pressed", "true");
+    await expect.element(tab("two.pdf")).toHaveAttribute("aria-pressed", "false");
+    await expect.element(room).not.toBeInTheDocument();
+
+    await userEvent.click(page.getByRole("button", { name: "Close one.pdf" }));
+    await expect.element(tab("two.pdf")).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(tab("Maximize panel"));
+    await userEvent.click(tab("Your material"));
+    await expect.element(page.getByTestId("learn-course-details")).toBeVisible();
+    await expect.element(tab("Maximize panel")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Close two.pdf" }));
+    await expect.element(room).toHaveTextContent("thread-1");
   });
 
   it("starts New conversation as a client draft that keeps its tab once typed and becomes its thread when sent", async () => {

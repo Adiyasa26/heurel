@@ -301,7 +301,7 @@ export function fromRunner(
   const generateLearnWizard: ProviderTextGeneration["generateLearnWizard"] = Effect.fn(
     `${name}.generateLearnWizard`,
   )(function* (input) {
-    const { prompt, outputSchema } = buildLearnWizardPrompt({ topic: input.topic });
+    const { prompt, outputSchema } = buildLearnWizardPrompt(input);
     const request = {
       operation: "generateLearnWizard",
       cwd: input.cwd,

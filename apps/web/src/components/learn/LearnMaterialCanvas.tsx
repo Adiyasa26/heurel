@@ -1,3 +1,4 @@
+import { renderLearnSourceLink } from "./LearnSourceLink";
 import { buildLearnSelectionAnchor } from "@heurel/client-runtime/learn-selection";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type {
@@ -135,6 +136,11 @@ function readMaterialSourceText(root: HTMLElement) {
     }
     if (node.nodeType !== 1) return;
     const element = node as Element;
+    const sourceLabel = element.getAttribute("data-learn-source-label");
+    if (sourceLabel !== null) {
+      append(element, sourceLabel);
+      return;
+    }
     if (element.matches(EXCLUDED_SELECTOR)) return;
     const block = element.matches(BLOCK_SELECTOR);
     if (block || element.tagName === "BR") separator = true;
@@ -161,7 +167,7 @@ function resolveHeadingPath(source: HTMLElement, range: Range): string | undefin
       (pos & Node.DOCUMENT_POSITION_CONTAINED_BY) !== 0;
     if (!isBeforeOrContains) break;
     const level = Number.parseInt(heading.tagName.slice(1), 10);
-    const text = heading.textContent?.trim() ?? "";
+    const text = readMaterialSourceText(heading).text.trim();
     if (!text) continue;
     while (trail.length > 0 && (trail.at(-1)?.level ?? 0) >= level) trail.pop();
     trail.push({ level, text });
@@ -621,6 +627,7 @@ export function LearnMaterialCanvas({
           <CollapsiblePanel animate={false}>
             <div className="border-t border-border/70 px-4 pt-3 pb-3.5">
               <ChatMarkdown
+                renderFragmentLink={renderLearnSourceLink}
                 text={quickReference}
                 cwd={cwd}
                 environmentId={environmentId ?? undefined}
@@ -673,6 +680,7 @@ export function LearnMaterialCanvas({
               <T>Cue</T>
             </div>
             <ChatMarkdown
+              renderFragmentLink={renderLearnSourceLink}
               text={displayedMarkdown}
               cwd={cwd}
               environmentId={environmentId ?? undefined}
@@ -683,6 +691,7 @@ export function LearnMaterialCanvas({
           </div>
         ) : (
           <ChatMarkdown
+            renderFragmentLink={renderLearnSourceLink}
             text={displayedMarkdown}
             cwd={cwd}
             environmentId={environmentId ?? undefined}

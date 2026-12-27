@@ -393,6 +393,9 @@ describe("learnPlanning wizard", () => {
     expect(deriveLearnTitleFromTopic("Teach me how to build REST APIs in Go")).toBe(
       "build REST APIs in Go",
     );
+    expect(deriveLearnTitleFromTopic("Teach me portrait lighting with File 1 and File 2")).toBe(
+      "portrait lighting",
+    );
     expect(deriveLearnTitleFromTopic("How do I use SQL window functions?")).toBe(
       "use SQL window functions",
     );
@@ -648,12 +651,30 @@ describe("learnPlanning wizard", () => {
       ],
       at,
     );
-    expect(briefForReplannedWizard(answered, figma, "  figma ui DESIGN ")).toBe(answered);
-    expect(briefForReplannedWizard(answered, figma, "Speak Spanish")).toEqual({
+    expect(briefForReplannedWizard(answered, figma, { topic: "  figma ui DESIGN " })).toBe(
+      answered,
+    );
+    expect(briefForReplannedWizard(answered, figma, { topic: "Speak Spanish" })).toEqual({
       depth: "deep",
       learnerFields: ["depth"],
     });
-    expect(briefForReplannedWizard(answered, undefined, "Speak Spanish")).toBe(answered);
+    expect(briefForReplannedWizard(answered, undefined, { topic: "Speak Spanish" })).toBe(answered);
+
+    // With new material for the same topic the answers still hold, but not as the new questions'.
+    const kept = briefForReplannedWizard(answered, figma, { ...figma, materialKey: "a" })!;
+    expect(kept).toMatchObject({ tool: "Figma", background: "Print designer" });
+    expect(kept.answers!.map(({ answer }) => answer)).toEqual([
+      "Print designer",
+      "A design system",
+    ]);
+    const again = applyLearnWizardAnswers(
+      kept,
+      figma,
+      [{ stepId: "background", answer: "Web designer" }],
+      at,
+    );
+    expect(again.background).toBe("Web designer");
+    expect(again.answers).toHaveLength(3);
   });
 
   it("carries the learner's tool readiness into the course spec and its authoring brief", () => {

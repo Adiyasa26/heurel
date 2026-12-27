@@ -38,6 +38,7 @@ export function openThreadInLearnStudio(target: LearnWorkspaceTarget, threadId: 
   );
   const studio = useLearnStudioStore.getState();
   studio.setActiveDraftId(null);
+  studio.showFile(null);
   studio.setThreadsView("chat");
   studio.setTutorOpen(true);
 }

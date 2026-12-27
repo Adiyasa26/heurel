@@ -204,7 +204,10 @@ export interface ComposerPromptEditorHandle {
   focusAtEnd: () => void;
   pasteAtCodeBlockEnd: (text: string) => boolean;
   readSelectionRange: () => { start: number; end: number };
-  captureAttachmentInsertion: () => ComposerAttachmentInsertion | undefined;
+  captureAttachmentInsertion: (range?: {
+    start: number;
+    end: number;
+  }) => ComposerAttachmentInsertion | undefined;
   /** Skips the wait when `draftKey` is given and the editor shows another draft. */
   waitForComposition: (signal: AbortSignal, draftKey?: string) => Promise<void> | undefined;
   requestSelectionRange: (value: string, range: { start: number; end: number }) => void;
@@ -806,7 +809,24 @@ const ComposerContextReferenceExtension = Node.create({
   },
 });
 
+export const InlineReferenceView = createContext<
+  | ((props: {
+      kind: string;
+      contextId: string;
+      label: string;
+      onRemove: () => void;
+    }) => React.ReactNode)
+  | null
+>(null);
+
 function ComposerContextReferenceNodeView({ node, editor, getPos, deleteNode }: NodeViewProps) {
+  const renderReference = use(InlineReferenceView);
+  const reference = {
+    onRemove: deleteNode,
+    kind: (node.attrs.kind as string) ?? "",
+    contextId: (node.attrs.contextId as string) ?? "",
+    label: (node.attrs.label as string) ?? "",
+  };
   return (
     <NodeViewWrapper
       as="span"
@@ -827,12 +847,11 @@ function ComposerContextReferenceNodeView({ node, editor, getPos, deleteNode }: 
         editor.commands.deleteRange({ from: pos, to: pos + node.nodeSize });
       }}
     >
-      <ComposerContextReferenceChip
-        onRemove={deleteNode}
-        kind={(node.attrs.kind as string) ?? ""}
-        contextId={(node.attrs.contextId as string) ?? ""}
-        label={(node.attrs.label as string) ?? ""}
-      />
+      {renderReference ? (
+        renderReference(reference)
+      ) : (
+        <ComposerContextReferenceChip {...reference} />
+      )}
     </NodeViewWrapper>
   );
 }
@@ -2666,9 +2685,9 @@ function ComposerPromptEditorTiptapInner(
         readSnapshot();
         return selectionRangeRef.current;
       },
-      captureAttachmentInsertion: () =>
+      captureAttachmentInsertion: (range) =>
         editor
-          ? captureComposerAttachmentInsertion(editor, () => appliedDraftKeyRef.current)
+          ? captureComposerAttachmentInsertion(editor, () => appliedDraftKeyRef.current, range)
           : undefined,
       waitForComposition: (signal, forDraftKey) => {
         if (forDraftKey !== undefined && forDraftKey !== props.draftKey) return;

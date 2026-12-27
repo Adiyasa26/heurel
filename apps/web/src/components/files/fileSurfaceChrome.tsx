@@ -139,14 +139,14 @@ export function FileSurfaceFailure(props: {
       role="alert"
       className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-xs leading-relaxed"
     >
-      <div className="space-y-1">
-        <p className="text-destructive">{props.message}</p>
+      <div className="max-w-full space-y-1">
+        <p className="wrap-anywhere text-destructive">{props.message}</p>
         {props.onLoadAnyway && props.downloadSize ? (
           <FilePreviewDownloadSize key={props.downloadSize.src} {...props.downloadSize} />
         ) : null}
       </div>
       {action || props.actions ? (
-        <div className="flex items-center gap-1">
+        <div className="flex max-w-full flex-wrap items-center justify-center gap-1">
           {action ? (
             <Button type="button" size="xs" variant="outline" onClick={action}>
               {props.onLoadAnyway ? <T>Load anyway</T> : <T>Try again</T>}

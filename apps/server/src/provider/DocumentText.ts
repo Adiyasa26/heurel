@@ -15,6 +15,33 @@ import * as HostProcess from "@heurel/shared/HostProcess";
 import { extractedTextPath, hasVersionedText } from "../attachmentPaths.ts";
 import { attachmentFileExtension, resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
+import { DOCUMENT_READ_REASONS, type DocumentContent } from "./documentRead.ts";
+
+const DocumentReadJson = Schema.fromJsonString(
+  Schema.Union([
+    Schema.Struct({
+      text: Schema.String,
+      cut: Schema.Boolean,
+      pages: Schema.optionalKey(Schema.Int),
+      textPages: Schema.optionalKey(Schema.Int),
+    }),
+    Schema.Struct({ reason: Schema.Literals(DOCUMENT_READ_REASONS) }),
+  ]),
+);
+const decodeDocumentRead = Schema.decodeUnknownEffect(DocumentReadJson);
+
+/** The file gave no text. `failed` says nothing about the file: the reader itself could not run. */
+export class DocumentReadError extends Schema.TaggedError<DocumentReadError>()(
+  "DocumentReadError",
+  {
+    reason: Schema.Literals([...DOCUMENT_READ_REASONS, "failed"]),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    return `Could not read the document: ${this.reason}.`;
+  }
+}
 
 class DocumentTextError extends Schema.TaggedError<DocumentTextError>()("DocumentTextError", {
   operation: Schema.Literal("extract"),
@@ -43,6 +70,11 @@ export class DocumentText extends Context.Service<
   DocumentText,
   {
     readonly ensure: (path: string) => Effect.Effect<string | undefined>;
+    /** The file's text, or the reason it has none. Writes nothing; `extension` has its dot. */
+    readonly read: (input: {
+      readonly path: string;
+      readonly extension: string;
+    }) => Effect.Effect<DocumentContent, DocumentReadError>;
   }
 >()("heurel/provider/DocumentText") {}
 
@@ -73,6 +105,19 @@ export const makeAttachmentTextPreparer = Effect.fn("DocumentText.makeAttachment
   },
 );
 
+const MAX_FILE_BYTES = 16 * 1024 * 1024;
+// Longer than `ensure`: a busy disk can take ten seconds just to load the PDF reader.
+const READ_TIMEOUT_MS = 30_000;
+
+/** A document can exhaust the reader's memory or time; an OS error means it never ran. */
+const readerFailure = (cause: unknown): DocumentReadError["reason"] => {
+  if (!(cause instanceof Error)) return "failed";
+  const code = "code" in cause ? cause.code : undefined;
+  if (typeof code === "string" && /^E[A-Z0-9]+$/.test(code)) return "failed";
+  if (code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return "unreadable";
+  return "killed" in cause && cause.killed === true ? "timeout" : "unreadable";
+};
+
 const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const executable = yield* HostProcess.ExecutablePath;
@@ -88,34 +133,40 @@ const make = Effect.gen(function* () {
   const entry = NodeURL.fileURLToPath(
     new URL(import.meta.url.endsWith(".ts") ? "../bin.ts" : "./bin.mjs", import.meta.url),
   );
+  /** Runs one reader command in a process of its own, with a time and memory limit. */
+  const runReader =
+    (args: readonly string[], limits: { timeout: number; maxBuffer: number }) =>
+    (signal: AbortSignal) =>
+      new Promise<string>((resolve, reject) => {
+        NodeChildProcess.execFile(
+          executable,
+          [...(isExecutable ? [] : [entry]), ...args],
+          {
+            signal,
+            ...limits,
+            encoding: "utf8",
+            windowsHide: true,
+            env: {
+              ...environment,
+              ELECTRON_RUN_AS_NODE: "1",
+              NODE_OPTIONS: `${environment.NODE_OPTIONS ?? ""} --max-old-space-size=192`,
+            },
+          },
+          (error, stdout) => (error ? reject(error) : resolve(stdout)),
+        );
+      });
   const extract = Effect.fn("DocumentText.extract")(function* (path: string) {
     const extension = path.split(".").at(-1)!.toLowerCase();
     const sidecar = extractedTextPath(path);
     if (yield* fs.exists(sidecar)) return sidecar;
     if ((failed.get(path) ?? 0) > clock.currentTimeMillisUnsafe()) return;
     const info = yield* fs.stat(path);
-    if (Number(info.size) > 16 * 1024 * 1024) return;
+    if (Number(info.size) > MAX_FILE_BYTES) return;
     const content = yield* Effect.tryPromise({
-      try: (signal) =>
-        new Promise<string>((resolve, reject) => {
-          NodeChildProcess.execFile(
-            executable,
-            [...(isExecutable ? [] : [entry]), "__document-text", path, `.${extension}`],
-            {
-              signal,
-              timeout: 15_000,
-              maxBuffer: 4 * 1024 * 1024 + 1024,
-              encoding: "utf8",
-              windowsHide: true,
-              env: {
-                ...environment,
-                ELECTRON_RUN_AS_NODE: "1",
-                NODE_OPTIONS: `${environment.NODE_OPTIONS ?? ""} --max-old-space-size=192`,
-              },
-            },
-            (error, stdout) => (error ? reject(error) : resolve(stdout)),
-          );
-        }),
+      try: runReader(["__document-text", path, `.${extension}`], {
+        timeout: 15_000,
+        maxBuffer: 4 * 1024 * 1024 + 1024,
+      }),
       catch: (cause) => new DocumentTextError({ operation: "extract", path, extension, cause }),
     }).pipe(
       Effect.tapError(({ cause }) => {
@@ -149,7 +200,30 @@ const make = Effect.gen(function* () {
     },
     Effect.orElseSucceed(() => undefined),
   );
-  return DocumentText.of({ ensure });
+  const read = Effect.fn("DocumentText.read")(function* (input: {
+    readonly path: string;
+    readonly extension: string;
+  }) {
+    const info = yield* fs
+      .stat(input.path)
+      .pipe(Effect.mapError((cause) => new DocumentReadError({ reason: "failed", cause })));
+    if (Number(info.size) > MAX_FILE_BYTES) {
+      return yield* new DocumentReadError({ reason: "too-large" });
+    }
+    const output = yield* Effect.tryPromise({
+      try: runReader(["__document-read", input.path, input.extension.toLowerCase()], {
+        timeout: READ_TIMEOUT_MS,
+        // JSON writes some characters as six bytes.
+        maxBuffer: 8 * 1024 * 1024,
+      }),
+      catch: (cause) => new DocumentReadError({ reason: readerFailure(cause), cause }),
+    });
+    const result = yield* decodeDocumentRead(output).pipe(
+      Effect.mapError((cause) => new DocumentReadError({ reason: "failed", cause })),
+    );
+    return "reason" in result ? yield* new DocumentReadError(result) : result;
+  }, lock.withPermits(1));
+  return DocumentText.of({ ensure, read });
 });
 
 export const layer = Layer.effect(DocumentText, make);

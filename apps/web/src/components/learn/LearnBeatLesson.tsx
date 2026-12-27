@@ -1,3 +1,4 @@
+import { renderLearnSourceLink } from "./LearnSourceLink";
 import { LearnVisualPrimitives } from "./LearnVisualPrimitives";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { LearnNodeDocument } from "@heurel/contracts/learn";
@@ -268,6 +269,7 @@ export function LearnBeatLesson({ node, lesson, cwd, environmentId }: LearnBeatL
             >
               {markdown === "" ? null : (
                 <ChatMarkdown
+                  renderFragmentLink={renderLearnSourceLink}
                   text={markdown}
                   cwd={cwd}
                   environmentId={environmentId ?? undefined}
@@ -344,6 +346,7 @@ function LearnBeatStageView({
         // html-interactive stages run through the same sandboxed widget as lesson markdown, so a
         // stage's result stages under it and records through the lesson's LearnWidgetResultContext.
         <ChatMarkdown
+          renderFragmentLink={renderLearnSourceLink}
           key={stage.id}
           text={stageMarkdown(stage)}
           cwd={cwd}

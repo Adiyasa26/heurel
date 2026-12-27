@@ -1,5 +1,10 @@
 import { canGenerateLearnDraft, learnDraftStatus } from "@heurel/client-runtime/state/learn";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { learnDraftMaterials, learnMaterialKey } from "@heurel/shared/learnMaterials";
+import { learnPlanMatches, learnTopicSourceIds } from "@heurel/client-runtime/learn-topic-text";
+import type { uploadLearnFile } from "~/lib/learnCheckUpload";
+import { ComposerEffortColumn, describeComposerEffort } from "../chat/ComposerModelEffort";
+import type { TraitsSelectionInput } from "../chat/TraitsPicker";
 import type {
   LearnDraft,
   LearnDraftWizardStep,
@@ -7,8 +12,8 @@ import type {
   LearnUpdateDraftInput,
 } from "@heurel/contracts/learn";
 import type { ModelSelection } from "@heurel/contracts/modelSelection";
-import { useGT } from "gt-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useGT, useMessages } from "gt-react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { getCustomModelOptionsByInstance } from "~/modelSelection";
 import {
@@ -32,7 +37,7 @@ export type WizardStep =
 
 export type WizardPatch = Pick<
   LearnUpdateDraftInput,
-  "topic" | "brief" | "wizardAnswers" | "modelSelection"
+  "topic" | "topicText" | "brief" | "wizardAnswers" | "modelSelection"
 >;
 
 interface Props {
@@ -41,13 +46,26 @@ interface Props {
   draftId: string;
   draft: LearnDraft | null;
   starter?: string | undefined;
+  materialUpload: typeof uploadLearnFile | null;
   actions: Pick<
     LearnLibraryRpcClient,
-    "ensureDraft" | "updateDraft" | "deleteDraft" | "planDraftWizard" | "generateDraft"
+    | "ensureDraft"
+    | "updateDraft"
+    | "deleteDraft"
+    | "planDraftWizard"
+    | "generateDraft"
+    | "addMaterial"
+    | "removeMaterial"
+    | "allowMaterial"
+    | "getDraft"
   >;
   permissions: Pick<
     LearnLibraryPermissions,
-    "canEnsureDraft" | "canUpdateDraft" | "canPlanDraftWizard" | "canGenerateDraft"
+    | "canEnsureDraft"
+    | "canUpdateDraft"
+    | "canPlanDraftWizard"
+    | "canGenerateDraft"
+    | "canChangeMaterial"
   >;
   background: boolean;
   onCreated: (draft: LearnDraft) => void;
@@ -56,7 +74,7 @@ interface Props {
 function courseSteps(draft: LearnDraft | null, topic: string, planning: boolean) {
   const steps: WizardStep[] = [{ kind: "topic" }];
   const brief = draft?.brief;
-  const wizard = draft?.wizard?.topic === topic ? draft.wizard : undefined;
+  const wizard = draft && learnPlanMatches(draft, topic) ? draft.wizard : undefined;
   // Every later step comes from the plan, so the topic stands alone until the tutor has read it.
   if (!wizard && (planning || !draft)) return { steps, resume: 0 };
   steps.push({ kind: "depth-pace" });
@@ -114,18 +132,23 @@ export function LearnCourseWizard({
   draftId,
   draft: remote,
   starter,
+  materialUpload,
   actions,
   permissions,
   background,
   onCreated,
 }: Props) {
   const gt = useGT();
+  const messages = useMessages();
+  const supportsMaterial = materialUpload && permissions.canChangeMaterial;
+  const [editing, setEditing] = useState(false);
   const settings = useEnvironmentSettings(environmentId);
   const providers =
     useEnvironmentProvidersIgnoringCheckedAt().get(environmentId) ?? EMPTY_SERVER_PROVIDERS;
   const [written, setWritten] = useState<LearnDraft | null>(null);
   const draft = written && (!remote || written.revision > remote.revision) ? written : remote;
   const [model, setModel] = useState<ModelSelection>();
+  const unsavedModel = useRef<ModelSelection | null>(null);
   const agentFor = useLearnAgent(environmentId);
   const instanceEntries = providerInstanceEntriesFor(providers, settings, null);
   const modelOptionsByInstance = getCustomModelOptionsByInstance(settings, providers);
@@ -163,9 +186,19 @@ export function LearnCourseWizard({
     .slice(0, 300);
   const sent = !!draft && status !== "unsent" && status !== "needs-plan";
   const canPlan = permissions.canPlanDraftWizard && permissions.canUpdateDraft && editable;
-  const needsPlan = canPlan && topic && draft?.wizard?.topic !== topic;
+  const materialKey = draft && learnMaterialKey(draft);
+  const planKey = JSON.stringify([topic, materialKey]);
+  const needsPlan = canPlan && sent && topic && draft && !learnPlanMatches(draft, topic);
   const planId =
-    !background && !showStatus && needsPlan && planFailed !== topic ? draft?.id : undefined;
+    !background &&
+    !editing &&
+    !busy &&
+    !showStatus &&
+    needsPlan &&
+    planFailed !== planKey &&
+    !learnDraftMaterials(draft).some((item) => item.needsConsent)
+      ? draft.id
+      : undefined;
   const { steps, resume } = courseSteps(sent ? draft : null, topic, canPlan);
   const [position, setPosition] = useState(() => resume);
   const index = Math.min(position, steps.length - 1);
@@ -191,8 +224,12 @@ export function LearnCourseWizard({
     saver.enter();
     return saver.leave;
   }, [saver]);
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- the draft subscription also advances revisions when material changes in another window
+  useEffect(() => {
+    if (draft) saver.observe(draft);
+  }, [draft, saver]);
   const plan = useEffectEvent((draftId: string, goal: string) =>
-    planOnce(JSON.stringify([environmentId, draftId]), goal, () =>
+    planOnce(JSON.stringify([environmentId, draftId]), planKey, () =>
       actions.planDraftWizard({ draftId, topic: goal }),
     ),
   );
@@ -202,13 +239,18 @@ export function LearnCourseWizard({
     let current = true;
     void plan(planId, topic).then((result) => {
       if (!current) return;
-      if (result.ok && result.data.wizard?.topic === topic) rememberPlan(result.data);
-      else setPlanFailed(topic);
+      if (
+        result.ok &&
+        result.data.wizard?.topic === topic &&
+        result.data.wizard.materialKey === materialKey
+      )
+        rememberPlan(result.data);
+      else setPlanFailed(planKey);
     });
     return () => {
       current = false;
     };
-  }, [planId, topic]);
+  }, [planId, topic, planKey, materialKey]);
 
   const move = (next: number) => {
     setError(null);
@@ -256,6 +298,7 @@ export function LearnCourseWizard({
       const result = await actions.ensureDraft({
         draftId,
         topic: patch.topic,
+        ...(patch.topicText ? { topicText: patch.topicText } : {}),
         brief: { goal: patch.topic },
         ...(modelSelection ? { modelSelection } : {}),
       });
@@ -265,13 +308,10 @@ export function LearnCourseWizard({
       }
       base = result.data;
       onCreated(base);
-      if (base.unsentTopic === undefined) return base;
+      if (base.topic === patch.topic && base.topicText === patch.topicText) return base;
     }
     if (!editable || !permissions.canUpdateDraft) return null;
-    const edit =
-      base.unsentTopic !== undefined && patch.topic && modelSelection
-        ? { ...patch, modelSelection }
-        : patch;
+    const edit = patch.topic && modelSelection ? { ...patch, modelSelection } : patch;
     const { id } = base;
     const update = (expectedRevision: number) =>
       actions.updateDraft({ draftId: id, expectedRevision, ...edit });
@@ -282,7 +322,14 @@ export function LearnCourseWizard({
       if (
         latest.phase === "drafting" &&
         !latest.archivedAt &&
-        (!patch.wizardAnswers || latest.wizard?.topic === base.wizard?.topic)
+        (!patch.wizardAnswers ||
+          (latest.wizard?.topic === base.wizard?.topic &&
+            learnMaterialKey(latest) === learnMaterialKey(base))) &&
+        (!patch.topic ||
+          !supportsMaterial ||
+          learnDraftMaterials(latest).every((item) =>
+            learnTopicSourceIds(patch.topicText ?? "").has(item.sourceId),
+          ))
       )
         result = await update(latest.revision);
     }
@@ -315,6 +362,43 @@ export function LearnCourseWizard({
     return true;
   };
   const readOnly = !editable || !(draft ? permissions.canUpdateDraft : permissions.canEnsureDraft);
+  const choose = async (next: ModelSelection) => {
+    setModel(next);
+    unsavedModel.current = next;
+    if (!draft || busy) return;
+    // The picker stays open while the first choice is being saved, so another can follow it.
+    while (unsavedModel.current) {
+      const modelSelection: ModelSelection = unsavedModel.current;
+      unsavedModel.current = null;
+      if (await save({ modelSelection })) continue;
+      unsavedModel.current = null;
+      setModel(undefined);
+    }
+  };
+  const selected = providers.find((provider) => provider.instanceId === modelSelection?.instanceId);
+  const shownTraits: TraitsSelectionInput | null =
+    selected && modelSelection
+      ? {
+          provider: selected.driver,
+          instanceId: selected.instanceId,
+          models: selected.models,
+          model: modelSelection.model,
+          modelOptions: modelSelection.options,
+          allowPromptInjectedEffort: false,
+          onModelOptionsChange: () => {},
+        }
+      : null;
+  const traits: TraitsSelectionInput | null = shownTraits && {
+    ...shownTraits,
+    onModelOptionsChange: (options) =>
+      void choose({
+        instanceId: shownTraits.instanceId!,
+        model: shownTraits.model!,
+        ...(options ? { options } : {}),
+      }),
+  };
+  // Drawing the label must not touch `choose`, which reads a ref.
+  const effort = describeComposerEffort(shownTraits, "label", "sm", messages);
   const picker = modelSelection && (
     <ProviderModelPicker
       environmentId={environmentId}
@@ -323,18 +407,43 @@ export function LearnCourseWizard({
       lockedProvider={null}
       instanceEntries={instanceEntries}
       modelOptionsByInstance={modelOptionsByInstance}
+      popupAlign="end"
+      triggerSuffix={effort.suffix}
+      triggerDetail={effort.detail}
+      effortColumn={<ComposerEffortColumn traits={traits} />}
       onInstanceModelChange={(instanceId, model) => {
-        const next = { instanceId, model };
-        setModel(next);
-        if (draft) void save({ modelSelection: next });
+        if (instanceId !== modelSelection.instanceId || model !== modelSelection.model)
+          void choose({ instanceId, model });
       }}
       disabled={busy || readOnly || !!planId}
     />
   );
   return (
     <LearnWizardDesk
-      key={step.kind === "choice-cards" ? "choice:" + step.question.stepId : step.kind}
+      // The box keeps its text as references or as plain words, so it starts over between the two.
+      key={JSON.stringify([
+        step.kind === "choice-cards" ? step.question.stepId : step.kind,
+        !!supportsMaterial,
+      ])}
       seed={draftId}
+      editing={editing}
+      setEditing={setEditing}
+      material={
+        supportsMaterial
+          ? {
+              environmentId,
+              draftId,
+              actions,
+              upload: materialUpload,
+              ensure: () => saver.ensure(modelSelection),
+              track: saver.track,
+              remember: (next) => {
+                saver.observe(next);
+                remember(next);
+              },
+            }
+          : null
+      }
       draft={draft}
       topic={topic || draft?.unsentTopic || starter || ""}
       sent={sent}
@@ -348,11 +457,11 @@ export function LearnCourseWizard({
       picker={picker}
       agent={agentFor(modelSelection)}
       error={error}
-      planFailed={planFailed === topic}
+      planFailed={planFailed === planKey}
       onRetry={() => setPlanFailed(null)}
-      onType={(text) => {
+      onType={(text, topicText) => {
         if (permissions.canEnsureDraft && permissions.canUpdateDraft)
-          saver.type(text, modelSelection);
+          saver.type(text, modelSelection, topicText);
       }}
       onMove={move}
       onSave={save}

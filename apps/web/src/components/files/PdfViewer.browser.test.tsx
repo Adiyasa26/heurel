@@ -44,7 +44,7 @@ vi.mock(import("./pdfDocument"), async (importOriginal) => {
   };
 });
 
-import PdfViewer, { type PdfViewState } from "./PdfViewer";
+import PdfViewer, { type PdfReveal, type PdfViewState } from "./PdfViewer";
 import { readPdfBinaryAsset } from "./pdfDocument";
 
 // Page 1 is a short banner whose title is drawn in two runs with a font change, so pdf.js
@@ -327,6 +327,39 @@ it("zooms on a Safari trackpad pinch, which arrives as gesture events", async ()
         region.querySelector('canvas[aria-label="Page 1"]')!.getBoundingClientRect().width,
       ).toBeGreaterThan(fitted),
     );
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+});
+
+it("goes to each page asked for once, then keeps the reader's own place", async () => {
+  const page = { box: "0 0 612 792", rotate: 0, text: "BT /F1 24 Tf 30 700 Td (Page) Tj ET" };
+  // Page 1 is short, so guessing the later pages from it would land too early.
+  const banner = { ...page, box: "0 0 612 140" };
+  const url = URL.createObjectURL(testPdf([banner, page, page, page]));
+  const viewer = (reveal: PdfReveal) => (
+    <PdfViewer src={url} title="Lecture" positionKey="lecture" reveal={reveal} />
+  );
+  try {
+    const container = document.createElement("div");
+    container.style.cssText = "display:flex;width:500px;height:600px";
+    await using screen = await render(viewer({ page: null }), { container });
+    // Asked for while the document still loads.
+    await screen.rerender(viewer({ page: 2 }));
+    await expect.element(screen.getByText("3 / 4 pages"), { timeout: 10_000 }).toBeVisible();
+    await screen.rerender(viewer({ page: 98 }));
+    await expect.element(screen.getByText("4 / 4 pages")).toBeVisible();
+
+    const reveal = { page: 1 };
+    await screen.rerender(viewer(reveal));
+    await expect.element(screen.getByText("2 / 4 pages")).toBeVisible();
+    screen.container.querySelector('[role="region"]')!.scrollTo({ top: 0 });
+    await expect.element(screen.getByText("1 / 4 pages")).toBeVisible();
+    await screen.rerender(null);
+    await screen.rerender(viewer(reveal));
+    await expect.element(screen.getByText("1 / 4 pages"), { timeout: 10_000 }).toBeVisible();
+    await screen.rerender(viewer({ page: 1 }));
+    await expect.element(screen.getByText("2 / 4 pages")).toBeVisible();
   } finally {
     URL.revokeObjectURL(url);
   }

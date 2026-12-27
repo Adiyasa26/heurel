@@ -7,7 +7,7 @@ import {
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
 } from "./chatAttachment.ts";
-import { LEARN_CHECK_MAX_FILE_BYTES } from "./learn.ts";
+import { LEARN_CHECK_MAX_FILE_BYTES, LearnCourseUid, LearnMaterialId } from "./learn.ts";
 import { ProjectFaviconPath } from "./project.ts";
 import { ToolActivityNativeAppReference } from "./providerRuntime.ts";
 import { EnvironmentThemeId } from "./server.ts";
@@ -74,6 +74,11 @@ export const AssetResource = Schema.Union([
   Schema.TaggedStruct("environment-theme-background", {
     themeId: EnvironmentThemeId,
   }),
+  /** The file a learner gave a course, as it came. The server knows where it is. */
+  Schema.TaggedStruct("learn-material", {
+    courseUid: LearnCourseUid,
+    sourceId: LearnMaterialId,
+  }),
   Schema.TaggedStruct(SOURCE_CONTROL_MEDIA_ASSET, {
     cwd: TrimmedNonEmptyString.check(Schema.isMaxLength(ASSET_PATH_MAX_LENGTH)),
     url: TrimmedNonEmptyString.check(Schema.isMaxLength(2048)),
@@ -134,12 +139,13 @@ const fileAttachmentCreateUploadUrlInput = (maxBytes: number) =>
     /**
      * `learn-check` stages a file for one Learn check: capped at `LEARN_CHECK_MAX_FILE_BYTES`, never
      * extracted to text or claimable by a thread, and deleted once graded or 15 minutes old.
+     * `learn-material` stages one for `learn.addMaterial` in the same way.
      */
-    purpose: Schema.optionalKey(Schema.Literal("learn-check")),
+    purpose: Schema.optionalKey(Schema.Literals(["learn-check", "learn-material"])),
   }).check(
     Schema.makeFilter(
-      (input) => input.purpose !== "learn-check" || input.sizeBytes <= LEARN_CHECK_MAX_FILE_BYTES,
-      { expected: "a learn-check upload of at most 16 MiB" },
+      (input) => input.purpose === undefined || input.sizeBytes <= LEARN_CHECK_MAX_FILE_BYTES,
+      { expected: "a Learn upload of at most 16 MiB" },
     ),
   );
 

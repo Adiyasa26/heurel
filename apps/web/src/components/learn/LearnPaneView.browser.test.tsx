@@ -128,6 +128,8 @@ vi.mock(import("./LearnTutorPane"), () => ({
 
 import { isEditableEventTarget } from "./learnPane.logic";
 import { LearnPaneView } from "./LearnPaneView";
+import { LearnMaterialCanvas } from "./LearnMaterialCanvas";
+import { LearnSources } from "./LearnSourceLink";
 
 const STUDIO_ENVIRONMENT = EnvironmentId.make("learn-studio");
 const EXERCISE_PATH = "exercises/type-narrowing.ts";
@@ -1040,6 +1042,76 @@ describe("LearnPaneView AI tutor", () => {
     );
     expect(tutor.sendToTutor).toHaveBeenCalledOnce();
   });
+  it("keeps private source names out of tutor quotes, headings and proposed edits", async () => {
+    const name = "personal-notes.pdf";
+    const file = { kind: "file", number: 1, sourceId: "source", name } as const;
+    const link = "[File 1, page 4](#learn-file/source)";
+    const material = `## Chapter ${link}\n\nRead ${link} for context.`;
+    const ask = vi.fn();
+    const openFile = vi.fn();
+    const propose = vi.fn(async () => true);
+    const node = makeNarrowingNode({
+      zoomContent: { ...makeNarrowingNode().zoomContent, material },
+    });
+    await using screen = await render(
+      <SharedTooltipProvider>
+        <LearnSources
+          value={{
+            environmentId: STUDIO_ENVIRONMENT,
+            courseUid: "ts",
+            list: { materials: [file], removed: [] },
+            show: vi.fn(),
+            openFile,
+          }}
+        >
+          <LearnMaterialCanvas
+            node={node}
+            cwd="/workspace/ts-starter"
+            environmentId={STUDIO_ENVIRONMENT}
+            canProposePatch
+            reanchoringPatch={null}
+            submittingProposal={false}
+            onCancelReanchor={vi.fn()}
+            onSelectNode={vi.fn()}
+            onProposePatch={propose}
+            onReanchorPatch={async () => false}
+            onAskTutor={ask}
+          />
+        </LearnSources>
+      </SharedTooltipProvider>,
+    );
+    const passage = screen.getByText(/for context\./);
+    await expect.element(passage).toHaveTextContent(`Read ${name}, page 4 for context.`);
+    await userEvent.click(passage.getByRole("button", { name: `${name}, page 4` }));
+    expect(openFile).toHaveBeenCalledWith(file, 4);
+    const selectPassage = async () => {
+      await userEvent.click(passage, { position: { x: 6, y: 8 } });
+      const range = document.createRange();
+      range.selectNodeContents(passage.element());
+      window.getSelection()?.removeAllRanges();
+      window.getSelection()?.addRange(range);
+      await expect.element(page.getByRole("button", { name: "Explain this" })).toBeVisible();
+    };
+    await selectPassage();
+    await userEvent.click(page.getByRole("button", { name: "Explain this" }));
+    expect(ask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: `Read ${link} for context.`,
+        headingPath: "Chapter File 1, page 4",
+      }),
+    );
+    expect(JSON.stringify(ask.mock.calls)).not.toContain(name);
+    await selectPassage();
+    await userEvent.click(page.getByRole("button", { name: "Edit text directly" }));
+    await expect
+      .element(page.getByLabelText("Proposal content"))
+      .toHaveValue(`Read ${link} for context.`);
+    await userEvent.fill(page.getByLabelText("Proposal content"), "New explanation.");
+    await userEvent.click(page.getByRole("button", { name: "Propose", exact: true }));
+    expect(propose).toHaveBeenCalledOnce();
+    expect(JSON.stringify(propose.mock.calls)).not.toContain(name);
+  });
+
   it("offers Explain this beside direct edits on a selection and sends the quoted passage", async () => {
     await using _viewport = await useViewport(1280, 800);
     resetTutor();

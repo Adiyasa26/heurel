@@ -79,7 +79,10 @@ export function LearnPlanningView({
   const activity =
     saved && opened?.draftId === saved.id ? { draft: saved, threadId: opened.threadId } : null;
   const closeActivity = () => setOpened(undefined);
-  const listed = saved?.unsentTopic ? studio.drafts.find((item) => item.id === saved.id) : saved;
+  const listed =
+    saved?.unsentTopic && !saved.topicText
+      ? studio.drafts.find((item) => item.id === saved.id)
+      : saved;
   const title = learnDraftDisplayTitle(listed, gt`New course`);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background surface-grain">
@@ -166,6 +169,7 @@ export function LearnPlanningView({
               draftId={search.draft ?? freshId}
               draft={saved ?? null}
               starter={starter}
+              materialUpload={studio.materialUpload}
               actions={studio.actions}
               permissions={studio.permissions}
               background={background}

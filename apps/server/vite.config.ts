@@ -55,6 +55,7 @@ const packExecutable = packBootstrap || packMode === "bundle";
 const cliAssetDir = process.env.HEUREL_CLI_ASSET_DIR ?? "";
 if (packExecutable && !cliAssetDir) throw new Error("Build the executable with build:exe.");
 const bundledOfficeEngines = new Set<string>();
+let bundledPdfCMaps = false;
 const SEA_TARGETS = {
   "darwin-arm64": { platform: "darwin", arch: "arm64" },
   "darwin-x64": { platform: "darwin", arch: "x64" },
@@ -143,6 +144,36 @@ export default mergeConfig(
           buildEnd() {
             if (!packBootstrap && bundledOfficeEngines.size !== 3)
               this.error("BetterOffice changed how it locates its engines.");
+          },
+        },
+        {
+          // One embedded table instead of 168 files, which would slow the installer.
+          name: "heurel:pdf-cmaps",
+          transform: {
+            filter: { id: /[\\/]provider[\\/]pdfText\.ts$/ },
+            handler: (source) => {
+              const directory = NodePath.join(import.meta.dirname, "node_modules/pdfjs-dist/cmaps");
+              const maps = Object.fromEntries(
+                NodeFS.readdirSync(directory)
+                  .filter((file) => file.endsWith(".bcmap"))
+                  .map((file) => [
+                    file,
+                    NodeFS.readFileSync(NodePath.join(directory, file), "base64"),
+                  ]),
+              );
+              const code = source.replace(
+                /(const embeddedCMaps = )undefined/,
+                (_, start: string) => {
+                  bundledPdfCMaps = true;
+                  return start + JSON.stringify(maps);
+                },
+              );
+              return { code, map: null };
+            },
+          },
+          buildEnd() {
+            if (!packBootstrap && !bundledPdfCMaps)
+              this.error("The PDF text reader lost its character maps.");
           },
         },
       ],

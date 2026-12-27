@@ -157,8 +157,18 @@ export type LearnWarmupGenerationResult = LearnGenerateWarmupResult;
 export interface LearnWizardGenerationInput {
   cwd: string;
   topic: string;
+  /** Text of the learner's own files and courses. */
+  references?: string | undefined;
+  /** What the learner answered before they changed that material. */
+  answered?: ReadonlyArray<LearnWizardGivenAnswer> | undefined;
   modelSelection: ModelSelection;
   responseTimeout?: `${number} ${Duration.Unit}` | undefined;
+}
+
+export interface LearnWizardGivenAnswer {
+  readonly question: string;
+  /** Empty when the learner skipped the question. */
+  readonly answer: string;
 }
 
 /** The model's plan as it answered; the server normalizes it and falls back when unusable. */

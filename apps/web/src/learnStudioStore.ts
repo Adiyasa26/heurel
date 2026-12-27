@@ -1,12 +1,18 @@
 import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
-import type { LearnCourseDepth, LearnTreeSnapshot } from "@heurel/contracts/learn";
+import type {
+  LearnCourseDepth,
+  LearnTreeSnapshot,
+  LearnMaterialList,
+} from "@heurel/contracts/learn";
 import { resolveLearnNodeRole } from "@heurel/shared/learnTree";
 import { create } from "zustand";
 
 import {
   isSameLearnWorkspaceRoot,
+  type LearnOpenFile,
   type LearnThreadTab,
   learnThreadTabKey,
+  liveLearnFiles,
 } from "./components/learn/learnPane.logic";
 import type { DraftId } from "./composerDraftStore";
 
@@ -70,6 +76,9 @@ interface LearnStudioState extends LearnTreeViewState {
   readonly threadTabs: ReadonlyArray<LearnThreadTab>;
   /** The unsent draft the sidebar shows in place of the tutor thread. */
   readonly activeDraftId: DraftId | null;
+  /** The files open as tabs behind the conversations, and the one shown over them. */
+  readonly files: ReadonlyArray<LearnOpenFile>;
+  readonly shownFile: string | null;
   /** The depth of the loaded course. */
   readonly depth: LearnCourseDepth | null;
   readonly selectedFilter: LearnSkillTreeFilter;
@@ -93,6 +102,11 @@ interface LearnStudioState extends LearnTreeViewState {
   setThreadsView: (view: LearnThreadsView) => void;
   setThreadTabs: (tabs: ReadonlyArray<LearnThreadTab>) => void;
   setActiveDraftId: (draftId: DraftId | null) => void;
+  openFile: (file: LearnOpenFile) => void;
+  showFile: (key: string | null) => void;
+  closeFile: (key: string) => void;
+  /** Closes the files that left the course's list. */
+  keepListedFiles: (courseUid: string, list: LearnMaterialList) => void;
   setSelectedFilter: (filter: LearnSkillTreeFilter) => void;
   setDetailsOpen: (open: boolean) => void;
   setLessonOpen: (open: boolean) => void;
@@ -103,6 +117,7 @@ interface LearnStudioState extends LearnTreeViewState {
 }
 
 const NO_THREAD_TABS: ReadonlyArray<LearnThreadTab> = [];
+const NO_FILES: ReadonlyArray<LearnOpenFile> = [];
 
 const INITIAL_STATE = {
   environmentId: null,
@@ -118,6 +133,8 @@ const INITIAL_STATE = {
   threadsView: "list",
   threadTabs: NO_THREAD_TABS,
   activeDraftId: null,
+  files: NO_FILES,
+  shownFile: null,
   loadingTree: false,
   courseMissing: false,
   depth: null,
@@ -130,6 +147,14 @@ const INITIAL_STATE = {
   beatLesson: null,
   resultsRevision: 0,
 } satisfies Partial<LearnStudioState>;
+
+const withFiles = (
+  shownFile: string | null,
+  files: ReadonlyArray<LearnOpenFile>,
+): Pick<LearnStudioState, "files" | "shownFile"> => ({
+  files,
+  shownFile: files.some(({ key }) => key === shownFile) ? shownFile : null,
+});
 
 export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
   ...INITIAL_STATE,
@@ -183,6 +208,19 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
         depth: snapshot.tree?.depth ?? (sameWorkspace ? state.depth : null),
         activeDraftId: sameWorkspace ? state.activeDraftId : null,
         threadTabs: sameWorkspace ? state.threadTabs : NO_THREAD_TABS,
+        ...withFiles(
+          state.shownFile,
+          !sameWorkspace
+            ? NO_FILES
+            : snapshot.tree
+              ? liveLearnFiles(
+                  state.files,
+                  snapshot.environmentId,
+                  snapshot.tree.courseUid,
+                  undefined,
+                )
+              : state.files,
+        ),
       };
     }),
   setActiveSlug: (activeSlug) =>
@@ -212,6 +250,31 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
     ),
   setActiveDraftId: (activeDraftId) =>
     set((state) => (state.activeDraftId === activeDraftId ? state : { activeDraftId })),
+  openFile: (file) =>
+    set((state) => ({
+      files: state.files.some(({ key }) => key === file.key)
+        ? state.files.map((open) => (open.key === file.key ? file : open))
+        : [...state.files, file],
+      shownFile: file.key,
+      tutorOpen: true,
+      sheet: null,
+    })),
+  showFile: (shownFile) => set((state) => (state.shownFile === shownFile ? state : { shownFile })),
+  closeFile: (key) =>
+    set((state) => {
+      const index = state.files.findIndex((file) => file.key === key);
+      if (index === -1) return state;
+      const neighbor = state.files[index + 1] ?? state.files[index - 1];
+      return {
+        files: state.files.filter((file) => file.key !== key),
+        shownFile: state.shownFile === key ? (neighbor?.key ?? null) : state.shownFile,
+      };
+    }),
+  keepListedFiles: (courseUid, list) =>
+    set((state) => {
+      const files = liveLearnFiles(state.files, state.environmentId, courseUid, list);
+      return files === state.files ? state : withFiles(state.shownFile, files);
+    }),
   setSelectedFilter: (selectedFilter) =>
     set((state) => (state.selectedFilter === selectedFilter ? state : { selectedFilter })),
   setDetailsOpen: (detailsOpen) =>

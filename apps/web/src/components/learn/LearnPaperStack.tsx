@@ -5,6 +5,7 @@ import type { CSSProperties, ReactNode } from "react";
 
 export interface LearnPaperStackProps {
   readonly seed: string;
+  readonly materialCount?: number;
   /** Null until the course has a name: the label stays blank paper. */
   readonly title: string | null;
   /** Null while nothing is saved yet: the folder makes no claim. */
@@ -36,7 +37,14 @@ const marks = {
 const boards = ["#334f73", "#496253", "#825a32", "#934d38", "#395761", "#664361"];
 const notes = ["#ffeb9a", "#f9edcc", "#cee6d7", "#f6d7ca", "#cce1f1"];
 
-export function LearnPaperStack({ seed, title, status, agent, size }: LearnPaperStackProps) {
+export function LearnPaperStack({
+  seed,
+  title,
+  status,
+  agent,
+  size,
+  materialCount = 0,
+}: LearnPaperStackProps) {
   const gt = useGT();
   const hash = seedHash(seed);
   const thick = status === "working" || status === "failed";
@@ -85,7 +93,7 @@ export function LearnPaperStack({ seed, title, status, agent, size }: LearnPaper
     <span className="learn-paper-stack" data-status={status ?? "unsaved"} data-size={size}>
       <span className="learn-paper-block" style={{ backgroundColor: board }}>
         <span className="learn-paper-edges" aria-hidden="true">
-          {Array.from({ length: thick ? 14 : 4 }, (_, index) => (
+          {Array.from({ length: thick ? 14 : 4 + materialCount }, (_, index) => (
             <span key={index} />
           ))}
         </span>

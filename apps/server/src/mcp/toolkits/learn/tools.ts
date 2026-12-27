@@ -1,4 +1,4 @@
-import { TrimmedNonEmptyString } from "@heurel/contracts/baseSchemas";
+import { TrimmedNonEmptyString, PositiveInt } from "@heurel/contracts/baseSchemas";
 import {
   LearnCheckResult,
   LearnCompileCourseInput,
@@ -9,6 +9,7 @@ import {
   LearnMistakeEntry,
   LearnNodeDocument,
   LearnNodeStatus,
+  LearnMaterialId,
   LearnPatchRecord,
   LearnPreflightInput,
   LearnPreflightResult,
@@ -30,8 +31,10 @@ import { OrchestratorMcpFailure } from "@heurel/contracts/orchestratorMcp";
 import * as Schema from "effect/Schema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
+import * as McpSchema from "effect/ai/McpSchema";
 
 import * as LearnService from "../../../learn/LearnService.ts";
+import * as LearnSourceReader from "../../../learn/LearnSourceReader.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as LearnObservationBroker from "../../LearnObservationBroker.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -62,6 +65,25 @@ const LearnReadNodeTool = Tool.make("learn_read_node", {
     node: Schema.optionalKey(LearnNodeDocument),
   }),
 })
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false);
+
+const LearnReadSourceTool = Tool.make("learn_read_source", {
+  ...shared,
+  description:
+    "Read the learner's own files and past courses attached to this chat's course. Without sourceId, lists them.",
+  parameters: Schema.Struct({
+    workspaceRoot: TrimmedNonEmptyString,
+    sourceId: Schema.optionalKey(LearnMaterialId),
+    page: Schema.optionalKey(PositiveInt).annotate({ description: "Start here." }),
+    find: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(200))).annotate({
+      description: "Words to look for.",
+    }),
+  }),
+  success: Schema.Struct({ text: Schema.String }),
+  dependencies: [...shared.dependencies, LearnSourceReader.LearnSourceReader],
+})
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients)
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
 
@@ -171,6 +193,7 @@ export const LearnSnapshotToolkit = Toolkit.make(LearnRequestSnapshotTool);
 
 export const LearnToolkit = Toolkit.make(
   LearnReadNodeTool,
+  LearnReadSourceTool,
   LearnProposePatchTool,
   LearnRunCheckTool,
   LearnPreflightTool,

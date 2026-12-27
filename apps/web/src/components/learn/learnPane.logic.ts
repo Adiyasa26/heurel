@@ -1,9 +1,13 @@
+import type { ChatFileAttachment } from "@heurel/contracts/chatAttachment";
 import {
   LEARN_SLUG_PATTERN,
   type LearnNodeDocument,
   type LearnTreeNodeSummary,
   type LearnTreeSnapshot,
   type LearnZoomLevel,
+  type LearnCourseUid,
+  type LearnMaterial,
+  type LearnMaterialList,
 } from "@heurel/contracts/learn";
 import {
   isLearnNodeOpenable,
@@ -15,7 +19,7 @@ import {
   normalizeProjectPathForComparison,
   workspaceRelativeFilePath,
 } from "@heurel/shared/path";
-import type { ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ThreadId, EnvironmentId } from "@heurel/contracts/baseSchemas";
 
 import type { DraftId } from "~/composerDraftStore";
 import { isEditableFocused } from "~/lib/editableFocus";
@@ -525,6 +529,71 @@ export function selectRecentLearnWorkspaceThreads<
     )
     .toSorted((left, right) => recency(right).localeCompare(recency(left)))
     .slice(0, limit);
+}
+
+/** A file open beside the lesson. `key` names it, so opening it again reuses its tab. */
+export interface LearnOpenFile {
+  readonly key: string;
+  readonly environmentId: EnvironmentId;
+  readonly name: string;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+  readonly source:
+    | {
+        readonly kind: "material";
+        readonly courseUid: LearnCourseUid;
+        readonly sourceId: LearnMaterial["sourceId"];
+      }
+    | { readonly kind: "attachment"; readonly attachmentId: string };
+  /** The PDF page to show, counted from 0. A new object asks again. */
+  readonly reveal: { readonly page: number | null };
+}
+
+export function learnMaterialFile(
+  environmentId: EnvironmentId,
+  courseUid: LearnCourseUid,
+  item: LearnMaterial,
+  page?: number,
+): LearnOpenFile {
+  return {
+    key: JSON.stringify([environmentId, courseUid, item.sourceId]),
+    environmentId,
+    name: item.name,
+    mimeType: "application/octet-stream",
+    sizeBytes: item.sizeBytes ?? 0,
+    source: { kind: "material", courseUid, sourceId: item.sourceId },
+    reveal: { page: page === undefined ? null : page - 1 },
+  };
+}
+
+export function learnChatFile(
+  environmentId: EnvironmentId,
+  attachment: Pick<ChatFileAttachment, "id" | "name" | "mimeType" | "sizeBytes">,
+): LearnOpenFile {
+  return {
+    key: JSON.stringify([environmentId, attachment.id]),
+    environmentId,
+    name: attachment.name,
+    mimeType: attachment.mimeType,
+    sizeBytes: attachment.sizeBytes,
+    source: { kind: "attachment", attachmentId: attachment.id },
+    reveal: { page: null },
+  };
+}
+
+/** A course's file goes with its course, and once the learner removed or replaced it. */
+export function liveLearnFiles(
+  files: ReadonlyArray<LearnOpenFile>,
+  environmentId: EnvironmentId | null,
+  courseUid: string | undefined,
+  list: LearnMaterialList | undefined,
+): ReadonlyArray<LearnOpenFile> {
+  const isLive = ({ source, ...file }: LearnOpenFile) =>
+    file.environmentId === environmentId &&
+    (source.kind === "attachment" ||
+      (source.courseUid === courseUid &&
+        (!list || list.materials.some((item) => item.sourceId === source.sourceId))));
+  return files.every(isLive) ? files : files.filter(isLive);
 }
 
 /** A tab in the threads sidebar: a project thread, or an unsent draft that becomes one. */

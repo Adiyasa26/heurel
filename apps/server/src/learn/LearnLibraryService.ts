@@ -62,6 +62,7 @@ import {
 } from "./LearnErrors.ts";
 import * as LearnGitHistory from "./LearnGitHistory.ts";
 import { classifyLearnGenerationFailure } from "./LearnIntakeService.ts";
+import * as LearnMaterialService from "./LearnMaterialService.ts";
 import * as LearnOverlayService from "./LearnOverlayService.ts";
 import {
   findLearnRegistryEntryByWorkspace,
@@ -402,6 +403,7 @@ const make = Effect.gen(function* () {
   const registry = yield* LearnRegistryRepository;
   const shelf = yield* LearnShelfRepository.LearnShelfRepository;
   const drafts = yield* LearnDraftRepository.LearnDraftRepository;
+  const materials = yield* LearnMaterialService.LearnMaterialService;
   const projects = yield* ProjectService.ProjectService;
   const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -779,6 +781,8 @@ const make = Effect.gen(function* () {
         new Set(entries.map((entry) => entry.courseId)),
       );
       const at = yield* nowIso;
+      // First, so a crash after the folder has its new identity never leaves it without its files.
+      yield* materials.copyToCourse({ from: row.courseUid, to: courseUid });
       yield* learn.separateCourse({
         workspaceRoot: workspace.root,
         courseUid,
@@ -965,6 +969,7 @@ const make = Effect.gen(function* () {
         yield* learn.keepResults({ workspaceRoot: entry.workspaceRoot });
         return "remove";
       }),
+      afterFolderRemoved: materials.removeOwner({ _tag: "Course", courseUid: entry.courseUid }),
       mode: "strict",
       logLabel: "learn course delete",
       logContext: { courseUid: entry.courseUid },
@@ -1203,6 +1208,7 @@ export const layer = Layer.effect(LearnLibraryService, make).pipe(
       LearnShelfRepository.layer,
       LearnOverlayService.layer,
       LearnGitHistory.layer,
+      LearnMaterialService.layer,
     ),
   ),
 );

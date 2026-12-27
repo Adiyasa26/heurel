@@ -1,4 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
+import { useServerConfigs } from "~/state/entities";
+import { uploadLearnFile } from "~/lib/learnCheckUpload";
 import { listLearnDrafts, type LearnDraftsState } from "@heurel/client-runtime/state/learn";
 import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import type {
@@ -114,6 +116,18 @@ export function useLearnShelf(
   return { shelf, arrange, arranging: local?.pending };
 }
 
+export function useLearnMaterialUpload(
+  environmentId: EnvironmentId | null,
+  canChangeMaterial: boolean,
+) {
+  const configs = useServerConfigs();
+  return environmentId &&
+    canChangeMaterial &&
+    configs.get(environmentId)?.environment.capabilities.learnMaterials === true
+    ? uploadLearnFile
+    : null;
+}
+
 export function useLearnLibrary(environmentId: EnvironmentId) {
   const navigate = useNavigate();
   const client = useLearnLibraryRpcClient(environmentId);
@@ -157,6 +171,7 @@ export function useLearnLibrary(environmentId: EnvironmentId) {
   return {
     environmentId,
     actions: client,
+    materialUpload: useLearnMaterialUpload(environmentId, permissions.canChangeMaterial),
     permissions,
     library,
     live,

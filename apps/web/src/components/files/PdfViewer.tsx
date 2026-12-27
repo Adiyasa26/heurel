@@ -268,6 +268,14 @@ function PdfPage(props: {
   );
 }
 
+/** A page to show, counted from 0. Each new object is a new request, even for the same page. */
+export interface PdfReveal {
+  readonly page: number | null;
+}
+
+// A reveal counts once, so coming back to the document restores the reader's own place.
+const revealed = new WeakSet<PdfReveal>();
+
 export default function PdfViewer(props: {
   src: string;
   title: string;
@@ -276,6 +284,7 @@ export default function PdfViewer(props: {
   reconnects?: number;
   positionKey?: string;
   initialView?: PdfViewState;
+  reveal?: PdfReveal | undefined;
   onViewChange?: (view: PdfViewState) => void;
   onOpenLink?: (url: string, event: MouseEvent) => void;
   actions?: ReactNode;
@@ -287,9 +296,13 @@ export default function PdfViewer(props: {
   const [savedPosition] = useState(() =>
     props.positionKey === undefined ? undefined : positions.get(props.positionKey),
   );
-  const [initialView] = useState<PdfViewState>(
-    () => savedPosition ?? props.initialView ?? { page: 0, offset: 0, zoom: null, left: 0 },
-  );
+  const { reveal } = props;
+  const [initialReveal] = useState(() => (reveal && !revealed.has(reveal) ? reveal : undefined));
+  const [initialView] = useState<PdfViewState>(() => {
+    const view = savedPosition ?? props.initialView ?? { page: 0, offset: 0, zoom: null, left: 0 };
+    const page = initialReveal?.page ?? null;
+    return page === null ? view : { page, offset: 0, zoom: view.zoom, left: 0 };
+  });
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [downloadTooLarge, setDownloadTooLarge] = useState<PreviewFailure | null>(null);
@@ -473,7 +486,11 @@ export default function PdfViewer(props: {
       ),
   );
   const jumpToPage = useEffectEvent((index: number) => {
-    scroll.current?.scrollTo({ top: pdfPageScrollTop(offsets, index) });
+    const node = scroll.current;
+    if (!node) return;
+    node.scrollTo({ top: pdfPageScrollTop(offsets, index) });
+    // A resize before the scroll event would otherwise move back to the old place.
+    if (pdf) setScrolled({ top: node.scrollTop, width, pdf });
   });
   const saveView = (node: HTMLDivElement, notify = true) => {
     const page = currentPdfPage(offsets, ratios.length, node.scrollTop);
@@ -501,11 +518,46 @@ export default function PdfViewer(props: {
     });
     setScrolled({ top: node.scrollTop, width, pdf });
     saveView(node);
+    if (initialReveal) revealed.add(initialReveal);
   });
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- Restore the saved PDF scroll position after the loaded document's page layout commits.
   useLayoutEffect(() => {
     if (pdf) restoreView();
   }, [pdf]);
+  const [measuredReveal, setMeasuredReveal] = useState<{ page: number } | null>(null);
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- Measure the pages up to one asked for from outside, such as by a link in a lesson, and drop an older request.
+  useEffect(() => {
+    if (!pdf || !reveal || revealed.has(reveal)) return;
+    const { page } = reveal;
+    if (page === null) {
+      revealed.add(reveal);
+      return;
+    }
+    let cancelled = false;
+    const target = Math.min(page, pdf.numPages - 1);
+    void Promise.all(
+      Array.from({ length: target + 1 }, async (_, index) => {
+        const size = (await pdf.getPage(index + 1)).getViewport({ scale: 1 });
+        return size.height / size.width;
+      }),
+    ).then(
+      (sizes) => {
+        if (cancelled) return;
+        revealed.add(reveal);
+        setRatios((old) => [...sizes, ...old.slice(sizes.length)]);
+        setMeasuredReveal({ page: target });
+      },
+      // The document was closed, or this page is broken and shows its own error.
+      () => {},
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [pdf, reveal]);
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- Scroll to the page asked for after its measured offsets have committed.
+  useLayoutEffect(() => {
+    if (measuredReveal) jumpToPage(measuredReveal.page);
+  }, [measuredReveal]);
   const showPage = (index: number) => {
     scroll.current?.scrollTo({ top: pdfPageScrollTop(offsets, index) });
   };

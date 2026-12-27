@@ -1,5 +1,7 @@
 import { learnDraftStatus } from "@heurel/client-runtime/state/learn";
 import type { LearnDraft, LearnLibraryCourse, LearnShelf } from "@heurel/contracts/learn";
+import { learnDraftTopicForDisplay } from "@heurel/client-runtime/learn-topic-text";
+import { learnDraftMaterials } from "@heurel/shared/learnMaterials";
 
 /** The name a tutor or learner gave the draft, or null while it only has the learner's prompt. */
 export function learnDraftName(draft: LearnDraft | null | undefined) {
@@ -12,7 +14,12 @@ export function learnDraftDisplayTitle<Fallback extends string | null>(
   fallback: Fallback,
 ): string | Fallback {
   return (
-    learnDraftName(draft) ?? draft?.unsentTopic ?? draft?.topic ?? draft?.brief?.goal ?? fallback
+    learnDraftName(draft) ??
+    (draft &&
+      (learnDraftTopicForDisplay(draft) ??
+        draft.brief?.goal ??
+        learnDraftMaterials(draft)[0]?.name)) ??
+    fallback
   );
 }
 

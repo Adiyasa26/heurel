@@ -455,7 +455,7 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     // Muse is prompt-only, so its reply can drop null keys; decode leniently, then normalize.
     const generated = yield* runMuseJson({
       operation: "generateLearnWizard",
-      prompt: buildLearnWizardPrompt({ topic: input.topic }).prompt,
+      prompt: buildLearnWizardPrompt(input).prompt,
       outputSchema: LearnWizardLenientRawOutput,
       modelSelection: input.modelSelection,
     }).pipe(

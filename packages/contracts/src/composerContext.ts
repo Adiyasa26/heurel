@@ -330,6 +330,8 @@ export const LearnContextRecord = Schema.Struct({
   ),
   /** What the tutor must still withhold at this rung, in the course's own words. */
   holdBackPolicy: Schema.optionalKey(BoundedString(LEARN_CONTEXT_LIMITS.holdBackPolicy)),
+  /** The learner attached their own files or courses to this one. */
+  hasMaterial: Schema.optionalKey(Schema.Literal(true)),
 });
 /** A decoded `learn` context record. */
 export type LearnContextRecord = typeof LearnContextRecord.Type;

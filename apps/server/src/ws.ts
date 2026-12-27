@@ -10,6 +10,8 @@ import {
   AssetWorkspaceContextNotFoundError,
   AssetWorkspaceContextResolutionError,
   SOURCE_CONTROL_MEDIA_ASSET,
+  AssetWorkspaceAssetInspectionError,
+  AssetWorkspaceAssetNotFoundError,
 } from "@heurel/contracts/assets";
 import {
   authScopeResponse,
@@ -347,6 +349,7 @@ import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import { toLearnRpcError } from "./learn/LearnErrors.ts";
 import * as LearnDraftService from "./learn/LearnDraftService.ts";
+import * as LearnMaterialService from "./learn/LearnMaterialService.ts";
 import * as LearnIntakeService from "./learn/LearnIntakeService.ts";
 import * as LearnLibraryService from "./learn/LearnLibraryService.ts";
 import * as LearnMapIds from "./learn/LearnMapIds.ts";
@@ -3510,6 +3513,7 @@ const layerWsRpc = (
         const learnMapIds = yield* LearnMapIds.LearnMapIds;
         const learnIntake = yield* LearnIntakeService.LearnIntakeService;
         const learnDrafts = yield* LearnDraftService.LearnDraftService;
+        const learnMaterials = yield* LearnMaterialService.LearnMaterialService;
         const learnLibrary = yield* LearnLibraryService.LearnLibraryService;
         const learnObservationBroker = yield* LearnObservationBroker.LearnObservationBroker;
         const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
@@ -3854,6 +3858,14 @@ const layerWsRpc = (
             learnDrafts.setDraftArchived(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnDeleteDraft]: (input) =>
             learnDrafts.deleteDraft(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnAddMaterial]: (input) =>
+            learnMaterials.add(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnRemoveMaterial]: (input) =>
+            learnMaterials.remove(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnAllowMaterial]: (input) =>
+            learnMaterials.allow(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnListMaterials]: ({ owner }) =>
+            learnMaterials.list(owner).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnSetCourseArchived]: (input) =>
             learnLibrary.setCourseArchived(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnRecordCourseOpened]: (input) =>
@@ -4976,6 +4988,20 @@ const layerWsRpc = (
               ) {
                 return yield* issueAssetUrl({ resource: input.resource });
               }
+              if (input.resource._tag === "learn-material") {
+                const { resource } = input;
+                const learnMaterialPath = yield* learnMaterials
+                  .findOriginal(resource.courseUid, resource.sourceId)
+                  .pipe(
+                    // Only the kind of error: its details can hold a path or a file's name.
+                    Effect.mapError((error) =>
+                      error._tag === "LearnLibraryCourseNotFoundError"
+                        ? new AssetWorkspaceAssetNotFoundError({ resource })
+                        : new AssetWorkspaceAssetInspectionError({ resource, cause: error._tag }),
+                    ),
+                  );
+                return yield* issueAssetUrl({ resource, learnMaterialPath });
+              }
               if (input.resource._tag === "draft-workspace-file") {
                 return yield* issueAssetUrl({
                   resource: input.resource,
@@ -5441,6 +5467,7 @@ export const layer = Layer.unwrap(
     const learnMapIds = yield* LearnMapIds.LearnMapIds;
     const learnObservationBroker = yield* LearnObservationBroker.LearnObservationBroker;
     const learnDrafts = yield* LearnDraftService.LearnDraftService;
+    const learnMaterials = yield* LearnMaterialService.LearnMaterialService;
     const learnLibrary = yield* LearnLibraryService.LearnLibraryService;
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
     const peerLinks = yield* PeerLinks.PeerLinks;
@@ -5498,6 +5525,7 @@ export const layer = Layer.unwrap(
                     learnObservationBroker,
                   ),
                   Layer.succeed(LearnDraftService.LearnDraftService, learnDrafts),
+                  Layer.succeed(LearnMaterialService.LearnMaterialService, learnMaterials),
                   Layer.succeed(LearnLibraryService.LearnLibraryService, learnLibrary),
                   LearnIntakeService.layer,
                 ),

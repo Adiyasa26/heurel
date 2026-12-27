@@ -55,6 +55,13 @@ import type {
   LearnUpdateRoutesInput,
   LearnVerifyObservationInput,
   LearnVerifyObservationResult,
+  LearnAddMaterialInput,
+  LearnAllowMaterialInput,
+  LearnRemoveMaterialInput,
+  LearnListMaterialsInput,
+  LearnMaterial,
+  LearnMaterialList,
+  LearnMaterialProblem,
 } from "@heurel/contracts/learn";
 import type {
   LearnObservationRequestEvent,
@@ -264,6 +271,22 @@ const learnEnvironment = {
     label: "environment-data:learn:planDraftWizard",
     tag: WS_METHODS.learnPlanDraftWizard,
   }),
+  addMaterial: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:addMaterial",
+    tag: WS_METHODS.learnAddMaterial,
+  }),
+  removeMaterial: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:removeMaterial",
+    tag: WS_METHODS.learnRemoveMaterial,
+  }),
+  allowMaterial: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:allowMaterial",
+    tag: WS_METHODS.learnAllowMaterial,
+  }),
+  listMaterials: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:listMaterials",
+    tag: WS_METHODS.learnListMaterials,
+  }),
   setDraftArchived: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:setDraftArchived",
     tag: WS_METHODS.learnSetDraftArchived,
@@ -304,6 +327,7 @@ const learnEnvironment = {
 
 /** Library Home's snapshot query atom, keyed `{ environmentId, input: {} }`. */
 export const learnLibraryQuery = learnEnvironment.listLibraryQuery;
+export const learnTreeQuery = learnEnvironment.getTreeQuery;
 
 /**
  * Follows every draft on an environment's server, calling `onChange` with the whole set after
@@ -513,6 +537,8 @@ export interface LearnLibraryPermissions {
   readonly canUpdateDraft: boolean;
   readonly canGenerateDraft: boolean;
   readonly canPlanDraftWizard: boolean;
+  /** Add, remove, or allow a file or course that a draft or course builds on. */
+  readonly canChangeMaterial: boolean;
   readonly canSetDraftArchived: boolean;
   readonly canDeleteDraft: boolean;
   readonly canSetCourseArchived: boolean;
@@ -535,6 +561,9 @@ export function useLearnLibraryPermissions(
   );
   const canPlanDraftWizard = useAtomValue(
     learnEnvironment.planDraftWizard.permissionAtom(environmentId),
+  );
+  const canChangeMaterial = useAtomValue(
+    learnEnvironment.addMaterial.permissionAtom(environmentId),
   );
   const canSetDraftArchived = useAtomValue(
     learnEnvironment.setDraftArchived.permissionAtom(environmentId),
@@ -563,6 +592,7 @@ export function useLearnLibraryPermissions(
     canUpdateDraft,
     canGenerateDraft,
     canPlanDraftWizard,
+    canChangeMaterial,
     canSetDraftArchived,
     canDeleteDraft,
     canSetCourseArchived,
@@ -584,6 +614,8 @@ export type LearnCallResult<A> =
       readonly message: string;
       /** Why the learner's answer was not saved. Keep it on the screen and offer to try again. */
       readonly saveProblem?: LearnSaveProblem | undefined;
+      /** Why a file or course could not be used. */
+      readonly materialProblem?: LearnMaterialProblem | undefined;
     };
 
 const isLearnRpcError = Schema.is(LearnRpcError);
@@ -605,6 +637,9 @@ function toLearnCallResult<A>(
       code: failure.code,
       message: failure.message,
       ...(failure.saveProblem === undefined ? {} : { saveProblem: failure.saveProblem }),
+      ...(failure.materialProblem === undefined
+        ? {}
+        : { materialProblem: failure.materialProblem }),
     };
   }
   return {
@@ -700,6 +735,13 @@ export interface LearnLibraryRpcClient {
   readonly planDraftWizard: (
     input: LearnPlanDraftWizardInput,
   ) => Promise<LearnCallResult<LearnDraft>>;
+  /** Resolves once the item is read, so a caller shows its own wait. */
+  readonly addMaterial: (input: LearnAddMaterialInput) => Promise<LearnCallResult<LearnMaterial>>;
+  readonly removeMaterial: (input: LearnRemoveMaterialInput) => Promise<LearnCallResult<void>>;
+  readonly allowMaterial: (input: LearnAllowMaterialInput) => Promise<LearnCallResult<void>>;
+  readonly listMaterials: (
+    input: LearnListMaterialsInput,
+  ) => Promise<LearnCallResult<LearnMaterialList>>;
   readonly setDraftArchived: (
     input: LearnSetDraftArchivedInput,
   ) => Promise<LearnCallResult<LearnDraft>>;
@@ -735,6 +777,10 @@ export function useLearnLibraryRpcClient(
   const runUpdateDraft = useAtomCommand(learnEnvironment.updateDraft, options);
   const runGenerateDraft = useAtomCommand(learnEnvironment.generateDraft, options);
   const runPlanDraftWizard = useAtomCommand(learnEnvironment.planDraftWizard, options);
+  const runAddMaterial = useAtomCommand(learnEnvironment.addMaterial, options);
+  const runRemoveMaterial = useAtomCommand(learnEnvironment.removeMaterial, options);
+  const runAllowMaterial = useAtomCommand(learnEnvironment.allowMaterial, options);
+  const runListMaterials = useAtomCommand(learnEnvironment.listMaterials, options);
   const runSetDraftArchived = useAtomCommand(learnEnvironment.setDraftArchived, options);
   const runDeleteDraft = useAtomCommand(learnEnvironment.deleteDraft, options);
   const runSetCourseArchived = useAtomCommand(learnEnvironment.setCourseArchived, options);
@@ -767,6 +813,10 @@ export function useLearnLibraryRpcClient(
     generateDraft: (input) => call((environmentId) => runGenerateDraft({ environmentId, input })),
     planDraftWizard: (input) =>
       call((environmentId) => runPlanDraftWizard({ environmentId, input })),
+    addMaterial: (input) => call((environmentId) => runAddMaterial({ environmentId, input })),
+    removeMaterial: (input) => call((environmentId) => runRemoveMaterial({ environmentId, input })),
+    allowMaterial: (input) => call((environmentId) => runAllowMaterial({ environmentId, input })),
+    listMaterials: (input) => call((environmentId) => runListMaterials({ environmentId, input })),
     setDraftArchived: (input) =>
       call((environmentId) => runSetDraftArchived({ environmentId, input })),
     deleteDraft: (input) => call((environmentId) => runDeleteDraft({ environmentId, input })),

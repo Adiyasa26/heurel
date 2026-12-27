@@ -20,12 +20,14 @@ export function LearnShelfCloseUp({
   title,
   status,
   naming,
+  materialCount,
   agent,
 }: {
   seed: string;
   title: string | null;
   status: LearnPaperStackProps["status"];
   naming: boolean;
+  materialCount: number;
   agent: LearnPaperStackProps["agent"];
 }) {
   const studio = use(LearnLibraryContext);
@@ -46,7 +48,14 @@ export function LearnShelfCloseUp({
         <div className="learn-closeup-row">
           {neighbour(others[0], "left-neighbour")}
           <div className="learn-closeup-focus">
-            <LearnPaperStack seed={seed} title={title} status={status} agent={agent} size="desk" />
+            <LearnPaperStack
+              seed={seed}
+              title={title}
+              status={status}
+              agent={agent}
+              size="desk"
+              materialCount={materialCount}
+            />
           </div>
           {neighbour(others[1], "right-neighbour")}
         </div>
@@ -71,11 +80,13 @@ export function LearnBriefSheet({
   rows,
   current,
   notes,
+  onMaterial,
 }: {
   title: string | null;
   rows: readonly BriefRow[];
   current: number;
   notes: readonly ReactNode[];
+  onMaterial: () => void;
 }) {
   const gt = useGT();
   return (
@@ -93,7 +104,17 @@ export function LearnBriefSheet({
             <div key={row.key} data-current={row.index === current}>
               <dt>{row.label}</dt>
               <dd dir="auto">
-                <span>{row.value}</span>
+                {row.index === 0 ? (
+                  <button
+                    type="button"
+                    className="block max-w-full truncate text-start underline decoration-dotted underline-offset-2"
+                    onClick={onMaterial}
+                  >
+                    {row.value}
+                  </button>
+                ) : (
+                  <span>{row.value}</span>
+                )}
               </dd>
             </div>
           ))}

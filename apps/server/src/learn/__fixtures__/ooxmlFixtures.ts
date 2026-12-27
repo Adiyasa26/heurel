@@ -209,7 +209,8 @@ export function denseWorkbook() {
 }
 
 /** Valid XML whose one sheet inflates ~1000x: a classic decompression bomb. */
-export const bombWorkbook = () => xlsx([{ name: "Bomb", rows: " ".repeat(8 * 1024 * 1024) }]);
+export const bombWorkbook = (megabytes = 8) =>
+  xlsx([{ name: "Bomb", rows: " ".repeat(megabytes * 1024 * 1024) }]);
 
 /** An encrypted Office file and a legacy `.xls` are both OLE compound files, not ZIPs. */
 export const compoundFile = () => {

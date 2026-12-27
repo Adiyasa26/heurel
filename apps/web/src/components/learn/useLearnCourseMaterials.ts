@@ -1,0 +1,104 @@
+import type { LearnMaterial, LearnMaterialList, LearnTreeSnapshot } from "@heurel/contracts/learn";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { learnHasMaterial } from "@heurel/client-runtime/learn-topic-text";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useLearnLibraryPermissions, useLearnLibraryRpcClient } from "~/rpc/learn";
+import { learnMaterialFile, type LearnOpenFile, liveLearnFiles } from "./learnPane.logic";
+import { useLearnMaterialUpload } from "./useLearnLibrary";
+
+export function useLearnCourseMaterials(
+  environmentId: EnvironmentId | null,
+  tree: LearnTreeSnapshot | null,
+  details?: {
+    open: boolean;
+    show: () => void;
+    /** Unset while there is no sidebar to show a file in, which then opens in a dialog. */
+    openFile: ((file: LearnOpenFile) => void) | undefined;
+    onList: (courseUid: string, list: LearnMaterialList) => void;
+  },
+) {
+  const actions = useLearnLibraryRpcClient(environmentId);
+  const { canChangeMaterial } = useLearnLibraryPermissions(environmentId);
+  const upload = useLearnMaterialUpload(environmentId, canChangeMaterial);
+  const courseUid = tree?.courseUid;
+  const client =
+    environmentId && courseUid && upload
+      ? { environmentId, upload, actions, owner: { _tag: "Course", courseUid } as const }
+      : null;
+  const [result, setResult] = useState<{
+    environmentId: EnvironmentId;
+    courseUid: string;
+    list?: LearnMaterialList;
+  }>();
+  const [focus, setFocus] = useState<string | null>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [dialogFile, setDialogFile] = useState<LearnOpenFile | null>(null);
+  const open = details?.open ?? dialogOpen;
+  const request = useRef(0);
+  const loaded = useRef<string | null>(null);
+  const key = client ? JSON.stringify([environmentId, courseUid]) : null;
+  const [dialogKey, setDialogKey] = useState(key);
+  if (key !== null && key !== dialogKey) {
+    setDialogKey(key);
+    setDialogOpen(false);
+    setDialogFile(null);
+  }
+  const refresh = async () => {
+    if (!client || loaded.current !== key) return;
+    const seq = ++request.current;
+    const response = await actions.listMaterials({ owner: client.owner });
+    if (seq === request.current && loaded.current === key) {
+      setResult({
+        environmentId: client.environmentId,
+        courseUid: client.owner.courseUid,
+        ...(response.ok ? { list: response.data } : {}),
+      });
+      if (response.ok) details?.onList(client.owner.courseUid, response.data);
+    }
+  };
+  const read = useEffectEvent(refresh);
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- refresh the server's private list on arrival and each time details open
+  useEffect(() => {
+    const changed = loaded.current !== key;
+    loaded.current = key;
+    if (open || changed) void read();
+  }, [key, open]);
+
+  const current =
+    client && result?.environmentId === environmentId && result?.courseUid === courseUid
+      ? result
+      : undefined;
+  const list = current?.list;
+  return {
+    materialClient: client,
+    environmentId,
+    courseUid,
+    list,
+    planned: tree?.nodes.some((node) => node.readiness === "planned") ?? false,
+    failed: current !== undefined && !list,
+    refresh,
+    hasMaterial: learnHasMaterial(list, tree),
+    focus,
+    clearFocus: () => setFocus(null),
+    dialogOpen,
+    setDialogOpen,
+    openFile: (item: LearnMaterial, page?: number) => {
+      if (!client) return;
+      const { environmentId, owner } = client;
+      const file = learnMaterialFile(environmentId, owner.courseUid, item, page);
+      if (details?.openFile) details.openFile(file);
+      else setDialogFile(file);
+    },
+    dialogFile:
+      dialogFile && (liveLearnFiles([dialogFile], environmentId, courseUid, list)[0] ?? null),
+    closeDialogFile: () => setDialogFile(null),
+    show: (sourceId: string) => {
+      setDialogFile(null);
+      setFocus(sourceId);
+      if (details) details.show();
+      else setDialogOpen(true);
+    },
+  };
+}
+
+export type CourseMaterials = ReturnType<typeof useLearnCourseMaterials>;

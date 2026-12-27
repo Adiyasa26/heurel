@@ -168,6 +168,7 @@ import {
   type LearnMapLesson,
   splitLessonId,
 } from "./learnLessonRules.ts";
+import { makeLearnMaterialFiles } from "./learnMaterialFiles.ts";
 import * as LearnOverlayService from "./LearnOverlayService.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 import { evaluateLearnUiPredicates } from "./learnUiPredicates.ts";
@@ -1404,6 +1405,7 @@ const make = Effect.gen(function* () {
   const verifier = yield* LearnVerifierRunner.LearnVerifierRunner;
   const fileVerifier = yield* LearnFileVerifier.LearnFileVerifier;
   const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
+  const materialFiles = yield* makeLearnMaterialFiles;
   // One writer at a time keeps read-modify-write of the overlay files whole across clients.
   const writes = yield* Semaphore.make(1);
   const locked = writes.withPermits(1);
@@ -1942,7 +1944,16 @@ const make = Effect.gen(function* () {
       found !== undefined && (uid === undefined || found.courseUid === uid) ? found : undefined;
     const courseUid = uid ?? entry?.courseUid;
     if (courseUid === undefined) return {};
+    const material = yield* materialFiles
+      .findFolder(materialFiles.folderOf({ _tag: "Course", courseUid }))
+      .pipe(
+        Effect.flatMap((folder) =>
+          folder === undefined ? Effect.undefined : materialFiles.readIndex(folder),
+        ),
+        Effect.orElseSucceed(() => undefined),
+      );
     return {
+      ...(material?.items.some((item) => item.needsConsent !== true) ? { hasMaterial: true } : {}),
       courseUid,
       edition: entry?.edition ?? 1,
       ...(entry?.planningThreadId === undefined

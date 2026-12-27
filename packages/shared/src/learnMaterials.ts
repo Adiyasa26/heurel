@@ -1,0 +1,219 @@
+/** The only name of an item that lessons and models get. */
+export const learnMaterialLabel = (item: Pick<LearnMaterial, "number">) => `File ${item.number}`;
+
+/** A draft's files and courses, in the order they were added. */
+export function learnDraftMaterials(
+  draft: Pick<LearnDraft, "sources" | "linkedCourses">,
+): ReadonlyArray<LearnMaterial> {
+  const files = draft.sources.flatMap((source): LearnMaterial[] => {
+    const { kind, label, number, sourceId, sizeBytes, pages, textPages, cut, needsConsent } =
+      source;
+    if (kind !== "file" || number === undefined) return [];
+    return [
+      {
+        sourceId,
+        kind,
+        number,
+        name: label ?? learnMaterialLabel({ number }),
+        ...(sizeBytes === undefined ? {} : { sizeBytes }),
+        ...(pages === undefined ? {} : { pages }),
+        ...(textPages === undefined ? {} : { textPages }),
+        ...(cut === undefined ? {} : { cut }),
+        ...(needsConsent === undefined ? {} : { needsConsent }),
+      },
+    ];
+  });
+  const courses = draft.linkedCourses.flatMap((link): LearnMaterial[] => {
+    const { course, number, needsConsent, progress, sourceId, title } = link;
+    if (sourceId === undefined || number === undefined) return [];
+    return [
+      {
+        sourceId,
+        kind: "course",
+        number,
+        name: title ?? course.courseId,
+        ...(course.courseUid === undefined ? {} : { courseUid: course.courseUid }),
+        ...(progress === undefined ? {} : { progress }),
+        ...(needsConsent === undefined ? {} : { needsConsent }),
+      },
+    ];
+  });
+  return [...files, ...courses].sort((a, b) => a.number - b.number);
+}
+
+/**
+ * Which items the tutor's questions were written from. An item that waits for the learner's
+ * consent was not read, so allowing it asks for new questions.
+ */
+export function learnMaterialKey(draft: Pick<LearnDraft, "sources" | "linkedCourses">) {
+  const ids = learnDraftMaterials(draft)
+    .filter((item) => item.needsConsent !== true)
+    .map((item) => item.sourceId);
+  return ids.length === 0 ? undefined : ids.join(",");
+}
+
+const FILE_TYPES: Record<string, string> = {
+  pdf: "PDF",
+  docx: "Word",
+  pptx: "PowerPoint",
+  xlsx: "Excel",
+};
+
+/** "File 1 (PDF, 34 pages)": all that a model learns about an item besides its text. */
+export function describeLearnMaterial(
+  item: Pick<LearnMaterial, "number" | "kind" | "name" | "pages" | "cut">,
+): string {
+  if (item.kind === "course") {
+    return `${learnMaterialLabel(item)} (a course the learner already has)`;
+  }
+  const extension = item.name.split(".").at(-1)?.toLowerCase() ?? "";
+  const facts = [
+    FILE_TYPES[extension] ?? "text",
+    ...(item.pages === undefined ? [] : [`${item.pages} pages`]),
+    ...(item.cut === true ? ["only the first part could be read"] : []),
+  ];
+  return `${learnMaterialLabel(item)} (${facts.join(", ")})`;
+}
+
+const PAGE_BREAK = "\f";
+const OUTLINE_LINE_MAX_CHARS = 100;
+
+/** Only a PDF has pages; an old text file can hold the same page break and is still one text. */
+const splitLearnPages = (item: Pick<LearnMaterial, "pages">, text: string) =>
+  item.pages === undefined ? [text] : text.split(PAGE_BREAK);
+
+/** The first line of each page, or a text's own headings. */
+export function learnMaterialOutline(
+  item: Pick<LearnMaterial, "pages">,
+  text: string,
+): ReadonlyArray<string> {
+  const pages = splitLearnPages(item, text);
+  const lines =
+    pages.length > 1
+      ? pages.flatMap((page, index) => {
+          const first = page.trimStart().split("\n", 1)[0]!.trim();
+          return first === "" ? [] : [`page ${index + 1}: ${first}`];
+        })
+      : Array.from(text.matchAll(/^#{1,6}[ \t]+(\S.*)$/gm), (match) => match[1]!.trim());
+  return lines.map((line) => clipText(line, OUTLINE_LINE_MAX_CHARS));
+}
+
+// Half an emoji serializes to a lone surrogate, which provider JSON parsers reject.
+const clipText = (text: string, max: number) =>
+  text.length <= max ? text : text.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
+
+const REFERENCE_OUTLINE_MAX_CHARS = 600;
+
+/**
+ * Several items in one request of `maxChars`: each has its number, type, and headings, and the
+ * room left is shared evenly. What a short item does not need goes to the longer ones.
+ */
+export function formatLearnReferences(
+  items: ReadonlyArray<{ readonly item: LearnMaterial; readonly text: string }>,
+  maxChars: number,
+): string {
+  const entries = items.map(({ item, text }) => {
+    const outline = item.kind === "course" ? [] : learnMaterialOutline(item, text);
+    const pages = splitLearnPages(item, text);
+    return {
+      head: [
+        `## ${describeLearnMaterial(item)}`,
+        ...(outline.length === 0
+          ? []
+          : [clipText(`Contents: ${outline.join(" | ")}`, REFERENCE_OUTLINE_MAX_CHARS)]),
+        "",
+      ].join("\n"),
+      body:
+        pages.length === 1
+          ? text.trim()
+          : pages.map((page, index) => `[page ${index + 1}]\n${page.trim()}`).join("\n"),
+    };
+  });
+  const separator = "\n\n";
+  let left =
+    maxChars -
+    entries.reduce((total, { head }) => total + head.length, 0) -
+    separator.length * Math.max(0, entries.length - 1);
+  const shares = new Map<(typeof entries)[number], number>();
+  const shortestFirst = [...entries].sort((a, b) => a.body.length - b.body.length);
+  shortestFirst.forEach((entry, index) => {
+    const even = Math.max(0, Math.floor(left / (entries.length - index)));
+    const share = Math.min(entry.body.length, even);
+    shares.set(entry, share);
+    left -= share;
+  });
+  return entries
+    .map((entry) => entry.head + clipText(entry.body, shares.get(entry)!))
+    .join(separator);
+}
+
+type CourseTree = Pick<
+  LearnTreeSnapshot,
+  "title" | "goal" | "targetApp" | "nodes" | "clusters" | "mistakes" | "resultsIssue"
+>;
+
+const isPassedAlone = (node: CourseTree["nodes"][number]) =>
+  node.testedOut === true || node.status === "owned";
+
+export function learnCourseMaterialProgress(tree: CourseTree) {
+  return {
+    passed: tree.resultsIssue === undefined ? tree.nodes.filter(isPassedAlone).length : 0,
+    total: tree.nodes.length,
+  };
+}
+
+/**
+ * What a new course may know about an older one: what it taught, and what the learner showed there.
+ * Never an answer, an exercise, a lesson's text, or a date.
+ */
+export function formatLearnCourseMaterial(
+  tree: CourseTree,
+  glossary: ReadonlyArray<LearnGlossaryEntry>,
+): string {
+  const openMistakes = new Map(
+    (tree.mistakes ?? [])
+      .filter((mistake) => mistake.status === "active" || mistake.status === "retrying")
+      .map((mistake) => [mistake.nodeSlug, mistake.category]),
+  );
+  const resultOf = (node: CourseTree["nodes"][number]) => {
+    if (tree.resultsIssue !== undefined) return "no result known";
+    const mistake = openMistakes.get(node.slug);
+    if (mistake !== undefined) return `open mistake (${mistake})`;
+    if (isPassedAlone(node)) return "passed alone";
+    return node.status === "assisted" || node.status === "verified"
+      ? "passed with help"
+      : "no result";
+  };
+  const clusters = tree.clusters ?? [];
+  const known = new Set<string>(clusters.map((cluster) => cluster.id));
+  const chapters = [
+    ...clusters.map(({ id, title }) => ({
+      title,
+      nodes: tree.nodes.filter((node) => node.cluster === id),
+    })),
+    {
+      title: clusters.length === 0 ? "Lessons" : "Other lessons",
+      nodes: tree.nodes.filter((node) => node.cluster === undefined || !known.has(node.cluster)),
+    },
+  ].filter((chapter) => chapter.nodes.length > 0);
+  return [
+    `Course that the learner already has: ${tree.title}`,
+    ...(tree.goal === undefined ? [] : [`Goal: ${tree.goal}`]),
+    ...(tree.targetApp === undefined ? [] : [`Practised in: ${tree.targetApp}`]),
+    "After each lesson stands what the learner showed there.",
+    ...chapters.flatMap((chapter) => [
+      "",
+      `## ${chapter.title}`,
+      ...chapter.nodes.map((node) => `- ${node.title}: ${resultOf(node)}`),
+    ]),
+    ...(glossary.length === 0
+      ? []
+      : ["", `Words it explained: ${glossary.map((entry) => entry.term).join(", ")}`]),
+  ].join("\n");
+}
+import type {
+  LearnDraft,
+  LearnGlossaryEntry,
+  LearnMaterial,
+  LearnTreeSnapshot,
+} from "@heurel/contracts/learn";

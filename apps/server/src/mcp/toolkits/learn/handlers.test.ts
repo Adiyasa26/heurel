@@ -13,6 +13,7 @@ import * as McpServer from "effect/ai/McpServer";
 
 import { LearnInvalidRequestError } from "../../../learn/LearnErrors.ts";
 import * as LearnService from "../../../learn/LearnService.ts";
+import * as LearnSourceReader from "../../../learn/LearnSourceReader.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as LearnObservationBroker from "../../LearnObservationBroker.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
@@ -169,6 +170,7 @@ const callAs = (
     };
     const services = Layer.mergeAll(
       Layer.succeed(McpInvocationContext.McpInvocationContext, scope),
+      Layer.mock(LearnSourceReader.LearnSourceReader)({}),
       Layer.mock(ThreadManagement.ThreadManagementService)({
         getThreadShell: () =>
           Effect.succeed({
@@ -631,6 +633,7 @@ it.effect(
           Layer.provide(
             Layer.mergeAll(
               Layer.mock(LearnService.LearnService)({}),
+              Layer.mock(LearnSourceReader.LearnSourceReader)({}),
               Layer.mock(ThreadManagement.ThreadManagementService)({
                 getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
               }),

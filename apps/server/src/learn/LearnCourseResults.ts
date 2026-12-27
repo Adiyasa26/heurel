@@ -174,7 +174,7 @@ const REASON_BY_ERRNO: Readonly<Record<string, LearnResultsUnavailableReason>> =
 };
 
 /** Looks for what the file system said, however many errors were wrapped around it. */
-const unavailableReason = (cause: unknown): LearnResultsUnavailableReason => {
+export const unavailableReason = (cause: unknown): LearnResultsUnavailableReason => {
   if (typeof cause !== "object" || cause === null) return "failed";
   const { cause: inner, code, reason } = cause as Record<string, unknown>;
   if (typeof code === "string" && code in REASON_BY_ERRNO) return REASON_BY_ERRNO[code]!;

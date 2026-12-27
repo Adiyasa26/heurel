@@ -25,6 +25,7 @@ import {
   resolveProjectProviderInstanceEnabled,
   type ServerSettings as ServerSettingsValue,
 } from "@heurel/contracts/settings";
+import { LEARN_WIZARD_REFERENCES_MAX_CHARS } from "@heurel/provider-core/server/learnGenerationPrompts";
 import {
   formatComposerContextReference,
   replaceComposerContextReferences,
@@ -36,9 +37,15 @@ import {
   buildGenerateCourseTurn,
   deriveLearnTitleFromTopic,
   isLearnProposalDraft,
+  isLearnWizardTopic,
   mergeLearnDraftBrief,
 } from "@heurel/shared/learnPlanning";
 import { deriveLearnCourseId } from "@heurel/shared/learnTree";
+import {
+  formatLearnReferences,
+  learnDraftMaterials,
+  learnMaterialKey,
+} from "@heurel/shared/learnMaterials";
 import { latestRootProviderFailure } from "@heurel/shared/orchestrationV2ThreadError";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -50,6 +57,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
@@ -65,9 +73,11 @@ import {
   LearnDraftConflictError,
   LearnDraftNotFoundError,
   type LearnError,
+  LearnMaterialError,
 } from "./LearnErrors.ts";
 import * as LearnDraftRepository from "./LearnDraftRepository.ts";
 import * as LearnIntakeService from "./LearnIntakeService.ts";
+import * as LearnMaterialService from "./LearnMaterialService.ts";
 import * as LearnOverlayService from "./LearnOverlayService.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 import * as LearnService from "./LearnService.ts";
@@ -118,6 +128,8 @@ export class LearnDraftService extends Context.Service<
 
 const clip = (text: string, max: number) => (text.length > max ? text.slice(0, max) : text);
 
+const isMaterialError = Schema.is(LearnMaterialError);
+
 const written = (draft: LearnDraft): LearnDraftWriteResult => ({ _tag: "Written", draft });
 const stale = (current: LearnDraft): LearnDraftWriteResult => ({ _tag: "Stale", current });
 
@@ -154,6 +166,7 @@ const make = Effect.gen(function* () {
   const overlay = yield* LearnOverlayService.LearnOverlayService;
   const learn = yield* LearnService.LearnService;
   const intake = yield* LearnIntakeService.LearnIntakeService;
+  const materials = yield* LearnMaterialService.LearnMaterialService;
   const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const projects = yield* ProjectService.ProjectService;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
@@ -243,6 +256,7 @@ const make = Effect.gen(function* () {
             : input.unsentTopic === undefined
               ? {}
               : { unsentTopic: input.unsentTopic }),
+          ...(input.topicText === undefined ? {} : { topicText: input.topicText }),
           ...(brief === undefined ? {} : { brief }),
           ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
           ...(input.proposal === undefined
@@ -319,6 +333,9 @@ const make = Effect.gen(function* () {
         // An autosave that lands after the topic was sent must not make the draft unsent again.
         const sent = draft.topic ?? draft.brief?.goal ?? draft.proposal;
         const typed = sends || sent !== undefined ? undefined : input.unsentTopic;
+        const clearsUnsent =
+          input.clearUnsentTopic === true && sent === undefined && typed === undefined && !sends;
+        const rewords = sends || typed !== undefined || clearsUnsent;
         const next: Partial<LearnDraft> = {
           ...plan,
           ...(brief === undefined ? {} : { brief }),
@@ -327,10 +344,14 @@ const make = Effect.gen(function* () {
           ...(input.title === undefined ? {} : { title: input.title }),
           ...(input.topic === undefined ? {} : { topic: input.topic }),
           ...(typed === undefined ? {} : { unsentTopic: typed }),
+          ...(!rewords || input.topicText === undefined ? {} : { topicText: input.topicText }),
           ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
         };
-        if (changesNothing(draft, next) && !clearsPending) return written(draft);
-        const { pendingAssistantProposal: waiting, unsentTopic, ...kept } = draft;
+        const drops =
+          (rewords && input.topicText === undefined && draft.topicText !== undefined) ||
+          (clearsUnsent && draft.unsentTopic !== undefined);
+        if (changesNothing(draft, next) && !clearsPending && !drops) return written(draft);
+        const { pendingAssistantProposal: waiting, topicText, unsentTopic, ...kept } = draft;
         return written(
           yield* save(
             {
@@ -338,13 +359,34 @@ const make = Effect.gen(function* () {
               ...(clearsPending || waiting === undefined
                 ? {}
                 : { pendingAssistantProposal: waiting }),
-              ...(sends || unsentTopic === undefined ? {} : { unsentTopic }),
+              ...(sends || clearsUnsent || unsentTopic === undefined ? {} : { unsentTopic }),
+              ...(rewords || topicText === undefined ? {} : { topicText }),
             },
             next,
           ),
         );
       }),
     );
+  });
+
+  /** What the tutor's questions may use of the draft's material. What cannot be read stays out. */
+  const wizardReferences = Effect.fnUntraced(function* (draft: LearnDraft) {
+    const owner = { _tag: "Draft", draftId: draft.id } as const;
+    const read = yield* Effect.forEach(learnDraftMaterials(draft), (item) =>
+      materials.read(owner, item.sourceId).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("A course draft's material could not be read for its questions.", {
+            draftId: draft.id,
+            cause,
+          }).pipe(Effect.as(undefined)),
+        ),
+        Effect.map((text) => (text === undefined ? [] : [{ item, text }])),
+      ),
+    );
+    const items = read.flat();
+    return items.length === 0
+      ? undefined
+      : formatLearnReferences(items, LEARN_WIZARD_REFERENCES_MAX_CHARS);
   });
 
   const planDraftWizard: LearnDraftService["Service"]["planDraftWizard"] = Effect.fn(
@@ -355,30 +397,47 @@ const make = Effect.gen(function* () {
         const draft = yield* requireDraft(input.draftId).pipe(Effect.flatMap(requireEditable));
         nextWizardPlan += 1;
         latestWizardPlan.set(draft.id, nextWizardPlan);
-        return {
-          token: nextWizardPlan,
-          topic: draft.topic,
-          modelSelection: draft.modelSelection,
-        };
+        return { token: nextWizardPlan, draft, materialKey: learnMaterialKey(draft) };
       }),
     );
+    const { answers } = request.draft.brief ?? {};
+    const hasNewMaterial =
+      isLearnWizardTopic(request.draft.wizard, input.topic) &&
+      request.draft.wizard?.materialKey !== request.materialKey;
+    const references =
+      request.materialKey === undefined ? undefined : yield* wizardReferences(request.draft);
     // The provider can take seconds; edits to the draft meanwhile must not wait on it.
-    const selectedModel = input.modelSelection ?? request.modelSelection;
+    const selected = input.modelSelection ?? request.draft.modelSelection;
     const plan = yield* intake.planWizard({
       topic: input.topic,
-      ...(selectedModel === undefined ? {} : { modelSelection: selectedModel }),
+      ...(selected === undefined
+        ? {}
+        : {
+            // The learner waits for these questions; how hard to think is for writing the course.
+            modelSelection: { instanceId: selected.instanceId, model: selected.model },
+          }),
+      ...(references === undefined ? {} : { references }),
+      ...(hasNewMaterial && answers !== undefined && answers.length > 0
+        ? { answered: answers.map(({ answer, question }) => ({ question, answer })) }
+        : {}),
     });
+    const wizard =
+      request.materialKey === undefined
+        ? plan.wizard
+        : { ...plan.wizard, materialKey: request.materialKey };
     return yield* drafts.withLock(input.draftId)(
       Effect.gen(function* () {
         const draft = yield* requireDraft(input.draftId);
         const latest = latestWizardPlan.get(draft.id) === request.token;
         if (latest) latestWizardPlan.delete(draft.id);
-        // A newer plan, a generation start, or a topic edited meanwhile wins over this answer.
-        const topicMoved = draft.topic !== request.topic && draft.topic !== input.topic;
-        if (!latest || topicMoved || draft.phase !== "drafting" || draft.archivedAt !== undefined) {
+        // A newer plan, a generation start, or a topic or file changed meanwhile wins over this one.
+        const moved =
+          (draft.topic !== request.draft.topic && draft.topic !== input.topic) ||
+          learnMaterialKey(draft) !== request.materialKey;
+        if (!latest || moved || draft.phase !== "drafting" || draft.archivedAt !== undefined) {
           return draft;
         }
-        const replanned = briefForReplannedWizard(draft.brief, draft.wizard, plan.wizard.topic);
+        const replanned = briefForReplannedWizard(draft.brief, draft.wizard, wizard);
         const extractedTitle = plan.extractedBrief.title ?? deriveLearnTitleFromTopic(input.topic);
         const extractedBrief =
           plan.extractedBrief.title !== undefined
@@ -390,7 +449,7 @@ const make = Effect.gen(function* () {
         const { title: _previousTitle, unsentTopic: _sent, ...untitled } = draft;
         return yield* save(untitled, {
           brief,
-          wizard: plan.wizard,
+          wizard,
           topic: input.topic,
           title,
         });
@@ -749,6 +808,7 @@ const make = Effect.gen(function* () {
                 }
                 const destination = yield* claimDestination(generating, courseTitle, attempt);
                 const withDestination = yield* save(generating, { destination, modelSelection });
+                yield* materials.claimForCourse(withDestination, destination.courseUid);
                 yield* registerDestination({
                   destination,
                   draft: withDestination,
@@ -761,6 +821,7 @@ const make = Effect.gen(function* () {
                   workspaceRoot: destination.workspaceRoot,
                   briefId: attemptId,
                   isRetry: draft.destination !== undefined,
+                  hasMaterial: learnMaterialKey(draft) !== undefined,
                 });
                 yield* threadLaunch.launch({
                   commandId: attempt.commandId,
@@ -824,6 +885,9 @@ const make = Effect.gen(function* () {
           return written(
             yield* endAttempt(current, "launch-failed", {
               failureReason: launchFailureReason(Option.getOrUndefined(error)),
+              ...(Option.isSome(error) && isMaterialError(error.value)
+                ? { message: error.value.message }
+                : {}),
             }),
           );
         }),
@@ -895,6 +959,10 @@ const make = Effect.gen(function* () {
       projectId: destination.projectId,
       commandId: CommandId.make(`learn-draft-delete:${draftId}`),
       prepareFolder: Effect.as(learn.keepResults({ workspaceRoot }), "remove" as const),
+      afterFolderRemoved: materials.removeOwner({
+        _tag: "Course",
+        courseUid: destination.courseUid,
+      }),
       mode: "best-effort",
       logLabel: "learn draft cleanup",
       logContext: { draftId },
@@ -911,6 +979,16 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** Files that stay behind here are deleted at the next start. */
+  const removeDraftFiles = (draftId: string) =>
+    materials
+      .removeOwner({ _tag: "Draft", draftId })
+      .pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("learn draft could not remove its files", { draftId, cause }),
+        ),
+      );
+
   const deleteDraft: LearnDraftService["Service"]["deleteDraft"] = Effect.fn(
     "LearnDraftService.deleteDraft",
   )(function* (input) {
@@ -922,6 +1000,15 @@ const make = Effect.gen(function* () {
         if (draft.phase === "generating") {
           return yield* new LearnDraftConflictError({ draftId: draft.id, reason: "not-editable" });
         }
+        if (input.onlyIfEmpty === true) {
+          if (draft.topic !== undefined || draft.brief?.goal !== undefined || draft.proposal)
+            return;
+          if (learnDraftMaterials(draft).length > 0) {
+            const { topicText, unsentTopic, ...kept } = draft;
+            if (unsentTopic !== undefined || topicText !== undefined) yield* save(kept, {});
+            return;
+          }
+        }
         const destination = draft.destination;
         // A ready course is the learner's course now; deleting its draft never touches it.
         if (
@@ -932,6 +1019,7 @@ const make = Effect.gen(function* () {
           yield* removePartialCourse(draft.id, destination);
         }
         yield* drafts.remove(draft.id);
+        yield* removeDraftFiles(draft.id);
         latestWizardPlan.delete(draft.id);
         yield* shelf.removeKey(draft.id).pipe(
           Effect.catch((cause) =>
@@ -996,6 +1084,8 @@ const make = Effect.gen(function* () {
           }),
         );
         yield* endAttempt(draft, "succeeded");
+        // The course has its own copy since the attempt began.
+        yield* removeDraftFiles(draft.id);
         // The ready course inherits its draft's pin and shelf order, never failing the settle.
         yield* shelf.replaceKey(draft.id, courseUid).pipe(
           Effect.catchCause((cause) =>
@@ -1014,6 +1104,7 @@ const make = Effect.gen(function* () {
 
   const reconcileOnStart: LearnDraftService["Service"]["reconcileOnStart"] = Effect.gen(
     function* () {
+      yield* materials.sweepDrafts;
       for (const draft of yield* drafts.list) {
         if (draft.phase !== "generating") continue;
         const attempt = draft.lastAttempt;
@@ -1074,6 +1165,7 @@ export const layer = Layer.effect(LearnDraftService, make).pipe(
       LearnRegistryRepository.layer,
       LearnShelfRepository.layer,
       LearnOverlayService.layer,
+      LearnMaterialService.layer,
     ),
   ),
 );

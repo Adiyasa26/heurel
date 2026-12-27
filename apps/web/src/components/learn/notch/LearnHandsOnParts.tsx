@@ -1,3 +1,6 @@
+import { useLearnCourseMaterials } from "../useLearnCourseMaterials";
+import { LearnMaterialDialogs } from "../LearnCourseMaterials";
+import { LearnSources, renderLearnSourceLink } from "../LearnSourceLink";
 import { useAtomValue } from "@effect/atom-react";
 import { minuteTick, secondTick } from "@heurel/client-runtime/clock";
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
@@ -41,7 +44,15 @@ import {
   TerminalIcon,
   XCircleIcon,
 } from "lucide-react";
-import { lazy, type ReactNode, Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import {
+  lazy,
+  type ReactNode,
+  Suspense,
+  use,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { ThreadDetailsControl } from "~/components/chat/ThreadDetailsControl";
 import {
@@ -707,6 +718,7 @@ function LessonText({
   return (
     <Suspense fallback={<Spinner size="xs" />}>
       <LessonMarkdown
+        renderFragmentLink={renderLearnSourceLink}
         text={text}
         cwd={workspaceRoot ?? undefined}
         environmentId={environmentId ?? undefined}
@@ -1013,6 +1025,14 @@ export function LearnStepPanel({
 }) {
   const gt = useGT();
   const hintShortcut = useLearnShortcutLabel("hint");
+  const parent = use(LearnSources);
+  const shared =
+    parent &&
+    parent.environmentId === session.environmentId &&
+    parent.courseUid === session.tree?.courseUid
+      ? parent
+      : null;
+  const materials = useLearnCourseMaterials(session.environmentId, shared ? null : session.tree);
   const { sheetOpen, lessonOpen, pinnedForReading } = state;
   const { node } = session;
   if (!node) return <EmptyNode session={session} />;
@@ -1075,7 +1095,8 @@ export function LearnStepPanel({
   };
 
   return (
-    <>
+    <LearnSources value={shared ?? materials}>
+      <LearnMaterialDialogs state={materials} />
       <PanelBody density={density}>
         <SessionErrorAlert session={session} />
         {density === "companion" || progress.total > 0 ? (
@@ -1272,7 +1293,7 @@ export function LearnStepPanel({
         </SharedTooltipTrigger>
         <CheckButton session={session} label={<T>Check My Work</T>} onCheck={checkMyWork} />
       </PanelFooter>
-    </>
+    </LearnSources>
   );
 }
 

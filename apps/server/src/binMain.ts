@@ -36,6 +36,9 @@ export async function runCliCommand() {
       // Exit 2 identifies document rejections; OS and process failures remain retryable.
       process.exitCode = 2;
     }
+  } else if (command === "__document-read") {
+    const { readDocument } = await import("./provider/documentRead.ts");
+    process.stdout.write(JSON.stringify(await readDocument(process.argv[3]!, process.argv[4]!)));
   } else if (command === "__learn-file-check") {
     const { runLearnFileCheckWorker } = await import("./learn/learnOoxml.ts");
     process.stdout.write(await runLearnFileCheckWorker(process.argv[3]!, process.stdin));

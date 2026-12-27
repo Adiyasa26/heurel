@@ -120,6 +120,7 @@
     "./github-star-prompt": "./src/githubStarPrompt.ts",
     "./environment": "./src/environment/index.ts",
     "./learn-selection": "./src/learnSelection.ts",
+    "./learn-topic-text": "./src/learnTopicText.ts",
     "./markdown-images": "./src/markdownImages.ts",
     "./media-reference": "./src/mediaReference.ts",
     "./media-source": "./src/mediaSource.ts",

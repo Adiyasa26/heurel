@@ -27,6 +27,11 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
+import { pdfFixture } from "../../testkit/pdfFixture.ts";
+import {
+  createPendingAttachmentId,
+  PENDING_LEARN_ATTACHMENT_THREAD_SEGMENT,
+} from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -39,10 +44,16 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as LearnDraftReactor from "./LearnDraftReactor.ts";
+import * as LearnDraftRepository from "./LearnDraftRepository.ts";
 import * as LearnDraftService from "./LearnDraftService.ts";
 import * as LearnIntakeService from "./LearnIntakeService.ts";
+import { planLearnImport, runLearnImport } from "./learnImport.ts";
 import * as LearnLibraryService from "./LearnLibraryService.ts";
+import * as LearnMaterialService from "./LearnMaterialService.ts";
+import * as LearnSourceReader from "./LearnSourceReader.ts";
+import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 import * as LearnService from "./LearnService.ts";
+import * as LearnShelfRepository from "./LearnShelfRepository.ts";
 
 const platformLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
 
@@ -149,7 +160,12 @@ const makeHarness = (
   } = {},
 ) => {
   const launches: Array<LaunchRecord> = [];
-  const wizardRequests: Array<{ readonly topic: string; readonly model?: string }> = [];
+  const wizardRequests: Array<
+    Pick<
+      Parameters<LearnIntakeService.LearnIntakeService["Service"]["planWizard"]>[0],
+      "topic" | "references" | "answered"
+    > & { readonly model?: string }
+  > = [];
   const coursesCreated: Array<string> = [];
   const projects = new Map<string, string>();
   let courseCount = 0;
@@ -178,7 +194,10 @@ const makeHarness = (
     getById: (projectId: string) =>
       Effect.succeed(
         projects.has(projectId)
-          ? Option.some({ id: projectId } as unknown as Project)
+          ? Option.some({
+              id: projectId,
+              workspaceRoot: projects.get(projectId),
+            } as unknown as Project)
           : Option.none(),
       ),
     getByWorkspaceRoot: () => Effect.succeedNone,
@@ -224,9 +243,13 @@ const makeHarness = (
   } as unknown as GitVcsDriver.GitVcsDriver["Service"]);
   // Drafts only plan wizards through intake; its other operations stay out of reach.
   const intake = Layer.succeed(LearnIntakeService.LearnIntakeService, {
-    planWizard: (input: { readonly topic: string; readonly modelSelection?: ModelSelection }) => {
+    planWizard: (
+      input: Parameters<LearnIntakeService.LearnIntakeService["Service"]["planWizard"]>[0],
+    ) => {
       wizardRequests.push({
         topic: input.topic,
+        ...(input.references === undefined ? {} : { references: input.references }),
+        ...(input.answered === undefined ? {} : { answered: input.answered }),
         ...(input.modelSelection === undefined ? {} : { model: input.modelSelection.model }),
       });
       return (
@@ -246,7 +269,12 @@ const makeHarness = (
     listInstances: Effect.succeed(agents),
   } as unknown as ProviderInstanceRegistry.ProviderInstanceRegistry["Service"]);
 
-  const layer = Layer.mergeAll(LearnDraftService.layer, LearnLibraryService.layer).pipe(
+  const layer = Layer.mergeAll(
+    LearnDraftService.layer,
+    LearnLibraryService.layer,
+    LearnSourceReader.layer,
+  ).pipe(
+    Layer.provideMerge(LearnMaterialService.layer),
     Layer.provideMerge(LearnService.layer),
     Layer.provide(
       Layer.mergeAll(
@@ -1375,6 +1403,454 @@ describe("LearnDraftService authoring agent", () => {
           } as unknown as OrchestrationV2DomainEvent);
           expect(Option.isSome(yield* Fiber.join(ready))).toBe(true);
         }).pipe(Effect.provide(layer));
+      }),
+    ),
+  );
+});
+
+describe("LearnMaterialService", () => {
+  const upload = Effect.fn("test.upload")(function* (name: string, contents: string | Uint8Array) {
+    const config = yield* ServerConfig.ServerConfig;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const extension = path.extname(name);
+    const attachmentId = createPendingAttachmentId(
+      extension,
+      PENDING_LEARN_ATTACHMENT_THREAD_SEGMENT,
+    );
+    yield* fileSystem.makeDirectory(config.attachmentsDir, { recursive: true });
+    yield* fileSystem.writeFile(
+      path.join(config.attachmentsDir, `${attachmentId}${extension}`),
+      typeof contents === "string" ? new TextEncoder().encode(contents) : contents,
+    );
+    return { _tag: "File" as const, attachmentId, name };
+  });
+  const filesIn = (...folder: string[]) => {
+    const target = folder.join("/");
+    return NodeFS.existsSync(target) ? NodeFS.readdirSync(target).toSorted() : null;
+  };
+  const filesOf = (sourceId: string, extension = ".txt") => [
+    `${sourceId}.original${extension}`,
+    `${sourceId}.txt`,
+  ];
+  const draftOwner = { _tag: "Draft", draftId: "draft-1" } as const;
+  const startDraft = Effect.fn("test.startDraft")(function* () {
+    const drafts = yield* LearnDraftService.LearnDraftService;
+    yield* drafts.ensureDraft({ draftId: draftOwner.draftId, topic: "Rust ownership" });
+  });
+  const generate = Effect.fn("test.generate")(function* () {
+    const drafts = yield* LearnDraftService.LearnDraftService;
+    const draft = (yield* drafts.get({ draftId: draftOwner.draftId }))!;
+    return written(
+      yield* drafts.generateDraft({
+        draftId: draft.id,
+        expectedRevision: draft.revision,
+        modelSelection,
+      }),
+    );
+  });
+  const settle = Effect.fn("test.settle")(function* (
+    draft: { readonly lastAttempt?: { readonly threadId: ThreadId } | undefined },
+    status: "completed" | "failed",
+  ) {
+    const drafts = yield* LearnDraftService.LearnDraftService;
+    yield* drafts.settleAttempt({ threadId: draft.lastAttempt!.threadId, status });
+  });
+
+  it.effect("keeps numbers, names and files right while a draft's list changes", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const materials = yield* LearnMaterialService.LearnMaterialService;
+        const { attachmentsDir, stateDir } = yield* ServerConfig.ServerConfig;
+        const owner = draftOwner;
+        yield* startDraft();
+        const add = (name: string, contents: string, replaces?: string) =>
+          upload(name, contents).pipe(
+            Effect.flatMap((item) =>
+              materials.add({ owner, item, ...(replaces === undefined ? {} : { replaces }) }),
+            ),
+          );
+        const [first, second] = yield* Effect.all(
+          [add("notes.txt", "Moves come first."), add("notes.txt", "Borrows come later.")],
+          { concurrency: "unbounded" },
+        );
+        expect([first.number, second.number].toSorted()).toEqual([1, 2]);
+        expect([first.name, second.name].toSorted()).toEqual(["notes (2).txt", "notes.txt"]);
+        expect(yield* Effect.flip(add("same.txt", "Moves come first."))).toMatchObject({
+          reason: "already-added",
+        });
+
+        const secret = yield* add("keys.txt", 'password = "Tr0ub4dor99"');
+        expect(secret).toMatchObject({ number: 3, needsConsent: true });
+        expect(yield* materials.read(owner, secret.sourceId)).toBeUndefined();
+        yield* materials.allow({ owner, sourceId: secret.sourceId });
+        expect(yield* materials.read(owner, secret.sourceId)).toContain("Tr0ub4dor99");
+
+        // A replacement that cannot be read leaves the old item alone.
+        expect(yield* Effect.flip(add("photo.png", "pixels", first.sourceId))).toMatchObject({
+          reason: "only-pictures",
+        });
+        const replacement = yield* add("new.txt", "Slices come last.", first.sourceId);
+        expect(replacement.number).toBe(4);
+        yield* materials.remove({ owner, sourceId: secret.sourceId });
+
+        const list = yield* materials.list(owner);
+        expect(list.materials.map((item) => item.number)).toEqual([second.number, 4]);
+        expect(list.removed.map((item) => item.number)).toEqual([first.number, 3]);
+        expect(filesIn(stateDir, "learn-state", "draft-files", "draft-1")).toEqual(
+          [...filesOf(second.sourceId), ...filesOf(replacement.sourceId)].toSorted(),
+        );
+        // The same file again brings back one that got lost.
+        const again = yield* add("new.txt", "Slices come last.", replacement.sourceId);
+        expect(yield* materials.read(owner, again.sourceId)).toBe("Slices come last.");
+        expect(filesIn(attachmentsDir)).toEqual([]);
+      }).pipe(Effect.provide(makeHarness(baseDir).layer)),
+    ),
+  );
+
+  it.effect("asks the tutor again when the material changes, and keeps the answers", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const harness = makeHarness(baseDir, {
+          planWizard: ({ topic }) =>
+            Effect.succeed({
+              extractedBrief: {},
+              wizard: buildWizardFallback(topic, "2026-12-26T00:00:00.000Z"),
+            }),
+        });
+        yield* Effect.gen(function* () {
+          const materials = yield* LearnMaterialService.LearnMaterialService;
+          const drafts = yield* LearnDraftService.LearnDraftService;
+          const { draftId } = draftOwner;
+          const topic = "Rust ownership";
+          const plan = drafts.planDraftWizard({ draftId, topic });
+          yield* startDraft();
+          const first = yield* plan;
+          written(
+            yield* drafts.updateDraft({
+              draftId,
+              expectedRevision: first.revision,
+              wizardAnswers: [{ stepId: "background", answer: "I know C" }],
+            }),
+          );
+          const long = yield* materials.add({
+            owner: draftOwner,
+            item: yield* upload("Private name.txt", `# Moves\n${"long ".repeat(9_000)}`),
+          });
+          const short = yield* materials.add({
+            owner: draftOwner,
+            item: yield* upload("short.txt", "Borrows come later."),
+          });
+          const again = yield* plan;
+          expect(again.wizard?.materialKey).toBe(`${long.sourceId},${short.sourceId}`);
+          expect(again.brief).toMatchObject({
+            background: "I know C",
+            answers: [{ answer: "I know C" }],
+          });
+          expect(again.brief?.answers?.[0]?.questionId).not.toBe("background");
+
+          const [without, withFiles] = harness.wizardRequests;
+          expect(without).toEqual({ topic });
+          expect(withFiles?.answered).toMatchObject([{ answer: "I know C" }]);
+          const sent = withFiles?.references ?? "";
+          expect(sent.length).toBeLessThanOrEqual(12_000);
+          expect(sent.length).toBeGreaterThan(11_900);
+          expect(sent).toContain("## File 1 (text)\nContents: Moves");
+          expect(sent.endsWith("## File 2 (text)\nBorrows come later.")).toBe(true);
+          expect(sent).not.toContain("Private name");
+        }).pipe(Effect.provide(harness.layer));
+      }),
+    ),
+  );
+
+  it.effect(
+    "gives a course its own copy, which a retry replaces and only a real delete removes",
+    () =>
+      withBaseDir((baseDir) =>
+        Effect.gen(function* () {
+          const materials = yield* LearnMaterialService.LearnMaterialService;
+          const library = yield* LearnLibraryService.LearnLibraryService;
+          const { stateDir } = yield* ServerConfig.ServerConfig;
+          const owner = draftOwner;
+          const draftFolder = [stateDir, "learn-state", "draft-files", "draft-1"];
+          yield* startDraft();
+          const one = yield* materials.add({ owner, item: yield* upload("one.txt", "One.") });
+          const two = yield* materials.add({ owner, item: yield* upload("two.txt", "Two.") });
+
+          const attempt = yield* generate();
+          const { courseUid, workspaceRoot } = attempt.destination!;
+          const course = { _tag: "Course", courseUid } as const;
+          const courseFolder = [baseDir, "learn-files", courseUid];
+          expect(filesIn(...courseFolder)).toEqual(
+            [...filesOf(one.sourceId), ...filesOf(two.sourceId), "index.json"].toSorted(),
+          );
+          expect(
+            yield* Effect.flip(materials.remove({ owner, sourceId: one.sourceId })),
+          ).toMatchObject({ reason: "not-editable" });
+          expect(
+            yield* Effect.flip(materials.remove({ owner: course, sourceId: one.sourceId })),
+          ).toMatchObject({ reason: "not-editable" });
+
+          yield* settle(attempt, "failed");
+          yield* materials.remove({ owner, sourceId: one.sourceId });
+          const retry = yield* generate();
+          expect(retry.destination!.courseUid).toBe(courseUid);
+          expect(filesIn(...courseFolder)).toEqual(
+            [...filesOf(two.sourceId), "index.json"].toSorted(),
+          );
+
+          yield* writeCourse(workspaceRoot);
+          yield* settle(retry, "completed");
+          expect(filesIn(...draftFolder)).toBeNull();
+          const three = yield* materials.add({
+            owner: course,
+            item: yield* upload("three.txt", "Three."),
+          });
+          expect(three.number).toBe(3);
+          expect(yield* materials.list(course)).toMatchObject({
+            materials: [{ number: 2 }, { number: 3 }],
+            removed: [{ sourceId: one.sourceId, number: 1 }],
+          });
+          const original = yield* materials.findOriginal(courseUid, two.sourceId);
+          expect(NodeFS.readFileSync(original!, "utf8")).toBe("Two.");
+          expect(yield* materials.findOriginal(courseUid, one.sourceId)).toBeUndefined();
+
+          // The folder is only somewhere else, such as on a drive that is not connected.
+          NodeFS.renameSync(workspaceRoot, `${workspaceRoot}-away`);
+          yield* library.deleteCourse({ courseUid });
+          expect(yield* materials.list(course).pipe(Effect.flip)).toMatchObject({
+            _tag: "LearnLibraryCourseNotFoundError",
+          });
+          expect(filesIn(...courseFolder)).toContain("index.json");
+        }).pipe(Effect.provide(makeHarness(baseDir).layer)),
+      ),
+  );
+
+  it.effect("deletes a course's files together with its folder", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const materials = yield* LearnMaterialService.LearnMaterialService;
+        const library = yield* LearnLibraryService.LearnLibraryService;
+        yield* startDraft();
+        yield* materials.add({ owner: draftOwner, item: yield* upload("one.txt", "One.") });
+        const attempt = yield* generate();
+        const { courseUid, workspaceRoot } = attempt.destination!;
+        yield* writeCourse(workspaceRoot);
+        yield* settle(attempt, "completed");
+        yield* library.deleteCourse({ courseUid });
+        expect(filesIn(workspaceRoot)).toBeNull();
+        expect(filesIn(baseDir, "learn-files", courseUid)).toBeNull();
+      }).pipe(Effect.provide(makeHarness(baseDir).layer)),
+    ),
+  );
+
+  it.effect("recovers from a crash at start without losing a file that something still names", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const ready = yield* Effect.gen(function* () {
+          const materials = yield* LearnMaterialService.LearnMaterialService;
+          const { stateDir } = yield* ServerConfig.ServerConfig;
+          yield* startDraft();
+          const kept = yield* materials.add({
+            owner: draftOwner,
+            item: yield* upload("one.txt", "One."),
+          });
+          const root = `${stateDir}/learn-state/draft-files`;
+          NodeFS.writeFileSync(`${root}/draft-1/never-listed.txt`, "x");
+          for (const id of ["gone", "unreadable"]) {
+            NodeFS.mkdirSync(`${root}/${id}`);
+            NodeFS.writeFileSync(`${root}/${id}/some.txt`, "x");
+          }
+          NodeFS.writeFileSync(`${stateDir}/learn-state/drafts/unreadable.json`, "{");
+          yield* materials.sweepDrafts;
+          expect(filesIn(root)).toEqual(["draft-1", "unreadable"]);
+          expect(filesIn(root, "draft-1")).toEqual(filesOf(kept.sourceId));
+
+          const attempt = yield* generate();
+          yield* writeCourse(attempt.destination!.workspaceRoot);
+          yield* settle(attempt, "completed");
+          return { kept, root, courseUid: attempt.destination!.courseUid };
+        }).pipe(Effect.provide(makeHarness(baseDir).layer));
+
+        // Stopped between the two renames, and before the draft's own copy was deleted.
+        const folder = `${baseDir}/learn-files/${ready.courseUid}`;
+        NodeFS.cpSync(folder, `${ready.root}/draft-1`, { recursive: true });
+        NodeFS.renameSync(folder, `${folder}.old`);
+        yield* Effect.gen(function* () {
+          const materials = yield* LearnMaterialService.LearnMaterialService;
+          yield* materials.sweepDrafts;
+          expect(filesIn(ready.root)).toEqual(["unreadable"]);
+          const course = { _tag: "Course", courseUid: ready.courseUid } as const;
+          expect(yield* materials.read(course, ready.kept.sourceId)).toBe("One.");
+        }).pipe(Effect.provide(makeHarness(baseDir).layer));
+      }),
+    ),
+  );
+
+  it.effect("keeps an emptied draft only while it has something the learner attached", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const materials = yield* LearnMaterialService.LearnMaterialService;
+        const { draftId } = draftOwner;
+        yield* drafts.ensureDraft({ draftId, topicText: "Rust" });
+        const { sourceId } = yield* materials.add({
+          owner: draftOwner,
+          item: yield* upload("one.txt", "One."),
+        });
+        yield* drafts.deleteDraft({ draftId, onlyIfEmpty: true });
+        const kept = (yield* drafts.get({ draftId }))!;
+        expect(kept.sources).toHaveLength(1);
+        expect(kept.topicText).toBeUndefined();
+        yield* materials.remove({ owner: draftOwner, sourceId });
+        yield* drafts.deleteDraft({ draftId, onlyIfEmpty: true });
+        expect(yield* drafts.get({ draftId })).toBeNull();
+      }).pipe(Effect.provide(makeHarness(baseDir).layer)),
+    ),
+  );
+
+  it.effect("hands the author only this course's files, in pieces, up to a limit", () =>
+    withBaseDir((baseDir) => {
+      const harness = makeHarness(baseDir);
+      return Effect.gen(function* () {
+        const materials = yield* LearnMaterialService.LearnMaterialService;
+        const reader = yield* LearnSourceReader.LearnSourceReader;
+        const add = (name: string, contents: string | Uint8Array) =>
+          upload(name, contents).pipe(
+            Effect.flatMap((item) => materials.add({ owner: draftOwner, item })),
+          );
+        yield* startDraft();
+        const slides = yield* add(
+          "Prof. Kowalski.pdf",
+          pdfFixture(["Ownership", "Each value has\none owner", "Moves"]),
+        );
+        const book = yield* add("book.txt", "A line about lifetimes.\n".repeat(6_000));
+        const secret = yield* add("keys.txt", 'password = "Tr0ub4dor99"');
+        const attempt = yield* generate();
+        expect(harness.launches[0]!.message).toContain("learn_read_source");
+        const { projectId, workspaceRoot } = attempt.destination!;
+        const caller = { threadId: attempt.lastAttempt!.threadId, projectId };
+        const read = (options: { sourceId?: string; page?: number; find?: string }) =>
+          reader.read({ caller, workspaceRoot, ...options });
+
+        const list = yield* read({});
+        expect(list).toContain(`File 1 (PDF, 3 pages), `);
+        expect(list).toContain("page 2: Each value has");
+        expect(list).toContain("File 3: waits for the learner's permission");
+        expect(list).not.toContain("Kowalski");
+        const { sourceId } = slides;
+        const found = yield* read({ sourceId, find: "HAS one" });
+        expect(found).toContain("[page 2] …Each value has\none owner…");
+        const fromTwo = yield* read({ sourceId, page: 2 });
+        expect(fromTwo).toContain("[page 3]\nMoves");
+        expect(fromTwo).not.toContain("Ownership");
+        expect(yield* Effect.flip(read({ sourceId: secret.sourceId }))).toMatchObject({
+          reason: "material-needs-consent",
+        });
+        const elsewhere = reader.read({ caller, workspaceRoot: baseDir, sourceId });
+        expect(yield* Effect.flip(elsewhere)).toMatchObject({ reason: "other-course-material" });
+
+        const answers = yield* Effect.forEach(
+          [1, 2, 3, 4, 5, 6, 7, 8],
+          (page) => read({ sourceId: book.sourceId, page }),
+          { concurrency: "unbounded" },
+        );
+        expect(Math.max(...answers.map((text) => text.length))).toBeLessThanOrEqual(20_000);
+        expect(answers.join("").length).toBeLessThanOrEqual(120_000);
+        expect(answers.at(-1)).toContain("The limit for reading");
+        yield* writeCourse(workspaceRoot);
+        yield* settle(attempt, "completed");
+        expect(yield* read({ sourceId: book.sourceId, page: 8 })).toContain("[part 8]");
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("links a finished course as what was taught and shown there", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const materials = yield* LearnMaterialService.LearnMaterialService;
+        yield* startDraft();
+        const attempt = yield* generate();
+        const { courseUid, workspaceRoot } = attempt.destination!;
+        yield* writeCourse(workspaceRoot);
+        yield* settle(attempt, "completed");
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const owner = { _tag: "Draft", draftId: "draft-2" } as const;
+        yield* drafts.ensureDraft({ draftId: owner.draftId, unsentTopic: "Async Rust" });
+        const item = { _tag: "Course", courseUid } as const;
+        const linked = yield* materials.add({ owner, item });
+        expect(linked).toMatchObject({
+          kind: "course",
+          name: "Rust Basics",
+          courseUid,
+          progress: { passed: 0, total: 1 },
+        });
+        expect(yield* materials.read(owner, linked.sourceId)).toContain("- intro: no result");
+        expect(yield* Effect.flip(materials.add({ owner, item }))).toMatchObject({
+          reason: "already-added",
+        });
+        expect(
+          yield* Effect.flip(materials.add({ owner: { _tag: "Course", courseUid }, item })),
+        ).toMatchObject({ reason: "same-course" });
+      }).pipe(Effect.provide(makeHarness(baseDir).layer)),
+    ),
+  );
+
+  it.effect("imports a course and a draft with their files, and later only what is missing", () =>
+    withBaseDir((root) =>
+      Effect.gen(function* () {
+        const oldHome = `${root}/old`;
+        const newHome = `${root}/new`;
+        NodeFS.mkdirSync(oldHome);
+        NodeFS.mkdirSync(newHome);
+        const old = yield* Effect.gen(function* () {
+          const materials = yield* LearnMaterialService.LearnMaterialService;
+          const drafts = yield* LearnDraftService.LearnDraftService;
+          yield* startDraft();
+          const inCourse = yield* materials.add({
+            owner: draftOwner,
+            item: yield* upload("one.txt", "One."),
+          });
+          const attempt = yield* generate();
+          yield* writeCourse(attempt.destination!.workspaceRoot);
+          yield* settle(attempt, "completed");
+          const owner = { _tag: "Draft", draftId: "draft-2" } as const;
+          yield* drafts.ensureDraft({ draftId: owner.draftId, unsentTopic: "Go" });
+          const inDraft = yield* materials.add({ owner, item: yield* upload("two.txt", "Two.") });
+          return { inCourse, inDraft, courseUid: attempt.destination!.courseUid };
+        }).pipe(Effect.provide(makeHarness(oldHome).layer));
+
+        const projects = Layer.succeed(ProjectService.ProjectService, {
+          snapshot: Effect.succeed({ projects: [] }),
+          create: () => Effect.void,
+        } as unknown as ProjectService.ProjectService["Service"]);
+        const layer = Layer.mergeAll(
+          LearnRegistryRepository.layer,
+          LearnDraftRepository.layer,
+          LearnShelfRepository.layer,
+          projects,
+        ).pipe(
+          Layer.provideMerge(ServerConfig.layerTest(process.cwd(), newHome)),
+          Layer.provideMerge(platformLayer),
+        );
+        const importAll = Effect.gen(function* () {
+          const plan = yield* planLearnImport(oldHome);
+          yield* runLearnImport(plan);
+          return { copied: plan.materials.length, ...(yield* ServerConfig.ServerConfig) };
+        }).pipe(Effect.provide(layer));
+        const first = yield* importAll;
+        expect(first.copied).toBe(2);
+        const course = `${newHome}/learn-files/${old.courseUid}`;
+        const draft = `${first.stateDir}/learn-state/draft-files/draft-2`;
+        expect(filesIn(course)).toEqual(
+          [...filesOf(old.inCourse.sourceId), "index.json"].toSorted(),
+        );
+        expect(filesIn(draft)).toEqual(filesOf(old.inDraft.sourceId));
+
+        NodeFS.rmSync(`${course}/${old.inCourse.sourceId}.txt`);
+        expect((yield* importAll).copied).toBe(1);
+        expect(filesIn(course)).toHaveLength(3);
+        expect((yield* importAll).copied).toBe(0);
       }),
     ),
   );

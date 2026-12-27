@@ -52,7 +52,7 @@ const AttachmentUploadClaims = Schema.Struct({
   mimeType: Schema.String,
   sizeBytes: Schema.Number,
   expiresAt: Schema.Number,
-  purpose: Schema.optional(Schema.Literal("learn-check")),
+  purpose: Schema.optional(Schema.Literals(["learn-check", "learn-material"])),
 });
 export type AttachmentUploadClaims = typeof AttachmentUploadClaims.Type;
 
@@ -96,7 +96,7 @@ export const issueAttachmentUploadUrl = Effect.fn("AttachmentUpload.issueUrl")(f
   const purpose = input.type === "file" ? input.purpose : undefined;
   const attachmentId = createPendingAttachmentId(
     attachmentType === "file" ? attachmentFileExtension(name) : undefined,
-    purpose === "learn-check" ? PENDING_LEARN_ATTACHMENT_THREAD_SEGMENT : undefined,
+    purpose !== undefined ? PENDING_LEARN_ATTACHMENT_THREAD_SEGMENT : undefined,
   );
   const expiresAt = nowMs + ATTACHMENT_UPLOAD_URL_TTL_MS;
   const encodedPayload = base64UrlEncode(
@@ -316,8 +316,8 @@ export const storeAttachmentUpload = Effect.fn("AttachmentUpload.store")(functio
         return { ok: false, status: 409, detail: "Attachment already uploaded." };
       }
     }
-    // A Learn check grades the file itself; extracted text would outlive its deletion.
-    if (claims.purpose !== "learn-check") {
+    // Learn reads the file itself; extracted text would outlive its deletion.
+    if (claims.purpose === undefined) {
       const documents = yield* DocumentText.DocumentText;
       yield* documents.ensure(finalPath);
     }

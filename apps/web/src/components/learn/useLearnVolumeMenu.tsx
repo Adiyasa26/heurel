@@ -1,5 +1,6 @@
 import type { ContextMenuItem, ContextMenuSource } from "@heurel/contracts/ipc";
 import type { LearnDraft, LearnLibraryCourse } from "@heurel/contracts/learn";
+import { learnDraftMaterials } from "@heurel/shared/learnMaterials";
 import { DEFAULT_HOSTED_APP_URL } from "@heurel/shared/connectAuth";
 import { msg, T, useGT } from "gt-react";
 import { EllipsisIcon, HourglassIcon, XIcon } from "lucide-react";
@@ -89,8 +90,17 @@ export function useLearnVolumeMenu(
     const locked = pending || draft?.phase === "generating";
     const unsent = draft && !archived && learnPaperStatus(draft) === "unsent" ? draft : null;
     const discard = async (listed: LearnDraft) => {
-      // The open draft is listed as it was on arrival; undo restores its newest text.
-      const target = studio.live?.get(listed.id) ?? listed;
+      // The open draft is listed as it was on arrival, and another window can have added files.
+      const latest = await actions.getDraft({ draftId: listed.id }).catch(() => null);
+      if (!latest?.ok) {
+        setError(learnRequestError(gt, latest?.code ?? "unknown"));
+        return;
+      }
+      const target = latest.data ?? listed;
+      if (learnDraftMaterials(target).length) {
+        setEdit({ item: target, title, kind: "delete" });
+        return;
+      }
       if (await run(target, () => discardLearnDraft(target, actions))) onDeleted?.(target);
     };
     const menu = async (position: { x: number; y: number }, source: ContextMenuSource) => {
@@ -400,7 +410,9 @@ function VolumeDialog({
           <AlertDialogDescription>
             {draft
               ? gt`This permanently deletes the draft “${{ title }}” and its planning answers.`
-              : gt`This permanently deletes “${{ title }}” and its course folder. Heurel keeps a safety copy of your results.`}
+              : item.issue === "missing_folder"
+                ? gt`This removes “${{ title }}” from your library. Its folder is missing, so its files stay in learn-files.`
+                : gt`This permanently deletes “${{ title }}”, its course folder and its own files. Heurel keeps a safety copy of your results.`}
           </AlertDialogDescription>
           {draft && item.destination && (
             <label className="flex items-center gap-2 text-sm">
