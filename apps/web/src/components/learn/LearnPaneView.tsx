@@ -7,7 +7,7 @@ import { LearnPreflightBanner, learnEvidenceActions } from "./LearnReflection";
 import { LearnWagerCard } from "./LearnWagerCard";
 import { LearnVisualPrimitives } from "./LearnVisualPrimitives";
 
-import type { EnvironmentId, ProjectId } from "@heurel/contracts";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
 import { parseLearnBeats } from "@heurel/shared/learnBeats";
 import { buildLearnContextRecord } from "@heurel/shared/learnContext";
 import type {

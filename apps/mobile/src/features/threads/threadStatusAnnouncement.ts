@@ -1,5 +1,6 @@
 import type { ThreadActivitySnapshot } from "@heurel/client-runtime/state/thread-activity-announcement";
-import type { RunId, OrchestrationV2RunStatus } from "@heurel/contracts";
+import type { RunId } from "@heurel/contracts/baseSchemas";
+import type { OrchestrationV2RunStatus } from "@heurel/contracts/orchestrationV2";
 
 export interface ThreadActivityInput {
   readonly approvalRequestId: string | null;

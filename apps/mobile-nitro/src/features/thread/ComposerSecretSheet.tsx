@@ -15,15 +15,12 @@ import {
   squashAtomCommandFailure,
 } from "@heurel/client-runtime/state/runtime";
 import { hasFeatureFlag } from "@heurel/client-runtime/state/server";
-import {
-  AuthProvidersManageScope,
-  type EnvironmentId,
-  type SecretProviderId,
-  type ServerSettings,
-  type ThreadId,
-} from "@heurel/contracts";
+import { AuthProvidersManageScope } from "@heurel/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { SecretProviderId } from "@heurel/contracts/secretReference";
+import type { ServerSettings } from "@heurel/contracts/settings";
 import { type SecureTextFieldView, HeurelUIKit } from "app-heureluikit";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
 import { useRef, useState } from "react";
 import { renderRoot, Text, TextInput, View, ViewController } from "nitro-ui-renderer";

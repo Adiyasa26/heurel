@@ -3,9 +3,9 @@ import {
   EnvironmentId,
   MessageId,
   ProjectId,
-  ProviderInstanceId,
   ThreadId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/baseSchemas";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { appAtomRegistry } from "./atom-registry";

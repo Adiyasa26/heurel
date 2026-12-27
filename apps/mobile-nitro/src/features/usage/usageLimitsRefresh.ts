@@ -1,7 +1,8 @@
-import { EnvironmentId } from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { runAtomCommand } from "@heurel/client-runtime/state/runtime";
 import { refreshUsageLimits } from "@heurel/client-runtime/state/usage";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { serverEnvironment } from "../../state/server.ts";
 

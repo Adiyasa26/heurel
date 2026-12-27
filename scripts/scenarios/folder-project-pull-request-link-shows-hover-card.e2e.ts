@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import type { PullRequestPreview } from "@heurel/contracts";
+import type { PullRequestPreview } from "@heurel/contracts/pullRequest";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 

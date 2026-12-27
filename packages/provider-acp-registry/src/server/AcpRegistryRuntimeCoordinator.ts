@@ -1,8 +1,8 @@
-import {
-  type AcpRegistryAcceptUrlAuthInput,
-  type AcpRegistryUrlAuthAction,
-  type ProviderInstanceId,
-} from "@heurel/contracts";
+import type {
+  AcpRegistryAcceptUrlAuthInput,
+  AcpRegistryUrlAuthAction,
+} from "@heurel/contracts/acpRegistry";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as DateTime from "effect/DateTime";

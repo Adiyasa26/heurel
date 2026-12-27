@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { EnvironmentId, MessageId, ThreadId } from "@heurel/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@heurel/contracts/baseSchemas";
 import { serializeAssistantCitation } from "@heurel/shared/assistantCitations";
 import { LEGACY_CITATION_PROTOCOL } from "@heurel/shared/legacyNames";
 import * as NodeSqliteClient from "@heurel/shared/nodeSqliteClient";

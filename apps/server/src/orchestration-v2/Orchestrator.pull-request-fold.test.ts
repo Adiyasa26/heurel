@@ -1,5 +1,8 @@
 import { assert, it } from "@effect/vitest";
-import type { ThreadPullRequestLink, ThreadPullRequestWatch } from "@heurel/contracts";
+import type {
+  ThreadPullRequestLink,
+  ThreadPullRequestWatch,
+} from "@heurel/contracts/threadPullRequest";
 
 import { foldDuplicatesInto } from "./Orchestrator.ts";
 

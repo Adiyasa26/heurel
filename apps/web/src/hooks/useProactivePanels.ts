@@ -1,4 +1,6 @@
-import type { RunId, ScopedThreadRef, ThreadLinkedPullRequest } from "@heurel/contracts";
+import type { RunId } from "@heurel/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type { ThreadLinkedPullRequest } from "@heurel/contracts/threadPullRequest";
 import { scopedThreadKey, scopeThreadRef } from "@heurel/client-runtime/environment";
 import { sideThreadComposer, sideThreadKindOf } from "@heurel/client-runtime/side-thread";
 import { useEffect, useRef } from "react";

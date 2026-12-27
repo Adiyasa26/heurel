@@ -1,8 +1,8 @@
 import {
-  AdvertisedEndpoint,
   DesktopServerExposureModeSchema,
   DesktopServerExposureStateSchema,
-} from "@heurel/contracts";
+} from "@heurel/contracts/ipc";
+import { AdvertisedEndpoint } from "@heurel/contracts/remoteAccess";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

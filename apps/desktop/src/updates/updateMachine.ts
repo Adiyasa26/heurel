@@ -3,7 +3,7 @@ import type {
   DesktopUpdateChannel,
   DesktopUpdateReleaseNote,
   DesktopUpdateState,
-} from "@heurel/contracts";
+} from "@heurel/contracts/ipc";
 
 function nextStatusAfterDownloadFailure(
   currentState: DesktopUpdateState,

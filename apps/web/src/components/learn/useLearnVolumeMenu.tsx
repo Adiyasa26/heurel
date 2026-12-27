@@ -1,9 +1,5 @@
-import type {
-  ContextMenuItem,
-  ContextMenuSource,
-  LearnDraft,
-  LearnLibraryCourse,
-} from "@heurel/contracts";
+import type { ContextMenuItem, ContextMenuSource } from "@heurel/contracts/ipc";
+import type { LearnDraft, LearnLibraryCourse } from "@heurel/contracts/learn";
 import { DEFAULT_HOSTED_APP_URL } from "@heurel/shared/connectAuth";
 import { msg, T, useGT } from "gt-react";
 import { EllipsisIcon, HourglassIcon, XIcon } from "lucide-react";

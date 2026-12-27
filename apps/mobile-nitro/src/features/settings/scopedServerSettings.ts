@@ -3,18 +3,17 @@ import type {
   EnvironmentServerConfig,
 } from "@heurel/client-runtime/connection";
 import { supportsSharedSettingsSync } from "@heurel/client-runtime/state/shared-settings";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import { isManagedSettingPath } from "@heurel/contracts/managedPolicy";
 import {
-  isManagedSettingPath,
   isNullableProjectSettingsOverride,
   MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
-  type EnvironmentId,
-  type ProjectId,
   type ProjectScopedServerSettingKey,
   type ServerSettings,
   type ServerSettingsPatch,
-} from "@heurel/contracts";
+} from "@heurel/contracts/settings";
 import {
   clearProjectSettingsOverrides,
   resolveProjectSettings,

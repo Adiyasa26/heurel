@@ -2,11 +2,8 @@ import { useAtomValue } from "@effect/atom-react";
 import { minuteTick, secondTick } from "@heurel/client-runtime/clock";
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
 import { squashAtomCommandFailure } from "@heurel/client-runtime/state/runtime";
-import {
-  type DesktopLearnOverlayState,
-  type EnvironmentId,
-  showsLearnObservationChrome,
-} from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { type DesktopLearnOverlayState, showsLearnObservationChrome } from "@heurel/contracts/ipc";
 import type {
   LearnNodeDocument,
   LearnStepItem,

@@ -1,4 +1,4 @@
-import type { ServerProviderSkill } from "@heurel/contracts";
+import type { ServerProviderSkill } from "@heurel/contracts/server";
 import { compareEntryNames, resolveEntryType } from "@heurel/shared/directoryEntries";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

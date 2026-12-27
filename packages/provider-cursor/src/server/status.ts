@@ -1,11 +1,7 @@
 import { resolveProviderProbeTimeoutMs } from "@heurel/provider-core/server/snapshotProbe";
 import type { SDKModel, SDKUser } from "@cursor/sdk";
-import type {
-  ModelCapabilities,
-  ProviderOptionDescriptor,
-  ServerProviderAuth,
-  ServerProviderModel,
-} from "@heurel/contracts";
+import type { ModelCapabilities, ProviderOptionDescriptor } from "@heurel/contracts/model";
+import type { ServerProviderAuth, ServerProviderModel } from "@heurel/contracts/server";
 import type { CursorSettings } from "../settings.ts";
 import { createModelCapabilities } from "@heurel/shared/model";
 import * as DateTime from "effect/DateTime";

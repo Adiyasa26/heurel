@@ -1,4 +1,4 @@
-import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@heurel/contracts";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@heurel/contracts/settings";
 import {
   noCompatibilityPolicy,
   type ProviderCompatibilityLookup,

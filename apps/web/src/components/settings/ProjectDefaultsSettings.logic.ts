@@ -1,4 +1,6 @@
-import type { ModelSelection, ProjectId, ServerProvider } from "@heurel/contracts";
+import type { ProjectId } from "@heurel/contracts/baseSchemas";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
+import type { ServerProvider } from "@heurel/contracts/server";
 import type { UnifiedSettings } from "@heurel/contracts/settings";
 import { mSource, msg } from "gt-react";
 

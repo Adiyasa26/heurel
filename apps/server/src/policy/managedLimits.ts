@@ -4,11 +4,8 @@
  *
  * @module managedLimits
  */
-import type {
-  ManagedPolicyClient,
-  ManagedPolicyDocument,
-  ServerAuthPolicy,
-} from "@heurel/contracts";
+import type { ServerAuthPolicy } from "@heurel/contracts/auth";
+import type { ManagedPolicyClient, ManagedPolicyDocument } from "@heurel/contracts/managedPolicy";
 import {
   disableTailscaleServe,
   disableTailscaleServeTcp,

@@ -12,9 +12,12 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@heurel/client-runtime/state/runtime";
-import type { EnvironmentId, PullRequestDiffStat } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { PullRequestDiffStat } from "@heurel/contracts/pullRequest";
 import * as Effect from "effect/Effect";
-import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { msg } from "gt-i18n";
 import { useMemo, useState } from "react";
 

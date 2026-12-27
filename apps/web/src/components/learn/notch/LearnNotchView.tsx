@@ -5,7 +5,7 @@ import {
   type DesktopLearnOverlayState,
   showsLearnObservationChrome,
   toggleLearnTutorUpdate,
-} from "@heurel/contracts";
+} from "@heurel/contracts/ipc";
 import { T, useGT, Var } from "gt-react";
 import {
   ArrowRightIcon,

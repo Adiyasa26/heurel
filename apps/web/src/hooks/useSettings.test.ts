@@ -1,5 +1,9 @@
-import { DEFAULT_SERVER_SETTINGS, ProviderInstanceId } from "@heurel/contracts";
-import { DEFAULT_CLIENT_SETTINGS, type ClientSettings } from "@heurel/contracts/settings";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  DEFAULT_CLIENT_SETTINGS,
+  type ClientSettings,
+} from "@heurel/contracts/settings";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const persistenceMocks = vi.hoisted(() => ({

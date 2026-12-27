@@ -1,6 +1,6 @@
 import * as NodeNet from "node:net";
 import { writeFakeCli } from "@heurel/provider-testing/fakeCli";
-import { ThreadId } from "@heurel/contracts";
+import { ThreadId } from "@heurel/contracts/baseSchemas";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

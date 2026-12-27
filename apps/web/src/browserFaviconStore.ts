@@ -4,7 +4,8 @@ import {
   scopedThreadKey,
   scopeProjectRef,
 } from "@heurel/client-runtime/environment";
-import type { DesktopPreviewFavicon, ScopedProjectRef, ScopedThreadRef } from "@heurel/contracts";
+import type { ScopedProjectRef, ScopedThreadRef } from "@heurel/contracts/environment";
+import type { DesktopPreviewFavicon } from "@heurel/contracts/ipc";
 import * as Option from "effect/Option";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";

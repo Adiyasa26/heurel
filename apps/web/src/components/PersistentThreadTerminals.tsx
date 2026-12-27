@@ -1,10 +1,7 @@
-import {
-  AuthTerminalOperateScope,
-  type EnvironmentId,
-  type ResolvedKeybindingsConfig,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@heurel/contracts";
+import { AuthTerminalOperateScope } from "@heurel/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type { ResolvedKeybindingsConfig } from "@heurel/contracts/keybindings";
 import { scopeProjectRef } from "@heurel/client-runtime/environment";
 import { projectScriptCwd, projectScriptRuntimeEnv } from "@heurel/shared/projectScripts";
 import { resolveTerminalSessionLabel } from "@heurel/shared/terminalLabelsCopy";

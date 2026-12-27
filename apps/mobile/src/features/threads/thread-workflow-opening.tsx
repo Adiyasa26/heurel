@@ -8,9 +8,10 @@ import {
   workflowOpeningParentThreadId,
   type RuntimeSubagent,
 } from "@heurel/client-runtime/state/subagentRuntime";
-import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@heurel/contracts";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import type { EnvironmentThread } from "@heurel/client-runtime/state/shell";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { T, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";

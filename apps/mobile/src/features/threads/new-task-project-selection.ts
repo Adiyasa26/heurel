@@ -5,7 +5,9 @@ import {
   isRepositoryRootProject,
 } from "@heurel/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@heurel/client-runtime/state/shell";
-import { repositoryGroupingKeyOf, type EnvironmentId, type ServerConfig } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { repositoryGroupingKeyOf } from "@heurel/contracts/environment";
+import type { ServerConfig } from "@heurel/contracts/server";
 import { fileBasename, foldLatinDiacritics } from "@heurel/shared/path";
 
 import { scopedProjectKey } from "../../lib/scopedEntities";

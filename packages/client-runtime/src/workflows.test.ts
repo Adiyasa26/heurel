@@ -1,11 +1,11 @@
+import { ProjectId } from "@heurel/contracts/baseSchemas";
+import { IssueTrackerKind } from "@heurel/contracts/issue";
 import {
   applyWorkflowRunsUpdate,
-  IssueTrackerKind,
-  ProjectId,
   type WorkflowQuestion,
   type WorkflowRun,
   type WorkflowStep,
-} from "@heurel/contracts";
+} from "@heurel/contracts/workflow";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

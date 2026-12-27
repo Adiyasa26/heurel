@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { ScopedThreadRef } from "@heurel/contracts";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import { resolveProviderInstanceDisplayName } from "@heurel/client-runtime/state/provider-instance-display";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { CircleAlertIcon, GitBranchIcon } from "lucide-react";
 import { useGT } from "gt-react";
 

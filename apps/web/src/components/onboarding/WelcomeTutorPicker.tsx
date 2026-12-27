@@ -1,24 +1,20 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
+import { managedInstanceLocks } from "@heurel/client-runtime/provider-instance-settings";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@heurel/client-runtime/state/runtime";
-import {
-  AuthProvidersManageScope,
-  AuthTerminalOperateScope,
-  isManagedDriverAllowed,
-  ThreadId,
-  type EnvironmentId,
-  type ProviderInstanceId,
-  type ServerConfig,
-  type ServerProvider,
-} from "@heurel/contracts";
+import { AuthProvidersManageScope, AuthTerminalOperateScope } from "@heurel/contracts/auth";
+import { ThreadId, type EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { isManagedDriverAllowed } from "@heurel/contracts/managedPolicy";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ServerConfig, ServerProvider } from "@heurel/contracts/server";
 import { vendorCliInstallCommand } from "@heurel/shared/vendorCliInstall";
 import { Link } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -40,7 +36,8 @@ import {
 } from "../../onboarding/welcomeSetup.logic";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useIsClientHostEnvironment } from "../../state/clientHostEnvironment";
-import { managedInstanceLocks, useManagedPolicy } from "../../state/managedPolicy";
+import { useEnvironmentIdentities } from "../../state/environments";
+import { useManagedPolicy } from "../../state/managedPolicy";
 import { environmentProvidersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { terminalEnvironment } from "../../state/terminal";
@@ -128,9 +125,13 @@ export function WelcomeTutorPicker({
     setupInstanceId,
   );
   const local = useIsClientHostEnvironment(environmentId);
+  const environments = useEnvironmentIdentities();
   const [check, setCheck] = useState<"idle" | "checking" | "checked" | "failed">("idle");
   const gt = useGT();
   const m = useMessages();
+  const environmentLabel =
+    environments.find((environment) => environment.environmentId === environmentId)?.label ??
+    gt`this computer`;
   const managedPolicy = useManagedPolicy(environmentId);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
@@ -326,6 +327,7 @@ export function WelcomeTutorPicker({
             <SetupAgentRow
               key={provider.instanceId}
               environmentId={environmentId}
+              environmentLabel={environmentLabel}
               provider={provider}
               settings={settings}
               phase={stepOf(provider)}

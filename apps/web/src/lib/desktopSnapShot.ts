@@ -1,4 +1,4 @@
-import type { DesktopBridge } from "@heurel/contracts";
+import type { DesktopBridge } from "@heurel/contracts/ipc";
 
 const SNAP_SHOT_FOCUS_EVENT = "heurel:focus-composer";
 

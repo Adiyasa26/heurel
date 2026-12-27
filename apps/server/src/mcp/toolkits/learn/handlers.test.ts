@@ -1,19 +1,15 @@
 import { expect, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  type LearnNodeDocument,
-  type LearnTreeSnapshot,
-  ProviderInstanceId,
-  type ProviderInteractionMode,
-  type RuntimeMode,
-  ThreadId,
-} from "@heurel/contracts";
+import { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { LearnNodeDocument, LearnTreeSnapshot } from "@heurel/contracts/learn";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ProviderInteractionMode, RuntimeMode } from "@heurel/contracts/providerPolicy";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
-import { McpSchema, McpServer } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 
 import { LearnInvalidRequestError } from "../../../learn/LearnErrors.ts";
 import * as LearnService from "../../../learn/LearnService.ts";

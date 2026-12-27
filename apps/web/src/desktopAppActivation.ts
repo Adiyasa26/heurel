@@ -1,13 +1,13 @@
+import type { EnvironmentId, ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
 import type {
   DesktopAppActivationFailure,
   DesktopAppActivationRequest,
   DesktopAppActivationResponse,
-  EnvironmentId,
+} from "@heurel/contracts/desktopAppActivation";
+import type {
   ExecutionEnvironmentPlatformOs,
-  ProjectId,
   ScopedProjectRef,
-  ThreadId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/environment";
 
 export interface DesktopAppActivationProject {
   readonly id: ProjectId;

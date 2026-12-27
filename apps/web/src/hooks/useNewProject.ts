@@ -8,7 +8,8 @@ import {
   squashAtomCommandFailure,
 } from "@heurel/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@heurel/client-runtime/state/shell";
-import type { EnvironmentId, ScopedProjectRef } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@heurel/contracts/environment";
 import { type M, msg, useMessages } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";

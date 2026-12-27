@@ -1,6 +1,6 @@
 import { type EnvironmentShellSummary } from "@heurel/client-runtime/state/shell";
 import { BearerConnectionProfile, BearerConnectionTarget } from "@heurel/client-runtime/connection";
-import { EnvironmentId } from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { describe, expect, it } from "@effect/vitest";
 import * as Option from "effect/Option";
 

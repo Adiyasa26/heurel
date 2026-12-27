@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { formatAttachmentSize } from "@heurel/client-runtime/state/attachments";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { useMessages } from "gt-react";

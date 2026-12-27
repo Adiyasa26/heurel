@@ -3,7 +3,7 @@ import type {
   LearnRouteChange,
   LearnSavedRouteView,
   LearnTreeSnapshot,
-} from "@heurel/contracts";
+} from "@heurel/contracts/learn";
 import {
   buildLearnRouteSlugs,
   isLearnNodeDone,

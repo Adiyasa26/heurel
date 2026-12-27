@@ -1,5 +1,6 @@
 import type { MediaReference } from "@heurel/client-runtime/media-reference";
-import type { AssetResource, EnvironmentId, ThreadId } from "@heurel/contracts";
+import type { AssetResource } from "@heurel/contracts/assets";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import type { FileBackedComposerAttachment } from "./composerImages";
 
 export type AttachPreviewFile = (

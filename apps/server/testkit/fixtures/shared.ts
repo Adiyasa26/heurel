@@ -1,12 +1,9 @@
 import { assert } from "@effect/vitest";
+import { CommandId, MessageId, ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ChatAttachment } from "@heurel/contracts/chatAttachment";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import {
-  type ChatAttachment,
-  CommandId,
   isOrchestrationV2WorkActive,
-  MessageId,
-  ProjectId,
-  ThreadId,
-  type ModelSelection,
   type OrchestrationV2Command,
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2RunStatus,
@@ -14,13 +11,14 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   type OrchestrationV2UserMessageInputIntent,
-  ProviderInstanceId,
-  type ProviderInteractionMode,
-  type ProviderDriverKind,
   type ProviderReplayTranscript,
-  type ProviderUserInputAnswers,
-  type RuntimeMode,
-} from "@heurel/contracts";
+} from "@heurel/contracts/orchestrationV2";
+import { ProviderInstanceId, type ProviderDriverKind } from "@heurel/contracts/providerInstance";
+import type {
+  ProviderInteractionMode,
+  ProviderUserInputAnswers,
+  RuntimeMode,
+} from "@heurel/contracts/providerPolicy";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";

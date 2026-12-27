@@ -1,19 +1,16 @@
 import type { EnvironmentThreadShell } from "@heurel/client-runtime/state/shell";
-import type { UnifiedSettings } from "@heurel/contracts";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import { RuntimeMode } from "@heurel/contracts/providerPolicy";
+import type { ServerProvider } from "@heurel/contracts/server";
+import type { UnifiedSettings } from "@heurel/contracts/settings";
 import { createModelSelection, normalizeSelectionOptions } from "@heurel/shared/model";
 import { useMessages } from "gt-react";
 import type { Dispatch } from "react";
 import type { ComposerThreadTarget, DraftSessionState } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
-import {
-  type EnvironmentId,
-  type ModelSelection,
-  ProviderInstanceId,
-  type ServerProvider,
-  type ThreadId,
-  RuntimeMode,
-} from "@heurel/contracts";
 import type { deriveThreadStructureRuntime } from "@heurel/client-runtime/state/thread-execution";
 import { type SetStateAction } from "react";
 import { useNavigate } from "@tanstack/react-router";
@@ -60,6 +57,10 @@ interface ComposerSelectionInput {
     SetStateAction<Record<string, boolean>>
   >;
   readonly scheduleComposerFocus: () => void;
+}
+
+export function rememberedModelOptions(instanceId: ProviderInstanceId, model: string) {
+  return useComposerDraftStore.getState().stickyOptionsByModelByProvider[instanceId]?.[model];
 }
 
 /**
@@ -202,8 +203,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       if (options?.focusComposer !== false) scheduleComposerFocus();
       return;
     }
-    const rememberedOptions =
-      useComposerDraftStore.getState().stickyOptionsByModelByProvider[instanceId]?.[resolvedModel];
+    const rememberedOptions = rememberedModelOptions(instanceId, resolvedModel);
     const threadSelection = activeThread.modelSelection;
     // This pick replaces the stored options, so the thread's own model carries them over.
     const pickOptions =

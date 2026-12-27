@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 import { forgeGalleryIndex, forgeMediaSource, forgeMediaUri } from "./forgeMediaSource.ts";
 

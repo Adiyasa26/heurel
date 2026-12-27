@@ -12,7 +12,8 @@ import {
   type PreviewStreamInput,
   type PreviewStreamSelectMenu,
 } from "@heurel/client-runtime/preview/server-browser-stream";
-import type { EnvironmentId, PreviewStreamHostSetup } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { PreviewStreamHostSetup } from "@heurel/contracts/preview";
 import {
   useEffectEvent,
   useImperativeHandle,

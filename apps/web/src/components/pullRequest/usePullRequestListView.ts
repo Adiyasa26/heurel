@@ -12,14 +12,13 @@ import {
   combinePullRequestFilters,
   parsePullRequestQuery,
 } from "@heurel/client-runtime/pull-request-query";
-import {
-  type EnvironmentId,
-  type ProjectId,
-  type PullRequestInvolvement,
-  type PullRequestListFilters,
-  type PullRequestListResult,
-  type PullRequestListState,
-} from "@heurel/contracts";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import type {
+  PullRequestInvolvement,
+  PullRequestListFilters,
+  PullRequestListResult,
+  PullRequestListState,
+} from "@heurel/contracts/pullRequest";
 import { useEffect, useState } from "react";
 
 import { useAllEnvironmentShellsBootstrapped, useProjects } from "~/state/entities";

@@ -1,4 +1,5 @@
-import { EnvironmentId, type ServerConfig, ThreadId, TurnItemId } from "@heurel/contracts";
+import { EnvironmentId, ThreadId, TurnItemId } from "@heurel/contracts/baseSchemas";
+import type { ServerConfig } from "@heurel/contracts/server";
 import type { RelayEnvironmentStatusResponse } from "@heurel/contracts/relay";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";

@@ -4,7 +4,8 @@ import {
   type HeldWorktreeSetup,
   worktreeSetupSettledTurn,
 } from "@heurel/client-runtime/worktree-setup";
-import type { ThreadId, WorktreeSetupSnapshot } from "@heurel/contracts";
+import type { ThreadId } from "@heurel/contracts/baseSchemas";
+import type { WorktreeSetupSnapshot } from "@heurel/contracts/worktreeSetup";
 
 /** A subscription can close or replay an older value during the setup handoff. */
 export function resolveWorktreeSetupSnapshot(

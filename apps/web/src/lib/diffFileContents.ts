@@ -4,15 +4,17 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@heurel/client-runtime/state/runtime";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   PullRequestDiffFileContentsInput,
   PullRequestDiffFileContentsResult,
   PullRequestRef,
+} from "@heurel/contracts/pullRequest";
+import type {
   ReviewDiffFileContentsInput,
   ReviewDiffFileContentsResult,
   ReviewDiffPreviewSourceKind,
-} from "@heurel/contracts";
+} from "@heurel/contracts/review";
 
 import { GIT_IGNORED_WHITESPACE, resolveFileDiffPath } from "./diffRendering";
 

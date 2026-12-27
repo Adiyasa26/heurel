@@ -1,9 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { offersLinkedEnvironments } from "@heurel/client-runtime/link-request";
-import { EnvironmentId, ThreadId } from "@heurel/contracts";
+import { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import { threadLinkRefs } from "@heurel/shared/threadLinks";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useMemo } from "react";
 
 import { useMessages } from "../../i18n/messages.ts";

@@ -1,7 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
 import type * as Electron from "electron";
 import { beforeEach, vi } from "vite-plus/test";
 
@@ -104,6 +106,61 @@ describe("ElectronWindow", () => {
       getAllWindowsMock.mockReturnValue([auxiliary, ordinary]);
       const current = yield* electronWindow.currentMainOrFirst;
       assert.isTrue(current._tag === "Some" && current.value === ordinary);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  // regression: #65664 quitting dropped the text typed just before it
+  it.effect("lets the main page unload or stay before destroying windows, but not forever", () =>
+    Effect.gen(function* () {
+      const events: string[] = [];
+      let answerClose: (() => void) | undefined;
+      let ask: (() => void) | undefined;
+      let blockUnload: ((event: { readonly defaultPrevented: boolean }) => void) | undefined;
+      const main = {
+        isDestroyed: () => false,
+        once: (_event: "closed", listener: () => void) => {
+          answerClose = listener;
+        },
+        close: () => events.push("close"),
+        destroy: () => events.push("destroy"),
+        removeListener: (_event: "closed", listener: () => void) => {
+          if (answerClose === listener) answerClose = undefined;
+        },
+        webContents: {
+          prependOnceListener: (_event: "will-prevent-unload", listener: () => void) => {
+            ask = listener;
+          },
+          removeListener: () => {},
+          once: (_event: "will-prevent-unload", listener: typeof blockUnload) => {
+            blockUnload = listener;
+          },
+        },
+      } as unknown as Electron.BrowserWindow;
+      getAllWindowsMock.mockReturnValue([main]);
+      const electronWindow = yield* ElectronWindow.ElectronWindow;
+      yield* electronWindow.setMain(main);
+
+      const answered = yield* Effect.forkChild(electronWindow.destroyAll, {
+        startImmediately: true,
+      });
+      assert.deepEqual(events, ["close"]);
+      blockUnload?.({ defaultPrevented: true });
+      answerClose?.();
+      assert.isTrue(yield* Fiber.join(answered));
+      assert.deepEqual(events, ["close", "destroy"]);
+
+      const hung = yield* Effect.forkChild(electronWindow.destroyAll, { startImmediately: true });
+      yield* TestClock.adjust("1 second");
+      assert.isTrue(yield* Fiber.join(hung));
+      assert.deepEqual(events, ["close", "destroy", "close", "destroy"]);
+
+      const stayed = yield* Effect.forkChild(electronWindow.destroyAll, { startImmediately: true });
+      ask?.();
+      yield* TestClock.adjust("1 minute");
+      blockUnload?.({ defaultPrevented: false });
+      assert.isFalse(yield* Fiber.join(stayed));
+      assert.isUndefined(answerClose);
+      assert.deepEqual(events, ["close", "destroy", "close", "destroy", "close"]);
     }).pipe(Effect.provide(layerTest)),
   );
 });

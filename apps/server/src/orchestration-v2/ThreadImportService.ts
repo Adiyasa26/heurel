@@ -1,18 +1,15 @@
+import { CommandId, EventId, ProjectId, ThreadId, type RunId } from "@heurel/contracts/baseSchemas";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2LinkOrigin,
+} from "@heurel/contracts/orchestrationV2";
 import {
-  CommandId,
-  EventId,
   threadMoveMessageId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2LinkOrigin,
   type OrchestratorMcpThreadImportInput,
   type OrchestratorMcpThreadImportResult,
-  type ProviderInteractionMode,
-  ProjectId,
-  type RunId,
-  type RuntimeMode,
-  ThreadId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/orchestratorMcp";
+import type { ProviderInteractionMode, RuntimeMode } from "@heurel/contracts/providerPolicy";
 import * as KeyedLock from "@heurel/shared/KeyedLock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -175,8 +172,8 @@ const make = Effect.gen(function* () {
             unsettledAt: null,
             snoozedUntil: null,
             snoozedAt: null,
-            pinnedAt: null,
-            pinOrderKey: null,
+            pinnedAt: input.pin?.pinnedAt ?? null,
+            pinOrderKey: input.pin?.orderKey ?? null,
             activeOrderKey: null,
             lastVisitedAt: null,
             deletedAt: null,

@@ -5,7 +5,7 @@ import {
   groupIconNames,
   groupIconSvg,
 } from "@heurel/client-runtime/thread-group-editor";
-import { ProjectIconColor, type ProjectIconOverride } from "@heurel/contracts";
+import { ProjectIconColor, type ProjectIconOverride } from "@heurel/contracts/project";
 import { PROJECT_ICON_COLORS } from "@heurel/shared/mobileTheme";
 import { msg } from "gt-i18n";
 import { useNavigation, useRoute } from "nitro-ui-navigation";

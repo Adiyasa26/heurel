@@ -6,7 +6,9 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@heurel/client-runtime/state/runtime";
-import type { EnvironmentId, ScopedThreadRef, ThreadGuestShare } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type { ThreadGuestShare } from "@heurel/contracts/guestShare";
 import * as DateTime from "effect/DateTime";
 import { msg } from "gt-i18n";
 import { useEffect, useState } from "react";

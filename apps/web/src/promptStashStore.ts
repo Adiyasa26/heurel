@@ -1,4 +1,5 @@
-import { ComposerContextRecord, EnvironmentId, ForwardCompatibleArray } from "@heurel/contracts";
+import { EnvironmentId, ForwardCompatibleArray } from "@heurel/contracts/baseSchemas";
+import { ComposerContextRecord } from "@heurel/contracts/composerContext";
 import {
   collectComposerContextReferences,
   toKindScopedComposerContextId,

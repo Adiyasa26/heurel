@@ -1,11 +1,8 @@
 import { parseScopedThreadKey } from "@heurel/client-runtime/environment";
-import {
-  AuthPreviewOperateScope,
-  type DesktopPreviewBridge,
-  type DesktopPreviewOpenLinkEvent,
-  type EnvironmentId,
-  FILL_PREVIEW_VIEWPORT,
-} from "@heurel/contracts";
+import { AuthPreviewOperateScope } from "@heurel/contracts/auth";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { DesktopPreviewBridge, DesktopPreviewOpenLinkEvent } from "@heurel/contracts/ipc";
+import { FILL_PREVIEW_VIEWPORT } from "@heurel/contracts/preview";
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@heurel/client-runtime/state/runtime";
 import { type ComponentProps, useState } from "react";

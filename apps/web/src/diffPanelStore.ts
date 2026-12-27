@@ -4,10 +4,10 @@ import { scopedThreadKey } from "@heurel/client-runtime/environment";
 import {
   trimAsciiWhitespace,
   type RunId,
-  type ScopedThreadRef,
   type ThreadId,
   type TurnItemId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 

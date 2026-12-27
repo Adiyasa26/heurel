@@ -24,10 +24,12 @@ import {
   isEnvironmentShellPending,
   projectWorkspaceState,
 } from "@heurel/client-runtime/state/workspace";
-import { AuthOrchestrationOperateScope, type EnvironmentId } from "@heurel/contracts";
+import { AuthOrchestrationOperateScope } from "@heurel/contracts/auth";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { messageSearchTokens } from "@heurel/shared/paletteSearch";
 import { normalizeThreadSearchQuery } from "@heurel/shared/String";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";

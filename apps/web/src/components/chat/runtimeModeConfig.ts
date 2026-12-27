@@ -2,11 +2,9 @@ import {
   managedRuntimeModeDenial,
   providerRuntimeModeLimitMessage,
 } from "@heurel/client-runtime/contract-labels";
-import type {
-  ManagedPolicySummary,
-  ProviderRuntimeModeLimit,
-  RuntimeMode,
-} from "@heurel/contracts";
+import type { ManagedPolicySummary } from "@heurel/contracts/managedPolicy";
+import type { RuntimeMode } from "@heurel/contracts/providerPolicy";
+import type { ProviderRuntimeModeLimit } from "@heurel/contracts/server";
 import { mSource, msg, type Msg } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
 import {

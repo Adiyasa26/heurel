@@ -1,4 +1,4 @@
-import type { PullRequestStack } from "@heurel/contracts";
+import type { PullRequestStack } from "@heurel/contracts/pullRequest";
 import { useMessages } from "gt-react";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";

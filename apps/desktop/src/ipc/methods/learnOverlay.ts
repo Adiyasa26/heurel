@@ -21,7 +21,7 @@ import {
   DesktopLearnTargetLockInput,
   DesktopLearnTargetWindow,
   LearnDiscoveredApp,
-} from "@heurel/contracts";
+} from "@heurel/contracts/ipc";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

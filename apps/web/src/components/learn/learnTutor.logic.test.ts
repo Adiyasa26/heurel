@@ -1,4 +1,6 @@
-import { LearnBriefContextRecord, ProviderInstanceId, ThreadId } from "@heurel/contracts";
+import { ThreadId } from "@heurel/contracts/baseSchemas";
+import { LearnBriefContextRecord } from "@heurel/contracts/composerContext";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import { LearnNodeKind } from "@heurel/contracts/learn";
 import {
   buildLearnCourseAuthoringPrompt,

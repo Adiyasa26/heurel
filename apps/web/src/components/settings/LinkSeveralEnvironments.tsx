@@ -8,11 +8,8 @@ import {
   runLinkBatch,
 } from "@heurel/client-runtime/link-batch";
 import { squashAtomCommandFailure } from "@heurel/client-runtime/state/runtime";
-import {
-  AuthAccessWriteScope,
-  type AuthMcpClientAccess,
-  type EnvironmentId,
-} from "@heurel/contracts";
+import { AuthAccessWriteScope, type AuthMcpClientAccess } from "@heurel/contracts/auth";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import * as Result from "effect/Result";
 import { T, useGT, useMessages, plural, part, n } from "gt-react";
 import { useId, useRef, useState } from "react";
@@ -218,8 +215,8 @@ export function LinkSeveralEnvironmentsDialog({
           <DialogDescription>
             <T>
               Agents here can then launch, message and wait on threads on each machine you pick.
-              Each appears under Authorized clients in that machine's Sharing & access, where it can
-              be revoked.
+              Each appears under Clients in that machine's Sharing & access, where it can be
+              revoked.
             </T>
           </DialogDescription>
         </DialogHeader>

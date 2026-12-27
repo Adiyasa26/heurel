@@ -1,8 +1,8 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { chooseLoadBalancedEnvironment } from "@heurel/client-runtime/load-balancing";
 import { executeAtomQuery } from "@heurel/client-runtime/state/runtime";
-import type { EnvironmentId } from "@heurel/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 import { useContext } from "react";
 
 import { serverEnvironment } from "../state/server";

@@ -10,18 +10,18 @@ import {
   type VoiceInputState,
 } from "@heurel/client-runtime/voice-input";
 import type { PreparedConnection } from "@heurel/client-runtime/connection";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { EnvironmentInternalError } from "@heurel/contracts/environmentHttp";
+import { type ClientSettings, DEFAULT_CLIENT_SETTINGS } from "@heurel/contracts/settings";
 import type {
   CloudSpeechModelId,
   CloudSpeechProvider,
-  ClientSettings,
-  EnvironmentId,
   EnvironmentSpeechStatus,
   SpeechCustomWords,
   SpeechPostProcessingOptions,
   SpeechStreamText,
   SpeechTranscriptionOptions,
-} from "@heurel/contracts";
-import { DEFAULT_CLIENT_SETTINGS, EnvironmentInternalError } from "@heurel/contracts";
+} from "@heurel/contracts/speech";
 import { resolveSpeechVocabulary } from "@heurel/shared/speech";
 import * as Schema from "effect/Schema";
 import { useEffect, useSyncExternalStore } from "react";

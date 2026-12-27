@@ -10,7 +10,7 @@ import {
   presentConnectionDiagnosis,
 } from "@heurel/client-runtime/connection";
 import type { SupervisorConnectionState } from "@heurel/client-runtime/connection";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import type { MessageResolver } from "../../i18n/messages.ts";
 import { heurelPlatform } from "../../platform/native.ts";

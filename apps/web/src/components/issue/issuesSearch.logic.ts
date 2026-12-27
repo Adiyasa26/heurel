@@ -1,11 +1,7 @@
 import { pullRequestFilterProjects } from "@heurel/client-runtime/pull-request-project-filter";
 import type { EnvironmentProject } from "@heurel/client-runtime/state/models";
-import {
-  ISSUE_LIST_MAX_EXCLUDED_PROJECTS,
-  type EnvironmentId,
-  type IssueListInput,
-  type ProjectId,
-} from "@heurel/contracts";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import { ISSUE_LIST_MAX_EXCLUDED_PROJECTS, type IssueListInput } from "@heurel/contracts/issue";
 import type { IssueListTarget } from "@heurel/client-runtime/state/issues";
 
 import { boundIssueFilterText } from "./issueListPreferences";

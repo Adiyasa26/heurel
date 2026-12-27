@@ -1,7 +1,7 @@
 import {
   requireSettingsSecretLiteral,
   type SettingsSecretUnresolvedError,
-} from "@heurel/contracts";
+} from "@heurel/contracts/settingsSecretValue";
 import { normalizeHost } from "@heurel/source-control-core/server/pullRequestUtils";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";

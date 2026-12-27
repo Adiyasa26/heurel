@@ -1,4 +1,4 @@
-import { ThreadId } from "@heurel/contracts";
+import { ThreadId } from "@heurel/contracts/baseSchemas";
 import { assert, it } from "vite-plus/test";
 import { newGroupFor } from "./threadGroups.ts";
 

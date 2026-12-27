@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import type * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -63,6 +64,9 @@ const ElectronWindowCreateOptions = Schema.Struct({
     webviewTag: Schema.NullOr(Schema.Boolean),
   }),
 });
+
+// Normally milliseconds. A hung page never answers, and quitting must not wait for it.
+const MAIN_WINDOW_CLOSE_TIMEOUT = Duration.seconds(1);
 
 const ElectronWindowOperation = Schema.Literals([
   "list-windows",
@@ -131,7 +135,11 @@ export class ElectronWindow extends Context.Service<
     readonly prepareReveal: (window: Electron.BrowserWindow) => Effect.Effect<boolean>;
     readonly reveal: (window: Electron.BrowserWindow) => Effect.Effect<void>;
     readonly sendAll: (channel: string, ...args: readonly unknown[]) => Effect.Effect<void>;
-    readonly destroyAll: Effect.Effect<void>;
+    /**
+     * Closes the main window first, so its page can save what it still holds. False when the person
+     * answered to stay on that page: every window is then left open.
+     */
+    readonly destroyAll: Effect.Effect<boolean>;
     readonly syncAllAppearance: <E, R>(
       sync: (
         window: Electron.BrowserWindow,
@@ -191,6 +199,47 @@ export const make = Effect.gen(function* () {
       return Option.none<Electron.BrowserWindow>();
     }
     return main;
+  });
+
+  // `destroy()` skips `beforeunload`, where the page saves pending drafts or asks to stay.
+  const closeMain = Effect.gen(function* () {
+    const main = yield* liveMain;
+    if (Option.isNone(main)) return true;
+    const window = main.value;
+    let question: "open" | "answered" | undefined;
+    let removeListeners = () => {};
+    const closed = Effect.callback<boolean>((resume) => {
+      const onClosed = () => resume(Effect.succeed(true));
+      const onAsk = () => {
+        question = "open";
+      };
+      // Runs after DesktopWindow's listener, which asks and prevents the default to leave.
+      const onAnswer = (event: Electron.Event) => {
+        question = "answered";
+        if (!event.defaultPrevented) resume(Effect.succeed(false));
+      };
+      removeListeners = () => {
+        if (window.isDestroyed()) return;
+        window.removeListener("closed", onClosed);
+        window.webContents.removeListener("will-prevent-unload", onAsk);
+        window.webContents.removeListener("will-prevent-unload", onAnswer);
+      };
+      window.once("closed", onClosed);
+      window.webContents.prependOnceListener("will-prevent-unload", onAsk);
+      window.webContents.once("will-prevent-unload", onAnswer);
+      window.close();
+    });
+    // The person may take longer than a page to answer, so the wait starts again after that.
+    const givenUp: Effect.Effect<boolean> = Effect.sleep(MAIN_WINDOW_CLOSE_TIMEOUT).pipe(
+      Effect.flatMap(() => {
+        if (question === undefined) return Effect.succeed(true);
+        if (question === "answered") question = undefined;
+        return givenUp;
+      }),
+    );
+    return yield* Effect.raceFirst(closed, givenUp).pipe(
+      Effect.ensuring(Effect.sync(() => removeListeners())),
+    );
   });
 
   const currentMainOrFirst = Effect.gen(function* () {
@@ -404,7 +453,11 @@ export const make = Effect.gen(function* () {
         }
       }),
     destroyAll: Effect.gen(function* () {
-      let firstFailure: Cause.Cause<never> | undefined;
+      const closed = yield* Effect.exit(closeMain);
+      if (Exit.isSuccess(closed) && !closed.value) return false;
+      let firstFailure: Cause.Cause<never> | undefined = Exit.isFailure(closed)
+        ? closed.cause
+        : undefined;
       for (const window of yield* listWindows) {
         const exit = yield* Effect.exit(
           Effect.try({
@@ -426,6 +479,7 @@ export const make = Effect.gen(function* () {
       if (firstFailure !== undefined) {
         return yield* Effect.failCause(firstFailure);
       }
+      return true;
     }),
     syncAllAppearance: Effect.fn("desktop.electron.window.syncAllAppearance")(function* <E, R>(
       sync: (

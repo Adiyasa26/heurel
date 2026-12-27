@@ -3,7 +3,7 @@ import {
   type DesktopLearnQuickHelp,
   type DesktopLearnTargetLock,
   showsLearnObservationChrome,
-} from "@heurel/contracts";
+} from "@heurel/contracts/ipc";
 import type { LearnTwinRep } from "@heurel/contracts/learn";
 import { deriveLearnNodeStatus, settleLearnTwinRep } from "@heurel/shared/learnTree";
 import { describe, expect, it } from "vite-plus/test";

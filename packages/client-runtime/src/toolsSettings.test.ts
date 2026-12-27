@@ -1,4 +1,8 @@
-import { suggestMcpServerName, type AgentMcpServer, type McpServerConfig } from "@heurel/contracts";
+import {
+  suggestMcpServerName,
+  type AgentMcpServer,
+  type McpServerConfig,
+} from "@heurel/contracts/agentTools";
 import { describe, expect, it } from "vite-plus/test";
 
 import { isAgentMcpServerInHeurel } from "./toolsSettings.ts";

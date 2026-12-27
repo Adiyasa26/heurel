@@ -1,15 +1,13 @@
+import type { ProviderSessionId, ProviderThreadId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import type {
-  ModelSelection,
   OrchestrationV2DomainEvent,
   OrchestrationV2ProviderThread,
   OrchestrationV2ProviderTurnTokenUsage,
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
-  ProviderInstanceId,
-  ProviderSessionId,
-  ProviderThreadId,
-  ThreadId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/orchestrationV2";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import { modelSelectionsEqual } from "@heurel/shared/model";
 import type * as ProviderAdapter from "@heurel/provider-core/server/ProviderAdapter";
 

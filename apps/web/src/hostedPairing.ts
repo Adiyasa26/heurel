@@ -1,6 +1,6 @@
 import { DEFAULT_HOSTED_APP_URL } from "@heurel/shared/connectAuth";
 
-import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@heurel/shared/remote";
+import { getPairingTokenFromUrl } from "@heurel/shared/remote";
 
 export interface HostedPairingRequest {
   readonly host: string;
@@ -9,11 +9,6 @@ export interface HostedPairingRequest {
 }
 
 export type HostedAppChannel = "latest" | "nightly";
-
-/** Without a hosted app of its own, a build shares direct links to the server. */
-export function hasConfiguredHostedApp(): boolean {
-  return Boolean(import.meta.env.VITE_HOSTED_APP_URL?.trim());
-}
 
 export function configuredHostedAppUrl(): string {
   return import.meta.env.VITE_HOSTED_APP_URL?.trim() || DEFAULT_HOSTED_APP_URL;
@@ -71,22 +66,6 @@ export function readHostedPairingRequest(url: URL = new URL(window.location.href
 
 export function hasHostedPairingRequest(url: URL = new URL(window.location.href)): boolean {
   return readHostedPairingRequest(url) !== null;
-}
-
-export function buildHostedPairingUrl(input: {
-  readonly host: string;
-  readonly token: string;
-  readonly label?: string | null;
-}): string {
-  const url = new URL("/pair", configuredHostedAppUrl());
-  url.searchParams.set("host", input.host);
-
-  const label = input.label?.trim();
-  if (label) {
-    url.searchParams.set("label", label);
-  }
-
-  return setPairingTokenOnUrl(url, input.token).toString();
 }
 
 export function buildHostedChannelSelectionUrl(input: {

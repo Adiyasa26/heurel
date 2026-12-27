@@ -1,5 +1,6 @@
 import type { ThreadFeedEntry } from "@heurel/client-runtime/work-log/thread-feed";
-import { ThreadId, type WorktreeSetupSnapshot } from "@heurel/contracts";
+import { ThreadId } from "@heurel/contracts/baseSchemas";
+import type { WorktreeSetupSnapshot } from "@heurel/contracts/worktreeSetup";
 import { describe, expect, it } from "@effect/vitest";
 
 import {

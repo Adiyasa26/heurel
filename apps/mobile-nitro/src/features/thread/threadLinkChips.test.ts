@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@heurel/contracts";
+import { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import { themeColorContrastRatio } from "@heurel/shared/mobileTheme";
 import { describe, expect, it } from "vite-plus/test";
 import {

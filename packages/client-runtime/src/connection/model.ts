@@ -1,4 +1,5 @@
-import { EnvironmentId, type ExecutionEnvironmentDescriptor } from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ExecutionEnvironmentDescriptor } from "@heurel/contracts/environment";
 import { RelayEnvironmentEndpointFailure } from "@heurel/contracts/relay";
 import * as Schema from "effect/Schema";
 
@@ -92,9 +93,11 @@ export const ConnectionFailureCause = Schema.Literals([
   "dpop_proof_rejected",
   "not_linked",
   "relay_error",
+  "server_error",
   "tunnel_pending",
   "tunnel_not_enabled",
   "approval_pending",
+  "sign_in_missing",
 ]);
 export type ConnectionFailureCause = typeof ConnectionFailureCause.Type;
 

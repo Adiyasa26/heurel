@@ -4,7 +4,7 @@ import {
   type PullRequestComment,
   type PullRequestCommit,
   type PullRequestConversationThread,
-} from "@heurel/contracts";
+} from "@heurel/contracts/pullRequest";
 import { orderByTime } from "@heurel/client-runtime/time-order";
 
 export type ActivityEvent =

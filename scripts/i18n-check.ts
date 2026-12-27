@@ -1,17 +1,31 @@
 #!/usr/bin/env node
-// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- A one-shot CI check; synchronous Node APIs keep it small.
+// oxlint-disable effecttsgo/node-builtin-import -- The record of earlier passes uses synchronous Node APIs to stay small.
 // Fails when a committed GT catalog drifts from the source: `gt generate --check` would write a
 // different en.json, or a locale catalog's keys differ from en.json. Needs no GT credentials or network.
+import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Console from "effect/Console";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
+import * as Argument from "effect/cli/Argument";
+import * as Command from "effect/cli/Command";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-const APPS = [
-  { app: "apps/web", inputs: ["apps/web"] },
-  { app: "apps/mobile", inputs: ["apps/mobile", "apps/mobile-nitro"] },
-  { app: "apps/desktop", inputs: ["apps/desktop"] },
-];
+const APPS = ["apps/web", "apps/mobile", "apps/desktop"] as const;
+type App = (typeof APPS)[number];
+
+const APP_INPUTS: Record<App, ReadonlyArray<string>> = {
+  "apps/web": ["apps/web"],
+  "apps/mobile": ["apps/mobile", "apps/mobile-nitro"],
+  "apps/desktop": ["apps/desktop"],
+};
 // gt follows imports and tsconfig paths out of the folders in gt.config.json, so every package
 // counts for every app. It also compares GT versions across all manifests. It never reads tests.
 const COMMON_INPUTS = [
@@ -43,8 +57,9 @@ const git = (args: Array<string>, input = "") =>
  * Identifies everything an app's check reads, or undefined without Git. Git compares file dates, so
  * only edited files are opened. gt opens every source, which is slow under a virus scanner.
  */
-function fingerprint({ app, inputs }: (typeof APPS)[number]) {
+function fingerprint(app: App) {
   try {
+    const inputs = APP_INPUTS[app];
     const paths = ["--", ...inputs, ...COMMON_INPUTS];
     const trackedPaths = [...paths, ...MANIFESTS];
     // gt also reads files Git ignores: generated sources and .env files. Exact paths keep Git out
@@ -87,64 +102,101 @@ function readPassed(): Record<string, Array<string>> {
   }
 }
 
-let failed = false;
-let drifted = false;
-const unchanged: Array<string> = [];
-
-for (const target of APPS) {
-  const { app } = target;
-  const cwd = NodePath.join(root, app);
-  if (!NodeFS.existsSync(NodePath.join(cwd, "node_modules/gt/bin/main.js"))) {
-    failed = true;
-    console.error(
-      `${app}: GT CLI is missing. Install this app's dependencies before checking catalogs.`,
-    );
-    continue;
-  }
-  const inputs = fingerprint(target);
-  if (inputs !== undefined && readPassed()[app]?.includes(inputs)) {
-    unchanged.push(app);
-    continue;
-  }
-  // The gt CLI runs through Node because the `.bin/gt` shim is a shell script Windows cannot spawn.
-  const gt = NodeChildProcess.spawnSync(
-    process.execPath,
-    ["node_modules/gt/bin/main.js", "generate", "--check"],
-    { cwd, encoding: "utf8" },
-  );
-  if (gt.status !== 0) {
-    failed = true;
-    if (gt.error || gt.signal) {
-      console.error(`${app}: GT check did not complete: ${gt.error?.message ?? gt.signal}`);
-      continue;
-    }
-    drifted = true;
-    console.error(`${app}: catalog check failed\n${gt.stdout}${gt.stderr}`);
-    continue;
-  }
-  // gt may have missed an edit made while it ran, so a pass counts only if nothing changed.
-  if (inputs !== undefined && inputs === fingerprint(target)) {
-    const passed = readPassed();
-    passed[app] = [inputs, ...(passed[app] ?? [])].slice(0, KEPT_PASSES);
-    try {
-      NodeFS.mkdirSync(NodePath.dirname(passedFile), { recursive: true });
-      NodeFS.writeFileSync(passedFile, JSON.stringify(passed));
-    } catch {
-      // Without the record the next run checks this app again.
-    }
+function recordPass(app: App, inputs: string) {
+  const passed = readPassed();
+  passed[app] = [inputs, ...(passed[app] ?? [])].slice(0, KEPT_PASSES);
+  try {
+    NodeFS.mkdirSync(NodePath.dirname(passedFile), { recursive: true });
+    NodeFS.writeFileSync(passedFile, JSON.stringify(passed));
+  } catch {
+    // Without the record the next run checks this app again.
   }
 }
 
-if (failed) {
-  if (drifted) {
-    console.error(
-      "\nIf catalogs drifted, run `vp run i18n:generate` in the app and translate any new keys.",
-    );
+const checkCatalogs = Effect.fn("i18nCheck")(function* (apps: ReadonlyArray<App>) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const unchanged: Array<App> = [];
+  let failed = false;
+  let drifted = false;
+
+  const check = Effect.fnUntraced(function* (app: App) {
+    const cwd = path.join(root, app);
+    if (!(yield* fs.exists(path.join(cwd, "node_modules/gt/bin/main.js")))) {
+      failed = true;
+      yield* Console.error(
+        `${app}: GT CLI is missing. Install this app's dependencies before checking catalogs.`,
+      );
+      return;
+    }
+    const inputs = yield* Effect.sync(() => fingerprint(app));
+    if (inputs !== undefined && readPassed()[app]?.includes(inputs)) {
+      unchanged.push(app);
+      return;
+    }
+    // The gt CLI runs through Node because the `.bin/gt` shim is a shell script Windows cannot spawn.
+    const gt = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* spawner.spawn(
+          ChildProcess.make("node", ["node_modules/gt/bin/main.js", "generate", "--check"], {
+            cwd,
+          }),
+        );
+        const [output, exitCode] = yield* Effect.all(
+          [Stream.mkString(Stream.decodeText(handle.all)), handle.exitCode],
+          { concurrency: 2 },
+        );
+        return { output, exitCode };
+      }),
+    ).pipe(Effect.result);
+    if (gt._tag === "Failure") {
+      failed = true;
+      yield* Console.error(`${app}: GT check did not complete: ${gt.failure.message}`);
+    } else if (gt.success.exitCode !== 0) {
+      failed = true;
+      drifted = true;
+      yield* Console.error(`${app}: catalog check failed\n${gt.success.output}`);
+    } else {
+      // gt may have missed an edit made while it ran, so a pass counts only if nothing changed.
+      yield* Effect.sync(() => {
+        if (inputs !== undefined && inputs === fingerprint(app)) recordPass(app, inputs);
+      });
+    }
+  });
+  yield* Effect.forEach(new Set(apps), check, { concurrency: "unbounded", discard: true });
+
+  if (failed) {
+    if (drifted) {
+      yield* Console.error(
+        "\nIf catalogs drifted, run `vp run i18n:generate` in the app and translate any new keys.",
+      );
+    }
+    yield* Effect.sync(() => (process.exitCode = 1));
+  } else {
+    yield* Console.log(`i18n catalogs match the source in ${apps.join(", ")}.`);
+    if (unchanged.length > 0) {
+      yield* Console.log(
+        `Not checked again, same files as an earlier pass: ${unchanged.join(", ")}.`,
+      );
+    }
   }
-  process.exitCode = 1;
-} else {
-  console.log(`i18n catalogs match the source in ${APPS.map(({ app }) => app).join(", ")}.`);
-  if (unchanged.length > 0) {
-    console.log(`Not checked again, same files as an earlier pass: ${unchanged.join(", ")}.`);
-  }
+});
+
+const command = Command.make(
+  "i18n-check",
+  {
+    apps: Argument.Literals("app", APPS).pipe(
+      Argument.withDescription("Apps to check. Defaults to all of them."),
+      Argument.variadic(),
+    ),
+  },
+  ({ apps }) => checkCatalogs(apps.length > 0 ? apps : APPS),
+).pipe(Command.withDescription("Check that committed GT catalogs match the source."));
+
+if (import.meta.main) {
+  Command.run(command, { version: "0.0.0" }).pipe(
+    Effect.provide(NodeServices.layer),
+    NodeRuntime.runMain,
+  );
 }

@@ -1,4 +1,4 @@
-import type { LearnCourseCompileIssue } from "@heurel/contracts";
+import type { LearnCourseCompileIssue } from "@heurel/contracts/learn";
 
 /** A lesson entry from the course map, including accepted split lessons. */
 export interface LearnMapLesson {

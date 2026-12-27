@@ -1,9 +1,5 @@
-import {
-  ClaudeSettings,
-  CodexSettings,
-  ProviderDriverKind,
-  ProviderInstanceId,
-} from "@heurel/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import { ClaudeSettings, CodexSettings } from "@heurel/contracts/settings";
 import {
   AcpProviderCapabilities,
   makeAcpAdapter,

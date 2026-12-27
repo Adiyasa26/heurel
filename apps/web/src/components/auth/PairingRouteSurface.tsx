@@ -1,5 +1,5 @@
 import { Alert, AlertDescription } from "../ui/alert";
-import type { AuthSessionState } from "@heurel/contracts";
+import type { AuthSessionState } from "@heurel/contracts/auth";
 import { squashAtomCommandFailure } from "@heurel/client-runtime/state/runtime";
 import { errorDisplayMessage } from "@heurel/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, Var } from "gt-react";

@@ -1,11 +1,11 @@
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@heurel/contracts/environment";
 import {
   resolveEnvironmentMachineKind,
-  type EnvironmentId,
-  type EnvironmentMachineKind,
   type ServerConfig,
   type ServerProvider,
-} from "@heurel/contracts";
-import { Atom } from "effect/reactivity";
+} from "@heurel/contracts/server";
+import * as Atom from "effect/reactivity/Atom";
 
 export type ThreadListProvider = Pick<
   ServerProvider,

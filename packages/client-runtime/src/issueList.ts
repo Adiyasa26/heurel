@@ -1,5 +1,5 @@
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   IssueListCursors,
   IssueListEntry,
   IssueListProjectError,
@@ -7,9 +7,8 @@ import type {
   IssueListSort,
   IssueScopeRef,
   IssueTrackerSummary,
-  ProjectId,
-  SourceControlProviderKind,
-} from "@heurel/contracts";
+} from "@heurel/contracts/issue";
+import type { SourceControlProviderKind } from "@heurel/contracts/sourceControl";
 
 import { splitsSurrogatePair } from "@heurel/shared/assistantCitations";
 import { pullRequestFilterProjects } from "./pullRequestProjectFilter.ts";

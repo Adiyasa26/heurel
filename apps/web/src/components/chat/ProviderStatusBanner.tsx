@@ -1,10 +1,9 @@
-import {
-  AuthProvidersManageScope,
-  type EnvironmentId,
-  isManagedDriverAllowed,
-  type ProviderInstanceId,
-  type ServerProvider,
-} from "@heurel/contracts";
+import { isProviderCheckPending } from "@heurel/client-runtime/state/provider-instance-display";
+import { AuthProvidersManageScope } from "@heurel/contracts/auth";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { isManagedDriverAllowed } from "@heurel/contracts/managedPolicy";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ServerProvider } from "@heurel/contracts/server";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { mSource, msg, T, useGT, useMessages } from "gt-react";
@@ -112,6 +111,7 @@ export function hasProviderSetup(status: ServerProvider): boolean {
  * installed, or sign in a signed-out one. Null for every other state, which keeps its usual banner.
  */
 export function welcomeSetupFor(status: ServerProvider): "install" | "signIn" | null {
+  if (isProviderCheckPending(status)) return null;
   if (!status.installed) return status.setup?.canInstall === true ? "install" : null;
   return status.auth.status === "unauthenticated" && status.setup?.canAuthenticate === true
     ? "signIn"

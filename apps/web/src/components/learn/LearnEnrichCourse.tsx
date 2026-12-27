@@ -1,5 +1,5 @@
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
-import type { EnvironmentId, ThreadId } from "@heurel/contracts";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import type { LearnTreeSnapshot } from "@heurel/contracts/learn";
 import { LEARN_RELATIONSHIPS_FILE } from "@heurel/shared/learnAuthoring";
 import { part, plural, T, useGT, Var } from "gt-react";

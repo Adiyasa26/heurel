@@ -4,7 +4,8 @@ import {
   connectionRouteLabelText,
   connectionRoutes,
 } from "@heurel/client-runtime/connection";
-import type { DesktopSshEnvironmentTarget, EnvironmentMachineKind } from "@heurel/contracts";
+import type { EnvironmentMachineKind } from "@heurel/contracts/environment";
+import type { DesktopSshEnvironmentTarget } from "@heurel/contracts/ipc";
 import * as Option from "effect/Option";
 import { mSource, msg, useMessages } from "gt-react";
 import type { ReactNode } from "react";

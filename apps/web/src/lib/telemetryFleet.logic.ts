@@ -4,19 +4,25 @@
 
 import {
   AuthSettingsWriteScope,
+  sessionGrantsScope,
   type AuthSessionState,
-  type EnvironmentId,
+} from "@heurel/contracts/auth";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type {
+  ServerConfig,
+  ServerSetTelemetryTierInput,
+  ServerTelemetryStatus,
+} from "@heurel/contracts/server";
+import {
   isTelemetryTierBelow,
   lowerTelemetryTier,
-  type ServerConfig,
-  type ServerSetTelemetryTierInput,
-  type ServerTelemetryStatus,
-  sessionGrantsScope,
   type TelemetryTier,
-} from "@heurel/contracts";
+} from "@heurel/contracts/settings";
 import { msg } from "gt-react";
 import * as DateTime from "effect/DateTime";
-import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import type { EnvironmentPresentation } from "@heurel/client-runtime/connection";
 import { type AtomCommand, runAtomCommand } from "@heurel/client-runtime/state/runtime";

@@ -2,7 +2,7 @@ import { errorDisplayMessage } from "@heurel/client-runtime/errors";
 import { usePullRequestConnected } from "./usePullRequestConnected";
 import { RegistryContext, useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@heurel/client-runtime/state/runtime";
-import type { PullRequestDetail } from "@heurel/contracts";
+import type { PullRequestDetail } from "@heurel/contracts/pullRequest";
 import { useMessages, msg } from "gt-react-native";
 import { use, useState } from "react";
 import {

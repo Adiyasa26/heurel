@@ -1,11 +1,7 @@
 import { assert, it } from "@effect/vitest";
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderSessionId,
-  ThreadId,
-  ProviderSetupError,
-} from "@heurel/contracts";
+import { ProviderSessionId, ThreadId } from "@heurel/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import { ProviderSetupError } from "@heurel/contracts/providerSetup";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";

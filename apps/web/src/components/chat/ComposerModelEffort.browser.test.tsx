@@ -1,9 +1,6 @@
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ProviderOptionSelection,
-  type ServerProviderModel,
-} from "@heurel/contracts";
+import type { ProviderOptionSelection } from "@heurel/contracts/model";
+import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ServerProviderModel } from "@heurel/contracts/server";
 import { createModelCapabilities } from "@heurel/shared/model";
 import { useState } from "react";
 import { createPortal } from "react-dom";

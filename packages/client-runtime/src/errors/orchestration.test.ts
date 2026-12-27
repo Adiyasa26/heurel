@@ -1,4 +1,5 @@
-import { CommandId, OrchestrationV2ThreadLaunchError, ProjectId } from "@heurel/contracts";
+import { CommandId, ProjectId } from "@heurel/contracts/baseSchemas";
+import { OrchestrationV2ThreadLaunchError } from "@heurel/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 

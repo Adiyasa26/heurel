@@ -8,8 +8,8 @@ import {
   createEnvironmentSummaryAtoms,
 } from "@heurel/client-runtime/state/presentation";
 import { createMcpFailuresAtom } from "@heurel/client-runtime/tools-settings";
-import type { EnvironmentId } from "@heurel/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentCatalog } from "../connection/catalog";
 import { environmentServerConfigsAtom, serverEnvironment } from "./server";

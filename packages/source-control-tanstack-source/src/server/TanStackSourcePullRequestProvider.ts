@@ -3,7 +3,7 @@ import {
   type PullRequestCapabilities,
   type PullRequestListState,
   type PullRequestViewerPermissions,
-} from "@heurel/contracts";
+} from "@heurel/contracts/pullRequest";
 import { normalizeHost } from "@heurel/source-control-core/server/pullRequestUtils";
 import {
   PullRequestProviderError,

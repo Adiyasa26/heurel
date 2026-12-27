@@ -1,4 +1,4 @@
-import type { ProviderDriverKind } from "@heurel/contracts";
+import type { ProviderDriverKind } from "@heurel/contracts/providerInstance";
 import { resolveModelShortName } from "@heurel/client-runtime/provider-clients";
 
 export type ModelEsque = {
@@ -10,6 +10,7 @@ export type ModelEsque = {
   isDefault?: boolean | undefined;
   badge?: "new" | undefined;
   isLegacy?: boolean | undefined;
+  notice?: string | undefined;
   isUnavailable?: boolean | undefined;
 };
 

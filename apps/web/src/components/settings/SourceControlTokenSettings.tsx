@@ -1,9 +1,6 @@
-import {
-  isSecretReference,
-  type EnvironmentId,
-  type SecretReference,
-  type SettingsSecretValue,
-} from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { SecretReference } from "@heurel/contracts/secretReference";
+import { isSecretReference, type SettingsSecretValue } from "@heurel/contracts/settingsSecretValue";
 import { T, useGT, Var } from "gt-react";
 import { ExternalLinkIcon } from "lucide-react";
 import { useState } from "react";

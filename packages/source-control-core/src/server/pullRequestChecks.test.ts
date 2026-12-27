@@ -1,4 +1,4 @@
-import type { PullRequestCheck, PullRequestCheckStatus } from "@heurel/contracts";
+import type { PullRequestCheck, PullRequestCheckStatus } from "@heurel/contracts/pullRequest";
 import { describe, expect, it } from "vite-plus/test";
 
 import { dedupeChecks } from "./pullRequestChecks.ts";

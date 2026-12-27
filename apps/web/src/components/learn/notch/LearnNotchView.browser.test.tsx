@@ -4,7 +4,7 @@ import type {
   DesktopLearnObservationGrantSummary,
   DesktopLearnPendingObservationRequest,
   DesktopLearnSnapGesture,
-} from "@heurel/contracts";
+} from "@heurel/contracts/ipc";
 import type {
   LearnNodeDocument,
   LearnTreeNodeSummary,

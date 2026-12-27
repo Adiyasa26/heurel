@@ -1,9 +1,9 @@
+import { SecretProviderId } from "@heurel/contracts/secretReference";
 import {
-  SecretProviderId,
   SecretProviderKind,
   SecretProviderLabel,
   type SecretProviderConfig,
-} from "@heurel/contracts";
+} from "@heurel/contracts/settings";
 import {
   OnePasswordSecretProviderConfig,
   type OnePasswordAccount,

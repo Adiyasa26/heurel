@@ -12,7 +12,7 @@ import type {
   PullRequestLabel,
   PullRequestListState,
   PullRequestMergeMethod,
-} from "@heurel/contracts";
+} from "@heurel/contracts/pullRequest";
 
 import { sortChecks } from "@heurel/source-control-core/server/pullRequestChecks";
 

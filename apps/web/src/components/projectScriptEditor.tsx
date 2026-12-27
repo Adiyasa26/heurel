@@ -1,12 +1,8 @@
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
-import {
-  AuthOrchestrationOperateScope,
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  type ProjectScript,
-  type ProjectScriptIcon,
-  type ResolvedKeybindingsConfig,
-} from "@heurel/contracts";
+import { AuthOrchestrationOperateScope, AuthSettingsWriteScope } from "@heurel/contracts/auth";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ResolvedKeybindingsConfig } from "@heurel/contracts/keybindings";
+import type { ProjectScript, ProjectScriptIcon } from "@heurel/contracts/project";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

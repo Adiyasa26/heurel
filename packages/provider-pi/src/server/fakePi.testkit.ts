@@ -1,4 +1,4 @@
-import { ProviderInstanceId } from "@heurel/contracts";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import * as ProviderContinuationRequests from "@heurel/provider-core/server/ProviderContinuationRequests";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import * as Cause from "effect/Cause";

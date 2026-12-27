@@ -1,4 +1,4 @@
-import { VoiceTranscriptionDestination } from "@heurel/contracts";
+import { VoiceTranscriptionDestination } from "@heurel/contracts/settings";
 import * as Schema from "effect/Schema";
 
 import { heurelPlatform } from "../../platform/native.ts";

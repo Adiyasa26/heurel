@@ -1,5 +1,7 @@
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
-import type { EnvironmentId, LearnContextRecord, ScopedThreadRef } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { LearnContextRecord } from "@heurel/contracts/composerContext";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import type { LearnSessionHandoff } from "@heurel/contracts/learn";
 import { T, useGT } from "gt-react";
 import {
@@ -33,6 +35,7 @@ import {
   WorkspaceFileOpenContext,
   type WorkspaceFileOpenHandler,
 } from "~/components/chat/workspaceFileOpenContext";
+import { NoSidePanelContext } from "~/components/files/fileLinkOpener";
 import { useOpenThreadFamily } from "~/hooks/useOpenThreadFamily";
 import { Alert, AlertAction, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
@@ -516,23 +519,25 @@ export function LearnTutorThread({
         <ComposerHandleContext value={composerRef}>
           <ComposerAmbientContext value={parentAmbient ?? ambientContext}>
             <WorkspaceFileOpenContext value={onOpenWorkspaceFile ?? null}>
-              {isDraft ? (
-                <ChatView
-                  environmentId={threadRef.environmentId}
-                  threadId={threadRef.threadId}
-                  routeKind="draft"
-                  draftId={draftId}
-                  embedded={embeddedHost}
-                />
-              ) : (
-                <ChatView
-                  environmentId={threadRef.environmentId}
-                  threadId={threadRef.threadId}
-                  routeKind="server"
-                  readOnly={readOnly}
-                  embedded={embeddedHost}
-                />
-              )}
+              <NoSidePanelContext value>
+                {isDraft ? (
+                  <ChatView
+                    environmentId={threadRef.environmentId}
+                    threadId={threadRef.threadId}
+                    routeKind="draft"
+                    draftId={draftId}
+                    embedded={embeddedHost}
+                  />
+                ) : (
+                  <ChatView
+                    environmentId={threadRef.environmentId}
+                    threadId={threadRef.threadId}
+                    routeKind="server"
+                    readOnly={readOnly}
+                    embedded={embeddedHost}
+                  />
+                )}
+              </NoSidePanelContext>
             </WorkspaceFileOpenContext>
           </ComposerAmbientContext>
         </ComposerHandleContext>

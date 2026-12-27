@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { resolveEnvironmentMachineKind, type ScopedProjectRef } from "@heurel/contracts";
+import type { ScopedProjectRef } from "@heurel/contracts/environment";
+import { resolveEnvironmentMachineKind } from "@heurel/contracts/server";
 import { scopedProjectKey, scopeProjectRef } from "@heurel/client-runtime/environment";
 import { pickableProjectGroups } from "@heurel/client-runtime/state/project-grouping";
 import { T, useGT } from "gt-react";

@@ -1,4 +1,5 @@
-import { LearnDraft, type LearnDraftStreamEvent, type ThreadId } from "@heurel/contracts";
+import type { ThreadId } from "@heurel/contracts/baseSchemas";
+import { LearnDraft, type LearnDraftStreamEvent } from "@heurel/contracts/learn";
 import { writeFileStringAtomically } from "@heurel/shared/atomicWrite";
 import * as KeyedLock from "@heurel/shared/KeyedLock";
 import * as Context from "effect/Context";

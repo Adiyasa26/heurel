@@ -2,6 +2,8 @@ import {
   DEFAULT_THREAD_SWIPES,
   ThreadSwipePreferences,
 } from "@heurel/client-runtime/state/thread-list";
+import { ModelOptionMemory } from "@heurel/client-runtime/model-option-memory";
+import { ReviewPromptHistory } from "@heurel/client-runtime/app-store";
 import { HostPressureDismissal } from "@heurel/client-runtime/host-pressure-dismissals";
 import {
   PullRequestListControls,
@@ -9,16 +11,11 @@ import {
 } from "@heurel/client-runtime/pull-request-list";
 import { SavedViewIdentity } from "@heurel/client-runtime/saved-views";
 import { readSearchQueryHistory } from "@heurel/client-runtime/search-query-history";
-import {
-  EnvironmentId,
-  IssueInvolvement,
-  IssueListSort,
-  IssueListState,
-  ProjectId,
-  PullRequestMergeMethod,
-  SidebarProjectGroupingMode,
-} from "@heurel/contracts";
-import { ToolCallVisibility } from "@heurel/contracts/settings";
+import { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import { IssueInvolvement, IssueListSort, IssueListState } from "@heurel/contracts/issue";
+import { ModelSelection } from "@heurel/contracts/modelSelection";
+import { PullRequestMergeMethod } from "@heurel/contracts/pullRequest";
+import { SidebarProjectGroupingMode, ToolCallVisibility } from "@heurel/contracts/settings";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { MOBILE_THEME_IDS, type MobileThemeId } from "@heurel/shared/mobileTheme";
@@ -265,15 +262,19 @@ const Preferences = Schema.Struct({
   threadSearchHistory: Schema.Array(Schema.String),
   pullRequestListFilters: PullRequestListPreferences,
   pullRequestMergeMethod: Schema.NullOr(PullRequestMergeMethod),
+  pullRequestNewestFirst: Schema.Boolean,
   pullRequestSavedViews: Schema.Array(PullRequestSavedView),
   issueSavedViews: Schema.Array(IssueSavedView),
   sidebarThreadGroupTint: Schema.Boolean,
   workingShelfEnabled: Schema.Boolean,
   boringSidebarEnabled: Schema.Boolean,
-  /** Set once the Labs page's unstable-features warning is accepted. */
+  /** Set once the Labs page's experimental-features notice is dismissed. */
   labsWarningAccepted: Schema.Boolean,
   useLastProjectForNewThreads: Schema.Boolean,
   lastThreadProject: Schema.NullOr(ThreadProjectRef),
+  /** The model and options last picked for a new chat, which the next one starts on. */
+  lastModelSelection: Schema.NullOr(ModelSelection),
+  modelOptionMemory: ModelOptionMemory,
   navigationTabOrder: Schema.Array(NavigationTabSchema),
   hiddenNavigationTabs: Schema.Array(NavigationTabSchema),
   threadSwipes: ThreadSwipePreferences,
@@ -293,6 +294,10 @@ const Preferences = Schema.Struct({
   workflowQuestionKind: Schema.NullOr(Schema.String),
   /** Dismissed host pressure notices, per environment and pressure kind. */
   hostPressureDismissals: Schema.Array(HostPressureDismissal),
+  /** The store release whose update notice was closed. */
+  dismissedStoreUpdate: Schema.NullOr(Schema.String),
+  openedWrapped2026: Schema.Boolean,
+  reviewPrompt: Schema.NullOr(ReviewPromptHistory),
   /** Per-environment watermark of Heurel Connect devices already noticed on this phone. */
   connectDevicesSeenThrough: Schema.Record(Schema.String, Schema.Number),
   /** apps/mobile's preferred microphone priority list. */
@@ -335,6 +340,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   threadSearchHistory: [],
   pullRequestListFilters: { environmentId: null, controls: {} },
   pullRequestMergeMethod: null,
+  pullRequestNewestFirst: true,
   pullRequestSavedViews: [],
   issueSavedViews: [],
   sidebarThreadGroupTint: false,
@@ -343,6 +349,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   labsWarningAccepted: false,
   useLastProjectForNewThreads: true,
   lastThreadProject: null,
+  lastModelSelection: null,
+  modelOptionMemory: {},
   navigationTabOrder: [],
   hiddenNavigationTabs: [],
   threadSwipes: DEFAULT_THREAD_SWIPES,
@@ -357,6 +365,9 @@ export const DEFAULT_PREFERENCES: Preferences = {
   connectOnboardingOptOutAccounts: [],
   workflowQuestionKind: null,
   hostPressureDismissals: [],
+  dismissedStoreUpdate: null,
+  openedWrapped2026: false,
+  reviewPrompt: null,
   connectDevicesSeenThrough: {},
   microphones: [],
   dictationEnabled: true,
@@ -499,6 +510,10 @@ export function decodePreferences(raw: string | undefined): Preferences {
       record.pullRequestMergeMethod,
       DEFAULT_PREFERENCES.pullRequestMergeMethod,
     ),
+    pullRequestNewestFirst: boolOr(
+      record.pullRequestNewestFirst,
+      DEFAULT_PREFERENCES.pullRequestNewestFirst,
+    ),
     // One unreadable view drops only itself, as apps/mobile's decoder does.
     pullRequestSavedViews:
       Array.isArray(record.pullRequestSavedViews) && record.pullRequestSavedViews.length > 0
@@ -532,6 +547,16 @@ export function decodePreferences(raw: string | undefined): Preferences {
       ThreadProjectRef,
       record.lastThreadProject,
       DEFAULT_PREFERENCES.lastThreadProject,
+    ),
+    lastModelSelection: nullableFieldOr(
+      ModelSelection,
+      record.lastModelSelection,
+      DEFAULT_PREFERENCES.lastModelSelection,
+    ),
+    modelOptionMemory: fieldOr(
+      ModelOptionMemory,
+      record.modelOptionMemory,
+      DEFAULT_PREFERENCES.modelOptionMemory,
     ),
     navigationTabOrder: decodeNavigationTabs(record.navigationTabOrder),
     hiddenNavigationTabs: decodeNavigationTabs(record.hiddenNavigationTabs),
@@ -577,6 +602,17 @@ export function decodePreferences(raw: string | undefined): Preferences {
       Array.isArray(record.hostPressureDismissals) && record.hostPressureDismissals.length > 0
         ? record.hostPressureDismissals.filter(cachedSchemaIs(HostPressureDismissal))
         : DEFAULT_PREFERENCES.hostPressureDismissals,
+    dismissedStoreUpdate: nullableFieldOr(
+      Schema.String,
+      record.dismissedStoreUpdate,
+      DEFAULT_PREFERENCES.dismissedStoreUpdate,
+    ),
+    openedWrapped2026: boolOr(record.openedWrapped2026, DEFAULT_PREFERENCES.openedWrapped2026),
+    reviewPrompt: nullableFieldOr(
+      ReviewPromptHistory,
+      record.reviewPrompt,
+      DEFAULT_PREFERENCES.reviewPrompt,
+    ),
     connectDevicesSeenThrough:
       typeof record.connectDevicesSeenThrough === "object" &&
       record.connectDevicesSeenThrough !== null &&

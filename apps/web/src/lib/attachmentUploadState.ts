@@ -1,5 +1,5 @@
 import { wholeUploadPercent } from "@heurel/client-runtime/upload-progress";
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { mSource, msg, type Msg } from "gt-react";
 
 import type { MessageResolver } from "../i18n/messages";

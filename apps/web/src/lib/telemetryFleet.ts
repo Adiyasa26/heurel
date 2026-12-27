@@ -1,11 +1,12 @@
+import type { ServerTelemetryStatus } from "@heurel/contracts/server";
 import {
   isTelemetryTierBelow,
-  type ServerTelemetryStatus,
+  CLIENT_LABS_SETTING_KEYS,
+  isTelemetryTier,
   type TelemetryTier,
-} from "@heurel/contracts";
-import { CLIENT_LABS_SETTING_KEYS, isTelemetryTier } from "@heurel/contracts/settings";
+} from "@heurel/contracts/settings";
 import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { setClientLabsReader, setClientTelemetryTier } from "~/cloud/publicConfig";
 import {

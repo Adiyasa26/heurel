@@ -1,6 +1,6 @@
 import * as NodeDnsPromises from "node:dns/promises";
 import * as NodeNet from "node:net";
-import type { DeviceHostConfig, SshDeviceHostConfig } from "@heurel/contracts";
+import type { DeviceHostConfig, SshDeviceHostConfig } from "@heurel/contracts/device";
 import { runSshCommand } from "@heurel/ssh/command";
 import * as Effect from "effect/Effect";
 import { HostnameLookupError, NetworkInterfaces } from "@heurel/shared/HostProcess";

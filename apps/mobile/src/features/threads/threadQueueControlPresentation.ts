@@ -1,4 +1,4 @@
-import type { EnvironmentId, RunId, ThreadId } from "@heurel/contracts";
+import type { EnvironmentId, RunId, ThreadId } from "@heurel/contracts/baseSchemas";
 import { msg } from "gt-react-native";
 import { assistantCitationsToPlainText } from "@heurel/shared/assistantCitations";
 import {

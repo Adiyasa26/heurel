@@ -1,5 +1,5 @@
 import { learnLessonRef } from "@heurel/client-runtime/state/learn";
-import type { DesktopLearnCaptureTargetResult } from "@heurel/contracts";
+import type { DesktopLearnCaptureTargetResult } from "@heurel/contracts/ipc";
 import type { LearnNodeDocument } from "@heurel/contracts/learn";
 
 import type { LearnRpcClient } from "~/rpc/learn";

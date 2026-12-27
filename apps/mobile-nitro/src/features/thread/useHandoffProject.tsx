@@ -3,15 +3,10 @@ import {
   getCloneDirectoryName,
   projectSubdirectory,
 } from "@heurel/client-runtime/operations/projects";
-import {
-  AuthOrchestrationOperateScope,
-  AuthSourceControlWriteScope,
-  type EnvironmentId,
-  type ProjectId,
-  type ScopedThreadRef,
-  type ThreadHandoffProjectChoice,
-  type TurnItemId,
-} from "@heurel/contracts";
+import { AuthOrchestrationOperateScope, AuthSourceControlWriteScope } from "@heurel/contracts/auth";
+import type { EnvironmentId, ProjectId, TurnItemId } from "@heurel/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type { ThreadHandoffProjectChoice } from "@heurel/contracts/rpc";
 import { withoutRemoteUrlCredentials } from "@heurel/shared/cloneUrl";
 import { msg } from "gt-i18n";
 import { useState } from "react";

@@ -5,18 +5,18 @@ import { PREVIEW_STREAM_BASE_PATH } from "@heurel/client-runtime/preview/server-
 import { createPreviewEnvironmentAtoms } from "@heurel/client-runtime/state/preview";
 import { createPreviewTunnelUrlReader } from "@heurel/client-runtime/state/previewTunnel";
 import { resolveDeviceHubAccess } from "@heurel/client-runtime/state/deviceHubAccess";
-import {
-  allowsPreviewTunnel,
-  type EnvironmentId,
-  type PreviewEvent,
-  type PreviewListResult,
-  type PreviewSessionSnapshot,
-  type ThreadId,
-} from "@heurel/contracts";
+import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import { allowsPreviewTunnel } from "@heurel/contracts/managedPolicy";
+import type {
+  PreviewEvent,
+  PreviewListResult,
+  PreviewSessionSnapshot,
+} from "@heurel/contracts/preview";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";
 import { useMessages } from "../i18n/messages.ts";

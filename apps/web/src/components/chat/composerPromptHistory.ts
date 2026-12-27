@@ -2,9 +2,9 @@ import "../../composer-markdown-math";
 import { resolveUserMessagePresentation } from "@heurel/client-runtime/user-message";
 import {
   EnvironmentContextRecord,
-  type OrchestrationMessageContext,
   ThreadContextRecord,
-} from "@heurel/contracts";
+  type OrchestrationMessageContext,
+} from "@heurel/contracts/composerContext";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   collectComposerContextReferences,
@@ -16,7 +16,7 @@ import {
 } from "@heurel/shared/composerContextLegacy";
 import { restoreTrailingTokenSpace } from "@heurel/shared/composerInlineTokens";
 import { trimMessageText } from "@heurel/shared/model";
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 import { collectComposerPromptInlineTokens } from "@heurel/client-runtime/composer-editor/mentions";
 import { PLAN_IMPLEMENTATION_PROMPT_PREFIX } from "../../proposedPlan";
 

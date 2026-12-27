@@ -1,8 +1,6 @@
-import {
-  type DesktopLearnRequestObservationSnapshotResult,
-  LearnObservationResponseInput,
-  ThreadId,
-} from "@heurel/contracts";
+import { ThreadId } from "@heurel/contracts/baseSchemas";
+import type { DesktopLearnRequestObservationSnapshotResult } from "@heurel/contracts/ipc";
+import { LearnObservationResponseInput } from "@heurel/contracts/learnObservation";
 import * as Schema from "effect/Schema";
 import { describe, expect, it, vi } from "vite-plus/test";
 

@@ -1,5 +1,6 @@
-import type { ChatImageAttachment, DesktopBridge } from "@heurel/contracts";
-import { EnvironmentId, ThreadId } from "@heurel/contracts";
+import type { ChatImageAttachment } from "@heurel/contracts/chatAttachment";
+import type { DesktopBridge } from "@heurel/contracts/ipc";
+import { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import { parseLearnLook } from "@heurel/shared/learnLook";
 import { describe, expect, it, vi } from "vite-plus/test";
 

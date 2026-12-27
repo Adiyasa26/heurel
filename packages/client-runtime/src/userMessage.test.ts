@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { ComposerContextId, GuestMessageId } from "@heurel/contracts";
+import { GuestMessageId } from "@heurel/contracts/baseSchemas";
+import { ComposerContextId } from "@heurel/contracts/composerContext";
 
 import { resolveUserMessageFileCards, resolveUserMessagePresentation } from "./userMessage.ts";
 

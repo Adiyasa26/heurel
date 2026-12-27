@@ -1,5 +1,5 @@
 import type { DeviceHubAccess } from "@heurel/client-runtime/device/hub-access";
-import type { PreviewStreamHostSetup } from "@heurel/contracts";
+import type { PreviewStreamHostSetup } from "@heurel/contracts/preview";
 import type {
   PreviewStreamControl,
   PreviewStreamDownload,

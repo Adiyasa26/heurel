@@ -1,4 +1,6 @@
-import type { EnvironmentId, IssueTrackerConnectionList, ScopedThreadRef } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type { IssueTrackerConnectionList } from "@heurel/contracts/issue";
 import { resolveIssueLinkTarget } from "@heurel/client-runtime/issue-links";
 import { useNavigate } from "@tanstack/react-router";
 import type { MouseEvent } from "react";

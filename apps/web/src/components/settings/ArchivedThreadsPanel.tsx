@@ -1,6 +1,6 @@
 import { foldSearchText } from "@heurel/shared/path";
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
-import type { ContextMenuSource } from "@heurel/contracts";
+import type { ContextMenuSource } from "@heurel/contracts/ipc";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 
 import { settingsScopeEnvironmentLabels } from "./settingsScopeAxis";

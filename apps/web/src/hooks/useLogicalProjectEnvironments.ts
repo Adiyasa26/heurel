@@ -1,11 +1,8 @@
 import { availableScratchWorkspaceRoot } from "@heurel/client-runtime/operations/projects";
 import { isScratchProject } from "@heurel/client-runtime/state/projects";
 import type { EnvironmentProject } from "@heurel/client-runtime/state/shell";
-import {
-  type EnvironmentId,
-  type ProjectId,
-  resolveEnvironmentMachineKind,
-} from "@heurel/contracts";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import { resolveEnvironmentMachineKind } from "@heurel/contracts/server";
 
 import type { EnvironmentOption } from "../components/BranchToolbar.logic";
 import {

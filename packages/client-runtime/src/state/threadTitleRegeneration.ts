@@ -1,11 +1,9 @@
-import type {
-  CommandId,
-  OrchestrationV2ShellSnapshot,
-  ThreadId,
-  ThreadTitleRegenerationOutcome,
-} from "@heurel/contracts";
+import type { CommandId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { OrchestrationV2ShellSnapshot } from "@heurel/contracts/orchestrationV2";
+import type { ThreadTitleRegenerationOutcome } from "@heurel/contracts/threadTitle";
 import * as Effect from "effect/Effect";
-import type { Atom, AtomRegistry } from "effect/reactivity";
+import type * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 export interface TitleRegenerationRequest {
   readonly threadId: ThreadId;

@@ -2,14 +2,8 @@
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import {
-  IsoDateTime,
-  IssueTrackerKind,
-  PositiveInt,
-  TrimmedNonEmptyString,
-  type IssueComment,
-  type IssueState,
-} from "@heurel/contracts";
+import { IsoDateTime, PositiveInt, TrimmedNonEmptyString } from "@heurel/contracts/baseSchemas";
+import { IssueTrackerKind, type IssueComment, type IssueState } from "@heurel/contracts/issue";
 import {
   IssueTrackerError,
   type IssueScopeTarget,

@@ -1,9 +1,6 @@
-import type {
-  EnvironmentId,
-  ServerConfig,
-  ServerInstallation,
-  ServerSelfUpdateCapability,
-} from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ServerInstallation, ServerSelfUpdateCapability } from "@heurel/contracts/environment";
+import type { ServerConfig } from "@heurel/contracts/server";
 import type { ServerUpdateState } from "@heurel/client-runtime/state/server";
 import { compareSemverVersions, parseSemver } from "@heurel/shared/semver";
 import * as Schema from "effect/Schema";

@@ -1,11 +1,10 @@
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   IssueListEntry,
   IssueListResult,
   IssueTrackerKind,
   IssueTrackerSummary,
-  ProjectId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/issue";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

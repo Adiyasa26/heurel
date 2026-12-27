@@ -8,7 +8,7 @@ import type {
   LearnCheckVariant,
   LearnMisconceptionRule,
   LearnPreflightResult,
-} from "@heurel/contracts";
+} from "@heurel/contracts/learn";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import {
   LEARN_CHECK_EXECUTABLES,

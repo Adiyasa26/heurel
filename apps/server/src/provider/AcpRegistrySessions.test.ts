@@ -6,18 +6,17 @@ import {
 import { makeManualOnlyProviderMaintenanceCapabilities } from "@heurel/provider-core/server/maintenanceResolver";
 import { fromRunner } from "@heurel/provider-core/server/textGenerationOperations";
 import { assert, it } from "@effect/vitest";
+import { AcpRegistryOperationError } from "@heurel/contracts/acpRegistry";
 import {
-  AcpRegistryOperationError,
   MessageId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderThreadId,
   RunId,
   ThreadId,
-  type OrchestrationV2DomainEvent,
-  type ServerProvider,
-} from "@heurel/contracts";
+} from "@heurel/contracts/baseSchemas";
+import type { OrchestrationV2DomainEvent } from "@heurel/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ServerProvider } from "@heurel/contracts/server";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

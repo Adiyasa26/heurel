@@ -1,5 +1,5 @@
 import { buildLearnSelectionAnchor } from "@heurel/client-runtime/learn-selection";
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type {
   LearnNodeDocument,
   LearnPatchOp,

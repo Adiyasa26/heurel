@@ -1,4 +1,4 @@
-import type { SnapShotSource } from "@heurel/contracts";
+import type { SnapShotSource } from "@heurel/contracts/chatAttachment";
 import { useMessages, T, useGT } from "gt-react";
 import { CheckIcon, CopyIcon, ImageIcon, TextIcon } from "lucide-react";
 import { Suspense, useRef, useState } from "react";

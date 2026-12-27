@@ -5,8 +5,8 @@ import {
   type OrchestrationV2CheckpointScope,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadShell,
-  type TaskFolder,
-} from "@heurel/contracts";
+} from "@heurel/contracts/orchestrationV2";
+import type { TaskFolder } from "@heurel/contracts/workspaceFolders";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";

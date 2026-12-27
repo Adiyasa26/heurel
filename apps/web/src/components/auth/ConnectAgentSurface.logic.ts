@@ -2,9 +2,9 @@ import {
   type AuthMcpApprovalDecision,
   type AuthMcpApprovalDetails,
   type AuthMcpClientAccess,
-  isRuntimeModeAbove,
   parseMcpApprovalCode,
-} from "@heurel/contracts";
+} from "@heurel/contracts/auth";
+import { isRuntimeModeAbove } from "@heurel/contracts/providerPolicy";
 import { isLoopbackHost } from "@heurel/shared/preview";
 
 /**

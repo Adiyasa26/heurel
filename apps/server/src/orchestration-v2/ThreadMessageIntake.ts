@@ -1,12 +1,10 @@
 import * as KeyedLock from "@heurel/shared/KeyedLock";
 import { remapComposerContextAttachments } from "@heurel/shared/composerContextReferences";
 import { appendUserInputAttachmentPaths } from "../provider/userInputAttachments.ts";
-import {
-  AuthProvidersManageScope,
-  type ChatAttachment,
-  type CommandId,
-  type OrchestrationV2Command,
-} from "@heurel/contracts";
+import { AuthProvidersManageScope } from "@heurel/contracts/auth";
+import type { CommandId } from "@heurel/contracts/baseSchemas";
+import type { ChatAttachment } from "@heurel/contracts/chatAttachment";
+import type { OrchestrationV2Command } from "@heurel/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
@@ -157,7 +155,8 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
     yield* AttachmentClaims.validateAttachmentLimits(Object.values(incomingByQuestionId).flat());
     const claimedPaths: string[] = [];
     const prepared = yield* Effect.gen(function* () {
-      const attachmentsByQuestionId: import("@heurel/contracts").UserInputAttachments = {};
+      const attachmentsByQuestionId: import("@heurel/contracts/providerPolicy").UserInputAttachments =
+        {};
       for (const [questionId, attachments] of Object.entries(incomingByQuestionId)) {
         const claimed = yield* AttachmentClaims.claimPendingAttachments({
           threadId: command.threadId,

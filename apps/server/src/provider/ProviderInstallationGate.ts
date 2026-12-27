@@ -1,4 +1,4 @@
-import type { ProviderInstanceId } from "@heurel/contracts";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import type { ProviderMaintenanceCapabilities } from "@heurel/provider-core/server/maintenanceResolver";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";

@@ -1,4 +1,6 @@
-import type { EnvironmentId, PullRequestRef, PullRequestReviewGuide } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { PullRequestRef } from "@heurel/contracts/pullRequest";
+import type { PullRequestReviewGuide } from "@heurel/contracts/pullRequestReviewGuide";
 import { T, Var } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 

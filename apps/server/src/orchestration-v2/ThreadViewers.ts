@@ -1,4 +1,4 @@
-import type { HtmlPreviewTheme } from "@heurel/contracts";
+import type { HtmlPreviewTheme } from "@heurel/contracts/preview";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

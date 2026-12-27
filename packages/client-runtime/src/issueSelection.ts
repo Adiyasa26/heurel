@@ -1,4 +1,8 @@
-import type { IssueAssigneeCandidate, IssueDetail, IssueLabelCandidate } from "@heurel/contracts";
+import type {
+  IssueAssigneeCandidate,
+  IssueDetail,
+  IssueLabelCandidate,
+} from "@heurel/contracts/issue";
 import { foldSearchText } from "@heurel/shared/path";
 import { foldPullRequestCompletionSearch } from "@heurel/shared/pullRequestComposerTrigger";
 

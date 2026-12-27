@@ -1,6 +1,6 @@
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import type { ChangeRequestTerminology } from "@heurel/client-runtime/source-control-clients";
-import type { PullRequestActor } from "@heurel/contracts";
+import type { PullRequestActor } from "@heurel/contracts/pullRequest";
 import IconAlertTriangle from "@tabler/icons-react-native/IconAlertTriangle";
 import { Image } from "expo-image";
 import { useGT, select } from "gt-react-native";

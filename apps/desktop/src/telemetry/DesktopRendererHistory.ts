@@ -1,4 +1,7 @@
-import { DESKTOP_RENDERER_GONE_REASONS, type DesktopRendererGoneReport } from "@heurel/contracts";
+import {
+  DESKTOP_RENDERER_GONE_REASONS,
+  type DesktopRendererGoneReport,
+} from "@heurel/contracts/resourceTelemetry";
 import type * as Electron from "electron";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

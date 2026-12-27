@@ -1,4 +1,5 @@
-import { EnvironmentId, ProjectId, type ProjectCloneSnapshot } from "@heurel/contracts";
+import { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import type { ProjectCloneSnapshot } from "@heurel/contracts/projectClone";
 import { scopeProjectRef } from "@heurel/client-runtime/environment";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";

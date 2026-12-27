@@ -1,3 +1,4 @@
+import { IsoDateTime, TrimmedNonEmptyString } from "@heurel/contracts/baseSchemas";
 import {
   LearnCheckCriterion,
   LearnCheckOutcomeStatus,
@@ -12,7 +13,6 @@ import {
   LearnEvidenceEntry,
   LearnFsrsState,
   LearnHintLevel,
-  IsoDateTime,
   type LearnJournalEntry,
   LearnJournalProposal,
   LearnMistakeEntry,
@@ -22,8 +22,7 @@ import {
   LearnSessionHandoff,
   LearnSlug,
   LearnTwinRep,
-  TrimmedNonEmptyString,
-} from "@heurel/contracts";
+} from "@heurel/contracts/learn";
 import { writeFileStringAtomically } from "@heurel/shared/atomicWrite";
 import { parseLearnJournalMarkdown, updateLearnJournalMarkdown } from "@heurel/shared/learnJournal";
 import { LEGACY_LEARN_DATA_DIR } from "@heurel/shared/legacyNames";

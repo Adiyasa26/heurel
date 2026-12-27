@@ -1,10 +1,10 @@
+import type { RepositoryIdentity } from "@heurel/contracts/environment";
 import {
   IssueTrackerKind,
   issueTrackerBindingScopes,
   type IssueRef,
   type IssueTrackerConnectionList,
-  type RepositoryIdentity,
-} from "@heurel/contracts";
+} from "@heurel/contracts/issue";
 import {
   LINEAR_HOST,
   LINEAR_KIND,

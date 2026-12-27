@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { splitFilePathPosition } from "@heurel/shared/fileLinks";
 import { type M, msg } from "gt-react";
 

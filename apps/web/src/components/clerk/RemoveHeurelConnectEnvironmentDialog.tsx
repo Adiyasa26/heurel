@@ -1,5 +1,5 @@
 import { Discovery } from "@heurel/client-runtime/relay";
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 

@@ -1,13 +1,12 @@
 import { canWhenClauseMatch } from "@heurel/client-runtime/keybinding-when";
+import type { KeybindingShortcut, KeybindingWhenNode } from "@heurel/contracts/keybindings";
 import {
   isModifierPairShortcut,
   snapShotModifierPairLabel,
   snapShotShortcutModifierPair,
-  type KeybindingShortcut,
-  type KeybindingWhenNode,
   type SnapShotModifier,
   type SnapShotShortcut,
-} from "@heurel/contracts";
+} from "@heurel/contracts/settings";
 import { parseKeybindingShortcut } from "@heurel/shared/keybindings";
 
 import { formatShortcutKeyLabel, formatShortcutLabel, shortcutConflictKey } from "../keybindings";

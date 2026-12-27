@@ -1,4 +1,4 @@
-import { LearnContextRecord } from "@heurel/contracts";
+import { LearnContextRecord } from "@heurel/contracts/composerContext";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 

@@ -5,8 +5,16 @@ import {
   type RemoteEnvironmentAuthError,
 } from "@heurel/client-runtime/authorization";
 import { fetchRemoteEnvironmentDescriptor } from "@heurel/client-runtime/environment";
+import { AuthAccessTokenResult, AuthSessionState } from "@heurel/contracts/auth";
+import { ExecutionEnvironmentDescriptor } from "@heurel/contracts/environment";
+import { EnvironmentScopeRequiredError } from "@heurel/contracts/environmentConnectHttp";
 import {
   EnvironmentAuthInvalidError,
+  EnvironmentInternalError,
+  EnvironmentOperationForbiddenError,
+  EnvironmentRequestInvalidError,
+} from "@heurel/contracts/environmentHttp";
+import {
   DesktopDiscoveredSshHostSchema,
   DesktopSshBearerBootstrapInputSchema,
   DesktopSshBearerRequestInputSchema,
@@ -16,14 +24,7 @@ import {
   DesktopSshHttpBaseUrlInputSchema,
   DesktopSshPasswordPromptCancelledType,
   DesktopSshPasswordPromptResolutionInputSchema,
-  ExecutionEnvironmentDescriptor,
-  EnvironmentInternalError,
-  EnvironmentOperationForbiddenError,
-  EnvironmentRequestInvalidError,
-  EnvironmentScopeRequiredError,
-  AuthAccessTokenResult,
-  AuthSessionState,
-} from "@heurel/contracts";
+} from "@heurel/contracts/ipc";
 import { SshHttpBridgeError } from "@heurel/ssh/errors";
 import { resolveLoopbackSshHttpBaseUrl } from "@heurel/ssh/tunnel";
 import * as Effect from "effect/Effect";

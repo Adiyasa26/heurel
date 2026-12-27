@@ -1,10 +1,5 @@
-import {
-  EnvironmentId,
-  HomeWidgetElement,
-  HomeWidgetId,
-  ThreadId,
-  type HomeWidget,
-} from "@heurel/contracts";
+import { EnvironmentId, HomeWidgetId, ThreadId } from "@heurel/contracts/baseSchemas";
+import { HomeWidgetElement, type HomeWidget } from "@heurel/contracts/homeWidget";
 import * as Schema from "effect/Schema";
 
 import { msg } from "gt-i18n";

@@ -14,13 +14,9 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@heurel/client-runtime/state/runtime";
-import {
-  AuthAccessWriteScope,
-  type AuthMcpClientAccess,
-  type EnvironmentId,
-  type OrchestrationV2ProjectedTurnItem,
-  type ProjectId,
-} from "@heurel/contracts";
+import { AuthAccessWriteScope, type AuthMcpClientAccess } from "@heurel/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import type { OrchestrationV2ProjectedTurnItem } from "@heurel/contracts/orchestrationV2";
 import * as Result from "effect/Result";
 import { T, msg, useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";

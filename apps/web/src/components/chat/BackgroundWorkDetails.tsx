@@ -3,12 +3,8 @@ import type { ThreadStructure } from "@heurel/client-runtime/state/shell";
 import type { CommandOutputView } from "@heurel/client-runtime/state/command-output";
 import { commandDisplayText } from "@heurel/client-runtime/work-log/command-label";
 import { formatSubagentDisplayTitle } from "@heurel/client-runtime/state/subagent-display";
-import {
-  type EnvironmentId,
-  type OrchestrationV2PendingBackgroundTask,
-  type ThreadId,
-  type TurnItemId,
-} from "@heurel/contracts";
+import type { EnvironmentId, ThreadId, TurnItemId } from "@heurel/contracts/baseSchemas";
+import type { OrchestrationV2PendingBackgroundTask } from "@heurel/contracts/orchestrationV2";
 import {
   backgroundWorkHoldsCompletion,
   isPullRequestWatchTask,
@@ -325,6 +321,7 @@ function BackgroundWorkDetailsContent(
                 const waiting = item?.status === "waiting" || backgroundWorkHoldsCompletion([task]);
                 const status = (
                   <BackgroundWorkStatus
+                    environmentId={props.environmentId}
                     label={
                       waiting
                         ? gt({ context: "status of background work" })`Waiting`

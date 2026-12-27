@@ -1,5 +1,5 @@
 import { LearnVisualPrimitives } from "./LearnVisualPrimitives";
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { LearnNodeDocument } from "@heurel/contracts/learn";
 import {
   formatComposerContextHref,

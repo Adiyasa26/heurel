@@ -1,6 +1,6 @@
 import type { WorkEntryIconName } from "@heurel/client-runtime/work-log/entry-icon";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
-import { type ToolActivityIcon } from "@heurel/contracts";
+import type { ToolActivityIcon } from "@heurel/contracts/providerRuntime";
 import { toolActivityFaviconUrl } from "@heurel/shared/favicon";
 import { getProjectFaviconCacheKey } from "@heurel/shared/projectFavicon";
 import { use, useState } from "react";

@@ -1,12 +1,8 @@
 import { useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
 
-import {
-  type EnvironmentId,
-  type ProviderInteractionMode,
-  type RunId,
-  type RuntimeMode,
-} from "@heurel/contracts";
+import type { EnvironmentId, RunId } from "@heurel/contracts/baseSchemas";
+import type { ProviderInteractionMode, RuntimeMode } from "@heurel/contracts/providerPolicy";
 import type { EnvironmentThreadShell } from "@heurel/client-runtime/state/shell";
 import {
   isAtomCommandInterrupted,

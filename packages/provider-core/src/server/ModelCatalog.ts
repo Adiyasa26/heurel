@@ -1,4 +1,6 @@
-import type { ModelCapabilities, ProviderDriverKind, ServerProviderModel } from "@heurel/contracts";
+import type { ModelCapabilities } from "@heurel/contracts/model";
+import type { ProviderDriverKind } from "@heurel/contracts/providerInstance";
+import type { ServerProviderModel } from "@heurel/contracts/server";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 

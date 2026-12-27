@@ -6,15 +6,14 @@ import {
 } from "@heurel/client-runtime/state/provider-instance-display";
 import { resolveSubagentMetadata } from "@heurel/client-runtime/state/subagent-display";
 import { formatSubagentEffort } from "@heurel/client-runtime/state/thread-execution";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import type { OrchestrationProjectShell } from "@heurel/contracts/orchestrationProject";
 import type {
-  EnvironmentId,
-  OrchestrationProjectShell,
   OrchestrationV2Subagent,
   OrchestrationV2ThreadShell,
-  ProjectId,
-  ProviderInstanceId,
-  ServerConfig,
-} from "@heurel/contracts";
+} from "@heurel/contracts/orchestrationV2";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ServerConfig } from "@heurel/contracts/server";
 import { msg, T, useMessages, Var } from "gt-react-native";
 import type { ComponentProps, ReactNode } from "react";
 import { View } from "react-native";

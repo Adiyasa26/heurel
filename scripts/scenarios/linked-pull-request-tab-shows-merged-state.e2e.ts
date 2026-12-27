@@ -1,11 +1,6 @@
 /// <reference lib="dom" />
-import {
-  CommandId,
-  type ProjectId,
-  ThreadId,
-  type PullRequestActivity,
-  type PullRequestDetail,
-} from "@heurel/contracts";
+import { CommandId, ThreadId, type ProjectId } from "@heurel/contracts/baseSchemas";
+import type { PullRequestActivity, PullRequestDetail } from "@heurel/contracts/pullRequest";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 

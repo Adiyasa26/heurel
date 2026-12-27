@@ -24,7 +24,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from "react";
-import type { ContextMenuSource } from "@heurel/contracts";
+import type { ContextMenuSource } from "@heurel/contracts/ipc";
 
 export interface ShelfItem {
   id: string;

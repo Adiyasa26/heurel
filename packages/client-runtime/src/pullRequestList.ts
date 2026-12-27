@@ -1,12 +1,12 @@
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import {
   PullRequestInvolvement,
   PullRequestListFilters,
   PullRequestListState,
   resolvePullRequestAuthorFilter,
-  type EnvironmentId,
   type PullRequestListEntry,
   type PullRequestListResult,
-} from "@heurel/contracts";
+} from "@heurel/contracts/pullRequest";
 import { foldPullRequestCompletionSearch } from "@heurel/shared/pullRequestComposerTrigger";
 import * as Schema from "effect/Schema";
 

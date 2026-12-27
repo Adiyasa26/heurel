@@ -1,4 +1,4 @@
-import type { ToolActivityIcon, ToolActivitySource } from "@heurel/contracts";
+import type { ToolActivityIcon, ToolActivitySource } from "@heurel/contracts/providerRuntime";
 import {
   isHeurelMcpServerName,
   resolveHeurelMcpToolDefinition,

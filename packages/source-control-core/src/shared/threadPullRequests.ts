@@ -1,9 +1,9 @@
+import type { OrchestrationV2AppThread } from "@heurel/contracts/orchestrationV2";
 import type {
-  OrchestrationV2AppThread,
   ThreadLinkedPullRequest,
   ThreadPullRequestKey,
   ThreadPullRequestLink,
-} from "@heurel/contracts";
+} from "@heurel/contracts/threadPullRequest";
 import { canonicalRepositoryPath } from "@heurel/shared/git";
 import { visibleThreadPullRequests } from "@heurel/shared/threadPullRequests";
 

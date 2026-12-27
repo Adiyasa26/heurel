@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { mediaMimeType } from "@heurel/shared/mediaPreview";
 import {
   getProjectFaviconCacheKey,

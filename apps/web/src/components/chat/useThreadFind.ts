@@ -1,9 +1,7 @@
 import type { InlineSkill } from "@heurel/shared/inlineSkills";
-import type {
-  OrchestrationV2SearchThreadResult,
-  ProviderInstanceId,
-  ScopedThreadRef,
-} from "@heurel/contracts";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type { OrchestrationV2SearchThreadResult } from "@heurel/contracts/orchestrationV2";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import { scopedThreadKey } from "@heurel/client-runtime/environment";
 import { noneSelectedLabel } from "@heurel/client-runtime/work-log/user-input";
 import { useMessages } from "gt-react";

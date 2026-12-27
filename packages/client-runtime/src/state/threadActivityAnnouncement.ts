@@ -1,4 +1,8 @@
-import type { OrchestrationV2Run, OrchestrationV2RunStatus, RunId } from "@heurel/contracts";
+import type { RunId } from "@heurel/contracts/baseSchemas";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2RunStatus,
+} from "@heurel/contracts/orchestrationV2";
 import { latestExecutedRun } from "@heurel/shared/orchestrationV2ThreadError";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";

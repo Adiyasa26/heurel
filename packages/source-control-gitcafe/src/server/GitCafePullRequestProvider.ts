@@ -1,17 +1,15 @@
-import { SourceControlProviderKind } from "@heurel/contracts";
+import { IsoDateTime, NonNegativeInt, TrimmedNonEmptyString } from "@heurel/contracts/baseSchemas";
+import {
+  resolvePullRequestAuthorFilter,
+  type PullRequestCapabilities,
+  type PullRequestListFilters,
+  type PullRequestStackHead,
+} from "@heurel/contracts/pullRequest";
+import { SourceControlProviderKind } from "@heurel/contracts/sourceControl";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { randomUuidV4 } from "@heurel/provider-core/server/randomUuid";
-import {
-  IsoDateTime,
-  NonNegativeInt,
-  resolvePullRequestAuthorFilter,
-  TrimmedNonEmptyString,
-  type PullRequestCapabilities,
-  type PullRequestListFilters,
-  type PullRequestStackHead,
-} from "@heurel/contracts";
 import {
   gitHubActionsJobId,
   PullRequestProviderError,

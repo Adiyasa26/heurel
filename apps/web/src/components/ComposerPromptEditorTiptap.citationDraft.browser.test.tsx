@@ -1,4 +1,4 @@
-import { EnvironmentId, MessageId, ThreadId } from "@heurel/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@heurel/contracts/baseSchemas";
 import {
   serializeAssistantCitation,
   withAssistantCitationComment,

@@ -1,4 +1,7 @@
-import type { KnownComposerContextRecord, OrchestrationMessageContext } from "@heurel/contracts";
+import type {
+  KnownComposerContextRecord,
+  OrchestrationMessageContext,
+} from "@heurel/contracts/composerContext";
 import {
   formatComposerContextHref,
   formatComposerContextReference,

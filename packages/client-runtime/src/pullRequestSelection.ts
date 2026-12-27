@@ -1,4 +1,7 @@
-import { PULL_REQUEST_CHANGE_BATCH_LIMIT, type PullRequestLabelCandidate } from "@heurel/contracts";
+import {
+  PULL_REQUEST_CHANGE_BATCH_LIMIT,
+  type PullRequestLabelCandidate,
+} from "@heurel/contracts/pullRequest";
 import { foldPullRequestCompletionSearch } from "@heurel/shared/pullRequestComposerTrigger";
 
 /** Picks that differ from the host, keyed by candidate. Nothing is sent until the picker closes. */

@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@heurel/contracts";
+import { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import { useEffect } from "react";
 
 import {

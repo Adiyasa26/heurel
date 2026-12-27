@@ -5,7 +5,7 @@ import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
-import { EnvironmentAuthInvalidError } from "@heurel/contracts";
+import { EnvironmentAuthInvalidError } from "@heurel/contracts/environmentHttp";
 import { hashTelemetryId } from "@heurel/shared/telemetryId";
 import {
   bootstrapRemoteBearerSession,

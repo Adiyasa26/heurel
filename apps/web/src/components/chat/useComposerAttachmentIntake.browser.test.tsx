@@ -1,11 +1,9 @@
 import { useEffect } from "react";
+import { EnvironmentId, RuntimeRequestId, ThreadId } from "@heurel/contracts/baseSchemas";
 import {
-  EnvironmentId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-  RuntimeRequestId,
-  ThreadId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/chatAttachment";
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
 import { makeThreadRequestsResolvedAnnouncer } from "@heurel/client-runtime/state/thread-requests";
 import { PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES } from "@heurel/client-runtime/text-paste";

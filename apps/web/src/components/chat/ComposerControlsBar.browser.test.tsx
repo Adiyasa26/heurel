@@ -1,11 +1,7 @@
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
-import {
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ModelSelection,
-  ThreadId,
-} from "@heurel/contracts";
+import { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
+import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import { compileResolvedKeybindingsConfig } from "@heurel/shared/keybindings";
 import { type ComponentProps, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";

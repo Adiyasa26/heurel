@@ -1,4 +1,4 @@
-import { MessageId, ProjectId, ThreadId } from "@heurel/contracts";
+import { MessageId, ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
 import { isMacPlatform } from "@heurel/shared/keybindings";
 import { normalizeSearchText } from "@heurel/shared/searchRanking";
 import { type CxOptions, cx } from "class-variance-authority";

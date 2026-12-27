@@ -11,7 +11,7 @@ import {
   LearnMistakeEntry,
   LearnQuizAttempt,
   LearnSavedRoute,
-} from "@heurel/contracts";
+} from "@heurel/contracts/learn";
 import * as Schema from "effect/Schema";
 
 import {

@@ -1,10 +1,7 @@
 import { withHttpsScheme } from "@heurel/client-runtime/pull-request-references";
 import { sourceControlClients } from "@heurel/client-runtime/source-control-clients";
-import {
-  SOURCE_CONTROL_MEDIA_ASSET,
-  type AssetResource,
-  type EnvironmentId,
-} from "@heurel/contracts";
+import { SOURCE_CONTROL_MEDIA_ASSET, type AssetResource } from "@heurel/contracts/assets";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 
 import type { AssetUrlState } from "../../state/assets.ts";
 

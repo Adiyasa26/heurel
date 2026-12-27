@@ -1,5 +1,5 @@
 import { projectEntryPath, projectPanelPath } from "@heurel/client-runtime/project-entry-path";
-import type { ProjectEntry } from "@heurel/contracts";
+import type { ProjectEntry } from "@heurel/contracts/project";
 import { isWindowsAbsolutePath, isHostPath } from "@heurel/shared/path";
 
 export interface FileBreadcrumb {

@@ -1,15 +1,13 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import {
-  ANTIGRAVITY_DEFAULT_MODEL,
-  AntigravitySettings,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderSetupError,
-  type RuntimeMode,
-  type ServerProviderUsageLimits,
-} from "@heurel/contracts";
+import { ANTIGRAVITY_DEFAULT_MODEL } from "@heurel/contracts/model";
+import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { RuntimeMode } from "@heurel/contracts/providerPolicy";
+import { ProviderSetupError } from "@heurel/contracts/providerSetup";
+import type { ServerProviderUsageLimits } from "@heurel/contracts/providerUsageLimits";
+import type { ServerProvider } from "@heurel/contracts/server";
+import { AntigravitySettings } from "@heurel/contracts/settings";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -28,7 +26,6 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderHostLive from "./ProviderHostLive.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import type * as AcpSessionRuntime from "@heurel/provider-acp/server/AcpSessionRuntime";
-import type { ServerProvider } from "@heurel/contracts";
 import {
   buildAntigravityModelsFromSession,
   makeAntigravityProvider,

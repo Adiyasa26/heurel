@@ -1,4 +1,4 @@
-import type { ServerProviderUsageWindow } from "@heurel/contracts";
+import type { ServerProviderUsageWindow } from "@heurel/contracts/providerUsageLimits";
 import { resetCountdown } from "@heurel/shared/usageLimits";
 import { formatDuration } from "@heurel/shared/usageLimitsCopy";
 import { msg } from "gt-i18n";

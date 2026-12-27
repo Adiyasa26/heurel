@@ -1,4 +1,4 @@
-import { ProviderDriverKind } from "@heurel/contracts";
+import { ProviderDriverKind } from "@heurel/contracts/providerInstance";
 import { defineProviderClient } from "@heurel/provider-core/client";
 
 import { MuseSettings } from "./settings.ts";

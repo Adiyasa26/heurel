@@ -1,7 +1,5 @@
+import { CommandId, type ProjectId, type ThreadId } from "@heurel/contracts/baseSchemas";
 import {
-  CommandId,
-  isProviderAvailable,
-  isProviderTextGenerationCapable,
   LEARN_SLUG_PATTERN,
   type LearnDeleteCourseInput,
   type LearnDraft,
@@ -19,12 +17,13 @@ import {
   type LearnShelf,
   type LearnTreeSnapshot,
   type LearnUpdateShelfInput,
-  type ModelSelection,
-  type ProjectId,
+} from "@heurel/contracts/learn";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
+import { isProviderAvailable, isProviderTextGenerationCapable } from "@heurel/contracts/server";
+import {
   resolveProjectProviderInstanceEnabled,
   type ServerSettings as ServerSettingsValue,
-  type ThreadId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/settings";
 import { timeoutResponse } from "@heurel/provider-core/server/textGenerationOperations";
 import { mergeLearnDraftBrief } from "@heurel/shared/learnPlanning";
 import { deriveLearnCourseId } from "@heurel/shared/learnTree";

@@ -1,9 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { assetImageCacheKey } from "@heurel/client-runtime/state/asset-image-cache-key";
-import type { AssetResource, EnvironmentId } from "@heurel/contracts";
+import type { AssetResource } from "@heurel/contracts/assets";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { Image } from "expo-image";
 import { T, useGT } from "gt-react-native";
 import { createContext, useContext, useId, useState, type ReactElement } from "react";

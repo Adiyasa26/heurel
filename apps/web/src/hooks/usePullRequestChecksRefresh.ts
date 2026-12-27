@@ -1,5 +1,5 @@
 import { pullRequestChecksRefreshIntervalMs } from "@heurel/client-runtime/pull-request-checks";
-import type { PullRequestCheck } from "@heurel/contracts";
+import type { PullRequestCheck } from "@heurel/contracts/pullRequest";
 
 import { useLiveRefresh } from "./useLiveRefresh";
 

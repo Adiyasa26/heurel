@@ -1,5 +1,6 @@
 import { pastedSecretReference } from "@heurel/client-runtime/secret-request";
-import { EnvironmentId, MessageId, ThreadId, type AssistantCitation } from "@heurel/contracts";
+import type { AssistantCitation } from "@heurel/contracts/assistantCitations";
+import { EnvironmentId, MessageId, ThreadId } from "@heurel/contracts/baseSchemas";
 import { serializeAssistantCitation } from "@heurel/shared/assistantCitations";
 import { composerMathRanges } from "@heurel/shared/composerInlineTokens";
 import { describe, expect, it } from "vite-plus/test";

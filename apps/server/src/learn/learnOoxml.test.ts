@@ -2,7 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import type { LearnFileAssertion } from "@heurel/contracts";
+import type { LearnFileAssertion } from "@heurel/contracts/learn";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import * as Fixtures from "./__fixtures__/ooxmlFixtures.ts";

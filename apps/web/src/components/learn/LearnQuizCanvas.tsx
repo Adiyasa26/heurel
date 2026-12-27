@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import {
   LEARN_MASTERY_QUIZ_THRESHOLD,
   LEARN_QUIZ_ANSWER_MAX_LENGTH,

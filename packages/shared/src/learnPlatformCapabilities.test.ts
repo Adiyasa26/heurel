@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { DesktopLearnPlatformCapabilities } from "@heurel/contracts";
+import { DesktopLearnPlatformCapabilities } from "@heurel/contracts/ipc";
 import * as Schema from "effect/Schema";
 
 import {

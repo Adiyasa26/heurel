@@ -1,4 +1,4 @@
-import type { FilesystemEntryMetadata } from "@heurel/contracts";
+import type { FilesystemEntryMetadata } from "@heurel/contracts/filesystem";
 import { filePreviewDelimiter } from "@heurel/shared/delimitedPreview";
 import { joinPath, resolveMarkdownLinkPath, resolvePathLinkTarget } from "@heurel/shared/fileLinks";
 import {

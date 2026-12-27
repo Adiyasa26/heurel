@@ -1,10 +1,6 @@
-import type {
-  ModelSelection,
-  ServerProvider,
-  ServerProviderModel,
-  SnapShotAccessibilityNode,
-  SnapShotSource,
-} from "@heurel/contracts";
+import type { SnapShotAccessibilityNode, SnapShotSource } from "@heurel/contracts/chatAttachment";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
+import type { ServerProvider, ServerProviderModel } from "@heurel/contracts/server";
 
 const lines = (...parts: ReadonlyArray<string | false | null | undefined>) =>
   parts.filter((part): part is string => typeof part === "string").join("\n");

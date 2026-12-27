@@ -1,3 +1,5 @@
+import type { ProviderSessionId } from "@heurel/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import {
   ProviderSetupError,
   type ChatGptReconnectProfile,
@@ -5,9 +7,7 @@ import {
   type ProviderAuthRespondInput,
   type ProviderAuthStartInput,
   type ProviderAuthState,
-  type ProviderInstanceId,
-  type ProviderSessionId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/providerSetup";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Function from "effect/Function";

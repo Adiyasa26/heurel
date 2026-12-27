@@ -1,13 +1,13 @@
 import {
-  isProviderAvailable,
   managedCapabilityDenial,
   type ManagedPolicySummary,
-  type ProviderInstanceConfig,
-  type ProviderInstanceId,
+} from "@heurel/contracts/managedPolicy";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import { isProviderAvailable, type ServerProvider } from "@heurel/contracts/server";
+import {
   resolveProjectProviderInstanceEnabled,
-  type ServerProvider,
   type ServerSettings,
-} from "@heurel/contracts";
+} from "@heurel/contracts/settings";
 
 import { getOnboardingProviderState } from "./providerReadiness.logic";
 
@@ -88,21 +88,6 @@ export const welcomeGuidesInstance = (
   groupWelcomeAgents(allowed, undefined, () => true, instanceId).tutors.some(
     (provider) => provider.instanceId === instanceId,
   );
-
-/** Older settings can also keep `enabled: false` inside `config`, which still turns the agent off. */
-export function turnedOnInstance(instance: ProviderInstanceConfig): ProviderInstanceConfig {
-  const { config } = instance;
-  const configOff =
-    typeof config === "object" &&
-    config !== null &&
-    "enabled" in config &&
-    config.enabled === false;
-  return {
-    ...instance,
-    enabled: true,
-    ...(configOff ? { config: { ...config, enabled: true } } : {}),
-  };
-}
 
 /** A CLI the server knows is too old or otherwise broken for Heurel; Settings updates it. */
 export function isBrokenVersion(provider: ServerProvider) {

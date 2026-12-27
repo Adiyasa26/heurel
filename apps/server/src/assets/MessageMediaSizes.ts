@@ -1,4 +1,4 @@
-import type { OrchestrationV2MessageMediaSizes } from "@heurel/contracts";
+import type { OrchestrationV2MessageMediaSizes } from "@heurel/contracts/orchestrationV2";
 import {
   classifyMarkdownImageSource,
   markdownImageSizeKey,

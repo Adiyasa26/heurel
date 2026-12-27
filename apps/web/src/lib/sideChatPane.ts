@@ -3,12 +3,10 @@ import {
   resolveSideThreadOpenTarget,
   type SideThreadOpenIntent,
 } from "@heurel/client-runtime/side-thread";
-import type {
-  OrchestrationV2ThreadShell,
-  ScopedThreadRef,
-  SideThreadOpenTarget,
-  ThreadId,
-} from "@heurel/contracts";
+import type { ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type { OrchestrationV2ThreadShell } from "@heurel/contracts/orchestrationV2";
+import type { SideThreadOpenTarget } from "@heurel/contracts/settings";
 
 import type { DraftId } from "../composerDraftStore";
 
@@ -17,7 +15,7 @@ import type { LinkedThreadTarget } from "@heurel/client-runtime/linked-thread";
 
 import { getClientSettings } from "../hooks/useSettings";
 import { isElementOfAnyWindow } from "./ownerWindow";
-import { rightPanelHostRef, useRightPanelStore } from "../rightPanelStore";
+import { openPanelInPlace, rightPanelHostRef, useRightPanelStore } from "../rightPanelStore";
 import { isThreadPoppedOut } from "../threadPopoutStore";
 
 /** Whether an event started in the side chat pane (`data-side-chat-pane`), which the main chat ignores. */
@@ -59,7 +57,8 @@ export function resolveThreadOpenRoute(
   if (isThreadPoppedOut(parentRef) || (fromPopout && isThreadPoppedOut(threadRef))) {
     return threadRef;
   }
-  useRightPanelStore.getState().openThread(parentRef, threadRef.threadId);
+  // The caller goes to the parent itself.
+  openPanelInPlace(() => useRightPanelStore.getState().openThread(parentRef, threadRef.threadId));
   return parentRef;
 }
 

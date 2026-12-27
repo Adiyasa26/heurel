@@ -1,9 +1,9 @@
+import type { ChatAttachment } from "@heurel/contracts/chatAttachment";
 import {
-  type ChatAttachment,
   isCompactionCommandMessage,
   type OrchestrationV2Actor,
   type OrchestrationV2CreationSource,
-} from "@heurel/contracts";
+} from "@heurel/contracts/orchestrationV2";
 import { assistantCitationsToPlainText } from "@heurel/shared/assistantCitations";
 import { isAttachmentOnlyBootstrapPrompt } from "@heurel/shared/composerContextReferences";
 import { voiceMessageDuration } from "@heurel/shared/speech";

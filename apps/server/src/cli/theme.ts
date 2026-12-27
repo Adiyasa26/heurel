@@ -8,7 +8,7 @@ import {
   EnvironmentThemeFile,
   EnvironmentThemeId,
   environmentThemeFileHasColors,
-} from "@heurel/contracts";
+} from "@heurel/contracts/server";
 import { fromJsonStringPretty, fromLenientJson } from "@heurel/shared/schemaJson";
 import { themeCssLoadsRemoteFiles } from "@heurel/shared/themeCss";
 import { BUILT_IN_THEME_IDS, UNPUBLISHABLE_THEME_IDS } from "@heurel/shared/themePalettes";
@@ -20,7 +20,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { Argument, Command, Flag } from "effect/cli";
+import * as Argument from "effect/cli/Argument";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
 import { lock } from "proper-lockfile";
 
 import { writeFileStringAtomically } from "@heurel/shared/atomicWrite";

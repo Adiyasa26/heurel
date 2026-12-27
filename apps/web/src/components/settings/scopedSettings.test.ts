@@ -1,12 +1,11 @@
+import { EnvironmentAuthorizationError } from "@heurel/contracts/auth";
+import { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import {
   DEFAULT_SERVER_SETTINGS,
-  EnvironmentAuthorizationError,
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
   type ServerSettings,
   type ServerSettingsPatch,
-} from "@heurel/contracts";
+} from "@heurel/contracts/settings";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { applyServerSettingsPatch } from "@heurel/shared/serverSettings";
 import * as Cause from "effect/Cause";

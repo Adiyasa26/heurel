@@ -1,10 +1,7 @@
-import {
-  ProviderOptionDescriptor,
-  type ProviderInstanceId,
-  type ServerProvider,
-  type ServerProviderModel,
-  type ServerSettings,
-} from "@heurel/contracts";
+import { ProviderOptionDescriptor } from "@heurel/contracts/model";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ServerProvider, ServerProviderModel } from "@heurel/contracts/server";
+import type { ServerSettings } from "@heurel/contracts/settings";
 import { createModelCapabilities } from "@heurel/shared/model";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";

@@ -3,7 +3,7 @@ import type {
   LearnDraftStreamEvent,
   LearnLessonId,
   LearnResultsKey,
-} from "@heurel/contracts";
+} from "@heurel/contracts/learn";
 import {
   isLearnProposalDraft as isProposalDraft,
   learnDraftBriefHasGoal,

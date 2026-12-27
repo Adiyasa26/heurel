@@ -1,9 +1,9 @@
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ChatAttachment } from "@heurel/contracts/chatAttachment";
 import type {
-  ChatAttachment,
   DesktopLearnCaptureTargetResult,
   DesktopLearnTargetLockInput,
-  EnvironmentId,
-} from "@heurel/contracts";
+} from "@heurel/contracts/ipc";
 
 import type { ComposerImageAttachment } from "~/composerDraftStore";
 import {

@@ -1,5 +1,5 @@
-import { EnvironmentId, ProjectId } from "@heurel/contracts";
-import type { DesktopLearnOverlayState } from "@heurel/contracts";
+import { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import type { DesktopLearnOverlayState } from "@heurel/contracts/ipc";
 import { T } from "gt-react";
 import { buildLearnContextRecord } from "@heurel/shared/learnContext";
 import { lazy, Suspense } from "react";

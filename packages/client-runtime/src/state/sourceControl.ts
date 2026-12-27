@@ -1,5 +1,5 @@
-import { WS_METHODS } from "@heurel/contracts";
-import { Atom } from "effect/reactivity";
+import { WS_METHODS } from "@heurel/contracts/rpc";
+import * as Atom from "effect/reactivity/Atom";
 
 import {
   createAtomCommandScheduler,

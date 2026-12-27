@@ -1,4 +1,4 @@
-import type { PullRequestChangeBreakdown } from "@heurel/contracts";
+import type { PullRequestChangeBreakdown } from "@heurel/contracts/pullRequest";
 import { summarizeChangedFiles } from "@heurel/shared/changedFileKind";
 import type { ProviderFileStats } from "@heurel/source-control-core/server/PullRequestProvider";
 

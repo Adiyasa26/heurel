@@ -1,10 +1,10 @@
-import {
-  EnvironmentId,
-  type ProviderInstanceId,
-  type ServerProvider,
-  type ServerProviderUsageLimits,
-  type UsageLimitSourceSnapshots,
-} from "@heurel/contracts";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type {
+  ServerProviderUsageLimits,
+  UsageLimitSourceSnapshots,
+} from "@heurel/contracts/providerUsageLimits";
+import type { ServerProvider } from "@heurel/contracts/server";
 import {
   collectLimitAccounts,
   collectLimitPools,

@@ -1,8 +1,6 @@
-import type {
-  EnvironmentId,
-  ProviderInstanceId,
-  ProviderRuntimeModeLimit,
-} from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ProviderRuntimeModeLimit } from "@heurel/contracts/server";
 import { createContext } from "react";
 
 import { useEnvironmentQuery } from "./query";

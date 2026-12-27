@@ -1,4 +1,4 @@
-import type { ThreadId } from "@heurel/contracts";
+import type { ThreadId } from "@heurel/contracts/baseSchemas";
 import { restoreHistoryPageBodies } from "@heurel/shared/orchestrationV2DedupedBodies";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

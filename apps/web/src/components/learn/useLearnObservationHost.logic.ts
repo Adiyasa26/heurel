@@ -1,10 +1,12 @@
 import type {
   DesktopLearnRequestObservationSnapshotInput,
   DesktopLearnRequestObservationSnapshotResult,
+} from "@heurel/contracts/ipc";
+import type {
   LearnObservationRequestEvent,
   LearnObservationResponseInput,
   LearnObservationScreenshotPayload,
-} from "@heurel/contracts";
+} from "@heurel/contracts/learnObservation";
 
 const JPEG_DATA_URL_PREFIX = /^data:image\/jpeg;base64,/i;
 const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;

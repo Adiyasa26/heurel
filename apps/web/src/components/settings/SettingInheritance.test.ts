@@ -1,4 +1,5 @@
-import { DEFAULT_SERVER_SETTINGS, EnvironmentId, ProjectId } from "@heurel/contracts";
+import { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
+import { DEFAULT_SERVER_SETTINGS } from "@heurel/contracts/settings";
 import { resolveProjectSettings } from "@heurel/shared/projectSettings";
 import { describe, expect, it } from "vite-plus/test";
 

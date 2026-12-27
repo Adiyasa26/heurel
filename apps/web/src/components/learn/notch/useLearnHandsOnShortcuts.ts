@@ -4,7 +4,7 @@ import {
   type DesktopLearnShortcutAction,
   showsLearnObservationChrome,
   toggleLearnTutorUpdate,
-} from "@heurel/contracts";
+} from "@heurel/contracts/ipc";
 import { useEffect, useEffectEvent } from "react";
 
 import {

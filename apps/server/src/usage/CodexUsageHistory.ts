@@ -1,4 +1,4 @@
-import { ModelSelection } from "@heurel/contracts";
+import { ModelSelection } from "@heurel/contracts/modelSelection";
 import type { UsageSpeed } from "@heurel/provider-core/server/usage";
 import * as NodeSqliteClient from "@heurel/shared/nodeSqliteClient";
 import * as Context from "effect/Context";

@@ -1,6 +1,7 @@
 import { resolveProviderProbeTimeoutMs } from "@heurel/provider-core/server/snapshotProbe";
 import type { SendUserTurnOptions } from "@muse-code/sdk";
-import { ModelCapabilities, ServerProviderModel } from "@heurel/contracts";
+import { ModelCapabilities } from "@heurel/contracts/model";
+import { ServerProviderModel } from "@heurel/contracts/server";
 import { MuseSettings } from "../settings.ts";
 import { createModelCapabilities, getProviderOptionDescriptors } from "@heurel/shared/model";
 import * as HostProcess from "@heurel/shared/HostProcess";

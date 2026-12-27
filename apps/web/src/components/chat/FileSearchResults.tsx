@@ -1,4 +1,4 @@
-import type { OrchestrationV2FileSearchResult } from "@heurel/contracts";
+import type { OrchestrationV2FileSearchResult } from "@heurel/contracts/orchestrationV2";
 import { groupFileSearchResults } from "@heurel/client-runtime/work-log/item-detail";
 import { splitSearchText, type SearchRange } from "@heurel/shared/paletteSearch";
 import { useGT, plural, part as gtPart } from "gt-react";

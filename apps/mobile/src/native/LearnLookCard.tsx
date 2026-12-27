@@ -1,4 +1,5 @@
-import type { ChatImageAttachment, EnvironmentId } from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ChatImageAttachment } from "@heurel/contracts/chatAttachment";
 import { parseLearnLook, snapLearnLookToAccessibility } from "@heurel/shared/learnLook";
 import { Image } from "expo-image";
 import { T, useGT } from "gt-react-native";

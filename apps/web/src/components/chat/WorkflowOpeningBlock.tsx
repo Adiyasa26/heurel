@@ -9,12 +9,9 @@ import {
   type RuntimeSubagent,
   type WorkflowOpening,
 } from "@heurel/client-runtime/state/subagentRuntime";
-import type {
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ServerProvider,
-} from "@heurel/contracts";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ServerProvider } from "@heurel/contracts/server";
 import { ChevronRightIcon, WorkflowIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -182,7 +179,7 @@ function WorkflowMemberRow(props: {
           </span>
           {member.cached || member.startedAt ? (
             <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-              <WorkflowMemberElapsed member={member} />
+              <WorkflowMemberElapsed environmentId={props.environmentId} member={member} />
             </span>
           ) : null}
           {threadId !== null ? (
@@ -204,7 +201,7 @@ function WorkflowMemberRow(props: {
             )}
             providers={props.providers}
             driver={props.driver}
-            elapsed={<WorkflowMemberElapsed member={member} />}
+            elapsed={<WorkflowMemberElapsed environmentId={props.environmentId} member={member} />}
             status={member.status}
             result={member.result ?? member.error}
             progress={member.progress}

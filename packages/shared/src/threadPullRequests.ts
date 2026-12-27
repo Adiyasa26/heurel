@@ -1,4 +1,7 @@
-import type { ThreadLinkedPullRequest, ThreadPullRequestLink } from "@heurel/contracts";
+import type {
+  ThreadLinkedPullRequest,
+  ThreadPullRequestLink,
+} from "@heurel/contracts/threadPullRequest";
 
 import { parseUrl } from "./url.ts";
 

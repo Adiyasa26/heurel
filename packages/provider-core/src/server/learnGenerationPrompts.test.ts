@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { LEARN_WARMUP_HTML_MAX_BYTES, ProviderInstanceId } from "@heurel/contracts";
+import { LEARN_WARMUP_HTML_MAX_BYTES } from "@heurel/contracts/learn";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import { parseLearnWizardPlan } from "@heurel/shared/learnPlanning";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

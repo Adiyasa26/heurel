@@ -1,4 +1,5 @@
-import type { ChatAttachment, ScopedThreadRef } from "@heurel/contracts";
+import type { ChatAttachment } from "@heurel/contracts/chatAttachment";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import { imageMimeType } from "@heurel/shared/image";
 import type { StackNavigationProp } from "nitro-ui-navigation";
 import type { View } from "nitro-ui-renderer/hybrids";

@@ -1,4 +1,4 @@
-import { PastedTextAttachmentSource } from "@heurel/contracts";
+import { PastedTextAttachmentSource } from "@heurel/contracts/chatAttachment";
 import type { PickedAttachment } from "app-heureluikit";
 import * as Schema from "effect/Schema";
 

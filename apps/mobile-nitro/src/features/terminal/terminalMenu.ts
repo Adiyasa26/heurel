@@ -1,5 +1,6 @@
 import { type KnownTerminalSession } from "@heurel/client-runtime/state/terminal";
-import { DEFAULT_TERMINAL_ID, type ProjectScript } from "@heurel/contracts";
+import type { ProjectScript } from "@heurel/contracts/project";
+import { DEFAULT_TERMINAL_ID } from "@heurel/contracts/terminal";
 import { fileBasename, isWindowsAbsolutePath } from "@heurel/shared/path";
 import { nextTerminalId } from "@heurel/shared/terminalLabels";
 import { resolveTerminalSessionLabel } from "@heurel/shared/terminalLabelsCopy";

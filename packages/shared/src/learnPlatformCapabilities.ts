@@ -1,4 +1,4 @@
-import type { DesktopLearnPlatformCapabilities } from "@heurel/contracts";
+import type { DesktopLearnPlatformCapabilities } from "@heurel/contracts/ipc";
 
 /**
  * Assumed when a host reports no capabilities: nothing outside the app can be reached, so every

@@ -1,5 +1,5 @@
 import * as DateTime from "effect/DateTime";
-import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import { exhaustedUsageWindow } from "@heurel/shared/usageLimits";
 import { describe, expect, it } from "vite-plus/test";
 

@@ -1,11 +1,5 @@
-import {
-  IsoDateTime,
-  LearnCourseId,
-  LearnCourseUid,
-  PositiveInt,
-  ProjectId,
-  ThreadId,
-} from "@heurel/contracts";
+import { IsoDateTime, PositiveInt, ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
+import { LearnCourseId, LearnCourseUid } from "@heurel/contracts/learn";
 import { writeFileStringAtomically } from "@heurel/shared/atomicWrite";
 import { normalizeProjectPathForComparison } from "@heurel/shared/path";
 import * as Context from "effect/Context";
