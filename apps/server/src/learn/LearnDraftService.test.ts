@@ -2016,6 +2016,9 @@ describe("LearnMaterialService", () => {
           if (url.pathname === "/broken") {
             return Effect.fail(new FirecrawlLocal.FirecrawlLocalError({ reason: "failed" }));
           }
+          if (url.pathname === "/slow") {
+            return Effect.fail(new FirecrawlLocal.FirecrawlLocalError({ reason: "timeout" }));
+          }
           const isEmpty = url.pathname === "/frame" || url.pathname === "/still-empty";
           const end = url.pathname === "/moves" ? new URL("/plain", url) : url;
           return Effect.succeed({
@@ -2046,6 +2049,7 @@ describe("LearnMaterialService", () => {
         });
         expect(yield* refused("moves")).toBe("already-added");
         expect(yield* refused("broken")).toBe("needs-browser");
+        expect(yield* refused("slow")).toBe("timeout");
         expect(yield* refused("still-empty")).toBe("needs-browser");
         expect(yield* refused("frame")).toBe("site-refused");
         expect(yield* refused("robots")).toBe("site-refused");

@@ -16,7 +16,6 @@ import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FiberHandle from "effect/FiberHandle";
 import * as FileSystem from "effect/FileSystem";
@@ -66,14 +65,14 @@ const STALLED_DOWNLOAD = "1 minute";
 const PROGRESS_EVERY_MS = 250;
 
 /**
- * `off`: it is not in use here. `failed`: it could not open the page. Neither has a cause, because
- * the errors of a process name its arguments, and an address can hold a private key.
+ * Process errors include arguments, and the address may contain a private key.
  */
 export class FirecrawlLocalError extends Schema.TaggedError<FirecrawlLocalError>()(
   "FirecrawlLocalError",
-  { reason: Schema.Literals(["off", "failed"]) },
+  { reason: Schema.Literals(["off", "failed", "timeout"]) },
 ) {
   override get message(): string {
+    if (this.reason === "timeout") return "Firecrawl Local took too long to open the page.";
     return this.reason === "off"
       ? "Firecrawl Local is not in use."
       : "Firecrawl Local could not open the page.";
@@ -296,7 +295,6 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
         readonly arguments: ReadonlyArray<string>;
         readonly chrome?: string;
         readonly maxBytes: number;
-        readonly timeout: Duration.Input;
       },
     ) {
       const work = Effect.gen(function* () {
@@ -327,11 +325,7 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
         if (size > input.maxBytes) return undefined;
         return { code: yield* child.exitCode, text: Buffer.concat(chunks).toString("utf8") };
       });
-      return yield* work.pipe(
-        Effect.scoped,
-        Effect.timeoutOption(input.timeout),
-        Effect.map(Option.getOrUndefined),
-      );
+      return yield* Effect.scoped(work);
     },
     // Node throws some errors of a start, such as a policy that blocks the program.
     Effect.catchDefect(() => Effect.undefined),
@@ -350,8 +344,9 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
         const answer = yield* run(copy, {
           arguments: ["--version"],
           maxBytes: MAX_VERSION_BYTES,
-          timeout: VERSION_TIMEOUT,
-        });
+        }).pipe(
+          Effect.timeoutOrElse({ duration: VERSION_TIMEOUT, orElse: () => Effect.undefined }),
+        );
         isRight =
           answer?.code === 0 &&
           answer.text.replace(/\r?\n$/, "") === `${PROGRAM} ${FIRECRAWL_LOCAL_VERSION}`;
@@ -510,13 +505,14 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
     Effect.gen(function* () {
       yield* choose({ enabled: false });
       yield* FiberHandle.clear(downloading);
-      yield* report({ problem: null });
       yield* Deferred.succeed(stopRun, undefined);
       yield* running.withPermits(1)(discard(path.dirname(ownFile)));
+      yield* report({ problem: null });
     }),
   );
 
   const failed = new FirecrawlLocalError({ reason: "failed" });
+  const timedOut = new FirecrawlLocalError({ reason: "timeout" });
   const render = Effect.fn("FirecrawlLocal.render")(function* (address: URL) {
     yield* recheck;
     return yield* running.withPermits(1)(
@@ -533,8 +529,10 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
           arguments: ["scrape", target.href, ...RENDER_ARGUMENTS],
           chrome,
           maxBytes: MAX_ANSWER_BYTES,
-          timeout: RENDER_TIMEOUT,
-        }).pipe(Effect.raceFirst(Deferred.await(stop)));
+        }).pipe(
+          Effect.timeoutOrElse({ duration: RENDER_TIMEOUT, orElse: () => Effect.fail(timedOut) }),
+          Effect.raceFirst(Deferred.await(stop)),
+        );
         const page = Option.getOrUndefined(decodeAnswer(answer?.text));
         if (answer?.code !== 0 || page?.success !== true) {
           const code = page?.success === false ? page.code : "";
@@ -543,7 +541,7 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
           });
           // It may be gone, or be another file by now.
           yield* report({});
-          return yield* failed;
+          return yield* code === "SCRAPE_TIMEOUT" ? timedOut : failed;
         }
         const { metadata, rawHtml } = page.data;
         return { url: metadata.url, status: metadata.statusCode, html: rawHtml };

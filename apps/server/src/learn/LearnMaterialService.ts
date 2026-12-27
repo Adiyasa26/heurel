@@ -505,9 +505,15 @@ const make = Effect.gen(function* () {
 
   /** The page as a browser shows it. Without one that Heurel may use, `reason` stays. */
   const readInBrowser = Effect.fnUntraced(function* (address: URL, reason: LearnMaterialProblem) {
-    const rendered = yield* firecrawl
-      .render(address)
-      .pipe(Effect.mapError((cause) => new LearnMaterialError({ reason, cause })));
+    const rendered = yield* firecrawl.render(address).pipe(
+      Effect.mapError(
+        (cause) =>
+          new LearnMaterialError({
+            reason: cause.reason === "timeout" ? "timeout" : reason,
+            cause,
+          }),
+      ),
+    );
     const url = yield* publicPages.accept(rendered).pipe(Effect.mapError(pageProblem));
     if (isVideoPage(url)) return yield* refuse("video");
     const bytes = Buffer.from(rendered.html);

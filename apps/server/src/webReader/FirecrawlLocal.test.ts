@@ -20,6 +20,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 import { expect } from "vite-plus/test";
 
@@ -233,6 +234,8 @@ it.live("uses the copy on the computer after a click, and never lets it reach th
       expect(yield* Effect.flip(reader.render(ADDRESS))).toMatchObject({ reason: "failed" });
       computer.state.answer = JSON.stringify({ success: false, code: "RENDER_FAILED" });
       expect(yield* Effect.flip(reader.render(ADDRESS))).toMatchObject({ reason: "failed" });
+      computer.state.answer = JSON.stringify({ success: false, code: "SCRAPE_TIMEOUT" });
+      expect(yield* Effect.flip(reader.render(ADDRESS))).toMatchObject({ reason: "timeout" });
 
       computer.state.answer = answerFor() + " ".repeat(17 * 1024 * 1024);
       expect(yield* Effect.flip(reader.render(ADDRESS))).toMatchObject({ reason: "failed" });
@@ -336,6 +339,18 @@ it.live("downloads its own copy, once, and only starts the file it expects", () 
       expect(filesIn()).toEqual(["firecrawl-local-0.1.1"]);
 
       computer.state.halfway = false;
+      computer.state.file = right.subarray(0, 10);
+      yield* reader.install({ allowDownload: true });
+      expect(yield* until((status) => status.problem !== null)).toMatchObject({
+        copy: null,
+        problem: "download",
+      });
+      computer.state.file = Buffer.concat([right, Buffer.from("extra")]);
+      yield* reader.install({ allowDownload: true });
+      expect(yield* until((status) => status.problem !== null)).toMatchObject({
+        copy: null,
+        problem: "unverified",
+      });
       computer.state.file = Buffer.alloc(right.length, "x");
       yield* reader.install({ allowDownload: true });
       expect(yield* until((status) => status.problem !== null)).toMatchObject({
@@ -354,6 +369,19 @@ it.live("downloads its own copy, once, and only starts the file it expects", () 
       });
       yield* reader.render(ADDRESS);
 
+      const subscribed = yield* Deferred.make<void>();
+      const watch = yield* reader.changes.pipe(
+        Stream.tap(() => Deferred.succeed(subscribed, undefined)),
+        Stream.filter((status) => !status.enabled && status.copy === null),
+        Stream.runHead,
+        Effect.forkChild,
+      );
+      yield* Deferred.await(subscribed);
+      yield* reader.remove;
+      yield* Fiber.join(watch);
+
+      yield* reader.install({ allowDownload: true });
+      yield* until((status) => status.copy?.source === "heurel");
       // Something changed the file: it is not started again.
       const own = NodePath.join(stateDir, "web-reader", "firecrawl-local-0.1.1", computer.fileName);
       NodeFS.writeFileSync(own, Buffer.alloc(right.length, "y"));
@@ -363,6 +391,24 @@ it.live("downloads its own copy, once, and only starts the file it expects", () 
       yield* reader.remove;
       expect(filesIn()).not.toContain("firecrawl-local-0.1.1");
     }).pipe(Effect.provide(layer));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("times out a hung browser and stops its helpers", () =>
+  Effect.gen(function* () {
+    const computer = yield* makeComputer();
+    computer.putCopy();
+    computer.state.answer = "hang";
+    yield* Effect.gen(function* () {
+      const reader = yield* FirecrawlLocal.FirecrawlLocal;
+      yield* reader.install({ allowDownload: false });
+      const page = yield* Effect.forkChild(Effect.flip(reader.render(ADDRESS)));
+      yield* Deferred.await(computer.started);
+      yield* TestClock.adjust("45 seconds");
+      expect(yield* Fiber.join(page)).toMatchObject({ reason: "timeout" });
+      yield* Deferred.await(computer.stopped);
+      expect(NodeFS.existsSync(computer.runs.at(-1)!.folder)).toBe(false);
+    }).pipe(Effect.provide(computer.start()));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
