@@ -110,6 +110,7 @@ import * as ProviderHostLive from "./provider/ProviderHostLive.ts";
 import * as ProviderAutoUpdate from "./provider/ProviderAutoUpdate.ts";
 import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
+import * as FirecrawlLocal from "./webReader/FirecrawlLocal.ts";
 import * as AcpRegistrySupport from "@heurel/provider-acp-registry/server/AcpRegistrySupport";
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
@@ -1149,6 +1150,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provideMerge(LearnMaterialService.layer),
       Layer.provideMerge(LearnService.layer),
       Layer.provide(PublicPage.layer),
+      Layer.provideMerge(FirecrawlLocal.layer),
       Layer.provide(Layer.merge(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink)),
     ),
   ),
