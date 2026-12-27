@@ -2,9 +2,13 @@ import { EnvironmentId, ProjectId, ThreadId } from "@heurel/contracts/baseSchema
 import { SourceControlProviderKind } from "@heurel/contracts/sourceControl";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-const state = vi.hoisted(() => ({ openIssue: vi.fn() }));
+const state = vi.hoisted(() => ({ openIssue: vi.fn(), noSidePanel: false }));
 const environmentId = EnvironmentId.make("env");
 
+vi.mock("react", async (original) => ({
+  ...(await original<typeof import("react")>()),
+  use: () => state.noSidePanel,
+}));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
 vi.mock("../components/issue/issueListPreferences", () => ({
   readIssueListPreferences: () => ({}),
@@ -45,6 +49,7 @@ const threadRef = { environmentId, threadId: ThreadId.make("thread") };
 
 function setup() {
   state.openIssue.mockReset();
+  state.noSidePanel = false;
 }
 
 function click(modifiers: { altKey?: boolean; shiftKey?: boolean } = {}) {
@@ -67,5 +72,14 @@ describe("useOpenIssueLink", () => {
       threadRef,
       expect.objectContaining({ tracker: "github", scope: "owner/repo", key: "1" }),
     );
+  });
+
+  it("leaves the link to the browser in a chat without a side panel", () => {
+    setup();
+    state.noSidePanel = true;
+    const event = click();
+    expect(useOpenIssueLink(threadRef)(event, url)).toBe(false);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(state.openIssue).not.toHaveBeenCalled();
   });
 });
