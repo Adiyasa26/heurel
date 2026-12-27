@@ -15,6 +15,7 @@ concurrency:
 env:
   VERSION: 0.1.1
   TAG: firecrawl-local-0.1.1
+  RUST: 1.101.0
   GH_REPO: ${{ github.repository }}
 
 defaults:
@@ -26,12 +27,17 @@ jobs:
   prepare:
     if: github.repository == 'Adiyasa26/heurel' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: write
     outputs:
       release: ${{ steps.draft.outputs.release }}
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
       # The licence asks for the source next to the program. The package has no licence file, so it
       # comes from the commit that the package names.
       - name: Fetch the source package and the licence
@@ -42,7 +48,26 @@ jobs:
           5a0f837d8b3687aab45c6d4ad5c2dddf21849c883501e24145df4c32787be964  $TAG.crate
           9b4649365c4f29d8f41301f4cda1e5bd9da51cf1bbb19ab9d568ff57d56e3b33  LICENSE
           EOF
-          tar -xzf "$TAG.crate" --strip-components=1 "$TAG/Cargo.lock"
+          tar -xzf "$TAG.crate"
+          cp "$TAG/Cargo.lock" Cargo.lock
+
+      # `cargo vendor` only downloads and runs no code of a package, so it may run in this job.
+      - name: Write the notices of everything inside the program
+        run: |
+          rustup toolchain install $RUST --profile minimal --no-self-update
+          cargo +$RUST vendor --locked --versioned-dirs --manifest-path "$TAG/Cargo.toml" vendor > /dev/null
+          mkdir texts
+          for name in Apache-2.0 BSD-3-Clause MIT MPL-2.0; do
+            curl -fsSL --retry 3 -o "texts/$name.txt" "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/$name.txt"
+          done
+          sha256sum --check --strict <<EOF
+          074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff  texts/Apache-2.0.txt
+          5a93d5831e1297ab10fe643e1a631e83be392896da14ee2951285a79012df69d  texts/BSD-3-Clause.txt
+          b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5  texts/MIT.txt
+          66a3107d5ad6a058aab753eaac2047ccb2ed0e39465dd0fe5844da3e300d5172  texts/MPL-2.0.txt
+          EOF
+          node .github/scripts/firecrawl-local-notices.cjs Cargo.lock vendor texts \
+            "$(rustc +$RUST --print sysroot)/share/doc/rust/COPYRIGHT-library.html" THIRD-PARTY-NOTICES.txt
 
       - name: Find or make the one draft and empty it
         id: draft
@@ -62,7 +87,7 @@ jobs:
           cat > notes.md <<EOF
           [Firecrawl Local](https://github.com/firecrawl/firecrawl/tree/7c16513e6ada9df5d9a6cfa6a1a1cfda3c841f9d/apps/local) $VERSION, built without changes from its published source package for Heurel. Heurel downloads it only when you choose to install it, and runs it as its own process.
 
-          Licence: AGPL-3.0, see \`LICENSE\`. Source: \`$TAG.crate\` and \`Cargo.lock\`, built with \`cargo install firecrawl-local --version $VERSION --locked\`.
+          Licence: AGPL-3.0, see \`LICENSE\`. Source: \`$TAG.crate\` and \`Cargo.lock\`, built with \`cargo install firecrawl-local --version $VERSION --locked\`. The packages inside it: \`THIRD-PARTY-NOTICES.txt\`.
           EOF
           release="$(cut -d' ' -f1 found.txt)"
           if [ -z "$release" ]; then
@@ -76,7 +101,7 @@ jobs:
               gh api --silent -X DELETE "repos/$GH_REPO/releases/assets/$id"
             done < old.txt
           fi
-          for file in LICENSE Cargo.lock "$TAG.crate"; do
+          for file in LICENSE Cargo.lock THIRD-PARTY-NOTICES.txt "$TAG.crate"; do
             gh api --silent -X POST -H 'Content-Type: application/octet-stream' --input "$file" \
               "https://uploads.github.com/repos/$GH_REPO/releases/$release/assets?name=$file"
           done
@@ -111,8 +136,8 @@ jobs:
           # Else Windows needs the Visual C++ runtime, which not every computer has.
           RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
         run: |
-          rustup toolchain install 1.101.0 --profile minimal --no-self-update
-          cargo +1.101.0 install firecrawl-local --version "$VERSION" --locked --root built
+          rustup toolchain install $RUST --profile minimal --no-self-update
+          cargo +$RUST install firecrawl-local --version "$VERSION" --locked --root built
           cp "built/bin/firecrawl-local${{ matrix.extension }}" "$FILE"
 
       - name: Install Chromium
@@ -175,7 +200,7 @@ jobs:
           gh api --paginate "repos/$GH_REPO/releases/$RELEASE/assets?per_page=100" \
             --jq '.[] | select(.state == "uploaded" and .size > 0) | [.name, .size, .digest] | @tsv' | sort > files.tsv
           cat files.tsv
-          printf '%s\n' LICENSE Cargo.lock "$TAG.crate" "$TAG"-{windows-x64.exe,macos-arm64,macos-x64,linux-x64,linux-arm64} | sort > expected.txt
+          printf '%s\n' LICENSE Cargo.lock THIRD-PARTY-NOTICES.txt "$TAG.crate" "$TAG"-{windows-x64.exe,macos-arm64,macos-x64,linux-x64,linux-arm64} | sort > expected.txt
           cut -f1 files.tsv | diff expected.txt -
           {
             echo '| File | Bytes | SHA-256 |'
