@@ -104,6 +104,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   learnMaterials: Schema.optionalKey(Schema.Boolean),
   /** `learn.addMaterial` also takes the address of a web page. */
   learnPages: Schema.optionalKey(Schema.Boolean),
+  /** `learn.refreshMaterial` */
+  learnPageRefresh: Schema.optionalKey(Schema.Boolean),
   fileAttachments: Schema.optionalKey(
     Schema.Struct({
       maxUploadBytes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),

@@ -4,6 +4,7 @@ import {
   describeLearnMaterial,
   learnMaterialLabel,
   learnMaterialOutline,
+  newerLearnPages,
 } from "@heurel/shared/learnMaterials";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -118,6 +119,7 @@ function describeList(
   texts: ReadonlyMap<string, string>,
 ): string {
   const outlineRoom = Math.floor(OUTLINE_MAX_CHARS / Math.max(1, materials.length));
+  const newer = newerLearnPages(materials);
   const entries = materials.map((item) => {
     if (item.needsConsent === true) {
       return `- ${learnMaterialLabel(item)}: waits for the learner's permission, so it cannot be read.`;
@@ -128,7 +130,7 @@ function describeList(
     }
     const outline = item.kind === "course" ? "" : learnMaterialOutline(item, text).join("\n  ");
     return [
-      `- ${describeLearnMaterial(item)}, ${text.length} characters, sourceId ${item.sourceId}`,
+      `- ${describeLearnMaterial(item, newer.get(item.number))}, ${text.length} characters, sourceId ${item.sourceId}`,
       ...(outline === "" ? [] : [clip(`  ${outline}`, outlineRoom)]),
     ].join("\n");
   });
@@ -216,7 +218,8 @@ const make = Effect.gen(function* () {
         if (text === undefined) return yield* refuse("material-missing");
         const unit = item.pages === undefined ? "part" : "page";
         const pages = splitText(text, unit === "page");
-        const head = `${describeLearnMaterial(item)}. ${DATA_NOTICE}`;
+        const newer = newerLearnPages(list.materials).get(item.number);
+        const head = `${describeLearnMaterial(item, newer)}. ${DATA_NOTICE}`;
         if (find !== undefined && find.trim() !== "") {
           const searched =
             page === undefined ? pages : pages.map((p, i) => (i + 1 < page ? "" : p));

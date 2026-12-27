@@ -3864,6 +3864,8 @@ const layerWsRpc = (
             learnMaterials.remove(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnAllowMaterial]: (input) =>
             learnMaterials.allow(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnRefreshMaterial]: (input) =>
+            learnMaterials.refresh(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnListMaterials]: ({ owner }) =>
             learnMaterials.list(owner).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnSetCourseArchived]: (input) =>

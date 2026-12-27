@@ -57,6 +57,8 @@ import type {
   LearnVerifyObservationResult,
   LearnAddMaterialInput,
   LearnAllowMaterialInput,
+  LearnRefreshMaterialInput,
+  LearnRefreshMaterialResult,
   LearnRemoveMaterialInput,
   LearnListMaterialsInput,
   LearnMaterial,
@@ -282,6 +284,10 @@ const learnEnvironment = {
   allowMaterial: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:allowMaterial",
     tag: WS_METHODS.learnAllowMaterial,
+  }),
+  refreshMaterial: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:refreshMaterial",
+    tag: WS_METHODS.learnRefreshMaterial,
   }),
   listMaterials: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:listMaterials",
@@ -743,6 +749,11 @@ export interface LearnLibraryRpcClient {
   ) => Promise<LearnCallResult<LearnMaterial>>;
   readonly removeMaterial: (input: LearnRemoveMaterialInput) => Promise<LearnCallResult<void>>;
   readonly allowMaterial: (input: LearnAllowMaterialInput) => Promise<LearnCallResult<void>>;
+  /** Reads a web page again. `signal` stops the wait. */
+  readonly refreshMaterial: (
+    input: LearnRefreshMaterialInput,
+    signal: AbortSignal,
+  ) => Promise<LearnCallResult<LearnRefreshMaterialResult>>;
   readonly listMaterials: (
     input: LearnListMaterialsInput,
   ) => Promise<LearnCallResult<LearnMaterialList>>;
@@ -784,6 +795,7 @@ export function useLearnLibraryRpcClient(
   const runAddMaterial = useAtomCommand(learnEnvironment.addMaterial, options);
   const runRemoveMaterial = useAtomCommand(learnEnvironment.removeMaterial, options);
   const runAllowMaterial = useAtomCommand(learnEnvironment.allowMaterial, options);
+  const runRefreshMaterial = useAtomCommand(learnEnvironment.refreshMaterial, options);
   const runListMaterials = useAtomCommand(learnEnvironment.listMaterials, options);
   const runSetDraftArchived = useAtomCommand(learnEnvironment.setDraftArchived, options);
   const runDeleteDraft = useAtomCommand(learnEnvironment.deleteDraft, options);
@@ -823,6 +835,8 @@ export function useLearnLibraryRpcClient(
       ),
     removeMaterial: (input) => call((environmentId) => runRemoveMaterial({ environmentId, input })),
     allowMaterial: (input) => call((environmentId) => runAllowMaterial({ environmentId, input })),
+    refreshMaterial: (input, signal) =>
+      call((environmentId) => runRefreshMaterial({ environmentId, input }, { signal })),
     listMaterials: (input) => call((environmentId) => runListMaterials({ environmentId, input })),
     setDraftArchived: (input) =>
       call((environmentId) => runSetDraftArchived({ environmentId, input })),
