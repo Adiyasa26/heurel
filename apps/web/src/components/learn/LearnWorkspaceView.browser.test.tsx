@@ -755,7 +755,10 @@ describe("course material", () => {
     using client = setup(materials);
     client.refreshMaterial
       .mockImplementationOnce(async () => {
-        materials.push(latest);
+        materials.push({
+          ...latest,
+          page: { ...latest.page, url: "https://photos.test/exposure" },
+        });
         return ok({ result: "changed", material: latest } as const);
       })
       .mockResolvedValueOnce(ok({ result: "already-newest", existing: latest }));
@@ -764,14 +767,29 @@ describe("course material", () => {
       return ok(undefined);
     });
     await using screen = await render(<client.Course />);
+    const pendingList =
+      Promise.withResolvers<Awaited<ReturnType<LearnLibraryRpcClient["listMaterials"]>>>();
+    client.listMaterials.mockReturnValueOnce(pendingList.promise);
     await check();
+    await expect.element(screen.getByText("Checking for changes…")).toBeVisible();
+    await expect.element(button("View new text")).not.toBeInTheDocument();
+    const reopenedList =
+      Promise.withResolvers<Awaited<ReturnType<LearnLibraryRpcClient["listMaterials"]>>>();
+    client.listMaterials.mockReturnValueOnce(reopenedList.promise);
+    await screen.rerender(<client.Course open={false} />);
+    await screen.rerender(<client.Course />);
+    await act(() => pendingList.resolve(ok({ materials: [...materials], removed: [] })));
+    await expect.element(button("View new text")).not.toBeInTheDocument();
+    await act(() => reopenedList.resolve(ok({ materials: [...materials], removed: [] })));
     await expect
       .element(screen.getByText("This page has changed. You now have both texts."))
       .toBeVisible();
     await userEvent.click(button("View new text"));
-    expect(client.openFile).toHaveBeenCalledWith(
-      expect.objectContaining({ source: expect.objectContaining({ sourceId: latest.sourceId }) }),
-    );
+    const preview = expect.objectContaining({
+      source: expect.objectContaining({ sourceId: latest.sourceId }),
+      page: expect.objectContaining({ url: "https://photos.test/exposure" }),
+    });
+    expect(client.openFile).toHaveBeenCalledWith(preview);
     await userEvent.click(button("Remove the old text"));
     await expect.element(page.getByRole("alertdialog")).toBeVisible();
     expect(client.removeMaterial).not.toHaveBeenCalled();
@@ -781,7 +799,7 @@ describe("course material", () => {
       .element(screen.getByText("You already have the newest text (File 5)."))
       .toBeVisible();
     await userEvent.click(button("View it"));
-    expect(client.openFile).toHaveBeenCalledTimes(2);
+    expect(client.openFile).toHaveBeenNthCalledWith(2, preview);
     await userEvent.click(button("Dismiss"));
     await expect.element(button("View it")).not.toBeInTheDocument();
     await userEvent.click(button("Actions for Exposure"));
@@ -816,6 +834,21 @@ describe("course material", () => {
     await expect.element(screen.getByText(/File 5/)).toBeVisible();
     await expect.element(button("Actions for Exposure")).not.toBeInTheDocument();
     await expect.element(button("Remove the old text")).not.toBeInTheDocument();
+  });
+
+  it("keeps the saved copy when even replacing it would exceed the limit", async () => {
+    using client = setup([first]);
+    client.refreshMaterial.mockResolvedValue(
+      ok({ result: "no-room", problem: "too-much-together" }),
+    );
+    await using screen = await render(<client.Course />);
+    await check();
+    await userEvent.click(button("Replace the old text"));
+    await expect.element(screen.getByText("Choose files totaling up to 100 MB.")).toBeVisible();
+    await expect.element(screen.getByText(/Your saved copy is still here/)).toBeVisible();
+    await expect.element(button("Replace the old text")).not.toBeInTheDocument();
+    await userEvent.click(button("Dismiss"));
+    await expect.element(button("Actions for Exposure")).toBeEnabled();
   });
 
   it("stops only the check and drops a row removed in another window", async () => {

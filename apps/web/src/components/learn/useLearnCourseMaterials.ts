@@ -66,7 +66,7 @@ export function useLearnCourseMaterials(
   const [dialogOpen, setDialogOpen] = useState(false);
   const [dialogFile, setDialogFile] = useState<LearnOpenFile | null>(null);
   const open = details?.open ?? dialogOpen;
-  const request = useRef(0);
+  const request = useRef<Promise<void> | null>(null);
   const loaded = useRef<string | null>(null);
   const key = client ? JSON.stringify([environmentId, courseUid]) : null;
   const [dialogKey, setDialogKey] = useState(key);
@@ -75,38 +75,43 @@ export function useLearnCourseMaterials(
     setDialogOpen(false);
     setDialogFile(null);
   }
-  const refresh = async () => {
+  const refresh = () => {
     if (!client || loaded.current !== key) return;
-    const seq = ++request.current;
-    const response = await actions.listMaterials({ owner: client.owner });
-    if (seq === request.current && loaded.current === key) {
-      setResult({
-        environmentId: client.environmentId,
-        courseUid: client.owner.courseUid,
-        ...(response.ok ? { list: response.data } : {}),
-      });
-      if (response.ok) {
-        details?.onList(client.owner.courseUid, response.data);
-        if (!key || !response.data.removed.length) return;
-        setWorks((current) => {
-          const work = current.get(key);
-          if (!work) return current;
-          const removed = new Set(response.data.removed.map((item) => item.sourceId));
-          const kept = new Map(work);
-          for (const [id, task] of work) {
-            if (typeof id !== "string" || task.kind === "removed") continue;
-            if (removed.has(id)) kept.delete(id);
-            if (task.kind !== "checked") continue;
-            const result = task.result;
-            if (result.result === "changed" && removed.has(result.material.sourceId))
-              kept.delete(id);
-            if (result.result === "already-newest" && removed.has(result.existing.sourceId))
-              kept.delete(id);
-          }
-          return kept.size === work.size ? current : new Map(current).set(key, kept);
+    const update: Promise<void> = actions
+      .listMaterials({ owner: client.owner })
+      .then((response) => {
+        if (loaded.current !== key) return;
+        // A newer request owns the list. Wait for it before offering to open a new source.
+        if (request.current !== update) return request.current ?? undefined;
+        setResult({
+          environmentId: client.environmentId,
+          courseUid: client.owner.courseUid,
+          ...(response.ok ? { list: response.data } : {}),
         });
-      }
-    }
+        if (response.ok) {
+          details?.onList(client.owner.courseUid, response.data);
+          if (!key || !response.data.removed.length) return;
+          setWorks((current) => {
+            const work = current.get(key);
+            if (!work) return current;
+            const removed = new Set(response.data.removed.map((item) => item.sourceId));
+            const kept = new Map(work);
+            for (const [id, task] of work) {
+              if (typeof id !== "string" || task.kind === "removed") continue;
+              if (removed.has(id)) kept.delete(id);
+              if (task.kind !== "checked") continue;
+              const result = task.result;
+              if (result.result === "changed" && removed.has(result.material.sourceId))
+                kept.delete(id);
+              if (result.result === "already-newest" && removed.has(result.existing.sourceId))
+                kept.delete(id);
+            }
+            return kept.size === work.size ? current : new Map(current).set(key, kept);
+          });
+        }
+      });
+    request.current = update;
+    return update;
   };
   const read = useEffectEvent(refresh);
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- refresh the server's private list on arrival and each time details open
@@ -150,7 +155,8 @@ export function useLearnCourseMaterials(
     openFile: (item: LearnMaterial, page?: number) => {
       if (!client) return;
       const { environmentId, owner } = client;
-      const file = learnMaterialFile(environmentId, owner, item, page);
+      const live = list?.materials.find((entry) => entry.sourceId === item.sourceId) ?? item;
+      const file = learnMaterialFile(environmentId, owner, live, page);
       if (details?.openFile) details.openFile(file);
       else setDialogFile(file);
     },

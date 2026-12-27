@@ -125,6 +125,10 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
     );
     if ("stop" in pending && pending.stop.signal.aborted) {
       if (pending.kind === "reading" && result) changeWork({ add: randomUUID() }, result);
+    } else if (result?.kind === "checked") {
+      await refresh();
+      if (pending.kind === "checking" && !pending.stop.signal.aborted) changeWork(id, result);
+      return;
     } else if (result) {
       changeWork(id, result);
     } else {
@@ -153,6 +157,9 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
         return { kind: "unreadable", problem: response.materialProblem };
       }
       if (replace && response.data.result === "changed") return undefined;
+      if (replace && response.data.result === "no-room") {
+        return { kind: "unreadable", problem: response.data.problem };
+      }
       return { kind: "checked", result: response.data };
     });
   };
