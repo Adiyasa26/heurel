@@ -1,3 +1,5 @@
+import { useLearnCourseMaterials } from "./useLearnCourseMaterials";
+import { LearnCourseMaterials } from "./LearnCourseMaterials";
 import {
   scopedProjectKey,
   scopedThreadKey,
@@ -11,6 +13,8 @@ import type {
   LearnCourseDepth,
   LearnDraft,
   LearnLibraryCourse,
+  LearnMaterial,
+  LearnMaterialProblem,
   LearnNodeDocument,
   LearnPatchRecord,
   LearnTreeSnapshot,
@@ -34,6 +38,7 @@ import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../../term
 import { desktopLearnOverlay, readDesktopLearnOverlayState } from "../../lib/desktopLearnOverlay";
 import type {
   LearnLibraryPermissions,
+  LearnLibraryRpcClient,
   LearnStudioPermissions,
   LearnStudioRpcClient,
 } from "../../rpc/learn";
@@ -70,54 +75,89 @@ vi.mock(import("../files/ReadOnlySourcePreview"), () => ({
 
 const rpc = vi.hoisted(() => ({
   client: null as LearnStudioRpcClient | null,
+  canRefresh: true,
+  materials: null as Partial<LearnLibraryRpcClient> | null,
   canUpdateRoutes: true,
 }));
-vi.mock(import("../../rpc/learn"), async (original) => ({
-  ...(await original()),
-  useLearnRpcClient: () => rpc.client!,
-  // Starting a course is allowed; library writes stay off, as no library server runs here.
-  useLearnLibraryPermissions: (): LearnLibraryPermissions => ({
-    canEnsureDraft: true,
-    canUpdateDraft: false,
-    canGenerateDraft: false,
-    canPlanDraftWizard: false,
-    canSetDraftArchived: false,
-    canDeleteDraft: false,
-    canSetCourseArchived: false,
-    canRecordCourseOpened: false,
-    canSeparateDuplicateCourse: false,
-    canUpdateShelf: false,
-    canRenameCourse: false,
-    canDeleteCourse: false,
-    canRegenerateTitle: false,
-    canChooseResults: false,
-    canChangeMaterial: false,
-  }),
-  useLearnPermissions: (): LearnStudioPermissions => ({
-    canProposePatch: true,
-    canResolvePatch: true,
-    canRequestHint: true,
-    canStartTwinRep: true,
-    canRunCheck: true,
-    canVerifyObservation: true,
-    canPreflight: true,
-    canCompileCourse: true,
-    canRecordWager: true,
-    canDisputeEvidence: true,
-    canSetDepth: true,
-    canMarkRead: true,
-    canUpdateRoutes: rpc.canUpdateRoutes,
-    canRecordReview: true,
-    canRecordMistake: true,
-    canResolveMistake: true,
-    canRecordExternalCheck: true,
-    canAppendJournal: true,
-    canRemoveJournalEntry: true,
-    canTestOutCluster: true,
-    canRedoCluster: true,
-    canChooseResults: true,
-  }),
-}));
+vi.mock(import("../../rpc/learn"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    useLearnLibraryRpcClient: (id) => ({
+      ...actual.useLearnLibraryRpcClient(id),
+      ...rpc.materials,
+    }),
+    useLearnRpcClient: () => rpc.client!,
+    // Only the course material tests provide library writes.
+    useLearnLibraryPermissions: (): LearnLibraryPermissions => ({
+      canEnsureDraft: true,
+      canUpdateDraft: false,
+      canGenerateDraft: false,
+      canPlanDraftWizard: false,
+      canSetDraftArchived: false,
+      canDeleteDraft: false,
+      canSetCourseArchived: false,
+      canRecordCourseOpened: false,
+      canSeparateDuplicateCourse: false,
+      canUpdateShelf: false,
+      canRenameCourse: false,
+      canDeleteCourse: false,
+      canRegenerateTitle: false,
+      canChooseResults: false,
+      canChangeMaterial: !!rpc.materials,
+    }),
+    useLearnPermissions: (): LearnStudioPermissions => ({
+      canProposePatch: true,
+      canResolvePatch: true,
+      canRequestHint: true,
+      canStartTwinRep: true,
+      canRunCheck: true,
+      canVerifyObservation: true,
+      canPreflight: true,
+      canCompileCourse: true,
+      canRecordWager: true,
+      canDisputeEvidence: true,
+      canSetDepth: true,
+      canMarkRead: true,
+      canUpdateRoutes: rpc.canUpdateRoutes,
+      canRecordReview: true,
+      canRecordMistake: true,
+      canResolveMistake: true,
+      canRecordExternalCheck: true,
+      canAppendJournal: true,
+      canRemoveJournalEntry: true,
+      canTestOutCluster: true,
+      canRedoCluster: true,
+      canChooseResults: true,
+    }),
+  };
+});
+vi.mock(import("../../state/entities"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    useServerConfigs: () => {
+      const configs = actual.useServerConfigs();
+      return rpc.materials
+        ? (new Map([
+            [
+              ENVIRONMENT,
+              {
+                environment: {
+                  label: "Study-PC",
+                  capabilities: {
+                    learnMaterials: true,
+                    learnPages: true,
+                    learnPageRefresh: rpc.canRefresh,
+                  },
+                },
+              },
+            ],
+          ]) as unknown as typeof configs)
+        : configs;
+    },
+  };
+});
 vi.mock(import("../../state/server"), async (original) => {
   const actual = await original();
   const { Atom } = await import("effect/reactivity");
@@ -610,6 +650,263 @@ function readNodeSlugs(client: { readonly readNode: ReturnType<typeof vi.fn> }) 
     ([input]) => (input as { readonly nodeSlug: string }).nodeSlug,
   );
 }
+
+describe("course material", () => {
+  const first = {
+    kind: "file",
+    sourceId: "first",
+    number: 1,
+    name: "Exposure",
+    page: { site: "photos.test", type: "html", readAt: "2025-01-03T12:00:00Z" },
+  } as const;
+  const second = { ...first, sourceId: "second", name: "Lenses", number: 2 };
+  const latest = { ...first, sourceId: "latest", name: "Exposure (2)", number: 5 };
+  const tree = makeTree("standard", { courseUid: "modeling" });
+  const ok = <T,>(data: T) => ({ ok: true as const, data });
+  const problem = (materialProblem: LearnMaterialProblem) =>
+    ({ ok: false, code: "unavailable", message: "failed", materialProblem }) as const;
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const menu = (name: string) => page.getByRole("menuitem", { name, exact: true });
+  const check = async (name: string = first.name) => {
+    await userEvent.click(button(`Actions for ${name}`));
+    await userEvent.click(menu("Read again"));
+  };
+
+  function setup(materials: LearnMaterial[], canRefresh = true) {
+    rpc.canRefresh = canRefresh;
+    const actions = {
+      listMaterials: vi.fn<LearnLibraryRpcClient["listMaterials"]>(async () =>
+        ok({ materials: [...materials], removed: [] }),
+      ),
+      refreshMaterial: vi.fn<LearnLibraryRpcClient["refreshMaterial"]>(),
+      addMaterial: vi.fn<LearnLibraryRpcClient["addMaterial"]>(),
+      removeMaterial: vi.fn<LearnLibraryRpcClient["removeMaterial"]>(),
+    };
+    rpc.materials = actions;
+    const openFile = vi.fn();
+    function Details({ open }: { open: boolean }) {
+      const state = useLearnCourseMaterials(ENVIRONMENT, tree, {
+        open,
+        show: () => {},
+        openFile,
+        onList: () => {},
+      });
+      return open ? <LearnCourseMaterials state={state} /> : null;
+    }
+    function Course({ open = true }: { open?: boolean }) {
+      return (
+        <SharedTooltipProvider>
+          <div dir="rtl" className="w-80">
+            <Details open={open} />
+          </div>
+        </SharedTooltipProvider>
+      );
+    }
+    return {
+      Course,
+      openFile,
+      ...actions,
+      [Symbol.dispose]() {
+        rpc.materials = null;
+        rpc.canRefresh = true;
+      },
+    };
+  }
+
+  it("keeps both row results across closing details and out-of-order list replies", async () => {
+    const materials: LearnMaterial[] = [{ ...first, missing: true }, second];
+    using client = setup(materials);
+    const slow =
+      Promise.withResolvers<Awaited<ReturnType<LearnLibraryRpcClient["refreshMaterial"]>>>();
+    const stale =
+      Promise.withResolvers<Awaited<ReturnType<LearnLibraryRpcClient["listMaterials"]>>>();
+    client.refreshMaterial
+      .mockReturnValueOnce(slow.promise)
+      .mockResolvedValueOnce(problem("site-down"));
+    await using screen = await render(<client.Course />);
+    await check();
+    await expect.element(button("Add")).toBeEnabled();
+    await screen.rerender(<client.Course open={false} />);
+    await screen.rerender(<client.Course />);
+    await expect.element(screen.getByText("Checking for changes…")).toBeVisible();
+    client.listMaterials.mockReturnValueOnce(stale.promise);
+    await check(second.name);
+    await expect.element(screen.getByText(/Your saved copy is still here/)).toBeVisible();
+    const old = [...materials];
+    const restored = { ...first, page: { ...first.page, readAt: "2026-12-27T12:00:00Z" } };
+    materials[0] = restored;
+    slow.resolve(ok({ result: "same", material: restored }));
+    await expect.element(screen.getByText("The page hasn't changed")).toBeVisible();
+    await expect.element(screen.getByText(/Read .*2026/)).toBeVisible();
+    await act(() => stale.resolve(ok({ materials: old, removed: [] })));
+    await expect.element(screen.getByText("File is missing")).not.toBeInTheDocument();
+    await expect.element(screen.getByText("This website is unavailable right now.")).toBeVisible();
+    client.refreshMaterial.mockResolvedValueOnce(problem("page-not-found"));
+    await userEvent.click(button("Try again"));
+    expect(client.refreshMaterial.mock.calls.at(-1)?.[0].sourceId).toBe(second.sourceId);
+    await expect.element(screen.getByText("We couldn't find this page.")).toBeVisible();
+    await expect.element(button("Try again")).not.toBeInTheDocument();
+    await expect.element(screen.getByText("The page hasn't changed")).toBeVisible();
+  });
+
+  it("opens the newest text and removes the older one only after confirmation", async () => {
+    const materials: LearnMaterial[] = [first];
+    using client = setup(materials);
+    client.refreshMaterial
+      .mockImplementationOnce(async () => {
+        materials.push(latest);
+        return ok({ result: "changed", material: latest } as const);
+      })
+      .mockResolvedValueOnce(ok({ result: "already-newest", existing: latest }));
+    client.removeMaterial.mockImplementationOnce(async () => {
+      materials.shift();
+      return ok(undefined);
+    });
+    await using screen = await render(<client.Course />);
+    await check();
+    await expect
+      .element(screen.getByText("This page has changed. You now have both texts."))
+      .toBeVisible();
+    await userEvent.click(button("View new text"));
+    expect(client.openFile).toHaveBeenCalledWith(
+      expect.objectContaining({ source: expect.objectContaining({ sourceId: latest.sourceId }) }),
+    );
+    await userEvent.click(button("Remove the old text"));
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
+    expect(client.removeMaterial).not.toHaveBeenCalled();
+    await userEvent.click(button("Cancel"));
+    await check();
+    await expect
+      .element(screen.getByText("You already have the newest text (File 5)."))
+      .toBeVisible();
+    await userEvent.click(button("View it"));
+    expect(client.openFile).toHaveBeenCalledTimes(2);
+    await userEvent.click(button("Dismiss"));
+    await expect.element(button("View it")).not.toBeInTheDocument();
+    await userEvent.click(button("Actions for Exposure"));
+    await userEvent.click(menu("Remove"));
+    await userEvent.click(button("Remove"));
+    await expect.element(button("Actions for Exposure")).not.toBeInTheDocument();
+    await expect.element(button("Actions for Exposure (2)")).toBeEnabled();
+    expect(client.removeMaterial.mock.calls[0]?.[0].sourceId).toBe(first.sourceId);
+  });
+
+  it("warns before replacing a changed page on a full list and uses the new number", async () => {
+    const materials: LearnMaterial[] = [first];
+    using client = setup(materials);
+    client.refreshMaterial
+      .mockResolvedValueOnce(ok({ result: "no-room", problem: "too-many-files" }))
+      .mockImplementationOnce(async () => {
+        materials[0] = latest;
+        return ok({ result: "changed", material: latest } as const);
+      });
+    await using screen = await render(<client.Course />);
+    await check();
+    await expect
+      .element(screen.getByText(/finished lessons will no longer open the old text/))
+      .toBeVisible();
+    expect(client.refreshMaterial).toHaveBeenCalledTimes(1);
+    await userEvent.click(button("Replace the old text"));
+    expect(client.refreshMaterial.mock.calls[1]?.[0]).toEqual({
+      courseUid: "modeling",
+      sourceId: first.sourceId,
+      replace: true,
+    });
+    await expect.element(screen.getByText(/File 5/)).toBeVisible();
+    await expect.element(button("Actions for Exposure")).not.toBeInTheDocument();
+    await expect.element(button("Remove the old text")).not.toBeInTheDocument();
+  });
+
+  it("stops only the check and drops a row removed in another window", async () => {
+    const materials: LearnMaterial[] = [first];
+    using client = setup(materials);
+    const late =
+      Promise.withResolvers<Awaited<ReturnType<LearnLibraryRpcClient["refreshMaterial"]>>>();
+    client.refreshMaterial.mockReturnValueOnce(late.promise).mockImplementationOnce(async () => {
+      materials.pop();
+      return { ok: false, code: "not_found", message: "gone" };
+    });
+    await using screen = await render(<client.Course />);
+    await check();
+    await userEvent.click(button("Stop"));
+    expect(client.refreshMaterial.mock.calls[0]?.[1].aborted).toBe(true);
+    await check();
+    await expect.element(button("Actions for Exposure")).not.toBeInTheDocument();
+    await act(() => late.resolve(ok({ result: "same", material: first })));
+    await expect.element(screen.getByText("This page was removed.")).toBeVisible();
+    expect(client.removeMaterial).not.toHaveBeenCalled();
+    await userEvent.click(button("Dismiss"));
+    await expect.element(screen.getByText("This page was removed.")).not.toBeInTheDocument();
+  });
+
+  it("keeps page replacement on older servers and cleans up only the stopped upload", async () => {
+    using client = setup([first], false);
+    const late = Promise.withResolvers<Awaited<ReturnType<LearnLibraryRpcClient["addMaterial"]>>>();
+    client.addMaterial.mockReturnValueOnce(late.promise);
+    client.removeMaterial.mockResolvedValueOnce(ok(undefined));
+    await using screen = await render(<client.Course />);
+    await userEvent.click(button("Actions for Exposure"));
+    await expect.element(menu("Replace")).toBeVisible();
+    await expect.element(menu("Read again")).not.toBeInTheDocument();
+    await userEvent.click(menu("Replace"));
+    await userEvent.click(menu("Web page…"));
+    await userEvent.fill(
+      page.getByRole("textbox", { name: "Page address" }),
+      "https://photos.test/article",
+    );
+    await userEvent.click(button("Add page"));
+    await userEvent.click(button("Stop reading photos.test"));
+    const [input, signal] = client.addMaterial.mock.calls[0]!;
+    expect(signal?.aborted).toBe(true);
+    if (input.item._tag !== "Page") throw new Error("Expected a page");
+    expect(input.item.sourceId).not.toBe(first.sourceId);
+    await act(() => late.resolve(ok(latest)));
+    expect(client.removeMaterial.mock.calls[0]?.[0].sourceId).toBe(input.item.sourceId);
+    await expect.element(screen.getByText("Exposure")).toBeVisible();
+  });
+
+  it("replaces a file with a page after editing and retrying the same failed replacement", async () => {
+    const materials: LearnMaterial[] = [
+      { kind: "file", name: "Notes.txt", sourceId: "notes", number: 1 },
+    ];
+    using client = setup(materials);
+    client.addMaterial
+      .mockResolvedValueOnce(problem("page-not-found"))
+      .mockResolvedValueOnce(problem("timeout"))
+      .mockImplementationOnce(async ({ item }) => {
+        if (item._tag !== "Page") throw new Error("Expected a page");
+        const saved = { ...latest, sourceId: item.sourceId };
+        materials[0] = saved;
+        return ok(saved);
+      });
+    await using screen = await render(<client.Course />);
+    await userEvent.click(button("Actions for Notes.txt"));
+    await expect.element(menu("Read again")).not.toBeInTheDocument();
+    await userEvent.click(menu("Replace"));
+    await userEvent.click(menu("Web page…"));
+    const address = page.getByRole("textbox", { name: "Page address" });
+    await userEvent.fill(address, "https://photos.test/missing");
+    await userEvent.click(button("Add page"));
+    await expect.element(button("Actions for Notes.txt")).toBeEnabled();
+    await userEvent.click(button("Edit address"));
+    await expect.element(address).toHaveValue("https://photos.test/missing");
+    await userEvent.fill(address, "https://photos.test/working");
+    await userEvent.click(button("Add page"));
+    await expect.element(button("Paste the text")).toBeEnabled();
+    await userEvent.click(button("Try again"));
+    await expect.element(button("Actions for Exposure (2)")).toBeEnabled();
+    await expect.element(screen.getByText("Notes.txt")).not.toBeInTheDocument();
+    expect(client.addMaterial.mock.calls.map(([input]) => input.replaces)).toEqual([
+      "notes",
+      "notes",
+      "notes",
+    ]);
+    expect(client.addMaterial.mock.calls[2]?.[0].item).toMatchObject({
+      _tag: "Page",
+      url: "https://photos.test/working",
+    });
+  });
+});
 
 describe("LearnWorkspaceView", () => {
   it("keeps copies distinct and resumes the exact lesson from Library Home", async () => {

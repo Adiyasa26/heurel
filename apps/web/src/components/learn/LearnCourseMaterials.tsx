@@ -227,11 +227,11 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
     <>
       <MenuItem onClick={() => replace(item)}>
         <FileIcon />
-        <T>File?</T>
+        <T>File…</T>
       </MenuItem>
       <MenuItem onClick={() => setAddress(item.sourceId)}>
         <GlobeIcon />
-        <T>Web page?</T>
+        <T>Web page…</T>
       </MenuItem>
     </>
   );
@@ -254,7 +254,7 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
         return (
           <div className="flex flex-wrap items-center justify-between gap-1">
             <span role="status">
-              <T>Checking for changes?</T>
+              <T>Checking for changes…</T>
             </span>
             <Button
               size="xs"
@@ -286,7 +286,7 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
           <div className="flex items-center gap-1.5">
             <GlobeIcon aria-hidden="true" className="size-3 shrink-0" />
             <span role="status" className="min-w-0 flex-1 wrap-anywhere">
-              <bdi dir="ltr">{task.page.site}</bdi> ? <T>Reading?</T>
+              <bdi dir="ltr">{task.page.site}</bdi> · <T>Reading…</T>
             </span>
             <Button
               size="xs"
@@ -306,7 +306,7 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
           <p role="status">
             {task.progress < 1
               ? gt`Uploading ${{ percent: Math.round(task.progress * 100) }}%`
-              : gt`Reading?`}
+              : gt`Reading…`}
           </p>
         );
       case "failed":
