@@ -108,7 +108,7 @@ export function reconcileLearnTopic(
         .map((item) => ({
           kind: LEARN_MATERIAL_REFERENCE_KIND,
           contextId: item.sourceId,
-          label: item.name,
+          label: item.page?.site ?? item.name,
         })),
     ),
     remove: omitted.filter((item) => shown.has(item.sourceId)),
@@ -190,11 +190,13 @@ export function learnTopicSuggestions(
 
 const collapse = (text: string) => text.replace(/\s+/g, " ").trim();
 
-export const formatLearnMaterialReference = (item: Pick<LearnMaterial, "sourceId" | "name">) =>
+export const formatLearnMaterialReference = (
+  item: Pick<LearnMaterial, "sourceId" | "name" | "page">,
+) =>
   formatComposerContextReference({
     kind: LEARN_MATERIAL_REFERENCE_KIND,
     contextId: item.sourceId as string as ComposerContextId,
-    label: item.name,
+    label: item.page?.site ?? item.name,
   });
 
 export const formatLearnLessonReference = (

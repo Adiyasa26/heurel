@@ -41,7 +41,7 @@ export interface TopicMaterialClient {
   draftId: string;
   actions: Pick<
     LearnLibraryRpcClient,
-    "addMaterial" | "removeMaterial" | "allowMaterial" | "getDraft"
+    "addMaterial" | "removeMaterial" | "allowMaterial" | "listMaterials" | "getDraft"
   >;
   ensure: () => Promise<LearnDraft | null>;
   /** Keeps an emptied draft until its last upload has ended. */

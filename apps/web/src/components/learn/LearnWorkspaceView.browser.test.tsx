@@ -19,7 +19,7 @@ import { isMacPlatform } from "@heurel/shared/keybindings";
 import { AuthTerminalOperateScope, AuthTerminalReadScope } from "@heurel/contracts/auth";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import "../../index.css";
 import { installLearnOverlayBridge } from "../../../test/learnOverlayBridge";
@@ -47,6 +47,26 @@ import { learnChatFile, learnMaterialFile } from "./learnPane.logic";
 import { learnShortcutLabel } from "./learnShortcuts";
 import { LEARN_SNAP_PROMPTS } from "./learnTutor.logic";
 import { clearLearnBrowserSnaps } from "./learnWindowSnap";
+
+vi.mock(import("~/assets/assetUrls"), async (original) => {
+  const actual = await original();
+  const savedPage = async () =>
+    "data:text/plain," + encodeURIComponent("![](http://192.168.1.1/x)");
+  return {
+    ...actual,
+    useAssetUrlRefresh: (environmentId, resource) => {
+      const refresh = actual.useAssetUrlRefresh(environmentId, resource);
+      return resource?._tag === "learn-material" && resource.sourceId === "web-page"
+        ? savedPage
+        : refresh;
+    },
+  };
+});
+
+// Highlighting starts a worker pool. Keep the real preview's choice between raw text and Markdown.
+vi.mock(import("../files/ReadOnlySourcePreview"), () => ({
+  default: ({ text }: { text: string }) => <pre>{text}</pre>,
+}));
 
 const rpc = vi.hoisted(() => ({
   client: null as LearnStudioRpcClient | null,
@@ -3807,6 +3827,53 @@ describe("LearnWorkspaceView", () => {
     const scrolledTo = viewport.scrollLeft;
     await userEvent.click(scrollLeft);
     await expect.poll(() => viewport.scrollLeft).toBeLessThan(scrolledTo);
+  });
+
+  it("opens a saved web page as text without requesting its images, even with a .zip title", async () => {
+    await reset(makeTree("standard", { courseUid: "modeling" }));
+    tutor.canUseTutor = true;
+    useLearnStudioStore.getState().setTutorOpen(true);
+    await using _viewport = await widenViewport();
+    const session = cdp();
+    const requests: string[] = [];
+    const onRequest = ({ request }: { request: { url: string } }) => {
+      if (request.url === "http://192.168.1.1/x") requests.push(request.url);
+    };
+    await session.send("Network.enable");
+    await session.send("Network.setBlockedURLs", { urls: ["http://192.168.1.1/*"] });
+    session.on("Network.requestWillBeSent", onRequest);
+    try {
+      await using screen = await render(<Workspace projectId={PROJECT} />, { router: "/learn" });
+      const file = learnMaterialFile(
+        ENVIRONMENT,
+        { _tag: "Course", courseUid: "modeling" },
+        {
+          kind: "file",
+          sourceId: "web-page",
+          number: 3,
+          name: "Exposure.zip",
+          page: {
+            site: "photos.test",
+            type: "html",
+            readAt: "2026-12-27T12:00:00Z",
+            url: "https://photos.test/light",
+          },
+        },
+      );
+      await act(() => useLearnStudioStore.getState().openFile(file));
+      await expect.element(screen.getByText("![](http://192.168.1.1/x)")).toBeVisible();
+      await expect.element(screen.getByText("photos.test")).toBeVisible();
+      const link = screen.getByRole("link", { name: "Open website" });
+      await expect.element(link).toHaveAttribute("href", "https://photos.test/light");
+      await expect.element(link).toHaveAttribute("target", "_blank");
+      await expect.element(link).toHaveAttribute("rel", "noopener noreferrer");
+      expect(screen.container.querySelector('img[src="http://192.168.1.1/x"]')).toBeNull();
+      expect(requests).toEqual([]);
+    } finally {
+      session.off("Network.requestWillBeSent", onRequest);
+      await session.send("Network.setBlockedURLs", { urls: [] });
+      await session.send("Network.disable");
+    }
   });
 
   it("opens files as tabs over the conversation, which returns when they close", async () => {

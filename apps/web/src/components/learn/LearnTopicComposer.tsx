@@ -1,6 +1,11 @@
-import { T, useGT } from "gt-react";
-import { CheckIcon, PencilIcon, PaperclipIcon } from "lucide-react";
-import { LEARN_MATERIAL_REFERENCE_KIND } from "@heurel/client-runtime/learn-topic-text";
+import type { LearnMaterial } from "@heurel/contracts/learn";
+import { pageSite } from "@heurel/shared/pageAddress";
+import { part, plural, T, useGT, Var } from "gt-react";
+import { CheckIcon, PencilIcon, PaperclipIcon, XIcon } from "lucide-react";
+import {
+  findLearnTopicReference,
+  LEARN_MATERIAL_REFERENCE_KIND,
+} from "@heurel/client-runtime/learn-topic-text";
 import {
   ComposerPromptEditorTiptap,
   InlineReferenceView,
@@ -8,6 +13,7 @@ import {
 } from "../ComposerPromptEditorTiptap";
 import { EMPTY_COMPOSER_CONTEXT_RECORDS } from "../composerContextPresentation";
 import { Button } from "../ui/button";
+import { LearnMaterialFailure } from "./LearnPageDialog";
 import { LearnMaterialMenu } from "./LearnMaterialMenu";
 import { LearnTopicReference, TopicReferences } from "./LearnTopicReferences";
 import { useLearnTopicMenu } from "./useLearnTopicMenu";
@@ -26,6 +32,7 @@ export function LearnTopicComposer({
   label,
   state,
   material,
+  openFile,
   tutor,
   unchanged,
   sent,
@@ -40,6 +47,7 @@ export function LearnTopicComposer({
   label: string;
   state: LearnTopicState;
   material: TopicMaterialClient | null;
+  openFile: (item: LearnMaterial) => void;
   tutor: string;
   unchanged: boolean;
   sent: boolean;
@@ -56,21 +64,33 @@ export function LearnTopicComposer({
   const input = useRef<HTMLTextAreaElement>(null);
   const editor = useRef<ComposerPromptEditorHandle>(null);
   const [cursor, setCursor] = useState(state.value.length);
-  const { value, edit } = state;
+  const { value, edit, offer, failures } = state;
+  const added = edit.attached.filter(
+    (item) => item.page && state.adds.some((add) => add.id === item.sourceId),
+  ).length;
+  const failed = failures.filter((add) => add.page).length;
+  const reading = state.adds.some((add) => add.page && !add.error && !add.item);
   const editing = mode === "editing" && !readOnly;
   const keeps = editing && unchanged && !resend;
   const menu = useLearnTopicMenu(editor, state, !!material && editing);
-  const intake = (incoming: File[]) => {
+  const focus = () => editor.current?.focus();
+  const intake = (incoming: (File | URL)[], range?: { start: number; end: number }) => {
     if (!material || !editing || !incoming.length) return;
+    const insertion = editor.current?.captureAttachmentInsertion(range);
+    if (!insertion) return;
     const ids = state.addItems(incoming);
-    editor.current?.captureAttachmentInsertion()?.insert(
-      ids.map((contextId, index) => ({
-        kind: LEARN_MATERIAL_REFERENCE_KIND,
-        contextId,
-        label: incoming[index]!.name,
-      })),
+    const inserted = insertion.insert(
+      ids.map((contextId, index) => {
+        const input = incoming[index]!;
+        return {
+          kind: LEARN_MATERIAL_REFERENCE_KIND,
+          contextId,
+          label: input instanceof URL ? pageSite(input) : input.name,
+        };
+      }),
     );
-    editor.current?.focus();
+    if (!inserted) ids.forEach(state.stop);
+    focus();
   };
   const transfer = (data: DataTransfer) => {
     if (!editing || !material || !data.types.includes("Files")) return false;
@@ -126,7 +146,15 @@ export function LearnTopicComposer({
               data-chat-composer-main-surface="true"
             >
               {material ? (
-                <TopicReferences value={state}>
+                <TopicReferences
+                  value={{
+                    items: state.items,
+                    adds: state.adds,
+                    openFile,
+                    stop: editing ? state.stop : undefined,
+                    focus,
+                  }}
+                >
                   <InlineReferenceView value={renderTopicReference}>
                     <ComposerPromptEditorTiptap
                       editorRef={editor}
@@ -194,6 +222,8 @@ export function LearnTopicComposer({
                 {material && editing && (
                   <LearnMaterialMenu
                     onFiles={intake}
+                    onPage={material.pageReader ? (url) => intake([url]) : undefined}
+                    returnFocus={focus}
                     onCourses={menu.openCourses}
                     trigger={
                       <Button variant="ghost" size="icon-sm" aria-label={gt`Add material`}>
@@ -250,6 +280,45 @@ export function LearnTopicComposer({
       </ComposerSurface.Shell>
       {material && editing && (
         <>
+          {offer && (
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+              <span className="wrap-anywhere">
+                <T>
+                  Use{" "}
+                  <bdi dir="ltr">
+                    <Var>{offer.site}</Var>
+                  </bdi>{" "}
+                  as a source?
+                </T>
+              </span>
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => intake([new URL(offer.url)], offer)}
+              >
+                <T>Add web page</T>
+              </Button>
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={gt`Dismiss suggestion for ${{ site: offer.site }}`}
+                onClick={() => {
+                  state.declineOffer(offer.key);
+                  focus();
+                }}
+              >
+                <XIcon />
+              </Button>
+            </div>
+          )}
+          <div role="status" aria-atomic="true" className="sr-only">
+            {!reading &&
+              added > 0 &&
+              gt`${plural({ added }, { one: part`${{ added }} page added.`, other: part`${{ added }} pages added.` })}`}{" "}
+            {!reading &&
+              failed > 0 &&
+              gt`${plural({ failed }, { one: part`${{ failed }} page couldn't be read.`, other: part`${{ failed }} pages couldn't be read.` })}`}
+          </div>
           {state.error && (
             <p role="alert" className="text-sm text-destructive">
               {state.error}
@@ -278,22 +347,32 @@ export function LearnTopicComposer({
               </Button>
             </div>
           ))}
-          {(state.failed || !state.consent.length) && state.problem && (
-            <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-              {state.problem}
-              {state.failed && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    if (state.failed) state.omit(state.failed.id);
+          {failures.length > 0 ? (
+            <div className="divide-y text-sm">
+              {failures.map((failure, index) => (
+                <LearnMaterialFailure
+                  key={failure.id}
+                  first={index === 0}
+                  error={failure.error}
+                  announce={!failure.page}
+                  page={material.pageReader ? failure.page : undefined}
+                  problem={failure.problem}
+                  remove={() => {
+                    state.omit(failure.id);
+                    focus();
                   }}
-                >
-                  <T>Remove</T>
-                </Button>
-              )}
+                  replace={(input) => {
+                    const range = findLearnTopicReference(value, failure.id);
+                    if (range) intake([input], range);
+                  }}
+                />
+              ))}
             </div>
-          )}
+          ) : !state.consent.length && state.problem ? (
+            <div role="status" className="text-sm text-muted-foreground">
+              {state.problem}
+            </div>
+          ) : null}
           {edit.attached.length > 0 && (
             <p className="text-xs leading-relaxed text-muted-foreground">
               {edit.attached.some((item) => item.kind === "course")
