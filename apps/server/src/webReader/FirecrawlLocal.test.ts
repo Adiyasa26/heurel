@@ -128,8 +128,10 @@ const makeComputer = Effect.fnUntraced(function* () {
   state.file = Buffer.from(program(port, "0.1.1"));
 
   /** Starts the service, as one start of the server does. */
-  const start = (options: { readonly canDownload?: boolean } = {}) => {
-    const settings = ServerSettings.layerTest();
+  const start = (options: { readonly canDownload?: boolean; readonly enabled?: boolean } = {}) => {
+    const settings = ServerSettings.layerTest({
+      webPageReader: { enabled: options.enabled ?? false },
+    });
     const service = Layer.effect(
       FirecrawlLocal.FirecrawlLocal,
       FirecrawlLocal.make({
@@ -262,6 +264,21 @@ it.live("uses the copy on the computer after a click, and never lets it reach th
     const written = NodeUtil.inspect(seen, { depth: 12, showHidden: true });
     expect(written).toContain("RENDER_FAILED");
     expect(written).not.toContain("k3y");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("the first tutor requests after restart share the saved reader's version check", () =>
+  Effect.gen(function* () {
+    const computer = yield* makeComputer();
+    computer.putCopy();
+    yield* Effect.gen(function* () {
+      const reader = yield* FirecrawlLocal.FirecrawlLocal;
+      expect(yield* Effect.all([reader.isOn, reader.isOn], { concurrency: 2 })).toEqual([
+        true,
+        true,
+      ]);
+      expect(computer.runs.map((run) => run.arguments)).toEqual([["--version"]]);
+    }).pipe(Effect.provide(computer.start({ enabled: true })));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

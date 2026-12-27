@@ -396,8 +396,11 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
     const copy = yield* look;
     if (copy === undefined) return false;
     const verified = verdictOf(copy);
-    if (verified === undefined) yield* recheck.pipe(Effect.forkIn(scope));
-    return verified === true;
+    if (verified !== undefined) return verified;
+    // Tutors can keep their first tool list for the entire session.
+    yield* recheck;
+    const current = (yield* wanted) ? yield* look : undefined;
+    return current !== undefined && verdictOf(current) === true;
   });
 
   const changes = Stream.unwrap(
