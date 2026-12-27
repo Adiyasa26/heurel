@@ -350,6 +350,7 @@ import * as IssueService from "./issue/IssueService.ts";
 import { toLearnRpcError } from "./learn/LearnErrors.ts";
 import * as LearnDraftService from "./learn/LearnDraftService.ts";
 import * as LearnMaterialService from "./learn/LearnMaterialService.ts";
+import * as FirecrawlLocal from "./webReader/FirecrawlLocal.ts";
 import * as LearnIntakeService from "./learn/LearnIntakeService.ts";
 import * as LearnLibraryService from "./learn/LearnLibraryService.ts";
 import * as LearnMapIds from "./learn/LearnMapIds.ts";
@@ -3514,6 +3515,7 @@ const layerWsRpc = (
         const learnIntake = yield* LearnIntakeService.LearnIntakeService;
         const learnDrafts = yield* LearnDraftService.LearnDraftService;
         const learnMaterials = yield* LearnMaterialService.LearnMaterialService;
+        const firecrawlLocal = yield* FirecrawlLocal.FirecrawlLocal;
         const learnLibrary = yield* LearnLibraryService.LearnLibraryService;
         const learnObservationBroker = yield* LearnObservationBroker.LearnObservationBroker;
         const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
@@ -4629,6 +4631,10 @@ const layerWsRpc = (
           [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
           [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),
           [WS_METHODS.serverSignalProcess]: (input) => processDiagnostics.signal(input),
+          [WS_METHODS.webPageReaderStatus]: () => firecrawlLocal.changes,
+          [WS_METHODS.webPageReaderInstall]: (input) => firecrawlLocal.install(input),
+          [WS_METHODS.webPageReaderCancel]: () => firecrawlLocal.cancel,
+          [WS_METHODS.webPageReaderRemove]: () => firecrawlLocal.remove,
           [WS_METHODS.cloudGetRelayClientStatus]: (_input) => relayClient.resolve,
           [WS_METHODS.cloudInstallRelayClient]: (_input) =>
             Stream.callback<RelayClientInstallProgressEvent, RelayClientInstallFailedError>(
@@ -5479,6 +5485,7 @@ export const layer = Layer.unwrap(
     const learnObservationBroker = yield* LearnObservationBroker.LearnObservationBroker;
     const learnDrafts = yield* LearnDraftService.LearnDraftService;
     const learnMaterials = yield* LearnMaterialService.LearnMaterialService;
+    const firecrawlLocal = yield* FirecrawlLocal.FirecrawlLocal;
     const learnLibrary = yield* LearnLibraryService.LearnLibraryService;
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
     const peerLinks = yield* PeerLinks.PeerLinks;
@@ -5537,6 +5544,7 @@ export const layer = Layer.unwrap(
                   ),
                   Layer.succeed(LearnDraftService.LearnDraftService, learnDrafts),
                   Layer.succeed(LearnMaterialService.LearnMaterialService, learnMaterials),
+                  Layer.succeed(FirecrawlLocal.FirecrawlLocal, firecrawlLocal),
                   Layer.succeed(LearnLibraryService.LearnLibraryService, learnLibrary),
                   LearnIntakeService.layer,
                 ),

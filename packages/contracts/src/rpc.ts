@@ -541,6 +541,11 @@ import {
   SourceControlSignInResult,
 } from "./sourceControl.ts";
 import { VcsError } from "./vcs.ts";
+import {
+  WebPageReaderError,
+  WebPageReaderInstallInput,
+  WebPageReaderStatus,
+} from "./webPageReader.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 import {
   LearnAddMaterialInput,
@@ -815,6 +820,11 @@ export const WS_METHODS = {
   guestShareCreate: "guestShare.create",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
+
+  webPageReaderStatus: "webPageReader.status",
+  webPageReaderInstall: "webPageReader.install",
+  webPageReaderCancel: "webPageReader.cancel",
+  webPageReaderRemove: "webPageReader.remove",
 
   cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
   cloudInstallRelayClient: "cloud.installRelayClient",
@@ -1516,6 +1526,33 @@ const WsServerSignalProcessRpc = Rpc.make(WS_METHODS.serverSignalProcess, {
   payload: ServerSignalProcessInput,
   success: ServerSignalProcessResult,
   error: EnvironmentAuthorizationError,
+});
+
+const WsWebPageReaderStatusRpc = Rpc.make(WS_METHODS.webPageReaderStatus, {
+  payload: Schema.Struct({}),
+  success: WebPageReaderStatus,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+/** Answers when the copy on the computer was checked, or a download has started. */
+const WsWebPageReaderInstallRpc = Rpc.make(WS_METHODS.webPageReaderInstall, {
+  payload: WebPageReaderInstallInput,
+  success: WebPageReaderStatus,
+  error: Schema.Union([WebPageReaderError, EnvironmentAuthorizationError]),
+});
+
+const WsWebPageReaderCancelRpc = Rpc.make(WS_METHODS.webPageReaderCancel, {
+  payload: Schema.Struct({}),
+  success: WebPageReaderStatus,
+  error: Schema.Union([WebPageReaderError, EnvironmentAuthorizationError]),
+});
+
+/** Deletes Heurel's own copy. A copy that the user installed is only no longer used. */
+const WsWebPageReaderRemoveRpc = Rpc.make(WS_METHODS.webPageReaderRemove, {
+  payload: Schema.Struct({}),
+  success: WebPageReaderStatus,
+  error: Schema.Union([WebPageReaderError, EnvironmentAuthorizationError]),
 });
 
 const WsCloudGetRelayClientStatusRpc = Rpc.make(WS_METHODS.cloudGetRelayClientStatus, {
@@ -3417,6 +3454,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerReportClientActivityRpc,
   WsCloudGetRelayClientStatusRpc,
   WsCloudInstallRelayClientRpc,
+  WsWebPageReaderStatusRpc,
+  WsWebPageReaderInstallRpc,
+  WsWebPageReaderCancelRpc,
+  WsWebPageReaderRemoveRpc,
   WsPullRequestsListRpc,
   WsPullRequestsListStatsRpc,
   WsPullRequestsFilterOptionsRpc,

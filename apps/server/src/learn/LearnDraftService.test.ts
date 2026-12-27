@@ -38,6 +38,7 @@ import {
 } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as PublicPage from "../net/PublicPage.ts";
+import * as FirecrawlLocal from "../webReader/FirecrawlLocal.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -156,6 +157,16 @@ interface LaunchRecord {
  * Stands in for the orchestration services a draft drives; it records what it was asked. With
  * `resolveRoots: false` new course folders are reported through `baseDir` as given, symlinks and all.
  */
+const noPageReader = {
+  enabled: false,
+  copy: null,
+  downloadBytes: null,
+  hasBrowser: true,
+  work: null,
+  problem: null,
+};
+const firecrawlIsOff = new FirecrawlLocal.FirecrawlLocalError({ reason: "off" });
+
 const makeHarness = (
   baseDir: string,
   options: {
@@ -164,6 +175,7 @@ const makeHarness = (
     readonly agents?: ReadonlyArray<AgentStub>;
     readonly defaultModelSelection?: ModelSelection;
     readonly openPage?: PublicPage.PublicPage["Service"]["open"];
+    readonly renderPage?: FirecrawlLocal.FirecrawlLocal["Service"]["render"];
   } = {},
 ) => {
   const launches: Array<LaunchRecord> = [];
@@ -285,6 +297,16 @@ const makeHarness = (
     Layer.provide(
       Layer.succeed(PublicPage.PublicPage, {
         open: options.openPage ?? (() => Effect.die("This test opens no web page.")),
+        accept: ({ url }) => Effect.succeed(new URL(url)),
+      }),
+    ),
+    Layer.provide(
+      Layer.succeed(FirecrawlLocal.FirecrawlLocal, {
+        changes: Stream.empty,
+        install: () => Effect.succeed(noPageReader),
+        cancel: Effect.succeed(noPageReader),
+        remove: Effect.succeed(noPageReader),
+        render: options.renderPage ?? (() => Effect.fail(firecrawlIsOff)),
       }),
     ),
     Layer.provideMerge(LearnService.layer),
@@ -1972,6 +1994,64 @@ describe("LearnMaterialService", () => {
         expect(filesIn(baseDir, "learn-files", "copy")).toContain("page-1.address");
       }).pipe(Effect.provide(makeHarness(baseDir, { openPage }).layer)),
     ),
+  );
+
+  it.effect("opens a page in the browser only when Heurel cannot read it", () =>
+    withBaseDir((baseDir) => {
+      const asked: string[] = [];
+      const empty = '<div id="root"></div><script src="/app.js"></script>';
+      const site: typeof openPage = (url) =>
+        url.pathname === "/refused" || url.pathname === "/frame"
+          ? Effect.fail(
+              new PublicPage.PublicPageError({ reason: "site-refused", mayOpenInBrowser: true }),
+            )
+          : url.pathname === "/robots"
+            ? Effect.fail(new PublicPage.PublicPageError({ reason: "site-refused" }))
+            : url.pathname === "/plain"
+              ? openPage(url)
+              : Effect.succeed(fetched(url, empty));
+      const renderPage = (url: URL) =>
+        Effect.suspend(() => {
+          asked.push(url.pathname);
+          if (url.pathname === "/broken") {
+            return Effect.fail(new FirecrawlLocal.FirecrawlLocalError({ reason: "failed" }));
+          }
+          const isEmpty = url.pathname === "/frame" || url.pathname === "/still-empty";
+          const end = url.pathname === "/moves" ? new URL("/plain", url) : url;
+          return Effect.succeed({
+            url: end.href,
+            status: 200,
+            html: isEmpty ? empty : `<title>Finished</title><p>${text}${url.pathname}`,
+          });
+        });
+      return Effect.gen(function* () {
+        const materials = yield* LearnMaterialService.LearnMaterialService;
+        yield* startDraft();
+        const add = (id: string, path: string) =>
+          materials.add({ owner: draftOwner, item: page(id, `https://site.test/${path}`) });
+        const refused = (path: string) =>
+          Effect.map(
+            Effect.flip(add("page-x", path)),
+            (error) => "reason" in error && error.reason,
+          );
+        yield* add("page-1", "plain");
+        expect(asked).toEqual([]);
+        expect(yield* add("page-2", "app")).toMatchObject({
+          name: "Finished",
+          page: { site: "site.test", type: "html" },
+        });
+        expect(yield* materials.read(draftOwner, "page-2")).toContain("/app");
+        expect(yield* add("page-3", "refused")).toMatchObject({
+          name: "Finished (2)",
+        });
+        expect(yield* refused("moves")).toBe("already-added");
+        expect(yield* refused("broken")).toBe("needs-browser");
+        expect(yield* refused("still-empty")).toBe("needs-browser");
+        expect(yield* refused("frame")).toBe("site-refused");
+        expect(yield* refused("robots")).toBe("site-refused");
+        expect(asked).not.toContain("/robots");
+      }).pipe(Effect.provide(makeHarness(baseDir, { openPage: site, renderPage }).layer));
+    }),
   );
 
   it.effect("reads a page again without ever changing the text that lessons came from", () =>

@@ -106,6 +106,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   learnPages: Schema.optionalKey(Schema.Boolean),
   /** `learn.refreshMaterial` */
   learnPageRefresh: Schema.optionalKey(Schema.Boolean),
+  /** `webPageReader.*`, and the `webPageReader` setting. */
+  webPageReader: Schema.optionalKey(Schema.Boolean),
   fileAttachments: Schema.optionalKey(
     Schema.Struct({
       maxUploadBytes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
