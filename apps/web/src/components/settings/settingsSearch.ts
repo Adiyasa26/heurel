@@ -402,6 +402,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("learn beat lesson sounds chime audio reward section mastery owned")],
   },
   {
+    id: "learn-web-pages",
+    title: msg("Web pages"),
+    to: "/settings/learn",
+    searchTerms: [msg("Firecrawl Local")],
+  },
+  {
     id: "learn-shortcuts",
     title: msg("Hands-On shortcuts"),
     to: "/settings/learn",
