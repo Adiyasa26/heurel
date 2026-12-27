@@ -59,6 +59,7 @@ interface Props {
     | "addMaterial"
     | "removeMaterial"
     | "allowMaterial"
+    | "listMaterials"
     | "getDraft"
   >;
   permissions: Pick<
