@@ -168,7 +168,6 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const platform = yield* HostProcess.Platform;
   const environment = yield* HostProcess.Environment;
-  const scope = yield* Effect.scope;
 
   const fileName = platform === "win32" ? `${PROGRAM}.exe` : PROGRAM;
   const root = path.join(config.stateDir, "web-reader");
@@ -188,6 +187,7 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
   const changing = yield* Semaphore.make(1);
   const running = yield* Semaphore.make(1);
   const downloading = yield* FiberHandle.make<void>();
+  const verifying = yield* FiberHandle.make<void, never>();
   const live = yield* SubscriptionRef.make<Pick<WebPageReaderStatus, "work" | "problem">>({
     work: null,
     problem: null,
@@ -374,12 +374,14 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
     }).pipe(Effect.ignore({ log: true })),
   );
 
+  const verifyInBackground = FiberHandle.run(verifying, recheck, { onlyIfMissing: true });
+
   const status = Effect.gen(function* () {
     const enabled = yield* wanted;
     const copy = yield* look;
     const { problem, work } = yield* SubscriptionRef.get(live);
     const needsCheck = enabled && copy !== undefined && verdictOf(copy) === undefined;
-    if (needsCheck) yield* recheck.pipe(Effect.forkIn(scope));
+    if (needsCheck) yield* verifyInBackground;
     const isUsable = copy !== undefined && verdictOf(copy) !== false;
     return {
       enabled,
@@ -397,11 +399,12 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
     if (copy === undefined) return false;
     const verified = verdictOf(copy);
     if (verified !== undefined) return verified;
-    // Tutors can keep their first tool list for the entire session.
-    yield* recheck;
+    // Tutors can cache the first tool list. A slow check must not consume the MCP startup window.
+    yield* verifyInBackground;
+    yield* FiberHandle.awaitEmpty(verifying);
     const current = (yield* wanted) ? yield* look : undefined;
     return current !== undefined && verdictOf(current) === true;
-  });
+  }).pipe(Effect.timeoutOrElse({ duration: "1 second", orElse: () => Effect.succeed(false) }));
 
   const changes = Stream.unwrap(
     settings.subscribeChanges.pipe(

@@ -80,10 +80,12 @@ const makeComputer = Effect.fnUntraced(function* () {
     file: Buffer.from(""),
     /** Whether a download stops halfway and waits. */
     halfway: false,
+    holdVersion: false,
   };
   const started = yield* Deferred.make<void>();
   const stopped = yield* Deferred.make<void>();
   const downloadClosed = yield* Deferred.make<void>();
+  let releaseVersion: () => void = () => {};
   let open = 0;
   const server = NodeHttp.createServer((request, response) => {
     if (request.url === "/download") {
@@ -95,6 +97,15 @@ const makeComputer = Effect.fnUntraced(function* () {
     request.on("data", (chunk) => (body += String(chunk)));
     request.on("end", () => {
       if (request.url === "/run") runs.push(JSON.parse(body) as Run);
+      if (
+        request.url === "/run" &&
+        state.holdVersion &&
+        runs.at(-1)?.arguments[0] === "--version"
+      ) {
+        releaseVersion = () => response.end();
+        Deferred.doneUnsafe(started, Effect.void);
+        return;
+      }
       const isScrape = request.url === "/run" && runs.at(-1)?.arguments[0] === "scrape";
       if (request.url !== "/helper" && !(isScrape && state.answer === "hang")) {
         return void response.end(isScrape ? state.answer : "");
@@ -161,7 +172,18 @@ const makeComputer = Effect.fnUntraced(function* () {
       Layer.provideMerge(Layer.merge(NodeServices.layer, EffectNodeCrypto.layer)),
     );
   };
-  return { copy, downloadClosed, fileName, putCopy, runs, start, started, state, stopped };
+  return {
+    copy,
+    downloadClosed,
+    fileName,
+    putCopy,
+    releaseVersion: () => releaseVersion(),
+    runs,
+    start,
+    started,
+    state,
+    stopped,
+  };
 });
 
 const until = (matches: (status: WebPageReaderStatus) => boolean) =>
@@ -267,7 +289,7 @@ it.live("uses the copy on the computer after a click, and never lets it reach th
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.live("the first tutor requests after restart share the saved reader's version check", () =>
+it.effect("the first tutor requests after restart share the saved reader's version check", () =>
   Effect.gen(function* () {
     const computer = yield* makeComputer();
     computer.putCopy();
@@ -280,6 +302,27 @@ it.live("the first tutor requests after restart share the saved reader's version
       expect(computer.runs.map((run) => run.arguments)).toEqual([["--version"]]);
     }).pipe(Effect.provide(computer.start({ enabled: true })));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "a stalled version check leaves other tools available and finishes in the background",
+  () =>
+    Effect.gen(function* () {
+      const computer = yield* makeComputer();
+      computer.putCopy();
+      computer.state.holdVersion = true;
+      yield* Effect.gen(function* () {
+        const reader = yield* FirecrawlLocal.FirecrawlLocal;
+        const first = yield* Effect.forkChild(reader.isOn);
+        yield* Deferred.await(computer.started);
+        yield* TestClock.adjust("1 second");
+        expect(yield* Fiber.join(first)).toBe(false);
+        computer.releaseVersion();
+        yield* until((status) => status.work === null);
+        expect(yield* reader.isOn).toBe(true);
+        expect(computer.runs).toHaveLength(1);
+      }).pipe(Effect.provide(computer.start({ enabled: true })));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.live("does not use a copy of another version, or one behind a link", () =>
