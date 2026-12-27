@@ -205,15 +205,38 @@ export const make = Effect.gen(function* () {
   const closeMain = Effect.gen(function* () {
     const main = yield* liveMain;
     if (Option.isNone(main)) return true;
-    const closed = yield* Effect.callback<boolean>((resume) => {
-      main.value.once("closed", () => resume(Effect.succeed(true)));
+    const window = main.value;
+    let question: "open" | "answered" | undefined;
+    const closed = Effect.callback<boolean>((resume) => {
+      const onClosed = () => resume(Effect.succeed(true));
+      const onAsk = () => {
+        question = "open";
+      };
       // Runs after DesktopWindow's listener, which asks and prevents the default to leave.
-      main.value.webContents.once("will-prevent-unload", (event) => {
+      const onAnswer = (event: Electron.Event) => {
+        question = "answered";
         if (!event.defaultPrevented) resume(Effect.succeed(false));
+      };
+      window.once("closed", onClosed);
+      window.webContents.prependOnceListener("will-prevent-unload", onAsk);
+      window.webContents.once("will-prevent-unload", onAnswer);
+      window.close();
+      return Effect.sync(() => {
+        if (window.isDestroyed()) return;
+        window.removeListener("closed", onClosed);
+        window.webContents.removeListener("will-prevent-unload", onAsk);
+        window.webContents.removeListener("will-prevent-unload", onAnswer);
       });
-      main.value.close();
-    }).pipe(Effect.timeoutOption(MAIN_WINDOW_CLOSE_TIMEOUT));
-    return Option.getOrElse(closed, () => true);
+    });
+    // The person may take longer than a page to answer, so the wait starts again after that.
+    const givenUp: Effect.Effect<boolean> = Effect.sleep(MAIN_WINDOW_CLOSE_TIMEOUT).pipe(
+      Effect.flatMap(() => {
+        if (question === undefined) return Effect.succeed(true);
+        if (question === "answered") question = undefined;
+        return givenUp;
+      }),
+    );
+    return yield* Effect.raceFirst(closed, givenUp);
   });
 
   const currentMainOrFirst = Effect.gen(function* () {

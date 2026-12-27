@@ -114,6 +114,7 @@ describe("ElectronWindow", () => {
     Effect.gen(function* () {
       const events: string[] = [];
       let answerClose: (() => void) | undefined;
+      let ask: (() => void) | undefined;
       let blockUnload: ((event: { readonly defaultPrevented: boolean }) => void) | undefined;
       const main = {
         isDestroyed: () => false,
@@ -122,7 +123,12 @@ describe("ElectronWindow", () => {
         },
         close: () => events.push("close"),
         destroy: () => events.push("destroy"),
+        removeListener: () => {},
         webContents: {
+          prependOnceListener: (_event: "will-prevent-unload", listener: () => void) => {
+            ask = listener;
+          },
+          removeListener: () => {},
           once: (_event: "will-prevent-unload", listener: typeof blockUnload) => {
             blockUnload = listener;
           },
@@ -147,6 +153,8 @@ describe("ElectronWindow", () => {
       assert.deepEqual(events, ["close", "destroy", "close", "destroy"]);
 
       const stayed = yield* Effect.forkChild(electronWindow.destroyAll, { startImmediately: true });
+      ask?.();
+      yield* TestClock.adjust("1 minute");
       blockUnload?.({ defaultPrevented: false });
       assert.isFalse(yield* Fiber.join(stayed));
       assert.deepEqual(events, ["close", "destroy", "close", "destroy", "close"]);

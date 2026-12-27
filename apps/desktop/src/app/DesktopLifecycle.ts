@@ -103,7 +103,9 @@ const requestDesktopShutdownAndWait = Effect.fn("desktop.lifecycle.requestShutdo
 );
 
 interface QuitState {
-  phase: "running" | "waiting" | "allowed";
+  // While "closing", a page with unsaved changes can still ask to stay.
+  phase: "running" | "closing" | "waiting" | "allowed";
+  signaledWhileClosing: boolean;
   waitingSinceNanos: bigint;
 }
 
@@ -158,6 +160,7 @@ function handleBeforeQuit(
   }
 
   event.preventDefault();
+  if (quit.phase === "closing") return;
   if (quit.phase === "waiting") {
     void runEffect(exitIfShutdownStalled(quit, "before-quit"));
     return;
@@ -189,6 +192,8 @@ function handleBeforeQuit(
       if (!wasQuitting) yield* Ref.set(state.quitClosedWindows, true);
       yield* logLifecycleInfo("before-quit received");
       yield* desktopWindow.flushMainWindowBounds;
+      quit.phase = "closing";
+      quit.signaledWhileClosing = false;
       const closed = yield* electronWindow.destroyAll.pipe(
         Effect.catchCause((cause) =>
           logLifecycleError("failed to destroy windows before shutdown", { cause }).pipe(
@@ -196,14 +201,13 @@ function handleBeforeQuit(
           ),
         ),
       );
-      if (!closed) {
+      if (!closed && !quit.signaledWhileClosing) {
         yield* Ref.set(state.quitting, false);
         yield* Ref.set(state.quitClosedWindows, false);
         quit.phase = "running";
         yield* logLifecycleInfo("quit canceled to keep unsaved changes");
         return false;
       }
-      // The time the person took to answer is not a stalled shutdown.
       yield* startWaitingForShutdown(quit);
       yield* requestDesktopShutdownAndWait();
       return true;
@@ -226,6 +230,10 @@ function quitFromSignal(
   ) => Promise<A>,
   quit: QuitState,
 ): void {
+  if (quit.phase === "closing") {
+    quit.signaledWhileClosing = true;
+    return;
+  }
   if (quit.phase === "waiting") {
     void runEffect(exitIfShutdownStalled(quit, signal));
     return;
@@ -397,5 +405,5 @@ const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
 });
 
 export const layer = Layer.sync(DesktopLifecycle, () =>
-  make({ phase: "running", waitingSinceNanos: 0n }),
+  make({ phase: "running", signaledWhileClosing: false, waitingSinceNanos: 0n }),
 );

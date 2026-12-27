@@ -278,7 +278,7 @@ export function FilePreviewDialogHost(props: {
                       ? openInFileDialog(threadRef, path || ".", undefined)
                       : openPanelFile(path || ".")
                   }
-                  folderTrail={undefined}
+                  folderTrail={file.relativePath === "." ? "" : undefined}
                   onPendingChange={props.onPendingChange}
                   selectedFilePending={props.pendingSurfaceIds.has(`file:${file.relativePath}`)}
                   workspaceMutationId={props.workspaceMutationId}

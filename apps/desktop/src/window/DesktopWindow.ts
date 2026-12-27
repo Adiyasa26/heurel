@@ -1213,8 +1213,13 @@ export const make = Effect.gen(function* () {
         for (const shown of [window, ...threadPopouts.values()]) {
           if (!shown.isDestroyed()) shown.setOpacity(1);
         }
+        if (window.isMinimized()) window.restore();
         if (!window.isVisible()) window.show();
-        return yield* askToLeavePage(window, environment.platform);
+        // Until the answer, the windows are open, so another launch must not count on this quit.
+        const quitClosedWindows = yield* Ref.getAndSet(desktopState.quitClosedWindows, false);
+        const leaves = yield* askToLeavePage(window, environment.platform);
+        if (leaves) yield* Ref.set(desktopState.quitClosedWindows, quitClosedWindows);
+        return leaves;
       });
       if (runSync(leave)) event.preventDefault();
     });
