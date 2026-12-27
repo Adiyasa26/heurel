@@ -512,7 +512,7 @@ export function LearnThreadsSidebar({
                 tabKey={open.key}
                 title={open.name}
                 dir="auto"
-                icon={<MaterialIcon file={open.name} />}
+                icon={<MaterialIcon file={open.name} page={open.page} />}
                 active={open.key === file?.key}
                 ownsDesktopTitleBar={ownsDesktopTitleBar}
                 onActivate={() => showFile(open.key)}

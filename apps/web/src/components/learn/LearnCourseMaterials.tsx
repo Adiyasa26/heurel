@@ -4,8 +4,12 @@ import { useAtomValue } from "@effect/atom-react";
 import { learnMaterialLimit, learnTopicCourses } from "@heurel/client-runtime/learn-topic-text";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT } from "gt-react";
-import { EllipsisIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
+import { EllipsisIcon, GlobeIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 import { useId, useRef, useState } from "react";
+import { pageSite } from "@heurel/shared/pageAddress";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
+import { randomUUID } from "~/lib/utils";
+import { LearnMaterialFailure } from "./LearnPageDialog";
 import { learnLibraryQuery } from "~/rpc/learn";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
 import {
@@ -24,8 +28,8 @@ import { LearnFileDialog } from "./LearnFileView";
 import { LearnMaterialMenu } from "./LearnMaterialMenu";
 import { learnMaterialProblem } from "./learnMaterialProblem";
 import { MaterialIcon, materialTooltip } from "./LearnTopicReferences";
-import type { CourseMaterials } from "./useLearnCourseMaterials";
-import { addLearnMaterial } from "./useLearnTopic";
+import type { CourseMaterials, CoursePage } from "./useLearnCourseMaterials";
+import { addLearnMaterial, removeLearnMaterial } from "./useLearnTopic";
 
 /** Your material and an open file, for a host with no place beside the lesson for them. */
 export function LearnMaterialDialogs({ state }: { state: CourseMaterials }) {
@@ -57,9 +61,12 @@ export function LearnMaterialDialogs({ state }: { state: CourseMaterials }) {
 export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
   const gt = useGT();
   const headingId = useId();
-  const { list, refresh, materialClient } = state;
-  const [progress, setProgress] = useState<number | null>(null);
-  const [error, setError] = useState<string>();
+  const locale = useFormattingLocale();
+  const { list, refresh, materialClient, changeWork } = state;
+  const { pages, progress, error } = state.work;
+  const setProgress = (progress: number | null) => changeWork(() => ({ progress }));
+  const setPages = (change: (pages: readonly CoursePage[]) => readonly CoursePage[]) =>
+    changeWork((work) => ({ pages: change(work.pages) }));
   const [removing, setRemoving] = useState<LearnMaterial | null>(null);
   const [picker, setPicker] = useState<{ replaces?: string } | null>(null);
   const replacement = useRef<HTMLInputElement>(null);
@@ -70,12 +77,50 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
   const items = list?.materials ?? [];
   const change = async (run: () => Promise<string | undefined>) => {
     if (busy) return;
-    setProgress(1);
-    setError(undefined);
-    const problem = await run().catch(() => learnMaterialProblem(gt));
-    setError(problem);
+    changeWork(() => ({ progress: 1, error: undefined }));
+    const error = await run().catch(() => learnMaterialProblem(gt));
     await refresh();
-    setProgress(null);
+    changeWork(() => ({ progress: null, error }));
+  };
+  const dismiss = (id: string) =>
+    setPages((current) => current.filter((page) => page.sourceId !== id));
+  const addPage = (url: URL) => {
+    if (!materialClient.pageReader || busy) return;
+    const page = {
+      sourceId: randomUUID(),
+      url: url.href,
+      site: pageSite(url),
+      stop: new AbortController(),
+    };
+    const { sourceId, stop } = page;
+    setPages((current) => [...current, page]);
+    void change(async () => {
+      const limit = learnMaterialLimit(items, { kind: "file" });
+      const result = limit
+        ? { error: learnMaterialProblem(gt, limit), problem: limit }
+        : await addLearnMaterial(
+            materialClient,
+            gt,
+            owner,
+            { url: page.url, sourceId },
+            setProgress,
+            { signal: stop.signal },
+          ).catch(() => ({
+            error: learnMaterialProblem(gt, "failed", materialClient.pageReader ?? undefined),
+            problem: "failed" as const,
+          }));
+      if (stop.signal.aborted) {
+        // The server may have saved the page just before the learner stopped it.
+        const failed = await removeLearnMaterial(actions, owner, sourceId);
+        if (failed) return learnMaterialProblem(gt, failed.materialProblem);
+      } else if (result.error) {
+        const failure = { ...page, error: result.error, problem: result.problem };
+        setPages((current) =>
+          current.map((entry) => (entry.sourceId === sourceId ? failure : entry)),
+        );
+      } else dismiss(sourceId);
+      return undefined;
+    });
   };
   const add = (inputs: readonly (File | LearnLibraryCourse)[], replaces?: string) => {
     void change(async () => {
@@ -86,14 +131,9 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
           "courseUid" in input ? { kind: "course" } : { kind: "file", sizeBytes: input.size },
         );
         if (limit) return learnMaterialProblem(gt, limit);
-        const result = await addLearnMaterial(
-          materialClient,
-          gt,
-          owner,
-          input,
-          setProgress,
+        const result = await addLearnMaterial(materialClient, gt, owner, input, setProgress, {
           replaces,
-        );
+        });
         if (!result.item) return result.error;
         kept.push(result.item);
       }
@@ -128,6 +168,7 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
               </Button>
             }
             onFiles={add}
+            onPage={materialClient.pageReader ? addPage : undefined}
             onCourses={() => setPicker({})}
           />
         )
@@ -179,7 +220,10 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
                   )
                 }
               >
-                <MaterialIcon file={item.kind === "file" ? item.name : undefined} />
+                <MaterialIcon
+                  file={item.kind === "file" ? item.name : undefined}
+                  page={item.page}
+                />
                 <span className="shrink-0 text-muted-foreground">
                   {item.kind === "file"
                     ? gt`File ${{ number: item.number }}`
@@ -218,6 +262,12 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
                 </MenuPopup>
               </Menu>
             </div>
+            {item.page && (
+              <div className="ps-4.5 pb-1 wrap-anywhere text-muted-foreground">
+                <bdi dir="ltr">{item.page.site}</bdi> ·{" "}
+                {gt`Read ${{ date: new Date(item.page.readAt).toLocaleDateString(locale, { dateStyle: "medium" }) }}`}
+              </div>
+            )}
             {item.missing ? (
               <div className="flex flex-wrap items-center justify-between gap-1 ps-4.5 pb-1 text-destructive">
                 <span>
@@ -249,7 +299,44 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
             )}
           </div>
         ))}
-        {busy && (
+        {pages.map((page, index) =>
+          page.error ? (
+            <LearnMaterialFailure
+              key={page.sourceId}
+              first={index === 0}
+              announce
+              error={page.error}
+              page={materialClient.pageReader ? page : undefined}
+              problem={page.problem}
+              disabled={busy}
+              remove={() => dismiss(page.sourceId)}
+              replace={(input) => {
+                dismiss(page.sourceId);
+                if (input instanceof URL) addPage(input);
+                else add([input]);
+              }}
+            />
+          ) : (
+            <div key={page.sourceId} className="flex items-center gap-1.5">
+              <GlobeIcon aria-hidden="true" className="size-3 shrink-0" />
+              <span role="status" className="min-w-0 flex-1 wrap-anywhere">
+                <bdi dir="ltr">{page.site}</bdi> · <T>Reading…</T>
+              </span>
+              <Button
+                size="xs"
+                variant="outline"
+                aria-label={gt`Stop reading ${{ site: page.site }}`}
+                onClick={() => {
+                  page.stop.abort();
+                  dismiss(page.sourceId);
+                }}
+              >
+                <T>Stop</T>
+              </Button>
+            </div>
+          ),
+        )}
+        {busy && !pages.some((page) => !page.error) && (
           <p role="status">
             {progress < 1
               ? gt`Uploading ${{ percent: Math.round(progress * 100) }}%`

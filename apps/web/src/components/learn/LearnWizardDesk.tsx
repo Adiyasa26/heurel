@@ -11,6 +11,7 @@ import type {
   LearnDraftWizardStep,
   LearnDraftWizardTool,
   LearnDraftToolFamiliarity,
+  LearnMaterial,
 } from "@heurel/contracts/learn";
 import { part, plural, T, useGT } from "gt-react";
 import {
@@ -29,6 +30,8 @@ import { LearnBindingScene } from "./LearnBindingScene";
 import { LearnCoursePreview, courseEstimates } from "./LearnCoursePreview";
 import type { WizardPatch, WizardStep } from "./LearnCourseWizard";
 import type { LearnPaperStackProps } from "./LearnPaperStack";
+import { LearnFileDialog } from "./LearnFileView";
+import { learnMaterialFile, type LearnOpenFile } from "./learnPane.logic";
 import { LearnTopicComposer } from "./LearnTopicComposer";
 import { type BriefRow, LearnBriefSheet, LearnShelfCloseUp } from "./LearnWizardStage";
 import { learnDraftName } from "./learnLibrary.logic";
@@ -158,6 +161,20 @@ export function LearnWizardDesk({
   const state = useLearnTopic(material, draft, initial, sent, onType);
   const { value: goal, edit } = state;
   const items = draft ? learnDraftMaterials(draft) : [];
+  const [file, setFile] = useState<LearnOpenFile | null>(null);
+  const openFile = async (item: LearnMaterial) => {
+    if (!material) return;
+    const owner = { _tag: "Draft", draftId: material.draftId } as const;
+    const opened = learnMaterialFile(material.environmentId, owner, item);
+    setFile(opened);
+    if (!item.page) return;
+    // A draft names only a page's site; its address comes with the list.
+    const list = await material.actions.listMaterials({ owner });
+    const page = list.ok
+      ? list.data.materials.find(({ sourceId }) => sourceId === item.sourceId)?.page
+      : undefined;
+    if (page) setFile((current) => (current === opened ? { ...opened, page } : current));
+  };
   const [sending, setSending] = useState(false);
   const [draftDepth, setDraftDepth] = useState<LearnCourseSize | null>(null);
   const [draftHours, setDraftHours] = useState<number | null>(null);
@@ -327,6 +344,8 @@ export function LearnWizardDesk({
             label={heading}
             state={state}
             material={material}
+            // A server that cannot read pages cannot show a draft's files either.
+            openFile={material?.pageReader ? (item) => void openFile(item) : undefined}
             tutor={agent?.label ?? gt`your tutor`}
             sent={sent}
             unchanged={unchanged}
@@ -790,6 +809,7 @@ export function LearnWizardDesk({
           />
         )}
       </aside>
+      {file && <LearnFileDialog file={file} onClose={() => setFile(null)} />}
     </div>
   );
 }

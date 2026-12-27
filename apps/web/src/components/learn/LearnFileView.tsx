@@ -1,6 +1,8 @@
 import { filePreviewKind } from "@heurel/shared/filePreview";
-import { useGT } from "gt-react";
-import { use } from "react";
+import { T, useGT } from "gt-react";
+import { use, useRef, useState } from "react";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
+import { InlineButton } from "../ui/button";
 import { AttachmentFilePreview } from "../files/AttachmentFilePreview";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import type { LearnOpenFile } from "./learnPane.logic";
@@ -10,39 +12,84 @@ import { LearnSources } from "./LearnSourceLink";
 export function LearnFileView({ file, onClose }: { file: LearnOpenFile; onClose?: () => void }) {
   const gt = useGT();
   const sources = use(LearnSources);
-  const { environmentId, source } = file;
+  const { environmentId, source, page } = file;
+  const locale = useFormattingLocale();
+  const [actions, setActions] = useState<HTMLDivElement | null>(null);
   return (
-    <AttachmentFilePreview
-      key={file.key}
-      name={file.name}
-      mimeType={file.mimeType}
-      sizeBytes={file.sizeBytes}
-      asset={
-        source.kind === "material"
+    <>
+      {page && (
+        <div className="flex shrink-0 flex-col gap-1 border-b bg-background px-3 py-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            {sources && source.kind === "material" && (
+              <InlineButton tone="muted" onClick={() => sources.show(source.sourceId)}>
+                <T>Your material</T>
+              </InlineButton>
+            )}
+            <div ref={setActions} className="ms-auto flex items-center gap-1" />
+          </div>
+          <bdi dir="auto" className="line-clamp-2 text-start text-sm font-medium wrap-anywhere">
+            {file.name}
+          </bdi>
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-muted-foreground">
+            <bdi dir="ltr" className="wrap-anywhere">
+              {page.site}
+            </bdi>
+            <span>{gt`Read on ${{ date: new Date(page.readAt).toLocaleDateString(locale, { dateStyle: "long" }) }}`}</span>
+            {page.url && (
+              <a
+                className="text-foreground underline underline-offset-2"
+                href={page.url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <T>Open website</T>
+              </a>
+            )}
+          </div>
+        </div>
+      )}
+      <AttachmentFilePreview
+        key={file.key}
+        actionsTarget={page ? actions : undefined}
+        name={file.name}
+        mimeType={file.mimeType}
+        sizeBytes={file.sizeBytes}
+        asset={
+          source.kind === "material"
+            ? {
+                environmentId,
+                resource:
+                  source.owner._tag === "Course"
+                    ? {
+                        _tag: "learn-material",
+                        courseUid: source.owner.courseUid,
+                        sourceId: source.sourceId,
+                      }
+                    : {
+                        _tag: "learn-draft-material",
+                        draftId: source.owner.draftId,
+                        sourceId: source.sourceId,
+                      },
+              }
+            : { environmentId, attachmentId: source.attachmentId }
+        }
+        {...(source.kind === "material"
           ? {
-              environmentId,
-              resource: {
-                _tag: "learn-material",
-                courseUid: source.courseUid,
-                sourceId: source.sourceId,
-              },
+              origin: gt`Your material`,
+              onOpenOrigin: sources ? () => sources.show(source.sourceId) : undefined,
             }
-          : { environmentId, attachmentId: source.attachmentId }
-      }
-      {...(source.kind === "material"
-        ? {
-            origin: gt`Your material`,
-            onOpenOrigin: sources ? () => sources.show(source.sourceId) : undefined,
-          }
-        : {})}
-      sourceOnly={filePreviewKind(file) === "html"}
-      pdfReveal={file.reveal}
-      {...(onClose ? { onClose } : {})}
-    />
+          : {})}
+        sourceOnly={filePreviewKind(file) === "html"}
+        plainText={file.page?.type === "html"}
+        pdfReveal={file.reveal}
+        {...(onClose ? { onClose } : {})}
+      />
+    </>
   );
 }
 
 export function LearnFileDialog({ file, onClose }: { file: LearnOpenFile; onClose: () => void }) {
+  const popup = useRef<HTMLDivElement>(null);
   return (
     <Dialog
       open
@@ -51,6 +98,9 @@ export function LearnFileDialog({ file, onClose }: { file: LearnOpenFile; onClos
       }}
     >
       <DialogPopup
+        ref={popup}
+        // On a button its tooltip would open, and take the first Escape.
+        initialFocus={popup}
         className="h-[min(85vh,52rem)] max-w-4xl overflow-hidden"
         showCloseButton={false}
       >

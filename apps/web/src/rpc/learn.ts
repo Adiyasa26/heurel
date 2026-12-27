@@ -736,7 +736,11 @@ export interface LearnLibraryRpcClient {
     input: LearnPlanDraftWizardInput,
   ) => Promise<LearnCallResult<LearnDraft>>;
   /** Resolves once the item is read, so a caller shows its own wait. */
-  readonly addMaterial: (input: LearnAddMaterialInput) => Promise<LearnCallResult<LearnMaterial>>;
+  /** Stopping it also stops the server, which then saves nothing. */
+  readonly addMaterial: (
+    input: LearnAddMaterialInput,
+    signal?: AbortSignal,
+  ) => Promise<LearnCallResult<LearnMaterial>>;
   readonly removeMaterial: (input: LearnRemoveMaterialInput) => Promise<LearnCallResult<void>>;
   readonly allowMaterial: (input: LearnAllowMaterialInput) => Promise<LearnCallResult<void>>;
   readonly listMaterials: (
@@ -813,7 +817,10 @@ export function useLearnLibraryRpcClient(
     generateDraft: (input) => call((environmentId) => runGenerateDraft({ environmentId, input })),
     planDraftWizard: (input) =>
       call((environmentId) => runPlanDraftWizard({ environmentId, input })),
-    addMaterial: (input) => call((environmentId) => runAddMaterial({ environmentId, input })),
+    addMaterial: (input, signal) =>
+      call((environmentId) =>
+        runAddMaterial({ environmentId, input }, signal === undefined ? undefined : { signal }),
+      ),
     removeMaterial: (input) => call((environmentId) => runRemoveMaterial({ environmentId, input })),
     allowMaterial: (input) => call((environmentId) => runAllowMaterial({ environmentId, input })),
     listMaterials: (input) => call((environmentId) => runListMaterials({ environmentId, input })),
