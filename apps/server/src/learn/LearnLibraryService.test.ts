@@ -32,13 +32,13 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as PublicPage from "../net/PublicPage.ts";
 import * as FirecrawlLocal from "../webReader/FirecrawlLocal.ts";
 import * as LearnDraftService from "./LearnDraftService.ts";
-import * as LearnGitHistory from "./LearnGitHistory.ts";
 import * as LearnIntakeService from "./LearnIntakeService.ts";
 import * as LearnLibraryService from "./LearnLibraryService.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 import * as LearnMapIds from "./LearnMapIds.ts";
 import * as LearnService from "./LearnService.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 
 const platformLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
 
@@ -169,6 +169,10 @@ const makeHarness = (baseDir: string, options: HarnessOptions = {}) => {
   const intake = Layer.succeed(LearnIntakeService.LearnIntakeService, {
     planWizard: () => Effect.die("unused"),
   } as unknown as LearnIntakeService.LearnIntakeService["Service"]);
+  const threads = Layer.succeed(
+    ThreadManagementService.ThreadManagementService,
+    {} as unknown as ThreadManagementService.ThreadManagementService["Service"],
+  );
   const threadLaunch = Layer.succeed(ThreadLaunchService.ThreadLaunchService, {
     launch: () => Effect.die("unused"),
   } as unknown as ThreadLaunchService.ThreadLaunchService["Service"]);
@@ -176,7 +180,7 @@ const makeHarness = (baseDir: string, options: HarnessOptions = {}) => {
     LearnLibraryService.layer,
     LearnDraftService.layer,
     LearnRegistryRepository.layer,
-    LearnMapIds.layer.pipe(Layer.provide(LearnGitHistory.layer)),
+    LearnMapIds.layer,
   ).pipe(
     Layer.provideMerge(LearnService.layer),
     Layer.provide(PublicPage.layer),
@@ -192,6 +196,7 @@ const makeHarness = (baseDir: string, options: HarnessOptions = {}) => {
         git,
         intake,
         threadLaunch,
+        threads,
       ),
     ),
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), baseDir)),
@@ -653,10 +658,10 @@ describe("LearnLibraryService", () => {
         const readMap = fileSystem.readFileString(path.join(root, "course", "tree.json"));
         const before = yield* readMap;
 
-        yield* mapIds.write(root);
+        expect(yield* mapIds.write(root)).toBe(false);
         expect(yield* readMap).toBe(before);
         runs[0] = { status: "completed" };
-        yield* mapIds.write(root);
+        expect(yield* mapIds.write(root)).toBe(true);
         expect(JSON.parse(yield* readMap)).toMatchObject({
           nodes: [{ slug: "intro", id: lessonId }],
         });

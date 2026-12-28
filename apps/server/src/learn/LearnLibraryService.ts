@@ -47,6 +47,7 @@ import { classifyLearnCourseFolder, removeLearnCourseStorage } from "./learnCour
 import { makeLearnCourseFiles } from "./learnCourseFiles.ts";
 import { hasLiveRunOnThreads, listProjectThreadIds } from "./learnCourseRuns.ts";
 import { updateLearningTreeMarkdownTitle, updateLearnTreeJsonTitle } from "./learnCourseTitle.ts";
+import * as LearnChats from "./LearnChats.ts";
 import * as LearnDraftRepository from "./LearnDraftRepository.ts";
 import {
   LearnCourseConflictError,
@@ -403,6 +404,7 @@ const make = Effect.gen(function* () {
   const registry = yield* LearnRegistryRepository;
   const shelf = yield* LearnShelfRepository.LearnShelfRepository;
   const drafts = yield* LearnDraftRepository.LearnDraftRepository;
+  const chats = yield* LearnChats.LearnChats;
   const materials = yield* LearnMaterialService.LearnMaterialService;
   const projects = yield* ProjectService.ProjectService;
   const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
@@ -459,11 +461,11 @@ const make = Effect.gen(function* () {
     row: LearnLibraryCourse,
     context: {
       readonly duplicateUids: ReadonlySet<string>;
-      readonly generatingUids: ReadonlySet<string>;
+      readonly unfinishedUids: ReadonlySet<string>;
     },
   ) {
     if (row.issue === "duplicate" || context.duplicateUids.has(row.courseUid)) return false;
-    if (context.generatingUids.has(row.courseUid)) return false;
+    if (context.unfinishedUids.has(row.courseUid)) return false;
     if (row.authoringThreadIds.length > 0 && (yield* hasLiveRun(row.authoringThreadIds))) {
       return false;
     }
@@ -484,9 +486,9 @@ const make = Effect.gen(function* () {
     const duplicateUids = new Set(
       rows.filter((row) => row.issue === "duplicate").map((row) => row.courseUid),
     );
-    const generatingUids = new Set(
+    const unfinishedUids = new Set(
       draftList.flatMap((draft) =>
-        draft.phase === "generating" && draft.destination !== undefined
+        draft.phase !== "ready" && draft.destination !== undefined
           ? [draft.destination.courseUid]
           : [],
       ),
@@ -494,7 +496,7 @@ const make = Effect.gen(function* () {
     return yield* Effect.forEach(
       rows,
       Effect.fnUntraced(function* (row) {
-        const canDelete = yield* canDeleteRow(row, { duplicateUids, generatingUids });
+        const canDelete = yield* canDeleteRow(row, { duplicateUids, unfinishedUids });
         return { ...row, canDelete } satisfies LearnLibraryCourse;
       }),
       { concurrency: 8 },
@@ -889,69 +891,110 @@ const make = Effect.gen(function* () {
       entries.find((item) => item.courseUid === input.courseUid),
     );
     const listed = yield* findEntry;
-    const library = yield* buildLibrary();
-    const entry = yield* findEntry;
-    if (entry === undefined) {
-      return yield* new LearnLibraryCourseNotFoundError({ courseUid: input.courseUid });
-    }
-    if (
-      library.courses.some(
-        (course) => course.courseUid === input.courseUid && course.issue === "duplicate",
-      )
-    ) {
-      return yield* new LearnCourseConflictError({
-        courseUid: input.courseUid,
-        reason: "duplicate",
-      });
-    }
-    const allDrafts = yield* drafts.list;
-    if (
-      allDrafts.some(
-        (draft) => draft.phase === "generating" && draft.destination?.courseUid === input.courseUid,
-      )
-    ) {
-      return yield* new LearnCourseConflictError({
-        courseUid: input.courseUid,
-        reason: "live-run",
-      });
-    }
-    const foundProjectId =
-      entry.projectId ??
-      Option.getOrUndefined(
-        yield* projects
-          .getByWorkspaceRoot(entry.workspaceRoot)
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new LearnStorageError({ operation: "read", path: entry.workspaceRoot, cause }),
+    const inspect = Effect.gen(function* () {
+      const library = yield* buildLibrary();
+      const entry = yield* findEntry;
+      if (entry === undefined) {
+        return yield* new LearnLibraryCourseNotFoundError({ courseUid: input.courseUid });
+      }
+      if (
+        library.courses.some(
+          (course) => course.courseUid === input.courseUid && course.issue === "duplicate",
+        )
+      ) {
+        return yield* new LearnCourseConflictError({
+          courseUid: input.courseUid,
+          reason: "duplicate",
+        });
+      }
+      const allDrafts = yield* drafts.list;
+      if (
+        allDrafts.some(
+          (draft) => draft.phase !== "ready" && draft.destination?.courseUid === input.courseUid,
+        )
+      ) {
+        return yield* new LearnCourseConflictError({
+          courseUid: input.courseUid,
+          reason: "live-run",
+        });
+      }
+      const foundProjectId =
+        entry.projectId ??
+        Option.getOrUndefined(
+          yield* projects
+            .getByWorkspaceRoot(entry.workspaceRoot)
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new LearnStorageError({ operation: "read", path: entry.workspaceRoot, cause }),
+              ),
             ),
-          ),
-      )?.id;
-    // The project of a missing course can have another course by now.
-    const isProjectOfOther = library.courses.some(
-      (course) =>
-        course.courseUid !== entry.courseUid &&
-        course.issue !== "missing_folder" &&
-        course.projectId === foundProjectId,
-    );
-    const resolvedProjectId = isProjectOfOther ? undefined : foundProjectId;
-    const threadIds: Array<ThreadId> = [...entry.authoringThreadIds];
-    if (entry.tutorThreadId !== undefined) threadIds.push(entry.tutorThreadId);
-    if (resolvedProjectId !== undefined) {
-      const projectThreadIds = yield* listProjectThreadIds(resolvedProjectId).pipe(
-        Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
-        Effect.mapError(
-          (cause) => new LearnStorageError({ operation: "read", path: entry.workspaceRoot, cause }),
-        ),
+        )?.id;
+      // The project of a missing course can have another course by now.
+      const isProjectOfOther = library.courses.some(
+        (course) =>
+          course.courseUid !== entry.courseUid &&
+          course.issue !== "missing_folder" &&
+          course.projectId === foundProjectId,
       );
-      threadIds.push(...projectThreadIds);
+      const resolvedProjectId = isProjectOfOther ? undefined : foundProjectId;
+      const threadIds: Array<ThreadId> = [...entry.authoringThreadIds];
+      if (entry.tutorThreadId !== undefined) threadIds.push(entry.tutorThreadId);
+      if (resolvedProjectId !== undefined) {
+        const projectThreadIds = yield* listProjectThreadIds(resolvedProjectId).pipe(
+          Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+          Effect.mapError(
+            (cause) =>
+              new LearnStorageError({ operation: "read", path: entry.workspaceRoot, cause }),
+          ),
+        );
+        threadIds.push(...projectThreadIds);
+      }
+      if (yield* hasLiveRun(threadIds)) {
+        return yield* new LearnCourseConflictError({
+          courseUid: input.courseUid,
+          reason: "live-run",
+        });
+      }
+      return { entry, allDrafts, resolvedProjectId };
+    });
+    let checked = yield* inspect;
+    if (checked.entry.authoringThreadIds.length > 0) {
+      const before = checked.entry;
+      if (
+        (yield* classifyLearnCourseFolder(before.workspaceRoot).pipe(
+          Effect.provideService(ServerConfig.ServerConfig, config),
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+        )).status === "outside"
+      ) {
+        return yield* new LearnCourseConflictError({
+          courseUid: input.courseUid,
+          reason: "not-deletable",
+        });
+      }
+      for (const threadId of before.authoringThreadIds) {
+        if (!(yield* chats.close(threadId))) {
+          return yield* new LearnCourseConflictError({
+            courseUid: input.courseUid,
+            reason: "live-run",
+          });
+        }
+      }
+      // A new writer or a different folder can appear while old helpers are stopping.
+      checked = yield* inspect;
+      if (
+        checked.entry.workspaceRoot !== before.workspaceRoot ||
+        checked.entry.courseId !== before.courseId ||
+        checked.entry.authoringThreadIds.some((id) => !before.authoringThreadIds.includes(id))
+      ) {
+        return yield* new LearnCourseConflictError({
+          courseUid: input.courseUid,
+          reason: "live-run",
+        });
+      }
     }
-    if (yield* hasLiveRun(threadIds)) {
-      return yield* new LearnCourseConflictError({
-        courseUid: input.courseUid,
-        reason: "live-run",
-      });
-    }
+    const { entry, allDrafts, resolvedProjectId } = checked;
     yield* removeLearnCourseStorage({
       courseUid: entry.courseUid,
       workspaceRoot: entry.workspaceRoot,
@@ -1203,6 +1246,7 @@ const make = Effect.gen(function* () {
 export const layer = Layer.effect(LearnLibraryService, make).pipe(
   Layer.provide(
     Layer.mergeAll(
+      LearnChats.layer,
       LearnDraftRepository.layer,
       LearnRegistryRepositoryLayer,
       LearnShelfRepository.layer,

@@ -46,7 +46,7 @@ function parseEpochMs(isoDate: string | null): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function limitRecoveryScheduleState(
+export function limitRecoveryScheduleState(
   props: Pick<
     RecoveryProps,
     "runId" | "resetAt" | "stoppedAt" | "settled" | "requestPending" | "recovery" | "snoozedUntil"
@@ -96,8 +96,7 @@ function usageLimitRecoveryBannerItem(
   const displayAtMs = parseEpochMs(displayAt);
   const resetPassed = props.resetPassed ?? (resetAtMs !== null && resetAtMs <= Date.now());
   const displayPassed = props.displayPassed ?? (displayAtMs !== null && displayAtMs <= Date.now());
-  const workspaceLimit = errorCode === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
-  const chatGptLimit = workspaceLimit || errorCode === CHATGPT_USAGE_LIMIT_CODE;
+  const notice = chatGptLimitNotice(errorCode, resolve);
   const recoveryActions = canSchedule ? (
     <RecoveryActions key={`${runId}:${resetAt}`} {...props} />
   ) : null;
@@ -116,7 +115,7 @@ function usageLimitRecoveryBannerItem(
             ? resolve(msg`Reset ${{ time: formattedTime }}`)
             : resolve(msg`Resets ${{ time: formattedTime }}`)
         : resolve(msg("Reset time unavailable; retry manually"));
-  if (!chatGptLimit) {
+  if (!notice) {
     return {
       id: `usage-limit-recovery:${runId}`,
       variant: "warning",
@@ -127,32 +126,42 @@ function usageLimitRecoveryBannerItem(
       actions: recoveryActions,
     };
   }
-  // OpenAI's partner guidelines specify this ChatGPT notice and its actions.
   return {
     id: `usage-limit-recovery:${runId}`,
     variant: "warning",
     group: "environment",
     icon: <OpenAI aria-hidden="true" />,
-    title: resolve(msg("ChatGPT usage limit reached")),
-    description: workspaceLimit
-      ? resolve(
-          msg("You've reached your workspace's limit for using your ChatGPT plan in other apps."),
-        )
-      : resetDescription,
+    title: notice.title,
+    description: notice.description ?? resetDescription,
     actions: (
       <>
-        {workspaceLimit && props.isRetry && resumes ? (
+        {notice.description && props.isRetry && resumes ? (
           <span className="text-muted-foreground">{resetDescription}</span>
         ) : null}
         {recoveryActions}
-        {workspaceLimit ? (
-          <Button size="xs" variant="ghost" onClick={copyAdminRequest}>
-            <T>Copy request for admin</T>
-          </Button>
-        ) : (
-          <ChatGptUsageButton size="xs" variant="ghost" />
-        )}
+        {notice.action}
       </>
+    ),
+  };
+}
+
+// OpenAI's partner guidelines specify this ChatGPT notice and its actions.
+export function chatGptLimitNotice(errorCode: string | null, resolve: MessageResolver) {
+  const workspace = errorCode === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
+  if (!workspace && errorCode !== CHATGPT_USAGE_LIMIT_CODE) return null;
+  return {
+    title: resolve(msg("ChatGPT usage limit reached")),
+    description: workspace
+      ? resolve(
+          msg("You've reached your workspace's limit for using your ChatGPT plan in other apps."),
+        )
+      : null,
+    action: workspace ? (
+      <Button size="xs" variant="ghost" onClick={copyAdminRequest}>
+        <T>Copy request for admin</T>
+      </Button>
+    ) : (
+      <ChatGptUsageButton size="xs" variant="ghost" />
     ),
   };
 }

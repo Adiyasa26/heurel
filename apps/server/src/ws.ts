@@ -3775,7 +3775,7 @@ const layerWsRpc = (
                     managedFolders.recordLearnCourseChanges({
                       workspaceRoot: input.workspaceRoot,
                       trigger: "resume",
-                      afterwards: learnMapIds.write(input.workspaceRoot),
+                      writeLessonIds: learnMapIds.write(input.workspaceRoot),
                     }),
                   ),
                 )
@@ -3858,6 +3858,8 @@ const layerWsRpc = (
             learnDrafts.planDraftWizard(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnSetDraftArchived]: (input) =>
             learnDrafts.setDraftArchived(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnStopGeneration]: (input) =>
+            learnDrafts.stopGeneration(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnDeleteDraft]: (input) =>
             learnDrafts.deleteDraft(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnAddMaterial]: (input) =>

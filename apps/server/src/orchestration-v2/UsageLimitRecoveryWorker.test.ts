@@ -39,6 +39,7 @@ import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
 import {
   makeRun,
   makeThread,
+  makeTurnItem,
   runEvent,
   threadCreatedEvent,
   turnItemUpdatedEvent,
@@ -194,6 +195,84 @@ const failedThread = (failedAgoMs: number, resetAgoMs: number) => {
 };
 
 describe("limitRecoveryCommand arming", () => {
+  it("does not carry a one-time choice over to a refused continuation", () => {
+    const source = RunId.make("run:source");
+    const candidate = {
+      ...failedThread(HOUR_MS, -HOUR_MS),
+      refusedContinuationOfRunId: source,
+      limitRecovery: {
+        runId: source,
+        resetAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
+        autoResume: true,
+      },
+    };
+    assert.equal(limitRecoveryCommand(candidate, false, nowMs)?.type, "thread.metadata.update");
+    const repeated = { ...candidate, requiresExplicitResume: true };
+    assert.isNull(limitRecoveryCommand(repeated, false, nowMs));
+    assert.isNull(limitRecoveryCommand(repeated, true, nowMs));
+  });
+
+  it.effect("asks again at a second course limit even with global auto-resume", () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const now = DateTime.makeUnsafe(nowMs);
+      const threadId = ThreadId.make("thread:course-limit");
+      const thread = makeThread(threadId, now, { courseCreation: "open" });
+      yield* store.apply(threadCreatedEvent("event:course-limit", thread, now));
+      for (const ordinal of [1, 2]) {
+        const runId = RunId.make(`run:course-limit:${ordinal}`);
+        const run = makeRun(threadId, runId, now, { ordinal, status: "failed", completedAt: now });
+        const resetAt = DateTime.formatIso(DateTime.add(now, { hours: ordinal }));
+        yield* store.apply(runEvent(`event:run:${ordinal}`, "run.created", run, now));
+        yield* store.apply(
+          turnItemUpdatedEvent(
+            `event:error:${ordinal}`,
+            makeTurnItem(threadId, TurnItemId.make(`error:${ordinal}`), now, {
+              type: "error",
+              status: "failed",
+              ordinal,
+              runId,
+              nodeId: run.rootNodeId,
+              failure: {
+                class: "usage_limit",
+                resetAt,
+                message: "Quota reached",
+                code: null,
+                retryable: null,
+              },
+            }),
+            now,
+          ),
+        );
+        const [candidate] = yield* store.getLimitRecoveryCandidates({
+          now,
+          autoResume: true,
+          snooze: false,
+        });
+        assert.equal(candidate?.latestRunId, runId);
+        const arm = limitRecoveryCommand(candidate!, true, nowMs);
+        if (ordinal === 1) {
+          assert.equal(arm?.type, "thread.metadata.update");
+        } else {
+          assert.isNull(arm);
+          const optedIn = { ...candidate!, limitRecovery: { runId, resetAt, autoResume: true } };
+          assert.equal(
+            limitRecoveryCommand(optedIn, true, Date.parse(resetAt))?.type,
+            "message.dispatch",
+          );
+        }
+      }
+    }).pipe(
+      Effect.provide(
+        ProviderReplayHarness.layerWithRegistry(
+          { name: "repeat-course-limit" },
+          ProviderAdapterRegistry.layerFromAdapters([]),
+          { databaseLayer: SqlitePersistence.layerMemory, runEffectWorker: false },
+        ),
+      ),
+    ),
+  );
+
   it("does not freshly arm a failure whose reset passed days ago", () => {
     const thread = failedThread(5 * 24 * HOUR_MS, 4 * 24 * HOUR_MS);
     assert.isNull(limitRecoveryCommand(thread, true, nowMs));

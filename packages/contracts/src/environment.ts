@@ -102,6 +102,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   questionAttachments: Schema.optionalKey(Schema.Boolean),
   /** Course drafts and courses keep the learner's own files and courses (`learn.addMaterial`). */
   learnMaterials: Schema.optionalKey(Schema.Boolean),
+  /** Serves `learn.stopGeneration`; hide Stop creation where it is absent. */
+  learnStopGeneration: Schema.optionalKey(Schema.Boolean),
   /** `learn.addMaterial` also takes the address of a web page. */
   learnPages: Schema.optionalKey(Schema.Boolean),
   /** `learn.refreshMaterial` */

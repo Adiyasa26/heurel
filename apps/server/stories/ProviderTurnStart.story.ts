@@ -63,22 +63,59 @@ describe("Spec: Provider turn startup", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("gives actionable guidance when native resume needs a new message", () => {
-    const thread = Thread.ref("resume-unsupported");
-    return Story.make({ name: "resume-unsupported" })(
-      Story.runningTurn(thread, "Original request"),
-      Story.emit(Provider.turnInterrupted(thread)),
+  it.effect("continues after a usage limit even when the provider needs a new message", () => {
+    const thread = Thread.ref("resume-limited");
+    return Story.make({ name: "resume-limited" })(
+      Story.when(Thread.create(thread, { courseCreation: true })),
+      Story.when(Thread.send(thread, "Original request")),
+      Story.turnStarts(thread, "Original request"),
+      Story.emit(Provider.turnFailed(thread, { message: "Quota reached", class: "usage_limit" })),
       Story.when(Thread.continue(thread)),
-      Story.runs(thread, ["interrupted", "failed"]),
-      Story.projection(thread, ({ turnItems }) => {
-        const error = turnItems.findLast((item) => item.type === "error");
-        assert.equal(
-          error?.failure?.message,
-          "This provider cannot resume without a new message. Send a message to continue.",
-        );
-      }),
+      Story.turnStarts(thread, "Continue where you left off."),
+      Story.runs(thread, ["failed", "running"]),
     );
   });
+
+  it.effect("rejects delayed Resume after Learn closes the writing chat", () => {
+    const thread = Thread.ref("closed-course");
+    return story(
+      Story.runningTurn(thread, "Write a course"),
+      Story.emit(Provider.turnFailed(thread, { message: "Quota reached", class: "usage_limit" })),
+      Story.when(Thread.updateMetadata(thread, { closeCourseCreation: true })),
+      Story.when(Thread.stop(thread)),
+      Story.when(Thread.settle(thread)),
+      Story.call(Provider.unloadThread, { threadId: thread }),
+      Story.succeed(Provider.unloadThread),
+      Story.when(Thread.unsettle(thread)),
+      Story.when(Thread.continue(thread)),
+      Story.rejected("OrchestratorDispatchError", /course creation has ended/),
+      Story.runs(thread, ["failed"]),
+    );
+  });
+
+  it.effect.each(["interrupted", "limited"])(
+    "keeps native resume guidance for an ordinary %s chat",
+    (status) => {
+      const thread = Thread.ref("resume-unsupported");
+      return Story.make({ name: "resume-unsupported" })(
+        Story.runningTurn(thread, "Original request"),
+        Story.emit(
+          status === "interrupted"
+            ? Provider.turnInterrupted(thread)
+            : Provider.turnFailed(thread, { message: "Quota reached", class: "usage_limit" }),
+        ),
+        Story.when(Thread.continue(thread)),
+        Story.runs(thread, [status === "interrupted" ? "interrupted" : "failed", "failed"]),
+        Story.projection(thread, ({ turnItems }) => {
+          const error = turnItems.findLast((item) => item.type === "error");
+          assert.equal(
+            error?.failure?.message,
+            "This provider cannot resume without a new message. Send a message to continue.",
+          );
+        }),
+      );
+    },
+  );
 
   it.effect("uses the new steering instruction when a manual continuation is restarted", () => {
     const thread = Thread.ref("steered-continuation");

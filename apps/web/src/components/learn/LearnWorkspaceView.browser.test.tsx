@@ -93,6 +93,7 @@ vi.mock(import("../../rpc/learn"), async (original) => {
       canEnsureDraft: true,
       canUpdateDraft: false,
       canGenerateDraft: false,
+      canStopGeneration: false,
       canPlanDraftWizard: false,
       canSetDraftArchived: false,
       canDeleteDraft: false,

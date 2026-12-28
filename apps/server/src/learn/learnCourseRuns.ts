@@ -1,5 +1,8 @@
 import type { ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
-import type { OrchestrationV2RunStatus } from "@heurel/contracts/orchestrationV2";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2RunStatus,
+} from "@heurel/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -15,6 +18,13 @@ const TERMINAL_RUN_STATUSES: ReadonlySet<OrchestrationV2RunStatus> = new Set([
 export const isTerminalLearnRunStatus = (status: OrchestrationV2RunStatus) =>
   TERMINAL_RUN_STATUSES.has(status);
 
+/**
+ * Whether the run works or will start by itself. A message that Stop or a restart holds back does
+ * neither, and it would keep a course busy for ever.
+ */
+export const isLiveLearnRun = (run: Pick<OrchestrationV2Run, "status" | "queueHeld">) =>
+  !isTerminalLearnRunStatus(run.status) && !(run.status === "queued" && run.queueHeld === true);
+
 /** A thread whose runs cannot be read counts as live, so a failed read never permits a change. */
 export const hasLiveRunOnThreads = Effect.fn("learnCourseRuns.hasLiveRunOnThreads")(function* (
   threadIds: ReadonlyArray<ThreadId>,
@@ -22,7 +32,7 @@ export const hasLiveRunOnThreads = Effect.fn("learnCourseRuns.hasLiveRunOnThread
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   for (const threadId of new Set(threadIds)) {
     const live = yield* projections.getThreadRecords(threadId, ["runs"]).pipe(
-      Effect.map((records) => records.runs.some((run) => !isTerminalLearnRunStatus(run.status))),
+      Effect.map((records) => records.runs.some(isLiveLearnRun)),
       Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.succeed(false) }),
       Effect.orElseSucceed(() => true),
     );

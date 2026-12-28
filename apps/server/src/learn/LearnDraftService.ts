@@ -13,11 +13,12 @@ import {
   type LearnGetDraftInput,
   type LearnPlanDraftWizardInput,
   type LearnSetDraftArchivedInput,
+  type LearnStopGenerationInput,
   type LearnUpdateDraftInput,
 } from "@heurel/contracts/learn";
 import { DEFAULT_MODEL_BY_PROVIDER } from "@heurel/contracts/model";
 import type { ModelSelection } from "@heurel/contracts/modelSelection";
-import type { OrchestrationV2RunStatus } from "@heurel/contracts/orchestrationV2";
+import type { OrchestrationV2Run } from "@heurel/contracts/orchestrationV2";
 import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import { DEFAULT_RUNTIME_MODE } from "@heurel/contracts/providerPolicy";
 import { isProviderAvailable } from "@heurel/contracts/server";
@@ -36,8 +37,11 @@ import {
   buildCourseSpecFromBrief,
   buildGenerateCourseTurn,
   deriveLearnTitleFromTopic,
+  isLearnDraftEditable,
+  isLearnDraftPaused,
   isLearnProposalDraft,
   isLearnWizardTopic,
+  isSameLearnTopic,
   mergeLearnDraftBrief,
 } from "@heurel/shared/learnPlanning";
 import { deriveLearnCourseId } from "@heurel/shared/learnTree";
@@ -68,12 +72,13 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { removeLearnCourseStorage } from "./learnCourseCleanup.ts";
-import { isTerminalLearnRunStatus } from "./learnCourseRuns.ts";
+import * as LearnChats from "./LearnChats.ts";
 import {
   LearnDraftConflictError,
   LearnDraftNotFoundError,
   type LearnError,
   LearnMaterialError,
+  LearnStorageError,
 } from "./LearnErrors.ts";
 import * as LearnDraftRepository from "./LearnDraftRepository.ts";
 import * as LearnIntakeService from "./LearnIntakeService.ts";
@@ -115,13 +120,18 @@ export class LearnDraftService extends Context.Service<
     readonly setDraftArchived: (
       input: LearnSetDraftArchivedInput,
     ) => Effect.Effect<LearnDraft, LearnError>;
+    /** Ends an attempt that is being written or paused. One that just finished stays ready. */
+    readonly stopGeneration: (
+      input: LearnStopGenerationInput,
+    ) => Effect.Effect<LearnDraft, LearnError>;
     readonly deleteDraft: (input: LearnDeleteDraftInput) => Effect.Effect<void, LearnError>;
-    /** The authoring run in `threadId` ended: the draft becomes ready only when its course loads. */
-    readonly settleAttempt: (input: {
-      readonly threadId: ThreadId;
-      readonly status: OrchestrationV2RunStatus;
-    }) => Effect.Effect<void, LearnError>;
-    /** Settles drafts left `generating` by a stopped server whose authoring run has ended. */
+    /**
+     * Brings the draft that `threadId` writes in step with what that chat does now, however often
+     * and in which order it is called. The course goes on when its chat does, also after a failure,
+     * and becomes ready only when it loads. A run in a chat that was given up is stopped.
+     */
+    readonly follow: (threadId: ThreadId) => Effect.Effect<void, LearnError>;
+    /** Follows every unfinished draft once, because its chat may have moved on without Heurel. */
     readonly reconcileOnStart: Effect.Effect<void, LearnError>;
   }
 >()("heurel/learn/LearnDraftService") {}
@@ -167,6 +177,7 @@ const make = Effect.gen(function* () {
   const learn = yield* LearnService.LearnService;
   const intake = yield* LearnIntakeService.LearnIntakeService;
   const materials = yield* LearnMaterialService.LearnMaterialService;
+  const chats = yield* LearnChats.LearnChats;
   const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const projects = yield* ProjectService.ProjectService;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
@@ -192,7 +203,7 @@ const make = Effect.gen(function* () {
     );
 
   const requireEditable = (draft: LearnDraft) =>
-    draft.phase === "drafting" && draft.archivedAt === undefined
+    isLearnDraftEditable(draft) && draft.archivedAt === undefined
       ? Effect.succeed(draft)
       : Effect.fail(new LearnDraftConflictError({ draftId: draft.id, reason: "not-editable" }));
 
@@ -205,6 +216,22 @@ const make = Effect.gen(function* () {
       updatedAt: yield* nowIso,
     });
   });
+
+  /**
+   * Saves `next` and gives up the chat of the draft's attempt, if one is open. The write and the
+   * start of the closing belong together, or an interrupted request would leave a tutor writing.
+   */
+  const saveAndGiveUp = Effect.fnUntraced(function* (
+    draft: LearnDraft,
+    next: Partial<LearnDraft> = {},
+    options: { readonly stopped?: boolean } = {},
+  ) {
+    const givenUp = LearnChats.givenUpAttempt(draft, yield* nowIso, options.stopped);
+    const saved = yield* save(draft, { ...next, ...givenUp });
+    const threadId = givenUp?.lastAttempt?.threadId;
+    if (threadId !== undefined) yield* chats.closeInBackground(threadId);
+    return saved;
+  }, Effect.uninterruptible);
 
   const get: LearnDraftService["Service"]["get"] = (input) =>
     (input.draftId !== undefined
@@ -283,9 +310,11 @@ const make = Effect.gen(function* () {
           input.acceptPendingProposal === true ||
           input.discardPendingProposal === true ||
           input.brief !== undefined ||
+          input.topic !== undefined ||
+          input.topicText !== undefined ||
           (input.wizardAnswers?.length ?? 0) > 0 ||
           input.modelSelection !== undefined;
-        if (changesPlan && draft.phase !== "drafting") {
+        if (changesPlan && !isLearnDraftEditable(draft)) {
           return yield* new LearnDraftConflictError({ draftId: draft.id, reason: "not-editable" });
         }
         const pending = draft.pendingAssistantProposal;
@@ -352,19 +381,14 @@ const make = Effect.gen(function* () {
           (clearsUnsent && draft.unsentTopic !== undefined);
         if (changesNothing(draft, next) && !clearsPending && !drops) return written(draft);
         const { pendingAssistantProposal: waiting, topicText, unsentTopic, ...kept } = draft;
-        return written(
-          yield* save(
-            {
-              ...kept,
-              ...(clearsPending || waiting === undefined
-                ? {}
-                : { pendingAssistantProposal: waiting }),
-              ...(sends || clearsUnsent || unsentTopic === undefined ? {} : { unsentTopic }),
-              ...(rewords || topicText === undefined ? {} : { topicText }),
-            },
-            next,
-          ),
-        );
+        const previous: LearnDraft = {
+          ...kept,
+          ...(clearsPending || waiting === undefined ? {} : { pendingAssistantProposal: waiting }),
+          ...(sends || clearsUnsent || unsentTopic === undefined ? {} : { unsentTopic }),
+          ...(rewords || topicText === undefined ? {} : { topicText }),
+        };
+        // A tutor that goes on later would write the old plan.
+        return written(yield* changesPlan ? saveAndGiveUp(previous, next) : save(previous, next));
       }),
     );
   });
@@ -434,7 +458,7 @@ const make = Effect.gen(function* () {
         const moved =
           (draft.topic !== request.draft.topic && draft.topic !== input.topic) ||
           learnMaterialKey(draft) !== request.materialKey;
-        if (!latest || moved || draft.phase !== "drafting" || draft.archivedAt !== undefined) {
+        if (!latest || moved || !isLearnDraftEditable(draft) || draft.archivedAt !== undefined) {
           return draft;
         }
         const replanned = briefForReplannedWizard(draft.brief, draft.wizard, wizard);
@@ -447,12 +471,12 @@ const make = Effect.gen(function* () {
         const learnerTitled = brief.learnerFields?.includes("title") === true;
         const title = learnerTitled ? (draft.title ?? extractedTitle) : extractedTitle;
         const { title: _previousTitle, unsentTopic: _sent, ...untitled } = draft;
-        return yield* save(untitled, {
-          brief,
-          wizard,
-          topic: input.topic,
-          title,
-        });
+        const next = { brief, wizard, topic: input.topic, title };
+        // Opening a failed draft plans it again by itself, which is no change of plan.
+        const previousTopic = draft.topic ?? draft.brief?.goal;
+        return yield* previousTopic !== undefined && isSameLearnTopic(previousTopic, input.topic)
+          ? save(untitled, next)
+          : saveAndGiveUp(untitled, next);
       }),
     );
   });
@@ -472,14 +496,15 @@ const make = Effect.gen(function* () {
       .filter((text) => text.length > 0);
   });
 
-  /** A coding agent that is on, installed, signed in, and allowed outside any one project. */
+  /** A coding agent that is on, installed, signed in, and allowed in the course project. */
   const usableAgent = Effect.fnUntraced(function* (
     settings: ServerSettingsValue,
     instanceId: ProviderInstanceId,
+    projectId: ProjectId | null = null,
   ) {
     const instance = yield* providers.getInstance(instanceId);
     if (instance === undefined || !instance.enabled) return undefined;
-    if (!resolveProjectProviderInstanceEnabled(settings, null, instanceId)) return undefined;
+    if (!resolveProjectProviderInstanceEnabled(settings, projectId, instanceId)) return undefined;
     const snapshot = yield* instance.snapshot.getSnapshot;
     const usable =
       snapshot.enabled &&
@@ -533,10 +558,12 @@ const make = Effect.gen(function* () {
             .findThread(draft.planningThreadId)
             .pipe(Effect.orElseSucceed(() => null));
     const settings = Option.getOrUndefined(yield* serverSettings.getSettings.pipe(Effect.option));
+    const projectId = draft.destination?.projectId ?? null;
     const savedSelection =
+      requested === undefined &&
       draft.modelSelection !== undefined &&
       settings !== undefined &&
-      (yield* usableAgent(settings, draft.modelSelection.instanceId)) !== undefined
+      (yield* usableAgent(settings, draft.modelSelection.instanceId, projectId)) !== undefined
         ? draft.modelSelection
         : undefined;
     const modelSelection =
@@ -545,7 +572,13 @@ const make = Effect.gen(function* () {
       planning?.modelSelection ??
       (yield* defaultAgentSelection(settings));
     return {
-      modelSelection,
+      modelSelection:
+        draft.lastAttempt &&
+        modelSelection &&
+        modelSelection !== savedSelection &&
+        (!settings || !(yield* usableAgent(settings, modelSelection.instanceId, projectId)))
+          ? undefined
+          : modelSelection,
       runtimeMode: planning?.runtimeMode ?? settings?.defaultRuntimeMode,
     };
   });
@@ -687,93 +720,156 @@ const make = Effect.gen(function* () {
       ? "provider_unavailable"
       : "failed";
 
-  /** Why the latest run in an authoring thread failed, from the error it reported. */
-  const runFailure = Effect.fnUntraced(function* (threadId: ThreadId) {
-    const runs = yield* projections.getThreadRecords(threadId, ["runs"]).pipe(
-      Effect.map((records) => records.runs),
-      Effect.orElseSucceed(() => []),
-    );
-    const run = runs.toSorted((a, b) => b.ordinal - a.ordinal)[0];
-    const turnItems =
-      run === undefined
-        ? []
-        : yield* projections
-            .getThreadRecords(threadId, ["turnItems"], {
-              turnItemRunId: run.id,
-              turnItemTypes: ["error"],
-            })
-            .pipe(
-              Effect.map((records) => records.turnItems),
-              Effect.orElseSucceed(() => []),
-            );
-    const failure = latestRootProviderFailure(run ?? null, turnItems);
-    if (failure === null) return { failureReason: "failed" as const };
+  /** Why a run in an authoring chat failed, from the error it reported. */
+  const runFailure = Effect.fnUntraced(function* (threadId: ThreadId, run: OrchestrationV2Run) {
+    const { turnItems } = yield* projections.getThreadRecords(threadId, ["turnItems"], {
+      turnItemRunId: run.id,
+      turnItemTypes: ["error"],
+    });
+    const failure = latestRootProviderFailure(run, turnItems);
+    if (failure === null) return { outcome: "failed", failureReason: "failed" } as const;
+    const { message } = failure;
+    if (failure.class === "usage_limit") {
+      return {
+        outcome: "interrupted",
+        failureReason: "provider_unavailable",
+        message,
+        isPaused: true,
+      } as const;
+    }
     const failureReason: LearnGenerationFailureReason =
       failure.class === "permission_error"
         ? "auth_required"
-        : /time(?:d)?[ -]?out/i.test(failure.message)
+        : /time(?:d)?[ -]?out/i.test(message)
           ? "timeout"
-          : failure.class === "usage_limit" || failure.class === "transport_error"
+          : failure.class === "transport_error"
             ? "provider_unavailable"
             : "failed";
-    return { failureReason, message: failure.message };
+    return { outcome: "failed", failureReason, message } as const;
   });
 
-  const endAttempt = Effect.fnUntraced(function* (
-    draft: LearnDraft,
-    outcome: NonNullable<LearnGenerationAttempt["outcome"]>,
-    details: {
-      readonly failureReason?: LearnGenerationFailureReason | undefined;
-      readonly message?: string | undefined;
-    } = {},
-  ) {
+  interface AttemptEnd {
+    readonly outcome: NonNullable<LearnGenerationAttempt["outcome"]>;
+    readonly failureReason?: LearnGenerationFailureReason | undefined;
+    readonly message?: string;
+    readonly isPaused?: boolean;
+  }
+
+  /** The attempt as it was when it began, without what a former end left. */
+  const runningAttempt = ({
+    endedAt: _endedAt,
+    outcome: _outcome,
+    failureReason: _failureReason,
+    message: _message,
+    pausedAt: _pausedAt,
+    ...attempt
+  }: LearnGenerationAttempt): LearnGenerationAttempt => attempt;
+
+  const endAttempt = Effect.fnUntraced(function* (draft: LearnDraft, end: AttemptEnd) {
+    const phase = end.outcome === "succeeded" ? "ready" : "drafting";
     if (draft.lastAttempt === undefined) return yield* save(draft, { phase: "drafting" });
+    const at = yield* nowIso;
     return yield* save(draft, {
-      phase: outcome === "succeeded" ? "ready" : "drafting",
+      phase,
       lastAttempt: {
-        ...draft.lastAttempt,
-        endedAt: yield* nowIso,
-        outcome,
-        ...(details.failureReason === undefined ? {} : { failureReason: details.failureReason }),
-        ...(details.message === undefined
+        ...runningAttempt(draft.lastAttempt),
+        endedAt: at,
+        outcome: end.outcome,
+        ...(end.failureReason === undefined ? {} : { failureReason: end.failureReason }),
+        ...(end.message === undefined
           ? {}
-          : { message: clip(details.message, ATTEMPT_MESSAGE_MAX_CHARS) }),
+          : { message: clip(end.message, ATTEMPT_MESSAGE_MAX_CHARS) }),
+        ...(end.isPaused === true ? { pausedAt: at } : {}),
       },
     });
+  });
+
+  /** What the draft says already is not written again: that would make the learner's edits stale. */
+  const saysSameEnd = ({ lastAttempt, phase }: LearnDraft, end: AttemptEnd) =>
+    phase === "drafting" &&
+    lastAttempt?.outcome === end.outcome &&
+    lastAttempt.failureReason === end.failureReason &&
+    lastAttempt.message ===
+      (end.message === undefined ? undefined : clip(end.message, ATTEMPT_MESSAGE_MAX_CHARS)) &&
+    (lastAttempt.pausedAt !== undefined) === (end.isPaused === true);
+
+  /** What a start needs, or the answer when the draft cannot start now. Changes nothing. */
+  const checkGeneration = Effect.fnUntraced(function* (
+    draft: LearnDraft,
+    expectedRevision: number,
+  ) {
+    // A second click, tab or device gets the attempt that is already running.
+    if (draft.phase !== "drafting") return { answer: written(draft) } as const;
+    if (draft.archivedAt !== undefined) {
+      return yield* new LearnDraftConflictError({ draftId: draft.id, reason: "not-editable" });
+    }
+    if (draft.revision !== expectedRevision) return { answer: stale(draft) } as const;
+    // Only a draft planned before the interview brief writes its proposal, so only it waits.
+    const writesProposal = isLearnProposalDraft(draft);
+    if (writesProposal && draft.pendingAssistantProposal !== undefined) {
+      return yield* new LearnDraftConflictError({ draftId: draft.id, reason: "pending-proposal" });
+    }
+    const spec = buildCourseSpecFromBrief({
+      draft,
+      recentLearnerMessages: yield* recentLearnerMessages(draft.planningThreadId),
+    });
+    if (spec === null || draft.unsentTopic !== undefined) {
+      return yield* new LearnDraftConflictError({ draftId: draft.id, reason: "no-proposal" });
+    }
+    return { spec, writesProposal } as const;
+  });
+
+  /** Snapshot under the draft lock so a concurrent replacement cannot be mistaken for an old chat. */
+  const authoringChats = Effect.fnUntraced(function* (draft: LearnDraft) {
+    const ids = new Set<ThreadId>();
+    if (draft.lastAttempt) ids.add(draft.lastAttempt.threadId);
+    if (draft.destination) {
+      const course = (yield* registry.list).find(
+        (entry) => entry.courseUid === draft.destination?.courseUid,
+      );
+      for (const id of course?.authoringThreadIds ?? []) ids.add(id);
+    }
+    return ids;
+  });
+
+  const requireClosed = Effect.fnUntraced(function* (draftId: string, ids: ReadonlySet<ThreadId>) {
+    for (const threadId of ids) {
+      if (!(yield* chats.close(threadId))) {
+        return yield* new LearnDraftConflictError({ draftId, reason: "tutor-stopping" });
+      }
+    }
   });
 
   const generateDraft: LearnDraftService["Service"]["generateDraft"] = Effect.fn(
     "LearnDraftService.generateDraft",
   )(function* (input) {
+    // A click that is refused must not close a paused chat, so everything is checked first.
+    const checked = yield* drafts.withLock(input.draftId)(
+      Effect.gen(function* () {
+        const draft = yield* requireDraft(input.draftId);
+        const check = yield* checkGeneration(draft, input.expectedRevision);
+        if (check.answer !== undefined) return { answer: check.answer };
+        const old = draft.lastAttempt;
+        const ids = yield* authoringChats(draft);
+        if (old === undefined || old.closedAt !== undefined) return { draft, ids };
+        const { modelSelection } = yield* authoringRuntime(draft, input.modelSelection);
+        if (modelSelection === undefined) {
+          return yield* new LearnDraftConflictError({ draftId: draft.id, reason: "no-tutor" });
+        }
+        return { draft: yield* saveAndGiveUp(draft), ids };
+      }),
+    );
+    if (checked.answer !== undefined) return checked.answer;
+    // Without the lock, because an old tutor can take a while to stop.
+    yield* requireClosed(input.draftId, checked.ids);
     // Once `generating` is saved, its outcome is recorded even if the request is interrupted.
-    const result = yield* drafts.withLock(input.draftId)(
+    return yield* drafts.withLock(input.draftId)(
       Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
           const draft = yield* requireDraft(input.draftId);
-          // A second click, tab or device gets the attempt that is already running.
-          if (draft.phase !== "drafting") return written(draft);
-          if (draft.archivedAt !== undefined) {
-            return yield* new LearnDraftConflictError({
-              draftId: draft.id,
-              reason: "not-editable",
-            });
-          }
-          if (draft.revision !== input.expectedRevision) return stale(draft);
-          // Only a draft planned before the interview brief writes its proposal, so only it waits.
-          const writesProposal = isLearnProposalDraft(draft);
-          if (writesProposal && draft.pendingAssistantProposal !== undefined) {
-            return yield* new LearnDraftConflictError({
-              draftId: draft.id,
-              reason: "pending-proposal",
-            });
-          }
-          const spec = buildCourseSpecFromBrief({
-            draft,
-            recentLearnerMessages: yield* recentLearnerMessages(draft.planningThreadId),
-          });
-          if (spec === null || draft.unsentTopic !== undefined) {
-            return yield* new LearnDraftConflictError({ draftId: draft.id, reason: "no-proposal" });
-          }
+          const check = yield* checkGeneration(draft, checked.draft.revision);
+          if (check.answer !== undefined) return check.answer;
+          const { spec, writesProposal } = check;
           const courseTitle = clip(
             (writesProposal ? draft.proposal?.title : undefined) ??
               draft.brief?.title ??
@@ -829,6 +925,7 @@ const make = Effect.gen(function* () {
                   projectId: destination.projectId,
                   title: clip(`Create course: ${courseTitle}`, 200),
                   titleRenamed: true,
+                  courseCreation: true,
                   modelSelection,
                   runtimeMode: runtime.runtimeMode ?? DEFAULT_RUNTIME_MODE,
                   interactionMode: "default",
@@ -841,6 +938,7 @@ const make = Effect.gen(function* () {
                   createdBy: "user",
                   creationSource: "server",
                 });
+                yield* chats.setInUse(attempt.threadId, true);
                 return { draft: withDestination };
               }),
             ),
@@ -851,7 +949,8 @@ const make = Effect.gen(function* () {
           const current = (yield* drafts.get(draft.id)) ?? generating;
           if (Exit.isSuccess(launched)) {
             return written(
-              yield* endAttempt(current, "launch-failed", {
+              yield* endAttempt(current, {
+                outcome: "launch-failed",
                 failureReason: launched.value.failureReason,
                 message: "No tutor is connected to write this course.",
               }),
@@ -875,7 +974,7 @@ const make = Effect.gen(function* () {
             }
           }
           if (Cause.hasInterruptsOnly(launched.cause)) {
-            return written(yield* endAttempt(current, "interrupted"));
+            return written(yield* endAttempt(current, { outcome: "interrupted" }));
           }
           yield* Effect.logWarning("learn course generation could not start", {
             draftId: draft.id,
@@ -883,7 +982,8 @@ const make = Effect.gen(function* () {
           });
           const error = Cause.findErrorOption(launched.cause);
           return written(
-            yield* endAttempt(current, "launch-failed", {
+            yield* endAttempt(current, {
+              outcome: "launch-failed",
               failureReason: launchFailureReason(Option.getOrUndefined(error)),
               ...(Option.isSome(error) && isMaterialError(error.value)
                 ? { message: error.value.message }
@@ -893,19 +993,187 @@ const make = Effect.gen(function* () {
         }),
       ),
     );
-    return result;
   });
+
+  /** Files that stay behind here are deleted at the next start. */
+  const removeDraftFiles = (draftId: string) =>
+    materials
+      .removeOwner({ _tag: "Draft", draftId })
+      .pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("learn draft could not remove its files", { draftId, cause }),
+        ),
+      );
+
+  /** How an attempt whose latest run is over ended. A course counts only when it loads. */
+  const attemptEnd = Effect.fnUntraced(function* (
+    draft: LearnDraft,
+    threadId: ThreadId,
+    run: OrchestrationV2Run,
+  ) {
+    if (run.status === "interrupted" || run.status === "cancelled") {
+      return { outcome: "interrupted" } as const;
+    }
+    if (run.status !== "completed" || draft.destination === undefined) {
+      return yield* runFailure(threadId, run).pipe(
+        Effect.mapError(
+          (cause) => new LearnStorageError({ operation: "read", path: threadId, cause }),
+        ),
+      );
+    }
+    const { courseUid, workspaceRoot } = draft.destination;
+    const tree = yield* learn
+      .getTree({ workspaceRoot, showsResultsIssue: true })
+      .pipe(Effect.option);
+    if (Option.isNone(tree) || tree.value.courseUid !== courseUid) {
+      return {
+        outcome: "failed",
+        failureReason: "invalid_course",
+        message: Option.isNone(tree)
+          ? "The tutor finished, but the course it wrote does not load."
+          : "The tutor finished, but its folder holds another course now.",
+      } as const;
+    }
+    return { outcome: "succeeded", course: { courseUid, title: tree.value.title } } as const;
+  });
+
+  /** The draft becomes a course of its own, with the draft's place on the shelf. */
+  const finishCourse = Effect.fnUntraced(function* (
+    draft: LearnDraft,
+    threadId: ThreadId,
+    { courseUid, title }: { readonly courseUid: string; readonly title: string },
+  ) {
+    const at = yield* nowIso;
+    yield* registry.modify((entries) =>
+      Effect.succeed({
+        next: entries.map((entry) =>
+          entry.courseUid === courseUid ? { ...entry, title, updatedAt: at } : entry,
+        ),
+        result: undefined,
+      }),
+    );
+    yield* chats.setInUse(threadId, false);
+    yield* endAttempt(draft, { outcome: "succeeded" });
+    // The course has its own copy since the attempt began.
+    yield* removeDraftFiles(draft.id);
+    // The ready course inherits its draft's pin and shelf order, never failing the settle.
+    yield* shelf.replaceKey(draft.id, courseUid).pipe(
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.interrupt
+          : Effect.logWarning("learn draft could not hand off its shelf slot to its course", {
+              draftId: draft.id,
+              courseUid,
+              cause,
+            }),
+      ),
+    );
+  });
+
+  /** Decides from what the chat says now, never from an event. The caller holds the lock. */
+  const followChat = Effect.fnUntraced(function* (draft: LearnDraft, threadId: ThreadId) {
+    const chat = yield* chats
+      .read(threadId)
+      .pipe(
+        Effect.mapError(
+          (cause) => new LearnStorageError({ operation: "read", path: threadId, cause }),
+        ),
+      );
+    switch (chat._tag) {
+      case "Waiting":
+        return;
+      case "Working":
+        if (draft.phase === "generating" || draft.lastAttempt === undefined) return;
+        yield* save(draft, {
+          phase: "generating",
+          lastAttempt: runningAttempt(draft.lastAttempt),
+        });
+        return;
+      case "Gone":
+        if (isLearnDraftPaused(draft)) yield* saveAndGiveUp(draft, {}, { stopped: true });
+        else if (draft.phase === "generating") yield* endAttempt(draft, { outcome: "interrupted" });
+        return;
+      case "Ended": {
+        if (chat.run === null) {
+          if (draft.phase === "generating") yield* endAttempt(draft, { outcome: "interrupted" });
+          return;
+        }
+        const end = yield* attemptEnd(draft, threadId, chat.run);
+        if (end.outcome === "succeeded") return yield* finishCourse(draft, threadId, end.course);
+        if (!saysSameEnd(draft, end)) yield* endAttempt(draft, end);
+      }
+    }
+  });
+
+  const follow: LearnDraftService["Service"]["follow"] = Effect.fn("LearnDraftService.follow")(
+    function* (threadId) {
+      const all = yield* drafts.list;
+      const found = all.find((draft) => draft.lastAttempt?.threadId === threadId);
+      if (found === undefined) {
+        // The chat of an earlier attempt, which was closed before the next one began.
+        const unfinishedUids = new Set(
+          all.flatMap((draft) =>
+            draft.phase === "ready" || draft.destination === undefined
+              ? []
+              : [draft.destination.courseUid],
+          ),
+        );
+        if (unfinishedUids.size === 0) return;
+        const wasClosed = (yield* registry.list).some(
+          (entry) =>
+            unfinishedUids.has(entry.courseUid) && entry.authoringThreadIds.includes(threadId),
+        );
+        if (wasClosed) yield* chats.finishClosing(threadId);
+        return;
+      }
+      yield* drafts.withLock(found.id)(
+        Effect.gen(function* () {
+          const draft = yield* drafts.get(found.id);
+          if (draft?.lastAttempt?.threadId !== threadId)
+            return yield* chats.finishClosing(threadId);
+          if (draft.phase === "ready") return;
+          if (draft.lastAttempt.closedAt !== undefined) return yield* chats.finishClosing(threadId);
+          if (draft.archivedAt === undefined) yield* followChat(draft, threadId);
+        }),
+      );
+    },
+  );
 
   const setDraftArchived: LearnDraftService["Service"]["setDraftArchived"] = Effect.fn(
     "LearnDraftService.setDraftArchived",
   )(function* (input) {
-    return yield* drafts.withLock(input.draftId)(
+    const saved = yield* drafts.withLock(input.draftId)(
       Effect.gen(function* () {
         const draft = yield* requireDraft(input.draftId);
         if ((draft.archivedAt !== undefined) === input.archived) return draft;
-        if (input.archived) return yield* save(draft, { archivedAt: yield* nowIso });
+        if (input.archived) {
+          const next = { archivedAt: yield* nowIso };
+          return yield* LearnChats.isAttemptOpen(draft)
+            ? saveAndGiveUp(draft, next, { stopped: true })
+            : save(draft, next);
+        }
         const { archivedAt: _restored, ...kept } = draft;
         return yield* save(kept, {});
+      }),
+    );
+    if (input.archived || saved.lastAttempt === undefined) return saved;
+    // An archived draft is not followed, and its chat may have gone on meanwhile.
+    yield* follow(saved.lastAttempt.threadId);
+    return (yield* drafts.get(saved.id)) ?? saved;
+  });
+
+  const stopGeneration: LearnDraftService["Service"]["stopGeneration"] = Effect.fn(
+    "LearnDraftService.stopGeneration",
+  )(function* (input) {
+    // The tutor may have finished just now, and then there is a course and nothing to stop.
+    const { lastAttempt } = yield* requireDraft(input.draftId);
+    if (lastAttempt?.attemptId === input.attemptId) yield* follow(lastAttempt.threadId);
+    return yield* drafts.withLock(input.draftId)(
+      Effect.gen(function* () {
+        const draft = yield* requireDraft(input.draftId);
+        if (draft.lastAttempt?.attemptId !== input.attemptId || !LearnChats.isAttemptOpen(draft))
+          return draft;
+        return yield* saveAndGiveUp(draft, {}, { stopped: true });
       }),
     );
   });
@@ -979,27 +1247,45 @@ const make = Effect.gen(function* () {
     );
   });
 
-  /** Files that stay behind here are deleted at the next start. */
-  const removeDraftFiles = (draftId: string) =>
-    materials
-      .removeOwner({ _tag: "Draft", draftId })
-      .pipe(
-        Effect.catch((cause) =>
-          Effect.logWarning("learn draft could not remove its files", { draftId, cause }),
-        ),
-      );
+  const removeDraft = Effect.fnUntraced(function* (
+    draft: LearnDraft,
+    input: LearnDeleteDraftInput,
+  ) {
+    const destination = draft.destination;
+    // A ready course is the learner's course now; deleting its draft never touches it.
+    if (
+      input.removePartialFolder === true &&
+      destination !== undefined &&
+      draft.phase !== "ready"
+    ) {
+      yield* removePartialCourse(draft.id, destination);
+    }
+    yield* drafts.remove(draft.id);
+    yield* removeDraftFiles(draft.id);
+    latestWizardPlan.delete(draft.id);
+    yield* shelf.removeKey(draft.id).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("learn draft delete could not remove shelf key", {
+          draftId: draft.id,
+          cause,
+        }),
+      ),
+    );
+  });
 
   const deleteDraft: LearnDraftService["Service"]["deleteDraft"] = Effect.fn(
     "LearnDraftService.deleteDraft",
   )(function* (input) {
-    yield* drafts.withLock(input.draftId)(
+    // Its authoring run is still writing into the folder.
+    const refuseWhileWriting = (draft: LearnDraft) =>
+      draft.phase === "generating"
+        ? Effect.fail(new LearnDraftConflictError({ draftId: draft.id, reason: "not-editable" }))
+        : Effect.void;
+    const closing = yield* drafts.withLock(input.draftId)(
       Effect.gen(function* () {
         const draft = yield* drafts.get(input.draftId);
         if (draft === undefined) return;
-        // Its authoring run is still writing into the folder.
-        if (draft.phase === "generating") {
-          return yield* new LearnDraftConflictError({ draftId: draft.id, reason: "not-editable" });
-        }
+        yield* refuseWhileWriting(draft);
         if (input.onlyIfEmpty === true) {
           if (draft.topic !== undefined || draft.brief?.goal !== undefined || draft.proposal)
             return;
@@ -1009,137 +1295,95 @@ const make = Effect.gen(function* () {
             return;
           }
         }
-        const destination = draft.destination;
-        // A ready course is the learner's course now; deleting its draft never touches it.
-        if (
-          input.removePartialFolder === true &&
-          destination !== undefined &&
-          draft.phase !== "ready"
-        ) {
-          yield* removePartialCourse(draft.id, destination);
+        const attempt = draft.phase === "ready" ? undefined : draft.lastAttempt;
+        if (attempt === undefined) return yield* removeDraft(draft, input);
+        if (attempt.closedAt === undefined) yield* saveAndGiveUp(draft);
+        return { threadId: attempt.threadId, ids: yield* authoringChats(draft) };
+      }),
+    );
+    if (closing === undefined) return;
+    yield* requireClosed(input.draftId, closing.ids);
+    yield* drafts.withLock(input.draftId)(
+      Effect.gen(function* () {
+        const draft = yield* drafts.get(input.draftId);
+        if (draft === undefined) return;
+        yield* refuseWhileWriting(draft);
+        // Another window may have started the next attempt while the old chat was closed.
+        if (draft.lastAttempt?.threadId !== closing.threadId) {
+          return yield* new LearnDraftConflictError({
+            draftId: draft.id,
+            reason: "tutor-stopping",
+          });
         }
-        yield* drafts.remove(draft.id);
-        yield* removeDraftFiles(draft.id);
-        latestWizardPlan.delete(draft.id);
-        yield* shelf.removeKey(draft.id).pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning("learn draft delete could not remove shelf key", {
-              draftId: draft.id,
-              cause,
-            }),
-          ),
-        );
+        yield* removeDraft(draft, input);
       }),
     );
   });
 
-  const settleAttempt: LearnDraftService["Service"]["settleAttempt"] = Effect.fn(
-    "LearnDraftService.settleAttempt",
-  )(function* (input) {
-    if (!isTerminalLearnRunStatus(input.status)) return;
-    const found = (yield* drafts.list).find(
-      (draft) => draft.phase === "generating" && draft.lastAttempt?.threadId === input.threadId,
-    );
-    if (found === undefined) return;
-    yield* drafts.withLock(found.id)(
-      Effect.gen(function* () {
-        const draft = yield* drafts.get(found.id);
-        if (
-          draft === undefined ||
-          draft.phase !== "generating" ||
-          draft.lastAttempt?.threadId !== input.threadId
-        ) {
-          return;
-        }
-        if (input.status === "interrupted" || input.status === "cancelled") {
-          yield* endAttempt(draft, "interrupted");
-          return;
-        }
-        if (input.status !== "completed" || draft.destination === undefined) {
-          yield* endAttempt(draft, "failed", yield* runFailure(input.threadId));
-          return;
-        }
-        const { courseUid, workspaceRoot } = draft.destination;
-        const tree = yield* learn
-          .getTree({ workspaceRoot, showsResultsIssue: true })
-          .pipe(Effect.option);
-        if (Option.isNone(tree) || tree.value.courseUid !== courseUid) {
-          yield* endAttempt(draft, "failed", {
-            failureReason: "invalid_course",
-            message: Option.isNone(tree)
-              ? "The tutor finished, but the course it wrote does not load."
-              : "The tutor finished, but its folder holds another course now.",
-          });
-          return;
-        }
-        const at = yield* nowIso;
-        yield* registry.modify((entries) =>
-          Effect.succeed({
-            next: entries.map((entry) =>
-              entry.courseUid === courseUid
-                ? { ...entry, title: tree.value.title, updatedAt: at }
-                : entry,
-            ),
-            result: undefined,
+  /** One draft that cannot be followed must not hold up the others. */
+  const reconcileDraft = Effect.fnUntraced(
+    function* ({ id, lastAttempt }: LearnDraft) {
+      if (lastAttempt !== undefined) yield* follow(lastAttempt.threadId);
+      const saved = yield* drafts.withLock(id)(
+        Effect.gen(function* () {
+          const draft = yield* drafts.get(id);
+          if (draft?.phase !== "generating") return draft;
+          if (draft.lastAttempt === undefined) {
+            return yield* endAttempt(draft, { outcome: "interrupted" });
+          }
+          // An older Heurel archived a course that was being made and left it so.
+          if (draft.lastAttempt.closedAt !== undefined) {
+            return yield* save(draft, {
+              phase: "drafting",
+              lastAttempt: {
+                ...draft.lastAttempt,
+                endedAt: draft.lastAttempt.closedAt,
+                outcome: "interrupted",
+                stopped: true,
+              },
+            });
+          }
+          return draft.archivedAt === undefined
+            ? draft
+            : yield* saveAndGiveUp(draft, {}, { stopped: true });
+        }),
+      );
+      const attempt = saved?.phase === "ready" ? undefined : saved?.lastAttempt;
+      if (attempt !== undefined && attempt.closedAt === undefined) {
+        yield* chats.setInUse(attempt.threadId, true);
+      }
+    },
+    (effect, draft) =>
+      effect.pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("learn could not follow a course draft's chat", {
+            draftId: draft.id,
+            cause,
           }),
-        );
-        yield* endAttempt(draft, "succeeded");
-        // The course has its own copy since the attempt began.
-        yield* removeDraftFiles(draft.id);
-        // The ready course inherits its draft's pin and shelf order, never failing the settle.
-        yield* shelf.replaceKey(draft.id, courseUid).pipe(
-          Effect.catchCause((cause) =>
-            Cause.hasInterruptsOnly(cause)
-              ? Effect.interrupt
-              : Effect.logWarning("learn draft could not hand off its shelf slot to its course", {
-                  draftId: draft.id,
-                  courseUid,
-                  cause,
-                }),
-          ),
-        );
-      }),
-    );
-  });
+        ),
+      ),
+  );
 
   const reconcileOnStart: LearnDraftService["Service"]["reconcileOnStart"] = Effect.gen(
     function* () {
       yield* materials.sweepDrafts;
-      for (const draft of yield* drafts.list) {
-        if (draft.phase !== "generating") continue;
-        const attempt = draft.lastAttempt;
-        const thread =
-          attempt === undefined
-            ? null
-            : yield* projections
-                .findThread(attempt.threadId)
-                .pipe(Effect.orElseSucceed(() => null));
-        if (attempt === undefined || thread === null) {
-          yield* drafts.withLock(draft.id)(
-            drafts
-              .get(draft.id)
-              .pipe(
-                Effect.flatMap((current) =>
-                  current?.phase === "generating"
-                    ? endAttempt(current, "interrupted")
-                    : Effect.void,
-                ),
-              ),
-          );
-          continue;
+      const unfinished = (yield* drafts.list).filter((draft) => draft.phase !== "ready");
+      const current = new Map(
+        unfinished.flatMap((draft) =>
+          draft.destination
+            ? [[draft.destination.courseUid, draft.lastAttempt?.threadId] as const]
+            : [],
+        ),
+      );
+      if (current.size > 0) {
+        for (const course of yield* registry.list) {
+          if (!current.has(course.courseUid)) continue;
+          for (const threadId of course.authoringThreadIds) {
+            if (threadId !== current.get(course.courseUid)) yield* follow(threadId);
+          }
         }
-        const runs = yield* projections.getThreadRecords(attempt.threadId, ["runs"]).pipe(
-          Effect.map((records) => records.runs),
-          Effect.orElseSucceed(() => []),
-        );
-        const latest = runs.toSorted((a, b) => b.ordinal - a.ordinal)[0];
-        // A run still going reports its end to the reactor.
-        if (latest !== undefined && !isTerminalLearnRunStatus(latest.status)) continue;
-        yield* settleAttempt({
-          threadId: attempt.threadId,
-          status: latest?.status ?? "interrupted",
-        });
       }
+      yield* Effect.forEach(unfinished, reconcileDraft, { discard: true });
     },
   ).pipe(Effect.withSpan("LearnDraftService.reconcileOnStart"));
 
@@ -1152,8 +1396,9 @@ const make = Effect.gen(function* () {
     planDraftWizard,
     generateDraft,
     setDraftArchived,
+    stopGeneration,
     deleteDraft,
-    settleAttempt,
+    follow,
     reconcileOnStart,
   });
 });
@@ -1161,6 +1406,7 @@ const make = Effect.gen(function* () {
 export const layer = Layer.effect(LearnDraftService, make).pipe(
   Layer.provide(
     Layer.mergeAll(
+      LearnChats.layer,
       LearnDraftRepository.layer,
       LearnRegistryRepository.layer,
       LearnShelfRepository.layer,

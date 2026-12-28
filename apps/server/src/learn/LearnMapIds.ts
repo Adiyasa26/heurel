@@ -9,7 +9,6 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { makeLearnCourseFiles } from "./learnCourseFiles.ts";
 import { hasLiveRunOnThreads, listProjectThreadIds } from "./learnCourseRuns.ts";
-import * as LearnGitHistory from "./LearnGitHistory.ts";
 import * as LearnOverlayService from "./LearnOverlayService.ts";
 import * as LearnService from "./LearnService.ts";
 
@@ -65,9 +64,9 @@ export class LearnMapIds extends Context.Service<
   {
     /**
      * Call it after a commit in a course that Heurel made, because a map from somewhere else is
-     * not ours to change. While an agent works there it does nothing. Logs its failures.
+     * not ours to change. Returns true only when it wrote IDs that need to be committed.
      */
-    readonly write: (workspaceRoot: string) => Effect.Effect<void>;
+    readonly write: (workspaceRoot: string) => Effect.Effect<boolean>;
   }
 >()("heurel/learn/LearnMapIds") {}
 
@@ -76,7 +75,6 @@ const TREE_FILE = "tree.json";
 const make = Effect.gen(function* () {
   const learn = yield* LearnService.LearnService;
   const overlay = yield* LearnOverlayService.LearnOverlayService;
-  const history = yield* LearnGitHistory.LearnGitHistory;
   const projects = yield* ProjectService.ProjectService;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const files = yield* makeLearnCourseFiles;
@@ -93,32 +91,34 @@ const make = Effect.gen(function* () {
   const writeMissingIds = Effect.fnUntraced(function* (workspaceRoot: string) {
     const workspace = yield* overlay.resolveWorkspace(workspaceRoot);
     const text = yield* files.read(workspace, TREE_FILE);
-    if (text === undefined) return;
+    if (text === undefined) return false;
     const map = readLearnTreeText(text);
-    if ("problem" in map || map.tree.entries.every(({ id }) => id !== undefined)) return;
+    if ("problem" in map || map.tree.entries.every(({ id }) => id !== undefined)) return false;
     const { nodes, resultsIssue } = yield* learn.getTree({
       workspaceRoot,
       showsResultsIssue: true,
     });
-    if (resultsIssue !== undefined) return;
+    if (resultsIssue !== undefined) return false;
     const ids = new Map(
       nodes.flatMap(({ isOverlaySplit, lessonId, slug }) =>
         lessonId === undefined || isOverlaySplit ? [] : [[slug, lessonId] as const],
       ),
     );
     const withIds = addLessonIds(text, ids);
-    if (withIds === undefined || (yield* hasLiveRun(workspaceRoot))) return;
+    if (withIds === undefined || (yield* hasLiveRun(workspaceRoot))) return false;
     // Someone else can have changed the map in the meantime.
-    if ((yield* files.read(workspace, TREE_FILE)) !== text) return;
+    if ((yield* files.read(workspace, TREE_FILE)) !== text) return false;
     yield* files.write(workspace, TREE_FILE, withIds);
-    yield* history.commitChanges({ workspaceRoot, trigger: "ids" });
+    return true;
   });
 
   return LearnMapIds.of({
     write: Effect.fn("LearnMapIds.write")(
       writeMissingIds,
       Effect.catchCause((cause) =>
-        Effect.logWarning("Could not write lesson ids into a course map.", { cause }),
+        Effect.logWarning("Could not write lesson ids into a course map.", { cause }).pipe(
+          Effect.as(false),
+        ),
       ),
     ),
   });

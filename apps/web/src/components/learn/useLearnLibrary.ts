@@ -206,9 +206,15 @@ export const LearnLibraryContext = createContext<ReturnType<typeof useLearnLibra
 
 export function learnRequestError(
   gt: ReturnType<typeof useGT>,
-  code: Extract<LearnCallResult<unknown>, { ok: false }>["code"],
+  failure: Pick<Extract<LearnCallResult<unknown>, { ok: false }>, "code" | "draftProblem">,
 ) {
-  switch (code) {
+  switch (failure.draftProblem) {
+    case "tutor-stopping":
+      return gt`Your old tutor is still stopping. Try again in a moment.`;
+    case "no-tutor":
+      return gt`No tutor is connected. Check your tutor connection and try again.`;
+  }
+  switch (failure.code) {
     case "conflict":
       return gt`This item has changed. Review the latest version and try again.`;
     case "not_found":
@@ -274,6 +280,6 @@ export function useLearnDraft(
         : saved;
   return {
     draft: enabled ? draft : undefined,
-    error: !draft && result && !result.ok ? learnRequestError(gt, result.code) : null,
+    error: !draft && result && !result.ok ? learnRequestError(gt, result) : null,
   };
 }

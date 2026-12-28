@@ -109,6 +109,7 @@ import { joinWaitingSteers, restartSteerPrompt } from "./restartSteerPrompt.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { unsentManualContinuationSource } from "@heurel/shared/orchestrationV2ManualContinuation";
+import { latestRootProviderFailure } from "@heurel/shared/orchestrationV2ThreadError";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import {
   ContextHandoffBackgroundWorkError,
@@ -3285,22 +3286,37 @@ export const layer: Layer.Layer<
         sideChatHandoffForThread(loadedProviderThread) !== undefined ||
         turnContext !== "" ||
         noteContinuation;
-      // Pending context turns the resume into a prompted turn, which needs no native resume.
-      if (
+      const needsPrompt =
         manualResume &&
         unsentResumeMessage === undefined &&
         session.resumeTurn === undefined &&
-        !carriesPendingContext
-      ) {
-        yield* settleStartFailure({
-          signal: "resume-unsupported",
-          title: "Native resume is unavailable",
-          error: new ProviderAdapter.ProviderResumeUnsupportedError({
-            driver: session.driver,
-            providerThreadId: providerThread.id,
-          }),
-        });
-        return;
+        !carriesPendingContext;
+      // Turn startup only loads the current run's errors. A limit on the source run
+      // can be continued with the same prompt as a scheduled resume.
+      if (needsPrompt) {
+        const source = projection.runs.find((prior) => prior.id === run.manualContinuationOfRunId);
+        const failure =
+          projection.thread.courseCreation === "open" && source?.status === "failed"
+            ? latestRootProviderFailure(
+                source,
+                yield* projectionStore.getNodeErrorItems(
+                  projection.thread.id,
+                  source.id,
+                  source.rootNodeId,
+                ),
+              )
+            : null;
+        if (failure?.class !== "usage_limit") {
+          yield* settleStartFailure({
+            signal: "resume-unsupported",
+            title: "Native resume is unavailable",
+            error: new ProviderAdapter.ProviderResumeUnsupportedError({
+              driver: session.driver,
+              providerThreadId: providerThread.id,
+            }),
+          });
+          return;
+        }
       }
       const { rollbackKeptBackgroundWork: _superseded, ...currentProviderThread } =
         loadedProviderThread;
@@ -3862,7 +3878,11 @@ export const layer: Layer.Layer<
         ? makeDeliverySession(session, startWithHandoffs)
         : session;
       // Read last, so a steer edited or cancelled during startup is not sent as it was.
-      const alone = { steers: [], promptText: userText, attachments: promptAttachments };
+      const alone = {
+        steers: [],
+        promptText: needsPrompt ? RESUME_PROMPT : userText,
+        attachments: promptAttachments,
+      };
       const prompt =
         attempt.reason === "initial" &&
         !manualResume &&
@@ -3914,7 +3934,7 @@ export const layer: Layer.Layer<
           subagent.providerThreadId === null ? [] : [subagent.providerThreadId],
         ),
         providerTurnOrdinal: nextProviderTurnOrdinal(projection, providerThread.id, attempt.id),
-        resume: manualResume && unsentResumeMessage === undefined,
+        resume: manualResume && unsentResumeMessage === undefined && !needsPrompt,
         nativeThreadHasTurns:
           acceptedAttempts.some(
             (source) =>

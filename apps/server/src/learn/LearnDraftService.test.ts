@@ -7,6 +7,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { ProjectId, RunId, ThreadId } from "@heurel/contracts/baseSchemas";
 import type {
+  LearnDraft,
   LearnDraftProposal,
   LearnDraftWizard,
   LearnDraftWriteResult,
@@ -17,7 +18,11 @@ import type { Project } from "@heurel/contracts/project";
 import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import { DEFAULT_SERVER_SETTINGS } from "@heurel/contracts/settings";
 import type { ProviderInstance } from "@heurel/provider-core/server/driver";
-import { buildWizardFallback, type LearnWizardPlan } from "@heurel/shared/learnPlanning";
+import {
+  buildWizardFallback,
+  isLearnDraftPaused,
+  type LearnWizardPlan,
+} from "@heurel/shared/learnPlanning";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -28,9 +33,10 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
-import * as Tracer from "effect/Tracer";
 import * as TestClock from "effect/testing/TestClock";
+import * as Tracer from "effect/Tracer";
 
+import { makeLearnChatFixtures } from "../../testkit/learnChatFixtures.ts";
 import { pdfFixture } from "../../testkit/pdfFixture.ts";
 import {
   createPendingAttachmentId,
@@ -41,7 +47,6 @@ import * as PublicPage from "../net/PublicPage.ts";
 import * as FirecrawlLocal from "../webReader/FirecrawlLocal.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
-import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -49,13 +54,16 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
-import * as LearnDraftReactor from "./LearnDraftReactor.ts";
+import * as LearnChats from "./LearnChats.ts";
 import * as LearnDraftRepository from "./LearnDraftRepository.ts";
 import * as LearnDraftService from "./LearnDraftService.ts";
+import * as LearnGitHistory from "./LearnGitHistory.ts";
+import * as LearnHistoryReactor from "./LearnHistoryReactor.ts";
 import * as LearnIntakeService from "./LearnIntakeService.ts";
-import { toLearnRpcError } from "./LearnErrors.ts";
+import { type LearnError, toLearnRpcError } from "./LearnErrors.ts";
 import { planLearnImport, runLearnImport } from "./learnImport.ts";
 import * as LearnLibraryService from "./LearnLibraryService.ts";
+import * as LearnMapIds from "./LearnMapIds.ts";
 import * as LearnMaterialService from "./LearnMaterialService.ts";
 import * as LearnSourceReader from "./LearnSourceReader.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
@@ -189,6 +197,7 @@ const makeHarness = (
   const coursesCreated: Array<string> = [];
   const projects = new Map<string, string>();
   let courseCount = 0;
+  const chats = makeLearnChatFixtures();
 
   // In-memory stand-ins for the orchestration services: only the calls a draft makes.
   const folders = Layer.succeed(ManagedProjectFolders.ManagedProjectFolders, {
@@ -241,6 +250,7 @@ const makeHarness = (
   const threadLaunch = Layer.succeed(ThreadLaunchService.ThreadLaunchService, {
     launch: (input: ThreadLaunchService.ThreadLaunchInput) =>
       Effect.sync(() => {
+        chats.add(input.threadId ?? "");
         launches.push({
           threadId: input.threadId ?? "",
           projectId: input.projectId,
@@ -250,12 +260,6 @@ const makeHarness = (
         return { threadId: input.threadId, resumed: false };
       }),
   } as unknown as ThreadLaunchService.ThreadLaunchService["Service"]);
-  const projections = Layer.succeed(ProjectionStore.ProjectionStoreV2, {
-    findThread: () => Effect.succeed(null),
-    getThreadShell: () => Effect.succeed(null),
-    getThreadRecords: () => Effect.succeed({ messages: [], runs: [], turnItems: [] }),
-    getShellSnapshot: () => Effect.succeed({ threads: [], archivedThreads: [] }),
-  } as unknown as ProjectionStore.ProjectionStoreV2["Service"]);
   const textGeneration = Layer.succeed(TextGeneration.TextGeneration, {
     generateThreadTitle: () => Effect.succeed({ title: "Generated Title" }),
   } as unknown as TextGeneration.TextGeneration["Service"]);
@@ -294,8 +298,12 @@ const makeHarness = (
     LearnDraftService.layer,
     LearnLibraryService.layer,
     LearnSourceReader.layer,
+    LearnMapIds.layer,
+    LearnChats.layer,
+    LearnDraftRepository.layer,
   ).pipe(
     Layer.provideMerge(LearnMaterialService.layer),
+    Layer.provideMerge(LearnGitHistory.layer),
     Layer.provide(
       Layer.succeed(PublicPage.PublicPage, {
         open: options.openPage ?? (() => Effect.die("This test opens no web page.")),
@@ -313,12 +321,12 @@ const makeHarness = (
       }),
     ),
     Layer.provideMerge(LearnService.layer),
-    Layer.provide(
+    Layer.provideMerge(
       Layer.mergeAll(
         folders,
         projectService,
         threadLaunch,
-        projections,
+        chats.layer,
         intake,
         settings,
         providers,
@@ -329,7 +337,16 @@ const makeHarness = (
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), baseDir)),
     Layer.provideMerge(platformLayer),
   );
-  return { layer, launches, wizardRequests, coursesCreated, projects };
+  /** A run ends in the chat of the draft's attempt, and Learn hears of it. */
+  const endRun = Effect.fn("test.endRun")(function* (
+    draft: Pick<LearnDraft, "lastAttempt">,
+    ...end: Parameters<typeof chats.endRun> extends [string, ...infer End] ? End : never
+  ) {
+    const { threadId } = draft.lastAttempt!;
+    chats.endRun(threadId, ...end);
+    yield* (yield* LearnDraftService.LearnDraftService).follow(threadId);
+  });
+  return { layer, launches, wizardRequests, coursesCreated, projects, chats, endRun };
 };
 
 const withBaseDir = <A, E, R>(use: (baseDir: string) => Effect.Effect<A, E, R>) =>
@@ -340,6 +357,17 @@ const withBaseDir = <A, E, R>(use: (baseDir: string) => Effect.Effect<A, E, R>) 
     );
     return yield* use(baseDir);
   }).pipe(Effect.scoped, Effect.provide(platformLayer));
+
+const withHarness = <A, E>(
+  use: (
+    harness: ReturnType<typeof makeHarness>,
+    baseDir: string,
+  ) => Effect.Effect<A, E, Layer.Success<ReturnType<typeof makeHarness>["layer"]>>,
+) =>
+  withBaseDir((baseDir) => {
+    const harness = makeHarness(baseDir);
+    return use(harness, baseDir).pipe(Effect.provide(harness.layer));
+  });
 
 const written = (result: LearnDraftWriteResult) => {
   if (result._tag !== "Written") throw new Error("expected Written, got Stale");
@@ -458,10 +486,7 @@ describe("LearnDraftService", () => {
             }),
           );
           const destination = first.destination!;
-          yield* drafts.settleAttempt({
-            threadId: first.lastAttempt!.threadId,
-            status: "interrupted",
-          });
+          yield* harness.endRun(first, "interrupted");
           const interrupted = (yield* drafts.get({ draftId: draft.id }))!;
           expect(interrupted.phase).toBe("drafting");
           expect(interrupted.lastAttempt?.outcome).toBe("interrupted");
@@ -481,10 +506,7 @@ describe("LearnDraftService", () => {
           expect(harness.launches[1]!.threadId).not.toBe(harness.launches[0]!.threadId);
 
           // The tutor finished without a course that loads.
-          yield* drafts.settleAttempt({
-            threadId: retry.lastAttempt!.threadId,
-            status: "completed",
-          });
+          yield* harness.endRun(retry, "completed");
           const invalid = (yield* drafts.get({ draftId: draft.id }))!;
           expect(invalid.phase).toBe("drafting");
           expect(invalid.lastAttempt?.failureReason).toBe("invalid_course");
@@ -497,10 +519,7 @@ describe("LearnDraftService", () => {
             }),
           );
           yield* writeCourse(destination.workspaceRoot);
-          yield* drafts.settleAttempt({
-            threadId: third.lastAttempt!.threadId,
-            status: "completed",
-          });
+          yield* harness.endRun(third, "completed");
           const ready = (yield* drafts.get({ draftId: draft.id }))!;
           expect(ready.phase).toBe("ready");
           expect(ready.lastAttempt?.outcome).toBe("succeeded");
@@ -518,7 +537,7 @@ describe("LearnDraftService", () => {
   );
 
   it.effect("settles a draft left generating when its authoring thread is gone", () =>
-    withBaseDir((baseDir) =>
+    withHarness((harness) =>
       Effect.gen(function* () {
         const drafts = yield* LearnDraftService.LearnDraftService;
         const draft = yield* drafts.ensureDraft({
@@ -530,13 +549,314 @@ describe("LearnDraftService", () => {
           expectedRevision: draft.revision,
           modelSelection,
         });
+        harness.chats.chat(harness.launches[0]!.threadId).isDeleted = true;
         yield* drafts.reconcileOnStart;
         const settled = (yield* drafts.get({ draftId: draft.id }))!;
         expect(settled.phase).toBe("drafting");
         expect(settled.lastAttempt?.outcome).toBe("interrupted");
-      }).pipe(Effect.provide(makeHarness(baseDir).layer)),
+      }),
     ),
   );
+
+  const usageLimit = { class: "usage_limit", message: "You've hit your limit." } as const;
+  const startCourse = Effect.fn("test.startCourse")(function* (draftId: string) {
+    const drafts = yield* LearnDraftService.LearnDraftService;
+    const draft = yield* drafts.ensureDraft({ draftId, topic: `Rust ${draftId}` });
+    return written(
+      yield* drafts.generateDraft({
+        draftId,
+        expectedRevision: draft.revision,
+        modelSelection,
+      }),
+    );
+  });
+
+  it.effect("pauses at every usage limit and goes on with the chat until the course is ready", () =>
+    withHarness((harness) =>
+      Effect.gen(function* () {
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const attempt = yield* startCourse("draft-1");
+        const { threadId } = attempt.lastAttempt!;
+        const current = drafts.get({ draftId: "draft-1" }).pipe(Effect.map((draft) => draft!));
+        for (const limit of [1, 2]) {
+          if (limit === 2) harness.chats.startRun(threadId, "queued");
+          yield* harness.endRun(attempt, "failed", usageLimit);
+          const paused = yield* current;
+          expect(paused.phase).toBe("drafting");
+          expect(paused.lastAttempt).toMatchObject({
+            outcome: "interrupted",
+            pausedAt: expect.any(String),
+            message: usageLimit.message,
+          });
+          expect(harness.chats.chat(threadId).isAutoSettleOff).toBe(true);
+          // Hearing the same again must not make the learner's edits stale.
+          yield* drafts.follow(threadId);
+          expect((yield* current).revision).toBe(paused.revision);
+          const edit = { draftId: "draft-1", expectedRevision: paused.revision };
+          expect(
+            yield* drafts
+              .generateDraft({
+                ...edit,
+                modelSelection: {
+                  instanceId: ProviderInstanceId.make("removed-agent"),
+                  model: "gone",
+                },
+              })
+              .pipe(Effect.flip),
+          ).toMatchObject({ reason: "no-tutor" });
+          expect((yield* current).lastAttempt).toEqual(paused.lastAttempt);
+          expect(
+            yield* drafts.updateDraft({ ...edit, topic: "Go" }).pipe(Effect.flip),
+          ).toMatchObject({ reason: "not-editable" });
+          yield* drafts.updateDraft({ ...edit, title: "My course" });
+
+          if (limit === 2) {
+            const queued = harness.chats.chat(threadId).runs.at(-1)!;
+            expect(queued.status).toBe("queued");
+            queued.status = "cancelled";
+          }
+          harness.chats.startRun(threadId);
+          yield* drafts.follow(threadId);
+          const goesOn = yield* current;
+          expect(goesOn.phase).toBe("generating");
+          expect(goesOn.lastAttempt).toEqual(attempt.lastAttempt);
+        }
+        yield* writeCourse(attempt.destination!.workspaceRoot);
+        yield* harness.endRun(attempt, "completed");
+        expect((yield* current).phase).toBe("ready");
+        expect(harness.chats.chat(threadId).isAutoSettleOff).toBe(false);
+        harness.chats.startRun(threadId);
+        yield* harness.endRun(attempt, "failed");
+        expect((yield* current).phase).toBe("ready");
+        expect(harness.launches).toHaveLength(1);
+      }),
+    ),
+  );
+
+  it.effect("waits only for messages whose provider can start them", () =>
+    withHarness((harness) =>
+      Effect.gen(function* () {
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const attempt = yield* startCourse("draft-1");
+        const { threadId } = attempt.lastAttempt!;
+        const chat = harness.chats.chat(threadId);
+        harness.chats.startRun(threadId, "queued");
+        chat.runs.at(-1)!.providerInstanceId = "second";
+        yield* harness.endRun(attempt, "failed", {
+          ...usageLimit,
+          resetAt: "2099-01-01T00:00:00Z",
+        });
+        const current = drafts.get({ draftId: attempt.id });
+        expect((yield* current)?.phase).toBe("generating");
+        chat.runs.at(-1)!.providerInstanceId = "first";
+        harness.chats.startRun(threadId);
+        chat.runs.at(-1)!.providerInstanceId = "second";
+        yield* writeCourse(attempt.destination!.workspaceRoot);
+        yield* harness.endRun(attempt, "completed");
+        expect((yield* current)?.phase).toBe("ready");
+      }),
+    ),
+  );
+
+  it.effect("ends everything in a paused chat before anything else happens with its course", () =>
+    withHarness((harness) =>
+      Effect.gen(function* () {
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const actions = {
+          stop: ({ id: draftId, lastAttempt }: LearnDraft) =>
+            drafts.stopGeneration({ draftId, attemptId: lastAttempt!.attemptId }),
+          archive: ({ id: draftId }: LearnDraft) =>
+            drafts.setDraftArchived({ draftId, archived: true }),
+          retry: ({ id: draftId, revision }: LearnDraft) =>
+            drafts.generateDraft({ draftId, expectedRevision: revision }),
+          delete: ({ id: draftId }: LearnDraft) =>
+            drafts.deleteDraft({ draftId, removePartialFolder: true }),
+        };
+        for (const [name, act] of Object.entries(actions)) {
+          const attempt = yield* startCourse(name);
+          const { threadId } = attempt.lastAttempt!;
+          yield* harness.endRun(attempt, "failed", usageLimit);
+          harness.chats.startRun(threadId, "queued");
+          harness.chats.chat(threadId).runs.at(-1)!.queueHeld = true;
+          const helper = `${name}-helper`;
+          const nested = `${name}-nested`;
+          harness.chats.add(helper, { helperOf: threadId });
+          harness.chats.add(nested, { helperOf: helper });
+          harness.chats.endRun(nested, "interrupted");
+          for (const member of [helper, nested]) {
+            harness.chats.startRun(member, "queued");
+            harness.chats.chat(member).runs.at(-1)!.queueHeld = true;
+          }
+          const paused = (yield* drafts.get({ draftId: name }))!;
+          expect(paused.lastAttempt?.pausedAt, name).toBeDefined();
+
+          yield* act(paused);
+          const after = yield* drafts.get({ draftId: name });
+          if (name === "delete") expect(after).toBeNull();
+          else if (name === "retry") {
+            expect(after?.phase).toBe("generating");
+            expect(after?.lastAttempt?.threadId).not.toBe(threadId);
+            expect((yield* actions.stop(paused)).phase).toBe("generating");
+            harness.chats.chat(threadId).stopAsked = yield* Deferred.make<void>();
+            harness.chats.startRun(threadId);
+            yield* drafts.reconcileOnStart;
+            yield* Deferred.await(harness.chats.chat(threadId).stopAsked);
+            expect(harness.chats.chat(threadId).runs.at(-1)?.status).toBe("interrupted");
+          } else {
+            expect(after?.phase, name).toBe("drafting");
+            expect(after?.lastAttempt).toMatchObject({
+              closedAt: expect.any(String),
+              stopped: true,
+            });
+            // Something in the chat starts again, for example an automatic resume.
+            harness.chats.startRun(threadId);
+            yield* drafts.follow(threadId);
+            expect((yield* drafts.get({ draftId: name }))?.phase, name).toBe("drafting");
+          }
+          // Waits for the closing that goes on in the background.
+          yield* (yield* LearnChats.LearnChats).close(threadId);
+          const statuses = [threadId, helper, nested].flatMap((id) =>
+            harness.chats.chat(id).runs.map((run) => run.status),
+          );
+          for (const member of [threadId, helper, nested])
+            expect(harness.chats.chat(member).isClosed, name).toBe(true);
+          expect(statuses, name).not.toContain("running");
+          expect(statuses, name).not.toContain("queued");
+        }
+      }),
+    ),
+  );
+
+  it.effect("starts no second tutor while the old one cannot be stopped", () =>
+    withHarness((harness) =>
+      Effect.gen(function* () {
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const attempt = yield* startCourse("draft-1");
+        const { threadId } = attempt.lastAttempt!;
+        yield* harness.endRun(attempt, "failed", usageLimit);
+        const chat = harness.chats.chat(threadId);
+        harness.chats.add("helper", { helperOf: threadId });
+        harness.chats.chat("helper").stopsWith = "never";
+        const generate = Effect.gen(function* () {
+          const { revision } = (yield* drafts.get({ draftId: "draft-1" }))!;
+          return yield* drafts.generateDraft({ draftId: "draft-1", expectedRevision: revision });
+        });
+
+        const refused = yield* Effect.forkChild(Effect.flip(generate));
+        yield* Deferred.await(chat.stopAsked);
+        yield* TestClock.adjust("40 seconds");
+        const error = yield* Fiber.join(refused);
+        expect(toLearnRpcError(error as LearnError)).toMatchObject({
+          draftProblem: "tutor-stopping",
+        });
+        expect(harness.launches).toHaveLength(1);
+
+        harness.chats.chat("helper").stopsWith = "force";
+        const started = yield* Effect.forkChild(generate);
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust("40 seconds");
+        const replacement = written(yield* Fiber.join(started));
+        expect(replacement.phase).toBe("generating");
+        expect(harness.launches).toHaveLength(2);
+
+        yield* harness.endRun(replacement, "failed", usageLimit);
+        harness.chats.startRun(threadId);
+        chat.stopsWith = "never";
+        chat.stopAsked = yield* Deferred.make<void>();
+        const remove = yield* Effect.forkChild(
+          Effect.flip(drafts.deleteDraft({ draftId: "draft-1", removePartialFolder: true })),
+        );
+        yield* Deferred.await(chat.stopAsked);
+        yield* TestClock.adjust("40 seconds");
+        expect(yield* Fiber.join(remove)).toMatchObject({ reason: "tutor-stopping" });
+        expect(yield* drafts.get({ draftId: "draft-1" })).not.toBeNull();
+      }),
+    ),
+  );
+
+  it.effect(
+    "closes the old chat of a failed course with a new plan, but not with a new title",
+    () =>
+      withHarness((harness) =>
+        Effect.gen(function* () {
+          const drafts = yield* LearnDraftService.LearnDraftService;
+          const attempt = yield* startCourse("draft-1");
+          yield* harness.endRun(attempt, "failed");
+          const failed = (yield* drafts.get({ draftId: "draft-1" }))!;
+          const renamed = written(
+            yield* drafts.updateDraft({
+              draftId: "draft-1",
+              expectedRevision: failed.revision,
+              title: "My course",
+            }),
+          );
+          expect(renamed.lastAttempt?.closedAt).toBeUndefined();
+          const library = yield* LearnLibraryService.LearnLibraryService;
+          expect(
+            yield* library
+              .deleteCourse({ courseUid: attempt.destination!.courseUid })
+              .pipe(Effect.flip),
+          ).toMatchObject({ reason: "live-run" });
+          expect(harness.chats.chat(attempt.lastAttempt!.threadId).isClosed).toBe(false);
+          const changed = written(
+            yield* drafts.updateDraft({
+              draftId: "draft-1",
+              expectedRevision: renamed.revision,
+              brief: { exclude: ["Macros"] },
+            }),
+          );
+          expect(changed.lastAttempt).toMatchObject({ closedAt: expect.any(String) });
+          expect(changed.lastAttempt?.stopped).toBeUndefined();
+        }),
+      ),
+  );
+
+  it.effect("catches up at start with what the chats did while Heurel was closed", () =>
+    withHarness((harness) =>
+      Effect.gen(function* () {
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const repository = yield* LearnDraftRepository.LearnDraftRepository;
+        const ids = ["finished", "limited", "deleted", "goes-on", "half-closed"] as const;
+        const attempts = new Map<string, LearnDraft>();
+        for (const id of ids) attempts.set(id, yield* startCourse(id));
+        const thread = (id: (typeof ids)[number]) => attempts.get(id)!.lastAttempt!.threadId;
+
+        yield* writeCourse(attempts.get("finished")!.destination!.workspaceRoot);
+        harness.chats.endRun(thread("finished"), "completed");
+        harness.chats.endRun(thread("limited"), "failed", usageLimit);
+        yield* harness.endRun(attempts.get("deleted")!, "failed", usageLimit);
+        harness.chats.chat(thread("deleted")).isDeleted = true;
+        yield* harness.endRun(attempts.get("goes-on")!, "failed");
+        harness.chats.startRun(thread("goes-on"));
+        // Stopped between the write and the closing of the chat.
+        const open = (yield* drafts.get({ draftId: "half-closed" }))!;
+        yield* repository.put({
+          ...open,
+          lastAttempt: { ...open.lastAttempt!, closedAt: "2026-12-27T00:00:00.000Z" },
+        });
+
+        yield* drafts.reconcileOnStart;
+        const state = (id: string) =>
+          drafts
+            .get({ draftId: id })
+            .pipe(
+              Effect.map((draft) => [
+                draft!.phase,
+                ...(isLearnDraftPaused(draft!) ? ["paused"] : []),
+                ...(draft!.lastAttempt?.stopped ? ["stopped"] : []),
+              ]),
+            );
+        expect(yield* state("finished")).toEqual(["ready"]);
+        expect(yield* state("limited")).toEqual(["drafting", "paused"]);
+        expect(yield* state("deleted")).toEqual(["drafting", "stopped"]);
+        expect(yield* state("goes-on")).toEqual(["generating"]);
+        expect(yield* state("half-closed")).toEqual(["drafting", "stopped"]);
+        yield* (yield* LearnChats.LearnChats).close(thread("half-closed"));
+        expect(harness.chats.chat(thread("half-closed")).runs[0]!.status).toBe("interrupted");
+      }),
+    ),
+  );
+
   it.effect("refuses to delete a draft while its course is being written", () =>
     withBaseDir((baseDir) => {
       const harness = makeHarness(baseDir);
@@ -563,10 +883,7 @@ describe("LearnDraftService", () => {
         expect(yield* fileSystem.exists(folder)).toBe(true);
 
         // Once the attempt ends the folder goes, even when its project is already gone.
-        yield* drafts.settleAttempt({
-          threadId: generating.lastAttempt!.threadId,
-          status: "interrupted",
-        });
+        yield* harness.endRun(generating, "interrupted");
         harness.projects.delete(generating.destination!.projectId);
         yield* drafts.deleteDraft({ draftId: draft.id, removePartialFolder: true });
         expect(yield* fileSystem.exists(folder)).toBe(false);
@@ -595,7 +912,7 @@ describe("LearnDraftService", () => {
           }),
         );
         const { courseUid, workspaceRoot } = first.destination!;
-        yield* drafts.settleAttempt({ threadId: first.lastAttempt!.threadId, status: "failed" });
+        yield* harness.endRun(first, "failed");
 
         // The learner puts another course there and studies it.
         yield* fileSystem.remove(workspaceRoot, { recursive: true });
@@ -617,7 +934,7 @@ describe("LearnDraftService", () => {
         );
         expect(retry.destination!.workspaceRoot).not.toBe(workspaceRoot);
         expect(retry.destination!.courseUid).not.toBe(courseUid);
-        yield* drafts.settleAttempt({ threadId: retry.lastAttempt!.threadId, status: "failed" });
+        yield* harness.endRun(retry, "failed");
 
         const second = retry.destination!.workspaceRoot;
         yield* fileSystem.remove(second, { recursive: true });
@@ -651,10 +968,7 @@ describe("LearnDraftService", () => {
         );
         const { workspaceRoot, courseUid } = generating.destination!;
         yield* writeCourse(workspaceRoot);
-        yield* drafts.settleAttempt({
-          threadId: generating.lastAttempt!.threadId,
-          status: "completed",
-        });
+        yield* harness.endRun(generating, "completed");
         for (const tutorThreadId of [planningThread, generating.lastAttempt!.threadId]) {
           yield* library.recordCourseOpened({ workspaceRoot, courseUid, tutorThreadId });
         }
@@ -694,10 +1008,7 @@ describe("LearnDraftService", () => {
             yield* fileSystem.realPath(harness.coursesCreated[0]!),
           );
           yield* writeCourse(destination.workspaceRoot);
-          yield* drafts.settleAttempt({
-            threadId: generating.lastAttempt!.threadId,
-            status: "completed",
-          });
+          yield* harness.endRun(generating, "completed");
           const { courses } = yield* library.listLibrary({});
           expect(courses).toHaveLength(1);
           expect(courses[0]).toMatchObject({ courseUid: destination.courseUid });
@@ -946,10 +1257,7 @@ describe("LearnDraftService wizard", () => {
           expect(launch.message).toContain("`target.appId` to `figma`");
 
           yield* writeCourse(generating.destination!.workspaceRoot);
-          yield* drafts.settleAttempt({
-            threadId: generating.lastAttempt!.threadId,
-            status: "completed",
-          });
+          yield* harness.endRun(generating, "completed");
           expect((yield* drafts.get({ draftId: draft.id }))?.phase).toBe("ready");
           const tree = yield* learn.getTree({
             workspaceRoot: generating.destination!.workspaceRoot,
@@ -1285,6 +1593,11 @@ describe("LearnDraftService authoring agent", () => {
           outcome: "launch-failed",
           failureReason: "provider_unavailable",
         });
+        yield* Effect.gen(function* () {
+          const drafts = yield* LearnDraftService.LearnDraftService;
+          yield* drafts.deleteDraft({ draftId: failed.id });
+          expect(yield* drafts.get({ draftId: failed.id })).toBeNull();
+        }).pipe(Effect.provide(harness.layer));
       }),
     ),
   );
@@ -1383,10 +1696,7 @@ describe("LearnDraftService authoring agent", () => {
         );
         const courseUid = generating.destination!.courseUid;
         yield* writeCourse(generating.destination!.workspaceRoot);
-        yield* drafts.settleAttempt({
-          threadId: generating.lastAttempt!.threadId,
-          status: "completed",
-        });
+        yield* harness.endRun(generating, "completed");
 
         const snapshot = yield* library.listLibrary({});
         expect(snapshot.shelf).toEqual({
@@ -1410,13 +1720,12 @@ describe("LearnDraftService authoring agent", () => {
         const harness = makeHarness(baseDir);
         const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
         const engine = Layer.succeed(Orchestrator.OrchestratorV2, {
-          streamDomainEvents: Stream.fromQueue(events),
-          streamDomainEventsFrom: () => Stream.fromQueue(events),
+          streamReactorEvents: () => Stream.fromQueue(events),
         } as unknown as Orchestrator.OrchestratorV2["Service"]);
         const sink = Layer.succeed(EventSink.EventSinkV2, {
           latestSequence: () => Effect.succeed(0),
         } as unknown as EventSink.EventSinkV2["Service"]);
-        const layer = LearnDraftReactor.layer.pipe(
+        const layer = LearnHistoryReactor.layer.pipe(
           Layer.provideMerge(harness.layer),
           Layer.provide(Layer.merge(engine, sink)),
         );
@@ -1433,10 +1742,12 @@ describe("LearnDraftService authoring agent", () => {
             Stream.runHead,
             Effect.forkChild,
           );
+          const { threadId } = generating.lastAttempt!;
+          harness.chats.endRun(threadId, "completed");
           yield* Queue.offer(events, {
             type: "run.updated",
-            threadId: generating.lastAttempt!.threadId,
-            payload: { status: "completed" },
+            threadId,
+            payload: { id: "run-1", status: "completed" },
           } as unknown as OrchestrationV2DomainEvent);
           expect(Option.isSome(yield* Fiber.join(ready))).toBe(true);
         }).pipe(Effect.provide(layer));
@@ -1485,13 +1796,6 @@ describe("LearnMaterialService", () => {
         modelSelection,
       }),
     );
-  });
-  const settle = Effect.fn("test.settle")(function* (
-    draft: { readonly lastAttempt?: { readonly threadId: ThreadId } | undefined },
-    status: "completed" | "failed",
-  ) {
-    const drafts = yield* LearnDraftService.LearnDraftService;
-    yield* drafts.settleAttempt({ threadId: draft.lastAttempt!.threadId, status });
   });
 
   it.effect("keeps numbers, names and files right while a draft's list changes", () =>
@@ -1603,7 +1907,7 @@ describe("LearnMaterialService", () => {
   it.effect(
     "gives a course its own copy, which a retry replaces and only a real delete removes",
     () =>
-      withBaseDir((baseDir) =>
+      withHarness((harness, baseDir) =>
         Effect.gen(function* () {
           const materials = yield* LearnMaterialService.LearnMaterialService;
           const library = yield* LearnLibraryService.LearnLibraryService;
@@ -1628,7 +1932,7 @@ describe("LearnMaterialService", () => {
             yield* Effect.flip(materials.remove({ owner: course, sourceId: one.sourceId })),
           ).toMatchObject({ reason: "not-editable" });
 
-          yield* settle(attempt, "failed");
+          yield* harness.endRun(attempt, "failed");
           yield* materials.remove({ owner, sourceId: one.sourceId });
           const retry = yield* generate();
           expect(retry.destination!.courseUid).toBe(courseUid);
@@ -1637,7 +1941,7 @@ describe("LearnMaterialService", () => {
           );
 
           yield* writeCourse(workspaceRoot);
-          yield* settle(retry, "completed");
+          yield* harness.endRun(retry, "completed");
           expect(filesIn(...draftFolder)).toBeNull();
           const three = yield* materials.add({
             owner: course,
@@ -1659,12 +1963,12 @@ describe("LearnMaterialService", () => {
             _tag: "LearnLibraryCourseNotFoundError",
           });
           expect(filesIn(...courseFolder)).toContain("index.json");
-        }).pipe(Effect.provide(makeHarness(baseDir).layer)),
+        }),
       ),
   );
 
   it.effect("deletes a course's files together with its folder", () =>
-    withBaseDir((baseDir) =>
+    withHarness((harness, baseDir) =>
       Effect.gen(function* () {
         const materials = yield* LearnMaterialService.LearnMaterialService;
         const library = yield* LearnLibraryService.LearnLibraryService;
@@ -1673,17 +1977,29 @@ describe("LearnMaterialService", () => {
         const attempt = yield* generate();
         const { courseUid, workspaceRoot } = attempt.destination!;
         yield* writeCourse(workspaceRoot);
-        yield* settle(attempt, "completed");
+        yield* harness.endRun(attempt, "completed");
+        const { threadId } = attempt.lastAttempt!;
+        harness.chats.add("helper", { helperOf: threadId });
+        const helper = harness.chats.chat("helper");
+        helper.stopsWith = "never";
+        const refused = yield* Effect.forkChild(Effect.flip(library.deleteCourse({ courseUid })));
+        yield* Deferred.await(harness.chats.chat(threadId).stopAsked);
+        yield* TestClock.adjust("40 seconds");
+        expect(yield* Fiber.join(refused)).toMatchObject({ reason: "live-run" });
+        expect(filesIn(workspaceRoot)).not.toBeNull();
+        helper.stopsWith = "stop";
         yield* library.deleteCourse({ courseUid });
+        expect(helper.runs[0]?.status).toBe("interrupted");
         expect(filesIn(workspaceRoot)).toBeNull();
         expect(filesIn(baseDir, "learn-files", courseUid)).toBeNull();
-      }).pipe(Effect.provide(makeHarness(baseDir).layer)),
+      }),
     ),
   );
 
   it.effect("recovers from a crash at start without losing a file that something still names", () =>
     withBaseDir((baseDir) =>
       Effect.gen(function* () {
+        const harness = makeHarness(baseDir);
         const ready = yield* Effect.gen(function* () {
           const materials = yield* LearnMaterialService.LearnMaterialService;
           const { stateDir } = yield* ServerConfig.ServerConfig;
@@ -1705,9 +2021,9 @@ describe("LearnMaterialService", () => {
 
           const attempt = yield* generate();
           yield* writeCourse(attempt.destination!.workspaceRoot);
-          yield* settle(attempt, "completed");
+          yield* harness.endRun(attempt, "completed");
           return { kept, root, courseUid: attempt.destination!.courseUid };
-        }).pipe(Effect.provide(makeHarness(baseDir).layer));
+        }).pipe(Effect.provide(harness.layer));
 
         // Stopped between the two renames, and before the draft's own copy was deleted.
         const folder = `${baseDir}/learn-files/${ready.courseUid}`;
@@ -1796,21 +2112,21 @@ describe("LearnMaterialService", () => {
         expect(answers.join("").length).toBeLessThanOrEqual(120_000);
         expect(answers.at(-1)).toContain("The limit for reading");
         yield* writeCourse(workspaceRoot);
-        yield* settle(attempt, "completed");
+        yield* harness.endRun(attempt, "completed");
         expect(yield* read({ sourceId: book.sourceId, page: 8 })).toContain("[part 8]");
       }).pipe(Effect.provide(harness.layer));
     }),
   );
 
   it.effect("links a finished course as what was taught and shown there", () =>
-    withBaseDir((baseDir) =>
+    withHarness((harness) =>
       Effect.gen(function* () {
         const materials = yield* LearnMaterialService.LearnMaterialService;
         yield* startDraft();
         const attempt = yield* generate();
         const { courseUid, workspaceRoot } = attempt.destination!;
         yield* writeCourse(workspaceRoot);
-        yield* settle(attempt, "completed");
+        yield* harness.endRun(attempt, "completed");
         const drafts = yield* LearnDraftService.LearnDraftService;
         const owner = { _tag: "Draft", draftId: "draft-2" } as const;
         yield* drafts.ensureDraft({ draftId: owner.draftId, unsentTopic: "Async Rust" });
@@ -1829,7 +2145,7 @@ describe("LearnMaterialService", () => {
         expect(
           yield* Effect.flip(materials.add({ owner: { _tag: "Course", courseUid }, item })),
         ).toMatchObject({ reason: "same-course" });
-      }).pipe(Effect.provide(makeHarness(baseDir).layer)),
+      }),
     ),
   );
 
@@ -1840,6 +2156,7 @@ describe("LearnMaterialService", () => {
         const newHome = `${root}/new`;
         NodeFS.mkdirSync(oldHome);
         NodeFS.mkdirSync(newHome);
+        const harness = makeHarness(oldHome);
         const old = yield* Effect.gen(function* () {
           const materials = yield* LearnMaterialService.LearnMaterialService;
           const drafts = yield* LearnDraftService.LearnDraftService;
@@ -1850,12 +2167,12 @@ describe("LearnMaterialService", () => {
           });
           const attempt = yield* generate();
           yield* writeCourse(attempt.destination!.workspaceRoot);
-          yield* settle(attempt, "completed");
+          yield* harness.endRun(attempt, "completed");
           const owner = { _tag: "Draft", draftId: "draft-2" } as const;
           yield* drafts.ensureDraft({ draftId: owner.draftId, unsentTopic: "Go" });
           const inDraft = yield* materials.add({ owner, item: yield* upload("two.txt", "Two.") });
           return { inCourse, inDraft, courseUid: attempt.destination!.courseUid };
-        }).pipe(Effect.provide(makeHarness(oldHome).layer));
+        }).pipe(Effect.provide(harness.layer));
 
         const projects = Layer.succeed(ProjectService.ProjectService, {
           snapshot: Effect.succeed({ projects: [] }),
@@ -2147,6 +2464,7 @@ describe("LearnMaterialService", () => {
             ? Effect.fail(new PublicPage.PublicPageError({ reason: "site-down" }))
             : Effect.succeed(fetched(url, `<title>Hooks</title><p>${words} ${text}</p>`)),
         ).pipe(Effect.tap(() => meanwhile));
+      const harness = makeHarness(baseDir, { openPage: site });
       return Effect.gen(function* () {
         const materials = yield* LearnMaterialService.LearnMaterialService;
         const reader = yield* LearnSourceReader.LearnSourceReader;
@@ -2164,7 +2482,7 @@ describe("LearnMaterialService", () => {
         );
         expect(yield* Effect.flip(refresh("page-1"))).toMatchObject({ reason: "not-editable" });
         yield* writeCourse(workspaceRoot);
-        yield* settle(attempt, "completed");
+        yield* harness.endRun(attempt, "completed");
 
         // The same text: a new date, and a lost file is back.
         NodeFS.rmSync([...folder, "page-1.txt"].join("/"));
@@ -2222,7 +2540,7 @@ describe("LearnMaterialService", () => {
         });
         expect(yield* numbers).toEqual([3, 4, 5, 6, 7, 8, 9, 10, 11]);
         expect(filesIn(...folder)?.filter((name) => name.endsWith(".address"))).toHaveLength(1);
-      }).pipe(Effect.provide(makeHarness(baseDir, { openPage: site }).layer));
+      }).pipe(Effect.provide(harness.layer));
     }),
   );
 

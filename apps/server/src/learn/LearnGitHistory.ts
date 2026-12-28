@@ -35,6 +35,7 @@ export class LearnHistoryError extends Schema.TaggedError<LearnHistoryError>()(
   {
     workspaceRoot: Schema.String,
     detail: Schema.String,
+    isStopping: Schema.optionalKey(Schema.Literal(true)),
   },
 ) {
   override get message(): string {
@@ -89,10 +90,12 @@ export class LearnGitHistory extends Context.Service<
     readonly commitInBackground: (input: {
       readonly workspaceRoot: string;
       readonly trigger: LearnHistoryTrigger;
-      /** Runs once the course has nothing left to commit. Only for a course that Heurel made. */
-      readonly afterwards?: Effect.Effect<void> | undefined;
+      /** Only for a course that Heurel made. True when the map needs a second commit. */
+      readonly writeLessonIds?: Effect.Effect<boolean> | undefined;
     }) => Effect.Effect<void>;
-    /** Waits for the running saves and lets no new one start: Heurel is about to be killed. */
+    /**
+     * Waits for accepted saves, including lesson IDs, and refuses new saves during shutdown.
+     */
     readonly finishSaves: Effect.Effect<void>;
   }
 >()("heurel/learn/LearnGitHistory") {}
@@ -270,22 +273,32 @@ export const make = Effect.gen(function* () {
   const removeSaveNote = (root: string) =>
     fileSystem.remove(path.join(root, ".git", SAVE_NOTE), { force: true });
 
-  /** Counts the save for `finishSaves`, and refuses a new one once that has been asked for. */
-  const whileNotStopping = (root: string, save: Effect.Effect<void, LearnHistoryError>) =>
-    Effect.suspend(() => {
-      if (isStopping) return Effect.fail(fail(root, "Heurel is stopping."));
-      runningSaves += 1;
-      return save.pipe(
-        Effect.ensuring(
-          Effect.suspend(() => {
-            runningSaves -= 1;
-            return isStopping && runningSaves === 0
-              ? Deferred.succeed(savesFinished, undefined)
-              : Effect.void;
-          }),
-        ),
-      );
-    });
+  const endSave = Effect.suspend(() => {
+    runningSaves -= 1;
+    return isStopping && runningSaves === 0
+      ? Deferred.succeed(savesFinished, undefined)
+      : Effect.void;
+  });
+
+  // Admit the whole save once. Shutdown can start before Git runs or between its two commits.
+  const withSave = <A>(root: string, save: Effect.Effect<A, LearnHistoryError>) =>
+    Effect.acquireUseRelease(
+      Effect.suspend(() => {
+        if (isStopping) {
+          return Effect.fail(
+            new LearnHistoryError({
+              workspaceRoot: root,
+              detail: "Heurel is stopping.",
+              isStopping: true,
+            }),
+          );
+        }
+        runningSaves += 1;
+        return Effect.void;
+      }),
+      () => save,
+      () => endSave,
+    );
 
   /** Finishes even when Heurel stops meanwhile: half a save would block every later one. */
   const stageAndCommit = (root: string, paths: ReadonlyArray<string>, message: string) => {
@@ -310,7 +323,6 @@ export const make = Effect.gen(function* () {
         ),
       ),
       Effect.asVoid,
-      (save) => whileNotStopping(root, save),
       Effect.uninterruptible,
     );
   };
@@ -397,9 +409,7 @@ export const make = Effect.gen(function* () {
       ),
   );
 
-  const initCourse: LearnGitHistory["Service"]["initCourse"] = Effect.fn(
-    "LearnGitHistory.initCourse",
-  )(function* (input) {
+  const initCourse: LearnGitHistory["Service"]["initCourse"] = Effect.fnUntraced(function* (input) {
     const root = path.resolve(input.workspaceRoot);
     const relative = path.relative(coursesRoot, root);
     if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
@@ -413,9 +423,7 @@ export const make = Effect.gen(function* () {
     yield* stageAndCommit(root, [".gitignore"], `learn(init): ${input.title.trim() || "course"}`);
   });
 
-  const commitChanges: LearnGitHistory["Service"]["commitChanges"] = Effect.fn(
-    "LearnGitHistory.commitChanges",
-  )(function* (input) {
+  const commit: LearnGitHistory["Service"]["commitChanges"] = Effect.fnUntraced(function* (input) {
     const course = yield* managedCourse(input.workspaceRoot);
     if (course === undefined) return { _tag: "Unmanaged" } as const;
     const { root, isTakeOver } = course;
@@ -504,16 +512,16 @@ export const make = Effect.gen(function* () {
       if (last !== undefined && now - last < RESUME_INTERVAL_MS) return;
       lastResume.set(key, now);
     }
+    const { workspaceRoot, writeLessonIds } = input;
+    const save = Effect.gen(function* () {
+      const result = yield* commit(input);
+      if (writeLessonIds === undefined || result._tag === "Unmanaged") return;
+      if ((yield* repositoryIn(coursesRoot, workspaceRoot)) === undefined) return;
+      if (yield* writeLessonIds) yield* commit({ workspaceRoot, trigger: "ids" });
+    });
     yield* FiberSet.run(
       background,
-      commitChanges(input).pipe(
-        Effect.tap((result) =>
-          Effect.gen(function* () {
-            if (input.afterwards === undefined || result._tag === "Unmanaged") return;
-            if ((yield* repositoryIn(coursesRoot, input.workspaceRoot)) === undefined) return;
-            yield* input.afterwards;
-          }),
-        ),
+      withSave(workspaceRoot, save).pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("learn course history commit failed", {
             workspaceRoot: input.workspaceRoot,
@@ -521,15 +529,19 @@ export const make = Effect.gen(function* () {
             cause,
           }),
         ),
-        Effect.asVoid,
       ),
+      { startImmediately: true },
     );
   });
 
   return LearnGitHistory.of({
     coursesRoot,
-    initCourse,
-    commitChanges,
+    initCourse: Effect.fn("LearnGitHistory.initCourse")((input) =>
+      withSave(input.workspaceRoot, initCourse(input)),
+    ),
+    commitChanges: Effect.fn("LearnGitHistory.commitChanges")((input) =>
+      withSave(input.workspaceRoot, commit(input)),
+    ),
     commitInBackground,
     finishSaves: Effect.suspend(() => {
       isStopping = true;

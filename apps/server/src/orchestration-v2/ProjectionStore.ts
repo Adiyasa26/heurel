@@ -270,6 +270,7 @@ export type ProjectionLimitRecoveryCandidate = Pick<
 > & {
   /** Set when the latest run is a continuation the provider refused with no later reset. */
   readonly refusedContinuationOfRunId?: RunId;
+  readonly requiresExplicitResume?: boolean;
 };
 
 type LimitRecoveryRow = ProjectionLimitRecoveryCandidate & { readonly latestRunModel: string };
@@ -7624,6 +7625,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           readonly requested_at: string;
           readonly failure_payload_json: string;
           readonly continuation_of_run_id: string | null;
+          readonly repeat_course_limit: number;
           readonly refusals: number;
           readonly run_model: string;
           readonly last_error: string | null;
@@ -7631,6 +7633,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           SELECT t.thread_id, t.payload_json, t.updated_at, r.run_id, r.completed_at, r.requested_at,
             json_extract(r.payload_json, '$.modelSelection.model') AS run_model,
             item.payload_json AS failure_payload_json,
+            CASE WHEN json_extract(t.payload_json, '$.courseCreation') = 'open' THEN EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_turn_items prior
+              JOIN orchestration_v2_projection_runs previous ON previous.run_id = prior.run_id
+              WHERE prior.thread_id = t.thread_id AND prior.run_id <> r.run_id
+                AND previous.status = 'failed'
+                AND prior.node_id IS json_extract(previous.payload_json, '$.rootNodeId')
+                AND prior.type = 'error' AND prior.status = 'failed'
+                AND CASE WHEN json_valid(prior.payload_json) THEN
+                  json_extract(prior.payload_json, '$.failure.class') = 'usage_limit'
+                  ELSE 0 END
+            ) ELSE 0 END AS repeat_course_limit,
             json_extract(r.payload_json, '$.usageLimitContinuationOfRunId') AS continuation_of_run_id,
             CASE WHEN ${refusedContinuation}
               THEN 1 + (c1.run_id IS NOT NULL) + (c2.run_id IS NOT NULL)
@@ -7695,6 +7708,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   OR (json_extract(item.payload_json, '$.failure.resetAt') IS NULL
                       AND julianday(r.completed_at) > julianday(${DateTime.formatIso(options.now)}, '-7 days')))`
                 : sql`(${laterReset} OR (${refusedContinuation} AND c3.run_id IS NULL))
+            AND json_extract(t.payload_json, '$.courseCreation') IS NOT 'closed'
             AND t.archived_at IS NULL
             AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'
             AND json_extract(t.payload_json, '$.handoff.state') IS NOT 'departed'
@@ -7791,6 +7805,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     row.refusals,
                   )
                 : summary.usageLimitResetAt,
+            ...(row.repeat_course_limit ? { requiresExplicitResume: true } : {}),
             ...(refusedSource === null
               ? {}
               : { refusedContinuationOfRunId: RunId.make(refusedSource) }),
