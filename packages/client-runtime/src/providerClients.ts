@@ -43,6 +43,14 @@ export const xaiIcon: ProviderIcon = {
   ],
 };
 
+export const HEUREL_TUTOR_DRIVERS = [
+  "codex",
+  "claudeAgent",
+  "antigravity",
+  "cursor",
+  "opencode",
+] as const;
+
 export const providerClients = makeProviderClientRegistry([
   {
     driverKind: ProviderDriverKind.make("codex"),

@@ -316,6 +316,34 @@ describe("LearnBeatLesson", () => {
     expect(lesson.element().querySelectorAll("[data-learn-glossary-term]")).toHaveLength(1);
   });
 
+  it("defines glossary terms in an image stage's caption and keeps them out of its alt text", async () => {
+    using _env = await setup();
+    const lesson = [
+      "```stage image",
+      "https://example.com/closure.png",
+      "How [[Closure|closures]] keep state",
+      "```",
+      "Look at the picture.",
+    ].join("\n");
+    await using _screen = await render(
+      <LearnBeatLesson
+        node={node}
+        lesson={parseLearnBeats(lesson)}
+        cwd="/workspace/closures"
+        environmentId={null}
+      />,
+    );
+    const stage = page.getByTestId("learn-beat-stage");
+    await expect.element(stage).toHaveAttribute("data-stage-kind", "image");
+    await expect
+      .element(stage.getByText("closures", { exact: true }))
+      .toHaveAttribute("data-learn-glossary-term", "");
+    expect(stage.element().textContent).not.toContain("[[");
+    expect(stage.element().querySelector("img")?.getAttribute("alt")).toBe(
+      "How closures keep state",
+    );
+  });
+
   it("registers Next beat for the command palette while mounted", async () => {
     using _env = await setup();
     {

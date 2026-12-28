@@ -322,6 +322,7 @@ export function deriveProviderInstanceRows(
   settings: Pick<ServerSettings, "providerInstances">,
   serverProviders: ReadonlyArray<Pick<ServerProvider, "instanceId">>,
   targetInstanceId?: ProviderInstanceId,
+  includeInactive = false,
 ): ReadonlyArray<ProviderInstanceRow> {
   const byDriver = new Map<ProviderDriverKind, ProviderInstanceRow[]>();
   for (const [id, instance] of Object.entries(settings.providerInstances ?? {})) {
@@ -339,13 +340,14 @@ export function deriveProviderInstanceRows(
   for (const definition of providerClients.definitions) {
     const driver = definition.driverKind;
     const defaultInstanceId = defaultInstanceIdForDriver(driver);
+    const explicitInstance = settings.providerInstances?.[defaultInstanceId];
     if (
       driver === CURSOR_DRIVER &&
-      !serverProviders.some((provider) => provider.instanceId === defaultInstanceId)
+      !serverProviders.some((provider) => provider.instanceId === defaultInstanceId) &&
+      (!includeInactive || (serverProviders.length > 0 && explicitInstance === undefined))
     ) {
       continue;
     }
-    const explicitInstance = settings.providerInstances?.[defaultInstanceId];
     // An instance of another driver can own this id; it is listed under its own driver.
     const slotTakenByOtherDriver =
       explicitInstance !== undefined && explicitInstance.driver !== driver;
@@ -354,7 +356,8 @@ export function deriveProviderInstanceRows(
     if (
       hasDefaultSlot &&
       !slotTakenByOtherDriver &&
-      (ALWAYS_LISTED_DRIVERS.has(driver) ||
+      (includeInactive ||
+        ALWAYS_LISTED_DRIVERS.has(driver) ||
         explicitInstance !== undefined ||
         resolveProviderInstanceEnabled({ driver }) ||
         defaultInstanceId === targetInstanceId)

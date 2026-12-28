@@ -1,4 +1,5 @@
 import { backgroundActivityOverrideSettings } from "@heurel/client-runtime/provider-advanced";
+import { groupProviderSettings } from "@heurel/client-runtime/new-provider";
 import { isProviderUpdateActive } from "@heurel/client-runtime/provider-update";
 import { SettingsGroup } from "./SettingsGroup";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
@@ -44,7 +45,6 @@ import {
   canManageProviderAccount,
   canWriteProviderOverride,
   classifyProviderEnvironmentAccess,
-  deriveProviderInstanceRows,
   planProviderInstanceUpdate,
   type ProviderEnvironmentAccess,
   providerEnvironmentUnavailableText,
@@ -73,7 +73,7 @@ import * as Arr from "effect/Array";
 import * as Duration from "effect/Duration";
 import * as Result from "effect/Result";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { InfoIcon, PlusIcon } from "lucide-react";
+import { ChevronRightIcon, InfoIcon, PlusIcon } from "lucide-react";
 import { type ComponentProps, useContext, useRef, useState, type ReactNode } from "react";
 import { getMessages, plural, T, useGT, useMessages, Var } from "gt-react";
 
@@ -136,6 +136,7 @@ import {
   SettingsPageContainer,
   SettingsRow,
   SettingsSection,
+  useSettingsSearchTargetId,
 } from "./settingsLayout";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -524,11 +525,23 @@ export function EnvironmentProviderSettings({
     },
   );
 
-  const rows = deriveProviderInstanceRows(settings, serverProviders, openInstanceId);
+  const { primary: rows, more } = groupProviderSettings(settings, serverProviders, managedPolicy);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const searchTarget = useSettingsSearchTargetId();
+  const [lastTarget, setLastTarget] = useState<string | null>(null);
+  if (searchTarget !== lastTarget) {
+    setLastTarget(searchTarget);
+    if (searchTarget === "providers") setMoreOpen(true);
+  }
   // A provider that was asked for but is gone is not swapped for another account.
-  const openRow = rows.find(
+  const openRow = [...rows, ...more].find(
     (row) => openInstanceId === undefined || row.instanceId === openInstanceId,
   );
+  const [lastOpenId, setLastOpenId] = useState<ProviderInstanceId>();
+  if (openRow?.instanceId !== lastOpenId) {
+    setLastOpenId(openRow?.instanceId);
+    if (openRow !== undefined && more.includes(openRow)) setMoreOpen(true);
+  }
 
   const updateInstance = useStableCallback(
     async (
@@ -760,7 +773,7 @@ export function EnvironmentProviderSettings({
           divided={false}
           className="overflow-hidden @min-[48rem]/providers:grid @min-[48rem]/providers:h-[min(48rem,calc(100dvh-16.5rem))] @min-[48rem]/providers:min-h-[28rem] @min-[48rem]/providers:grid-cols-[15rem_minmax(0,1fr)]"
         >
-          {rows.length > 0 ? (
+          {rows.length + more.length > 0 ? (
             <div className="min-h-0 border-b border-border/60 @min-[48rem]/providers:border-r @min-[48rem]/providers:border-b-0">
               <ScrollArea scrollFade chainVerticalScroll hideScrollbars radius="none">
                 <nav
@@ -768,6 +781,22 @@ export function EnvironmentProviderSettings({
                   className="flex w-max gap-0.5 p-1.5 @min-[48rem]/providers:w-full @min-[48rem]/providers:flex-col"
                 >
                   {rows.map(renderRow)}
+                  {more.length > 0 ? (
+                    <Button
+                      variant="ghost-muted"
+                      size="sm"
+                      className="shrink-0 justify-start"
+                      aria-expanded={moreOpen}
+                      onClick={() => setMoreOpen(!moreOpen)}
+                    >
+                      <ChevronRightIcon
+                        aria-hidden
+                        className={moreOpen ? "rotate-90" : undefined}
+                      />
+                      <T>More providers</T>
+                    </Button>
+                  ) : null}
+                  {moreOpen ? more.map(renderRow) : null}
                 </nav>
               </ScrollArea>
             </div>

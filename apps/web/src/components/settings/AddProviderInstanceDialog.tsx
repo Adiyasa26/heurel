@@ -5,17 +5,14 @@ import { thrownErrorMessage } from "@heurel/client-runtime/errors";
 import {
   acpManualProblems,
   defaultNewProviderName,
-  NEW_PROVIDER_DEFINITIONS,
+  groupProviderSettings,
   newProviderInstance,
   newProviderInstanceId,
   newProviderInstanceIdProblem,
   newProviderNameProblem,
   takenProviderInstanceIds,
 } from "@heurel/client-runtime/new-provider";
-import {
-  deriveProviderInstanceRows,
-  managedInstanceLocks,
-} from "@heurel/client-runtime/provider-instance-settings";
+import { managedInstanceLocks } from "@heurel/client-runtime/provider-instance-settings";
 import { deriveProviderSettingsFields } from "@heurel/client-runtime/provider-settings-form";
 import { squashAtomCommandFailure } from "@heurel/client-runtime/state/runtime";
 import type { AcpRegistrySearchAgent } from "@heurel/contracts/acpRegistry";
@@ -68,10 +65,6 @@ import { SettingsRow } from "./settingsLayout";
 const CODEX_DRIVER_KIND = ProviderDriverKind.make("codex");
 const ACP_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
 const ACP_DEFINITION = providerClients.get(ACP_DRIVER_KIND)!;
-const PROVIDER_OPTIONS = [
-  ...NEW_PROVIDER_DEFINITIONS.filter((option) => option.featured !== false),
-  ...NEW_PROVIDER_DEFINITIONS.filter((option) => option.featured === false),
-];
 
 /** The agent form's fields that must be filled in, apart from the ones that go under Advanced. */
 const pickAcpFields = (...keys: ReadonlyArray<string>) => ({
@@ -157,7 +150,7 @@ function ProviderOptionGrid({
             iconClassName="size-4"
           />
           <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-            {option.label}
+            {option.driverKind === CODEX_DRIVER_KIND ? <T>ChatGPT (Codex)</T> : option.label}
           </span>
           {option.badgeLabel ? (
             <Badge variant="warning" size="sm">
@@ -302,24 +295,30 @@ export function AddProviderInstanceDialog({
   const serverProviders = useAtomValue(providersIgnoringCheckedAtAtom(environmentId));
   // Drivers the administrator's policy leaves out are not offered at all.
   const managedPolicy = useManagedPolicy(environmentId);
-  const options = PROVIDER_OPTIONS.filter((option) =>
-    isManagedDriverAllowed(managedPolicy, option.driverKind),
+  const { options, primaryDrivers, addedDrivers } = groupProviderSettings(
+    settings,
+    serverProviders,
+    managedPolicy,
   );
   const agentsAllowed = isManagedDriverAllowed(managedPolicy, ACP_DRIVER_KIND);
-  const addedDrivers = new Set<string>(
-    deriveProviderInstanceRows(settings, serverProviders).map((row) => row.driver),
-  );
-
+  const [moreOpen, setMoreOpen] = useState(showMoreProviders);
+  const showAgents = agentsAllowed && (moreOpen || options.length === 0);
   const [step, setStep] = useState(0);
   const [choice, setChoice] = useState<Choice>(() => ({
     kind: "provider",
     driver:
-      (options.find((option) => !addedDrivers.has(option.driverKind)) ?? options[0])?.driverKind ??
-      CODEX_DRIVER_KIND,
+      (
+        options.find(
+          (option) => primaryDrivers.has(option.driverKind) && !addedDrivers.has(option.driverKind),
+        ) ?? options[0]
+      )?.driverKind ?? CODEX_DRIVER_KIND,
   }));
   // The tile Back returns to after an agent was opened from the list below the tiles.
   const [selectedDriver, setSelectedDriver] = useState(
     choice.kind === "provider" ? choice.driver : CODEX_DRIVER_KIND,
+  );
+  const visibleOptions = options.filter(
+    ({ driverKind }) => primaryDrivers.has(driverKind) || driverKind === selectedDriver,
   );
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [codexAccount, setCodexAccount] = useState<"cli" | "chatgpt">("cli");
@@ -342,7 +341,7 @@ export function AddProviderInstanceDialog({
 
   const registry = useAcpRegistrySearch(
     environmentId,
-    agentsAllowed && step === 0 && !addingChatGptAccount,
+    showAgents && step === 0 && !addingChatGptAccount,
   );
   const isPreparingAgent = registry.preparingId !== null;
 
@@ -589,14 +588,31 @@ export function AddProviderInstanceDialog({
                 <div className="grid gap-6">
                   {options.length > 0 ? (
                     <ProviderOptionGrid
-                      options={options}
+                      options={moreOpen ? options : visibleOptions}
                       added={addedDrivers}
                       value={selectedDriver}
                       disabled={isPreparingAgent}
                       onValueChange={(value) => setSelectedDriver(ProviderDriverKind.make(value))}
                     />
                   ) : null}
-                  {agentsAllowed ? (
+                  {(agentsAllowed && options.length > 0) ||
+                  visibleOptions.length < options.length ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="w-fit"
+                      disabled={isPreparingAgent}
+                      aria-expanded={moreOpen}
+                      onClick={() => setMoreOpen(!moreOpen)}
+                    >
+                      <ChevronRightIcon
+                        aria-hidden
+                        className={moreOpen ? "rotate-90" : undefined}
+                      />
+                      <T>More providers</T>
+                    </Button>
+                  ) : null}
+                  {showAgents ? (
                     <AcpRegistrySearchStep
                       environmentId={environmentId}
                       registry={registry}

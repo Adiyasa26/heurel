@@ -1,5 +1,6 @@
 import type { AcpRegistrySearchAgent } from "@heurel/contracts/acpRegistry";
 import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { ManagedPolicySummary } from "@heurel/contracts/managedPolicy";
 import {
   ProviderDriverKind,
   type ProviderInstanceConfig,
@@ -18,6 +19,7 @@ import {
   addProviderTo,
   chooseAcpAgent,
   chooseNewProvider,
+  groupProviderSettings,
   newProviderOptions,
   hasNewProviderInput,
   newProviderAwaitsSignIn,
@@ -273,5 +275,68 @@ describe("new provider", () => {
       view({ ...form, choice: refused }, environment("mac", saved), environment("mini", saved))
         .targets.complete,
     ).toBe(false);
+  });
+});
+
+describe("provider settings groups", () => {
+  const reported = (instanceId: string, driver: string) =>
+    ({
+      instanceId,
+      driver,
+      enabled: false,
+      status: "disabled",
+      auth: { status: "unknown" },
+    }) as unknown as ServerProvider;
+  const drivers = (groups: ReturnType<typeof groupProviderSettings>) => ({
+    primary: groups.primary.map((row) => row.driver),
+    more: groups.more.map((row) => row.driver),
+  });
+
+  it("leaves Grok Build out once the server has reported its providers without it", () => {
+    const listed = (providers: ServerProvider[], settings = DEFAULT_SERVER_SETTINGS) =>
+      drivers(groupProviderSettings(settings, providers, undefined)).primary.includes(
+        ProviderDriverKind.make("cursor"),
+      );
+    expect(listed([])).toBe(true);
+    expect(listed([reported("codex", "codex")])).toBe(false);
+    expect(listed([reported("cursor", "cursor")])).toBe(true);
+    const configured = {
+      ...DEFAULT_SERVER_SETTINGS,
+      providerInstances: { cursor: { driver: ProviderDriverKind.make("cursor") } },
+    };
+    expect(listed([reported("codex", "codex")], configured)).toBe(true);
+  });
+
+  it("does not count the untouched text generation model as using ChatGPT", () => {
+    const policy = {
+      organization: "Acme",
+      lockedSettings: [],
+      limits: {
+        providers: {
+          allowedDrivers: [ProviderDriverKind.make("claudeAgent"), ProviderDriverKind.make("kiro")],
+        },
+      },
+    } satisfies ManagedPolicySummary;
+    expect(drivers(groupProviderSettings(DEFAULT_SERVER_SETTINGS, [], policy))).toEqual({
+      primary: ["claudeAgent"],
+      more: ["kiro"],
+    });
+    const changed = {
+      ...DEFAULT_SERVER_SETTINGS,
+      textGenerationModelSelection: {
+        ...DEFAULT_SERVER_SETTINGS.textGenerationModelSelection,
+        model: "gpt-other",
+      },
+    };
+    expect(drivers(groupProviderSettings(changed, [], policy)).primary).toContain("codex");
+    const overridden = {
+      ...DEFAULT_SERVER_SETTINGS,
+      projectSettingsOverrides: {
+        project: {
+          textGenerationModelSelection: DEFAULT_SERVER_SETTINGS.textGenerationModelSelection,
+        },
+      },
+    };
+    expect(drivers(groupProviderSettings(overridden, [], policy)).primary).toContain("codex");
   });
 });

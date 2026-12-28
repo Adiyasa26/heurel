@@ -1,8 +1,17 @@
 import { describe, expect, it } from "@effect/vitest";
 import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { DEFAULT_CLIENT_SETTINGS, ServerSettings } from "@heurel/contracts/settings";
+import * as Schema from "effect/Schema";
 
 import type { ProjectGroup } from "./projectGrouping.ts";
-import { isSettingsConfigPending, isSettingsScopeConfigPending } from "./sharedSettings.ts";
+import {
+  clientSettingsPagesInUse,
+  isSettingsConfigPending,
+  isSettingsScopeConfigPending,
+  settingsPagesInUse,
+} from "./sharedSettings.ts";
+
+const decodeServerSettings = Schema.decodeSync(ServerSettings);
 
 const ready = { connection: { phase: "connected" as const }, serverConfig: {} };
 const awaitingConfig = { connection: { phase: "connected" as const }, serverConfig: null };
@@ -51,5 +60,53 @@ describe("isSettingsScopeConfigPending", () => {
         projectGroups,
       }),
     ).toBe(false);
+  });
+});
+
+describe("settingsPagesInUse", () => {
+  const pagesInUse = (encoded: typeof ServerSettings.Encoded) => [
+    ...settingsPagesInUse(decodeServerSettings(encoded)),
+  ];
+
+  it("names a page only when something on it is on, added or connected", () => {
+    expect(pagesInUse({})).toEqual([]);
+    expect(pagesInUse({ defaultAutoPull: true })).toEqual(["/settings/source-control"]);
+    expect(pagesInUse({ projectSettingsOverrides: { app: { defaultAutoPull: true } } })).toEqual([
+      "/settings/source-control",
+    ]);
+    expect(
+      pagesInUse({
+        projectSettingsOverrides: { app: { defaultAutoPull: false } },
+        projectAutoPullOverrides: { app: true },
+      }),
+    ).toEqual([]);
+    expect(pagesInUse({ reviewGuidesEnabled: true })).toEqual(["/settings/source-control"]);
+    expect(pagesInUse({ deviceHosts: [{ id: "lab", label: "Lab", target: "me@lab" }] })).toEqual([
+      "/settings/devices",
+    ]);
+    expect(
+      pagesInUse({ projectSettingsOverrides: { app: { enableAgentDeviceAccess: true } } }),
+    ).toEqual(["/settings/devices"]);
+    expect(pagesInUse({ worktreeCleanup: { mode: "off" } })).toEqual(["/settings/worktrees"]);
+    expect(pagesInUse({ projectSettingsOverrides: { app: { worktreeCleanup: null } } })).toEqual(
+      [],
+    );
+    expect(
+      pagesInUse({ projectSettingsOverrides: { app: { worktreeCleanup: { mode: "off" } } } }),
+    ).toEqual(["/settings/worktrees"]);
+    expect(pagesInUse({ workflowsEnabled: true, guestSharingEnabled: true })).toEqual([
+      "/settings/labs",
+    ]);
+    expect(pagesInUse({ threadGroupsEnabled: true })).toEqual(["/settings/labs"]);
+  });
+
+  it("keeps pages with opted-in device-local switches visible", () => {
+    const clientPages = (overrides: Partial<typeof DEFAULT_CLIENT_SETTINGS>) => [
+      ...clientSettingsPagesInUse({ ...DEFAULT_CLIENT_SETTINGS, ...overrides }),
+    ];
+    expect(clientPages({})).toEqual([]);
+    expect(clientPages({ keepRunningInTray: true })).toEqual(["/settings/labs"]);
+    expect(clientPages({ broadcastMode: true })).toEqual(["/settings/labs"]);
+    expect(clientPages({ proactivePanelsEnabled: true })).toEqual(["/settings/diffs"]);
   });
 });

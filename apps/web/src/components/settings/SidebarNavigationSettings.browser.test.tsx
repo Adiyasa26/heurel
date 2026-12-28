@@ -5,7 +5,7 @@ import "~/index.css";
 import { render } from "../../../test/render";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
 
-const STORAGE_KEY = "heurel:hidden-navigation-entries:v1";
+const STORAGE_KEY = "heurel.hiddenNavigationEntries";
 
 function withCleanHiddenEntries(): Disposable {
   localStorage.removeItem(STORAGE_KEY);
@@ -17,32 +17,21 @@ function withCleanHiddenEntries(): Disposable {
 }
 
 describe("SidebarNavigationSettings", () => {
-  it("toggles entries from the menu and resets hidden entries", async () => {
+  it("toggles Usage without resetting other hidden entries", async () => {
     using _cleanup = withCleanHiddenEntries();
     await page.viewport(900, 600);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(["issues"]));
     await using screen = await render(<SidebarNavigationSettings />);
 
-    const trigger = screen.getByRole("button", { name: "Navigation entries: 1 of 1 on" });
-    await expect.element(trigger).toBeVisible();
-    await userEvent.click(trigger);
-
-    const usageItem = page.getByRole("menuitemcheckbox", { name: "Usage" });
-    await expect.element(usageItem).toHaveAttribute("aria-checked", "true");
-    await userEvent.click(usageItem);
-    await expect.element(usageItem).toHaveAttribute("aria-checked", "false");
-
-    await expect
-      .element(screen.getByRole("button", { name: "Navigation entries: 0 of 1 on" }))
-      .toBeVisible();
-
-    await userEvent.keyboard("{Escape}");
-    const resetButton = screen.getByRole("button", { name: "Show all navigation entries" });
-    await expect.element(resetButton).toBeVisible();
-    await userEvent.click(resetButton);
-
-    await expect
-      .element(screen.getByRole("button", { name: "Navigation entries: 1 of 1 on" }))
-      .toBeVisible();
-    await expect.element(resetButton).not.toBeInTheDocument();
+    const usage = screen.getByRole("switch", { name: "Show Usage" });
+    await expect.element(usage).toBeChecked();
+    await userEvent.click(usage);
+    await expect.element(usage).not.toBeChecked();
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(JSON.stringify(["issues", "usage"]));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Reset Usage visibility to default" }),
+    );
+    await expect.element(usage).toBeChecked();
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(JSON.stringify(["issues"]));
   });
 });
