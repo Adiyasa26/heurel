@@ -273,7 +273,6 @@ export function LearnWorkspaceView({
 
   const [initialRestore] = useState(() => peekLearnConnectedRestore(environmentId, workspaceRoot));
   const [initialRestoreWorkspaceRoot] = useState(workspaceRoot);
-  const restoredGraphConsumedRef = useRef(false);
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- clear the one-shot Back-to restore entry only after commit so StrictMode double-initializations never drop it
   useEffect(() => {
     if (initialRestore !== null) {
@@ -342,7 +341,7 @@ export function LearnWorkspaceView({
         active.closest(
           `[data-source-id="${escapedId}"], [data-course="${escapedId}"], [data-connected-course-button="${escapedId}"], [data-connected-course-hide="${escapedId}"]`,
         ) !== null;
-      if (hadSelectedCourse || focusInRemovedCourse) {
+      if ((hadSelectedCourse || focusInRemovedCourse) && !isEditableFocused(active)) {
         workspaceLayoutElement
           .querySelector<HTMLElement>('[data-testid="learn-skill-tree-viewport"]')
           ?.focus({ preventScroll: true });
@@ -637,12 +636,9 @@ export function LearnWorkspaceView({
     const savedGoal = learnRouteGoalOf(result.data);
     const studio = useLearnStudioStore.getState();
     const keepRestoredGraph =
-      !restoredGraphConsumedRef.current &&
       initialRestore?.mapMode === "graph" &&
       isSameLearnWorkspaceRoot(root, initialRestoreWorkspaceRoot);
-    if (keepRestoredGraph) {
-      restoredGraphConsumedRef.current = true;
-    } else if (savedGoal !== null && studio.activeRouteGoalSlug === null) {
+    if (!keepRestoredGraph && savedGoal !== null && studio.activeRouteGoalSlug === null) {
       studio.setActiveRouteGoalSlug(savedGoal);
     }
   };
@@ -1403,7 +1399,7 @@ export function LearnWorkspaceView({
   const handleSelectConnected = (selection: LearnConnectedLessonSelection | null) => {
     setConnectedRemovedNotice(null);
     setConnectedSelection(selection);
-    if (selection !== null && mapMode === "graph" && !isNarrowViewport && !detailsOpen) {
+    if (selection !== null && !isNarrowViewport && !detailsOpen) {
       useLearnStudioStore.getState().setDetailsOpen(true);
     }
   };
