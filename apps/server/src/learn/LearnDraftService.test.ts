@@ -2151,7 +2151,9 @@ describe("LearnMaterialService", () => {
           courseUid,
           progress: { passed: 0, total: 1 },
         });
-        expect(yield* materials.read(owner, linked.sourceId)).toContain("- intro: no result");
+        expect(yield* materials.read(owner, linked.sourceId)).toMatch(
+          /- intro \[[0-9a-f]{8}\]: no result/,
+        );
         const { stateDir } = yield* ServerConfig.ServerConfig;
         expect(filesIn(stateDir, "learn-state", "draft-files", owner.draftId)).toEqual([
           `${linked.sourceId}.course.json`,

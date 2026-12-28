@@ -599,6 +599,34 @@ describe("cross-concept relationships", () => {
     expect(prompt).toContain(`say whether \`${LEARN_RELATIONSHIPS_FILE}\` existed before`);
     expect(prompt).not.toContain("<heurel-author");
   });
+
+  it("asks create and expand prompts with material to name buildsOn codes, never later stages", () => {
+    for (const prompt of [
+      buildLearnCourseAuthoringPrompt({ ...baseSpec, hasMaterial: true }),
+      buildLearnCourseAuthoringPrompt({ ...baseSpec, staged: true, hasMaterial: true }),
+      buildLearnCourseAuthoringPrompt({ ...baseSpec, mode: "expand", hasMaterial: true }),
+    ]) {
+      expect(prompt).toContain("`buildsOn`");
+      expect(prompt).toContain(
+        "at most 3 codes per lesson, only if the learner needs that idea there.",
+      );
+    }
+    expect(buildLearnCourseAuthoringPrompt({ ...baseSpec, hasMaterial: false })).not.toContain(
+      "When a connected course lists lesson codes",
+    );
+    const stagedWithMaterial =
+      buildLearnStagedStagePrompt({
+        workspaceRoot: "/work/rust",
+        courseTitle: "Rust ownership",
+        nodes: stagedNodes.map((node) => ({ ...node, readiness: "planned" as const })),
+        progress: learnStagedProgress(
+          stagedNodes.map((node) => ({ ...node, readiness: "planned" as const })),
+          [{ id: "borrowing" }],
+        )!,
+        hasMaterial: true,
+      }) ?? "";
+    expect(stagedWithMaterial).not.toContain("When a connected course lists lesson codes");
+  });
 });
 
 describe("learnChapters and learnAutoWritePlan", () => {

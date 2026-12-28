@@ -718,11 +718,14 @@ const make = Effect.gen(function* () {
               : Effect.fail(new LearnMaterialError({ reason: "course-unreadable", cause })),
         }),
       );
-    const text = formatLearnCourseMaterial(tree, parseLearnGlossary(glossary));
+    const parsedGlossary = parseLearnGlossary(glossary);
     const takenAt = DateTime.formatIso(yield* DateTime.now);
-    return yield* makeConnectedCourseFile({ tree, text, takenAt, previous }).pipe(
-      Effect.provideService(Digest.Digest, digest),
-    );
+    return yield* makeConnectedCourseFile({
+      tree,
+      text: (codes) => formatLearnCourseMaterial(tree, parsedGlossary, codes),
+      takenAt,
+      previous,
+    }).pipe(Effect.provideService(Digest.Digest, digest));
   });
 
   const readCourse = Effect.fn("LearnMaterialService.readCourse")(function* (

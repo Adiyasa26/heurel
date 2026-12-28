@@ -88,6 +88,16 @@ describe("learnConnectedCourseFile", () => {
       );
       expect(reordered.get("a")).toBe(first.get("b"));
       expect(reordered.has("b")).toBe(false);
+
+      // Text formatter receives the exact assigned codes (preserved on rename, omitted on collision).
+      const formatted = yield* makeConnectedCourseFile({
+        tree: tree(lessons),
+        text: (codes) =>
+          lessons.map((item) => `${item.slug}:${codes.get(item.slug) ?? "none"}`).join(","),
+        takenAt: "2026-01-01T00:00:00Z",
+        previous: before,
+      });
+      expect(formatted.text).toBe(`a:${first.get("b")},b:none`);
     }).pipe(Effect.provide(NodeCrypto.layer)),
   );
 
