@@ -4216,6 +4216,9 @@ code {
     border-radius: 1em;
     padding: 0.16em 0.55em;
     box-shadow: 0 1px 2px #0002;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   [data-status="unsaved"] .learn-folder-chip {
     visibility: hidden;
@@ -4223,6 +4226,10 @@ code {
   [data-status="unsent"] .learn-folder-chip {
     background: #ffe3ab;
     color: #854600;
+  }
+  :is([data-status="approval"], [data-status="question"]) .learn-folder-chip {
+    background: #ffe3ab;
+    color: #7c3f00;
   }
   [data-status="failed"] .learn-folder-chip {
     background: #ffe6d9;
@@ -4354,6 +4361,9 @@ code {
     }
     [data-status="working"] & {
       color: #14594f;
+    }
+    :is([data-status="approval"], [data-status="question"]) & {
+      color: #854600;
     }
     [data-status="failed"] & {
       color: #952f23;

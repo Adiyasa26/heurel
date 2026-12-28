@@ -690,6 +690,63 @@ export interface ChildThreadApproval {
   readonly approval: ThreadPendingApproval;
 }
 
+export interface ChildThreadQuestion {
+  readonly thread: ScopedThreadRef;
+  readonly title: string;
+}
+
+export interface PendingThreadAttention {
+  readonly kind: "approval" | "user_input";
+  /** The thread holding the request (the thread itself or a helper chat). */
+  readonly thread: ScopedThreadRef;
+}
+
+/**
+ * Whether a thread or any of its helper chats needs approval or an answer to a question,
+ * and which thread holds that request. Approvals come before questions.
+ */
+export function resolvePendingThreadAttention(
+  shell:
+    | Pick<
+        EnvironmentThreadShell,
+        | "environmentId"
+        | "id"
+        | "hasPendingApprovals"
+        | "hasPendingUserInput"
+        | "pendingSubagentRequest"
+      >
+    | null
+    | undefined,
+  childInputs: ReadonlyArray<
+    Pick<
+      EnvironmentThreadShell,
+      "environmentId" | "id" | "hasPendingApprovals" | "hasPendingUserInput"
+    >
+  > = [],
+): PendingThreadAttention | null {
+  if (!shell) return null;
+  const self: ScopedThreadRef = { environmentId: shell.environmentId, threadId: shell.id };
+  if (shell.hasPendingApprovals) return { kind: "approval", thread: self };
+  const childApproval = childInputs.find((child) => child.hasPendingApprovals);
+  if (childApproval) {
+    return {
+      kind: "approval",
+      thread: { environmentId: childApproval.environmentId, threadId: childApproval.id },
+    };
+  }
+  if (shell.pendingSubagentRequest === "approval") return { kind: "approval", thread: self };
+  if (shell.hasPendingUserInput) return { kind: "user_input", thread: self };
+  const childQuestion = childInputs.find((child) => child.hasPendingUserInput);
+  if (childQuestion) {
+    return {
+      kind: "user_input",
+      thread: { environmentId: childQuestion.environmentId, threadId: childQuestion.id },
+    };
+  }
+  if (shell.pendingSubagentRequest === "user_input") return { kind: "user_input", thread: self };
+  return null;
+}
+
 export function createChildThreadApprovalsAtom(input: {
   readonly childThreadInputsAtom: (
     ref: ScopedThreadRef,
@@ -726,5 +783,40 @@ export function createChildThreadApprovalsAtom(input: {
     });
   });
   const empty = Atom.make<ReadonlyArray<ChildThreadApproval>>([]);
+  return (ref: ScopedThreadRef | null) => (ref === null ? empty : family(threadKey(ref)));
+}
+
+export function createChildThreadQuestionsAtom(input: {
+  readonly childThreadInputsAtom: (
+    ref: ScopedThreadRef,
+  ) => Atom.Atom<ReadonlyArray<EnvironmentThreadShell>>;
+}) {
+  const family = Atom.family((key: string) => {
+    let previous: ReadonlyArray<ChildThreadQuestion> = [];
+    return Atom.make((get) => {
+      const next = get(input.childThreadInputsAtom(parseThreadKey(key))).flatMap((child) =>
+        child.hasPendingUserInput
+          ? [
+              {
+                thread: { environmentId: child.environmentId, threadId: child.id },
+                title: child.title,
+              },
+            ]
+          : [],
+      );
+      if (
+        next.length === previous.length &&
+        next.every((entry, index) => {
+          const old = previous[index]!;
+          return old.title === entry.title && threadKey(old.thread) === threadKey(entry.thread);
+        })
+      ) {
+        return previous;
+      }
+      previous = next;
+      return next;
+    });
+  });
+  const empty = Atom.make<ReadonlyArray<ChildThreadQuestion>>([]);
   return (ref: ScopedThreadRef | null) => (ref === null ? empty : family(threadKey(ref)));
 }

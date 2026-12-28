@@ -1,17 +1,27 @@
+import { scopeThreadRef } from "@heurel/client-runtime/environment";
+import { resolvePendingThreadAttention } from "@heurel/client-runtime/state/thread-requests";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { LearnDraft } from "@heurel/contracts/learn";
 import { useGT } from "gt-react";
+import { useChildThreadInputs, useQuietThreadShell } from "~/state/entities";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { learnDraftDisplayTitle, learnPaperStatus } from "./learnLibrary.logic";
+import {
+  isLearnDraftInProgress,
+  learnDraftDisplayTitle,
+  learnPaperStatus,
+} from "./learnLibrary.logic";
 import { LearnPaperStack, paperStatusLabel, type LearnPaperStackProps } from "./LearnPaperStack";
 import { useVolumeDrag } from "./LearnShelfDrag";
 
 export function LearnDraftFolder({
+  environmentId,
   draft,
   orientation,
   agent: chosen,
   active,
   onClick,
 }: {
+  environmentId: EnvironmentId;
   draft: LearnDraft;
   orientation: "shelf" | "compact";
   agent: LearnPaperStackProps["agent"];
@@ -21,7 +31,14 @@ export function LearnDraftFolder({
   const gt = useGT();
   const drag = useVolumeDrag();
   const title = learnDraftDisplayTitle(draft, gt`Course draft`);
-  const status = learnPaperStatus(draft);
+  const threadRef =
+    draft.lastAttempt && isLearnDraftInProgress(draft)
+      ? scopeThreadRef(environmentId, draft.lastAttempt.threadId)
+      : null;
+  const shell = useQuietThreadShell(threadRef);
+  const childInputs = useChildThreadInputs(threadRef);
+  const attention = resolvePendingThreadAttention(shell, childInputs);
+  const status = learnPaperStatus(draft, attention?.kind ?? null);
   const agent = status === "unsent" ? undefined : chosen;
   const description = paperStatusLabel(status, gt);
   return (

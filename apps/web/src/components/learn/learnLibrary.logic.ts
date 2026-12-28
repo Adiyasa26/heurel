@@ -24,21 +24,39 @@ export function learnDraftDisplayTitle<Fallback extends string | null>(
   );
 }
 
-export type LearnPaperStatus = "unsent" | "draft" | "working" | "paused" | "failed";
+export type LearnPaperStatus =
+  | "unsent"
+  | "draft"
+  | "working"
+  | "approval"
+  | "question"
+  | "paused"
+  | "failed";
 
 /** A paused course stays where the learner saw it being made. */
 export const isLearnDraftInProgress = (draft: LearnDraft) =>
   draft.phase === "generating" || isLearnDraftPaused(draft);
 
-export function learnPaperStatus(draft: LearnDraft): LearnPaperStatus {
+export function learnPaperStatus(
+  draft: LearnDraft,
+  pendingRequest?: "approval" | "user_input" | null,
+): LearnPaperStatus {
   switch (learnDraftStatus(draft)) {
     case "unsent":
     case "needs-plan":
       return "unsent";
     case "generating":
-      return "working";
+      return pendingRequest === "approval"
+        ? "approval"
+        : pendingRequest === "user_input"
+          ? "question"
+          : "working";
     case "paused":
-      return "paused";
+      return pendingRequest === "approval"
+        ? "approval"
+        : pendingRequest === "user_input"
+          ? "question"
+          : "paused";
     case "failed":
     case "interrupted":
       return "failed";

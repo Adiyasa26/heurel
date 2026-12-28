@@ -447,6 +447,7 @@ export function LearnTutorThread({
   threadRef,
   draftId = null,
   readOnly = false,
+  answersOnly = false,
   embeddedHost,
   onOpenWorkspaceFile,
   onPickAnother,
@@ -456,6 +457,7 @@ export function LearnTutorThread({
   readonly threadRef: ScopedThreadRef;
   readonly draftId?: DraftId | null;
   readonly readOnly?: boolean;
+  readonly answersOnly?: boolean;
   readonly embeddedHost: SideChatParentPanel;
   readonly onOpenWorkspaceFile: WorkspaceFileOpenHandler | undefined;
   readonly onPickAnother: () => void;
@@ -545,6 +547,7 @@ export function LearnTutorThread({
                       threadId={threadRef.threadId}
                       routeKind="server"
                       readOnly={readOnly}
+                      answersOnly={answersOnly}
                       embedded={host}
                     />
                   )}

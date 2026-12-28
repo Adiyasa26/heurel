@@ -287,6 +287,7 @@ import {
 import {
   CollapsedComposerStopAction,
   ComposerPrimaryActions,
+  pendingUserInputAnswerPlaceholder,
   type ComposerStopHandle,
 } from "./ComposerPrimaryActions";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
@@ -5425,11 +5426,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                           ? gt`Send feedback to decline this request`
                           : gt`Send a message to decline and redirect the agent`
                         : activePendingProgress
-                          ? isChoiceOnlyPendingQuestion
-                            ? gt`Choose an option above`
-                            : activePendingProgress.activeQuestion?.options.length === 0
-                              ? gt`Type your answer`
-                              : gt`Type your own answer, or leave this blank to use the selected option`
+                          ? pendingUserInputAnswerPlaceholder(
+                              activePendingProgress.activeQuestion,
+                              m,
+                            )
                           : projectSelectionRequired
                             ? gt`Choose a project above to start a thread`
                             : showProviderUnavailable

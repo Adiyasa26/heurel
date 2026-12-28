@@ -1,13 +1,19 @@
+import { scopedThreadKey } from "@heurel/client-runtime/environment";
 import { learnDraftStatus } from "@heurel/client-runtime/state/learn";
 import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import type { LearnDraft } from "@heurel/contracts/learn";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { Activity, use, useState } from "react";
+import { Activity, use, useLayoutEffect, useRef, useState } from "react";
 import { HiddenThreadContext } from "../chat/backgroundThread";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
-import { LearnActivityContext, LearnCreationActivity } from "./LearnCourseGeneration";
+import {
+  LearnActivityContext,
+  LearnCreationActivity,
+  type LearnActivityTarget,
+} from "./LearnCourseGeneration";
 import { LearnCourseWizard } from "./LearnCourseWizard";
 import { WorkspaceBreadcrumbItem, WorkspaceBreadcrumbText } from "../WorkspaceBreadcrumb";
 import { LearnLibraryCrumb } from "./LearnLibraryCrumb";
@@ -67,7 +73,15 @@ export function LearnPlanningView({
     setShownPage(page);
     if (page !== freshId) setFreshId(randomUUID());
   }
-  const [opened, setOpened] = useState<{ draftId: string; threadId: ThreadId }>();
+  const [opened, setOpened] = useState<{
+    draftId: string;
+    threadId: ThreadId;
+    initialThreadRef?: ScopedThreadRef | undefined;
+    focusRequest?: "approval" | "user_input" | undefined;
+  }>();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const wasActivityOpenRef = useRef(false);
   const { draft, error } = useLearnDraft(
     environmentId,
     { draftId: search.draft ?? "" },
@@ -75,17 +89,52 @@ export function LearnPlanningView({
   );
   const saved = draft === undefined && created?.id === search.draft ? created : draft;
   const starter = starters.find((item) => item.id === search.starter)?.prompt;
-  if (!studio) return null;
   const activity =
-    saved && opened?.draftId === saved.id ? { draft: saved, threadId: opened.threadId } : null;
+    saved && opened?.draftId === saved.id
+      ? {
+          draft: saved,
+          threadId: opened.threadId,
+          initialThreadRef: opened.initialThreadRef,
+          focusRequest: opened.focusRequest,
+        }
+      : null;
+  const activityOpen = activity !== null;
+
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- brings keyboard focus back when closing creation activity
+  useLayoutEffect(() => {
+    const wasOpen = wasActivityOpenRef.current;
+    wasActivityOpenRef.current = activityOpen;
+    if (!wasOpen || activityOpen) return;
+    const opener = openerRef.current;
+    openerRef.current = null;
+    if (opener && opener.isConnected && !opener.hasAttribute("disabled") && opener.offsetParent) {
+      opener.focus();
+      return;
+    }
+    rootRef.current?.querySelector<HTMLElement>("[data-learn-generation-primary-action]")?.focus();
+  }, [activityOpen]);
+
+  if (!studio) return null;
   const closeActivity = () => setOpened(undefined);
+  const openActivityForSaved = (target: ThreadId | LearnActivityTarget) => {
+    if (!saved) return;
+    const active = rootRef.current?.ownerDocument.activeElement;
+    openerRef.current = active instanceof HTMLElement ? active : null;
+    const resolved = typeof target === "string" ? { threadId: target } : target;
+    setOpened({
+      draftId: saved.id,
+      threadId: resolved.threadId,
+      initialThreadRef: resolved.initialThreadRef,
+      focusRequest: resolved.focusRequest,
+    });
+  };
   const listed =
     saved?.unsentTopic && !saved.topicText
       ? studio.drafts.find((item) => item.id === saved.id)
       : saved;
   const title = learnDraftDisplayTitle(listed, gt`New course`);
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background surface-grain">
+    <div ref={rootRef} className="flex min-h-0 min-w-0 flex-1 flex-col bg-background surface-grain">
       <LearnPageHeader
         data-testid="learn-planning-header"
         hasSidebar={hasSidebar}
@@ -126,9 +175,16 @@ export function LearnPlanningView({
             <T>Creation activity</T>
           </h1>
           <LearnCreationActivity
+            key={
+              activity.initialThreadRef
+                ? `${activity.threadId}:${scopedThreadKey(activity.initialThreadRef)}`
+                : activity.threadId
+            }
             header={false}
             environmentId={environmentId}
             threadId={activity.threadId}
+            initialThreadRef={activity.initialThreadRef}
+            focusRequest={activity.focusRequest}
             destination={
               learnDraftStatus(activity.draft) === "ready" ? activity.draft.destination : undefined
             }
@@ -137,9 +193,7 @@ export function LearnPlanningView({
         </>
       )}
       <Activity mode={activity ? "hidden" : "visible"}>
-        <LearnActivityContext
-          value={saved ? (threadId) => setOpened({ draftId: saved.id, threadId }) : null}
-        >
+        <LearnActivityContext value={saved ? openActivityForSaved : null}>
           {search.draft && !saved ? (
             <div className="m-auto grid justify-items-center gap-4">
               {saved === undefined && !error ? (

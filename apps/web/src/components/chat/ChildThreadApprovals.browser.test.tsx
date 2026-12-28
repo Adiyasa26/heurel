@@ -1,4 +1,7 @@
-import type { ChildThreadApproval } from "@heurel/client-runtime/state/thread-requests";
+import type {
+  ChildThreadApproval,
+  ChildThreadQuestion,
+} from "@heurel/client-runtime/state/thread-requests";
 import { EnvironmentId, RuntimeRequestId, ThreadId } from "@heurel/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -7,7 +10,11 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
 
-const state = vi.hoisted(() => ({ respond: vi.fn(), approvalsAtom: null as unknown }));
+const state = vi.hoisted(() => ({
+  respond: vi.fn(),
+  approvalsAtom: null as unknown,
+  questionsAtom: null as unknown,
+}));
 
 vi.mock("../../state/session", async (original) => ({
   ...(await original<typeof import("../../state/session")>()),
@@ -16,6 +23,7 @@ vi.mock("../../state/session", async (original) => ({
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.respond }));
 vi.mock("../../state/threads", () => ({
   childThreadApprovalsAtom: () => state.approvalsAtom,
+  childThreadQuestionsAtom: () => state.questionsAtom,
   threadEnvironment: { respondToApproval: {} },
 }));
 
@@ -43,6 +51,7 @@ function setup() {
       },
     },
   ]);
+  state.questionsAtom = Atom.make<ReadonlyArray<ChildThreadQuestion>>([]);
   return thread;
 }
 
@@ -55,4 +64,24 @@ it("shows a failed decision and clears the error when the user retries", async (
   await expect.element(screen.getByRole("alert")).toHaveTextContent("Child environment offline");
   await screen.getByRole("button", { name: "Approve", exact: true }).click();
   await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+});
+
+it("shows helper questions and opens the helper chat in place when showQuestions is enabled", async () => {
+  const thread = setup();
+  const helper = {
+    environmentId: EnvironmentId.make("child-env"),
+    threadId: ThreadId.make("helper-question"),
+  };
+  state.approvalsAtom = Atom.make<ReadonlyArray<ChildThreadApproval>>([]);
+  state.questionsAtom = Atom.make<ReadonlyArray<ChildThreadQuestion>>([
+    { thread: helper, title: "Lesson helper" },
+  ]);
+  const onOpenThread = vi.fn();
+  await using screen = await render(
+    <ChildThreadApprovals threadRef={thread} showQuestions onOpenThread={onOpenThread} />,
+  );
+  await screen.getByRole("button", { name: "Lesson helper" }).click();
+  expect(onOpenThread).toHaveBeenCalledWith(helper.threadId, helper.environmentId);
+  await screen.getByRole("button", { name: "Answer question" }).click();
+  expect(onOpenThread).toHaveBeenCalledTimes(2);
 });

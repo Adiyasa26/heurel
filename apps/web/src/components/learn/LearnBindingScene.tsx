@@ -16,7 +16,7 @@ export function LearnBindingScene({
   title: string | null;
   total: number;
   agent: LearnPaperStackProps["agent"];
-  status: "working" | "failed" | "ready" | "paused" | "stopped";
+  status: "working" | "approval" | "question" | "failed" | "ready" | "paused" | "stopped";
 }) {
   const gt = useGT();
   const name = title ?? gt`Your course`;

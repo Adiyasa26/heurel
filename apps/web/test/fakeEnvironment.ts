@@ -239,6 +239,8 @@ function run(
 export interface FakeThread {
   /** Makes this a side chat of that thread. */
   readonly sideChatOf?: ThreadId;
+  /** Makes this an app-owned subagent helper under that thread. */
+  readonly subagentOf?: ThreadId;
   /** Makes this a subagent the provider started under that thread, which takes no messages. */
   readonly providerSubagentOf?: ThreadId;
   /** Makes this an older settled thread the shell leaves out; only its family read returns it. */
@@ -292,11 +294,14 @@ export function threadWithHistory(
   return { id, title: `Thread ${name}`, modelSelection, runs, items };
 }
 
-const parentOf = (thread: FakeThread) => thread.sideChatOf ?? thread.providerSubagentOf;
+const parentOf = (thread: FakeThread) =>
+  thread.sideChatOf ?? thread.subagentOf ?? thread.providerSubagentOf;
 
 function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
   const latest = thread.runs.at(-1);
   const modelSelection = thread.modelSelection ?? MODEL;
+  const pendingRequest = thread.runtimeRequests?.find((request) => request.status === "pending");
+  const isRunning = latest?.status === "running";
   return {
     id: thread.id,
     projectId: PROJECT_ID,
@@ -315,20 +320,26 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     lineage: {
       rootThreadId: parentOf(thread) ?? thread.id,
       parentThreadId: parentOf(thread) ?? null,
-      relationshipToParent: thread.providerSubagentOf ? "subagent" : null,
+      relationshipToParent: thread.providerSubagentOf || thread.subagentOf ? "subagent" : null,
       ...(thread.sideChatOf ? { sideChat: true } : {}),
     },
     forkedFrom: null,
-    createdBy: thread.providerSubagentOf ? "agent" : "user",
-    creationSource: thread.providerSubagentOf ? "provider" : "web",
+    createdBy: thread.providerSubagentOf || thread.subagentOf ? "agent" : "user",
+    creationSource: thread.providerSubagentOf ? "provider" : thread.subagentOf ? "mcp" : "web",
     latestRunId: latest?.id ?? null,
-    activeRunId: null,
+    activeRunId: isRunning ? latest.id : null,
     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
-    status: latest ? "completed" : "idle",
+    status: isRunning ? "running" : latest ? "completed" : "idle",
     ...(thread.lastError === undefined
       ? {}
       : { status: "failed" as const, lastError: thread.lastError }),
-    pendingRuntimeRequest: null,
+    pendingRuntimeRequest: pendingRequest
+      ? {
+          id: pendingRequest.id,
+          kind: pendingRequest.kind,
+          createdAt: pendingRequest.createdAt,
+        }
+      : null,
     latestVisibleMessage: null,
     latestUserMessageAt: AT,
     hasActionableProposedPlan: false,

@@ -297,20 +297,22 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
           <ComposerBanner.ToggleIcon expanded={!isCollapsed} />
           {prompt.dismissible ? (
             <ComposerBanner.Dismiss
-              render={<span role="button" tabIndex={0} />}
+              render={<span role="button" tabIndex={disabled || isResponding ? -1 : 0} />}
               aria-label={gt`Dismiss question without answering`}
               title={gt`Dismiss question without answering`}
-              disabled={isResponding}
+              disabled={disabled || isResponding}
               data-pending-user-input-dismiss
               onClick={(event) => {
                 event.preventDefault();
                 event.stopPropagation();
+                if (disabled || isResponding) return;
                 onDismiss(prompt.requestId);
               }}
               onKeyDown={(event) => {
                 if (event.key !== "Enter" && event.key !== " ") return;
                 event.preventDefault();
                 event.stopPropagation();
+                if (disabled || isResponding) return;
                 onDismiss(prompt.requestId);
               }}
             />

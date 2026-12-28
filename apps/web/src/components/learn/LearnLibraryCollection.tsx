@@ -122,6 +122,7 @@ function Collection({
       book:
         "id" in item ? (
           <LearnDraftFolder
+            environmentId={studio.environmentId}
             draft={item}
             active={active(item)}
             orientation={size}

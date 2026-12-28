@@ -1,5 +1,12 @@
 import { useGT } from "gt-react";
-import { CircleAlertIcon, FeatherIcon, PauseIcon, SquarePenIcon } from "lucide-react";
+import {
+  CircleAlertIcon,
+  FeatherIcon,
+  MessageCircleIcon,
+  PauseIcon,
+  ShieldQuestionIcon,
+  SquarePenIcon,
+} from "lucide-react";
 import { type LearnPaperStatus, seedHash } from "./learnLibrary.logic";
 import type { CSSProperties, ReactNode } from "react";
 
@@ -21,6 +28,10 @@ export function paperStatusLabel(status: LearnPaperStatus, gt: ReturnType<typeof
       return gt({ context: "course draft whose topic was not sent to the tutor" })`Unsent`;
     case "working":
       return gt`Working`;
+    case "approval":
+      return gt`Needs your OK`;
+    case "question":
+      return gt`Your tutor has a question`;
     case "paused":
       return gt`Paused`;
     case "failed":
@@ -34,6 +45,8 @@ const marks = {
   unsent: SquarePenIcon,
   draft: SquarePenIcon,
   working: FeatherIcon,
+  approval: ShieldQuestionIcon,
+  question: MessageCircleIcon,
   paused: PauseIcon,
   failed: CircleAlertIcon,
 };
@@ -50,7 +63,12 @@ export function LearnPaperStack({
 }: LearnPaperStackProps) {
   const gt = useGT();
   const hash = seedHash(seed);
-  const thick = status === "working" || status === "paused" || status === "failed";
+  const thick =
+    status === "working" ||
+    status === "approval" ||
+    status === "question" ||
+    status === "paused" ||
+    status === "failed";
   const Mark = status ? marks[status] : null;
   const board = boards[hash % boards.length];
   const note = {
