@@ -111,7 +111,7 @@ const CHATGPT_OPTION: NewProviderOption = {
 };
 
 /** The providers Add provider offers by name; ACP Registry agents are found by searching. */
-export const NEW_PROVIDER_DEFINITIONS: ReadonlyArray<ProviderClientDefinition> =
+const NEW_PROVIDER_DEFINITIONS: ReadonlyArray<ProviderClientDefinition> =
   providerClients.definitions.filter(({ driverKind }) => driverKind !== ACP_REGISTRY_DRIVER);
 
 const tutorOrder = new Map<string, number>(
