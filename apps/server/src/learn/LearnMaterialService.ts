@@ -680,6 +680,7 @@ const make = Effect.gen(function* () {
     const glossary = yield* fileSystem
       .readFileString(path.join(tree.courseDir, "glossary.md"))
       .pipe(Effect.orElseSucceed(() => ""));
+    const progress = learnCourseMaterialProgress(tree);
     return {
       record: {
         sourceId,
@@ -687,7 +688,7 @@ const make = Effect.gen(function* () {
         name: cleanName(tree.title) || tree.courseId,
         courseUid,
         course: { courseUid, courseId: tree.courseId, edition: tree.edition ?? 1 },
-        progress: learnCourseMaterialProgress(tree),
+        ...(progress === undefined ? {} : { progress }),
       },
       text: formatLearnCourseMaterial(tree, parseLearnGlossary(glossary)),
     } satisfies PreparedItem;

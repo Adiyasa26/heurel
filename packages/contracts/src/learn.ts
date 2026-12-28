@@ -2060,6 +2060,50 @@ export const LearnMaterial = Schema.Struct({
 });
 export type LearnMaterial = typeof LearnMaterial.Type;
 
+/** Eight lowercase hex characters that name a lesson another course builds on. */
+export const LearnBuildsOnCode = Schema.String.check(Schema.isPattern(/^[0-9a-f]{8}$/));
+export type LearnBuildsOnCode = typeof LearnBuildsOnCode.Type;
+
+export const LearnConnectedLessonResult = Schema.Literals(["alone", "helped", "none"]);
+export type LearnConnectedLessonResult = typeof LearnConnectedLessonResult.Type;
+
+export const LearnConnectedLesson = Schema.Struct({
+  id: Schema.optional(LearnLessonId),
+  slug: LearnSlug,
+  code: Schema.optional(LearnBuildsOnCode),
+  title: Schema.String,
+  /** False while the lesson is only planned. */
+  written: Schema.Boolean,
+  cluster: Schema.optional(LearnSlug),
+  kind: Schema.optional(LearnNodeKind),
+  role: Schema.optional(LearnNodeRole),
+  landmark: Schema.optional(Schema.Boolean),
+  prerequisites: Schema.Array(LearnSlug),
+  parentSlug: Schema.optional(LearnSlug),
+});
+export type LearnConnectedLesson = typeof LearnConnectedLesson.Type;
+
+/** Enough of a course that is material of another to draw its map; never a result or a text. */
+export const LearnConnectedCoursePicture = Schema.Struct({
+  title: Schema.String,
+  clusters: Schema.Array(
+    Schema.Struct({
+      id: LearnCluster.fields.id,
+      title: LearnCluster.fields.title,
+      color: LearnCluster.fields.color,
+    }),
+  ),
+  lessons: Schema.Array(LearnConnectedLesson),
+  relationships: Schema.Array(LearnKnowledgeRelationship),
+});
+export type LearnConnectedCoursePicture = typeof LearnConnectedCoursePicture.Type;
+
+/** Null while the course's results cannot be read. */
+export const LearnConnectedResults = Schema.NullOr(
+  Schema.Record(LearnSlug, LearnConnectedLessonResult),
+);
+export type LearnConnectedResults = typeof LearnConnectedResults.Type;
+
 /** An item that was taken away. Lessons can still name its number. */
 export const LearnRemovedMaterial = Schema.Struct({
   sourceId: LearnMaterialId,

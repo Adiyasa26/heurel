@@ -185,17 +185,98 @@ export function formatLearnReferences(
 
 type CourseTree = Pick<
   LearnTreeSnapshot,
-  "title" | "goal" | "targetApp" | "nodes" | "clusters" | "mistakes" | "resultsIssue"
+  | "title"
+  | "goal"
+  | "targetApp"
+  | "nodes"
+  | "clusters"
+  | "mistakes"
+  | "resultsIssue"
+  | "relationships"
 >;
+type CourseNode = CourseTree["nodes"][number];
 
-const isPassedAlone = (node: CourseTree["nodes"][number]) =>
-  node.testedOut === true || node.status === "owned";
+const isPassedAlone = (node: CourseNode) => node.testedOut === true || node.status === "owned";
+
+/** A lesson the learner split for themselves belongs to them, not to the course. */
+const courseLessons = (tree: CourseTree) => tree.nodes.filter((node) => !node.isOverlaySplit);
 
 export function learnCourseMaterialProgress(tree: CourseTree) {
+  if (tree.resultsIssue !== undefined) return undefined;
+  const lessons = courseLessons(tree);
+  return { passed: lessons.filter(isPassedAlone).length, total: lessons.length };
+}
+
+/** What another course may draw of this one: its map, never a result, a date, or a lesson's text. */
+export function learnConnectedCoursePicture(
+  tree: CourseTree,
+  codes: ReadonlyMap<string, string>,
+): LearnConnectedCoursePicture {
+  const lessons = courseLessons(tree);
+  const inPicture = new Set(lessons.map((node) => node.slug));
   return {
-    passed: tree.resultsIssue === undefined ? tree.nodes.filter(isPassedAlone).length : 0,
-    total: tree.nodes.length,
+    title: tree.title,
+    clusters: (tree.clusters ?? []).map(({ id, title, color }) => ({ id, title, color })),
+    lessons: lessons.map((node) => {
+      const { lessonId, slug, title, cluster, kind, role, landmark, parentSlug } = node;
+      const code = codes.get(slug);
+      return {
+        ...(lessonId === undefined ? {} : { id: lessonId }),
+        slug,
+        ...(code === undefined ? {} : { code }),
+        title,
+        written: node.readiness !== "planned",
+        ...(cluster === undefined ? {} : { cluster }),
+        ...(kind === undefined ? {} : { kind }),
+        ...(role === undefined ? {} : { role }),
+        ...(landmark === undefined ? {} : { landmark }),
+        prerequisites: (node.prerequisites ?? []).filter((prerequisite) =>
+          inPicture.has(prerequisite),
+        ),
+        ...(parentSlug === undefined || !inPicture.has(parentSlug) ? {} : { parentSlug }),
+      };
+    }),
+    relationships: (tree.relationships ?? []).filter(
+      ({ from, to }) => inPicture.has(from) && inPicture.has(to),
+    ),
   };
+}
+
+export function learnConnectedResults(tree: CourseTree): LearnConnectedResults {
+  if (tree.resultsIssue !== undefined) return null;
+  return Object.fromEntries(
+    courseLessons(tree).map((node): [string, LearnConnectedLessonResult] => [
+      node.slug,
+      isPassedAlone(node)
+        ? "alone"
+        : node.status === "assisted" || node.status === "verified"
+          ? "helped"
+          : "none",
+    ]),
+  );
+}
+
+/**
+ * The same text for the same map however the picture was built: every key is written here in a
+ * fixed order. A lesson's `id` and `code` are left out because they name it rather than draw it.
+ */
+export function learnConnectedFingerprintText(picture: LearnConnectedCoursePicture): string {
+  return JSON.stringify({
+    title: picture.title,
+    clusters: picture.clusters.map(({ id, title, color }) => ({ id, title, color })),
+    lessons: picture.lessons.map((lesson) => ({
+      slug: lesson.slug,
+      title: lesson.title,
+      written: lesson.written,
+      cluster: lesson.cluster,
+      kind: lesson.kind,
+      role: lesson.role,
+      landmark: lesson.landmark,
+      prerequisites: lesson.prerequisites,
+      parentSlug: lesson.parentSlug,
+    })),
+    relationships: picture.relationships.map(({ from, to, kind }) => ({ from, to, kind })),
+  });
 }
 
 /**
@@ -211,7 +292,7 @@ export function formatLearnCourseMaterial(
       .filter((mistake) => mistake.status === "active" || mistake.status === "retrying")
       .map((mistake) => [mistake.nodeSlug, mistake.category]),
   );
-  const resultOf = (node: CourseTree["nodes"][number]) => {
+  const resultOf = (node: CourseNode) => {
     if (tree.resultsIssue !== undefined) return "no result known";
     const mistake = openMistakes.get(node.slug);
     if (mistake !== undefined) return `open mistake (${mistake})`;
@@ -220,16 +301,17 @@ export function formatLearnCourseMaterial(
       ? "passed with help"
       : "no result";
   };
+  const lessons = courseLessons(tree);
   const clusters = tree.clusters ?? [];
   const known = new Set<string>(clusters.map((cluster) => cluster.id));
   const chapters = [
     ...clusters.map(({ id, title }) => ({
       title,
-      nodes: tree.nodes.filter((node) => node.cluster === id),
+      nodes: lessons.filter((node) => node.cluster === id),
     })),
     {
       title: clusters.length === 0 ? "Lessons" : "Other lessons",
-      nodes: tree.nodes.filter((node) => node.cluster === undefined || !known.has(node.cluster)),
+      nodes: lessons.filter((node) => node.cluster === undefined || !known.has(node.cluster)),
     },
   ].filter((chapter) => chapter.nodes.length > 0);
   return [
@@ -248,6 +330,9 @@ export function formatLearnCourseMaterial(
   ].join("\n");
 }
 import type {
+  LearnConnectedCoursePicture,
+  LearnConnectedLessonResult,
+  LearnConnectedResults,
   LearnDraft,
   LearnGlossaryEntry,
   LearnMaterial,
