@@ -3560,19 +3560,21 @@ const make = Effect.gen(function* () {
       (node) => !node.isOverlaySplit && (node.buildsOn?.length ?? 0) > 0,
     );
     if (nodesWithBuildsOn.length === 0) return [];
-    const uid = state.results.found.courseUid;
-    const found = LearnRegistryRepository.findLearnRegistryEntryByWorkspace(
-      yield* registry.list,
-      state.workspace.root,
-    );
-    const entry =
-      found !== undefined && (uid === undefined || found.courseUid === uid) ? found : undefined;
-    const courseUid = uid ?? entry?.courseUid;
+    const courseUid =
+      state.results.found.courseUid ??
+      LearnRegistryRepository.findLearnRegistryEntryByWorkspace(
+        yield* registry.list,
+        state.workspace.root,
+      )?.courseUid;
     if (courseUid === undefined) return [];
     const folder = yield* materialFiles
       .findFolder(materialFiles.folderOf({ _tag: "Course", courseUid }))
       .pipe(Effect.orElseSucceed(() => undefined));
     if (folder === undefined) return [];
+    const indexLinked = yield* materialFiles
+      .isLink(path.join(folder, "index.json"))
+      .pipe(Effect.orElseSucceed(() => true));
+    if (indexLinked) return [];
     const index = yield* materialFiles
       .readIndex(folder)
       .pipe(Effect.orElseSucceed(() => undefined));
