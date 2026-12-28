@@ -359,7 +359,7 @@ Write \`course/tree.json\` first and validate it against the **Discriminability 
 - \`id\`: kebab-case course id. \`title\`: the course name. \`goal\`: one concrete sentence describing what the learner can build, audit, or do at the end. \`recommendedGoal\`: the final capstone's slug. \`targetApp\`: **required** course-level app or tool practitioners use (\`Blender\`, \`Figma\`, \`Microsoft Excel / Google Sheets\`, \`Google Analytics 4\`, \`VS Code\`); nodes inherit it unless overridden. Optional \`verifierKind\`: default verifier for hands-on nodes (\`shell\`, \`file\`, \`visual-uia\`, or \`hybrid\`). Optional \`handsOn\`: set \`"handsOn": false\` on conceptual or reading-only courses.
 - \`target\`: where the course is practiced, as \`{ "surface", "appId"?, "displayName"?, "versionRange"?, "tier0"? }\`. \`surface\` is \`desktop-app\`, \`web-app\`, \`code\`, or \`concept\` (no app: Heurel attaches no window until the learner picks one). Keep \`targetApp\` as well for legacy clients.
 - \`clusters[]\`: \`id\` (kebab-case slug), \`title\` (at most 120 characters), \`color\`, and optional \`description\` (at most 300 characters) and \`icon\`.
-- \`nodes[]\`, in topological order: \`slug\`, \`title\`, \`kind\`, \`cluster\`, \`prerequisites\` (direct ones only), and when they apply \`role\` (default \`core\`), \`landmark: true\`, \`companionOf\` (the article a \`hands-on\` node practices), \`icon\`, and \`handsOn\`.
+- \`nodes[]\`, in topological order: \`slug\`, \`title\`, \`kind\`, \`cluster\`, \`prerequisites\` (direct ones only), and when they apply \`role\` (default \`core\`), \`landmark: true\`, \`companionOf\` (the article a \`hands-on\` node practices), \`icon\`, \`handsOn\`, and \`buildsOn\` (at most 3 lesson codes from connected courses).
 - Heurel adds an \`id\` to each node. It ties the learner's results to the lesson, so keep it when you rename or move the node, and never invent or copy one.
 - Slugs are lowercase kebab-case, at most 64 characters, and unique. No numeric prefixes such as \`01-\`: order comes from the array.
 
@@ -751,6 +751,11 @@ const materialLines = (
   when === "stage"
     ? "- Keep to `## Builds on` in `course/LEARNING_TASTE.md`: the ideas this course takes as known."
     : "- List the ideas this course takes as known under `## Builds on` in `course/LEARNING_TASTE.md`: names of ideas only, no results or file names.",
+  ...(when === "stage"
+    ? []
+    : [
+        "- When a connected course lists lesson codes (such as `[9c41e07b]`), name in each new lesson's `buildsOn` in `course/tree.json` which connected lessons it builds on, at most 3 codes per lesson, only if the learner needs that idea there.",
+      ]),
 ];
 
 /** Onboarding context lines, or nothing for a spec without it, so older prompts stay unchanged. */

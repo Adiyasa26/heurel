@@ -113,7 +113,7 @@ export const assignConnectedCodes = Effect.fnUntraced(function* (
 
 export const makeConnectedCourseFile = Effect.fnUntraced(function* (input: {
   readonly tree: ConnectedTree;
-  readonly text: string;
+  readonly text: string | ((codes: ReadonlyMap<string, string>) => string);
   readonly takenAt: string;
   readonly previous?: ReadonlyArray<LearnConnectedLesson> | undefined;
 }) {
@@ -121,13 +121,14 @@ export const makeConnectedCourseFile = Effect.fnUntraced(function* (input: {
   const lessons = tree.nodes.filter((node) => node.isOverlaySplit !== true);
   const codes = yield* assignConnectedCodes(tree.courseId, lessons, input.previous);
   const picture = learnConnectedCoursePicture(tree, codes);
+  const text = typeof input.text === "function" ? input.text(codes) : input.text;
   return {
     version: 1,
     takenAt: input.takenAt,
     fingerprint: yield* sha256Hex(learnConnectedFingerprintText(picture)),
     courseId: tree.courseId,
     pinned: tree.courseIdSource === "pinned",
-    text: input.text,
+    text,
     ...picture,
     results: learnConnectedResults(tree),
   } satisfies LearnConnectedCourseFile;

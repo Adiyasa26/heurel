@@ -286,6 +286,7 @@ export function learnConnectedFingerprintText(picture: LearnConnectedCoursePictu
 export function formatLearnCourseMaterial(
   tree: CourseTree,
   glossary: ReadonlyArray<LearnGlossaryEntry>,
+  codes?: ReadonlyMap<string, string>,
 ): string {
   const openMistakes = new Map(
     (tree.mistakes ?? [])
@@ -302,6 +303,7 @@ export function formatLearnCourseMaterial(
       : "no result";
   };
   const lessons = courseLessons(tree);
+  const hasCodes = lessons.some((node) => codes?.has(node.slug));
   const clusters = tree.clusters ?? [];
   const known = new Set<string>(clusters.map((cluster) => cluster.id));
   const chapters = [
@@ -318,11 +320,18 @@ export function formatLearnCourseMaterial(
     `Course that the learner already has: ${tree.title}`,
     ...(tree.goal === undefined ? [] : [`Goal: ${tree.goal}`]),
     ...(tree.targetApp === undefined ? [] : [`Practised in: ${tree.targetApp}`]),
-    "After each lesson stands what the learner showed there.",
+    hasCodes
+      ? "After each lesson stands its code (for buildsOn) and what the learner showed there."
+      : "After each lesson stands what the learner showed there.",
     ...chapters.flatMap((chapter) => [
       "",
       `## ${chapter.title}`,
-      ...chapter.nodes.map((node) => `- ${node.title}: ${resultOf(node)}`),
+      ...chapter.nodes.map((node) => {
+        const code = codes?.get(node.slug);
+        return code === undefined
+          ? `- ${node.title}: ${resultOf(node)}`
+          : `- ${node.title} [${code}]: ${resultOf(node)}`;
+      }),
     ]),
     ...(glossary.length === 0
       ? []
