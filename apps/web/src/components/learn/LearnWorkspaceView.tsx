@@ -299,12 +299,17 @@ export function LearnWorkspaceView({
       ? state.activeSlug
       : null,
   );
+  const [connectedSelection, setConnectedSelection] =
+    useState<LearnConnectedLessonSelection | null>(null);
   const routeGoalSlug = useLearnStudioStore((state) => state.activeRouteGoalSlug);
   // Follow a goal chosen on another surface when the map is already mounted.
   const [prevRouteGoalSlug, setPrevRouteGoalSlug] = useState(routeGoalSlug);
   if (routeGoalSlug !== prevRouteGoalSlug) {
     setPrevRouteGoalSlug(routeGoalSlug);
-    if (routeGoalSlug !== null) setMapMode("path");
+    if (routeGoalSlug !== null) {
+      setMapMode("path");
+      setConnectedSelection(null);
+    }
   }
   const shouldUseRightPanelSheet = useMediaQuery(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY);
   const isNarrowViewport = shouldUseRightPanelSheet;
@@ -321,13 +326,14 @@ export function LearnWorkspaceView({
     workspaceRoot ?? tree?.workspaceRoot,
     tree?.courseId,
   );
-  const [connectedSelection, setConnectedSelection] =
-    useState<LearnConnectedLessonSelection | null>(null);
+  const [prevPlannedRequestKey, setPrevPlannedRequestKey] = useState<string | null>(null);
+  const [suppressedPlannedKey, setSuppressedPlannedKey] = useState<string | null>(null);
   const [prevGraphCourseKey, setPrevGraphCourseKey] = useState(courseLocationKey);
   if (courseLocationKey !== prevGraphCourseKey) {
     setPrevGraphCourseKey(courseLocationKey);
     setGraphSelected(false);
     setConnectedSelection(null);
+    setSuppressedPlannedKey(null);
   }
   const [prevNodeSlug, setPrevNodeSlug] = useState(nodeSlug);
   if (nodeSlug !== prevNodeSlug) {
@@ -408,21 +414,19 @@ export function LearnWorkspaceView({
     requestedNode !== null && isLearnStepUnavailable(requestedNode) ? requestedNode : null;
   const plannedRequestKey =
     requestedPlanned !== null ? `${courseLocationKey}\u0000${requestedPlanned.slug}` : null;
-  const [handledPlannedKey, setHandledPlannedKey] = useState<string | null>(null);
-  if (plannedRequestKey === null && handledPlannedKey !== null) {
-    setHandledPlannedKey(null);
-  } else if (
-    requestedPlanned !== null &&
-    plannedRequestKey !== null &&
-    plannedRequestKey !== handledPlannedKey
-  ) {
-    setHandledPlannedKey(plannedRequestKey);
-    if (!mapSteps.includes(requestedPlanned.slug) && mapMode !== "graph") {
-      setMapMode("graph");
+  if (plannedRequestKey !== prevPlannedRequestKey) {
+    setPrevPlannedRequestKey(plannedRequestKey);
+    if (plannedRequestKey !== null && plannedRequestKey === suppressedPlannedKey) {
+      setSuppressedPlannedKey(null);
+    } else if (requestedPlanned !== null && plannedRequestKey !== null) {
+      if (suppressedPlannedKey !== null) setSuppressedPlannedKey(null);
+      if (!mapSteps.includes(requestedPlanned.slug) && mapMode !== "graph") {
+        setMapMode("graph");
+      }
+      setGraphSelected(true);
+      setConnectedSelection(null);
+      setMapArrival({ slug: requestedPlanned.slug, unlocked: [], forceFocus: true });
     }
-    setGraphSelected(true);
-    setConnectedSelection(null);
-    setMapArrival({ slug: requestedPlanned.slug, unlocked: [], forceFocus: true });
   }
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- redirect an unwritten lesson URL back to the map
   useEffect(() => {
@@ -617,11 +621,19 @@ export function LearnWorkspaceView({
   const selectNode = (slug: string, nextView?: LearnView) => {
     setGraphSelected(true);
     setConnectedSelection(null);
-    if (!lessonOpen && nextView !== "lesson" && (mapMode === "graph" || mapSteps.includes(slug))) {
-      const target = tree?.nodes.find((node) => node.slug === slug);
-      if (target !== undefined && isLearnStepUnavailable(target)) {
-        setHandledPlannedKey(`${courseLocationKey}\u0000${slug}`);
-      }
+    const plannedKey = `${courseLocationKey}\u0000${slug}`;
+    const target = tree?.nodes.find((node) => node.slug === slug);
+    if (
+      !lessonOpen &&
+      nextView !== "lesson" &&
+      (mapMode === "graph" || mapSteps.includes(slug)) &&
+      target !== undefined &&
+      isLearnStepUnavailable(target) &&
+      plannedRequestKey !== plannedKey
+    ) {
+      setSuppressedPlannedKey(plannedKey);
+    } else if (suppressedPlannedKey !== null) {
+      setSuppressedPlannedKey(null);
     }
     clearQuickHelpOnNodeChange(slug);
     useLearnStudioStore.getState().setActiveSlug(slug);

@@ -525,6 +525,7 @@ function Workspace({
   initialNodeSlug = "bevel",
   initialView,
   followSelection = false,
+  asyncSelection = false,
   background = false,
   onNodeChange,
 }: {
@@ -535,6 +536,8 @@ function Workspace({
   readonly initialView?: LearnView;
   /** Moves the URL's node with the selection, as the Learn route does. */
   readonly followSelection?: boolean;
+  /** Commits `nodeSlug` asynchronously, matching TanStack Router's `navigate(...)`. */
+  readonly asyncSelection?: boolean;
   readonly background?: boolean;
   readonly onNodeChange?: (slug: string) => void;
 }) {
@@ -555,7 +558,13 @@ function Workspace({
           onNodeChange={(slug, next) => {
             if (view && next) setView(next);
             onNodeChange?.(slug);
-            if (followSelection) setNodeSlug(slug);
+            if (followSelection) {
+              if (asyncSelection) {
+                void Promise.resolve().then(() => setNodeSlug(slug));
+              } else {
+                setNodeSlug(slug);
+              }
+            }
           }}
         />
       </LearnLibraryContext>
@@ -5379,7 +5388,9 @@ describe("LearnWorkspaceView Hands-On session", () => {
     const plannedOffPath: LearnTreeSnapshot = {
       ...base,
       nodes: base.nodes.map((entry) =>
-        entry.slug === "tips" ? { ...entry, readiness: "planned" } : entry,
+        entry.slug === "tips" || entry.slug === "boolean"
+          ? { ...entry, readiness: "planned" }
+          : entry,
       ),
     };
     await reset(plannedOffPath, LOCKED_NODE);
@@ -5396,7 +5407,7 @@ describe("LearnWorkspaceView Hands-On session", () => {
 
     // Reopen asking for the unwritten off-path lesson in lesson view: must land on Graph map at `tips`, never an empty reader.
     await using _screen = await render(
-      <Workspace initialNodeSlug="tips" initialView="lesson" followSelection />,
+      <Workspace initialNodeSlug="tips" initialView="lesson" followSelection asyncSelection />,
     );
     await expect.element(page.getByTestId("learn-lesson-reader")).not.toBeInTheDocument();
     await expect
@@ -5408,12 +5419,23 @@ describe("LearnWorkspaceView Hands-On session", () => {
     await expect.poll(() => useLearnStudioStore.getState().lessonOpen).toBe(false);
     await expect.element(page.getByTestId("learn-skill-tree-zoom")).toHaveTextContent("100%");
 
-    // Clicking a planned lesson while zoomed out on the map must keep the user's zoom instead of snapping to 100%.
+    // Clicking planned lessons while zoomed out on the map (with async router updates) must keep the user's zoom.
     await userEvent.click(page.getByRole("button", { name: "Zoom out" }));
     await userEvent.click(page.getByRole("button", { name: "Zoom out" }));
     await expect.element(page.getByTestId("learn-skill-tree-zoom")).toHaveTextContent("80%");
     await userEvent.click(page.getByRole("button", { name: /^Viewport Basics,/ }));
+    await expect
+      .element(page.getByRole("button", { name: /^Viewport Basics,/ }))
+      .toHaveAttribute("aria-pressed", "true");
     await userEvent.click(page.getByRole("button", { name: /Quick Tips, .*Planned/ }));
+    await expect
+      .element(page.getByRole("button", { name: /Quick Tips, .*Planned/ }))
+      .toHaveAttribute("aria-pressed", "true");
+    await expect.element(page.getByTestId("learn-skill-tree-zoom")).toHaveTextContent("80%");
+    await userEvent.click(page.getByRole("button", { name: /Clean Boolean Cutouts, .*Planned/ }));
+    await expect
+      .element(page.getByRole("button", { name: /Clean Boolean Cutouts, .*Planned/ }))
+      .toHaveAttribute("aria-pressed", "true");
     await expect.element(page.getByTestId("learn-skill-tree-zoom")).toHaveTextContent("80%");
   });
 });

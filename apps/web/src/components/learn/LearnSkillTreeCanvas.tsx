@@ -683,11 +683,6 @@ export function LearnSkillTreeCanvas({
     viewportSize,
   ]);
 
-  const activeConnectedKey =
-    graph && selectedConnected !== null
-      ? learnMapNodeKey(selectedConnected.sourceId, selectedConnected.slug)
-      : null;
-
   const activeConnectedLayers = graph ? (connectedLayers ?? []) : [];
   const connectedEntriesByKey = new Map<
     string,
@@ -710,6 +705,14 @@ export function LearnSkillTreeCanvas({
       });
     }
   }
+  const rawConnectedKey =
+    graph && selectedConnected !== null
+      ? learnMapNodeKey(selectedConnected.sourceId, selectedConnected.slug)
+      : null;
+  const activeConnectedKey =
+    rawConnectedKey !== null && connectedEntriesByKey.has(rawConnectedKey) ? rawConnectedKey : null;
+  const activeConnectedSelection =
+    activeConnectedKey !== null && selectedConnected !== null ? selectedConnected : null;
 
   const handleMove = (viewport: Viewport) => {
     cameraStateRef.current.hasUserCamera = true;
@@ -814,7 +817,7 @@ export function LearnSkillTreeCanvas({
       onSelectConnected?.({ sourceId: target.sourceId, slug: target.slug });
       return;
     }
-    const slug = targetId;
+    const slug = targetId !== null && bySlug.has(targetId) ? targetId : null;
     if (slug !== null && slug !== selectedSlug) {
       onSelectConnected?.(null);
       onSelectNode(slug);
@@ -901,16 +904,16 @@ export function LearnSkillTreeCanvas({
       const focusedKey = focusedButton?.dataset.nodeKey ?? null;
       const focusedCourse =
         focusedButton?.dataset.course ??
-        (focusedKey === null && graph && selectedConnected !== null
-          ? selectedConnected.sourceId
+        (focusedKey === null && activeConnectedSelection !== null
+          ? activeConnectedSelection.sourceId
           : null);
       if (focusedCourse) {
         const layer = activeConnectedLayers.find((entry) => entry.sourceId === focusedCourse);
         if (!layer) return;
         const fromKey =
           focusedKey ??
-          (selectedConnected?.sourceId === focusedCourse
-            ? learnMapNodeKey(focusedCourse, selectedConnected.slug)
+          (activeConnectedSelection?.sourceId === focusedCourse
+            ? learnMapNodeKey(focusedCourse, activeConnectedSelection.slug)
             : null);
         const nextKey = nearestLearnMapNode(
           layer.nodes.map((entry) => ({
@@ -964,9 +967,9 @@ export function LearnSkillTreeCanvas({
         onRouteGoalChange(null);
         return;
       case "Enter": {
-        if (graph && selectedConnected !== null) {
+        if (activeConnectedSelection !== null) {
           event.preventDefault();
-          onOpenConnected?.(selectedConnected);
+          onOpenConnected?.(activeConnectedSelection);
           return;
         }
         const target =
@@ -1030,12 +1033,13 @@ export function LearnSkillTreeCanvas({
       : [];
   const [hovered, setHovered] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
-  // Only a real hover or focus dims the rest; drop stale keys if a connected course unmounts.
-  const rawProbe = graph ? (hovered ?? focused) : null;
-  const probe =
-    rawProbe !== null && (bySlug.has(rawProbe) || connectedEntriesByKey.has(rawProbe))
-      ? rawProbe
-      : null;
+  const hasMapKey = (key: string) => bySlug.has(key) || connectedEntriesByKey.has(key);
+  if (hovered !== null && !hasMapKey(hovered)) setHovered(null);
+  if (focused !== null && !hasMapKey(focused)) setFocused(null);
+  const activeHovered = hovered !== null && hasMapKey(hovered) ? hovered : null;
+  const activeFocused = focused !== null && hasMapKey(focused) ? focused : null;
+  // Only a real hover or focus dims the rest; clear stale keys when a connected course unmounts.
+  const probe = graph ? (activeHovered ?? activeFocused) : null;
   const spotlight = probe ?? (graph ? (activeConnectedKey ?? selectedSlug) : null);
   const allEdges: ReadonlyArray<{ readonly fromKey: string; readonly toKey: string }> = [
     ...layout.edges.map((edge) => ({ fromKey: edge.from, toKey: edge.to })),
