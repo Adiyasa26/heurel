@@ -779,12 +779,18 @@ it("plans while exploring the studio, saves custom answers and tool setup, and c
 
 it("saves typed text as an unsent draft without asking the tutor until it is sent", async () => {
   const test = setup();
+  const save = Promise.withResolvers<void>();
+  const ensure = test.ensureDraft.getMockImplementation()!;
+  test.ensureDraft.mockImplementationOnce(async (input) => {
+    await save.promise;
+    return ensure(input);
+  });
   await using screen = await render(<test.Planner />, { router: "/learn/new" });
   const input = screen.getByRole("textbox");
-  await userEvent.click(input);
-  await userEvent.keyboard("i want to learn type");
-  expect(stageText()).not.toContain("Unsent");
+  await userEvent.fill(input, "i want to learn type");
   await expect.poll(() => test.ensureDraft.mock.calls.length).toBe(1);
+  expect(stageText()).not.toContain("Unsent");
+  save.resolve();
   const { draftId } = test.ensureDraft.mock.calls[0]![0];
   expect(test.ensureDraft.mock.calls[0]![0]).toEqual({
     draftId,
