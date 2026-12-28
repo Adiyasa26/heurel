@@ -2119,7 +2119,7 @@ describe("LearnMaterialService", () => {
   );
 
   it.effect("links a finished course as what was taught and shown there", () =>
-    withHarness((harness) =>
+    withHarness((harness, baseDir) =>
       Effect.gen(function* () {
         const materials = yield* LearnMaterialService.LearnMaterialService;
         yield* startDraft();
@@ -2129,7 +2129,7 @@ describe("LearnMaterialService", () => {
         yield* harness.endRun(attempt, "completed");
         const drafts = yield* LearnDraftService.LearnDraftService;
         const owner = { _tag: "Draft", draftId: "draft-2" } as const;
-        yield* drafts.ensureDraft({ draftId: owner.draftId, unsentTopic: "Async Rust" });
+        yield* drafts.ensureDraft({ draftId: owner.draftId, topic: "Async Rust" });
         const item = { _tag: "Course", courseUid } as const;
         const linked = yield* materials.add({ owner, item });
         expect(linked).toMatchObject({
@@ -2139,12 +2139,33 @@ describe("LearnMaterialService", () => {
           progress: { passed: 0, total: 1 },
         });
         expect(yield* materials.read(owner, linked.sourceId)).toContain("- intro: no result");
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        expect(filesIn(stateDir, "learn-state", "draft-files", owner.draftId)).toEqual([
+          `${linked.sourceId}.course.json`,
+        ]);
         expect(yield* Effect.flip(materials.add({ owner, item }))).toMatchObject({
           reason: "already-added",
         });
         expect(
           yield* Effect.flip(materials.add({ owner: { _tag: "Course", courseUid }, item })),
         ).toMatchObject({ reason: "same-course" });
+
+        const draft = (yield* drafts.get({ draftId: owner.draftId }))!;
+        const next = written(
+          yield* drafts.generateDraft({
+            draftId: draft.id,
+            expectedRevision: draft.revision,
+            modelSelection,
+          }),
+        );
+        const claimed = next.destination!.courseUid;
+        expect(filesIn(baseDir, "learn-files", claimed)).toEqual([
+          `${linked.sourceId}.course.json`,
+          "index.json",
+        ]);
+        expect((yield* materials.list({ _tag: "Course", courseUid: claimed })).materials).toEqual([
+          linked,
+        ]);
       }),
     ),
   );
