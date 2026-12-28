@@ -402,9 +402,11 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
             item.kind === "course" &&
             connectedBridge?.enabled === true &&
             connectedBridge.canUpdate &&
-            connectedCourse?.source !== "missing" &&
-            connectedCourse?.source !== "unchecked" &&
-            connectedCourse?.source !== "unreadable";
+            connectedCourse !== undefined &&
+            (connectedCourse.newer || item.missing) &&
+            connectedCourse.source !== "missing" &&
+            connectedCourse.source !== "unchecked" &&
+            connectedCourse.source !== "unreadable";
           const task = work.get(item.sourceId);
           const busy =
             courseUpdating ||
@@ -547,15 +549,19 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
                       </Button>
                     ) : null}
                   </div>
-                  <p className="text-muted-foreground">
-                    {connectedCourse?.source === "missing" ? (
+                  {connectedCourse?.source === "missing" ? (
+                    <p className="text-muted-foreground">
                       <T>We couldn't find the course or its saved map.</T>
-                    ) : courseWriting ? (
-                      gt`The tutor is writing in ${{ course: item.name }}. Try again when it finishes.`
-                    ) : (
-                      <T>Update to load the course map.</T>
-                    )}
-                  </p>
+                    </p>
+                  ) : canUpdateCourse ? (
+                    <p className="text-muted-foreground">
+                      {courseWriting ? (
+                        gt`The tutor is writing in ${{ course: item.name }}. Try again when it finishes.`
+                      ) : (
+                        <T>Update to load the course map.</T>
+                      )}
+                    </p>
+                  ) : null}
                 </div>
               ) : item.missing ? (
                 <div className="flex flex-wrap items-center justify-between gap-1 ps-4.5 pb-1 text-destructive">
@@ -602,15 +608,17 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
                       </Button>
                     ) : null}
                   </div>
-                  <p className="text-muted-foreground">
-                    {courseWriting ? (
-                      gt`The tutor is writing in ${{ course: item.name }}. Try again when it finishes.`
-                    ) : (
-                      <T>
-                        Updates the map and your tutor's material. Finished lessons stay the same.
-                      </T>
-                    )}
-                  </p>
+                  {canUpdateCourse ? (
+                    <p className="text-muted-foreground">
+                      {courseWriting ? (
+                        gt`The tutor is writing in ${{ course: item.name }}. Try again when it finishes.`
+                      ) : (
+                        <T>
+                          Updates the map and your tutor's material. Finished lessons stay the same.
+                        </T>
+                      )}
+                    </p>
+                  ) : null}
                 </div>
               ) : item.needsConsent ? (
                 <div role="alert" className="flex flex-col items-start gap-1.5 ps-4.5 pb-1">

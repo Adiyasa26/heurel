@@ -5869,7 +5869,7 @@ describe("LearnWorkspaceView Hands-On session", () => {
 
       await expect
         .element(page.getByTestId("learn-connected-status-notice"))
-        .toHaveTextContent("JavaScript connected.");
+        .toMatchTextContent(/JavaScript connected\./);
       await expect.element(trigger).toHaveTextContent("Connected courses (1)");
       // Shared refresh updated "Your material" as well.
       expect(listMaterialsSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
@@ -5902,12 +5902,22 @@ describe("LearnWorkspaceView Hands-On session", () => {
         .element(page.getByTestId("learn-connected-courses-trigger"))
         .toHaveTextContent("Connected courses (1)");
       await userEvent.click(page.getByTestId("learn-connected-courses-trigger"));
+      await expect
+        .element(page.getByRole("dialog", { name: "Connected courses (1)" }))
+        .toBeVisible();
       await expect.element(page.getByTestId("learn-connected-courses-item")).toBeVisible();
       expect(page.getByTestId("learn-connected-courses-item").element().textContent).toContain(
         "TypeScript",
       );
       await userEvent.click(page.getByRole("button", { name: "Show on map" }));
       await expect.element(page.getByTestId("learn-connected-course-card")).toBeVisible();
+      await expect
+        .poll(
+          () =>
+            document.activeElement?.getAttribute("data-connected-course-button") ??
+            document.activeElement?.getAttribute("data-connected-course-hide"),
+        )
+        .toBe("src-ts");
     }
   });
 
@@ -6076,9 +6086,16 @@ describe("LearnWorkspaceView Hands-On session", () => {
       });
       await expect
         .element(page.getByTestId("learn-connected-status-notice"))
-        .toHaveTextContent("JavaScript updated.");
+        .toMatchTextContent(/JavaScript updated\./);
+
+      // Once up-to-date, "Your material" menu no longer offers Update.
+      await userEvent.keyboard("{Escape}");
+      await userEvent.click(page.getByRole("button", { name: "Actions for JavaScript" }));
+      await expect.element(page.getByRole("menuitem", { name: "Update" })).not.toBeInTheDocument();
+      await userEvent.keyboard("{Escape}");
 
       // Remove via confirmation dialog with exact Section 5 text.
+      await userEvent.click(page.getByTestId("learn-connected-courses-trigger"));
       await userEvent.click(
         page
           .getByTestId("learn-connected-courses-popover")
@@ -6101,12 +6118,17 @@ describe("LearnWorkspaceView Hands-On session", () => {
       });
       await expect
         .element(page.getByTestId("learn-connected-status-notice"))
-        .toHaveTextContent("JavaScript was removed.");
+        .toMatchTextContent(/JavaScript was removed\./);
+      await expect
+        .poll(() => document.activeElement?.getAttribute("data-testid"))
+        .toBe("learn-connected-courses-trigger");
     }
 
-    // Read-only connection (Case 47): sees map & Connected courses list, NO Connect/Update/Remove.
+    // Read-only connection (Case 47): sees map & Connected courses list, NO Connect/Update/Remove
+    // and no misleading Update/isWriting prompt notes.
     removed = false;
     newer = true;
+    writing = true;
     missingPicture = false;
     rpc.canChangeMaterial = false;
     rpc.canUpdateConnectedCourse = false;
@@ -6122,6 +6144,14 @@ describe("LearnWorkspaceView Hands-On session", () => {
       await expect.element(page.getByTestId("learn-connected-courses-add")).not.toBeInTheDocument();
       await expect.element(popover.getByRole("button", { name: "Update" })).not.toBeInTheDocument();
       await expect.element(popover.getByRole("button", { name: "Remove" })).not.toBeInTheDocument();
+      await expect
+        .element(
+          popover.getByText("The tutor is writing in JavaScript. Try again when it finishes."),
+        )
+        .not.toBeInTheDocument();
+      await expect
+        .element(popover.getByText("Update to load the course map."))
+        .not.toBeInTheDocument();
     }
   });
 });

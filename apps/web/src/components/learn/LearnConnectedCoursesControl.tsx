@@ -13,11 +13,11 @@ import {
   RefreshCwIcon,
   Trash2Icon,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
+import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "~/components/ui/popover";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { LearnPastCoursesDialog } from "./LearnCourseMaterials";
 import { summarizeLearnConnectedCourse } from "./learnConnectedCourses.logic";
@@ -85,29 +85,54 @@ export function LearnConnectedCoursesControl({
   const locale = useFormattingLocale();
   const [open, setOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const skipFinalFocusRef = useRef(false);
 
   const count = courses.length;
   const full = count >= MAX_CONNECTED_COURSES;
   const triggerLabel = count > 0 ? gt`Connected courses (${{ count }})` : gt`Connected courses`;
 
   return (
-    <div data-skill-tree-control className="pointer-events-auto absolute top-3 left-3 z-20">
-      <Popover open={open} onOpenChange={setOpen}>
+    <div data-skill-tree-control className="pointer-events-auto absolute top-3 left-3 z-10">
+      <Popover
+        open={open}
+        onOpenChange={(nextOpen) => {
+          if (nextOpen) skipFinalFocusRef.current = false;
+          setOpen(nextOpen);
+        }}
+      >
         <PopoverTrigger
           render={
-            <Button size="xs" variant="outline" data-testid="learn-connected-courses-trigger" />
+            <Button
+              ref={triggerRef}
+              size="xs"
+              variant="outline"
+              data-testid="learn-connected-courses-trigger"
+            />
           }
         >
           <LayersIcon aria-hidden="true" className="size-3.5 shrink-0" />
           <span>{triggerLabel}</span>
         </PopoverTrigger>
-        <PopoverPopup align="start" side="bottom" width="md" padding="none">
+        <PopoverPopup
+          align="start"
+          side="bottom"
+          width="md"
+          padding="none"
+          finalFocus={() => {
+            if (skipFinalFocusRef.current) {
+              skipFinalFocusRef.current = false;
+              return false;
+            }
+            return true;
+          }}
+        >
           <div
             data-testid="learn-connected-courses-popover"
             className="flex max-h-96 flex-col divide-y divide-border/65"
           >
             <div className="flex items-center justify-between gap-2 px-3 py-2.5">
-              <span className="text-xs font-semibold text-foreground">{triggerLabel}</span>
+              <PopoverTitle>{triggerLabel}</PopoverTitle>
               {canConnect && onConnectCourse && !full ? (
                 <Button
                   size="xs"
@@ -116,6 +141,7 @@ export function LearnConnectedCoursesControl({
                   data-testid="learn-connected-courses-add"
                   onClick={() => {
                     onOpenConnect?.();
+                    skipFinalFocusRef.current = true;
                     setOpen(false);
                     setPickerOpen(true);
                   }}
@@ -212,7 +238,7 @@ export function LearnConnectedCoursesControl({
                           <p className="text-muted-foreground">
                             <T>We couldn't find the course or its saved map.</T>
                           </p>
-                        ) : !hasPicture && course.source !== "unchecked" ? (
+                        ) : !hasPicture && canUpdateThis ? (
                           <p className="text-muted-foreground">
                             <T>Update to load the course map.</T>
                           </p>
@@ -245,17 +271,19 @@ export function LearnConnectedCoursesControl({
                           </p>
                         ) : null}
 
-                        {course.isWriting ? (
-                          <p className="text-muted-foreground">
-                            {gt`The tutor is writing in ${{ course: course.title }}. Try again when it finishes.`}
-                          </p>
-                        ) : canUpdateThis ? (
-                          <p className="text-muted-foreground">
-                            <T>
-                              Updates the map and your tutor's material. Finished lessons stay the
-                              same.
-                            </T>
-                          </p>
+                        {canUpdateThis ? (
+                          course.isWriting ? (
+                            <p className="text-muted-foreground">
+                              {gt`The tutor is writing in ${{ course: course.title }}. Try again when it finishes.`}
+                            </p>
+                          ) : (
+                            <p className="text-muted-foreground">
+                              <T>
+                                Updates the map and your tutor's material. Finished lessons stay the
+                                same.
+                              </T>
+                            </p>
+                          )
                         ) : null}
 
                         {hasNoLines ? (
@@ -270,6 +298,7 @@ export function LearnConnectedCoursesControl({
                               size="xs"
                               variant="outline"
                               onClick={() => {
+                                skipFinalFocusRef.current = true;
                                 setOpen(false);
                                 onShowOnMap(course);
                               }}
@@ -283,6 +312,7 @@ export function LearnConnectedCoursesControl({
                               size="xs"
                               variant="outline"
                               onClick={() => {
+                                skipFinalFocusRef.current = true;
                                 setOpen(false);
                                 onGoToCourse(course);
                               }}
@@ -315,6 +345,7 @@ export function LearnConnectedCoursesControl({
                               variant="ghost-muted"
                               disabled={updating}
                               onClick={() => {
+                                skipFinalFocusRef.current = true;
                                 setOpen(false);
                                 onRemoveCourse({
                                   sourceId: course.sourceId,
@@ -353,10 +384,18 @@ export function LearnConnectedCoursesControl({
           title={gt`Connect a course`}
           description={gt`Choose a course`}
           emptyMessage={gt`No other courses to connect.`}
-          close={() => setPickerOpen(false)}
+          close={() => {
+            setPickerOpen(false);
+            queueMicrotask(() => {
+              triggerRef.current?.focus({ preventScroll: true });
+            });
+          }}
           pick={(course) => {
             setPickerOpen(false);
             onConnectCourse(course);
+            queueMicrotask(() => {
+              triggerRef.current?.focus({ preventScroll: true });
+            });
           }}
         />
       ) : null}
