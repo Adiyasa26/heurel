@@ -102,6 +102,8 @@ const makeHarness = (baseDir: string, options: HarnessOptions = {}) => {
   } as unknown as ManagedProjectFolders.ManagedProjectFolders["Service"]);
   const projections = Layer.succeed(ProjectionStore.ProjectionStoreV2, {
     findThread: () => Effect.succeed(null),
+    getThreadShell: () => Effect.succeed(null),
+    listAppOwnedChildThreadIds: () => Effect.succeed([]),
     getThreadRecords: (threadId: string) =>
       Effect.succeed({
         messages: [],

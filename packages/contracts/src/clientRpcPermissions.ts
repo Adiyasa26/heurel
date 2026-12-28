@@ -99,6 +99,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.learnSetDraftArchived]: AuthOrchestrationOperateScope,
   [WS_METHODS.learnDeleteDraft]: AuthOrchestrationOperateScope,
   [WS_METHODS.learnStopGeneration]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnWriteNextChapter]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnStopChapter]: AuthOrchestrationOperateScope,
   [WS_METHODS.learnAddMaterial]: AuthOrchestrationOperateScope,
   [WS_METHODS.learnRemoveMaterial]: AuthOrchestrationOperateScope,
   [WS_METHODS.learnAllowMaterial]: AuthOrchestrationOperateScope,

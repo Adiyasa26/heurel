@@ -123,6 +123,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
         );
         expect(descriptor.capabilities).toMatchObject({
           learnStopGeneration: true,
+          learnChapterWriter: true,
           settledWorktreeCleanup: true,
           storageCleanupRun: true,
           projectWorktreeCleanup: true,

@@ -191,6 +191,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.learnListLibrary]: AuthOrchestrationReadScope,
   [WS_METHODS.learnGetDraft]: AuthOrchestrationReadScope,
   [WS_METHODS.learnSubscribeDrafts]: AuthOrchestrationReadScope,
+  [WS_METHODS.learnSubscribeWriting]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsPreview]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsChecks]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsActivity]: AuthOrchestrationReadScope,

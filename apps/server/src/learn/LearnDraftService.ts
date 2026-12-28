@@ -16,16 +16,9 @@ import {
   type LearnStopGenerationInput,
   type LearnUpdateDraftInput,
 } from "@heurel/contracts/learn";
-import { DEFAULT_MODEL_BY_PROVIDER } from "@heurel/contracts/model";
 import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import type { OrchestrationV2Run } from "@heurel/contracts/orchestrationV2";
-import type { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import { DEFAULT_RUNTIME_MODE } from "@heurel/contracts/providerPolicy";
-import { isProviderAvailable } from "@heurel/contracts/server";
-import {
-  resolveProjectProviderInstanceEnabled,
-  type ServerSettings as ServerSettingsValue,
-} from "@heurel/contracts/settings";
 import { LEARN_WIZARD_REFERENCES_MAX_CHARS } from "@heurel/provider-core/server/learnGenerationPrompts";
 import {
   formatComposerContextReference,
@@ -87,6 +80,7 @@ import * as LearnOverlayService from "./LearnOverlayService.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 import * as LearnService from "./LearnService.ts";
 import * as LearnShelfRepository from "./LearnShelfRepository.ts";
+import { defaultLearnAgentSelection, usableLearnAgent } from "./learnTutorSelection.ts";
 
 const PLANNING_SUMMARY_MAX_CHARS = 8_000;
 const ATTEMPT_MESSAGE_MAX_CHARS = 1_000;
@@ -496,57 +490,6 @@ const make = Effect.gen(function* () {
       .filter((text) => text.length > 0);
   });
 
-  /** A coding agent that is on, installed, signed in, and allowed in the course project. */
-  const usableAgent = Effect.fnUntraced(function* (
-    settings: ServerSettingsValue,
-    instanceId: ProviderInstanceId,
-    projectId: ProjectId | null = null,
-  ) {
-    const instance = yield* providers.getInstance(instanceId);
-    if (instance === undefined || !instance.enabled) return undefined;
-    if (!resolveProjectProviderInstanceEnabled(settings, projectId, instanceId)) return undefined;
-    const snapshot = yield* instance.snapshot.getSnapshot;
-    const usable =
-      snapshot.enabled &&
-      snapshot.installed &&
-      snapshot.auth.status !== "unauthenticated" &&
-      snapshot.status !== "error" &&
-      isProviderAvailable(snapshot);
-    return usable ? { instance, snapshot } : undefined;
-  });
-
-  /**
-   * The settings' default agent when it can run, else the first agent that can. Never the text
-   * generation model: that may be an API-only text generator, which cannot author a course.
-   */
-  const defaultAgentSelection = Effect.fnUntraced(function* (
-    settings: ServerSettingsValue | undefined,
-    projectId: ProjectId | null,
-  ) {
-    if (settings === undefined) return undefined;
-    const preferred = settings.defaultModelSelection;
-    if (
-      preferred != null &&
-      (yield* usableAgent(settings, preferred.instanceId, projectId)) !== undefined
-    ) {
-      return preferred;
-    }
-    for (const instance of yield* providers.listInstances) {
-      const usable = yield* usableAgent(settings, instance.instanceId, projectId);
-      if (usable === undefined) continue;
-      const models = usable.snapshot.models.map((model) => model.slug);
-      const driverDefault = DEFAULT_MODEL_BY_PROVIDER[instance.driverKind];
-      const model =
-        driverDefault !== undefined && (models.length === 0 || models.includes(driverDefault))
-          ? driverDefault
-          : models[0];
-      if (model !== undefined) {
-        return { instanceId: instance.instanceId, model } satisfies ModelSelection;
-      }
-    }
-    return undefined;
-  });
-
   /**
    * The model and mode a course is written with: the request's, else the first usable of the
    * draft's saved agent, the planning chat's agent and the default agent.
@@ -566,9 +509,9 @@ const make = Effect.gen(function* () {
     const canUse = (selection: ModelSelection) =>
       settings === undefined
         ? Effect.succeed(false)
-        : Effect.map(
-            usableAgent(settings, selection.instanceId, projectId),
-            (usable) => usable !== undefined,
+        : usableLearnAgent(settings, selection.instanceId, projectId).pipe(
+            Effect.provideService(ProviderInstanceRegistry.ProviderInstanceRegistry, providers),
+            Effect.map((usable) => usable !== undefined),
           );
     const pick = Effect.fnUntraced(function* () {
       // A first attempt reports an unusable requested tutor as it starts; a retry never starts one.
@@ -579,8 +522,9 @@ const make = Effect.gen(function* () {
         if (saved !== undefined && (yield* canUse(saved))) return saved;
       }
       return (
-        (yield* defaultAgentSelection(settings, projectId)) ??
-        (draft.lastAttempt ? undefined : planning?.modelSelection)
+        (yield* defaultLearnAgentSelection(settings, projectId).pipe(
+          Effect.provideService(ProviderInstanceRegistry.ProviderInstanceRegistry, providers),
+        )) ?? (draft.lastAttempt ? undefined : planning?.modelSelection)
       );
     });
     return {

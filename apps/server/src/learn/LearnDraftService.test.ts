@@ -55,6 +55,7 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as LearnChapterWriter from "./LearnChapterWriter.ts";
 import * as LearnChats from "./LearnChats.ts";
 import * as LearnConnectedCourses from "./LearnConnectedCourses.ts";
 import { decodeConnectedCourseFile } from "./learnConnectedCourseFile.ts";
@@ -306,6 +307,7 @@ const makeHarness = (
   const layer = Layer.mergeAll(
     LearnDraftService.layer,
     LearnLibraryService.layer,
+    LearnChapterWriter.layer,
     LearnConnectedCourses.layer,
     LearnSourceReader.layer,
     LearnMapIds.layer,

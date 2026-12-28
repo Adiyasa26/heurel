@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { buildLearnStagedStagePrompt, learnStagedProgress } from "./learnAuthoring.ts";
 import {
   applyLearnWizardAnswers,
   briefForReplannedWizard,
@@ -7,6 +8,7 @@ import {
   buildCourseSpecFromBrief,
   buildCourseSpecFromProposal,
   buildGenerateCourseTurn,
+  buildStagedCourseTurn,
   buildWizardFallback,
   deriveLearnTitleFromTopic,
   findLatestLearnCourseProposal,
@@ -708,5 +710,67 @@ describe("learnPlanning wizard", () => {
     expect(installed).toContain("My Custom App is already installed: skip installation");
     expect(installed).toContain("skip tool basics completely");
     expect(installed).not.toContain("not installed yet");
+  });
+
+  it("builds a staged course turn with the exact same prompt as buildLearnStagedStagePrompt", () => {
+    const nodes = [
+      {
+        slug: "vars",
+        title: "Variables",
+        kind: "article",
+        cluster: "basics",
+        readiness: "ready" as const,
+      },
+      {
+        slug: "fns",
+        title: "Functions",
+        kind: "hands-on",
+        cluster: "functions",
+        readiness: "planned" as const,
+      },
+      {
+        slug: "closures",
+        title: "Closures",
+        kind: "quiz",
+        cluster: "functions",
+        readiness: "planned" as const,
+      },
+    ];
+    const clusters = [
+      { id: "basics", title: "Basics" },
+      { id: "functions", title: "Functions" },
+    ];
+    const progress = learnStagedProgress(nodes, clusters)!;
+    const input = {
+      workspaceRoot: "/courses/ts",
+      courseTitle: "  TypeScript Basics  ",
+      nodes,
+      progress,
+      hasMaterial: true,
+    };
+    const turn = buildStagedCourseTurn({ ...input, briefId: "stage-1" })!;
+    expect(turn.prompt).toBe("Continue the Heurel course TypeScript Basics: Functions");
+    expect(turn.brief.brief).toBe(buildLearnStagedStagePrompt(input));
+    expect(turn.brief.contextId).toContain("stage-1");
+
+    const repairNodes = [
+      {
+        slug: "vars",
+        title: "Variables",
+        kind: "article",
+        cluster: "basics",
+        readiness: "needs-repair" as const,
+      },
+    ];
+    const repairProgress = learnStagedProgress(repairNodes, clusters)!;
+    const repairInput = {
+      workspaceRoot: "/courses/ts",
+      courseTitle: "TypeScript Basics",
+      nodes: repairNodes,
+      progress: repairProgress,
+    };
+    const repairTurn = buildStagedCourseTurn({ ...repairInput, briefId: "repair-1" })!;
+    expect(repairTurn.prompt).toBe("Repair the Heurel course TypeScript Basics");
+    expect(repairTurn.brief.brief).toBe(buildLearnStagedStagePrompt(repairInput));
   });
 });

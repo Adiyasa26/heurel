@@ -235,6 +235,7 @@ export const make = Effect.gen(function* () {
       questionAttachments: true,
       learnMaterials: true,
       learnStopGeneration: true,
+      learnChapterWriter: true,
       learnPages: true,
       learnPageRefresh: true,
       webPageReader: true,

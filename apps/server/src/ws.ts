@@ -349,6 +349,7 @@ import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import { toLearnRpcError } from "./learn/LearnErrors.ts";
 import * as LearnConnectedCourses from "./learn/LearnConnectedCourses.ts";
+import * as LearnChapterWriter from "./learn/LearnChapterWriter.ts";
 import * as LearnDraftService from "./learn/LearnDraftService.ts";
 import * as LearnMaterialService from "./learn/LearnMaterialService.ts";
 import * as FirecrawlLocal from "./webReader/FirecrawlLocal.ts";
@@ -3515,6 +3516,7 @@ const layerWsRpc = (
         const learnMapIds = yield* LearnMapIds.LearnMapIds;
         const learnIntake = yield* LearnIntakeService.LearnIntakeService;
         const learnDrafts = yield* LearnDraftService.LearnDraftService;
+        const learnChapterWriter = yield* LearnChapterWriter.LearnChapterWriter;
         const learnMaterials = yield* LearnMaterialService.LearnMaterialService;
         const learnConnected = yield* LearnConnectedCourses.LearnConnectedCourses;
         const firecrawlLocal = yield* FirecrawlLocal.FirecrawlLocal;
@@ -3862,6 +3864,11 @@ const layerWsRpc = (
             learnDrafts.setDraftArchived(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnStopGeneration]: (input) =>
             learnDrafts.stopGeneration(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnWriteNextChapter]: (input) =>
+            learnChapterWriter.start(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnStopChapter]: (input) =>
+            learnChapterWriter.stop(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnSubscribeWriting]: () => learnChapterWriter.stream,
           [WS_METHODS.learnDeleteDraft]: (input) =>
             learnDrafts.deleteDraft(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnAddMaterial]: (input) =>
@@ -5492,6 +5499,7 @@ export const layer = Layer.unwrap(
     const learnMapIds = yield* LearnMapIds.LearnMapIds;
     const learnObservationBroker = yield* LearnObservationBroker.LearnObservationBroker;
     const learnDrafts = yield* LearnDraftService.LearnDraftService;
+    const learnChapterWriter = yield* LearnChapterWriter.LearnChapterWriter;
     const learnMaterials = yield* LearnMaterialService.LearnMaterialService;
     const learnConnected = yield* LearnConnectedCourses.LearnConnectedCourses;
     const firecrawlLocal = yield* FirecrawlLocal.FirecrawlLocal;
@@ -5552,6 +5560,7 @@ export const layer = Layer.unwrap(
                     learnObservationBroker,
                   ),
                   Layer.succeed(LearnDraftService.LearnDraftService, learnDrafts),
+                  Layer.succeed(LearnChapterWriter.LearnChapterWriter, learnChapterWriter),
                   Layer.succeed(LearnMaterialService.LearnMaterialService, learnMaterials),
                   Layer.succeed(LearnConnectedCourses.LearnConnectedCourses, learnConnected),
                   Layer.succeed(FirecrawlLocal.FirecrawlLocal, firecrawlLocal),

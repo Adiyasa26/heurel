@@ -24,7 +24,12 @@ import {
   toKindScopedComposerContextId,
 } from "./composerContextReferences.ts";
 import { LEARN_APP_REGISTRY } from "./learnApps.ts";
-import { buildLearnCourseAuthoringPrompt, type LearnGenerateCourseSpec } from "./learnAuthoring.ts";
+import {
+  buildLearnCourseAuthoringPrompt,
+  buildLearnStagedStagePrompt,
+  type LearnGenerateCourseSpec,
+  type LearnStagedStageInput,
+} from "./learnAuthoring.ts";
 
 /** Fences older chats still carry; the chat renders them, nothing writes new ones. */
 export const LEARN_QUESTION_FENCE_LANGUAGE = "learn-question";
@@ -1120,6 +1125,38 @@ export function buildGenerateCourseTurn(
       contextId: toKindScopedComposerContextId("learn-brief", input.briefId),
       label: sanitizeComposerContextLabel(topic, "learn-brief"),
       topic: topic.slice(0, 200),
+      brief,
+    },
+  };
+}
+
+/**
+ * The next stage of a staged course as a turn, or null when nothing is left: the same one-line
+ * prompt plus collapsed brief shape as the first course request. `briefId` names the chip.
+ */
+export function buildStagedCourseTurn(
+  input: LearnStagedStageInput & { readonly briefId: string },
+): {
+  readonly prompt: string;
+  readonly brief: LearnBriefContextRecord;
+} | null {
+  const brief = buildLearnStagedStagePrompt(input);
+  const next = input.progress.next;
+  if (brief === null || next === null) return null;
+  const title = input.courseTitle.trim();
+  const cluster = next.kind === "continue" ? next.cluster : null;
+  const prompt =
+    next.kind === "repair"
+      ? `Repair the Heurel course ${title}`
+      : `Continue the Heurel course ${title}${cluster ? `: ${cluster.title ?? cluster.id}` : ""}`;
+  return {
+    prompt,
+    brief: {
+      version: 1,
+      kind: "learn-brief",
+      contextId: toKindScopedComposerContextId("learn-brief", input.briefId),
+      label: sanitizeComposerContextLabel(title, "learn-brief"),
+      topic: title.slice(0, 200),
       brief,
     },
   };
