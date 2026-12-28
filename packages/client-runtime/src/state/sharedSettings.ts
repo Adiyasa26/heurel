@@ -1,5 +1,11 @@
 import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
-import type { CodexMcpToolApproval, ServerSettings } from "@heurel/contracts/settings";
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  DEFAULT_SERVER_SETTINGS,
+  type ClientSettings,
+  type CodexMcpToolApproval,
+  type ServerSettings,
+} from "@heurel/contracts/settings";
 import { msg } from "gt-i18n";
 import type { ProjectGroup } from "./projectGrouping.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
@@ -117,4 +123,58 @@ export function revokeToolApprovalWrites(
     environmentId,
     patch: { revokeCodexMcpToolApprovals: approvals },
   }));
+}
+
+export type SettingsPageInUse =
+  | "/settings/devices"
+  | "/settings/labs"
+  | "/settings/source-control"
+  | "/settings/tools"
+  | "/settings/worktrees";
+
+const LABS_SERVER_SWITCHES = [
+  "workflowsEnabled",
+  "guestSharingEnabled",
+  "deleteOldToolCalls",
+  "backgroundCompactionEnabled",
+  "fastWorktreeCheckout",
+] as const satisfies ReadonlyArray<keyof ServerSettings>;
+
+const LABS_CLIENT_SWITCHES = ["keepRunningInTray"] as const satisfies ReadonlyArray<
+  keyof ClientSettings
+>;
+
+/** Pages whose settings run, expose or connect something, so a collapsed nav still offers a way to turn it off. */
+export function settingsPagesInUse(settings: ServerSettings): ReadonlySet<SettingsPageInUse> {
+  const pages = new Set<SettingsPageInUse>();
+  const projects = Object.values(settings.projectSettingsOverrides);
+  if (
+    settings.enableDeviceSupport ||
+    settings.enableAgentDeviceAccess ||
+    settings.deviceHosts.length > 0 ||
+    projects.some((project) => project.enableAgentDeviceAccess === true)
+  )
+    pages.add("/settings/devices");
+  if (Object.keys(settings.sourceControlHosts).length > 0) pages.add("/settings/source-control");
+  if (
+    Object.keys(settings.mcpServers).length > 0 ||
+    projects.some((project) => Object.keys(project.mcpServers ?? {}).length > 0)
+  )
+    pages.add("/settings/tools");
+  if (
+    settings.worktreeCleanup !== null ||
+    projects.some(
+      (project) => project.worktreeCleanup !== undefined && project.worktreeCleanup !== null,
+    )
+  )
+    pages.add("/settings/worktrees");
+  if (LABS_SERVER_SWITCHES.some((key) => settings[key] && !DEFAULT_SERVER_SETTINGS[key]))
+    pages.add("/settings/labs");
+  return pages;
+}
+
+export function clientLabsSwitchOn(
+  settings: Pick<ClientSettings, (typeof LABS_CLIENT_SWITCHES)[number]>,
+): boolean {
+  return LABS_CLIENT_SWITCHES.some((key) => settings[key] && !DEFAULT_CLIENT_SETTINGS[key]);
 }

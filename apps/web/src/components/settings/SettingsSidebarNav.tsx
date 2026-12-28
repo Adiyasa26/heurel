@@ -46,9 +46,17 @@ import { T, useGT, useMessages, part, plural } from "gt-react";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import { AuthOrchestrationReadScope } from "@heurel/contracts/auth";
+import {
+  clientLabsSwitchOn,
+  settingsPagesInUse,
+} from "@heurel/client-runtime/state/shared-settings";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { useClientSettings } from "../../hooks/useSettings";
 import { environmentPresentations, mcpFailuresByEnvironmentAtom } from "../../state/presentation";
+import { issueTrackerEnvironment } from "../../state/issueTrackers";
+import { environmentSession, sessionHasScope } from "../../state/session";
 import { sourceControlEnvironment } from "../../state/sourceControl";
 import { serverEnvironment } from "../../state/server";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -151,33 +159,28 @@ function SettingsSectionIcon({ to }: { to: SettingsPath }) {
   return <Icon className="size-4 shrink-0 text-(--sidebar-icon-color)" />;
 }
 
-const activeAdvancedPagesAtom = Atom.make((get) => {
+const NO_ACTIVE_ADVANCED_PAGES = Atom.make((): ReadonlySet<SettingsPath> => new Set());
+
+const activeAdvancedPagesAtom = Atom.make((get): ReadonlySet<SettingsPath> => {
   const pages = new Set<SettingsPath>();
   for (const [environmentId, environment] of get(environmentPresentations.presentationsAtom)) {
     const settings = environment.serverConfig?.settings;
-    if (!settings || environment.connection.phase !== "connected") continue;
-    if (settings.enableDeviceSupport) pages.add("/settings/devices");
+    if (settings) for (const page of settingsPagesInUse(settings)) pages.add(page);
     if (
-      Object.keys(settings.sourceControlHosts).length > 0 ||
-      get(sourceControlEnvironment.hasAccount(environmentId))
-    ) {
-      pages.add("/settings/source-control");
-    }
-    if (
-      Object.keys(settings.mcpServers).length > 0 ||
-      Object.values(settings.projectSettingsOverrides).some(
-        (project) => Object.keys(project.mcpServers ?? {}).length > 0,
-      )
+      get(sourceControlEnvironment.hasAccount(environmentId)) ||
+      get(issueTrackerEnvironment.hasConnection(environmentId))
     )
-      pages.add("/settings/tools");
-    const tasks = get(
-      serverEnvironment.scheduledTasksLive({
-        environmentId,
-        input: {},
-      }),
-    );
-    if (AsyncResult.getOrElse(tasks, () => null)?.tasks.some((task) => task.enabled)) {
-      pages.add("/settings/scheduled-tasks");
+      pages.add("/settings/source-control");
+    if (
+      environment.connection.phase === "connected" &&
+      sessionHasScope(
+        get(environmentSession.sessionStateAtom(environmentId)),
+        AuthOrchestrationReadScope,
+      )
+    ) {
+      const tasks = get(serverEnvironment.scheduledTasksLive({ environmentId, input: {} }));
+      if (AsyncResult.getOrElse(tasks, () => null)?.tasks.some((task) => task.enabled))
+        pages.add("/settings/scheduled-tasks");
     }
   }
   return pages;
@@ -205,7 +208,10 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     false,
     Schema.Boolean,
   );
-  const activeAdvancedPages = useAtomValue(activeAdvancedPagesAtom);
+  const activeAdvancedPages = useAtomValue(
+    advancedOpen ? NO_ACTIVE_ADVANCED_PAGES : activeAdvancedPagesAtom,
+  );
+  const clientLabsOn = useClientSettings(clientLabsSwitchOn);
   const searchableItems = useAvailableSettingsSearchItems();
   const navGroups = settingsNavGroups(useHasSecretProvidersEnvironment());
   const results = searchSettings(query, searchableItems, m);
@@ -346,6 +352,13 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     flushSync(() => setCompactSearchOpen(false));
     if (event.target === searchInputRef.current) compactSearchButtonRef.current?.focus();
   };
+
+  const isActivePage = (to: SettingsPath) => activePath === to || activePath.startsWith(`${to}/`);
+  const isCollapsedAdvancedPageShown = (to: SettingsPath) =>
+    isActivePage(to) ||
+    activeAdvancedPages.has(to) ||
+    (to === "/settings/labs" && clientLabsOn) ||
+    (to === "/settings/tools" && mcpIssues.length > 0);
 
   return (
     <nav
@@ -554,84 +567,87 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                       </SidebarMenu>
                     );
                   })}
-                  {navGroups.map((group, index) => (
-                    <div
-                      key={group.heading}
-                      className="flex flex-col gap-1 max-md:border-t max-md:border-sidebar-border max-md:pt-4 max-md:first:border-t-0 max-md:first:pt-0"
-                    >
-                      {group.advanced ? (
-                        <h3 id={`settings-nav-group-${index}`}>
-                          <SidebarMenuButton
-                            type="button"
-                            data-settings-section="advanced"
-                            aria-expanded={advancedOpen}
-                            title={m(group.heading)}
-                            onClick={() => setAdvancedOpen(!advancedOpen)}
+                  {navGroups.map((group, index) => {
+                    const headingId = `settings-nav-group-${index}`;
+                    const listId = `${headingId}-items`;
+                    const paths =
+                      group.advanced && !advancedOpen
+                        ? group.paths.filter(isCollapsedAdvancedPageShown)
+                        : group.paths;
+                    return (
+                      <div
+                        key={group.heading}
+                        className="flex flex-col gap-1 max-md:border-t max-md:border-sidebar-border max-md:pt-4 max-md:first:border-t-0 max-md:first:pt-0"
+                      >
+                        {group.advanced ? (
+                          <h3 id={headingId}>
+                            <SidebarMenuButton
+                              type="button"
+                              data-settings-section="advanced"
+                              aria-expanded={advancedOpen}
+                              aria-controls={paths.length > 0 ? listId : undefined}
+                              title={m(group.heading)}
+                              onClick={() => setAdvancedOpen(!advancedOpen)}
+                            >
+                              <ChevronRightIcon
+                                aria-hidden
+                                className={advancedOpen ? "rotate-90" : undefined}
+                              />
+                              <span className={cn(!compactSearchOpen && "max-md:sr-only")}>
+                                {m(group.heading)}
+                              </span>
+                            </SidebarMenuButton>
+                          </h3>
+                        ) : (
+                          <h3
+                            id={headingId}
+                            className={cn(
+                              "px-2 text-xs font-medium text-sidebar-muted-foreground/80",
+                              group.headingHidden
+                                ? "sr-only"
+                                : !compactSearchOpen && "max-md:sr-only",
+                            )}
                           >
-                            <ChevronRightIcon
-                              aria-hidden
-                              className={advancedOpen ? "rotate-90" : undefined}
-                            />
-                            <span className={cn(!compactSearchOpen && "max-md:sr-only")}>
-                              {m(group.heading)}
-                            </span>
-                          </SidebarMenuButton>
-                        </h3>
-                      ) : (
-                        <h3
-                          id={`settings-nav-group-${index}`}
-                          className={cn(
-                            "px-2 text-xs font-medium text-sidebar-muted-foreground/80",
-                            group.headingHidden
-                              ? "sr-only"
-                              : !compactSearchOpen && "max-md:sr-only",
-                          )}
-                        >
-                          {m(group.heading)}
-                        </h3>
-                      )}
-                      {/* The heading stays outside the group it names so NVDA does not read the name twice. */}
-                      <div role="group" aria-labelledby={`settings-nav-group-${index}`}>
-                        <SidebarMenu>
-                          {group.paths.map((to) => {
-                            const Icon = SETTINGS_SECTION_ICONS[to];
-                            const isActive = activePath === to || activePath.startsWith(`${to}/`);
-                            if (
-                              group.advanced &&
-                              !advancedOpen &&
-                              !isActive &&
-                              !activeAdvancedPages.has(to) &&
-                              !(to === "/settings/tools" && mcpIssues.length > 0)
-                            )
-                              return null;
-                            return (
-                              <SidebarMenuItem key={to}>
-                                <SidebarMenuButton
-                                  ref={isActive ? scrollResultIntoView : undefined}
-                                  data-settings-section={to}
-                                  aria-current={isActive ? "page" : undefined}
-                                  isActive={isActive}
-                                  onPointerEnter={() => preloadSection(to)}
-                                  onFocus={() => preloadSection(to)}
-                                  onClick={() => handleSectionClick(to)}
-                                >
-                                  <Icon />
-                                  <span
-                                    className={cn(
-                                      "truncate",
-                                      !compactSearchOpen && "max-md:sr-only",
-                                    )}
-                                  >
-                                    {m(SETTINGS_NAV_LABELS[to])}
-                                  </span>
-                                </SidebarMenuButton>
-                              </SidebarMenuItem>
-                            );
-                          })}
-                        </SidebarMenu>
+                            {m(group.heading)}
+                          </h3>
+                        )}
+                        {/* The heading stays outside the group it names so NVDA does not read the name twice. */}
+                        {paths.length > 0 ? (
+                          <div id={listId} role="group" aria-labelledby={headingId}>
+                            <SidebarMenu>
+                              {paths.map((to) => {
+                                const Icon = SETTINGS_SECTION_ICONS[to];
+                                const isActive = isActivePage(to);
+                                return (
+                                  <SidebarMenuItem key={to}>
+                                    <SidebarMenuButton
+                                      ref={isActive ? scrollResultIntoView : undefined}
+                                      data-settings-section={to}
+                                      aria-current={isActive ? "page" : undefined}
+                                      isActive={isActive}
+                                      onPointerEnter={() => preloadSection(to)}
+                                      onFocus={() => preloadSection(to)}
+                                      onClick={() => handleSectionClick(to)}
+                                    >
+                                      <Icon />
+                                      <span
+                                        className={cn(
+                                          "truncate",
+                                          !compactSearchOpen && "max-md:sr-only",
+                                        )}
+                                      >
+                                        {m(SETTINGS_NAV_LABELS[to])}
+                                      </span>
+                                    </SidebarMenuButton>
+                                  </SidebarMenuItem>
+                                );
+                              })}
+                            </SidebarMenu>
+                          </div>
+                        ) : null}
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}

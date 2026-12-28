@@ -1,8 +1,17 @@
 import { describe, expect, it } from "@effect/vitest";
 import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { DEFAULT_CLIENT_SETTINGS, ServerSettings } from "@heurel/contracts/settings";
+import * as Schema from "effect/Schema";
 
 import type { ProjectGroup } from "./projectGrouping.ts";
-import { isSettingsConfigPending, isSettingsScopeConfigPending } from "./sharedSettings.ts";
+import {
+  clientLabsSwitchOn,
+  isSettingsConfigPending,
+  isSettingsScopeConfigPending,
+  settingsPagesInUse,
+} from "./sharedSettings.ts";
+
+const decodeServerSettings = Schema.decodeSync(ServerSettings);
 
 const ready = { connection: { phase: "connected" as const }, serverConfig: {} };
 const awaitingConfig = { connection: { phase: "connected" as const }, serverConfig: null };
@@ -51,5 +60,36 @@ describe("isSettingsScopeConfigPending", () => {
         projectGroups,
       }),
     ).toBe(false);
+  });
+});
+
+describe("settingsPagesInUse", () => {
+  const pagesInUse = (encoded: typeof ServerSettings.Encoded) => [
+    ...settingsPagesInUse(decodeServerSettings(encoded)),
+  ];
+
+  it("names a page only when something on it is on, added or connected", () => {
+    expect(pagesInUse({})).toEqual([]);
+    expect(pagesInUse({ deviceHosts: [{ id: "lab", label: "Lab", target: "me@lab" }] })).toEqual([
+      "/settings/devices",
+    ]);
+    expect(
+      pagesInUse({ projectSettingsOverrides: { app: { enableAgentDeviceAccess: true } } }),
+    ).toEqual(["/settings/devices"]);
+    expect(pagesInUse({ worktreeCleanup: { mode: "off" } })).toEqual(["/settings/worktrees"]);
+    expect(pagesInUse({ projectSettingsOverrides: { app: { worktreeCleanup: null } } })).toEqual(
+      [],
+    );
+    expect(
+      pagesInUse({ projectSettingsOverrides: { app: { worktreeCleanup: { mode: "off" } } } }),
+    ).toEqual(["/settings/worktrees"]);
+    expect(pagesInUse({ workflowsEnabled: true, guestSharingEnabled: true })).toEqual([
+      "/settings/labs",
+    ]);
+  });
+
+  it("does not count a device-local Labs switch left at its default", () => {
+    expect(clientLabsSwitchOn(DEFAULT_CLIENT_SETTINGS)).toBe(false);
+    expect(clientLabsSwitchOn({ keepRunningInTray: true })).toBe(true);
   });
 });
