@@ -565,6 +565,8 @@ export interface LearnLibraryPermissions {
   readonly canPlanDraftWizard: boolean;
   /** Add, remove, or allow a file or course that a draft or course builds on. */
   readonly canChangeMaterial: boolean;
+  /** Refresh a connected course's saved picture and tutor text. */
+  readonly canUpdateConnectedCourse: boolean;
   readonly canSetDraftArchived: boolean;
   readonly canDeleteDraft: boolean;
   readonly canSetCourseArchived: boolean;
@@ -599,6 +601,9 @@ export function useLearnLibraryPermissions(
   const canChangeMaterial = useAtomValue(
     learnEnvironment.addMaterial.permissionAtom(environmentId),
   );
+  const canUpdateConnectedCourse = useAtomValue(
+    learnEnvironment.updateConnectedCourse.permissionAtom(environmentId),
+  );
   const canSetDraftArchived = useAtomValue(
     learnEnvironment.setDraftArchived.permissionAtom(environmentId),
   );
@@ -628,6 +633,7 @@ export function useLearnLibraryPermissions(
     canStopGeneration,
     canPlanDraftWizard,
     canChangeMaterial,
+    canUpdateConnectedCourse,
     canSetDraftArchived,
     canDeleteDraft,
     canSetCourseArchived,

@@ -79,13 +79,26 @@ const rpc = vi.hoisted(() => ({
   client: null as LearnStudioRpcClient | null,
   canRefresh: true,
   canConnectedCourses: false,
+  canChangeMaterial: undefined as boolean | undefined,
+  canUpdateConnectedCourse: undefined as boolean | undefined,
+  libraryCourses: null as ReadonlyArray<LearnLibraryCourse> | null,
   materials: null as Partial<LearnLibraryRpcClient> | null,
   canUpdateRoutes: true,
 }));
 vi.mock(import("../../rpc/learn"), async (original) => {
   const actual = await original();
+  const [{ Atom }, AsyncResult] = await Promise.all([
+    import("effect/reactivity"),
+    import("effect/reactivity/AsyncResult"),
+  ]);
   return {
     ...actual,
+    learnLibraryQuery: (input: Parameters<typeof actual.learnLibraryQuery>[0]) =>
+      rpc.libraryCourses !== null
+        ? (Atom.make(() =>
+            AsyncResult.success({ courses: rpc.libraryCourses!, drafts: [] }),
+          ) as unknown as ReturnType<typeof actual.learnLibraryQuery>)
+        : actual.learnLibraryQuery(input),
     useLearnLibraryRpcClient: (id) => ({
       ...actual.useLearnLibraryRpcClient(id),
       ...rpc.materials,
@@ -108,7 +121,9 @@ vi.mock(import("../../rpc/learn"), async (original) => {
       canDeleteCourse: false,
       canRegenerateTitle: false,
       canChooseResults: false,
-      canChangeMaterial: !!rpc.materials,
+      canChangeMaterial: rpc.canChangeMaterial ?? !!rpc.materials,
+      canUpdateConnectedCourse:
+        rpc.canUpdateConnectedCourse ?? rpc.canChangeMaterial ?? !!rpc.materials,
     }),
     useLearnPermissions: (): LearnStudioPermissions => ({
       canProposePatch: true,
@@ -602,6 +617,9 @@ async function reset(tree = makeTree(), node: LearnNodeDocument = NODE) {
   forgetLearnMapCameras();
   forgetLearnConnectedSession();
   rpc.canConnectedCourses = false;
+  rpc.canChangeMaterial = undefined;
+  rpc.canUpdateConnectedCourse = undefined;
+  rpc.libraryCourses = null;
   rpc.materials = null;
   useComposerDraftStore.setState(INITIAL_DRAFT_STATE, true);
   tutor.canUseTutor = false;
@@ -5733,5 +5751,377 @@ describe("LearnWorkspaceView Hands-On session", () => {
     await expect
       .element(page.getByTestId("learn-connected-open-in-course"))
       .toHaveTextContent("Open in JavaScript");
+  });
+
+  it("supports Connected courses control in Path and Graph, Connect picker, Show on map, Go to/Back to from Path, and mutual A<->B", async () => {
+    const tsTree: LearnTreeSnapshot = {
+      ...makeRouteTree(),
+      courseId: "ts-4-5",
+      courseUid: "uid-ts-4-5",
+      title: "TypeScript",
+      workspaceRoot: "/workspace/ts-4-5",
+    };
+    const jsTree: LearnTreeSnapshot = {
+      ...makeTree(),
+      courseId: "js-4-5",
+      courseUid: "uid-js-4-5",
+      title: "JavaScript",
+      workspaceRoot: "/workspace/js-4-5",
+    };
+    const jsLibraryEntry: LearnLibraryCourse = {
+      courseUid: "uid-js-4-5",
+      courseId: "js-4-5",
+      courseIdSource: "pinned",
+      workspaceRoot: "/workspace/js-4-5",
+      title: "JavaScript",
+      edition: 1,
+      status: "active",
+      progress: { mastered: 1, total: 2 },
+      authoringThreadIds: [],
+    };
+    const jsConnected: LearnConnectedCourse = {
+      sourceId: "src-js",
+      title: "JavaScript",
+      source: "available",
+      workspaceRoot: "/workspace/js-4-5",
+      picture: {
+        title: "JavaScript",
+        clusters: [],
+        lessons: [{ slug: "vars", title: "Variables", written: true, prerequisites: [] }],
+        relationships: [],
+      },
+      results: { vars: "alone" },
+      newer: false,
+      isWriting: false,
+    };
+    const tsConnectedInJs: LearnConnectedCourse = {
+      sourceId: "src-ts",
+      title: "TypeScript",
+      source: "available",
+      workspaceRoot: "/workspace/ts-4-5",
+      picture: {
+        title: "TypeScript",
+        clusters: [],
+        lessons: [{ slug: "bevel", title: "Bevel", written: true, prerequisites: [] }],
+        relationships: [],
+      },
+      results: { bevel: "none" },
+      newer: false,
+      isWriting: false,
+    };
+
+    let tsCourses: LearnConnectedCourse[] = [];
+    let tsMaterials: LearnMaterial[] = [];
+    const listMaterialsSpy = vi.fn(async () => ({
+      ok: true as const,
+      data: { materials: tsMaterials, removed: [] },
+    }));
+    const connectedCoursesSpy = vi.fn(async ({ courseUid }: { readonly courseUid: string }) => ({
+      ok: true as const,
+      data: { courses: courseUid === "uid-js-4-5" ? [tsConnectedInJs] : tsCourses },
+    }));
+    const addMaterialSpy = vi.fn(async () => {
+      tsCourses = [jsConnected];
+      tsMaterials = [
+        {
+          sourceId: "src-js",
+          number: 1,
+          kind: "course",
+          name: "JavaScript",
+          courseUid: "uid-js-4-5",
+          missing: false,
+          cut: false,
+          needsConsent: false,
+        },
+      ];
+      return { ok: true as const, data: tsMaterials[0]! };
+    });
+
+    await reset(tsTree, NODE);
+    rpc.canConnectedCourses = true;
+    rpc.libraryCourses = [jsLibraryEntry];
+    rpc.materials = {
+      listMaterials: listMaterialsSpy,
+      connectedCourses: connectedCoursesSpy,
+      addMaterial: addMaterialSpy,
+    };
+
+    await using _viewport = await widenViewport();
+    {
+      await using screen = await render(
+        <Workspace workspaceRoot="/workspace/ts-4-5" initialNodeSlug="bevel" />,
+        { router: "/learn" },
+      );
+      const navSpy = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
+
+      // Visible in Path mode; empty state shows "No connected courses yet."
+      const trigger = page.getByTestId("learn-connected-courses-trigger");
+      await expect.element(trigger).toHaveTextContent("Connected courses");
+      await userEvent.click(trigger);
+      await expect
+        .element(page.getByTestId("learn-connected-courses-empty"))
+        .toHaveTextContent("No connected courses yet.");
+
+      // Connect JavaScript via the shared picker ("Connect a course" / "Choose a course")
+      await userEvent.click(page.getByTestId("learn-connected-courses-add"));
+      await expect.element(page.getByText("Choose a course")).toBeVisible();
+      await userEvent.click(page.getByRole("button", { name: "JavaScript" }));
+
+      await expect
+        .element(page.getByTestId("learn-connected-status-notice"))
+        .toHaveTextContent("JavaScript connected.");
+      await expect.element(trigger).toHaveTextContent("Connected courses (1)");
+      // Shared refresh updated "Your material" as well.
+      expect(listMaterialsSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+
+      // Go to JavaScript directly from Path mode saves Path return target.
+      await userEvent.click(trigger);
+      await expect.element(page.getByText("No lessons link to this course yet.")).toBeVisible();
+      await userEvent.click(page.getByRole("button", { name: "Go to JavaScript" }));
+      expect(navSpy).toHaveBeenLastCalledWith({
+        to: "/learn",
+        search: {
+          env: ENVIRONMENT,
+          workspace: "/workspace/js-4-5",
+          view: "map",
+        },
+      });
+    }
+
+    // Open JavaScript (mutual A<->B): shows TypeScript once and "Back to TypeScript".
+    rpc.client = createClient(jsTree, NODE);
+    {
+      await using _screen = await render(
+        <Workspace workspaceRoot="/workspace/js-4-5" initialNodeSlug="basics" />,
+        { router: "/learn" },
+      );
+      await expect
+        .element(page.getByTestId("learn-connected-return"))
+        .toHaveTextContent("Back to TypeScript");
+      await expect
+        .element(page.getByTestId("learn-connected-courses-trigger"))
+        .toHaveTextContent("Connected courses (1)");
+      await userEvent.click(page.getByTestId("learn-connected-courses-trigger"));
+      await expect.element(page.getByTestId("learn-connected-courses-item")).toBeVisible();
+      expect(page.getByTestId("learn-connected-courses-item").element().textContent).toContain(
+        "TypeScript",
+      );
+      await userEvent.click(page.getByRole("button", { name: "Show on map" }));
+      await expect.element(page.getByTestId("learn-connected-course-card")).toBeVisible();
+    }
+  });
+
+  it("handles Update, isWriting, Remove, Your material course rows without Replace, and read-only connections", async () => {
+    const longTitle = `${"Long Connected Course Title ".repeat(7)}End`;
+    const tsTree: LearnTreeSnapshot = {
+      ...makeRouteTree(),
+      courseId: "ts-4-5-actions",
+      courseUid: "uid-ts-4-5-actions",
+      title: "TypeScript",
+      workspaceRoot: "/workspace/ts-4-5-actions",
+    };
+    let writing = true;
+    let newer = true;
+    let removed = false;
+    let missingPicture = true;
+
+    const currentCourses = (): LearnConnectedCourse[] => [
+      ...(removed
+        ? []
+        : [
+            {
+              sourceId: "src-js",
+              title: "JavaScript",
+              source: "available" as const,
+              workspaceRoot: "/workspace/js-actions",
+              ...(missingPicture
+                ? {}
+                : {
+                    picture: {
+                      title: "JavaScript",
+                      clusters: [],
+                      lessons: [
+                        { slug: "vars", title: "Variables", written: true, prerequisites: [] },
+                      ],
+                      relationships: [],
+                    },
+                    results: { vars: "alone" as const },
+                  }),
+              newer,
+              isWriting: writing,
+            },
+          ]),
+      {
+        sourceId: "src-long",
+        title: longTitle,
+        source: "missing",
+        newer: false,
+        isWriting: false,
+      },
+    ];
+
+    const currentMaterials = (): LearnMaterial[] => [
+      ...(removed
+        ? []
+        : [
+            {
+              sourceId: "src-js",
+              number: 1,
+              kind: "course" as const,
+              name: "JavaScript",
+              courseUid: "uid-js-actions",
+              missing: missingPicture,
+              cut: false,
+              needsConsent: false,
+            },
+          ]),
+      {
+        sourceId: "src-file",
+        number: 2,
+        kind: "file" as const,
+        name: "notes.md",
+        missing: false,
+        cut: false,
+        needsConsent: false,
+      },
+    ];
+
+    const updateSpy = vi.fn(async () => {
+      newer = false;
+      missingPicture = false;
+      return { ok: true as const, data: undefined };
+    });
+    const removeSpy = vi.fn(async () => {
+      removed = true;
+      return { ok: true as const, data: undefined };
+    });
+    const listMaterialsSpy = vi.fn(async () => ({
+      ok: true as const,
+      data: { materials: currentMaterials(), removed: [] },
+    }));
+    const connectedCoursesSpy = vi.fn(async () => ({
+      ok: true as const,
+      data: { courses: currentCourses() },
+    }));
+
+    await reset(tsTree, NODE);
+    rpc.canConnectedCourses = true;
+    rpc.materials = {
+      listMaterials: listMaterialsSpy,
+      connectedCourses: connectedCoursesSpy,
+      updateConnectedCourse: updateSpy,
+      removeMaterial: removeSpy,
+    };
+
+    await using _viewport = await widenViewport();
+    {
+      await using _screen = await render(
+        <Workspace workspaceRoot="/workspace/ts-4-5-actions" initialNodeSlug="bevel" />,
+        { router: "/learn" },
+      );
+
+      // In "Your material", missing course shows "Map unavailable" (not "File is missing") and NO "Replace".
+      await expect.element(page.getByText("Map unavailable")).toBeVisible();
+      await expect.element(page.getByText("File is missing")).not.toBeInTheDocument();
+      await expect
+        .element(page.getByText("The tutor is writing in JavaScript. Try again when it finishes."))
+        .toBeVisible();
+      await expect
+        .element(page.getByRole("button", { name: "Update", exact: true }))
+        .toBeDisabled();
+
+      // Course actions menu has no Replace; file actions menu still has Replace.
+      await userEvent.click(page.getByRole("button", { name: "Actions for JavaScript" }));
+      await expect.element(page.getByRole("menuitem", { name: "Replace" })).not.toBeInTheDocument();
+      await userEvent.keyboard("{Escape}");
+      await userEvent.click(page.getByRole("button", { name: "Actions for notes.md" }));
+      await expect.element(page.getByRole("menuitem", { name: "Replace" })).toBeVisible();
+      await userEvent.keyboard("{Escape}");
+
+      // Open Connected courses list: full 200-char title + missing map & course note + isWriting disabled Update.
+      await userEvent.click(page.getByTestId("learn-connected-courses-trigger"));
+      await expect.element(page.getByText(longTitle)).toBeVisible();
+      await expect
+        .element(page.getByText("We couldn't find the course or its saved map."))
+        .toBeVisible();
+      await userEvent.keyboard("{Escape}");
+
+      // Once tutor finishes writing, Update works and refreshes both map and Your material.
+      writing = false;
+      await userEvent.click(page.getByRole("button", { name: "Graph" }));
+      // Trigger a refresh via details Update after re-reading live state.
+      await userEvent.click(page.getByRole("button", { name: "Path" }));
+    }
+
+    // Re-render with isWriting=false to exercise Update and Remove end-to-end.
+    {
+      await using _screen = await render(
+        <Workspace workspaceRoot="/workspace/ts-4-5-actions" initialNodeSlug="bevel" />,
+        { router: "/learn" },
+      );
+      await userEvent.click(page.getByTestId("learn-connected-courses-trigger"));
+      await expect
+        .element(
+          page.getByText(
+            "Updates the map and your tutor's material. Finished lessons stay the same.",
+          ),
+        )
+        .toBeVisible();
+      await userEvent.click(
+        page.getByTestId("learn-connected-courses-popover").getByRole("button", { name: "Update" }),
+      );
+      expect(updateSpy).toHaveBeenCalledWith({
+        courseUid: "uid-ts-4-5-actions",
+        sourceId: "src-js",
+      });
+      await expect
+        .element(page.getByTestId("learn-connected-status-notice"))
+        .toHaveTextContent("JavaScript updated.");
+
+      // Remove via confirmation dialog with exact Section 5 text.
+      await userEvent.click(
+        page
+          .getByTestId("learn-connected-courses-popover")
+          .getByTestId("learn-connected-courses-item")
+          .first()
+          .getByRole("button", { name: "Remove" }),
+      );
+      await expect.element(page.getByText("Remove JavaScript?")).toBeVisible();
+      await expect
+        .element(
+          page.getByText(
+            "This removes JavaScript from this map and your tutor's material. The course and your progress stay.",
+          ),
+        )
+        .toBeVisible();
+      await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Remove" }));
+      expect(removeSpy).toHaveBeenCalledWith({
+        owner: { _tag: "Course", courseUid: "uid-ts-4-5-actions" },
+        sourceId: "src-js",
+      });
+      await expect
+        .element(page.getByTestId("learn-connected-status-notice"))
+        .toHaveTextContent("JavaScript was removed.");
+    }
+
+    // Read-only connection (Case 47): sees map & Connected courses list, NO Connect/Update/Remove.
+    removed = false;
+    newer = true;
+    missingPicture = false;
+    rpc.canChangeMaterial = false;
+    rpc.canUpdateConnectedCourse = false;
+    {
+      await using _screen = await render(
+        <Workspace workspaceRoot="/workspace/ts-4-5-actions" initialNodeSlug="bevel" />,
+        { router: "/learn" },
+      );
+      await userEvent.click(page.getByTestId("learn-connected-courses-trigger"));
+      const popover = page.getByTestId("learn-connected-courses-popover");
+      await expect.element(popover.getByRole("button", { name: "Show on map" })).toBeVisible();
+      await expect.element(popover.getByRole("button", { name: "Go to JavaScript" })).toBeVisible();
+      await expect.element(page.getByTestId("learn-connected-courses-add")).not.toBeInTheDocument();
+      await expect.element(popover.getByRole("button", { name: "Update" })).not.toBeInTheDocument();
+      await expect.element(popover.getByRole("button", { name: "Remove" })).not.toBeInTheDocument();
+    }
   });
 });

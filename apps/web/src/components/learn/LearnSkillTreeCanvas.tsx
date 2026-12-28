@@ -249,8 +249,19 @@ export interface LearnSkillTreeCanvasProps {
   /** Connected courses rendered via Map A (Side by side) when `learnConnectedCourses` is active. */
   readonly connectedCourses?: ReadonlyArray<LearnConnectedCourse> | undefined;
   readonly openConnectedSourceIds?: ReadonlySet<string> | undefined;
+  readonly updatingConnectedSourceIds?: ReadonlySet<string> | undefined;
+  readonly revealConnectedCourseRequest?:
+    | { readonly seq: number; readonly sourceId: string }
+    | null
+    | undefined;
   readonly onToggleConnectedCourse?: ((sourceId: string, open: boolean) => void) | undefined;
   readonly onGoToConnectedCourse?: ((course: LearnConnectedCourse) => void) | undefined;
+  readonly onUpdateConnectedCourse?:
+    | ((course: { readonly sourceId: string; readonly title: string }) => void)
+    | undefined;
+  readonly onRemoveConnectedCourse?:
+    | ((course: { readonly sourceId: string; readonly title: string }) => void)
+    | undefined;
   /** Connected-course lesson selection, kept separate from own-course `selectedSlug`. */
   readonly selectedConnected?: LearnConnectedLessonSelection | null | undefined;
   readonly onSelectConnected?:
@@ -291,8 +302,12 @@ export function LearnSkillTreeCanvas({
   connectedLayers,
   connectedCourses,
   openConnectedSourceIds,
+  updatingConnectedSourceIds,
+  revealConnectedCourseRequest = null,
   onToggleConnectedCourse,
   onGoToConnectedCourse,
+  onUpdateConnectedCourse,
+  onRemoveConnectedCourse,
   selectedConnected = null,
   onSelectConnected,
   onOpenConnected,
@@ -759,8 +774,9 @@ export function LearnSkillTreeCanvas({
     | {
         readonly kind: "course";
         readonly sourceId: string;
-        readonly open: boolean;
+        readonly open?: boolean | undefined;
         readonly focusClosedButton?: boolean | undefined;
+        readonly focusCourseControl?: boolean | undefined;
       }
     | {
         readonly kind: "lesson";
@@ -768,6 +784,7 @@ export function LearnSkillTreeCanvas({
       }
     | null
   >(null);
+  const lastHandledRevealSeqRef = useRef<number | null>(null);
   const connectedEntriesByKey = new Map<
     string,
     {
@@ -845,8 +862,19 @@ export function LearnSkillTreeCanvas({
     moveViewport,
   ]);
 
-  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- pan just far enough (keeping zoom) and restore focus after Show/Hide lessons or connected search once the camera settles on this mode/course
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- pan just far enough (keeping zoom) and restore focus after Show/Hide lessons, Show on map, or connected search once the camera settles on this mode/course
   useEffect(() => {
+    if (
+      revealConnectedCourseRequest !== null &&
+      lastHandledRevealSeqRef.current !== revealConnectedCourseRequest.seq
+    ) {
+      pendingConnectedRevealRef.current = {
+        kind: "course",
+        sourceId: revealConnectedCourseRequest.sourceId,
+        focusCourseControl: true,
+      };
+      lastHandledRevealSeqRef.current = revealConnectedCourseRequest.seq;
+    }
     const pending = pendingConnectedRevealRef.current;
     if (!pending) return;
     if (!cameraStateRef.current.initialized || cameraStateRef.current.courseId !== cameraKey)
@@ -854,7 +882,7 @@ export function LearnSkillTreeCanvas({
     if (viewportSize.width <= 0 || viewportSize.height <= 0) return;
     if (pending.kind === "course") {
       const box = connectedBoxes.find((candidate) => candidate.sourceId === pending.sourceId);
-      if (!box || box.open !== pending.open) return;
+      if (!box || (pending.open !== undefined && box.open !== pending.open)) return;
       const targetRect = box.open ? box.revealRect : box;
       const currentView = toView(cameraStateRef.current.pendingTarget ?? camera.get());
       const revealed = revealLearnConnectedRect(targetRect, currentView, viewportSize, inset);
@@ -865,10 +893,16 @@ export function LearnSkillTreeCanvas({
         if (!routeActive) learnMapCameras.set(cameraKey, next);
         moveViewport(next, cameraDuration());
       }
-      if (!box.open && pending.focusClosedButton) {
+      if (!box.open && (pending.focusClosedButton || pending.focusCourseControl)) {
         viewportRef.current
           ?.querySelector<HTMLElement>(
             `button[data-connected-course-button="${CSS.escape(box.sourceId)}"]`,
+          )
+          ?.focus({ preventScroll: true });
+      } else if (box.open && pending.focusCourseControl) {
+        viewportRef.current
+          ?.querySelector<HTMLElement>(
+            `button[data-connected-course-hide="${CSS.escape(box.sourceId)}"]`,
           )
           ?.focus({ preventScroll: true });
       }
@@ -889,6 +923,8 @@ export function LearnSkillTreeCanvas({
     pendingConnectedRevealRef.current = null;
   }, [
     pendingConnectedRevealRef,
+    lastHandledRevealSeqRef,
+    revealConnectedCourseRequest,
     connectedBoxes,
     connectedEntriesByKey,
     viewportSize,
@@ -2077,6 +2113,7 @@ export function LearnSkillTreeCanvas({
                 <LearnConnectedCourseNodes
                   camera={camera}
                   boxes={connectedBoxes}
+                  updatingSourceIds={updatingConnectedSourceIds}
                   onToggleOpen={(sourceId, open) => handleToggleConnectedCourse(sourceId, open)}
                   onGoToCourse={
                     onGoToConnectedCourse
@@ -2084,6 +2121,18 @@ export function LearnSkillTreeCanvas({
                           const course = connectedCourseById.get(box.sourceId);
                           if (course) onGoToConnectedCourse(course);
                         }
+                      : undefined
+                  }
+                  onUpdateCourse={
+                    onUpdateConnectedCourse
+                      ? (box) =>
+                          onUpdateConnectedCourse({ sourceId: box.sourceId, title: box.title })
+                      : undefined
+                  }
+                  onRemoveCourse={
+                    onRemoveConnectedCourse
+                      ? (box) =>
+                          onRemoveConnectedCourse({ sourceId: box.sourceId, title: box.title })
                       : undefined
                   }
                 />

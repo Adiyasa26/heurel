@@ -122,6 +122,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
           mode === "web" ? undefined : "desktop-managed",
         );
         expect(descriptor.capabilities).toMatchObject({
+          learnConnectedCourses: true,
           learnStopGeneration: true,
           learnChapterWriter: true,
           settledWorktreeCleanup: true,

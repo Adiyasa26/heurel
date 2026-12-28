@@ -1,4 +1,5 @@
 import type {
+  LearnConnectedCourse,
   LearnMaterial,
   LearnMaterialList,
   LearnMaterialProblem,
@@ -28,6 +29,15 @@ export type WorkId = string | { add: string };
 type CourseWork = ReadonlyMap<WorkId, MaterialWork>;
 const idle: CourseWork = new Map();
 
+export interface CourseMaterialsConnectedBridge {
+  readonly enabled: boolean;
+  readonly coursesBySourceId: ReadonlyMap<string, LearnConnectedCourse>;
+  readonly updatingSourceIds: ReadonlySet<string>;
+  readonly canUpdate: boolean;
+  readonly onUpdate: (course: { readonly sourceId: string; readonly title: string }) => void;
+  readonly onMutated: () => void;
+}
+
 export function useLearnCourseMaterials(
   environmentId: EnvironmentId | null,
   tree: LearnTreeSnapshot | null,
@@ -37,6 +47,7 @@ export function useLearnCourseMaterials(
     /** Unset while there is no sidebar to show a file in, which then opens in a dialog. */
     openFile: ((file: LearnOpenFile) => void) | undefined;
     onList: (courseUid: string, list: LearnMaterialList) => void;
+    connectedCourses?: CourseMaterialsConnectedBridge | undefined;
   },
 ) {
   const actions = useLearnLibraryRpcClient(environmentId);
@@ -147,6 +158,7 @@ export function useLearnCourseMaterials(
     planned: tree?.nodes.some((node) => node.readiness === "planned") ?? false,
     failed: current !== undefined && !list,
     refresh,
+    connectedCourses: details?.connectedCourses,
     hasMaterial: learnHasMaterial(list, tree),
     focus,
     clearFocus: () => setFocus(null),

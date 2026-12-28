@@ -1,6 +1,7 @@
 import { LearnSources } from "./LearnSourceLink";
-import { useLearnCourseMaterials } from "./useLearnCourseMaterials";
+import { type CourseMaterials, useLearnCourseMaterials } from "./useLearnCourseMaterials";
 import { LearnMaterialDialogs } from "./LearnCourseMaterials";
+import { LearnConnectedCoursesControl } from "./LearnConnectedCoursesControl";
 import { type LearnLessonRef, learnLessonRef } from "@heurel/client-runtime/state/learn";
 import {
   activeLearnSavedRoute,
@@ -10,6 +11,14 @@ import {
 import { LearnPreflightBanner, LearnReflection, learnEvidenceActions } from "./LearnReflection";
 import { useLearnCourseWriting } from "./LearnStagedBuildBar";
 
+import {
+  AlertDialog,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "~/components/ui/alert-dialog";
 import { Dialog } from "~/components/ui/dialog";
 import type { LearnView } from "./learnRouteSearch";
 import { refreshLearnLibrary } from "./useLearnLibrary";
@@ -24,6 +33,7 @@ import type {
   LearnConnectedCourse,
   LearnFsrsRating,
   LearnJournalProposal,
+  LearnLibraryCourse,
   LearnMistakeEntry,
   LearnNodeDocument,
   LearnPatchOp,
@@ -245,7 +255,8 @@ export function LearnWorkspaceView({
   );
   const [tree, setTree] = useState<LearnTreeSnapshot | null>(null);
   const library = useLearnLibraryRpcClient(environmentId);
-  const { canRecordCourseOpened, canEnsureDraft } = useLearnLibraryPermissions(environmentId);
+  const { canRecordCourseOpened, canEnsureDraft, canChangeMaterial, canUpdateConnectedCourse } =
+    useLearnLibraryPermissions(environmentId);
   const [courseMissing, setCourseMissing] = useState(false);
   const tutor = useLearnTutor({
     ...(courseMissing ? {} : { tree }),
@@ -284,7 +295,22 @@ export function LearnWorkspaceView({
   const [graphControls, setGraphControls] = useState<HTMLDivElement | null>(null);
   const [mapMode, setMapMode] = useState<"path" | "graph">(initialRestore?.mapMode ?? "path");
   const [graphSelected, setGraphSelected] = useState(Boolean(initialRestore?.selectedSlug));
-  const [connectedRemovedNotice, setConnectedRemovedNotice] = useState<string | null>(null);
+  const [connectedStatusNotice, setConnectedStatusNotice] = useState<{
+    readonly text: string;
+    readonly tone: "status" | "error";
+  } | null>(null);
+  const [updatingConnectedSourceIds, setUpdatingConnectedSourceIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [connectingCourse, setConnectingCourse] = useState(false);
+  const [removingConnectedCourse, setRemovingConnectedCourse] = useState<{
+    readonly sourceId: string;
+    readonly title: string;
+  } | null>(null);
+  const [connectedRevealRequest, setConnectedRevealRequest] = useState<{
+    readonly seq: number;
+    readonly sourceId: string;
+  } | null>(null);
   const detailsOpen = useLearnStudioStore((state) => state.detailsOpen);
   const openFiles = useLearnStudioStore((state) => state.files);
   const openFile = useLearnStudioStore((state) => state.openFile);
@@ -331,7 +357,10 @@ export function LearnWorkspaceView({
     onCourseRemoved: (removed) => {
       const hadSelectedCourse = connectedSelection?.sourceId === removed.sourceId;
       setConnectedSelection((current) => (current?.sourceId === removed.sourceId ? null : current));
-      setConnectedRemovedNotice(gt`${{ course: removed.title }} was removed.`);
+      setConnectedStatusNotice({
+        text: gt`${{ course: removed.title }} was removed.`,
+        tone: "status",
+      });
       if (background || lessonOpen || !workspaceLayoutElement) return;
       const active = workspaceLayoutElement.ownerDocument.activeElement;
       const escapedId = CSS.escape(removed.sourceId);
@@ -399,7 +428,9 @@ export function LearnWorkspaceView({
     setGraphSelected(false);
     setConnectedSelection(null);
     setSuppressedPlannedKey(null);
-    setConnectedRemovedNotice(null);
+    setConnectedStatusNotice(null);
+    setRemovingConnectedCourse(null);
+    setConnectedRevealRequest(null);
   } else if (prevLoadedCourseId === null && loadedCourseKey !== null) {
     setPrevLoadedCourseId(loadedCourseKey);
   }
@@ -1358,6 +1389,145 @@ export function LearnWorkspaceView({
       ? resolveLearnBuildsOn(tree.nodes, connected.courses)
       : null;
 
+  const linkedConnectedSourceIds = new Set<string>();
+  if (buildsOnByOwnSlug) {
+    for (const links of buildsOnByOwnSlug.values()) {
+      for (const link of links) linkedConnectedSourceIds.add(link.sourceId);
+    }
+  }
+
+  const connectedCoursesById = new Map<string, LearnConnectedCourse>();
+  for (const course of connected.courses) {
+    connectedCoursesById.set(course.sourceId, course);
+  }
+
+  const connectCourse = async (target: LearnLibraryCourse) => {
+    if (!tree?.courseUid || !canChangeMaterial || connectingCourse) return;
+    setConnectingCourse(true);
+    const result = await library
+      .addMaterial({
+        owner: { _tag: "Course", courseUid: tree.courseUid },
+        item: { _tag: "Course", courseUid: target.courseUid },
+      })
+      .catch(() => null);
+    setConnectingCourse(false);
+    if (result?.ok) {
+      setConnectedStatusNotice({
+        text: gt`${{ course: target.title }} connected.`,
+        tone: "status",
+      });
+      void Promise.all([connected.refresh(), materials.refresh()]);
+      return;
+    }
+    setConnectedStatusNotice({
+      text: gt`Couldn't connect ${{ course: target.title }}.`,
+      tone: "error",
+    });
+    void connected.refresh();
+  };
+
+  const updateConnectedCourse = async (target: {
+    readonly sourceId: string;
+    readonly title: string;
+  }) => {
+    if (
+      !tree?.courseUid ||
+      !canUpdateConnectedCourse ||
+      updatingConnectedSourceIds.has(target.sourceId)
+    ) {
+      return;
+    }
+    setUpdatingConnectedSourceIds((current) => {
+      const next = new Set(current);
+      next.add(target.sourceId);
+      return next;
+    });
+    const result = await library
+      .updateConnectedCourse({
+        courseUid: tree.courseUid,
+        sourceId: target.sourceId,
+      })
+      .catch(() => null);
+    setUpdatingConnectedSourceIds((current) => {
+      if (!current.has(target.sourceId)) return current;
+      const next = new Set(current);
+      next.delete(target.sourceId);
+      return next;
+    });
+    if (result?.ok) {
+      setConnectedStatusNotice({
+        text: gt`${{ course: target.title }} updated.`,
+        tone: "status",
+      });
+      void Promise.all([connected.refresh(), materials.refresh()]);
+      return;
+    }
+    if (result && !result.ok && result.materialProblem === "course-writing") {
+      setConnectedStatusNotice({
+        text: gt`The tutor is writing in ${{ course: target.title }}. Try again when it finishes.`,
+        tone: "error",
+      });
+    } else {
+      setConnectedStatusNotice({
+        text: gt`Couldn't update ${{ course: target.title }}. Your saved version is unchanged.`,
+        tone: "error",
+      });
+    }
+    void connected.refresh();
+  };
+
+  const confirmRemoveConnectedCourse = async (target: {
+    readonly sourceId: string;
+    readonly title: string;
+  }) => {
+    setRemovingConnectedCourse(null);
+    if (!tree?.courseUid || !canChangeMaterial) return;
+    const result = await library
+      .removeMaterial({
+        owner: { _tag: "Course", courseUid: tree.courseUid },
+        sourceId: target.sourceId,
+      })
+      .catch(() => null);
+    if (result?.ok || (result && !result.ok && result.code === "not_found")) {
+      setConnectedSelection((current) => (current?.sourceId === target.sourceId ? null : current));
+      setConnectedStatusNotice({
+        text: gt`${{ course: target.title }} was removed.`,
+        tone: "status",
+      });
+      void Promise.all([connected.refresh(), materials.refresh()]);
+      return;
+    }
+    setConnectedStatusNotice({
+      text: result && !result.ok ? result.message : gt`Learn request failed.`,
+      tone: "error",
+    });
+  };
+
+  const showConnectedCourseOnMap = (course: LearnConnectedCourse) => {
+    setConnectedStatusNotice(null);
+    if (mapMode !== "graph") changeMapMode("graph");
+    setConnectedRevealRequest((current) => ({
+      seq: (current?.seq ?? 0) + 1,
+      sourceId: course.sourceId,
+    }));
+  };
+
+  const materialsWithConnected: CourseMaterials = connected.enabled
+    ? {
+        ...materials,
+        connectedCourses: {
+          enabled: true,
+          coursesBySourceId: connectedCoursesById,
+          updatingSourceIds: updatingConnectedSourceIds,
+          canUpdate: canUpdateConnectedCourse,
+          onUpdate: (course) => void updateConnectedCourse(course),
+          onMutated: () => {
+            void connected.refresh();
+          },
+        },
+      }
+    : materials;
+
   const selectedBuildsOnLinks =
     selected && buildsOnByOwnSlug ? buildsOnByOwnSlug.get(selected.slug) : undefined;
 
@@ -1397,7 +1567,7 @@ export function LearnWorkspaceView({
       : null;
 
   const handleSelectConnected = (selection: LearnConnectedLessonSelection | null) => {
-    setConnectedRemovedNotice(null);
+    setConnectedStatusNotice(null);
     setConnectedSelection(selection);
     if (selection !== null && !isNarrowViewport && !detailsOpen) {
       useLearnStudioStore.getState().setDetailsOpen(true);
@@ -2311,14 +2481,36 @@ export function LearnWorkspaceView({
             ) : tree ? (
               <>
                 <h1 className="sr-only">{tree.title}</h1>
-                {connectedRemovedNotice ? (
-                  <div
-                    role="status"
-                    data-testid="learn-connected-removed-notice"
-                    className="pointer-events-none absolute bottom-3 left-3 z-20 rounded-lg border border-border bg-card/95 px-3 py-1.5 text-xs text-foreground shadow-sm backdrop-blur-md"
-                  >
-                    {connectedRemovedNotice}
-                  </div>
+                {connected.enabled && tree.courseUid ? (
+                  <LearnConnectedCoursesControl
+                    environmentId={environmentId}
+                    courseUid={tree.courseUid}
+                    courses={connected.courses}
+                    materials={materials.list?.materials ?? []}
+                    computerLabel={connected.computerLabel}
+                    linkedSourceIds={linkedConnectedSourceIds}
+                    updatingSourceIds={updatingConnectedSourceIds}
+                    connecting={connectingCourse}
+                    canConnect={canChangeMaterial}
+                    canUpdate={canUpdateConnectedCourse}
+                    canRemove={canChangeMaterial}
+                    onOpenConnect={
+                      materials.list === undefined ? () => void materials.refresh() : undefined
+                    }
+                    onConnectCourse={
+                      canChangeMaterial ? (course) => void connectCourse(course) : undefined
+                    }
+                    onShowOnMap={showConnectedCourseOnMap}
+                    onGoToCourse={goToConnectedCourse}
+                    onUpdateCourse={
+                      canUpdateConnectedCourse
+                        ? (course) => void updateConnectedCourse(course)
+                        : undefined
+                    }
+                    onRemoveCourse={
+                      canChangeMaterial ? (course) => setRemovingConnectedCourse(course) : undefined
+                    }
+                  />
                 ) : null}
                 <LearnSkillTreeCanvas
                   environmentId={environmentId}
@@ -2331,8 +2523,24 @@ export function LearnWorkspaceView({
                   selectedSlug={activeSlug}
                   connectedCourses={connected.enabled ? connected.courses : undefined}
                   openConnectedSourceIds={connected.enabled ? connected.openSourceIds : undefined}
+                  updatingConnectedSourceIds={
+                    connected.enabled ? updatingConnectedSourceIds : undefined
+                  }
+                  revealConnectedCourseRequest={
+                    connected.enabled ? connectedRevealRequest : undefined
+                  }
                   onToggleConnectedCourse={connected.enabled ? connected.setCourseOpen : undefined}
                   onGoToConnectedCourse={connected.enabled ? goToConnectedCourse : undefined}
+                  onUpdateConnectedCourse={
+                    connected.enabled && canUpdateConnectedCourse
+                      ? (course) => void updateConnectedCourse(course)
+                      : undefined
+                  }
+                  onRemoveConnectedCourse={
+                    connected.enabled && canChangeMaterial
+                      ? (course) => setRemovingConnectedCourse(course)
+                      : undefined
+                  }
                   selectedConnected={connectedSelection}
                   onSelectConnected={handleSelectConnected}
                   onOpenConnected={connected.enabled ? openConnectedLesson : undefined}
@@ -2341,7 +2549,7 @@ export function LearnWorkspaceView({
                   detailsShown={detailsShown}
                   onFilterChange={(next) => useLearnStudioStore.getState().setSelectedFilter(next)}
                   onSelectNode={(slug) => {
-                    setConnectedRemovedNotice(null);
+                    setConnectedStatusNotice(null);
                     selectNode(slug);
                     if (mapMode === "graph" && !isNarrowViewport && !detailsOpen) {
                       useLearnStudioStore.getState().setDetailsOpen(true);
@@ -2453,9 +2661,21 @@ export function LearnWorkspaceView({
                 )}
               </div>
             )}
+            {connectedStatusNotice && tree ? (
+              <div
+                role={connectedStatusNotice.tone === "error" ? "alert" : "status"}
+                data-testid="learn-connected-status-notice"
+                className={cn(
+                  "pointer-events-none absolute bottom-3 left-3 z-20 rounded-lg border border-border bg-card/95 px-3 py-1.5 text-xs shadow-sm backdrop-blur-md",
+                  connectedStatusNotice.tone === "error" ? "text-destructive" : "text-foreground",
+                )}
+              >
+                {connectedStatusNotice.text}
+              </div>
+            ) : null}
             {detailsShown && tree ? (
               <CourseDetailsCard
-                materials={materials}
+                materials={materialsWithConnected}
                 mapMode={mapMode}
                 mapControlsRef={setMapControls}
                 mapFooterRef={setMapFooter}
@@ -2581,7 +2801,37 @@ export function LearnWorkspaceView({
           </LearnThreadsPanel>
         ) : null}
 
-        <LearnMaterialDialogs state={materials} />
+        <LearnMaterialDialogs state={materialsWithConnected} />
+        {removingConnectedCourse ? (
+          <AlertDialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setRemovingConnectedCourse(null);
+            }}
+          >
+            <AlertDialogPopup>
+              <AlertDialogHeader>
+                <AlertDialogTitle>
+                  {gt`Remove ${{ name: removingConnectedCourse.title }}?`}
+                </AlertDialogTitle>
+                <AlertDialogDescription>
+                  {gt`This removes ${{ course: removingConnectedCourse.title }} from this map and your tutor's material. The course and your progress stay.`}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <Button variant="outline" onClick={() => setRemovingConnectedCourse(null)}>
+                  <T>Cancel</T>
+                </Button>
+                <Button
+                  variant="destructive"
+                  onClick={() => void confirmRemoveConnectedCourse(removingConnectedCourse)}
+                >
+                  <T>Remove</T>
+                </Button>
+              </AlertDialogFooter>
+            </AlertDialogPopup>
+          </AlertDialog>
+        ) : null}
         {handsOnPreviewOpen ? (
           <LearnHandsOnPreview
             background={background}
@@ -2596,7 +2846,7 @@ export function LearnWorkspaceView({
       </div>
     </LearnQuickHelpContext>
   );
-  return <LearnSources value={materials}>{content}</LearnSources>;
+  return <LearnSources value={materialsWithConnected}>{content}</LearnSources>;
 }
 
 /** The threads sidebar, resizable beside the stage or a sheet over it on narrow windows. */
