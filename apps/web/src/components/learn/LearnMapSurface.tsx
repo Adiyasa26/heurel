@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { LearnConnectedMapFrame } from "./learnConnectedCourses.logic";
 import { SkillTokenNode, type SkillTokenNodeData } from "./LearnSkillTreeNode";
 import {
   learnSkillTreeLod,
@@ -75,6 +76,9 @@ interface Props {
   size: { width: number; height: number };
   nodes: readonly SkillTokenNodeData[];
   edges: readonly SkillEdgeData[];
+  readonly frames?: ReadonlyArray<LearnConnectedMapFrame> | undefined;
+  /** World-space interactive controls (closed big nodes, open frame headers, menus) that stay real buttons even above 64 lessons. */
+  readonly worldOverlay?: ReactNode | undefined;
   readonly animateNodes?: boolean | undefined;
   readonly animationScopeKey?: string | undefined;
   routeActive: boolean;
@@ -213,6 +217,8 @@ export function MapSurface({
   size,
   nodes,
   edges,
+  frames = [],
+  worldOverlay,
   animateNodes = false,
   animationScopeKey,
   routeActive,
@@ -330,6 +336,7 @@ export function MapSurface({
         state.live,
         compact,
         moving?.id,
+        frames,
       );
     };
     const tick = (now: number) => {
@@ -372,7 +379,18 @@ export function MapSurface({
       cancelAnimationFrame(frame);
       reduced?.removeEventListener?.("change", snap);
     };
-  }, [camera, size, nodes, edges, index, compact, virtual, animateNodes, animationScopeKey]);
+  }, [
+    camera,
+    size,
+    nodes,
+    edges,
+    frames,
+    index,
+    compact,
+    virtual,
+    animateNodes,
+    animationScopeKey,
+  ]);
 
   const move = (next: Viewport) => {
     camera.move(next, 0);
@@ -500,7 +518,7 @@ export function MapSurface({
         if (
           e.button !== 0 ||
           !(e.target instanceof Element) ||
-          e.target.closest("button:not([data-node-key])")
+          e.target.closest("button:not([data-node-key]), [data-connected-course-control]")
         )
           return;
         const p = point(e);
@@ -588,6 +606,7 @@ export function MapSurface({
         data-map-layer=""
         className="pointer-events-none absolute left-0 top-0 origin-top-left"
       >
+        {worldOverlay}
         {nodes.map((data) => {
           const { id, entry, selected, spotlight } = data;
           const moving = id === dragging;
@@ -605,6 +624,7 @@ export function MapSurface({
                 data-node-key={id}
                 data-slug={entry.node.slug}
                 data-course={data.courseSourceId ?? undefined}
+                tabIndex={data.tabIndex}
                 className="sr-only"
                 onFocus={() => {
                   focusedKeyRef.current = id;

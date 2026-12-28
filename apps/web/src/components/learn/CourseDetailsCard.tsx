@@ -10,6 +10,7 @@ import {
 import type {
   LearnCheckVerifier,
   LearnCognitiveType,
+  LearnConnectedCourseSource,
   LearnFsrsRating,
   LearnJournalEntryKind,
   LearnJournalProposal,
@@ -78,7 +79,9 @@ import { ScrollArea } from "~/components/ui/scroll-area";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
+import type { LearnConnectedBuildsOnLink } from "./learnConnectedCourses.logic";
 
 import {
   isLearnCheckPassing,
@@ -106,10 +109,28 @@ import {
   isLearnNodeDue,
   isLearnStepUnavailable,
   learnDueSlugSet,
+  type LearnMapResultMark,
   learnNodeVisual,
   learnPathSuggestions,
   summarizeLearnSkillTree,
 } from "./learnSkillTree.logic";
+
+export interface SelectedConnectedLessonDetails {
+  readonly sourceId: string;
+  readonly courseTitle: string;
+  readonly slug: string;
+  readonly title: string;
+  readonly written: boolean;
+  /** Undefined while the connected course is still unchecked (`source === "unchecked"`). */
+  readonly resultMark: LearnMapResultMark | undefined;
+  readonly resultsAt: string | undefined;
+  readonly source: LearnConnectedCourseSource;
+  readonly workspaceRoot: string | undefined;
+  /** Live slug in the connected course, null when deleted there, undefined while unchecked/unavailable. */
+  readonly liveSlug: string | null | undefined;
+  readonly computerLabel: string | null;
+  readonly onOpenInCourse: () => void;
+}
 
 // Matches the thread details panel's related-thread list.
 const CHECK_LIST_INITIAL_COUNT = 6;
@@ -163,6 +184,11 @@ export interface CourseDetailsCardProps {
   readonly enrichment?: ReactNode;
   readonly tree: LearnTreeSnapshot;
   readonly selected: LearnTreeNodeSummary | null;
+  /** Selected lesson from a connected course on the map (kept apart from `selected`). */
+  readonly selectedConnected?: SelectedConnectedLessonDetails | null | undefined;
+  /** Optional connected lessons this own lesson builds on (informational, never a lock). */
+  readonly buildsOnLinks?: ReadonlyArray<LearnConnectedBuildsOnLink> | undefined;
+  readonly onSelectBuildsOn?: ((link: LearnConnectedBuildsOnLink) => void) | undefined;
   readonly nodeDoc: LearnNodeDocument | null;
   /** While the lesson is on screen, the card carries its step and back controls. */
   readonly lessonOpen: boolean;
@@ -229,6 +255,9 @@ export function CourseDetailsCard({
   enrichment,
   tree,
   selected,
+  selectedConnected = null,
+  buildsOnLinks,
+  onSelectBuildsOn,
   nodeDoc,
   lessonOpen,
   stepSlugs = [],
@@ -310,10 +339,13 @@ export function CourseDetailsCard({
               ) : null}
             </>
           ) : null}
-          {lessonOpen || mapMode === "path" || selected !== null ? (
+          {lessonOpen || mapMode === "path" || selected !== null || selectedConnected !== null ? (
             <ModuleSection
               tree={tree}
               selected={selected}
+              selectedConnected={selectedConnected}
+              buildsOnLinks={buildsOnLinks}
+              onSelectBuildsOn={onSelectBuildsOn}
               doc={doc}
               unmet={unmet}
               lessonOpen={lessonOpen}
@@ -808,6 +840,9 @@ function progressWord(node: LearnTreeNodeSummary, gt: ReturnType<typeof useGT>):
 function ModuleSection({
   tree,
   selected,
+  selectedConnected,
+  buildsOnLinks,
+  onSelectBuildsOn,
   doc,
   unmet,
   lessonOpen,
@@ -827,6 +862,9 @@ function ModuleSection({
   CourseDetailsCardProps,
   | "tree"
   | "selected"
+  | "selectedConnected"
+  | "buildsOnLinks"
+  | "onSelectBuildsOn"
   | "lessonOpen"
   | "onBackToTree"
   | "onAskTutorAboutNode"
@@ -874,10 +912,14 @@ function ModuleSection({
           </ThreadDetailsControl>
         ) : null}
         {expanded ? (
-          selected ? (
+          !lessonOpen && selectedConnected ? (
+            <ConnectedLessonCard lesson={selectedConnected} />
+          ) : selected ? (
             <ExpandedModuleContent
               tree={tree}
               selected={selected}
+              buildsOnLinks={buildsOnLinks}
+              onSelectBuildsOn={onSelectBuildsOn}
               doc={doc}
               unmet={unmet}
               lessonOpen={lessonOpen}
@@ -903,9 +945,123 @@ function ModuleSection({
   );
 }
 
+function formatConnectedDate(iso: string, locale: string | undefined): string {
+  const parsed = new Date(iso);
+  return Number.isNaN(parsed.getTime())
+    ? iso
+    : new Intl.DateTimeFormat(locale, {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      }).format(parsed);
+}
+
+function ConnectedLessonCard({ lesson }: { readonly lesson: SelectedConnectedLessonDetails }) {
+  const gt = useGT();
+  const locale = useFormattingLocale();
+  const resultLabel =
+    lesson.resultMark === undefined
+      ? null
+      : lesson.resultMark === "alone"
+        ? gt`Passed alone`
+        : lesson.resultMark === "helped"
+          ? gt`Passed with help`
+          : lesson.resultMark === "unknown"
+            ? gt`Results unavailable`
+            : gt`No result yet`;
+  const formattedDate = lesson.resultsAt ? formatConnectedDate(lesson.resultsAt, locale) : null;
+  const deletedInLive = lesson.liveSlug === null;
+  const canOpen =
+    !deletedInLive &&
+    lesson.workspaceRoot !== undefined &&
+    lesson.source !== "unchecked" &&
+    lesson.source !== "missing";
+
+  return (
+    <div
+      data-testid="learn-connected-lesson-card"
+      data-source-id={lesson.sourceId}
+      data-slug={lesson.slug}
+      className="flex flex-col gap-2 px-2.5 pt-1.5 pb-1.5"
+    >
+      <div className="flex flex-col gap-1">
+        <span dir="auto" className="truncate text-xs font-medium text-muted-foreground">
+          {lesson.courseTitle}
+        </span>
+        <h3
+          dir="auto"
+          className="min-w-0 text-sm leading-snug font-semibold wrap-anywhere text-foreground"
+        >
+          {lesson.title}
+        </h3>
+      </div>
+      {resultLabel !== null || !lesson.written ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {resultLabel !== null ? (
+            <Badge variant="outline" size="control" data-testid="learn-connected-lesson-result">
+              {resultLabel}
+            </Badge>
+          ) : null}
+          {!lesson.written ? (
+            <Badge variant="outline" size="control">
+              <T>Planned</T>
+            </Badge>
+          ) : null}
+        </div>
+      ) : null}
+      {lesson.resultMark === "unknown" ? (
+        <p className="text-xs text-muted-foreground">
+          <T>We couldn't read the results.</T>
+        </p>
+      ) : null}
+      {formattedDate ? (
+        <p className="text-xs text-muted-foreground">
+          {gt`Results from ${{ date: formattedDate }}`}
+        </p>
+      ) : null}
+      <p className="text-xs text-muted-foreground">
+        <T>This lesson is optional. It doesn't affect your progress here.</T>
+      </p>
+      {deletedInLive ? (
+        <p data-testid="learn-connected-lesson-gone" className="text-xs text-muted-foreground">
+          {gt`This lesson is no longer in ${{ course: lesson.courseTitle }}.`}
+        </p>
+      ) : lesson.source === "missing" ? (
+        <p className="text-xs text-muted-foreground">
+          {lesson.computerLabel
+            ? gt`This course isn't on ${{ computer: lesson.computerLabel }} right now. Showing the saved map.`
+            : gt`This course isn't available right now. Showing the saved map.`}
+        </p>
+      ) : lesson.source === "unreadable" ? (
+        <p className="text-xs text-muted-foreground">
+          <T>Showing the saved map.</T>
+        </p>
+      ) : null}
+      {canOpen ? (
+        <div className="pt-0.5">
+          <ThreadDetailsControl
+            data-testid="learn-connected-open-in-course"
+            onClick={lesson.onOpenInCourse}
+          >
+            <SquareArrowOutUpRightIcon
+              aria-hidden="true"
+              className={THREAD_DETAILS_PANEL_ICON_CLASS}
+            />
+            <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+              {gt`Open in ${{ course: lesson.courseTitle }}`}
+            </span>
+          </ThreadDetailsControl>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function ExpandedModuleContent({
   tree,
   selected,
+  buildsOnLinks,
+  onSelectBuildsOn,
   doc,
   unmet,
   lessonOpen,
@@ -922,6 +1078,8 @@ function ExpandedModuleContent({
 }: Pick<
   CourseDetailsCardProps,
   | "tree"
+  | "buildsOnLinks"
+  | "onSelectBuildsOn"
   | "lessonOpen"
   | "onBackToTree"
   | "onAskTutorAboutNode"
@@ -1105,6 +1263,29 @@ function ExpandedModuleContent({
               </span>
             </ThreadDetailsControl>
           ) : null}
+        </div>
+      ) : null}
+      {!lessonOpen && buildsOnLinks && buildsOnLinks.length > 0 ? (
+        <div data-testid="learn-details-builds-on" className="mt-1 flex flex-col gap-0.5 px-1">
+          {buildsOnLinks.map((link) => (
+            <ThreadDetailsControl
+              key={`${link.sourceId}:${link.slug}`}
+              onClick={() => onSelectBuildsOn?.(link)}
+            >
+              <span dir="auto" className="min-w-0 truncate text-xs text-muted-foreground">
+                <T>
+                  Builds on{" "}
+                  <bdi>
+                    <Var>{link.courseTitle}</Var>
+                  </bdi>{" "}
+                  ·{" "}
+                  <bdi>
+                    <Var>{link.lessonTitle}</Var>
+                  </bdi>
+                </T>
+              </span>
+            </ThreadDetailsControl>
+          ))}
         </div>
       ) : null}
       {unmet.length > 0 ? (

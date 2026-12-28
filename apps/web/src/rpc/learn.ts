@@ -66,6 +66,9 @@ import type {
   LearnMaterial,
   LearnMaterialList,
   LearnMaterialProblem,
+  LearnConnectedCourses,
+  LearnConnectedCoursesInput,
+  LearnUpdateConnectedCourseInput,
 } from "@heurel/contracts/learn";
 import type {
   LearnObservationRequestEvent,
@@ -295,6 +298,14 @@ const learnEnvironment = {
   listMaterials: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:listMaterials",
     tag: WS_METHODS.learnListMaterials,
+  }),
+  connectedCourses: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:connectedCourses",
+    tag: WS_METHODS.learnConnectedCourses,
+  }),
+  updateConnectedCourse: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:updateConnectedCourse",
+    tag: WS_METHODS.learnUpdateConnectedCourse,
   }),
   stopGeneration: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:stopGeneration",
@@ -778,6 +789,12 @@ export interface LearnLibraryRpcClient {
   readonly listMaterials: (
     input: LearnListMaterialsInput,
   ) => Promise<LearnCallResult<LearnMaterialList>>;
+  readonly connectedCourses: (
+    input: LearnConnectedCoursesInput,
+  ) => Promise<LearnCallResult<LearnConnectedCourses>>;
+  readonly updateConnectedCourse: (
+    input: LearnUpdateConnectedCourseInput,
+  ) => Promise<LearnCallResult<void>>;
   readonly stopGeneration: (
     input: LearnStopGenerationInput,
   ) => Promise<LearnCallResult<LearnDraft>>;
@@ -821,6 +838,8 @@ export function useLearnLibraryRpcClient(
   const runAllowMaterial = useAtomCommand(learnEnvironment.allowMaterial, options);
   const runRefreshMaterial = useAtomCommand(learnEnvironment.refreshMaterial, options);
   const runListMaterials = useAtomCommand(learnEnvironment.listMaterials, options);
+  const runConnectedCourses = useAtomCommand(learnEnvironment.connectedCourses, options);
+  const runUpdateConnectedCourse = useAtomCommand(learnEnvironment.updateConnectedCourse, options);
   const runStopGeneration = useAtomCommand(learnEnvironment.stopGeneration, options);
   const runSetDraftArchived = useAtomCommand(learnEnvironment.setDraftArchived, options);
   const runDeleteDraft = useAtomCommand(learnEnvironment.deleteDraft, options);
@@ -863,6 +882,10 @@ export function useLearnLibraryRpcClient(
     refreshMaterial: (input, signal) =>
       call((environmentId) => runRefreshMaterial({ environmentId, input }, { signal })),
     listMaterials: (input) => call((environmentId) => runListMaterials({ environmentId, input })),
+    connectedCourses: (input) =>
+      call((environmentId) => runConnectedCourses({ environmentId, input })),
+    updateConnectedCourse: (input) =>
+      call((environmentId) => runUpdateConnectedCourse({ environmentId, input })),
     stopGeneration: (input) => call((environmentId) => runStopGeneration({ environmentId, input })),
     setDraftArchived: (input) =>
       call((environmentId) => runSetDraftArchived({ environmentId, input })),

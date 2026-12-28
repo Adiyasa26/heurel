@@ -21,6 +21,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@heurel/client-runtime/environment";
 import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
 import type {
+  LearnConnectedCourse,
   LearnFsrsRating,
   LearnJournalProposal,
   LearnMistakeEntry,
@@ -44,6 +45,7 @@ import { buildLearnContextRecord } from "@heurel/shared/learnContext";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import {
+  ArrowLeftIcon,
   GraduationCapIcon,
   LibraryIcon,
   LightbulbIcon,
@@ -112,7 +114,18 @@ import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "~/rightPanelLayout";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { type LearnCallResult, useLearnPermissions, useLearnRpcClient } from "~/rpc/learn";
 
-import { CourseDetailsCard } from "./CourseDetailsCard";
+import { CourseDetailsCard, type SelectedConnectedLessonDetails } from "./CourseDetailsCard";
+import {
+  clearLearnConnectedRestore,
+  peekLearnConnectedRestore,
+  readLearnConnectedReturn,
+  resolveConnectedLessonResultMark,
+  resolveLearnBuildsOn,
+  saveLearnConnectedReturn,
+  triggerLearnConnectedReturn,
+  type LearnConnectedBuildsOnLink,
+} from "./learnConnectedCourses.logic";
+import { useLearnConnectedCourses } from "./useLearnConnectedCourses";
 import { resolveLearnDepthPresentation } from "./learnDepth.logic";
 import { useSyncHandsOnTutorThread } from "./useSyncHandsOnTutorThread";
 import {
@@ -147,6 +160,7 @@ import {
   diffLearnUnlocks,
   isLearnStepUnavailable,
   learnCourseLocationKey,
+  learnMapNodeKey,
   learnStepNeedsRepair,
   type LearnConnectedLessonSelection,
 } from "./learnSkillTree.logic";
@@ -257,11 +271,20 @@ export function LearnWorkspaceView({
   const depth = useLearnStudioStore((state) => state.depth);
   const filter = useLearnStudioStore((state) => state.selectedFilter);
 
+  const [initialRestore] = useState(() => peekLearnConnectedRestore(environmentId, workspaceRoot));
+  const [initialRestoreWorkspaceRoot] = useState(workspaceRoot);
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- clear the one-shot Back-to restore entry only after commit so StrictMode double-initializations never drop it
+  useEffect(() => {
+    if (initialRestore !== null) {
+      clearLearnConnectedRestore(environmentId, workspaceRoot, initialRestore);
+    }
+  }, [environmentId, workspaceRoot, initialRestore]);
   const [mapFooter, setMapFooter] = useState<HTMLDivElement | null>(null);
   const [mapControls, setMapControls] = useState<HTMLDivElement | null>(null);
   const [graphControls, setGraphControls] = useState<HTMLDivElement | null>(null);
-  const [mapMode, setMapMode] = useState<"path" | "graph">("path");
-  const [graphSelected, setGraphSelected] = useState(false);
+  const [mapMode, setMapMode] = useState<"path" | "graph">(initialRestore?.mapMode ?? "path");
+  const [graphSelected, setGraphSelected] = useState(Boolean(initialRestore?.selectedSlug));
+  const [connectedRemovedNotice, setConnectedRemovedNotice] = useState<string | null>(null);
   const detailsOpen = useLearnStudioStore((state) => state.detailsOpen);
   const openFiles = useLearnStudioStore((state) => state.files);
   const openFile = useLearnStudioStore((state) => state.openFile);
@@ -300,7 +323,34 @@ export function LearnWorkspaceView({
       : null,
   );
   const [connectedSelection, setConnectedSelection] =
-    useState<LearnConnectedLessonSelection | null>(null);
+    useState<LearnConnectedLessonSelection | null>(initialRestore?.selectedConnected ?? null);
+  const connected = useLearnConnectedCourses({
+    environmentId,
+    courseUid: tree?.courseUid,
+    initialOpenSourceIds: initialRestore?.openSourceIds,
+    onCourseRemoved: (removed) => {
+      const hadSelectedCourse = connectedSelection?.sourceId === removed.sourceId;
+      setConnectedSelection((current) => (current?.sourceId === removed.sourceId ? null : current));
+      setConnectedRemovedNotice(gt`${{ course: removed.title }} was removed.`);
+      if (background || lessonOpen || !workspaceLayoutElement) return;
+      const active = workspaceLayoutElement.ownerDocument.activeElement;
+      const escapedId = CSS.escape(removed.sourceId);
+      const focusInRemovedCourse =
+        active instanceof Element &&
+        workspaceLayoutElement.contains(active) &&
+        active.closest(
+          `[data-source-id="${escapedId}"], [data-course="${escapedId}"], [data-connected-course-button="${escapedId}"], [data-connected-course-hide="${escapedId}"]`,
+        ) !== null;
+      if ((hadSelectedCourse || focusInRemovedCourse) && !isEditableFocused(active)) {
+        workspaceLayoutElement
+          .querySelector<HTMLElement>('[data-testid="learn-skill-tree-viewport"]')
+          ?.focus({ preventScroll: true });
+      }
+    },
+  });
+  const returnTarget = connected.enabled
+    ? readLearnConnectedReturn(environmentId, workspaceRoot)
+    : null;
   const routeGoalSlug = useLearnStudioStore((state) => state.activeRouteGoalSlug);
   // Follow a goal chosen on another surface when the map is already mounted.
   const [prevRouteGoalSlug, setPrevRouteGoalSlug] = useState(routeGoalSlug);
@@ -321,6 +371,11 @@ export function LearnWorkspaceView({
   const [workspaceLayoutElement, setWorkspaceLayoutElement] = useState<HTMLDivElement | null>(null);
   const [maximizeRequested, setMaximizeRequested] = useState(false);
 
+  const folderLocationKey = learnCourseLocationKey(
+    environmentId,
+    workspaceRoot ?? tree?.workspaceRoot,
+    undefined,
+  );
   const courseLocationKey = learnCourseLocationKey(
     environmentId,
     workspaceRoot ?? tree?.workspaceRoot,
@@ -328,12 +383,25 @@ export function LearnWorkspaceView({
   );
   const [prevPlannedRequestKey, setPrevPlannedRequestKey] = useState<string | null>(null);
   const [suppressedPlannedKey, setSuppressedPlannedKey] = useState<string | null>(null);
-  const [prevGraphCourseKey, setPrevGraphCourseKey] = useState(courseLocationKey);
-  if (courseLocationKey !== prevGraphCourseKey) {
-    setPrevGraphCourseKey(courseLocationKey);
+  const [prevFolderLocationKey, setPrevFolderLocationKey] = useState(folderLocationKey);
+  const [prevLoadedCourseId, setPrevLoadedCourseId] = useState<string | null>(
+    tree?.courseId ?? courseId ?? null,
+  );
+  const loadedCourseKey = tree?.courseId ?? courseId ?? null;
+  if (
+    folderLocationKey !== prevFolderLocationKey ||
+    (prevLoadedCourseId !== null &&
+      loadedCourseKey !== null &&
+      loadedCourseKey !== prevLoadedCourseId)
+  ) {
+    setPrevFolderLocationKey(folderLocationKey);
+    setPrevLoadedCourseId(loadedCourseKey);
     setGraphSelected(false);
     setConnectedSelection(null);
     setSuppressedPlannedKey(null);
+    setConnectedRemovedNotice(null);
+  } else if (prevLoadedCourseId === null && loadedCourseKey !== null) {
+    setPrevLoadedCourseId(loadedCourseKey);
   }
   const [prevNodeSlug, setPrevNodeSlug] = useState(nodeSlug);
   if (nodeSlug !== prevNodeSlug) {
@@ -567,7 +635,10 @@ export function LearnWorkspaceView({
     // A route chosen on another surface or in an earlier session comes back with the course.
     const savedGoal = learnRouteGoalOf(result.data);
     const studio = useLearnStudioStore.getState();
-    if (savedGoal !== null && studio.activeRouteGoalSlug === null) {
+    const keepRestoredGraph =
+      initialRestore?.mapMode === "graph" &&
+      isSameLearnWorkspaceRoot(root, initialRestoreWorkspaceRoot);
+    if (!keepRestoredGraph && savedGoal !== null && studio.activeRouteGoalSlug === null) {
       studio.setActiveRouteGoalSlug(savedGoal);
     }
   };
@@ -1219,6 +1290,126 @@ export function LearnWorkspaceView({
     rememberRouteGoal(null);
   };
 
+  const saveReturnTarget = (targetWorkspaceRoot: string) => {
+    if (!environmentId || !workspaceRoot || !tree) return;
+    saveLearnConnectedReturn(environmentId, targetWorkspaceRoot, {
+      fromEnvironmentId: environmentId,
+      fromWorkspaceRoot: workspaceRoot,
+      fromCourseUid: tree.courseUid,
+      fromCourseTitle: tree.title,
+      mapMode,
+      selectedSlug: activeSlug,
+      selectedConnected: connectedSelection,
+      openSourceIds: [...connected.openSourceIds],
+    });
+  };
+
+  const goToConnectedCourse = (course: LearnConnectedCourse) => {
+    if (!environmentId || !course.workspaceRoot) return;
+    saveReturnTarget(course.workspaceRoot);
+    void navigate({
+      to: "/learn",
+      search: {
+        env: environmentId,
+        workspace: course.workspaceRoot,
+        view: "map",
+      },
+    });
+  };
+
+  const openConnectedLesson = (selection: LearnConnectedLessonSelection) => {
+    if (!environmentId) return;
+    const course = connected.courses.find((entry) => entry.sourceId === selection.sourceId);
+    const lesson = course?.picture?.lessons.find((entry) => entry.slug === selection.slug);
+    if (!course || !lesson || !course.workspaceRoot) return;
+    if (course.source === "unchecked" || course.source === "missing") return;
+    const liveSlug = course.liveSlugs ? course.liveSlugs[lesson.slug] : lesson.slug;
+    if (liveSlug === null) return;
+    const targetSlug = liveSlug ?? lesson.slug;
+    saveReturnTarget(course.workspaceRoot);
+    void navigate({
+      to: "/learn",
+      search: {
+        env: environmentId,
+        workspace: course.workspaceRoot,
+        view: lesson.written ? "lesson" : "map",
+        node: targetSlug,
+      },
+    });
+  };
+
+  const returnToPreviousCourse = () => {
+    const target = triggerLearnConnectedReturn(environmentId, workspaceRoot);
+    if (!target) return;
+    void navigate({
+      to: "/learn",
+      search: {
+        env: target.fromEnvironmentId,
+        ...(target.fromCourseUid ? { course: target.fromCourseUid } : {}),
+        workspace: target.fromWorkspaceRoot,
+        view: "map",
+        ...(target.selectedSlug ? { node: target.selectedSlug } : {}),
+      },
+    });
+  };
+
+  const buildsOnByOwnSlug =
+    connected.enabled && tree && connected.courses.length > 0
+      ? resolveLearnBuildsOn(tree.nodes, connected.courses)
+      : null;
+
+  const selectedBuildsOnLinks =
+    selected && buildsOnByOwnSlug ? buildsOnByOwnSlug.get(selected.slug) : undefined;
+
+  const selectedConnectedCourse =
+    connected.enabled && connectedSelection !== null
+      ? (connected.courses.find((entry) => entry.sourceId === connectedSelection.sourceId) ?? null)
+      : null;
+  const selectedConnectedLesson =
+    selectedConnectedCourse && connectedSelection !== null
+      ? (selectedConnectedCourse.picture?.lessons.find(
+          (entry) => entry.slug === connectedSelection.slug,
+        ) ?? null)
+      : null;
+  const selectedConnectedDetails: SelectedConnectedLessonDetails | null =
+    selectedConnectedCourse && selectedConnectedLesson && connectedSelection !== null
+      ? {
+          sourceId: selectedConnectedCourse.sourceId,
+          courseTitle: selectedConnectedCourse.title,
+          slug: selectedConnectedLesson.slug,
+          title: selectedConnectedLesson.title,
+          written: selectedConnectedLesson.written,
+          resultMark: resolveConnectedLessonResultMark(
+            selectedConnectedCourse,
+            selectedConnectedLesson.slug,
+          ),
+          resultsAt: selectedConnectedCourse.resultsAt,
+          source: selectedConnectedCourse.source,
+          workspaceRoot: selectedConnectedCourse.workspaceRoot,
+          liveSlug:
+            selectedConnectedCourse.liveSlugs &&
+            Object.hasOwn(selectedConnectedCourse.liveSlugs, selectedConnectedLesson.slug)
+              ? selectedConnectedCourse.liveSlugs[selectedConnectedLesson.slug]
+              : undefined,
+          computerLabel: connected.computerLabel,
+          onOpenInCourse: () => openConnectedLesson(connectedSelection),
+        }
+      : null;
+
+  const handleSelectConnected = (selection: LearnConnectedLessonSelection | null) => {
+    setConnectedRemovedNotice(null);
+    setConnectedSelection(selection);
+    if (selection !== null && !isNarrowViewport && !detailsOpen) {
+      useLearnStudioStore.getState().setDetailsOpen(true);
+    }
+  };
+
+  const handleSelectBuildsOn = (link: LearnConnectedBuildsOnLink) => {
+    if (mapMode !== "graph") changeMapMode("graph");
+    connected.setCourseOpen(link.sourceId, true);
+    handleSelectConnected({ sourceId: link.sourceId, slug: link.slug });
+  };
+
   const tutorNodeContext =
     tree && selected
       ? {
@@ -1336,6 +1527,29 @@ export function LearnWorkspaceView({
     if (event.defaultPrevented || isEditableFocused(event.target)) return;
     handleReaderKey(event);
     handleRouteKey(event);
+    if (
+      !event.defaultPrevented &&
+      event.key === "Escape" &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey &&
+      mapMode === "graph" &&
+      !lessonOpen &&
+      connectedSelection !== null &&
+      !(
+        event.target instanceof Element &&
+        event.target.closest('[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"]')
+      )
+    ) {
+      const targetKey = learnMapNodeKey(connectedSelection.sourceId, connectedSelection.slug);
+      event.preventDefault();
+      setConnectedSelection(null);
+      workspaceLayoutElement
+        ?.querySelector<HTMLElement>(`button[data-node-key="${CSS.escape(targetKey)}"]`)
+        ?.focus({ preventScroll: true });
+      return;
+    }
     if (event.defaultPrevented) return;
     const action = matchLearnShortcut(event, navigator.platform, learnShortcuts);
     // While a session runs, the desktop host owns these globally and the overlay handles them;
@@ -1397,6 +1611,7 @@ export function LearnWorkspaceView({
       const nodeRequest = ++nodeSeq.current;
       loadNodeForEffect(selectedSlug, treeCourseId, nodeRequest);
     }
+    void connected.refresh();
   };
   useLearnResultsReload(() => {
     reloadCourse();
@@ -1692,6 +1907,20 @@ export function LearnWorkspaceView({
             ) : null}
             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? titlebarControls : null}
             {heading}
+            {returnTarget ? (
+              <Button
+                size="xs"
+                variant="outline"
+                data-testid="learn-connected-return"
+                className="relative z-10 shrink-0 [-webkit-app-region:no-drag]"
+                onClick={returnToPreviousCourse}
+              >
+                <ArrowLeftIcon aria-hidden="true" className="size-3.5" />
+                <span className="max-w-44 truncate">
+                  {gt`Back to ${{ course: returnTarget.fromCourseTitle }}`}
+                </span>
+              </Button>
+            ) : null}
             <div
               className={cn(
                 "relative z-10 flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag] max-sm:gap-0.5",
@@ -2082,6 +2311,15 @@ export function LearnWorkspaceView({
             ) : tree ? (
               <>
                 <h1 className="sr-only">{tree.title}</h1>
+                {connectedRemovedNotice ? (
+                  <div
+                    role="status"
+                    data-testid="learn-connected-removed-notice"
+                    className="pointer-events-none absolute bottom-3 left-3 z-20 rounded-lg border border-border bg-card/95 px-3 py-1.5 text-xs text-foreground shadow-sm backdrop-blur-md"
+                  >
+                    {connectedRemovedNotice}
+                  </div>
+                ) : null}
                 <LearnSkillTreeCanvas
                   environmentId={environmentId}
                   controlsHost={detailsShown ? mapControls : null}
@@ -2091,13 +2329,19 @@ export function LearnWorkspaceView({
                   onModeChange={changeMapMode}
                   tree={tree}
                   selectedSlug={activeSlug}
+                  connectedCourses={connected.enabled ? connected.courses : undefined}
+                  openConnectedSourceIds={connected.enabled ? connected.openSourceIds : undefined}
+                  onToggleConnectedCourse={connected.enabled ? connected.setCourseOpen : undefined}
+                  onGoToConnectedCourse={connected.enabled ? goToConnectedCourse : undefined}
                   selectedConnected={connectedSelection}
-                  onSelectConnected={setConnectedSelection}
+                  onSelectConnected={handleSelectConnected}
+                  onOpenConnected={connected.enabled ? openConnectedLesson : undefined}
                   filter={filter}
                   insetRight={detailsInset}
                   detailsShown={detailsShown}
                   onFilterChange={(next) => useLearnStudioStore.getState().setSelectedFilter(next)}
                   onSelectNode={(slug) => {
+                    setConnectedRemovedNotice(null);
                     selectNode(slug);
                     if (mapMode === "graph" && !isNarrowViewport && !detailsOpen) {
                       useLearnStudioStore.getState().setDetailsOpen(true);
@@ -2223,6 +2467,9 @@ export function LearnWorkspaceView({
                 }
                 tree={tree}
                 selected={selected}
+                selectedConnected={selectedConnectedDetails}
+                buildsOnLinks={selectedBuildsOnLinks}
+                onSelectBuildsOn={handleSelectBuildsOn}
                 nodeDoc={nodeDoc}
                 lessonOpen={lessonShown}
                 stepSlugs={lessonStepSlugs}
