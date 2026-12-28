@@ -5373,4 +5373,37 @@ describe("LearnWorkspaceView Hands-On session", () => {
       processId: 3,
     });
   });
+
+  it("opens the map in Graph centered on an unwritten off-path lesson even when another place was remembered", async () => {
+    const base = makeRouteTree();
+    const plannedOffPath: LearnTreeSnapshot = {
+      ...base,
+      nodes: base.nodes.map((entry) =>
+        entry.slug === "tips" ? { ...entry, readiness: "planned" } : entry,
+      ),
+    };
+    await reset(plannedOffPath, LOCKED_NODE);
+    await using _viewport = await widenViewport();
+
+    // First visit: switch to Graph and pan/zoom away so a camera is remembered for this folder.
+    {
+      await using _screen = await render(<Workspace />);
+      await userEvent.click(page.getByRole("button", { name: "Graph" }));
+      await userEvent.click(page.getByRole("button", { name: "Zoom out" }));
+      await userEvent.click(page.getByRole("button", { name: "Zoom out" }));
+      await expect.element(page.getByTestId("learn-skill-tree-zoom")).toHaveTextContent("80%");
+    }
+
+    // Reopen asking for the unwritten off-path lesson in lesson view: must land on Graph map at `tips`, never an empty reader.
+    await using _screen = await render(<Workspace initialNodeSlug="tips" initialView="lesson" />);
+    await expect.element(page.getByTestId("learn-lesson-reader")).not.toBeInTheDocument();
+    await expect
+      .element(page.getByTestId("learn-skill-tree-canvas"))
+      .toHaveAttribute("data-route-mode", "full");
+    await expect
+      .element(page.getByRole("button", { name: /Quick Tips, .*Planned/ }))
+      .toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => useLearnStudioStore.getState().lessonOpen).toBe(false);
+    await expect.element(page.getByTestId("learn-skill-tree-zoom")).toHaveTextContent("100%");
+  });
 });

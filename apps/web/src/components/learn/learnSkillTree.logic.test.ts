@@ -11,6 +11,7 @@ import { useLearnStudioStore } from "~/learnStudioStore";
 
 import { LEARN_AUTHORING_PACK } from "@heurel/shared/learnAuthoring";
 import { buildLearnRouteSlugs, learnContinueSlug } from "@heurel/shared/learnTree";
+import { overviewCanvasLabelFontSize } from "./learnMapPaint";
 
 import {
   centerLearnSkillTreeView,
@@ -20,6 +21,9 @@ import {
   fitLearnSkillTree,
   focusLearnSkillTree,
   isLearnStepUnavailable,
+  learnCourseLocationKey,
+  learnMapNodeKey,
+  learnMapResultMark,
   layoutLearnSkillTree,
   layoutLearnSkillTreeGeometry,
   LEARN_SKILL_LABEL_GAP,
@@ -39,6 +43,7 @@ import {
   learnSkillTreeOpenRegion,
   learnSkillTreeRouteRegion,
   matchesLearnSkillTreeFilter,
+  nearestLearnMapNode,
   nearestLearnSkillNode,
   refocusLearnSkillTree,
   resolveGraphOverlaps,
@@ -379,10 +384,10 @@ describe("skill tree view", () => {
     // The point under the cursor stays put.
     expect((100 - zoomed.x) / zoomed.scale).toBeCloseTo(100);
     expect(LEARN_SKILL_TREE_OVERVIEW_SCALE).toBe(0.55);
-    expect(LEARN_SKILL_TREE_MIN_SCALE).toBe(0.25);
+    expect(LEARN_SKILL_TREE_MIN_SCALE).toBe(0.12);
     expect(
-      fitLearnSkillTree({ width: 4000, height: 2000 }, { width: 800, height: 600 }).scale,
-    ).toBe(0.25);
+      fitLearnSkillTree({ width: 10000, height: 2000 }, { width: 800, height: 600 }).scale,
+    ).toBe(0.12);
   });
 
   it("keeps a tree wider than the room at minimum zoom clear of the left rail", () => {
@@ -391,9 +396,44 @@ describe("skill tree view", () => {
       { width: 800, height: 600 },
       { left: 92, right: 312 },
     );
-    expect(fitted.scale).toBe(0.25);
+    expect(fitted.scale).toBe(0.12);
     expect(6000 * fitted.scale).toBeGreaterThan(800 - 92 - 312);
     expect(fitted.x).toBe(92);
+  });
+
+  it("keys map nodes and session state by course location and keeps overview landmark labels at least 12px", () => {
+    expect(learnMapNodeKey(null, "intro")).toBe("intro");
+    expect(learnMapNodeKey("src-js", "intro")).toBe("connected:src-js:intro");
+    expect(learnMapNodeKey("src-js", "intro")).not.toBe(learnMapNodeKey(null, "intro"));
+    expect(learnMapNodeKey("src-js", "intro")).not.toBe(learnMapNodeKey("src-py", "intro"));
+
+    expect(learnCourseLocationKey("env-a", "/courses/ts", "ts")).not.toBe(
+      learnCourseLocationKey("env-b", "/courses/ts", "ts"),
+    );
+    expect(learnCourseLocationKey("env-a", "/courses/ts-1", "ts")).not.toBe(
+      learnCourseLocationKey("env-a", "/courses/ts-2", "ts"),
+    );
+
+    expect(learnMapResultMark({ status: "owned" }, true)).toBe("alone");
+    expect(learnMapResultMark({ status: "assisted" }, true)).toBe("helped");
+    expect(learnMapResultMark({ status: "active" }, false)).toBe("none");
+    expect(learnMapResultMark({ status: "active" }, false, "unknown")).toBe("unknown");
+
+    for (const zoom of [0.12, 0.25, 0.5]) {
+      expect(overviewCanvasLabelFontSize(zoom, true, "auto") * zoom).toBeGreaterThanOrEqual(12);
+      expect(overviewCanvasLabelFontSize(zoom, true, "all") * zoom).toBeGreaterThanOrEqual(12);
+    }
+
+    expect(
+      nearestLearnMapNode(
+        [
+          { id: "connected:js:a", x: 0, y: 0, width: 44, height: 44 },
+          { id: "connected:js:b", x: 120, y: 0, width: 44, height: 44 },
+        ],
+        "connected:js:a",
+        "right",
+      ),
+    ).toBe("connected:js:b");
   });
 
   it("centers one node in the room between the controls", () => {

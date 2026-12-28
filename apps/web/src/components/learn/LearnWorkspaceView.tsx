@@ -146,7 +146,9 @@ import { LearnSkillTreeCanvas } from "./LearnSkillTreeCanvas";
 import {
   diffLearnUnlocks,
   isLearnStepUnavailable,
+  learnCourseLocationKey,
   learnStepNeedsRepair,
+  type LearnConnectedLessonSelection,
 } from "./learnSkillTree.logic";
 import {
   buildLearnTreeDisplayRows,
@@ -314,16 +316,26 @@ export function LearnWorkspaceView({
   const [workspaceLayoutElement, setWorkspaceLayoutElement] = useState<HTMLDivElement | null>(null);
   const [maximizeRequested, setMaximizeRequested] = useState(false);
 
-  const currentCourseId = tree?.courseId ?? null;
-  const [prevGraphCourseId, setPrevGraphCourseId] = useState(currentCourseId);
-  if (currentCourseId !== prevGraphCourseId) {
-    setPrevGraphCourseId(currentCourseId);
+  const courseLocationKey = learnCourseLocationKey(
+    environmentId,
+    workspaceRoot ?? tree?.workspaceRoot,
+    tree?.courseId,
+  );
+  const [connectedSelection, setConnectedSelection] =
+    useState<LearnConnectedLessonSelection | null>(null);
+  const [prevGraphCourseKey, setPrevGraphCourseKey] = useState(courseLocationKey);
+  if (courseLocationKey !== prevGraphCourseKey) {
+    setPrevGraphCourseKey(courseLocationKey);
     setGraphSelected(false);
+    setConnectedSelection(null);
   }
   const [prevNodeSlug, setPrevNodeSlug] = useState(nodeSlug);
   if (nodeSlug !== prevNodeSlug) {
     setPrevNodeSlug(nodeSlug);
-    if (nodeSlug !== undefined) setGraphSelected(true);
+    if (nodeSlug !== undefined) {
+      setGraphSelected(true);
+      setConnectedSelection(null);
+    }
   }
   // A guided path can share a goal with a saved route but have different steps, even before the save lands.
   const [leftSavedRouteId, setLeftSavedRouteId] = useState<string | null>(null);
@@ -361,10 +373,11 @@ export function LearnWorkspaceView({
     readonly slugs: ReadonlyArray<string>;
     readonly shownOnMap: boolean;
   } | null>(null);
-  // The node the learner just left for the map, which the map centers on once.
+  // The node the learner just left for the map (or was directed to), which the map centers on once.
   const [mapArrival, setMapArrival] = useState<{
     readonly slug: string;
     readonly unlocked: ReadonlyArray<string>;
+    readonly forceFocus?: boolean | undefined;
   } | null>(null);
   const treeSeq = useRef(0);
   const nodeSeq = useRef(0);
@@ -387,6 +400,37 @@ export function LearnWorkspaceView({
     tree && recommendedGoal
       ? buildLearnRouteSlugs(tree.nodes, recommendedGoal)
       : followedRouteSlugs;
+  const requestedNode =
+    tree !== null && nodeSlug !== undefined
+      ? (tree.nodes.find((node) => node.slug === nodeSlug) ?? null)
+      : null;
+  const requestedPlanned =
+    requestedNode !== null && isLearnStepUnavailable(requestedNode) ? requestedNode : null;
+  const plannedRequestKey =
+    requestedPlanned !== null
+      ? `${courseLocationKey}\u0000${requestedPlanned.slug}\u0000${view ?? ""}`
+      : null;
+  const [handledPlannedKey, setHandledPlannedKey] = useState<string | null>(null);
+  if (
+    requestedPlanned !== null &&
+    plannedRequestKey !== null &&
+    plannedRequestKey !== handledPlannedKey
+  ) {
+    setHandledPlannedKey(plannedRequestKey);
+    if (!mapSteps.includes(requestedPlanned.slug) && mapMode !== "graph") {
+      setMapMode("graph");
+    }
+    setGraphSelected(true);
+    setConnectedSelection(null);
+    setMapArrival({ slug: requestedPlanned.slug, unlocked: [], forceFocus: true });
+  }
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- redirect an unwritten lesson URL back to the map
+  useEffect(() => {
+    if (requestedPlanned === null || !lessonOpen) return;
+    useLearnStudioStore.getState().setLessonOpen(false);
+    onViewChange?.("map");
+  }, [requestedPlanned, lessonOpen, onViewChange]);
+
   const initialSlug = tree ? pickInitialLearnNodeSlug(tree, preferredSlug) : preferredSlug;
   const activeSlug =
     !lessonOpen && mapMode === "graph" && !graphSelected
@@ -572,6 +616,7 @@ export function LearnWorkspaceView({
 
   const selectNode = (slug: string, nextView?: LearnView) => {
     setGraphSelected(true);
+    setConnectedSelection(null);
     clearQuickHelpOnNodeChange(slug);
     useLearnStudioStore.getState().setActiveSlug(slug);
     onNodeChange(slug, nextView);
@@ -1347,7 +1392,12 @@ export function LearnWorkspaceView({
     if (ended) reloadAfterHandsOn();
   }, [overlay.active]);
 
-  const lessonShown = lessonOpen && tree !== null && workspaceRoot !== null;
+  const lessonShown =
+    lessonOpen &&
+    tree !== null &&
+    workspaceRoot !== null &&
+    !(selected !== null && isLearnStepUnavailable(selected)) &&
+    requestedPlanned === null;
   const rememberLesson = useEffectEvent(async (slug: string) => {
     if (!environmentId || !workspaceRoot || !tree || !canRecordCourseOpened) return;
     const result = await library.recordCourseOpened({
@@ -2014,6 +2064,7 @@ export function LearnWorkspaceView({
               <>
                 <h1 className="sr-only">{tree.title}</h1>
                 <LearnSkillTreeCanvas
+                  environmentId={environmentId}
                   controlsHost={detailsShown ? mapControls : null}
                   graphControlsHost={detailsShown ? graphControls : null}
                   mode={mapMode}
@@ -2021,6 +2072,8 @@ export function LearnWorkspaceView({
                   onModeChange={changeMapMode}
                   tree={tree}
                   selectedSlug={activeSlug}
+                  selectedConnected={connectedSelection}
+                  onSelectConnected={setConnectedSelection}
                   filter={filter}
                   insetRight={detailsInset}
                   detailsShown={detailsShown}
