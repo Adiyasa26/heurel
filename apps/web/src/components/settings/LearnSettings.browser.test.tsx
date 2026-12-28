@@ -1,14 +1,40 @@
+import { AuthOrchestrationReadScope } from "@heurel/contracts/auth";
+import { WS_METHODS } from "@heurel/contracts/rpc";
+import { DEFAULT_SERVER_SETTINGS } from "@heurel/contracts/settings";
+import type * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "../../index.css";
+import {
+  ENVIRONMENT_ID,
+  answerRpc,
+  installFakeEnvironment,
+  type FakeDriver,
+} from "../../../test/fakeEnvironment";
+import { openApp } from "../../../test/openApp";
 import { act, render } from "../../../test/render";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import {
   __resetClientSettingsPersistenceForTests,
   getClientSettings,
   updateClientSettings,
 } from "../../hooks/useSettings";
+import { environmentSession } from "../../state/session";
 import { LearnSettingsPanel } from "./LearnSettings";
+
+vi.mock(
+  "../../../../../packages/client-runtime/src/connection/driver.ts",
+  async (importOriginal) => {
+    const [actual, { fakeDriver }, Layer] = await Promise.all([
+      importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
+      import("../../../test/fakeEnvironment"),
+      import("effect/Layer"),
+    ]);
+    return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
+  },
+);
 
 const settingsPatches = vi.hoisted(() => [] as unknown[]);
 vi.mock("../../hooks/useSettings", async (original) => {
@@ -235,5 +261,80 @@ describe("LearnSettingsPanel", () => {
     await userEvent.click(resetButton);
     await expect.element(toggle).not.toBeChecked();
     expect(getClientSettings().learnHideFromRecordings).toBe(false);
+  });
+
+  it("hides automatic next chapter on older servers, shows computer name and toggles via ScopedSwitch on new servers, and locks on limited connections", async () => {
+    using _env = await setup("Windows");
+
+    // Older server (no learnAutoWriteNextChapter capability): switch is hidden.
+    {
+      using _fake = installFakeEnvironment([], {
+        capabilities: { learnChapterWriter: true },
+        settings: { autoWriteNextChapter: false },
+      });
+      appAtomRegistry.refresh(environmentSession.sessionStateAtom(ENVIRONMENT_ID));
+      await using app = await openApp("/settings/learn");
+      await expect.element(page.getByRole("switch", { name: "Lesson sounds" })).toBeVisible();
+      expect(
+        app.container.querySelector('[aria-label="Write the next chapter automatically"]'),
+      ).toBeNull();
+    }
+
+    // Supporting server: shows computer name, exact description, toggles via ScopedSwitch, and shows notice when on.
+    {
+      let savedSettings = { ...DEFAULT_SERVER_SETTINGS, autoWriteNextChapter: false };
+      const patches: Array<Record<string, unknown>> = [];
+      using _fake = installFakeEnvironment([], {
+        capabilities: { learnChapterWriter: true, learnAutoWriteNextChapter: true },
+        settings: { autoWriteNextChapter: false },
+      });
+      appAtomRegistry.refresh(environmentSession.sessionStateAtom(ENVIRONMENT_ID));
+      using _updateRpc = answerRpc(WS_METHODS.serverUpdateSettings, (input) => {
+        const patch = (input as { readonly patch?: Record<string, unknown> }).patch ?? {};
+        patches.push(patch);
+        savedSettings = { ...savedSettings, ...patch };
+        return Effect.succeed(savedSettings);
+      });
+
+      await using app = await openApp("/settings/learn");
+
+      const toggle = page.getByRole("switch", { name: "Write the next chapter automatically" });
+      await expect.element(toggle).toBeVisible();
+      await expect.element(toggle).not.toBeChecked();
+      await expect
+        .element(
+          page.getByText(
+            "Heurel writes one chapter ahead when you finish half of the latest chapter, including a quiz or exercise. This uses your AI plan.",
+          ),
+        )
+        .toBeVisible();
+      await expect.element(page.getByText(/Applies to .+\./)).toBeVisible();
+      expect(app.container.textContent).not.toContain(
+        "Writing already underway continues if you turn this off.",
+      );
+
+      await userEvent.click(toggle);
+      await expect.element(toggle).toBeChecked();
+      expect(patches).toEqual([{ autoWriteNextChapter: true }]);
+      await expect
+        .element(page.getByText("Writing already underway continues if you turn this off."))
+        .toBeVisible();
+    }
+
+    // Limited connection (no settings.write scope): shows saved true value and cannot change it.
+    {
+      using _fake = installFakeEnvironment([], {
+        capabilities: { learnChapterWriter: true, learnAutoWriteNextChapter: true },
+        scopes: [AuthOrchestrationReadScope],
+        settings: { autoWriteNextChapter: true },
+      });
+      appAtomRegistry.refresh(environmentSession.sessionStateAtom(ENVIRONMENT_ID));
+      await using _app = await openApp("/settings/learn");
+
+      const toggle = page.getByRole("switch", { name: "Write the next chapter automatically" });
+      await expect.element(toggle).toBeVisible();
+      await expect.element(toggle).toBeChecked();
+      expect(toggle.element().closest("[inert]")).not.toBeNull();
+    }
   });
 });

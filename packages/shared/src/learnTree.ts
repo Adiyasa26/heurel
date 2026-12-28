@@ -1881,6 +1881,7 @@ export interface LearnDoneNode {
   readonly status: LearnNodeStatus;
   readonly hasCheck?: boolean | undefined;
   readonly readAt?: string | undefined;
+  readonly testedOut?: boolean | undefined;
   /** Without one, the node is read as an article, as nodes from before kinds were sent were. */
   readonly kind?: LearnAuthoredNodeKind | undefined;
   readonly handsOn?: boolean | undefined;
@@ -1896,12 +1897,14 @@ export function learnNodeCompletesOnRead(node: Omit<LearnDoneNode, "status" | "r
 }
 
 /**
- * Done, for routes and Continue: a checked node once it passes at Silver or Gold, an article once
- * read. Practice is never done by reading it, check or not. Mastery counts checks only.
+ * Done, for routes and Continue: a checked node once it passes at Silver or Gold, a tested-out
+ * node, or an article once read. Practice is never done by reading it, check or not. Mastery
+ * counts checks only.
  */
 export function isLearnNodeDone(node: LearnDoneNode): boolean {
   return (
     PASSED_STATUSES.has(node.status) ||
+    node.testedOut === true ||
     (node.readAt !== undefined && learnNodeCompletesOnRead(node))
   );
 }

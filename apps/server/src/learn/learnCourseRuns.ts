@@ -29,7 +29,10 @@ export const isTerminalLearnRunStatus = (status: OrchestrationV2RunStatus) =>
 export const isLiveLearnRun = (run: Pick<OrchestrationV2Run, "status" | "queueHeld">) =>
   !isTerminalLearnRunStatus(run.status) && !(run.status === "queued" && run.queueHeld === true);
 
-const hasLiveWorkOnThread = Effect.fnUntraced(function* (threadId: ThreadId) {
+const hasLiveWorkOnThread = Effect.fnUntraced(function* (
+  threadId: ThreadId,
+  includePendingRequests: boolean,
+) {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const hasRun = yield* projections.getThreadRecords(threadId, ["runs"]).pipe(
     Effect.map((records) => records.runs.some(isLiveLearnRun)),
@@ -41,12 +44,15 @@ const hasLiveWorkOnThread = Effect.fnUntraced(function* (threadId: ThreadId) {
     .getThreadShell(threadId)
     .pipe(Effect.orElseSucceed(() => "error" as const));
   if (shell === "error") return true;
+  if (includePendingRequests && shell?.pendingRuntimeRequest != null) return true;
   return (shell?.pendingBackgroundTasks?.length ?? 0) > 0;
 });
 
 export interface LearnCourseRunCheckOptions {
   readonly includeChildren?: boolean | undefined;
   readonly excludeRootThreadIds?: ReadonlyArray<ThreadId> | undefined;
+  /** Also treat a thread with an open question or approval request as busy. */
+  readonly includePendingRequests?: boolean | undefined;
 }
 
 /**
@@ -83,7 +89,7 @@ export const hasLiveRunOnThreads = Effect.fn("learnCourseRuns.hasLiveRunOnThread
         if (!excluded.has(child)) family.add(child);
       }
     }
-    if (yield* hasLiveWorkOnThread(threadId)) return true;
+    if (yield* hasLiveWorkOnThread(threadId, options?.includePendingRequests === true)) return true;
   }
   return false;
 });

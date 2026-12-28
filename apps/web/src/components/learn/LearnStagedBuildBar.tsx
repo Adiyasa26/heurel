@@ -1,6 +1,7 @@
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
 import {
+  findLearnCourseAutoWrite,
   findLearnCourseWriting,
   isLearnChapterWritingOpen,
   isLearnChapterWritingPaused,
@@ -17,6 +18,7 @@ import type {
   LearnTreeSnapshot,
 } from "@heurel/contracts/learn";
 import {
+  learnAutoWritePlan,
   learnStagedLearnerEvidence,
   learnStagedProgress,
   learnStagedStageKey,
@@ -45,6 +47,7 @@ import {
   useProjects,
   useQuietThreadShell,
   useQuietThreadShells,
+  useServerConfigs,
 } from "~/state/entities";
 import { useEnvironmentScope } from "~/state/session";
 import { threadEnvironment } from "~/state/threads";
@@ -199,6 +202,11 @@ export function useLearnCourseWriting({
   const m = useMessages();
   const writer = useLearnChapterWriter(environmentId);
   const writingMap = useLearnWritingState(environmentId);
+  const serverConfigs = useServerConfigs();
+  const serverConfig = environmentId !== null ? serverConfigs.get(environmentId) : undefined;
+  const autoWriteSupported =
+    serverConfig?.environment.capabilities.learnAutoWriteNextChapter === true;
+  const autoWriteOn = autoWriteSupported && serverConfig?.settings.autoWriteNextChapter === true;
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const updateMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
@@ -249,6 +257,13 @@ export function useLearnCourseWriting({
   const record =
     serverBacked && tree !== null
       ? (findLearnCourseWriting(writingMap, {
+          courseUid,
+          workspaceRoot: tree.workspaceRoot,
+        }) ?? null)
+      : null;
+  const serverAutoWrite =
+    serverBacked && autoWriteOn && tree !== null
+      ? (findLearnCourseAutoWrite(writingMap, {
           courseUid,
           workspaceRoot: tree.workspaceRoot,
         }) ?? null)
@@ -426,7 +441,12 @@ export function useLearnCourseWriting({
   }, [readyBanner]);
 
   const snoozedUntil = shell?.snoozedUntil ?? null;
-  const now = useNowAfter(snoozedUntil ? Date.parse(snoozedUntil) : null);
+  const autoWriteLimitUntil =
+    serverAutoWrite !== null && typeof serverAutoWrite !== "string"
+      ? serverAutoWrite.limitUntil
+      : null;
+  const wakeTimeIso = snoozedUntil ?? autoWriteLimitUntil;
+  const now = useNowAfter(wakeTimeIso ? Date.parse(wakeTimeIso) : null);
   const resetAt = shell ? threadLimitNoticeResetAt(shell, now) : null;
   const resetPassed = useDeadlinePassed(resetAt ? Date.parse(resetAt) : null);
 
@@ -1055,6 +1075,57 @@ export function useLearnCourseWriting({
             detailsButtonSummary: gt`${plural({ count }, { "=1": "1 lesson needs repair", other: part`${{ count }} lessons need repair` })}`,
             start: startTarget,
           };
+        } else if (serverAutoWrite !== null) {
+          let line: string;
+          if (serverAutoWrite === "tutor-busy") {
+            line = clusterName
+              ? gt`${{ chapter: clusterName }} will start when your tutor is free.`
+              : gt`Next chapter will start when your tutor is free.`;
+          } else if (serverAutoWrite === "other-course") {
+            line = clusterName
+              ? gt`${{ chapter: clusterName }} will start after another course's chapter.`
+              : gt`Next chapter will start after another course's chapter.`;
+          } else {
+            const when = serverAutoWrite.limitUntil
+              ? formatUpcomingAt(serverAutoWrite.limitUntil, timestampFormat, now, undefined, m)
+              : "";
+            line =
+              when.length > 0
+                ? clusterName
+                  ? gt`${{ chapter: clusterName }} waits until your limit resets ${{ when }}.`
+                  : gt`Next chapter waits until your limit resets ${{ when }}.`
+                : clusterName
+                  ? gt`${{ chapter: clusterName }} waits until your limit resets.`
+                  : gt`Next chapter waits until your limit resets.`;
+          }
+          resolved = {
+            progress,
+            record: null,
+            clusterName,
+            state:
+              serverAutoWrite === "tutor-busy" && tutorWorkingInCourse ? "tutor-busy" : "planned",
+            working: false,
+            busy,
+            serverBacked: true,
+            blocked: tutorWorkingInCourse ? "tutor-busy" : null,
+            line,
+            primaryAction: canOperate
+              ? {
+                  label: gt`Write now`,
+                  ariaLabel: clusterName
+                    ? gt`Write chapter ${{ chapter: clusterName }}`
+                    : gt`Write next chapter`,
+                  disabled: busy || tutorWorkingInCourse,
+                  preservesFocus: true,
+                  onClick: () => void startChapter(),
+                }
+              : null,
+            quietAction: null,
+            error: errorMessage,
+            detailsIndicator: "planned",
+            detailsButtonSummary: null,
+            start: startTarget,
+          };
         } else if (tutorWorkingInCourse) {
           resolved = {
             progress,
@@ -1084,6 +1155,39 @@ export function useLearnCourseWriting({
             start: startTarget,
           };
         } else {
+          const autoPlan = autoWriteOn
+            ? learnAutoWritePlan(tree.nodes, tree.clusters ?? [])
+            : { kind: "ineligible" as const };
+          const latestName =
+            autoPlan.kind !== "ineligible"
+              ? autoPlan.latestCluster?.title?.trim() || autoPlan.latestCluster?.id.trim() || null
+              : null;
+          let line: string;
+          if (autoPlan.kind === "needs-both") {
+            line =
+              clusterName && latestName
+                ? gt`${{ next: clusterName }} starts when you finish half of ${{ latest: latestName }}, including a quiz or exercise.`
+                : clusterName
+                  ? gt`${{ next: clusterName }} starts when you finish half of this chapter, including a quiz or exercise.`
+                  : latestName
+                    ? gt`Next chapter starts when you finish half of ${{ latest: latestName }}, including a quiz or exercise.`
+                    : gt`Next chapter starts when you finish half of this chapter, including a quiz or exercise.`;
+          } else if (autoPlan.kind === "needs-half") {
+            line =
+              clusterName && latestName
+                ? gt`${{ next: clusterName }} starts when you're halfway through ${{ latest: latestName }}.`
+                : clusterName
+                  ? gt`${{ next: clusterName }} starts when you're halfway through this chapter.`
+                  : latestName
+                    ? gt`Next chapter starts when you're halfway through ${{ latest: latestName }}.`
+                    : gt`Next chapter starts when you're halfway through this chapter.`;
+          } else if (autoPlan.kind === "needs-practice") {
+            line = clusterName
+              ? gt`Finish a quiz or exercise to start ${{ next: clusterName }} automatically.`
+              : gt`Finish a quiz or exercise to start the next chapter automatically.`;
+          } else {
+            line = clusterName ? gt`Next chapter · ${{ chapter: clusterName }}` : gt`Next chapter`;
+          }
           resolved = {
             progress,
             record: null,
@@ -1093,7 +1197,7 @@ export function useLearnCourseWriting({
             busy,
             serverBacked: true,
             blocked: null,
-            line: clusterName ? gt`Next chapter · ${{ chapter: clusterName }}` : gt`Next chapter`,
+            line,
             primaryAction: canOperate
               ? {
                   label: gt`Write now`,

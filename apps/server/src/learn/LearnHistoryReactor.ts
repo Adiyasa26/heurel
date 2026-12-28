@@ -13,6 +13,8 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
 import { isTerminalLearnRunStatus } from "./learnCourseRuns.ts";
 import * as LearnChapterWriter from "./LearnChapterWriter.ts";
@@ -36,6 +38,10 @@ const make = Effect.gen(function* () {
   const mapIds = yield* LearnMapIds.LearnMapIds;
   const drafts = yield* LearnDraftService.LearnDraftService;
   const chapterWriter = yield* LearnChapterWriter.LearnChapterWriter;
+  const providerRegistry = Option.getOrUndefined(
+    yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry),
+  );
+  const scheduler = Option.getOrUndefined(yield* Effect.serviceOption(Scheduler.Scheduler));
   const reactions = yield* KeyedLock.makeRunner<ThreadId>();
   const startedRuns = new Set<string>();
 
@@ -104,15 +110,41 @@ const make = Effect.gen(function* () {
               onCourseRun(event.threadId, event.payload).pipe(
                 logged("learn course history after a turn failed", event.threadId),
                 Effect.andThen(follow(event.threadId)),
+                Effect.andThen(
+                  isTerminalLearnRunStatus(event.payload.status)
+                    ? chapterWriter.notifyAutoWriteChanged
+                    : Effect.void,
+                ),
               ),
             )
           : Effect.void;
+      case "runtime-request.updated":
+        return chapterWriter.notifyAutoWriteChanged;
       case "thread.deleted":
-        return reactions.run(event.threadId, follow(event.threadId));
+        return reactions.run(
+          event.threadId,
+          follow(event.threadId).pipe(Effect.andThen(chapterWriter.notifyAutoWriteChanged)),
+        );
       default:
         return Effect.void;
     }
   };
+
+  if (scheduler !== undefined) {
+    yield* scheduler.register("learn-auto-write", chapterWriter.sweepAutoWrite);
+  }
+  if (providerRegistry !== undefined) {
+    yield* forkParked(
+      Stream.runForEach(
+        providerRegistry.streamChanges,
+        () => chapterWriter.notifyProviderUsageChanged,
+      ).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("learn automatic chapter writer provider stream failed", { cause }),
+        ),
+      ),
+    );
+  }
 
   yield* forkParked(
     Effect.gen(function* () {

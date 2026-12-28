@@ -237,6 +237,7 @@ export const make = Effect.gen(function* () {
       learnConnectedCourses: true,
       learnStopGeneration: true,
       learnChapterWriter: true,
+      learnAutoWriteNextChapter: true,
       learnPages: true,
       learnPageRefresh: true,
       webPageReader: true,

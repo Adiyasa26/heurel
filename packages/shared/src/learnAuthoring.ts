@@ -2,11 +2,15 @@ import {
   type LearnDraftToolFamiliarity,
   LearnKnowledgeRelationshipKind,
   type LearnLearnerClass,
+  type LearnNodeKind,
   type LearnNodeReadiness,
+  type LearnNodeRole,
+  type LearnNodeStatus,
   type LearnTargetSurface,
 } from "@heurel/contracts/learn";
 
 import { getLearnAppFingerprint } from "./learnApps.ts";
+import { isLearnNodeDone } from "./learnTree.ts";
 
 /**
  * Mirrors `skills/heurel-author/` byte for byte (a test enforces it), so the skill, the web
@@ -1010,6 +1014,169 @@ export function learnStagedStageKey(progress: LearnStagedProgress): string | nul
   const next = progress.next;
   if (next === null) return null;
   return `${next.kind}:${next.slugs.join(",")}`;
+}
+
+/** Tree node fields needed to group chapters and decide automatic next-chapter readiness. */
+export interface LearnChapterNode extends Omit<LearnStagedNode, "kind"> {
+  readonly kind?: LearnNodeKind | undefined;
+  readonly role?: LearnNodeRole | undefined;
+  readonly status?: LearnNodeStatus | undefined;
+  readonly readAt?: string | undefined;
+  readonly testedOut?: boolean | undefined;
+  readonly hasCheck?: boolean | undefined;
+  readonly hasQuiz?: boolean | undefined;
+  readonly handsOn?: boolean | undefined;
+}
+
+/** One non-side chapter in tree order, matching how staged writing groups lessons. */
+export interface LearnChapterSummary {
+  readonly cluster: LearnStagedCluster | null;
+  readonly nodes: ReadonlyArray<LearnChapterNode>;
+  readonly written: number;
+  readonly planned: number;
+  readonly needsRepair: number;
+  /** Every non-side lesson in the chapter is written and valid (`needs-repair` is not written). */
+  readonly allWritten: boolean;
+  /** At least one non-side lesson is written or needs repair. */
+  readonly begun: boolean;
+  readonly done: number;
+  readonly hasPractice: boolean;
+  readonly hasDonePractice: boolean;
+}
+
+const isLearnPracticeLesson = (node: LearnChapterNode): boolean =>
+  node.kind === "quiz" ||
+  node.kind === "hands-on" ||
+  node.hasQuiz === true ||
+  node.hasCheck === true;
+
+const isLearnChapterNodeDone = (node: LearnChapterNode): boolean =>
+  isLearnNodeDone({
+    status: node.status ?? "active",
+    hasCheck: node.hasCheck,
+    readAt: node.readAt,
+    testedOut: node.testedOut,
+    kind: node.kind,
+    handsOn: node.handsOn,
+  });
+
+/**
+ * Groups non-side lessons into chapters ordered by each chapter's first lesson in the course,
+ * matching `learnStagedProgress`. Lessons without a known cluster form one unnamed group.
+ */
+export function learnChapters(
+  nodes: ReadonlyArray<LearnChapterNode>,
+  clusters: ReadonlyArray<LearnStagedCluster> = [],
+): ReadonlyArray<LearnChapterSummary> {
+  const clusterById = new Map(clusters.map((cluster) => [cluster.id, cluster]));
+  const groups = new Map<
+    string | null,
+    { readonly cluster: LearnStagedCluster | null; readonly nodes: Array<LearnChapterNode> }
+  >();
+  for (const node of nodes) {
+    if (node.role === "side") continue;
+    const cluster = node.cluster !== undefined ? (clusterById.get(node.cluster) ?? null) : null;
+    const key = cluster === null ? null : cluster.id;
+    let group = groups.get(key);
+    if (group === undefined) {
+      group = { cluster, nodes: [] };
+      groups.set(key, group);
+    }
+    group.nodes.push(node);
+  }
+  const chapters: Array<LearnChapterSummary> = [];
+  for (const { cluster, nodes: chapterNodes } of groups.values()) {
+    let written = 0;
+    let planned = 0;
+    let needsRepair = 0;
+    let done = 0;
+    let hasPractice = false;
+    let hasDonePractice = false;
+    for (const node of chapterNodes) {
+      if (node.readiness === "planned") {
+        planned += 1;
+      } else if (node.readiness === "needs-repair") {
+        needsRepair += 1;
+      } else {
+        written += 1;
+      }
+      const nodeDone = isLearnChapterNodeDone(node);
+      if (nodeDone) done += 1;
+      if (isLearnPracticeLesson(node)) {
+        hasPractice = true;
+        if (nodeDone) hasDonePractice = true;
+      }
+    }
+    chapters.push({
+      cluster,
+      nodes: chapterNodes,
+      written,
+      planned,
+      needsRepair,
+      allWritten: chapterNodes.length > 0 && planned === 0 && needsRepair === 0,
+      begun: written > 0 || needsRepair > 0,
+      done,
+      hasPractice,
+      hasDonePractice,
+    });
+  }
+  return chapters;
+}
+
+/** Shared server/UI verdict for whether the next staged chapter can start automatically. */
+export type LearnAutoWritePlan =
+  | { readonly kind: "ineligible" }
+  | {
+      readonly kind: "needs-both" | "needs-half" | "needs-practice" | "ready";
+      readonly stage: string;
+      readonly nextCluster: LearnStagedCluster | null;
+      readonly latestCluster: LearnStagedCluster | null;
+    };
+
+/**
+ * Decides whether a staged course is eligible for automatic next-chapter writing and what remains
+ * in the newest fully written chapter. Used by both server (`LearnChapterWriter`) and UI.
+ */
+export function learnAutoWritePlan(
+  nodes: ReadonlyArray<LearnChapterNode>,
+  clusters: ReadonlyArray<LearnStagedCluster> = [],
+): LearnAutoWritePlan {
+  const progress = learnStagedProgress(nodes, clusters);
+  if (progress === null || progress.next === null || progress.next.kind !== "continue") {
+    return { kind: "ineligible" };
+  }
+  const stage = learnStagedStageKey(progress);
+  if (stage === null) return { kind: "ineligible" };
+  const chapters = learnChapters(nodes, clusters);
+  const nextKey = progress.next.cluster?.id ?? null;
+  const nextChapter = chapters.find((chapter) => (chapter.cluster?.id ?? null) === nextKey);
+  // A side-only next chapter (missing from `chapters`) or a half-written chapter never auto-starts.
+  if (nextChapter === undefined || nextChapter.begun) {
+    return { kind: "ineligible" };
+  }
+  let latestWritten: LearnChapterSummary | undefined;
+  for (const chapter of chapters) {
+    if (chapter.allWritten) latestWritten = chapter;
+  }
+  if (latestWritten === undefined || !latestWritten.hasPractice) {
+    return { kind: "ineligible" };
+  }
+  const halfDone = latestWritten.done * 2 >= latestWritten.nodes.length;
+  const practiceDone = latestWritten.hasDonePractice;
+  const kind =
+    halfDone && practiceDone
+      ? "ready"
+      : halfDone
+        ? "needs-practice"
+        : practiceDone
+          ? "needs-half"
+          : "needs-both";
+  return {
+    kind,
+    stage,
+    nextCluster: progress.next.cluster,
+    latestCluster: latestWritten.cluster,
+  };
 }
 
 /** What the learner has shown on written nodes, compact enough to ride in a stage brief. */

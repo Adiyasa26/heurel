@@ -96,8 +96,8 @@ function useWritingStream(environmentId: EnvironmentId | null, refreshLibraryOnF
       environmentId,
       onChange: (next) => {
         if (refreshLibraryOnFinish && previous !== null) {
-          for (const key of previous.keys()) {
-            if (!next.has(key)) {
+          for (const key of previous.courses.keys()) {
+            if (!next.courses.has(key)) {
               refreshLearnLibrary(environmentId);
               break;
             }

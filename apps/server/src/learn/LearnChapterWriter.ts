@@ -1,6 +1,8 @@
 import { CommandId, ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
 import type {
+  LearnAutoWriteWaiting,
   LearnChapterWriting,
+  LearnCourseAutoWriteEntry,
   LearnCourseWritingEntry,
   LearnStopChapterInput,
   LearnStopChapterResult,
@@ -8,11 +10,14 @@ import type {
   LearnWriteNextChapterResult,
   LearnWritingStreamEvent,
 } from "@heurel/contracts/learn";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import type { OrchestrationV2Run } from "@heurel/contracts/orchestrationV2";
 import { DEFAULT_RUNTIME_MODE } from "@heurel/contracts/providerPolicy";
+import type { ServerSettings as ServerSettingsValue } from "@heurel/contracts/settings";
 import { formatComposerContextReference } from "@heurel/shared/composerContextReferences";
 import * as KeyedLock from "@heurel/shared/KeyedLock";
 import {
+  learnAutoWritePlan,
   learnStagedLearnerEvidence,
   learnStagedProgress,
   learnStagedStageKey,
@@ -20,6 +25,7 @@ import {
 import { buildStagedCourseTurn } from "@heurel/shared/learnPlanning";
 import { latestRootProviderFailure } from "@heurel/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@heurel/shared/projectSettings";
+import { exhaustedUsageWindow } from "@heurel/shared/usageLimits";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -31,12 +37,18 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import { MAX_OVERDUE_ARM_MS } from "../orchestration-v2/usageLimitRecovery.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as DueHint from "../scheduling/DueHint.ts";
+import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as LearnChats from "./LearnChats.ts";
 import { findLearnCourseProjectId, isLearnCourseWriting } from "./learnCourseRuns.ts";
@@ -58,8 +70,30 @@ type LearnWritingChange = Exclude<LearnWritingStreamEvent, { readonly _tag: "Sna
 
 const MESSAGE_MAX_CHARS = 1_000;
 const TITLE_MAX_CHARS = 200;
+const AUTO_WRITE_DEBOUNCE_MS = 5_000;
 
 const clip = (text: string, max: number) => (text.length > max ? text.slice(0, max) : text);
+
+const sameAutoWriteStatus = (
+  a: LearnAutoWriteWaiting | undefined,
+  b: LearnAutoWriteWaiting,
+): boolean => {
+  if (a === undefined) return false;
+  if (typeof a === "string" || typeof b === "string") return a === b;
+  return a.limitUntil === b.limitUntil;
+};
+
+interface PendingAutoCheck {
+  readonly workspaceRoot: string;
+  readonly dueAtMs: number;
+}
+
+interface WaitingAutoWriteRecord {
+  readonly courseUid: string;
+  readonly workspaceRoot: string;
+  readonly autoWrite: LearnAutoWriteWaiting;
+  readonly retryAtMs: number | null;
+}
 
 /** True while a chapter write is still open (working or paused) and has not ended or moved. */
 export const isLearnChapterWritingOpen = (
@@ -124,6 +158,12 @@ export class LearnChapterWriter extends Context.Service<
     readonly markClosedForDelete: (courseUid: string) => Effect.Effect<void, LearnError>;
     /** Publishes `Removed` after a course is deleted from the registry. */
     readonly notifyCourseRemoved: (courseUid: string, workspaceRoot: string) => Effect.Effect<void>;
+    /** Runs one pass of the debounced / waiting automatic next-chapter scheduler. */
+    readonly sweepAutoWrite: Effect.Effect<void>;
+    /** Wakes any course waiting on tutor availability or another automatic chapter. */
+    readonly notifyAutoWriteChanged: Effect.Effect<void>;
+    /** Wakes any course waiting on a provider usage limit after fresh usage numbers arrive. */
+    readonly notifyProviderUsageChanged: Effect.Effect<void>;
   }
 >()("heurel/learn/LearnChapterWriter") {}
 
@@ -137,13 +177,23 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const orchestrator = Option.getOrUndefined(
+    yield* Effect.serviceOption(Orchestrator.OrchestratorV2),
+  );
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const providers = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const fileSystem = yield* FileSystem.FileSystem;
   const random = yield* SecureRandom.SecureRandom;
   const courseLocks = yield* KeyedLock.make<string>();
+  const autoWriteGate = yield* Semaphore.make(1);
+  const autoWriteDue = DueHint.make();
   const changes = yield* PubSub.unbounded<LearnWritingChange>();
   const background = yield* FiberSet.make<void, never>();
+  const pendingAutoChecks = new Map<string, PendingAutoCheck>();
+  const waitingAutoWrite = new Map<string, WaitingAutoWriteRecord>();
+  let providerUsageVersion = 0;
+  let checkedProviderUsageVersion = 0;
   // Retains recent writer thread -> chapter slugs in memory after `entry.writing` clears so
   // replayed or racing `run.updated(completed)` events still pass `chapterSlugs` to Git saves.
   const recentThreadChapters = new Map<ThreadId, ReadonlyArray<string>>();
@@ -175,6 +225,64 @@ const make = Effect.gen(function* () {
   const publishRemoved = (courseUid: string, workspaceRoot: string) =>
     PubSub.publish(changes, { _tag: "Removed", courseUid, workspaceRoot });
 
+  const setWaitingAutoWrite = Effect.fn("LearnChapterWriter.setWaitingAutoWrite")(function* (
+    entry: WaitingAutoWriteRecord,
+  ) {
+    const previous = waitingAutoWrite.get(entry.courseUid);
+    waitingAutoWrite.set(entry.courseUid, entry);
+    if (
+      previous !== undefined &&
+      previous.workspaceRoot === entry.workspaceRoot &&
+      sameAutoWriteStatus(previous.autoWrite, entry.autoWrite)
+    ) {
+      return;
+    }
+    const wire: LearnCourseAutoWriteEntry = {
+      courseUid: entry.courseUid,
+      workspaceRoot: entry.workspaceRoot,
+      autoWrite: entry.autoWrite,
+    };
+    yield* PubSub.publish(changes, { _tag: "AutoWriteUpsert", course: wire });
+  });
+
+  const clearWaitingAutoWrite = Effect.fn("LearnChapterWriter.clearWaitingAutoWrite")(function* (
+    courseUid: string,
+  ) {
+    const previous = waitingAutoWrite.get(courseUid);
+    if (previous === undefined) return;
+    waitingAutoWrite.delete(courseUid);
+    yield* PubSub.publish(changes, {
+      _tag: "AutoWriteRemoved",
+      courseUid: previous.courseUid,
+      workspaceRoot: previous.workspaceRoot,
+    });
+  });
+
+  const clearAllWaitingAutoWrite = Effect.gen(function* () {
+    const existing = [...waitingAutoWrite.values()];
+    waitingAutoWrite.clear();
+    for (const item of existing) {
+      yield* PubSub.publish(changes, {
+        _tag: "AutoWriteRemoved",
+        courseUid: item.courseUid,
+        workspaceRoot: item.workspaceRoot,
+      });
+    }
+  });
+
+  const notifyAutoWriteChanged: LearnChapterWriter["Service"]["notifyAutoWriteChanged"] =
+    Effect.gen(function* () {
+      if (waitingAutoWrite.size === 0 && pendingAutoChecks.size === 0) return;
+      yield* autoWriteDue.invalidate;
+    });
+
+  const notifyProviderUsageChanged: LearnChapterWriter["Service"]["notifyProviderUsageChanged"] =
+    Effect.gen(function* () {
+      providerUsageVersion += 1;
+      if (waitingAutoWrite.size === 0 && pendingAutoChecks.size === 0) return;
+      yield* autoWriteDue.invalidate;
+    });
+
   const exists = (target: string) =>
     fileSystem.exists(target).pipe(Effect.orElseSucceed(() => false));
 
@@ -204,11 +312,14 @@ const make = Effect.gen(function* () {
       };
       return Effect.succeed({
         next: entries.map((item) => (item === found ? updated : item)),
-        result: updated,
+        result: { updated, hadAutoWriter: removedWriting?.startedBy === "heurel" },
       });
     });
-    if (cleared !== undefined) yield* publishRemoved(cleared.courseUid, cleared.workspaceRoot);
-    return cleared;
+    if (cleared !== undefined) {
+      yield* publishRemoved(cleared.updated.courseUid, cleared.updated.workspaceRoot);
+      if (cleared.hadAutoWriter) yield* notifyAutoWriteChanged;
+    }
+    return cleared?.updated;
   });
 
   const updateWritingInRegistry = Effect.fnUntraced(function* (
@@ -234,11 +345,20 @@ const make = Effect.gen(function* () {
       };
       return Effect.succeed({
         next: entries.map((item) => (item === found ? nextEntry : item)),
-        result: nextEntry,
+        result: {
+          updated: nextEntry,
+          autoWriterStopped:
+            found.writing?.startedBy === "heurel" &&
+            isLearnChapterWritingOpen(found.writing) &&
+            !isLearnChapterWritingOpen(nextEntry.writing),
+        },
       });
     });
-    if (updated !== undefined) yield* publishUpsert(updated);
-    return updated;
+    if (updated !== undefined) {
+      yield* publishUpsert(updated.updated);
+      if (updated.autoWriterStopped) yield* notifyAutoWriteChanged;
+    }
+    return updated?.updated;
   });
 
   /** True when every slug of the stage exists in the readable course and is written & valid. */
@@ -295,6 +415,63 @@ const make = Effect.gen(function* () {
       ),
       { startImmediately: true },
     );
+  });
+
+  const maybeAutoArmPausedChapter = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    run: OrchestrationV2Run,
+    resetAt: string | null,
+  ) {
+    const settings = Option.getOrUndefined(yield* serverSettings.getSettings.pipe(Effect.option));
+    if (settings?.autoWriteNextChapter !== true || resetAt === null) return;
+    const resetMs = Date.parse(resetAt);
+    const now = yield* DateTime.now;
+    const nowMs = DateTime.toEpochMillis(now);
+    const runEndedMs = DateTime.toEpochMillis(run.completedAt ?? run.requestedAt);
+    if (!Number.isFinite(resetMs) || resetMs <= runEndedMs) return;
+    if (nowMs - resetMs > MAX_OVERDUE_ARM_MS) return;
+    const thread = yield* projections.findThread(threadId).pipe(Effect.orElseSucceed(() => null));
+    if (
+      thread === null ||
+      thread.deletedAt !== null ||
+      thread.archivedAt !== null ||
+      thread.settledOverride === "settled"
+    ) {
+      return;
+    }
+    // Never overwrite a learner's explicit choice (such as Cancel auto-resume) for this stopped run.
+    if (thread.limitRecovery?.runId === run.id) return;
+    const shell = yield* projections
+      .getThreadShell(threadId)
+      .pipe(Effect.orElseSucceed(() => null));
+    if (shell?.pendingRuntimeRequest != null) return;
+    const commandId = CommandId.make(`learn-auto-arm:${threadId}:${run.id}`);
+    const limitRecovery = {
+      runId: run.id,
+      resetAt,
+      autoResume: true,
+      snooze: settings.snoozeLimitedThreads && resetMs > nowMs,
+    } as const;
+    const logArmFailure = (cause: unknown) =>
+      Effect.logWarning("learn chapter writer could not arm auto-resume for paused chapter", {
+        threadId,
+        runId: run.id,
+        cause,
+      });
+    if (orchestrator !== undefined) {
+      yield* orchestrator
+        .autoArmLimitRecovery({ commandId, threadId, limitRecovery })
+        .pipe(Effect.catchCause(logArmFailure));
+    } else {
+      yield* threads
+        .dispatch({
+          type: "thread.metadata.update",
+          commandId,
+          threadId,
+          limitRecovery,
+        })
+        .pipe(Effect.asVoid, Effect.catchCause(logArmFailure));
+    }
   });
 
   /** Decides the chapter record from the chat's current state. Caller holds `withCourseLock`. */
@@ -431,6 +608,9 @@ const make = Effect.gen(function* () {
               const { ended: _cleared, ...paused } = current.writing;
               return paused;
             });
+          }
+          if (writing.startedBy === "heurel") {
+            yield* maybeAutoArmPausedChapter(threadId, chat.run, failure.resetAt ?? null);
           }
           return;
         }
@@ -822,6 +1002,7 @@ const make = Effect.gen(function* () {
                 {
                   includeChildren: true,
                   excludeRootThreadIds: excludePreviousWriter,
+                  includePendingRequests: options?.startedBy === "heurel",
                 },
               ).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projections))
             ) {
@@ -848,7 +1029,20 @@ const make = Effect.gen(function* () {
             }
 
             // Step 7: close the chat of an ended or moved record outside the lock before starting.
+            // Automatic starts never retry an ended/stopped record without a learner click.
             const previousWriting = entry.writing;
+            if (previousWriting !== undefined && options?.startedBy === "heurel") {
+              return {
+                _tag: "Done",
+                result: {
+                  _tag: "Stale",
+                  nextStage,
+                  ...(visibleLearnChapterWriting(previousWriting) === undefined
+                    ? {}
+                    : { writing: visibleLearnChapterWriting(previousWriting)! }),
+                },
+              } as const;
+            }
             if (previousWriting !== undefined && !closedInThisCall.has(previousWriting.threadId)) {
               if (previousWriting.closedAt === undefined) {
                 yield* updateWritingInRegistry(entry.courseUid, (current, at) =>
@@ -926,6 +1120,8 @@ const make = Effect.gen(function* () {
               });
             });
             rememberThreadChapter(threadId, writing.slugs);
+            pendingAutoChecks.delete(LearnRegistryRepository.learnRegistryPathKey(workspace.root));
+            yield* clearWaitingAutoWrite(entry.courseUid);
             yield* publishUpsert(savedEntry);
 
             const threadTitle =
@@ -1101,9 +1297,15 @@ const make = Effect.gen(function* () {
   const closeForArchive: LearnChapterWriter["Service"]["closeForArchive"] = Effect.fn(
     "LearnChapterWriter.closeForArchive",
   )(function* (courseUid) {
+    yield* clearWaitingAutoWrite(courseUid);
     yield* withCourseLock(courseUid)(
       Effect.gen(function* () {
         const entry = (yield* registry.list).find((item) => item.courseUid === courseUid);
+        if (entry !== undefined) {
+          pendingAutoChecks.delete(
+            LearnRegistryRepository.learnRegistryPathKey(entry.workspaceRoot),
+          );
+        }
         const writing = entry?.writing;
         if (entry === undefined || writing === undefined || writing.moved === true) return;
         const threadId = writing.threadId;
@@ -1127,8 +1329,12 @@ const make = Effect.gen(function* () {
   const markClosedForDelete: LearnChapterWriter["Service"]["markClosedForDelete"] = Effect.fn(
     "LearnChapterWriter.markClosedForDelete",
   )(function* (courseUid) {
+    yield* clearWaitingAutoWrite(courseUid);
     yield* withCourseLock(courseUid)(
       updateWritingInRegistry(courseUid, (current, at) => {
+        pendingAutoChecks.delete(
+          LearnRegistryRepository.learnRegistryPathKey(current.workspaceRoot),
+        );
         if (current.writing === undefined || current.writing.closedAt !== undefined) {
           return current.writing;
         }
@@ -1216,6 +1422,388 @@ const make = Effect.gen(function* () {
     },
   ).pipe(Effect.withSpan("LearnChapterWriter.reconcileOnStart"));
 
+  /**
+   * Checks whether `selection`'s usage limit is currently known to be reached, either in its
+   * provider usage window or by another chat on the same provider instance that stopped at a limit.
+   * Never switches to a fallback tutor.
+   */
+  const findKnownTutorLimit = Effect.fnUntraced(function* (
+    selection: ModelSelection,
+    now: DateTime.Utc,
+  ) {
+    const nowMs = DateTime.toEpochMillis(now);
+    let limited = false;
+    let latestResetAt: string | null = null;
+    let latestResetMs = -Infinity;
+    const recordReset = (resetAt: string | null | undefined) => {
+      limited = true;
+      if (typeof resetAt !== "string") return;
+      const ms = Date.parse(resetAt);
+      if (Number.isFinite(ms) && ms > nowMs && ms > latestResetMs) {
+        latestResetMs = ms;
+        latestResetAt = resetAt;
+      }
+    };
+
+    const instance = yield* providers.getInstance(selection.instanceId);
+    if (instance !== undefined) {
+      const snapshot = yield* instance.snapshot.getSnapshot.pipe(
+        Effect.orElseSucceed(() => undefined),
+      );
+      const exhausted = exhaustedUsageWindow(snapshot, nowMs, selection.model);
+      if (exhausted !== undefined) {
+        recordReset(exhausted.resetsAt ?? null);
+      }
+    }
+
+    if (typeof projections.getLimitRecoveryCandidates === "function") {
+      const candidates = yield* projections
+        .getLimitRecoveryCandidates({
+          now,
+          autoResume: false,
+          snooze: false,
+          activeLimitsOnly: true,
+        })
+        .pipe(Effect.orElseSucceed(() => []));
+      for (const candidate of candidates) {
+        if (candidate.providerInstanceId !== selection.instanceId) continue;
+        recordReset(candidate.usageLimitResetAt);
+      }
+    }
+
+    return limited
+      ? ({
+          limitUntil: latestResetAt,
+          retryAtMs: Number.isFinite(latestResetMs) ? latestResetMs : null,
+        } as const)
+      : null;
+  });
+
+  /**
+   * Evaluates one course for automatic next-chapter writing under `autoWriteGate` and its
+   * per-course lock. Starts the next chapter when all 7 preconditions hold, waits in memory when
+   * only preconditions 5, 6, or 7 block it, and clears any waiting record otherwise.
+   */
+  const evaluateAutoWriteForWorkspace = Effect.fnUntraced(function* (
+    workspaceRoot: string,
+    knownCourseUid?: string,
+  ) {
+    const resolved = yield* overlay.resolveWorkspace(workspaceRoot).pipe(Effect.option);
+    if (Option.isNone(resolved)) {
+      if (knownCourseUid !== undefined) yield* clearWaitingAutoWrite(knownCourseUid);
+      return;
+    }
+    const root = resolved.value.root;
+    const foundUid = yield* learn
+      .findCourseUid({ workspaceRoot: root })
+      .pipe(Effect.orElseSucceed(() => ({ isUnreadable: true, courseUid: undefined })));
+    const courseUid = foundUid.isUnreadable ? undefined : foundUid.courseUid;
+    if (courseUid === undefined) {
+      if (knownCourseUid !== undefined) yield* clearWaitingAutoWrite(knownCourseUid);
+      return;
+    }
+    if (knownCourseUid !== undefined && knownCourseUid !== courseUid) {
+      yield* clearWaitingAutoWrite(knownCourseUid);
+    }
+
+    yield* autoWriteGate.withPermits(1)(
+      Effect.gen(function* () {
+        const settings = Option.getOrUndefined(
+          yield* serverSettings.getSettings.pipe(Effect.option),
+        );
+        if (settings?.autoWriteNextChapter !== true) {
+          yield* clearWaitingAutoWrite(courseUid);
+          return;
+        }
+        const decision = yield* withCourseLock(courseUid)(
+          Effect.gen(function* () {
+            const treeOption = yield* learn
+              .getTree({ workspaceRoot: root, showsResultsIssue: true })
+              .pipe(Effect.option);
+            if (Option.isNone(treeOption)) {
+              yield* clearWaitingAutoWrite(courseUid);
+              return null;
+            }
+            const tree = treeOption.value;
+            if (
+              tree.resultsIssue !== undefined ||
+              (tree.courseUid !== undefined && tree.courseUid !== courseUid)
+            ) {
+              yield* clearWaitingAutoWrite(courseUid);
+              return null;
+            }
+
+            // Preconditions 2 & 3: next stage is an unbegun chapter, newest written chapter >= half + practice.
+            const plan = learnAutoWritePlan(tree.nodes, tree.clusters ?? []);
+            if (plan.kind !== "ready") {
+              yield* clearWaitingAutoWrite(courseUid);
+              return null;
+            }
+
+            // Precondition 1: registered (not archived, not duplicate copy).
+            const identityRead = yield* overlay
+              .readIdentity(resolved.value)
+              .pipe(Effect.orElseSucceed(() => ({ status: "missing" as const })));
+            const entryOption = yield* ensureCourseRegistered({
+              courseUid,
+              workspaceRoot: root,
+              courseId: tree.courseId,
+              title: tree.title,
+              archivedAt: LearnOverlayService.learnIdentityArchivedAt(
+                LearnOverlayService.learnIdentityOf(identityRead),
+              ),
+            }).pipe(Effect.option);
+            if (Option.isNone(entryOption)) {
+              yield* clearWaitingAutoWrite(courseUid);
+              return null;
+            }
+            const entry = entryOption.value;
+            if (entry.archivedAt !== undefined || (yield* isDuplicateCourse(entry, root))) {
+              yield* clearWaitingAutoWrite(courseUid);
+              return null;
+            }
+
+            // Precondition 4: no writing record (after failure or Stop, wait for a click).
+            if (entry.writing !== undefined) {
+              yield* clearWaitingAutoWrite(courseUid);
+              return null;
+            }
+
+            // Precondition 5: no tutor works in this course, and none has an open question there.
+            const resolvedProjectId = yield* findLearnCourseProjectId({
+              projectId: entry.projectId,
+              workspaceRoot: root,
+            }).pipe(
+              Effect.provideService(ProjectService.ProjectService, projects),
+              Effect.orElseSucceed(() => undefined),
+            );
+            const tutorBusy = yield* isLearnCourseWriting(
+              { ...entry, workspaceRoot: root, projectId: resolvedProjectId },
+              { includeChildren: true, includePendingRequests: true },
+            ).pipe(
+              Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+              Effect.orElseSucceed(() => true),
+            );
+            if (tutorBusy) {
+              yield* setWaitingAutoWrite({
+                courseUid,
+                workspaceRoot: root,
+                autoWrite: "tutor-busy",
+                retryAtMs: null,
+              });
+              return null;
+            }
+
+            // Precondition 6: no other automatic chapter is currently open on this computer.
+            const otherAutoRunning = (yield* registry.list).some(
+              (item) =>
+                item.courseUid !== courseUid &&
+                item.writing?.startedBy === "heurel" &&
+                isLearnChapterWritingOpen(item.writing),
+            );
+            if (otherAutoRunning) {
+              yield* setWaitingAutoWrite({
+                courseUid,
+                workspaceRoot: root,
+                autoWrite: "other-course",
+                retryAtMs: null,
+              });
+              return null;
+            }
+
+            // Precondition 7: chosen tutor's limit is not known to be reached; never switch tutors.
+            const runtime = yield* pickChapterTutor(entry, resolvedProjectId ?? null);
+            if (runtime === undefined) {
+              yield* clearWaitingAutoWrite(courseUid);
+              return null;
+            }
+            const now = yield* DateTime.now;
+            const knownLimit = yield* findKnownTutorLimit(runtime.modelSelection, now);
+            if (knownLimit !== null) {
+              yield* setWaitingAutoWrite({
+                courseUid,
+                workspaceRoot: root,
+                autoWrite: { limitUntil: knownLimit.limitUntil },
+                retryAtMs: knownLimit.retryAtMs,
+              });
+              return null;
+            }
+
+            return { stage: plan.stage } as const;
+          }),
+        );
+
+        if (decision === null) return;
+
+        // Launch while holding `autoWriteGate` (outside `withCourseLock` so `start` can wait on
+        // `history.whenSaved` and take `withCourseLock` cleanly) — guarantees one auto chapter at a time.
+        const started = yield* start(
+          { workspaceRoot: root, courseUid, stage: decision.stage },
+          { startedBy: "heurel" },
+        ).pipe(
+          Effect.catchTags({
+            LearnChapterWriteConflictError: (error) =>
+              error.reason === "tutor-busy" || error.reason === "tutor-stopping"
+                ? setWaitingAutoWrite({
+                    courseUid,
+                    workspaceRoot: root,
+                    autoWrite: "tutor-busy",
+                    retryAtMs: null,
+                  }).pipe(Effect.as(undefined))
+                : clearWaitingAutoWrite(courseUid).pipe(Effect.as(undefined)),
+          }),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("learn automatic next chapter could not start", {
+              courseUid,
+              workspaceRoot: root,
+              cause,
+            }).pipe(Effect.andThen(clearWaitingAutoWrite(courseUid)), Effect.as(undefined)),
+          ),
+        );
+        if (started?._tag === "Stale") {
+          yield* clearWaitingAutoWrite(courseUid);
+        }
+      }),
+    );
+  });
+
+  const recordResultSaved = Effect.fnUntraced(function* (workspaceRoot: string, savedAtMs: number) {
+    const settings = Option.getOrUndefined(yield* serverSettings.getSettings.pipe(Effect.option));
+    if (settings?.autoWriteNextChapter !== true) return;
+    const key = LearnRegistryRepository.learnRegistryPathKey(workspaceRoot);
+    pendingAutoChecks.set(key, { workspaceRoot, dueAtMs: savedAtMs + AUTO_WRITE_DEBOUNCE_MS });
+    yield* autoWriteDue.invalidate;
+  });
+
+  const disarmPausedAutoChapters = Effect.fnUntraced(function* () {
+    const entries = yield* registry.list;
+    for (const entry of entries) {
+      const writing = entry.writing;
+      if (writing === undefined || writing.startedBy !== "heurel") continue;
+      if (!isLearnChapterWritingOpen(writing)) continue;
+      const thread = yield* projections
+        .findThread(writing.threadId)
+        .pipe(Effect.orElseSucceed(() => null));
+      if (thread === null || thread.limitRecovery?.autoResume !== true) continue;
+      const commandId = CommandId.make(
+        `learn-auto-disarm:${writing.threadId}:${thread.limitRecovery.runId}:${yield* uuid}`,
+      );
+      yield* threads
+        .dispatch({
+          type: "thread.metadata.update",
+          commandId,
+          threadId: writing.threadId,
+          limitRecovery: {
+            runId: thread.limitRecovery.runId,
+            resetAt: thread.limitRecovery.resetAt,
+            autoResume: false,
+          },
+        })
+        .pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("learn could not turn off auto-resume for a paused chapter", {
+              courseUid: entry.courseUid,
+              threadId: writing.threadId,
+              cause,
+            }),
+          ),
+        );
+    }
+  });
+
+  let lastAutoWriteEnabled =
+    Option.getOrUndefined(yield* serverSettings.getSettings.pipe(Effect.option))
+      ?.autoWriteNextChapter ?? false;
+
+  const handleSettingsChange = Effect.fnUntraced(function* (settings: ServerSettingsValue) {
+    const wasEnabled = lastAutoWriteEnabled;
+    lastAutoWriteEnabled = settings.autoWriteNextChapter;
+    if (!settings.autoWriteNextChapter) {
+      pendingAutoChecks.clear();
+      yield* clearAllWaitingAutoWrite;
+      if (wasEnabled && !settings.autoResumeLimitedThreads) {
+        yield* disarmPausedAutoChapters();
+      }
+    }
+  });
+
+  const sweepAutoWrite: LearnChapterWriter["Service"]["sweepAutoWrite"] = Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    const nowMs = DateTime.toEpochMillis(now);
+    if (yield* autoWriteDue.isIdle(nowMs)) return;
+    const readVersion = yield* autoWriteDue.version;
+    const settings = Option.getOrUndefined(yield* serverSettings.getSettings.pipe(Effect.option));
+    if (settings?.autoWriteNextChapter !== true) {
+      pendingAutoChecks.clear();
+      yield* clearAllWaitingAutoWrite;
+      yield* autoWriteDue.record(readVersion, Infinity, nowMs);
+      return;
+    }
+
+    const usageChanged = providerUsageVersion !== checkedProviderUsageVersion;
+    checkedProviderUsageVersion = providerUsageVersion;
+
+    const toCheck: Array<{ readonly workspaceRoot: string; readonly courseUid?: string }> = [];
+    const seenRoots = new Set<string>();
+
+    for (const [key, item] of pendingAutoChecks) {
+      if (item.dueAtMs <= nowMs) {
+        pendingAutoChecks.delete(key);
+        if (!seenRoots.has(key)) {
+          seenRoots.add(key);
+          toCheck.push({ workspaceRoot: item.workspaceRoot });
+        }
+      }
+    }
+
+    for (const waiting of waitingAutoWrite.values()) {
+      const key = LearnRegistryRepository.learnRegistryPathKey(waiting.workspaceRoot);
+      if (seenRoots.has(key)) continue;
+      const isLimitWait = typeof waiting.autoWrite !== "string";
+      if (isLimitWait && !usageChanged && waiting.retryAtMs !== null && waiting.retryAtMs > nowMs) {
+        continue;
+      }
+      seenRoots.add(key);
+      toCheck.push({ workspaceRoot: waiting.workspaceRoot, courseUid: waiting.courseUid });
+    }
+
+    for (const item of toCheck) {
+      yield* evaluateAutoWriteForWorkspace(item.workspaceRoot, item.courseUid);
+    }
+
+    let nextDueAtMs = Infinity;
+    for (const item of pendingAutoChecks.values()) {
+      if (item.dueAtMs < nextDueAtMs) nextDueAtMs = item.dueAtMs;
+    }
+    for (const waiting of waitingAutoWrite.values()) {
+      if (waiting.retryAtMs !== null && waiting.retryAtMs < nextDueAtMs) {
+        nextDueAtMs = waiting.retryAtMs;
+      }
+    }
+    yield* autoWriteDue.record(readVersion, nextDueAtMs, nowMs);
+  }).pipe(Effect.withSpan("LearnChapterWriter.sweepAutoWrite"));
+
+  const resultSavedStream = yield* learn.subscribeResultSaved;
+  const settingsChangesStream = yield* serverSettings.subscribeChanges;
+
+  yield* forkParked(
+    Stream.runForEach(resultSavedStream, ({ workspaceRoot, savedAtMs }) =>
+      recordResultSaved(workspaceRoot, savedAtMs),
+    ).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("learn automatic chapter writer result stream failed", { cause }),
+      ),
+    ),
+  );
+
+  yield* forkParked(
+    Stream.runForEach(settingsChangesStream, (settings) => handleSettingsChange(settings)).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("learn automatic chapter writer settings stream failed", { cause }),
+      ),
+    ),
+  );
+
   const stream: LearnChapterWriter["Service"]["stream"] = Stream.unwrap(
     Effect.gen(function* () {
       // Subscribe before reading so no transition is missed.
@@ -1224,10 +1812,30 @@ const make = Effect.gen(function* () {
         const visible = toWritingEntry(entry);
         return visible === undefined ? [] : [visible];
       });
-      const snapshot: LearnWritingStreamEvent = { _tag: "Snapshot", courses };
+      const autoWrite: Array<LearnCourseAutoWriteEntry> = [...waitingAutoWrite.values()].map(
+        (item) => ({
+          courseUid: item.courseUid,
+          workspaceRoot: item.workspaceRoot,
+          autoWrite: item.autoWrite,
+        }),
+      );
+      const snapshot: LearnWritingStreamEvent = {
+        _tag: "Snapshot",
+        courses,
+        ...(autoWrite.length === 0 ? {} : { autoWrite }),
+      };
       return Stream.concat(Stream.make(snapshot), Stream.fromSubscription(subscription));
     }),
   ).pipe(Stream.scoped);
+
+  const notifyCourseRemoved: LearnChapterWriter["Service"]["notifyCourseRemoved"] = Effect.fn(
+    "LearnChapterWriter.notifyCourseRemoved",
+  )(function* (courseUid, workspaceRoot) {
+    pendingAutoChecks.delete(LearnRegistryRepository.learnRegistryPathKey(workspaceRoot));
+    yield* clearWaitingAutoWrite(courseUid);
+    yield* publishRemoved(courseUid, workspaceRoot);
+    yield* notifyAutoWriteChanged;
+  });
 
   return LearnChapterWriter.of({
     stream,
@@ -1240,7 +1848,10 @@ const make = Effect.gen(function* () {
     finishMovedCourse,
     closeForArchive,
     markClosedForDelete,
-    notifyCourseRemoved: publishRemoved,
+    notifyCourseRemoved,
+    sweepAutoWrite,
+    notifyAutoWriteChanged,
+    notifyProviderUsageChanged,
   });
 });
 

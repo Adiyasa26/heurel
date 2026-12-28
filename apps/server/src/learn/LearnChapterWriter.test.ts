@@ -9,6 +9,7 @@ import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import type { OrchestrationV2DomainEvent } from "@heurel/contracts/orchestrationV2";
 import type { Project } from "@heurel/contracts/project";
 import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import type { ServerProvider } from "@heurel/contracts/server";
 import { DEFAULT_SERVER_SETTINGS, type ProjectSettingsOverrides } from "@heurel/contracts/settings";
 import type { ProviderInstance } from "@heurel/provider-core/server/driver";
 import * as Deferred from "effect/Deferred";
@@ -20,6 +21,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import { makeLearnChatFixtures } from "../../testkit/learnChatFixtures.ts";
 import * as ServerConfig from "../config.ts";
@@ -65,6 +67,7 @@ interface AgentStub {
   readonly driver: string;
   readonly models: ReadonlyArray<string>;
   readonly ready?: boolean;
+  usageLimits?: ServerProvider["usageLimits"];
 }
 
 const agentInstance = (agent: AgentStub) =>
@@ -73,14 +76,16 @@ const agentInstance = (agent: AgentStub) =>
     driverKind: agent.driver,
     enabled: true,
     snapshot: {
-      getSnapshot: Effect.succeed({
+      getSnapshot: Effect.sync(() => ({
         instanceId: agent.instanceId,
+        driver: agent.driver,
         enabled: true,
         installed: true,
         status: "ready",
         auth: { status: agent.ready === false ? "unauthenticated" : "authenticated" },
         models: agent.models.map((slug) => ({ slug })),
-      }),
+        ...(agent.usageLimits === undefined ? {} : { usageLimits: agent.usageLimits }),
+      })),
     },
   }) as unknown as ProviderInstance;
 
@@ -172,6 +177,8 @@ const makeHarness = (
   options: {
     readonly agents?: ReadonlyArray<AgentStub>;
     readonly defaultModelSelection?: ModelSelection;
+    readonly autoWriteNextChapter?: boolean;
+    readonly autoResumeLimitedThreads?: boolean;
     readonly projectDisabledInstances?: Readonly<Record<string, ReadonlyArray<string>>>;
     readonly projectSettingsOverrides?: Readonly<Record<string, ProjectSettingsOverrides>>;
     readonly onLaunch?: (input: {
@@ -286,6 +293,8 @@ const makeHarness = (
   const settings = ServerSettings.layerTest({
     ...DEFAULT_SERVER_SETTINGS,
     defaultModelSelection: options.defaultModelSelection ?? defaultModel,
+    autoWriteNextChapter: options.autoWriteNextChapter ?? false,
+    autoResumeLimitedThreads: options.autoResumeLimitedThreads ?? false,
     projectSettingsOverrides: {
       ...disabledOverrides,
       ...options.projectSettingsOverrides,
@@ -1443,5 +1452,648 @@ describe("LearnChapterWriter", () => {
           }).pipe(Effect.provide(testHarness.layer));
         }),
       ),
+  );
+});
+
+const writeThreeChapterCourse = (
+  workspaceRoot: string,
+  options: {
+    readonly courseUid: string;
+    readonly courseId: string;
+    readonly writtenSlugs?: ReadonlyArray<string>;
+  },
+) => {
+  const written = new Set(options.writtenSlugs ?? ["v1", "v2", "v3", "v4"]);
+  NodeFS.mkdirSync(`${workspaceRoot}/course/nodes`, { recursive: true });
+  NodeFS.mkdirSync(`${workspaceRoot}/.heurel-learn`, { recursive: true });
+  NodeFS.writeFileSync(
+    `${workspaceRoot}/.heurel-learn/identity.json`,
+    JSON.stringify({
+      version: 2,
+      courseUid: options.courseUid,
+      courseId: options.courseId,
+      createdAt: "2026-12-27T00:00:00.000Z",
+    }),
+  );
+  NodeFS.writeFileSync(
+    `${workspaceRoot}/course/tree.json`,
+    JSON.stringify({
+      version: 1,
+      title: `Course ${options.courseId}`,
+      goal: "Master all 3 chapters",
+      clusters: [
+        { id: "vars", title: "Variables", color: "blue" },
+        { id: "fns", title: "Functions", color: "amber" },
+        { id: "closures", title: "Closures", color: "emerald" },
+      ],
+      nodes: [
+        {
+          slug: "v1",
+          title: "Variables 1",
+          kind: "article",
+          cognitiveType: "concept",
+          cluster: "vars",
+          prerequisites: [],
+        },
+        {
+          slug: "v2",
+          title: "Variables 2",
+          kind: "article",
+          cognitiveType: "concept",
+          cluster: "vars",
+          prerequisites: ["v1"],
+        },
+        {
+          slug: "v3",
+          title: "Variables Quiz",
+          kind: "quiz",
+          cognitiveType: "concept",
+          cluster: "vars",
+          prerequisites: ["v1"],
+        },
+        {
+          slug: "v4",
+          title: "Variables Lab",
+          kind: "hands-on",
+          cognitiveType: "procedure",
+          cluster: "vars",
+          prerequisites: ["v2"],
+        },
+        {
+          slug: "f1",
+          title: "Functions Intro",
+          kind: "article",
+          cluster: "fns",
+          prerequisites: ["v3"],
+        },
+        {
+          slug: "f2",
+          title: "Functions Quiz",
+          kind: "quiz",
+          cluster: "fns",
+          prerequisites: ["f1"],
+        },
+        {
+          slug: "c1",
+          title: "Closures Intro",
+          kind: "article",
+          cluster: "closures",
+          prerequisites: ["f2"],
+        },
+        {
+          slug: "c2",
+          title: "Closures Quiz",
+          kind: "quiz",
+          cluster: "closures",
+          prerequisites: ["c1"],
+        },
+      ],
+    }),
+  );
+  const writeLesson = (slug: string) => {
+    NodeFS.mkdirSync(`${workspaceRoot}/course/nodes/${slug}`, { recursive: true });
+    const isQuiz = slug === "v3" || slug === "f2" || slug === "c2";
+    const isLab = slug === "v4";
+    const kind = isQuiz ? "quiz" : isLab ? "hands-on" : "article";
+    if (isLab) {
+      NodeFS.mkdirSync(`${workspaceRoot}/exercises/checks`, { recursive: true });
+      NodeFS.writeFileSync(`${workspaceRoot}/exercises/v4.ts`, "export const ok = true;\n");
+      NodeFS.writeFileSync(`${workspaceRoot}/exercises/checks/v4.mjs`, "process.exit(0);\n");
+    }
+    const frontmatter = isQuiz
+      ? {
+          title: slug,
+          kind,
+          quiz: {
+            passThreshold: 0.7,
+            questions: [
+              {
+                id: "q1",
+                kind: "single-choice",
+                prompt: `Check ${slug} 1`,
+                options: ["A", "B"],
+                correctIndices: [0],
+                explanation: "A is right.",
+              },
+              {
+                id: "q2",
+                kind: "single-choice",
+                prompt: `Check ${slug} 2`,
+                options: ["A", "B"],
+                correctIndices: [0],
+                explanation: "A is right.",
+              },
+              {
+                id: "q3",
+                kind: "single-choice",
+                prompt: `Check ${slug} 3`,
+                options: ["A", "B"],
+                correctIndices: [0],
+                explanation: "A is right.",
+              },
+            ],
+          },
+        }
+      : isLab
+        ? {
+            title: slug,
+            kind,
+            exercise: "exercises/v4.ts",
+            check: "node exercises/checks/v4.mjs",
+            steps: [
+              { id: "s1", title: "Step 1", detail: "Run the first lab step." },
+              { id: "s2", title: "Step 2", detail: "Verify the output." },
+            ],
+          }
+        : { title: slug, kind };
+    NodeFS.writeFileSync(
+      `${workspaceRoot}/course/nodes/${slug}/material.md`,
+      `---\n${JSON.stringify(frontmatter, null, 2)}\n---\n\n# ${slug}\n\nLesson body for ${slug}.\n`,
+    );
+  };
+  for (const slug of written) writeLesson(slug);
+  return { writeLesson };
+};
+
+describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
+  it.effect(
+    "drives a 3-chapter course to completion automatically, ignoring articles-only and dry-run checks (Cases #27, #28, #58)",
+    () =>
+      withBaseDir((baseDir) =>
+        Effect.gen(function* () {
+          const root = `${baseDir}/courses/three-chapters`;
+          const course = writeThreeChapterCourse(root, {
+            courseUid: "uid-auto-3",
+            courseId: "auto-3",
+          });
+          const testHarness = makeHarness(baseDir, { autoWriteNextChapter: true });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+
+            // Articles only (2 of 4 = half, but no quiz/exercise) -> nothing starts (Case #28).
+            yield* learn.markRead({ workspaceRoot: root, nodeSlug: "v1" });
+            yield* learn.markRead({ workspaceRoot: root, nodeSlug: "v2" });
+            yield* Effect.yieldNow;
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(testHarness.launches).toHaveLength(0);
+
+            // Dry-run check (`recordProgress: false`) starts nothing (Case #58).
+            yield* learn.runCheck({ workspaceRoot: root, nodeSlug: "v4", recordProgress: false });
+            yield* Effect.yieldNow;
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(testHarness.launches).toHaveLength(0);
+
+            // Passing quiz finishes 3/4 with a quiz -> waits 5s debounce, then starts Chapter 2 (Case #27).
+            yield* learn.recordExternalCheck({
+              workspaceRoot: root,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed quiz",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* Effect.yieldNow;
+            // Before 5 seconds elapse, debounce holds it.
+            yield* TestClock.adjust("3 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(testHarness.launches).toHaveLength(0);
+
+            yield* TestClock.adjust("3 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(testHarness.launches).toHaveLength(1);
+            expect(testHarness.launches[0]!.title).toBe("Write chapter: Functions");
+
+            // Chapter 2 finishes writing.
+            course.writeLesson("f1");
+            course.writeLesson("f2");
+            testHarness.chats.endRun(testHarness.launches[0]!.threadId, "completed");
+            yield* writer.follow(testHarness.launches[0]!.threadId);
+
+            // Passing Functions quiz (1 of 2 = half + quiz) starts Chapter 3 automatically.
+            yield* learn.markRead({ workspaceRoot: root, nodeSlug: "f1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: root,
+              nodeSlug: "f2",
+              passed: true,
+              summary: "Passed f2",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* Effect.yieldNow;
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(testHarness.launches).toHaveLength(2);
+            expect(testHarness.launches[1]!.title).toBe("Write chapter: Closures");
+          }).pipe(Effect.provide(testHarness.layer));
+        }),
+      ),
+  );
+
+  it.effect(
+    "starts nothing when switch is off or turned on with 5 old courses past halfway, even after opening them (Cases #29, #47)",
+    () =>
+      withBaseDir((baseDir) =>
+        Effect.gen(function* () {
+          const roots: Array<string> = [];
+          for (let i = 1; i <= 5; i++) {
+            const root = `${baseDir}/courses/old-${i}`;
+            writeThreeChapterCourse(root, { courseUid: `uid-old-${i}`, courseId: `old-${i}` });
+            roots.push(root);
+          }
+          const testHarness = makeHarness(baseDir, { autoWriteNextChapter: false });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            const settings = yield* ServerSettings.ServerSettingsService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+
+            // Complete >= half + quiz in all 5 courses while switch is OFF.
+            for (const root of roots) {
+              yield* learn.markRead({ workspaceRoot: root, nodeSlug: "v1" });
+              yield* learn.recordExternalCheck({
+                workspaceRoot: root,
+                nodeSlug: "v3",
+                passed: true,
+                summary: "Passed",
+                verifier: "quiz",
+                score: 1,
+              });
+            }
+            yield* Effect.yieldNow;
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(testHarness.launches).toHaveLength(0);
+
+            // Turn switch ON and open every single course -> still nothing starts (Cases #29, #47).
+            yield* settings.updateSettings({ autoWriteNextChapter: true });
+            for (const root of roots) {
+              yield* learn.recordOpened({ workspaceRoot: root, nodeSlug: "v1" });
+              yield* learn.getTree({ workspaceRoot: root, showsResultsIssue: true });
+            }
+            yield* Effect.yieldNow;
+            yield* TestClock.adjust("10 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(testHarness.launches).toHaveLength(0);
+          }).pipe(Effect.provide(testHarness.layer));
+        }),
+      ),
+  );
+
+  it.effect(
+    "runs two qualifying courses one after the other via other-course waiting state (Case #30)",
+    () =>
+      withBaseDir((baseDir) =>
+        Effect.gen(function* () {
+          const rootA = `${baseDir}/courses/course-a`;
+          const rootB = `${baseDir}/courses/course-b`;
+          const courseA = writeThreeChapterCourse(rootA, { courseUid: "uid-a", courseId: "a" });
+          writeThreeChapterCourse(rootB, { courseUid: "uid-b", courseId: "b" });
+          const testHarness = makeHarness(baseDir, { autoWriteNextChapter: true });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+
+            const events = yield* Queue.unbounded<unknown>();
+            const streamFiber = yield* writer.stream.pipe(
+              Stream.runForEach((event) => Queue.offer(events, event)),
+              Effect.forkScoped,
+            );
+            yield* Effect.yieldNow;
+            yield* Queue.take(events); // initial Snapshot
+
+            // Both qualify within the same 5s window.
+            for (const root of [rootA, rootB]) {
+              yield* learn.markRead({ workspaceRoot: root, nodeSlug: "v1" });
+              yield* learn.recordExternalCheck({
+                workspaceRoot: root,
+                nodeSlug: "v3",
+                passed: true,
+                summary: "Passed",
+                verifier: "quiz",
+                score: 1,
+              });
+            }
+            yield* Effect.yieldNow;
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+
+            // Only one starts; the second waits with `other-course`.
+            expect(testHarness.launches).toHaveLength(1);
+            const firstRoot = testHarness.launches[0]!.message.includes("Course a") ? rootA : rootB;
+            const drained = yield* Queue.clear(events);
+            expect(drained).toContainEqual(
+              expect.objectContaining({
+                _tag: "AutoWriteUpsert",
+                course: expect.objectContaining({ autoWrite: "other-course" }),
+              }),
+            );
+
+            // Once the first finishes, the second wakes and starts automatically.
+            expect(firstRoot).toBe(rootA);
+            courseA.writeLesson("f1");
+            courseA.writeLesson("f2");
+            testHarness.chats.endRun(testHarness.launches[0]!.threadId, "completed");
+            yield* writer.follow(testHarness.launches[0]!.threadId);
+            yield* writer.sweepAutoWrite;
+            expect(testHarness.launches).toHaveLength(2);
+            yield* Fiber.interrupt(streamFiber);
+          }).pipe(Effect.provide(testHarness.layer));
+        }),
+      ),
+  );
+
+  it.effect(
+    "does not retry failed automatic chapters, ignores half-written next chapters, and wakes from tutor-busy (Cases #31, #32)",
+    () =>
+      withBaseDir((baseDir) =>
+        Effect.gen(function* () {
+          const rootHalf = `${baseDir}/courses/half-written`;
+          const rootFail = `${baseDir}/courses/fail-retry`;
+          // Half-written next chapter (f1 written, f2 planned) -> never auto-finished (Case #32).
+          writeThreeChapterCourse(rootHalf, {
+            courseUid: "uid-half",
+            courseId: "half",
+            writtenSlugs: ["v1", "v2", "v3", "v4", "f1"],
+          });
+          writeThreeChapterCourse(rootFail, { courseUid: "uid-fail", courseId: "fail" });
+          const testHarness = makeHarness(baseDir, { autoWriteNextChapter: true });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+
+            yield* learn.markRead({ workspaceRoot: rootHalf, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootHalf,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* Effect.yieldNow;
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(testHarness.launches).toHaveLength(0);
+
+            // Open question on a tutor chat in `rootFail` holds auto-write as `tutor-busy`.
+            const projFail = ProjectId.make("proj-fail");
+            testHarness.projects.set(projFail, rootFail);
+            const tutorThread = ThreadId.make("tutor-q");
+            testHarness.chats.add(tutorThread, {
+              projectId: projFail,
+              initialStatus: "completed",
+              pendingRuntimeRequest: { id: "req-1", kind: "user_input" },
+            });
+            yield* learn.markRead({ workspaceRoot: rootFail, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootFail,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* Effect.yieldNow;
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(testHarness.launches).toHaveLength(0);
+
+            // Answering the question wakes the waiter and starts Chapter 2.
+            testHarness.chats.chat(tutorThread).pendingRuntimeRequest = null;
+            yield* writer.notifyAutoWriteChanged;
+            yield* writer.sweepAutoWrite;
+            expect(testHarness.launches).toHaveLength(1);
+
+            // Automatic chapter fails -> never retries on later results without a click (Case #31).
+            testHarness.chats.endRun(testHarness.launches[0]!.threadId, "failed", {
+              class: "provider_error",
+              message: "boom",
+            });
+            yield* writer.follow(testHarness.launches[0]!.threadId);
+            yield* learn.markRead({ workspaceRoot: rootFail, nodeSlug: "v2" });
+            yield* Effect.yieldNow;
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(testHarness.launches).toHaveLength(1);
+          }).pipe(Effect.provide(testHarness.layer));
+        }),
+      ),
+  );
+
+  it.effect(
+    "waits on known usage limits without switching to a fallback tutor, then starts at reset (Case #33)",
+    () =>
+      withBaseDir((baseDir) =>
+        Effect.gen(function* () {
+          const root = `${baseDir}/courses/limited`;
+          writeThreeChapterCourse(root, { courseUid: "uid-limit", courseId: "limited" });
+          const resetIso = "2026-12-28T15:40:00.000Z";
+          const claudeAgent: AgentStub = {
+            instanceId: "claudeAgent",
+            driver: "claudeAgent",
+            models: ["claude-default"],
+            usageLimits: {
+              checkedAt: "2026-12-28T10:00:00.000Z",
+              windows: [
+                {
+                  id: "five_hour",
+                  kind: "session",
+                  label: "5-hour",
+                  usedPercent: 100,
+                  resetsAt: resetIso,
+                },
+              ],
+            },
+          };
+          const codexFallback: AgentStub = {
+            instanceId: "codex",
+            driver: "codex",
+            models: ["gpt-test"],
+          };
+          const testHarness = makeHarness(baseDir, {
+            autoWriteNextChapter: true,
+            agents: [claudeAgent, codexFallback],
+            defaultModelSelection: defaultModel,
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+
+            const events = yield* Queue.unbounded<unknown>();
+            const streamFiber = yield* writer.stream.pipe(
+              Stream.runForEach((event) => Queue.offer(events, event)),
+              Effect.forkScoped,
+            );
+            yield* Effect.yieldNow;
+            yield* Queue.take(events); // Snapshot
+
+            yield* learn.markRead({ workspaceRoot: root, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: root,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* Effect.yieldNow;
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+
+            // Waits on claudeAgent's limit; NEVER switches to codexFallback!
+            expect(testHarness.launches).toHaveLength(0);
+            const drained = yield* Queue.clear(events);
+            expect(drained).toContainEqual(
+              expect.objectContaining({
+                _tag: "AutoWriteUpsert",
+                course: expect.objectContaining({ autoWrite: { limitUntil: resetIso } }),
+              }),
+            );
+
+            // Once reset time passes, claudeAgent starts the chapter automatically.
+            yield* TestClock.setTime(Date.parse("2026-12-28T15:40:01.000Z"));
+            yield* writer.sweepAutoWrite;
+            expect(testHarness.launches).toHaveLength(1);
+            expect(testHarness.launches[0]!.modelSelection.instanceId).toBe("claudeAgent");
+            yield* Fiber.interrupt(streamFiber);
+          }).pipe(Effect.provide(testHarness.layer));
+        }),
+      ),
+  );
+
+  it.effect(
+    "arms auto-resume per stopped run, honors Cancel auto-resume across restarts, and disarms on switch off (Cases #34, #35, #54)",
+    () =>
+      withBaseDir((baseDir) =>
+        Effect.gen(function* () {
+          const root = `${baseDir}/courses/paused-auto`;
+          writeThreeChapterCourse(root, { courseUid: "uid-paused", courseId: "paused-auto" });
+          const testHarness = makeHarness(baseDir, {
+            autoWriteNextChapter: true,
+            autoResumeLimitedThreads: false,
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            const settings = yield* ServerSettings.ServerSettingsService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+
+            yield* learn.markRead({ workspaceRoot: root, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: root,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* Effect.yieldNow;
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(testHarness.launches).toHaveLength(1);
+            const threadId = testHarness.launches[0]!.threadId;
+
+            // First limit -> auto-resume armed.
+            const reset1 = "2026-12-28T12:00:00.000Z";
+            testHarness.chats.endRun(threadId, "failed", {
+              class: "usage_limit",
+              message: "Limit reached",
+              resetAt: reset1,
+            });
+            yield* writer.follow(threadId);
+            expect(testHarness.chats.chat(threadId).limitRecovery).toMatchObject({
+              runId: `${threadId}-run-1`,
+              resetAt: reset1,
+              autoResume: true,
+            });
+
+            // Learner clicks Cancel auto-resume -> stays cancelled across follow and reconcileOnStart (Case #54).
+            testHarness.chats.chat(threadId).limitRecovery = {
+              runId: `${threadId}-run-1`,
+              resetAt: reset1,
+              autoResume: false,
+            };
+            yield* writer.follow(threadId);
+            yield* writer.reconcileOnStart;
+            expect(testHarness.chats.chat(threadId).limitRecovery?.autoResume).toBe(false);
+
+            // Second run hits a second limit -> arms auto-resume again for run-2 (Case #34).
+            const reset2 = "2026-12-28T15:00:00.000Z";
+            testHarness.chats.startRun(threadId, "running");
+            testHarness.chats.endRun(threadId, "failed", {
+              class: "usage_limit",
+              message: "Limit reached again",
+              resetAt: reset2,
+            });
+            yield* writer.follow(threadId);
+            expect(testHarness.chats.chat(threadId).limitRecovery).toMatchObject({
+              runId: `${threadId}-run-2`,
+              resetAt: reset2,
+              autoResume: true,
+            });
+
+            // Turning autoWriteNextChapter OFF immediately turns autoResume off (Case #35).
+            yield* settings.updateSettings({ autoWriteNextChapter: false });
+            yield* Effect.yieldNow;
+            expect(testHarness.chats.chat(threadId).limitRecovery).toMatchObject({
+              runId: `${threadId}-run-2`,
+              resetAt: reset2,
+              autoResume: false,
+            });
+
+            // Learner manually re-enables Resume at reset; an unrelated settings update must NOT cancel it.
+            testHarness.chats.chat(threadId).limitRecovery = {
+              runId: `${threadId}-run-2`,
+              resetAt: reset2,
+              autoResume: true,
+            };
+            yield* settings.updateSettings({ hideTaggedThreads: true });
+            yield* Effect.yieldNow;
+            expect(testHarness.chats.chat(threadId).limitRecovery?.autoResume).toBe(true);
+          }).pipe(Effect.provide(testHarness.layer));
+        }),
+      ),
+  );
+
+  it.effect("starts the next chapter once when the learner tests out of a chapter (Case #36)", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const root = `${baseDir}/courses/test-out`;
+        writeThreeChapterCourse(root, { courseUid: "uid-testout", courseId: "test-out" });
+        const testHarness = makeHarness(baseDir, { autoWriteNextChapter: true });
+        yield* Effect.gen(function* () {
+          const writer = yield* LearnChapterWriter.LearnChapterWriter;
+          const learn = yield* LearnService.LearnService;
+          yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+          yield* Effect.yieldNow;
+
+          const result = yield* learn.testOutCluster({
+            workspaceRoot: root,
+            clusterId: "vars",
+            score: 0.95,
+            unassisted: true,
+          });
+          expect(result.passed).toBe(true);
+          expect(result.testedOutSlugs.length).toBeGreaterThan(0);
+
+          yield* Effect.yieldNow;
+          yield* TestClock.adjust("6 seconds");
+          yield* writer.sweepAutoWrite;
+          expect(testHarness.launches).toHaveLength(1);
+          expect(testHarness.launches[0]!.title).toBe("Write chapter: Functions");
+        }).pipe(Effect.provide(testHarness.layer));
+      }),
+    ),
   );
 });

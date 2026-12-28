@@ -3,10 +3,11 @@ import type { DesktopLearnShortcutOverrides } from "@heurel/contracts/settings";
 import { parseKeybindingShortcut } from "@heurel/shared/keybindings";
 import { T, useGT, useMessages } from "gt-react";
 import { msg } from "gt-react";
-import { useState, type KeyboardEvent } from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { useDesktopLearnOverlayState } from "../../lib/desktopLearnOverlay";
+import { useEnvironments } from "../../state/environments";
 import {
   findLearnShortcutConflict,
   LEARN_SHORTCUT_ACTIONS,
@@ -19,15 +20,25 @@ import { WebPageReaderSettings } from "./WebPageReaderSettings";
 import { LearnOverlaySettingsControls } from "../learn/notch/LearnOverlaySettingsControls";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
 import { keybindingFromKeyboardEvent } from "./KeybindingsSettings.logic";
+import { ScopedSwitch } from "./ScopedSwitch";
+import { SettingsScopeProvider, useOptionalSettingsScope } from "./SettingsScopeContext";
 import {
   SettingResetButton,
   SettingsPageContainer,
   SettingsRow,
   SettingsSection,
 } from "./settingsLayout";
+import { ALL_ENVIRONMENTS_VALUE, settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 import { useSearchableSetting } from "./settingsSearch";
+import {
+  useScopedSettings,
+  useScopedSettingsMixed,
+  useUpdateScopedSettings,
+} from "./useScopedSettings";
 
 interface LearnShortcutMeta {
   readonly title: string;
@@ -217,6 +228,154 @@ function LearnShortcutRow({
   );
 }
 
+const AUTO_WRITE_SETTING_KEYS = ["autoWriteNextChapter"] as const;
+
+function AutoWriteNextChapterRowContent({
+  computerLabel,
+  selector,
+}: {
+  readonly computerLabel: string;
+  readonly selector: ReactNode;
+}) {
+  const gt = useGT();
+  const searchableSetting = useSearchableSetting();
+  const enabled = useScopedSettings((settings) => settings.autoWriteNextChapter);
+  const mixed = useScopedSettingsMixed(AUTO_WRITE_SETTING_KEYS);
+  const updateSettings = useUpdateScopedSettings();
+
+  return (
+    <SettingsRow
+      {...searchableSetting("learn-auto-write-next-chapter")}
+      serverScoped
+      settingKeys={AUTO_WRITE_SETTING_KEYS}
+      description={gt`Heurel writes one chapter ahead when you finish half of the latest chapter, including a quiz or exercise. This uses your AI plan.`}
+      status={
+        <div className="space-y-1">
+          <p>{gt`Applies to ${{ computer: computerLabel }}.`}</p>
+          {enabled || mixed ? (
+            <p>{gt`Writing already underway continues if you turn this off.`}</p>
+          ) : null}
+        </div>
+      }
+      resetAction={
+        enabled && !mixed ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset Write the next chapter automatically to default`}
+            onClick={() => updateSettings({ autoWriteNextChapter: false })}
+          />
+        ) : null
+      }
+      control={
+        <div className="flex items-center gap-2">
+          {selector}
+          <ScopedSwitch
+            settingKeys={AUTO_WRITE_SETTING_KEYS}
+            checked={enabled}
+            onCheckedChange={(checked) =>
+              updateSettings({ autoWriteNextChapter: Boolean(checked) })
+            }
+            aria-label={gt`Write the next chapter automatically`}
+          />
+        </div>
+      }
+    />
+  );
+}
+
+function AutoWriteNextChapterRow() {
+  const gt = useGT();
+  const searchableSetting = useSearchableSetting();
+  const outerScope = useOptionalSettingsScope();
+  const { environments } = useEnvironments();
+  const [selectedMachine, setSelectedMachine] = useState<string | null>(null);
+
+  const connectedEnvironments = environments.filter(
+    (environment) => environment.connection.phase === "connected",
+  );
+  const supporting = connectedEnvironments.filter(
+    (environment) =>
+      environment.serverConfig?.environment.capabilities.learnAutoWriteNextChapter === true,
+  );
+  const loading =
+    supporting.length === 0 &&
+    (outerScope?.configPending === true ||
+      environments.some(
+        (environment) =>
+          (environment.connection.phase === "connecting" ||
+            environment.connection.phase === "reconnecting" ||
+            environment.connection.phase === "connected") &&
+          environment.serverConfig === null,
+      ));
+
+  if (loading) {
+    return (
+      <SettingsRow
+        {...searchableSetting("learn-auto-write-next-chapter")}
+        description={gt`Heurel writes one chapter ahead when you finish half of the latest chapter, including a quiz or exercise. This uses your AI plan.`}
+        control={<Spinner size="sm" aria-label={gt`Loading…`} />}
+      />
+    );
+  }
+  if (supporting.length === 0) return null;
+
+  const allConnectedSupport = supporting.length === connectedEnvironments.length;
+  const preferredMachine =
+    selectedMachine ??
+    (outerScope?.search.machine &&
+    supporting.some((item) => item.environmentId === outerScope.search.machine)
+      ? outerScope.search.machine
+      : supporting.length === 1
+        ? supporting[0]!.environmentId
+        : allConnectedSupport
+          ? ALL_ENVIRONMENTS_VALUE
+          : supporting[0]!.environmentId);
+  const machineValue =
+    preferredMachine === ALL_ENVIRONMENTS_VALUE && allConnectedSupport
+      ? ALL_ENVIRONMENTS_VALUE
+      : supporting.some((item) => item.environmentId === preferredMachine)
+        ? preferredMachine
+        : supporting[0]!.environmentId;
+
+  const targetEnvironments =
+    machineValue === ALL_ENVIRONMENTS_VALUE
+      ? supporting
+      : supporting.filter((item) => item.environmentId === machineValue);
+  const computerLabel = targetEnvironments
+    .map((item) => settingsScopeEnvironmentLabel(item, environments))
+    .join(", ");
+  const selector =
+    supporting.length > 1 ? (
+      <Select value={machineValue} onValueChange={setSelectedMachine}>
+        <SelectTrigger size="sm" aria-label={gt`Computer`}>
+          <SelectValue>
+            {machineValue === ALL_ENVIRONMENTS_VALUE ? gt`All computers` : computerLabel}
+          </SelectValue>
+        </SelectTrigger>
+        <SelectPopup>
+          {allConnectedSupport ? (
+            <SelectItem value={ALL_ENVIRONMENTS_VALUE}>{gt`All computers`}</SelectItem>
+          ) : null}
+          {supporting.map((item) => (
+            <SelectItem key={item.environmentId} value={item.environmentId}>
+              {settingsScopeEnvironmentLabel(item, environments)}
+            </SelectItem>
+          ))}
+        </SelectPopup>
+      </Select>
+    ) : null;
+
+  const machineScope = machineValue === ALL_ENVIRONMENTS_VALUE ? undefined : machineValue;
+
+  return (
+    <SettingsScopeProvider
+      search={machineScope === undefined ? {} : { machine: machineScope }}
+      onChange={(next) => setSelectedMachine(next.machine ?? ALL_ENVIRONMENTS_VALUE)}
+    >
+      <AutoWriteNextChapterRowContent computerLabel={computerLabel} selector={selector} />
+    </SettingsScopeProvider>
+  );
+}
+
 /** Settings → Learn: Hands-On global shortcut rebinding and overlay appearance preferences. */
 export function LearnSettingsPanel() {
   const gt = useGT();
@@ -230,6 +389,7 @@ export function LearnSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection id="learn-lessons-section" title={gt`Lessons`}>
+        <AutoWriteNextChapterRow />
         <SettingsRow
           {...searchableSetting("learn-sounds")}
           devicePreference
