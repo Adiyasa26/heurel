@@ -157,7 +157,11 @@ export function LearnCourseWizard({
   const [model, setModel] = useState<ModelSelection>();
   const unsavedModel = useRef<ModelSelection | null>(null);
   const agentFor = useLearnAgent(environmentId);
-  const instanceEntries = providerInstanceEntriesFor(providers, settings, null);
+  const instanceEntries = providerInstanceEntriesFor(
+    providers,
+    settings,
+    draft?.destination?.projectId ?? null,
+  );
   const modelOptionsByInstance = getCustomModelOptionsByInstance(settings, providers);
   const selectable = (selection: ModelSelection | null | undefined) =>
     selection &&

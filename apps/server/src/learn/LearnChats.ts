@@ -151,6 +151,11 @@ const make = Effect.gen(function* () {
     familyOf(threadId).pipe(Effect.flatMap((family) => Effect.filter(family, isWorking)));
 
   /** A waiting automatic resume needs a stop too, or the chat never counts as ended. */
+  const needsStop = (
+    thread: { readonly limitRecovery?: { readonly autoResume: boolean } | null | undefined },
+    member: ThreadId,
+  ) => (thread.limitRecovery?.autoResume === true ? Effect.succeed(true) : isWorking(member));
+
   const stoppableIn = (threadId: ThreadId) =>
     familyOf(threadId).pipe(
       Effect.flatMap((family) =>
@@ -159,7 +164,7 @@ const make = Effect.gen(function* () {
           Effect.fnUntraced(function* (member) {
             const thread = yield* projections.findThread(member);
             if (thread === null || thread.deletedAt !== null) return false;
-            return thread.limitRecovery?.autoResume === true || (yield* isWorking(member));
+            return yield* needsStop(thread, member);
           }),
         ),
       ),
@@ -193,7 +198,7 @@ const make = Effect.gen(function* () {
       const thread = yield* projections.findThread(member);
       if (thread === null || thread.deletedAt !== null) continue;
       if (thread.courseCreation !== "closed") {
-        const isClosed = yield* threads
+        const isGone = yield* threads
           .dispatch({
             type: "thread.metadata.update",
             commandId: yield* commandId("close"),
@@ -201,15 +206,15 @@ const make = Effect.gen(function* () {
             closeCourseCreation: true,
           })
           .pipe(
-            Effect.as(true),
+            Effect.as(false),
             // A chat deleted meanwhile needs no closing, and must not keep the others running.
             Effect.catch((cause) =>
               Effect.flatMap(projections.findThread(member), (now) =>
-                now === null || now.deletedAt !== null ? Effect.succeed(false) : Effect.fail(cause),
+                now === null || now.deletedAt !== null ? Effect.succeed(true) : Effect.fail(cause),
               ),
             ),
           );
-        if (!isClosed) continue;
+        if (isGone) continue;
       }
       yield* takeBackMessages(member);
     }
@@ -328,8 +333,7 @@ const make = Effect.gen(function* () {
       if (
         thread.courseCreation !== "closed" ||
         (member === threadId && thread.autoSettleDisabledAt != null) ||
-        thread.limitRecovery?.autoResume === true ||
-        (yield* isWorking(member))
+        (yield* needsStop(thread, member))
       )
         return true;
     }

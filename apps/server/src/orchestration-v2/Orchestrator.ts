@@ -14699,15 +14699,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       keepRunIds: [command.queuedRunId, command.targetRunId],
       omitOlderCompletedRuns: "dispatch",
     });
-    if (
-      projection.thread.archivedAt !== null ||
-      projection.thread.deletedAt !== null ||
-      projection.thread.courseCreation === "closed"
-    ) {
+    if (projection.thread.archivedAt !== null || projection.thread.deletedAt !== null) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
         cause: `Thread ${command.threadId} is not active.`,
+      });
+    }
+    if (projection.thread.courseCreation === "closed") {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "This course creation has ended.",
       });
     }
     const queuedRun = projection.runs.find((candidate) => candidate.id === command.queuedRunId);

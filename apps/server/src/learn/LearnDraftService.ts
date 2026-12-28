@@ -548,8 +548,8 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * The model and mode a course is written with: the request's, the draft's saved agent (if still
-   * usable), a legacy chat's, or the default agent.
+   * The model and mode a course is written with: the request's, else the first usable of the
+   * draft's saved agent, the planning chat's agent and the default agent.
    */
   const authoringRuntime = Effect.fnUntraced(function* (
     draft: LearnDraft,
@@ -571,7 +571,7 @@ const make = Effect.gen(function* () {
             (usable) => usable !== undefined,
           );
     const pick = Effect.fnUntraced(function* () {
-      // A first attempt reports an unavailable tutor when it starts; a retry must not start at all.
+      // A first attempt reports an unusable requested tutor as it starts; a retry never starts one.
       if (requested !== undefined) {
         return !draft.lastAttempt || (yield* canUse(requested)) ? requested : undefined;
       }
