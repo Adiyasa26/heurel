@@ -230,11 +230,9 @@ export function useLearnCourseWriting({
   } | null>(null);
   const [pendingCourseRefresh, setPendingCourseRefresh] = useState<{
     readonly course: string;
-    readonly seq: number;
   } | null>(null);
   const [pendingStageSent, setPendingStageSent] = useState<{
     readonly course: string;
-    readonly seq: number;
   } | null>(null);
   const [announced, setAnnounced] = useState<{
     readonly course: string;
@@ -321,8 +319,8 @@ export function useLearnCourseWriting({
   const prevRecordRef = useRef<{ readonly course: string | null; readonly sig: string } | null>(
     null,
   );
-  const handledRefreshSeqRef = useRef(0);
-  const handledStageSentSeqRef = useRef(0);
+  const handledRefreshRef = useRef<{ readonly course: string } | null>(null);
+  const handledStageSentRef = useRef<{ readonly course: string } | null>(null);
 
   if (pendingCourseRefresh !== null && pendingCourseRefresh.course !== course) {
     setPendingCourseRefresh(null);
@@ -405,16 +403,16 @@ export function useLearnCourseWriting({
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- forwards in-flight RPC refresh requests only when the learner is still viewing the same course
   useEffect(() => {
     if (pendingCourseRefresh === null || pendingCourseRefresh.course !== course) return;
-    if (handledRefreshSeqRef.current === pendingCourseRefresh.seq) return;
-    handledRefreshSeqRef.current = pendingCourseRefresh.seq;
+    if (handledRefreshRef.current === pendingCourseRefresh) return;
+    handledRefreshRef.current = pendingCourseRefresh;
     fireCourseChanged();
   }, [course, pendingCourseRefresh]);
 
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- forwards legacy stage-sent notifications only when the learner is still viewing the same course
   useEffect(() => {
     if (pendingStageSent === null || pendingStageSent.course !== course) return;
-    if (handledStageSentSeqRef.current === pendingStageSent.seq) return;
-    handledStageSentSeqRef.current = pendingStageSent.seq;
+    if (handledStageSentRef.current === pendingStageSent) return;
+    handledStageSentRef.current = pendingStageSent;
     fireStageSent();
   }, [course, pendingStageSent]);
 
@@ -492,7 +490,7 @@ export function useLearnCourseWriting({
           setPendingAction((current) => (current?.course === course ? null : current));
           if (threadId !== null) {
             setLegacySent({ course, key: stageKey, threadId });
-            setPendingStageSent((prev) => ({ course, seq: (prev?.seq ?? 0) + 1 }));
+            setPendingStageSent({ course });
           }
         };
         const isRepair = next.kind === "repair";
@@ -620,7 +618,7 @@ export function useLearnCourseWriting({
           return;
         }
         if (result.data._tag === "Stale") {
-          setPendingCourseRefresh((prev) => ({ course, seq: (prev?.seq ?? 0) + 1 }));
+          setPendingCourseRefresh({ course });
         }
       };
 
@@ -638,7 +636,7 @@ export function useLearnCourseWriting({
           return;
         }
         if (result.data.writing === undefined) {
-          setPendingCourseRefresh((prev) => ({ course, seq: (prev?.seq ?? 0) + 1 }));
+          setPendingCourseRefresh({ course });
         }
       };
 

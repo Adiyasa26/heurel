@@ -1719,6 +1719,11 @@ export function LearnWorkspaceView({
     const openedFromWriting = activityOpenedFromWritingRef.current;
     activityOpenerRef.current = null;
     activityOpenedFromWritingRef.current = false;
+    const doc = workspaceLayoutElement?.ownerDocument ?? document;
+    const active = doc.activeElement;
+    if (active !== null && active !== doc.body && active !== doc.documentElement) {
+      return;
+    }
     if (opener && opener.isConnected && !opener.hasAttribute("disabled") && opener.offsetParent) {
       opener.focus();
       return;

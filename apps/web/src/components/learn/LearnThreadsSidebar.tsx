@@ -692,6 +692,19 @@ export function LearnThreadsSidebar({
 
       {file !== null ? (
         <LearnFileView key={file.key} file={file} />
+      ) : activeActivity !== null ? (
+        <LearnCreationActivity
+          key={
+            activeActivity.initialThreadRef
+              ? `${activeActivity.threadId}:${scopedThreadKey(activeActivity.initialThreadRef)}`
+              : activeActivity.threadId
+          }
+          environmentId={environmentId}
+          threadId={activeActivity.threadId}
+          initialThreadRef={activeActivity.initialThreadRef}
+          focusRequest={activeActivity.focusRequest}
+          onClose={() => setActivity(null)}
+        />
       ) : view === "list" && planningHistoryOpen && planningThreadId ? (
         <>
           <div className="flex items-center justify-between border-b px-3 py-2 text-sm">
@@ -715,19 +728,6 @@ export function LearnThreadsSidebar({
             />
           </BoundLearnPlanningChat>
         </>
-      ) : activeActivity !== null ? (
-        <LearnCreationActivity
-          key={
-            activeActivity.initialThreadRef
-              ? `${activeActivity.threadId}:${scopedThreadKey(activeActivity.initialThreadRef)}`
-              : activeActivity.threadId
-          }
-          environmentId={environmentId}
-          threadId={activeActivity.threadId}
-          initialThreadRef={activeActivity.initialThreadRef}
-          focusRequest={activeActivity.focusRequest}
-          onClose={() => setActivity(null)}
-        />
       ) : (
         <>
           {chat !== null ? (
