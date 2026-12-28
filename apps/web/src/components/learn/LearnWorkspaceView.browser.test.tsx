@@ -5395,7 +5395,9 @@ describe("LearnWorkspaceView Hands-On session", () => {
     }
 
     // Reopen asking for the unwritten off-path lesson in lesson view: must land on Graph map at `tips`, never an empty reader.
-    await using _screen = await render(<Workspace initialNodeSlug="tips" initialView="lesson" />);
+    await using _screen = await render(
+      <Workspace initialNodeSlug="tips" initialView="lesson" followSelection />,
+    );
     await expect.element(page.getByTestId("learn-lesson-reader")).not.toBeInTheDocument();
     await expect
       .element(page.getByTestId("learn-skill-tree-canvas"))
@@ -5405,5 +5407,13 @@ describe("LearnWorkspaceView Hands-On session", () => {
       .toHaveAttribute("aria-pressed", "true");
     await expect.poll(() => useLearnStudioStore.getState().lessonOpen).toBe(false);
     await expect.element(page.getByTestId("learn-skill-tree-zoom")).toHaveTextContent("100%");
+
+    // Clicking a planned lesson while zoomed out on the map must keep the user's zoom instead of snapping to 100%.
+    await userEvent.click(page.getByRole("button", { name: "Zoom out" }));
+    await userEvent.click(page.getByRole("button", { name: "Zoom out" }));
+    await expect.element(page.getByTestId("learn-skill-tree-zoom")).toHaveTextContent("80%");
+    await userEvent.click(page.getByRole("button", { name: /^Viewport Basics,/ }));
+    await userEvent.click(page.getByRole("button", { name: /Quick Tips, .*Planned/ }));
+    await expect.element(page.getByTestId("learn-skill-tree-zoom")).toHaveTextContent("80%");
   });
 });

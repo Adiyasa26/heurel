@@ -407,11 +407,11 @@ export function LearnWorkspaceView({
   const requestedPlanned =
     requestedNode !== null && isLearnStepUnavailable(requestedNode) ? requestedNode : null;
   const plannedRequestKey =
-    requestedPlanned !== null
-      ? `${courseLocationKey}\u0000${requestedPlanned.slug}\u0000${view ?? ""}`
-      : null;
+    requestedPlanned !== null ? `${courseLocationKey}\u0000${requestedPlanned.slug}` : null;
   const [handledPlannedKey, setHandledPlannedKey] = useState<string | null>(null);
-  if (
+  if (plannedRequestKey === null && handledPlannedKey !== null) {
+    setHandledPlannedKey(null);
+  } else if (
     requestedPlanned !== null &&
     plannedRequestKey !== null &&
     plannedRequestKey !== handledPlannedKey
@@ -617,6 +617,12 @@ export function LearnWorkspaceView({
   const selectNode = (slug: string, nextView?: LearnView) => {
     setGraphSelected(true);
     setConnectedSelection(null);
+    if (!lessonOpen && nextView !== "lesson" && (mapMode === "graph" || mapSteps.includes(slug))) {
+      const target = tree?.nodes.find((node) => node.slug === slug);
+      if (target !== undefined && isLearnStepUnavailable(target)) {
+        setHandledPlannedKey(`${courseLocationKey}\u0000${slug}`);
+      }
+    }
     clearQuickHelpOnNodeChange(slug);
     useLearnStudioStore.getState().setActiveSlug(slug);
     onNodeChange(slug, nextView);
@@ -1178,6 +1184,7 @@ export function LearnWorkspaceView({
 
   const changeMapMode = (next: "path" | "graph") => {
     setMapMode(next);
+    setConnectedSelection(null);
     if (next === "graph") {
       setGraphSelected(false);
       setMapArrival(null);

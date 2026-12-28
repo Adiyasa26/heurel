@@ -1774,6 +1774,48 @@ describe("LearnSkillTreeCanvas multi-course foundation", () => {
     await userEvent.keyboard("{ArrowRight}");
     expect(onSelectConnected).toHaveBeenLastCalledWith({ sourceId: "src-js", slug: "bevel" });
     expect(onSelectNode).not.toHaveBeenCalled();
+
+    // Hovering a connected lesson and then collapsing its layer must not leave own lessons dimmed.
+    await userEvent.hover(connectedViewport);
+    await expect
+      .poll(() =>
+        document.querySelector('button[data-node-key="boolean"]')?.hasAttribute("data-dimmed"),
+      )
+      .toBe(true);
+    await screen.rerender(
+      <Harness
+        graph
+        tree={TREE}
+        selectedSlug="bevel"
+        connectedLayers={[]}
+        selectedConnected={{ sourceId: "src-js", slug: "viewport" }}
+        onSelectNode={onSelectNode}
+        onSelectConnected={onSelectConnected}
+        onOpenConnected={onOpenConnected}
+      />,
+    );
+    expect(
+      document.querySelector('button[data-node-key="boolean"]')?.hasAttribute("data-dimmed"),
+    ).toBe(false);
+
+    // Switching to Path ignores any stale selectedConnected for Enter and arrow keys.
+    const onOpenNode = vi.fn();
+    await screen.rerender(
+      <Harness
+        tree={TREE}
+        selectedSlug="bevel"
+        connectedLayers={[connectedLayer]}
+        selectedConnected={{ sourceId: "src-js", slug: "viewport" }}
+        onSelectNode={onSelectNode}
+        onOpenNode={onOpenNode}
+        onSelectConnected={onSelectConnected}
+        onOpenConnected={onOpenConnected}
+      />,
+    );
+    (page.getByTestId("learn-skill-tree-viewport").element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(onOpenNode).toHaveBeenLastCalledWith("bevel");
+    expect(onOpenConnected).not.toHaveBeenCalled();
   });
 
   it("keeps keyboard focus on its lesson when crossing from 64 to 65 lessons", async () => {

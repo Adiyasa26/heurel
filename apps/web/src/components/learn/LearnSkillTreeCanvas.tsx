@@ -683,6 +683,11 @@ export function LearnSkillTreeCanvas({
     viewportSize,
   ]);
 
+  const activeConnectedKey =
+    graph && selectedConnected !== null
+      ? learnMapNodeKey(selectedConnected.sourceId, selectedConnected.slug)
+      : null;
+
   const activeConnectedLayers = graph ? (connectedLayers ?? []) : [];
   const connectedEntriesByKey = new Map<
     string,
@@ -802,7 +807,8 @@ export function LearnSkillTreeCanvas({
       event.target instanceof Element
         ? event.target.closest<HTMLElement>("[data-map-node]")?.dataset.id
         : undefined;
-    const targetId = hitSlug ?? clicked ?? (source === "keyboard" ? selectedSlug : null);
+    const targetId =
+      hitSlug ?? clicked ?? (source === "keyboard" ? (activeConnectedKey ?? selectedSlug) : null);
     if (targetId !== null && connectedEntriesByKey.has(targetId)) {
       const target = connectedEntriesByKey.get(targetId)!;
       onSelectConnected?.({ sourceId: target.sourceId, slug: target.slug });
@@ -895,7 +901,9 @@ export function LearnSkillTreeCanvas({
       const focusedKey = focusedButton?.dataset.nodeKey ?? null;
       const focusedCourse =
         focusedButton?.dataset.course ??
-        (focusedKey === null && selectedConnected !== null ? selectedConnected.sourceId : null);
+        (focusedKey === null && graph && selectedConnected !== null
+          ? selectedConnected.sourceId
+          : null);
       if (focusedCourse) {
         const layer = activeConnectedLayers.find((entry) => entry.sourceId === focusedCourse);
         if (!layer) return;
@@ -956,7 +964,7 @@ export function LearnSkillTreeCanvas({
         onRouteGoalChange(null);
         return;
       case "Enter": {
-        if (selectedConnected !== null) {
+        if (graph && selectedConnected !== null) {
           event.preventDefault();
           onOpenConnected?.(selectedConnected);
           return;
@@ -1022,12 +1030,12 @@ export function LearnSkillTreeCanvas({
       : [];
   const [hovered, setHovered] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
-  const activeConnectedKey =
-    graph && selectedConnected !== null
-      ? learnMapNodeKey(selectedConnected.sourceId, selectedConnected.slug)
+  // Only a real hover or focus dims the rest; drop stale keys if a connected course unmounts.
+  const rawProbe = graph ? (hovered ?? focused) : null;
+  const probe =
+    rawProbe !== null && (bySlug.has(rawProbe) || connectedEntriesByKey.has(rawProbe))
+      ? rawProbe
       : null;
-  // Only a real hover or focus dims the rest; the default selection keeps every node legible.
-  const probe = graph ? (hovered ?? focused) : null;
   const spotlight = probe ?? (graph ? (activeConnectedKey ?? selectedSlug) : null);
   const allEdges: ReadonlyArray<{ readonly fromKey: string; readonly toKey: string }> = [
     ...layout.edges.map((edge) => ({ fromKey: edge.from, toKey: edge.to })),

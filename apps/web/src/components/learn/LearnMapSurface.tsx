@@ -404,7 +404,9 @@ export function MapSurface({
     if (active === doc.body || active === null) {
       const button = host.querySelector<HTMLElement>(`button[data-node-key="${CSS.escape(key)}"]`);
       if (button) {
-        pendingFocus.current = key;
+        if (!button.closest("[data-map-node]")) {
+          pendingFocus.current = key;
+        }
         setKeyboardNode((prev) => (prev === key ? prev : key));
         button.focus({ preventScroll: true });
       }
