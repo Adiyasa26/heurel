@@ -56,7 +56,7 @@ const make = Effect.gen(function* () {
     yield* history.commitInBackground({
       workspaceRoot,
       trigger: "turn",
-      afterwards: mapIds.write(workspaceRoot),
+      writeLessonIds: mapIds.write(workspaceRoot),
     });
   });
 

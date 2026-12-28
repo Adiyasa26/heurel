@@ -946,23 +946,64 @@ it.effect("finishes the running course save before a stop and starts no new one"
             const running = yield* Effect.forkChild(first!);
             yield* Deferred.await(committing);
             const stop = yield* Effect.forkChild(history.finishSaves, { startImmediately: true });
-            assert.include((yield* Effect.flip(second!)).message, "Heurel is stopping");
-            assert.isUndefined(stop.pollUnsafe());
+            const rejected = yield* Effect.exit(second!);
+            const stoppedEarly = stop.pollUnsafe();
             yield* Deferred.succeed(release, undefined);
+            assert.isTrue(
+              Exit.isFailure(rejected) &&
+                Cause.pretty(rejected.cause).includes("Heurel is stopping"),
+            );
+            assert.isUndefined(stoppedEarly);
             yield* Fiber.join(stop);
             assert.equal((yield* Fiber.join(running))._tag, "Committed");
           }),
         ),
       {
         runningProcesses: () => "",
-        beforeCourseCommit: Effect.suspend(() =>
-          isPaused
-            ? Deferred.succeed(committing, undefined).pipe(Effect.andThen(Deferred.await(release)))
-            : Effect.void,
-        ),
+        beforeCourseCommit: Effect.suspend(() => {
+          if (!isPaused) return Effect.void;
+          isPaused = false;
+          return Deferred.succeed(committing, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+          );
+        }),
       },
     );
   }),
+);
+
+it.effect("drains an accepted background save through its lesson ID commit on stop", () =>
+  withScratch(() =>
+    withGitEnv(
+      TEST_IDENTITY,
+      Effect.gen(function* () {
+        const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+        const history = yield* LearnGitHistory.LearnGitHistory;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { workspaceRoot } = yield* folders.createLearnCourse({ title: "Last save" });
+        const course = path.join(workspaceRoot, "course");
+        const tree = path.join(course, "tree.json");
+        yield* fileSystem.makeDirectory(course);
+        const before = JSON.stringify({ nodes: [{ slug: "moves" }] });
+        const after = JSON.stringify({ nodes: [{ slug: "moves", id: "a" }] });
+        yield* fileSystem.writeFileString(tree, before);
+        yield* history.commitInBackground({
+          workspaceRoot,
+          trigger: "turn",
+          writeLessonIds: fileSystem
+            .writeFileString(tree, after)
+            .pipe(Effect.orDie, Effect.as(true)),
+        });
+        yield* history.finishSaves;
+        assert.equal(yield* gitOutput(workspaceRoot, ["show", "HEAD~1:course/tree.json"]), before);
+        assert.equal(yield* gitOutput(workspaceRoot, ["show", "HEAD:course/tree.json"]), after);
+        const late = yield* Effect.flip(folders.createLearnCourse({ title: "Too Late" }));
+        assert.equal(late._tag, "NamedProjectCreateError");
+        assert.isFalse(yield* fileSystem.exists(path.join(history.coursesRoot, "too-late")));
+      }),
+    ),
+  ),
 );
 
 it.effect("takes over the history of an older course and leaves likely secrets out", () =>

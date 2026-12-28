@@ -1145,7 +1145,7 @@ const layerMakeRoutes = Layer.mergeAll(
       LearnHistoryReactor.layer.pipe(Layer.provide(LearnGitHistory.layer)),
       LearnSourceReader.layer,
     ).pipe(
-      Layer.provideMerge(LearnMapIds.layer.pipe(Layer.provide(LearnGitHistory.layer))),
+      Layer.provideMerge(LearnMapIds.layer),
       Layer.provideMerge(LearnDraftService.layer.pipe(Layer.provide(LearnIntakeService.layer))),
       Layer.provideMerge(LearnMaterialService.layer),
       Layer.provideMerge(LearnService.layer),

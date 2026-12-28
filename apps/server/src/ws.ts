@@ -3775,7 +3775,7 @@ const layerWsRpc = (
                     managedFolders.recordLearnCourseChanges({
                       workspaceRoot: input.workspaceRoot,
                       trigger: "resume",
-                      afterwards: learnMapIds.write(input.workspaceRoot),
+                      writeLessonIds: learnMapIds.write(input.workspaceRoot),
                     }),
                   ),
                 )

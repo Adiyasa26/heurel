@@ -32,7 +32,6 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as PublicPage from "../net/PublicPage.ts";
 import * as FirecrawlLocal from "../webReader/FirecrawlLocal.ts";
 import * as LearnDraftService from "./LearnDraftService.ts";
-import * as LearnGitHistory from "./LearnGitHistory.ts";
 import * as LearnIntakeService from "./LearnIntakeService.ts";
 import * as LearnLibraryService from "./LearnLibraryService.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
@@ -181,7 +180,7 @@ const makeHarness = (baseDir: string, options: HarnessOptions = {}) => {
     LearnLibraryService.layer,
     LearnDraftService.layer,
     LearnRegistryRepository.layer,
-    LearnMapIds.layer.pipe(Layer.provide(LearnGitHistory.layer)),
+    LearnMapIds.layer,
   ).pipe(
     Layer.provideMerge(LearnService.layer),
     Layer.provide(PublicPage.layer),
@@ -659,10 +658,10 @@ describe("LearnLibraryService", () => {
         const readMap = fileSystem.readFileString(path.join(root, "course", "tree.json"));
         const before = yield* readMap;
 
-        yield* mapIds.write(root);
+        expect(yield* mapIds.write(root)).toBe(false);
         expect(yield* readMap).toBe(before);
         runs[0] = { status: "completed" };
-        yield* mapIds.write(root);
+        expect(yield* mapIds.write(root)).toBe(true);
         expect(JSON.parse(yield* readMap)).toMatchObject({
           nodes: [{ slug: "intro", id: lessonId }],
         });
