@@ -1,3 +1,4 @@
+import { HEUREL_TUTOR_DRIVERS } from "@heurel/client-runtime/provider-clients";
 import {
   managedCapabilityDenial,
   type ManagedPolicySummary,
@@ -13,7 +14,6 @@ import { getOnboardingProviderState } from "./providerReadiness.logic";
 
 type ComputerSettings = Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">;
 
-const HEUREL_TUTOR_DRIVERS = ["codex", "claudeAgent", "antigravity", "cursor", "opencode"] as const;
 type TutorDriver = (typeof HEUREL_TUTOR_DRIVERS)[number];
 
 const TUTOR_NAMES: Record<TutorDriver, string> = {

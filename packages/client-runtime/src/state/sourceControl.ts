@@ -1,4 +1,6 @@
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { WS_METHODS } from "@heurel/contracts/rpc";
+import * as Effect from "effect/Effect";
 import * as Atom from "effect/reactivity/Atom";
 
 import {
@@ -16,10 +18,26 @@ export function createSourceControlEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | Persistence.EnvironmentCacheStore | R, E>,
 ) {
   const commandScheduler = createAtomCommandScheduler();
+  // Settings can show known accounts without starting a discovery scan of every hosting CLI.
+  const hasAccount = Atom.family((_environmentId: EnvironmentId) =>
+    Atom.make(false).pipe(Atom.setIdleTTL(5 * 60_000)),
+  );
   return {
+    hasAccount,
     discovery: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:source-control-discovery",
       tag: WS_METHODS.serverDiscoverSourceControl,
+      onAnswer: ({ environmentId }, result, registry) =>
+        Effect.sync(() =>
+          registry.set(
+            hasAccount(environmentId),
+            result.sourceControlProviders.some(
+              ({ auth }) =>
+                auth.status === "authenticated" ||
+                auth.accounts?.some((account) => account.authenticated),
+            ),
+          ),
+        ),
     }),
     appAccess: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:source-control:app-access",

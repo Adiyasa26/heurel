@@ -149,7 +149,7 @@ describe("AddProviderInstanceDialog environment routing", () => {
       providerInstances: { codex_2: { driver: "codex", enabled: false } },
     });
     await using _screen = await render(dialog());
-    await choose("Codex");
+    await choose("ChatGPT");
     await click("Next");
     await click("Add provider");
     expect(settingsHooks.mutate).toHaveBeenCalledWith({
@@ -208,6 +208,7 @@ describe("AddProviderInstanceDialog environment routing", () => {
     const mutation = deferred<{ readonly _tag: "Success"; readonly value: unknown }>();
     settingsHooks.mutate.mockReturnValueOnce(mutation.promise);
     await using _screen = await render(dialog());
+    await click("More providers");
     await click("Use Kilo Code");
 
     expect(document.body.textContent).toContain("Version 4.2.0");
@@ -239,6 +240,7 @@ describe("AddProviderInstanceDialog environment routing", () => {
   it("creates a local command in the selected environment without a sign-in step", async () => {
     setup();
     await using _screen = await render(dialog());
+    await click("More providers");
     await click("Use local command");
     await type("#add-provider-label", "Deepseek Harness");
     await click("Add provider");

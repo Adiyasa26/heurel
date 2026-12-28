@@ -1,4 +1,4 @@
-import type { ProjectId } from "@heurel/contracts/baseSchemas";
+import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
 import {
   IssueTrackerConnectionError,
   MAX_ISSUE_TRACKER_ADDITIONAL_SCOPES,
@@ -32,9 +32,20 @@ export function createIssueTrackerEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | Persistence.EnvironmentCacheStore | R, E>,
 ) {
   const commandScheduler = createAtomCommandScheduler();
+  // Settings can show a connected tracker without asking every environment for its trackers.
+  const hasConnection = Atom.family((_environmentId: EnvironmentId) =>
+    Atom.make(false).pipe(Atom.setIdleTTL(5 * 60_000)),
+  );
   const connections = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:issue-trackers:connections",
     tag: WS_METHODS.issueTrackersList,
+    onAnswer: ({ environmentId }, list, registry) =>
+      Effect.sync(() =>
+        registry.set(
+          hasConnection(environmentId),
+          [...list.trackers, ...(list.accounts ?? [])].some((tracker) => tracker.connected),
+        ),
+      ),
   });
   const refresh = (environmentId: Parameters<typeof connections>[0]["environmentId"]) =>
     connections({ environmentId, input: {} });
@@ -45,6 +56,7 @@ export function createIssueTrackerEnvironmentAtoms<R, E>(
     key: ({ environmentId }: { readonly environmentId: string }) => environmentId,
   };
   return {
+    hasConnection,
     connections,
     /** Saves a credential the tracker accepted, or removes the stored one with a null token. */
     connect: createEnvironmentRpcCommand(runtime, {

@@ -9,7 +9,7 @@ import { errorDisplayMessage, thrownErrorMessage } from "@heurel/client-runtime/
 
 import { managedCapabilityDenial } from "@heurel/client-runtime/contract-labels";
 import { SessionPermissions } from "./SessionPermissions";
-import { Navigate, useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, Navigate, useLocation, useNavigate } from "@tanstack/react-router";
 import { ChevronRightIcon, EllipsisIcon, PencilIcon, PinIcon, PinOffIcon } from "lucide-react";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { Fragment, type ReactNode, useState } from "react";
@@ -1755,6 +1755,14 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
         : null}
       <LoadBalancingSettings environments={loadBalancingEnvironments} />
       <PullRequestRoutingSettings environments={loadBalancingEnvironments} />
+      <Button
+        variant="ghost"
+        size="sm"
+        className="w-fit"
+        render={<Link to="/settings/source-control" />}
+      >
+        <T>Manage source control accounts</T>
+      </Button>
     </SettingsPageContainer>
   );
 }
