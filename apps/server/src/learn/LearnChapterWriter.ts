@@ -300,6 +300,7 @@ const make = Effect.gen(function* () {
     }
 
     if (writing.closedAt !== undefined) {
+      yield* chats.finishClosing(threadId);
       const chat = yield* chats
         .read(threadId)
         .pipe(
@@ -307,9 +308,6 @@ const make = Effect.gen(function* () {
             (cause) => new LearnStorageError({ operation: "read", path: threadId, cause }),
           ),
         );
-      if (chat._tag !== "Gone") {
-        yield* chats.finishClosing(threadId);
-      }
       // A Stop that arrived a second too late must not hide a chapter that finished writing.
       if (yield* areStageSlugsReady(entry.workspaceRoot, entry.courseUid, writing.slugs)) {
         if (chat._tag !== "Gone") yield* chats.setInUse(threadId, false);
@@ -561,7 +559,7 @@ const make = Effect.gen(function* () {
             result: { entry: currentByUid, moved: undefined },
           });
         }
-        // Rebind a course whose old folder disappeared.
+        // Rebind a course whose old folder disappeared, dropping any stale projectId from the old path.
         const movedWriting =
           currentByUid.writing === undefined
             ? undefined
@@ -570,8 +568,9 @@ const make = Effect.gen(function* () {
                 closedAt: currentByUid.writing.closedAt ?? at,
                 moved: true as const,
               };
+        const { projectId: _oldProjectId, ...keptCurrent } = currentByUid;
         const rebound: LearnRegistryRepository.LearnRegistryEntry = {
-          ...currentByUid,
+          ...keptCurrent,
           workspaceRoot: input.workspaceRoot,
           ...(projectId === undefined ? {} : { projectId }),
           ...(movedWriting === undefined ? {} : { writing: movedWriting }),
@@ -638,6 +637,7 @@ const make = Effect.gen(function* () {
     workspaceRoot: string,
     title: string,
   ) {
+    const targetKey = LearnRegistryRepository.learnRegistryPathKey(workspaceRoot);
     const existing = yield* findLearnCourseProjectId({
       projectId: entry.projectId,
       workspaceRoot,
@@ -650,8 +650,21 @@ const make = Effect.gen(function* () {
             (cause) => new LearnStorageError({ operation: "read", path: workspaceRoot, cause }),
           ),
         );
-      if (Option.isSome(found)) return existing;
+      if (
+        Option.isSome(found) &&
+        LearnRegistryRepository.learnRegistryPathKey(found.value.workspaceRoot) === targetKey
+      ) {
+        return existing;
+      }
     }
+    const byRoot = yield* projects
+      .getByWorkspaceRoot(workspaceRoot)
+      .pipe(
+        Effect.mapError(
+          (cause) => new LearnStorageError({ operation: "read", path: workspaceRoot, cause }),
+        ),
+      );
+    if (Option.isSome(byRoot)) return byRoot.value.id;
     const projectId = ProjectId.make(yield* uuid);
     yield* projects
       .create({
@@ -1128,6 +1141,9 @@ const make = Effect.gen(function* () {
           ),
         );
       if (chat._tag === "Gone") {
+        if (writing.closedAt !== undefined) {
+          yield* chats.finishClosing(threadId);
+        }
         yield* withCourseLock(entry.courseUid)(
           clearWritingInRegistry(
             entry.courseUid,

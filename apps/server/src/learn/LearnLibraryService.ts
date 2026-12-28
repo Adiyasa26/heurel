@@ -717,10 +717,12 @@ const make = Effect.gen(function* () {
     if (input.archived) {
       yield* chapterWriter.closeForArchive(input.courseUid);
     }
+    const latest =
+      (yield* registry.list).find((item) => item.courseUid === entry.courseUid) ?? entry;
     // The folder carries the archive too, so it survives a move to another machine.
     yield* Effect.gen(function* () {
-      if ((yield* findInFolder(entry)) !== "this-course") return;
-      const workspace = yield* overlay.resolveWorkspace(entry.workspaceRoot);
+      if ((yield* findInFolder(latest)) !== "this-course") return;
+      const workspace = yield* overlay.resolveWorkspace(latest.workspaceRoot);
       const read = yield* overlay.readIdentity(workspace);
       const isNew =
         read.status === "missing" && !(yield* exists(yield* overlay.progressFile(workspace)));
@@ -729,23 +731,23 @@ const make = Effect.gen(function* () {
       const identity = LearnOverlayService.learnIdentityOf(read);
       const { archivedAt: _previous, ...kept } =
         identity === undefined || identity.version === 1
-          ? { version: 2 as const, courseId: identity?.courseId ?? entry.courseId }
+          ? { version: 2 as const, courseId: identity?.courseId ?? latest.courseId }
           : identity;
       yield* overlay.writeIdentity(workspace, {
-        courseUid: entry.courseUid,
+        courseUid: latest.courseUid,
         ...kept,
-        ...(entry.archivedAt === undefined ? {} : { archivedAt: entry.archivedAt }),
+        ...(latest.archivedAt === undefined ? {} : { archivedAt: latest.archivedAt }),
       });
     }).pipe(
       // The registry holds the archive either way; the folder catches up when next writable.
       Effect.catch((cause) =>
         Effect.logWarning("Could not mark the course folder archived.", {
-          courseUid: entry.courseUid,
+          courseUid: latest.courseUid,
           cause,
         }),
       ),
     );
-    return yield* rowOf(entry);
+    return yield* rowOf(latest);
   });
 
   const recordCourseOpened: LearnLibraryService["Service"]["recordCourseOpened"] = Effect.fn(

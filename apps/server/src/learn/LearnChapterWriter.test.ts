@@ -723,8 +723,13 @@ describe("LearnChapterWriter", () => {
               reason: "chapter-writing",
             });
 
-            // Archive closes the chat and marks writing stopped; then rename is allowed.
-            yield* library.setCourseArchived({ courseUid: "uid-act", archived: true });
+            // Archive closes the chat and marks writing stopped; returned course reflects the updated writing.
+            const archivedRow = yield* library.setCourseArchived({
+              courseUid: "uid-act",
+              archived: true,
+            });
+            expect(archivedRow.writing?.closedAt).toBeDefined();
+            expect(archivedRow.writing?.ended?.outcome).toBe("stopped");
             expect(harness.chats.chat(threadId).isClosed).toBe(true);
             const startArchived = yield* Effect.flip(
               writer.start({ workspaceRoot: courseRoot, courseUid: "uid-act", stage }),
@@ -1206,7 +1211,24 @@ describe("LearnChapterWriter", () => {
             expect(LearnRegistryRepository.learnRegistryPathKey(entry?.workspaceRoot ?? "")).toBe(
               LearnRegistryRepository.learnRegistryPathKey(newRoot),
             );
+            expect(entry?.projectId).toBeUndefined();
             expect(entry?.writing).toBeUndefined();
+
+            // Starting a valid stage at the moved folder creates a new project for newRoot (never oldRoot).
+            const restarted = yield* writer.start({
+              workspaceRoot: newRoot,
+              courseUid: "uid-direct-move",
+              stage: "continue:fn-intro,fn-types",
+            });
+            expect(restarted._tag).toBe("Started");
+            const secondLaunch = harness.launches[1];
+            expect(secondLaunch?.projectId).toBeDefined();
+            expect(secondLaunch?.projectId).not.toBe(projectId);
+            expect(
+              LearnRegistryRepository.learnRegistryPathKey(
+                harness.projects.get(secondLaunch!.projectId) ?? "",
+              ),
+            ).toBe(LearnRegistryRepository.learnRegistryPathKey(newRoot));
           }).pipe(Effect.provide(harness.layer));
         }),
       ),
