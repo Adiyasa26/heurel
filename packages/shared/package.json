@@ -226,6 +226,7 @@
     "./learnAuthoring": "./src/learnAuthoring.ts",
     "./learnContext": "./src/learnContext.ts",
     "./learnMaterials": "./src/learnMaterials.ts",
+    "./pageAddress": "./src/pageAddress.ts",
     "./learnPlanning": "./src/learnPlanning.ts",
     "./learnLook": "./src/learnLook.ts",
     "./learnFsrs": "./src/learnFsrs.ts",
@@ -233,6 +234,7 @@
     "./learnCompiler": "./src/learnCompiler.ts",
     "./learnPlatformCapabilities": "./src/learnPlatformCapabilities.ts",
     "./learnBeats": "./src/learnBeats.ts",
+    "./learnGlossaryRefs": "./src/learnGlossaryRefs.ts",
     "./learnJournal": "./src/learnJournal.ts",
     "./learnApps": "./src/learnApps.ts",
     "./learnVersionDrift": "./src/learnVersionDrift.ts"

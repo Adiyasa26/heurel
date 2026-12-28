@@ -8,6 +8,7 @@ import type {
   LearnDisputeEvidenceInput,
   LearnDeleteDraftInput,
   LearnDraft,
+  LearnDraftProblem,
   LearnDraftWriteResult,
   LearnEnsureDraftInput,
   LearnGenerateDraftInput,
@@ -25,6 +26,7 @@ import type {
   LearnSeparateDuplicateCourseInput,
   LearnSetCourseArchivedInput,
   LearnSetDraftArchivedInput,
+  LearnStopGenerationInput,
   LearnUpdateDraftInput,
   LearnPreflightResult,
   LearnCourseCompileReport,
@@ -57,6 +59,8 @@ import type {
   LearnVerifyObservationResult,
   LearnAddMaterialInput,
   LearnAllowMaterialInput,
+  LearnRefreshMaterialInput,
+  LearnRefreshMaterialResult,
   LearnRemoveMaterialInput,
   LearnListMaterialsInput,
   LearnMaterial,
@@ -90,6 +94,7 @@ import { LearnRpcError } from "@heurel/contracts/learn";
 import { connectionAtomRuntime } from "../connection/runtime";
 import type { MessageResolver } from "../i18n/messages";
 import { useLearnStudioStore } from "../learnStudioStore";
+import { useServerConfigs } from "~/state/entities";
 import { useAtomCommand } from "../state/use-atom-command";
 import { appAtomRegistry } from "./atomRegistry";
 import { msg, useMessages } from "gt-react";
@@ -283,9 +288,17 @@ const learnEnvironment = {
     label: "environment-data:learn:allowMaterial",
     tag: WS_METHODS.learnAllowMaterial,
   }),
+  refreshMaterial: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:refreshMaterial",
+    tag: WS_METHODS.learnRefreshMaterial,
+  }),
   listMaterials: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:listMaterials",
     tag: WS_METHODS.learnListMaterials,
+  }),
+  stopGeneration: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:stopGeneration",
+    tag: WS_METHODS.learnStopGeneration,
   }),
   setDraftArchived: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:setDraftArchived",
@@ -536,6 +549,8 @@ export interface LearnLibraryPermissions {
   readonly canEnsureDraft: boolean;
   readonly canUpdateDraft: boolean;
   readonly canGenerateDraft: boolean;
+  /** Also false on a server that cannot stop a course yet. */
+  readonly canStopGeneration: boolean;
   readonly canPlanDraftWizard: boolean;
   /** Add, remove, or allow a file or course that a draft or course builds on. */
   readonly canChangeMaterial: boolean;
@@ -559,6 +574,14 @@ export function useLearnLibraryPermissions(
   const canGenerateDraft = useAtomValue(
     learnEnvironment.generateDraft.permissionAtom(environmentId),
   );
+  const mayStopGeneration = useAtomValue(
+    learnEnvironment.stopGeneration.permissionAtom(environmentId),
+  );
+  const configs = useServerConfigs();
+  const canStopGeneration =
+    mayStopGeneration &&
+    environmentId !== null &&
+    configs.get(environmentId)?.environment.capabilities.learnStopGeneration === true;
   const canPlanDraftWizard = useAtomValue(
     learnEnvironment.planDraftWizard.permissionAtom(environmentId),
   );
@@ -591,6 +614,7 @@ export function useLearnLibraryPermissions(
     canEnsureDraft,
     canUpdateDraft,
     canGenerateDraft,
+    canStopGeneration,
     canPlanDraftWizard,
     canChangeMaterial,
     canSetDraftArchived,
@@ -616,6 +640,8 @@ export type LearnCallResult<A> =
       readonly saveProblem?: LearnSaveProblem | undefined;
       /** Why a file or course could not be used. */
       readonly materialProblem?: LearnMaterialProblem | undefined;
+      /** Why a course could not be started, stopped or deleted. */
+      readonly draftProblem?: LearnDraftProblem | undefined;
     };
 
 const isLearnRpcError = Schema.is(LearnRpcError);
@@ -640,6 +666,7 @@ function toLearnCallResult<A>(
       ...(failure.materialProblem === undefined
         ? {}
         : { materialProblem: failure.materialProblem }),
+      ...(failure.draftProblem === undefined ? {} : { draftProblem: failure.draftProblem }),
     };
   }
   return {
@@ -736,12 +763,24 @@ export interface LearnLibraryRpcClient {
     input: LearnPlanDraftWizardInput,
   ) => Promise<LearnCallResult<LearnDraft>>;
   /** Resolves once the item is read, so a caller shows its own wait. */
-  readonly addMaterial: (input: LearnAddMaterialInput) => Promise<LearnCallResult<LearnMaterial>>;
+  /** Stopping it also stops the server, which then saves nothing. */
+  readonly addMaterial: (
+    input: LearnAddMaterialInput,
+    signal?: AbortSignal,
+  ) => Promise<LearnCallResult<LearnMaterial>>;
   readonly removeMaterial: (input: LearnRemoveMaterialInput) => Promise<LearnCallResult<void>>;
   readonly allowMaterial: (input: LearnAllowMaterialInput) => Promise<LearnCallResult<void>>;
+  /** Reads a web page again. `signal` stops the wait. */
+  readonly refreshMaterial: (
+    input: LearnRefreshMaterialInput,
+    signal: AbortSignal,
+  ) => Promise<LearnCallResult<LearnRefreshMaterialResult>>;
   readonly listMaterials: (
     input: LearnListMaterialsInput,
   ) => Promise<LearnCallResult<LearnMaterialList>>;
+  readonly stopGeneration: (
+    input: LearnStopGenerationInput,
+  ) => Promise<LearnCallResult<LearnDraft>>;
   readonly setDraftArchived: (
     input: LearnSetDraftArchivedInput,
   ) => Promise<LearnCallResult<LearnDraft>>;
@@ -780,7 +819,9 @@ export function useLearnLibraryRpcClient(
   const runAddMaterial = useAtomCommand(learnEnvironment.addMaterial, options);
   const runRemoveMaterial = useAtomCommand(learnEnvironment.removeMaterial, options);
   const runAllowMaterial = useAtomCommand(learnEnvironment.allowMaterial, options);
+  const runRefreshMaterial = useAtomCommand(learnEnvironment.refreshMaterial, options);
   const runListMaterials = useAtomCommand(learnEnvironment.listMaterials, options);
+  const runStopGeneration = useAtomCommand(learnEnvironment.stopGeneration, options);
   const runSetDraftArchived = useAtomCommand(learnEnvironment.setDraftArchived, options);
   const runDeleteDraft = useAtomCommand(learnEnvironment.deleteDraft, options);
   const runSetCourseArchived = useAtomCommand(learnEnvironment.setCourseArchived, options);
@@ -813,10 +854,16 @@ export function useLearnLibraryRpcClient(
     generateDraft: (input) => call((environmentId) => runGenerateDraft({ environmentId, input })),
     planDraftWizard: (input) =>
       call((environmentId) => runPlanDraftWizard({ environmentId, input })),
-    addMaterial: (input) => call((environmentId) => runAddMaterial({ environmentId, input })),
+    addMaterial: (input, signal) =>
+      call((environmentId) =>
+        runAddMaterial({ environmentId, input }, signal === undefined ? undefined : { signal }),
+      ),
     removeMaterial: (input) => call((environmentId) => runRemoveMaterial({ environmentId, input })),
     allowMaterial: (input) => call((environmentId) => runAllowMaterial({ environmentId, input })),
+    refreshMaterial: (input, signal) =>
+      call((environmentId) => runRefreshMaterial({ environmentId, input }, { signal })),
     listMaterials: (input) => call((environmentId) => runListMaterials({ environmentId, input })),
+    stopGeneration: (input) => call((environmentId) => runStopGeneration({ environmentId, input })),
     setDraftArchived: (input) =>
       call((environmentId) => runSetDraftArchived({ environmentId, input })),
     deleteDraft: (input) => call((environmentId) => runDeleteDraft({ environmentId, input })),

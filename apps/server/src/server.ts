@@ -11,7 +11,6 @@ import * as AgentPullRequestEnds from "./orchestration-v2/AgentPullRequestEnds.t
 import * as PullRequestWatchReactor from "./orchestration-v2/PullRequestWatchReactor.ts";
 import * as DelegatedTaskQuestionReactor from "./orchestration-v2/DelegatedTaskQuestionReactor.ts";
 import * as LearnGitHistory from "./learn/LearnGitHistory.ts";
-import * as LearnHistoryReactor from "./learn/LearnHistoryReactor.ts";
 import * as MilestoneHub from "./milestones/MilestoneHub.ts";
 import * as OrchestrationMilestones from "./milestones/OrchestrationMilestones.ts";
 // Effect wraps this raw Node HTTP server after its startup and write-error guards attach.
@@ -79,8 +78,8 @@ import * as SpeechSynthesisStreams from "./speech/synthesisStreams.ts";
 import * as PullRequestProviderRegistry from "./pullRequest/PullRequestProviderRegistry.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
-import * as LearnDraftReactor from "./learn/LearnDraftReactor.ts";
 import * as LearnDraftService from "./learn/LearnDraftService.ts";
+import * as LearnHistoryReactor from "./learn/LearnHistoryReactor.ts";
 import * as LearnIntakeService from "./learn/LearnIntakeService.ts";
 import * as LearnLibraryService from "./learn/LearnLibraryService.ts";
 import * as LearnMapIds from "./learn/LearnMapIds.ts";
@@ -88,6 +87,7 @@ import * as LearnMaterialService from "./learn/LearnMaterialService.ts";
 import * as LearnSourceReader from "./learn/LearnSourceReader.ts";
 import * as LearnService from "./learn/LearnService.ts";
 import * as LearnObservationBroker from "./mcp/LearnObservationBroker.ts";
+import * as PublicPage from "./net/PublicPage.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
 import * as IssueTrackerBindings from "./persistence/IssueTrackerBindings.ts";
 import * as IssueTrackerRegistry from "./issue/IssueTrackerRegistry.ts";
@@ -110,6 +110,7 @@ import * as ProviderHostLive from "./provider/ProviderHostLive.ts";
 import * as ProviderAutoUpdate from "./provider/ProviderAutoUpdate.ts";
 import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
+import * as FirecrawlLocal from "./webReader/FirecrawlLocal.ts";
 import * as AcpRegistrySupport from "@heurel/provider-acp-registry/server/AcpRegistrySupport";
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
@@ -866,7 +867,6 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ).pipe(Layer.provide(DelegatedTaskQuestionReactor.layer), Layer.provide(ProjectionStoreV2.layer)),
   Layer.effectDiscard(
     Effect.gen(function* () {
-      yield* (yield* LearnHistoryReactor.LearnHistoryReactor).start();
       const desktop = yield* DesktopTelemetryReceiver.DesktopTelemetryReceiver;
       const history = yield* LearnGitHistory.LearnGitHistory;
       yield* desktop.finishSavesRequested.pipe(
@@ -876,14 +876,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
         Effect.forkScoped,
       );
     }),
-  ).pipe(
-    Layer.provide(layerDesktopTelemetryReceiver),
-    Layer.provide(LearnHistoryReactor.layer),
-    Layer.provide(LearnMapIds.layer),
-    Layer.provide(Layer.merge(LearnGitHistory.layer, LearnService.layer)),
-    Layer.provide(ProjectionStoreV2.layer),
-    Layer.provide(RuntimeLayer.layerProjectService),
-  ),
+  ).pipe(Layer.provide(layerDesktopTelemetryReceiver), Layer.provide(LearnGitHistory.layer)),
   Layer.effectDiscard(
     Effect.gen(function* () {
       yield* (yield* OrchestrationMilestones.OrchestrationMilestones).start();
@@ -1149,13 +1142,15 @@ const layerMakeRoutes = Layer.mergeAll(
     Layer.mergeAll(
       LearnObservationBroker.layer,
       LearnLibraryService.layer,
-      LearnDraftReactor.layer,
+      LearnHistoryReactor.layer.pipe(Layer.provide(LearnGitHistory.layer)),
       LearnSourceReader.layer,
-      LearnMapIds.layer.pipe(Layer.provide(LearnGitHistory.layer)),
     ).pipe(
+      Layer.provideMerge(LearnMapIds.layer),
       Layer.provideMerge(LearnDraftService.layer.pipe(Layer.provide(LearnIntakeService.layer))),
       Layer.provideMerge(LearnMaterialService.layer),
       Layer.provideMerge(LearnService.layer),
+      Layer.provide(PublicPage.layer),
+      Layer.provideMerge(FirecrawlLocal.layer),
       Layer.provide(Layer.merge(ProjectionStoreV2.layer, RuntimeLayer.layerEventSink)),
     ),
   ),

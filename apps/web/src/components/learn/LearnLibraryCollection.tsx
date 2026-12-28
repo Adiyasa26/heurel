@@ -8,6 +8,7 @@ import { LearnDrawer } from "./LearnDrawer";
 import { LearnShelfDrag, SortableVolume, type ShelfItem } from "./LearnShelfDrag";
 import {
   filterLibrary,
+  isLearnDraftInProgress,
   isNewLearnCourse,
   learnDraftDisplayTitle,
   shelfKey,
@@ -162,7 +163,7 @@ function Collection({
         onArrange={(keys) => {
           setError(null);
           void studio.arrange(keys).then((code) => {
-            if (code) setError(learnRequestError(gt, code));
+            if (code) setError(learnRequestError(gt, { code }));
           });
         }}
       >
@@ -251,15 +252,11 @@ function Collection({
       {section(
         "drafts",
         gt`Drafts`,
-        drafts.filter((d) => d.phase !== "generating"),
+        drafts.filter((d) => !isLearnDraftInProgress(d)),
         false,
         archivedDrafts,
       )}
-      {section(
-        "press",
-        gt`Working`,
-        drafts.filter((d) => d.phase === "generating"),
-      )}
+      {section("press", gt`In progress`, drafts.filter(isLearnDraftInProgress))}
       {section("courses", gt`Courses`, courses, false, archived)}
       {!sidebar && section("archive", gt`Archived courses`, archived, true)}
       {!sidebar && section("archive-drafts", gt`Archived drafts`, archivedDrafts, true)}

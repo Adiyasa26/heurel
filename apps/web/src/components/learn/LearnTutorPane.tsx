@@ -35,7 +35,8 @@ import {
   WorkspaceFileOpenContext,
   type WorkspaceFileOpenHandler,
 } from "~/components/chat/workspaceFileOpenContext";
-import { NoSidePanelContext } from "~/components/files/fileLinkOpener";
+import { FileLinkOpenerContext, NoSidePanelContext } from "~/components/files/fileLinkOpener";
+import { openInFileDialog } from "~/components/files/FilePreviewDialog";
 import { useOpenThreadFamily } from "~/hooks/useOpenThreadFamily";
 import { Alert, AlertAction, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
@@ -529,23 +530,25 @@ export function LearnTutorThread({
           <ComposerAmbientContext value={parentAmbient ?? ambientContext}>
             <WorkspaceFileOpenContext value={onOpenWorkspaceFile ?? null}>
               <NoSidePanelContext value>
-                {isDraft ? (
-                  <ChatView
-                    environmentId={threadRef.environmentId}
-                    threadId={threadRef.threadId}
-                    routeKind="draft"
-                    draftId={draftId}
-                    embedded={host}
-                  />
-                ) : (
-                  <ChatView
-                    environmentId={threadRef.environmentId}
-                    threadId={threadRef.threadId}
-                    routeKind="server"
-                    readOnly={readOnly}
-                    embedded={host}
-                  />
-                )}
+                <FileLinkOpenerContext value={openInFileDialog}>
+                  {isDraft ? (
+                    <ChatView
+                      environmentId={threadRef.environmentId}
+                      threadId={threadRef.threadId}
+                      routeKind="draft"
+                      draftId={draftId}
+                      embedded={host}
+                    />
+                  ) : (
+                    <ChatView
+                      environmentId={threadRef.environmentId}
+                      threadId={threadRef.threadId}
+                      routeKind="server"
+                      readOnly={readOnly}
+                      embedded={host}
+                    />
+                  )}
+                </FileLinkOpenerContext>
               </NoSidePanelContext>
             </WorkspaceFileOpenContext>
           </ComposerAmbientContext>

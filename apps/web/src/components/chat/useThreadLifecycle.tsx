@@ -41,7 +41,7 @@ import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "./composerFocusRedirect";
 import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { canMarkLatestRunUnread } from "../threadActionMenu.logic";
 import { scopedThreadKey, scopeThreadRef } from "@heurel/client-runtime/environment";
-import { type SetStateAction, useRef, useState } from "react";
+import { type SetStateAction, use, useRef, useState } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
   isAtomCommandInterrupted,
@@ -51,6 +51,7 @@ import {
 import { useUiStateStore } from "../../uiStateStore";
 import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
 import { AlarmClockIcon } from "lucide-react";
+import { NoSidePanelContext } from "../files/fileLinkOpener";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { titleRegenerationToast } from "../threadTitleRegenerationToast";
 import { newMessageId } from "~/lib/utils";
@@ -502,6 +503,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
   };
   const handleStopBackgroundWorkStable = useStableCallback(handleStopBackgroundWork);
   const openRelatedThreadGenerationRef = useRef(0);
+  const noSidePanel = use(NoSidePanelContext);
   const readThreadTitles = useAtomCommand(threadTitlesRead, { reportFailure: false });
   // A task delegated to a linked environment opens there; the default is this thread's own.
   // `intent` comes from the rows that open a subagent, and says the thread is one. Without it the
@@ -535,6 +537,13 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         if (!canReadLinkedThread(activeThreadRef)) {
           toastManager.add({ type: "info", title: messages(msg("Return to main window")) });
           return;
+        }
+        // Only a side panel shows it, so a chat without one goes to its full view.
+        if (noSidePanel) {
+          void navigate({
+            to: "/$environmentId/$threadId",
+            params: buildThreadRouteParams(activeThreadRef),
+          });
         }
         openLinkedThreadRead({
           panelRef: activeThreadRef,
@@ -588,7 +597,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     ) {
       openSideThread({
         threadRef,
-        panelRef: activeThreadRef,
+        panelRef: noSidePanel ? null : activeThreadRef,
         intent: intent ?? "primary",
         navigate: (ref) =>
           void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) }),

@@ -1,14 +1,25 @@
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
 import { learnDraftStatus } from "@heurel/client-runtime/state/learn";
 import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import type { LearnDraft, LearnGenerationFailureReason } from "@heurel/contracts/learn";
 import { useNavigate } from "@tanstack/react-router";
 import { T } from "gt-react";
 import { createContext, lazy, Suspense, use, useState } from "react";
 import { Spinner } from "../ui/spinner";
 import { useQuietThreadShell } from "~/state/entities";
+import { useOpenThreadFamily } from "~/hooks/useOpenThreadFamily";
+import {
+  AlertDialog,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { LearnBindingScene } from "./LearnBindingScene";
+import { LearnCreationPause } from "./LearnCreationPause";
 import { courseEstimates } from "./LearnCoursePreview";
 import { learnDraftName } from "./learnLibrary.logic";
 import { useLearnAgent } from "./useLearnAgent";
@@ -120,13 +131,21 @@ export function LearnCreationActivity({
 export function LearnCourseGeneration({
   environmentId,
   draft,
+  busy,
   onRetry,
+  onChooseTutor,
+  onStop,
   onReturn,
   error,
 }: {
   environmentId: EnvironmentId;
   draft: LearnDraft;
+  /** A request of this page is on its way. */
+  busy: boolean;
   onRetry: (() => void) | null;
+  /** Starts again in a new chat with this tutor; a paused chat is closed for it. */
+  onChooseTutor: ((tutor: ModelSelection) => void) | null;
+  onStop: (() => void) | null;
   onReturn: () => void;
   error: string | null;
 }) {
@@ -136,11 +155,16 @@ export function LearnCourseGeneration({
   const openActivity = use(LearnActivityContext);
   const [activity, setActivity] = useState(false);
   const attempt = draft.lastAttempt;
-  const shell = useQuietThreadShell(
-    attempt ? scopeThreadRef(environmentId, attempt.threadId) : null,
-  );
+  const threadRef = attempt ? scopeThreadRef(environmentId, attempt.threadId) : null;
+  const shell = useQuietThreadShell(threadRef);
   const destination = draft.destination;
   const status = learnDraftStatus(draft);
+  useOpenThreadFamily(status === "ready" ? null : threadRef, shell === null);
+  const [pending, setPending] = useState(false);
+  const [confirmStop, setConfirmStop] = useState<string | null>(null);
+  const disabled = busy || pending;
+  const paused = status === "paused";
+  const canStop = (paused || status === "generating") && onStop && attempt;
   if (activity && attempt)
     return (
       <>
@@ -163,10 +187,16 @@ export function LearnCourseGeneration({
         title={name}
         total={courseEstimates[draft.brief?.depth ?? "standard"].steps}
         agent={agentFor(draft.modelSelection)}
-        status={status === "ready" ? "ready" : status === "generating" ? "working" : "failed"}
+        status={
+          status === "ready" || status === "paused" || status === "stopped"
+            ? status
+            : status === "generating"
+              ? "working"
+              : "failed"
+        }
       />
       {name && (
-        <p dir="auto" className="text-sm text-muted-foreground">
+        <p dir="auto" className="max-w-full wrap-anywhere text-sm text-muted-foreground">
           {name}
         </p>
       )}
@@ -179,6 +209,10 @@ export function LearnCourseGeneration({
             <T>Your course is ready</T>
           ) : status === "generating" ? (
             <T>Creating your course</T>
+          ) : paused ? (
+            <T>Course creation is paused</T>
+          ) : status === "stopped" ? (
+            <T>Course creation stopped</T>
           ) : status === "interrupted" ? (
             <T>Course creation was interrupted</T>
           ) : (
@@ -193,7 +227,21 @@ export function LearnCourseGeneration({
           </T>
         </p>
       )}
-      {status !== "ready" && status !== "generating" && (
+      {paused &&
+        (shell?.runtime?.lastErrorClass === "usage_limit" && shell.runtime.status === "failed" ? (
+          <LearnCreationPause
+            key={shell.latestRun?.runId}
+            shell={shell}
+            busy={disabled}
+            onPending={setPending}
+            onChooseTutor={onChooseTutor}
+          />
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            <T>Your course plan is saved.</T>
+          </p>
+        ))}
+      {(status === "failed" || status === "interrupted") && (
         <>
           <p className="text-sm text-muted-foreground">
             <CreationFailure reason={attempt?.failureReason} />
@@ -217,22 +265,33 @@ export function LearnCourseGeneration({
         {status === "ready" && destination && (
           <OpenCourse environmentId={environmentId} destination={destination} />
         )}
-        {draft.phase === "drafting" && (
-          <Button disabled={!onRetry} onClick={() => onRetry?.()}>
+        {draft.phase === "drafting" && !paused && (
+          <Button disabled={disabled || !onRetry} onClick={() => onRetry?.()}>
             <T>Try again</T>
           </Button>
         )}
         {attempt && (shell || attempt.outcome !== "launch-failed") && (
           <Button
-            variant="outline"
+            variant={status === "generating" ? "default" : "outline"}
             onClick={() => (openActivity ? openActivity(attempt.threadId) : setActivity(true))}
           >
             <T>View creation activity</T>
           </Button>
         )}
-        <Button variant="ghost" onClick={onReturn}>
-          <T>Return to draft</T>
-        </Button>
+        {canStop && (
+          <Button
+            variant="ghost"
+            disabled={disabled}
+            onClick={() => setConfirmStop(canStop.attemptId)}
+          >
+            <T>Stop creation</T>
+          </Button>
+        )}
+        {!paused && (
+          <Button variant="ghost" onClick={onReturn}>
+            <T>Return to draft</T>
+          </Button>
+        )}
         <Button
           variant="ghost"
           onClick={() => void navigate({ to: "/learn", search: { env: environmentId } })}
@@ -240,6 +299,41 @@ export function LearnCourseGeneration({
           <T>Back to Library</T>
         </Button>
       </div>
+      {canStop && confirmStop === canStop.attemptId && (
+        <AlertDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setConfirmStop(null);
+          }}
+        >
+          <AlertDialogPopup>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                <T>Stop creation?</T>
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                <T>
+                  Your plan is kept. Lessons that are already written are used when you try again.
+                </T>
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <Button variant="outline" onClick={() => setConfirmStop(null)}>
+                <T>Cancel</T>
+              </Button>
+              <Button
+                disabled={disabled}
+                onClick={() => {
+                  setConfirmStop(null);
+                  onStop();
+                }}
+              >
+                <T>Stop creation</T>
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogPopup>
+        </AlertDialog>
+      )}
     </section>
   );
 }

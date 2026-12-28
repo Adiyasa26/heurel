@@ -29,6 +29,17 @@ No. Heurel is an unofficial fork based on the T3 Code source code. It is not aff
 
 When your tutor has web access, it looks the subject up and reads a few pages before it writes a course. The lessons it writes end with the pages behind them, so you can open them yourself. "Not checked online" means the lesson, or just the fact named after it, comes from what the AI already knew. Quizzes and older lessons have neither line.
 
+## My tutor reached its usage limit while it made my course. Is the course lost?
+
+No. The course is paused, and your plan and the lessons already written are kept. On the course page you can:
+
+- **Resume at reset**: Heurel goes on by itself when your limit resets. You can leave the page, but Heurel has to be running.
+- **Resume now**: shown when the limit has reset, or when the provider did not say when it will.
+- **Choose another tutor**: another tutor makes the course instead. It uses the lessons that are already written.
+- **Stop creation**: ends it. You can try again later with the same plan.
+
+Some providers do not tell Heurel that an error was a usage limit. Then the page says that course creation failed, and **Try again** goes on with the same plan.
+
 ## Can I bring my old courses?
 
 Yes, from T3 Code. Close Heurel and run `heurel import`. It shows what it found, asks, then copies your courses, their progress, and your course plans. The old folder is only read, so your old app keeps working. Running it again copies only what is new, and never replaces work you did in Heurel. <!-- heurel-rename: keep -->

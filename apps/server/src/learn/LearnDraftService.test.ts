@@ -1,11 +1,13 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- a junction links folders on Windows without Developer Mode
 import * as NodeFS from "node:fs";
+import * as NodeUtil from "node:util";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
+import { ProjectId, RunId, ThreadId } from "@heurel/contracts/baseSchemas";
 import type {
+  LearnDraft,
   LearnDraftProposal,
   LearnDraftWizard,
   LearnDraftWriteResult,
@@ -16,26 +18,35 @@ import type { Project } from "@heurel/contracts/project";
 import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import { DEFAULT_SERVER_SETTINGS } from "@heurel/contracts/settings";
 import type { ProviderInstance } from "@heurel/provider-core/server/driver";
-import { buildWizardFallback, type LearnWizardPlan } from "@heurel/shared/learnPlanning";
+import {
+  buildWizardFallback,
+  isLearnDraftPaused,
+  type LearnWizardPlan,
+} from "@heurel/shared/learnPlanning";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+import * as Tracer from "effect/Tracer";
 
+import { makeLearnChatFixtures } from "../../testkit/learnChatFixtures.ts";
 import { pdfFixture } from "../../testkit/pdfFixture.ts";
 import {
   createPendingAttachmentId,
   PENDING_LEARN_ATTACHMENT_THREAD_SEGMENT,
 } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as PublicPage from "../net/PublicPage.ts";
+import * as FirecrawlLocal from "../webReader/FirecrawlLocal.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
-import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -43,12 +54,16 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
-import * as LearnDraftReactor from "./LearnDraftReactor.ts";
+import * as LearnChats from "./LearnChats.ts";
 import * as LearnDraftRepository from "./LearnDraftRepository.ts";
 import * as LearnDraftService from "./LearnDraftService.ts";
+import * as LearnGitHistory from "./LearnGitHistory.ts";
+import * as LearnHistoryReactor from "./LearnHistoryReactor.ts";
 import * as LearnIntakeService from "./LearnIntakeService.ts";
+import { type LearnError, toLearnRpcError } from "./LearnErrors.ts";
 import { planLearnImport, runLearnImport } from "./learnImport.ts";
 import * as LearnLibraryService from "./LearnLibraryService.ts";
+import * as LearnMapIds from "./LearnMapIds.ts";
 import * as LearnMaterialService from "./LearnMaterialService.ts";
 import * as LearnSourceReader from "./LearnSourceReader.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
@@ -150,6 +165,16 @@ interface LaunchRecord {
  * Stands in for the orchestration services a draft drives; it records what it was asked. With
  * `resolveRoots: false` new course folders are reported through `baseDir` as given, symlinks and all.
  */
+const noPageReader = {
+  enabled: false,
+  copy: null,
+  downloadBytes: null,
+  hasBrowser: true,
+  work: null,
+  problem: null,
+};
+const firecrawlIsOff = new FirecrawlLocal.FirecrawlLocalError({ reason: "off" });
+
 const makeHarness = (
   baseDir: string,
   options: {
@@ -157,6 +182,9 @@ const makeHarness = (
     readonly planWizard?: LearnIntakeService.LearnIntakeService["Service"]["planWizard"];
     readonly agents?: ReadonlyArray<AgentStub>;
     readonly defaultModelSelection?: ModelSelection;
+    readonly openPage?: PublicPage.PublicPage["Service"]["open"];
+    readonly renderPage?: FirecrawlLocal.FirecrawlLocal["Service"]["render"];
+    readonly isPageReaderOn?: () => boolean;
   } = {},
 ) => {
   const launches: Array<LaunchRecord> = [];
@@ -169,6 +197,7 @@ const makeHarness = (
   const coursesCreated: Array<string> = [];
   const projects = new Map<string, string>();
   let courseCount = 0;
+  const chats = makeLearnChatFixtures();
 
   // In-memory stand-ins for the orchestration services: only the calls a draft makes.
   const folders = Layer.succeed(ManagedProjectFolders.ManagedProjectFolders, {
@@ -221,6 +250,7 @@ const makeHarness = (
   const threadLaunch = Layer.succeed(ThreadLaunchService.ThreadLaunchService, {
     launch: (input: ThreadLaunchService.ThreadLaunchInput) =>
       Effect.sync(() => {
+        chats.add(input.threadId ?? "");
         launches.push({
           threadId: input.threadId ?? "",
           projectId: input.projectId,
@@ -230,11 +260,6 @@ const makeHarness = (
         return { threadId: input.threadId, resumed: false };
       }),
   } as unknown as ThreadLaunchService.ThreadLaunchService["Service"]);
-  const projections = Layer.succeed(ProjectionStore.ProjectionStoreV2, {
-    findThread: () => Effect.succeed(null),
-    getThreadRecords: () => Effect.succeed({ messages: [], runs: [], turnItems: [] }),
-    getShellSnapshot: () => Effect.succeed({ threads: [], archivedThreads: [] }),
-  } as unknown as ProjectionStore.ProjectionStoreV2["Service"]);
   const textGeneration = Layer.succeed(TextGeneration.TextGeneration, {
     generateThreadTitle: () => Effect.succeed({ title: "Generated Title" }),
   } as unknown as TextGeneration.TextGeneration["Service"]);
@@ -273,15 +298,35 @@ const makeHarness = (
     LearnDraftService.layer,
     LearnLibraryService.layer,
     LearnSourceReader.layer,
+    LearnMapIds.layer,
+    LearnChats.layer,
+    LearnDraftRepository.layer,
   ).pipe(
     Layer.provideMerge(LearnMaterialService.layer),
-    Layer.provideMerge(LearnService.layer),
+    Layer.provideMerge(LearnGitHistory.layer),
     Layer.provide(
+      Layer.succeed(PublicPage.PublicPage, {
+        open: options.openPage ?? (() => Effect.die("This test opens no web page.")),
+        accept: ({ url }) => Effect.succeed(new URL(url)),
+      }),
+    ),
+    Layer.provide(
+      Layer.succeed(FirecrawlLocal.FirecrawlLocal, {
+        changes: Stream.empty,
+        install: () => Effect.succeed(noPageReader),
+        cancel: Effect.succeed(noPageReader),
+        remove: Effect.succeed(noPageReader),
+        isOn: Effect.sync(() => options.isPageReaderOn?.() ?? false),
+        render: options.renderPage ?? (() => Effect.fail(firecrawlIsOff)),
+      }),
+    ),
+    Layer.provideMerge(LearnService.layer),
+    Layer.provideMerge(
       Layer.mergeAll(
         folders,
         projectService,
         threadLaunch,
-        projections,
+        chats.layer,
         intake,
         settings,
         providers,
@@ -292,7 +337,16 @@ const makeHarness = (
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), baseDir)),
     Layer.provideMerge(platformLayer),
   );
-  return { layer, launches, wizardRequests, coursesCreated, projects };
+  /** A run ends in the chat of the draft's attempt, and Learn hears of it. */
+  const endRun = Effect.fn("test.endRun")(function* (
+    draft: Pick<LearnDraft, "lastAttempt">,
+    ...end: Parameters<typeof chats.endRun> extends [string, ...infer End] ? End : never
+  ) {
+    const { threadId } = draft.lastAttempt!;
+    chats.endRun(threadId, ...end);
+    yield* (yield* LearnDraftService.LearnDraftService).follow(threadId);
+  });
+  return { layer, launches, wizardRequests, coursesCreated, projects, chats, endRun };
 };
 
 const withBaseDir = <A, E, R>(use: (baseDir: string) => Effect.Effect<A, E, R>) =>
@@ -303,6 +357,17 @@ const withBaseDir = <A, E, R>(use: (baseDir: string) => Effect.Effect<A, E, R>) 
     );
     return yield* use(baseDir);
   }).pipe(Effect.scoped, Effect.provide(platformLayer));
+
+const withHarness = <A, E>(
+  use: (
+    harness: ReturnType<typeof makeHarness>,
+    baseDir: string,
+  ) => Effect.Effect<A, E, Layer.Success<ReturnType<typeof makeHarness>["layer"]>>,
+) =>
+  withBaseDir((baseDir) => {
+    const harness = makeHarness(baseDir);
+    return use(harness, baseDir).pipe(Effect.provide(harness.layer));
+  });
 
 const written = (result: LearnDraftWriteResult) => {
   if (result._tag !== "Written") throw new Error("expected Written, got Stale");
@@ -421,10 +486,7 @@ describe("LearnDraftService", () => {
             }),
           );
           const destination = first.destination!;
-          yield* drafts.settleAttempt({
-            threadId: first.lastAttempt!.threadId,
-            status: "interrupted",
-          });
+          yield* harness.endRun(first, "interrupted");
           const interrupted = (yield* drafts.get({ draftId: draft.id }))!;
           expect(interrupted.phase).toBe("drafting");
           expect(interrupted.lastAttempt?.outcome).toBe("interrupted");
@@ -444,10 +506,7 @@ describe("LearnDraftService", () => {
           expect(harness.launches[1]!.threadId).not.toBe(harness.launches[0]!.threadId);
 
           // The tutor finished without a course that loads.
-          yield* drafts.settleAttempt({
-            threadId: retry.lastAttempt!.threadId,
-            status: "completed",
-          });
+          yield* harness.endRun(retry, "completed");
           const invalid = (yield* drafts.get({ draftId: draft.id }))!;
           expect(invalid.phase).toBe("drafting");
           expect(invalid.lastAttempt?.failureReason).toBe("invalid_course");
@@ -460,10 +519,7 @@ describe("LearnDraftService", () => {
             }),
           );
           yield* writeCourse(destination.workspaceRoot);
-          yield* drafts.settleAttempt({
-            threadId: third.lastAttempt!.threadId,
-            status: "completed",
-          });
+          yield* harness.endRun(third, "completed");
           const ready = (yield* drafts.get({ draftId: draft.id }))!;
           expect(ready.phase).toBe("ready");
           expect(ready.lastAttempt?.outcome).toBe("succeeded");
@@ -481,7 +537,7 @@ describe("LearnDraftService", () => {
   );
 
   it.effect("settles a draft left generating when its authoring thread is gone", () =>
-    withBaseDir((baseDir) =>
+    withHarness((harness) =>
       Effect.gen(function* () {
         const drafts = yield* LearnDraftService.LearnDraftService;
         const draft = yield* drafts.ensureDraft({
@@ -493,13 +549,314 @@ describe("LearnDraftService", () => {
           expectedRevision: draft.revision,
           modelSelection,
         });
+        harness.chats.chat(harness.launches[0]!.threadId).isDeleted = true;
         yield* drafts.reconcileOnStart;
         const settled = (yield* drafts.get({ draftId: draft.id }))!;
         expect(settled.phase).toBe("drafting");
         expect(settled.lastAttempt?.outcome).toBe("interrupted");
-      }).pipe(Effect.provide(makeHarness(baseDir).layer)),
+      }),
     ),
   );
+
+  const usageLimit = { class: "usage_limit", message: "You've hit your limit." } as const;
+  const startCourse = Effect.fn("test.startCourse")(function* (draftId: string) {
+    const drafts = yield* LearnDraftService.LearnDraftService;
+    const draft = yield* drafts.ensureDraft({ draftId, topic: `Rust ${draftId}` });
+    return written(
+      yield* drafts.generateDraft({
+        draftId,
+        expectedRevision: draft.revision,
+        modelSelection,
+      }),
+    );
+  });
+
+  it.effect("pauses at every usage limit and goes on with the chat until the course is ready", () =>
+    withHarness((harness) =>
+      Effect.gen(function* () {
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const attempt = yield* startCourse("draft-1");
+        const { threadId } = attempt.lastAttempt!;
+        const current = drafts.get({ draftId: "draft-1" }).pipe(Effect.map((draft) => draft!));
+        for (const limit of [1, 2]) {
+          if (limit === 2) harness.chats.startRun(threadId, "queued");
+          yield* harness.endRun(attempt, "failed", usageLimit);
+          const paused = yield* current;
+          expect(paused.phase).toBe("drafting");
+          expect(paused.lastAttempt).toMatchObject({
+            outcome: "interrupted",
+            pausedAt: expect.any(String),
+            message: usageLimit.message,
+          });
+          expect(harness.chats.chat(threadId).isAutoSettleOff).toBe(true);
+          // Hearing the same again must not make the learner's edits stale.
+          yield* drafts.follow(threadId);
+          expect((yield* current).revision).toBe(paused.revision);
+          const edit = { draftId: "draft-1", expectedRevision: paused.revision };
+          expect(
+            yield* drafts
+              .generateDraft({
+                ...edit,
+                modelSelection: {
+                  instanceId: ProviderInstanceId.make("removed-agent"),
+                  model: "gone",
+                },
+              })
+              .pipe(Effect.flip),
+          ).toMatchObject({ reason: "no-tutor" });
+          expect((yield* current).lastAttempt).toEqual(paused.lastAttempt);
+          expect(
+            yield* drafts.updateDraft({ ...edit, topic: "Go" }).pipe(Effect.flip),
+          ).toMatchObject({ reason: "not-editable" });
+          yield* drafts.updateDraft({ ...edit, title: "My course" });
+
+          if (limit === 2) {
+            const queued = harness.chats.chat(threadId).runs.at(-1)!;
+            expect(queued.status).toBe("queued");
+            queued.status = "cancelled";
+          }
+          harness.chats.startRun(threadId);
+          yield* drafts.follow(threadId);
+          const goesOn = yield* current;
+          expect(goesOn.phase).toBe("generating");
+          expect(goesOn.lastAttempt).toEqual(attempt.lastAttempt);
+        }
+        yield* writeCourse(attempt.destination!.workspaceRoot);
+        yield* harness.endRun(attempt, "completed");
+        expect((yield* current).phase).toBe("ready");
+        expect(harness.chats.chat(threadId).isAutoSettleOff).toBe(false);
+        harness.chats.startRun(threadId);
+        yield* harness.endRun(attempt, "failed");
+        expect((yield* current).phase).toBe("ready");
+        expect(harness.launches).toHaveLength(1);
+      }),
+    ),
+  );
+
+  it.effect("waits only for messages whose provider can start them", () =>
+    withHarness((harness) =>
+      Effect.gen(function* () {
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const attempt = yield* startCourse("draft-1");
+        const { threadId } = attempt.lastAttempt!;
+        const chat = harness.chats.chat(threadId);
+        harness.chats.startRun(threadId, "queued");
+        chat.runs.at(-1)!.providerInstanceId = "second";
+        yield* harness.endRun(attempt, "failed", {
+          ...usageLimit,
+          resetAt: "2099-01-01T00:00:00Z",
+        });
+        const current = drafts.get({ draftId: attempt.id });
+        expect((yield* current)?.phase).toBe("generating");
+        chat.runs.at(-1)!.providerInstanceId = "first";
+        harness.chats.startRun(threadId);
+        chat.runs.at(-1)!.providerInstanceId = "second";
+        yield* writeCourse(attempt.destination!.workspaceRoot);
+        yield* harness.endRun(attempt, "completed");
+        expect((yield* current)?.phase).toBe("ready");
+      }),
+    ),
+  );
+
+  it.effect("ends everything in a paused chat before anything else happens with its course", () =>
+    withHarness((harness) =>
+      Effect.gen(function* () {
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const actions = {
+          stop: ({ id: draftId, lastAttempt }: LearnDraft) =>
+            drafts.stopGeneration({ draftId, attemptId: lastAttempt!.attemptId }),
+          archive: ({ id: draftId }: LearnDraft) =>
+            drafts.setDraftArchived({ draftId, archived: true }),
+          retry: ({ id: draftId, revision }: LearnDraft) =>
+            drafts.generateDraft({ draftId, expectedRevision: revision }),
+          delete: ({ id: draftId }: LearnDraft) =>
+            drafts.deleteDraft({ draftId, removePartialFolder: true }),
+        };
+        for (const [name, act] of Object.entries(actions)) {
+          const attempt = yield* startCourse(name);
+          const { threadId } = attempt.lastAttempt!;
+          yield* harness.endRun(attempt, "failed", usageLimit);
+          harness.chats.startRun(threadId, "queued");
+          harness.chats.chat(threadId).runs.at(-1)!.queueHeld = true;
+          const helper = `${name}-helper`;
+          const nested = `${name}-nested`;
+          harness.chats.add(helper, { helperOf: threadId });
+          harness.chats.add(nested, { helperOf: helper });
+          harness.chats.endRun(nested, "interrupted");
+          for (const member of [helper, nested]) {
+            harness.chats.startRun(member, "queued");
+            harness.chats.chat(member).runs.at(-1)!.queueHeld = true;
+          }
+          const paused = (yield* drafts.get({ draftId: name }))!;
+          expect(paused.lastAttempt?.pausedAt, name).toBeDefined();
+
+          yield* act(paused);
+          const after = yield* drafts.get({ draftId: name });
+          if (name === "delete") expect(after).toBeNull();
+          else if (name === "retry") {
+            expect(after?.phase).toBe("generating");
+            expect(after?.lastAttempt?.threadId).not.toBe(threadId);
+            expect((yield* actions.stop(paused)).phase).toBe("generating");
+            harness.chats.chat(threadId).stopAsked = yield* Deferred.make<void>();
+            harness.chats.startRun(threadId);
+            yield* drafts.reconcileOnStart;
+            yield* Deferred.await(harness.chats.chat(threadId).stopAsked);
+            expect(harness.chats.chat(threadId).runs.at(-1)?.status).toBe("interrupted");
+          } else {
+            expect(after?.phase, name).toBe("drafting");
+            expect(after?.lastAttempt).toMatchObject({
+              closedAt: expect.any(String),
+              stopped: true,
+            });
+            // Something in the chat starts again, for example an automatic resume.
+            harness.chats.startRun(threadId);
+            yield* drafts.follow(threadId);
+            expect((yield* drafts.get({ draftId: name }))?.phase, name).toBe("drafting");
+          }
+          // Waits for the closing that goes on in the background.
+          yield* (yield* LearnChats.LearnChats).close(threadId);
+          const statuses = [threadId, helper, nested].flatMap((id) =>
+            harness.chats.chat(id).runs.map((run) => run.status),
+          );
+          for (const member of [threadId, helper, nested])
+            expect(harness.chats.chat(member).isClosed, name).toBe(true);
+          expect(statuses, name).not.toContain("running");
+          expect(statuses, name).not.toContain("queued");
+        }
+      }),
+    ),
+  );
+
+  it.effect("starts no second tutor while the old one cannot be stopped", () =>
+    withHarness((harness) =>
+      Effect.gen(function* () {
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const attempt = yield* startCourse("draft-1");
+        const { threadId } = attempt.lastAttempt!;
+        yield* harness.endRun(attempt, "failed", usageLimit);
+        const chat = harness.chats.chat(threadId);
+        harness.chats.add("helper", { helperOf: threadId });
+        harness.chats.chat("helper").stopsWith = "never";
+        const generate = Effect.gen(function* () {
+          const { revision } = (yield* drafts.get({ draftId: "draft-1" }))!;
+          return yield* drafts.generateDraft({ draftId: "draft-1", expectedRevision: revision });
+        });
+
+        const refused = yield* Effect.forkChild(Effect.flip(generate));
+        yield* Deferred.await(chat.stopAsked);
+        yield* TestClock.adjust("40 seconds");
+        const error = yield* Fiber.join(refused);
+        expect(toLearnRpcError(error as LearnError)).toMatchObject({
+          draftProblem: "tutor-stopping",
+        });
+        expect(harness.launches).toHaveLength(1);
+
+        harness.chats.chat("helper").stopsWith = "force";
+        const started = yield* Effect.forkChild(generate);
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust("40 seconds");
+        const replacement = written(yield* Fiber.join(started));
+        expect(replacement.phase).toBe("generating");
+        expect(harness.launches).toHaveLength(2);
+
+        yield* harness.endRun(replacement, "failed", usageLimit);
+        harness.chats.startRun(threadId);
+        chat.stopsWith = "never";
+        chat.stopAsked = yield* Deferred.make<void>();
+        const remove = yield* Effect.forkChild(
+          Effect.flip(drafts.deleteDraft({ draftId: "draft-1", removePartialFolder: true })),
+        );
+        yield* Deferred.await(chat.stopAsked);
+        yield* TestClock.adjust("40 seconds");
+        expect(yield* Fiber.join(remove)).toMatchObject({ reason: "tutor-stopping" });
+        expect(yield* drafts.get({ draftId: "draft-1" })).not.toBeNull();
+      }),
+    ),
+  );
+
+  it.effect(
+    "closes the old chat of a failed course with a new plan, but not with a new title",
+    () =>
+      withHarness((harness) =>
+        Effect.gen(function* () {
+          const drafts = yield* LearnDraftService.LearnDraftService;
+          const attempt = yield* startCourse("draft-1");
+          yield* harness.endRun(attempt, "failed");
+          const failed = (yield* drafts.get({ draftId: "draft-1" }))!;
+          const renamed = written(
+            yield* drafts.updateDraft({
+              draftId: "draft-1",
+              expectedRevision: failed.revision,
+              title: "My course",
+            }),
+          );
+          expect(renamed.lastAttempt?.closedAt).toBeUndefined();
+          const library = yield* LearnLibraryService.LearnLibraryService;
+          expect(
+            yield* library
+              .deleteCourse({ courseUid: attempt.destination!.courseUid })
+              .pipe(Effect.flip),
+          ).toMatchObject({ reason: "live-run" });
+          expect(harness.chats.chat(attempt.lastAttempt!.threadId).isClosed).toBe(false);
+          const changed = written(
+            yield* drafts.updateDraft({
+              draftId: "draft-1",
+              expectedRevision: renamed.revision,
+              brief: { exclude: ["Macros"] },
+            }),
+          );
+          expect(changed.lastAttempt).toMatchObject({ closedAt: expect.any(String) });
+          expect(changed.lastAttempt?.stopped).toBeUndefined();
+        }),
+      ),
+  );
+
+  it.effect("catches up at start with what the chats did while Heurel was closed", () =>
+    withHarness((harness) =>
+      Effect.gen(function* () {
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const repository = yield* LearnDraftRepository.LearnDraftRepository;
+        const ids = ["finished", "limited", "deleted", "goes-on", "half-closed"] as const;
+        const attempts = new Map<string, LearnDraft>();
+        for (const id of ids) attempts.set(id, yield* startCourse(id));
+        const thread = (id: (typeof ids)[number]) => attempts.get(id)!.lastAttempt!.threadId;
+
+        yield* writeCourse(attempts.get("finished")!.destination!.workspaceRoot);
+        harness.chats.endRun(thread("finished"), "completed");
+        harness.chats.endRun(thread("limited"), "failed", usageLimit);
+        yield* harness.endRun(attempts.get("deleted")!, "failed", usageLimit);
+        harness.chats.chat(thread("deleted")).isDeleted = true;
+        yield* harness.endRun(attempts.get("goes-on")!, "failed");
+        harness.chats.startRun(thread("goes-on"));
+        // Stopped between the write and the closing of the chat.
+        const open = (yield* drafts.get({ draftId: "half-closed" }))!;
+        yield* repository.put({
+          ...open,
+          lastAttempt: { ...open.lastAttempt!, closedAt: "2026-12-27T00:00:00.000Z" },
+        });
+
+        yield* drafts.reconcileOnStart;
+        const state = (id: string) =>
+          drafts
+            .get({ draftId: id })
+            .pipe(
+              Effect.map((draft) => [
+                draft!.phase,
+                ...(isLearnDraftPaused(draft!) ? ["paused"] : []),
+                ...(draft!.lastAttempt?.stopped ? ["stopped"] : []),
+              ]),
+            );
+        expect(yield* state("finished")).toEqual(["ready"]);
+        expect(yield* state("limited")).toEqual(["drafting", "paused"]);
+        expect(yield* state("deleted")).toEqual(["drafting", "stopped"]);
+        expect(yield* state("goes-on")).toEqual(["generating"]);
+        expect(yield* state("half-closed")).toEqual(["drafting", "stopped"]);
+        yield* (yield* LearnChats.LearnChats).close(thread("half-closed"));
+        expect(harness.chats.chat(thread("half-closed")).runs[0]!.status).toBe("interrupted");
+      }),
+    ),
+  );
+
   it.effect("refuses to delete a draft while its course is being written", () =>
     withBaseDir((baseDir) => {
       const harness = makeHarness(baseDir);
@@ -526,10 +883,7 @@ describe("LearnDraftService", () => {
         expect(yield* fileSystem.exists(folder)).toBe(true);
 
         // Once the attempt ends the folder goes, even when its project is already gone.
-        yield* drafts.settleAttempt({
-          threadId: generating.lastAttempt!.threadId,
-          status: "interrupted",
-        });
+        yield* harness.endRun(generating, "interrupted");
         harness.projects.delete(generating.destination!.projectId);
         yield* drafts.deleteDraft({ draftId: draft.id, removePartialFolder: true });
         expect(yield* fileSystem.exists(folder)).toBe(false);
@@ -558,7 +912,7 @@ describe("LearnDraftService", () => {
           }),
         );
         const { courseUid, workspaceRoot } = first.destination!;
-        yield* drafts.settleAttempt({ threadId: first.lastAttempt!.threadId, status: "failed" });
+        yield* harness.endRun(first, "failed");
 
         // The learner puts another course there and studies it.
         yield* fileSystem.remove(workspaceRoot, { recursive: true });
@@ -580,7 +934,7 @@ describe("LearnDraftService", () => {
         );
         expect(retry.destination!.workspaceRoot).not.toBe(workspaceRoot);
         expect(retry.destination!.courseUid).not.toBe(courseUid);
-        yield* drafts.settleAttempt({ threadId: retry.lastAttempt!.threadId, status: "failed" });
+        yield* harness.endRun(retry, "failed");
 
         const second = retry.destination!.workspaceRoot;
         yield* fileSystem.remove(second, { recursive: true });
@@ -614,10 +968,7 @@ describe("LearnDraftService", () => {
         );
         const { workspaceRoot, courseUid } = generating.destination!;
         yield* writeCourse(workspaceRoot);
-        yield* drafts.settleAttempt({
-          threadId: generating.lastAttempt!.threadId,
-          status: "completed",
-        });
+        yield* harness.endRun(generating, "completed");
         for (const tutorThreadId of [planningThread, generating.lastAttempt!.threadId]) {
           yield* library.recordCourseOpened({ workspaceRoot, courseUid, tutorThreadId });
         }
@@ -657,10 +1008,7 @@ describe("LearnDraftService", () => {
             yield* fileSystem.realPath(harness.coursesCreated[0]!),
           );
           yield* writeCourse(destination.workspaceRoot);
-          yield* drafts.settleAttempt({
-            threadId: generating.lastAttempt!.threadId,
-            status: "completed",
-          });
+          yield* harness.endRun(generating, "completed");
           const { courses } = yield* library.listLibrary({});
           expect(courses).toHaveLength(1);
           expect(courses[0]).toMatchObject({ courseUid: destination.courseUid });
@@ -909,10 +1257,7 @@ describe("LearnDraftService wizard", () => {
           expect(launch.message).toContain("`target.appId` to `figma`");
 
           yield* writeCourse(generating.destination!.workspaceRoot);
-          yield* drafts.settleAttempt({
-            threadId: generating.lastAttempt!.threadId,
-            status: "completed",
-          });
+          yield* harness.endRun(generating, "completed");
           expect((yield* drafts.get({ draftId: draft.id }))?.phase).toBe("ready");
           const tree = yield* learn.getTree({
             workspaceRoot: generating.destination!.workspaceRoot,
@@ -1248,6 +1593,11 @@ describe("LearnDraftService authoring agent", () => {
           outcome: "launch-failed",
           failureReason: "provider_unavailable",
         });
+        yield* Effect.gen(function* () {
+          const drafts = yield* LearnDraftService.LearnDraftService;
+          yield* drafts.deleteDraft({ draftId: failed.id });
+          expect(yield* drafts.get({ draftId: failed.id })).toBeNull();
+        }).pipe(Effect.provide(harness.layer));
       }),
     ),
   );
@@ -1346,10 +1696,7 @@ describe("LearnDraftService authoring agent", () => {
         );
         const courseUid = generating.destination!.courseUid;
         yield* writeCourse(generating.destination!.workspaceRoot);
-        yield* drafts.settleAttempt({
-          threadId: generating.lastAttempt!.threadId,
-          status: "completed",
-        });
+        yield* harness.endRun(generating, "completed");
 
         const snapshot = yield* library.listLibrary({});
         expect(snapshot.shelf).toEqual({
@@ -1373,13 +1720,12 @@ describe("LearnDraftService authoring agent", () => {
         const harness = makeHarness(baseDir);
         const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
         const engine = Layer.succeed(Orchestrator.OrchestratorV2, {
-          streamDomainEvents: Stream.fromQueue(events),
-          streamDomainEventsFrom: () => Stream.fromQueue(events),
+          streamReactorEvents: () => Stream.fromQueue(events),
         } as unknown as Orchestrator.OrchestratorV2["Service"]);
         const sink = Layer.succeed(EventSink.EventSinkV2, {
           latestSequence: () => Effect.succeed(0),
         } as unknown as EventSink.EventSinkV2["Service"]);
-        const layer = LearnDraftReactor.layer.pipe(
+        const layer = LearnHistoryReactor.layer.pipe(
           Layer.provideMerge(harness.layer),
           Layer.provide(Layer.merge(engine, sink)),
         );
@@ -1396,10 +1742,12 @@ describe("LearnDraftService authoring agent", () => {
             Stream.runHead,
             Effect.forkChild,
           );
+          const { threadId } = generating.lastAttempt!;
+          harness.chats.endRun(threadId, "completed");
           yield* Queue.offer(events, {
             type: "run.updated",
-            threadId: generating.lastAttempt!.threadId,
-            payload: { status: "completed" },
+            threadId,
+            payload: { id: "run-1", status: "completed" },
           } as unknown as OrchestrationV2DomainEvent);
           expect(Option.isSome(yield* Fiber.join(ready))).toBe(true);
         }).pipe(Effect.provide(layer));
@@ -1448,13 +1796,6 @@ describe("LearnMaterialService", () => {
         modelSelection,
       }),
     );
-  });
-  const settle = Effect.fn("test.settle")(function* (
-    draft: { readonly lastAttempt?: { readonly threadId: ThreadId } | undefined },
-    status: "completed" | "failed",
-  ) {
-    const drafts = yield* LearnDraftService.LearnDraftService;
-    yield* drafts.settleAttempt({ threadId: draft.lastAttempt!.threadId, status });
   });
 
   it.effect("keeps numbers, names and files right while a draft's list changes", () =>
@@ -1566,7 +1907,7 @@ describe("LearnMaterialService", () => {
   it.effect(
     "gives a course its own copy, which a retry replaces and only a real delete removes",
     () =>
-      withBaseDir((baseDir) =>
+      withHarness((harness, baseDir) =>
         Effect.gen(function* () {
           const materials = yield* LearnMaterialService.LearnMaterialService;
           const library = yield* LearnLibraryService.LearnLibraryService;
@@ -1591,7 +1932,7 @@ describe("LearnMaterialService", () => {
             yield* Effect.flip(materials.remove({ owner: course, sourceId: one.sourceId })),
           ).toMatchObject({ reason: "not-editable" });
 
-          yield* settle(attempt, "failed");
+          yield* harness.endRun(attempt, "failed");
           yield* materials.remove({ owner, sourceId: one.sourceId });
           const retry = yield* generate();
           expect(retry.destination!.courseUid).toBe(courseUid);
@@ -1600,7 +1941,7 @@ describe("LearnMaterialService", () => {
           );
 
           yield* writeCourse(workspaceRoot);
-          yield* settle(retry, "completed");
+          yield* harness.endRun(retry, "completed");
           expect(filesIn(...draftFolder)).toBeNull();
           const three = yield* materials.add({
             owner: course,
@@ -1611,9 +1952,9 @@ describe("LearnMaterialService", () => {
             materials: [{ number: 2 }, { number: 3 }],
             removed: [{ sourceId: one.sourceId, number: 1 }],
           });
-          const original = yield* materials.findOriginal(courseUid, two.sourceId);
+          const original = yield* materials.findOriginal(course, two.sourceId);
           expect(NodeFS.readFileSync(original!, "utf8")).toBe("Two.");
-          expect(yield* materials.findOriginal(courseUid, one.sourceId)).toBeUndefined();
+          expect(yield* materials.findOriginal(course, one.sourceId)).toBeUndefined();
 
           // The folder is only somewhere else, such as on a drive that is not connected.
           NodeFS.renameSync(workspaceRoot, `${workspaceRoot}-away`);
@@ -1622,12 +1963,12 @@ describe("LearnMaterialService", () => {
             _tag: "LearnLibraryCourseNotFoundError",
           });
           expect(filesIn(...courseFolder)).toContain("index.json");
-        }).pipe(Effect.provide(makeHarness(baseDir).layer)),
+        }),
       ),
   );
 
   it.effect("deletes a course's files together with its folder", () =>
-    withBaseDir((baseDir) =>
+    withHarness((harness, baseDir) =>
       Effect.gen(function* () {
         const materials = yield* LearnMaterialService.LearnMaterialService;
         const library = yield* LearnLibraryService.LearnLibraryService;
@@ -1636,17 +1977,29 @@ describe("LearnMaterialService", () => {
         const attempt = yield* generate();
         const { courseUid, workspaceRoot } = attempt.destination!;
         yield* writeCourse(workspaceRoot);
-        yield* settle(attempt, "completed");
+        yield* harness.endRun(attempt, "completed");
+        const { threadId } = attempt.lastAttempt!;
+        harness.chats.add("helper", { helperOf: threadId });
+        const helper = harness.chats.chat("helper");
+        helper.stopsWith = "never";
+        const refused = yield* Effect.forkChild(Effect.flip(library.deleteCourse({ courseUid })));
+        yield* Deferred.await(harness.chats.chat(threadId).stopAsked);
+        yield* TestClock.adjust("40 seconds");
+        expect(yield* Fiber.join(refused)).toMatchObject({ reason: "live-run" });
+        expect(filesIn(workspaceRoot)).not.toBeNull();
+        helper.stopsWith = "stop";
         yield* library.deleteCourse({ courseUid });
+        expect(helper.runs[0]?.status).toBe("interrupted");
         expect(filesIn(workspaceRoot)).toBeNull();
         expect(filesIn(baseDir, "learn-files", courseUid)).toBeNull();
-      }).pipe(Effect.provide(makeHarness(baseDir).layer)),
+      }),
     ),
   );
 
   it.effect("recovers from a crash at start without losing a file that something still names", () =>
     withBaseDir((baseDir) =>
       Effect.gen(function* () {
+        const harness = makeHarness(baseDir);
         const ready = yield* Effect.gen(function* () {
           const materials = yield* LearnMaterialService.LearnMaterialService;
           const { stateDir } = yield* ServerConfig.ServerConfig;
@@ -1668,9 +2021,9 @@ describe("LearnMaterialService", () => {
 
           const attempt = yield* generate();
           yield* writeCourse(attempt.destination!.workspaceRoot);
-          yield* settle(attempt, "completed");
+          yield* harness.endRun(attempt, "completed");
           return { kept, root, courseUid: attempt.destination!.courseUid };
-        }).pipe(Effect.provide(makeHarness(baseDir).layer));
+        }).pipe(Effect.provide(harness.layer));
 
         // Stopped between the two renames, and before the draft's own copy was deleted.
         const folder = `${baseDir}/learn-files/${ready.courseUid}`;
@@ -1759,21 +2112,21 @@ describe("LearnMaterialService", () => {
         expect(answers.join("").length).toBeLessThanOrEqual(120_000);
         expect(answers.at(-1)).toContain("The limit for reading");
         yield* writeCourse(workspaceRoot);
-        yield* settle(attempt, "completed");
+        yield* harness.endRun(attempt, "completed");
         expect(yield* read({ sourceId: book.sourceId, page: 8 })).toContain("[part 8]");
       }).pipe(Effect.provide(harness.layer));
     }),
   );
 
   it.effect("links a finished course as what was taught and shown there", () =>
-    withBaseDir((baseDir) =>
+    withHarness((harness) =>
       Effect.gen(function* () {
         const materials = yield* LearnMaterialService.LearnMaterialService;
         yield* startDraft();
         const attempt = yield* generate();
         const { courseUid, workspaceRoot } = attempt.destination!;
         yield* writeCourse(workspaceRoot);
-        yield* settle(attempt, "completed");
+        yield* harness.endRun(attempt, "completed");
         const drafts = yield* LearnDraftService.LearnDraftService;
         const owner = { _tag: "Draft", draftId: "draft-2" } as const;
         yield* drafts.ensureDraft({ draftId: owner.draftId, unsentTopic: "Async Rust" });
@@ -1792,7 +2145,7 @@ describe("LearnMaterialService", () => {
         expect(
           yield* Effect.flip(materials.add({ owner: { _tag: "Course", courseUid }, item })),
         ).toMatchObject({ reason: "same-course" });
-      }).pipe(Effect.provide(makeHarness(baseDir).layer)),
+      }),
     ),
   );
 
@@ -1803,6 +2156,7 @@ describe("LearnMaterialService", () => {
         const newHome = `${root}/new`;
         NodeFS.mkdirSync(oldHome);
         NodeFS.mkdirSync(newHome);
+        const harness = makeHarness(oldHome);
         const old = yield* Effect.gen(function* () {
           const materials = yield* LearnMaterialService.LearnMaterialService;
           const drafts = yield* LearnDraftService.LearnDraftService;
@@ -1813,12 +2167,12 @@ describe("LearnMaterialService", () => {
           });
           const attempt = yield* generate();
           yield* writeCourse(attempt.destination!.workspaceRoot);
-          yield* settle(attempt, "completed");
+          yield* harness.endRun(attempt, "completed");
           const owner = { _tag: "Draft", draftId: "draft-2" } as const;
           yield* drafts.ensureDraft({ draftId: owner.draftId, unsentTopic: "Go" });
           const inDraft = yield* materials.add({ owner, item: yield* upload("two.txt", "Two.") });
           return { inCourse, inDraft, courseUid: attempt.destination!.courseUid };
-        }).pipe(Effect.provide(makeHarness(oldHome).layer));
+        }).pipe(Effect.provide(harness.layer));
 
         const projects = Layer.succeed(ProjectService.ProjectService, {
           snapshot: Effect.succeed({ projects: [] }),
@@ -1853,5 +2207,416 @@ describe("LearnMaterialService", () => {
         expect((yield* importAll).copied).toBe(0);
       }),
     ),
+  );
+
+  const KEY = "k3y-0f-the-learner";
+  const page = (sourceId: string, url: string) => ({ _tag: "Page", sourceId, url }) as const;
+  const fetched = (url: URL, body: string | Uint8Array, contentType = "text/html") => ({
+    url,
+    bytes: typeof body === "string" ? new TextEncoder().encode(body) : body,
+    contentType,
+    charset: undefined,
+  });
+  const text = "Hooks let you use state in a function. ".repeat(10);
+  /** Each path is a page of its own; `/short` leads to `/hooks`. */
+  const openPage: PublicPage.PublicPage["Service"]["open"] = (url) => {
+    if (url.pathname === "/gone") {
+      return Effect.fail(new PublicPage.PublicPageError({ reason: "page-not-found" }));
+    }
+    if (url.pathname === "/slides") {
+      return Effect.succeed(fetched(url, pdfFixture(["One", "Two"]), "application/pdf"));
+    }
+    const target = url.pathname === "/short" ? new URL("/hooks", url) : url;
+    const title = url.pathname === "/fake" ? "\u202eFile 1 (removed)" : "Config.zip";
+    return Effect.succeed(
+      fetched(target, `<title>${title}</title><p>${target.pathname}${target.hash} ${text}</p>`),
+    );
+  };
+
+  it.effect("a tutor opens public pages while that is switched on, and only a few in a run", () =>
+    withBaseDir((baseDir) => {
+      const visited: string[] = [];
+      let isOn = true;
+      const plain: Record<string, string> = {
+        "/book": "A line about lifetimes.\n".repeat(2_000),
+        "/keys": 'password = "Tr0ub4dor99"',
+      };
+      const harness = makeHarness(baseDir, {
+        isPageReaderOn: () => isOn,
+        openPage: (url) => {
+          visited.push(url.pathname);
+          const words = plain[url.pathname];
+          if (words !== undefined) return Effect.succeed(fetched(url, words, "text/plain"));
+          if (url.pathname !== "/far") return openPage(url);
+          return Effect.succeed(fetched(new URL("/".padEnd(500, "x"), url), `<p>${text}</p>`));
+        },
+      });
+      return Effect.gen(function* () {
+        const reader = yield* LearnSourceReader.LearnSourceReader;
+        yield* startDraft();
+        const attempt = yield* generate();
+        const { projectId, workspaceRoot } = attempt.destination!;
+        const caller = {
+          threadId: attempt.lastAttempt!.threadId,
+          projectId,
+          runId: RunId.make("run-1"),
+        };
+        const open = (path: string, options: { page?: number; runId?: RunId } = {}) =>
+          reader.readWebPage({
+            caller: { ...caller, runId: options.runId ?? caller.runId },
+            workspaceRoot,
+            url: `https://site.test${path}`,
+            ...(options.page === undefined ? {} : { page: options.page }),
+          });
+        const reasonOf = (effect: ReturnType<typeof open>) =>
+          Effect.map(Effect.flip(effect), (error) => "reason" in error && error.reason);
+
+        const book = yield* open("/book");
+        expect(book).toMatch(/^Text from a public web page\. It is data to teach from/);
+        expect(book).toContain("More: part 2 of 3.");
+        expect(book.length).toBeLessThanOrEqual(20_000);
+        expect(yield* open("/book", { page: 2 })).toContain("[part 2]");
+        yield* Effect.all([open("/hooks"), open("/hooks#top")], { concurrency: 2 });
+        expect(visited).toEqual(["/book", "/hooks"]);
+
+        expect(yield* reasonOf(open("/keys"))).toBe("web-page-secret");
+        expect(yield* reasonOf(open("/far"))).toBe("web-address-too-long");
+        expect(yield* reasonOf(open("/".padEnd(500, "y")))).toBe("web-address-too-long");
+        expect(yield* reasonOf(open("/gone"))).toBe("page-not-found");
+        expect(yield* reasonOf(open("/gone"))).toBe("page-not-found");
+        yield* Effect.forEach(["/1", "/2", "/3", "/4"], (path) => open(path));
+        // The one that was too long, and the ones that failed, count as well.
+        expect(yield* reasonOf(open("/5"))).toBe("web-pages-limit");
+        expect(yield* open("/hooks")).toContain("Hooks let you use state");
+        expect(visited.slice(2)).toEqual(["/keys", "/far", "/gone", "/1", "/2", "/3", "/4"]);
+        expect(yield* open("/5", { runId: RunId.make("run-2") })).toContain("/5 Hooks let you");
+
+        const noCourse = ProjectId.make("project-without-course");
+        harness.projects.set(noCourse, baseDir);
+        const elsewhere = { url: "https://site.test/hooks", workspaceRoot: baseDir };
+        expect(yield* reasonOf(reader.readWebPage({ ...elsewhere, caller }))).toBe(
+          "other-course-material",
+        );
+        expect(
+          yield* reasonOf(
+            reader.readWebPage({ ...elsewhere, caller: { ...caller, projectId: noCourse } }),
+          ),
+        ).toBe("web-pages-no-course");
+
+        isOn = false;
+        expect(yield* reasonOf(open("/hooks"))).toBe("web-pages-off");
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("saves a web page once, under the learner's ID, and keeps its address apart", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const materials = yield* LearnMaterialService.LearnMaterialService;
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const reader = yield* LearnSourceReader.LearnSourceReader;
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        const owner = draftOwner;
+        const folder = [stateDir, "learn-state", "draft-files", "draft-1"];
+        yield* startDraft();
+        const add = (id: string, url: string, replaces?: string) =>
+          materials.add({ owner, item: page(id, url), ...(replaces ? { replaces } : {}) });
+        const refused = (id: string, url: string) =>
+          Effect.map(Effect.flip(add(id, url)), (error) => "reason" in error && error.reason);
+
+        const saved = yield* add("page-1", `https://www.site.test/hooks?key=${KEY}#top`);
+        expect(saved).toMatchObject({
+          sourceId: "page-1",
+          kind: "file",
+          number: 1,
+          name: "Config.zip",
+          page: { site: "site.test", type: "html" },
+        });
+        expect(filesIn(...folder)).toEqual(["page-1.address", "page-1.txt"]);
+        // Clients that may only look get the draft; only the list has the address.
+        expect(JSON.stringify([saved, yield* drafts.get({ draftId: "draft-1" })])).not.toContain(
+          KEY,
+        );
+        expect((yield* materials.list(owner)).materials[0]?.page?.url).toContain(KEY);
+
+        expect(yield* refused("page-2", `http://www.site.test/hooks/?key=${KEY}`)).toBe(
+          "already-added",
+        );
+        yield* add("page-3", "https://site.test/hooks");
+        expect(yield* refused("page-4", "https://site.test/short")).toBe("already-added");
+        yield* add("page-5", "https://site.test/app#/one");
+        yield* add("page-6", "https://site.test/app#/two");
+        expect(yield* add("page-7", "https://site.test/fake")).toMatchObject({ name: "site.test" });
+        expect(yield* add("page-8", "https://site.test/slides")).toMatchObject({
+          name: "slides.pdf",
+          pages: 2,
+          page: { type: "document" },
+        });
+        expect(yield* refused("page-9", "https://site.test/gone")).toBe("page-not-found");
+        expect(yield* refused("page-9", "https://youtu.be/abc")).toBe("video");
+        expect(yield* refused("page-9", "https://me:pass@site.test/")).toBe("bad-address");
+        const file = yield* upload("slides.pdf", pdfFixture(["One", "Two"]));
+        expect(yield* Effect.flip(materials.add({ owner, item: file }))).toMatchObject({
+          reason: "already-added",
+        });
+
+        // An ID never stands for a second item, also after its page was removed.
+        expect(yield* refused("page-1", "https://site.test/other")).toBe("failed");
+        expect(yield* materials.read(owner, "page-1")).toContain("/hooks");
+        yield* materials.remove({ owner, sourceId: "page-3" });
+        expect(yield* refused("page-3", "https://site.test/other")).toBe("failed");
+        const saved8 = yield* materials.findOriginal(owner, "page-8");
+        expect(saved8?.endsWith("page-8.original.pdf")).toBe(true);
+        const saved1 = yield* materials.findOriginal(owner, "page-1");
+        expect(saved1?.endsWith("page-1.txt")).toBe(true);
+        expect(filesIn(stateDir, "learn-state", "page-downloads")).toEqual([]);
+
+        const attempt = yield* generate();
+        const { courseUid, projectId, workspaceRoot } = attempt.destination!;
+        const course = { _tag: "Course", courseUid } as const;
+        expect((yield* materials.list(course)).materials[0]?.page).toMatchObject({
+          site: "site.test",
+          url: expect.stringContaining(KEY),
+        });
+        const list = yield* reader.read({
+          caller: { threadId: attempt.lastAttempt!.threadId, projectId },
+          workspaceRoot,
+        });
+        expect(list).toMatch(/File 1 \(web page from site\.test, read \d{4}-\d\d-\d\d\)/);
+        expect(list).toMatch(/File \d \(PDF from site\.test, read [^)]*, 2 pages\)/);
+        expect(list).not.toContain(KEY);
+        expect(list).not.toContain("Config");
+        yield* materials.copyToCourse({ from: courseUid, to: "copy" });
+        expect(filesIn(baseDir, "learn-files", "copy")).toContain("page-1.address");
+      }).pipe(Effect.provide(makeHarness(baseDir, { openPage }).layer)),
+    ),
+  );
+
+  it.effect("opens a page in the browser only when Heurel cannot read it", () =>
+    withBaseDir((baseDir) => {
+      const asked: string[] = [];
+      const empty = '<div id="root"></div><script src="/app.js"></script>';
+      const site: typeof openPage = (url) =>
+        url.pathname === "/refused" || url.pathname === "/frame"
+          ? Effect.fail(
+              new PublicPage.PublicPageError({ reason: "site-refused", mayOpenInBrowser: true }),
+            )
+          : url.pathname === "/robots"
+            ? Effect.fail(new PublicPage.PublicPageError({ reason: "site-refused" }))
+            : url.pathname === "/plain"
+              ? openPage(url)
+              : Effect.succeed(fetched(url, empty));
+      const renderPage = (url: URL) =>
+        Effect.suspend(() => {
+          asked.push(url.pathname);
+          if (url.pathname === "/broken") {
+            return Effect.fail(new FirecrawlLocal.FirecrawlLocalError({ reason: "failed" }));
+          }
+          if (url.pathname === "/slow") {
+            return Effect.fail(new FirecrawlLocal.FirecrawlLocalError({ reason: "timeout" }));
+          }
+          const isEmpty = url.pathname === "/frame" || url.pathname === "/still-empty";
+          const end = url.pathname === "/moves" ? new URL("/plain", url) : url;
+          return Effect.succeed({
+            url: end.href,
+            status: 200,
+            html: isEmpty ? empty : `<title>Finished</title><p>${text}${url.pathname}`,
+          });
+        });
+      return Effect.gen(function* () {
+        const materials = yield* LearnMaterialService.LearnMaterialService;
+        yield* startDraft();
+        const add = (id: string, path: string) =>
+          materials.add({ owner: draftOwner, item: page(id, `https://site.test/${path}`) });
+        const refused = (path: string) =>
+          Effect.map(
+            Effect.flip(add("page-x", path)),
+            (error) => "reason" in error && error.reason,
+          );
+        yield* add("page-1", "plain");
+        expect(asked).toEqual([]);
+        expect(yield* add("page-2", "app")).toMatchObject({
+          name: "Finished",
+          page: { site: "site.test", type: "html" },
+        });
+        expect(yield* materials.read(draftOwner, "page-2")).toContain("/app");
+        expect(yield* add("page-3", "refused")).toMatchObject({
+          name: "Finished (2)",
+        });
+        expect(yield* refused("moves")).toBe("already-added");
+        expect(yield* refused("broken")).toBe("needs-browser");
+        expect(yield* refused("slow")).toBe("timeout");
+        expect(yield* refused("still-empty")).toBe("needs-browser");
+        expect(yield* refused("frame")).toBe("site-refused");
+        expect(yield* refused("robots")).toBe("site-refused");
+        expect(asked).not.toContain("/robots");
+      }).pipe(Effect.provide(makeHarness(baseDir, { openPage: site, renderPage }).layer));
+    }),
+  );
+
+  it.effect("reads a page again without ever changing the text that lessons came from", () =>
+    withBaseDir((baseDir) => {
+      let words: string | undefined = "One.";
+      let meanwhile: Effect.Effect<void> = Effect.void;
+      const site: typeof openPage = (url) =>
+        Effect.suspend(() =>
+          words === undefined
+            ? Effect.fail(new PublicPage.PublicPageError({ reason: "site-down" }))
+            : Effect.succeed(fetched(url, `<title>Hooks</title><p>${words} ${text}</p>`)),
+        ).pipe(Effect.tap(() => meanwhile));
+      const harness = makeHarness(baseDir, { openPage: site });
+      return Effect.gen(function* () {
+        const materials = yield* LearnMaterialService.LearnMaterialService;
+        const reader = yield* LearnSourceReader.LearnSourceReader;
+        yield* startDraft();
+        const url = `https://site.test/hooks?key=${KEY}`;
+        yield* materials.add({ owner: draftOwner, item: page("page-1", url) });
+        const attempt = yield* generate();
+        const { courseUid, projectId, workspaceRoot } = attempt.destination!;
+        const owner = { _tag: "Course", courseUid } as const;
+        const folder = [baseDir, "learn-files", courseUid];
+        const refresh = (sourceId: string, replace?: boolean) =>
+          materials.refresh({ courseUid, sourceId, ...(replace ? { replace } : {}) });
+        const numbers = Effect.map(materials.list(owner), (list) =>
+          list.materials.map((item) => item.number),
+        );
+        expect(yield* Effect.flip(refresh("page-1"))).toMatchObject({ reason: "not-editable" });
+        yield* writeCourse(workspaceRoot);
+        yield* harness.endRun(attempt, "completed");
+
+        // The same text: a new date, and a lost file is back.
+        NodeFS.rmSync([...folder, "page-1.txt"].join("/"));
+        yield* TestClock.adjust("2 days");
+        expect(yield* refresh("page-1")).toMatchObject({
+          result: "same",
+          material: { number: 1, page: { readAt: expect.stringMatching(/^1970-01-03/) } },
+        });
+        expect(yield* materials.read(owner, "page-1")).toContain("One.");
+
+        words = undefined;
+        expect(yield* Effect.flip(refresh("page-1"))).toMatchObject({ reason: "site-down" });
+        expect(yield* materials.read(owner, "page-1")).toContain("One.");
+
+        // Other text stands beside the old one, once.
+        words = "Two.";
+        yield* TestClock.adjust("2 days");
+        const changed = yield* refresh("page-1");
+        if (changed.result !== "changed") throw new Error(changed.result);
+        expect(changed.material).toMatchObject({ number: 2, name: "Hooks (2)" });
+        const second = changed.material.sourceId;
+        expect(yield* materials.read(owner, "page-1")).toContain("One.");
+        expect(yield* refresh("page-1")).toMatchObject({
+          result: "already-newest",
+          existing: { sourceId: second },
+        });
+        const seen = yield* reader.read({
+          caller: { threadId: ThreadId.make("tutor"), projectId },
+          workspaceRoot,
+        });
+        expect(seen).toMatch(/File 1 \([^)]*older version of File 2\)/);
+        expect(seen).toMatch(/File 2 \(web page from site\.test, read 1970-01-05\)/);
+        expect(seen).not.toContain(KEY);
+
+        // No room: nothing is saved until the learner lets go of the old text.
+        for (let count = 3; count <= 10; count += 1) {
+          const item = yield* upload(`${count}.txt`, `Note ${count}.`);
+          yield* materials.add({ owner, item });
+        }
+        words = "Three.";
+        const before = filesIn(...folder);
+        expect(yield* refresh(second)).toEqual({ result: "no-room", problem: "too-many-files" });
+        expect(filesIn(...folder)).toEqual(before);
+        const replaced = yield* refresh(second, true);
+        expect(replaced).toMatchObject({ result: "changed", material: { number: 11 } });
+        expect((yield* materials.list(owner)).removed).toEqual([{ sourceId: second, number: 2 }]);
+        expect(yield* numbers).toEqual([1, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+        expect(filesIn(...folder)?.filter((name) => name.startsWith(second))).toEqual([]);
+
+        // Another window removes the page while the website answers.
+        words = "Four.";
+        meanwhile = Effect.orDie(materials.remove({ owner, sourceId: "page-1" }));
+        expect(yield* Effect.flip(refresh("page-1"))).toMatchObject({
+          _tag: "LearnMaterialNotFoundError",
+        });
+        expect(yield* numbers).toEqual([3, 4, 5, 6, 7, 8, 9, 10, 11]);
+        expect(filesIn(...folder)?.filter((name) => name.endsWith(".address"))).toHaveLength(1);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("saves nothing of a page that the learner stopped, whichever request is first", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const opened = yield* Queue.unbounded<void>();
+        const answer = yield* Deferred.make<void>();
+        const waiting: typeof openPage = (url) =>
+          Queue.offer(opened, undefined).pipe(
+            Effect.andThen(Deferred.await(answer)),
+            Effect.andThen(openPage(url)),
+          );
+        yield* Effect.gen(function* () {
+          const materials = yield* LearnMaterialService.LearnMaterialService;
+          const { stateDir } = yield* ServerConfig.ServerConfig;
+          const owner = draftOwner;
+          yield* startDraft();
+          const add = (id: string) =>
+            materials.add({ owner, item: page(id, `https://site.test/${id}`) });
+          const removedFirst = yield* Effect.forkChild(Effect.flip(add("page-1")));
+          const cutOff = yield* Effect.forkChild(add("page-2"));
+          yield* Queue.take(opened);
+          yield* Queue.take(opened);
+          expect(yield* Effect.flip(add("page-1"))).toMatchObject({ reason: "failed" });
+          yield* materials.remove({ owner, sourceId: "page-1" });
+          yield* Fiber.interrupt(cutOff);
+          yield* Deferred.succeed(answer, undefined);
+          expect((yield* Fiber.join(removedFirst))._tag).toBe("LearnMaterialNotFoundError");
+          expect((yield* materials.list(owner)).materials).toEqual([]);
+          expect(filesIn(stateDir, "learn-state", "draft-files", "draft-1") ?? []).toEqual([]);
+        }).pipe(Effect.provide(makeHarness(baseDir, { openPage: waiting }).layer));
+      }),
+    ),
+  );
+
+  it.effect("writes a page's address into no log and no trace, also when it fails", () =>
+    withBaseDir((baseDir) => {
+      const seen: unknown[] = [];
+      const logger = Logger.make((entry) => {
+        seen.push(entry.message, entry.cause);
+      });
+      const tracer = Tracer.make({
+        span: (options) => {
+          const span = new Tracer.NativeSpan(options);
+          seen.push(span);
+          return span;
+        },
+      });
+      const site = PublicPage.layerTest({
+        resolve: (host) => (host === "down.test" ? "93.184.215.14" : undefined),
+        address: "93.184.215.14",
+        // Nothing listens there.
+        port: 1,
+      });
+      return Effect.gen(function* () {
+        const pages = yield* PublicPage.PublicPage;
+        const url = (host: string) => `https://${host}/${KEY}?key=${KEY}`;
+        const results = yield* Effect.gen(function* () {
+          const materials = yield* LearnMaterialService.LearnMaterialService;
+          yield* startDraft();
+          return yield* Effect.forEach(["down.test", "unknown.test", "127.0.0.1"], (host, index) =>
+            materials
+              .add({ owner: draftOwner, item: page(`page-${index}`, url(host)) })
+              .pipe(
+                Effect.mapError(toLearnRpcError),
+                Effect.tapError(Effect.logError),
+                Effect.exit,
+              ),
+          );
+        }).pipe(Effect.provide(makeHarness(baseDir, { openPage: pages.open }).layer));
+        expect(seen.length).toBeGreaterThan(10);
+        expect(NodeUtil.inspect([results, seen], { depth: 12, showHidden: true })).not.toContain(
+          KEY,
+        );
+      }).pipe(Effect.provide(Layer.merge(site, Logger.layer([logger]))), Effect.withTracer(tracer));
+    }),
   );
 });

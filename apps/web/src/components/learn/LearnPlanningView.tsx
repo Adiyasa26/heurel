@@ -170,6 +170,7 @@ export function LearnPlanningView({
               draft={saved ?? null}
               starter={starter}
               materialUpload={studio.materialUpload}
+              pageReader={studio.pageReader}
               actions={studio.actions}
               permissions={studio.permissions}
               background={background}

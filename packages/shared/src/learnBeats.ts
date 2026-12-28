@@ -1,5 +1,11 @@
 import type { LearnGlossaryEntry } from "@heurel/contracts/learn";
 
+import {
+  closesFence,
+  FENCE_OPEN,
+  mapLearnGlossaryRefs,
+  stripLearnGlossaryRefs,
+} from "./learnGlossaryRefs.ts";
 import { splitLearnFrontmatter } from "./learnTree.ts";
 
 /** What a ```` ```stage <kind> ```` fence shows in the sticky stage pane. */
@@ -66,28 +72,14 @@ export interface LearnBeatLesson {
   readonly sections: ReadonlyArray<LearnBeatSection>;
 }
 
-/** An inline `[[term]]` or `[[term|label]]` glossary reference. */
-export interface LearnGlossaryRef {
-  readonly term: string;
-  /** The text shown in place; the term itself unless a `|label` is given. */
-  readonly label: string;
-}
-
 const STAGE_KIND_SET: ReadonlySet<string> = new Set(LEARN_STAGE_KINDS);
-const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const BEAT_SEPARATOR = /^ {0,3}\+{3}[ \t]*$/;
 const STAGE_INFO = /^[ \t]*stage(?=[ \t]|$)(.*)$/;
 const INFO_TOKEN = /([A-Za-z][\w-]*)(?:=("[^"]*"|'[^']*'|[^\s"']+))?/g;
 const SECTION_HEADING = /^ {0,3}#{1,3}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/;
 const LINE_SELECTOR = /^L?(\d{1,5})(?:-L?(\d{1,5}))?$/i;
 const SYMBOL_SELECTOR = /^(?:sym:)?([A-Za-z_$][\w$.-]{0,79})$/;
-const GLOSSARY_REF = /\[\[([^[\]|\n]{1,200})(?:\|([^[\]\n]{1,200}))?\]\]/g;
 const MAX_SELECTORS = 32;
-
-const closesFence = (line: string, fence: string) => {
-  const trimmed = line.trim();
-  return trimmed.length >= fence.length && [...trimmed].every((char) => char === fence[0]);
-};
 
 /** Parses a `focus` or `reveal` value: `L3-L5`, `L8`, `3-5`, or an identifier, comma separated. */
 export function parseLearnStageSelectors(value: string): ReadonlyArray<LearnStageSelector> {
@@ -181,43 +173,6 @@ function splitBeatChunk(lines: ReadonlyArray<string>): {
   return { prose: prose.join("\n").trim(), stage };
 }
 
-/** Applies `replace` to every `[[term]]` reference outside code spans and fenced blocks. */
-export function mapLearnGlossaryRefs(
-  markdown: string,
-  replace: (ref: LearnGlossaryRef) => string,
-): string {
-  const output: string[] = [];
-  let fence: string | undefined;
-  for (const line of markdown.split("\n")) {
-    if (fence !== undefined) {
-      output.push(line);
-      if (closesFence(line, fence)) fence = undefined;
-      continue;
-    }
-    const open = FENCE_OPEN.exec(line);
-    if (open !== null) {
-      fence = open[1];
-      output.push(line);
-      continue;
-    }
-    // Odd pieces between backtick runs are inline code and stay literal.
-    output.push(
-      line
-        .split(/(`+[^`]*`+)/)
-        .map((piece, index) =>
-          index % 2 === 1
-            ? piece
-            : piece.replace(GLOSSARY_REF, (_whole, term: string, label: string | undefined) => {
-                const trimmedTerm = term.trim();
-                return replace({ term: trimmedTerm, label: label?.trim() || trimmedTerm });
-              }),
-        )
-        .join(""),
-    );
-  }
-  return output.join("\n");
-}
-
 /** Every distinct term a lesson references, normalized, in first-use order. */
 export function collectLearnGlossaryTerms(markdown: string): ReadonlyArray<string> {
   const terms = new Set<string>();
@@ -229,7 +184,7 @@ export function collectLearnGlossaryTerms(markdown: string): ReadonlyArray<strin
 }
 
 /** Case- and whitespace-insensitive key a glossary term matches on. */
-export function normalizeLearnGlossaryTerm(term: string): string {
+function normalizeLearnGlossaryTerm(term: string): string {
   return term.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
@@ -382,7 +337,7 @@ export function parseLearnBeats(body: string): LearnBeatLesson {
     if (current === undefined || heading !== null) {
       sections.push({
         index: sections.length,
-        ...(heading?.[1] === undefined ? {} : { title: heading[1] }),
+        ...(heading?.[1] === undefined ? {} : { title: stripLearnGlossaryRefs(heading[1]) }),
         firstBeat: index,
         lastBeat: index,
       });

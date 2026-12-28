@@ -1,6 +1,6 @@
 import { useLearnCourseMaterials } from "../useLearnCourseMaterials";
 import { LearnMaterialDialogs } from "../LearnCourseMaterials";
-import { LearnSources, renderLearnSourceLink } from "../LearnSourceLink";
+import { LearnSources } from "../LearnSourceLink";
 import { useAtomValue } from "@effect/atom-react";
 import { minuteTick, secondTick } from "@heurel/client-runtime/clock";
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
@@ -118,7 +118,9 @@ import { LearnTargetWindowMenu, TargetAppIcon } from "../LearnTargetWindowMenu";
 import { LearnUngradedLabel } from "../LearnUngradedLabel";
 
 // The lesson's Markdown renders only once a learner opens it, so the notch window starts light.
-const LessonMarkdown = lazy(() => import("~/components/ChatMarkdown"));
+const LessonMarkdown = lazy(() =>
+  import("../LearnMarkdown").then((module) => ({ default: module.LearnMarkdown })),
+);
 
 /** What every hands-on surface reads and does; `useLearnHandsOnSession` supplies it. */
 export interface LearnHandsOnSessionView {
@@ -708,17 +710,19 @@ function EmptyNode({ session }: { readonly session: LearnHandsOnSessionView }) {
 
 function LessonText({
   text,
+  glossary,
   workspaceRoot,
   environmentId,
 }: {
   readonly text: string;
+  readonly glossary: LearnNodeDocument["glossary"];
   readonly workspaceRoot: string | null;
   readonly environmentId: EnvironmentId | null;
 }) {
   return (
     <Suspense fallback={<Spinner size="xs" />}>
       <LessonMarkdown
-        renderFragmentLink={renderLearnSourceLink}
+        glossary={glossary}
         text={text}
         cwd={workspaceRoot ?? undefined}
         environmentId={environmentId ?? undefined}
@@ -1197,6 +1201,7 @@ export function LearnStepPanel({
           <div data-testid="learn-step-task" className="min-w-0">
             <LessonText
               text={taskText}
+              glossary={node.glossary}
               workspaceRoot={overlay.workspaceRoot}
               environmentId={session.environmentId}
             />
@@ -1247,6 +1252,7 @@ export function LearnStepPanel({
           >
             <LessonText
               text={quickReference}
+              glossary={node.glossary}
               workspaceRoot={overlay.workspaceRoot}
               environmentId={session.environmentId}
             />
@@ -1259,6 +1265,7 @@ export function LearnStepPanel({
           >
             <LessonText
               text={lessonText}
+              glossary={node.glossary}
               workspaceRoot={overlay.workspaceRoot}
               environmentId={session.environmentId}
             />

@@ -160,7 +160,7 @@ export class ManagedProjectFolders extends Context.Service<
     readonly recordLearnCourseChanges: (input: {
       readonly workspaceRoot: string;
       readonly trigger: "check" | "resume";
-      readonly afterwards?: Effect.Effect<void> | undefined;
+      readonly writeLessonIds?: Effect.Effect<boolean> | undefined;
     }) => Effect.Effect<void>;
   }
 >()("heurel/project/ManagedProjectFolders") {}
@@ -679,11 +679,22 @@ const make = Effect.gen(function* () {
     );
     const historyError = yield* learnHistory.initCourse({ workspaceRoot, title }).pipe(
       Effect.as(undefined),
-      Effect.catch((error) =>
-        Effect.logWarning("learn course history init failed", { workspaceRoot, error }).pipe(
+      Effect.catch((error) => {
+        // Shutdown refused the save before Git could mark this folder as a managed course.
+        if (error.isStopping) {
+          return fileSystem
+            .remove(workspaceRoot)
+            .pipe(
+              Effect.ignore,
+              Effect.andThen(
+                Effect.fail(new NamedProjectCreateError({ workspaceRoot, cause: error })),
+              ),
+            );
+        }
+        return Effect.logWarning("learn course history init failed", { workspaceRoot, error }).pipe(
           Effect.as(error.message),
-        ),
-      ),
+        );
+      }),
     );
     const project = yield* createProjectAt({ id, title, workspaceRoot });
     return {

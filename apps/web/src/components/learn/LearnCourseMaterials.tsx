@@ -1,11 +1,26 @@
 import type { LearnLibraryCourse, LearnMaterial } from "@heurel/contracts/learn";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
-import { learnMaterialLimit, learnTopicCourses } from "@heurel/client-runtime/learn-topic-text";
+import {
+  learnMaterialLimit,
+  learnPageRecoveries,
+  learnTopicCourses,
+} from "@heurel/client-runtime/learn-topic-text";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT } from "gt-react";
-import { EllipsisIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
+import {
+  EllipsisIcon,
+  FileIcon,
+  GlobeIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { useId, useRef, useState } from "react";
+import { pageSite } from "@heurel/shared/pageAddress";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
+import { randomUUID } from "~/lib/utils";
+import { LearnMaterialFailure, LearnPageDialog } from "./LearnPageDialog";
 import { learnLibraryQuery } from "~/rpc/learn";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
 import {
@@ -18,14 +33,22 @@ import {
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuTrigger,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
+} from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { LearnFileDialog } from "./LearnFileView";
 import { LearnMaterialMenu } from "./LearnMaterialMenu";
 import { learnMaterialProblem } from "./learnMaterialProblem";
 import { MaterialIcon, materialTooltip } from "./LearnTopicReferences";
-import type { CourseMaterials } from "./useLearnCourseMaterials";
-import { addLearnMaterial } from "./useLearnTopic";
+import type { CourseMaterials, MaterialWork, WorkId } from "./useLearnCourseMaterials";
+import { addLearnMaterial, removeLearnMaterial } from "./useLearnTopic";
 
 /** Your material and an open file, for a host with no place beside the lesson for them. */
 export function LearnMaterialDialogs({ state }: { state: CourseMaterials }) {
@@ -54,47 +77,148 @@ export function LearnMaterialDialogs({ state }: { state: CourseMaterials }) {
   );
 }
 
+function restoreFocusAfterRemoval(element: HTMLDivElement | null) {
+  if (!element) return;
+  return () => {
+    if (!element.contains(element.ownerDocument.activeElement)) return;
+    const row = element.parentElement?.closest<HTMLElement>("[data-source-id]");
+    (row ?? element.closest("section")?.querySelector("button"))?.focus({ preventScroll: true });
+  };
+}
+
 export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
   const gt = useGT();
   const headingId = useId();
-  const { list, refresh, materialClient } = state;
-  const [progress, setProgress] = useState<number | null>(null);
-  const [error, setError] = useState<string>();
+  const locale = useFormattingLocale();
+  const { list, refresh, materialClient, work, changeWork } = state;
   const [removing, setRemoving] = useState<LearnMaterial | null>(null);
   const [picker, setPicker] = useState<{ replaces?: string } | null>(null);
+  const [address, setAddress] = useState<string>();
   const replacement = useRef<HTMLInputElement>(null);
-  const busy = progress !== null;
+  const section = useRef<HTMLElement>(null);
 
   if (!materialClient || (!list && !state.failed)) return null;
-  const { actions, owner } = materialClient;
-  const items = list?.materials ?? [];
-  const change = async (run: () => Promise<string | undefined>) => {
-    if (busy) return;
-    setProgress(1);
-    setError(undefined);
-    const problem = await run().catch(() => learnMaterialProblem(gt));
-    setError(problem);
-    await refresh();
-    setProgress(null);
+  const { actions, owner, pageReader } = materialClient;
+  const items = list?.materials.filter((item) => work.get(item.sourceId)?.kind !== "removed") ?? [];
+  const focusRow = (id: WorkId) => {
+    const root = section.current;
+    const row =
+      typeof id === "string"
+        ? root?.querySelector<HTMLElement>(`[data-source-id="${CSS.escape(id)}"]`)
+        : null;
+    (row ?? root?.querySelector("button"))?.focus({ preventScroll: true });
+  };
+  const change = async (
+    id: WorkId,
+    pending: MaterialWork,
+    run: () => Promise<MaterialWork | undefined>,
+  ) => {
+    if (typeof id === "string") focusRow(id);
+    changeWork(id, pending);
+    const result = await run().catch((): MaterialWork =>
+      pending.kind === "checking"
+        ? { kind: "unreadable", problem: "failed" }
+        : {
+            kind: "failed",
+            error: learnMaterialProblem(gt),
+          },
+    );
+    if ("stop" in pending && pending.stop.signal.aborted) {
+      if (pending.kind === "reading" && result) changeWork({ add: randomUUID() }, result);
+    } else if (result?.kind === "checked") {
+      await refresh();
+      if (pending.kind === "checking" && !pending.stop.signal.aborted) changeWork(id, result);
+      return;
+    } else if (result) {
+      changeWork(id, result);
+    } else {
+      changeWork(id, { kind: "saving", progress: 1 });
+      await refresh();
+      changeWork(id, undefined);
+      return;
+    }
+    void refresh();
+  };
+  const removed = (id: string): MaterialWork => ({
+    kind: "removed",
+    page: !!items.find((item) => item.sourceId === id)?.page,
+  });
+  const readAgain = (item: LearnMaterial, replace = false) => {
+    if (!materialClient.refreshReader) return;
+    const stop = new AbortController();
+    const { sourceId } = item;
+    void change(sourceId, { kind: "checking", stop }, async () => {
+      const response = await actions.refreshMaterial(
+        { courseUid: owner.courseUid, sourceId, ...(replace ? { replace: true } : {}) },
+        stop.signal,
+      );
+      if (!response.ok) {
+        if (response.code === "not_found") return removed(sourceId);
+        return { kind: "unreadable", problem: response.materialProblem };
+      }
+      if (replace && response.data.result === "changed") return undefined;
+      if (replace && response.data.result === "no-room") {
+        return { kind: "unreadable", problem: response.data.problem };
+      }
+      return { kind: "checked", result: response.data };
+    });
+  };
+  const addPage = (url: URL, replaces?: string) => {
+    if (!pageReader) return;
+    const page = { url: url.href, site: pageSite(url) };
+    const sourceId = randomUUID();
+    const stop = new AbortController();
+    const id = replaces ?? { add: randomUUID() };
+    void change(id, { kind: "reading", page, stop }, async () => {
+      const kept = items.filter((item) => item.sourceId !== replaces);
+      const limit = learnMaterialLimit(kept, { kind: "file" });
+      if (limit)
+        return { kind: "failed", error: learnMaterialProblem(gt, limit), page, problem: limit };
+      const result = await addLearnMaterial(
+        materialClient,
+        gt,
+        owner,
+        { url: page.url, sourceId },
+        () => {},
+        { replaces, signal: stop.signal },
+      ).catch(() => ({
+        error: learnMaterialProblem(gt, "failed", pageReader),
+        problem: "failed" as const,
+      }));
+      if (stop.signal.aborted) {
+        // The server may have saved the page just before the learner stopped it.
+        const failed = await removeLearnMaterial(actions, owner, sourceId);
+        if (failed)
+          return { kind: "failed", error: learnMaterialProblem(gt, failed.materialProblem) };
+      } else if (replaces && "code" in result && result.code === "not_found") {
+        return removed(replaces);
+      } else if (result.error) {
+        return { kind: "failed", page, error: result.error, problem: result.problem };
+      }
+      return undefined;
+    });
   };
   const add = (inputs: readonly (File | LearnLibraryCourse)[], replaces?: string) => {
-    void change(async () => {
+    if (!inputs.length) return;
+    const id = replaces ?? { add: randomUUID() };
+    void change(id, { kind: "saving", progress: 1 }, async () => {
       const kept = items.filter((item) => item.sourceId !== replaces);
       for (const input of inputs) {
         const limit = learnMaterialLimit(
           kept,
           "courseUid" in input ? { kind: "course" } : { kind: "file", sizeBytes: input.size },
         );
-        if (limit) return learnMaterialProblem(gt, limit);
+        if (limit) return { kind: "failed", error: learnMaterialProblem(gt, limit) };
         const result = await addLearnMaterial(
           materialClient,
           gt,
           owner,
           input,
-          setProgress,
-          replaces,
+          (progress) => changeWork(id, { kind: "saving", progress }),
+          { replaces },
         );
-        if (!result.item) return result.error;
+        if (replaces && result.code === "not_found") return removed(replaces);
+        if (!result.item) return { kind: "failed", error: result.error };
         kept.push(result.item);
       }
       return undefined;
@@ -107,27 +231,137 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
       replacement.current.click();
     }
   };
+  const replaceChoices = (item: LearnMaterial) => (
+    <>
+      <MenuItem onClick={() => replace(item)}>
+        <FileIcon />
+        <T>File…</T>
+      </MenuItem>
+      <MenuItem onClick={() => setAddress(item.sourceId)}>
+        <GlobeIcon />
+        <T>Web page…</T>
+      </MenuItem>
+    </>
+  );
   const mutate = (item: LearnMaterial, action: "allowMaterial" | "removeMaterial") => {
-    void change(async () => {
+    void change(item.sourceId, { kind: "saving", progress: 1 }, async () => {
       const result = await actions[action]({ owner, sourceId: item.sourceId });
-      return result.ok ? undefined : learnMaterialProblem(gt, result.materialProblem);
+      if (result.ok) return undefined;
+      if (result.code === "not_found") return removed(item.sourceId);
+      return { kind: "failed", error: learnMaterialProblem(gt, result.materialProblem) };
     });
+  };
+
+  const notice = (id: WorkId, task: MaterialWork, item?: LearnMaterial) => {
+    const dismiss = () => {
+      focusRow(id);
+      changeWork(id, undefined);
+    };
+    switch (task.kind) {
+      case "checking":
+      case "reading": {
+        const page = task.kind === "reading" ? task.page : null;
+        return (
+          <div ref={restoreFocusAfterRemoval} className="flex items-center gap-1.5">
+            {page && <GlobeIcon aria-hidden="true" className="size-3 shrink-0" />}
+            <span role="status" className="min-w-0 flex-1 wrap-anywhere">
+              {page ? (
+                <>
+                  <bdi dir="ltr">{page.site}</bdi> · <T>Reading…</T>
+                </>
+              ) : (
+                <T>Checking for changes…</T>
+              )}
+            </span>
+            <Button
+              size="xs"
+              variant="outline"
+              aria-label={page ? gt`Stop reading ${{ site: page.site }}` : undefined}
+              onClick={() => {
+                task.stop.abort();
+                dismiss();
+              }}
+            >
+              <T>Stop</T>
+            </Button>
+          </div>
+        );
+      }
+      case "checked":
+      case "unreadable":
+        if (!item || !materialClient.refreshReader) return null;
+        return (
+          <PageCheck
+            task={task}
+            reader={materialClient.refreshReader}
+            dismiss={dismiss}
+            view={state.openFile}
+            remove={() => setRemoving(item)}
+            check={(replace) => readAgain(item, replace)}
+          />
+        );
+      case "saving":
+        return (
+          <p role="status">
+            {task.progress < 1
+              ? gt`Uploading ${{ percent: Math.round(task.progress * 100) }}%`
+              : gt`Reading…`}
+          </p>
+        );
+      case "failed":
+        if (task.page)
+          return (
+            <LearnMaterialFailure
+              first
+              announce
+              dismiss={!!item}
+              error={task.error}
+              page={pageReader ? task.page : undefined}
+              problem={task.problem}
+              remove={dismiss}
+              replace={(input) => {
+                dismiss();
+                if (input instanceof URL) addPage(input, item?.sourceId);
+                else add([input], item?.sourceId);
+              }}
+            />
+          );
+        break;
+      case "removed":
+        break;
+    }
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <span role="alert" className="text-destructive">
+          {task.kind === "failed"
+            ? task.error
+            : task.page
+              ? gt`This page was removed.`
+              : gt`This item was removed.`}
+        </span>
+        <Button size="xs" variant="ghost-muted" onClick={dismiss}>
+          <T>Dismiss</T>
+        </Button>
+      </div>
+    );
   };
 
   return (
     <ThreadDetailsSection
+      ref={section}
       headingId={headingId}
       title={gt`Your material`}
       actions={
         list && (
           <LearnMaterialMenu
             trigger={
-              <Button variant="ghost" size="xs" disabled={busy}>
+              <Button variant="ghost" size="xs">
                 <PlusIcon />
                 <T>Add</T>
               </Button>
             }
             onFiles={add}
+            onPage={pageReader ? addPage : undefined}
             onCourses={() => setPicker({})}
           />
         )
@@ -145,121 +379,164 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
             input.value = "";
           }}
         />
-        {items.map((item) => (
-          <div
-            key={item.sourceId}
-            tabIndex={-1}
-            ref={
-              state.focus === item.sourceId
-                ? (row) => {
-                    if (!row) return;
-                    row.focus({ preventScroll: true });
-                    row.scrollIntoView({ block: "nearest" });
-                    state.clearFocus();
-                  }
-                : undefined
-            }
-            className="-mx-1 flex scroll-my-2 flex-col gap-1 rounded-md px-1 outline-none focus:ring-2 focus:ring-inset focus:ring-ring"
-          >
-            <div className="flex min-w-0 items-center gap-1.5">
-              <SharedTooltipTrigger
-                label={materialTooltip(gt, item, item.name)}
-                render={
-                  item.kind === "file" && !item.missing ? (
-                    <button
-                      type="button"
-                      onClick={() => state.openFile(item)}
-                      className="group/file -mx-1 flex min-h-6 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md px-1 text-start outline-none hover:bg-control-hover focus-visible:bg-control-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                    />
-                  ) : (
-                    <span
-                      tabIndex={0}
-                      className="flex min-w-0 flex-1 items-center gap-1.5 rounded-xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                    />
-                  )
-                }
-              >
-                <MaterialIcon file={item.kind === "file" ? item.name : undefined} />
-                <span className="shrink-0 text-muted-foreground">
-                  {item.kind === "file"
-                    ? gt`File ${{ number: item.number }}`
-                    : gt`Course ${{ number: item.number }}`}{" "}
-                  ·
-                </span>
-                <bdi
-                  dir="auto"
-                  className="truncate underline-offset-2 group-hover/file:underline group-focus-visible/file:underline"
-                >
-                  {item.name}
-                </bdi>
-              </SharedTooltipTrigger>
-              <Menu>
-                <MenuTrigger
-                  disabled={busy}
+        {items.map((item) => {
+          const task = work.get(item.sourceId);
+          const busy =
+            task?.kind === "saving" || task?.kind === "reading" || task?.kind === "checking";
+          return (
+            <div
+              data-source-id={item.sourceId}
+              key={item.sourceId}
+              tabIndex={-1}
+              ref={
+                state.focus === item.sourceId
+                  ? (row) => {
+                      if (!row) return;
+                      row.focus({ preventScroll: true });
+                      row.scrollIntoView({ block: "nearest" });
+                      state.clearFocus();
+                    }
+                  : restoreFocusAfterRemoval
+              }
+              className="-mx-1 flex scroll-my-2 flex-col gap-1 rounded-md px-1 outline-none focus:ring-2 focus:ring-inset focus:ring-ring"
+            >
+              <div className="flex min-w-0 items-center gap-1.5">
+                <SharedTooltipTrigger
+                  label={materialTooltip(gt, item, item.name)}
                   render={
-                    <Button
-                      size="icon-xs"
-                      variant="ghost-muted"
-                      aria-label={gt`Actions for ${{ name: item.name }}`}
-                    />
+                    item.kind === "file" && !item.missing ? (
+                      <button
+                        type="button"
+                        onClick={() => state.openFile(item)}
+                        className="group/file -mx-1 flex min-h-6 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md px-1 text-start outline-none hover:bg-control-hover focus-visible:bg-control-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                      />
+                    ) : (
+                      <span
+                        tabIndex={0}
+                        className="flex min-w-0 flex-1 items-center gap-1.5 rounded-xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                      />
+                    )
                   }
                 >
-                  <EllipsisIcon />
-                </MenuTrigger>
-                <MenuPopup align="end">
-                  <MenuItem onClick={() => replace(item)}>
-                    <RefreshCwIcon />
-                    <T>Replace</T>
-                  </MenuItem>
-                  <MenuItem variant="destructive" onClick={() => setRemoving(item)}>
-                    <Trash2Icon />
-                    <T>Remove</T>
-                  </MenuItem>
-                </MenuPopup>
-              </Menu>
-            </div>
-            {item.missing ? (
-              <div className="flex flex-wrap items-center justify-between gap-1 ps-4.5 pb-1 text-destructive">
-                <span>
-                  <T>File is missing</T>
+                  <MaterialIcon
+                    file={item.kind === "file" ? item.name : undefined}
+                    page={item.page}
+                  />
+                  <span className="shrink-0 text-muted-foreground">
+                    {item.kind === "file"
+                      ? gt`File ${{ number: item.number }}`
+                      : gt`Course ${{ number: item.number }}`}{" "}
+                    ·
+                  </span>
+                  <bdi
+                    dir="auto"
+                    className="truncate underline-offset-2 group-hover/file:underline group-focus-visible/file:underline"
+                  >
+                    {item.name}
+                  </bdi>
+                </SharedTooltipTrigger>
+                <Menu>
+                  <MenuTrigger
+                    disabled={busy}
+                    render={
+                      <Button
+                        size="icon-xs"
+                        variant="ghost-muted"
+                        aria-label={gt`Actions for ${{ name: item.name }}`}
+                      />
+                    }
+                  >
+                    <EllipsisIcon />
+                  </MenuTrigger>
+                  <MenuPopup align="end" width="content">
+                    {item.page && materialClient.refreshReader && (
+                      <MenuItem onClick={() => readAgain(item)}>
+                        <GlobeIcon />
+                        <T>Read again</T>
+                      </MenuItem>
+                    )}
+                    {item.kind === "file" && pageReader ? (
+                      <MenuSub>
+                        <MenuSubTrigger>
+                          <RefreshCwIcon />
+                          <T>Replace</T>
+                        </MenuSubTrigger>
+                        <MenuSubPopup>{replaceChoices(item)}</MenuSubPopup>
+                      </MenuSub>
+                    ) : (
+                      <MenuItem onClick={() => replace(item)}>
+                        <RefreshCwIcon />
+                        <T>Replace</T>
+                      </MenuItem>
+                    )}
+                    <MenuItem variant="destructive" onClick={() => setRemoving(item)}>
+                      <Trash2Icon />
+                      <T>Remove</T>
+                    </MenuItem>
+                  </MenuPopup>
+                </Menu>
+              </div>
+              {item.page && (
+                <div className="ps-4.5 pb-1 wrap-anywhere text-muted-foreground">
+                  <bdi dir="ltr">{item.page.site}</bdi> ·{" "}
+                  {gt`Read ${{ date: new Date(item.page.readAt).toLocaleDateString(locale, { dateStyle: "medium" }) }}`}
+                </div>
+              )}
+              {item.missing ? (
+                <div className="flex flex-wrap items-center justify-between gap-1 ps-4.5 pb-1 text-destructive">
+                  <span>
+                    <T>File is missing</T>
+                  </span>
+                  {pageReader && item.kind === "file" ? (
+                    <Menu>
+                      <MenuTrigger disabled={busy} render={<Button size="xs" variant="outline" />}>
+                        <T>Replace</T>
+                      </MenuTrigger>
+                      <MenuPopup align="end">{replaceChoices(item)}</MenuPopup>
+                    </Menu>
+                  ) : (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => replace(item)}
+                    >
+                      <T>Replace</T>
+                    </Button>
+                  )}
+                </div>
+              ) : item.needsConsent ? (
+                <div role="alert" className="flex flex-col items-start gap-1.5 ps-4.5 pb-1">
+                  <p className="text-warning-foreground">
+                    <T>This file may contain a password or key. Your tutor does not get it.</T>
+                  </p>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => mutate(item, "allowMaterial")}
+                  >
+                    <T>Use it anyway</T>
+                  </Button>
+                </div>
+              ) : null}
+              {item.cut && (
+                <span className="ps-4.5 pb-1 text-muted-foreground">
+                  <T>First part only</T>
                 </span>
-                <Button size="xs" variant="outline" disabled={busy} onClick={() => replace(item)}>
-                  <T>Replace</T>
-                </Button>
-              </div>
-            ) : item.needsConsent ? (
-              <div role="alert" className="flex flex-col items-start gap-1.5 ps-4.5 pb-1">
-                <p className="text-warning-foreground">
-                  <T>This file may contain a password or key. Your tutor does not get it.</T>
-                </p>
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => mutate(item, "allowMaterial")}
-                >
-                  <T>Use it anyway</T>
-                </Button>
-              </div>
-            ) : null}
-            {item.cut && (
-              <span className="ps-4.5 pb-1 text-muted-foreground">
-                <T>First part only</T>
-              </span>
-            )}
-          </div>
-        ))}
-        {busy && (
-          <p role="status">
-            {progress < 1
-              ? gt`Uploading ${{ percent: Math.round(progress * 100) }}%`
-              : gt`Reading…`}
-          </p>
-        )}
-        {error && (
-          <p role="alert" className="text-destructive">
-            {error}
-          </p>
+              )}
+              {task && (
+                <div className="ps-4.5 pb-1 wrap-anywhere">{notice(item.sourceId, task, item)}</div>
+              )}
+            </div>
+          );
+        })}
+        {Array.from(work, ([id, task]) =>
+          typeof id === "string" && task.kind !== "removed" ? null : (
+            <div key={typeof id === "string" ? id : id.add} className="wrap-anywhere">
+              {notice(id, task)}
+            </div>
+          ),
         )}
         {state.failed ? (
           <div className="flex flex-wrap items-center justify-between gap-1">
@@ -283,6 +560,15 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
           </p>
         )}
       </div>
+      {address && pageReader && (
+        <LearnPageDialog
+          add={(url) => addPage(url, address)}
+          close={() => {
+            setAddress(undefined);
+            focusRow(address);
+          }}
+        />
+      )}
       {picker && (
         <PastCourses
           environmentId={materialClient.environmentId}
@@ -302,7 +588,12 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
             if (!open) setRemoving(null);
           }}
         >
-          <AlertDialogPopup>
+          <AlertDialogPopup
+            finalFocus={() => {
+              focusRow(removing.sourceId);
+              return false;
+            }}
+          >
             <AlertDialogHeader>
               <AlertDialogTitle>{gt`Remove ${{ name: removing.name }}?`}</AlertDialogTitle>
               <AlertDialogDescription>
@@ -329,6 +620,82 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
         </AlertDialog>
       )}
     </ThreadDetailsSection>
+  );
+}
+
+function PageCheck({
+  task,
+  reader,
+  dismiss,
+  view,
+  remove,
+  check,
+}: {
+  task: Extract<MaterialWork, { kind: "checked" | "unreadable" }>;
+  reader: { computer: string };
+  dismiss: () => void;
+  view: (material: LearnMaterial) => void;
+  remove: () => void;
+  check: (replace: boolean) => void;
+}) {
+  const gt = useGT();
+  const result = task.kind === "checked" ? task.result : undefined;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <p role="status">
+        {task.kind === "unreadable" ? (
+          <>
+            <span className="text-destructive">
+              {learnMaterialProblem(gt, task.problem, reader)}
+            </span>{" "}
+            <T>Your saved copy is still here</T>
+          </>
+        ) : result?.result === "same" ? (
+          <T>The page hasn't changed</T>
+        ) : result?.result === "changed" ? (
+          <T>This page has changed. You now have both texts.</T>
+        ) : result?.result === "already-newest" ? (
+          gt`You already have the newest text (File ${{ number: result.existing.number }}).`
+        ) : (
+          <T>This page has changed, but your list is full.</T>
+        )}
+      </p>
+      {result?.result === "no-room" && (
+        <p className="text-muted-foreground">
+          <T>If you replace it, finished lessons will no longer open the old text.</T>
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-1">
+        {task.kind === "unreadable" && learnPageRecoveries(task.problem).includes("retry") && (
+          <Button variant="outline" size="xs" onClick={() => check(false)}>
+            <T>Try again</T>
+          </Button>
+        )}
+        {result?.result === "changed" && (
+          <>
+            <Button variant="outline" size="xs-multiline" onClick={() => view(result.material)}>
+              <T>View new text</T>
+            </Button>
+            <Button variant="ghost-muted" size="xs-multiline" onClick={remove}>
+              <T>Remove the old text</T>
+            </Button>
+          </>
+        )}
+        {result?.result === "already-newest" && (
+          <Button variant="outline" size="xs" onClick={() => view(result.existing)}>
+            <T>View it</T>
+          </Button>
+        )}
+        {result?.result === "no-room" && (
+          <Button variant="outline" size="xs-multiline" onClick={() => check(true)}>
+            <T>Replace the old text</T>
+          </Button>
+        )}
+        <Button variant="ghost-muted" size="xs" onClick={dismiss}>
+          <T>Dismiss</T>
+        </Button>
+      </div>
+    </div>
   );
 }
 

@@ -74,7 +74,7 @@ export function useLearnVolumeMenu(
     setBusy((keys) => [...keys, key]);
     setError(null);
     const result = await request().catch(() => null);
-    if (!result?.ok) setError(learnRequestError(gt, result?.code ?? "unknown"));
+    if (!result?.ok) setError(learnRequestError(gt, result ?? { code: "unknown" }));
     else refresh();
     setBusy((keys) => keys.filter((k) => k !== key));
     return !!result?.ok;
@@ -93,7 +93,7 @@ export function useLearnVolumeMenu(
       // The open draft is listed as it was on arrival, and another window can have added files.
       const latest = await actions.getDraft({ draftId: listed.id }).catch(() => null);
       if (!latest?.ok) {
-        setError(learnRequestError(gt, latest?.code ?? "unknown"));
+        setError(learnRequestError(gt, latest ?? { code: "unknown" }));
         return;
       }
       const target = latest.data ?? listed;

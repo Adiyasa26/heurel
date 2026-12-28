@@ -102,6 +102,33 @@ describe("DocumentText", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("reads a web page in a process of its own, however deep it nests", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const documents = yield* DocumentText.DocumentText;
+      const read = (html: string | Uint8Array, charset?: string) => {
+        const path = NodePath.join(config.attachmentsDir, "page.html");
+        NodeFS.writeFileSync(path, html);
+        return documents.readPage({ path, charset });
+      };
+      // "日本語" in Shift_JIS.
+      const japanese = Buffer.concat([
+        Buffer.from("<title>A</title>"),
+        Buffer.from("93fa967b8cea", "hex"),
+      ]);
+      expect(yield* read(japanese, "Shift_JIS")).toEqual({
+        title: "A",
+        text: "日本語",
+        cut: false,
+      });
+      const nested = `${"<span>".repeat(100_000)}Deep`;
+      expect(yield* read(nested)).toEqual({ text: "Deep", cut: false });
+      expect(yield* Effect.flip(read('<div id="root"></div><script></script>'))).toMatchObject({
+        reason: "needs-browser",
+      });
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("extracts Office files as Markdown", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;

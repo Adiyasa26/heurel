@@ -6,6 +6,8 @@ import type {
   LearnResultsKey,
 } from "@heurel/contracts/learn";
 import {
+  isLearnDraftEditable,
+  isLearnDraftPaused,
   isLearnProposalDraft as isProposalDraft,
   learnDraftBriefHasGoal,
 } from "@heurel/shared/learnPlanning";
@@ -68,8 +70,8 @@ export function listLearnDrafts(
 /**
  * What a draft card shows. `unsent` waits on the learner to send the topic; `needs-plan` names nothing to learn yet; `ready-to-generate` has a
  * topic or goal, wherever the learner is in the wizard; `review-proposal` waits on the learner to
- * take or leave a tutor's newer plan on a legacy chat-planned draft; `failed` and `interrupted`
- * can be retried.
+ * take or leave a tutor's newer plan on a legacy chat-planned draft; `paused` waits for a usage
+ * limit and goes on in the same chat; `failed`, `interrupted` and `stopped` can be retried.
  */
 export type LearnDraftStatus =
   | "unsent"
@@ -77,8 +79,10 @@ export type LearnDraftStatus =
   | "review-proposal"
   | "ready-to-generate"
   | "generating"
+  | "paused"
   | "failed"
   | "interrupted"
+  | "stopped"
   | "ready";
 
 const namesSomethingToLearn = (draft: LearnDraft) =>
@@ -92,13 +96,14 @@ const waitsOnTutorPlan = (draft: LearnDraft) =>
 export function learnDraftStatus(draft: LearnDraft): LearnDraftStatus {
   if (draft.phase === "generating") return "generating";
   if (draft.phase === "ready") return "ready";
+  if (isLearnDraftPaused(draft)) return "paused";
   if (draft.unsentTopic !== undefined) return "unsent";
   if (waitsOnTutorPlan(draft)) return "review-proposal";
   if (!namesSomethingToLearn(draft))
     return learnDraftMaterials(draft).length ? "unsent" : "needs-plan";
   const outcome = draft.lastAttempt?.outcome;
   if (outcome === "failed" || outcome === "launch-failed") return "failed";
-  if (outcome === "interrupted") return "interrupted";
+  if (outcome === "interrupted") return draft.lastAttempt?.stopped ? "stopped" : "interrupted";
   return "ready-to-generate";
 }
 
@@ -108,7 +113,7 @@ export function learnDraftStatus(draft: LearnDraft): LearnDraftStatus {
  */
 export function canGenerateLearnDraft(draft: LearnDraft): boolean {
   return (
-    draft.phase === "drafting" &&
+    isLearnDraftEditable(draft) &&
     draft.archivedAt === undefined &&
     draft.unsentTopic === undefined &&
     namesSomethingToLearn(draft) &&

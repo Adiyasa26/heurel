@@ -128,6 +128,20 @@ export function useLearnMaterialUpload(
     : null;
 }
 
+/** Set where the learner can add a web page: the name of the computer that opens it. */
+export function useLearnPageReader(
+  environmentId: EnvironmentId | null,
+  canChangeMaterial: boolean,
+  capability: "learnPages" | "learnPageRefresh" = "learnPages",
+) {
+  const environment = useServerConfigs().get(environmentId!)?.environment;
+  return canChangeMaterial && environment?.capabilities[capability] === true
+    ? { computer: environment.label }
+    : null;
+}
+
+export type LearnPageReader = NonNullable<ReturnType<typeof useLearnPageReader>>;
+
 export function useLearnLibrary(environmentId: EnvironmentId) {
   const navigate = useNavigate();
   const client = useLearnLibraryRpcClient(environmentId);
@@ -172,6 +186,7 @@ export function useLearnLibrary(environmentId: EnvironmentId) {
     environmentId,
     actions: client,
     materialUpload: useLearnMaterialUpload(environmentId, permissions.canChangeMaterial),
+    pageReader: useLearnPageReader(environmentId, permissions.canChangeMaterial),
     permissions,
     library,
     live,
@@ -191,9 +206,15 @@ export const LearnLibraryContext = createContext<ReturnType<typeof useLearnLibra
 
 export function learnRequestError(
   gt: ReturnType<typeof useGT>,
-  code: Extract<LearnCallResult<unknown>, { ok: false }>["code"],
+  failure: Pick<Extract<LearnCallResult<unknown>, { ok: false }>, "code" | "draftProblem">,
 ) {
-  switch (code) {
+  switch (failure.draftProblem) {
+    case "tutor-stopping":
+      return gt`Your old tutor is still stopping. Try again in a moment.`;
+    case "no-tutor":
+      return gt`No tutor is connected. Check your tutor connection and try again.`;
+  }
+  switch (failure.code) {
     case "conflict":
       return gt`This item has changed. Review the latest version and try again.`;
     case "not_found":
@@ -259,6 +280,6 @@ export function useLearnDraft(
         : saved;
   return {
     draft: enabled ? draft : undefined,
-    error: !draft && result && !result.ok ? learnRequestError(gt, result.code) : null,
+    error: !draft && result && !result.ok ? learnRequestError(gt, result) : null,
   };
 }

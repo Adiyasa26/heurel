@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   collectLearnGlossaryTerms,
-  mapLearnGlossaryRefs,
   parseLearnBeatLesson,
   parseLearnBeats,
   parseLearnGlossary,
@@ -10,6 +9,7 @@ import {
   resolveLearnGlossaryTerm,
   tokenizeLearnBeatProse,
 } from "./learnBeats.ts";
+import { mapLearnGlossaryRefs, stripLearnGlossaryRefs } from "./learnGlossaryRefs.ts";
 
 const LESSON = `---
 title: Closures
@@ -152,6 +152,34 @@ describe("glossary", () => {
       "A <Closure:closures> and `[[raw]]`.\n```\n[[fenced]]\n```\nAgain <closure:closure>.",
     );
     expect(collectLearnGlossaryTerms(markdown)).toEqual(["closure"]);
+    expect(
+      stripLearnGlossaryRefs(
+        "| [[closure\\|closures]] | see [[1]](https://x.dev) and [[missing]] |",
+      ),
+    ).toBe("| closures | see [[1]](https://x.dev) and missing |");
+  });
+
+  it.each([
+    ["```js``` opens no fence\n[[a]]", "```js``` opens no fence\n<a>"],
+    ["`` [[raw]] ` [[raw]] `` [[a]]", "`` [[raw]] ` [[raw]] `` <a>"],
+    ["A lone ` and [[a]]", "A lone ` and <a>"],
+    ["\\`[[a]]\\`", "\\`<a>\\`"],
+    ["[[a]][[b]] but [[1]][ref]", "<a><b> but [[1]][ref]"],
+    ["\\[[literal]]", "\\[[literal]]"],
+    [
+      "[the [[a|first]] `[[raw]]` page](https://x.dev)",
+      "[the first `[[raw]]` page](https://x.dev)",
+    ],
+    ["[a `b](c)` and [[a]] and `d`", "[a `b](c)` and <a> and `d`"],
+    [
+      "[see `a[0]` \\[1\\] ![i](i.png) [[a]]](https://x.dev) [[b]]",
+      "[see `a[0]` \\[1\\] ![i](i.png) a](https://x.dev) <b>",
+    ],
+    ["[see [[a]]] and [[ ]]", "[see <a>] and [[ ]]"],
+  ])("reads references in %j as Markdown does", (markdown, expected) => {
+    expect(
+      mapLearnGlossaryRefs(markdown, (ref) => (ref.inLink ? ref.label : `<${ref.label}>`)),
+    ).toBe(expected);
   });
 });
 

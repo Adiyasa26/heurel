@@ -350,6 +350,7 @@ import * as IssueService from "./issue/IssueService.ts";
 import { toLearnRpcError } from "./learn/LearnErrors.ts";
 import * as LearnDraftService from "./learn/LearnDraftService.ts";
 import * as LearnMaterialService from "./learn/LearnMaterialService.ts";
+import * as FirecrawlLocal from "./webReader/FirecrawlLocal.ts";
 import * as LearnIntakeService from "./learn/LearnIntakeService.ts";
 import * as LearnLibraryService from "./learn/LearnLibraryService.ts";
 import * as LearnMapIds from "./learn/LearnMapIds.ts";
@@ -3514,6 +3515,7 @@ const layerWsRpc = (
         const learnIntake = yield* LearnIntakeService.LearnIntakeService;
         const learnDrafts = yield* LearnDraftService.LearnDraftService;
         const learnMaterials = yield* LearnMaterialService.LearnMaterialService;
+        const firecrawlLocal = yield* FirecrawlLocal.FirecrawlLocal;
         const learnLibrary = yield* LearnLibraryService.LearnLibraryService;
         const learnObservationBroker = yield* LearnObservationBroker.LearnObservationBroker;
         const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
@@ -3773,7 +3775,7 @@ const layerWsRpc = (
                     managedFolders.recordLearnCourseChanges({
                       workspaceRoot: input.workspaceRoot,
                       trigger: "resume",
-                      afterwards: learnMapIds.write(input.workspaceRoot),
+                      writeLessonIds: learnMapIds.write(input.workspaceRoot),
                     }),
                   ),
                 )
@@ -3856,6 +3858,8 @@ const layerWsRpc = (
             learnDrafts.planDraftWizard(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnSetDraftArchived]: (input) =>
             learnDrafts.setDraftArchived(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnStopGeneration]: (input) =>
+            learnDrafts.stopGeneration(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnDeleteDraft]: (input) =>
             learnDrafts.deleteDraft(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnAddMaterial]: (input) =>
@@ -3864,6 +3868,8 @@ const layerWsRpc = (
             learnMaterials.remove(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnAllowMaterial]: (input) =>
             learnMaterials.allow(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnRefreshMaterial]: (input) =>
+            learnMaterials.refresh(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnListMaterials]: ({ owner }) =>
             learnMaterials.list(owner).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnSetCourseArchived]: (input) =>
@@ -4627,6 +4633,10 @@ const layerWsRpc = (
           [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
           [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),
           [WS_METHODS.serverSignalProcess]: (input) => processDiagnostics.signal(input),
+          [WS_METHODS.webPageReaderStatus]: () => firecrawlLocal.changes,
+          [WS_METHODS.webPageReaderInstall]: (input) => firecrawlLocal.install(input),
+          [WS_METHODS.webPageReaderCancel]: () => firecrawlLocal.cancel,
+          [WS_METHODS.webPageReaderRemove]: () => firecrawlLocal.remove,
           [WS_METHODS.cloudGetRelayClientStatus]: (_input) => relayClient.resolve,
           [WS_METHODS.cloudInstallRelayClient]: (_input) =>
             Stream.callback<RelayClientInstallProgressEvent, RelayClientInstallFailedError>(
@@ -4988,14 +4998,23 @@ const layerWsRpc = (
               ) {
                 return yield* issueAssetUrl({ resource: input.resource });
               }
-              if (input.resource._tag === "learn-material") {
+              if (
+                input.resource._tag === "learn-material" ||
+                input.resource._tag === "learn-draft-material"
+              ) {
                 const { resource } = input;
                 const learnMaterialPath = yield* learnMaterials
-                  .findOriginal(resource.courseUid, resource.sourceId)
+                  .findOriginal(
+                    resource._tag === "learn-material"
+                      ? { _tag: "Course", courseUid: resource.courseUid }
+                      : { _tag: "Draft", draftId: resource.draftId },
+                    resource.sourceId,
+                  )
                   .pipe(
                     // Only the kind of error: its details can hold a path or a file's name.
                     Effect.mapError((error) =>
-                      error._tag === "LearnLibraryCourseNotFoundError"
+                      error._tag === "LearnLibraryCourseNotFoundError" ||
+                      error._tag === "LearnDraftNotFoundError"
                         ? new AssetWorkspaceAssetNotFoundError({ resource })
                         : new AssetWorkspaceAssetInspectionError({ resource, cause: error._tag }),
                     ),
@@ -5468,6 +5487,7 @@ export const layer = Layer.unwrap(
     const learnObservationBroker = yield* LearnObservationBroker.LearnObservationBroker;
     const learnDrafts = yield* LearnDraftService.LearnDraftService;
     const learnMaterials = yield* LearnMaterialService.LearnMaterialService;
+    const firecrawlLocal = yield* FirecrawlLocal.FirecrawlLocal;
     const learnLibrary = yield* LearnLibraryService.LearnLibraryService;
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
     const peerLinks = yield* PeerLinks.PeerLinks;
@@ -5526,6 +5546,7 @@ export const layer = Layer.unwrap(
                   ),
                   Layer.succeed(LearnDraftService.LearnDraftService, learnDrafts),
                   Layer.succeed(LearnMaterialService.LearnMaterialService, learnMaterials),
+                  Layer.succeed(FirecrawlLocal.FirecrawlLocal, firecrawlLocal),
                   Layer.succeed(LearnLibraryService.LearnLibraryService, learnLibrary),
                   LearnIntakeService.layer,
                 ),

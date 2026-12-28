@@ -5,7 +5,7 @@ import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { type MouseEvent } from "react";
+import { use, type MouseEvent } from "react";
 import { useMessages, msg } from "gt-react";
 
 import {
@@ -17,6 +17,7 @@ import { sourceControlClients } from "@heurel/client-runtime/source-control-clie
 
 import { canOpenLinksInApp } from "../browser/browserLinkTarget";
 import { useOpenLink } from "../browser/useOpenLink";
+import { NoSidePanelContext } from "../components/files/fileLinkOpener";
 import { useClientSettings } from "../hooks/useSettings";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 
@@ -110,8 +111,9 @@ export function useOpenChangeRequestLink(
     refresh: true,
   });
   const openLink = useOpenLink(threadRef);
+  const noSidePanel = use(NoSidePanelContext);
   return (event, targetUrl, targetThreadRef, targetEnvironmentId, onCommitUnavailable) => {
-    if (!openInApp || shouldOpenPullRequestExternally(event)) return false;
+    if (noSidePanel || !openInApp || shouldOpenPullRequestExternally(event)) return false;
     const clickedThreadRef = targetThreadRef ?? threadRef;
     const resolvedThreadRef = clickedThreadRef ? rightPanelHostRef(clickedThreadRef) : undefined;
     const resolvedPanelRef = panelRef ?? resolvedThreadRef;

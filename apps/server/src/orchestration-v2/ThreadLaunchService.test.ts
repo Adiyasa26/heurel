@@ -574,7 +574,7 @@ it.live(
             });
             const fullSettled = yield* preparationSettled(full.threadId);
             assert.equal(fullSettled.runs[0]?.status, "starting");
-            assert.equal(yield* readRan, "create\n");
+            assert.equal((yield* readRan).trimEnd(), "create");
             assert.equal(fixture.setupCalls.length, 1);
           }).pipe(Effect.provide(fixture.layer));
         }).pipe(Effect.provide(layerTaskFolders));
@@ -736,6 +736,26 @@ it.live.each([
           Effect.map(Option.getOrThrow),
         );
         yield* tracker.awaitWorkspaceRelease(threadId);
+        if (holdsAgent) {
+          yield* threads.dispatch({
+            type: "thread.metadata.update",
+            commandId: CommandId.make("command:close-course-helper"),
+            threadId,
+            closeCourseCreation: true,
+          });
+          const retry = yield* launches
+            .retryPreparation({
+              commandId: CommandId.make("command:retry-closed-helper"),
+              threadId,
+              runId: projection.runs[0]!.id,
+            })
+            .pipe(Effect.flip);
+          assert.equal(retry._tag, "OrchestratorDispatchError");
+          assert.equal(
+            (yield* threads.getThreadProjection(threadId)).runs[0]?.status,
+            "interrupted",
+          );
+        }
         const { thread } = yield* threads.getThreadProjection(threadId);
         assert.deepEqual(
           {

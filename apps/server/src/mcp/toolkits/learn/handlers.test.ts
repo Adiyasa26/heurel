@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import { EnvironmentId, RunId, ThreadId } from "@heurel/contracts/baseSchemas";
 import type { LearnNodeDocument, LearnTreeSnapshot } from "@heurel/contracts/learn";
 import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import type { ProviderInteractionMode, RuntimeMode } from "@heurel/contracts/providerPolicy";
@@ -514,6 +514,69 @@ it.effect(
       );
       expect(sandboxed.compile).toMatchObject({ code: "capability_denied" });
     }),
+);
+
+it.effect("offers web pages to the chat itself while they are on, never to a helper", () =>
+  Effect.gen(function* () {
+    const scopeOf = (options: { subagent?: boolean; webPages?: boolean; outside?: boolean }) =>
+      ({
+        environmentId,
+        requestNamespace: "provider:learn",
+        thread:
+          options.outside === true
+            ? undefined
+            : {
+                threadId,
+                providerSessionId: "provider:learn",
+                providerInstanceId: ProviderInstanceId.make("codex"),
+                subagent: options.subagent ?? false,
+              },
+        client: undefined,
+        capabilities: new Set(["orchestration" as const]),
+        issuedAt: 0,
+        webPages: options.webPages ?? true,
+      }) satisfies McpInvocationContext.McpInvocationScope;
+    const isOffered = (options: Parameters<typeof scopeOf>[0]) =>
+      Effect.sync(McpInvocationContext.hiddenWhileWebPagesOff).pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, scopeOf(options)),
+      );
+    expect(yield* isOffered({})).toBe(true);
+    expect(yield* isOffered({ webPages: false })).toBe(false);
+    expect(yield* isOffered({ subagent: true })).toBe(false);
+    expect(yield* isOffered({ outside: true })).toBe(false);
+
+    const runId = RunId.make("run-1");
+    const openAs = (options: Parameters<typeof scopeOf>[0]) =>
+      Effect.gen(function* () {
+        const toolkit = yield* LearnToolkit;
+        const parts = yield* toolkit
+          .handle("learn_read_page", { workspaceRoot, url: "https://site.test/hooks", page: 2 })
+          .pipe(Stream.unwrap, Stream.runCollect);
+        return parts.at(-1)?.result;
+      }).pipe(
+        Effect.provide(
+          McpToolAccess.HandlersLayer.layer(LearnHandlers.layer).pipe(
+            Layer.provideMerge(
+              Layer.mergeAll(
+                Layer.succeed(McpInvocationContext.McpInvocationContext, scopeOf(options)),
+                Layer.mock(LearnSourceReader.LearnSourceReader)({
+                  readWebPage: ({ caller, page, url }) =>
+                    Effect.succeed(`${url} ${page} ${caller.runId}`),
+                }),
+                Layer.mock(ThreadManagement.ThreadManagementService)({
+                  getThreadShell: () =>
+                    Effect.succeed({ ...liveThreadShell(threadId), activeRunId: runId }),
+                }),
+                Layer.mock(LearnService.LearnService)({}),
+              ),
+            ),
+          ),
+        ),
+      );
+    expect(yield* openAs({})).toEqual({ text: "https://site.test/hooks 2 run-1" });
+    expect(yield* openAs({ subagent: true })).toMatchObject({ code: "capability_denied" });
+    expect(yield* openAs({ outside: true })).toMatchObject({ code: "thread_credential_required" });
+  }),
 );
 
 // E-U1

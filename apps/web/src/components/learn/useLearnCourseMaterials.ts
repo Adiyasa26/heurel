@@ -1,10 +1,32 @@
-import type { LearnMaterial, LearnMaterialList, LearnTreeSnapshot } from "@heurel/contracts/learn";
+import type {
+  LearnMaterial,
+  LearnMaterialList,
+  LearnMaterialProblem,
+  LearnRefreshMaterialResult,
+  LearnTreeSnapshot,
+} from "@heurel/contracts/learn";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { learnHasMaterial } from "@heurel/client-runtime/learn-topic-text";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useLearnLibraryPermissions, useLearnLibraryRpcClient } from "~/rpc/learn";
 import { learnMaterialFile, type LearnOpenFile, liveLearnFiles } from "./learnPane.logic";
-import { useLearnMaterialUpload } from "./useLearnLibrary";
+import { useLearnMaterialUpload, useLearnPageReader } from "./useLearnLibrary";
+
+type CoursePage = { url: string; site: string };
+
+export type MaterialWork =
+  | { kind: "checking"; stop: AbortController }
+  | { kind: "checked"; result: LearnRefreshMaterialResult }
+  | { kind: "unreadable"; problem: LearnMaterialProblem | undefined }
+  | { kind: "reading"; page: CoursePage; stop: AbortController }
+  | { kind: "saving"; progress: number }
+  | { kind: "failed"; error: string; page?: CoursePage; problem?: LearnMaterialProblem | undefined }
+  | { kind: "removed"; page: boolean };
+
+// A replacement belongs to the old row. Each addition gets a separate key until it is saved.
+export type WorkId = string | { add: string };
+type CourseWork = ReadonlyMap<WorkId, MaterialWork>;
+const idle: CourseWork = new Map();
 
 export function useLearnCourseMaterials(
   environmentId: EnvironmentId | null,
@@ -20,21 +42,31 @@ export function useLearnCourseMaterials(
   const actions = useLearnLibraryRpcClient(environmentId);
   const { canChangeMaterial } = useLearnLibraryPermissions(environmentId);
   const upload = useLearnMaterialUpload(environmentId, canChangeMaterial);
+  const pageReader = useLearnPageReader(environmentId, canChangeMaterial);
+  const refreshReader = useLearnPageReader(environmentId, canChangeMaterial, "learnPageRefresh");
   const courseUid = tree?.courseUid;
   const client =
     environmentId && courseUid && upload
-      ? { environmentId, upload, actions, owner: { _tag: "Course", courseUid } as const }
+      ? {
+          environmentId,
+          upload,
+          pageReader,
+          refreshReader,
+          actions,
+          owner: { _tag: "Course", courseUid } as const,
+        }
       : null;
   const [result, setResult] = useState<{
     environmentId: EnvironmentId;
     courseUid: string;
     list?: LearnMaterialList;
   }>();
+  const [works, setWorks] = useState<ReadonlyMap<string, CourseWork>>(new Map());
   const [focus, setFocus] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [dialogFile, setDialogFile] = useState<LearnOpenFile | null>(null);
   const open = details?.open ?? dialogOpen;
-  const request = useRef(0);
+  const request = useRef<Promise<void> | null>(null);
   const loaded = useRef<string | null>(null);
   const key = client ? JSON.stringify([environmentId, courseUid]) : null;
   const [dialogKey, setDialogKey] = useState(key);
@@ -43,18 +75,43 @@ export function useLearnCourseMaterials(
     setDialogOpen(false);
     setDialogFile(null);
   }
-  const refresh = async () => {
+  const refresh = () => {
     if (!client || loaded.current !== key) return;
-    const seq = ++request.current;
-    const response = await actions.listMaterials({ owner: client.owner });
-    if (seq === request.current && loaded.current === key) {
-      setResult({
-        environmentId: client.environmentId,
-        courseUid: client.owner.courseUid,
-        ...(response.ok ? { list: response.data } : {}),
+    const update: Promise<void> = actions
+      .listMaterials({ owner: client.owner })
+      .then((response) => {
+        if (loaded.current !== key) return;
+        // A newer request owns the list. Wait for it before offering to open a new source.
+        if (request.current !== update) return request.current ?? undefined;
+        setResult({
+          environmentId: client.environmentId,
+          courseUid: client.owner.courseUid,
+          ...(response.ok ? { list: response.data } : {}),
+        });
+        if (response.ok) {
+          details?.onList(client.owner.courseUid, response.data);
+          if (!key || !response.data.removed.length) return;
+          setWorks((current) => {
+            const work = current.get(key);
+            if (!work) return current;
+            const removed = new Set(response.data.removed.map((item) => item.sourceId));
+            const kept = new Map(work);
+            for (const [id, task] of work) {
+              if (typeof id !== "string" || task.kind === "removed") continue;
+              if (removed.has(id)) kept.delete(id);
+              if (task.kind !== "checked") continue;
+              const result = task.result;
+              if (result.result === "changed" && removed.has(result.material.sourceId))
+                kept.delete(id);
+              if (result.result === "already-newest" && removed.has(result.existing.sourceId))
+                kept.delete(id);
+            }
+            return kept.size === work.size ? current : new Map(current).set(key, kept);
+          });
+        }
       });
-      if (response.ok) details?.onList(client.owner.courseUid, response.data);
-    }
+    request.current = update;
+    return update;
   };
   const read = useEffectEvent(refresh);
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- refresh the server's private list on arrival and each time details open
@@ -71,6 +128,19 @@ export function useLearnCourseMaterials(
   const list = current?.list;
   return {
     materialClient: client,
+    work: (key && works.get(key)) || idle,
+    changeWork: (id: WorkId, next: MaterialWork | undefined) => {
+      if (!key) return;
+      setWorks((current) => {
+        const work = new Map(current.get(key));
+        if (next) work.set(id, next);
+        else work.delete(id);
+        const updated = new Map(current);
+        if (work.size) updated.set(key, work);
+        else updated.delete(key);
+        return updated;
+      });
+    },
     environmentId,
     courseUid,
     list,
@@ -85,7 +155,8 @@ export function useLearnCourseMaterials(
     openFile: (item: LearnMaterial, page?: number) => {
       if (!client) return;
       const { environmentId, owner } = client;
-      const file = learnMaterialFile(environmentId, owner.courseUid, item, page);
+      const live = list?.materials.find((entry) => entry.sourceId === item.sourceId) ?? item;
+      const file = learnMaterialFile(environmentId, owner, live, page);
       if (details?.openFile) details.openFile(file);
       else setDialogFile(file);
     },

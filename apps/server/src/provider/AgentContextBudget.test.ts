@@ -45,6 +45,7 @@ import {
   CLAUDE_PROVIDER,
   makeClaudeQueryOptions,
 } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import * as PublicPage from "../net/PublicPage.ts";
 import * as PendingSettleScripts from "../orchestration-v2/PendingSettleScripts.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStoreV2 from "../orchestration-v2/ProjectionStore.ts";
@@ -53,6 +54,7 @@ import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
+import * as FirecrawlLocal from "../webReader/FirecrawlLocal.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
@@ -305,7 +307,7 @@ const layerPeerClients = PeerMcpClient.layer.pipe(Layer.provideMerge(layerPeerCo
 const layerPeerForwarding = PeerForwarding.layer.pipe(Layer.provideMerge(layerPeerClients));
 
 const layerPeersAndHandoff = Layer.mergeAll(
-  LearnSourceReader.layer,
+  LearnSourceReader.layer.pipe(Layer.provide(Layer.merge(PublicPage.layer, FirecrawlLocal.layer))),
   PeerLinkRequests.layer,
   RemoteDelegation.layer,
   ThreadHandoff.layer,

@@ -150,6 +150,11 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
       "material-removed",
       "material-missing",
       "material-needs-consent",
+      "web-pages-off",
+      "web-pages-no-course",
+      "web-pages-limit",
+      "web-address-too-long",
+      "web-page-secret",
     ]),
     nodeSlug: Schema.optional(Schema.String),
     cause: Schema.optional(Schema.Defect()),
@@ -207,6 +212,16 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
         return "This file is not on this computer. The learner can add it again under Your material.";
       case "material-needs-consent":
         return "This file waits for the learner's permission. They can allow it under Your material.";
+      case "web-pages-off":
+        return "Opening web pages is switched off here. Go on without it.";
+      case "web-pages-no-course":
+        return "Web pages can only be opened in the chat of a course.";
+      case "web-pages-limit":
+        return "The limit of different web pages for this turn is reached. Go on with what you have.";
+      case "web-address-too-long":
+        return "This address, or the one it leads to, is too long to be opened.";
+      case "web-page-secret":
+        return "This page may contain a password or key, so its text is not shown.";
     }
   }
 }
@@ -224,7 +239,13 @@ export class LearnDraftConflictError extends Schema.TaggedError<LearnDraftConfli
   "LearnDraftConflictError",
   {
     draftId: Schema.String,
-    reason: Schema.Literals(["not-editable", "pending-proposal", "no-proposal"]),
+    reason: Schema.Literals([
+      "not-editable",
+      "pending-proposal",
+      "no-proposal",
+      "tutor-stopping",
+      "no-tutor",
+    ]),
   },
 ) {
   override get message(): string {
@@ -235,6 +256,10 @@ export class LearnDraftConflictError extends Schema.TaggedError<LearnDraftConfli
         return "Your tutor suggested an updated plan. Keep your edits or use the new plan first.";
       case "no-proposal":
         return "This draft has no course goal to generate from yet.";
+      case "tutor-stopping":
+        return "Your old tutor is still stopping. Try again in a moment.";
+      case "no-tutor":
+        return "No tutor is connected to write this course.";
     }
   }
 }
@@ -413,6 +438,26 @@ export class LearnMaterialError extends Schema.TaggedError<LearnMaterialError>()
         return "There is not enough space on the disk.";
       case "not-editable":
         return "This course is being created, so its files cannot change now.";
+      case "bad-address":
+        return "Enter a valid web address.";
+      case "private-address":
+        return "Heurel can only open public websites.";
+      case "no-such-site":
+        return "This website could not be found.";
+      case "no-connection":
+        return "This computer cannot connect to the internet.";
+      case "needs-sign-in":
+        return "You need to sign in to read this page.";
+      case "page-not-found":
+        return "This page could not be found.";
+      case "site-refused":
+        return "This website blocked Heurel.";
+      case "site-down":
+        return "This website is unavailable right now.";
+      case "needs-browser":
+        return "Heurel could not read the text on this page.";
+      case "video":
+        return "Heurel cannot read videos.";
     }
   }
 }
@@ -554,5 +599,9 @@ export const toLearnRpcError = (error: LearnError) => {
     message: error.message,
     ...(saveProblem === undefined ? {} : { saveProblem }),
     ...(error._tag === "LearnMaterialError" ? { materialProblem: error.reason } : {}),
+    ...(error._tag === "LearnDraftConflictError" &&
+    (error.reason === "tutor-stopping" || error.reason === "no-tutor")
+      ? { draftProblem: error.reason }
+      : {}),
   });
 };

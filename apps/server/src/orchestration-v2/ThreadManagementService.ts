@@ -148,6 +148,7 @@ export function withCreationProvenance(
     case "thread.create": {
       // Only the server can supply these fields when launching a thread.
       const {
+        courseCreation: _courseCreation,
         linkOrigin: _linkOrigin,
         delegatedFrom: _delegatedFrom,
         launchedFrom: _launchedFrom,
@@ -157,6 +158,10 @@ export function withCreationProvenance(
         ...rest
       } = command;
       return { ...rest, ...provenance };
+    }
+    case "thread.metadata.update": {
+      const { closeCourseCreation: _close, ...rest } = command;
+      return rest;
     }
     case "message.dispatch":
     case "runtime-request.respond":

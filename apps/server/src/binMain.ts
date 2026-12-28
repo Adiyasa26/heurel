@@ -39,6 +39,9 @@ export async function runCliCommand() {
   } else if (command === "__document-read") {
     const { readDocument } = await import("./provider/documentRead.ts");
     process.stdout.write(JSON.stringify(await readDocument(process.argv[3]!, process.argv[4]!)));
+  } else if (command === "__page-read") {
+    const { readPage } = await import("./provider/htmlText.ts");
+    process.stdout.write(JSON.stringify(await readPage(process.argv[3]!, process.argv[4])));
   } else if (command === "__learn-file-check") {
     const { runLearnFileCheckWorker } = await import("./learn/learnOoxml.ts");
     process.stdout.write(await runLearnFileCheckWorker(process.argv[3]!, process.stdin));

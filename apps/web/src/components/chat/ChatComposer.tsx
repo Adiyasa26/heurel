@@ -21,7 +21,6 @@ import {
 } from "./runtimeModeConfig";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { usePrimaryEnvironmentId } from "../../state/environments";
-import { useRightPanelStore } from "~/rightPanelStore";
 import {
   importPastedComposerText,
   type PastedComposerClipboard,
@@ -291,7 +290,7 @@ import {
   type ComposerStopHandle,
 } from "./ComposerPrimaryActions";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
-import { FileLinkOpenerContext } from "../files/fileLinkOpener";
+import { FileLinkOpenerContext, useSidePanelFileOpener } from "../files/fileLinkOpener";
 import { useChatFileLinkOpener } from "../files/FilePreviewDialog";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
@@ -756,6 +755,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const gt = useGT();
   const m = useMessages();
   const openFileLink = useChatFileLinkOpener();
+  const openSidePanelFile = useSidePanelFileOpener();
   const ambientContext = useComposerAmbientContext();
   const {
     composerDraftTarget,
@@ -1064,7 +1064,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           },
         }
       : {}),
-    openMention: (path: string) => useRightPanelStore.getState().openFile(routeThreadRef, path),
+    openMention: (path: string) => openSidePanelFile(routeThreadRef, path, undefined),
     expandVideo: (fileId: string) => {
       const file = composerFiles.find((candidate) => candidate.id === fileId);
       if (file && isVideoAttachment(file)) {

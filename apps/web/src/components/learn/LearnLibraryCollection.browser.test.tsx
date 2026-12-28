@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { CommandId, EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import type {
   LearnDraft,
   LearnLibraryCourse,
@@ -143,8 +143,7 @@ it("opens and closes the sidebar's drawers by click or pull, leaving each ajar a
   const height = (name: RegExp) =>
     document.getElementById(front(name).element().getAttribute("aria-controls")!)!.offsetHeight;
   await expect.element(front(/^Drafts/)).toHaveAttribute("aria-expanded", "true");
-  // Nothing is being written, so there is no Working drawer to see.
-  await expect.element(front(/^Working/)).not.toBeInTheDocument();
+  await expect.element(front(/^In progress/)).not.toBeInTheDocument();
   await userEvent.click(front(/^Drafts/));
   await userEvent.click(front(/^Courses/));
   await expect.poll(() => height(/^Drafts/)).toBe(27);
@@ -154,13 +153,34 @@ it("opens and closes the sidebar's drawers by click or pull, leaving each ajar a
     <div style={{ width: 240 }}>
       <Library
         sidebar
-        drafts={[...drafts, { ...unsent, id: "busy", unsentTopic: undefined, phase: "generating" }]}
+        drafts={[
+          ...drafts,
+          { ...unsent, id: "busy", unsentTopic: undefined, phase: "generating" },
+          {
+            ...unsent,
+            id: "paused",
+            title: "Pottery",
+            unsentTopic: undefined,
+            lastAttempt: {
+              attemptId: "first",
+              attemptNumber: 1,
+              revision: 2,
+              threadId: ThreadId.make("tutor"),
+              commandId: CommandId.make("create"),
+              startedAt: unsent.createdAt,
+              pausedAt: unsent.updatedAt,
+              outcome: "interrupted",
+            },
+          },
+        ]}
       />
     </div>,
   );
-  await userEvent.click(front(/^Working/));
+  await expect.element(front(/^In progress\s*2$/)).toBeVisible();
+  await expect.element(screen.getByText("Paused")).toBeVisible();
+  await userEvent.click(front(/^In progress/));
   await userEvent.hover(front(/^Courses/));
-  await expect.poll(() => height(/^Working/)).toBe(27);
+  await expect.poll(() => height(/^In progress/)).toBe(27);
 
   const pull = (by: number) => {
     const button = front(/^Courses/).element();

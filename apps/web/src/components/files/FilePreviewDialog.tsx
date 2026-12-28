@@ -111,7 +111,7 @@ function openFileLinkFromChat(
 }
 
 /** Also takes a folder; "." is the workspace itself. */
-function openInFileDialog(
+export function openInFileDialog(
   threadRef: ScopedThreadRef,
   relativePath: string,
   line: number | undefined,

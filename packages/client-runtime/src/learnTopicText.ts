@@ -18,6 +18,7 @@ import {
   type ComposerContextReferenceOccurrence,
 } from "@heurel/shared/composerContextReferences";
 import { learnMaterialKey, learnMaterialLabel } from "@heurel/shared/learnMaterials";
+import { pageAddressKey, pageSite, parsePageAddress } from "@heurel/shared/pageAddress";
 import { ensureInlineContextReferences } from "./composerEditor/inlineContextReferences.ts";
 
 /** A whole file or course that the learner named in their topic. */
@@ -107,7 +108,7 @@ export function reconcileLearnTopic(
         .map((item) => ({
           kind: LEARN_MATERIAL_REFERENCE_KIND,
           contextId: item.sourceId,
-          label: item.name,
+          label: item.page?.site ?? item.name,
         })),
     ),
     remove: omitted.filter((item) => shown.has(item.sourceId)),
@@ -189,11 +190,13 @@ export function learnTopicSuggestions(
 
 const collapse = (text: string) => text.replace(/\s+/g, " ").trim();
 
-export const formatLearnMaterialReference = (item: Pick<LearnMaterial, "sourceId" | "name">) =>
+export const formatLearnMaterialReference = (
+  item: Pick<LearnMaterial, "sourceId" | "name" | "page">,
+) =>
   formatComposerContextReference({
     kind: LEARN_MATERIAL_REFERENCE_KIND,
     contextId: item.sourceId as string as ComposerContextId,
-    label: item.name,
+    label: item.page?.site ?? item.name,
   });
 
 export const formatLearnLessonReference = (
@@ -218,6 +221,77 @@ export function resolveLearnTopicReferences(
       ? formatLearnLessonReference(item, { slug: target.lessonSlug, title: reference.label })
       : formatLearnMaterialReference(item);
   });
+}
+
+/** Where a topic names an item, so a chip can be swapped for another. */
+export function findLearnTopicReference(text: string, sourceId: string) {
+  return topicReferences(text).find(
+    (reference) => parseLearnTopicReference(reference)?.sourceId === sourceId,
+  );
+}
+
+const ADDRESS_IN_TEXT =
+  /(?<![\p{L}\p{N}@./-])(?:https?:\/\/|www\.)[^\s<>"“”„«»、。，；：！？「」『』（）،؛؟۔।]+/giu;
+
+/** Punctuation after an address belongs to the sentence, and so does a bracket it did not open. */
+function trimAddress(text: string): string {
+  const trimmed = text.replace(/[.,;:!?'’*`…]+$/u, "");
+  const last = trimmed.at(-1);
+  const open = last === ")" ? "(" : last === "]" ? "[" : undefined;
+  const isUnopened = open !== undefined && trimmed.split(last!).length > trimmed.split(open).length;
+  return isUnopened ? trimAddress(trimmed.slice(0, -1)) : trimmed;
+}
+
+/** The first address in the topic's words that Heurel can offer to read, and where it is. */
+export function findLearnPageOffer(text: string, hidden: ReadonlySet<string>) {
+  const references = topicReferences(text);
+  for (const match of text.matchAll(ADDRESS_IN_TEXT)) {
+    const start = match.index;
+    if (references.some((reference) => start >= reference.start && start < reference.end)) continue;
+    const address = trimAddress(match[0]);
+    const url = parsePageAddress(address);
+    if (url === undefined) continue;
+    const key = pageAddressKey(url);
+    if (!hidden.has(key))
+      return { url: url.href, site: pageSite(url), key, start, end: start + address.length };
+  }
+  return null;
+}
+
+/** What a learner can do about a page that could not be read. Removing it is always possible. */
+export type LearnPageRecovery = "retry" | "edit" | "paste" | "file";
+
+export function learnPageRecoveries(
+  problem: LearnMaterialProblem = "failed",
+): readonly LearnPageRecovery[] {
+  switch (problem) {
+    case "bad-address":
+    case "no-such-site":
+    case "page-not-found":
+      return ["edit"];
+    case "no-connection":
+    case "site-down":
+    case "failed":
+      return ["retry"];
+    case "timeout":
+      return ["retry", "paste"];
+    case "video":
+      return ["paste"];
+    case "encrypted":
+      return ["file"];
+    case "private-address":
+    case "needs-sign-in":
+    case "site-refused":
+    case "needs-browser":
+    case "no-text":
+    case "only-pictures":
+    case "too-large":
+    case "unsupported":
+    case "unreadable":
+      return ["paste", "file"];
+    default:
+      return [];
+  }
 }
 
 /** Which item, and which of its lessons, a reference names. */

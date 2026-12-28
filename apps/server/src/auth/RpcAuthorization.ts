@@ -162,6 +162,7 @@ export const RPC_REQUIRED_SCOPES = {
   // Delivery logs hold request bodies, so they need the same scope as the URL.
   [WS_METHODS.scheduledTasksListWebhookDeliveries]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksGetWebhookDelivery]: AuthOrchestrationOperateScope,
+  [WS_METHODS.webPageReaderStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.cloudGetRelayClientStatus]: AuthRelayReadScope,
   [WS_METHODS.cloudInstallRelayClient]: AuthRelayWriteScope,
   [WS_METHODS.pullRequestsList]: AuthOrchestrationReadScope,
@@ -361,7 +362,9 @@ const requiredScopesForRpcCall = (
   if (method === WS_METHODS.assetsCreateUrl) {
     const { resource } = decodeAssetCreateUrlInput(payload);
     // The same as `learn.listMaterials`, which names these files.
-    if (resource._tag === "learn-material") return [AuthOrchestrationOperateScope];
+    if (resource._tag === "learn-material" || resource._tag === "learn-draft-material") {
+      return [AuthOrchestrationOperateScope];
+    }
     return [
       resource._tag === "workspace-file" ||
       resource._tag === "media-file" ||

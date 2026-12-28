@@ -1979,7 +1979,7 @@ function ComposerPromptEditorTiptapInner(
               return true;
             }
           }
-          // Native tab order skips citation comment buttons inside the editor.
+          // Native tab order skips buttons inside editor chips.
           if (
             event.key === "Tab" &&
             event.shiftKey &&
@@ -1989,21 +1989,26 @@ function ComposerPromptEditorTiptapInner(
             view.state.selection.empty
           ) {
             const { $from } = view.state.selection;
-            const $citationEnd =
+            const $end =
               $from.pos === $from.end() && $from.nodeBefore?.text === " "
                 ? view.state.doc.resolve($from.pos - 1)
                 : $from;
-            const citation = $citationEnd.nodeBefore;
-            if (citation?.type.name === "composer-citation") {
-              const chip = view.nodeDOM($citationEnd.pos - citation.nodeSize);
-              const commentButton =
+            const token = $end.nodeBefore;
+            if (
+              token?.type.name === "composer-citation" ||
+              token?.type.name === "composer-context-reference"
+            ) {
+              const chip = view.nodeDOM($end.pos - token.nodeSize);
+              const button =
                 chip instanceof HTMLElement
-                  ? chip.querySelector<HTMLElement>("[data-citation-comment-trigger]")
+                  ? chip.querySelector<HTMLElement>(
+                      "[data-citation-comment-trigger], [data-reference-action]",
+                    )
                   : null;
-              if (commentButton) {
+              if (button) {
                 event.preventDefault();
                 event.stopPropagation();
-                commentButton.focus();
+                button.focus();
                 return true;
               }
             }

@@ -52,6 +52,12 @@ function SourceLink({ sourceId, label }: { sourceId: string; label: string }) {
   const name = (
     <>
       <bdi>{item.name}</bdi>
+      {item.page && (
+        <>
+          {" "}
+          · <bdi dir="ltr">{item.page.site}</bdi>
+        </>
+      )}
       {pageLabel && `, ${pageLabel}`}
     </>
   );

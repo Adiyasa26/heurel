@@ -541,10 +541,17 @@ import {
   SourceControlSignInResult,
 } from "./sourceControl.ts";
 import { VcsError } from "./vcs.ts";
+import {
+  WebPageReaderError,
+  WebPageReaderInstallInput,
+  WebPageReaderStatus,
+} from "./webPageReader.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 import {
   LearnAddMaterialInput,
   LearnAllowMaterialInput,
+  LearnRefreshMaterialInput,
+  LearnRefreshMaterialResult,
   LearnAppendJournalInput,
   LearnCompileCourseInput,
   LearnCreateCourseFolderInput,
@@ -609,6 +616,7 @@ import {
   LearnChooseResultsInput,
   LearnSetCourseArchivedInput,
   LearnSetDraftArchivedInput,
+  LearnStopGenerationInput,
   LearnSubscribeDraftsInput,
   LearnUpdateDraftInput,
   LearnPlanDraftWizardInput,
@@ -814,6 +822,11 @@ export const WS_METHODS = {
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
 
+  webPageReaderStatus: "webPageReader.status",
+  webPageReaderInstall: "webPageReader.install",
+  webPageReaderCancel: "webPageReader.cancel",
+  webPageReaderRemove: "webPageReader.remove",
+
   cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
   cloudInstallRelayClient: "cloud.installRelayClient",
 
@@ -908,9 +921,11 @@ export const WS_METHODS = {
   learnPlanDraftWizard: "learn.planDraftWizard",
   learnSetDraftArchived: "learn.setDraftArchived",
   learnDeleteDraft: "learn.deleteDraft",
+  learnStopGeneration: "learn.stopGeneration",
   learnAddMaterial: "learn.addMaterial",
   learnRemoveMaterial: "learn.removeMaterial",
   learnAllowMaterial: "learn.allowMaterial",
+  learnRefreshMaterial: "learn.refreshMaterial",
   learnListMaterials: "learn.listMaterials",
   learnSetCourseArchived: "learn.setCourseArchived",
   learnRecordCourseOpened: "learn.recordCourseOpened",
@@ -1515,6 +1530,33 @@ const WsServerSignalProcessRpc = Rpc.make(WS_METHODS.serverSignalProcess, {
   error: EnvironmentAuthorizationError,
 });
 
+const WsWebPageReaderStatusRpc = Rpc.make(WS_METHODS.webPageReaderStatus, {
+  payload: Schema.Struct({}),
+  success: WebPageReaderStatus,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+/** Answers when the copy on the computer was checked, or a download has started. */
+const WsWebPageReaderInstallRpc = Rpc.make(WS_METHODS.webPageReaderInstall, {
+  payload: WebPageReaderInstallInput,
+  success: WebPageReaderStatus,
+  error: Schema.Union([WebPageReaderError, EnvironmentAuthorizationError]),
+});
+
+const WsWebPageReaderCancelRpc = Rpc.make(WS_METHODS.webPageReaderCancel, {
+  payload: Schema.Struct({}),
+  success: WebPageReaderStatus,
+  error: Schema.Union([WebPageReaderError, EnvironmentAuthorizationError]),
+});
+
+/** Deletes Heurel's own copy. A copy that the user installed is only no longer used. */
+const WsWebPageReaderRemoveRpc = Rpc.make(WS_METHODS.webPageReaderRemove, {
+  payload: Schema.Struct({}),
+  success: WebPageReaderStatus,
+  error: Schema.Union([WebPageReaderError, EnvironmentAuthorizationError]),
+});
+
 const WsCloudGetRelayClientStatusRpc = Rpc.make(WS_METHODS.cloudGetRelayClientStatus, {
   payload: Schema.Struct({}),
   success: RelayClientStatusSchema,
@@ -2067,6 +2109,12 @@ const WsLearnSetDraftArchivedRpc = Rpc.make(WS_METHODS.learnSetDraftArchived, {
   error: LearnRpcFailure,
 });
 
+const WsLearnStopGenerationRpc = Rpc.make(WS_METHODS.learnStopGeneration, {
+  payload: LearnStopGenerationInput,
+  success: LearnDraft,
+  error: LearnRpcFailure,
+});
+
 const WsLearnDeleteDraftRpc = Rpc.make(WS_METHODS.learnDeleteDraft, {
   payload: LearnDeleteDraftInput,
   success: Schema.Void,
@@ -2088,6 +2136,12 @@ const WsLearnRemoveMaterialRpc = Rpc.make(WS_METHODS.learnRemoveMaterial, {
 const WsLearnAllowMaterialRpc = Rpc.make(WS_METHODS.learnAllowMaterial, {
   payload: LearnAllowMaterialInput,
   success: Schema.Void,
+  error: LearnRpcFailure,
+});
+
+const WsLearnRefreshMaterialRpc = Rpc.make(WS_METHODS.learnRefreshMaterial, {
+  payload: LearnRefreshMaterialInput,
+  success: LearnRefreshMaterialResult,
   error: LearnRpcFailure,
 });
 
@@ -3290,9 +3344,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnPlanDraftWizardRpc,
   WsLearnSetDraftArchivedRpc,
   WsLearnDeleteDraftRpc,
+  WsLearnStopGenerationRpc,
   WsLearnAddMaterialRpc,
   WsLearnRemoveMaterialRpc,
   WsLearnAllowMaterialRpc,
+  WsLearnRefreshMaterialRpc,
   WsLearnListMaterialsRpc,
   WsLearnSetCourseArchivedRpc,
   WsLearnRecordCourseOpenedRpc,
@@ -3407,6 +3463,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerReportClientActivityRpc,
   WsCloudGetRelayClientStatusRpc,
   WsCloudInstallRelayClientRpc,
+  WsWebPageReaderStatusRpc,
+  WsWebPageReaderInstallRpc,
+  WsWebPageReaderCancelRpc,
+  WsWebPageReaderRemoveRpc,
   WsPullRequestsListRpc,
   WsPullRequestsListStatsRpc,
   WsPullRequestsFilterOptionsRpc,

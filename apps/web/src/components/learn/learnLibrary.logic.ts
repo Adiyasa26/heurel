@@ -2,6 +2,7 @@ import { learnDraftStatus } from "@heurel/client-runtime/state/learn";
 import type { LearnDraft, LearnLibraryCourse, LearnShelf } from "@heurel/contracts/learn";
 import { learnDraftTopicForDisplay } from "@heurel/client-runtime/learn-topic-text";
 import { learnDraftMaterials } from "@heurel/shared/learnMaterials";
+import { isLearnDraftPaused } from "@heurel/shared/learnPlanning";
 
 /** The name a tutor or learner gave the draft, or null while it only has the learner's prompt. */
 export function learnDraftName(draft: LearnDraft | null | undefined) {
@@ -23,7 +24,11 @@ export function learnDraftDisplayTitle<Fallback extends string | null>(
   );
 }
 
-export type LearnPaperStatus = "unsent" | "draft" | "working" | "failed";
+export type LearnPaperStatus = "unsent" | "draft" | "working" | "paused" | "failed";
+
+/** A paused course stays where the learner saw it being made. */
+export const isLearnDraftInProgress = (draft: LearnDraft) =>
+  draft.phase === "generating" || isLearnDraftPaused(draft);
 
 export function learnPaperStatus(draft: LearnDraft): LearnPaperStatus {
   switch (learnDraftStatus(draft)) {
@@ -32,6 +37,8 @@ export function learnPaperStatus(draft: LearnDraft): LearnPaperStatus {
       return "unsent";
     case "generating":
       return "working";
+    case "paused":
+      return "paused";
     case "failed":
     case "interrupted":
       return "failed";

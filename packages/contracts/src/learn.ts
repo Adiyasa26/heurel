@@ -1085,7 +1085,7 @@ export const LearnNodeDocument = Schema.Struct({
   hasSheet: Schema.optional(Schema.Boolean),
   handsOn: Schema.optional(Schema.Boolean),
   format: Schema.optional(LearnLessonFormat),
-  /** Only the course glossary entries this beat lesson references. */
+  /** Only the course glossary entries this lesson references. */
   glossary: Schema.optional(Schema.Array(LearnGlossaryEntry)),
   assessmentCapability: Schema.optional(LearnNodeAssessmentCapability),
   evidence: Schema.optional(Schema.Array(LearnEvidenceEntry)),
@@ -2012,6 +2012,24 @@ const LearnMaterialFactFields = {
   /** The text probably holds a password or key, so nobody gets it before the learner allows it. */
   needsConsent: Schema.optional(Schema.Boolean),
 };
+/** Not the address itself, whose other parts can hold a private key. */
+const LearnPageSite = TrimmedNonEmptyString.check(Schema.isMaxLength(253));
+export const LearnPageUrl = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(2_000),
+  Schema.isPattern(/^https?:\/\//i),
+);
+
+/** Where a `file` came from that is a web page. */
+export const LearnMaterialPage = Schema.Struct({
+  site: LearnPageSite,
+  readAt: IsoDateTime,
+  /** `document`: a PDF, Office file or plain text by link, which kept its original. */
+  type: Schema.Literals(["html", "document"]),
+  /** Only in the answer of `learn.listMaterials`; a draft reaches clients that may only look. */
+  url: Schema.optional(LearnPageUrl),
+});
+export type LearnMaterialPage = typeof LearnMaterialPage.Type;
+
 const LearnMaterialFileFactFields = {
   sizeBytes: Schema.optional(NonNegativeInt),
   pages: Schema.optional(NonNegativeInt),
@@ -2019,6 +2037,7 @@ const LearnMaterialFileFactFields = {
   textPages: Schema.optional(NonNegativeInt),
   /** The file was too long: only its first part is used. */
   cut: Schema.optional(Schema.Boolean),
+  page: Schema.optional(LearnMaterialPage),
 };
 const LearnMaterialCourseProgress = Schema.Struct({
   passed: NonNegativeInt,
@@ -2071,6 +2090,8 @@ export const LearnAddMaterialInput = Schema.Struct({
       name: TrimmedNonEmptyString.check(Schema.isMaxLength(1_024)),
     }),
     Schema.TaggedStruct("Course", { courseUid: LearnCourseUid }),
+    /** The client picks the ID, a new one for every try, so it can remove what it stopped. */
+    Schema.TaggedStruct("Page", { url: LearnPageUrl, sourceId: LearnMaterialId }),
   ]),
   /** Takes this item's place. It goes only once the new one is ready. */
   replaces: Schema.optional(LearnMaterialId),
@@ -2086,6 +2107,28 @@ export type LearnRemoveMaterialInput = typeof LearnRemoveMaterialInput.Type;
 /** The learner lets their tutor read an item with `needsConsent`. */
 export const LearnAllowMaterialInput = LearnRemoveMaterialInput;
 export type LearnAllowMaterialInput = typeof LearnAllowMaterialInput.Type;
+
+/** Reads a course's web page again. Only the text decides whether it changed. */
+export const LearnRefreshMaterialInput = Schema.Struct({
+  courseUid: LearnCourseUid,
+  sourceId: LearnMaterialId,
+  /** Other text takes the old one's place instead of standing beside it. */
+  replace: Schema.optional(Schema.Boolean),
+});
+export type LearnRefreshMaterialInput = typeof LearnRefreshMaterialInput.Type;
+
+export const LearnRefreshMaterialResult = Schema.Union([
+  Schema.Struct({ result: Schema.Literal("same"), material: LearnMaterial }),
+  /** `material` is a new item with a number of its own. */
+  Schema.Struct({ result: Schema.Literal("changed"), material: LearnMaterial }),
+  Schema.Struct({ result: Schema.Literal("already-newest"), existing: LearnMaterial }),
+  /** It changed, but nothing was saved. */
+  Schema.Struct({
+    result: Schema.Literal("no-room"),
+    problem: Schema.Literals(["too-many-files", "too-much-together"]),
+  }),
+]);
+export type LearnRefreshMaterialResult = typeof LearnRefreshMaterialResult.Type;
 
 export const LearnListMaterialsInput = Schema.Struct({ owner: LearnMaterialOwner });
 export type LearnListMaterialsInput = typeof LearnListMaterialsInput.Type;
@@ -2146,6 +2189,12 @@ export const LearnGenerationAttempt = Schema.Struct({
   outcome: Schema.optional(LearnGenerationOutcome),
   failureReason: Schema.optional(LearnGenerationFailureReason),
   message: Schema.optional(Schema.String.check(Schema.isMaxLength(1_000))),
+  /** A usage limit stopped the tutor. The attempt goes on when its chat does. */
+  pausedAt: Schema.optional(IsoDateTime),
+  /** Heurel gave up the attempt's chat, so nothing that happens there changes the draft. */
+  closedAt: Schema.optional(IsoDateTime),
+  /** The learner ended the attempt. `outcome` still says `interrupted`, for an older app. */
+  stopped: Schema.optional(Schema.Literal(true)),
 });
 export type LearnGenerationAttempt = typeof LearnGenerationAttempt.Type;
 
@@ -2408,6 +2457,13 @@ export const LearnSetDraftArchivedInput = Schema.Struct({
 });
 export type LearnSetDraftArchivedInput = typeof LearnSetDraftArchivedInput.Type;
 
+/** Ends the attempt that is being written or paused. The plan and the written lessons stay. */
+export const LearnStopGenerationInput = Schema.Struct({
+  draftId: LearnDraftId,
+  attemptId: LearnGenerationAttempt.fields.attemptId,
+});
+export type LearnStopGenerationInput = typeof LearnStopGenerationInput.Type;
+
 export const LearnDeleteDraftInput = Schema.Struct({
   draftId: LearnDraftId,
   /** Also removes the course folder a failed attempt left, when no ready course lives there. */
@@ -2518,12 +2574,28 @@ export const LearnMaterialProblem = Schema.Literals([
   "same-course",
   "disk-full",
   "not-editable",
+  // Only in the answer to a `Page`, so an older client never gets one.
+  "bad-address",
+  "private-address",
+  "no-such-site",
+  "no-connection",
+  "needs-sign-in",
+  "page-not-found",
+  "site-refused",
+  "site-down",
+  "needs-browser",
+  "video",
 ]);
 export type LearnMaterialProblem = typeof LearnMaterialProblem.Type;
+
+/** Why a draft refused, when the client has a sentence for it. */
+export const LearnDraftProblem = Schema.Literals(["tutor-stopping", "no-tutor"]);
+export type LearnDraftProblem = typeof LearnDraftProblem.Type;
 
 export class LearnRpcError extends Schema.TaggedError<LearnRpcError>()("LearnRpcError", {
   code: LearnRpcErrorCode,
   message: TrimmedNonEmptyString,
   saveProblem: Schema.optional(LearnSaveProblem),
   materialProblem: Schema.optional(LearnMaterialProblem),
+  draftProblem: Schema.optional(LearnDraftProblem),
 }) {}

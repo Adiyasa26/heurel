@@ -16,6 +16,7 @@ import { extractedTextPath, hasVersionedText } from "../attachmentPaths.ts";
 import { attachmentFileExtension, resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import { DOCUMENT_READ_REASONS, type DocumentContent } from "./documentRead.ts";
+import { PAGE_READ_REASONS, type PageContent } from "./htmlText.ts";
 
 const DocumentReadJson = Schema.fromJsonString(
   Schema.Union([
@@ -30,11 +31,23 @@ const DocumentReadJson = Schema.fromJsonString(
 );
 const decodeDocumentRead = Schema.decodeUnknownEffect(DocumentReadJson);
 
+const PageReadJson = Schema.fromJsonString(
+  Schema.Union([
+    Schema.Struct({
+      text: Schema.String,
+      cut: Schema.Boolean,
+      title: Schema.optionalKey(Schema.String),
+    }),
+    Schema.Struct({ reason: Schema.Literals(PAGE_READ_REASONS) }),
+  ]),
+);
+const decodePageRead = Schema.decodeUnknownEffect(PageReadJson);
+
 /** The file gave no text. `failed` says nothing about the file: the reader itself could not run. */
 export class DocumentReadError extends Schema.TaggedError<DocumentReadError>()(
   "DocumentReadError",
   {
-    reason: Schema.Literals([...DOCUMENT_READ_REASONS, "failed"]),
+    reason: Schema.Literals([...DOCUMENT_READ_REASONS, ...PAGE_READ_REASONS, "failed"]),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
@@ -75,6 +88,11 @@ export class DocumentText extends Context.Service<
       readonly path: string;
       readonly extension: string;
     }) => Effect.Effect<DocumentContent, DocumentReadError>;
+    /** What a web page says, from its HTML. `charset` is the one its website named, if any. */
+    readonly readPage: (input: {
+      readonly path: string;
+      readonly charset: string | undefined;
+    }) => Effect.Effect<PageContent, DocumentReadError>;
   }
 >()("heurel/provider/DocumentText") {}
 
@@ -200,30 +218,42 @@ const make = Effect.gen(function* () {
     },
     Effect.orElseSucceed(() => undefined),
   );
-  const read = Effect.fn("DocumentText.read")(function* (input: {
-    readonly path: string;
-    readonly extension: string;
-  }) {
+  const runRead = Effect.fnUntraced(function* <A>(
+    command: string,
+    path: string,
+    argument: string,
+    decode: (output: string) => Effect.Effect<A, Schema.SchemaError>,
+  ) {
     const info = yield* fs
-      .stat(input.path)
+      .stat(path)
       .pipe(Effect.mapError((cause) => new DocumentReadError({ reason: "failed", cause })));
     if (Number(info.size) > MAX_FILE_BYTES) {
       return yield* new DocumentReadError({ reason: "too-large" });
     }
     const output = yield* Effect.tryPromise({
-      try: runReader(["__document-read", input.path, input.extension.toLowerCase()], {
+      try: runReader([command, path, argument], {
         timeout: READ_TIMEOUT_MS,
         // JSON writes some characters as six bytes.
         maxBuffer: 8 * 1024 * 1024,
       }),
       catch: (cause) => new DocumentReadError({ reason: readerFailure(cause), cause }),
     });
-    const result = yield* decodeDocumentRead(output).pipe(
+    return yield* decode(output).pipe(
       Effect.mapError((cause) => new DocumentReadError({ reason: "failed", cause })),
     );
-    return "reason" in result ? yield* new DocumentReadError(result) : result;
   }, lock.withPermits(1));
-  return DocumentText.of({ ensure, read });
+  const read: DocumentText["Service"]["read"] = Effect.fn("DocumentText.read")(function* (input) {
+    const extension = input.extension.toLowerCase();
+    const result = yield* runRead("__document-read", input.path, extension, decodeDocumentRead);
+    return "reason" in result ? yield* new DocumentReadError(result) : result;
+  });
+  const readPage: DocumentText["Service"]["readPage"] = Effect.fn("DocumentText.readPage")(
+    function* ({ charset = "", path }) {
+      const result = yield* runRead("__page-read", path, charset, decodePageRead);
+      return "reason" in result ? yield* new DocumentReadError(result) : result;
+    },
+  );
+  return DocumentText.of({ ensure, read, readPage });
 });
 
 export const layer = Layer.effect(DocumentText, make);

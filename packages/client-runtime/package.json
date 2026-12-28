@@ -121,6 +121,7 @@
     "./environment": "./src/environment/index.ts",
     "./learn-selection": "./src/learnSelection.ts",
     "./learn-topic-text": "./src/learnTopicText.ts",
+    "./web-page-reader": "./src/webPageReader.ts",
     "./markdown-images": "./src/markdownImages.ts",
     "./media-reference": "./src/mediaReference.ts",
     "./media-source": "./src/mediaSource.ts",
