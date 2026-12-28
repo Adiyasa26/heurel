@@ -39,7 +39,7 @@ export function LearnCreationPause({
   const settings = useEnvironmentSettings(environmentId);
   const providers =
     useEnvironmentProvidersIgnoringCheckedAt().get(environmentId) ?? EMPTY_SERVER_PROVIDERS;
-  const entries = providerInstanceEntriesFor(providers, settings, null);
+  const entries = providerInstanceEntriesFor(providers, settings, shell.projectId);
   const provider = entries.find(
     (entry) => entry.instanceId === shell.providerInstanceId,
   )?.displayName;

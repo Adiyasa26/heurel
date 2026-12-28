@@ -521,14 +521,18 @@ const make = Effect.gen(function* () {
    */
   const defaultAgentSelection = Effect.fnUntraced(function* (
     settings: ServerSettingsValue | undefined,
+    projectId: ProjectId | null,
   ) {
     if (settings === undefined) return undefined;
     const preferred = settings.defaultModelSelection;
-    if (preferred != null && (yield* usableAgent(settings, preferred.instanceId)) !== undefined) {
+    if (
+      preferred != null &&
+      (yield* usableAgent(settings, preferred.instanceId, projectId)) !== undefined
+    ) {
       return preferred;
     }
     for (const instance of yield* providers.listInstances) {
-      const usable = yield* usableAgent(settings, instance.instanceId);
+      const usable = yield* usableAgent(settings, instance.instanceId, projectId);
       if (usable === undefined) continue;
       const models = usable.snapshot.models.map((model) => model.slug);
       const driverDefault = DEFAULT_MODEL_BY_PROVIDER[instance.driverKind];
@@ -544,8 +548,8 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * The model and mode a course is written with: the request's, the draft's saved agent (if still
-   * usable), a legacy chat's, or the default agent.
+   * The model and mode a course is written with: the request's, else the first usable of the
+   * draft's saved agent, the planning chat's agent and the default agent.
    */
   const authoringRuntime = Effect.fnUntraced(function* (
     draft: LearnDraft,
@@ -559,26 +563,28 @@ const make = Effect.gen(function* () {
             .pipe(Effect.orElseSucceed(() => null));
     const settings = Option.getOrUndefined(yield* serverSettings.getSettings.pipe(Effect.option));
     const projectId = draft.destination?.projectId ?? null;
-    const savedSelection =
-      requested === undefined &&
-      draft.modelSelection !== undefined &&
-      settings !== undefined &&
-      (yield* usableAgent(settings, draft.modelSelection.instanceId, projectId)) !== undefined
-        ? draft.modelSelection
-        : undefined;
-    const modelSelection =
-      requested ??
-      savedSelection ??
-      planning?.modelSelection ??
-      (yield* defaultAgentSelection(settings));
+    const canUse = (selection: ModelSelection) =>
+      settings === undefined
+        ? Effect.succeed(false)
+        : Effect.map(
+            usableAgent(settings, selection.instanceId, projectId),
+            (usable) => usable !== undefined,
+          );
+    const pick = Effect.fnUntraced(function* () {
+      // A first attempt reports an unusable requested tutor as it starts; a retry never starts one.
+      if (requested !== undefined) {
+        return !draft.lastAttempt || (yield* canUse(requested)) ? requested : undefined;
+      }
+      for (const saved of [draft.modelSelection, planning?.modelSelection]) {
+        if (saved !== undefined && (yield* canUse(saved))) return saved;
+      }
+      return (
+        (yield* defaultAgentSelection(settings, projectId)) ??
+        (draft.lastAttempt ? undefined : planning?.modelSelection)
+      );
+    });
     return {
-      modelSelection:
-        draft.lastAttempt &&
-        modelSelection &&
-        modelSelection !== savedSelection &&
-        (!settings || !(yield* usableAgent(settings, modelSelection.instanceId, projectId)))
-          ? undefined
-          : modelSelection,
+      modelSelection: yield* pick(),
       runtimeMode: planning?.runtimeMode ?? settings?.defaultRuntimeMode,
     };
   });

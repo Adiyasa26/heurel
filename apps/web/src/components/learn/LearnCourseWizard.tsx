@@ -157,7 +157,8 @@ export function LearnCourseWizard({
   const [model, setModel] = useState<ModelSelection>();
   const unsavedModel = useRef<ModelSelection | null>(null);
   const agentFor = useLearnAgent(environmentId);
-  const instanceEntries = providerInstanceEntriesFor(providers, settings, null);
+  const projectId = draft?.destination?.projectId ?? null;
+  const instanceEntries = providerInstanceEntriesFor(providers, settings, projectId);
   const modelOptionsByInstance = getCustomModelOptionsByInstance(settings, providers);
   const selectable = (selection: ModelSelection | null | undefined) =>
     selection &&
@@ -173,7 +174,7 @@ export function LearnCourseWizard({
     selectable(model) ??
     selectable(draft?.modelSelection) ??
     selectable(settings.defaultModelSelection) ??
-    selectable(resolveProjectDefaultProviderModelSelection(providers, settings, null));
+    selectable(resolveProjectDefaultProviderModelSelection(providers, settings, projectId));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [planFailed, setPlanFailed] = useState<string | null>(null);
@@ -265,7 +266,7 @@ export function LearnCourseWizard({
     setError(null);
     setPosition(next);
   };
-  const generate = async (target: LearnDraft, tutor = modelSelection) => {
+  const generate = async (target: LearnDraft, tutor?: typeof modelSelection) => {
     setBusy(true);
     setError(null);
     const result = await actions.generateDraft({
@@ -304,7 +305,7 @@ export function LearnCourseWizard({
         environmentId={environmentId}
         draft={draft}
         busy={busy}
-        onRetry={canGenerate ? () => void generate(draft, draft.modelSelection) : null}
+        onRetry={canGenerate ? () => void generate(draft) : null}
         onChooseTutor={permissions.canGenerateDraft ? (tutor) => void generate(draft, tutor) : null}
         onStop={permissions.canStopGeneration ? () => void stop(draft) : null}
         onReturn={() => {
@@ -490,7 +491,7 @@ export function LearnCourseWizard({
       }}
       onMove={move}
       onSave={save}
-      onGenerate={canGenerate ? () => void generate(draft) : null}
+      onGenerate={canGenerate ? () => void generate(draft, modelSelection) : null}
       onStatus={recovery ? () => setReturned(null) : null}
     />
   );

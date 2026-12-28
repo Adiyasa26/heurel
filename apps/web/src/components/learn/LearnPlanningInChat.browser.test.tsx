@@ -1,5 +1,6 @@
 import { findLatestLearnCourseProposal } from "@heurel/shared/learnPlanning";
 import { EnvironmentId, MessageId, ThreadId } from "@heurel/contracts/baseSchemas";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import type { LearnDraft, LearnDraftProposal } from "@heurel/contracts/learn";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -127,6 +128,8 @@ describe("LearnPlanningInChat", () => {
           draft: {
             ...saved,
             revision: 8,
+            // The retry must leave the tutor to the server: this one may be gone.
+            modelSelection: { instanceId: ProviderInstanceId.make("removed"), model: "gone" },
             lastAttempt: { attemptId: "attempt-1", threadId: "writer", outcome: "interrupted" },
           },
         },
