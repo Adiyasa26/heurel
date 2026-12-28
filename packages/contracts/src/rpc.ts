@@ -568,6 +568,12 @@ import {
   LearnPatchRecord,
   LearnPlanIntakeInput,
   LearnPlanIntakeResult,
+  LearnStopChapterInput,
+  LearnStopChapterResult,
+  LearnSubscribeWritingInput,
+  LearnWriteNextChapterInput,
+  LearnWriteNextChapterResult,
+  LearnWritingStreamEvent,
   LearnPreflightInput,
   LearnPreflightResult,
   LearnProposePatchInput,
@@ -925,6 +931,9 @@ export const WS_METHODS = {
   learnSetDraftArchived: "learn.setDraftArchived",
   learnDeleteDraft: "learn.deleteDraft",
   learnStopGeneration: "learn.stopGeneration",
+  learnWriteNextChapter: "learn.writeNextChapter",
+  learnStopChapter: "learn.stopChapter",
+  learnSubscribeWriting: "learn.subscribeWriting",
   learnAddMaterial: "learn.addMaterial",
   learnRemoveMaterial: "learn.removeMaterial",
   learnAllowMaterial: "learn.allowMaterial",
@@ -2118,6 +2127,25 @@ const WsLearnStopGenerationRpc = Rpc.make(WS_METHODS.learnStopGeneration, {
   payload: LearnStopGenerationInput,
   success: LearnDraft,
   error: LearnRpcFailure,
+});
+
+const WsLearnWriteNextChapterRpc = Rpc.make(WS_METHODS.learnWriteNextChapter, {
+  payload: LearnWriteNextChapterInput,
+  success: LearnWriteNextChapterResult,
+  error: LearnRpcFailure,
+});
+
+const WsLearnStopChapterRpc = Rpc.make(WS_METHODS.learnStopChapter, {
+  payload: LearnStopChapterInput,
+  success: LearnStopChapterResult,
+  error: LearnRpcFailure,
+});
+
+const WsLearnSubscribeWritingRpc = Rpc.make(WS_METHODS.learnSubscribeWriting, {
+  payload: LearnSubscribeWritingInput,
+  success: LearnWritingStreamEvent,
+  error: LearnRpcFailure,
+  stream: true,
 });
 
 const WsLearnDeleteDraftRpc = Rpc.make(WS_METHODS.learnDeleteDraft, {
@@ -3362,6 +3390,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnSetDraftArchivedRpc,
   WsLearnDeleteDraftRpc,
   WsLearnStopGenerationRpc,
+  WsLearnWriteNextChapterRpc,
+  WsLearnStopChapterRpc,
+  WsLearnSubscribeWritingRpc,
   WsLearnAddMaterialRpc,
   WsLearnRemoveMaterialRpc,
   WsLearnAllowMaterialRpc,

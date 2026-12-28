@@ -1,4 +1,5 @@
-import type { ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import type {
   OrchestrationV2Command,
   OrchestrationV2ProviderFailure,
@@ -24,6 +25,9 @@ interface FakeRun {
 interface FakeChat {
   readonly runs: Array<FakeRun>;
   readonly helpers: Array<string>;
+  projectId: ProjectId | undefined;
+  modelSelection: ModelSelection | undefined;
+  pendingBackgroundTasks: Array<{ readonly id: string }>;
   isDeleted: boolean;
   isClosed: boolean;
   isSettled: boolean;
@@ -54,10 +58,22 @@ export const makeLearnChatFixtures = () => {
       status,
     });
   };
-  const add = (threadId: string, options: { readonly helperOf?: string } = {}) => {
+  const add = (
+    threadId: string,
+    options: {
+      readonly helperOf?: string;
+      readonly projectId?: ProjectId;
+      readonly modelSelection?: ModelSelection;
+      readonly initialStatus?: OrchestrationV2RunStatus | null;
+      readonly pendingBackgroundTasks?: ReadonlyArray<{ readonly id: string }>;
+    } = {},
+  ) => {
     chats.set(threadId, {
       runs: [],
       helpers: [],
+      projectId: options.projectId,
+      modelSelection: options.modelSelection,
+      pendingBackgroundTasks: [...(options.pendingBackgroundTasks ?? [])],
       isDeleted: false,
       isClosed: false,
       isSettled: false,
@@ -66,7 +82,7 @@ export const makeLearnChatFixtures = () => {
       stopAsked: Deferred.makeUnsafe(),
     });
     if (options.helperOf !== undefined) chat(options.helperOf).helpers.push(threadId);
-    startRun(threadId);
+    if (options.initialStatus !== null) startRun(threadId, options.initialStatus ?? "running");
   };
   const endRun = (
     threadId: string,
@@ -130,15 +146,25 @@ export const makeLearnChatFixtures = () => {
         if (found === undefined) return null;
         return {
           id: threadId,
+          projectId: found.projectId,
+          modelSelection: found.modelSelection,
           deletedAt: found.isDeleted ? at : null,
           courseCreation: found.isClosed ? "closed" : "open",
           autoSettleDisabledAt: found.isAutoSettleOff ? at : null,
         };
       }),
     getThreadShell: (threadId: ThreadId) =>
-      Effect.sync(() =>
-        chats.has(threadId) ? { id: threadId, pendingBackgroundTasks: [] } : null,
-      ),
+      Effect.sync(() => {
+        const found = chats.get(threadId);
+        return found === undefined
+          ? null
+          : {
+              id: threadId,
+              projectId: found.projectId,
+              worktreePath: null,
+              pendingBackgroundTasks: found.pendingBackgroundTasks,
+            };
+      }),
     listAppOwnedChildThreadIds: (threadId: ThreadId) =>
       Effect.sync(() => chats.get(threadId)?.helpers ?? []),
     getThreadRecords: (threadId: ThreadId, fields: readonly string[]) =>
@@ -170,7 +196,17 @@ export const makeLearnChatFixtures = () => {
             );
             return { messages: [], runs, turnItems, providerSessions: [] };
           }),
-    getShellSnapshot: () => Effect.succeed({ threads: [], archivedThreads: [] }),
+    getShellSnapshot: (input?: { readonly projectId?: ProjectId }) =>
+      Effect.sync(() => {
+        const threads = [...chats.entries()]
+          .filter(
+            ([, value]) =>
+              !value.isDeleted &&
+              (input?.projectId === undefined || value.projectId === input.projectId),
+          )
+          .map(([id]) => ({ id }));
+        return { threads, archivedThreads: [] };
+      }),
   } as unknown as ProjectionStore.ProjectionStoreV2["Service"]);
 
   return { add, chat, commands, endRun, startRun, layer: Layer.merge(threads, projections) };

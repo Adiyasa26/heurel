@@ -21,10 +21,10 @@ import { resolveLearnNodeRole } from "@heurel/shared/learnTree";
 import {
   buildLearnCourseAuthoringPrompt,
   buildLearnEnrichRelationshipsPrompt,
-  buildLearnStagedStagePrompt,
   type LearnGenerateCourseSpec as LearnAuthoringSpec,
   type LearnStagedStageInput,
 } from "@heurel/shared/learnAuthoring";
+import { buildStagedCourseTurn as buildSharedStagedCourseTurn } from "@heurel/shared/learnPlanning";
 
 import type { ComposerImageAttachment } from "~/composerDraftStore";
 import { randomUUID } from "~/lib/utils";
@@ -245,26 +245,7 @@ export function buildStagedCourseTurn(input: LearnStagedStageInput): {
   readonly prompt: string;
   readonly brief: LearnBriefContextRecord;
 } | null {
-  const brief = buildLearnStagedStagePrompt(input);
-  const next = input.progress.next;
-  if (brief === null || next === null) return null;
-  const title = input.courseTitle.trim();
-  const cluster = next.kind === "continue" ? next.cluster : null;
-  const prompt =
-    next.kind === "repair"
-      ? `Repair the Heurel course ${title}`
-      : `Continue the Heurel course ${title}${cluster ? `: ${cluster.title ?? cluster.id}` : ""}`;
-  return {
-    prompt,
-    brief: {
-      version: 1,
-      kind: "learn-brief",
-      contextId: toKindScopedComposerContextId("learn-brief", randomUUID()),
-      label: sanitizeComposerContextLabel(title, "learn-brief"),
-      topic: title.slice(0, 200),
-      brief,
-    },
-  };
+  return buildSharedStagedCourseTurn({ ...input, briefId: randomUUID() });
 }
 
 /** "Enrich existing course" as a turn: a one-line prompt plus the connections-only brief. */

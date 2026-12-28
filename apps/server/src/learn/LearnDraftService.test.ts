@@ -55,6 +55,7 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as LearnChapterWriter from "./LearnChapterWriter.ts";
 import * as LearnChats from "./LearnChats.ts";
 import * as LearnConnectedCourses from "./LearnConnectedCourses.ts";
 import { decodeConnectedCourseFile } from "./learnConnectedCourseFile.ts";
@@ -306,6 +307,7 @@ const makeHarness = (
   const layer = Layer.mergeAll(
     LearnDraftService.layer,
     LearnLibraryService.layer,
+    LearnChapterWriter.layer,
     LearnConnectedCourses.layer,
     LearnSourceReader.layer,
     LearnMapIds.layer,
@@ -2765,6 +2767,27 @@ describe("LearnMaterialService", () => {
           const attempt = yield* generate();
           yield* writeCourse(attempt.destination!.workspaceRoot);
           yield* harness.endRun(attempt, "completed");
+          // Stamp an active chapter-writer record onto the source registry entry to verify import strips it.
+          const sourceRegistry = yield* LearnRegistryRepository.LearnRegistryRepository;
+          yield* sourceRegistry.modify((entries) =>
+            Effect.succeed({
+              next: entries.map((entry) =>
+                entry.courseUid === attempt.destination!.courseUid
+                  ? {
+                      ...entry,
+                      writing: {
+                        stage: "continue:lesson-2",
+                        slugs: ["lesson-2"],
+                        threadId: ThreadId.make("old-home-writer-thread"),
+                        startedBy: "learner" as const,
+                        startedAt: "2026-12-27T00:00:00.000Z",
+                      },
+                    }
+                  : entry,
+              ),
+              result: undefined,
+            }),
+          );
           const owner = { _tag: "Draft", draftId: "draft-2" } as const;
           yield* drafts.ensureDraft({ draftId: owner.draftId, unsentTopic: "Go" });
           const inDraft = yield* materials.add({ owner, item: yield* upload("two.txt", "Two.") });
@@ -2787,10 +2810,20 @@ describe("LearnMaterialService", () => {
         const importAll = Effect.gen(function* () {
           const plan = yield* planLearnImport(oldHome);
           yield* runLearnImport(plan);
-          return { copied: plan.materials.length, ...(yield* ServerConfig.ServerConfig) };
+          const importedEntries = yield* (yield* LearnRegistryRepository.LearnRegistryRepository)
+            .list;
+          return {
+            copied: plan.materials.length,
+            importedEntries,
+            ...(yield* ServerConfig.ServerConfig),
+          };
         }).pipe(Effect.provide(layer));
         const first = yield* importAll;
         expect(first.copied).toBe(2);
+        const importedCourse = first.importedEntries.find(
+          (entry) => entry.courseUid === old.courseUid,
+        );
+        expect(importedCourse?.writing).toBeUndefined();
         const course = `${newHome}/learn-files/${old.courseUid}`;
         const draft = `${first.stateDir}/learn-state/draft-files/draft-2`;
         expect(filesIn(course)).toEqual(

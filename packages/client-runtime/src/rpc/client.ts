@@ -96,7 +96,8 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.terminalAttach
   | typeof WS_METHODS.terminalObserve
   | typeof WS_METHODS.learnSubscribeObservationRequests
-  | typeof WS_METHODS.learnSubscribeDrafts;
+  | typeof WS_METHODS.learnSubscribeDrafts
+  | typeof WS_METHODS.learnSubscribeWriting;
 
 export type EnvironmentStreamCommandRpcTag =
   | typeof WS_METHODS.chatGptHandoffSubscribe

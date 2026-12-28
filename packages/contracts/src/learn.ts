@@ -2381,6 +2381,35 @@ export const LearnLibraryCourseIssue = Schema.Literals([
 ]);
 export type LearnLibraryCourseIssue = typeof LearnLibraryCourseIssue.Type;
 
+const LearnChapterWritingEndedOutcome = Schema.Literals(["unfinished", "failed", "stopped"]);
+export type LearnChapterWritingEndedOutcome = typeof LearnChapterWritingEndedOutcome.Type;
+
+const LearnChapterWritingEnded = Schema.Struct({
+  at: IsoDateTime,
+  outcome: LearnChapterWritingEndedOutcome,
+  message: Schema.optional(Schema.String.check(Schema.isMaxLength(1_000))),
+});
+export type LearnChapterWritingEnded = typeof LearnChapterWritingEnded.Type;
+
+/**
+ * Server-owned record of a staged chapter (or repair) write on a course. Works, paused, and
+ * waiting-for-learner states come from the thread itself and are never stored here.
+ */
+export const LearnChapterWriting = Schema.Struct({
+  /** `learnStagedStageKey` of the stage this write targets, e.g. `continue:functions,closures`. */
+  stage: TrimmedNonEmptyString.check(Schema.isMaxLength(1_000)),
+  slugs: Schema.Array(LearnSlug).check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  clusterTitle: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
+  threadId: ThreadId,
+  startedBy: Schema.Literals(["learner", "heurel"]),
+  startedAt: IsoDateTime,
+  closedAt: Schema.optional(IsoDateTime),
+  ended: Schema.optional(LearnChapterWritingEnded),
+  /** Present only while a moved course's old writing chat is still closing. */
+  moved: Schema.optional(Schema.Literal(true)),
+});
+export type LearnChapterWriting = typeof LearnChapterWriting.Type;
+
 /** One course on Library Home. Two copies of a course share `courseUid`: key rows by `workspaceRoot`. */
 export const LearnLibraryCourse = Schema.Struct({
   courseUid: LearnCourseUid,
@@ -2406,6 +2435,8 @@ export const LearnLibraryCourse = Schema.Struct({
   issue: Schema.optional(LearnLibraryCourseIssue),
   /** While set, `progress` says nothing about what the learner has done. The course opens. */
   resultsIssue: Schema.optional(LearnResultsIssue),
+  /** Active or recently ended server-owned chapter write, when not a copy or moved course. */
+  writing: Schema.optional(LearnChapterWriting),
   /** `learn.deleteCourse` would accept this row: Learn made its folder, or the folder is gone. */
   canDelete: Schema.optional(Schema.Boolean),
 });
@@ -2564,6 +2595,55 @@ export const LearnStopGenerationInput = Schema.Struct({
 });
 export type LearnStopGenerationInput = typeof LearnStopGenerationInput.Type;
 
+/** One course's live chapter-writing record in `learn.subscribeWriting`. */
+const LearnCourseWritingEntry = Schema.Struct({
+  courseUid: LearnCourseUid,
+  workspaceRoot: Schema.String,
+  writing: LearnChapterWriting,
+});
+export type LearnCourseWritingEntry = typeof LearnCourseWritingEntry.Type;
+
+export const LearnSubscribeWritingInput = Schema.Struct({});
+export type LearnSubscribeWritingInput = typeof LearnSubscribeWritingInput.Type;
+
+/** `Snapshot` comes first on every subscription, then one event per change. */
+export const LearnWritingStreamEvent = Schema.Union([
+  Schema.TaggedStruct("Snapshot", { courses: Schema.Array(LearnCourseWritingEntry) }),
+  Schema.TaggedStruct("Upsert", { course: LearnCourseWritingEntry }),
+  Schema.TaggedStruct("Removed", { courseUid: LearnCourseUid, workspaceRoot: Schema.String }),
+]);
+export type LearnWritingStreamEvent = typeof LearnWritingStreamEvent.Type;
+
+/** Starts writing the next staged chapter or repair; repeat clicks return the running writer. */
+export const LearnWriteNextChapterInput = Schema.Struct({
+  workspaceRoot: LearnWorkspaceRoot,
+  courseUid: LearnCourseUid,
+  stage: TrimmedNonEmptyString.check(Schema.isMaxLength(1_000)),
+});
+export type LearnWriteNextChapterInput = typeof LearnWriteNextChapterInput.Type;
+
+/** `Stale` means the course's next stage changed since the client read it, so nothing started. */
+export const LearnWriteNextChapterResult = Schema.Union([
+  Schema.TaggedStruct("Started", { writing: LearnChapterWriting }),
+  Schema.TaggedStruct("Stale", {
+    nextStage: Schema.optional(TrimmedNonEmptyString),
+    writing: Schema.optional(LearnChapterWriting),
+  }),
+]);
+export type LearnWriteNextChapterResult = typeof LearnWriteNextChapterResult.Type;
+
+/** Stops the course's open chapter writer; one that just finished stays ready. */
+export const LearnStopChapterInput = Schema.Struct({
+  workspaceRoot: LearnWorkspaceRoot,
+  courseUid: LearnCourseUid,
+});
+export type LearnStopChapterInput = typeof LearnStopChapterInput.Type;
+
+export const LearnStopChapterResult = Schema.Struct({
+  writing: Schema.optional(LearnChapterWriting),
+});
+export type LearnStopChapterResult = typeof LearnStopChapterResult.Type;
+
 export const LearnDeleteDraftInput = Schema.Struct({
   draftId: LearnDraftId,
   /** Also removes the course folder a failed attempt left, when no ready course lives there. */
@@ -2693,10 +2773,22 @@ export type LearnMaterialProblem = typeof LearnMaterialProblem.Type;
 export const LearnDraftProblem = Schema.Literals(["tutor-stopping", "no-tutor"]);
 export type LearnDraftProblem = typeof LearnDraftProblem.Type;
 
+/** Why starting a chapter write refused, when the client has a sentence for it. */
+export const LearnChapterProblem = Schema.Literals([
+  "archived",
+  "duplicate",
+  "tutor-busy",
+  "tutor-stopping",
+  "no-tutor",
+  "missing-folder",
+]);
+export type LearnChapterProblem = typeof LearnChapterProblem.Type;
+
 export class LearnRpcError extends Schema.TaggedError<LearnRpcError>()("LearnRpcError", {
   code: LearnRpcErrorCode,
   message: TrimmedNonEmptyString,
   saveProblem: Schema.optional(LearnSaveProblem),
   materialProblem: Schema.optional(LearnMaterialProblem),
   draftProblem: Schema.optional(LearnDraftProblem),
+  chapterProblem: Schema.optional(LearnChapterProblem),
 }) {}

@@ -106,6 +106,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   learnConnectedCourses: Schema.optionalKey(Schema.Boolean),
   /** Serves `learn.stopGeneration`; hide Stop creation where it is absent. */
   learnStopGeneration: Schema.optionalKey(Schema.Boolean),
+  /** Serves `learn.writeNextChapter`, `learn.stopChapter`, and `learn.subscribeWriting`. */
+  learnChapterWriter: Schema.optionalKey(Schema.Boolean),
   /** `learn.addMaterial` also takes the address of a web page. */
   learnPages: Schema.optionalKey(Schema.Boolean),
   /** `learn.refreshMaterial` */

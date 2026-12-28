@@ -1,6 +1,7 @@
 import * as HostProcess from "@heurel/shared/HostProcess";
 import * as KeyedLock from "@heurel/shared/KeyedLock";
 import { readLearnTreeText } from "@heurel/shared/learnTree";
+import { normalizeProjectPathForComparison } from "@heurel/shared/path";
 import { windowsPowerShellPath } from "@heurel/shared/windowsSystem";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -85,6 +86,8 @@ export class LearnGitHistory extends Context.Service<
     readonly commitChanges: (input: {
       readonly workspaceRoot: string;
       readonly trigger: LearnHistoryTrigger;
+      /** Slugs written by a staged chapter writer; reserved for PR 5 exercise filtering. */
+      readonly chapterSlugs?: ReadonlyArray<string> | undefined;
     }) => Effect.Effect<LearnHistoryResult, LearnHistoryError>;
     /** Commits in the background and logs failures; a resume is throttled per course. */
     readonly commitInBackground: (input: {
@@ -92,7 +95,16 @@ export class LearnGitHistory extends Context.Service<
       readonly trigger: LearnHistoryTrigger;
       /** Only for a course that Heurel made. True when the map needs a second commit. */
       readonly writeLessonIds?: Effect.Effect<boolean> | undefined;
+      /** Slugs written by a staged chapter writer; reserved for PR 5 exercise filtering. */
+      readonly chapterSlugs?: ReadonlyArray<string> | undefined;
     }) => Effect.Effect<void>;
+    /**
+     * Waits until every accepted save and lesson-ID write for `workspaceRoot` has finished,
+     * whether it succeeded or failed, without blocking other courses.
+     */
+    readonly whenSaved: (workspaceRoot: string) => Effect.Effect<void>;
+    /** True while an accepted save or lesson-ID write is still running for `workspaceRoot`. */
+    readonly hasPendingSave: (workspaceRoot: string) => Effect.Effect<boolean>;
     /**
      * Waits for accepted saves, including lesson IDs, and refuses new saves during shutdown.
      */
@@ -158,6 +170,38 @@ export const make = Effect.gen(function* () {
   const locks = yield* KeyedLock.make<string>();
   const background = yield* FiberSet.make<void, never>();
   const lastResume = new Map<string, number>();
+  const pendingByCourse = new Map<
+    string,
+    { count: number; readonly done: Deferred.Deferred<void> }
+  >();
+
+  const courseSaveKey = (workspaceRoot: string) => {
+    const resolved = path.resolve(workspaceRoot);
+    return fileSystem.realPath(resolved).pipe(
+      Effect.orElseSucceed(() => resolved),
+      Effect.map(normalizeProjectPathForComparison),
+    );
+  };
+
+  const beginCourseSave = Effect.fnUntraced(function* (key: string) {
+    const existing = pendingByCourse.get(key);
+    if (existing !== undefined) {
+      existing.count += 1;
+      return;
+    }
+    const done = yield* Deferred.make<void>();
+    pendingByCourse.set(key, { count: 1, done });
+  });
+
+  const endCourseSave = (key: string) =>
+    Effect.suspend(() => {
+      const existing = pendingByCourse.get(key);
+      if (existing === undefined) return Effect.void;
+      existing.count -= 1;
+      if (existing.count > 0) return Effect.void;
+      pendingByCourse.delete(key);
+      return Deferred.succeed(existing.done, undefined);
+    });
 
   const coursesRoot = path.resolve(config.baseDir, "learn");
   const olderCoursesRoot = path.resolve(config.baseDir, "projects");
@@ -513,36 +557,73 @@ export const make = Effect.gen(function* () {
       lastResume.set(key, now);
     }
     const { workspaceRoot, writeLessonIds } = input;
+    const saveKey = yield* courseSaveKey(workspaceRoot);
     const save = Effect.gen(function* () {
       const result = yield* commit(input);
       if (writeLessonIds === undefined || result._tag === "Unmanaged") return;
       if ((yield* repositoryIn(coursesRoot, workspaceRoot)) === undefined) return;
       if (yield* writeLessonIds) yield* commit({ workspaceRoot, trigger: "ids" });
     });
-    yield* FiberSet.run(
-      background,
-      withSave(workspaceRoot, save).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("learn course history commit failed", {
-            workspaceRoot: input.workspaceRoot,
-            trigger: input.trigger,
-            cause,
-          }),
-        ),
-      ),
-      { startImmediately: true },
+    // Count the save before forking so `whenSaved` / `hasPendingSave` see it immediately.
+    yield* Effect.uninterruptible(
+      Effect.gen(function* () {
+        yield* beginCourseSave(saveKey);
+        yield* FiberSet.run(
+          background,
+          withSave(workspaceRoot, save).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("learn course history commit failed", {
+                workspaceRoot: input.workspaceRoot,
+                trigger: input.trigger,
+                cause,
+              }),
+            ),
+            Effect.ensuring(endCourseSave(saveKey)),
+          ),
+          { startImmediately: true },
+        ).pipe(Effect.onError(() => endCourseSave(saveKey)));
+      }),
     );
+  });
+
+  const withTrackedSave = <A>(workspaceRoot: string, effect: Effect.Effect<A, LearnHistoryError>) =>
+    Effect.flatMap(courseSaveKey(workspaceRoot), (saveKey) =>
+      Effect.acquireUseRelease(
+        beginCourseSave(saveKey),
+        () => withSave(workspaceRoot, effect),
+        () => endCourseSave(saveKey),
+      ),
+    );
+
+  const whenSaved: LearnGitHistory["Service"]["whenSaved"] = Effect.fn("LearnGitHistory.whenSaved")(
+    function* (workspaceRoot) {
+      const key = yield* courseSaveKey(workspaceRoot);
+      while (true) {
+        const pending = pendingByCourse.get(key);
+        if (pending === undefined) return;
+        yield* Deferred.await(pending.done);
+      }
+    },
+  );
+
+  const hasPendingSave: LearnGitHistory["Service"]["hasPendingSave"] = Effect.fn(
+    "LearnGitHistory.hasPendingSave",
+  )(function* (workspaceRoot) {
+    const key = yield* courseSaveKey(workspaceRoot);
+    return pendingByCourse.has(key);
   });
 
   return LearnGitHistory.of({
     coursesRoot,
     initCourse: Effect.fn("LearnGitHistory.initCourse")((input) =>
-      withSave(input.workspaceRoot, initCourse(input)),
+      withTrackedSave(input.workspaceRoot, initCourse(input)),
     ),
     commitChanges: Effect.fn("LearnGitHistory.commitChanges")((input) =>
-      withSave(input.workspaceRoot, commit(input)),
+      withTrackedSave(input.workspaceRoot, commit(input)),
     ),
     commitInBackground,
+    whenSaved,
+    hasPendingSave,
     finishSaves: Effect.suspend(() => {
       isStopping = true;
       return runningSaves === 0 ? Effect.void : Deferred.await(savesFinished);

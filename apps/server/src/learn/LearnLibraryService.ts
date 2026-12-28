@@ -51,6 +51,7 @@ import {
   isLearnCourseWriting,
 } from "./learnCourseRuns.ts";
 import { updateLearningTreeMarkdownTitle, updateLearnTreeJsonTitle } from "./learnCourseTitle.ts";
+import * as LearnChapterWriter from "./LearnChapterWriter.ts";
 import * as LearnChats from "./LearnChats.ts";
 import * as LearnDraftRepository from "./LearnDraftRepository.ts";
 import {
@@ -70,6 +71,7 @@ import { classifyLearnGenerationFailure } from "./LearnIntakeService.ts";
 import * as LearnMaterialService from "./LearnMaterialService.ts";
 import * as LearnOverlayService from "./LearnOverlayService.ts";
 import {
+  createLearnRegistryEntry,
   findLearnRegistryEntryByWorkspace,
   type LearnRegistryEntry,
   LearnRegistryRepository,
@@ -146,6 +148,7 @@ const reconcileLearnLibrary = (input: {
   let changed = false;
   const liveKeys = new Set(input.scanned.map((course) => course.key));
   const rebound = new Set<string>();
+  const movedWriters: Array<LearnChapterWriter.MovedCourseWriter> = [];
   const canRebind = (entry: LearnRegistryEntry) => {
     const key = learnRegistryPathKey(entry.workspaceRoot);
     return !liveKeys.has(key) && !input.presentKeys.has(key) && !rebound.has(entry.courseUid);
@@ -157,27 +160,39 @@ const reconcileLearnLibrary = (input: {
   };
   const rebind = (entry: LearnRegistryEntry, course: ScannedCourse) => {
     rebound.add(entry.courseUid);
+    const movedWriting =
+      entry.writing === undefined
+        ? undefined
+        : {
+            ...entry.writing,
+            closedAt: entry.writing.closedAt ?? input.at,
+            moved: true as const,
+          };
+    if (movedWriting !== undefined) {
+      movedWriters.push({
+        courseUid: entry.courseUid,
+        oldWorkspaceRoot: entry.workspaceRoot,
+        threadId: movedWriting.threadId,
+      });
+    }
     return replace(entry, {
       ...entry,
       workspaceRoot: course.workspaceRoot,
       projectId: course.projectId,
+      ...(movedWriting === undefined ? {} : { writing: movedWriting }),
       updatedAt: input.at,
     });
   };
   const register = (course: ScannedCourse, courseUid: string) => {
-    const { archivedAt } = course;
-    const entry: LearnRegistryEntry = {
+    const entry = createLearnRegistryEntry({
       courseUid,
       courseId: course.courseId,
       workspaceRoot: course.workspaceRoot,
       projectId: course.projectId,
-      ...(course.overview === undefined ? {} : { title: course.overview.title }),
-      edition: 1,
-      authoringThreadIds: [],
-      ...(archivedAt === undefined ? {} : { archivedAt }),
-      createdAt: input.at,
-      updatedAt: input.at,
-    };
+      title: course.overview?.title,
+      archivedAt: course.archivedAt,
+      at: input.at,
+    });
     next.push(entry);
     changed = true;
     return entry;
@@ -244,7 +259,7 @@ const reconcileLearnLibrary = (input: {
       !boundUids.has(entry.courseUid) &&
       !input.presentKeys.has(learnRegistryPathKey(entry.workspaceRoot)),
   );
-  return { next: changed ? next : input.entries, bindings: resolved, missing };
+  return { next: changed ? next : input.entries, bindings: resolved, missing, movedWriters };
 };
 
 const courseRow = ({ scanned, entry, duplicate }: Binding): LearnLibraryCourse => {
@@ -292,6 +307,9 @@ const courseRow = ({ scanned, entry, duplicate }: Binding): LearnLibraryCourse =
     ...(archivedAt === undefined ? {} : { archivedAt }),
     ...(issue === undefined ? {} : { issue }),
     ...(resultsIssue === undefined ? {} : { resultsIssue }),
+    ...(duplicate || LearnChapterWriter.visibleLearnChapterWriting(entry.writing) === undefined
+      ? {}
+      : { writing: LearnChapterWriter.visibleLearnChapterWriting(entry.writing)! }),
   };
 };
 
@@ -409,6 +427,7 @@ const make = Effect.gen(function* () {
   const shelf = yield* LearnShelfRepository.LearnShelfRepository;
   const drafts = yield* LearnDraftRepository.LearnDraftRepository;
   const chats = yield* LearnChats.LearnChats;
+  const chapterWriter = yield* LearnChapterWriter.LearnChapterWriter;
   const materials = yield* LearnMaterialService.LearnMaterialService;
   const projects = yield* ProjectService.ProjectService;
   const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
@@ -604,6 +623,10 @@ const make = Effect.gen(function* () {
         return { next: result.next, result };
       }),
     );
+    // Close any moved course's old chapter-writer chat outside `registry.modify`.
+    for (const moved of reconciled.movedWriters) {
+      yield* chapterWriter.finishMovedCourse(moved);
+    }
     // A course still being written, or whose writing failed, shows as its draft instead.
     const draftList = yield* drafts.list;
     const pendingUids = new Set(
@@ -691,10 +714,15 @@ const make = Effect.gen(function* () {
         result: updated,
       });
     });
+    if (input.archived) {
+      yield* chapterWriter.closeForArchive(input.courseUid);
+    }
+    const latest =
+      (yield* registry.list).find((item) => item.courseUid === entry.courseUid) ?? entry;
     // The folder carries the archive too, so it survives a move to another machine.
     yield* Effect.gen(function* () {
-      if ((yield* findInFolder(entry)) !== "this-course") return;
-      const workspace = yield* overlay.resolveWorkspace(entry.workspaceRoot);
+      if ((yield* findInFolder(latest)) !== "this-course") return;
+      const workspace = yield* overlay.resolveWorkspace(latest.workspaceRoot);
       const read = yield* overlay.readIdentity(workspace);
       const isNew =
         read.status === "missing" && !(yield* exists(yield* overlay.progressFile(workspace)));
@@ -703,23 +731,23 @@ const make = Effect.gen(function* () {
       const identity = LearnOverlayService.learnIdentityOf(read);
       const { archivedAt: _previous, ...kept } =
         identity === undefined || identity.version === 1
-          ? { version: 2 as const, courseId: identity?.courseId ?? entry.courseId }
+          ? { version: 2 as const, courseId: identity?.courseId ?? latest.courseId }
           : identity;
       yield* overlay.writeIdentity(workspace, {
-        courseUid: entry.courseUid,
+        courseUid: latest.courseUid,
         ...kept,
-        ...(entry.archivedAt === undefined ? {} : { archivedAt: entry.archivedAt }),
+        ...(latest.archivedAt === undefined ? {} : { archivedAt: latest.archivedAt }),
       });
     }).pipe(
       // The registry holds the archive either way; the folder catches up when next writable.
       Effect.catch((cause) =>
         Effect.logWarning("Could not mark the course folder archived.", {
-          courseUid: entry.courseUid,
+          courseUid: latest.courseUid,
           cause,
         }),
       ),
     );
-    return yield* rowOf(entry);
+    return yield* rowOf(latest);
   });
 
   const recordCourseOpened: LearnLibraryService["Service"]["recordCourseOpened"] = Effect.fn(
@@ -838,54 +866,66 @@ const make = Effect.gen(function* () {
   const renameCourse: LearnLibraryService["Service"]["renameCourse"] = Effect.fn(
     "LearnLibraryService.renameCourse",
   )(function* (input) {
-    const existing = (yield* registry.list).find((entry) => entry.courseUid === input.courseUid);
-    if (existing === undefined) {
-      return yield* new LearnLibraryCourseNotFoundError({ courseUid: input.courseUid });
-    }
-    const inFolder = yield* findInFolder(existing);
-    // Its title is in the map, which nobody may change without knowing whose it is.
-    if (inFolder === "unreadable") {
-      return yield* new LearnResultsIssueError({ issue: "results-missing" });
-    }
-    const workspace =
-      inFolder === "this-course"
-        ? yield* overlay.resolveWorkspace(existing.workspaceRoot)
-        : undefined;
-    if (workspace !== undefined) {
-      const treeJson = yield* files.read(workspace, "tree.json");
-      const updatedJson =
-        treeJson === undefined ? null : updateLearnTreeJsonTitle(treeJson, input.title);
-      if (updatedJson !== null) {
-        yield* files.write(workspace, "tree.json", updatedJson);
-      } else {
-        const treeMarkdown = yield* files.read(workspace, "LEARNING_TREE.md");
-        if (treeMarkdown === undefined) {
-          return yield* new LearnCourseNotFoundError({ courseDir: workspace.courseDir });
+    return yield* chapterWriter.withCourseLock(input.courseUid)(
+      Effect.gen(function* () {
+        const existing = (yield* registry.list).find(
+          (entry) => entry.courseUid === input.courseUid,
+        );
+        if (existing === undefined) {
+          return yield* new LearnLibraryCourseNotFoundError({ courseUid: input.courseUid });
         }
-        const updatedMarkdown = updateLearningTreeMarkdownTitle(treeMarkdown, input.title);
-        yield* files.write(workspace, "LEARNING_TREE.md", updatedMarkdown);
-      }
-    }
-    const at = yield* nowIso;
-    const updated = yield* registry.modify((entries) => {
-      const found = entries.find((item) => item.courseUid === input.courseUid);
-      if (found === undefined) {
-        return Effect.fail(new LearnLibraryCourseNotFoundError({ courseUid: input.courseUid }));
-      }
-      const nextEntry: LearnRegistryEntry = { ...found, title: input.title, updatedAt: at };
-      return Effect.succeed({
-        next: entries.map((item) => (item === found ? nextEntry : item)),
-        result: nextEntry,
-      });
-    });
-    if (workspace !== undefined) {
-      yield* history.commitInBackground({ workspaceRoot: workspace.root, trigger: "rename" });
-    }
-    if (workspace === undefined) {
-      const [row] = yield* withCanDelete([missingRow(updated)], yield* drafts.list);
-      return row!;
-    }
-    return yield* rowOf(updated);
+        if (LearnChapterWriter.isLearnChapterWritingOpen(existing.writing)) {
+          return yield* new LearnCourseConflictError({
+            courseUid: input.courseUid,
+            reason: "chapter-writing",
+          });
+        }
+        const inFolder = yield* findInFolder(existing);
+        // Its title is in the map, which nobody may change without knowing whose it is.
+        if (inFolder === "unreadable") {
+          return yield* new LearnResultsIssueError({ issue: "results-missing" });
+        }
+        const workspace =
+          inFolder === "this-course"
+            ? yield* overlay.resolveWorkspace(existing.workspaceRoot)
+            : undefined;
+        if (workspace !== undefined) {
+          const treeJson = yield* files.read(workspace, "tree.json");
+          const updatedJson =
+            treeJson === undefined ? null : updateLearnTreeJsonTitle(treeJson, input.title);
+          if (updatedJson !== null) {
+            yield* files.write(workspace, "tree.json", updatedJson);
+          } else {
+            const treeMarkdown = yield* files.read(workspace, "LEARNING_TREE.md");
+            if (treeMarkdown === undefined) {
+              return yield* new LearnCourseNotFoundError({ courseDir: workspace.courseDir });
+            }
+            const updatedMarkdown = updateLearningTreeMarkdownTitle(treeMarkdown, input.title);
+            yield* files.write(workspace, "LEARNING_TREE.md", updatedMarkdown);
+          }
+        }
+        const at = yield* nowIso;
+        const updated = yield* registry.modify((entries) => {
+          const found = entries.find((item) => item.courseUid === input.courseUid);
+          if (found === undefined) {
+            return Effect.fail(new LearnLibraryCourseNotFoundError({ courseUid: input.courseUid }));
+          }
+          const nextEntry: LearnRegistryEntry = { ...found, title: input.title, updatedAt: at };
+          return Effect.succeed({
+            next: entries.map((item) => (item === found ? nextEntry : item)),
+            result: nextEntry,
+          });
+        });
+        if (workspace !== undefined) {
+          yield* history.commitInBackground({ workspaceRoot: workspace.root, trigger: "rename" });
+        }
+        if (workspace === undefined) {
+          const [row] = yield* withCanDelete([missingRow(updated)], yield* drafts.list);
+          return row!;
+        }
+        return yield* rowOf(updated);
+      }),
+    );
   });
 
   const deleteCourse: LearnLibraryService["Service"]["deleteCourse"] = Effect.fn(
@@ -946,7 +986,9 @@ const make = Effect.gen(function* () {
       return { entry, allDrafts, resolvedProjectId };
     });
     let checked = yield* inspect;
-    if (checked.entry.authoringThreadIds.length > 0) {
+    const threadsToClose = new Set<ThreadId>(checked.entry.authoringThreadIds);
+    if (checked.entry.writing !== undefined) threadsToClose.add(checked.entry.writing.threadId);
+    if (threadsToClose.size > 0) {
       const before = checked.entry;
       if (
         (yield* classifyLearnCourseFolder(before.workspaceRoot).pipe(
@@ -960,7 +1002,10 @@ const make = Effect.gen(function* () {
           reason: "not-deletable",
         });
       }
-      for (const threadId of before.authoringThreadIds) {
+      if (before.writing !== undefined && before.writing.closedAt === undefined) {
+        yield* chapterWriter.markClosedForDelete(before.courseUid);
+      }
+      for (const threadId of threadsToClose) {
         if (!(yield* chats.close(threadId))) {
           return yield* new LearnCourseConflictError({
             courseUid: input.courseUid,
@@ -973,7 +1018,8 @@ const make = Effect.gen(function* () {
       if (
         checked.entry.workspaceRoot !== before.workspaceRoot ||
         checked.entry.courseId !== before.courseId ||
-        checked.entry.authoringThreadIds.some((id) => !before.authoringThreadIds.includes(id))
+        checked.entry.authoringThreadIds.some((id) => !threadsToClose.has(id)) ||
+        (checked.entry.writing !== undefined && !threadsToClose.has(checked.entry.writing.threadId))
       ) {
         return yield* new LearnCourseConflictError({
           courseUid: input.courseUid,
@@ -1010,6 +1056,7 @@ const make = Effect.gen(function* () {
       Effect.provideService(ProjectService.ProjectService, projects),
       Effect.provideService(LearnRegistryRepository, registry),
     );
+    yield* chapterWriter.notifyCourseRemoved(entry.courseUid, entry.workspaceRoot);
     yield* shelf.removeKey(entry.courseUid).pipe(
       Effect.catch((cause) =>
         Effect.logWarning("learn course delete could not remove shelf key", {
@@ -1233,13 +1280,14 @@ const make = Effect.gen(function* () {
 export const layer = Layer.effect(LearnLibraryService, make).pipe(
   Layer.provide(
     Layer.mergeAll(
+      LearnChapterWriter.layer,
       LearnChats.layer,
       LearnDraftRepository.layer,
       LearnRegistryRepositoryLayer,
       LearnShelfRepository.layer,
       LearnOverlayService.layer,
-      LearnGitHistory.layer,
       LearnMaterialService.layer,
     ),
   ),
+  Layer.provide(LearnGitHistory.layer),
 );

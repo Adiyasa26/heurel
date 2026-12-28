@@ -15,6 +15,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { forkParked } from "../serverActivation.ts";
 import { isTerminalLearnRunStatus } from "./learnCourseRuns.ts";
+import * as LearnChapterWriter from "./LearnChapterWriter.ts";
 import * as LearnDraftService from "./LearnDraftService.ts";
 import * as LearnGitHistory from "./LearnGitHistory.ts";
 import * as LearnMapIds from "./LearnMapIds.ts";
@@ -34,6 +35,7 @@ const make = Effect.gen(function* () {
   const learn = yield* LearnService.LearnService;
   const mapIds = yield* LearnMapIds.LearnMapIds;
   const drafts = yield* LearnDraftService.LearnDraftService;
+  const chapterWriter = yield* LearnChapterWriter.LearnChapterWriter;
   const reactions = yield* KeyedLock.makeRunner<ThreadId>();
   const startedRuns = new Set<string>();
 
@@ -52,11 +54,13 @@ const make = Effect.gen(function* () {
       ),
     );
     if (run.status !== "completed") return;
+    const chapterSlugs = yield* chapterWriter.chapterForThread(threadId);
     // Folders outside the Learn courses root return Unmanaged without running Git.
     yield* history.commitInBackground({
       workspaceRoot,
       trigger: "turn",
       writeLessonIds: mapIds.write(workspaceRoot),
+      ...(chapterSlugs === undefined ? {} : { chapterSlugs }),
     });
   });
 
@@ -77,7 +81,14 @@ const make = Effect.gen(function* () {
   const follow = (threadId: ThreadId) =>
     drafts
       .follow(threadId)
-      .pipe(logged("learn could not follow the chat of a course that is being made", threadId));
+      .pipe(
+        logged("learn could not follow the chat of a course that is being made", threadId),
+        Effect.andThen(
+          chapterWriter
+            .follow(threadId)
+            .pipe(logged("learn could not follow the chat of a chapter writer", threadId)),
+        ),
+      );
 
   // A slow reaction waits behind its own thread only, never behind the events of other threads.
   const onEvent = (event: OrchestrationV2DomainEvent) => {
@@ -110,6 +121,11 @@ const make = Effect.gen(function* () {
       yield* drafts.reconcileOnStart.pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("learn drafts could not catch up with their chats", { cause }),
+        ),
+      );
+      yield* chapterWriter.reconcileOnStart.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("learn chapter writers could not catch up with their chats", { cause }),
         ),
       );
       yield* Stream.runForEach(

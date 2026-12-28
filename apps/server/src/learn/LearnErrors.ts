@@ -3,6 +3,7 @@ import {
   LEARN_MATERIAL_MAX_FILES,
   LEARN_OBSERVATION_MAX_BYTES,
   LEARN_SAVED_ROUTE_LIMIT,
+  LearnChapterProblem,
   LearnMaterialProblem,
   LearnResultsIssue,
   LearnRpcError,
@@ -277,7 +278,7 @@ export class LearnCourseConflictError extends Schema.TaggedError<LearnCourseConf
   "LearnCourseConflictError",
   {
     courseUid: Schema.String,
-    reason: Schema.Literals(["not-deletable", "duplicate", "live-run"]),
+    reason: Schema.Literals(["not-deletable", "duplicate", "live-run", "chapter-writing"]),
   },
 ) {
   override get message(): string {
@@ -288,6 +289,33 @@ export class LearnCourseConflictError extends Schema.TaggedError<LearnCourseConf
         return "Separate this duplicate course before deleting it.";
       case "live-run":
         return "A tutor or authoring run is still active on this course. Stop it before deleting.";
+      case "chapter-writing":
+        return "A chapter is being written or paused in this course. Wait or stop it before renaming.";
+    }
+  }
+}
+
+export class LearnChapterWriteConflictError extends Schema.TaggedError<LearnChapterWriteConflictError>()(
+  "LearnChapterWriteConflictError",
+  {
+    courseUid: Schema.String,
+    reason: LearnChapterProblem,
+  },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "archived":
+        return "This course is archived. Restore it before writing the next chapter.";
+      case "duplicate":
+        return "Separate this copy of the course before writing the next chapter.";
+      case "tutor-busy":
+        return "Your tutor is working in this course. Try again when it is free.";
+      case "tutor-stopping":
+        return "Your old tutor is still stopping. Try again in a moment.";
+      case "no-tutor":
+        return "No tutor is connected to write this chapter.";
+      case "missing-folder":
+        return "This course's folder is missing.";
     }
   }
 }
@@ -535,6 +563,7 @@ export type LearnError =
   | LearnDraftConflictError
   | LearnLibraryCourseNotFoundError
   | LearnCourseConflictError
+  | LearnChapterWriteConflictError
   | LearnCourseMapError
   | LearnResultsIssueError
   | LearnResultsUnavailableError
@@ -562,6 +591,7 @@ const RPC_CODES = {
   LearnDraftConflictError: "conflict",
   LearnLibraryCourseNotFoundError: "not_found",
   LearnCourseConflictError: "conflict",
+  LearnChapterWriteConflictError: "conflict",
   LearnCourseMapError: "invalid_request",
   LearnResultsIssueError: "conflict",
   LearnResultsUnavailableError: "unavailable",
@@ -605,5 +635,6 @@ export const toLearnRpcError = (error: LearnError) => {
     (error.reason === "tutor-stopping" || error.reason === "no-tutor")
       ? { draftProblem: error.reason }
       : {}),
+    ...(error._tag === "LearnChapterWriteConflictError" ? { chapterProblem: error.reason } : {}),
   });
 };

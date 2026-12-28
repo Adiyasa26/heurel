@@ -1,0 +1,1234 @@
+import { CommandId, ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type {
+  LearnChapterWriting,
+  LearnCourseWritingEntry,
+  LearnStopChapterInput,
+  LearnStopChapterResult,
+  LearnWriteNextChapterInput,
+  LearnWriteNextChapterResult,
+  LearnWritingStreamEvent,
+} from "@heurel/contracts/learn";
+import type { OrchestrationV2Run } from "@heurel/contracts/orchestrationV2";
+import { DEFAULT_RUNTIME_MODE } from "@heurel/contracts/providerPolicy";
+import { formatComposerContextReference } from "@heurel/shared/composerContextReferences";
+import * as KeyedLock from "@heurel/shared/KeyedLock";
+import {
+  learnStagedLearnerEvidence,
+  learnStagedProgress,
+  learnStagedStageKey,
+} from "@heurel/shared/learnAuthoring";
+import { buildStagedCourseTurn } from "@heurel/shared/learnPlanning";
+import { latestRootProviderFailure } from "@heurel/shared/orchestrationV2ThreadError";
+import { resolveProjectSettings } from "@heurel/shared/projectSettings";
+import * as Cause from "effect/Cause";
+import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as FiberSet from "effect/FiberSet";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
+import * as Stream from "effect/Stream";
+
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as LearnChats from "./LearnChats.ts";
+import { findLearnCourseProjectId, isLearnCourseWriting } from "./learnCourseRuns.ts";
+import {
+  LearnChapterWriteConflictError,
+  type LearnError,
+  LearnOtherCourseError,
+  LearnResultsIssueError,
+  LearnStorageError,
+} from "./LearnErrors.ts";
+import * as LearnGitHistory from "./LearnGitHistory.ts";
+import * as LearnMapIds from "./LearnMapIds.ts";
+import * as LearnOverlayService from "./LearnOverlayService.ts";
+import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
+import * as LearnService from "./LearnService.ts";
+import { defaultLearnAgentSelection, isUsableLearnModelSelection } from "./learnTutorSelection.ts";
+
+type LearnWritingChange = Exclude<LearnWritingStreamEvent, { readonly _tag: "Snapshot" }>;
+
+const MESSAGE_MAX_CHARS = 1_000;
+const TITLE_MAX_CHARS = 200;
+
+const clip = (text: string, max: number) => (text.length > max ? text.slice(0, max) : text);
+
+/** True while a chapter write is still open (working or paused) and has not ended or moved. */
+export const isLearnChapterWritingOpen = (
+  writing: LearnChapterWriting | undefined,
+): writing is LearnChapterWriting =>
+  writing !== undefined &&
+  writing.ended === undefined &&
+  writing.closedAt === undefined &&
+  writing.moved !== true;
+
+/** Visible to clients: moved courses hide the line while their old chat finishes closing. */
+export const visibleLearnChapterWriting = (
+  writing: LearnChapterWriting | undefined,
+): LearnChapterWriting | undefined => (writing?.moved === true ? undefined : writing);
+
+const toWritingEntry = (
+  entry: LearnRegistryRepository.LearnRegistryEntry,
+): LearnCourseWritingEntry | undefined => {
+  const writing = visibleLearnChapterWriting(entry.writing);
+  return writing === undefined
+    ? undefined
+    : { courseUid: entry.courseUid, workspaceRoot: entry.workspaceRoot, writing };
+};
+
+export interface MovedCourseWriter {
+  readonly courseUid: string;
+  readonly oldWorkspaceRoot: string;
+  readonly threadId: ThreadId;
+}
+
+/**
+ * Server-owned staged chapter writer: tracks who is writing a course's next chapter in the course
+ * registry, serializes starts and renames per course, and follows each writer's chat across pauses,
+ * stops, moves, and restarts.
+ */
+export class LearnChapterWriter extends Context.Service<
+  LearnChapterWriter,
+  {
+    readonly stream: Stream.Stream<LearnWritingStreamEvent>;
+    /** Per-course lock shared with `LearnLibraryService.renameCourse` so rename and start serialize. */
+    readonly withCourseLock: (
+      courseUid: string,
+    ) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+    readonly start: (
+      input: LearnWriteNextChapterInput,
+      options?: { readonly startedBy?: "learner" | "heurel" | undefined },
+    ) => Effect.Effect<LearnWriteNextChapterResult, LearnError>;
+    readonly stop: (
+      input: LearnStopChapterInput,
+    ) => Effect.Effect<LearnStopChapterResult, LearnError>;
+    readonly follow: (threadId: ThreadId) => Effect.Effect<void, LearnError>;
+    readonly reconcileOnStart: Effect.Effect<void, LearnError>;
+    /** Slugs of the chapter `threadId` is writing, for passing to post-turn course saves. */
+    readonly chapterForThread: (
+      threadId: ThreadId,
+    ) => Effect.Effect<ReadonlyArray<string> | undefined>;
+    /** Closes a moved course's old chat outside `registry.modify`, then removes its record. */
+    readonly finishMovedCourse: (moved: MovedCourseWriter) => Effect.Effect<void>;
+    /** Closes any open chapter writer when a course is archived. */
+    readonly closeForArchive: (courseUid: string) => Effect.Effect<void, LearnError>;
+    /** Marks any open chapter writer closed before `deleteCourse` waits for its chat to stop. */
+    readonly markClosedForDelete: (courseUid: string) => Effect.Effect<void, LearnError>;
+    /** Publishes `Removed` after a course is deleted from the registry. */
+    readonly notifyCourseRemoved: (courseUid: string, workspaceRoot: string) => Effect.Effect<void>;
+  }
+>()("heurel/learn/LearnChapterWriter") {}
+
+const make = Effect.gen(function* () {
+  const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
+  const chats = yield* LearnChats.LearnChats;
+  const learn = yield* LearnService.LearnService;
+  const overlay = yield* LearnOverlayService.LearnOverlayService;
+  const history = yield* LearnGitHistory.LearnGitHistory;
+  const mapIds = yield* LearnMapIds.LearnMapIds;
+  const projects = yield* ProjectService.ProjectService;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const providers = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const random = yield* SecureRandom.SecureRandom;
+  const courseLocks = yield* KeyedLock.make<string>();
+  const changes = yield* PubSub.unbounded<LearnWritingChange>();
+  const background = yield* FiberSet.make<void, never>();
+  const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
+  const uuid = random.uuidV4().pipe(Effect.orDie);
+
+  const withCourseLock: LearnChapterWriter["Service"]["withCourseLock"] = (courseUid) => (effect) =>
+    courseLocks.withLock(courseUid, effect);
+
+  const publishUpsert = (entry: LearnRegistryRepository.LearnRegistryEntry) => {
+    const visible = toWritingEntry(entry);
+    return visible === undefined
+      ? PubSub.publish(changes, {
+          _tag: "Removed",
+          courseUid: entry.courseUid,
+          workspaceRoot: entry.workspaceRoot,
+        })
+      : PubSub.publish(changes, { _tag: "Upsert", course: visible });
+  };
+
+  const publishRemoved = (courseUid: string, workspaceRoot: string) =>
+    PubSub.publish(changes, { _tag: "Removed", courseUid, workspaceRoot });
+
+  const exists = (target: string) =>
+    fileSystem.exists(target).pipe(Effect.orElseSucceed(() => false));
+
+  const clearWritingInRegistry = Effect.fnUntraced(function* (
+    courseUid: string,
+    predicate: (entry: LearnRegistryRepository.LearnRegistryEntry) => boolean,
+    removeThreadId?: ThreadId,
+  ) {
+    const at = yield* nowIso;
+    const cleared = yield* registry.modify((entries) => {
+      const found = entries.find((item) => item.courseUid === courseUid);
+      if (found === undefined || !predicate(found)) {
+        return Effect.succeed({ next: entries, result: undefined });
+      }
+      const { writing: _removed, ...rest } = found;
+      const updated: LearnRegistryRepository.LearnRegistryEntry = {
+        ...rest,
+        ...(removeThreadId === undefined
+          ? {}
+          : {
+              authoringThreadIds: found.authoringThreadIds.filter((id) => id !== removeThreadId),
+            }),
+        updatedAt: at,
+      };
+      return Effect.succeed({
+        next: entries.map((item) => (item === found ? updated : item)),
+        result: updated,
+      });
+    });
+    if (cleared !== undefined) yield* publishRemoved(cleared.courseUid, cleared.workspaceRoot);
+    return cleared;
+  });
+
+  const updateWritingInRegistry = Effect.fnUntraced(function* (
+    courseUid: string,
+    updater: (
+      entry: LearnRegistryRepository.LearnRegistryEntry,
+      at: string,
+    ) => LearnChapterWriting | undefined,
+  ) {
+    const at = yield* nowIso;
+    const updated = yield* registry.modify((entries) => {
+      const found = entries.find((item) => item.courseUid === courseUid);
+      if (found === undefined) return Effect.succeed({ next: entries, result: undefined });
+      const nextWriting = updater(found, at);
+      if (nextWriting === found.writing) {
+        return Effect.succeed({ next: entries, result: undefined });
+      }
+      const { writing: _old, ...rest } = found;
+      const nextEntry: LearnRegistryRepository.LearnRegistryEntry = {
+        ...rest,
+        ...(nextWriting === undefined ? {} : { writing: nextWriting }),
+        updatedAt: at,
+      };
+      return Effect.succeed({
+        next: entries.map((item) => (item === found ? nextEntry : item)),
+        result: nextEntry,
+      });
+    });
+    if (updated !== undefined) yield* publishUpsert(updated);
+    return updated;
+  });
+
+  /** True when every slug of the stage exists in the readable course and is written & valid. */
+  const areStageSlugsReady = Effect.fnUntraced(function* (
+    workspaceRoot: string,
+    courseUid: string,
+    slugs: ReadonlyArray<string>,
+  ) {
+    const tree = yield* learn
+      .getTree({ workspaceRoot, showsResultsIssue: true })
+      .pipe(Effect.option);
+    if (Option.isNone(tree)) return false;
+    if (tree.value.courseUid !== undefined && tree.value.courseUid !== courseUid) return false;
+    const bySlug = new Map(tree.value.nodes.map((node) => [node.slug, node]));
+    return slugs.every((slug) => {
+      const node = bySlug.get(slug);
+      return (
+        node !== undefined && node.readiness !== "planned" && node.readiness !== "needs-repair"
+      );
+    });
+  });
+
+  const readRunFailure = Effect.fnUntraced(function* (threadId: ThreadId, run: OrchestrationV2Run) {
+    const { turnItems } = yield* projections.getThreadRecords(threadId, ["turnItems"], {
+      turnItemRunId: run.id,
+      turnItemTypes: ["error"],
+    });
+    return latestRootProviderFailure(run, turnItems);
+  });
+
+  const finishMovedCourse: LearnChapterWriter["Service"]["finishMovedCourse"] = Effect.fn(
+    "LearnChapterWriter.finishMovedCourse",
+  )(function* (moved) {
+    yield* publishRemoved(moved.courseUid, moved.oldWorkspaceRoot);
+    yield* FiberSet.run(
+      background,
+      Effect.gen(function* () {
+        const quiet = yield* chats.close(moved.threadId);
+        if (!quiet) return;
+        yield* withCourseLock(moved.courseUid)(
+          clearWritingInRegistry(
+            moved.courseUid,
+            (entry) => entry.writing?.threadId === moved.threadId && entry.writing.moved === true,
+          ),
+        );
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("learn chapter writer could not finish closing a moved course chat", {
+            courseUid: moved.courseUid,
+            threadId: moved.threadId,
+            cause,
+          }),
+        ),
+      ),
+      { startImmediately: true },
+    );
+  });
+
+  /** Decides the chapter record from the chat's current state. Caller holds `withCourseLock`. */
+  const followLocked = Effect.fnUntraced(function* (courseUid: string, threadId: ThreadId) {
+    const entry = (yield* registry.list).find((item) => item.courseUid === courseUid);
+    const writing = entry?.writing;
+    if (entry === undefined || writing === undefined || writing.threadId !== threadId) {
+      return;
+    }
+    if (writing.moved === true) {
+      yield* finishMovedCourse({
+        courseUid: entry.courseUid,
+        oldWorkspaceRoot: entry.workspaceRoot,
+        threadId,
+      });
+      return;
+    }
+
+    if (writing.closedAt !== undefined) {
+      yield* chats.finishClosing(threadId);
+      const chat = yield* chats
+        .read(threadId)
+        .pipe(
+          Effect.mapError(
+            (cause) => new LearnStorageError({ operation: "read", path: threadId, cause }),
+          ),
+        );
+      // A Stop that arrived a second too late must not hide a chapter that finished writing.
+      if (yield* areStageSlugsReady(entry.workspaceRoot, entry.courseUid, writing.slugs)) {
+        if (chat._tag !== "Gone") yield* chats.setInUse(threadId, false);
+        yield* clearWritingInRegistry(
+          entry.courseUid,
+          (current) => current.writing?.threadId === threadId,
+          chat._tag === "Gone" ? threadId : undefined,
+        );
+        return;
+      }
+      if (chat._tag === "Gone") {
+        yield* clearWritingInRegistry(
+          entry.courseUid,
+          (current) => current.writing?.threadId === threadId,
+          threadId,
+        );
+        return;
+      }
+      if (writing.ended === undefined) {
+        yield* updateWritingInRegistry(entry.courseUid, (current, at) => {
+          if (current.writing?.threadId !== threadId || current.writing.ended !== undefined) {
+            return current.writing;
+          }
+          return { ...current.writing, ended: { at, outcome: "stopped" } };
+        });
+      }
+      return;
+    }
+
+    const chat = yield* chats
+      .read(threadId)
+      .pipe(
+        Effect.mapError(
+          (cause) => new LearnStorageError({ operation: "read", path: threadId, cause }),
+        ),
+      );
+    switch (chat._tag) {
+      case "Waiting":
+        return;
+      case "Working": {
+        if (writing.ended === undefined) return;
+        yield* updateWritingInRegistry(entry.courseUid, (current) => {
+          if (current.writing?.threadId !== threadId || current.writing.ended === undefined) {
+            return current.writing;
+          }
+          const { ended: _cleared, ...active } = current.writing;
+          return active;
+        });
+        return;
+      }
+      case "Gone": {
+        yield* clearWritingInRegistry(
+          entry.courseUid,
+          (current) => current.writing?.threadId === threadId,
+          threadId,
+        );
+        return;
+      }
+      case "Ended": {
+        if (yield* areStageSlugsReady(entry.workspaceRoot, entry.courseUid, writing.slugs)) {
+          yield* chats.setInUse(threadId, false);
+          yield* clearWritingInRegistry(
+            entry.courseUid,
+            (current) => current.writing?.threadId === threadId,
+          );
+          return;
+        }
+        if (chat.run === null) {
+          if (writing.ended?.outcome === "stopped") return;
+          yield* updateWritingInRegistry(entry.courseUid, (current, at) =>
+            current.writing?.threadId === threadId
+              ? { ...current.writing, ended: { at, outcome: "stopped" } }
+              : current.writing,
+          );
+          return;
+        }
+        if (chat.run.status === "completed") {
+          if (writing.ended?.outcome === "unfinished") return;
+          yield* updateWritingInRegistry(entry.courseUid, (current, at) =>
+            current.writing?.threadId === threadId
+              ? { ...current.writing, ended: { at, outcome: "unfinished" } }
+              : current.writing,
+          );
+          return;
+        }
+        if (chat.run.status === "interrupted" || chat.run.status === "cancelled") {
+          if (writing.ended?.outcome === "stopped") return;
+          yield* updateWritingInRegistry(entry.courseUid, (current, at) =>
+            current.writing?.threadId === threadId
+              ? { ...current.writing, ended: { at, outcome: "stopped" } }
+              : current.writing,
+          );
+          return;
+        }
+        const failure = yield* readRunFailure(threadId, chat.run).pipe(
+          Effect.mapError(
+            (cause) => new LearnStorageError({ operation: "read", path: threadId, cause }),
+          ),
+        );
+        // Paused by usage limit is read from the chat, never stored as `ended`.
+        if (failure?.class === "usage_limit") {
+          if (writing.ended !== undefined) {
+            yield* updateWritingInRegistry(entry.courseUid, (current) => {
+              if (current.writing?.threadId !== threadId || current.writing.ended === undefined) {
+                return current.writing;
+              }
+              const { ended: _cleared, ...paused } = current.writing;
+              return paused;
+            });
+          }
+          return;
+        }
+        const message =
+          failure?.message === undefined ? undefined : clip(failure.message, MESSAGE_MAX_CHARS);
+        if (writing.ended?.outcome === "failed" && writing.ended.message === message) return;
+        yield* updateWritingInRegistry(entry.courseUid, (current, at) =>
+          current.writing?.threadId === threadId
+            ? {
+                ...current.writing,
+                ended: {
+                  at,
+                  outcome: "failed",
+                  ...(message === undefined ? {} : { message }),
+                },
+              }
+            : current.writing,
+        );
+      }
+    }
+  });
+
+  const follow: LearnChapterWriter["Service"]["follow"] = Effect.fn("LearnChapterWriter.follow")(
+    function* (threadId) {
+      const entries = yield* registry.list;
+      const owner = entries.find((entry) => entry.writing?.threadId === threadId);
+      if (owner !== undefined) {
+        yield* withCourseLock(owner.courseUid)(followLocked(owner.courseUid, threadId));
+        return;
+      }
+      // An older closed chapter writer chat that woke up must be closed again.
+      const historical = entries.find((entry) => entry.authoringThreadIds.includes(threadId));
+      if (historical === undefined) return;
+      const thread = yield* projections.findThread(threadId).pipe(Effect.orElseSucceed(() => null));
+      if (thread?.courseCreation === "closed") {
+        yield* chats.finishClosing(threadId);
+      }
+    },
+  );
+
+  /**
+   * Picks the tutor for the next chapter: the one that wrote the previous chapter if it is still
+   * connected, allowed in this project, and still has that model; else the project's normal choice.
+   */
+  const pickChapterTutor = Effect.fnUntraced(function* (
+    entry: LearnRegistryRepository.LearnRegistryEntry,
+    projectId: ProjectId | null,
+  ) {
+    const settings = Option.getOrUndefined(yield* serverSettings.getSettings.pipe(Effect.option));
+    const project =
+      projectId === null
+        ? undefined
+        : Option.getOrUndefined(
+            yield* projects.getById(projectId).pipe(Effect.orElseSucceed(() => Option.none())),
+          );
+    const effectiveSettings =
+      settings === undefined
+        ? undefined
+        : resolveProjectSettings(settings, projectId, project).settings;
+    const defaultRuntimeMode = effectiveSettings?.defaultRuntimeMode ?? DEFAULT_RUNTIME_MODE;
+    for (const threadId of [...entry.authoringThreadIds].reverse()) {
+      const previous = yield* projections
+        .findThread(threadId)
+        .pipe(Effect.orElseSucceed(() => null));
+      if (previous === null) continue;
+      const ok = yield* isUsableLearnModelSelection(
+        settings,
+        previous.modelSelection,
+        projectId,
+      ).pipe(Effect.provideService(ProviderInstanceRegistry.ProviderInstanceRegistry, providers));
+      if (ok) {
+        return {
+          modelSelection: previous.modelSelection,
+          runtimeMode: previous.runtimeMode ?? defaultRuntimeMode,
+        };
+      }
+      break;
+    }
+    const fallback = yield* defaultLearnAgentSelection(settings, projectId, project).pipe(
+      Effect.provideService(ProviderInstanceRegistry.ProviderInstanceRegistry, providers),
+    );
+    return fallback === undefined
+      ? undefined
+      : {
+          modelSelection: fallback,
+          runtimeMode: defaultRuntimeMode,
+        };
+  });
+
+  /**
+   * Registers a course opened directly before the library scanned it, or rejects a duplicate copy.
+   * Caller holds `withCourseLock(courseUid)` and must not hold `registry.modify`.
+   */
+  const ensureCourseRegistered = Effect.fnUntraced(function* (input: {
+    readonly courseUid: string;
+    readonly workspaceRoot: string;
+    readonly courseId: string;
+    readonly title: string;
+    readonly archivedAt: string | undefined;
+  }) {
+    const key = LearnRegistryRepository.learnRegistryPathKey(input.workspaceRoot);
+    const existingEntries = yield* registry.list;
+    const byUid = existingEntries.find((entry) => entry.courseUid === input.courseUid);
+    if (byUid !== undefined) {
+      if (LearnRegistryRepository.learnRegistryPathKey(byUid.workspaceRoot) === key) return byUid;
+      if (yield* exists(byUid.workspaceRoot)) {
+        return yield* new LearnChapterWriteConflictError({
+          courseUid: input.courseUid,
+          reason: "duplicate",
+        });
+      }
+    }
+    for (const other of existingEntries) {
+      if (other.courseUid === input.courseUid) continue;
+      if (LearnRegistryRepository.learnRegistryPathKey(other.workspaceRoot) === key) {
+        return yield* new LearnOtherCourseError({ workspaceRoot: input.workspaceRoot });
+      }
+      if (other.courseId === input.courseId && (yield* exists(other.workspaceRoot))) {
+        return yield* new LearnChapterWriteConflictError({
+          courseUid: input.courseUid,
+          reason: "duplicate",
+        });
+      }
+    }
+    const existingProject = yield* projects
+      .getByWorkspaceRoot(input.workspaceRoot)
+      .pipe(
+        Effect.mapError(
+          (cause) => new LearnStorageError({ operation: "read", path: input.workspaceRoot, cause }),
+        ),
+      );
+    const projectId = Option.getOrUndefined(existingProject)?.id;
+    const at = yield* nowIso;
+    const result = yield* registry.modify((entries) => {
+      const currentByUid = entries.find((item) => item.courseUid === input.courseUid);
+      if (currentByUid !== undefined) {
+        if (LearnRegistryRepository.learnRegistryPathKey(currentByUid.workspaceRoot) === key) {
+          return Effect.succeed({
+            next: entries,
+            result: { entry: currentByUid, moved: undefined },
+          });
+        }
+        // Rebind a course whose old folder disappeared, dropping any stale projectId from the old path.
+        const movedWriting =
+          currentByUid.writing === undefined
+            ? undefined
+            : {
+                ...currentByUid.writing,
+                closedAt: currentByUid.writing.closedAt ?? at,
+                moved: true as const,
+              };
+        const { projectId: _oldProjectId, ...keptCurrent } = currentByUid;
+        const rebound: LearnRegistryRepository.LearnRegistryEntry = {
+          ...keptCurrent,
+          workspaceRoot: input.workspaceRoot,
+          ...(projectId === undefined ? {} : { projectId }),
+          ...(movedWriting === undefined ? {} : { writing: movedWriting }),
+          updatedAt: at,
+        };
+        return Effect.succeed({
+          next: entries.map((item) => (item === currentByUid ? rebound : item)),
+          result: {
+            entry: rebound,
+            moved:
+              movedWriting === undefined
+                ? undefined
+                : {
+                    courseUid: currentByUid.courseUid,
+                    oldWorkspaceRoot: currentByUid.workspaceRoot,
+                    threadId: movedWriting.threadId,
+                  },
+          },
+        });
+      }
+      const atPath = LearnRegistryRepository.findLearnRegistryEntryByWorkspace(
+        entries,
+        input.workspaceRoot,
+      );
+      if (atPath !== undefined) {
+        return Effect.fail(new LearnOtherCourseError({ workspaceRoot: input.workspaceRoot }));
+      }
+      const created = LearnRegistryRepository.createLearnRegistryEntry({
+        courseUid: input.courseUid,
+        courseId: input.courseId,
+        workspaceRoot: input.workspaceRoot,
+        projectId,
+        title: input.title,
+        archivedAt: input.archivedAt,
+        at,
+      });
+      return Effect.succeed({
+        next: [...entries, created],
+        result: { entry: created, moved: undefined },
+      });
+    });
+    if (result.moved !== undefined) yield* finishMovedCourse(result.moved);
+    return result.entry;
+  });
+
+  /** Checks whether another live course folder shares this entry's uid or courseId. */
+  const isDuplicateCourse = Effect.fnUntraced(function* (
+    entry: LearnRegistryRepository.LearnRegistryEntry,
+    workspaceRoot: string,
+  ) {
+    const key = LearnRegistryRepository.learnRegistryPathKey(workspaceRoot);
+    if (LearnRegistryRepository.learnRegistryPathKey(entry.workspaceRoot) !== key) return true;
+    const entries = yield* registry.list;
+    for (const other of entries) {
+      if (other.courseUid === entry.courseUid) continue;
+      if (other.courseId !== entry.courseId) continue;
+      if (other.createdAt < entry.createdAt && (yield* exists(other.workspaceRoot))) return true;
+    }
+    return false;
+  });
+
+  const ensureCourseProjectId = Effect.fnUntraced(function* (
+    entry: LearnRegistryRepository.LearnRegistryEntry,
+    workspaceRoot: string,
+    title: string,
+  ) {
+    const targetKey = LearnRegistryRepository.learnRegistryPathKey(workspaceRoot);
+    const existing = yield* findLearnCourseProjectId({
+      projectId: entry.projectId,
+      workspaceRoot,
+    }).pipe(Effect.provideService(ProjectService.ProjectService, projects));
+    if (existing !== undefined) {
+      const found = yield* projects
+        .getById(existing)
+        .pipe(
+          Effect.mapError(
+            (cause) => new LearnStorageError({ operation: "read", path: workspaceRoot, cause }),
+          ),
+        );
+      if (
+        Option.isSome(found) &&
+        LearnRegistryRepository.learnRegistryPathKey(found.value.workspaceRoot) === targetKey
+      ) {
+        return existing;
+      }
+    }
+    const byRoot = yield* projects
+      .getByWorkspaceRoot(workspaceRoot)
+      .pipe(
+        Effect.mapError(
+          (cause) => new LearnStorageError({ operation: "read", path: workspaceRoot, cause }),
+        ),
+      );
+    if (Option.isSome(byRoot)) return byRoot.value.id;
+    const projectId = ProjectId.make(yield* uuid);
+    yield* projects
+      .create({
+        commandId: CommandId.make(`learn-chapter-project:${yield* uuid}`),
+        projectId,
+        title,
+        workspaceRoot,
+      })
+      .pipe(
+        Effect.mapError(
+          (cause) => new LearnStorageError({ operation: "write", path: workspaceRoot, cause }),
+        ),
+      );
+    return projectId;
+  });
+
+  const start: LearnChapterWriter["Service"]["start"] = Effect.fn("LearnChapterWriter.start")(
+    function* (input, options) {
+      const workspace = yield* overlay.resolveWorkspace(input.workspaceRoot).pipe(
+        Effect.catchTags({
+          LearnWorkspaceInvalidError: (error) =>
+            error.reason === "not-found"
+              ? Effect.fail(
+                  new LearnChapterWriteConflictError({
+                    courseUid: input.courseUid,
+                    reason: "missing-folder",
+                  }),
+                )
+              : Effect.fail(error),
+        }),
+      );
+      const closedInThisCall = new Set<ThreadId>();
+
+      // Loop handles retries after waiting for a save or closing an old chat outside the lock.
+      while (true) {
+        yield* history.whenSaved(workspace.root);
+
+        type LockStep =
+          | { readonly _tag: "Done"; readonly result: LearnWriteNextChapterResult }
+          | { readonly _tag: "WaitSave" }
+          | {
+              readonly _tag: "CloseChat";
+              readonly threadId: ThreadId;
+              readonly clearMoved: boolean;
+            };
+
+        const step: LockStep = yield* withCourseLock(input.courseUid)(
+          Effect.gen(function* () {
+            if (yield* history.hasPendingSave(workspace.root)) {
+              return { _tag: "WaitSave" } as const;
+            }
+
+            // Step 1: follow existing record once; return it if still active/paused.
+            const listed = (yield* registry.list).find(
+              (item) => item.courseUid === input.courseUid,
+            );
+            if (listed?.writing !== undefined && listed.writing.moved !== true) {
+              yield* followLocked(listed.courseUid, listed.writing.threadId);
+            }
+            const afterFollow = (yield* registry.list).find(
+              (item) => item.courseUid === input.courseUid,
+            );
+            if (
+              afterFollow !== undefined &&
+              LearnRegistryRepository.learnRegistryPathKey(afterFollow.workspaceRoot) ===
+                LearnRegistryRepository.learnRegistryPathKey(workspace.root) &&
+              isLearnChapterWritingOpen(afterFollow.writing)
+            ) {
+              return {
+                _tag: "Done",
+                result: { _tag: "Started", writing: afterFollow.writing },
+              } as const;
+            }
+
+            // Step 2 & 3: read course, verify folder/identity/results, register if opened directly.
+            const identityRead = yield* overlay.readIdentity(workspace);
+            const foundUid = yield* learn.findCourseUid({ workspaceRoot: workspace.root });
+            if (foundUid.isUnreadable) {
+              return yield* new LearnResultsIssueError({ issue: "results-missing" });
+            }
+            if (foundUid.courseUid !== undefined && foundUid.courseUid !== input.courseUid) {
+              return yield* new LearnOtherCourseError({ workspaceRoot: workspace.root });
+            }
+            const tree = yield* learn.getTree({
+              workspaceRoot: workspace.root,
+              showsResultsIssue: true,
+            });
+            if (tree.resultsIssue !== undefined) {
+              return yield* new LearnResultsIssueError({ issue: tree.resultsIssue });
+            }
+            if (tree.courseUid !== undefined && tree.courseUid !== input.courseUid) {
+              return yield* new LearnOtherCourseError({ workspaceRoot: workspace.root });
+            }
+
+            const entry = yield* ensureCourseRegistered({
+              courseUid: input.courseUid,
+              workspaceRoot: workspace.root,
+              courseId: tree.courseId,
+              title: tree.title,
+              archivedAt: LearnOverlayService.learnIdentityArchivedAt(
+                LearnOverlayService.learnIdentityOf(identityRead),
+              ),
+            });
+
+            if (entry.archivedAt !== undefined) {
+              return yield* new LearnChapterWriteConflictError({
+                courseUid: input.courseUid,
+                reason: "archived",
+              });
+            }
+            if (yield* isDuplicateCourse(entry, workspace.root)) {
+              return yield* new LearnChapterWriteConflictError({
+                courseUid: input.courseUid,
+                reason: "duplicate",
+              });
+            }
+
+            // Step 4: a save may have begun while reading the course; leave lock, wait, retry.
+            if (yield* history.hasPendingSave(workspace.root)) {
+              return { _tag: "WaitSave" } as const;
+            }
+
+            // Step 5: refuse if any tutor or background task works anywhere in this course's project.
+            // Exclude a previous ended/moved writer and its helpers that Step 7 is about to close
+            // (so Retry / Try again shares `chats.close` instead of refusing as `tutor-busy`).
+            const resolvedProjectId = yield* findLearnCourseProjectId({
+              projectId: entry.projectId,
+              workspaceRoot: workspace.root,
+            }).pipe(Effect.provideService(ProjectService.ProjectService, projects));
+            const excludePreviousWriter =
+              entry.writing !== undefined && !closedInThisCall.has(entry.writing.threadId)
+                ? [entry.writing.threadId]
+                : undefined;
+            if (
+              yield* isLearnCourseWriting(
+                {
+                  ...entry,
+                  workspaceRoot: workspace.root,
+                  projectId: resolvedProjectId,
+                },
+                {
+                  includeChildren: true,
+                  excludeRootThreadIds: excludePreviousWriter,
+                },
+              ).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projections))
+            ) {
+              return yield* new LearnChapterWriteConflictError({
+                courseUid: input.courseUid,
+                reason: "tutor-busy",
+              });
+            }
+
+            // Step 6: confirm the requested stage is still what the course needs next.
+            const progress = learnStagedProgress(tree.nodes, tree.clusters ?? []);
+            const nextStage = progress === null ? null : learnStagedStageKey(progress);
+            if (progress === null || progress.next === null || nextStage !== input.stage) {
+              return {
+                _tag: "Done",
+                result: {
+                  _tag: "Stale",
+                  ...(nextStage === null ? {} : { nextStage }),
+                  ...(visibleLearnChapterWriting(entry.writing) === undefined
+                    ? {}
+                    : { writing: visibleLearnChapterWriting(entry.writing)! }),
+                },
+              } as const;
+            }
+
+            // Step 7: close the chat of an ended or moved record outside the lock before starting.
+            const previousWriting = entry.writing;
+            if (previousWriting !== undefined && !closedInThisCall.has(previousWriting.threadId)) {
+              if (previousWriting.closedAt === undefined) {
+                yield* updateWritingInRegistry(entry.courseUid, (current, at) =>
+                  current.writing?.threadId === previousWriting.threadId
+                    ? { ...current.writing, closedAt: at }
+                    : current.writing,
+                );
+              }
+              return {
+                _tag: "CloseChat",
+                threadId: previousWriting.threadId,
+                clearMoved: previousWriting.moved === true,
+              } as const;
+            }
+
+            // Step 8 & 9: pick tutor, save record + authoringThreadIds in one write, launch thread.
+            const runtime = yield* pickChapterTutor(entry, resolvedProjectId ?? null);
+            if (runtime === undefined) {
+              return yield* new LearnChapterWriteConflictError({
+                courseUid: input.courseUid,
+                reason: "no-tutor",
+              });
+            }
+            const projectId = yield* ensureCourseProjectId(entry, workspace.root, tree.title);
+            const next = progress.next;
+            const rawClusterTitle =
+              next.kind === "continue" && next.cluster
+                ? next.cluster.title?.trim() || next.cluster.id.trim()
+                : "";
+            const clippedClusterTitle = clip(rawClusterTitle, TITLE_MAX_CHARS).trim();
+            const clusterTitle = clippedClusterTitle.length > 0 ? clippedClusterTitle : undefined;
+            const turn = buildStagedCourseTurn({
+              workspaceRoot: workspace.root,
+              courseTitle: tree.title,
+              nodes: tree.nodes,
+              progress,
+              learner: learnStagedLearnerEvidence(tree.nodes, tree.mistakes ?? [], next.slugs),
+              hasMaterial: tree.hasMaterial,
+              briefId: yield* uuid,
+            });
+            if (turn === null) {
+              return { _tag: "Done", result: { _tag: "Stale" } } as const;
+            }
+
+            const threadId = ThreadId.make(yield* uuid);
+            const commandId = CommandId.make(`learn-chapter:${yield* uuid}`);
+            const startedAt = yield* nowIso;
+            const writing: LearnChapterWriting = {
+              stage: nextStage,
+              slugs: [...next.slugs],
+              ...(clusterTitle === undefined ? {} : { clusterTitle }),
+              threadId,
+              startedBy: options?.startedBy ?? "learner",
+              startedAt,
+            };
+
+            const savedEntry = yield* registry.modify((entries) => {
+              const found = entries.find((item) => item.courseUid === entry.courseUid);
+              if (found === undefined) {
+                return Effect.fail(new LearnOtherCourseError({ workspaceRoot: workspace.root }));
+              }
+              const nextEntry: LearnRegistryRepository.LearnRegistryEntry = {
+                ...found,
+                projectId,
+                writing,
+                authoringThreadIds: [
+                  ...found.authoringThreadIds.filter((id) => id !== threadId),
+                  threadId,
+                ],
+                updatedAt: startedAt,
+              };
+              return Effect.succeed({
+                next: entries.map((item) => (item === found ? nextEntry : item)),
+                result: nextEntry,
+              });
+            });
+            yield* publishUpsert(savedEntry);
+
+            const threadTitle =
+              next.kind === "repair"
+                ? clip(`Repair course: ${tree.title}`, TITLE_MAX_CHARS)
+                : clip(
+                    clusterTitle === undefined
+                      ? `Continue course: ${tree.title}`
+                      : `Write chapter: ${clusterTitle}`,
+                    TITLE_MAX_CHARS,
+                  );
+
+            // Only roll back the record if the thread does not exist afterwards.
+            const launchResult = yield* Effect.uninterruptibleMask((restore) =>
+              Effect.gen(function* () {
+                const exit = yield* Effect.exit(
+                  restore(
+                    threadLaunch.launch({
+                      commandId,
+                      threadId,
+                      projectId,
+                      title: threadTitle,
+                      titleRenamed: true,
+                      courseCreation: true,
+                      modelSelection: runtime.modelSelection,
+                      runtimeMode: runtime.runtimeMode,
+                      interactionMode: "default",
+                      workspaceStrategy: { type: "root" },
+                      initialMessage: {
+                        text: `${turn.prompt}\n\n${formatComposerContextReference(turn.brief)}`,
+                        attachments: [],
+                        context: { version: 1, records: [turn.brief] },
+                      },
+                      createdBy: "user",
+                      creationSource: "server",
+                    }),
+                  ),
+                );
+                if (Exit.isSuccess(exit)) {
+                  yield* chats.setInUse(threadId, true);
+                  return { _tag: "Started", writing } as const;
+                }
+                const existingThread = yield* projections
+                  .findThread(threadId)
+                  .pipe(Effect.orElseSucceed(() => null));
+                if (existingThread !== null) {
+                  // Thread exists: keep and follow it, whatever failed after creation.
+                  yield* chats.setInUse(threadId, true);
+                  return { _tag: "Started", writing } as const;
+                }
+                yield* clearWritingInRegistry(
+                  entry.courseUid,
+                  (current) => current.writing?.threadId === threadId,
+                  threadId,
+                ).pipe(
+                  Effect.catch((cause) =>
+                    Effect.logWarning(
+                      "learn chapter writer could not roll back unlaunched record",
+                      {
+                        courseUid: entry.courseUid,
+                        threadId,
+                        cause,
+                      },
+                    ),
+                  ),
+                );
+                if (Cause.hasInterruptsOnly(exit.cause)) return yield* Effect.interrupt;
+                const error = Cause.findErrorOption(exit.cause);
+                const errVal = Option.getOrUndefined(error);
+                if (
+                  typeof errVal === "object" &&
+                  errVal !== null &&
+                  "_tag" in errVal &&
+                  errVal._tag === "ThreadManagementProviderInstanceDisabledError"
+                ) {
+                  return yield* new LearnChapterWriteConflictError({
+                    courseUid: input.courseUid,
+                    reason: "no-tutor",
+                  });
+                }
+                return yield* new LearnStorageError({
+                  operation: "write",
+                  path: workspace.root,
+                  cause: Cause.squash(exit.cause),
+                });
+              }),
+            );
+            return { _tag: "Done", result: launchResult } as const;
+          }),
+        );
+
+        if (step._tag === "Done") return step.result;
+        if (step._tag === "WaitSave") continue;
+        // Close old chat outside the lock (may take up to 40s).
+        const quiet = yield* chats.close(step.threadId);
+        if (!quiet) {
+          return yield* new LearnChapterWriteConflictError({
+            courseUid: input.courseUid,
+            reason: "tutor-stopping",
+          });
+        }
+        closedInThisCall.add(step.threadId);
+        if (step.clearMoved) {
+          yield* withCourseLock(input.courseUid)(
+            clearWritingInRegistry(
+              input.courseUid,
+              (current) =>
+                current.writing?.threadId === step.threadId && current.writing.moved === true,
+            ),
+          );
+        }
+      }
+    },
+  );
+
+  const stop: LearnChapterWriter["Service"]["stop"] = Effect.fn("LearnChapterWriter.stop")(
+    function* (input) {
+      const workspace = yield* overlay.resolveWorkspace(input.workspaceRoot);
+      const key = LearnRegistryRepository.learnRegistryPathKey(workspace.root);
+      return yield* withCourseLock(input.courseUid)(
+        Effect.gen(function* () {
+          const before = (yield* registry.list).find(
+            (item) =>
+              item.courseUid === input.courseUid &&
+              LearnRegistryRepository.learnRegistryPathKey(item.workspaceRoot) === key,
+          );
+          if (before?.writing !== undefined && isLearnChapterWritingOpen(before.writing)) {
+            // The tutor may have finished a moment ago; follow first so a ready chapter is never "stopped".
+            yield* followLocked(before.courseUid, before.writing.threadId);
+          }
+          const entry = (yield* registry.list).find(
+            (item) =>
+              item.courseUid === input.courseUid &&
+              LearnRegistryRepository.learnRegistryPathKey(item.workspaceRoot) === key,
+          );
+          if (entry === undefined || !isLearnChapterWritingOpen(entry.writing)) {
+            const visible = visibleLearnChapterWriting(entry?.writing);
+            return visible === undefined ? {} : { writing: visible };
+          }
+          const threadId = entry.writing.threadId;
+          const updated = yield* updateWritingInRegistry(entry.courseUid, (current, at) =>
+            current.writing?.threadId === threadId && isLearnChapterWritingOpen(current.writing)
+              ? {
+                  ...current.writing,
+                  closedAt: at,
+                  ended: { at, outcome: "stopped" },
+                }
+              : current.writing,
+          );
+          if (updated?.writing?.closedAt !== undefined) {
+            yield* chats.closeInBackground(threadId);
+          }
+          const visible = visibleLearnChapterWriting(updated?.writing ?? entry.writing);
+          return visible === undefined ? {} : { writing: visible };
+        }),
+      );
+    },
+  );
+
+  const chapterForThread: LearnChapterWriter["Service"]["chapterForThread"] = Effect.fn(
+    "LearnChapterWriter.chapterForThread",
+  )(function* (threadId) {
+    const entry = (yield* registry.list).find((item) => item.writing?.threadId === threadId);
+    return entry?.writing?.slugs;
+  });
+
+  const closeForArchive: LearnChapterWriter["Service"]["closeForArchive"] = Effect.fn(
+    "LearnChapterWriter.closeForArchive",
+  )(function* (courseUid) {
+    yield* withCourseLock(courseUid)(
+      Effect.gen(function* () {
+        const entry = (yield* registry.list).find((item) => item.courseUid === courseUid);
+        const writing = entry?.writing;
+        if (entry === undefined || writing === undefined || writing.moved === true) return;
+        const threadId = writing.threadId;
+        if (writing.closedAt === undefined) {
+          yield* updateWritingInRegistry(courseUid, (current, at) => {
+            if (current.writing?.threadId !== threadId || current.writing.closedAt !== undefined) {
+              return current.writing;
+            }
+            return {
+              ...current.writing,
+              closedAt: at,
+              ...(current.writing.ended === undefined ? { ended: { at, outcome: "stopped" } } : {}),
+            };
+          });
+        }
+        yield* chats.closeInBackground(threadId);
+      }),
+    );
+  });
+
+  const markClosedForDelete: LearnChapterWriter["Service"]["markClosedForDelete"] = Effect.fn(
+    "LearnChapterWriter.markClosedForDelete",
+  )(function* (courseUid) {
+    yield* withCourseLock(courseUid)(
+      updateWritingInRegistry(courseUid, (current, at) => {
+        if (current.writing === undefined || current.writing.closedAt !== undefined) {
+          return current.writing;
+        }
+        return {
+          ...current.writing,
+          closedAt: at,
+          ...(current.writing.ended === undefined ? { ended: { at, outcome: "stopped" } } : {}),
+        };
+      }),
+    );
+  });
+
+  const reconcileEntry = Effect.fnUntraced(
+    function* (entry: LearnRegistryRepository.LearnRegistryEntry) {
+      const writing = entry.writing;
+      if (writing === undefined) return;
+      const threadId = writing.threadId;
+      if (writing.moved === true) {
+        yield* finishMovedCourse({
+          courseUid: entry.courseUid,
+          oldWorkspaceRoot: entry.workspaceRoot,
+          threadId,
+        });
+        return;
+      }
+      const chat = yield* chats
+        .read(threadId)
+        .pipe(
+          Effect.mapError(
+            (cause) => new LearnStorageError({ operation: "read", path: threadId, cause }),
+          ),
+        );
+      if (chat._tag === "Gone") {
+        if (writing.closedAt !== undefined) {
+          yield* chats.finishClosing(threadId);
+        }
+        yield* withCourseLock(entry.courseUid)(
+          clearWritingInRegistry(
+            entry.courseUid,
+            (current) => current.writing?.threadId === threadId,
+            threadId,
+          ),
+        );
+        return;
+      }
+      // Hand over the save with its chapter before clearing the record, so PR 5 knows its slugs.
+      // Runs even if `closedAt` was written right as the final lesson completed.
+      if (chat._tag === "Ended" && chat.run?.status === "completed") {
+        yield* history.commitInBackground({
+          workspaceRoot: entry.workspaceRoot,
+          trigger: "turn",
+          writeLessonIds: mapIds.write(entry.workspaceRoot),
+          chapterSlugs: writing.slugs,
+        });
+      }
+      if (writing.closedAt !== undefined) {
+        yield* chats.finishClosing(threadId);
+      }
+      yield* withCourseLock(entry.courseUid)(followLocked(entry.courseUid, threadId));
+      const latest = (yield* registry.list).find((item) => item.courseUid === entry.courseUid);
+      if (latest?.writing?.threadId === threadId && isLearnChapterWritingOpen(latest.writing)) {
+        yield* chats.setInUse(threadId, true);
+      }
+    },
+    (effect, entry) =>
+      effect.pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("learn chapter writer could not reconcile a course on start", {
+            courseUid: entry.courseUid,
+            cause,
+          }),
+        ),
+      ),
+  );
+
+  const reconcileOnStart: LearnChapterWriter["Service"]["reconcileOnStart"] = Effect.gen(
+    function* () {
+      const entries = yield* registry.list;
+      yield* Effect.forEach(
+        entries.filter((entry) => entry.writing !== undefined),
+        reconcileEntry,
+        { discard: true },
+      );
+    },
+  ).pipe(Effect.withSpan("LearnChapterWriter.reconcileOnStart"));
+
+  const stream: LearnChapterWriter["Service"]["stream"] = Stream.unwrap(
+    Effect.gen(function* () {
+      // Subscribe before reading so no transition is missed.
+      const subscription = yield* PubSub.subscribe(changes);
+      const courses = (yield* registry.list).flatMap((entry) => {
+        const visible = toWritingEntry(entry);
+        return visible === undefined ? [] : [visible];
+      });
+      const snapshot: LearnWritingStreamEvent = { _tag: "Snapshot", courses };
+      return Stream.concat(Stream.make(snapshot), Stream.fromSubscription(subscription));
+    }),
+  ).pipe(Stream.scoped);
+
+  return LearnChapterWriter.of({
+    stream,
+    withCourseLock,
+    start,
+    stop,
+    follow,
+    reconcileOnStart,
+    chapterForThread,
+    finishMovedCourse,
+    closeForArchive,
+    markClosedForDelete,
+    notifyCourseRemoved: publishRemoved,
+  });
+});
+
+export const layer = Layer.effect(LearnChapterWriter, make).pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      LearnChats.layer,
+      LearnRegistryRepository.layer,
+      LearnOverlayService.layer,
+      LearnMapIds.layer,
+    ),
+  ),
+);

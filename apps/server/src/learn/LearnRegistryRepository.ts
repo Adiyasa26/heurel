@@ -1,5 +1,5 @@
 import { IsoDateTime, PositiveInt, ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
-import { LearnCourseId, LearnCourseUid } from "@heurel/contracts/learn";
+import { LearnChapterWriting, LearnCourseId, LearnCourseUid } from "@heurel/contracts/learn";
 import { writeFileStringAtomically } from "@heurel/shared/atomicWrite";
 import { normalizeProjectPathForComparison } from "@heurel/shared/path";
 import * as Context from "effect/Context";
@@ -29,10 +29,33 @@ export const LearnRegistryEntry = Schema.Struct({
   authoringThreadIds: Schema.Array(ThreadId),
   forkedFrom: Schema.optional(LearnCourseUid),
   archivedAt: Schema.optional(IsoDateTime),
+  writing: Schema.optional(LearnChapterWriting),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
 export type LearnRegistryEntry = typeof LearnRegistryEntry.Type;
+
+/** Builds a new course registry entry; shared by library reconciliation and direct chapter writes. */
+export const createLearnRegistryEntry = (input: {
+  readonly courseUid: string;
+  readonly courseId: string;
+  readonly workspaceRoot: string;
+  readonly projectId?: ProjectId | undefined;
+  readonly title?: string | undefined;
+  readonly archivedAt?: string | undefined;
+  readonly at: string;
+}): LearnRegistryEntry => ({
+  courseUid: input.courseUid,
+  courseId: input.courseId,
+  workspaceRoot: input.workspaceRoot,
+  ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+  ...(input.title === undefined ? {} : { title: input.title }),
+  edition: 1,
+  authoringThreadIds: [],
+  ...(input.archivedAt === undefined ? {} : { archivedAt: input.archivedAt }),
+  createdAt: input.at,
+  updatedAt: input.at,
+});
 
 const LearnRegistryFile = Schema.Struct({
   version: Schema.Literal(1),
