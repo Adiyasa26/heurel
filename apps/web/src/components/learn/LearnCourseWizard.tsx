@@ -265,7 +265,7 @@ export function LearnCourseWizard({
     setError(null);
     setPosition(next);
   };
-  const generate = async (target: LearnDraft, tutor = modelSelection) => {
+  const generate = async (target: LearnDraft, tutor?: typeof modelSelection) => {
     setBusy(true);
     setError(null);
     const result = await actions.generateDraft({
@@ -304,7 +304,7 @@ export function LearnCourseWizard({
         environmentId={environmentId}
         draft={draft}
         busy={busy}
-        onRetry={canGenerate ? () => void generate(draft, draft.modelSelection) : null}
+        onRetry={canGenerate ? () => void generate(draft) : null}
         onChooseTutor={permissions.canGenerateDraft ? (tutor) => void generate(draft, tutor) : null}
         onStop={permissions.canStopGeneration ? () => void stop(draft) : null}
         onReturn={() => {
@@ -490,7 +490,7 @@ export function LearnCourseWizard({
       }}
       onMove={move}
       onSave={save}
-      onGenerate={canGenerate ? () => void generate(draft) : null}
+      onGenerate={canGenerate ? () => void generate(draft, modelSelection) : null}
       onStatus={recovery ? () => setReturned(null) : null}
     />
   );
