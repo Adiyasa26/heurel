@@ -45,7 +45,11 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { classifyLearnCourseFolder, removeLearnCourseStorage } from "./learnCourseCleanup.ts";
 import { makeLearnCourseFiles } from "./learnCourseFiles.ts";
-import { hasLiveRunOnThreads, listProjectThreadIds } from "./learnCourseRuns.ts";
+import {
+  findLearnCourseProjectId,
+  hasLiveRunOnThreads,
+  isLearnCourseWriting,
+} from "./learnCourseRuns.ts";
 import { updateLearningTreeMarkdownTitle, updateLearnTreeJsonTitle } from "./learnCourseTitle.ts";
 import * as LearnChats from "./LearnChats.ts";
 import * as LearnDraftRepository from "./LearnDraftRepository.ts";
@@ -918,18 +922,9 @@ const make = Effect.gen(function* () {
           reason: "live-run",
         });
       }
-      const foundProjectId =
-        entry.projectId ??
-        Option.getOrUndefined(
-          yield* projects
-            .getByWorkspaceRoot(entry.workspaceRoot)
-            .pipe(
-              Effect.mapError(
-                (cause) =>
-                  new LearnStorageError({ operation: "read", path: entry.workspaceRoot, cause }),
-              ),
-            ),
-        )?.id;
+      const foundProjectId = yield* findLearnCourseProjectId(entry).pipe(
+        Effect.provideService(ProjectService.ProjectService, projects),
+      );
       // The project of a missing course can have another course by now.
       const isProjectOfOther = library.courses.some(
         (course) =>
@@ -938,19 +933,11 @@ const make = Effect.gen(function* () {
           course.projectId === foundProjectId,
       );
       const resolvedProjectId = isProjectOfOther ? undefined : foundProjectId;
-      const threadIds: Array<ThreadId> = [...entry.authoringThreadIds];
-      if (entry.tutorThreadId !== undefined) threadIds.push(entry.tutorThreadId);
-      if (resolvedProjectId !== undefined) {
-        const projectThreadIds = yield* listProjectThreadIds(resolvedProjectId).pipe(
+      if (
+        yield* isLearnCourseWriting({ ...entry, projectId: resolvedProjectId }).pipe(
           Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
-          Effect.mapError(
-            (cause) =>
-              new LearnStorageError({ operation: "read", path: entry.workspaceRoot, cause }),
-          ),
-        );
-        threadIds.push(...projectThreadIds);
-      }
-      if (yield* hasLiveRun(threadIds)) {
+        )
+      ) {
         return yield* new LearnCourseConflictError({
           courseUid: input.courseUid,
           reason: "live-run",
