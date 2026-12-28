@@ -1,8 +1,24 @@
+import { scopeThreadRef } from "@heurel/client-runtime/environment";
+import {
+  findLearnCourseWriting,
+  isLearnChapterWritingOpen,
+  isLearnChapterWritingPaused,
+  type LearnWritingState,
+} from "@heurel/client-runtime/state/learn";
+import { resolvePendingThreadAttention } from "@heurel/client-runtime/state/thread-requests";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { LearnDraft, LearnLibraryCourse } from "@heurel/contracts/learn";
 import { T, useGT } from "gt-react";
 import { use, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
-import { LearnBook, LearnBookPile, LearnBookshelf, LearnNewBook } from "./LearnBookSpine";
+import { useChildThreadInputs, useQuietThreadShell } from "~/state/entities";
+import {
+  LearnBook,
+  LearnBookPile,
+  LearnBookshelf,
+  type LearnBookStatusTag,
+  LearnNewBook,
+} from "./LearnBookSpine";
 import { LearnDraftFolder } from "./LearnDraftFolder";
 import { LearnDrawer } from "./LearnDrawer";
 import { LearnShelfDrag, SortableVolume, type ShelfItem } from "./LearnShelfDrag";
@@ -53,6 +69,77 @@ interface CollectionProps {
   query: string;
   onOpen?: () => void;
   sidebar?: { activeWorkspaceRoot: string | null; activeDraftId: string | null };
+}
+
+function LearnLibraryCourseBook({
+  environmentId,
+  course,
+  writingState,
+  seed,
+  subtitle,
+  disabled,
+  active,
+  size,
+  onClick,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly course: LearnLibraryCourse;
+  readonly writingState: LearnWritingState | null | undefined;
+  readonly seed: string;
+  readonly subtitle: string | undefined;
+  readonly disabled: boolean;
+  readonly active: boolean;
+  readonly size: "shelf" | "compact";
+  readonly onClick: () => void;
+}) {
+  const gt = useGT();
+  const writing =
+    writingState != null
+      ? findLearnCourseWriting(writingState, course)
+      : course.writing?.moved === true
+        ? undefined
+        : course.writing;
+  const openWriting = isLearnChapterWritingOpen(writing) ? writing : undefined;
+  const threadRef = openWriting ? scopeThreadRef(environmentId, openWriting.threadId) : null;
+  const shell = useQuietThreadShell(threadRef);
+  const childInputs = useChildThreadInputs(threadRef);
+
+  // A missing folder, unreadable course, or results issue always takes precedence over writing tags.
+  let statusTag: LearnBookStatusTag | undefined;
+  if (
+    course.issue !== "missing_folder" &&
+    course.issue !== "unreadable" &&
+    course.resultsIssue === undefined &&
+    writing !== undefined
+  ) {
+    if (openWriting !== undefined) {
+      if (resolvePendingThreadAttention(shell, childInputs) !== null) {
+        statusTag = { label: gt`Needs your OK`, tone: "attention" };
+      } else if (isLearnChapterWritingPaused(openWriting, shell)) {
+        statusTag = { label: gt`Paused`, tone: "paused" };
+      }
+    } else if (writing.ended !== undefined) {
+      statusTag = { label: gt`Not finished`, tone: "unfinished" };
+    }
+  }
+
+  return (
+    <LearnBook
+      seed={seed}
+      title={course.title}
+      subtitle={subtitle}
+      mastered={course.progress.mastered}
+      total={course.progress.total}
+      showProgress={!course.resultsIssue}
+      disabled={disabled}
+      copy={course.issue === "duplicate"}
+      fresh={isNewLearnCourse(course)}
+      statusTag={statusTag}
+      active={active}
+      size={size}
+      onClick={onClick}
+    />
+  );
 }
 
 export function LearnLibraryCollection(props: CollectionProps) {
@@ -130,16 +217,13 @@ function Collection({
             onClick={onClick}
           />
         ) : (
-          <LearnBook
+          <LearnLibraryCourseBook
+            environmentId={studio.environmentId}
+            course={item}
+            writingState={studio.writing}
             seed={seed}
-            title={title}
             subtitle={courseNote(item)}
-            mastered={item.progress.mastered}
-            total={item.progress.total}
-            showProgress={!item.resultsIssue}
             disabled={missing(item)}
-            copy={item.issue === "duplicate"}
-            fresh={isNewLearnCourse(item)}
             active={active(item)}
             size={size}
             onClick={onClick}

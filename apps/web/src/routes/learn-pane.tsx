@@ -6,6 +6,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
 
 import { LearnPaneView } from "../components/learn/LearnPaneView";
+import { isSameLearnWorkspaceRoot } from "../components/learn/learnPane.logic";
 import { Button } from "../components/ui/button";
 import {
   Empty,
@@ -139,11 +140,20 @@ function LearnPaneRouteView() {
     primaryServerConfig?.cwd ??
     projects[0]?.workspaceRoot ??
     null;
+  const resolvedProject =
+    resolvedWorkspace !== null && primaryEnvironmentId !== null
+      ? projects.find(
+          (project) =>
+            project.environmentId === primaryEnvironmentId &&
+            isSameLearnWorkspaceRoot(project.workspaceRoot, resolvedWorkspace),
+        )
+      : undefined;
 
   return (
     <div className="h-dvh w-screen overflow-hidden bg-background">
       <LearnPaneView
         workspaceRoot={resolvedWorkspace}
+        projectId={resolvedProject?.id ?? null}
         courseId={search.course}
         initialNodeSlug={search.node}
         initialZoomLevel={search.zoom ?? "material"}

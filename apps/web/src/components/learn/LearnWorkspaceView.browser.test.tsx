@@ -84,6 +84,15 @@ const rpc = vi.hoisted(() => ({
   libraryCourses: null as ReadonlyArray<LearnLibraryCourse> | null,
   materials: null as Partial<LearnLibraryRpcClient> | null,
   canUpdateRoutes: true,
+  chapterWriterSupported: false,
+  writingListeners: new Set<
+    (state: import("@heurel/client-runtime/state/learn").LearnWritingState) => void
+  >(),
+  writingState: new Map() as import("@heurel/client-runtime/state/learn").LearnWritingState,
+  threadShells: new Map<
+    string,
+    import("@heurel/client-runtime/state/models").EnvironmentThreadShell
+  >(),
 }));
 vi.mock(import("../../rpc/learn"), async (original) => {
   const actual = await original();
@@ -99,6 +108,22 @@ vi.mock(import("../../rpc/learn"), async (original) => {
             AsyncResult.success({ courses: rpc.libraryCourses!, drafts: [] }),
           ) as unknown as ReturnType<typeof actual.learnLibraryQuery>)
         : actual.learnLibraryQuery(input),
+    subscribeLearnWriting: ({ onChange }) => {
+      rpc.writingListeners.add(onChange);
+      onChange(rpc.writingState);
+      return () => {
+        rpc.writingListeners.delete(onChange);
+      };
+    },
+    useLearnChapterWriter: (id) => {
+      const real = actual.useLearnChapterWriter(id);
+      if (!rpc.chapterWriterSupported) return real;
+      return {
+        ...real,
+        supported: true,
+        canOperate: true,
+      };
+    },
     useLearnLibraryRpcClient: (id) => ({
       ...actual.useLearnLibraryRpcClient(id),
       ...rpc.materials,
@@ -155,9 +180,15 @@ vi.mock(import("../../state/entities"), async (original) => {
   const actual = await original();
   return {
     ...actual,
+    useQuietThreadShell: (ref) => {
+      const real = actual.useQuietThreadShell(ref);
+      return ref && rpc.threadShells.has(ref.threadId)
+        ? (rpc.threadShells.get(ref.threadId) ?? null)
+        : real;
+    },
     useServerConfigs: () => {
       const configs = actual.useServerConfigs();
-      return rpc.materials || rpc.canConnectedCourses
+      return rpc.materials || rpc.chapterWriterSupported || rpc.canConnectedCourses
         ? (new Map([
             [
               ENVIRONMENT,
@@ -165,9 +196,10 @@ vi.mock(import("../../state/entities"), async (original) => {
                 environment: {
                   label: "Study-PC",
                   capabilities: {
-                    learnMaterials: true,
-                    learnPages: true,
+                    learnMaterials: Boolean(rpc.materials),
+                    learnPages: Boolean(rpc.materials),
                     learnPageRefresh: rpc.canRefresh,
+                    learnChapterWriter: rpc.chapterWriterSupported,
                     learnConnectedCourses: rpc.canConnectedCourses,
                   },
                 },
@@ -4698,9 +4730,11 @@ describe("LearnWorkspaceView", () => {
         .toMatchTextContent(/^3\/4/);
 
       const step = details.getByRole("region", { name: "Node" }).getByTestId("learn-step-writing");
-      await expect.element(step).toMatchTextContent(/written in the next section/);
+      await expect.element(step).toMatchTextContent(/written in the next chapter/);
       await expect.element(step).toMatchTextContent(/none can run in this workspace/);
-      await expect.element(step.getByRole("button", { name: "Write Cleanup" })).toBeDisabled();
+      await expect
+        .element(step.getByRole("button", { name: "Write chapter Cleanup" }))
+        .toBeDisabled();
       expect(details.getByRole("button", { name: "Open node" }).elements()).toHaveLength(0);
     }
     tutor.canUseTutor = true;
@@ -4709,11 +4743,179 @@ describe("LearnWorkspaceView", () => {
       const details = page.getByTestId("learn-course-details");
       await userEvent.click(details.getByTestId("learn-details-project-toggle"));
       const status = details.getByTestId("learn-course-writing");
-      await expect.element(status).toMatchTextContent(/3 of 4 steps/);
+      await expect.element(status).toMatchTextContent(/3 of 4 lessons/);
       expect(status.element().textContent).not.toMatch(/none can run/);
-      await userEvent.click(status.getByRole("button", { name: "Write Cleanup" }));
+      await userEvent.click(status.getByRole("button", { name: "Write chapter Cleanup" }));
       await expect.poll(() => tutor.sendToTutor.mock.calls.length).toBe(1);
       expect(tutor.sendToTutor.mock.calls[0]?.[0]).toMatchObject({ forceNewThread: true });
+    }
+  });
+
+  it("updates the closed details toggle sign and preserves the open lesson, answer, and focus when a chapter finishes", async () => {
+    const { applyLearnWritingStreamEvent, EMPTY_LEARN_WRITING } =
+      await import("@heurel/client-runtime/state/learn");
+    const { ProviderInstanceId } = await import("@heurel/contracts/providerInstance");
+    const base = makeRouteTree();
+    const writingTree: LearnTreeSnapshot = {
+      ...base,
+      courseUid: "uid-staged",
+      clusters: [{ id: "functions", title: "Functions", color: "amber" }],
+      nodes: base.nodes.map((node) =>
+        node.slug === "boolean" ? { ...node, readiness: "planned", cluster: "functions" } : node,
+      ),
+    };
+    const readyTree: LearnTreeSnapshot = {
+      ...writingTree,
+      updatedAt: "2026-12-28T12:00:00.000Z",
+      nodes: writingTree.nodes.map((node) =>
+        node.slug === "boolean" ? { ...node, readiness: undefined } : node,
+      ),
+    };
+    const lessonDoc: LearnNodeDocument = {
+      ...LOCKED_NODE,
+      courseId: writingTree.courseId,
+      slug: "tips",
+      title: "Quick Tips",
+      status: "active",
+      quiz: {
+        questions: [
+          {
+            id: "q1",
+            kind: "short-answer",
+            prompt: "Name one cleanup tip.",
+            sampleAnswer: "recalculate normals",
+            explanation: "Recalculate normals after edits.",
+          },
+        ],
+      },
+    };
+    const writerThread = ThreadId.make("writer-fn-live");
+    const makeWriterShell = (hasPendingApprovals: boolean) =>
+      ({
+        environmentId: ENVIRONMENT,
+        id: writerThread,
+        projectId: PROJECT,
+        title: "Write chapter: Functions",
+        createdAt: "2026-12-28T10:00:00.000Z",
+        updatedAt: "2026-12-28T10:01:00.000Z",
+        archivedAt: null,
+        deletedAt: null,
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        runtimeMode: "auto-accept-edits",
+        interactionMode: "default",
+        source: { status: "running", updatedAt: "2026-12-28T10:01:00.000Z" },
+        runtime: {
+          status: "running",
+          activeRunId: null,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          providerName: "Codex",
+          lastError: null,
+          lastErrorClass: null,
+          lastErrorCode: null,
+          usageLimitResetAt: null,
+          updatedAt: "2026-12-28T10:01:00.000Z",
+        },
+        latestRun: null,
+        hasPendingApprovals,
+        hasPendingUserInput: false,
+        pendingBackgroundTasks: [],
+        limitRecovery: null,
+        snoozedUntil: null,
+        settledOverride: null,
+      }) as unknown as import("@heurel/client-runtime/state/models").EnvironmentThreadShell;
+
+    const emitWriting = (event: import("@heurel/contracts/learn").LearnWritingStreamEvent) => {
+      rpc.writingState = applyLearnWritingStreamEvent(rpc.writingState, event);
+      for (const listener of rpc.writingListeners) listener(rpc.writingState);
+    };
+
+    rpc.chapterWriterSupported = true;
+    rpc.writingState = EMPTY_LEARN_WRITING;
+    rpc.threadShells.clear();
+    rpc.threadShells.set(writerThread, makeWriterShell(false));
+    let currentTree = writingTree;
+    const client = await reset(writingTree, lessonDoc);
+    client.getTree.mockImplementation(async () => ({ ok: true, data: currentTree }));
+    useLearnStudioStore.getState().setLessonOpen(true);
+    useLearnStudioStore.getState().setDetailsOpen(false);
+    await using _viewport = await widenViewport();
+    try {
+      await using _screen = await render(<Workspace initialNodeSlug="tips" followSelection />);
+
+      const input = page.getByRole("textbox").first();
+      await expect.element(input).toBeVisible();
+      await userEvent.click(input);
+      await userEvent.fill(input, "draft answer");
+      expect(document.activeElement).toBe(input.element());
+
+      // Start writing: closed details button shows quiet sign + writing accessible name.
+      await act(() => {
+        emitWriting({
+          _tag: "Upsert",
+          course: {
+            courseUid: "uid-staged",
+            workspaceRoot: writingTree.workspaceRoot,
+            writing: {
+              stage: "continue:boolean",
+              slugs: ["boolean"],
+              clusterTitle: "Functions",
+              threadId: writerThread,
+              startedBy: "learner",
+              startedAt: "2026-12-28T10:00:00.000Z",
+            },
+          },
+        });
+      });
+      await expect
+        .element(page.getByRole("button", { name: "Show course details, writing Functions" }))
+        .toBeVisible();
+      await expect
+        .element(page.getByTestId("learn-details-writing-dot"))
+        .toHaveAttribute("data-indicator", "writing");
+
+      // Approval needed: closed details button switches to warning sign + "Functions needs your OK".
+      rpc.threadShells.set(writerThread, makeWriterShell(true));
+      await act(() => {
+        emitWriting({
+          _tag: "Upsert",
+          course: {
+            courseUid: "uid-staged",
+            workspaceRoot: writingTree.workspaceRoot,
+            writing: {
+              stage: "continue:boolean",
+              slugs: ["boolean"],
+              clusterTitle: "Functions",
+              threadId: writerThread,
+              startedBy: "learner",
+              startedAt: "2026-12-28T10:00:01.000Z",
+            },
+          },
+        });
+      });
+      await expect
+        .element(page.getByRole("button", { name: "Show course details, Functions needs your OK" }))
+        .toBeVisible();
+      await expect
+        .element(page.getByTestId("learn-details-writing-dot"))
+        .toHaveAttribute("data-indicator", "attention");
+
+      // Chapter finishes: course reloads silently; open lesson, typed answer, and focus stay intact.
+      currentTree = readyTree;
+      await act(() => {
+        emitWriting({
+          _tag: "Removed",
+          courseUid: "uid-staged",
+          workspaceRoot: writingTree.workspaceRoot,
+        });
+      });
+      await expect.poll(() => client.getTree.mock.calls.length).toBeGreaterThanOrEqual(2);
+      await expect.element(input).toHaveValue("draft answer");
+      expect(document.activeElement).toBe(input.element());
+    } finally {
+      rpc.chapterWriterSupported = false;
+      rpc.writingState = EMPTY_LEARN_WRITING;
+      rpc.threadShells.clear();
     }
   });
 

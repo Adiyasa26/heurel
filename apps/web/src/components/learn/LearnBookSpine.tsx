@@ -111,6 +111,11 @@ export function LearnBookCover({ seed, title, mastered, total }: Volume) {
   );
 }
 
+export interface LearnBookStatusTag {
+  readonly label: string;
+  readonly tone: "paused" | "attention" | "unfinished";
+}
+
 interface LearnBookProps extends Volume {
   readonly subtitle?: string | null | undefined;
   readonly showProgress?: boolean;
@@ -119,6 +124,8 @@ interface LearnBookProps extends Volume {
   readonly copy?: boolean;
   /** Never opened: a tag takes the place of the progress count. */
   readonly fresh?: boolean;
+  /** Chapter-writing tag (`Paused`, `Needs your OK`, `Not finished`), taking the place of `New`/count. */
+  readonly statusTag?: LearnBookStatusTag | undefined;
   readonly disabled?: boolean;
   readonly onClick: () => void;
 }
@@ -134,6 +141,7 @@ export function LearnBook({
   active = false,
   copy,
   fresh = false,
+  statusTag,
   disabled,
   onClick,
 }: LearnBookProps) {
@@ -141,17 +149,28 @@ export function LearnBook({
   const drag = useVolumeDrag();
   const newLabel = gt({ context: "tag on a course that was never opened" })`New`;
   const progress = gt`${{ done: mastered }} / ${{ total }} mastered`;
-  const mastery = fresh ? `${newLabel}. ${progress}` : progress;
+  const tagText = statusTag?.label ?? (fresh ? newLabel : null);
+  const mastery = tagText ? `${tagText}. ${progress}` : progress;
   const look = learnBookLook(seed);
   return (
     <SharedTooltipTrigger
       side="bottom"
       label={
-        subtitle ? (
+        statusTag || subtitle ? (
           <>
             {title}
-            <br />
-            {subtitle}
+            {statusTag && (
+              <>
+                <br />
+                {statusTag.label}
+              </>
+            )}
+            {subtitle && (
+              <>
+                <br />
+                {subtitle}
+              </>
+            )}
           </>
         ) : (
           title
@@ -189,6 +208,7 @@ export function LearnBook({
         copy={copy}
         showProgress={showProgress}
         newLabel={fresh ? newLabel : undefined}
+        statusTag={statusTag}
       />
     </SharedTooltipTrigger>
   );
@@ -231,11 +251,13 @@ function SpineFace({
   active = false,
   copy,
   newLabel,
+  statusTag,
   showProgress = true,
 }: Volume & {
   active?: boolean;
   copy?: boolean | undefined;
   newLabel?: string | undefined;
+  statusTag?: LearnBookStatusTag | undefined;
   showProgress?: boolean;
 }) {
   const look = learnBookLook(seed);
@@ -253,7 +275,11 @@ function SpineFace({
       <Colophon />
       {showProgress && (
         <>
-          {newLabel ? (
+          {statusTag ? (
+            <span className="learn-book-tag" data-writing-status={statusTag.tone}>
+              {statusTag.label}
+            </span>
+          ) : newLabel ? (
             <span className="learn-book-tag" data-new="">
               {newLabel}
             </span>

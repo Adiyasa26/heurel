@@ -124,6 +124,7 @@ vi.mock(import("./LearnTutorPane"), () => ({
       </button>
     </section>
   ),
+  useLearnTutorTurnSettled: () => {},
 }));
 
 import { isEditableEventTarget } from "./learnPane.logic";

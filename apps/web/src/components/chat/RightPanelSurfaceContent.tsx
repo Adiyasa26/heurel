@@ -419,6 +419,7 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
           <LearnPaneView
             key={`${props.environmentId}:${props.files.workspaceRoot}`}
             workspaceRoot={props.files.workspaceRoot}
+            projectId={props.files.projectId ?? null}
             environmentId={props.environmentId}
             defaultTreeOpen={false}
             zoomShortcutsEnabled={false}

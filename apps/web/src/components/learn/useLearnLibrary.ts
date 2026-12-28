@@ -1,9 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useServerConfigs } from "~/state/entities";
 import { uploadLearnFile } from "~/lib/learnCheckUpload";
-import { listLearnDrafts, type LearnDraftsState } from "@heurel/client-runtime/state/learn";
+import {
+  listLearnDrafts,
+  type LearnDraftsState,
+  type LearnWritingState,
+} from "@heurel/client-runtime/state/learn";
 import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import type {
+  LearnChapterProblem,
   LearnDraft,
   LearnLibraryCourse,
   LearnShelf,
@@ -19,6 +24,7 @@ import {
   type LearnLibraryRpcClient,
   learnLibraryQuery,
   subscribeLearnDrafts,
+  subscribeLearnWriting,
   useLearnLibraryPermissions,
   useLearnLibraryRpcClient,
 } from "~/rpc/learn";
@@ -71,6 +77,48 @@ function useDraftStream(environmentId: EnvironmentId | null) {
     });
   }, [environmentId]);
   return live?.env === environmentId ? live : null;
+}
+
+function useWritingStream(environmentId: EnvironmentId | null, refreshLibraryOnFinish = false) {
+  const configs = useServerConfigs();
+  const supported =
+    environmentId !== null &&
+    configs.get(environmentId)?.environment.capabilities.learnChapterWriter === true;
+  const [live, setLive] = useState<{
+    env: EnvironmentId;
+    state: LearnWritingState;
+  } | null>(null);
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- mirror server chapter-writing records until this environment leaves the screen
+  useEffect(() => {
+    if (!environmentId || !supported) return;
+    let previous: LearnWritingState | null = null;
+    return subscribeLearnWriting({
+      environmentId,
+      onChange: (next) => {
+        if (refreshLibraryOnFinish && previous !== null) {
+          for (const key of previous.keys()) {
+            if (!next.has(key)) {
+              refreshLearnLibrary(environmentId);
+              break;
+            }
+          }
+        }
+        previous = next;
+        setLive({ env: environmentId, state: next });
+      },
+    });
+  }, [environmentId, supported, refreshLibraryOnFinish]);
+  return supported && live?.env === environmentId ? live.state : null;
+}
+
+/** Reads the environment's live chapter-writing map, sharing Library's stream when inside it. */
+export function useLearnWritingState(
+  environmentId: EnvironmentId | null,
+): LearnWritingState | null {
+  const context = use(LearnLibraryContext);
+  const shared = context?.environmentId === environmentId && "writing" in context ? context : null;
+  const standalone = useWritingStream(shared ? null : environmentId, false);
+  return shared ? (shared.writing ?? null) : standalone;
 }
 
 export function useLearnShelf(
@@ -149,6 +197,7 @@ export function useLearnLibrary(environmentId: EnvironmentId) {
   const query = useAtomValue(learnLibraryQuery({ environmentId, input: {} }));
   const library = AsyncResult.getOrElse(query, () => null);
   const stream = useDraftStream(environmentId);
+  const writing = useWritingStream(environmentId, true);
   const live = stream?.state ?? null;
   const drafts = live
     ? listLearnDrafts(live, { includeArchived: true }).filter((d) => d.phase !== "ready")
@@ -190,6 +239,7 @@ export function useLearnLibrary(environmentId: EnvironmentId) {
     permissions,
     library,
     live,
+    writing,
     removed: stream?.removed,
     groups,
     ...order,
@@ -203,6 +253,27 @@ export function useLearnLibrary(environmentId: EnvironmentId) {
   };
 }
 export const LearnLibraryContext = createContext<ReturnType<typeof useLearnLibrary> | null>(null);
+
+export function learnChapterError(
+  gt: ReturnType<typeof useGT>,
+  failure: Pick<Extract<LearnCallResult<unknown>, { ok: false }>, "code" | "chapterProblem">,
+) {
+  switch (failure.chapterProblem as LearnChapterProblem | undefined) {
+    case "archived":
+      return gt`Restore this course from the archive before writing the next chapter.`;
+    case "duplicate":
+      return gt`Separate this copy from the original course before writing the next chapter.`;
+    case "tutor-busy":
+      return gt`Your tutor is working in this course. Try again once it is free.`;
+    case "tutor-stopping":
+      return gt`Your previous tutor is still stopping. Try again in a moment.`;
+    case "no-tutor":
+      return gt`No tutor is connected to write this chapter. Check your tutor connection and try again.`;
+    case "missing-folder":
+      return gt`This course folder is missing. Reconnect the folder and try again.`;
+  }
+  return learnRequestError(gt, failure);
+}
 
 export function learnRequestError(
   gt: ReturnType<typeof useGT>,

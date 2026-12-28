@@ -9,6 +9,7 @@ import {
   learnRouteGoalOf,
 } from "./LearnSavedRoutes";
 import { LearnPreflightBanner, LearnReflection, learnEvidenceActions } from "./LearnReflection";
+import type { LearnActivityTarget } from "./LearnCourseGeneration";
 import { useLearnCourseWriting } from "./LearnStagedBuildBar";
 
 import {
@@ -19,7 +20,7 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
 } from "~/components/ui/alert-dialog";
-import { Dialog } from "~/components/ui/dialog";
+import { Dialog, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import type { LearnView } from "./learnRouteSearch";
 import { refreshLearnLibrary } from "./useLearnLibrary";
 import { useLearnUnsavedAnswers } from "./useLearnUnsavedAnswers";
@@ -74,6 +75,7 @@ import {
   Suspense,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -197,6 +199,10 @@ import { useLearnTutor } from "./useLearnTutor";
 import { useLearnVersionDriftDeltaPack } from "./useLearnVersionDriftDeltaPack";
 
 // The threads sidebar embeds the full chat, which loads only when the sidebar opens.
+const LearnCreationActivity = lazy(() =>
+  import("./LearnCourseGeneration").then((module) => ({ default: module.LearnCreationActivity })),
+);
+
 const LearnThreadsSidebar = lazy(() =>
   import("./LearnThreadsSidebar").then((module) => ({ default: module.LearnThreadsSidebar })),
 );
@@ -406,6 +412,10 @@ export function LearnWorkspaceView({
     usePanelAnimationSettings();
   const [workspaceLayoutElement, setWorkspaceLayoutElement] = useState<HTMLDivElement | null>(null);
   const [maximizeRequested, setMaximizeRequested] = useState(false);
+  const [activityTarget, setActivityTarget] = useState<LearnActivityTarget | null>(null);
+  const activityOpenerRef = useRef<HTMLElement | null>(null);
+  const activityOpenedFromWritingRef = useRef(false);
+  const wasActivityOpenRef = useRef(false);
 
   const folderLocationKey = learnCourseLocationKey(
     environmentId,
@@ -435,6 +445,7 @@ export function LearnWorkspaceView({
     setGraphSelected(false);
     setConnectedSelection(null);
     setSuppressedPlannedKey(null);
+    setActivityTarget(null);
     setConnectedStatusNotice(null);
     setRemovingConnectedCourse(null);
     setConnectedRevealRequest(null);
@@ -1871,12 +1882,65 @@ export function LearnWorkspaceView({
   useEffect(() => {
     if (unseenRoot) void rememberSeen();
   }, [unseenRoot]);
+  const openWritingActivity = (target: LearnActivityTarget) => {
+    const active = workspaceLayoutElement?.ownerDocument.activeElement;
+    activityOpenerRef.current = active instanceof HTMLElement ? active : null;
+    activityOpenedFromWritingRef.current = true;
+    setActivityTarget(target);
+    if (threadsAvailable) {
+      const studio = useLearnStudioStore.getState();
+      studio.showFile(null);
+      studio.setThreadsView("list");
+      studio.setTutorOpen(true);
+    }
+  };
+  const handleSidebarActivityTargetChange = (target: LearnActivityTarget | null) => {
+    if (target !== null) {
+      const active = workspaceLayoutElement?.ownerDocument.activeElement;
+      activityOpenerRef.current = active instanceof HTMLElement ? active : null;
+      activityOpenedFromWritingRef.current = false;
+    }
+    setActivityTarget(target);
+  };
   const courseWriting = useLearnCourseWriting({
     environmentId,
+    projectId,
     tree: tree && { ...tree, hasMaterial: materials.hasMaterial },
     tutor,
     onStageSent: openThreadChat,
+    onCourseChanged: () => {
+      if (tree) void refreshTree(tree.courseId);
+    },
+    onOpenActivity: environmentId !== null ? openWritingActivity : undefined,
   });
+  const activityOpen = activityTarget !== null;
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- restores keyboard focus to the trigger when closing creation activity
+  useLayoutEffect(() => {
+    const wasOpen = wasActivityOpenRef.current;
+    wasActivityOpenRef.current = activityOpen;
+    if (!wasOpen || activityOpen) return;
+    const opener = activityOpenerRef.current;
+    const openedFromWriting = activityOpenedFromWritingRef.current;
+    activityOpenerRef.current = null;
+    activityOpenedFromWritingRef.current = false;
+    const doc = workspaceLayoutElement?.ownerDocument ?? document;
+    const active = doc.activeElement;
+    if (active !== null && active !== doc.body && active !== doc.documentElement) {
+      return;
+    }
+    if (opener && opener.isConnected && !opener.hasAttribute("disabled") && opener.offsetParent) {
+      opener.focus();
+      return;
+    }
+    if (openedFromWriting) {
+      workspaceLayoutElement
+        ?.querySelector<HTMLElement>('[data-testid="learn-course-writing-action"]:not([disabled])')
+        ?.focus();
+    }
+  }, [activityOpen, workspaceLayoutElement]);
+  if (threadsAvailable && !tutorOpen && activityTarget !== null) {
+    setActivityTarget(null);
+  }
   const detailsShown = effectiveDetailsOpen && tree !== null && workspaceRoot !== null;
   const detailsInset = detailsShown && !isNarrowViewport ? DETAILS_INSET : 0;
   const blockedNode =
@@ -2086,6 +2150,9 @@ export function LearnWorkspaceView({
         ref={setWorkspaceLayoutElement}
         className="relative flex h-dvh min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
       >
+        <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          {courseWriting?.announcement ?? ""}
+        </p>
         {rightPanelControlsAtRoot ? titlebarControls : null}
         <div
           ref={observeStage}
@@ -2167,7 +2234,13 @@ export function LearnWorkspaceView({
               {tree ? (
                 <SharedTooltipTrigger
                   render={<span className="flex shrink-0" />}
-                  label={effectiveDetailsOpen ? gt`Hide course details` : gt`Show course details`}
+                  label={
+                    effectiveDetailsOpen
+                      ? gt`Hide course details`
+                      : courseWriting?.detailsButtonSummary
+                        ? gt`Show course details, ${{ status: courseWriting.detailsButtonSummary }}`
+                        : gt`Show course details`
+                  }
                   side="bottom"
                 >
                   <Toggle
@@ -2183,21 +2256,30 @@ export function LearnWorkspaceView({
                       }
                     }}
                     aria-label={
-                      effectiveDetailsOpen ? gt`Hide course details` : gt`Show course details`
+                      effectiveDetailsOpen
+                        ? gt`Hide course details`
+                        : courseWriting?.detailsButtonSummary
+                          ? gt`Show course details, ${{ status: courseWriting.detailsButtonSummary }}`
+                          : gt`Show course details`
                     }
                     variant="ghost"
                     size="sm"
                   >
                     <SquareMenuIcon className="size-4" />
-                    {!effectiveDetailsOpen && courseWriting !== null ? (
+                    {!effectiveDetailsOpen &&
+                    courseWriting !== null &&
+                    courseWriting.detailsIndicator !== "none" ? (
                       <span
                         aria-hidden="true"
                         data-testid="learn-details-writing-dot"
+                        data-indicator={courseWriting.detailsIndicator}
                         className={cn(
                           "absolute top-1 right-1 size-1.5 rounded-full",
-                          courseWriting.progress.next.kind === "repair"
+                          courseWriting.detailsIndicator === "attention"
                             ? "bg-warning"
-                            : "bg-primary",
+                            : courseWriting.detailsIndicator === "writing"
+                              ? "bg-primary"
+                              : "bg-primary/55",
                         )}
                       />
                     ) : null}
@@ -2784,6 +2866,7 @@ export function LearnWorkspaceView({
                 previewingRecommendation={mapMode === "path" && recommendedGoal !== null}
                 routeSlugs={mapMode === "path" ? mapSteps : followedRouteSlugs}
                 courseWriting={courseWriting}
+                announceWriting={false}
                 onShowDueReviews={() => {
                   changeMapMode("graph");
                   useLearnStudioStore.getState().setSelectedFilter("due");
@@ -2834,6 +2917,9 @@ export function LearnWorkspaceView({
                 tutor={tutor}
                 planningThreadId={tree?.planningThreadId}
                 authoringThreadIds={tree?.authoringThreadIds}
+                writing={courseWriting?.record ?? null}
+                activityTarget={activityTarget}
+                onActivityTargetChange={handleSidebarActivityTargetChange}
                 view={threadsView}
                 onViewChange={(view) => useLearnStudioStore.getState().setThreadsView(view)}
                 onTutorTurnSettled={() => {
@@ -2851,6 +2937,43 @@ export function LearnWorkspaceView({
         ) : null}
 
         <LearnMaterialDialogs state={materialsWithConnected} />
+        {activityTarget !== null && !threadsAvailable && environmentId !== null ? (
+          <Dialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setActivityTarget(null);
+            }}
+          >
+            <DialogPopup
+              className="h-[min(80dvh,42rem)] max-w-2xl overflow-hidden"
+              showCloseButton={false}
+            >
+              <DialogTitle className="sr-only">
+                <T>Creation activity</T>
+              </DialogTitle>
+              <Suspense
+                fallback={
+                  <div className="flex flex-1 items-center justify-center">
+                    <Spinner size="sm" />
+                  </div>
+                }
+              >
+                <LearnCreationActivity
+                  key={
+                    activityTarget.initialThreadRef
+                      ? `${activityTarget.threadId}:${scopedThreadKey(activityTarget.initialThreadRef)}`
+                      : activityTarget.threadId
+                  }
+                  environmentId={environmentId}
+                  threadId={activityTarget.threadId}
+                  initialThreadRef={activityTarget.initialThreadRef}
+                  focusRequest={activityTarget.focusRequest}
+                  onClose={() => setActivityTarget(null)}
+                />
+              </Suspense>
+            </DialogPopup>
+          </Dialog>
+        ) : null}
         {removingConnectedCourse ? (
           <AlertDialog
             open={removingConnectedCourse.open}
