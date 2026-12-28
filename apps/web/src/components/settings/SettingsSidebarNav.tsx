@@ -48,7 +48,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { AuthOrchestrationReadScope } from "@heurel/contracts/auth";
 import {
-  clientLabsSwitchOn,
+  clientSettingsPagesInUse,
   settingsPagesInUse,
 } from "@heurel/client-runtime/state/shared-settings";
 
@@ -211,7 +211,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const activeAdvancedPages = useAtomValue(
     advancedOpen ? NO_ACTIVE_ADVANCED_PAGES : activeAdvancedPagesAtom,
   );
-  const clientLabsOn = useClientSettings(clientLabsSwitchOn);
+  const clientPagesInUse: ReadonlySet<SettingsPath> = useClientSettings(clientSettingsPagesInUse);
   const searchableItems = useAvailableSettingsSearchItems();
   const navGroups = settingsNavGroups(useHasSecretProvidersEnvironment());
   const results = searchSettings(query, searchableItems, m);
@@ -357,7 +357,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const isCollapsedAdvancedPageShown = (to: SettingsPath) =>
     isActivePage(to) ||
     activeAdvancedPages.has(to) ||
-    (to === "/settings/labs" && clientLabsOn) ||
+    clientPagesInUse.has(to) ||
     (to === "/settings/tools" && mcpIssues.length > 0);
 
   return (

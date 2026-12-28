@@ -5,7 +5,7 @@ import * as Schema from "effect/Schema";
 
 import type { ProjectGroup } from "./projectGrouping.ts";
 import {
-  clientLabsSwitchOn,
+  clientSettingsPagesInUse,
   isSettingsConfigPending,
   isSettingsScopeConfigPending,
   settingsPagesInUse,
@@ -70,6 +70,17 @@ describe("settingsPagesInUse", () => {
 
   it("names a page only when something on it is on, added or connected", () => {
     expect(pagesInUse({})).toEqual([]);
+    expect(pagesInUse({ defaultAutoPull: true })).toEqual(["/settings/source-control"]);
+    expect(pagesInUse({ projectSettingsOverrides: { app: { defaultAutoPull: true } } })).toEqual([
+      "/settings/source-control",
+    ]);
+    expect(
+      pagesInUse({
+        projectSettingsOverrides: { app: { defaultAutoPull: false } },
+        projectAutoPullOverrides: { app: true },
+      }),
+    ).toEqual([]);
+    expect(pagesInUse({ reviewGuidesEnabled: true })).toEqual(["/settings/source-control"]);
     expect(pagesInUse({ deviceHosts: [{ id: "lab", label: "Lab", target: "me@lab" }] })).toEqual([
       "/settings/devices",
     ]);
@@ -89,9 +100,13 @@ describe("settingsPagesInUse", () => {
     expect(pagesInUse({ threadGroupsEnabled: true })).toEqual(["/settings/labs"]);
   });
 
-  it("does not count a device-local Labs switch left at its default", () => {
-    expect(clientLabsSwitchOn(DEFAULT_CLIENT_SETTINGS)).toBe(false);
-    expect(clientLabsSwitchOn({ ...DEFAULT_CLIENT_SETTINGS, keepRunningInTray: true })).toBe(true);
-    expect(clientLabsSwitchOn({ ...DEFAULT_CLIENT_SETTINGS, broadcastMode: true })).toBe(true);
+  it("keeps pages with opted-in device-local switches visible", () => {
+    const clientPages = (overrides: Partial<typeof DEFAULT_CLIENT_SETTINGS>) => [
+      ...clientSettingsPagesInUse({ ...DEFAULT_CLIENT_SETTINGS, ...overrides }),
+    ];
+    expect(clientPages({})).toEqual([]);
+    expect(clientPages({ keepRunningInTray: true })).toEqual(["/settings/labs"]);
+    expect(clientPages({ broadcastMode: true })).toEqual(["/settings/labs"]);
+    expect(clientPages({ proactivePanelsEnabled: true })).toEqual(["/settings/diffs"]);
   });
 });

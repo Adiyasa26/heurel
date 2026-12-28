@@ -127,6 +127,7 @@ export function revokeToolApprovalWrites(
 
 export type SettingsPageInUse =
   | "/settings/devices"
+  | "/settings/diffs"
   | "/settings/labs"
   | "/settings/source-control"
   | "/settings/tools"
@@ -160,7 +161,13 @@ export function settingsPagesInUse(settings: ServerSettings): ReadonlySet<Settin
     projects.some((project) => project.enableAgentDeviceAccess === true)
   )
     pages.add("/settings/devices");
-  if (Object.keys(settings.sourceControlHosts).length > 0) pages.add("/settings/source-control");
+  if (
+    Object.keys(settings.sourceControlHosts).length > 0 ||
+    settings.reviewGuidesEnabled ||
+    settings.defaultAutoPull ||
+    projects.some((project) => project.defaultAutoPull === true)
+  )
+    pages.add("/settings/source-control");
   if (
     Object.keys(settings.mcpServers).length > 0 ||
     projects.some((project) => Object.keys(project.mcpServers ?? {}).length > 0)
@@ -178,8 +185,10 @@ export function settingsPagesInUse(settings: ServerSettings): ReadonlySet<Settin
   return pages;
 }
 
-export function clientLabsSwitchOn(
-  settings: Pick<ClientSettings, (typeof LABS_CLIENT_SWITCHES)[number]>,
-): boolean {
-  return LABS_CLIENT_SWITCHES.some((key) => settings[key] && !DEFAULT_CLIENT_SETTINGS[key]);
+export function clientSettingsPagesInUse(settings: ClientSettings): ReadonlySet<SettingsPageInUse> {
+  const pages = new Set<SettingsPageInUse>();
+  if (settings.proactivePanelsEnabled) pages.add("/settings/diffs");
+  if (LABS_CLIENT_SWITCHES.some((key) => settings[key] && !DEFAULT_CLIENT_SETTINGS[key]))
+    pages.add("/settings/labs");
+  return pages;
 }
