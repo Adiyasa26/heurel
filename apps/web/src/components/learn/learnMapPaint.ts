@@ -1,4 +1,5 @@
 import { resolveLearnNodeKind } from "@heurel/shared/learnTree";
+import type { LearnConnectedMapFrame } from "./learnConnectedCourses.logic";
 import type { SkillTokenNodeData } from "./LearnSkillTreeNode";
 import { learnNodeKindMeta } from "./learnNodeMeta";
 import type { Viewport, XYPosition } from "./LearnMapSurface";
@@ -17,6 +18,8 @@ export interface SkillEdgeData extends Record<string, unknown> {
   readonly graph: boolean;
   readonly connected: boolean;
   readonly crossCourse?: boolean | undefined;
+  /** Fixed world-space start point used for merged cross-course lines from a closed course card. */
+  readonly fromPoint?: { readonly x: number; readonly y: number } | undefined;
 
   /** Outside the active route: hidden with the steps it joins. */
   readonly offRoute: boolean;
@@ -121,9 +124,11 @@ export function mapPalette(canvas: HTMLCanvasElement) {
   return {
     ink: color("foreground", "#222"),
     paper: color("background", "#fff"),
+    card: color("card", "#fff9ea"),
     primary: color("primary", "#2563eb"),
     success: color("success", "#16a34a"),
     muted: color("muted-foreground", "#71717a"),
+    frameBorder: color("muted-foreground", "#655845"),
     border: color("border", "#d4d4d8"),
 
     font: css.fontFamily,
@@ -227,6 +232,7 @@ export function paintMap(
   livePositions: Positions | null,
   compact: boolean,
   dragging?: string,
+  frames: readonly LearnConnectedMapFrame[] = [],
 ) {
   const { width, height } = size;
   if (!width || !height) return;
@@ -245,20 +251,54 @@ export function paintMap(
     top = -view.y / z - 64,
     right = left + width / z + 128,
     bottom = top + height / z + 128;
+
+  // Paint open connected-course frames FIRST so frames never cover edges, tokens, or labels.
+  if (frames.length > 0) {
+    ctx.setLineDash([]);
+    ctx.lineWidth = Math.max(2.5, 1.75 / z);
+    for (const frame of frames) {
+      if (
+        frame.x + frame.width < left ||
+        frame.x > right ||
+        frame.y + frame.height < top ||
+        frame.y > bottom
+      )
+        continue;
+      ctx.beginPath();
+      ctx.roundRect(frame.x, frame.y, frame.width, frame.height, 24);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = palette.card;
+      ctx.fill();
+      ctx.strokeStyle = palette.frameBorder;
+      ctx.stroke();
+    }
+  }
+
   ctx.lineCap = "round";
   const batches = new Map<
     string,
-    { path: Path2D; color: string; alpha: number; weight: number; dash: boolean }
+    { path: Path2D; color: string; alpha: number; weight: number; dash: "none" | "rel" | "cross" }
   >();
-  for (const { edge, fromKey, toKey, graph, connected, crossCourse, dimmed, offRoute } of edges) {
+  for (const {
+    edge,
+    fromKey,
+    toKey,
+    fromPoint,
+    graph,
+    connected,
+    crossCourse,
+    dimmed,
+    offRoute,
+  } of edges) {
     if (offRoute) continue;
-    const a = index.byId.get(fromKey)?.entry,
-      b = index.byId.get(toKey)?.entry;
-    if (!a || !b) continue;
-    const start = livePositions?.get(fromKey) ?? a,
-      end = livePositions?.get(toKey) ?? b;
-    const x = start.x + a.size / 2,
-      y = start.y + a.size / 2,
+    const b = index.byId.get(toKey)?.entry;
+    if (!b) continue;
+    const a = fromPoint ? undefined : index.byId.get(fromKey)?.entry;
+    if (!fromPoint && !a) continue;
+    const start = fromPoint ?? livePositions?.get(fromKey) ?? a!;
+    const end = livePositions?.get(toKey) ?? b;
+    const x = fromPoint ? start.x : start.x + a!.size / 2,
+      y = fromPoint ? start.y : start.y + a!.size / 2,
       tx = end.x + b.size / 2,
       ty = end.y + b.size / 2;
     if (
@@ -268,21 +308,38 @@ export function paintMap(
       Math.min(y, ty) > bottom
     )
       continue;
-    const dash = Boolean(edge.relationship || crossCourse);
+    const dash: "none" | "rel" | "cross" = crossCourse
+      ? "cross"
+      : edge.relationship
+        ? "rel"
+        : "none";
     const strong = graph ? connected : edge.highlightKind === "prereq";
-    const color = dash || (!graph && (strong || edge.walked)) ? palette.primary : palette.ink;
-    const weight = strong ? (dash ? 2.5 : 2) : dash ? 1.5 : graph ? 1.25 : 1.5;
+    const color =
+      dash !== "none" || (!graph && (strong || edge.walked)) ? palette.primary : palette.ink;
+    const weight = crossCourse
+      ? strong
+        ? Math.max(2.75, 2 / z)
+        : 1.75
+      : strong
+        ? dash !== "none"
+          ? 2.5
+          : 2
+        : dash !== "none"
+          ? 1.5
+          : graph
+            ? 1.25
+            : 1.5;
     const alpha =
       (dimmed ? 0.2 : 1) *
       (crossCourse
         ? strong
           ? 0.95
-          : 0.18
+          : 0.2
         : strong
-          ? dash || !graph
+          ? dash !== "none" || !graph
             ? 1
             : 0.8
-          : dash || edge.highlightKind === "unlocks"
+          : dash !== "none" || edge.highlightKind === "unlocks"
             ? 0.5
             : edge.walked
               ? 0.6
@@ -293,14 +350,26 @@ export function paintMap(
       batch = { path: new Path2D(), color, alpha, weight, dash };
       batches.set(key, batch);
     }
-    if (graph) graphPath(batch.path, edge, x, y, tx, ty);
-    else rankedPath(batch.path, edge, x, start.y + a.size, tx, end.y);
+    if (crossCourse) {
+      batch.path.moveTo(x, y);
+      if (Math.abs(tx - x) >= Math.abs(ty - y)) {
+        const mx = (x + tx) / 2;
+        batch.path.bezierCurveTo(mx, y, mx, ty, tx, ty);
+      } else {
+        const my = (y + ty) / 2;
+        batch.path.bezierCurveTo(x, my, tx, my, tx, ty);
+      }
+    } else if (graph) {
+      graphPath(batch.path, edge, x, y, tx, ty);
+    } else {
+      rankedPath(batch.path, edge, x, start.y + a!.size, tx, end.y);
+    }
   }
   for (const { path, color, alpha, weight, dash } of batches.values()) {
     ctx.strokeStyle = color;
     ctx.globalAlpha = alpha;
     ctx.lineWidth = weight;
-    ctx.setLineDash(dash ? [5, 4] : []);
+    ctx.setLineDash(dash === "cross" ? [10, 7] : dash === "rel" ? [5, 4] : []);
     ctx.stroke(path);
   }
   ctx.setLineDash([]);

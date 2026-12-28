@@ -41,6 +41,8 @@ export interface SkillTokenNodeData extends Record<string, unknown> {
   readonly id: string;
   /** Set when this lesson belongs to a connected course rather than the own course. */
   readonly courseSourceId?: string | null | undefined;
+  /** Connected course title, used in accessible labels for connected lessons. */
+  readonly courseTitle?: string | undefined;
   /** Connected lessons cannot be dragged; defaults to true for own lessons in graph mode. */
   readonly draggable?: boolean | undefined;
   /** Connected lessons appear immediately without spring motion; defaults to true. */
@@ -177,42 +179,62 @@ export function SkillTokenNode({
     (routeActive && entry.inRoute);
 
   let status: string;
-  switch (visual) {
-    case "owned":
-      status =
-        due && retrievability !== null
-          ? gt`R ${{ percent: retrievability }}% · due for review`
-          : retrievability !== null
-            ? gt`Mastered · R ${{ percent: retrievability }}%`
-            : gt({ context: "status of a module passed solo" })`Mastered`;
-      break;
-    case "assisted":
-      status = node.hasStartedTwinRep
-        ? gt`Solo lap running`
-        : node.hasPendingTwinRep
-          ? gt`Assisted · solo lap to master`
-          : gt({ context: "status of a module passed with help" })`Assisted`;
-      break;
-    case "active":
-      status =
-        node.stepCount && node.stepCount > 0
-          ? gt`Active · step ${{ done: node.completedStepCount ?? 0 }}/${{ total: node.stepCount }}`
-          : gt`Active · not started`;
-      break;
-    case "locked":
-      status =
-        unmetTitles.length > 0 ? gt`Locked · needs ${{ count: unmetTitles.length }}` : gt`Locked`;
-      break;
-    case "reading":
-      status = done
-        ? gt({ context: "status of an article the learner has read" })`Read`
-        : gt({ context: "status of an open module with no check to master" })`Reading`;
-      break;
+  if (isConnected) {
+    switch (data.resultMark ?? "none") {
+      case "alone":
+        status = gt`passed alone`;
+        break;
+      case "helped":
+        status = gt`passed with help`;
+        break;
+      case "unknown":
+        status = gt`results unavailable`;
+        break;
+      case "none":
+        status = gt`no result yet`;
+        break;
+    }
+  } else {
+    switch (visual) {
+      case "owned":
+        status =
+          due && retrievability !== null
+            ? gt`R ${{ percent: retrievability }}% · due for review`
+            : retrievability !== null
+              ? gt`Mastered · R ${{ percent: retrievability }}%`
+              : gt({ context: "status of a module passed solo" })`Mastered`;
+        break;
+      case "assisted":
+        status = node.hasStartedTwinRep
+          ? gt`Solo lap running`
+          : node.hasPendingTwinRep
+            ? gt`Assisted · solo lap to master`
+            : gt({ context: "status of a module passed with help" })`Assisted`;
+        break;
+      case "active":
+        status =
+          node.stepCount && node.stepCount > 0
+            ? gt`Active · step ${{ done: node.completedStepCount ?? 0 }}/${{ total: node.stepCount }}`
+            : gt`Active · not started`;
+        break;
+      case "locked":
+        status =
+          unmetTitles.length > 0 ? gt`Locked · needs ${{ count: unmetTitles.length }}` : gt`Locked`;
+        break;
+      case "reading":
+        status = done
+          ? gt({ context: "status of an article the learner has read" })`Read`
+          : gt({ context: "status of an open module with no check to master" })`Reading`;
+        break;
+    }
   }
 
   if (readiness) status = gt`${{ status }}, ${{ readiness }}`;
-  const label =
-    role === "side"
+  const label = isConnected
+    ? data.courseTitle
+      ? gt`${{ course: data.courseTitle }}, ${{ title: node.title }}, ${{ status }}`
+      : gt`${{ title: node.title }}, ${{ status }}`
+    : role === "side"
       ? gt`${{ title: node.title }}, side mission, ${{ status }}`
       : capstone
         ? gt`${{ title: node.title }}, capstone, ${{ status }}`
@@ -233,6 +255,7 @@ export function SkillTokenNode({
       <TokenTooltipStatus
         entry={entry}
         visual={visual}
+        resultMark={isConnected ? (data.resultMark ?? "none") : undefined}
         retrievability={retrievability}
         mistakes={mistakes}
         due={due}
@@ -508,6 +531,7 @@ function SkillTokenActionsToolbar({
 function TokenTooltipStatus({
   entry,
   visual,
+  resultMark,
   retrievability,
   mistakes,
   due,
@@ -515,6 +539,7 @@ function TokenTooltipStatus({
 }: {
   readonly entry: LearnSkillTreeLayoutNode;
   readonly visual: LearnNodeVisual;
+  readonly resultMark?: LearnMapResultMark | undefined;
   readonly retrievability: number | null;
   readonly mistakes: number;
   readonly due: boolean;
@@ -522,6 +547,26 @@ function TokenTooltipStatus({
 }) {
   const gt = useGT();
   const { node, done } = entry;
+  if (resultMark !== undefined) {
+    const label =
+      resultMark === "alone"
+        ? gt`Passed alone`
+        : resultMark === "helped"
+          ? gt`Passed with help`
+          : resultMark === "unknown"
+            ? gt`Results unavailable`
+            : gt`No result yet`;
+    return (
+      <span
+        data-testid="learn-node-tooltip-status"
+        className="mt-0.5 flex flex-col items-start gap-1"
+      >
+        <Badge size="control" variant="outline">
+          {label}
+        </Badge>
+      </span>
+    );
+  }
   return (
     <span
       data-testid="learn-node-tooltip-status"

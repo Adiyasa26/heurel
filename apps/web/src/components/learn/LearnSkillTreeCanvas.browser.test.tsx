@@ -6,7 +6,12 @@ import {
   type LearnConnectedMapLayer,
 } from "./learnSkillTree.logic";
 import { EnvironmentId } from "@heurel/contracts/baseSchemas";
-import type { LearnTreeNodeSummary, LearnTreeSnapshot } from "@heurel/contracts/learn";
+import type {
+  LearnConnectedCourse,
+  LearnTreeNodeSummary,
+  LearnTreeSnapshot,
+} from "@heurel/contracts/learn";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -14,6 +19,7 @@ import "../../index.css";
 import { render } from "../../../test/render";
 import type { LearnSkillTreeFilter } from "../../learnStudioStore";
 
+import { forgetLearnConnectedSession } from "./learnConnectedCourses.logic";
 import { forgetLearnMapCameras, LearnSkillTreeCanvas } from "./LearnSkillTreeCanvas";
 
 function node(slug: string, patch: Partial<LearnTreeNodeSummary>): LearnTreeNodeSummary {
@@ -161,6 +167,10 @@ function Harness(props: {
   readonly tree?: LearnTreeSnapshot;
   readonly selectedSlug?: string | null;
   readonly connectedLayers?: ReadonlyArray<LearnConnectedMapLayer>;
+  readonly connectedCourses?: ReadonlyArray<LearnConnectedCourse>;
+  readonly openConnectedSourceIds?: ReadonlySet<string>;
+  readonly onToggleConnectedCourse?: (sourceId: string, open: boolean) => void;
+  readonly onGoToConnectedCourse?: (course: LearnConnectedCourse) => void;
   readonly selectedConnected?: LearnConnectedLessonSelection | null;
   readonly onSelectConnected?: (selection: LearnConnectedLessonSelection | null) => void;
   readonly onOpenConnected?: (selection: LearnConnectedLessonSelection) => void;
@@ -189,6 +199,10 @@ function Harness(props: {
         tree={props.tree ?? TREE}
         selectedSlug={props.selectedSlug === undefined ? "bevel" : props.selectedSlug}
         connectedLayers={props.connectedLayers}
+        connectedCourses={props.connectedCourses}
+        openConnectedSourceIds={props.openConnectedSourceIds}
+        onToggleConnectedCourse={props.onToggleConnectedCourse}
+        onGoToConnectedCourse={props.onGoToConnectedCourse}
         selectedConnected={props.selectedConnected}
         onSelectConnected={props.onSelectConnected}
         onOpenConnected={props.onOpenConnected}
@@ -1927,6 +1941,193 @@ describe("LearnSkillTreeCanvas multi-course foundation", () => {
         selectedSlug={null}
       />,
     );
+    await expect.poll(zoomPercent).toBe(100);
+  });
+
+  it("renders Map A big nodes, open frames, closed-course search, Escape, and 3x200 connected courses above 64 lessons", async () => {
+    forgetLearnMapCameras();
+    forgetLearnConnectedSession();
+    await using _viewport = await widenViewport();
+
+    const makeConnected = (
+      sourceId: string,
+      title: string,
+      count: number,
+      codes: Record<number, string> = {},
+    ): LearnConnectedCourse => ({
+      sourceId,
+      title,
+      source: "available",
+      workspaceRoot: `/courses/${sourceId}`,
+      picture: {
+        title,
+        clusters: [
+          { id: "c1", title: "Basics", color: "blue" },
+          { id: "c2", title: "Practice", color: "violet" },
+        ],
+        lessons: Array.from({ length: count }, (_, idx) => ({
+          slug: `lesson-${idx}`,
+          title: `${title} Lesson ${idx + 1}`,
+          written: true,
+          ...(codes[idx] ? { code: codes[idx] } : {}),
+          cluster: idx % 2 === 0 ? "c1" : "c2",
+          prerequisites: idx > 0 ? [`lesson-${Math.floor((idx - 1) / 2)}`] : [],
+        })),
+        relationships: [],
+      },
+      results: Object.fromEntries(
+        Array.from({ length: count }, (_, idx) => [
+          `lesson-${idx}`,
+          idx === 0 ? "alone" : idx === 1 ? "helped" : "none",
+        ]),
+      ),
+      newer: false,
+      isWriting: false,
+    });
+
+    const jsCourse = makeConnected("src-js", "JavaScript", 4, { 0: "aaaaaaaa" });
+    const ownTree: LearnTreeSnapshot = {
+      ...TREE,
+      nodes: TREE.nodes.map((entry) =>
+        entry.slug === "bevel" ? { ...entry, buildsOn: ["aaaaaaaa"] } : entry,
+      ),
+    };
+
+    const onSelectConnected = vi.fn();
+    const onGoToConnectedCourse = vi.fn();
+    function InteractiveMap({
+      courses,
+      initialOpen = [],
+    }: {
+      readonly courses: ReadonlyArray<LearnConnectedCourse>;
+      readonly initialOpen?: ReadonlyArray<string>;
+    }) {
+      const [openIds, setOpenIds] = useState<ReadonlySet<string>>(() => new Set(initialOpen));
+      const [selectedConn, setSelectedConn] = useState<LearnConnectedLessonSelection | null>(null);
+      return (
+        <Harness
+          graph
+          width={WIDE}
+          tree={ownTree}
+          selectedSlug="bevel"
+          connectedCourses={courses}
+          openConnectedSourceIds={openIds}
+          onToggleConnectedCourse={(sourceId, open) => {
+            setOpenIds((prev) => {
+              const next = new Set(prev);
+              if (open) next.add(sourceId);
+              else next.delete(sourceId);
+              return next;
+            });
+          }}
+          onGoToConnectedCourse={onGoToConnectedCourse}
+          selectedConnected={selectedConn}
+          onSelectConnected={(next) => {
+            onSelectConnected(next);
+            setSelectedConn(next);
+          }}
+        />
+      );
+    }
+
+    await using screen = await render(<InteractiveMap courses={[jsCourse]} />);
+
+    // Closed big node: one button for the card, sibling menu button outside it (not nested).
+    const card = document.querySelector<HTMLElement>(
+      '[data-testid="learn-connected-course-card"][data-source-id="src-js"]',
+    )!;
+    expect(card).not.toBeNull();
+    const bigButton = card.querySelector<HTMLButtonElement>(
+      'button[data-connected-course-button="src-js"]',
+    )!;
+    const menuButton = card.querySelector<HTMLButtonElement>(
+      '[data-testid="learn-connected-course-menu-src-js"]',
+    )!;
+    expect(bigButton).not.toBeNull();
+    expect(menuButton).not.toBeNull();
+    expect(bigButton.contains(menuButton)).toBe(false);
+    expect(card.textContent).toContain("2 chapters");
+    expect(card.textContent).toContain("1 of 4 passed alone");
+    expect(card.textContent).toContain("Show lessons");
+
+    // Fixed "Course steps" screen-reader list exists even when search is NOT focused.
+    const srSteps = page.getByRole("navigation", { name: "Course steps" });
+    await expect.element(srSteps).toBeInTheDocument();
+    expect(srSteps.element().textContent).toContain("JavaScript, connected course");
+
+    // Search finds a lesson inside the CLOSED connected course with its course name, and opens it.
+    const viewportEl = page.getByTestId("learn-skill-tree-viewport").element() as HTMLElement;
+    viewportEl.focus();
+    await userEvent.keyboard("/");
+    const searchInput = page.getByTestId("learn-skill-tree-find");
+    await userEvent.fill(searchInput, "JavaScript Lesson 2");
+    await userEvent.click(page.getByRole("button", { name: /JavaScript.*JavaScript Lesson 2/ }));
+    await expect
+      .element(page.getByTestId("learn-connected-course-frame-header"))
+      .toBeInTheDocument();
+    expect(onSelectConnected).toHaveBeenLastCalledWith({
+      sourceId: "src-js",
+      slug: "lesson-1",
+    });
+
+    // Escape closes the connected lesson selection first, then closes the connected course and returns focus to its big node.
+    viewportEl.focus();
+    await userEvent.keyboard("{Escape}");
+    expect(onSelectConnected).toHaveBeenLastCalledWith(null);
+    await userEvent.keyboard("{Escape}");
+    await expect
+      .element(page.getByRole("button", { name: "JavaScript, connected course" }))
+      .toBeInTheDocument();
+    await expect
+      .poll(() => document.activeElement?.getAttribute("data-connected-course-button"))
+      .toBe("src-js");
+
+    // Three connected courses of 200 lessons each (600 connected lessons, > 64 canvas mode):
+    // open frame headings (Hide lessons) and menus stay real buttons, Fit frames all, Refocus returns to own course.
+    const threeBig = [
+      makeConnected("src-a", "Course Alpha", 200),
+      makeConnected("src-b", "Course Beta", 200),
+      makeConnected("src-c", "Course Gamma", 200),
+    ];
+    await screen.rerender(
+      <InteractiveMap
+        key="three-big"
+        courses={threeBig}
+        initialOpen={["src-a", "src-b", "src-c"]}
+      />,
+    );
+    await expect
+      .poll(
+        () =>
+          document.querySelectorAll('[data-testid="learn-connected-course-frame-header"]').length,
+      )
+      .toBe(3);
+    expect(document.querySelector('button[data-connected-course-hide="src-b"]')).not.toBeNull();
+    expect(
+      document.querySelector('[data-testid="learn-connected-course-menu-src-b"]'),
+    ).not.toBeNull();
+
+    // Fit frames everything open (zooming down smoothly, >= 12%) so all three frames are in view.
+    await userEvent.click(page.getByRole("button", { name: "Fit" }));
+    await expect.poll(zoomPercent).toBeGreaterThanOrEqual(12);
+    await expect.poll(zoomPercent).toBeLessThan(100);
+
+    // Closing the middle course keeps all remaining frames interactive.
+    document
+      .querySelector<HTMLButtonElement>('button[data-connected-course-hide="src-b"]')!
+      .click();
+    await expect
+      .poll(
+        () =>
+          document.querySelectorAll('[data-testid="learn-connected-course-frame-header"]').length,
+      )
+      .toBe(2);
+    expect(
+      document.querySelector('[data-testid="learn-connected-course-card"][data-source-id="src-b"]'),
+    ).not.toBeNull();
+
+    // Refocus returns to the own course at 100%.
+    await userEvent.click(page.getByRole("button", { name: "Refocus" }));
     await expect.poll(zoomPercent).toBe(100);
   });
 });
