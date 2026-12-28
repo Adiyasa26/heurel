@@ -14,9 +14,14 @@ import {
   type ProviderInstanceMutation,
 } from "@heurel/contracts/providerInstance";
 import { isProviderAvailable, type ServerProvider } from "@heurel/contracts/server";
-import { resolveProviderInstanceEnabled, type ServerSettings } from "@heurel/contracts/settings";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  resolveProviderInstanceEnabled,
+  type ServerSettings,
+} from "@heurel/contracts/settings";
 import { containsSecretReference } from "@heurel/contracts/settingsSecretValue";
 import type { ProviderClientDefinition } from "@heurel/provider-core/client";
+import * as Equal from "effect/Equal";
 import { type M, mSource, msg, type Msg } from "gt-i18n";
 
 import {
@@ -128,16 +133,19 @@ export function groupProviderSettings(
   >,
   providers: ReadonlyArray<ServerProvider>,
   policy: ManagedPolicySummary | undefined,
-  openInstanceId?: ProviderInstanceId,
 ) {
+  const textGenerationChanged = !Equal.equals(
+    settings.textGenerationModelSelection,
+    DEFAULT_SERVER_SETTINGS.textGenerationModelSelection,
+  );
   const selected = new Set<string | undefined>([
-    openInstanceId,
     settings.fallbackModelSelection?.instanceId,
     settings.speechPostProcessingModelSelection?.instanceId,
   ]);
   for (const scope of [settings, ...Object.values(settings.projectSettingsOverrides ?? {})]) {
     selected.add(scope.defaultModelSelection?.instanceId);
-    selected.add(scope.textGenerationModelSelection?.instanceId);
+    if (scope !== settings || textGenerationChanged)
+      selected.add(scope.textGenerationModelSelection?.instanceId);
     selected.add(scope.sourceControlWriterModelSelection?.instanceId);
     selected.add(scope.reviewGuideModelSelection?.instanceId);
     for (const id of Object.keys(scope.providerInstances ?? {})) selected.add(id);
@@ -157,7 +165,7 @@ export function groupProviderSettings(
       selected.add(provider.instanceId);
   }
 
-  const rows = deriveProviderInstanceRows(settings, providers, openInstanceId, true);
+  const rows = deriveProviderInstanceRows(settings, providers, undefined, true);
   const addedDrivers = new Set<ProviderDriverKind>();
   const primary: ProviderInstanceRow[] = [];
   const more: ProviderInstanceRow[] = [];

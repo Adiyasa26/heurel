@@ -269,7 +269,6 @@ interface AddProviderInstanceDialogProps {
   readonly onCreated?: (instanceId: ProviderInstanceId, driver: ProviderDriverKind) => void;
   /** Opens at the agent search instead of the built-in providers. */
   readonly showMoreProviders?: boolean;
-  readonly openInstanceId?: ProviderInstanceId | undefined;
   /** False leaves out the choice to connect a ChatGPT account, as the Welcome page does. */
   readonly offerChatGptAccount?: boolean;
   /** False where `onCreated` opens the new provider's page, which has its own sign-in. */
@@ -283,7 +282,6 @@ export function AddProviderInstanceDialog({
   onOpenChange,
   onCreated,
   showMoreProviders = false,
-  openInstanceId,
   offerChatGptAccount = true,
   signInAfterAdding = true,
 }: AddProviderInstanceDialogProps) {
@@ -301,10 +299,10 @@ export function AddProviderInstanceDialog({
     settings,
     serverProviders,
     managedPolicy,
-    openInstanceId,
   );
   const agentsAllowed = isManagedDriverAllowed(managedPolicy, ACP_DRIVER_KIND);
   const [moreOpen, setMoreOpen] = useState(showMoreProviders);
+  const showAgents = agentsAllowed && (moreOpen || options.length === 0);
   const [step, setStep] = useState(0);
   const [choice, setChoice] = useState<Choice>(() => ({
     kind: "provider",
@@ -343,7 +341,7 @@ export function AddProviderInstanceDialog({
 
   const registry = useAcpRegistrySearch(
     environmentId,
-    moreOpen && agentsAllowed && step === 0 && !addingChatGptAccount,
+    showAgents && step === 0 && !addingChatGptAccount,
   );
   const isPreparingAgent = registry.preparingId !== null;
 
@@ -597,7 +595,8 @@ export function AddProviderInstanceDialog({
                       onValueChange={(value) => setSelectedDriver(ProviderDriverKind.make(value))}
                     />
                   ) : null}
-                  {agentsAllowed || visibleOptions.length < options.length ? (
+                  {(agentsAllowed && options.length > 0) ||
+                  visibleOptions.length < options.length ? (
                     <Button
                       variant="ghost"
                       size="sm"
@@ -613,7 +612,7 @@ export function AddProviderInstanceDialog({
                       <T>More providers</T>
                     </Button>
                   ) : null}
-                  {moreOpen && agentsAllowed ? (
+                  {showAgents ? (
                     <AcpRegistrySearchStep
                       environmentId={environmentId}
                       registry={registry}

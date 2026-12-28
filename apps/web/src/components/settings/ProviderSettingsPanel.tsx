@@ -525,12 +525,7 @@ export function EnvironmentProviderSettings({
     },
   );
 
-  const { primary: rows, more } = groupProviderSettings(
-    settings,
-    serverProviders,
-    managedPolicy,
-    openInstanceId,
-  );
+  const { primary: rows, more } = groupProviderSettings(settings, serverProviders, managedPolicy);
   const [moreOpen, setMoreOpen] = useState(false);
   const searchTarget = useSettingsSearchTargetId();
   const [lastTarget, setLastTarget] = useState<string | null>(null);
@@ -539,9 +534,14 @@ export function EnvironmentProviderSettings({
     if (searchTarget === "providers") setMoreOpen(true);
   }
   // A provider that was asked for but is gone is not swapped for another account.
-  const openRow = rows.find(
+  const openRow = [...rows, ...more].find(
     (row) => openInstanceId === undefined || row.instanceId === openInstanceId,
   );
+  const [lastOpenId, setLastOpenId] = useState<ProviderInstanceId>();
+  if (openRow?.instanceId !== lastOpenId) {
+    setLastOpenId(openRow?.instanceId);
+    if (openRow !== undefined && more.includes(openRow)) setMoreOpen(true);
+  }
 
   const updateInstance = useStableCallback(
     async (
@@ -935,7 +935,6 @@ export function EnvironmentProviderSettings({
       {isAddInstanceDialogOpen && !readOnly ? (
         <AddProviderInstanceDialog
           open
-          openInstanceId={openRow?.instanceId}
           environmentId={environmentId}
           environmentLabel={environmentLabel}
           onOpenChange={(open) => {

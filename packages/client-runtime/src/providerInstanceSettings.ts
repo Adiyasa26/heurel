@@ -340,14 +340,14 @@ export function deriveProviderInstanceRows(
   for (const definition of providerClients.definitions) {
     const driver = definition.driverKind;
     const defaultInstanceId = defaultInstanceIdForDriver(driver);
+    const explicitInstance = settings.providerInstances?.[defaultInstanceId];
     if (
-      !includeInactive &&
       driver === CURSOR_DRIVER &&
-      !serverProviders.some((provider) => provider.instanceId === defaultInstanceId)
+      !serverProviders.some((provider) => provider.instanceId === defaultInstanceId) &&
+      (!includeInactive || (serverProviders.length > 0 && explicitInstance === undefined))
     ) {
       continue;
     }
-    const explicitInstance = settings.providerInstances?.[defaultInstanceId];
     // An instance of another driver can own this id; it is listed under its own driver.
     const slotTakenByOtherDriver =
       explicitInstance !== undefined && explicitInstance.driver !== driver;
