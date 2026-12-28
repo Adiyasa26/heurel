@@ -2170,7 +2170,9 @@ export function ThreadsSettingsPanel() {
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const navigate = useNavigate();
-  const { environment, connectedEnvironments, target, scope, configPending } = useSettingsScope();
+  const { environment, connectedEnvironments, target, scope, search, configPending } =
+    useSettingsScope();
+  const scopeKey = `${search.machine ?? ""}/${search.project ?? ""}/${search.checkout ?? ""}`;
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
   const environmentId = environment?.environmentId ?? null;
   const hasServerTargets = connectedEnvironments.length > 0;
@@ -2227,10 +2229,8 @@ export function ThreadsSettingsPanel() {
   const mixedAddProjectBaseDirectory = useScopedSettingsMixed(["addProjectBaseDirectory"]);
   const mixedTextGenerationModel = useScopedSettingsMixed(["textGenerationModelSelection"]);
   const mixedCloneLayout = useScopedSettingsMixed(["ghqCloneLayout"]);
-  const mixedPrRules = useScopedSettingsMixed([
-    "sidebarAutoSettleOnMerge",
-    "sidebarAutoSettleKeepPullRequests",
-  ]);
+  const mixedAutoSettleOnMerge = useScopedSettingsMixed(["sidebarAutoSettleOnMerge"]);
+  const mixedKeepPullRequests = useScopedSettingsMixed(["sidebarAutoSettleKeepPullRequests"]);
   const showKeepPullRequests =
     settings.sidebarAutoSettleAfterDays !== null && supportsAutoSettlementScope;
 
@@ -2336,17 +2336,20 @@ export function ThreadsSettingsPanel() {
             />
           ) : null}
           <AdvancedSettings
+            key={scopeKey}
             summary={gt`Pull request rules`}
             targetIds={[
               setting("auto-settle-merged-threads").id,
               setting("keep-threads-with-pull-requests").id,
             ]}
             changed={
-              mixedPrRules ||
+              mixedAutoSettleOnMerge ||
               settings.sidebarAutoSettleOnMerge !==
                 DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge ||
-              settings.sidebarAutoSettleKeepPullRequests !==
-                DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests
+              (showKeepPullRequests &&
+                (mixedKeepPullRequests ||
+                  settings.sidebarAutoSettleKeepPullRequests !==
+                    DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests))
             }
           >
             <SettingsRow
@@ -2573,6 +2576,7 @@ export function ThreadsSettingsPanel() {
       </SettingsSection>
       <SettingsGroup>
         <AdvancedSettings
+          key={scopeKey}
           sections
           summary={gt`New projects`}
           targetIds={[

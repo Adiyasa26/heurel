@@ -1,12 +1,12 @@
-import { renderLearnSourceLink } from "./LearnSourceLink";
 import { LearnVisualPrimitives } from "./LearnVisualPrimitives";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
-import type { LearnNodeDocument } from "@heurel/contracts/learn";
+import type { LearnGlossaryEntry, LearnNodeDocument } from "@heurel/contracts/learn";
 import type {
   LearnBeatLesson as LearnBeatLessonModel,
   LearnBeatStage,
   LearnStageSelector,
 } from "@heurel/shared/learnBeats";
+import { stripLearnGlossaryRefs } from "@heurel/shared/learnGlossaryRefs";
 import { T, useGT } from "gt-react";
 import {
   ChevronDownIcon,
@@ -17,7 +17,6 @@ import {
 } from "lucide-react";
 import { Suspense, use, useEffect, useRef, useState, type KeyboardEvent } from "react";
 
-import ChatMarkdown from "~/components/ChatMarkdown";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -197,7 +196,12 @@ export function LearnBeatLesson({ node, lesson, cwd, environmentId }: LearnBeatL
             data-stage-kind={stage.kind}
             className="sticky top-0 z-10 max-h-[45dvh] min-w-0 overflow-auto rounded-xl border border-border bg-card p-3 md:order-2 md:top-4 md:max-h-[calc(100dvh-10rem)] md:self-start"
           >
-            <LearnBeatStageView stage={stage} cwd={cwd} environmentId={environmentId} />
+            <LearnBeatStageView
+              stage={stage}
+              glossary={node.glossary}
+              cwd={cwd}
+              environmentId={environmentId}
+            />
           </aside>
         ) : null}
 
@@ -274,10 +278,12 @@ function scrollIntoViewIfNeeded(element: HTMLElement | null) {
 
 function LearnBeatStageView({
   stage,
+  glossary,
   cwd,
   environmentId,
 }: {
   readonly stage: LearnBeatStage;
+  readonly glossary: ReadonlyArray<LearnGlossaryEntry> | undefined;
   readonly cwd: string;
   readonly environmentId: EnvironmentId | null;
 }) {
@@ -294,10 +300,10 @@ function LearnBeatStageView({
       return (
         // html-interactive stages run through the same sandboxed widget as lesson markdown, so a
         // stage's result stages under it and records through the lesson's LearnWidgetResultContext.
-        <ChatMarkdown
-          renderFragmentLink={renderLearnSourceLink}
+        <LearnMarkdown
           key={stage.id}
           text={stageMarkdown(stage)}
+          glossary={glossary}
           cwd={cwd}
           environmentId={environmentId ?? undefined}
           allowInteractiveHtml
@@ -317,8 +323,9 @@ const fenceFor = (source: string) =>
 function stageMarkdown(stage: LearnBeatStage): string {
   if (stage.kind === "image") {
     const [src = "", ...caption] = stage.source.split("\n");
-    const alt = caption.join(" ").trim();
-    return `![${alt.replace(/[[\]]/g, "")}](<${src.trim()}>)${alt ? `\n\n${alt}` : ""}`;
+    const text = caption.join(" ").trim();
+    const alt = stripLearnGlossaryRefs(text).replace(/[[\]]/g, "");
+    return `![${alt}](<${src.trim()}>)${text ? `\n\n${text}` : ""}`;
   }
   const fence = fenceFor(stage.source);
   return `${fence}${stage.kind}\n${stage.source}\n${fence}`;

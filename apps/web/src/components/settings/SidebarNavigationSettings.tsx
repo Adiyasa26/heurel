@@ -11,7 +11,11 @@ export function SidebarNavigationSettings() {
   const visible = !hidden.includes("usage");
   const showUsage = (show: boolean) =>
     setHidden((current) =>
-      show ? current.filter((entry) => entry !== "usage") : [...current, "usage"],
+      show
+        ? current.filter((entry) => entry !== "usage")
+        : current.includes("usage")
+          ? current
+          : [...current, "usage"],
     );
   return (
     <SettingsRow
