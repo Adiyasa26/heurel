@@ -52,6 +52,7 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -1740,7 +1741,7 @@ describe("LearnDraftService authoring agent", () => {
         } as unknown as EventSink.EventSinkV2["Service"]);
         const layer = LearnHistoryReactor.layer.pipe(
           Layer.provideMerge(harness.layer),
-          Layer.provide(Layer.merge(engine, sink)),
+          Layer.provide(Layer.mergeAll(engine, sink, Scheduler.layer)),
         );
         yield* Effect.gen(function* () {
           const drafts = yield* LearnDraftService.LearnDraftService;

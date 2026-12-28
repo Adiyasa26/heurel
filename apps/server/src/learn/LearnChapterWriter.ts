@@ -6,6 +6,7 @@ import type {
   LearnCourseWritingEntry,
   LearnStopChapterInput,
   LearnStopChapterResult,
+  LearnSubscribeWritingInput,
   LearnWriteNextChapterInput,
   LearnWriteNextChapterResult,
   LearnWritingStreamEvent,
@@ -132,7 +133,7 @@ export interface MovedCourseWriter {
 export class LearnChapterWriter extends Context.Service<
   LearnChapterWriter,
   {
-    readonly stream: Stream.Stream<LearnWritingStreamEvent>;
+    readonly stream: (input?: LearnSubscribeWritingInput) => Stream.Stream<LearnWritingStreamEvent>;
     /** Per-course lock shared with `LearnLibraryService.renameCourse` so rename and start serialize. */
     readonly withCourseLock: (
       courseUid: string,
@@ -417,6 +418,28 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const isAutoSnoozeOnlyRecovery = (
+    recovery:
+      | {
+          readonly runId: string;
+          readonly resetAt: string;
+          readonly autoResume: boolean;
+          readonly snooze?: boolean | undefined;
+          readonly requestId?: string | undefined;
+        }
+      | null
+      | undefined,
+    runId: string,
+    resetAt: string,
+  ): boolean =>
+    recovery != null &&
+    recovery.runId === runId &&
+    recovery.resetAt === resetAt &&
+    recovery.autoResume === false &&
+    recovery.snooze === true &&
+    typeof recovery.requestId === "string" &&
+    recovery.requestId.startsWith("limit-arm:");
+
   const maybeAutoArmPausedChapter = Effect.fnUntraced(function* (
     threadId: ThreadId,
     run: OrchestrationV2Run,
@@ -440,17 +463,28 @@ const make = Effect.gen(function* () {
       return;
     }
     // Never overwrite a learner's explicit choice (such as Cancel auto-resume) for this stopped run.
-    if (thread.limitRecovery?.runId === run.id) return;
+    // An automatic snooze-only record written by the general recovery worker may still be upgraded.
+    if (
+      thread.limitRecovery?.runId === run.id &&
+      !isAutoSnoozeOnlyRecovery(thread.limitRecovery, run.id, resetAt)
+    ) {
+      return;
+    }
     const shell = yield* projections
       .getThreadShell(threadId)
       .pipe(Effect.orElseSucceed(() => null));
     if (shell?.pendingRuntimeRequest != null) return;
+    // Re-read settings inside the course lock right before dispatching so switch-off cannot race.
+    const latestSettings = Option.getOrUndefined(
+      yield* serverSettings.getSettings.pipe(Effect.option),
+    );
+    if (latestSettings?.autoWriteNextChapter !== true) return;
     const commandId = CommandId.make(`learn-auto-arm:${threadId}:${run.id}`);
     const limitRecovery = {
       runId: run.id,
       resetAt,
       autoResume: true,
-      snooze: settings.snoozeLimitedThreads && resetMs > nowMs,
+      snooze: latestSettings.snoozeLimitedThreads && resetMs > nowMs,
     } as const;
     const logArmFailure = (cause: unknown) =>
       Effect.logWarning("learn chapter writer could not arm auto-resume for paused chapter", {
@@ -821,7 +855,12 @@ const make = Effect.gen(function* () {
     for (const other of entries) {
       if (other.courseUid === entry.courseUid) continue;
       if (other.courseId !== entry.courseId) continue;
-      if (other.createdAt < entry.createdAt && (yield* exists(other.workspaceRoot))) return true;
+      if (
+        LearnRegistryRepository.compareLearnCourseOriginal(other, entry) < 0 &&
+        (yield* exists(other.workspaceRoot))
+      ) {
+        return true;
+      }
     }
     return false;
   });
@@ -981,6 +1020,17 @@ const make = Effect.gen(function* () {
               return { _tag: "WaitSave" } as const;
             }
 
+            // For automatic launches, re-verify the setting inside the final locked step after any save wait.
+            if (options?.startedBy === "heurel") {
+              const latestSettings = Option.getOrUndefined(
+                yield* serverSettings.getSettings.pipe(Effect.option),
+              );
+              if (latestSettings?.autoWriteNextChapter !== true) {
+                yield* clearWaitingAutoWrite(entry.courseUid);
+                return { _tag: "Done", result: { _tag: "Stale" } } as const;
+              }
+            }
+
             // Step 5: refuse if any tutor or background task works anywhere in this course's project.
             // Exclude a previous ended/moved writer and its helpers that Step 7 is about to close
             // (so Retry / Try again shares `chats.close` instead of refusing as `tutor-busy`).
@@ -1016,6 +1066,9 @@ const make = Effect.gen(function* () {
             const progress = learnStagedProgress(tree.nodes, tree.clusters ?? []);
             const nextStage = progress === null ? null : learnStagedStageKey(progress);
             if (progress === null || progress.next === null || nextStage !== input.stage) {
+              if (options?.startedBy === "heurel") {
+                yield* clearWaitingAutoWrite(entry.courseUid);
+              }
               return {
                 _tag: "Done",
                 result: {
@@ -1028,10 +1081,19 @@ const make = Effect.gen(function* () {
               } as const;
             }
 
+            if (options?.startedBy === "heurel") {
+              const plan = learnAutoWritePlan(tree.nodes, tree.clusters ?? []);
+              if (plan.kind !== "ready" || plan.stage !== nextStage) {
+                yield* clearWaitingAutoWrite(entry.courseUid);
+                return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
+              }
+            }
+
             // Step 7: close the chat of an ended or moved record outside the lock before starting.
             // Automatic starts never retry an ended/stopped record without a learner click.
             const previousWriting = entry.writing;
             if (previousWriting !== undefined && options?.startedBy === "heurel") {
+              yield* clearWaitingAutoWrite(entry.courseUid);
               return {
                 _tag: "Done",
                 result: {
@@ -1058,13 +1120,49 @@ const make = Effect.gen(function* () {
               } as const;
             }
 
+            if (options?.startedBy === "heurel") {
+              const otherAutoRunning = (yield* registry.list).some(
+                (item) =>
+                  item.courseUid !== entry.courseUid &&
+                  item.writing?.startedBy === "heurel" &&
+                  isLearnChapterWritingOpen(item.writing),
+              );
+              if (otherAutoRunning) {
+                yield* setWaitingAutoWrite({
+                  courseUid: entry.courseUid,
+                  workspaceRoot: workspace.root,
+                  autoWrite: "other-course",
+                  retryAtMs: null,
+                });
+                return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
+              }
+            }
+
             // Step 8 & 9: pick tutor, save record + authoringThreadIds in one write, launch thread.
             const runtime = yield* pickChapterTutor(entry, resolvedProjectId ?? null);
             if (runtime === undefined) {
+              if (options?.startedBy === "heurel") {
+                yield* clearWaitingAutoWrite(entry.courseUid);
+              }
               return yield* new LearnChapterWriteConflictError({
                 courseUid: input.courseUid,
                 reason: "no-tutor",
               });
+            }
+            if (options?.startedBy === "heurel") {
+              const knownLimit = yield* findKnownTutorLimit(
+                runtime.modelSelection,
+                yield* DateTime.now,
+              );
+              if (knownLimit !== null) {
+                yield* setWaitingAutoWrite({
+                  courseUid: entry.courseUid,
+                  workspaceRoot: workspace.root,
+                  autoWrite: { limitUntil: knownLimit.limitUntil },
+                  retryAtMs: knownLimit.retryAtMs,
+                });
+                return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
+              }
             }
             const projectId = yield* ensureCourseProjectId(entry, workspace.root, tree.title);
             const next = progress.next;
@@ -1084,6 +1182,9 @@ const make = Effect.gen(function* () {
               briefId: yield* uuid,
             });
             if (turn === null) {
+              if (options?.startedBy === "heurel") {
+                yield* clearWaitingAutoWrite(entry.courseUid);
+              }
               return { _tag: "Done", result: { _tag: "Stale" } } as const;
             }
 
@@ -1637,7 +1738,9 @@ const make = Effect.gen(function* () {
 
         // Launch while holding `autoWriteGate` (outside `withCourseLock` so `start` can wait on
         // `history.whenSaved` and take `withCourseLock` cleanly) — guarantees one auto chapter at a time.
-        const started = yield* start(
+        // `start` re-verifies all automatic preconditions inside the final course lock and updates
+        // or clears `waitingAutoWrite` on every non-starting outcome.
+        yield* start(
           { workspaceRoot: root, courseUid, stage: decision.stage },
           { startedBy: "heurel" },
         ).pipe(
@@ -1660,9 +1763,6 @@ const make = Effect.gen(function* () {
             }).pipe(Effect.andThen(clearWaitingAutoWrite(courseUid)), Effect.as(undefined)),
           ),
         );
-        if (started?._tag === "Stale") {
-          yield* clearWaitingAutoWrite(courseUid);
-        }
       }),
     );
   });
@@ -1677,37 +1777,66 @@ const make = Effect.gen(function* () {
 
   const disarmPausedAutoChapters = Effect.fnUntraced(function* () {
     const entries = yield* registry.list;
-    for (const entry of entries) {
-      const writing = entry.writing;
-      if (writing === undefined || writing.startedBy !== "heurel") continue;
-      if (!isLearnChapterWritingOpen(writing)) continue;
-      const thread = yield* projections
-        .findThread(writing.threadId)
-        .pipe(Effect.orElseSucceed(() => null));
-      if (thread === null || thread.limitRecovery?.autoResume !== true) continue;
-      const commandId = CommandId.make(
-        `learn-auto-disarm:${writing.threadId}:${thread.limitRecovery.runId}:${yield* uuid}`,
-      );
-      yield* threads
-        .dispatch({
-          type: "thread.metadata.update",
-          commandId,
-          threadId: writing.threadId,
-          limitRecovery: {
-            runId: thread.limitRecovery.runId,
-            resetAt: thread.limitRecovery.resetAt,
-            autoResume: false,
-          },
-        })
-        .pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("learn could not turn off auto-resume for a paused chapter", {
-              courseUid: entry.courseUid,
+    for (const candidate of entries) {
+      if (
+        candidate.writing === undefined ||
+        candidate.writing.startedBy !== "heurel" ||
+        !isLearnChapterWritingOpen(candidate.writing)
+      ) {
+        continue;
+      }
+      // Serialize with `followLocked` / `maybeAutoArmPausedChapter` through the course lock.
+      yield* withCourseLock(candidate.courseUid)(
+        Effect.gen(function* () {
+          const latestSettings = Option.getOrUndefined(
+            yield* serverSettings.getSettings.pipe(Effect.option),
+          );
+          if (
+            latestSettings?.autoWriteNextChapter === true ||
+            latestSettings?.autoResumeLimitedThreads === true
+          ) {
+            return;
+          }
+          const current = (yield* registry.list).find(
+            (item) => item.courseUid === candidate.courseUid,
+          );
+          const writing = current?.writing;
+          if (
+            writing === undefined ||
+            writing.startedBy !== "heurel" ||
+            !isLearnChapterWritingOpen(writing)
+          ) {
+            return;
+          }
+          const thread = yield* projections
+            .findThread(writing.threadId)
+            .pipe(Effect.orElseSucceed(() => null));
+          if (thread === null || thread.limitRecovery?.autoResume !== true) return;
+          const commandId = CommandId.make(
+            `learn-auto-disarm:${writing.threadId}:${thread.limitRecovery.runId}:${yield* uuid}`,
+          );
+          yield* threads
+            .dispatch({
+              type: "thread.metadata.update",
+              commandId,
               threadId: writing.threadId,
-              cause,
-            }),
-          ),
-        );
+              limitRecovery: {
+                runId: thread.limitRecovery.runId,
+                resetAt: thread.limitRecovery.resetAt,
+                autoResume: false,
+              },
+            })
+            .pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning("learn could not turn off auto-resume for a paused chapter", {
+                  courseUid: candidate.courseUid,
+                  threadId: writing.threadId,
+                  cause,
+                }),
+              ),
+            );
+        }),
+      );
     }
   });
 
@@ -1804,29 +1933,39 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  const stream: LearnChapterWriter["Service"]["stream"] = Stream.unwrap(
-    Effect.gen(function* () {
-      // Subscribe before reading so no transition is missed.
-      const subscription = yield* PubSub.subscribe(changes);
-      const courses = (yield* registry.list).flatMap((entry) => {
-        const visible = toWritingEntry(entry);
-        return visible === undefined ? [] : [visible];
-      });
-      const autoWrite: Array<LearnCourseAutoWriteEntry> = [...waitingAutoWrite.values()].map(
-        (item) => ({
-          courseUid: item.courseUid,
-          workspaceRoot: item.workspaceRoot,
-          autoWrite: item.autoWrite,
-        }),
-      );
-      const snapshot: LearnWritingStreamEvent = {
-        _tag: "Snapshot",
-        courses,
-        ...(autoWrite.length === 0 ? {} : { autoWrite }),
-      };
-      return Stream.concat(Stream.make(snapshot), Stream.fromSubscription(subscription));
-    }),
-  ).pipe(Stream.scoped);
+  const stream: LearnChapterWriter["Service"]["stream"] = (input) => {
+    const includeAutoWrite = input?.includeAutoWrite === true;
+    return Stream.unwrap(
+      Effect.gen(function* () {
+        // Subscribe before reading so no transition is missed.
+        const subscription = yield* PubSub.subscribe(changes);
+        const courses = (yield* registry.list).flatMap((entry) => {
+          const visible = toWritingEntry(entry);
+          return visible === undefined ? [] : [visible];
+        });
+        const autoWrite: Array<LearnCourseAutoWriteEntry> = includeAutoWrite
+          ? [...waitingAutoWrite.values()].map((item) => ({
+              courseUid: item.courseUid,
+              workspaceRoot: item.workspaceRoot,
+              autoWrite: item.autoWrite,
+            }))
+          : [];
+        const snapshot: LearnWritingStreamEvent = {
+          _tag: "Snapshot",
+          courses,
+          ...(autoWrite.length === 0 ? {} : { autoWrite }),
+        };
+        const live = includeAutoWrite
+          ? Stream.fromSubscription(subscription)
+          : Stream.fromSubscription(subscription).pipe(
+              Stream.filter(
+                (event) => event._tag !== "AutoWriteUpsert" && event._tag !== "AutoWriteRemoved",
+              ),
+            );
+        return Stream.concat(Stream.make(snapshot), live);
+      }),
+    ).pipe(Stream.scoped);
+  };
 
   const notifyCourseRemoved: LearnChapterWriter["Service"]["notifyCourseRemoved"] = Effect.fn(
     "LearnChapterWriter.notifyCourseRemoved",

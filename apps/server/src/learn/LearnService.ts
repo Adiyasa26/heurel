@@ -2836,12 +2836,10 @@ const make = Effect.gen(function* () {
           if (needsNoSave(state, yield* Effect.fromResult(findNode(state, input)))) {
             return { tree: yield* snapshot(state), savedRoot: undefined as string | undefined };
           }
-          let savedRead = false;
-          const saved = yield* saveProgress(state, (latest) =>
+          const saved = yield* save(state, (latest) =>
             Result.map(findNode(latest, input), (node) => {
               const { progress } = latest;
-              if (needsNoSave(latest, node)) return { progress };
-              savedRead = true;
+              if (needsNoSave(latest, node)) return { progress, value: false };
               const read = { ...nodeProgress(progress, node.slug), readAt };
               return {
                 progress: {
@@ -2849,12 +2847,13 @@ const make = Effect.gen(function* () {
                   lastActiveAt: readAt,
                   nodes: { ...progress.nodes, [node.slug]: read },
                 },
+                value: true,
               };
             }),
           );
           return {
-            tree: yield* snapshot(saved),
-            savedRoot: savedRead ? saved.workspace.root : undefined,
+            tree: yield* snapshot(saved.state),
+            savedRoot: saved.value ? saved.state.workspace.root : undefined,
           };
         }),
       );

@@ -71,6 +71,7 @@ import { classifyLearnGenerationFailure } from "./LearnIntakeService.ts";
 import * as LearnMaterialService from "./LearnMaterialService.ts";
 import * as LearnOverlayService from "./LearnOverlayService.ts";
 import {
+  compareLearnCourseOriginal,
   createLearnRegistryEntry,
   findLearnRegistryEntryByWorkspace,
   type LearnRegistryEntry,
@@ -242,7 +243,7 @@ const reconcileLearnLibrary = (input: {
   for (const binding of bindings) {
     if (binding.duplicate) continue;
     const first = firstByCourseId.get(binding.entry.courseId);
-    if (first === undefined || binding.entry.createdAt < first.createdAt) {
+    if (first === undefined || compareLearnCourseOriginal(binding.entry, first) < 0) {
       firstByCourseId.set(binding.entry.courseId, binding.entry);
     }
   }

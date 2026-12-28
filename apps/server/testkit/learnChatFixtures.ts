@@ -34,6 +34,7 @@ interface FakeChat {
     readonly resetAt: string;
     readonly autoResume: boolean;
     readonly snooze?: boolean | undefined;
+    readonly requestId?: string | undefined;
   } | null;
   isDeleted: boolean;
   isClosed: boolean;
@@ -134,6 +135,7 @@ export const makeLearnChatFixtures = () => {
                     ...(command.limitRecovery.snooze === undefined
                       ? {}
                       : { snooze: command.limitRecovery.snooze }),
+                    requestId: command.commandId,
                   };
           }
           return;

@@ -2619,7 +2619,10 @@ const LearnCourseAutoWriteEntry = Schema.Struct({
 });
 export type LearnCourseAutoWriteEntry = typeof LearnCourseAutoWriteEntry.Type;
 
-export const LearnSubscribeWritingInput = Schema.Struct({});
+export const LearnSubscribeWritingInput = Schema.Struct({
+  /** Opt in to automatic next-chapter waiting events (`AutoWriteUpsert` / `AutoWriteRemoved`). */
+  includeAutoWrite: Schema.optional(Schema.Boolean),
+});
 export type LearnSubscribeWritingInput = typeof LearnSubscribeWritingInput.Type;
 
 /** `Snapshot` comes first on every subscription, then one event per change. */

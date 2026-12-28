@@ -81,9 +81,10 @@ function useDraftStream(environmentId: EnvironmentId | null) {
 
 function useWritingStream(environmentId: EnvironmentId | null, refreshLibraryOnFinish = false) {
   const configs = useServerConfigs();
-  const supported =
-    environmentId !== null &&
-    configs.get(environmentId)?.environment.capabilities.learnChapterWriter === true;
+  const capabilities =
+    environmentId !== null ? configs.get(environmentId)?.environment.capabilities : undefined;
+  const supported = capabilities?.learnChapterWriter === true;
+  const includeAutoWrite = capabilities?.learnAutoWriteNextChapter === true;
   const [live, setLive] = useState<{
     env: EnvironmentId;
     state: LearnWritingState;
@@ -94,6 +95,7 @@ function useWritingStream(environmentId: EnvironmentId | null, refreshLibraryOnF
     let previous: LearnWritingState | null = null;
     return subscribeLearnWriting({
       environmentId,
+      includeAutoWrite,
       onChange: (next) => {
         if (refreshLibraryOnFinish && previous !== null) {
           for (const key of previous.courses.keys()) {
@@ -107,7 +109,7 @@ function useWritingStream(environmentId: EnvironmentId | null, refreshLibraryOnF
         setLive({ env: environmentId, state: next });
       },
     });
-  }, [environmentId, supported, refreshLibraryOnFinish]);
+  }, [environmentId, supported, includeAutoWrite, refreshLibraryOnFinish]);
   return supported && live?.env === environmentId ? live.state : null;
 }
 

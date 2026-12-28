@@ -21692,9 +21692,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ),
             );
           // Stop or an explicit recovery choice can commit after the sweep reads its candidate.
+          // An automatic snooze-only recovery written by the general worker (`limit-arm:...`,
+          // autoResume: false, snooze: true) may still be upgraded to autoResume: true by Learn.
+          const isAutoSnoozeOnly =
+            thread.limitRecovery?.runId === input.limitRecovery.runId &&
+            thread.limitRecovery.resetAt === input.limitRecovery.resetAt &&
+            thread.limitRecovery.autoResume === false &&
+            thread.limitRecovery.snooze === true &&
+            typeof thread.limitRecovery.requestId === "string" &&
+            thread.limitRecovery.requestId.startsWith("limit-arm:");
           if (
             thread.limitRecovery?.runId === input.limitRecovery.runId &&
-            thread.limitRecovery.resetAt === input.limitRecovery.resetAt
+            thread.limitRecovery.resetAt === input.limitRecovery.resetAt &&
+            !(input.limitRecovery.autoResume === true && isAutoSnoozeOnly)
           )
             return;
           // An automatic arm never shortens a snooze the user chose.

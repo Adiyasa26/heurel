@@ -41,7 +41,7 @@ const make = Effect.gen(function* () {
   const providerRegistry = Option.getOrUndefined(
     yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry),
   );
-  const scheduler = Option.getOrUndefined(yield* Effect.serviceOption(Scheduler.Scheduler));
+  const scheduler = yield* Scheduler.Scheduler;
   const reactions = yield* KeyedLock.makeRunner<ThreadId>();
   const startedRuns = new Set<string>();
 
@@ -102,7 +102,10 @@ const make = Effect.gen(function* () {
       case "run.created":
       case "run.updated":
         if (event.payload.status === "queued" && event.payload.queueHeld) {
-          return reactions.run(event.threadId, follow(event.threadId));
+          return reactions.run(
+            event.threadId,
+            follow(event.threadId).pipe(Effect.andThen(chapterWriter.notifyAutoWriteChanged)),
+          );
         }
         return isTurningPoint(event.payload)
           ? reactions.run(
@@ -118,6 +121,7 @@ const make = Effect.gen(function* () {
               ),
             )
           : Effect.void;
+      case "provider-thread.updated":
       case "runtime-request.updated":
         return chapterWriter.notifyAutoWriteChanged;
       case "thread.deleted":
@@ -130,9 +134,7 @@ const make = Effect.gen(function* () {
     }
   };
 
-  if (scheduler !== undefined) {
-    yield* scheduler.register("learn-auto-write", chapterWriter.sweepAutoWrite);
-  }
+  yield* scheduler.register("learn-auto-write", chapterWriter.sweepAutoWrite);
   if (providerRegistry !== undefined) {
     yield* forkParked(
       Stream.runForEach(

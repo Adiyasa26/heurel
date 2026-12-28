@@ -67,6 +67,20 @@ const encodeRegistry = Schema.encodeEffect(LearnRegistryJson);
 
 export const learnRegistryPathKey = normalizeProjectPathForComparison;
 
+/**
+ * Deterministic original/duplicate ordering shared by the library and automatic chapter writer.
+ * Earlier `createdAt` wins; equal timestamps break ties by normalized workspace path key.
+ */
+export const compareLearnCourseOriginal = (
+  a: Pick<LearnRegistryEntry, "createdAt" | "workspaceRoot">,
+  b: Pick<LearnRegistryEntry, "createdAt" | "workspaceRoot">,
+): number =>
+  a.createdAt < b.createdAt
+    ? -1
+    : a.createdAt > b.createdAt
+      ? 1
+      : learnRegistryPathKey(a.workspaceRoot).localeCompare(learnRegistryPathKey(b.workspaceRoot));
+
 export const findLearnRegistryEntryByWorkspace = (
   entries: ReadonlyArray<LearnRegistryEntry>,
   workspaceRoot: string,
