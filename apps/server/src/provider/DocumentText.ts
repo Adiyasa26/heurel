@@ -92,6 +92,7 @@ export class DocumentText extends Context.Service<
     readonly readPage: (input: {
       readonly path: string;
       readonly charset: string | undefined;
+      readonly rendered?: boolean;
     }) => Effect.Effect<PageContent, DocumentReadError>;
   }
 >()("heurel/provider/DocumentText") {}
@@ -221,7 +222,7 @@ const make = Effect.gen(function* () {
   const runRead = Effect.fnUntraced(function* <A>(
     command: string,
     path: string,
-    argument: string,
+    args: readonly string[],
     decode: (output: string) => Effect.Effect<A, Schema.SchemaError>,
   ) {
     const info = yield* fs
@@ -231,7 +232,7 @@ const make = Effect.gen(function* () {
       return yield* new DocumentReadError({ reason: "too-large" });
     }
     const output = yield* Effect.tryPromise({
-      try: runReader([command, path, argument], {
+      try: runReader([command, path, ...args], {
         timeout: READ_TIMEOUT_MS,
         // JSON writes some characters as six bytes.
         maxBuffer: 8 * 1024 * 1024,
@@ -244,12 +245,13 @@ const make = Effect.gen(function* () {
   }, lock.withPermits(1));
   const read: DocumentText["Service"]["read"] = Effect.fn("DocumentText.read")(function* (input) {
     const extension = input.extension.toLowerCase();
-    const result = yield* runRead("__document-read", input.path, extension, decodeDocumentRead);
+    const result = yield* runRead("__document-read", input.path, [extension], decodeDocumentRead);
     return "reason" in result ? yield* new DocumentReadError(result) : result;
   });
   const readPage: DocumentText["Service"]["readPage"] = Effect.fn("DocumentText.readPage")(
-    function* ({ charset = "", path }) {
-      const result = yield* runRead("__page-read", path, charset, decodePageRead);
+    function* ({ charset = "", path, rendered = false }) {
+      const args = rendered ? [charset, "rendered"] : [charset];
+      const result = yield* runRead("__page-read", path, args, decodePageRead);
       return "reason" in result ? yield* new DocumentReadError(result) : result;
     },
   );

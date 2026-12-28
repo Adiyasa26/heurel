@@ -7,12 +7,16 @@ import { expect, it } from "vite-plus/test";
 
 import { type PageRead, readPage } from "./htmlText.ts";
 
-async function read(html: string | Uint8Array, charset?: string): Promise<PageRead> {
+async function read(
+  html: string | Uint8Array,
+  charset?: string,
+  rendered = false,
+): Promise<PageRead> {
   const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "heurel-html-text-"));
   const path = NodePath.join(folder, "page.html");
   try {
     NodeFS.writeFileSync(path, html);
-    return await readPage(path, charset);
+    return await readPage(path, charset, rendered);
   } finally {
     NodeFS.rmSync(folder, { recursive: true, force: true });
   }
@@ -124,4 +128,26 @@ it("does not take a text about sign-ins, robots or a short text for one of those
   expect(await read(lesson)).toMatchObject({ title: "Build a login page" });
   expect(await read(`<p>${words(70)}</p><code>_cf_chl_opt</code>`)).toHaveProperty("text");
   expect(await read("<p>A short note.</p>")).toEqual({ text: "A short note.", cut: false });
+});
+
+it("keeps short rendered pages that still carry script or noscript tags", async () => {
+  const withNoscript = `<p>${words(9)}</p><noscript>You need to enable JavaScript to run this app.</noscript>`;
+  expect(await read(withNoscript, undefined, true)).toEqual({
+    text: words(9).trim(),
+    cut: false,
+  });
+  expect(await read('<p>Short note.</p><script src="/app.js"></script>', undefined, true)).toEqual({
+    text: "Short note.",
+    cut: false,
+  });
+  expect(
+    await read('<div id="root"></div><script src="/app.js"></script>', undefined, true),
+  ).toEqual({ reason: "no-text" });
+  expect(
+    await read(
+      "<title>Just a moment...</title><p>Verify you are human</p><script>_cf_chl_opt</script>",
+      undefined,
+      true,
+    ),
+  ).toEqual({ reason: "site-refused" });
 });

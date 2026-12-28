@@ -18,6 +18,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FiberHandle from "effect/FiberHandle";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
@@ -46,7 +47,7 @@ import {
 
 const PROGRAM = "firecrawl-local";
 const RELEASE = `${PROGRAM}-${FIRECRAWL_LOCAL_VERSION}`;
-const PART = "download.part";
+const PART_PREFIX = "download-";
 
 /** The program's own limit is shorter, so that it can still say what went wrong. */
 const RENDER_TIMEOUT = "45 seconds";
@@ -174,7 +175,6 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
   const fileName = platform === "win32" ? `${PROGRAM}.exe` : PROGRAM;
   const root = path.join(config.stateDir, "web-reader");
   const ownFile = path.join(root, RELEASE, fileName);
-  const partFile = path.join(root, PART);
   // Chrome puts a socket in its temp folder, and a socket's path may have about 100 characters.
   const runsRoot = platform === "win32" ? path.join(root, "runs") : "/tmp";
   const runPrefix = `heurel-web-${NodeCrypto.createHash("sha256").update(root).digest("hex").slice(0, 8)}-`;
@@ -199,6 +199,7 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
   /** Whether a file is the program, by the file's identity. */
   const verdicts = new Map<string, boolean>();
   let stopRun = yield* Deferred.make<void>();
+  let removing = false;
 
   const wanted = settings.getSettings.pipe(
     Effect.map(({ webPageReader }) => webPageReader.enabled),
@@ -434,46 +435,52 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
 
   const download = Effect.fnUntraced(
     function* (expected: FirecrawlLocalBuild) {
-      yield* fileSystem.makeDirectory(path.dirname(ownFile), { recursive: true });
-      const response = yield* http.execute(HttpClientRequest.get(expected.url));
-      if (response.status !== 200) {
-        return yield* new DownloadError({ reason: `status ${response.status}` });
-      }
-      let receivedBytes = 0;
-      let reportedAt = 0;
-      yield* response.stream.pipe(
-        Stream.timeoutOrElse({
-          duration: STALLED_DOWNLOAD,
-          orElse: () => Stream.fail(new DownloadError({ reason: "stalled" })),
-        }),
-        Stream.tap((chunk) =>
-          Effect.gen(function* () {
-            receivedBytes += chunk.byteLength;
-            if (receivedBytes > expected.size) {
-              return yield* new DownloadError({ reason: "too large", isUnverified: true });
-            }
-            const now = yield* Clock.currentTimeMillis;
-            if (now - reportedAt < PROGRESS_EVERY_MS) return;
-            reportedAt = now;
-            yield* report({ work: { type: "downloading", receivedBytes } });
+      const partFile = path.join(
+        root,
+        `${PART_PREFIX}${(yield* random.uuidV4()).slice(0, 8)}.part`,
+      );
+      yield* Effect.gen(function* () {
+        yield* fileSystem.makeDirectory(path.dirname(ownFile), { recursive: true });
+        const response = yield* http.execute(HttpClientRequest.get(expected.url));
+        if (response.status !== 200) {
+          return yield* new DownloadError({ reason: `status ${response.status}` });
+        }
+        let receivedBytes = 0;
+        let reportedAt = 0;
+        yield* response.stream.pipe(
+          Stream.timeoutOrElse({
+            duration: STALLED_DOWNLOAD,
+            orElse: () => Stream.fail(new DownloadError({ reason: "stalled" })),
           }),
-        ),
-        Stream.run(fileSystem.sink(partFile, { mode: 0o700 })),
-      );
-      yield* report({ work: { type: "checking" } });
-      if (receivedBytes < expected.size) {
-        return yield* new DownloadError({ reason: "cut short" });
-      }
-      if (!(yield* isTheBuild(partFile, expected))) {
-        return yield* new DownloadError({ reason: "not the expected file", isUnverified: true });
-      }
-      yield* fileSystem.rename(partFile, ownFile).pipe(
-        Effect.retry({
-          times: 20,
-          schedule: Schedule.spaced("100 millis"),
-          while: isWindowsRenameLock,
-        }),
-      );
+          Stream.tap((chunk) =>
+            Effect.gen(function* () {
+              receivedBytes += chunk.byteLength;
+              if (receivedBytes > expected.size) {
+                return yield* new DownloadError({ reason: "too large", isUnverified: true });
+              }
+              const now = yield* Clock.currentTimeMillis;
+              if (now - reportedAt < PROGRESS_EVERY_MS) return;
+              reportedAt = now;
+              yield* report({ work: { type: "downloading", receivedBytes } });
+            }),
+          ),
+          Stream.run(fileSystem.sink(partFile, { mode: 0o700 })),
+        );
+        yield* report({ work: { type: "checking" } });
+        if (receivedBytes < expected.size) {
+          return yield* new DownloadError({ reason: "cut short" });
+        }
+        if (!(yield* isTheBuild(partFile, expected))) {
+          return yield* new DownloadError({ reason: "not the expected file", isUnverified: true });
+        }
+        yield* fileSystem.rename(partFile, ownFile).pipe(
+          Effect.retry({
+            times: 20,
+            schedule: Schedule.spaced("100 millis"),
+            while: isWindowsRenameLock,
+          }),
+        );
+      }).pipe(Effect.ensuring(discard(partFile).pipe(Effect.ignore({ log: true }))));
     },
     (effect) =>
       effect.pipe(
@@ -492,7 +499,6 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
           ),
         ),
         Effect.onInterrupt(() => report({ work: null })),
-        Effect.ensuring(discard(partFile).pipe(Effect.ignore({ log: true }))),
       ),
   );
 
@@ -537,8 +543,19 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
     Effect.gen(function* () {
       yield* choose({ enabled: false });
       yield* FiberHandle.clear(downloading);
-      yield* Deferred.succeed(stopRun, undefined);
-      yield* running.withPermits(1)(discard(path.dirname(ownFile)));
+      yield* Effect.acquireUseRelease(
+        Effect.sync(() => {
+          removing = true;
+        }),
+        () =>
+          Deferred.succeed(stopRun, undefined).pipe(
+            Effect.andThen(running.withPermits(1)(discard(path.dirname(ownFile)))),
+          ),
+        (_, exit) =>
+          Effect.sync(() => {
+            removing = false;
+          }).pipe(Effect.andThen(Exit.isSuccess(exit) ? Effect.void : report({}))),
+      );
       yield* report({ problem: null });
     }),
   );
@@ -549,14 +566,23 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
     yield* recheck;
     return yield* running.withPermits(1)(
       Effect.gen(function* () {
+        const stop = (stopRun = yield* Deferred.make<void>());
+        if (removing) return yield* new FirecrawlLocalError({ reason: "off" });
         const copy = (yield* wanted) ? yield* look : undefined;
-        const chrome = yield* browser;
-        if (copy === undefined || verdictOf(copy) !== true || chrome === undefined) {
+        const chrome = yield* browser.pipe(
+          Effect.raceFirst(Deferred.await(stop).pipe(Effect.as(undefined))),
+        );
+        if (
+          removing ||
+          copy === undefined ||
+          verdictOf(copy) !== true ||
+          chrome === undefined ||
+          !(yield* wanted)
+        ) {
           return yield* new FirecrawlLocalError({ reason: "off" });
         }
         const target = new URL(address);
         target.hash = pageRoute(address);
-        const stop = (stopRun = yield* Deferred.make<void>());
         const answer = yield* run(copy, {
           arguments: ["scrape", target.href, ...RENDER_ARGUMENTS],
           chrome,
