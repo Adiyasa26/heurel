@@ -527,10 +527,10 @@ const make = Effect.gen(function* () {
   const pageProblem = ({ reason }: { readonly reason: LearnMaterialProblem }) =>
     new LearnMaterialError({ reason });
 
-  const readHtml = Effect.fnUntraced(function* (page: PublicPage.FetchedPage) {
+  const readHtml = Effect.fnUntraced(function* (page: PublicPage.FetchedPage, rendered = false) {
     const filePath = yield* holdDownload(page.bytes, ".html");
     const content = yield* documents
-      .readPage({ path: filePath, charset: page.charset })
+      .readPage({ path: filePath, charset: page.charset, ...(rendered ? { rendered: true } : {}) })
       .pipe(Effect.mapError(pageProblem));
     return { ...content, url: page.url };
   });
@@ -549,17 +549,13 @@ const make = Effect.gen(function* () {
     const url = yield* publicPages.accept(rendered).pipe(Effect.mapError(pageProblem));
     if (isVideoPage(url)) return yield* refuse("video");
     const bytes = Buffer.from(rendered.html);
-    return yield* readHtml({ url, bytes, contentType: "text/html", charset: "utf-8" });
-  });
-
-  /** What the website refused to Heurel. An empty frame around a PDF is still a refusal. */
-  const readRefused = (address: URL, reason: LearnMaterialProblem) =>
-    readInBrowser(address, reason).pipe(
+    return yield* readHtml({ url, bytes, contentType: "text/html", charset: "utf-8" }, true).pipe(
       Effect.catchIf(
         (error) => isProblem(error, "no-text") || isProblem(error, "needs-browser"),
         () => refuse(reason),
       ),
     );
+  });
 
   const readPage = Effect.fn("LearnMaterialService.readPage")(
     function* (
@@ -603,7 +599,7 @@ const make = Effect.gen(function* () {
       if (Result.isFailure(opened)) {
         const { mayOpenInBrowser, reason } = opened.failure;
         if (mayOpenInBrowser !== true) return yield* refuse(reason);
-        return yield* htmlItem(yield* readRefused(address, reason));
+        return yield* htmlItem(yield* readInBrowser(address, reason));
       }
       const fetched = opened.success;
       if (isVideoPage(fetched.url)) return yield* refuse("video");
