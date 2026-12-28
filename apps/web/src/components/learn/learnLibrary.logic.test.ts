@@ -1,9 +1,11 @@
+import type { LearnDraft } from "@heurel/contracts/learn";
 import { expect, it } from "vite-plus/test";
 
 import {
   courseCoverIndex,
   filterLibrary,
   groupCourses,
+  learnPaperStatus,
   sortLearnShelf,
 } from "./learnLibrary.logic";
 
@@ -37,4 +39,20 @@ it("keeps pins first and puts new arrivals ahead of the saved order in each grou
   expect(
     sortLearnShelf(courses, { pinned: ["b", "c"], order: ["a", "b", "d"] }).map((c) => c.courseUid),
   ).toEqual(["c", "b", "f", "e", "a", "d"]);
+});
+
+it("maps generating drafts with pending approval or question to distinct paper statuses", () => {
+  const generating: LearnDraft = {
+    id: "d1",
+    revision: 2,
+    phase: "generating",
+    topic: "TypeScript",
+    createdAt: "2026-12-01T00:00:00Z",
+    updatedAt: "2026-12-01T00:00:00Z",
+    sources: [],
+    linkedCourses: [],
+  };
+  expect(learnPaperStatus(generating)).toBe("working");
+  expect(learnPaperStatus(generating, "approval")).toBe("approval");
+  expect(learnPaperStatus(generating, "user_input")).toBe("question");
 });

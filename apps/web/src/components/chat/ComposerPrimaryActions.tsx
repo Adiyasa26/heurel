@@ -34,12 +34,49 @@ import {
   resolveComposerDispatchMode,
 } from "@heurel/client-runtime/state/composer-dispatch";
 
-interface PendingActionState {
+export interface PendingActionState {
   questionIndex: number;
   isLastQuestion: boolean;
   canAdvance: boolean;
+  canRespond?: boolean;
   isResponding: boolean;
   isComplete: boolean;
+}
+
+export function isPendingUserInputActionDisabled(input: {
+  readonly canRespond: boolean;
+  readonly isEnvironmentUnavailable: boolean;
+  readonly isSendDisabled?: boolean;
+  readonly voiceInputActive?: boolean;
+  readonly pendingAction: PendingActionState;
+}): boolean {
+  return (
+    !input.canRespond ||
+    input.pendingAction.canRespond === false ||
+    input.isEnvironmentUnavailable ||
+    input.isSendDisabled === true ||
+    input.pendingAction.isResponding ||
+    (!input.voiceInputActive &&
+      (input.pendingAction.isLastQuestion
+        ? !input.pendingAction.isComplete
+        : !input.pendingAction.canAdvance))
+  );
+}
+
+export function pendingUserInputAnswerPlaceholder(
+  question: {
+    readonly allowCustomAnswer?: boolean | undefined;
+    readonly options: ReadonlyArray<unknown>;
+  } | null,
+  resolve: MessageResolver,
+): string {
+  if (question?.allowCustomAnswer === false) {
+    return resolve(msg("Choose an option above"));
+  }
+  if (question?.options.length === 0) {
+    return resolve(msg("Type your answer"));
+  }
+  return resolve(msg("Type your own answer, or leave this blank to use the selected option"));
 }
 
 interface ComposerPrimaryActionsProps {
@@ -269,6 +306,91 @@ export function CollapsedComposerStopAction({
   );
 }
 
+export function PendingUserInputStepControls({
+  compact = false,
+  canRespond,
+  pendingAction,
+  isEnvironmentUnavailable = false,
+  isSendDisabled = false,
+  voiceInputActive = false,
+  preserveComposerFocusOnPointerDown = false,
+  onPreviousPendingQuestion,
+  onSubmitClick,
+  children,
+  trailing,
+}: {
+  readonly compact?: boolean;
+  readonly canRespond: boolean;
+  readonly pendingAction: PendingActionState;
+  readonly isEnvironmentUnavailable?: boolean;
+  readonly isSendDisabled?: boolean;
+  readonly voiceInputActive?: boolean;
+  readonly preserveComposerFocusOnPointerDown?: boolean;
+  readonly onPreviousPendingQuestion: () => void;
+  readonly onSubmitClick?: MouseEventHandler<HTMLButtonElement>;
+  readonly children?: ReactNode;
+  readonly trailing?: ReactNode;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const pointerFocusProps = preserveComposerFocusOnPointerDown
+    ? { onPointerDown: preventPointerFocus }
+    : undefined;
+  return (
+    <div className={cn("flex items-center justify-end", compact ? "gap-1.5" : "gap-2")}>
+      {pendingAction.questionIndex > 0 ? (
+        compact ? (
+          <Button
+            size="icon-sm"
+            variant="outline"
+            {...pointerFocusProps}
+            onClick={onPreviousPendingQuestion}
+            disabled={pendingAction.isResponding}
+            aria-label={gt`Previous question`}
+          >
+            <ChevronLeftIcon className="size-3.5" />
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            variant="outline"
+            {...pointerFocusProps}
+            onClick={onPreviousPendingQuestion}
+            disabled={pendingAction.isResponding}
+          >
+            {gt({ context: "button that goes to the previous question" })`Previous`}
+          </Button>
+        )
+      ) : null}
+      {children}
+      <button
+        type="submit"
+        className={cn(messageActionPillClassName, "h-8 sm:h-7", compact ? "px-3" : "px-4")}
+        {...pointerFocusProps}
+        onClick={onSubmitClick}
+        disabled={isPendingUserInputActionDisabled({
+          canRespond,
+          isEnvironmentUnavailable,
+          isSendDisabled,
+          voiceInputActive,
+          pendingAction,
+        })}
+      >
+        {formatPendingPrimaryActionLabel(
+          {
+            compact,
+            isLastQuestion: pendingAction.isLastQuestion,
+            isResponding: pendingAction.isResponding,
+            questionIndex: pendingAction.questionIndex,
+          },
+          m,
+        )}
+      </button>
+      {trailing}
+    </div>
+  );
+}
+
 export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   children,
   compact,
@@ -302,7 +424,6 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   onToggleKeepFullHistory,
 }: ComposerPrimaryActionsProps) {
   const gt = useGT();
-  const m = useMessages();
   const formattingLocale = useFormattingLocale();
   const [stopPhase, requestStop] = useStopPhase({
     runId,
@@ -381,64 +502,26 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
 
   if (pendingAction) {
     return (
-      <div className={cn("flex items-center justify-end", compact ? "gap-1.5" : "gap-2")}>
-        {pendingAction.questionIndex > 0 ? (
-          compact ? (
-            <Button
-              size="icon-sm"
-              variant="outline"
-              {...pointerFocusProps}
-              onClick={onPreviousPendingQuestion}
-              disabled={pendingAction.isResponding}
-              aria-label={gt`Previous question`}
-            >
-              <ChevronLeftIcon className="size-3.5" />
-            </Button>
-          ) : (
-            <Button
-              size="sm"
-              variant="outline"
-              {...pointerFocusProps}
-              onClick={onPreviousPendingQuestion}
-              disabled={pendingAction.isResponding}
-            >
-              {gt({ context: "button that goes to the previous question" })`Previous`}
-            </Button>
-          )
-        ) : null}
+      <PendingUserInputStepControls
+        compact={compact}
+        canRespond={canOperateThread && pendingAction.canRespond !== false}
+        pendingAction={pendingAction}
+        isEnvironmentUnavailable={isEnvironmentUnavailable}
+        isSendDisabled={isSendDisabled}
+        voiceInputActive={voiceInputActive}
+        preserveComposerFocusOnPointerDown={preserveComposerFocusOnPointerDown}
+        onPreviousPendingQuestion={onPreviousPendingQuestion}
+        onSubmitClick={(event) => {
+          if (stopPhase === "landed") event.preventDefault();
+        }}
+        trailing={
+          canInterrupt || stopPhase === "pending" || stopPhase === "timedOut"
+            ? renderStopGenerationButton(true)
+            : null
+        }
+      >
         {children}
-        <button
-          type="submit"
-          className={cn(messageActionPillClassName, "h-8 sm:h-7", compact ? "px-3" : "px-4")}
-          {...pointerFocusProps}
-          onClick={(event) => {
-            if (stopPhase === "landed") event.preventDefault();
-          }}
-          disabled={
-            !canOperateThread ||
-            isEnvironmentUnavailable ||
-            isSendDisabled ||
-            pendingAction.isResponding ||
-            (!voiceInputActive &&
-              (pendingAction.isLastQuestion
-                ? !pendingAction.isComplete
-                : !pendingAction.canAdvance))
-          }
-        >
-          {formatPendingPrimaryActionLabel(
-            {
-              compact,
-              isLastQuestion: pendingAction.isLastQuestion,
-              isResponding: pendingAction.isResponding,
-              questionIndex: pendingAction.questionIndex,
-            },
-            m,
-          )}
-        </button>
-        {canInterrupt || stopPhase === "pending" || stopPhase === "timedOut"
-          ? renderStopGenerationButton(true)
-          : null}
-      </div>
+      </PendingUserInputStepControls>
     );
   }
 

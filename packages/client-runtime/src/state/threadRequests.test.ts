@@ -26,6 +26,8 @@ import { v2Now, v2Projection, v2ThreadShell } from "./orchestrationV2TestFixture
 import {
   createQuestionHistoryProjector,
   createChildThreadApprovalsAtom,
+  createChildThreadQuestionsAtom,
+  resolvePendingThreadAttention,
   type PendingThreadRequests,
   derivePendingThreadRequests,
   approvalTextParts,
@@ -541,6 +543,67 @@ it("loads only child approvals and retains their destination across environments
   );
   expect(registry.get(approvalsAtom(parent))).toEqual([]);
   expect(readDetails).not.toHaveBeenCalled();
+  unmount();
+  registry.dispose();
+});
+
+it("tracks child thread questions and resolves thread or helper attention with approval priority", () => {
+  const local = EnvironmentId.make("local");
+  const remote = EnvironmentId.make("remote");
+  const parentId = ThreadId.make("parent");
+  const childApprovalId = ThreadId.make("child-approval");
+  const childQuestionId = ThreadId.make("child-question");
+  const parent: ScopedThreadRef = { environmentId: local, threadId: parentId };
+  const parentShell = {
+    ...presentThreadShell(local, v2ThreadShell),
+    id: parentId,
+  };
+  const approvalChild = {
+    ...presentThreadShell(local, v2ThreadShell),
+    id: childApprovalId,
+    title: "Helper A",
+    hasPendingApprovals: true,
+    hasPendingUserInput: false,
+  };
+  const questionChild = {
+    ...presentThreadShell(remote, v2ThreadShell),
+    id: childQuestionId,
+    title: "Helper B",
+    hasPendingApprovals: false,
+    hasPendingUserInput: true,
+  };
+
+  expect(resolvePendingThreadAttention(parentShell, [])).toBeNull();
+  expect(resolvePendingThreadAttention(parentShell, [questionChild])).toEqual({
+    kind: "user_input",
+    thread: { environmentId: remote, threadId: childQuestionId },
+  });
+  expect(resolvePendingThreadAttention(parentShell, [questionChild, approvalChild])).toEqual({
+    kind: "approval",
+    thread: { environmentId: local, threadId: childApprovalId },
+  });
+  expect(
+    resolvePendingThreadAttention({ ...parentShell, hasPendingApprovals: true }, [questionChild]),
+  ).toEqual({
+    kind: "approval",
+    thread: parent,
+  });
+  expect(
+    resolvePendingThreadAttention({ ...parentShell, pendingSubagentRequest: "user_input" }, []),
+  ).toEqual({
+    kind: "user_input",
+    thread: parent,
+  });
+
+  const children = Atom.make([approvalChild, questionChild]);
+  const questionsAtom = createChildThreadQuestionsAtom({ childThreadInputsAtom: () => children });
+  const registry = AtomRegistry.make();
+  const unmount = registry.mount(questionsAtom(parent));
+  expect(registry.get(questionsAtom(parent))).toEqual([
+    { thread: { environmentId: remote, threadId: childQuestionId }, title: "Helper B" },
+  ]);
+  registry.set(children, [approvalChild]);
+  expect(registry.get(questionsAtom(parent))).toEqual([]);
   unmount();
   registry.dispose();
 });

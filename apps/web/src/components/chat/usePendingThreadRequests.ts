@@ -289,6 +289,10 @@ export function usePendingThreadRequests(input: {
   readonly promptRef: { current: string };
   readonly composerRef: RefObject<ChatComposerHandle | null>;
   readonly setThreadError: (threadId: ThreadId, error: string | null) => void;
+  /** False in pure read-only views or limited connections; true in answers-only activity views. */
+  readonly canRespondToPendingRequests?: boolean;
+  /** False when there is no composer to return set-aside custom answer text into. */
+  readonly preserveDisplacedAnswersInComposer?: boolean;
 }) {
   const m = useMessages();
   const {
@@ -302,6 +306,8 @@ export function usePendingThreadRequests(input: {
     promptRef,
     composerRef,
     setThreadError,
+    canRespondToPendingRequests = true,
+    preserveDisplacedAnswersInComposer = true,
   } = input;
   const respondToThreadApproval = useOrchestrationCommand(threadEnvironment.respondToApproval, {
     reportFailure: false,
@@ -361,9 +367,9 @@ export function usePendingThreadRequests(input: {
     activePendingUserInput,
     supportsQuestionAttachments,
   };
+  // Only an answer or dismissal in flight; a not-resumable question is blocked, not submitting.
   const activePendingIsResponding = activePendingUserInput
-    ? activePendingUserInput.responseCapability === "not_resumable" ||
-      respondingUserInputRequestIds.includes(activePendingUserInput.requestId)
+    ? respondingUserInputRequestIds.includes(activePendingUserInput.requestId)
     : false;
   const activePendingApproval = pendingApprovals[0] ?? null;
 
@@ -372,7 +378,11 @@ export function usePendingThreadRequests(input: {
     decision: ProviderApprovalDecision,
     feedback?: string,
   ) => {
-    if (!activeThreadId || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope))
+    if (
+      !canRespondToPendingRequests ||
+      !activeThreadId ||
+      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
+    )
       return;
     if (
       pendingApprovals.find((approval) => approval.requestId === requestId)?.responseCapability !==
@@ -408,7 +418,11 @@ export function usePendingThreadRequests(input: {
     requestId: RuntimeRequestId,
     answers: Record<string, unknown>,
   ) => {
-    if (!activeThreadId || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope))
+    if (
+      !canRespondToPendingRequests ||
+      !activeThreadId ||
+      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
+    )
       return;
     const pendingInput = pendingUserInputs.find((input) => input.requestId === requestId);
     if (!pendingInput || pendingInput.responseCapability === "not_resumable") return;
@@ -524,7 +538,12 @@ export function usePendingThreadRequests(input: {
   };
 
   const onDismissUserInput = async (requestId: RuntimeRequestId) => {
-    if (!activeThreadId) return;
+    if (
+      !canRespondToPendingRequests ||
+      !activeThreadId ||
+      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
+    )
+      return;
 
     setRespondingUserInputRequestIds((existing) =>
       existing.includes(requestId) ? existing : [...existing, requestId],
@@ -555,66 +574,70 @@ export function usePendingThreadRequests(input: {
     }));
   };
 
+  const canAnswerActiveQuestion =
+    canRespondToPendingRequests &&
+    activePendingUserInput !== null &&
+    activePendingUserInput.responseCapability !== "not_resumable";
   const onSelectActivePendingUserInputOption = (questionId: string, optionValue: string) => {
-    if (!activePendingUserInput) {
-      return false;
-    }
-    // The option replaces the custom answer. Anything typed there is the user's text, so it
-    // goes back to the thread draft instead of vanishing, with what was attached to it.
-    const displacedAnswer =
-      readPendingUserInputDraft(draftScope).activePendingDraftAnswers[questionId]?.customAnswer;
-    const currentPrompt =
-      useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.prompt ?? "";
-    const nextPrompt = carryDisplacedCustomAnswerIntoPrompt(currentPrompt, displacedAnswer);
-    const questionTarget = activeThreadId
-      ? questionAttachmentDraftId(
-          environmentId,
-          activeThreadId,
-          activePendingUserInput.requestId,
-          questionId,
-        )
-      : null;
-    // The answer can be attachments alone, so they leave the question with or without text.
-    // Without room for them the option is not taken: they would be sent with it.
-    const attachmentIds =
-      activeThreadId && questionTarget
-        ? setQuestionAttachmentsAside(questionTarget, composerDraftTarget, {
+    if (!canAnswerActiveQuestion) return false;
+    if (preserveDisplacedAnswersInComposer) {
+      // The option replaces the custom answer. Anything typed there is the user's text, so it
+      // goes back to the thread draft instead of vanishing, with what was attached to it.
+      const displacedAnswer =
+        readPendingUserInputDraft(draftScope).activePendingDraftAnswers[questionId]?.customAnswer;
+      const currentPrompt =
+        useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.prompt ?? "";
+      const nextPrompt = carryDisplacedCustomAnswerIntoPrompt(currentPrompt, displacedAnswer);
+      const questionTarget = activeThreadId
+        ? questionAttachmentDraftId(
             environmentId,
-            threadId: activeThreadId,
-          })
-        : [];
-    if (attachmentIds === null) {
-      toastManager.add({
-        type: "error",
-        title: m(msg("The attachment limit has been reached.")),
-        data: { threadRef: activeThreadId ? { environmentId, threadId: activeThreadId } : null },
-      });
-      return false;
-    }
-    if (nextPrompt !== currentPrompt) {
-      setComposerDraftPrompt(composerDraftTarget, nextPrompt);
-      displacedAnswers.current.push({
-        draft: displacedDraftKey,
-        key: `${activePendingRequestKey}:${questionId}`,
-        text: displacedAnswer ?? "",
-        attachmentIds,
-      });
-      toastManager.add({
-        type: "info",
-        title: m(msg("Your typed text was set aside")),
-        description: m(msg("It will be back in the composer once the question is answered.")),
-        data: { threadRef: activeThreadId ? { environmentId, threadId: activeThreadId } : null },
-      });
-      if (questionTarget) {
-        const store = useComposerDraftStore.getState();
-        store.addThreadContexts(
-          composerDraftTarget,
-          threadContextsReferencedByAnswer(
-            displacedAnswer ?? "",
-            store.getComposerDraft(questionTarget)?.threadContexts ?? [],
-          ),
-          { appendReference: false },
-        );
+            activeThreadId,
+            activePendingUserInput.requestId,
+            questionId,
+          )
+        : null;
+      // The answer can be attachments alone, so they leave the question with or without text.
+      // Without room for them the option is not taken: they would be sent with it.
+      const attachmentIds =
+        activeThreadId && questionTarget
+          ? setQuestionAttachmentsAside(questionTarget, composerDraftTarget, {
+              environmentId,
+              threadId: activeThreadId,
+            })
+          : [];
+      if (attachmentIds === null) {
+        toastManager.add({
+          type: "error",
+          title: m(msg("The attachment limit has been reached.")),
+          data: { threadRef: activeThreadId ? { environmentId, threadId: activeThreadId } : null },
+        });
+        return false;
+      }
+      if (nextPrompt !== currentPrompt) {
+        setComposerDraftPrompt(composerDraftTarget, nextPrompt);
+        displacedAnswers.current.push({
+          draft: displacedDraftKey,
+          key: `${activePendingRequestKey}:${questionId}`,
+          text: displacedAnswer ?? "",
+          attachmentIds,
+        });
+        toastManager.add({
+          type: "info",
+          title: m(msg("Your typed text was set aside")),
+          description: m(msg("It will be back in the composer once the question is answered.")),
+          data: { threadRef: activeThreadId ? { environmentId, threadId: activeThreadId } : null },
+        });
+        if (questionTarget) {
+          const store = useComposerDraftStore.getState();
+          store.addThreadContexts(
+            composerDraftTarget,
+            threadContextsReferencedByAnswer(
+              displacedAnswer ?? "",
+              store.getComposerDraft(questionTarget)?.threadContexts ?? [],
+            ),
+            { appendReference: false },
+          );
+        }
       }
     }
     setPendingUserInputAnswersByRequestId((existing) => {
@@ -690,18 +713,18 @@ export function usePendingThreadRequests(input: {
       }
     }
   });
-  const onChangeActivePendingUserInputCustomAnswer = makePendingCustomAnswerSetter({
-    activePendingUserInput,
-    activePendingRequestKey,
-    writePrompt,
-    withdrawRestoredAnswer,
-    setPendingUserInputAnswersByRequestId,
-  });
+  const onChangeActivePendingUserInputCustomAnswer = useStableCallback(
+    makePendingCustomAnswerSetter({
+      activePendingUserInput,
+      activePendingRequestKey,
+      writePrompt,
+      withdrawRestoredAnswer,
+      setPendingUserInputAnswersByRequestId,
+    }),
+  );
 
   const onAdvanceActivePendingUserInput = () => {
-    if (!activePendingUserInput || activePendingUserInput.responseCapability === "not_resumable") {
-      return;
-    }
+    if (!canAnswerActiveQuestion) return;
     const { activePendingProgress, activePendingResolvedAnswers } =
       readPendingUserInputDraft(draftScope);
     if (!activePendingProgress) return;

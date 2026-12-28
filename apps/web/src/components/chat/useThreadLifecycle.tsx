@@ -165,6 +165,8 @@ interface ThreadLifecycleInput {
     runtimeMode: RuntimeMode;
     interactionMode: ProviderInteractionMode;
   }) => Promise<AtomCommandResult<void, unknown>>;
+  /** Embedded hosts such as Learn open related threads in place instead of navigating away. */
+  readonly onOpenThread?: ((threadRef: ScopedThreadRef) => boolean) | undefined;
 }
 
 /**
@@ -209,6 +211,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     resetLocalDispatch,
     scrollToEnd,
     persistThreadSettingsForNextTurn,
+    onOpenThread: hostOpenThread,
   } = input;
   const gt = useGT();
   const messages = useMessages();
@@ -589,6 +592,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       });
       return;
     }
+    if (scopedThreadKey(threadRef) !== routeThreadKey && hostOpenThread?.(threadRef)) return;
     // A subagent or side chat opens beside this thread or in its place; its own parent, like any
     // other thread, only in its place.
     if (

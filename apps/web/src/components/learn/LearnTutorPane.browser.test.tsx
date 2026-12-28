@@ -1,8 +1,15 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
+import {
+  CommandId,
+  NodeId,
+  ProviderSessionId,
+  RuntimeRequestId,
+  TurnItemId,
+} from "@heurel/contracts/baseSchemas";
 import { ChatAttachmentId } from "@heurel/contracts/chatAttachment";
 import { WS_METHODS } from "@heurel/contracts/rpc";
-import type { LearnNodeDocument, LearnTreeSnapshot } from "@heurel/contracts/learn";
+import type { LearnDraft, LearnNodeDocument, LearnTreeSnapshot } from "@heurel/contracts/learn";
 import { DEFAULT_CLIENT_SETTINGS } from "@heurel/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -33,6 +40,12 @@ import {
   type FakeThread,
 } from "../../../test/fakeEnvironment";
 import { render } from "../../../test/render";
+import { appAtomRegistry, AppAtomRegistryProvider } from "~/rpc/atomRegistry";
+import { environmentShell } from "~/state/shell";
+import { LearnCourseGeneration } from "./LearnCourseGeneration";
+import { LearnLibraryCollection } from "./LearnLibraryCollection";
+import { LearnPlanningView } from "./LearnPlanningView";
+import { LearnLibraryContext, useLearnLibrary } from "./useLearnLibrary";
 import { LEARN_SNAP_PROMPTS, learnCaptureToComposerImage } from "./learnTutor.logic";
 import { clearLearnBrowserSnaps } from "./learnWindowSnap";
 
@@ -497,4 +510,194 @@ it("leaves non-Learn composer attach buttons untouched without Snap window", asy
   await userEvent.click(attach);
   expect(onOpenPicker).toHaveBeenCalledTimes(1);
   expect(page.getByRole("menuitem", { name: "Snap window" }).elements()).toHaveLength(0);
+});
+
+it("shows tutor approval and helper question states on the generation page and library card, opens the helper chat in place, and restores focus on close", async () => {
+  const parentBase = threadWithHistory("course-writer", 1);
+  const at = parentBase.items[0]!.updatedAt;
+  const sessionId = ProviderSessionId.make("session-learn");
+  const nodeId = NodeId.make("node-learn");
+  const helperQuestionId = RuntimeRequestId.make("req-helper-q");
+
+  const parentThread: FakeThread = {
+    ...parentBase,
+    title: "Course writer",
+    runs: [{ ...parentBase.runs[0]!, status: "running", completedAt: null }],
+  };
+  const helperBase = threadWithHistory("course-helper", 1);
+  const helperThread: FakeThread = {
+    ...helperBase,
+    title: "Chapter 1 helper",
+    subagentOf: parentThread.id,
+    runs: [{ ...helperBase.runs[0]!, status: "running", completedAt: null }],
+    runtimeRequests: [
+      {
+        id: helperQuestionId,
+        nodeId,
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "user_input",
+        status: "pending",
+        responseCapability: { type: "live", providerSessionId: sessionId },
+        createdAt: at,
+        resolvedAt: null,
+      },
+    ],
+    items: [
+      ...helperBase.items,
+      {
+        id: TurnItemId.make("helper-q-item"),
+        threadId: helperBase.id,
+        runId: helperBase.runs[0]!.id,
+        nodeId,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 2,
+        status: "running",
+        title: null,
+        startedAt: at,
+        completedAt: null,
+        updatedAt: at,
+        type: "user_input_request",
+        requestId: helperQuestionId,
+        questions: [
+          {
+            id: "focus",
+            header: "Focus",
+            question: "Should examples use TypeScript?",
+            required: true,
+            options: [{ label: "Yes, TypeScript", value: "ts", description: "Typed examples" }],
+          },
+        ],
+      },
+    ],
+  };
+
+  using _environment = installFakeEnvironment([parentThread, helperThread], {
+    acceptCommands: true,
+  });
+  const unmountShell = appAtomRegistry.mount(environmentShell.stateAtom(ENVIRONMENT_ID));
+  using _shell = { [Symbol.dispose]: unmountShell };
+  const now = "2026-12-01T00:00:00Z";
+  const generatingDraft: LearnDraft = {
+    id: "ts-course",
+    revision: 1,
+    phase: "generating",
+    topic: "TypeScript basics",
+    title: "TypeScript basics",
+    createdAt: now,
+    updatedAt: now,
+    sources: [],
+    linkedCourses: [],
+    lastAttempt: {
+      attemptId: "attempt-1",
+      attemptNumber: 1,
+      revision: 1,
+      threadId: parentThread.id,
+      commandId: CommandId.make("cmd-1"),
+      startedAt: now,
+    },
+  };
+  function Harness() {
+    const studio = useLearnLibrary(ENVIRONMENT_ID);
+    return (
+      <LearnLibraryContext
+        value={{
+          ...studio,
+          drafts: [generatingDraft],
+          live: new Map([[generatingDraft.id, generatingDraft]]),
+          actions: {
+            ...studio.actions,
+            getDraft: async () => ({ ok: true, data: generatingDraft }),
+          },
+        }}
+      >
+        <div className="flex h-screen flex-col">
+          <LearnLibraryCollection query="" />
+          <LearnPlanningView
+            search={{ draft: generatingDraft.id }}
+            environmentId={ENVIRONMENT_ID}
+            hasSidebar={false}
+          />
+        </div>
+      </LearnLibraryContext>
+    );
+  }
+
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <Harness />
+    </AppAtomRegistryProvider>,
+    { router: `/learn/new?draft=${generatingDraft.id}` },
+  );
+
+  await expect
+    .element(screen.getByRole("heading", { level: 1, name: "Your tutor has a question" }))
+    .toBeVisible();
+  // Library draft folder also reflects the helper question state.
+  await expect
+    .element(screen.getByRole("button", { name: "TypeScript basics, draft" }))
+    .toHaveAttribute("aria-description", "Your tutor has a question");
+
+  const answerButton = screen.getByRole("button", { name: "Answer question" });
+  await expect.element(answerButton).toBeVisible();
+  (answerButton.element() as HTMLElement).focus();
+  await userEvent.click(answerButton);
+
+  // Opens the helper chat itself with Back to creation activity and focuses the question.
+  await expect
+    .element(screen.getByRole("button", { name: "Back to creation activity" }))
+    .toBeVisible();
+  await expect.element(screen.getByText("Should examples use TypeScript?")).toBeVisible();
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toContain("Yes, TypeScript"));
+
+  // Returning to creation activity stays in Learn and shows the helper question card.
+  await userEvent.click(screen.getByRole("button", { name: "Back to creation activity" }));
+  await expect
+    .element(screen.getByRole("button", { name: "Back to creation activity" }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(
+      screen
+        .getByRole("region", { name: "Question from Chapter 1 helper" })
+        .getByRole("button", { name: "Chapter 1 helper" }),
+    )
+    .toBeVisible();
+
+  // Closing restores keyboard focus back to the trigger button.
+  await userEvent.click(screen.getByRole("button", { name: "Close" }));
+  await expect
+    .element(screen.getByRole("heading", { level: 1, name: "Your tutor has a question" }))
+    .toBeVisible();
+  await vi.waitFor(() => expect(document.activeElement).toBe(answerButton.element()));
+
+  // Paused with the question still waiting: the question leads, and the pause note stays.
+  const pausedDraft: LearnDraft = {
+    ...generatingDraft,
+    phase: "drafting",
+    lastAttempt: { ...generatingDraft.lastAttempt!, pausedAt: now },
+  };
+  await screen.rerender(
+    <AppAtomRegistryProvider>
+      <LearnCourseGeneration
+        environmentId={ENVIRONMENT_ID}
+        draft={pausedDraft}
+        busy={false}
+        onRetry={null}
+        onChooseTutor={null}
+        onStop={null}
+        onReturn={() => {}}
+        error={null}
+      />
+    </AppAtomRegistryProvider>,
+  );
+  await expect
+    .element(screen.getByText("Answer your tutor's question to continue creating your course."))
+    .toBeVisible();
+  await expect.element(screen.getByText("Your course plan is saved.")).toBeVisible();
+  expect(screen.container.querySelector(".learn-binding")?.getAttribute("data-status")).toBe(
+    "question",
+  );
 });

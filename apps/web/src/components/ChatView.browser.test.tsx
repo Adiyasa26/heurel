@@ -15,9 +15,12 @@ import {
   EnvironmentId,
   EventId,
   MessageId,
+  NodeId,
   ProjectId,
+  ProviderSessionId,
   ProviderThreadId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   TurnItemId,
 } from "@heurel/contracts/baseSchemas";
@@ -26,6 +29,7 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadLaunchInput,
 } from "@heurel/contracts/orchestrationV2";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import { WS_METHODS } from "@heurel/contracts/rpc";
 import { DEFAULT_CLIENT_SETTINGS } from "@heurel/contracts/settings";
@@ -44,11 +48,11 @@ import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
-import "~/components/ChatView";
+import ChatView from "~/components/ChatView";
 import { deriveTimelineWorking } from "~/components/ChatView.logic";
 import { environmentCatalog } from "~/connection/catalog";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
-import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { appAtomRegistry, AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "~/state/threads";
 import {
   composerFileNeedsReattach,
@@ -62,7 +66,7 @@ import {
   readVoiceRecording,
   saveVoiceRecording,
 } from "~/lib/voiceRecordingStore";
-import { useRightPanelStore } from "~/rightPanelStore";
+import { selectSelectedRightPanelSurface, useRightPanelStore } from "~/rightPanelStore";
 import {
   addPreparingComposerImages,
   removePreparingComposerImages,
@@ -85,7 +89,7 @@ import {
 } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
 import { trackPendingWorkspaceDefault } from "~/lib/draftWorkspaceDefaults";
-import { act, stubGlobal } from "../../test/render";
+import { act, render, stubGlobal } from "../../test/render";
 
 const PNG = Uint8Array.from(
   atob(
@@ -1815,3 +1819,417 @@ it("opening the sidebar sheet with its shortcut closes the composer model picker
   );
   await expect.element(search).not.toBeInTheDocument();
 });
+
+it("answers approvals, multi-choice and custom questions, and helper requests in readOnly answersOnly mode without enabling free chat", async () => {
+  const base = threadWithHistory("learn-answers-only", 1);
+  const runId = base.runs[0]!.id;
+  const at = base.items[0]!.updatedAt;
+  const approvalId = RuntimeRequestId.make("req-parent-approval");
+  const questionId = RuntimeRequestId.make("req-parent-question");
+  const helperApprovalId = RuntimeRequestId.make("req-helper-approval");
+  const helperQuestionId = RuntimeRequestId.make("req-helper-question");
+  const sessionId = ProviderSessionId.make("session-1");
+  const nodeId = NodeId.make("node-1");
+
+  const parentThread = {
+    ...base,
+    runs: [{ ...base.runs[0]!, status: "running" as const, completedAt: null }],
+    runtimeRequests: [
+      {
+        id: approvalId,
+        nodeId,
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "command" as const,
+        status: "pending" as const,
+        responseCapability: { type: "live" as const, providerSessionId: sessionId },
+        createdAt: at,
+        resolvedAt: null,
+      },
+      {
+        id: questionId,
+        nodeId,
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "user_input" as const,
+        status: "pending" as const,
+        responseCapability: { type: "live" as const, providerSessionId: sessionId },
+        createdAt: at,
+        resolvedAt: null,
+      },
+    ],
+    items: [
+      ...base.items,
+      {
+        id: TurnItemId.make("approval-item"),
+        threadId: base.id,
+        runId,
+        nodeId,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 2,
+        status: "running" as const,
+        title: null,
+        startedAt: at,
+        completedAt: null,
+        updatedAt: at,
+        type: "approval_request" as const,
+        requestId: approvalId,
+        requestKind: "command" as const,
+        prompt: "npm test",
+      },
+      {
+        id: TurnItemId.make("question-item"),
+        threadId: base.id,
+        runId,
+        nodeId,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 3,
+        status: "running" as const,
+        title: null,
+        startedAt: at,
+        completedAt: null,
+        updatedAt: at,
+        type: "user_input_request" as const,
+        requestId: questionId,
+        questions: [
+          {
+            id: "style",
+            header: "Style",
+            question: "Pick a teaching style",
+            allowCustomAnswer: false,
+            required: true,
+            options: [
+              { label: "Hands-on", value: "hands-on", description: "Build exercises" },
+              { label: "Conceptual", value: "conceptual", description: "Read theory" },
+            ],
+          },
+          {
+            id: "topics",
+            header: "Topics",
+            question: "Which topics should be included?",
+            multiSelect: true,
+            required: true,
+            options: [
+              { label: "Types", value: "types", description: "Static types" },
+              { label: "Generics", value: "generics", description: "Reusable types" },
+            ],
+          },
+          {
+            id: "goal",
+            header: "Goal",
+            question: "What project do you want to build?",
+            required: true,
+            options: [],
+          },
+        ],
+      },
+    ],
+  };
+
+  const helperApprovalBase = threadWithHistory("helper-approval", 1);
+  const helperApprovalThread = {
+    ...helperApprovalBase,
+    title: "Builder helper",
+    subagentOf: parentThread.id,
+    runs: [{ ...helperApprovalBase.runs[0]!, status: "running" as const, completedAt: null }],
+    runtimeRequests: [
+      {
+        id: helperApprovalId,
+        nodeId,
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "command" as const,
+        status: "pending" as const,
+        responseCapability: { type: "live" as const, providerSessionId: sessionId },
+        createdAt: at,
+        resolvedAt: null,
+      },
+    ],
+    items: [
+      ...helperApprovalBase.items,
+      {
+        id: TurnItemId.make("helper-approval-item"),
+        threadId: helperApprovalBase.id,
+        runId: helperApprovalBase.runs[0]!.id,
+        nodeId,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 2,
+        status: "running" as const,
+        title: null,
+        startedAt: at,
+        completedAt: null,
+        updatedAt: at,
+        type: "approval_request" as const,
+        requestId: helperApprovalId,
+        requestKind: "command" as const,
+        prompt: "node build.mjs",
+      },
+    ],
+  };
+
+  const helperQuestionBase = threadWithHistory("helper-question", 1);
+  const helperQuestionThread = {
+    ...helperQuestionBase,
+    title: "Outline helper",
+    subagentOf: parentThread.id,
+    runs: [{ ...helperQuestionBase.runs[0]!, status: "running" as const, completedAt: null }],
+    runtimeRequests: [
+      {
+        id: helperQuestionId,
+        nodeId,
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "user_input" as const,
+        status: "pending" as const,
+        responseCapability: { type: "live" as const, providerSessionId: sessionId },
+        createdAt: at,
+        resolvedAt: null,
+      },
+    ],
+    items: helperQuestionBase.items,
+  };
+
+  using _environment = installFakeEnvironment(
+    [parentThread, helperApprovalThread, helperQuestionThread],
+    { acceptCommands: true },
+  );
+  const onOpenThread = vi.fn((_threadRef: ScopedThreadRef) => true);
+  const onOpenRelatedThread = vi.fn((_threadRef: ScopedThreadRef) => true);
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <div style={{ height: 700, display: "flex", flexDirection: "column" }}>
+        <ChatView
+          environmentId={ENVIRONMENT_ID}
+          threadId={parentThread.id}
+          routeKind="server"
+          readOnly
+          answersOnly
+          embedded={{ hostRef: null, onOpenThread, onOpenRelatedThread }}
+        />
+      </div>
+    </AppAtomRegistryProvider>,
+  );
+
+  // Free chat stays blocked.
+  await expect.element(screen.getByTestId("composer-editor")).not.toBeInTheDocument();
+
+  // Timeline approval is interactive in answersOnly mode.
+  const approvalCard = screen.getByRole("group", { name: "Command approval" });
+  await expect.element(approvalCard).toBeVisible();
+  await userEvent.click(approvalCard.getByRole("button", { name: "Approve", exact: true }));
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "runtime-request.respond",
+        threadId: parentThread.id,
+        requestId: approvalId,
+        decision: "accept",
+      }),
+    ),
+  );
+
+  // Opening a helper must never select it as the course's tutor.
+  const childApproval = screen.getByRole("region", { name: "Approval from Builder helper" });
+  await expect.element(childApproval).toBeVisible();
+  await userEvent.click(childApproval.getByRole("button", { name: "Builder helper" }));
+  expect(onOpenRelatedThread).toHaveBeenCalledWith({
+    environmentId: ENVIRONMENT_ID,
+    threadId: helperApprovalThread.id,
+  });
+
+  const childQuestion = screen.getByRole("region", { name: "Question from Outline helper" });
+  await expect.element(childQuestion).toBeVisible();
+  await userEvent.click(childQuestion.getByRole("button", { name: "Answer question" }));
+  expect(onOpenRelatedThread).toHaveBeenCalledWith({
+    environmentId: ENVIRONMENT_ID,
+    threadId: helperQuestionThread.id,
+  });
+
+  // Multi-question bar supports single choice, multi-select, Back, custom answer, and Submit.
+  await expect.element(screen.getByText("Pick a teaching style")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: /Hands-on/ }));
+  await expect.element(screen.getByText("Which topics should be included?")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: /Types/ }));
+  await userEvent.click(screen.getByRole("button", { name: /Generics/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Previous" }));
+  await expect.element(screen.getByText("Pick a teaching style")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Next question" }));
+  await expect.element(screen.getByText("Which topics should be included?")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Next question" }));
+  await expect.element(screen.getByText("What project do you want to build?")).toBeVisible();
+  await userEvent.fill(screen.getByRole("textbox", { name: "Your answer" }), "CLI planner");
+  await userEvent.click(screen.getByRole("button", { name: "Submit answers" }));
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "runtime-request.respond",
+        threadId: parentThread.id,
+        requestId: questionId,
+        answers: {
+          style: "hands-on",
+          topics: ["types", "generics"],
+          goal: "CLI planner",
+        },
+      }),
+    ),
+  );
+
+  // A host that cannot show a thread declines it, and the thread opens beside this one as before.
+  onOpenRelatedThread.mockReturnValueOnce(false);
+  await userEvent.click(childApproval.getByRole("button", { name: "Builder helper" }));
+  await vi.waitFor(() =>
+    expect(
+      selectSelectedRightPanelSurface(
+        useRightPanelStore.getState().byThreadKey,
+        scopeThreadRef(ENVIRONMENT_ID, parentThread.id),
+      ),
+    ).toMatchObject({ kind: "thread", threadId: helperApprovalThread.id }),
+  );
+  expect(onOpenThread).not.toHaveBeenCalled();
+});
+
+it.each([
+  { mode: "answersOnly", readOnly: true, answersOnly: true },
+  { mode: "composer", readOnly: false, answersOnly: false },
+] as const)(
+  "a question whose provider is gone in $mode mode is not shown as submitting and can still be dismissed",
+  async ({ mode, readOnly, answersOnly }) => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _restoreViewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    await page.viewport(1400, 900);
+    const base = threadWithHistory(`learn-answers-gone-${mode}`, 1);
+    const at = base.items[0]!.updatedAt;
+    const questionId = RuntimeRequestId.make(`req-gone-question-${mode}`);
+    const nodeId = NodeId.make(`node-gone-${mode}`);
+    const request = {
+      id: questionId,
+      nodeId,
+      providerTurnId: null,
+      nativeRequestRef: null,
+      kind: "user_input" as const,
+      status: "pending" as const,
+      responseCapability: { type: "message" as const },
+      createdAt: at,
+      resolvedAt: null,
+    };
+    using _environment = installFakeEnvironment(
+      [
+        {
+          ...base,
+          runtimeRequests: [request],
+          items: [
+            ...base.items,
+            {
+              id: TurnItemId.make(`gone-question-item-${mode}`),
+              threadId: base.id,
+              runId: base.runs[0]!.id,
+              nodeId,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 2,
+              status: "running" as const,
+              title: null,
+              startedAt: at,
+              completedAt: null,
+              updatedAt: at,
+              type: "user_input_request" as const,
+              requestId: questionId,
+              responseMode: "message" as const,
+              questions: [
+                {
+                  id: "style",
+                  header: "Style",
+                  question: "Pick a teaching style",
+                  required: true,
+                  options: [
+                    { label: "Hands-on", value: "hands-on", description: "Learn by building" },
+                  ],
+                },
+                {
+                  id: "goal",
+                  header: "Goal",
+                  question: "What project do you want to build?",
+                  required: true,
+                  multiSelect: true,
+                  options: [{ label: "Web app", value: "web", description: "Browser project" }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      { acceptCommands: true },
+    );
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <div style={{ height: 700, display: "flex", flexDirection: "column" }}>
+          <ChatView
+            environmentId={ENVIRONMENT_ID}
+            threadId={base.id}
+            routeKind="server"
+            readOnly={readOnly}
+            answersOnly={answersOnly}
+            {...(answersOnly ? { embedded: { hostRef: null } } : {})}
+          />
+        </div>
+      </AppAtomRegistryProvider>,
+    );
+
+    const style = screen.getByRole("button", { name: /Hands-on/ });
+    await userEvent.click(style);
+    await expect.element(screen.getByText("What project do you want to build?")).toBeVisible();
+    if (answersOnly) {
+      const answer = screen.getByRole("textbox", { name: "Custom answer" });
+      await userEvent.fill(answer, "CLI planner");
+    } else {
+      await userEvent.click(screen.getByRole("button", { name: /Web app/ }));
+    }
+    const submit = screen.getByRole("button", { name: "Submit answers" });
+    await expect.element(submit).toBeEnabled();
+    pushThreadEvent({
+      id: EventId.make(`provider-exited-${mode}`),
+      type: "runtime-request.updated",
+      threadId: base.id,
+      occurredAt: at,
+      payload: {
+        ...request,
+        responseCapability: { type: "not_resumable", reason: "provider exited" },
+      },
+    });
+    await expect.element(submit).toBeDisabled();
+    if (answersOnly) {
+      const answer = screen.getByRole("textbox", { name: "Custom answer" });
+      await expect.element(answer).toBeDisabled();
+      await expect.element(answer).toHaveValue("CLI planner");
+    } else {
+      await expect
+        .element(screen.getByTestId("composer-editor"))
+        .toHaveAttribute("contenteditable", "false");
+    }
+    await expect.element(screen.getByRole("button", { name: /Web app/ })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Previous" }));
+    await expect.element(style).toBeDisabled();
+    await expect.element(screen.getByRole("button", { name: "Next question" })).toBeDisabled();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Dismiss question without answering" }),
+    );
+    await vi.waitFor(() =>
+      expect(dispatchedCommands()).toContainEqual(
+        expect.objectContaining({ type: "thread.user-input.dismiss", requestId: questionId }),
+      ),
+    );
+  },
+);

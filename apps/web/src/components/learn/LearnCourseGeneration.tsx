@@ -1,13 +1,28 @@
-import { scopeThreadRef } from "@heurel/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@heurel/client-runtime/environment";
 import { learnDraftStatus } from "@heurel/client-runtime/state/learn";
+import { resolvePendingThreadAttention } from "@heurel/client-runtime/state/thread-requests";
+import { AuthOrchestrationOperateScope } from "@heurel/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import type { LearnDraft, LearnGenerationFailureReason } from "@heurel/contracts/learn";
 import { useNavigate } from "@tanstack/react-router";
 import { T } from "gt-react";
-import { createContext, lazy, Suspense, use, useState } from "react";
+import { ArrowLeftIcon } from "lucide-react";
+import {
+  createContext,
+  lazy,
+  Suspense,
+  use,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Spinner } from "../ui/spinner";
-import { useQuietThreadShell } from "~/state/entities";
+import { useChildThreadInputs, useQuietThreadShell } from "~/state/entities";
+import { readEnvironment } from "~/state/environments";
+import { useEnvironmentScope } from "~/state/session";
 import { useOpenThreadFamily } from "~/hooks/useOpenThreadFamily";
 import {
   AlertDialog,
@@ -29,8 +44,16 @@ const LearnTutorThread = lazy(() =>
   import("./LearnTutorPane").then((module) => ({ default: module.LearnTutorThread })),
 );
 
+export interface LearnActivityTarget {
+  readonly threadId: ThreadId;
+  readonly initialThreadRef?: ScopedThreadRef | undefined;
+  readonly focusRequest?: "approval" | "user_input" | undefined;
+}
+
 /** Set where the page header names and closes the activity; opens it for a course attempt. */
-export const LearnActivityContext = createContext<((threadId: ThreadId) => void) | null>(null);
+export const LearnActivityContext = createContext<
+  ((target: ThreadId | LearnActivityTarget) => void) | null
+>(null);
 
 function CreationFailure({ reason }: { reason: LearnGenerationFailureReason | undefined }) {
   switch (reason) {
@@ -76,22 +99,99 @@ function OpenCourse({
   );
 }
 
+function requestFocusTarget(
+  container: HTMLElement,
+  kind: "approval" | "user_input",
+): HTMLElement | null {
+  if (kind === "user_input") {
+    return (
+      container.querySelector<HTMLElement>(
+        '[data-answers-only-user-input-bar] [role="group"] button:not([disabled]), [data-answers-only-user-input-bar] textarea:not([disabled]), [data-answers-only-user-input-bar] button[type="submit"]:not([disabled])',
+      ) ??
+      container.querySelector<HTMLElement>(
+        '[data-child-thread-question="true"] button:not([disabled])',
+      )
+    );
+  }
+  return container.querySelector<HTMLElement>(
+    '[data-v2-item-type="approval_request"] button:not([disabled]), [data-child-thread-approval="true"] button:not([disabled])',
+  );
+}
+
 export function LearnCreationActivity({
   environmentId,
   threadId,
+  initialThreadRef,
+  focusRequest,
   destination,
   header = true,
   onClose,
 }: {
   environmentId: EnvironmentId;
   threadId: ThreadId;
+  initialThreadRef?: ScopedThreadRef | undefined;
+  focusRequest?: "approval" | "user_input" | undefined;
   destination?: LearnDraft["destination"];
   /** Off where the page header already names and closes it. */
   header?: boolean;
   onClose: () => void;
 }) {
+  const rootThreadRef = scopeThreadRef(environmentId, threadId);
+  const initialHelper =
+    initialThreadRef && scopedThreadKey(initialThreadRef) !== scopedThreadKey(rootThreadRef)
+      ? initialThreadRef
+      : null;
+  const [helperThread, setHelperThread] = useState<ScopedThreadRef | null>(initialHelper);
+  const activeThreadRef = helperThread ?? rootThreadRef;
+  const activeThreadKey = scopedThreadKey(activeThreadRef);
+  const initialActiveThreadKey = scopedThreadKey(initialHelper ?? rootThreadRef);
+  const helperShell = useQuietThreadShell(helperThread);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const focusArmRef = useRef<{ request: typeof focusRequest; armed: boolean }>({
+    request: undefined,
+    armed: false,
+  });
+
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- moves focus to the opened approval or question as soon as it renders
+  useEffect(() => {
+    const arm = focusArmRef.current;
+    if (arm.request !== focusRequest) {
+      arm.request = focusRequest;
+      arm.armed = focusRequest !== undefined;
+    }
+    if (!focusRequest || !arm.armed) return;
+    // Opening another chat gives the request up, so coming back later does not take focus.
+    if (activeThreadKey !== initialActiveThreadKey) {
+      arm.armed = false;
+      return;
+    }
+    const container = containerRef.current;
+    if (!container) return;
+    const focusIfReady = () => {
+      if (!container.contains(container.ownerDocument.activeElement)) {
+        const target = requestFocusTarget(container, focusRequest);
+        if (!target) return false;
+        target.focus();
+      }
+      arm.armed = false;
+      return true;
+    };
+    if (focusIfReady()) return;
+    const observer = new MutationObserver(() => {
+      if (focusIfReady()) observer.disconnect();
+    });
+    // Controls can render disabled first and turn on in place.
+    observer.observe(container, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["disabled"],
+    });
+    return () => observer.disconnect();
+  }, [focusRequest, activeThreadKey, initialActiveThreadKey]);
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div ref={containerRef} className="flex min-h-0 flex-1 flex-col">
       {header && (
         <header className="flex items-center justify-between border-b px-3 py-2 text-sm">
           <T>Creation activity</T>
@@ -99,6 +199,19 @@ export function LearnCreationActivity({
             <T>Close</T>
           </Button>
         </header>
+      )}
+      {helperThread && (
+        <div className="flex items-center gap-2 border-b bg-card/60 px-3 py-1.5 text-xs">
+          <Button size="xs" variant="ghost" onClick={() => setHelperThread(null)}>
+            <ArrowLeftIcon />
+            <T>Back to creation activity</T>
+          </Button>
+          {helperShell?.title ? (
+            <span dir="auto" className="min-w-0 truncate text-muted-foreground">
+              {helperShell.title}
+            </span>
+          ) : null}
+        </div>
       )}
       {destination && (
         <div
@@ -117,10 +230,27 @@ export function LearnCreationActivity({
         }
       >
         <LearnTutorThread
+          key={activeThreadKey}
           readOnly
-          threadRef={scopeThreadRef(environmentId, threadId)}
-          embeddedHost={{ hostRef: null }}
-          onPickAnother={onClose}
+          answersOnly
+          threadRef={activeThreadRef}
+          embeddedHost={{
+            hostRef: null,
+            onOpenRelatedThread: (nextRef) => {
+              // A thread only reachable through a peer link needs the read-only linked view.
+              if (
+                nextRef.environmentId !== environmentId &&
+                readEnvironment(nextRef.environmentId)?.connection.phase !== "connected"
+              ) {
+                return false;
+              }
+              setHelperThread(
+                scopedThreadKey(nextRef) === scopedThreadKey(rootThreadRef) ? null : nextRef,
+              );
+              return true;
+            },
+          }}
+          onPickAnother={helperThread ? () => setHelperThread(null) : onClose}
           onOpenWorkspaceFile={undefined}
         />
       </Suspense>
@@ -153,32 +283,80 @@ export function LearnCourseGeneration({
   const agentFor = useLearnAgent(environmentId);
   const name = learnDraftName(draft);
   const openActivity = use(LearnActivityContext);
-  const [activity, setActivity] = useState(false);
+  const [activityTarget, setActivityTarget] = useState<LearnActivityTarget | null>(null);
+  const lastOpenSourceRef = useRef<"request" | "activity" | null>(null);
+  const requestButtonRef = useRef<HTMLButtonElement>(null);
+  const activityButtonRef = useRef<HTMLButtonElement>(null);
+  const wasLocalActivityOpenRef = useRef(false);
   const attempt = draft.lastAttempt;
   const threadRef = attempt ? scopeThreadRef(environmentId, attempt.threadId) : null;
   const shell = useQuietThreadShell(threadRef);
   const destination = draft.destination;
   const status = learnDraftStatus(draft);
+  const childInputs = useChildThreadInputs(status === "ready" ? null : threadRef);
+  const attention =
+    status === "generating" || (status === "paused" && !attempt?.closedAt)
+      ? resolvePendingThreadAttention(shell, childInputs)
+      : null;
+  // A helper chat can run on another environment, where the learner needs its own permission.
+  const canOperate = useEnvironmentScope(
+    attention?.thread.environmentId ?? environmentId,
+    AuthOrchestrationOperateScope,
+  );
   useOpenThreadFamily(status === "ready" ? null : threadRef, shell === null);
   const [pending, setPending] = useState(false);
   const [confirmStop, setConfirmStop] = useState<string | null>(null);
   const disabled = busy || pending;
   const paused = status === "paused";
   const canStop = (paused || status === "generating") && onStop && attempt;
-  if (activity && attempt)
+  const localActivityOpen = activityTarget !== null && attempt !== undefined;
+
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- restores keyboard focus to the trigger when closing inline creation activity
+  useLayoutEffect(() => {
+    const wasOpen = wasLocalActivityOpenRef.current;
+    wasLocalActivityOpenRef.current = localActivityOpen;
+    if (!wasOpen || localActivityOpen) return;
+    const preferred =
+      lastOpenSourceRef.current === "request"
+        ? (requestButtonRef.current ?? activityButtonRef.current)
+        : (activityButtonRef.current ?? requestButtonRef.current);
+    preferred?.focus();
+    lastOpenSourceRef.current = null;
+  }, [localActivityOpen]);
+
+  const openCreationActivity = (target: LearnActivityTarget, source: "request" | "activity") => {
+    lastOpenSourceRef.current = source;
+    if (openActivity) openActivity(target);
+    else setActivityTarget(target);
+  };
+
+  if (localActivityOpen && attempt)
     return (
       <>
         <h1 className="sr-only">
           <T>Creation activity</T>
         </h1>
         <LearnCreationActivity
+          key={
+            activityTarget.initialThreadRef
+              ? `${activityTarget.threadId}:${scopedThreadKey(activityTarget.initialThreadRef)}`
+              : activityTarget.threadId
+          }
           environmentId={environmentId}
-          threadId={attempt.threadId}
+          threadId={activityTarget.threadId}
+          initialThreadRef={activityTarget.initialThreadRef}
+          focusRequest={activityTarget.focusRequest}
           destination={status === "ready" ? destination : undefined}
-          onClose={() => setActivity(false)}
+          onClose={() => setActivityTarget(null)}
         />
       </>
     );
+  const showRequestAction = Boolean(attempt && attention && canOperate);
+  const requestIsOnRoot =
+    attention !== null &&
+    attempt !== undefined &&
+    attention.thread.environmentId === environmentId &&
+    attention.thread.threadId === attempt.threadId;
   return (
     <section className="m-auto flex w-full max-w-xl flex-col items-center gap-5 overflow-y-auto scrollbar-gutter-both p-6 text-center">
       <LearnBindingScene
@@ -188,11 +366,17 @@ export function LearnCourseGeneration({
         total={courseEstimates[draft.brief?.depth ?? "standard"].steps}
         agent={agentFor(draft.modelSelection)}
         status={
-          status === "ready" || status === "paused" || status === "stopped"
+          status === "ready" || status === "stopped"
             ? status
-            : status === "generating"
-              ? "working"
-              : "failed"
+            : attention?.kind === "approval"
+              ? "approval"
+              : attention?.kind === "user_input"
+                ? "question"
+                : status === "paused"
+                  ? "paused"
+                  : status === "generating"
+                    ? "working"
+                    : "failed"
         }
       />
       {name && (
@@ -207,6 +391,10 @@ export function LearnCourseGeneration({
         >
           {status === "ready" ? (
             <T>Your course is ready</T>
+          ) : attention?.kind === "approval" ? (
+            <T>Needs your OK</T>
+          ) : attention?.kind === "user_input" ? (
+            <T>Your tutor has a question</T>
           ) : status === "generating" ? (
             <T>Creating your course</T>
           ) : paused ? (
@@ -220,11 +408,18 @@ export function LearnCourseGeneration({
           )}
         </h1>
       </div>
-      {status === "generating" && (
+      {(status === "generating" || attention !== null) && (
         <p className="text-sm text-muted-foreground">
-          <T>
-            You can leave this page and return to your draft while your tutor prepares the lessons.
-          </T>
+          {attention?.kind === "approval" ? (
+            <T>Your tutor needs your permission before continuing.</T>
+          ) : attention?.kind === "user_input" ? (
+            <T>Answer your tutor's question to continue creating your course.</T>
+          ) : (
+            <T>
+              You can leave this page and return to your draft while your tutor prepares the
+              lessons.
+            </T>
+          )}
         </p>
       )}
       {paused &&
@@ -270,14 +465,37 @@ export function LearnCourseGeneration({
             <T>Try again</T>
           </Button>
         )}
-        {attempt && (shell || attempt.outcome !== "launch-failed") && (
+        {showRequestAction && attempt && attention && (
           <Button
-            variant={status === "generating" ? "default" : "outline"}
-            onClick={() => (openActivity ? openActivity(attempt.threadId) : setActivity(true))}
+            ref={requestButtonRef}
+            data-learn-generation-primary-action="true"
+            variant="default"
+            onClick={() =>
+              openCreationActivity(
+                {
+                  threadId: attempt.threadId,
+                  initialThreadRef: attention.thread,
+                  focusRequest: attention.kind,
+                },
+                "request",
+              )
+            }
           >
-            <T>View creation activity</T>
+            {attention.kind === "approval" ? <T>Review request</T> : <T>Answer question</T>}
           </Button>
         )}
+        {attempt &&
+          (shell || attempt.outcome !== "launch-failed") &&
+          !(showRequestAction && requestIsOnRoot) && (
+            <Button
+              ref={activityButtonRef}
+              data-learn-generation-primary-action={showRequestAction ? undefined : "true"}
+              variant={status === "generating" && !showRequestAction ? "default" : "outline"}
+              onClick={() => openCreationActivity({ threadId: attempt.threadId }, "activity")}
+            >
+              <T>View creation activity</T>
+            </Button>
+          )}
         {canStop && (
           <Button
             variant="ghost"
