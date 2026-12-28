@@ -40,13 +40,19 @@ import { useOpenThreadFamily } from "~/hooks/useOpenThreadFamily";
 import { useClientSettings } from "~/hooks/useSettings";
 import { cn, newMessageId } from "~/lib/utils";
 import { useLearnChapterWriter } from "~/rpc/learn";
-import { useChildThreadInputs, useQuietThreadShell, useQuietThreadShells } from "~/state/entities";
+import {
+  useChildThreadInputs,
+  useProjects,
+  useQuietThreadShell,
+  useQuietThreadShells,
+} from "~/state/entities";
 import { useEnvironmentScope } from "~/state/session";
 import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { formatUpcomingAt } from "~/timestampFormat";
 
 import type { LearnActivityTarget } from "./LearnCourseGeneration";
+import { isSameLearnWorkspaceRoot } from "./learnPane.logic";
 import { useLearnTutorTurnSettled } from "./LearnTutorPane";
 import { buildStagedCourseTurn, isLearnTutorThreadWorking } from "./learnTutor.logic";
 import { learnChapterError, useLearnWritingState } from "./useLearnLibrary";
@@ -136,6 +142,10 @@ interface TrackedOpenChapter {
   readonly isRepair: boolean;
 }
 
+interface PendingReadyChapter extends TrackedOpenChapter {
+  readonly removedTreeUpdatedAt: string | undefined;
+}
+
 function areAllSlugsReady(
   nodes: ReadonlyArray<LearnTreeNodeSummary>,
   slugs: ReadonlyArray<string>,
@@ -197,7 +207,10 @@ export function useLearnCourseWriting({
     reportFailure: false,
   });
 
-  const [pendingAction, setPendingAction] = useState<"start" | "stop" | "resume" | null>(null);
+  const [pendingAction, setPendingAction] = useState<{
+    readonly course: string;
+    readonly kind: "start" | "stop" | "resume";
+  } | null>(null);
   const [actionError, setActionError] = useState<{
     readonly course: string;
     readonly message: string;
@@ -209,11 +222,19 @@ export function useLearnCourseWriting({
     readonly threadId: ThreadId;
   } | null>(null);
   const [trackedOpen, setTrackedOpen] = useState<TrackedOpenChapter | null>(null);
-  const [pendingReady, setPendingReady] = useState<TrackedOpenChapter | null>(null);
+  const [pendingReady, setPendingReady] = useState<PendingReadyChapter | null>(null);
   const [readyBanner, setReadyBanner] = useState<{
     readonly course: string;
     readonly clusterName: string | null;
     readonly isRepair: boolean;
+  } | null>(null);
+  const [pendingCourseRefresh, setPendingCourseRefresh] = useState<{
+    readonly course: string;
+    readonly seq: number;
+  } | null>(null);
+  const [pendingStageSent, setPendingStageSent] = useState<{
+    readonly course: string;
+    readonly seq: number;
   } | null>(null);
   const [announced, setAnnounced] = useState<{
     readonly course: string;
@@ -255,19 +276,30 @@ export function useLearnCourseWriting({
   );
   useOpenThreadFamily(serverBacked && recordOpen ? threadRef : null, shell === null);
 
+  const projects = useProjects();
+  const effectiveProjectId =
+    projectId ??
+    (environmentId !== null && tree !== null
+      ? (projects.find(
+          (project) =>
+            project.environmentId === environmentId &&
+            isSameLearnWorkspaceRoot(project.workspaceRoot, tree.workspaceRoot),
+        )?.id ?? null)
+      : null);
+
   const allThreads = useQuietThreadShells(
     false,
-    serverBacked && environmentId !== null && projectId !== null,
+    serverBacked && environmentId !== null && effectiveProjectId !== null,
   );
   const tutorWorkingInCourse =
     tutor.busy ||
     (serverBacked &&
       environmentId !== null &&
-      projectId !== null &&
+      effectiveProjectId !== null &&
       allThreads.some(
         (candidate) =>
           candidate.environmentId === environmentId &&
-          candidate.projectId === projectId &&
+          candidate.projectId === effectiveProjectId &&
           candidate.deletedAt === null &&
           candidate.id !== record?.threadId &&
           (isLearnTutorThreadWorking(candidate.source.status) ||
@@ -276,6 +308,9 @@ export function useLearnCourseWriting({
 
   const fireCourseChanged = useEffectEvent(() => {
     onCourseChanged?.();
+  });
+  const fireStageSent = useEffectEvent(() => {
+    onStageSent?.();
   });
   useLearnTutorTurnSettled(serverBacked && recordOpen ? threadRef : null, fireCourseChanged);
 
@@ -286,13 +321,25 @@ export function useLearnCourseWriting({
   const prevRecordRef = useRef<{ readonly course: string | null; readonly sig: string } | null>(
     null,
   );
+  const handledRefreshSeqRef = useRef(0);
+  const handledStageSentSeqRef = useRef(0);
+
+  if (pendingCourseRefresh !== null && pendingCourseRefresh.course !== course) {
+    setPendingCourseRefresh(null);
+  }
+  if (pendingStageSent !== null && pendingStageSent.course !== course) {
+    setPendingStageSent(null);
+  }
 
   // Track open chapter -> removed -> all slugs ready in render state so no effect calls setState synchronously.
   if (!serverBacked || course === null) {
     if (trackedOpen !== null) setTrackedOpen(null);
     if (pendingReady !== null) setPendingReady(null);
     if (readyBanner !== null) setReadyBanner(null);
-  } else if (record !== null && record.ended === undefined) {
+  } else if (
+    record !== null &&
+    (record.ended === undefined || (record.ended.outcome === "stopped" && record.slugs.length > 0))
+  ) {
     const nextTracked: TrackedOpenChapter = {
       course,
       slugs: record.slugs,
@@ -309,25 +356,35 @@ export function useLearnCourseWriting({
       setTrackedOpen(nextTracked);
     }
     if (pendingReady !== null) setPendingReady(null);
-    if (readyBanner?.course === course) setReadyBanner(null);
+    if (record.ended === undefined && readyBanner?.course === course) setReadyBanner(null);
   } else if (record !== null && record.ended !== undefined) {
     if (trackedOpen !== null) setTrackedOpen(null);
     if (pendingReady !== null) setPendingReady(null);
   } else if (trackedOpen !== null && trackedOpen.course === course) {
-    setPendingReady(trackedOpen);
+    if (tree !== null && areAllSlugsReady(tree.nodes, trackedOpen.slugs)) {
+      setReadyBanner({
+        course,
+        clusterName: trackedOpen.clusterName,
+        isRepair: trackedOpen.isRepair,
+      });
+      setPendingReady(null);
+    } else {
+      setPendingReady({ ...trackedOpen, removedTreeUpdatedAt: tree?.updatedAt });
+    }
     setTrackedOpen(null);
-  } else if (
-    pendingReady !== null &&
-    pendingReady.course === course &&
-    tree !== null &&
-    areAllSlugsReady(tree.nodes, pendingReady.slugs)
-  ) {
-    setReadyBanner({
-      course,
-      clusterName: pendingReady.clusterName,
-      isRepair: pendingReady.isRepair,
-    });
-    setPendingReady(null);
+  } else if (trackedOpen !== null && trackedOpen.course !== course) {
+    setTrackedOpen(null);
+  } else if (pendingReady !== null && pendingReady.course === course && tree !== null) {
+    if (areAllSlugsReady(tree.nodes, pendingReady.slugs)) {
+      setReadyBanner({
+        course,
+        clusterName: pendingReady.clusterName,
+        isRepair: pendingReady.isRepair,
+      });
+      setPendingReady(null);
+    } else if (tree.updatedAt !== pendingReady.removedTreeUpdatedAt) {
+      setPendingReady(null);
+    }
   } else if (pendingReady !== null && pendingReady.course !== course) {
     setPendingReady(null);
   }
@@ -344,6 +401,22 @@ export function useLearnCourseWriting({
       fireCourseChanged();
     }
   }, [serverBacked, course, recordSignature]);
+
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- forwards in-flight RPC refresh requests only when the learner is still viewing the same course
+  useEffect(() => {
+    if (pendingCourseRefresh === null || pendingCourseRefresh.course !== course) return;
+    if (handledRefreshSeqRef.current === pendingCourseRefresh.seq) return;
+    handledRefreshSeqRef.current = pendingCourseRefresh.seq;
+    fireCourseChanged();
+  }, [course, pendingCourseRefresh]);
+
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- forwards legacy stage-sent notifications only when the learner is still viewing the same course
+  useEffect(() => {
+    if (pendingStageSent === null || pendingStageSent.course !== course) return;
+    if (handledStageSentSeqRef.current === pendingStageSent.seq) return;
+    handledStageSentSeqRef.current = pendingStageSent.seq;
+    fireStageSent();
+  }, [course, pendingStageSent]);
 
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- clears the brief "Functions is ready" notice after a moment so the next chapter or nothing appears
   useEffect(() => {
@@ -374,6 +447,10 @@ export function useLearnCourseWriting({
   const startNode = tree === null ? undefined : tree.nodes.find((node) => node.slug === startSlug);
   const startTarget = startNode ? { slug: startNode.slug, title: startNode.title } : null;
   const errorMessage = actionError?.course === course ? actionError.message : null;
+  const activePending =
+    course !== null && pendingAction !== null && pendingAction.course === course
+      ? pendingAction.kind
+      : null;
 
   let resolved: Omit<LearnCourseWriting, "announcement"> | null = null;
 
@@ -384,7 +461,7 @@ export function useLearnCourseWriting({
         const next = progress.next;
         const stageKey = `${course}\u0000${learnStagedStageKey(progress)}`;
         const working =
-          pendingAction === "start" || isLearnTutorThreadWorking(shell?.source.status ?? null);
+          activePending === "start" || isLearnTutorThreadWorking(shell?.source.status ?? null);
         const retry = legacyOwnRun?.key === stageKey && !working;
         const clusterName =
           next.kind === "continue" && next.cluster ? (next.cluster.title ?? next.cluster.id) : null;
@@ -405,17 +482,17 @@ export function useLearnCourseWriting({
             hasMaterial: tree.hasMaterial,
           });
           if (turn === null) return;
-          setPendingAction("start");
+          setPendingAction({ course, kind: "start" });
           const threadId = await tutor.sendToTutor({
             prompt: turn.prompt,
             titleSeed: `Course: ${tree.title}`,
             forceNewThread: true,
             learnContext: turn.brief,
           });
-          setPendingAction(null);
+          setPendingAction((current) => (current?.course === course ? null : current));
           if (threadId !== null) {
             setLegacySent({ course, key: stageKey, threadId });
-            onStageSent?.();
+            setPendingStageSent((prev) => ({ course, seq: (prev?.seq ?? 0) + 1 }));
           }
         };
         const isRepair = next.kind === "repair";
@@ -464,7 +541,7 @@ export function useLearnCourseWriting({
           clusterName,
           state,
           working,
-          busy: pendingAction !== null,
+          busy: activePending !== null,
           serverBacked: false,
           blocked,
           line,
@@ -524,44 +601,44 @@ export function useLearnCourseWriting({
           ? (progress.next.cluster.title ?? progress.next.cluster.id)
           : null;
       const canOperate = writer.canOperate;
-      const busy = pendingAction !== null;
+      const busy = activePending !== null;
 
       const startChapter = async () => {
         if (!progress || !courseUid || busy) return;
         const stage = learnStagedStageKey(progress);
         if (!stage) return;
-        setPendingAction("start");
+        setPendingAction({ course, kind: "start" });
         setActionError(null);
         const result = await writer.writeNextChapter({
           workspaceRoot: tree.workspaceRoot,
           courseUid,
           stage,
         });
-        setPendingAction(null);
+        setPendingAction((current) => (current?.course === course ? null : current));
         if (!result.ok) {
           setActionError({ course, message: learnChapterError(gt, result) });
           return;
         }
         if (result.data._tag === "Stale") {
-          fireCourseChanged();
+          setPendingCourseRefresh((prev) => ({ course, seq: (prev?.seq ?? 0) + 1 }));
         }
       };
 
       const stopChapter = async () => {
         if (!courseUid || busy) return;
-        setPendingAction("stop");
+        setPendingAction({ course, kind: "stop" });
         setActionError(null);
         const result = await writer.stopChapter({
           workspaceRoot: tree.workspaceRoot,
           courseUid,
         });
-        setPendingAction(null);
+        setPendingAction((current) => (current?.course === course ? null : current));
         if (!result.ok) {
           setActionError({ course, message: learnChapterError(gt, result) });
           return;
         }
         if (result.data.writing === undefined) {
-          fireCourseChanged();
+          setPendingCourseRefresh((prev) => ({ course, seq: (prev?.seq ?? 0) + 1 }));
         }
       };
 
@@ -663,7 +740,7 @@ export function useLearnCourseWriting({
                   label: gt`Try again`,
                   ariaLabel: tryAgainAriaLabel,
                   disabled: busy || tutorWorkingInCourse,
-                  spinning: pendingAction === "start",
+                  spinning: activePending === "start",
                   preservesFocus: true,
                   onClick: () => void startChapter(),
                 }
@@ -775,7 +852,7 @@ export function useLearnCourseWriting({
 
         const resumeChapter = async () => {
           if (busy || !latestRun || !environmentId) return;
-          setPendingAction("resume");
+          setPendingAction({ course, kind: "resume" });
           setActionError(null);
           const result =
             manual || !resetAt
@@ -807,7 +884,7 @@ export function useLearnCourseWriting({
                     },
                   },
                 });
-          setPendingAction(null);
+          setPendingAction((current) => (current?.course === course ? null : current));
           if (result._tag === "Failure") {
             setActionError({
               course,
@@ -896,7 +973,7 @@ export function useLearnCourseWriting({
                 label: primaryLabel,
                 ariaLabel: primaryAriaLabel,
                 disabled: busy,
-                spinning: pendingAction === "resume",
+                spinning: activePending === "resume",
                 preservesFocus: true,
                 onClick: () => void resumeChapter(),
               }
@@ -907,7 +984,7 @@ export function useLearnCourseWriting({
           detailsButtonSummary,
           start: startTarget,
         };
-      } else if (record !== null || pendingAction === "start") {
+      } else if (record !== null || activePending === "start") {
         const line = isRepair
           ? gt`Repairing lessons…`
           : clusterName
@@ -1234,7 +1311,8 @@ export function LearnCourseWritingStatus({
           </span>
         </div>
       ) : null}
-      {writing.blocked === "no-tutor" ? (
+      {writing.blocked === "no-tutor" ||
+      (writing.blocked === "tutor-busy" && writing.state !== "tutor-busy") ? (
         <p className="text-xs wrap-anywhere text-muted-foreground">
           <BlockedReason writing={writing} />
         </p>
@@ -1435,6 +1513,12 @@ function LearnStagedBuildBarView({
         <WritingLineIcon writing={writing} />
         <div className="min-w-0 flex-1">
           <p className="font-medium wrap-anywhere text-foreground">{writing.line}</p>
+          {writing.blocked === "no-tutor" ||
+          (writing.blocked === "tutor-busy" && writing.state !== "tutor-busy") ? (
+            <p className="wrap-anywhere text-muted-foreground">
+              <BlockedReason writing={writing} />
+            </p>
+          ) : null}
           {writing.error ? (
             <p role="alert" className="wrap-anywhere text-destructive">
               {writing.error}

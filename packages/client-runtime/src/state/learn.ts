@@ -131,7 +131,7 @@ export type LearnWritingState = ReadonlyMap<string, LearnCourseWritingEntry>;
 
 export const EMPTY_LEARN_WRITING: LearnWritingState = new Map();
 
-export function learnWritingKey(courseUid: string, workspaceRoot: string): string {
+function learnWritingKey(courseUid: string, workspaceRoot: string): string {
   return `${courseUid}\u0000${normalizeProjectPathForComparison(workspaceRoot)}`;
 }
 

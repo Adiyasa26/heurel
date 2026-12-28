@@ -378,6 +378,7 @@ export function LearnWorkspaceView({
   const [maximizeRequested, setMaximizeRequested] = useState(false);
   const [activityTarget, setActivityTarget] = useState<LearnActivityTarget | null>(null);
   const activityOpenerRef = useRef<HTMLElement | null>(null);
+  const activityOpenedFromWritingRef = useRef(false);
   const wasActivityOpenRef = useRef(false);
 
   const folderLocationKey = learnCourseLocationKey(
@@ -1680,6 +1681,7 @@ export function LearnWorkspaceView({
   const openWritingActivity = (target: LearnActivityTarget) => {
     const active = workspaceLayoutElement?.ownerDocument.activeElement;
     activityOpenerRef.current = active instanceof HTMLElement ? active : null;
+    activityOpenedFromWritingRef.current = true;
     setActivityTarget(target);
     if (threadsAvailable) {
       const studio = useLearnStudioStore.getState();
@@ -1687,6 +1689,14 @@ export function LearnWorkspaceView({
       studio.setThreadsView("list");
       studio.setTutorOpen(true);
     }
+  };
+  const handleSidebarActivityTargetChange = (target: LearnActivityTarget | null) => {
+    if (target !== null) {
+      const active = workspaceLayoutElement?.ownerDocument.activeElement;
+      activityOpenerRef.current = active instanceof HTMLElement ? active : null;
+      activityOpenedFromWritingRef.current = false;
+    }
+    setActivityTarget(target);
   };
   const courseWriting = useLearnCourseWriting({
     environmentId,
@@ -1706,14 +1716,18 @@ export function LearnWorkspaceView({
     wasActivityOpenRef.current = activityOpen;
     if (!wasOpen || activityOpen) return;
     const opener = activityOpenerRef.current;
+    const openedFromWriting = activityOpenedFromWritingRef.current;
     activityOpenerRef.current = null;
+    activityOpenedFromWritingRef.current = false;
     if (opener && opener.isConnected && !opener.hasAttribute("disabled") && opener.offsetParent) {
       opener.focus();
       return;
     }
-    workspaceLayoutElement
-      ?.querySelector<HTMLElement>('[data-testid="learn-course-writing-action"]:not([disabled])')
-      ?.focus();
+    if (openedFromWriting) {
+      workspaceLayoutElement
+        ?.querySelector<HTMLElement>('[data-testid="learn-course-writing-action"]:not([disabled])')
+        ?.focus();
+    }
   }, [activityOpen, workspaceLayoutElement]);
   if (threadsAvailable && !tutorOpen && activityTarget !== null) {
     setActivityTarget(null);
@@ -2055,8 +2069,8 @@ export function LearnWorkspaceView({
                           courseWriting.detailsIndicator === "attention"
                             ? "bg-warning"
                             : courseWriting.detailsIndicator === "writing"
-                              ? "animate-pulse bg-primary"
-                              : "bg-primary",
+                              ? "bg-primary"
+                              : "bg-primary/55",
                         )}
                       />
                     ) : null}
@@ -2631,7 +2645,7 @@ export function LearnWorkspaceView({
                 authoringThreadIds={tree?.authoringThreadIds}
                 writing={courseWriting?.record ?? null}
                 activityTarget={activityTarget}
-                onActivityTargetChange={setActivityTarget}
+                onActivityTargetChange={handleSidebarActivityTargetChange}
                 view={threadsView}
                 onViewChange={(view) => useLearnStudioStore.getState().setThreadsView(view)}
                 onTutorTurnSettled={() => {

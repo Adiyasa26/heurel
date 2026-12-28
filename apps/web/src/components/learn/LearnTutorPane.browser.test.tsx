@@ -1269,9 +1269,82 @@ it("drives staged chapter writing states over the real stream, preserves focus, 
       ],
     };
 
+    const baseCourse: LearnLibraryCourse = {
+      courseUid: "c-base",
+      courseId: "c-base",
+      courseIdSource: "authored",
+      title: "Base",
+      workspaceRoot: "/study/base",
+      edition: 1,
+      status: "active",
+      progress: { mastered: 1, total: 4 },
+      authoringThreadIds: [],
+    };
+    const taggedCourses: LearnLibraryCourse[] = [
+      {
+        ...baseCourse,
+        courseUid: "c-paused",
+        title: "Limit Course",
+        workspaceRoot: "/study/paused",
+        writing: { ...record, threadId: pausedBookThread.id },
+      },
+      {
+        ...baseCourse,
+        courseUid: "c-ok",
+        title: "Approval Course",
+        workspaceRoot: "/study/ok",
+        writing: { ...record, threadId: approvalBookThread.id },
+      },
+      {
+        ...baseCourse,
+        courseUid: "c-unfinished",
+        title: "Unfinished Course",
+        workspaceRoot: "/study/unfinished",
+        writing: {
+          ...record,
+          threadId: stoppedChapter.id,
+          ended: { at: "2026-12-28T10:05:00.000Z", outcome: "unfinished" },
+        },
+      },
+      {
+        ...baseCourse,
+        courseUid: "c-missing",
+        title: "Missing Course",
+        workspaceRoot: "/study/missing",
+        issue: "missing_folder",
+        writing: { ...record, threadId: pausedBookThread.id },
+      },
+      {
+        ...baseCourse,
+        courseUid: "c-results",
+        title: "Results Issue Course",
+        workspaceRoot: "/study/results",
+        resultsIssue: "other-results",
+        writing: { ...record, threadId: approvalBookThread.id },
+      },
+    ];
+
     using _env = installFakeEnvironment(
       [oldInitial, stoppedChapter, pausedBookThread, approvalBookThread],
-      { capabilities: { learnChapterWriter: true } },
+      {
+        capabilities: { learnChapterWriter: true },
+        learnWritingInitial: [
+          {
+            _tag: "Snapshot",
+            courses: taggedCourses.flatMap((course) =>
+              course.writing
+                ? [
+                    {
+                      courseUid: course.courseUid,
+                      workspaceRoot: course.workspaceRoot,
+                      writing: course.writing,
+                    },
+                  ]
+                : [],
+            ),
+          },
+        ],
+      },
     );
     const unmountShell = appAtomRegistry.mount(environmentShell.stateAtom(ENVIRONMENT_ID));
     using _shell = { [Symbol.dispose]: unmountShell };
@@ -1320,61 +1393,6 @@ it("drives staged chapter writing states over the real stream, preserves focus, 
       threadId: stoppedChapter.id,
       ended: { at: "2026-12-28T10:02:00.000Z", outcome: "stopped" },
     };
-
-    const baseCourse: LearnLibraryCourse = {
-      courseUid: "c-base",
-      courseId: "c-base",
-      courseIdSource: "authored",
-      title: "Base",
-      workspaceRoot: "/study/base",
-      edition: 1,
-      status: "active",
-      progress: { mastered: 1, total: 4 },
-      authoringThreadIds: [],
-    };
-    const taggedCourses: LearnLibraryCourse[] = [
-      {
-        ...baseCourse,
-        courseUid: "c-paused",
-        title: "Paused Course",
-        workspaceRoot: "/study/paused",
-        writing: { ...record, threadId: pausedBookThread.id },
-      },
-      {
-        ...baseCourse,
-        courseUid: "c-ok",
-        title: "Approval Course",
-        workspaceRoot: "/study/ok",
-        writing: { ...record, threadId: approvalBookThread.id },
-      },
-      {
-        ...baseCourse,
-        courseUid: "c-unfinished",
-        title: "Unfinished Course",
-        workspaceRoot: "/study/unfinished",
-        writing: {
-          ...record,
-          threadId: stoppedChapter.id,
-          ended: { at: "2026-12-28T10:05:00.000Z", outcome: "unfinished" },
-        },
-      },
-      {
-        ...baseCourse,
-        courseUid: "c-missing",
-        title: "Missing Course",
-        workspaceRoot: "/study/missing",
-        issue: "missing_folder",
-        writing: { ...record, threadId: pausedBookThread.id },
-      },
-      {
-        ...baseCourse,
-        courseUid: "c-results",
-        title: "Results Issue Course",
-        workspaceRoot: "/study/results",
-        resultsIssue: "other-results",
-        writing: { ...record, threadId: approvalBookThread.id },
-      },
-    ];
 
     function SurfaceHarness({ lessonOpen }: { lessonOpen: boolean }) {
       const writing = useLearnCourseWriting({
@@ -1452,7 +1470,7 @@ it("drives staged chapter writing states over the real stream, preserves focus, 
 
     // Library book tags
     await expect
-      .element(screen.getByRole("button", { name: "Paused Course" }))
+      .element(screen.getByRole("button", { name: "Limit Course" }))
       .toMatchTextContent(/Paused/);
     await expect
       .element(screen.getByRole("button", { name: "Approval Course" }))
@@ -1466,6 +1484,16 @@ it("drives staged chapter writing states over the real stream, preserves focus, 
     expect(
       screen.getByRole("button", { name: "Results Issue Course" }).element().textContent,
     ).not.toMatch(/Needs your OK/);
+
+    // Removing a course from the live writing stream clears its book tag even while cached course.writing remains.
+    pushLearnWritingEvent({
+      _tag: "Removed",
+      courseUid: "c-paused",
+      workspaceRoot: "/study/paused",
+    });
+    await expect
+      .element(screen.getByRole("button", { name: "Limit Course" }))
+      .not.toMatchTextContent(/Paused/);
 
     // Creation activity sidebar labels
     await userEvent.click(screen.getByText("Creation activity"));

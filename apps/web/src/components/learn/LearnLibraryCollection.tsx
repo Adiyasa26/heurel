@@ -94,8 +94,11 @@ function LearnLibraryCourseBook({
 }) {
   const gt = useGT();
   const writing =
-    findLearnCourseWriting(writingState, course) ??
-    (course.writing?.moved === true ? undefined : course.writing);
+    writingState != null
+      ? findLearnCourseWriting(writingState, course)
+      : course.writing?.moved === true
+        ? undefined
+        : course.writing;
   const openWriting = isLearnChapterWritingOpen(writing) ? writing : undefined;
   const threadRef = openWriting ? scopeThreadRef(environmentId, openWriting.threadId) : null;
   const shell = useQuietThreadShell(threadRef);

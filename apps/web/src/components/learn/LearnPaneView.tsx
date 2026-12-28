@@ -1131,7 +1131,7 @@ export function LearnPaneView({
       ?.querySelector<HTMLElement>('[data-testid="learn-course-writing-action"]:not([disabled])')
       ?.focus();
   }, [activityOpen]);
-  if (enableTutor && !tutorShown && activityTarget !== null) {
+  if (tutorEnabled && !tutorShown && activityTarget !== null) {
     setActivityTarget(null);
   }
 
@@ -1139,7 +1139,7 @@ export function LearnPaneView({
     const active = paneRootRef.current?.ownerDocument.activeElement;
     activityOpenerRef.current = active instanceof HTMLElement ? active : null;
     setActivityTarget(target);
-    if (enableTutor) {
+    if (tutorEnabled) {
       showTutor(true);
       setMobilePane("tutor");
     }
@@ -1826,7 +1826,7 @@ export function LearnPaneView({
             </div>
           </div>
         </div>
-        {activityTarget !== null && !enableTutor && environmentId !== null ? (
+        {activityTarget !== null && !tutorEnabled && environmentId !== null ? (
           <Dialog
             open
             onOpenChange={(open) => {
