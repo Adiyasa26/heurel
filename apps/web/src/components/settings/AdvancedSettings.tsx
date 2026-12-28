@@ -2,6 +2,7 @@ import { T } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
 import { createContext, type ReactNode, use, useState } from "react";
 
+import { cn } from "../../lib/utils";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { useSettingsSearchTargetId } from "./settingsLayout";
 
@@ -48,7 +49,9 @@ export function AdvancedSettings({
           className="size-3.5 shrink-0 transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none"
         />
         <T>Advanced</T>
-        {summary && !open ? <span className="truncate font-normal">{summary}</span> : null}
+        {summary ? (
+          <span className={cn("truncate font-normal", open && "sr-only")}>{summary}</span>
+        ) : null}
         {changed && !open ? (
           <span className="ms-auto text-foreground">
             <T>Customized</T>

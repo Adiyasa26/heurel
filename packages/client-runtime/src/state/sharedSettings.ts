@@ -138,11 +138,16 @@ const LABS_SERVER_SWITCHES = [
   "deleteOldToolCalls",
   "backgroundCompactionEnabled",
   "fastWorktreeCheckout",
+  "threadGroupsEnabled",
 ] as const satisfies ReadonlyArray<keyof ServerSettings>;
 
-const LABS_CLIENT_SWITCHES = ["keepRunningInTray"] as const satisfies ReadonlyArray<
-  keyof ClientSettings
->;
+const LABS_CLIENT_SWITCHES = [
+  "keepRunningInTray",
+  "boringSidebarEnabled",
+  "sidebarThreadGroupTint",
+  "broadcastMode",
+  "threadPopoutWindowsEnabled",
+] as const satisfies ReadonlyArray<keyof ClientSettings>;
 
 /** Pages whose settings run, expose or connect something, so a collapsed nav still offers a way to turn it off. */
 export function settingsPagesInUse(settings: ServerSettings): ReadonlySet<SettingsPageInUse> {

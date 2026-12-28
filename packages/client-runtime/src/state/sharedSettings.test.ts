@@ -86,10 +86,12 @@ describe("settingsPagesInUse", () => {
     expect(pagesInUse({ workflowsEnabled: true, guestSharingEnabled: true })).toEqual([
       "/settings/labs",
     ]);
+    expect(pagesInUse({ threadGroupsEnabled: true })).toEqual(["/settings/labs"]);
   });
 
   it("does not count a device-local Labs switch left at its default", () => {
     expect(clientLabsSwitchOn(DEFAULT_CLIENT_SETTINGS)).toBe(false);
-    expect(clientLabsSwitchOn({ keepRunningInTray: true })).toBe(true);
+    expect(clientLabsSwitchOn({ ...DEFAULT_CLIENT_SETTINGS, keepRunningInTray: true })).toBe(true);
+    expect(clientLabsSwitchOn({ ...DEFAULT_CLIENT_SETTINGS, broadcastMode: true })).toBe(true);
   });
 });

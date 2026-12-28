@@ -2242,7 +2242,7 @@ export function ThreadsSettingsPanel() {
           : { "keep-threads-with-pull-requests": "auto-settle-inactive-threads" }
       }
     >
-      <ProjectDefaultsSettings category="general" />
+      <ProjectDefaultsSettings key={scopeKey} category="general" />
 
       {!isProjectScope ? (
         <SettingsSection id="snooze" title={gt`Snooze`}>
