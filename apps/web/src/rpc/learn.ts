@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import type {
   LearnAppendJournalInput,
+  LearnChapterProblem,
   LearnPreflightInput,
   LearnCompileCourseInput,
   LearnRecordWagerInput,
@@ -26,8 +27,12 @@ import type {
   LearnSeparateDuplicateCourseInput,
   LearnSetCourseArchivedInput,
   LearnSetDraftArchivedInput,
+  LearnStopChapterInput,
+  LearnStopChapterResult,
   LearnStopGenerationInput,
   LearnUpdateDraftInput,
+  LearnWriteNextChapterInput,
+  LearnWriteNextChapterResult,
   LearnPreflightResult,
   LearnCourseCompileReport,
   LearnGetTreeInput,
@@ -83,8 +88,11 @@ import {
 import { thrownErrorMessage } from "@heurel/client-runtime/errors";
 import {
   applyLearnDraftStreamEvent,
+  applyLearnWritingStreamEvent,
   EMPTY_LEARN_DRAFTS,
+  EMPTY_LEARN_WRITING,
   type LearnDraftsState,
+  type LearnWritingState,
 } from "@heurel/client-runtime/state/learn";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -300,6 +308,30 @@ const learnEnvironment = {
     label: "environment-data:learn:stopGeneration",
     tag: WS_METHODS.learnStopGeneration,
   }),
+  writeNextChapter: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:writeNextChapter",
+    tag: WS_METHODS.learnWriteNextChapter,
+  }),
+  stopChapter: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:stopChapter",
+    tag: WS_METHODS.learnStopChapter,
+  }),
+  writing: createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
+    label: "environment-data:learn:writing",
+    tag: WS_METHODS.learnSubscribeWriting,
+    idleTtlMs: 0,
+    transform: (stream) =>
+      stream.pipe(
+        Stream.scan(
+          (): LearnWritingState | null => null,
+          (state, event) =>
+            state === null && event._tag !== "Snapshot"
+              ? null
+              : applyLearnWritingStreamEvent(state ?? EMPTY_LEARN_WRITING, event),
+        ),
+        Stream.filter((state): state is LearnWritingState => state !== null),
+      ),
+  }),
   setDraftArchived: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:setDraftArchived",
     tag: WS_METHODS.learnSetDraftArchived,
@@ -352,6 +384,27 @@ export function subscribeLearnDrafts(input: {
 }): () => void {
   const atom = learnEnvironment.drafts({ environmentId: input.environmentId, input: {} });
   let state: LearnDraftsState | null = null;
+  return appAtomRegistry.subscribe(
+    atom,
+    (result) => {
+      if (!AsyncResult.isSuccess(result) || result.value === state) return;
+      state = result.value;
+      input.onChange(state);
+    },
+    { immediate: true },
+  );
+}
+
+/**
+ * Follows every live chapter write on an environment's server, calling `onChange` with the whole
+ * map after each event. Disposes immediately on cleanup (`idleTtlMs: 0`).
+ */
+export function subscribeLearnWriting(input: {
+  readonly environmentId: EnvironmentId;
+  readonly onChange: (writing: LearnWritingState) => void;
+}): () => void {
+  const atom = learnEnvironment.writing({ environmentId: input.environmentId, input: {} });
+  let state: LearnWritingState | null = null;
   return appAtomRegistry.subscribe(
     atom,
     (result) => {
@@ -642,6 +695,8 @@ export type LearnCallResult<A> =
       readonly materialProblem?: LearnMaterialProblem | undefined;
       /** Why a course could not be started, stopped or deleted. */
       readonly draftProblem?: LearnDraftProblem | undefined;
+      /** Why a chapter write could not be started. */
+      readonly chapterProblem?: LearnChapterProblem | undefined;
     };
 
 const isLearnRpcError = Schema.is(LearnRpcError);
@@ -667,6 +722,7 @@ function toLearnCallResult<A>(
         ? {}
         : { materialProblem: failure.materialProblem }),
       ...(failure.draftProblem === undefined ? {} : { draftProblem: failure.draftProblem }),
+      ...(failure.chapterProblem === undefined ? {} : { chapterProblem: failure.chapterProblem }),
     };
   }
   return {
@@ -886,6 +942,57 @@ export const learnCreateCourseFolder = createEnvironmentRpcCommand(connectionAto
   label: "environment-data:learn:createCourseFolder",
   tag: WS_METHODS.learnCreateCourseFolder,
 });
+
+export interface LearnChapterWriterClient {
+  /** True only when the environment server advertises `learnChapterWriter`. */
+  readonly supported: boolean;
+  /** True when the client holds operate scope to start or stop chapter writes. */
+  readonly canOperate: boolean;
+  readonly writeNextChapter: (
+    input: LearnWriteNextChapterInput,
+  ) => Promise<LearnCallResult<LearnWriteNextChapterResult>>;
+  readonly stopChapter: (
+    input: LearnStopChapterInput,
+  ) => Promise<LearnCallResult<LearnStopChapterResult>>;
+}
+
+/** Server-owned staged chapter writer capability, permissions, and RPC commands. */
+export function useLearnChapterWriter(
+  environmentId: EnvironmentId | null,
+): LearnChapterWriterClient {
+  const m = useMessages();
+  const configs = useServerConfigs();
+  const supported =
+    environmentId !== null &&
+    configs.get(environmentId)?.environment.capabilities.learnChapterWriter === true;
+  const canWrite = useAtomValue(learnEnvironment.writeNextChapter.permissionAtom(environmentId));
+  const canStop = useAtomValue(learnEnvironment.stopChapter.permissionAtom(environmentId));
+  const runWriteNextChapter = useAtomCommand(learnEnvironment.writeNextChapter, {
+    reportFailure: false,
+  });
+  const runStopChapter = useAtomCommand(learnEnvironment.stopChapter, {
+    reportFailure: false,
+  });
+  const call = async <A>(
+    run: (envId: EnvironmentId) => Promise<AtomCommandResult<A, unknown>>,
+  ): Promise<LearnCallResult<A>> => {
+    if (environmentId === null) {
+      return {
+        ok: false,
+        code: "unavailable",
+        message: m(msg("No connected environment is available.")),
+      };
+    }
+    return toLearnCallResult(m, await run(environmentId), m(msg("Learn request failed.")));
+  };
+  return {
+    supported,
+    canOperate: canWrite && canStop,
+    writeNextChapter: (input) =>
+      call((envId) => runWriteNextChapter({ environmentId: envId, input })),
+    stopChapter: (input) => call((envId) => runStopChapter({ environmentId: envId, input })),
+  };
+}
 
 export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStudioRpcClient {
   const m = useMessages();

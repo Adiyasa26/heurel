@@ -3665,6 +3665,24 @@ code {
       rotate: -4deg;
       box-shadow: 0 1px 2px rgb(26 13 5 / 0.45);
     }
+    &[data-writing-status="attention"] {
+      padding: 1px 4px;
+      background: #ffd7b5;
+      color: #5a2508;
+      font-weight: 600;
+    }
+    &[data-writing-status="paused"] {
+      padding: 1px 4px;
+      background: #ffe9b3;
+      color: #4a3109;
+      font-weight: 600;
+    }
+    &[data-writing-status="unfinished"] {
+      padding: 1px 4px;
+      background: #f5d8d2;
+      color: #5c1f17;
+      font-weight: 600;
+    }
   }
 
   .learn-book-spine::before,

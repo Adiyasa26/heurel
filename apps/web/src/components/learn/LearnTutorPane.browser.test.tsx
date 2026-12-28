@@ -1,17 +1,26 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
+import { AuthOrchestrationReadScope } from "@heurel/contracts/auth";
 import {
   CommandId,
   NodeId,
   ProviderSessionId,
   RuntimeRequestId,
+  ThreadId,
   TurnItemId,
 } from "@heurel/contracts/baseSchemas";
 import { ChatAttachmentId } from "@heurel/contracts/chatAttachment";
 import { WS_METHODS } from "@heurel/contracts/rpc";
-import type { LearnDraft, LearnNodeDocument, LearnTreeSnapshot } from "@heurel/contracts/learn";
+import type {
+  LearnChapterWriting,
+  LearnDraft,
+  LearnLibraryCourse,
+  LearnNodeDocument,
+  LearnTreeSnapshot,
+} from "@heurel/contracts/learn";
 import { DEFAULT_CLIENT_SETTINGS } from "@heurel/contracts/settings";
 import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
@@ -32,20 +41,35 @@ import { getRouter } from "~/router";
 import type { LearnStudioPermissions, LearnStudioRpcClient } from "~/rpc/learn";
 import {
   ENVIRONMENT_ID,
+  PROJECT_ID,
   answerRpc,
   dispatchedCommands,
   installFakeEnvironment,
+  publishFakeThreads,
+  pushLearnWritingEvent,
   threadWithHistory,
   type FakeDriver,
   type FakeThread,
 } from "../../../test/fakeEnvironment";
 import { render } from "../../../test/render";
 import { appAtomRegistry, AppAtomRegistryProvider } from "~/rpc/atomRegistry";
+import { environmentSession } from "~/state/session";
 import { environmentShell } from "~/state/shell";
-import { LearnCourseGeneration } from "./LearnCourseGeneration";
+import { SidebarProvider } from "../ui/sidebar";
+import { CourseDetailsCard } from "./CourseDetailsCard";
+import { type LearnActivityTarget, LearnCourseGeneration } from "./LearnCourseGeneration";
 import { LearnLibraryCollection } from "./LearnLibraryCollection";
 import { LearnPlanningView } from "./LearnPlanningView";
+import {
+  LearnCourseWritingStatus,
+  LearnStagedBuildBar,
+  useLearnCourseWriting,
+} from "./LearnStagedBuildBar";
+import { LearnThreadsSidebar } from "./LearnThreadsSidebar";
+import { groupCourses } from "./learnLibrary.logic";
+import type { CourseMaterials } from "./useLearnCourseMaterials";
 import { LearnLibraryContext, useLearnLibrary } from "./useLearnLibrary";
+import type { LearnTutorController } from "./useLearnTutor";
 import { LEARN_SNAP_PROMPTS, learnCaptureToComposerImage } from "./learnTutor.logic";
 import { clearLearnBrowserSnaps } from "./learnWindowSnap";
 
@@ -700,4 +724,769 @@ it("shows tutor approval and helper question states on the generation page and l
   expect(screen.container.querySelector(".learn-binding")?.getAttribute("data-status")).toBe(
     "question",
   );
+});
+
+it("drives staged chapter writing states over the real stream, preserves focus, fits 288px, and respects limited connections and legacy servers", async () => {
+  const workspaceRoot = "/workspace/render";
+  const courseUid = "course-uid-python";
+  const at = DateTime.makeUnsafe("2026-12-28T10:00:00.000Z");
+  const futureReset = "2099-07-01T15:40:00.000Z";
+
+  const makeStagedTree = (overrides: Partial<LearnTreeSnapshot> = {}): LearnTreeSnapshot => ({
+    courseId: "python-basics",
+    courseUid,
+    title: "Python Basics",
+    workspaceRoot,
+    courseDir: `${workspaceRoot}/course`,
+    updatedAt: "2026-12-28T10:00:00.000Z",
+    clusters: [
+      { id: "variables", title: "Variables", color: "blue" },
+      { id: "functions", title: "Functions", color: "amber" },
+    ],
+    nodes: [
+      {
+        slug: "vars-intro",
+        title: "Variables Intro",
+        childrenSlugs: ["fn-basics"],
+        cluster: "variables",
+        status: "owned",
+        hasCheck: true,
+        isOverlaySplit: false,
+        pendingProposalCount: 0,
+        orphanedPatchCount: 0,
+        hasPendingTwinRep: false,
+      },
+      {
+        slug: "fn-basics",
+        title: "Function Basics",
+        childrenSlugs: ["fn-args"],
+        cluster: "functions",
+        readiness: "planned",
+        status: "active",
+        hasCheck: true,
+        isOverlaySplit: false,
+        pendingProposalCount: 0,
+        orphanedPatchCount: 0,
+        hasPendingTwinRep: false,
+      },
+      {
+        slug: "fn-args",
+        title: "Arguments",
+        childrenSlugs: [],
+        cluster: "functions",
+        readiness: "planned",
+        status: "locked",
+        hasCheck: true,
+        isOverlaySplit: false,
+        pendingProposalCount: 0,
+        orphanedPatchCount: 0,
+        hasPendingTwinRep: false,
+      },
+    ],
+    ...overrides,
+  });
+
+  const makeTutorStub = (overrides: Partial<LearnTutorController> = {}): LearnTutorController =>
+    ({
+      canUseTutor: true,
+      canStartTutorElsewhere: true,
+      busy: false,
+      error: null,
+      clearError: vi.fn(),
+      activeTutorThreadId: null,
+      recentProjectThreads: [],
+      isLiveThread: () => false,
+      selectTutorThread: vi.fn(),
+      startNewTutorThread: vi.fn(async () => null),
+      startFreshTutorThread: vi.fn(async () => null),
+      startTutorThreadIn: vi.fn(async () => null),
+      sendToTutor: vi.fn(async () => null),
+      ...overrides,
+    }) as LearnTutorController;
+
+  const writerBase = threadWithHistory("writer-fn", 1);
+  const runningWriter: FakeThread = {
+    ...writerBase,
+    title: "Write chapter: Functions",
+    runs: [{ ...writerBase.runs[0]!, status: "running", completedAt: null }],
+  };
+  const record: LearnChapterWriting = {
+    stage: "continue:fn-basics,fn-args",
+    slugs: ["fn-basics", "fn-args"],
+    clusterTitle: "Functions",
+    threadId: runningWriter.id,
+    startedBy: "learner",
+    startedAt: "2026-12-28T10:00:00.000Z",
+  };
+
+  function DetailsHarness({
+    tree,
+    tutor,
+    onCourseChanged,
+    onOpenActivity,
+  }: {
+    tree: LearnTreeSnapshot;
+    tutor: LearnTutorController;
+    onCourseChanged?: () => void;
+    onOpenActivity?: (target: LearnActivityTarget) => void;
+  }) {
+    const writing = useLearnCourseWriting({
+      environmentId: ENVIRONMENT_ID,
+      projectId: PROJECT_ID,
+      tree,
+      tutor,
+      onCourseChanged,
+      onOpenActivity,
+    });
+    return (
+      <div style={{ width: 288 }} data-testid="details-288">
+        {writing ? <LearnCourseWritingStatus writing={writing} /> : null}
+      </div>
+    );
+  }
+
+  // 1. Server-backed chapter writer lifecycle over the real stream + focus + 288px + all states.
+  {
+    const writeCalls: unknown[] = [];
+    const stopCalls: unknown[] = [];
+    const onOpenActivity = vi.fn();
+    const onCourseChanged = vi.fn();
+
+    using _env = installFakeEnvironment([], {
+      acceptCommands: true,
+      capabilities: { learnChapterWriter: true },
+    });
+    using _start = answerRpc(WS_METHODS.learnWriteNextChapter, (input) => {
+      writeCalls.push(input);
+      publishFakeThreads([runningWriter]);
+      pushLearnWritingEvent({
+        _tag: "Upsert",
+        course: { courseUid, workspaceRoot, writing: record },
+      });
+      return Effect.succeed({ _tag: "Started", writing: record });
+    });
+    using _stop = answerRpc(WS_METHODS.learnStopChapter, (input) => {
+      stopCalls.push(input);
+      const stopped: LearnChapterWriting = {
+        ...record,
+        closedAt: "2026-12-28T10:02:00.000Z",
+        ended: { at: "2026-12-28T10:02:00.000Z", outcome: "stopped" },
+      };
+      publishFakeThreads([{ ...runningWriter, status: "interrupted" }]);
+      pushLearnWritingEvent({
+        _tag: "Upsert",
+        course: { courseUid, workspaceRoot, writing: stopped },
+      });
+      return Effect.succeed({ writing: stopped });
+    });
+    const unmountShell = appAtomRegistry.mount(environmentShell.stateAtom(ENVIRONMENT_ID));
+    using _shell = { [Symbol.dispose]: unmountShell };
+
+    const tutor = makeTutorStub();
+    const tree = makeStagedTree();
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <DetailsHarness
+          tree={tree}
+          tutor={tutor}
+          onCourseChanged={onCourseChanged}
+          onOpenActivity={onOpenActivity}
+        />
+      </AppAtomRegistryProvider>,
+    );
+
+    const card = screen.getByTestId("details-288").element() as HTMLElement;
+    const status = screen.getByTestId("learn-course-writing");
+    await expect.element(status).toMatchTextContent(/Next chapter · Functions/);
+    expect(card.scrollWidth).toBeLessThanOrEqual(288);
+
+    const live = status.element().querySelector('[role="status"]')!;
+    expect(live).not.toBeNull();
+    expect(live.querySelector("button")).toBeNull();
+    expect(live.textContent).toBe("");
+
+    // Write now -> Writing Functions… without opening chat; focus stays on View activity.
+    const writeBtn = status.getByRole("button", { name: "Write chapter Functions" });
+    (writeBtn.element() as HTMLElement).focus();
+    await userEvent.click(writeBtn);
+    await expect.poll(() => writeCalls.length).toBe(1);
+    expect(writeCalls[0]).toEqual({
+      workspaceRoot,
+      courseUid,
+      stage: "continue:fn-basics,fn-args",
+    });
+    expect(tutor.sendToTutor).not.toHaveBeenCalled();
+    await expect.element(status).toMatchTextContent(/Writing Functions…/);
+    expect(live.textContent).toBe("Writing Functions…");
+    const viewBtn = status.getByRole("button", { name: "View creation activity for Functions" });
+    await expect.poll(() => document.activeElement).toBe(viewBtn.element());
+    expect(card.scrollWidth).toBeLessThanOrEqual(288);
+
+    // Stop -> Writing Functions stopped.; focus moves to replacement Try again button.
+    const stopBtn = status.getByRole("button", { name: "Stop writing Functions" });
+    (stopBtn.element() as HTMLElement).focus();
+    await userEvent.click(stopBtn);
+    await expect.poll(() => stopCalls.length).toBe(1);
+    await expect.element(status).toMatchTextContent(/Writing Functions stopped\./);
+    expect(live.textContent).toBe("Writing Functions stopped.");
+    const retryBtn = status.getByRole("button", { name: "Try writing Functions again" });
+    await expect.poll(() => document.activeElement).toBe(retryBtn.element());
+
+    // Approval needed on root thread -> Review request
+    const approvalReqId = RuntimeRequestId.make("req-approval-1");
+    publishFakeThreads([
+      {
+        ...runningWriter,
+        runtimeRequests: [
+          {
+            id: approvalReqId,
+            nodeId: NodeId.make("node-a"),
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "command",
+            status: "pending",
+            responseCapability: {
+              type: "live",
+              providerSessionId: ProviderSessionId.make("sess-a"),
+            },
+            createdAt: at,
+            resolvedAt: null,
+          },
+        ],
+      },
+    ]);
+    pushLearnWritingEvent({
+      _tag: "Upsert",
+      course: { courseUid, workspaceRoot, writing: record },
+    });
+    await expect.element(status).toMatchTextContent(/Functions needs your OK\./);
+    await userEvent.click(status.getByRole("button", { name: "Review request for Functions" }));
+    expect(onOpenActivity).toHaveBeenCalledWith(
+      expect.objectContaining({ threadId: record.threadId, focusRequest: "approval" }),
+    );
+
+    // Question from a helper thread -> Answer question
+    const helperBase = threadWithHistory("writer-fn-helper", 1);
+    const helperThread: FakeThread = {
+      ...helperBase,
+      title: "Functions helper",
+      subagentOf: runningWriter.id,
+      runs: [{ ...helperBase.runs[0]!, status: "running", completedAt: null }],
+      runtimeRequests: [
+        {
+          id: RuntimeRequestId.make("req-q-1"),
+          nodeId: NodeId.make("node-q"),
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind: "user_input",
+          status: "pending",
+          responseCapability: {
+            type: "live",
+            providerSessionId: ProviderSessionId.make("sess-q"),
+          },
+          createdAt: at,
+          resolvedAt: null,
+        },
+      ],
+    };
+    publishFakeThreads([runningWriter, helperThread]);
+    await expect.element(status).toMatchTextContent(/Your tutor has a question about Functions\./);
+    await userEvent.click(status.getByRole("button", { name: "Answer question about Functions" }));
+    expect(onOpenActivity).toHaveBeenLastCalledWith({
+      threadId: record.threadId,
+      initialThreadRef: scopeThreadRef(ENVIRONMENT_ID, helperThread.id),
+      focusRequest: "user_input",
+    });
+
+    // Paused with future reset -> Resume at reset -> Resume planned -> Cancel auto-resume
+    const pausedThread: FakeThread = {
+      ...runningWriter,
+      runs: [{ ...writerBase.runs[0]!, status: "failed" }],
+      lastError: "Rate limit",
+      lastErrorClass: "usage_limit",
+      usageLimitResetAt: futureReset,
+    };
+    publishFakeThreads([pausedThread]);
+    await expect.element(status).toMatchTextContent(/Functions paused\. Limit resets/);
+    await userEvent.click(
+      status.getByRole("button", { name: "Resume writing Functions at reset" }),
+    );
+    await expect
+      .poll(() =>
+        dispatchedCommands().some(
+          (command) =>
+            command.type === "thread.metadata.update" &&
+            command.threadId === runningWriter.id &&
+            command.limitRecovery?.autoResume === true,
+        ),
+      )
+      .toBe(true);
+
+    publishFakeThreads([
+      {
+        ...pausedThread,
+        limitRecovery: {
+          runId: writerBase.runs[0]!.id,
+          resetAt: futureReset,
+          autoResume: true,
+        },
+      },
+    ]);
+    await expect.element(status).toMatchTextContent(/Functions resumes/);
+    await userEvent.click(status.getByRole("button", { name: "Cancel auto-resume for Functions" }));
+    await expect
+      .poll(() =>
+        dispatchedCommands().some(
+          (command) =>
+            command.type === "thread.metadata.update" &&
+            command.threadId === runningWriter.id &&
+            command.limitRecovery?.autoResume === false,
+        ),
+      )
+      .toBe(true);
+
+    // Paused without reset time -> Resume now
+    publishFakeThreads([{ ...pausedThread, usageLimitResetAt: null, limitRecovery: null }]);
+    await expect.element(status).toMatchTextContent(/Functions paused\./);
+    await userEvent.click(status.getByRole("button", { name: "Resume writing Functions now" }));
+    await expect
+      .poll(() =>
+        dispatchedCommands().some(
+          (command) =>
+            command.type === "message.dispatch" &&
+            command.threadId === runningWriter.id &&
+            command.manualContinuationOfRunId === writerBase.runs[0]!.id,
+        ),
+      )
+      .toBe(true);
+
+    // Unfinished (1 of 2 lessons ready) & Failed
+    pushLearnWritingEvent({
+      _tag: "Upsert",
+      course: {
+        courseUid,
+        workspaceRoot,
+        writing: {
+          ...record,
+          ended: { at: "2026-12-28T10:05:00.000Z", outcome: "unfinished" },
+        },
+      },
+    });
+    await screen.rerender(
+      <AppAtomRegistryProvider>
+        <DetailsHarness
+          tree={makeStagedTree({
+            nodes: tree.nodes.map((node) =>
+              node.slug === "fn-basics" ? { ...node, readiness: undefined } : node,
+            ),
+          })}
+          tutor={tutor}
+          onCourseChanged={onCourseChanged}
+          onOpenActivity={onOpenActivity}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await expect
+      .element(status)
+      .toMatchTextContent(/Functions isn't finished\. 1 of 2 lessons are ready\./);
+
+    pushLearnWritingEvent({
+      _tag: "Upsert",
+      course: {
+        courseUid,
+        workspaceRoot,
+        writing: {
+          ...record,
+          ended: { at: "2026-12-28T10:06:00.000Z", outcome: "failed" },
+        },
+      },
+    });
+    await expect.element(status).toMatchTextContent(/Writing Functions failed\./);
+
+    // Reopen -> Removed + all lessons ready -> "Functions is ready."
+    publishFakeThreads([runningWriter]);
+    pushLearnWritingEvent({
+      _tag: "Upsert",
+      course: { courseUid, workspaceRoot, writing: record },
+    });
+    await expect.element(status).toMatchTextContent(/Writing Functions…/);
+    pushLearnWritingEvent({ _tag: "Removed", courseUid, workspaceRoot });
+    await screen.rerender(
+      <AppAtomRegistryProvider>
+        <DetailsHarness
+          tree={makeStagedTree({
+            updatedAt: "2026-12-28T10:10:00.000Z",
+            nodes: tree.nodes.map((node) => ({ ...node, readiness: undefined })),
+          })}
+          tutor={tutor}
+          onCourseChanged={onCourseChanged}
+          onOpenActivity={onOpenActivity}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(status).toMatchTextContent(/Functions is ready\./);
+    expect(status.element().querySelectorAll("button")).toHaveLength(0);
+
+    // Tutor working in course vs Repair on fresh courses
+    const otherTutor = threadWithHistory("other-tutor", 1);
+    publishFakeThreads([
+      {
+        ...otherTutor,
+        runs: [{ ...otherTutor.runs[0]!, status: "running", completedAt: null }],
+      },
+    ]);
+    await screen.rerender(
+      <AppAtomRegistryProvider>
+        <DetailsHarness
+          tree={makeStagedTree({ courseId: "busy-course", courseUid: "busy-uid" })}
+          tutor={tutor}
+          onOpenActivity={onOpenActivity}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(status).toMatchTextContent(/Your tutor is working in this course\./);
+    await expect
+      .element(status.getByRole("button", { name: "Write chapter Functions" }))
+      .toBeDisabled();
+
+    publishFakeThreads([]);
+    await screen.rerender(
+      <AppAtomRegistryProvider>
+        <DetailsHarness
+          tree={makeStagedTree({
+            courseId: "repair-course",
+            courseUid: "repair-uid",
+            nodes: tree.nodes.map((node) =>
+              node.slug === "fn-basics" || node.slug === "fn-args"
+                ? { ...node, readiness: "needs-repair" }
+                : node,
+            ),
+          })}
+          tutor={tutor}
+          onOpenActivity={onOpenActivity}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(status).toMatchTextContent(/2 lessons need repair\./);
+    await expect.element(status.getByRole("button", { name: "Repair 2 lessons" })).toBeEnabled();
+  }
+
+  // 2. Limited connection: shows state line without buttons in LearnStagedBuildBar.
+  {
+    using _env = installFakeEnvironment([runningWriter], {
+      capabilities: { learnChapterWriter: true },
+      scopes: [AuthOrchestrationReadScope],
+      learnWritingInitial: [
+        { _tag: "Snapshot", courses: [{ courseUid, workspaceRoot, writing: record }] },
+      ],
+    });
+    appAtomRegistry.refresh(environmentSession.sessionStateAtom(ENVIRONMENT_ID));
+    const unmountShell = appAtomRegistry.mount(environmentShell.stateAtom(ENVIRONMENT_ID));
+    using _shell = {
+      [Symbol.dispose]: () => {
+        unmountShell();
+        appAtomRegistry.refresh(environmentSession.sessionStateAtom(ENVIRONMENT_ID));
+      },
+    };
+
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <LearnStagedBuildBar
+          environmentId={ENVIRONMENT_ID}
+          projectId={PROJECT_ID}
+          tree={makeStagedTree()}
+          tutor={makeTutorStub({ canUseTutor: false })}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    const status = screen.getByTestId("learn-course-writing");
+    await expect.element(status).toMatchTextContent(/Writing Functions…/);
+    await expect.poll(() => status.element().querySelectorAll("button").length).toBe(0);
+  }
+
+  // 3. Older server without `learnChapterWriter`: falls back to legacy client turn sending.
+  {
+    using _env = installFakeEnvironment([], { acceptCommands: true });
+    const unmountShell = appAtomRegistry.mount(environmentShell.stateAtom(ENVIRONMENT_ID));
+    using _shell = { [Symbol.dispose]: unmountShell };
+    const sendToTutor = vi.fn(async () => ThreadId.make("legacy-writer"));
+    const onStageSent = vi.fn();
+
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <LearnStagedBuildBar
+          environmentId={ENVIRONMENT_ID}
+          projectId={PROJECT_ID}
+          tree={makeStagedTree()}
+          tutor={makeTutorStub({ sendToTutor })}
+          onStageSent={onStageSent}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    const status = screen.getByTestId("learn-course-writing");
+    await expect.element(status).toMatchTextContent(/Next chapter · Functions/);
+    await userEvent.click(status.getByRole("button", { name: "Write chapter Functions" }));
+    await expect.poll(() => sendToTutor.mock.calls.length).toBe(1);
+    expect(onStageSent).toHaveBeenCalledTimes(1);
+  }
+
+  // 4. CourseDetailsCard single placement (Project on map vs above lesson in lesson),
+  //    LearnThreadsSidebar chapter naming, and Library course tags behind missing/results issues.
+  {
+    const oldInitial = {
+      ...threadWithHistory("initial-course-1", 1),
+      title: "Create a Heurel course on: Python",
+    };
+    const stoppedChapter: FakeThread = {
+      ...threadWithHistory("writer-fn-stopped", 1),
+      title: "Write chapter: Functions",
+      status: "interrupted",
+    };
+    const pausedBookThread: FakeThread = {
+      ...threadWithHistory("writer-paused-book", 1),
+      title: "Write chapter: Loops",
+      lastError: "Usage limit",
+      lastErrorClass: "usage_limit",
+    };
+    const approvalBookThread: FakeThread = {
+      ...threadWithHistory("writer-approval-book", 1),
+      title: "Write chapter: Classes",
+      runtimeRequests: [
+        {
+          id: RuntimeRequestId.make("req-book-ok"),
+          nodeId: NodeId.make("node-book-ok"),
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind: "command",
+          status: "pending",
+          responseCapability: {
+            type: "live",
+            providerSessionId: ProviderSessionId.make("sess-book-ok"),
+          },
+          createdAt: at,
+          resolvedAt: null,
+        },
+      ],
+    };
+
+    using _env = installFakeEnvironment(
+      [oldInitial, stoppedChapter, pausedBookThread, approvalBookThread],
+      { capabilities: { learnChapterWriter: true } },
+    );
+    const unmountShell = appAtomRegistry.mount(environmentShell.stateAtom(ENVIRONMENT_ID));
+    using _shell = { [Symbol.dispose]: unmountShell };
+
+    const tree = makeStagedTree();
+    const tutor = makeTutorStub();
+    const doc = {
+      courseId: tree.courseId,
+      slug: "vars-intro",
+      title: "Variables Intro",
+      status: "active",
+      hasCheck: false,
+      zoomContent: { material: "Hello", sheet: "Sheet", cue: "Cue" },
+      hintLevel: 0,
+      pendingPatches: [],
+      orphanedPatches: [],
+      disputes: [],
+      evidence: [],
+      mistakes: [],
+    } as unknown as LearnNodeDocument;
+    const materials = {
+      environmentId: ENVIRONMENT_ID,
+      courseUid,
+      list: { materials: [], removed: [] },
+      hasMaterial: false,
+      works: new Map(),
+      canEdit: false,
+      open: false,
+      focus: null,
+      dialogOpen: false,
+      dialogFile: null,
+      closeDialog: vi.fn(),
+      addFile: vi.fn(),
+      addCourse: vi.fn(),
+      addPage: vi.fn(),
+      remove: vi.fn(),
+      allow: vi.fn(),
+      refreshPage: vi.fn(),
+      stopWork: vi.fn(),
+      openMaterial: vi.fn(),
+      setDialogOpen: vi.fn(),
+    } as unknown as CourseMaterials;
+
+    const stoppedWriting: LearnChapterWriting = {
+      ...record,
+      threadId: stoppedChapter.id,
+      ended: { at: "2026-12-28T10:02:00.000Z", outcome: "stopped" },
+    };
+
+    const baseCourse: LearnLibraryCourse = {
+      courseUid: "c-base",
+      courseId: "c-base",
+      courseIdSource: "authored",
+      title: "Base",
+      workspaceRoot: "/study/base",
+      edition: 1,
+      status: "active",
+      progress: { mastered: 1, total: 4 },
+      authoringThreadIds: [],
+    };
+    const taggedCourses: LearnLibraryCourse[] = [
+      {
+        ...baseCourse,
+        courseUid: "c-paused",
+        title: "Paused Course",
+        workspaceRoot: "/study/paused",
+        writing: { ...record, threadId: pausedBookThread.id },
+      },
+      {
+        ...baseCourse,
+        courseUid: "c-ok",
+        title: "Approval Course",
+        workspaceRoot: "/study/ok",
+        writing: { ...record, threadId: approvalBookThread.id },
+      },
+      {
+        ...baseCourse,
+        courseUid: "c-unfinished",
+        title: "Unfinished Course",
+        workspaceRoot: "/study/unfinished",
+        writing: {
+          ...record,
+          threadId: stoppedChapter.id,
+          ended: { at: "2026-12-28T10:05:00.000Z", outcome: "unfinished" },
+        },
+      },
+      {
+        ...baseCourse,
+        courseUid: "c-missing",
+        title: "Missing Course",
+        workspaceRoot: "/study/missing",
+        issue: "missing_folder",
+        writing: { ...record, threadId: pausedBookThread.id },
+      },
+      {
+        ...baseCourse,
+        courseUid: "c-results",
+        title: "Results Issue Course",
+        workspaceRoot: "/study/results",
+        resultsIssue: "other-results",
+        writing: { ...record, threadId: approvalBookThread.id },
+      },
+    ];
+
+    function SurfaceHarness({ lessonOpen }: { lessonOpen: boolean }) {
+      const writing = useLearnCourseWriting({
+        environmentId: ENVIRONMENT_ID,
+        projectId: PROJECT_ID,
+        tree,
+        tutor,
+      });
+      const studio = useLearnLibrary(ENVIRONMENT_ID);
+      return (
+        <SidebarProvider>
+          <LearnLibraryContext value={{ ...studio, groups: groupCourses(taggedCourses) }}>
+            <div className="flex flex-col gap-4">
+              <div className="relative h-96">
+                <CourseDetailsCard
+                  materials={materials}
+                  mapMode="path"
+                  tree={tree}
+                  selected={tree.nodes[0]!}
+                  nodeDoc={doc}
+                  lessonOpen={lessonOpen}
+                  onAskTutorAboutNode={undefined}
+                  canRecordReview={false}
+                  canResolveMistake={false}
+                  busyId={null}
+                  onSelectNode={vi.fn()}
+                  onOpenLesson={vi.fn()}
+                  onRecordReview={vi.fn()}
+                  onResolveMistake={vi.fn()}
+                  savedRouteName={null}
+                  onExploreSidePath={vi.fn()}
+                  routeSlugs={["vars-intro"]}
+                  courseWriting={writing}
+                />
+              </div>
+              <LearnThreadsSidebar
+                environmentId={ENVIRONMENT_ID}
+                projectId={PROJECT_ID}
+                files={[]}
+                file={null}
+                tutor={tutor}
+                authoringThreadIds={[oldInitial.id, stoppedChapter.id]}
+                writing={stoppedWriting}
+                view="list"
+                onViewChange={vi.fn()}
+                onTutorTurnSettled={vi.fn()}
+                readLearnContext={undefined}
+                readSessionHandoff={() => null}
+                mode="inline"
+                maximized={false}
+                layoutControls={null}
+              />
+              <LearnLibraryCollection query="" />
+            </div>
+          </LearnLibraryContext>
+        </SidebarProvider>
+      );
+    }
+
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <SurfaceHarness lessonOpen={false} />
+      </AppAtomRegistryProvider>,
+    );
+
+    const details = screen.getByTestId("learn-course-details");
+    await userEvent.click(details.getByTestId("learn-details-project-toggle"));
+    expect(details.getByTestId("learn-course-writing").elements()).toHaveLength(1);
+    expect(
+      details
+        .getByRole("region", { name: "Project" })
+        .element()
+        .querySelector('[data-testid="learn-course-writing"]'),
+    ).not.toBeNull();
+
+    // Library book tags
+    await expect
+      .element(screen.getByRole("button", { name: "Paused Course" }))
+      .toMatchTextContent(/Paused/);
+    await expect
+      .element(screen.getByRole("button", { name: "Approval Course" }))
+      .toMatchTextContent(/Needs your OK/);
+    await expect
+      .element(screen.getByRole("button", { name: "Unfinished Course" }))
+      .toMatchTextContent(/Not finished/);
+    expect(
+      screen.getByRole("button", { name: "Missing Course" }).element().textContent,
+    ).not.toMatch(/Paused/);
+    expect(
+      screen.getByRole("button", { name: "Results Issue Course" }).element().textContent,
+    ).not.toMatch(/Needs your OK/);
+
+    // Creation activity sidebar labels
+    await userEvent.click(screen.getByText("Creation activity"));
+    await expect
+      .element(screen.getByRole("button", { name: "View creation activity · 1" }))
+      .toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Functions · Stopped" })).toBeVisible();
+
+    // In a lesson: status line moves above Node section, never twice.
+    await screen.rerender(
+      <AppAtomRegistryProvider>
+        <SurfaceHarness lessonOpen />
+      </AppAtomRegistryProvider>,
+    );
+    expect(details.getByTestId("learn-course-writing").elements()).toHaveLength(1);
+    const writingSection = details.getByRole("region", { name: "Chapter writing" }).element();
+    const nodeSection = details.getByRole("region", { name: "Node" }).element();
+    expect(
+      Boolean(
+        writingSection.compareDocumentPosition(nodeSection) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ).toBe(true);
+  }
 });

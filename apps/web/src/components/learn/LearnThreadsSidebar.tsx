@@ -1,8 +1,17 @@
-import { scopeProjectRef, scopeThreadRef } from "@heurel/client-runtime/environment";
+import {
+  scopeProjectRef,
+  scopedThreadKey,
+  scopeThreadRef,
+} from "@heurel/client-runtime/environment";
+import {
+  isLearnChapterWritingOpen,
+  isLearnChapterWritingPaused,
+} from "@heurel/client-runtime/state/learn";
+import { resolvePendingThreadAttention } from "@heurel/client-runtime/state/thread-requests";
 import type { EnvironmentId, ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
 import type { LearnContextRecord } from "@heurel/contracts/composerContext";
 import type { ScopedThreadRef } from "@heurel/contracts/environment";
-import type { LearnSessionHandoff } from "@heurel/contracts/learn";
+import type { LearnChapterWriting, LearnSessionHandoff } from "@heurel/contracts/learn";
 import { T, useGT } from "gt-react";
 import {
   AlertCircleIcon,
@@ -39,7 +48,7 @@ import { type LearnThreadsView, useLearnStudioStore } from "~/learnStudioStore";
 import type { SideChatParentPanel } from "~/lib/sideChatPane";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
-import { useQuietThreadShell } from "~/state/entities";
+import { useChildThreadInputs, useQuietThreadShell } from "~/state/entities";
 import type { ThreadRouteTarget } from "~/threadRoutes";
 
 import { FILE_SURFACE_SUBHEADER_CLASS } from "../files/fileSurfaceChrome";
@@ -63,7 +72,8 @@ import {
   resolveLearnThreadTabs,
   sameLearnThreadTab,
 } from "./learnPane.logic";
-import { LearnCreationActivity } from "./LearnCourseGeneration";
+import { type LearnActivityTarget, LearnCreationActivity } from "./LearnCourseGeneration";
+import { isLearnTutorThreadWorking } from "./learnTutor.logic";
 import { BoundLearnPlanningChat } from "./LearnPlanningInChat";
 import { LearnFileView } from "./LearnFileView";
 import { MaterialIcon } from "./LearnTopicReferences";
@@ -74,6 +84,9 @@ import type { LearnTutorController } from "./useLearnTutor";
 export interface LearnThreadsSidebarProps {
   readonly planningThreadId?: ThreadId | undefined;
   readonly authoringThreadIds?: readonly ThreadId[] | undefined;
+  readonly writing?: LearnChapterWriting | null | undefined;
+  readonly activityTarget?: LearnActivityTarget | null | undefined;
+  readonly onActivityTargetChange?: ((target: LearnActivityTarget | null) => void) | undefined;
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
   /** Files open as tabs after the conversations, and the one shown in place of them. */
@@ -210,10 +223,112 @@ function SidebarTab(props: {
   );
 }
 
+function chapterNameFromAuthoringTitle(
+  title: string | null | undefined,
+  gt: ReturnType<typeof useGT>,
+) {
+  if (!title) return null;
+  if (title.startsWith("Write chapter: ")) {
+    const name = title.slice("Write chapter: ".length).trim();
+    return name.length > 0 ? name : gt`Next chapter`;
+  }
+  if (title.startsWith("Repair course: ")) return gt`Repair`;
+  if (title.startsWith("Continue course: ")) return gt`Next chapter`;
+  return null;
+}
+
+function AuthoringActivityButton({
+  environmentId,
+  threadId,
+  index,
+  writing,
+  onOpen,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly index: number;
+  readonly writing: LearnChapterWriting | null | undefined;
+  readonly onOpen: (threadId: ThreadId) => void;
+}) {
+  const gt = useGT();
+  const threadRef = scopeThreadRef(environmentId, threadId);
+  const shell = useQuietThreadShell(threadRef);
+  const childInputs = useChildThreadInputs(threadRef);
+  const activeWriting = writing?.threadId === threadId ? writing : null;
+  const chapterName =
+    activeWriting !== null
+      ? activeWriting.stage.startsWith("repair:")
+        ? gt`Repair`
+        : (activeWriting.clusterTitle ?? gt`Next chapter`)
+      : chapterNameFromAuthoringTitle(shell?.title, gt);
+
+  let label: string;
+  if (chapterName === null) {
+    label = gt`View creation activity · ${{ attempt: index + 1 }}`;
+  } else {
+    let stateLabel: string | null = null;
+    if (activeWriting !== null) {
+      if (activeWriting.ended !== undefined) {
+        stateLabel =
+          activeWriting.ended.outcome === "unfinished"
+            ? gt`Not finished`
+            : activeWriting.ended.outcome === "stopped"
+              ? gt`Stopped`
+              : gt`Failed`;
+      } else if (isLearnChapterWritingOpen(activeWriting)) {
+        if (resolvePendingThreadAttention(shell, childInputs) !== null) {
+          stateLabel = gt`Needs your OK`;
+        } else if (isLearnChapterWritingPaused(activeWriting, shell)) {
+          stateLabel = gt`Paused`;
+        } else {
+          stateLabel = gt`Writing`;
+        }
+      } else {
+        stateLabel = gt`Stopped`;
+      }
+    } else if (shell !== null) {
+      if (resolvePendingThreadAttention(shell, childInputs) !== null) {
+        stateLabel = gt`Needs your OK`;
+      } else if (isLearnTutorThreadWorking(shell.source.status)) {
+        stateLabel = gt`Writing`;
+      } else if (
+        shell.runtime?.status === "failed" &&
+        shell.runtime.lastErrorClass === "usage_limit"
+      ) {
+        stateLabel = gt`Paused`;
+      } else if (shell.source.status === "interrupted" || shell.source.status === "cancelled") {
+        stateLabel = gt`Stopped`;
+      } else if (shell.source.status === "failed") {
+        stateLabel = gt`Failed`;
+      } else if (shell.source.status === "completed") {
+        stateLabel = gt`Ready`;
+      }
+    }
+    label =
+      stateLabel !== null
+        ? gt`${{ chapter: chapterName }} · ${{ state: stateLabel }}`
+        : chapterName;
+  }
+
+  return (
+    <Button
+      variant="ghost"
+      size="xs"
+      className="w-full justify-start"
+      onClick={() => onOpen(threadId)}
+    >
+      <span className="min-w-0 truncate">{label}</span>
+    </Button>
+  );
+}
+
 /** Heurel's right sidebar: the project's threads and drafts, and the ones open as tabs as chats. */
 export function LearnThreadsSidebar({
   planningThreadId,
   authoringThreadIds,
+  writing,
+  activityTarget: controlledActivityTarget,
+  onActivityTargetChange,
   environmentId,
   projectId,
   files,
@@ -230,7 +345,18 @@ export function LearnThreadsSidebar({
 }: LearnThreadsSidebarProps) {
   const gt = useGT();
   const handleNewThread = useNewThreadHandler();
-  const [history, setHistory] = useState<ThreadId | null>(null);
+  const [planningHistoryOpen, setPlanningHistoryOpen] = useState(false);
+  const [localActivity, setLocalActivity] = useState<LearnActivityTarget | null>(null);
+  const activeActivity =
+    controlledActivityTarget !== undefined ? controlledActivityTarget : localActivity;
+  const setActivity = (next: LearnActivityTarget | null) => {
+    if (onActivityTargetChange) onActivityTargetChange(next);
+    else setLocalActivity(next);
+  };
+  const listedAuthoringIds =
+    writing !== null && writing !== undefined && !authoringThreadIds?.includes(writing.threadId)
+      ? [...(authoringThreadIds ?? []), writing.threadId]
+      : (authoringThreadIds ?? []);
   const activeDraftId = useLearnStudioStore((state) => state.activeDraftId);
   const storedTabs = useLearnStudioStore((state) => state.threadTabs);
   const draftSession = useComposerDraftStore((store) =>
@@ -389,11 +515,18 @@ export function LearnThreadsSidebar({
 
   const openThread = (threadId: ThreadId) => {
     showFile(null);
-    if (authoringThreadIds?.includes(threadId) || threadId === planningThreadId) {
-      setHistory(threadId);
+    if (threadId === planningThreadId) {
+      setActivity(null);
+      setPlanningHistoryOpen(true);
       return;
     }
-    setHistory(null);
+    if (listedAuthoringIds.includes(threadId)) {
+      setPlanningHistoryOpen(false);
+      setActivity({ threadId });
+      return;
+    }
+    setPlanningHistoryOpen(false);
+    setActivity(null);
     keepTabsWith({ kind: "thread", threadId });
     useLearnStudioStore.getState().setActiveDraftId(null);
     tutor.selectTutorThread(threadId);
@@ -402,7 +535,8 @@ export function LearnThreadsSidebar({
 
   const openDraft = (draftId: DraftId) => {
     showFile(null);
-    setHistory(null);
+    setPlanningHistoryOpen(false);
+    setActivity(null);
     keepTabsWith({ kind: "draft", draftId });
     useLearnStudioStore.getState().setActiveDraftId(draftId);
     onViewChange("chat");
@@ -433,7 +567,8 @@ export function LearnThreadsSidebar({
   };
 
   const showList = () => {
-    setHistory(null);
+    setPlanningHistoryOpen(false);
+    setActivity(null);
     keepTabs(keptTabs);
     onViewChange("list");
   };
@@ -557,34 +692,41 @@ export function LearnThreadsSidebar({
 
       {file !== null ? (
         <LearnFileView key={file.key} file={file} />
-      ) : view === "list" && history && history === planningThreadId ? (
+      ) : view === "list" && planningHistoryOpen && planningThreadId ? (
         <>
           <div className="flex items-center justify-between border-b px-3 py-2 text-sm">
             <T>Course planning</T>
-            <Button variant="ghost" size="xs" onClick={() => setHistory(null)}>
+            <Button variant="ghost" size="xs" onClick={() => setPlanningHistoryOpen(false)}>
               <T>Back to tutor</T>
             </Button>
           </div>
           <BoundLearnPlanningChat
-            key={history}
+            key={planningThreadId}
             environmentId={environmentId}
-            threadId={history}
+            threadId={planningThreadId}
             history
           >
             <LearnTutorThread
               readOnly
-              threadRef={scopeThreadRef(environmentId, history)}
+              threadRef={scopeThreadRef(environmentId, planningThreadId)}
               embeddedHost={{ hostRef: null }}
               onOpenWorkspaceFile={undefined}
-              onPickAnother={() => setHistory(null)}
+              onPickAnother={() => setPlanningHistoryOpen(false)}
             />
           </BoundLearnPlanningChat>
         </>
-      ) : view === "list" && history && authoringThreadIds?.includes(history) ? (
+      ) : activeActivity !== null ? (
         <LearnCreationActivity
+          key={
+            activeActivity.initialThreadRef
+              ? `${activeActivity.threadId}:${scopedThreadKey(activeActivity.initialThreadRef)}`
+              : activeActivity.threadId
+          }
           environmentId={environmentId}
-          threadId={history}
-          onClose={() => setHistory(null)}
+          threadId={activeActivity.threadId}
+          initialThreadRef={activeActivity.initialThreadRef}
+          focusRequest={activeActivity.focusRequest}
+          onClose={() => setActivity(null)}
         />
       ) : (
         <>
@@ -666,30 +808,40 @@ export function LearnThreadsSidebar({
               data-app-sidebar=""
               className="flex min-h-0 flex-1 flex-col bg-sidebar surface-grain text-sidebar-foreground"
             >
-              {planningThreadId || authoringThreadIds?.length ? (
+              {planningThreadId || listedAuthoringIds.length > 0 ? (
                 <div className="grid gap-1 border-b p-2">
                   {planningThreadId && (
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => setHistory(planningThreadId)}
+                      onClick={() => {
+                        setActivity(null);
+                        setPlanningHistoryOpen(true);
+                      }}
                     >
                       <T>Course planning</T>
                     </Button>
                   )}
-                  {authoringThreadIds?.length ? (
+                  {listedAuthoringIds.length > 0 ? (
                     <details className="px-2 py-1 text-xs text-muted-foreground">
                       <summary className="cursor-pointer">
                         <T>Creation activity</T>
                       </summary>
-                      {authoringThreadIds.map((id, index) => (
-                        <Button
-                          key={id}
-                          variant="ghost"
-                          size="xs"
-                          onClick={() => setHistory(id)}
-                        >{gt`View creation activity · ${{ attempt: index + 1 }}`}</Button>
-                      ))}
+                      <div className="mt-1 flex flex-col gap-0.5">
+                        {listedAuthoringIds.map((id, index) => (
+                          <AuthoringActivityButton
+                            key={id}
+                            environmentId={environmentId}
+                            threadId={id}
+                            index={index}
+                            writing={writing}
+                            onOpen={(threadId) => {
+                              setPlanningHistoryOpen(false);
+                              setActivity({ threadId });
+                            }}
+                          />
+                        ))}
+                      </div>
                     </details>
                   ) : null}
                 </div>
@@ -699,8 +851,8 @@ export function LearnThreadsSidebar({
                 embedded={{
                   projectRef: scopeProjectRef(environmentId, projectId),
                   excludedThreadIds: planningThreadId
-                    ? [...(authoringThreadIds ?? []), planningThreadId]
-                    : authoringThreadIds,
+                    ? [...listedAuthoringIds, planningThreadId]
+                    : listedAuthoringIds,
                   activeThreadRef: activeDraftId === null ? threadRef : null,
                   activeDraftId,
                   onSelectThread: (selected) => openThread(selected.threadId),

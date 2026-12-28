@@ -15,6 +15,7 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION,
 } from "@heurel/contracts/environment";
 import type { VcsStatusStreamEvent } from "@heurel/contracts/git";
+import type { LearnWritingStreamEvent } from "@heurel/contracts/learn";
 import type { ResolvedKeybindingsConfig } from "@heurel/contracts/keybindings";
 import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import type { OrchestrationProjectShell } from "@heurel/contracts/orchestrationProject";
@@ -117,11 +118,16 @@ const makeServerConfig = (
   supportsIssues = false,
   settings: Record<string, unknown> = {},
   scratchWorkspaceRoot?: string,
+  extraCapabilities?: Record<string, unknown>,
 ): ServerConfig => ({
   ...decodeServerConfig({
     environment: {
       ...descriptor,
-      capabilities: { ...descriptor.capabilities, issues: supportsIssues },
+      capabilities: {
+        ...descriptor.capabilities,
+        issues: supportsIssues,
+        ...extraCapabilities,
+      },
     },
     auth,
     cwd: "/workspace/render",
@@ -265,6 +271,10 @@ export interface FakeThread {
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
   /** Marks the latest run failed with this provider error. */
   readonly lastError?: string;
+  readonly lastErrorClass?: OrchestrationV2ThreadShell["lastErrorClass"];
+  readonly usageLimitResetAt?: OrchestrationV2ThreadShell["usageLimitResetAt"];
+  readonly limitRecovery?: OrchestrationV2ThreadShell["limitRecovery"];
+  readonly status?: OrchestrationV2ThreadShell["status"];
 }
 
 /** A thread of `turns` user prompts, each answered in markdown with a list and inline code. */
@@ -329,10 +339,15 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     latestRunId: latest?.id ?? null,
     activeRunId: isRunning ? latest.id : null,
     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
-    status: isRunning ? "running" : latest ? "completed" : "idle",
+    status: thread.status ?? (isRunning ? "running" : latest ? "completed" : "idle"),
     ...(thread.lastError === undefined
       ? {}
       : { status: "failed" as const, lastError: thread.lastError }),
+    ...(thread.lastErrorClass === undefined ? {} : { lastErrorClass: thread.lastErrorClass }),
+    ...(thread.usageLimitResetAt === undefined
+      ? {}
+      : { usageLimitResetAt: thread.usageLimitResetAt }),
+    ...(thread.limitRecovery === undefined ? {} : { limitRecovery: thread.limitRecovery }),
     pendingRuntimeRequest: pendingRequest
       ? {
           id: pendingRequest.id,
@@ -420,6 +435,10 @@ const json = (body: unknown, status = 200) =>
 const threadSubscribers = new Map<string, Queue.Queue<OrchestrationV2ThreadStreamItem>>();
 let terminalMetadataSubscriber: Queue.Queue<TerminalMetadataStreamEvent> | null = null;
 let shellSubscriber: Queue.Queue<OrchestrationV2ShellStreamItem> | null = null;
+let learnWritingSubscriber: Queue.Queue<LearnWritingStreamEvent> | null = null;
+let learnWritingInitial: ReadonlyArray<LearnWritingStreamEvent> = [
+  { _tag: "Snapshot", courses: [] },
+];
 let threads: ReadonlyArray<FakeThread> = [];
 let dispatched: OrchestrationV2Command[] = [];
 let acceptCommands = false;
@@ -568,6 +587,13 @@ const handlers: Record<string, RpcHandler> = {
         if (vcsStatusSubscriber === queue) vcsStatusSubscriber = null;
       };
     }),
+  [WS_METHODS.learnSubscribeWriting]: () =>
+    subscribe<LearnWritingStreamEvent>(learnWritingInitial, (queue) => {
+      learnWritingSubscriber = queue;
+      return () => {
+        if (learnWritingSubscriber === queue) learnWritingSubscriber = null;
+      };
+    }),
   [WS_METHODS.subscribeServerConfig]: subscribeConfig,
 };
 
@@ -654,15 +680,20 @@ export function installFakeEnvironment(
     readonly scratchWorkspaceRoot?: string;
     /** Groups the project with its copy on another machine. */
     readonly repositoryIdentity?: OrchestrationProjectShell["repositoryIdentity"];
+    readonly capabilities?: Record<string, unknown>;
+    readonly scopes?: ReadonlyArray<string>;
+    readonly learnWritingInitial?: ReadonlyArray<LearnWritingStreamEvent>;
   },
 ): Disposable {
   threads = fixtures;
+  learnWritingInitial = options?.learnWritingInitial ?? [{ _tag: "Snapshot", courses: [] }];
   baseServerConfig = {
     ...makeServerConfig(
       options?.providers ?? [CODEX_PROVIDER],
       fixtures.some((thread) => (thread.issues?.length ?? 0) > 0),
       options?.settings,
       options?.scratchWorkspaceRoot,
+      options?.capabilities,
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
   };
@@ -687,7 +718,7 @@ export function installFakeEnvironment(
       return json({
         authenticated: true,
         auth,
-        scopes: AuthStandardClientScopes,
+        scopes: options?.scopes ?? AuthStandardClientScopes,
         sessionMethod: "browser-session-cookie",
         expiresAt: "2099-01-01T00:00:00.000Z",
       });
@@ -708,9 +739,24 @@ export function installFakeEnvironment(
       projects = [project];
       holdCommand = () => false;
       pendingDispatches = [];
+      learnWritingInitial = [{ _tag: "Snapshot", courses: [] }];
       publishSnapshots();
     },
   };
+}
+
+/** Replaces the fake environment's live thread list and publishes a fresh shell snapshot. */
+export function publishFakeThreads(next: ReadonlyArray<FakeThread>): void {
+  threads = next;
+  publishSnapshots();
+}
+
+/** Delivers a live `learn.subscribeWriting` event to the active fake environment subscriber. */
+export function pushLearnWritingEvent(event: LearnWritingStreamEvent): void {
+  if (learnWritingSubscriber === null) {
+    throw new Error("No subscription to learn.subscribeWriting");
+  }
+  Effect.runSync(Queue.offer(learnWritingSubscriber, event));
 }
 
 /** Answers the oldest unanswered command with the server's rejection. */

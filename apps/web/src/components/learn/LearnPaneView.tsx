@@ -1,6 +1,7 @@
 import { LearnSources } from "./LearnSourceLink";
 import { useLearnCourseMaterials } from "./useLearnCourseMaterials";
 import { LearnMaterialDialogs } from "./LearnCourseMaterials";
+import { scopedThreadKey } from "@heurel/client-runtime/environment";
 import { learnLessonRef } from "@heurel/client-runtime/state/learn";
 import { LearnResultsNotices } from "./LearnResultsNotices";
 import { useLearnResultsReload } from "./useLearnResultsReload";
@@ -48,6 +49,7 @@ import {
   Suspense,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -57,6 +59,7 @@ import { flushFileSaveSession } from "~/components/files/fileSaveSessions";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { Dialog, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import {
   Empty,
   EmptyContent,
@@ -128,6 +131,7 @@ import {
 } from "./learnPane.logic";
 import { canCheckLearnNode, ungradedCheck, isLearnObservationCheck } from "./learnHandsOn.logic";
 import { tryLearnObservationVerify } from "./learnObservationCheck";
+import type { LearnActivityTarget } from "./LearnCourseGeneration";
 import { LearnStagedBuildBar } from "./LearnStagedBuildBar";
 import {
   buildAskTutorSelectionPrompt,
@@ -144,6 +148,9 @@ import { captureLearnWindowSnapForCheck } from "./learnWindowSnap";
 // The tutor embeds the full chat, which only full-page Learn loads.
 const LearnTutorPane = lazy(() =>
   import("./LearnTutorPane").then((module) => ({ default: module.LearnTutorPane })),
+);
+const LearnCreationActivity = lazy(() =>
+  import("./LearnCourseGeneration").then((module) => ({ default: module.LearnCreationActivity })),
 );
 
 type LearnMobilePane = "lesson" | "code" | "tutor";
@@ -289,6 +296,16 @@ export function LearnPaneView({
   const studioEnabled = enableExerciseEditor && environmentId !== null && workspaceRoot !== null;
   const [editorDismissed, setEditorDismissed] = useState(false);
   const [openedFile, setOpenedFile] = useState<LearnOpenedFile | null>(null);
+  const [activityTarget, setActivityTarget] = useState<LearnActivityTarget | null>(null);
+  const paneRootRef = useRef<HTMLDivElement>(null);
+  const activityOpenerRef = useRef<HTMLElement | null>(null);
+  const wasActivityOpenRef = useRef(false);
+  const activityCourseKey = `${environmentId ?? ""}\u0000${workspaceRoot ?? ""}\u0000${courseId ?? ""}`;
+  const [prevActivityCourseKey, setPrevActivityCourseKey] = useState(activityCourseKey);
+  if (activityCourseKey !== prevActivityCourseKey) {
+    setPrevActivityCourseKey(activityCourseKey);
+    setActivityTarget(null);
+  }
   const [mobilePane, setMobilePane] = useState<LearnMobilePane>("lesson");
   const [splitRatio, setSplitRatio] = useState(readLearnStudioRatio);
   const revealRequestSeq = useRef(0);
@@ -1098,10 +1115,43 @@ export function LearnPaneView({
   const hostDiagnostics = hostContext?.diagnostics ?? [];
   const hostErrorCount = hostDiagnostics.filter((d) => d.severity === "error").length;
 
+  const activityOpen = activityTarget !== null;
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- restores keyboard focus when closing chapter creation activity
+  useLayoutEffect(() => {
+    const wasOpen = wasActivityOpenRef.current;
+    wasActivityOpenRef.current = activityOpen;
+    if (!wasOpen || activityOpen) return;
+    const opener = activityOpenerRef.current;
+    activityOpenerRef.current = null;
+    if (opener && opener.isConnected && !opener.hasAttribute("disabled") && opener.offsetParent) {
+      opener.focus();
+      return;
+    }
+    paneRootRef.current
+      ?.querySelector<HTMLElement>('[data-testid="learn-course-writing-action"]:not([disabled])')
+      ?.focus();
+  }, [activityOpen]);
+  if (enableTutor && !tutorShown && activityTarget !== null) {
+    setActivityTarget(null);
+  }
+
+  const openWritingActivity = (target: LearnActivityTarget) => {
+    const active = paneRootRef.current?.ownerDocument.activeElement;
+    activityOpenerRef.current = active instanceof HTMLElement ? active : null;
+    setActivityTarget(target);
+    if (enableTutor) {
+      showTutor(true);
+      setMobilePane("tutor");
+    }
+  };
+
   const content = (
     <LearnQuickHelpContext value={quickHelp}>
       <LearnMaterialDialogs state={materials} />
-      <div className="flex h-full min-h-0 w-full flex-col bg-background text-foreground">
+      <div
+        ref={paneRootRef}
+        className="flex h-full min-h-0 w-full flex-col bg-background text-foreground"
+      >
         <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 px-3 py-2">
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
             {tree && !hideTreeSidebar ? (
@@ -1306,9 +1356,12 @@ export function LearnPaneView({
         {tree && workspaceRoot !== null ? (
           <LearnStagedBuildBar
             environmentId={environmentId}
+            projectId={projectId}
             tree={{ ...tree, hasMaterial: materials.hasMaterial }}
             tutor={tutor}
             onStageSent={() => showTutor(true)}
+            onCourseChanged={() => void refreshTreeOnly(workspaceRoot, effectiveCourseId)}
+            onOpenActivity={environmentId !== null ? openWritingActivity : undefined}
             activeSlug={activeSlug}
             onStart={selectNode}
           />
@@ -1735,29 +1788,81 @@ export function LearnPaneView({
                       </div>
                     }
                   >
-                    <LearnTutorPane
-                      environmentId={environmentId}
-                      tutor={tutor}
-                      onExplainConcept={tutorNodeContext ? askTutorToExplainNode : undefined}
-                      onGuideExercise={
-                        tutorNodeContext && exercisePath ? askTutorAboutExercise : undefined
-                      }
-                      onExplainFailure={
-                        tutorNodeContext && failedCheck ? askTutorAboutFailure : undefined
-                      }
-                      onGenerateCourse={courseMissing ? openNewCourse : undefined}
-                      onTutorTurnSettled={reloadCourseAfterTutor}
-                      onOpenWorkspaceFile={handleOpenWorkspaceFile}
-                      readLearnContext={readLearnContext}
-                      readSessionHandoff={() => tree?.lastSessionHandoff ?? null}
-                      onClose={() => showTutor(false)}
-                    />
+                    {activityTarget !== null ? (
+                      <LearnCreationActivity
+                        key={
+                          activityTarget.initialThreadRef
+                            ? `${activityTarget.threadId}:${scopedThreadKey(activityTarget.initialThreadRef)}`
+                            : activityTarget.threadId
+                        }
+                        environmentId={environmentId}
+                        threadId={activityTarget.threadId}
+                        initialThreadRef={activityTarget.initialThreadRef}
+                        focusRequest={activityTarget.focusRequest}
+                        onClose={() => setActivityTarget(null)}
+                      />
+                    ) : (
+                      <LearnTutorPane
+                        environmentId={environmentId}
+                        tutor={tutor}
+                        onExplainConcept={tutorNodeContext ? askTutorToExplainNode : undefined}
+                        onGuideExercise={
+                          tutorNodeContext && exercisePath ? askTutorAboutExercise : undefined
+                        }
+                        onExplainFailure={
+                          tutorNodeContext && failedCheck ? askTutorAboutFailure : undefined
+                        }
+                        onGenerateCourse={courseMissing ? openNewCourse : undefined}
+                        onTutorTurnSettled={reloadCourseAfterTutor}
+                        onOpenWorkspaceFile={handleOpenWorkspaceFile}
+                        readLearnContext={readLearnContext}
+                        readSessionHandoff={() => tree?.lastSessionHandoff ?? null}
+                        onClose={() => showTutor(false)}
+                      />
+                    )}
                   </Suspense>
                 </div>
               ) : null}
             </div>
           </div>
         </div>
+        {activityTarget !== null && !enableTutor && environmentId !== null ? (
+          <Dialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setActivityTarget(null);
+            }}
+          >
+            <DialogPopup
+              className="h-[min(80dvh,42rem)] max-w-2xl overflow-hidden"
+              showCloseButton={false}
+            >
+              <DialogTitle className="sr-only">
+                <T>Creation activity</T>
+              </DialogTitle>
+              <Suspense
+                fallback={
+                  <div className="flex flex-1 items-center justify-center">
+                    <Spinner size="sm" />
+                  </div>
+                }
+              >
+                <LearnCreationActivity
+                  key={
+                    activityTarget.initialThreadRef
+                      ? `${activityTarget.threadId}:${scopedThreadKey(activityTarget.initialThreadRef)}`
+                      : activityTarget.threadId
+                  }
+                  environmentId={environmentId}
+                  threadId={activityTarget.threadId}
+                  initialThreadRef={activityTarget.initialThreadRef}
+                  focusRequest={activityTarget.focusRequest}
+                  onClose={() => setActivityTarget(null)}
+                />
+              </Suspense>
+            </DialogPopup>
+          </Dialog>
+        ) : null}
       </div>
     </LearnQuickHelpContext>
   );
