@@ -543,14 +543,18 @@ export const make = Effect.fnUntraced(function* (options: FirecrawlLocalOptions)
     Effect.gen(function* () {
       yield* choose({ enabled: false });
       yield* FiberHandle.clear(downloading);
-      removing = true;
-      yield* Deferred.succeed(stopRun, undefined).pipe(
-        Effect.andThen(running.withPermits(1)(discard(path.dirname(ownFile)))),
-        Effect.onExit((exit) =>
+      yield* Effect.acquireUseRelease(
+        Effect.sync(() => {
+          removing = true;
+        }),
+        () =>
+          Deferred.succeed(stopRun, undefined).pipe(
+            Effect.andThen(running.withPermits(1)(discard(path.dirname(ownFile)))),
+          ),
+        (_, exit) =>
           Effect.sync(() => {
             removing = false;
           }).pipe(Effect.andThen(Exit.isSuccess(exit) ? Effect.void : report({}))),
-        ),
       );
       yield* report({ problem: null });
     }),
