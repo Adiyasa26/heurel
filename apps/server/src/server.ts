@@ -78,6 +78,7 @@ import * as SpeechSynthesisStreams from "./speech/synthesisStreams.ts";
 import * as PullRequestProviderRegistry from "./pullRequest/PullRequestProviderRegistry.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
+import * as LearnConnectedCourses from "./learn/LearnConnectedCourses.ts";
 import * as LearnDraftService from "./learn/LearnDraftService.ts";
 import * as LearnHistoryReactor from "./learn/LearnHistoryReactor.ts";
 import * as LearnIntakeService from "./learn/LearnIntakeService.ts";
@@ -1142,6 +1143,7 @@ const layerMakeRoutes = Layer.mergeAll(
     Layer.mergeAll(
       LearnObservationBroker.layer,
       LearnLibraryService.layer,
+      LearnConnectedCourses.layer,
       LearnHistoryReactor.layer.pipe(Layer.provide(LearnGitHistory.layer)),
       LearnSourceReader.layer,
     ).pipe(

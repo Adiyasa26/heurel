@@ -2110,6 +2110,50 @@ export const LearnConnectedResults = Schema.NullOr(
 );
 export type LearnConnectedResults = typeof LearnConnectedResults.Type;
 
+/** `live`: also look at each course itself; otherwise only what this course saved of it. */
+export const LearnConnectedCoursesInput = Schema.Struct({
+  courseUid: LearnCourseUid,
+  live: Schema.Boolean,
+});
+export type LearnConnectedCoursesInput = typeof LearnConnectedCoursesInput.Type;
+
+/** `missing`: gone, or its folder holds another course now. */
+export const LearnConnectedCourseSource = Schema.Literals([
+  "unchecked",
+  "available",
+  "archived",
+  "missing",
+  "unreadable",
+]);
+export type LearnConnectedCourseSource = typeof LearnConnectedCourseSource.Type;
+
+/** A course that is material of another, as it was taken and, when looked at, as it is now. */
+export const LearnConnectedCourse = Schema.Struct({
+  sourceId: LearnMaterialId,
+  title: Schema.String,
+  takenAt: Schema.optional(IsoDateTime),
+  /** Absent while the saved file is missing or damaged. */
+  picture: Schema.optional(LearnConnectedCoursePicture),
+  source: LearnConnectedCourseSource,
+  workspaceRoot: Schema.optional(Schema.String),
+  /** By the picture's slugs. */
+  results: Schema.optional(Schema.Record(LearnSlug, LearnConnectedLessonResult)),
+  /** When `results` were saved; absent while they are the course's own. */
+  resultsAt: Schema.optional(IsoDateTime),
+  /** Each picture lesson's slug in the course now; null when it is gone. */
+  liveSlugs: Schema.optional(Schema.Record(LearnSlug, Schema.NullOr(LearnSlug))),
+  /** The course draws another map than the picture. */
+  newer: Schema.Boolean,
+  /** A tutor writes in the course, so it may change any moment. */
+  isWriting: Schema.Boolean,
+});
+export type LearnConnectedCourse = typeof LearnConnectedCourse.Type;
+
+export const LearnConnectedCourses = Schema.Struct({
+  courses: Schema.Array(LearnConnectedCourse),
+});
+export type LearnConnectedCourses = typeof LearnConnectedCourses.Type;
+
 /** An item that was taken away. Lessons can still name its number. */
 export const LearnRemovedMaterial = Schema.Struct({
   sourceId: LearnMaterialId,

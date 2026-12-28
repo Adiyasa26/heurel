@@ -6,7 +6,10 @@ import * as Effect from "effect/Effect";
 import {
   assignConnectedCodes,
   chooseClaimedCourse,
+  connectedCourseFingerprint,
+  connectedCourseSource,
   connectedLessonCode,
+  connectedLiveResults,
   isSameConnectedCourse,
   makeConnectedCourseFile,
 } from "./learnConnectedCourseFile.ts";
@@ -115,4 +118,46 @@ describe("learnConnectedCourseFile", () => {
       ).toBe(saved);
     }).pipe(Effect.provide(NodeCrypto.layer)),
   );
+
+  it.effect("finds each saved lesson in the course now, one lesson for one saved lesson", () =>
+    Effect.gen(function* () {
+      const picture = [
+        { id: "l1", slug: "a" },
+        { slug: "a2" },
+        { slug: "b" },
+        { id: "l3", slug: "c" },
+      ];
+      const now = tree([
+        lesson("a2", { lessonId: "l1", status: "owned" }),
+        lesson("b", { status: "assisted" }),
+        // Another lesson took the name of the deleted one.
+        lesson("c", { lessonId: "l9", status: "owned" }),
+        lesson("d", { status: "owned" }),
+      ]);
+      const live = connectedLiveResults(picture, now);
+      expect(live.liveSlugs).toEqual({ a: "a2", a2: null, b: "b", c: null });
+      expect(live.results).toEqual({ a: "alone", b: "helped" });
+      expect(connectedLiveResults(picture, { ...now, resultsIssue: "results-missing" })).toEqual({
+        liveSlugs: live.liveSlugs,
+      });
+
+      const nodes = [lesson("a", { lessonId: "l1" })];
+      expect(yield* connectedCourseFingerprint(tree(nodes))).toBe((yield* take(nodes)).fingerprint);
+    }).pipe(Effect.provide(NodeCrypto.layer)),
+  );
+
+  it("never shows another course in the folder as this one", () => {
+    const file = { courseId: "rust-basics", pinned: true };
+    const read = { courseUid: "uid-1", courseId: "rust-basics", courseIdSource: "pinned" } as const;
+    const source = (input: Partial<Parameters<typeof connectedCourseSource>[0]>) =>
+      connectedCourseSource({ courseUid: "uid-1", file, isArchived: false, read, ...input });
+    expect(source({})).toBe("available");
+    expect(source({ isArchived: true })).toBe("archived");
+    expect(source({ read: { ...read, unreadable: true }, isArchived: true })).toBe("unreadable");
+    expect(source({ read: "missing", isArchived: true })).toBe("missing");
+    expect(source({ read: "unreadable", isArchived: true })).toBe("unreadable");
+    expect(source({ read: { ...read, courseUid: "uid-2" }, isArchived: true })).toBe("missing");
+    expect(source({ read: { ...read, courseIdSource: "folder" } })).toBe("missing");
+    expect(source({ read: { ...read, courseId: "another" } })).toBe("missing");
+  });
 });

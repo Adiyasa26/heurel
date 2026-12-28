@@ -1,7 +1,9 @@
 import { IsoDateTime } from "@heurel/contracts/baseSchemas";
 import {
   LearnConnectedCoursePicture,
+  type LearnConnectedCourseSource,
   type LearnConnectedLesson,
+  type LearnConnectedLessonResult,
   LearnConnectedResults,
   LearnCourseId,
   type LearnTreeSnapshot,
@@ -116,6 +118,84 @@ export const isSameConnectedCourse = (
   saved: Pick<LearnConnectedCourseFile, "courseId" | "pinned">,
   fresh: Pick<LearnTreeSnapshot, "courseId" | "courseIdSource">,
 ) => saved.courseId === fresh.courseId && (!saved.pinned || fresh.courseIdSource === "pinned");
+
+/** Codes are not part of the fingerprint, so none are needed. */
+export const connectedCourseFingerprint = (tree: ConnectedTree) =>
+  sha256Hex(learnConnectedFingerprintText(learnConnectedCoursePicture(tree, new Map())));
+
+/** What reading a connected course's folder found. */
+export type ConnectedCourseRead =
+  | "missing"
+  | "unreadable"
+  | (Pick<LearnTreeSnapshot, "courseUid" | "courseId" | "courseIdSource"> & {
+      readonly unreadable?: boolean;
+    });
+
+/** Another course in the folder is never shown as this one. */
+export const connectedCourseSource = (input: {
+  readonly courseUid: string;
+  readonly file: Pick<LearnConnectedCourseFile, "courseId" | "pinned">;
+  readonly isArchived: boolean;
+  readonly read: ConnectedCourseRead;
+}): LearnConnectedCourseSource => {
+  const { read } = input;
+  if (read === "missing" || read === "unreadable") return read;
+  if (read.courseUid !== input.courseUid || !isSameConnectedCourse(input.file, read)) {
+    return "missing";
+  }
+  if (read.unreadable) return "unreadable";
+  return input.isArchived ? "archived" : "available";
+};
+
+/**
+ * Each picture lesson's slug in the course now, or null when it is gone. An id finds a lesson
+ * after a rename, and a lesson now stands for one picture lesson at most.
+ */
+const matchConnectedLessons = (
+  picture: ReadonlyArray<Pick<LearnConnectedLesson, "id" | "slug">>,
+  live: ReadonlyArray<TreeLesson>,
+) => {
+  const claimed = new Set<string>();
+  const matched = new Map<string, string | null>();
+  const byId = new Map(live.map((node) => [node.lessonId, node]));
+  const bySlug = new Map(live.map((node) => [node.slug, node]));
+  for (const lesson of picture) {
+    const found = lesson.id === undefined ? undefined : byId.get(lesson.id);
+    if (found === undefined || claimed.has(found.slug)) continue;
+    matched.set(lesson.slug, found.slug);
+    claimed.add(found.slug);
+  }
+  for (const lesson of picture) {
+    if (matched.has(lesson.slug)) continue;
+    const found = bySlug.get(lesson.slug);
+    const same =
+      found !== undefined &&
+      !claimed.has(found.slug) &&
+      (lesson.id === undefined || found.lessonId === undefined);
+    matched.set(lesson.slug, same ? lesson.slug : null);
+  }
+  return matched;
+};
+
+/** A readable map can still link to renamed lessons while the results are unavailable. */
+export const connectedLiveResults = (
+  picture: ReadonlyArray<Pick<LearnConnectedLesson, "id" | "slug">>,
+  tree: Parameters<typeof learnConnectedResults>[0],
+) => {
+  const live = learnConnectedResults(tree);
+  const matched = matchConnectedLessons(
+    picture,
+    tree.nodes.filter((node) => node.isOverlaySplit !== true),
+  );
+  const liveSlugs = Object.fromEntries(matched);
+  if (live === null) return { liveSlugs };
+  const results: Record<string, LearnConnectedLessonResult> = {};
+  for (const [slug, liveSlug] of matched) {
+    const result = liveSlug === null ? undefined : live[liveSlug];
+    if (result !== undefined) results[slug] = result;
+  }
+  return { results, liveSlugs };
+};
 
 /**
  * What a course keeps of a course its draft built on. The draft was planned with `saved`, so a

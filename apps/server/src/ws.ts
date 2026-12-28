@@ -348,6 +348,7 @@ import * as TriageService from "./triage/TriageService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import { toLearnRpcError } from "./learn/LearnErrors.ts";
+import * as LearnConnectedCourses from "./learn/LearnConnectedCourses.ts";
 import * as LearnDraftService from "./learn/LearnDraftService.ts";
 import * as LearnMaterialService from "./learn/LearnMaterialService.ts";
 import * as FirecrawlLocal from "./webReader/FirecrawlLocal.ts";
@@ -3515,6 +3516,7 @@ const layerWsRpc = (
         const learnIntake = yield* LearnIntakeService.LearnIntakeService;
         const learnDrafts = yield* LearnDraftService.LearnDraftService;
         const learnMaterials = yield* LearnMaterialService.LearnMaterialService;
+        const learnConnected = yield* LearnConnectedCourses.LearnConnectedCourses;
         const firecrawlLocal = yield* FirecrawlLocal.FirecrawlLocal;
         const learnLibrary = yield* LearnLibraryService.LearnLibraryService;
         const learnObservationBroker = yield* LearnObservationBroker.LearnObservationBroker;
@@ -3872,6 +3874,8 @@ const layerWsRpc = (
             learnMaterials.refresh(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnListMaterials]: ({ owner }) =>
             learnMaterials.list(owner).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnConnectedCourses]: (input) =>
+            learnConnected.list(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnSetCourseArchived]: (input) =>
             learnLibrary.setCourseArchived(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnRecordCourseOpened]: (input) =>
@@ -5487,6 +5491,7 @@ export const layer = Layer.unwrap(
     const learnObservationBroker = yield* LearnObservationBroker.LearnObservationBroker;
     const learnDrafts = yield* LearnDraftService.LearnDraftService;
     const learnMaterials = yield* LearnMaterialService.LearnMaterialService;
+    const learnConnected = yield* LearnConnectedCourses.LearnConnectedCourses;
     const firecrawlLocal = yield* FirecrawlLocal.FirecrawlLocal;
     const learnLibrary = yield* LearnLibraryService.LearnLibraryService;
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
@@ -5546,6 +5551,7 @@ export const layer = Layer.unwrap(
                   ),
                   Layer.succeed(LearnDraftService.LearnDraftService, learnDrafts),
                   Layer.succeed(LearnMaterialService.LearnMaterialService, learnMaterials),
+                  Layer.succeed(LearnConnectedCourses.LearnConnectedCourses, learnConnected),
                   Layer.succeed(FirecrawlLocal.FirecrawlLocal, firecrawlLocal),
                   Layer.succeed(LearnLibraryService.LearnLibraryService, learnLibrary),
                   LearnIntakeService.layer,

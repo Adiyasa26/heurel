@@ -87,6 +87,12 @@ describe("RPC authorization scopes", () => {
     }
   });
 
+  it("uses filesystem read access for both the course map and its connected courses", () => {
+    for (const method of [WS_METHODS.learnGetTree, WS_METHODS.learnConnectedCourses]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthFilesystemReadScope);
+    }
+  });
+
   it("runs Learn preflight and compile as a terminal does, and writes wagers and disputes", () => {
     for (const method of [WS_METHODS.learnPreflight, WS_METHODS.learnCompileCourse]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthTerminalOperateScope);

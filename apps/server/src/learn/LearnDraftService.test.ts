@@ -4,7 +4,7 @@ import * as NodeUtil from "node:util";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, it, vi } from "@effect/vitest";
 import { ProjectId, RunId, ThreadId } from "@heurel/contracts/baseSchemas";
 import type {
   LearnDraft,
@@ -55,12 +55,14 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as LearnChats from "./LearnChats.ts";
+import * as LearnConnectedCourses from "./LearnConnectedCourses.ts";
+import { decodeConnectedCourseFile } from "./learnConnectedCourseFile.ts";
 import * as LearnDraftRepository from "./LearnDraftRepository.ts";
 import * as LearnDraftService from "./LearnDraftService.ts";
 import * as LearnGitHistory from "./LearnGitHistory.ts";
 import * as LearnHistoryReactor from "./LearnHistoryReactor.ts";
 import * as LearnIntakeService from "./LearnIntakeService.ts";
-import { type LearnError, toLearnRpcError } from "./LearnErrors.ts";
+import { type LearnError, LearnResultsUnavailableError, toLearnRpcError } from "./LearnErrors.ts";
 import { planLearnImport, runLearnImport } from "./learnImport.ts";
 import * as LearnLibraryService from "./LearnLibraryService.ts";
 import * as LearnMapIds from "./LearnMapIds.ts";
@@ -297,6 +299,7 @@ const makeHarness = (
   const layer = Layer.mergeAll(
     LearnDraftService.layer,
     LearnLibraryService.layer,
+    LearnConnectedCourses.layer,
     LearnSourceReader.layer,
     LearnMapIds.layer,
     LearnChats.layer,
@@ -2166,6 +2169,108 @@ describe("LearnMaterialService", () => {
         expect((yield* materials.list({ _tag: "Course", courseUid: claimed })).materials).toEqual([
           linked,
         ]);
+
+        const connected = yield* LearnConnectedCourses.LearnConnectedCourses;
+        const learn = yield* LearnService.LearnService;
+        const library = yield* LearnLibraryService.LearnLibraryService;
+        using getTree = vi.spyOn(learn, "getTree");
+        using listLibrary = vi.spyOn(library, "listLibrary");
+        const read = (live: boolean) =>
+          connected
+            .list({ courseUid: claimed, live })
+            .pipe(Effect.map(({ courses }) => courses[0]!));
+        const folder = `${baseDir}/learn-files/${claimed}`;
+        NodeFS.renameSync(folder, `${folder}.old`);
+        const saved = yield* read(false);
+        expect(getTree).not.toHaveBeenCalled();
+        expect(NodeFS.existsSync(folder)).toBe(false);
+        NodeFS.renameSync(`${folder}.old`, folder);
+        expect(saved).toEqual({
+          sourceId: linked.sourceId,
+          title: "Rust Basics",
+          takenAt: expect.any(String),
+          picture: {
+            title: "Rust Basics",
+            clusters: [],
+            lessons: [expect.objectContaining({ slug: "intro" })],
+            relationships: [],
+          },
+          source: "unchecked",
+          newer: false,
+          isWriting: false,
+        });
+        const live = yield* read(true);
+        expect(live).toEqual({
+          ...saved,
+          source: "available",
+          workspaceRoot,
+          results: { intro: "none" },
+          liveSlugs: { intro: "intro" },
+        });
+
+        const busy = Effect.fail(
+          new LearnResultsUnavailableError({ operation: "read", reason: "busy", cause: null }),
+        );
+        getTree.mockReturnValueOnce(busy);
+        expect(yield* read(true)).toEqual({ ...saved, source: "available", workspaceRoot });
+
+        expect(listLibrary).not.toHaveBeenCalled();
+        yield* library.setCourseArchived({ courseUid, archived: true });
+        const moved = `${workspaceRoot}-moved`;
+        NodeFS.renameSync(workspaceRoot, moved);
+        harness.projects.set(attempt.destination!.projectId, moved);
+        harness.chats.startRun(attempt.lastAttempt!.threadId);
+        const tree = `${moved}/course/tree.json`;
+        NodeFS.writeFileSync(
+          tree,
+          JSON.stringify({ title: "Rust II", nodes: [{ slug: "intro" }] }),
+        );
+        expect(yield* read(true)).toEqual({
+          ...live,
+          source: "archived",
+          workspaceRoot: moved,
+          newer: true,
+          isWriting: true,
+        });
+        expect(listLibrary).toHaveBeenCalledTimes(1);
+        harness.chats.endRun(attempt.lastAttempt!.threadId, "interrupted");
+        NodeFS.writeFileSync(tree, "{");
+        expect(yield* read(true)).toEqual({ ...saved, source: "unreadable", workspaceRoot: moved });
+
+        NodeFS.renameSync(moved, `${moved}-away`);
+        const missing = {
+          ...saved,
+          source: "missing",
+          results: { intro: "none" },
+          resultsAt: saved.takenAt,
+        };
+        expect(yield* read(true)).toEqual(missing);
+        yield* writeCourse(moved);
+        expect(yield* read(true)).toEqual(missing);
+        NodeFS.mkdirSync(`${moved}/.heurel-learn`, { recursive: true });
+        NodeFS.writeFileSync(
+          `${moved}/.heurel-learn/identity.json`,
+          JSON.stringify({
+            version: 2,
+            courseUid: "another",
+            courseId: attempt.destination!.courseId,
+          }),
+        );
+        getTree.mockReturnValueOnce(busy);
+        expect(yield* read(true)).toEqual(missing);
+
+        const courseFile = `${folder}/${linked.sourceId}.course.json`;
+        const picture = decodeConnectedCourseFile(NodeFS.readFileSync(courseFile, "utf8"));
+        NodeFS.writeFileSync(courseFile, JSON.stringify({ ...picture, results: null }));
+        expect(yield* read(true)).toEqual({ ...saved, source: "missing" });
+        NodeFS.writeFileSync(courseFile, "{");
+        expect(yield* read(true)).toEqual({
+          sourceId: linked.sourceId,
+          title: linked.name,
+          source: "missing",
+          newer: false,
+          isWriting: false,
+        });
       }),
     ),
   );

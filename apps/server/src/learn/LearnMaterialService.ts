@@ -101,6 +101,10 @@ export class LearnMaterialService extends Context.Service<
       input: LearnRefreshMaterialInput,
     ) => Effect.Effect<LearnRefreshMaterialResult, LearnError>;
     readonly list: (owner: LearnMaterialOwner) => Effect.Effect<LearnMaterialList, LearnError>;
+    /** The course items in list order, each with its saved file unless that is gone or damaged. */
+    readonly listCourses: (
+      courseUid: string,
+    ) => Effect.Effect<ReadonlyArray<LearnSavedCourse>, LearnError>;
     /** An item's text, or undefined when it is gone or waits for the learner's consent. */
     readonly read: (
       owner: LearnMaterialOwner,
@@ -138,6 +142,14 @@ export class LearnMaterialService extends Context.Service<
     readonly sweepDrafts: Effect.Effect<void, LearnError>;
   }
 >()("heurel/learn/LearnMaterialService") {}
+
+export interface LearnSavedCourse {
+  readonly sourceId: string;
+  readonly courseUid: string;
+  readonly courseId: string | undefined;
+  readonly name: string;
+  readonly file: LearnConnectedCourseFile | undefined;
+}
 
 export interface LearnWebPage {
   readonly name: string;
@@ -1086,6 +1098,33 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const listCourses: LearnMaterialService["Service"]["listCourses"] = Effect.fn(
+    "LearnMaterialService.listCourses",
+  )(function* (courseUid) {
+    const root = files.folderOf({ _tag: "Course", courseUid });
+    return yield* courseLocks.withLock(
+      courseUid,
+      Effect.gen(function* () {
+        yield* requireCourse(courseUid);
+        const folder = yield* files.findFolder(root).pipe(reading(root));
+        if (folder === undefined) return [];
+        const index = yield* files.readIndex(folder);
+        const courses: Array<LearnSavedCourse> = [];
+        for (const item of index?.items ?? []) {
+          if (item.kind !== "course" || item.courseUid === undefined) continue;
+          courses.push({
+            sourceId: item.sourceId,
+            courseUid: item.courseUid,
+            courseId: item.course?.courseId,
+            name: item.name,
+            file: yield* readCourseFile(folder, item.sourceId),
+          });
+        }
+        return courses;
+      }),
+    );
+  });
+
   const read: LearnMaterialService["Service"]["read"] = Effect.fn("LearnMaterialService.read")(
     function* (owner, sourceId) {
       const folder = files.folderOf(owner);
@@ -1262,6 +1301,7 @@ const make = Effect.gen(function* () {
     allow,
     refresh,
     list,
+    listCourses,
     read,
     findOriginal,
     readWebPage,
