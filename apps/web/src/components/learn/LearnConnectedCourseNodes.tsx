@@ -1,5 +1,12 @@
 import { part, plural, T, useGT } from "gt-react";
-import { ChevronDownIcon, ChevronUpIcon, EllipsisIcon, ExternalLinkIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  ChevronUpIcon,
+  EllipsisIcon,
+  ExternalLinkIcon,
+  RefreshCwIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { useId, useSyncExternalStore } from "react";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { Button } from "~/components/ui/button";
@@ -30,13 +37,19 @@ function formatResultsDate(iso: string, locale: string | undefined): string {
 export function LearnConnectedCourseNodes({
   camera,
   boxes,
+  updatingSourceIds,
   onToggleOpen,
   onGoToCourse,
+  onUpdateCourse,
+  onRemoveCourse,
 }: {
   readonly camera: ReturnType<typeof createMapCamera>;
   readonly boxes: ReadonlyArray<LearnConnectedCourseBox>;
+  readonly updatingSourceIds?: ReadonlySet<string> | undefined;
   readonly onToggleOpen: (sourceId: string, open: boolean) => void;
   readonly onGoToCourse?: ((box: LearnConnectedCourseBox) => void) | undefined;
+  readonly onUpdateCourse?: ((box: LearnConnectedCourseBox) => void) | undefined;
+  readonly onRemoveCourse?: ((box: LearnConnectedCourseBox) => void) | undefined;
 }) {
   const gt = useGT();
   const locale = useFormattingLocale();
@@ -90,7 +103,15 @@ export function LearnConnectedCourseNodes({
             ? gt`Results from ${{ date: formatResultsDate(box.resultsAt, locale) }}`
             : null;
 
-        const hasMenuActions = canOpen || canGoTo;
+        const updating = updatingSourceIds?.has(box.sourceId) ?? false;
+        const canShowUpdate =
+          onUpdateCourse !== undefined &&
+          (box.newer || !box.hasPicture) &&
+          box.source !== "missing" &&
+          box.source !== "unchecked" &&
+          box.source !== "unreadable";
+        const canShowRemove = onRemoveCourse !== undefined;
+        const hasMenuActions = canOpen || canGoTo || canShowUpdate || canShowRemove;
         const courseMenu = hasMenuActions ? (
           <Menu>
             <MenuTrigger
@@ -117,6 +138,22 @@ export function LearnConnectedCourseNodes({
                 <MenuItem onClick={() => onGoToCourse(box)}>
                   <ExternalLinkIcon className="size-3.5" />
                   {gt`Go to ${{ course: box.title }}`}
+                </MenuItem>
+              ) : null}
+              {canShowUpdate ? (
+                <MenuItem disabled={box.isWriting || updating} onClick={() => onUpdateCourse(box)}>
+                  <RefreshCwIcon className="size-3.5" />
+                  {updating ? <T>Updating…</T> : <T>Update</T>}
+                </MenuItem>
+              ) : null}
+              {canShowRemove ? (
+                <MenuItem
+                  variant="destructive"
+                  disabled={updating}
+                  onClick={() => onRemoveCourse(box)}
+                >
+                  <Trash2Icon className="size-3.5" />
+                  <T>Remove</T>
                 </MenuItem>
               ) : null}
             </MenuPopup>
