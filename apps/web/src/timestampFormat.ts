@@ -311,3 +311,29 @@ export function formatUpcomingTimestamp(
   if (dayDiff === 1) return resolve(msg`tomorrow at ${{ time }}`);
   return `${formatNumericDate(date, targetDay.year === today.year, timeZone)} ${time}`;
 }
+
+/** Like `formatUpcomingTimestamp`, phrased to follow a verb (`at 15:40`, `tomorrow at 15:40`). */
+export function formatUpcomingAt(
+  isoDate: string,
+  timestampFormat: TimestampFormat,
+  nowMs: number = Date.now(),
+  timeZone?: string,
+  resolve: MessageResolver = mSource,
+): string {
+  const date = parseTimestampDate(isoDate);
+  if (!date) return "";
+  const time = formatTime(date, timestampFormat, timeZone);
+
+  const today = calendarDay(new Date(nowMs), timeZone);
+  const targetDay = calendarDay(date, timeZone);
+  const dayDiff = targetDay.index - today.index;
+
+  if (dayDiff < 0) {
+    return formatDayAwareTimestamp(isoDate, timestampFormat, nowMs, timeZone, resolve);
+  }
+  if (dayDiff === 0) return resolve(msg`at ${{ time }}`);
+  if (dayDiff === 1) return resolve(msg`tomorrow at ${{ time }}`);
+  return resolve(
+    msg`on ${{ date: formatNumericDate(date, targetDay.year === today.year, timeZone) }} at ${{ time }}`,
+  );
+}

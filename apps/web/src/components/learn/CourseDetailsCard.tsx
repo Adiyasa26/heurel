@@ -224,8 +224,10 @@ export interface CourseDetailsCardProps {
   /** The displayed path can preview a recommendation before the learner chooses it. */
   readonly previewingRecommendation?: boolean;
   readonly routeSlugs: ReadonlyArray<string>;
-  /** A course still being written in stages; null once every step is written. */
+  /** A course still being written in chapters; null once every lesson is written. */
   readonly courseWriting?: LearnCourseWriting | null | undefined;
+  /** Set false when the enclosing workspace renders the single course-level live region. */
+  readonly announceWriting?: boolean | undefined;
   /** Filters the map to due reviews; without it the welcome back offers no reviews first. */
   readonly onShowDueReviews?: (() => void) | undefined;
   /** Live desktop Hands-On overlay toggle for the selected module. */
@@ -288,6 +290,7 @@ export function CourseDetailsCard({
   onShowDueReviews,
   handsOn,
   courseWriting = null,
+  announceWriting = true,
 }: CourseDetailsCardProps) {
   const gt = useGT();
   const [projectOpen, setProjectOpen] = useState(false);
@@ -320,6 +323,7 @@ export function CourseDetailsCard({
                 onRouteGoalChange={onRouteGoalChange}
                 onShowDueReviews={onShowDueReviews}
                 courseWriting={courseWriting}
+                announceWriting={announceWriting}
                 expanded={projectOpen}
                 onToggle={() => setProjectOpen((open) => !open)}
               />
@@ -338,6 +342,15 @@ export function CourseDetailsCard({
                 />
               ) : null}
             </>
+          ) : null}
+          {lessonOpen && courseWriting !== null ? (
+            <ThreadDetailsSection
+              headingId="learn-details-writing-heading"
+              title={gt`Chapter writing`}
+              showHeading={false}
+            >
+              <LearnCourseWritingStatus writing={courseWriting} announce={announceWriting} />
+            </ThreadDetailsSection>
           ) : null}
           {lessonOpen || mapMode === "path" || selected !== null || selectedConnected !== null ? (
             <ModuleSection
@@ -432,6 +445,7 @@ function ProjectSection({
   onRouteGoalChange,
   onShowDueReviews,
   courseWriting,
+  announceWriting,
   expanded,
   onToggle,
 }: Pick<
@@ -440,6 +454,7 @@ function ProjectSection({
 > & {
   readonly routeSlugs: ReadonlyArray<string>;
   readonly courseWriting: LearnCourseWriting | null;
+  readonly announceWriting: boolean;
   readonly separated: boolean;
   readonly expanded: boolean;
   readonly onToggle: () => void;
@@ -523,7 +538,9 @@ function ProjectSection({
             <h2 className="px-2.5 pt-2 pb-1 text-sm leading-snug font-semibold wrap-anywhere text-foreground">
               {tree.title}
             </h2>
-            {courseWriting !== null ? <LearnCourseWritingStatus writing={courseWriting} /> : null}
+            {courseWriting !== null ? (
+              <LearnCourseWritingStatus writing={courseWriting} announce={announceWriting} />
+            ) : null}
             {primary !== null ? (
               <div className="flex flex-col">
                 {lastNode !== undefined ? (

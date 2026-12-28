@@ -1,9 +1,12 @@
 import { learnDraftMaterials } from "@heurel/shared/learnMaterials";
 import type {
+  LearnChapterWriting,
+  LearnCourseWritingEntry,
   LearnDraft,
   LearnDraftStreamEvent,
   LearnLessonId,
   LearnResultsKey,
+  LearnWritingStreamEvent,
 } from "@heurel/contracts/learn";
 import {
   isLearnDraftEditable,
@@ -11,6 +14,8 @@ import {
   isLearnProposalDraft as isProposalDraft,
   learnDraftBriefHasGoal,
 } from "@heurel/shared/learnPlanning";
+import { normalizeProjectPathForComparison } from "@heurel/shared/path";
+import type { EnvironmentThreadShell } from "./models.ts";
 
 /**
  * Names the lesson of a save and the results it belongs to, so a rename or a choice of other results
@@ -118,5 +123,83 @@ export function canGenerateLearnDraft(draft: LearnDraft): boolean {
     draft.unsentTopic === undefined &&
     namesSomethingToLearn(draft) &&
     !waitsOnTutorPlan(draft)
+  );
+}
+
+/** Live server-owned chapter writes keyed by `(courseUid, workspaceRoot)`. */
+export type LearnWritingState = ReadonlyMap<string, LearnCourseWritingEntry>;
+
+export const EMPTY_LEARN_WRITING: LearnWritingState = new Map();
+
+function learnWritingKey(courseUid: string, workspaceRoot: string): string {
+  return `${courseUid}\u0000${normalizeProjectPathForComparison(workspaceRoot)}`;
+}
+
+/** Applies one `learn.subscribeWriting` event; moved courses stay hidden. */
+export function applyLearnWritingStreamEvent(
+  state: LearnWritingState,
+  event: LearnWritingStreamEvent,
+): LearnWritingState {
+  switch (event._tag) {
+    case "Snapshot": {
+      const next = new Map<string, LearnCourseWritingEntry>();
+      for (const course of event.courses) {
+        if (course.writing.moved === true) continue;
+        next.set(learnWritingKey(course.courseUid, course.workspaceRoot), course);
+      }
+      return next;
+    }
+    case "Upsert": {
+      const key = learnWritingKey(event.course.courseUid, event.course.workspaceRoot);
+      if (event.course.writing.moved === true) {
+        if (!state.has(key)) return state;
+        const next = new Map(state);
+        next.delete(key);
+        return next;
+      }
+      const next = new Map(state);
+      next.set(key, event.course);
+      return next;
+    }
+    case "Removed": {
+      const key = learnWritingKey(event.courseUid, event.workspaceRoot);
+      if (!state.has(key)) return state;
+      const next = new Map(state);
+      next.delete(key);
+      return next;
+    }
+  }
+}
+
+export function findLearnCourseWriting(
+  state: LearnWritingState | null | undefined,
+  target: { readonly courseUid: string; readonly workspaceRoot: string },
+): LearnChapterWriting | undefined {
+  if (!state) return undefined;
+  const writing = state.get(learnWritingKey(target.courseUid, target.workspaceRoot))?.writing;
+  return writing?.moved === true ? undefined : writing;
+}
+
+/** True while a chapter write is open (working or paused) and has not ended, closed, or moved. */
+export function isLearnChapterWritingOpen(
+  writing: LearnChapterWriting | undefined,
+): writing is LearnChapterWriting {
+  return (
+    writing !== undefined &&
+    writing.ended === undefined &&
+    writing.closedAt === undefined &&
+    writing.moved !== true
+  );
+}
+
+/** True when an open chapter writer thread is currently stopped at a provider usage limit. */
+export function isLearnChapterWritingPaused(
+  writing: LearnChapterWriting | undefined,
+  shell: Pick<EnvironmentThreadShell, "runtime"> | null | undefined,
+): boolean {
+  return (
+    isLearnChapterWritingOpen(writing) &&
+    shell?.runtime?.status === "failed" &&
+    shell.runtime.lastErrorClass === "usage_limit"
   );
 }
