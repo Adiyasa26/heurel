@@ -2097,115 +2097,139 @@ it("answers approvals, multi-choice and custom questions, and helper requests in
   expect(onOpenThread).not.toHaveBeenCalled();
 });
 
-it("a question whose provider is gone in answersOnly mode is not shown as submitting and can still be dismissed", async () => {
-  const base = threadWithHistory("learn-answers-gone", 1);
-  const at = base.items[0]!.updatedAt;
-  const questionId = RuntimeRequestId.make("req-gone-question");
-  const nodeId = NodeId.make("node-gone");
-  const request = {
-    id: questionId,
-    nodeId,
-    providerTurnId: null,
-    nativeRequestRef: null,
-    kind: "user_input" as const,
-    status: "pending" as const,
-    responseCapability: { type: "message" as const },
-    createdAt: at,
-    resolvedAt: null,
-  };
-  using _environment = installFakeEnvironment(
-    [
-      {
-        ...base,
-        runtimeRequests: [request],
-        items: [
-          ...base.items,
-          {
-            id: TurnItemId.make("gone-question-item"),
-            threadId: base.id,
-            runId: base.runs[0]!.id,
-            nodeId,
-            providerThreadId: null,
-            providerTurnId: null,
-            nativeItemRef: null,
-            parentItemId: null,
-            ordinal: 2,
-            status: "running" as const,
-            title: null,
-            startedAt: at,
-            completedAt: null,
-            updatedAt: at,
-            type: "user_input_request" as const,
-            requestId: questionId,
-            responseMode: "message" as const,
-            questions: [
-              {
-                id: "style",
-                header: "Style",
-                question: "Pick a teaching style",
-                required: true,
-                options: [
-                  { label: "Hands-on", value: "hands-on", description: "Learn by building" },
-                ],
-              },
-              {
-                id: "goal",
-                header: "Goal",
-                question: "What project do you want to build?",
-                required: true,
-                multiSelect: true,
-                options: [{ label: "Web app", value: "web", description: "Browser project" }],
-              },
-            ],
-          },
-        ],
-      },
-    ],
-    { acceptCommands: true },
-  );
-  await using screen = await render(
-    <AppAtomRegistryProvider>
-      <div style={{ height: 700, display: "flex", flexDirection: "column" }}>
-        <ChatView
-          environmentId={ENVIRONMENT_ID}
-          threadId={base.id}
-          routeKind="server"
-          readOnly
-          answersOnly
-          embedded={{ hostRef: null }}
-        />
-      </div>
-    </AppAtomRegistryProvider>,
-  );
+it.each([
+  { mode: "answersOnly", readOnly: true, answersOnly: true },
+  { mode: "composer", readOnly: false, answersOnly: false },
+] as const)(
+  "a question whose provider is gone in $mode mode is not shown as submitting and can still be dismissed",
+  async ({ mode, readOnly, answersOnly }) => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _restoreViewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    await page.viewport(1400, 900);
+    const base = threadWithHistory(`learn-answers-gone-${mode}`, 1);
+    const at = base.items[0]!.updatedAt;
+    const questionId = RuntimeRequestId.make(`req-gone-question-${mode}`);
+    const nodeId = NodeId.make(`node-gone-${mode}`);
+    const request = {
+      id: questionId,
+      nodeId,
+      providerTurnId: null,
+      nativeRequestRef: null,
+      kind: "user_input" as const,
+      status: "pending" as const,
+      responseCapability: { type: "message" as const },
+      createdAt: at,
+      resolvedAt: null,
+    };
+    using _environment = installFakeEnvironment(
+      [
+        {
+          ...base,
+          runtimeRequests: [request],
+          items: [
+            ...base.items,
+            {
+              id: TurnItemId.make(`gone-question-item-${mode}`),
+              threadId: base.id,
+              runId: base.runs[0]!.id,
+              nodeId,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 2,
+              status: "running" as const,
+              title: null,
+              startedAt: at,
+              completedAt: null,
+              updatedAt: at,
+              type: "user_input_request" as const,
+              requestId: questionId,
+              responseMode: "message" as const,
+              questions: [
+                {
+                  id: "style",
+                  header: "Style",
+                  question: "Pick a teaching style",
+                  required: true,
+                  options: [
+                    { label: "Hands-on", value: "hands-on", description: "Learn by building" },
+                  ],
+                },
+                {
+                  id: "goal",
+                  header: "Goal",
+                  question: "What project do you want to build?",
+                  required: true,
+                  multiSelect: true,
+                  options: [{ label: "Web app", value: "web", description: "Browser project" }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      { acceptCommands: true },
+    );
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <div style={{ height: 700, display: "flex", flexDirection: "column" }}>
+          <ChatView
+            environmentId={ENVIRONMENT_ID}
+            threadId={base.id}
+            routeKind="server"
+            readOnly={readOnly}
+            answersOnly={answersOnly}
+            {...(answersOnly ? { embedded: { hostRef: null } } : {})}
+          />
+        </div>
+      </AppAtomRegistryProvider>,
+    );
 
-  const style = screen.getByRole("button", { name: /Hands-on/ });
-  await userEvent.click(style);
-  await expect.element(screen.getByText("What project do you want to build?")).toBeVisible();
-  const answer = screen.getByRole("textbox", { name: "Custom answer" });
-  await userEvent.fill(answer, "CLI planner");
-  const submit = screen.getByRole("button", { name: "Submit answers" });
-  await expect.element(submit).toBeEnabled();
-  pushThreadEvent({
-    id: EventId.make("provider-exited"),
-    type: "runtime-request.updated",
-    threadId: base.id,
-    occurredAt: at,
-    payload: {
-      ...request,
-      responseCapability: { type: "not_resumable", reason: "provider exited" },
-    },
-  });
-  await expect.element(submit).toBeDisabled();
-  await expect.element(answer).toBeDisabled();
-  await expect.element(answer).toHaveValue("CLI planner");
-  await expect.element(screen.getByRole("button", { name: /Web app/ })).toBeDisabled();
-  await userEvent.click(screen.getByRole("button", { name: "Previous" }));
-  await expect.element(style).toBeDisabled();
-  await expect.element(screen.getByRole("button", { name: "Next question" })).toBeDisabled();
-  await userEvent.click(screen.getByRole("button", { name: "Dismiss question without answering" }));
-  await vi.waitFor(() =>
-    expect(dispatchedCommands()).toContainEqual(
-      expect.objectContaining({ type: "thread.user-input.dismiss", requestId: questionId }),
-    ),
-  );
-});
+    const style = screen.getByRole("button", { name: /Hands-on/ });
+    await userEvent.click(style);
+    await expect.element(screen.getByText("What project do you want to build?")).toBeVisible();
+    if (answersOnly) {
+      const answer = screen.getByRole("textbox", { name: "Custom answer" });
+      await userEvent.fill(answer, "CLI planner");
+    } else {
+      await userEvent.click(screen.getByRole("button", { name: /Web app/ }));
+    }
+    const submit = screen.getByRole("button", { name: "Submit answers" });
+    await expect.element(submit).toBeEnabled();
+    pushThreadEvent({
+      id: EventId.make(`provider-exited-${mode}`),
+      type: "runtime-request.updated",
+      threadId: base.id,
+      occurredAt: at,
+      payload: {
+        ...request,
+        responseCapability: { type: "not_resumable", reason: "provider exited" },
+      },
+    });
+    await expect.element(submit).toBeDisabled();
+    if (answersOnly) {
+      const answer = screen.getByRole("textbox", { name: "Custom answer" });
+      await expect.element(answer).toBeDisabled();
+      await expect.element(answer).toHaveValue("CLI planner");
+    } else {
+      await expect
+        .element(screen.getByTestId("composer-editor"))
+        .toHaveAttribute("contenteditable", "false");
+    }
+    await expect.element(screen.getByRole("button", { name: /Web app/ })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Previous" }));
+    await expect.element(style).toBeDisabled();
+    await expect.element(screen.getByRole("button", { name: "Next question" })).toBeDisabled();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Dismiss question without answering" }),
+    );
+    await vi.waitFor(() =>
+      expect(dispatchedCommands()).toContainEqual(
+        expect.objectContaining({ type: "thread.user-input.dismiss", requestId: questionId }),
+      ),
+    );
+  },
+);

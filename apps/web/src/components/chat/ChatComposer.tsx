@@ -889,8 +889,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const pendingUserInputs = holdingUserInput ? [] : incomingPendingUserInputs;
   const activePendingProgress = holdingUserInput ? null : incomingPendingProgress;
   const activePendingIsSubmitting = !holdingUserInput && incomingPendingIsResponding;
-  const activePendingIsResponding =
-    activePendingIsSubmitting || pendingUserInputs[0]?.responseCapability === "not_resumable";
+  const activePendingNotResumable = pendingUserInputs[0]?.responseCapability === "not_resumable";
+  const activePendingIsResponding = activePendingIsSubmitting || activePendingNotResumable;
   const isLiteralPendingAnswer = activePendingProgress?.activeQuestion?.initialAnswer !== undefined;
   const isEditingQueuedMessage = editingQueuedAttachments !== null;
   const applyThreadModelPick = useApplyThreadModelPick();
@@ -2503,7 +2503,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           !attachmentBlockReason &&
           !(questionPreparations[attachmentTargetKey] ?? 0) &&
           !(activePendingProgress.isLastQuestion && otherQuestionVoiceActive),
-        isResponding: activePendingIsResponding,
+        canRespond: !activePendingNotResumable,
+        isResponding: activePendingIsSubmitting,
         isComplete: Boolean(activePendingResolvedAnswers),
       }
     : null;

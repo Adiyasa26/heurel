@@ -38,6 +38,7 @@ export interface PendingActionState {
   questionIndex: number;
   isLastQuestion: boolean;
   canAdvance: boolean;
+  canRespond?: boolean;
   isResponding: boolean;
   isComplete: boolean;
 }
@@ -51,6 +52,7 @@ export function isPendingUserInputActionDisabled(input: {
 }): boolean {
   return (
     !input.canRespond ||
+    input.pendingAction.canRespond === false ||
     input.isEnvironmentUnavailable ||
     input.isSendDisabled === true ||
     input.pendingAction.isResponding ||
@@ -113,7 +115,7 @@ interface ComposerPrimaryActionsProps {
   onToggleKeepFullHistory?: () => void;
 }
 
-export const formatPendingPrimaryActionLabel = (
+const formatPendingPrimaryActionLabel = (
   input: {
     compact: boolean;
     isLastQuestion: boolean;
@@ -502,7 +504,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     return (
       <PendingUserInputStepControls
         compact={compact}
-        canRespond={canOperateThread}
+        canRespond={canOperateThread && pendingAction.canRespond !== false}
         pendingAction={pendingAction}
         isEnvironmentUnavailable={isEnvironmentUnavailable}
         isSendDisabled={isSendDisabled}
