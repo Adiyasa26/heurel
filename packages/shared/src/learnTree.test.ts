@@ -242,6 +242,40 @@ describe("parseLearningTreeMarkdown", () => {
       entries: [],
     });
   });
+
+  it("keeps a lesson's first three distinct buildsOn codes and reports what it dropped", () => {
+    const many = Array.from({ length: 500 }, (_, index) => index.toString(16).padStart(8, "0"));
+    const tree = parseLearnTreeJson({
+      nodes: [
+        { slug: "kept", buildsOn: ["9c41e07b", "0000abcd"] },
+        { slug: "not-a-list", buildsOn: "9c41e07b" },
+        {
+          slug: "mixed",
+          buildsOn: ["9c41e07b", "9C41E07B", "9c41e07b", 7, "short", "0000abcd", null],
+        },
+        { slug: "too-many", buildsOn: many },
+        { slug: "empty", buildsOn: [] },
+        { slug: "plain" },
+      ],
+    });
+    expect(tree?.entries.map(({ slug, buildsOn }) => ({ slug, buildsOn }))).toEqual([
+      { slug: "kept", buildsOn: ["9c41e07b", "0000abcd"] },
+      { slug: "not-a-list", buildsOn: undefined },
+      { slug: "mixed", buildsOn: ["9c41e07b", "0000abcd"] },
+      { slug: "too-many", buildsOn: ["00000000", "00000001", "00000002"] },
+      { slug: "empty", buildsOn: undefined },
+      { slug: "plain", buildsOn: undefined },
+    ]);
+    expect(tree?.buildsOnIssues).toEqual([
+      expect.objectContaining({ code: "malformed_builds_on", nodeSlug: "not-a-list" }),
+      expect.objectContaining({ code: "malformed_builds_on", nodeSlug: "mixed" }),
+      expect.objectContaining({ code: "too_many_builds_on", nodeSlug: "too-many" }),
+    ]);
+    expect(tree?.buildsOnIssues?.[1]?.message).toContain("4 buildsOn value(s)");
+    expect(tree?.buildsOnIssues?.[2]?.message).toContain("the last 497 were left out");
+    expect(tree?.buildsOnIssues?.[2]?.message).toContain("course/tree.json");
+    expect(parseLearnTreeJson({ nodes: [{ slug: "a" }] })).not.toHaveProperty("buildsOnIssues");
+  });
 });
 
 describe("constellation frontmatter", () => {

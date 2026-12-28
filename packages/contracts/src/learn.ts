@@ -966,6 +966,12 @@ const LearnNodeShapeFields = {
 export const LearnNodeReadiness = Schema.Literals(["planned", "ready", "needs-repair"]);
 export type LearnNodeReadiness = typeof LearnNodeReadiness.Type;
 
+/** Eight lowercase hex characters that name a lesson another course builds on. */
+export const LearnBuildsOnCode = Schema.String.check(Schema.isPattern(/^[0-9a-f]{8}$/));
+export type LearnBuildsOnCode = typeof LearnBuildsOnCode.Type;
+
+export const LEARN_BUILDS_ON_LIMIT = 3;
+
 export const LearnTreeNodeSummary = Schema.Struct({
   slug: LearnSlug,
   /** Absent before the first save in this course. */
@@ -1010,6 +1016,10 @@ export const LearnTreeNodeSummary = Schema.Struct({
   /** The smallest end-to-end version of the course's task this node can already complete. */
   wholeTaskVersion: Schema.optional(LearnWholeTaskVersion),
   readiness: Schema.optional(LearnNodeReadiness),
+  /** Codes of lessons in a connected course that this lesson builds on, as `tree.json` names them. */
+  buildsOn: Schema.optional(
+    Schema.Array(LearnBuildsOnCode).check(Schema.isMaxLength(LEARN_BUILDS_ON_LIMIT)),
+  ),
   ...LearnNodeShapeFields,
 });
 export type LearnTreeNodeSummary = typeof LearnTreeNodeSummary.Type;
@@ -2060,6 +2070,96 @@ export const LearnMaterial = Schema.Struct({
 });
 export type LearnMaterial = typeof LearnMaterial.Type;
 
+export const LearnConnectedLessonResult = Schema.Literals(["alone", "helped", "none"]);
+export type LearnConnectedLessonResult = typeof LearnConnectedLessonResult.Type;
+
+export const LearnConnectedLesson = Schema.Struct({
+  id: Schema.optional(LearnLessonId),
+  slug: LearnSlug,
+  code: Schema.optional(LearnBuildsOnCode),
+  title: Schema.String,
+  /** False while the lesson is only planned. */
+  written: Schema.Boolean,
+  cluster: Schema.optional(LearnSlug),
+  kind: Schema.optional(LearnNodeKind),
+  role: Schema.optional(LearnNodeRole),
+  landmark: Schema.optional(Schema.Boolean),
+  prerequisites: Schema.Array(LearnSlug),
+  parentSlug: Schema.optional(LearnSlug),
+});
+export type LearnConnectedLesson = typeof LearnConnectedLesson.Type;
+
+/** Enough of a course that is material of another to draw its map; never a result or a text. */
+export const LearnConnectedCoursePicture = Schema.Struct({
+  title: Schema.String,
+  clusters: Schema.Array(
+    Schema.Struct({
+      id: LearnCluster.fields.id,
+      title: LearnCluster.fields.title,
+      color: LearnCluster.fields.color,
+    }),
+  ),
+  lessons: Schema.Array(LearnConnectedLesson),
+  relationships: Schema.Array(LearnKnowledgeRelationship),
+});
+export type LearnConnectedCoursePicture = typeof LearnConnectedCoursePicture.Type;
+
+/** Null while the course's results cannot be read. */
+export const LearnConnectedResults = Schema.NullOr(
+  Schema.Record(LearnSlug, LearnConnectedLessonResult),
+);
+export type LearnConnectedResults = typeof LearnConnectedResults.Type;
+
+/** `live`: also look at each course itself; otherwise only what this course saved of it. */
+export const LearnConnectedCoursesInput = Schema.Struct({
+  courseUid: LearnCourseUid,
+  live: Schema.Boolean,
+});
+export type LearnConnectedCoursesInput = typeof LearnConnectedCoursesInput.Type;
+
+export const LearnUpdateConnectedCourseInput = Schema.Struct({
+  courseUid: LearnCourseUid,
+  sourceId: LearnMaterialId,
+});
+export type LearnUpdateConnectedCourseInput = typeof LearnUpdateConnectedCourseInput.Type;
+
+/** `missing`: gone, or its folder holds another course now. */
+export const LearnConnectedCourseSource = Schema.Literals([
+  "unchecked",
+  "available",
+  "archived",
+  "missing",
+  "unreadable",
+]);
+export type LearnConnectedCourseSource = typeof LearnConnectedCourseSource.Type;
+
+/** A course that is material of another, as it was taken and, when looked at, as it is now. */
+export const LearnConnectedCourse = Schema.Struct({
+  sourceId: LearnMaterialId,
+  title: Schema.String,
+  takenAt: Schema.optional(IsoDateTime),
+  /** Absent while the saved file is missing or damaged. */
+  picture: Schema.optional(LearnConnectedCoursePicture),
+  source: LearnConnectedCourseSource,
+  workspaceRoot: Schema.optional(Schema.String),
+  /** By the picture's slugs. */
+  results: Schema.optional(Schema.Record(LearnSlug, LearnConnectedLessonResult)),
+  /** When `results` were saved; absent while they are the course's own. */
+  resultsAt: Schema.optional(IsoDateTime),
+  /** Each picture lesson's slug in the course now; null when it is gone. */
+  liveSlugs: Schema.optional(Schema.Record(LearnSlug, Schema.NullOr(LearnSlug))),
+  /** The course draws another map than the picture. */
+  newer: Schema.Boolean,
+  /** A tutor writes in the course, so it may change any moment. */
+  isWriting: Schema.Boolean,
+});
+export type LearnConnectedCourse = typeof LearnConnectedCourse.Type;
+
+export const LearnConnectedCourses = Schema.Struct({
+  courses: Schema.Array(LearnConnectedCourse),
+});
+export type LearnConnectedCourses = typeof LearnConnectedCourses.Type;
+
 /** An item that was taken away. Lessons can still name its number. */
 export const LearnRemovedMaterial = Schema.Struct({
   sourceId: LearnMaterialId,
@@ -2571,6 +2671,7 @@ export const LearnMaterialProblem = Schema.Literals([
   "too-much-together",
   "upload-gone",
   "course-unreadable",
+  "course-writing",
   "same-course",
   "disk-full",
   "not-editable",

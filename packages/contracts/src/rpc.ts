@@ -603,6 +603,9 @@ import {
   LearnLibrarySnapshot,
   LearnListLibraryInput,
   LearnListMaterialsInput,
+  LearnConnectedCourses,
+  LearnConnectedCoursesInput,
+  LearnUpdateConnectedCourseInput,
   LearnRecordCourseOpenedInput,
   LearnDeleteCourseInput,
   LearnRegenerateTitleInput,
@@ -927,6 +930,8 @@ export const WS_METHODS = {
   learnAllowMaterial: "learn.allowMaterial",
   learnRefreshMaterial: "learn.refreshMaterial",
   learnListMaterials: "learn.listMaterials",
+  learnConnectedCourses: "learn.connectedCourses",
+  learnUpdateConnectedCourse: "learn.updateConnectedCourse",
   learnSetCourseArchived: "learn.setCourseArchived",
   learnRecordCourseOpened: "learn.recordCourseOpened",
   learnSeparateDuplicateCourse: "learn.separateDuplicateCourse",
@@ -2151,6 +2156,18 @@ const WsLearnListMaterialsRpc = Rpc.make(WS_METHODS.learnListMaterials, {
   error: LearnRpcFailure,
 });
 
+const WsLearnConnectedCoursesRpc = Rpc.make(WS_METHODS.learnConnectedCourses, {
+  payload: LearnConnectedCoursesInput,
+  success: LearnConnectedCourses,
+  error: LearnRpcFailure,
+});
+
+const WsLearnUpdateConnectedCourseRpc = Rpc.make(WS_METHODS.learnUpdateConnectedCourse, {
+  payload: LearnUpdateConnectedCourseInput,
+  success: Schema.Void,
+  error: LearnRpcFailure,
+});
+
 const WsLearnSetCourseArchivedRpc = Rpc.make(WS_METHODS.learnSetCourseArchived, {
   payload: LearnSetCourseArchivedInput,
   success: LearnLibraryCourse,
@@ -3350,6 +3367,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnAllowMaterialRpc,
   WsLearnRefreshMaterialRpc,
   WsLearnListMaterialsRpc,
+  WsLearnConnectedCoursesRpc,
+  WsLearnUpdateConnectedCourseRpc,
   WsLearnSetCourseArchivedRpc,
   WsLearnRecordCourseOpenedRpc,
   WsLearnSeparateDuplicateCourseRpc,

@@ -47,9 +47,9 @@ const storageError = (operation: "read" | "write", path: string) => (cause: unkn
 
 /**
  * Where the learner's files live. Never in the course folder, which can be in Git, shared, or
- * cleaned. Every name is an ID: `<sourceId>.txt` is the text, `<sourceId>.original.<type>` the
- * file as it came, and `<sourceId>.address` where a page was read. That address can hold a private
- * key, so no list has it.
+ * cleaned. Names are IDs: `<id>.txt` text, `<id>.original.<type>` the file as it came,
+ * `<id>.course.json` a course's text with its picture, and `<id>.address` where a page was read,
+ * which can hold a private key, so no list has it.
  */
 export const makeLearnMaterialFiles = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
@@ -63,6 +63,7 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
       ? path.join(draftFilesRoot, owner.draftId)
       : path.join(courseFilesRoot, owner.courseUid);
   const textName = (sourceId: string) => `${sourceId}.txt`;
+  const courseName = (sourceId: string) => `${sourceId}.course.json`;
   const originalName = (sourceId: string, extension: string) => `${sourceId}.original${extension}`;
   const addressName = (sourceId: string) => `${sourceId}.address`;
   const isOriginal = (name: string, sourceId: string) =>
@@ -303,6 +304,8 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
     courseFilesRoot,
     folderOf,
     textName,
+    courseName,
+    isLink,
     originalName,
     addressName,
     isOriginal,

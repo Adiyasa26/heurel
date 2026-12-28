@@ -78,6 +78,8 @@ export function learnMaterialProblem(
       return gt`Choose a different course.`;
     case "disk-full":
       return gt`Free up space on the computer that runs Heurel.`;
+    // Only returned by updateConnectedCourse, which renders its own message with the course name.
+    case "course-writing":
     case "not-editable":
       return gt`You cannot change this material now.`;
     case "bad-address":

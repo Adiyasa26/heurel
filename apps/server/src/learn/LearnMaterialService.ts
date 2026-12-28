@@ -4,6 +4,7 @@ import {
   LEARN_MATERIAL_MAX_TOTAL_BYTES,
   type LearnAddMaterialInput,
   type LearnAllowMaterialInput,
+  type LearnConnectedLesson,
   type LearnDraft,
   type LearnMaterial,
   type LearnMaterialList,
@@ -13,6 +14,8 @@ import {
   type LearnRefreshMaterialInput,
   type LearnRefreshMaterialResult,
   type LearnRemoveMaterialInput,
+  type LearnTreeSnapshot,
+  type LearnUpdateConnectedCourseInput,
 } from "@heurel/contracts/learn";
 import * as KeyedLock from "@heurel/shared/KeyedLock";
 import { parseLearnGlossary } from "@heurel/shared/learnBeats";
@@ -49,6 +52,17 @@ import type { DocumentContent } from "../provider/documentRead.ts";
 import type { PageContent } from "../provider/htmlText.ts";
 import * as FirecrawlLocal from "../webReader/FirecrawlLocal.ts";
 import * as LearnChats from "./LearnChats.ts";
+import {
+  chooseClaimedCourse,
+  type ConnectedCourseIdentity,
+  connectedCourseProgress,
+  decodeConnectedCourseFile,
+  encodeConnectedCourseFile,
+  expectedConnectedCourse,
+  isSameConnectedCourse,
+  type LearnConnectedCourseFile,
+  makeConnectedCourseFile,
+} from "./learnConnectedCourseFile.ts";
 import { unavailableReason } from "./LearnCourseResults.ts";
 import {
   LearnDraftConflictError,
@@ -58,6 +72,7 @@ import {
   LearnLibraryCourseNotFoundError,
   LearnMaterialError,
   LearnMaterialNotFoundError,
+  LearnStorageError,
 } from "./LearnErrors.ts";
 import * as LearnDraftRepository from "./LearnDraftRepository.ts";
 import {
@@ -91,6 +106,18 @@ export class LearnMaterialService extends Context.Service<
       input: LearnRefreshMaterialInput,
     ) => Effect.Effect<LearnRefreshMaterialResult, LearnError>;
     readonly list: (owner: LearnMaterialOwner) => Effect.Effect<LearnMaterialList, LearnError>;
+    /** The course items in list order, each with its saved file unless that is gone or damaged. */
+    readonly listCourses: (
+      courseUid: string,
+    ) => Effect.Effect<ReadonlyArray<LearnSavedCourse>, LearnError>;
+    readonly updateCourse: (
+      input: LearnUpdateConnectedCourseInput,
+      readSource: (
+        courseUid: string,
+        expected: Pick<LearnConnectedCourseFile, "courseId" | "pinned">,
+      ) => Effect.Effect<LearnTreeSnapshot, LearnError>,
+      isWriting: (entry: LearnRegistryRepository.LearnRegistryEntry) => Effect.Effect<boolean>,
+    ) => Effect.Effect<void, LearnError>;
     /** An item's text, or undefined when it is gone or waits for the learner's consent. */
     readonly read: (
       owner: LearnMaterialOwner,
@@ -129,6 +156,14 @@ export class LearnMaterialService extends Context.Service<
   }
 >()("heurel/learn/LearnMaterialService") {}
 
+export interface LearnSavedCourse {
+  readonly sourceId: string;
+  readonly courseUid: string;
+  readonly courseId: string | undefined;
+  readonly name: string;
+  readonly file: LearnConnectedCourseFile | undefined;
+}
+
 export interface LearnWebPage {
   readonly name: string;
   readonly site: string;
@@ -144,6 +179,8 @@ type MaterialState = Omit<LearnMaterialIndex, "version">;
 interface PreparedItem {
   readonly record: Omit<LearnMaterialRecord, "number">;
   readonly text: string;
+  /** A course's, saved instead of `text`, which it holds too. */
+  readonly course?: LearnConnectedCourseFile;
   readonly original?: { readonly filePath: string; readonly extension: string };
   /** Of a web page: the learner's address first, then where it led. */
   readonly addresses?: ReadonlyArray<URL>;
@@ -666,20 +703,48 @@ const make = Effect.gen(function* () {
   }, Effect.scoped);
 
   /** What a new course may know about an older one, as text that stays when that course changes. */
+  const courseFileFromTree = Effect.fnUntraced(function* (
+    tree: LearnTreeSnapshot,
+    operation: "add" | "update",
+    previous?: ReadonlyArray<LearnConnectedLesson>,
+  ) {
+    const glossary = yield* fileSystem
+      .readFileString(path.join(tree.courseDir, "glossary.md"))
+      .pipe(
+        Effect.catchTags({
+          PlatformError: (cause) =>
+            operation === "add" || cause.reason._tag === "NotFound"
+              ? Effect.succeed("")
+              : Effect.fail(new LearnMaterialError({ reason: "course-unreadable", cause })),
+        }),
+      );
+    const text = formatLearnCourseMaterial(tree, parseLearnGlossary(glossary));
+    const takenAt = DateTime.formatIso(yield* DateTime.now);
+    return yield* makeConnectedCourseFile({ tree, text, takenAt, previous }).pipe(
+      Effect.provideService(Digest.Digest, digest),
+    );
+  });
+
   const readCourse = Effect.fn("LearnMaterialService.readCourse")(function* (
     courseUid: string,
     sourceId: string,
+    options?: {
+      readonly previous?: ReadonlyArray<LearnConnectedLesson> | undefined;
+      readonly expected?: ConnectedCourseIdentity | undefined;
+    },
   ) {
-    const { workspaceRoot } = yield* requireCourse(courseUid);
+    const entry = yield* requireCourse(courseUid);
     const tree = yield* learn
-      .getTree({ workspaceRoot, showsResultsIssue: true })
+      .getTree({ workspaceRoot: entry.workspaceRoot, showsResultsIssue: true })
       .pipe(
         Effect.mapError((cause) => new LearnMaterialError({ reason: "course-unreadable", cause })),
       );
-    if (tree.courseUid !== courseUid) return yield* refuse("course-unreadable");
-    const glossary = yield* fileSystem
-      .readFileString(path.join(tree.courseDir, "glossary.md"))
-      .pipe(Effect.orElseSucceed(() => ""));
+    const expected = options?.expected ?? { courseId: entry.courseId, pinned: false };
+    if (tree.courseUid !== courseUid || !isSameConnectedCourse(expected, tree)) {
+      return yield* refuse("course-unreadable");
+    }
+    const progress = learnCourseMaterialProgress(tree);
+    const course = yield* courseFileFromTree(tree, "add", options?.previous);
     return {
       record: {
         sourceId,
@@ -687,10 +752,45 @@ const make = Effect.gen(function* () {
         name: cleanName(tree.title) || tree.courseId,
         courseUid,
         course: { courseUid, courseId: tree.courseId, edition: tree.edition ?? 1 },
-        progress: learnCourseMaterialProgress(tree),
+        ...(progress === undefined ? {} : { progress }),
       },
-      text: formatLearnCourseMaterial(tree, parseLearnGlossary(glossary)),
+      text: course.text,
+      course,
     } satisfies PreparedItem;
+  });
+
+  const writeCourseFile = Effect.fnUntraced(function* (
+    folder: string,
+    sourceId: string,
+    course: LearnConnectedCourseFile,
+  ) {
+    const filePath = path.join(folder, files.courseName(sourceId));
+    const contents = yield* encodeConnectedCourseFile(course).pipe(
+      Effect.mapError(
+        (cause) => new LearnStorageError({ operation: "write", path: filePath, cause }),
+      ),
+    );
+    yield* files.writeText(filePath, contents);
+  });
+
+  const courseContents = (folder: string, sourceId: string) =>
+    fileSystem.readFileString(path.join(folder, files.courseName(sourceId))).pipe(
+      Effect.map((text): string | undefined => text),
+      Effect.catchTags({
+        PlatformError: (cause) =>
+          cause.reason._tag === "NotFound" ? Effect.undefined : Effect.fail(cause),
+      }),
+      reading(folder),
+    );
+
+  const readCourseFile = Effect.fnUntraced(function* (folder: string, sourceId: string) {
+    const contents = yield* courseContents(folder, sourceId);
+    if (contents === undefined) return undefined;
+    const course = decodeConnectedCourseFile(contents);
+    if (course === undefined) {
+      yield* Effect.logWarning("A connected course's saved file is damaged.", { sourceId });
+    }
+    return course;
   });
 
   const writeFiles = Effect.fnUntraced(
@@ -707,7 +807,11 @@ const make = Effect.gen(function* () {
           prepared.addresses.map((address) => address.href).join("\n"),
         );
       }
-      yield* files.writeText(path.join(folder, files.textName(sourceId)), prepared.text);
+      if (prepared.course !== undefined) {
+        yield* writeCourseFile(folder, sourceId, prepared.course);
+      } else {
+        yield* files.writeText(path.join(folder, files.textName(sourceId)), prepared.text);
+      }
     },
     (effect, folder) => effect.pipe(writing(folder)),
   );
@@ -997,19 +1101,145 @@ const make = Effect.gen(function* () {
         }),
       );
       const materials = yield* Effect.forEach(state.items, (item) =>
-        Effect.map(readAddresses(owner, item), ([address]): LearnMaterial => ({
-          ...toMaterial(item),
-          ...(item.page === undefined || address === undefined
-            ? {}
-            : {
-                page: { ...item.page, url: address.href as NonNullable<LearnMaterialPage["url"]> },
-              }),
-          ...(present.has(files.textName(item.sourceId)) ? {} : { missing: true }),
-        })),
+        Effect.gen(function* () {
+          const material = toMaterial(item);
+          if (item.kind === "course") {
+            const { progress: _listed, ...rest } = material;
+            const course = yield* readCourseFile(folder, item.sourceId);
+            if (course === undefined) return { ...rest, missing: true };
+            const progress = connectedCourseProgress(course);
+            return {
+              ...rest,
+              name: cleanName(course.title) || course.courseId,
+              ...(progress === undefined ? {} : { progress }),
+            };
+          }
+          const [address] = yield* readAddresses(owner, item);
+          return {
+            ...material,
+            ...(item.page === undefined || address === undefined
+              ? {}
+              : {
+                  page: {
+                    ...item.page,
+                    url: address.href as NonNullable<LearnMaterialPage["url"]>,
+                  },
+                }),
+            ...(present.has(files.textName(item.sourceId)) ? {} : { missing: true }),
+          } satisfies LearnMaterial;
+        }),
       );
       return { materials, removed: state.removed };
     },
   );
+
+  const listCourses: LearnMaterialService["Service"]["listCourses"] = Effect.fn(
+    "LearnMaterialService.listCourses",
+  )(function* (courseUid) {
+    const root = files.folderOf({ _tag: "Course", courseUid });
+    return yield* courseLocks.withLock(
+      courseUid,
+      Effect.gen(function* () {
+        yield* requireCourse(courseUid);
+        const folder = yield* files.findFolder(root).pipe(reading(root));
+        if (folder === undefined) return [];
+        const index = yield* files.readIndex(folder);
+        const courses: Array<LearnSavedCourse> = [];
+        for (const item of index?.items ?? []) {
+          if (item.kind !== "course" || item.courseUid === undefined) continue;
+          courses.push({
+            sourceId: item.sourceId,
+            courseUid: item.courseUid,
+            courseId: item.course?.courseId,
+            name: item.name,
+            file: yield* readCourseFile(folder, item.sourceId),
+          });
+        }
+        return courses;
+      }),
+    );
+  });
+
+  const updateCourse: LearnMaterialService["Service"]["updateCourse"] = Effect.fn(
+    "LearnMaterialService.updateCourse",
+  )(function* ({ courseUid, sourceId }, readSource, isWriting) {
+    const owner = { _tag: "Course", courseUid } as const;
+    const root = files.folderOf(owner);
+    const snapshot = Effect.gen(function* () {
+      const folder = yield* files.findFolder(root).pipe(reading(root));
+      if (folder === undefined) return yield* new LearnMaterialNotFoundError({ sourceId });
+      const index = yield* files.readIndex(folder);
+      const item = index?.items.find((entry) => entry.sourceId === sourceId);
+      if (item?.kind !== "course" || item.courseUid === undefined) {
+        return yield* new LearnMaterialNotFoundError({ sourceId });
+      }
+      if (item.courseUid === courseUid) return yield* refuse("same-course");
+      if (item.course?.courseUid !== undefined && item.course.courseUid !== item.courseUid) {
+        return yield* refuse("course-unreadable");
+      }
+      // Atomic writes follow links, which could point into another owner's files.
+      if (yield* files.isLink(path.join(folder, files.courseName(sourceId)))) {
+        return yield* refuse("course-unreadable");
+      }
+      return {
+        folder,
+        linked: item.courseUid,
+        courseId: item.course?.courseId,
+        number: item.number,
+        contents: yield* courseContents(folder, sourceId),
+      };
+    });
+    const before = yield* courseLocks.withLock(
+      courseUid,
+      Effect.gen(function* () {
+        yield* requireEditable(owner);
+        yield* requireOwnerFolder(owner);
+        return yield* snapshot;
+      }),
+    );
+    const saved =
+      before.contents === undefined ? undefined : decodeConnectedCourseFile(before.contents);
+    const expected = expectedConnectedCourse({ file: saved, courseId: before.courseId });
+    if (expected === undefined) return yield* refuse("course-unreadable");
+    const tree = yield* readSource(before.linked, expected);
+    const fresh = yield* courseFileFromTree(tree, "update", saved?.lessons);
+
+    yield* courseLocks.withLock(
+      courseUid,
+      Effect.uninterruptible(
+        Effect.gen(function* () {
+          yield* requireEditable(owner);
+          yield* requireOwnerFolder(owner);
+          yield* files.recover(root).pipe(reading(root));
+          const current = yield* snapshot;
+          // A fingerprint omits the tutor's text and results. Compare the entire version we read.
+          if (
+            current.linked !== before.linked ||
+            current.courseId !== before.courseId ||
+            current.number !== before.number ||
+            current.contents !== before.contents
+          ) {
+            return yield* refuse("failed");
+          }
+          const entry = yield* requireCourse(current.linked);
+          const entryRoot = yield* fileSystem
+            .realPath(path.resolve(entry.workspaceRoot))
+            .pipe(Effect.orElseSucceed(() => entry.workspaceRoot));
+          if (
+            LearnRegistryRepository.learnRegistryPathKey(entryRoot) !==
+              LearnRegistryRepository.learnRegistryPathKey(tree.workspaceRoot) ||
+            entry.courseId !== tree.courseId
+          ) {
+            return yield* refuse("course-unreadable");
+          }
+          if (yield* isWriting(entry)) {
+            return yield* refuse("course-writing");
+          }
+          yield* writeCourseFile(current.folder, sourceId, fresh).pipe(writing(current.folder));
+        }),
+      ),
+    );
+  });
 
   const read: LearnMaterialService["Service"]["read"] = Effect.fn("LearnMaterialService.read")(
     function* (owner, sourceId) {
@@ -1019,6 +1249,7 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const item = (yield* readState(owner)).items.find((entry) => entry.sourceId === sourceId);
           if (item === undefined || item.needsConsent === true) return undefined;
+          if (item.kind === "course") return (yield* readCourseFile(folder, sourceId))?.text;
           const textName = files.textName(sourceId);
           const present = yield* files.listFiles(folder).pipe(reading(folder));
           if (!present.includes(textName)) return undefined;
@@ -1066,25 +1297,45 @@ const make = Effect.gen(function* () {
           Effect.gen(function* () {
             const wanted = new Set<string>(state.items.map((item) => item.sourceId));
             yield* files.copyItems(from, staging, (sourceId) => wanted.has(sourceId));
-            const items = yield* Effect.forEach(state.items, (item) => {
-              const linked = item.courseUid;
-              if (linked === undefined) return Effect.succeed(item);
-              // The learner may have gone on in that course; without it, the older text stands.
-              return readCourse(linked, item.sourceId).pipe(
-                Effect.tap(({ text }) =>
-                  files.writeText(path.join(staging, files.textName(item.sourceId)), text),
-                ),
-                Effect.map(({ record }): LearnMaterialRecord => ({
-                  ...record,
-                  number: item.number,
-                })),
-                Effect.catch((cause) =>
-                  Effect.logInfo("A linked course could not be read again.", { cause }).pipe(
-                    Effect.as(item),
-                  ),
-                ),
-              );
-            });
+            const items = yield* Effect.forEach(state.items, (item) =>
+              Effect.gen(function* () {
+                const linked = item.courseUid;
+                if (linked === undefined) return item;
+                const saved = yield* readCourseFile(from, item.sourceId);
+                const expected = expectedConnectedCourse({
+                  file: saved,
+                  courseId: item.course?.courseId,
+                });
+                // The learner may have gone on in that course; without it, the older text stands.
+                const fresh =
+                  expected === undefined
+                    ? undefined
+                    : yield* readCourse(linked, item.sourceId, {
+                        previous: saved?.lessons,
+                        expected,
+                      }).pipe(
+                        Effect.map((prepared): PreparedItem | undefined => prepared),
+                        Effect.catch((cause) =>
+                          Effect.logInfo("A linked course could not be read again.", {
+                            cause,
+                          }).pipe(Effect.as(undefined)),
+                        ),
+                      );
+                const chosen = chooseClaimedCourse(saved, fresh?.course);
+                if (chosen === undefined) return item;
+                if (fresh !== undefined && chosen === fresh.course) {
+                  yield* writeCourseFile(staging, item.sourceId, chosen);
+                  return { ...fresh.record, number: item.number } satisfies LearnMaterialRecord;
+                }
+                const { progress: _listed, ...rest } = item;
+                const progress = connectedCourseProgress(chosen);
+                return {
+                  ...rest,
+                  name: cleanName(chosen.title) || chosen.courseId,
+                  ...(progress === undefined ? {} : { progress }),
+                } satisfies LearnMaterialRecord;
+              }),
+            );
             yield* files.writeIndex(staging, { ...state, items, version: 1 });
           }),
         );
@@ -1176,6 +1427,8 @@ const make = Effect.gen(function* () {
     allow,
     refresh,
     list,
+    listCourses,
+    updateCourse,
     read,
     findOriginal,
     readWebPage,

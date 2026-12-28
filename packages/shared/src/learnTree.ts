@@ -1,6 +1,8 @@
 import {
+  LEARN_BUILDS_ON_LIMIT,
   LEARN_RELATIONSHIP_LIMIT,
   LEARN_SLUG_PATTERN,
+  LearnBuildsOnCode,
   type LearnCheckResult,
   LearnCheckSpec,
   LearnCluster,
@@ -101,6 +103,8 @@ export interface LearnTreeEntry {
   readonly handsOn?: boolean | undefined;
   readonly landmark?: boolean | undefined;
   readonly companionOf?: string | undefined;
+  /** Codes of lessons in a connected course this one builds on. */
+  readonly buildsOn?: ReadonlyArray<string> | undefined;
 }
 
 export interface ParsedLearnTree {
@@ -117,6 +121,8 @@ export interface ParsedLearnTree {
   readonly relationships?: ReadonlyArray<LearnKnowledgeRelationship> | undefined;
   /** Authored links dropped for their shape; the compiler reports them. */
   readonly relationshipIssues?: ReadonlyArray<LearnCourseCompileIssue> | undefined;
+  /** Lesson `buildsOn` codes dropped for their shape or number. */
+  readonly buildsOnIssues?: ReadonlyArray<LearnCourseCompileIssue> | undefined;
   readonly entries: ReadonlyArray<LearnTreeEntry>;
 }
 
@@ -232,12 +238,13 @@ export function parseLearningTreeMarkdown(markdown: string): ParsedLearnTree {
   };
 }
 
-/** `{ id?, title?, goal?, recommendedGoal?, target?, targetApp?, verifierKind?, handsOn?, clusters?, relationships?, nodes: [{ slug, id?, title?, prerequisites?, role?, kind?, landmark?, companionOf?, cluster?, icon?, tier?, targetApp?, verifierKind?, handsOn?, children? }] }`; null when it is not that shape. */
+/** `{ id?, title?, goal?, recommendedGoal?, target?, targetApp?, verifierKind?, handsOn?, clusters?, relationships?, nodes: [{ slug, id?, title?, prerequisites?, role?, kind?, landmark?, companionOf?, cluster?, icon?, tier?, targetApp?, verifierKind?, handsOn?, buildsOn?, children? }] }`; null when it is not that shape. */
 export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
   if (!Array.isArray(record.nodes)) return null;
   const entries: LearnTreeEntry[] = [];
+  const buildsOnIssues: LearnCourseCompileIssue[] = [];
   const seen = new Set<string>();
   const visit = (nodes: ReadonlyArray<unknown>, parentSlug: string | undefined) => {
     for (const node of nodes) {
@@ -261,6 +268,8 @@ export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
       const handsOn = readBoolean(item.handsOn);
       const landmark = readBoolean(item.landmark);
       const companionOf = readSlug(item.companionOf);
+      const buildsOn = readBuildsOn(item.buildsOn, slug);
+      buildsOnIssues.push(...buildsOn.issues);
       entries.push({
         slug,
         title,
@@ -279,6 +288,7 @@ export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
         ...(handsOn === undefined ? {} : { handsOn }),
         ...(landmark === undefined ? {} : { landmark }),
         ...(companionOf === undefined || companionOf === slug ? {} : { companionOf }),
+        ...(buildsOn.codes.length === 0 ? {} : { buildsOn: buildsOn.codes }),
       });
       if (Array.isArray(item.children)) visit(item.children, slug);
     }
@@ -299,6 +309,7 @@ export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
     courseId: typeof record.id === "string" ? record.id : undefined,
     title: typeof record.title === "string" ? record.title : undefined,
     ...relationships,
+    ...(buildsOnIssues.length === 0 ? {} : { buildsOnIssues }),
     ...(goal === undefined ? {} : { goal }),
     ...(recommendedGoal === undefined ? {} : { recommendedGoal }),
     ...(targetApp === undefined ? {} : { targetApp }),
@@ -882,6 +893,46 @@ const readPrerequisites = (
     result.push(slug);
   }
   return result.length > 0 ? result : undefined;
+};
+
+const isLearnBuildsOnCode = Schema.is(LearnBuildsOnCode);
+
+/** A lesson's first few distinct `buildsOn` codes, with at most one issue per kind of problem. */
+const readBuildsOn = (value: unknown, slug: string) => {
+  const codes: string[] = [];
+  const issues: LearnCourseCompileIssue[] = [];
+  if (value === undefined) return { codes, issues };
+  const where = `The lesson "${slug}" in course/tree.json`;
+  if (!Array.isArray(value)) {
+    issues.push({
+      code: "malformed_builds_on",
+      nodeSlug: slug,
+      message: `${where} has a buildsOn that is not a list of lesson codes, so it was ignored.`,
+    });
+    return { codes, issues };
+  }
+  const valid = new Set<string>();
+  let invalid = 0;
+  for (const item of value) {
+    if (typeof item === "string" && isLearnBuildsOnCode(item)) valid.add(item);
+    else invalid += 1;
+  }
+  codes.push(...[...valid].slice(0, LEARN_BUILDS_ON_LIMIT));
+  if (invalid > 0) {
+    issues.push({
+      code: "malformed_builds_on",
+      nodeSlug: slug,
+      message: `${where} has ${invalid} buildsOn value(s) that are not 8-character lesson codes; they were ignored.`,
+    });
+  }
+  if (valid.size > LEARN_BUILDS_ON_LIMIT) {
+    issues.push({
+      code: "too_many_builds_on",
+      nodeSlug: slug,
+      message: `${where} builds on more than ${LEARN_BUILDS_ON_LIMIT} lessons, so the last ${valid.size - LEARN_BUILDS_ON_LIMIT} were left out.`,
+    });
+  }
+  return { codes, issues };
 };
 
 const STEP_SHORTCUT_PLATFORMS = ["win", "mac", "linux", "default"] as const;
