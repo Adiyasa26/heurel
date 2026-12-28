@@ -21,6 +21,7 @@ import {
 } from "react";
 import { Spinner } from "../ui/spinner";
 import { useChildThreadInputs, useQuietThreadShell } from "~/state/entities";
+import { readEnvironment } from "~/state/environments";
 import { useEnvironmentScope } from "~/state/session";
 import { useOpenThreadFamily } from "~/hooks/useOpenThreadFamily";
 import {
@@ -141,24 +142,46 @@ export function LearnCreationActivity({
   const initialActiveThreadKey = scopedThreadKey(initialHelper ?? rootThreadRef);
   const helperShell = useQuietThreadShell(helperThread);
   const containerRef = useRef<HTMLDivElement>(null);
+  const focusArmRef = useRef<{ request: typeof focusRequest; armed: boolean }>({
+    request: undefined,
+    armed: false,
+  });
 
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- moves focus to the opened approval or question as soon as it renders
   useEffect(() => {
-    if (!focusRequest || activeThreadKey !== initialActiveThreadKey) return;
+    const arm = focusArmRef.current;
+    if (arm.request !== focusRequest) {
+      arm.request = focusRequest;
+      arm.armed = focusRequest !== undefined;
+    }
+    if (!focusRequest || !arm.armed) return;
+    // Opening another chat gives the request up, so coming back later does not take focus.
+    if (activeThreadKey !== initialActiveThreadKey) {
+      arm.armed = false;
+      return;
+    }
     const container = containerRef.current;
     if (!container) return;
     const focusIfReady = () => {
-      if (container.contains(container.ownerDocument.activeElement)) return true;
-      const target = requestFocusTarget(container, focusRequest);
-      if (!target) return false;
-      target.focus();
+      if (!container.contains(container.ownerDocument.activeElement)) {
+        const target = requestFocusTarget(container, focusRequest);
+        if (!target) return false;
+        target.focus();
+      }
+      arm.armed = false;
       return true;
     };
     if (focusIfReady()) return;
     const observer = new MutationObserver(() => {
       if (focusIfReady()) observer.disconnect();
     });
-    observer.observe(container, { childList: true, subtree: true });
+    // Controls can render disabled first and turn on in place.
+    observer.observe(container, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["disabled"],
+    });
     return () => observer.disconnect();
   }, [focusRequest, activeThreadKey, initialActiveThreadKey]);
 
@@ -209,11 +232,17 @@ export function LearnCreationActivity({
           embeddedHost={{
             hostRef: null,
             onOpenThread: (nextRef) => {
-              if (scopedThreadKey(nextRef) === scopedThreadKey(rootThreadRef)) {
-                setHelperThread(null);
-              } else {
-                setHelperThread(nextRef);
+              // A thread only reachable through a peer link needs the read-only linked view.
+              if (
+                nextRef.environmentId !== environmentId &&
+                readEnvironment(nextRef.environmentId)?.connection.phase !== "connected"
+              ) {
+                return false;
               }
+              setHelperThread(
+                scopedThreadKey(nextRef) === scopedThreadKey(rootThreadRef) ? null : nextRef,
+              );
+              return true;
             },
           }}
           onPickAnother={helperThread ? () => setHelperThread(null) : onClose}
@@ -249,7 +278,6 @@ export function LearnCourseGeneration({
   const agentFor = useLearnAgent(environmentId);
   const name = learnDraftName(draft);
   const openActivity = use(LearnActivityContext);
-  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const [activityTarget, setActivityTarget] = useState<LearnActivityTarget | null>(null);
   const lastOpenSourceRef = useRef<"request" | "activity" | null>(null);
   const requestButtonRef = useRef<HTMLButtonElement>(null);
@@ -265,6 +293,11 @@ export function LearnCourseGeneration({
     status === "generating" || (status === "paused" && !attempt?.closedAt)
       ? resolvePendingThreadAttention(shell, childInputs)
       : null;
+  // A helper chat can run on another environment, where the learner needs its own permission.
+  const canOperate = useEnvironmentScope(
+    attention?.thread.environmentId ?? environmentId,
+    AuthOrchestrationOperateScope,
+  );
   useOpenThreadFamily(status === "ready" ? null : threadRef, shell === null);
   const [pending, setPending] = useState(false);
   const [confirmStop, setConfirmStop] = useState<string | null>(null);
@@ -328,15 +361,17 @@ export function LearnCourseGeneration({
         total={courseEstimates[draft.brief?.depth ?? "standard"].steps}
         agent={agentFor(draft.modelSelection)}
         status={
-          status === "ready" || status === "paused" || status === "stopped"
+          status === "ready" || status === "stopped"
             ? status
             : attention?.kind === "approval"
               ? "approval"
               : attention?.kind === "user_input"
                 ? "question"
-                : status === "generating"
-                  ? "working"
-                  : "failed"
+                : status === "paused"
+                  ? "paused"
+                  : status === "generating"
+                    ? "working"
+                    : "failed"
         }
       />
       {name && (
@@ -368,7 +403,7 @@ export function LearnCourseGeneration({
           )}
         </h1>
       </div>
-      {status === "generating" && (
+      {(status === "generating" || attention !== null) && (
         <p className="text-sm text-muted-foreground">
           {attention?.kind === "approval" ? (
             <T>Your tutor needs your permission before continuing.</T>

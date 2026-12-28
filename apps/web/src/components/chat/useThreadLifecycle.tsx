@@ -166,7 +166,7 @@ interface ThreadLifecycleInput {
     interactionMode: ProviderInteractionMode;
   }) => Promise<AtomCommandResult<void, unknown>>;
   /** Embedded hosts such as Learn open related threads in place instead of navigating away. */
-  readonly onOpenThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
+  readonly onOpenThread?: ((threadRef: ScopedThreadRef) => boolean) | undefined;
 }
 
 /**
@@ -537,15 +537,6 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         ...(detail?.messages.map((message) => message.linkedSender) ?? []),
       ].some((from) => from?.environmentId === threadEnvironmentId && from.threadId === threadId);
       if (open === "linked" || (open === "unavailable" && !cameFromThere)) {
-        if (hostOpenThread !== undefined) {
-          if (open === "linked") hostOpenThread(threadRef);
-          else
-            toastManager.add({
-              type: "info",
-              title: messages(msg("This thread is no longer available")),
-            });
-          return;
-        }
         if (!canReadLinkedThread(activeThreadRef)) {
           toastManager.add({ type: "info", title: messages(msg("Return to main window")) });
           return;
@@ -601,11 +592,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       });
       return;
     }
-    if (hostOpenThread !== undefined) {
-      if (scopedThreadKey(threadRef) === routeThreadKey) return;
-      hostOpenThread(threadRef);
-      return;
-    }
+    if (scopedThreadKey(threadRef) !== routeThreadKey && hostOpenThread?.(threadRef)) return;
     // A subagent or side chat opens beside this thread or in its place; its own parent, like any
     // other thread, only in its place.
     if (

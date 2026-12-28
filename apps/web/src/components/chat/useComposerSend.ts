@@ -336,7 +336,7 @@ interface ComposerSendInput {
   readonly onOpenDraft?:
     | ((opened: { readonly draftId: DraftId; readonly threadId: ThreadId }) => void)
     | undefined;
-  readonly onOpenThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
+  readonly onOpenThread?: ((threadRef: ScopedThreadRef) => boolean) | undefined;
   readonly persistThreadSettingsForNextTurn: (input: {
     threadId: ThreadId;
     createdAt: string;
@@ -1876,10 +1876,7 @@ export function useComposerSend(input: ComposerSendInput) {
               actionProps: {
                 children: m(msg({ context: "verb, opens the background thread" })`Open`),
                 onClick: () => {
-                  if (onOpenThread) {
-                    onOpenThread(backgroundThreadRef);
-                    return;
-                  }
+                  if (onOpenThread?.(backgroundThreadRef)) return;
                   void navigate({
                     to: "/$environmentId/$threadId",
                     params: buildThreadRouteParams(backgroundThreadRef),

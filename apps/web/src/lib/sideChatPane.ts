@@ -38,7 +38,8 @@ export interface SideChatParentPanel {
   readonly onOpenDraft?:
     | ((opened: { readonly draftId: DraftId; readonly threadId: ThreadId }) => void)
     | undefined;
-  readonly onOpenThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
+  /** Returns false to leave a thread the host cannot show to the usual route. */
+  readonly onOpenThread?: ((threadRef: ScopedThreadRef) => boolean) | undefined;
   /** Shows a sent file where the host has no right panel of its own for it. */
   readonly onOpenAttachment?:
     | ((environmentId: EnvironmentId, attachment: ChatFileAttachment) => void)

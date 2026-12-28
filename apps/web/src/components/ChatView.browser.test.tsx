@@ -29,6 +29,7 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadLaunchInput,
 } from "@heurel/contracts/orchestrationV2";
+import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import { ProviderDriverKind, ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import { WS_METHODS } from "@heurel/contracts/rpc";
 import { DEFAULT_CLIENT_SETTINGS } from "@heurel/contracts/settings";
@@ -65,7 +66,7 @@ import {
   readVoiceRecording,
   saveVoiceRecording,
 } from "~/lib/voiceRecordingStore";
-import { useRightPanelStore } from "~/rightPanelStore";
+import { selectSelectedRightPanelSurface, useRightPanelStore } from "~/rightPanelStore";
 import {
   addPreparingComposerImages,
   removePreparingComposerImages,
@@ -2001,7 +2002,7 @@ it("answers approvals, multi-choice and custom questions, and helper requests in
     [parentThread, helperApprovalThread, helperQuestionThread],
     { acceptCommands: true },
   );
-  const onOpenThread = vi.fn();
+  const onOpenThread = vi.fn((_threadRef: ScopedThreadRef) => true);
   await using screen = await render(
     <AppAtomRegistryProvider>
       <div style={{ height: 700, display: "flex", flexDirection: "column" }}>
@@ -2078,6 +2079,101 @@ it("answers approvals, multi-choice and custom questions, and helper requests in
           goal: "CLI planner",
         },
       }),
+    ),
+  );
+
+  // A host that cannot show a thread declines it, and the thread opens beside this one as before.
+  onOpenThread.mockReturnValueOnce(false);
+  await userEvent.click(childApproval.getByRole("button", { name: "Builder helper" }));
+  await vi.waitFor(() =>
+    expect(
+      selectSelectedRightPanelSurface(
+        useRightPanelStore.getState().byThreadKey,
+        scopeThreadRef(ENVIRONMENT_ID, parentThread.id),
+      ),
+    ).toMatchObject({ kind: "thread", threadId: helperApprovalThread.id }),
+  );
+});
+
+it("a question whose provider is gone in answersOnly mode is not shown as submitting and can still be dismissed", async () => {
+  const base = threadWithHistory("learn-answers-gone", 1);
+  const at = base.items[0]!.updatedAt;
+  const questionId = RuntimeRequestId.make("req-gone-question");
+  const nodeId = NodeId.make("node-gone");
+  using _environment = installFakeEnvironment(
+    [
+      {
+        ...base,
+        runtimeRequests: [
+          {
+            id: questionId,
+            nodeId,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "user_input" as const,
+            status: "pending" as const,
+            responseCapability: { type: "not_resumable" as const, reason: "provider exited" },
+            createdAt: at,
+            resolvedAt: null,
+          },
+        ],
+        items: [
+          ...base.items,
+          {
+            id: TurnItemId.make("gone-question-item"),
+            threadId: base.id,
+            runId: base.runs[0]!.id,
+            nodeId,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 2,
+            status: "running" as const,
+            title: null,
+            startedAt: at,
+            completedAt: null,
+            updatedAt: at,
+            type: "user_input_request" as const,
+            requestId: questionId,
+            responseMode: "message" as const,
+            questions: [
+              {
+                id: "goal",
+                header: "Goal",
+                question: "What project do you want to build?",
+                required: true,
+                options: [],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    { acceptCommands: true },
+  );
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <div style={{ height: 700, display: "flex", flexDirection: "column" }}>
+        <ChatView
+          environmentId={ENVIRONMENT_ID}
+          threadId={base.id}
+          routeKind="server"
+          readOnly
+          answersOnly
+          embedded={{ hostRef: null }}
+        />
+      </div>
+    </AppAtomRegistryProvider>,
+  );
+
+  await expect.element(screen.getByText("What project do you want to build?")).toBeVisible();
+  await expect.element(screen.getByRole("textbox", { name: "Your answer" })).toBeDisabled();
+  await expect.element(screen.getByRole("button", { name: "Submit answer" })).toBeDisabled();
+  await userEvent.click(screen.getByRole("button", { name: "Dismiss question without answering" }));
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({ type: "thread.user-input.dismiss", requestId: questionId }),
     ),
   );
 });

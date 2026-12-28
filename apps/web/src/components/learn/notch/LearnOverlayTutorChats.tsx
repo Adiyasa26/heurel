@@ -253,7 +253,11 @@ export function LearnOverlayTutorChats({
   const embeddedHost: SideChatParentPanel = {
     hostRef: null,
     onOpenDraft: ({ draftId }) => openDraftFromChat(draftId),
-    onOpenThread: (ref) => openThreadFromChat(ref.threadId),
+    onOpenThread: (ref) => {
+      if (ref.environmentId !== environmentId) return false;
+      openThreadFromChat(ref.threadId);
+      return true;
+    },
   };
 
   return (

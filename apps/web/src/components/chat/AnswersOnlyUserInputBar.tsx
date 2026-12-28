@@ -68,6 +68,10 @@ export function AnswersOnlyUserInputBar({
 
   const { activeQuestion } = activePendingProgress;
   const allowsCustomAnswer = activeQuestion.allowCustomAnswer !== false;
+  const notResumable = activePendingUserInput.responseCapability === "not_resumable";
+  // Nothing can be sent once the provider is gone, but Previous and Dismiss still work.
+  const canRespond = canRespondToPendingRequests && !notResumable;
+  const inputDisabled = !canRespond || isEnvironmentUnavailable || activePendingIsResponding;
   const pendingAction: PendingActionState = {
     questionIndex: activePendingProgress.questionIndex,
     isLastQuestion: activePendingProgress.isLastQuestion,
@@ -76,7 +80,7 @@ export function AnswersOnlyUserInputBar({
     isComplete: Boolean(activePendingResolvedAnswers),
   };
   const submitDisabled = isPendingUserInputActionDisabled({
-    canRespond: canRespondToPendingRequests,
+    canRespond,
     isEnvironmentUnavailable,
     pendingAction,
   });
@@ -127,7 +131,7 @@ export function AnswersOnlyUserInputBar({
           onDismiss={onDismiss}
         />
       </ComposerBanner.Root>
-      {activePendingUserInput.responseCapability === "not_resumable" ? (
+      {notResumable ? (
         <p className="px-4 pt-2 text-xs text-warning-foreground">
           <T>Provider process is gone. Interrupt or restart the run to respond.</T>
         </p>
@@ -141,11 +145,7 @@ export function AnswersOnlyUserInputBar({
               aria-label={activeQuestion.options.length === 0 ? gt`Your answer` : gt`Custom answer`}
               placeholder={placeholder}
               value={activePendingProgress.customAnswer}
-              disabled={
-                !canRespondToPendingRequests ||
-                isEnvironmentUnavailable ||
-                activePendingIsResponding
-              }
+              disabled={inputDisabled}
               onChange={(event) =>
                 onChangeCustomAnswer(activeQuestion.id, event.currentTarget.value)
               }
@@ -156,7 +156,7 @@ export function AnswersOnlyUserInputBar({
           <p className="min-w-0 flex-1 self-center text-xs text-muted-foreground">{placeholder}</p>
         )}
         <PendingUserInputStepControls
-          canRespond={canRespondToPendingRequests}
+          canRespond={canRespond}
           pendingAction={pendingAction}
           isEnvironmentUnavailable={isEnvironmentUnavailable}
           onPreviousPendingQuestion={onPrevious}

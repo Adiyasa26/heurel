@@ -42,6 +42,7 @@ import {
 import { render } from "../../../test/render";
 import { appAtomRegistry, AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { environmentShell } from "~/state/shell";
+import { LearnCourseGeneration } from "./LearnCourseGeneration";
 import { LearnLibraryCollection } from "./LearnLibraryCollection";
 import { LearnPlanningView } from "./LearnPlanningView";
 import { LearnLibraryContext, useLearnLibrary } from "./useLearnLibrary";
@@ -671,4 +672,32 @@ it("shows tutor approval and helper question states on the generation page and l
     .element(screen.getByRole("heading", { level: 1, name: "Your tutor has a question" }))
     .toBeVisible();
   await vi.waitFor(() => expect(document.activeElement).toBe(answerButton.element()));
+
+  // Paused with the question still waiting: the question leads, and the pause note stays.
+  const pausedDraft: LearnDraft = {
+    ...generatingDraft,
+    phase: "drafting",
+    lastAttempt: { ...generatingDraft.lastAttempt!, pausedAt: now },
+  };
+  await screen.rerender(
+    <AppAtomRegistryProvider>
+      <LearnCourseGeneration
+        environmentId={ENVIRONMENT_ID}
+        draft={pausedDraft}
+        busy={false}
+        onRetry={null}
+        onChooseTutor={null}
+        onStop={null}
+        onReturn={() => {}}
+        error={null}
+      />
+    </AppAtomRegistryProvider>,
+  );
+  await expect
+    .element(screen.getByText("Answer your tutor's question to continue creating your course."))
+    .toBeVisible();
+  await expect.element(screen.getByText("Your course plan is saved.")).toBeVisible();
+  expect(screen.container.querySelector(".learn-binding")?.getAttribute("data-status")).toBe(
+    "question",
+  );
 });

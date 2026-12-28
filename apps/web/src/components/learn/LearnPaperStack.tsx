@@ -78,7 +78,7 @@ export function LearnPaperStack({
   const mark = status && Mark && (
     <>
       <Mark aria-hidden="true" />
-      {paperStatusLabel(status, gt)}
+      <span className="min-w-0 truncate">{paperStatusLabel(status, gt)}</span>
     </>
   );
   // No agent has the draft until its topic is sent.
