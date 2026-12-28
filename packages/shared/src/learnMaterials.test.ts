@@ -66,6 +66,24 @@ describe("course material", () => {
     expect(learnCourseMaterialProgress(tree)).toBeUndefined();
     expect(learnConnectedResults(tree)).toBeNull();
   });
+
+  it("puts each lesson's code behind its title when it has one", () => {
+    const tree = course([
+      lesson("vars", { title: "Variables", cluster: "basics", status: "owned" }),
+      lesson("loops", { title: "Loops", cluster: "basics", status: "active" }),
+    ]);
+
+    const withCodes = formatLearnCourseMaterial(tree, [], new Map([["vars", "9c41e07b"]]));
+    expect(withCodes).toContain(
+      "After each lesson stands its code (for buildsOn) and what the learner showed there.",
+    );
+    expect(withCodes).toContain("- Variables [9c41e07b]: passed alone");
+    expect(withCodes).toContain("- Loops: no result");
+
+    const withoutCodes = formatLearnCourseMaterial(tree, []);
+    expect(withoutCodes).toContain("After each lesson stands what the learner showed there.");
+    expect(withoutCodes).toContain("- Variables: passed alone");
+  });
 });
 
 describe("learnConnectedFingerprintText", () => {

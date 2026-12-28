@@ -169,6 +169,7 @@ import {
   type LearnMapLesson,
   splitLessonId,
 } from "./learnLessonRules.ts";
+import { decodeConnectedCourseFile } from "./learnConnectedCourseFile.ts";
 import { makeLearnMaterialFiles } from "./learnMaterialFiles.ts";
 import * as LearnOverlayService from "./LearnOverlayService.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
@@ -697,6 +698,7 @@ const compileAssembled = (
     Course,
     | "relationships"
     | "relationshipIssues"
+    | "buildsOnIssues"
     | "recommendedGoal"
     | "clusters"
     | "target"
@@ -753,6 +755,7 @@ const compileAssembled = (
       handsOn: course.handsOn,
       relationships: course.relationships,
       relationshipIssues: course.relationshipIssues,
+      buildsOnIssues: course.buildsOnIssues,
     },
     new Map(
       nodes.map((node) => [
@@ -3542,6 +3545,73 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const UNKNOWN_BUILDS_ON_ADVICE =
+    "Fix this only in lessons you wrote in this run. Leave it in older lessons.";
+
+  /**
+   * Unknown `buildsOn` codes warn only when this course has connected courses on this machine
+   * and every one of their saved course files can be read cleanly, so a tutor never deletes good
+   * links owned by another machine.
+   */
+  const checkUnknownBuildsOn = Effect.fnUntraced(function* (
+    state: Assembled,
+  ): Effect.fn.Return<ReadonlyArray<LearnCourseCompileIssue>> {
+    const nodesWithBuildsOn = state.nodes.filter(
+      (node) => !node.isOverlaySplit && (node.buildsOn?.length ?? 0) > 0,
+    );
+    if (nodesWithBuildsOn.length === 0) return [];
+    const courseUid =
+      state.results.found.courseUid ??
+      LearnRegistryRepository.findLearnRegistryEntryByWorkspace(
+        yield* registry.list,
+        state.workspace.root,
+      )?.courseUid;
+    if (courseUid === undefined) return [];
+    const folder = yield* materialFiles
+      .findFolder(materialFiles.folderOf({ _tag: "Course", courseUid }))
+      .pipe(Effect.orElseSucceed(() => undefined));
+    if (folder === undefined) return [];
+    const indexLinked = yield* materialFiles
+      .isLink(path.join(folder, "index.json"))
+      .pipe(Effect.orElseSucceed(() => true));
+    if (indexLinked) return [];
+    const index = yield* materialFiles
+      .readIndex(folder)
+      .pipe(Effect.orElseSucceed(() => undefined));
+    const courseItems = index?.items.filter((item) => item.kind === "course") ?? [];
+    if (courseItems.length === 0) return [];
+    const knownCodes = new Set<string>();
+    for (const item of courseItems) {
+      const filePath = path.join(folder, materialFiles.courseName(item.sourceId));
+      const isLinked = yield* materialFiles.isLink(filePath).pipe(Effect.orElseSucceed(() => true));
+      if (isLinked) return [];
+      const raw = yield* fileSystem
+        .readFileString(filePath)
+        .pipe(Effect.orElseSucceed(() => undefined));
+      if (raw === undefined) return [];
+      const decoded = decodeConnectedCourseFile(raw);
+      if (decoded === undefined) return [];
+      for (const lesson of decoded.lessons) {
+        if (lesson.code !== undefined) knownCodes.add(lesson.code);
+      }
+    }
+    const issues: LearnCourseCompileIssue[] = [];
+    for (const node of nodesWithBuildsOn) {
+      const unknown = (node.buildsOn ?? []).filter((code) => !knownCodes.has(code));
+      if (unknown.length === 0) continue;
+      issues.push({
+        code: "unknown_builds_on",
+        nodeSlug: node.slug,
+        message:
+          `The lesson "${node.slug}" in course/tree.json names buildsOn code(s) not in the connected courses (${unknown.join(", ")}). ${UNKNOWN_BUILDS_ON_ADVICE}`.slice(
+            0,
+            1_000,
+          ),
+      });
+    }
+    return issues;
+  });
+
   const compileCourse: LearnService["Service"]["compileCourse"] = Effect.fn(
     "LearnService.compileCourse",
   )(function* (input) {
@@ -3552,8 +3622,9 @@ const make = Effect.gen(function* () {
       state.map,
       Math.min(...(runStarts.get(state.workspace.root)?.values() ?? [])),
     );
+    const unknownBuildsOn = yield* checkUnknownBuildsOn(state);
     const errors = [...report.errors, ...lessonIds.errors];
-    const warnings = [...report.warnings, ...lessonIds.warnings];
+    const warnings = [...report.warnings, ...lessonIds.warnings, ...unknownBuildsOn];
     if (input.dryRunChecks !== true) {
       return { ...report, valid: errors.length === 0, errors, warnings };
     }

@@ -5116,4 +5116,167 @@ describe("lessons that get another name", () => {
       }).pipe(Effect.provide(layer));
     }),
   );
+
+  it.effect(
+    "warns on malformed buildsOn always, and on unknown codes only when connected course files are all readable",
+    () =>
+      Effect.gen(function* () {
+        const learn = yield* LearnService.LearnService;
+        const config = yield* ServerConfig.ServerConfig;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const workspaceRoot = yield* makeWorkspace;
+        const writeCourse = (buildsOn: unknown) =>
+          Effect.gen(function* () {
+            yield* writeWorkspaceFile(
+              workspaceRoot,
+              "course/tree.json",
+              JSON.stringify({
+                id: "ts-course",
+                title: "TypeScript",
+                targetApp: "VS Code",
+                recommendedGoal: "types",
+                nodes: [
+                  {
+                    slug: "types",
+                    title: "Types",
+                    kind: "article",
+                    buildsOn,
+                  },
+                ],
+              }),
+            );
+            yield* writeWorkspaceFile(
+              workspaceRoot,
+              "course/nodes/types/material.md",
+              [
+                "---",
+                "title: Types",
+                "kind: article",
+                'summary: "Type basics."',
+                'cue: "Check types early."',
+                "---",
+                "",
+                "# Types",
+                "",
+                "Types catch mismatches before the code runs.",
+              ].join("\n"),
+            );
+          });
+
+        // 1. Malformed buildsOn warns ALWAYS (even with no connected courses), never blocks.
+        yield* writeCourse(["not-a-code", "9c41e07b"]);
+        const malformed = yield* learn.compileCourse({ workspaceRoot });
+        expect(malformed.valid).toBe(true);
+        expect(malformed.errors).toEqual([]);
+        expect(malformed.warnings.map((issue) => issue.code)).toContain("malformed_builds_on");
+        expect(malformed.warnings.map((issue) => issue.code)).not.toContain("unknown_builds_on");
+
+        // 2. Validly formatted unknown code with NO connected courses: silent (Case 20 / another PC).
+        yield* writeCourse(["deadbeef"]);
+        const noConnected = yield* learn.compileCourse({ workspaceRoot });
+        expect(noConnected.valid).toBe(true);
+        expect(noConnected.warnings.map((issue) => issue.code)).not.toContain("unknown_builds_on");
+
+        // Prepare learn-files/<courseUid>/ with a readable connected course file.
+        const courseUid = "uid-ts-builds-on";
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          ".heurel-learn/identity.json",
+          JSON.stringify({ version: 2, courseId: "ts-course", courseUid }),
+        );
+        const filesFolder = path.join(config.baseDir, "learn-files", courseUid);
+        yield* fileSystem.makeDirectory(filesFolder, { recursive: true });
+        const writeConnectedMaterial = (
+          items: ReadonlyArray<{ readonly sourceId: string; readonly kind: "course" | "file" }>,
+          courseFiles: Readonly<Record<string, string>>,
+        ) =>
+          Effect.gen(function* () {
+            yield* fileSystem.writeFileString(
+              path.join(filesFolder, "index.json"),
+              JSON.stringify({
+                version: 1,
+                nextNumber: items.length + 1,
+                removed: [],
+                items: items.map((item, idx) => ({
+                  sourceId: item.sourceId,
+                  number: idx + 1,
+                  kind: item.kind,
+                  name: item.sourceId,
+                  ...(item.kind === "course" ? { courseUid: `uid-${item.sourceId}` } : {}),
+                })),
+              }),
+            );
+            for (const [sourceId, body] of Object.entries(courseFiles)) {
+              yield* fileSystem.writeFileString(
+                path.join(filesFolder, `${sourceId}.course.json`),
+                body,
+              );
+            }
+          });
+
+        const jsCourseJson = JSON.stringify({
+          version: 1,
+          takenAt: "2026-12-28T00:00:00.000Z",
+          fingerprint: "fp-js",
+          courseId: "javascript",
+          pinned: true,
+          text: "Course that the learner already has: JavaScript",
+          title: "JavaScript",
+          clusters: [],
+          lessons: [
+            {
+              slug: "vars",
+              code: "9c41e07b",
+              title: "Variables",
+              written: true,
+              prerequisites: [],
+            },
+          ],
+          relationships: [],
+          results: { vars: "alone" },
+        });
+
+        // 3. Connected course readable + unknown code -> warns with exact advice sentence, never blocks.
+        yield* writeConnectedMaterial([{ sourceId: "src-js", kind: "course" }], {
+          "src-js": jsCourseJson,
+        });
+        const unknown = yield* learn.compileCourse({ workspaceRoot });
+        expect(unknown.valid).toBe(true);
+        expect(unknown.errors).toEqual([]);
+        expect(unknown.warnings).toContainEqual(
+          expect.objectContaining({
+            code: "unknown_builds_on",
+            nodeSlug: "types",
+            message: expect.stringContaining(
+              "Fix this only in lessons you wrote in this run. Leave it in older lessons.",
+            ),
+          }),
+        );
+
+        // 4. Known code -> zero unknown_builds_on warnings.
+        yield* writeCourse(["9c41e07b"]);
+        const known = yield* learn.compileCourse({ workspaceRoot });
+        expect(known.valid).toBe(true);
+        expect(known.warnings.map((issue) => issue.code)).not.toContain("unknown_builds_on");
+
+        // 5. If ANY connected course file is damaged or unreadable -> suppress unknown_builds_on.
+        yield* writeCourse(["deadbeef"]);
+        yield* writeConnectedMaterial(
+          [
+            { sourceId: "src-js", kind: "course" },
+            { sourceId: "src-broken", kind: "course" },
+          ],
+          {
+            "src-js": jsCourseJson,
+            "src-broken": "{not-valid-json",
+          },
+        );
+        const partialBroken = yield* learn.compileCourse({ workspaceRoot });
+        expect(partialBroken.valid).toBe(true);
+        expect(partialBroken.warnings.map((issue) => issue.code)).not.toContain(
+          "unknown_builds_on",
+        );
+      }).pipe(Effect.provide(layerTest)),
+  );
 });

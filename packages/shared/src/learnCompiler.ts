@@ -631,6 +631,7 @@ export function compileLearnCourseBlueprint(
     | "entries"
     | "relationships"
     | "relationshipIssues"
+    | "buildsOnIssues"
     | "recommendedGoal"
     | "clusters"
     | "target"
@@ -1132,10 +1133,11 @@ export function compileLearnCourseBlueprint(
     }
   }
 
-  // Relationships only inform, so a bad link warns but never invalidates the course.
+  // Relationships and buildsOn links only inform, so bad entries warn and never invalidate the course.
   warnings.push(
     ...(tree.relationshipIssues ?? []),
     ...resolveLearnRelationships(new Set(slugs), tree.relationships ?? []).issues,
+    ...(tree.buildsOnIssues ?? []),
   );
 
   for (const [command, owners] of commandOwners) {
