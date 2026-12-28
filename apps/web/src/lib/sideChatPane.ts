@@ -38,8 +38,10 @@ export interface SideChatParentPanel {
   readonly onOpenDraft?:
     | ((opened: { readonly draftId: DraftId; readonly threadId: ThreadId }) => void)
     | undefined;
-  /** Returns false to leave a thread the host cannot show to the usual route. */
+  /** Opens a thread started by the composer. Return false to use the usual route. */
   readonly onOpenThread?: ((threadRef: ScopedThreadRef) => boolean) | undefined;
+  /** Opt in to opening related links in place without changing the host's tutor selection. */
+  readonly onOpenRelatedThread?: ((threadRef: ScopedThreadRef) => boolean) | undefined;
   /** Shows a sent file where the host has no right panel of its own for it. */
   readonly onOpenAttachment?:
     | ((environmentId: EnvironmentId, attachment: ChatFileAttachment) => void)

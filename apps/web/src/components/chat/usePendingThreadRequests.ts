@@ -574,10 +574,12 @@ export function usePendingThreadRequests(input: {
     }));
   };
 
+  const canAnswerActiveQuestion =
+    canRespondToPendingRequests &&
+    activePendingUserInput !== null &&
+    activePendingUserInput.responseCapability !== "not_resumable";
   const onSelectActivePendingUserInputOption = (questionId: string, optionValue: string) => {
-    if (!canRespondToPendingRequests || !activePendingUserInput) {
-      return false;
-    }
+    if (!canAnswerActiveQuestion) return false;
     if (preserveDisplacedAnswersInComposer) {
       // The option replaces the custom answer. Anything typed there is the user's text, so it
       // goes back to the thread draft instead of vanishing, with what was attached to it.
@@ -722,13 +724,7 @@ export function usePendingThreadRequests(input: {
   );
 
   const onAdvanceActivePendingUserInput = () => {
-    if (
-      !canRespondToPendingRequests ||
-      !activePendingUserInput ||
-      activePendingUserInput.responseCapability === "not_resumable"
-    ) {
-      return;
-    }
+    if (!canAnswerActiveQuestion) return;
     const { activePendingProgress, activePendingResolvedAnswers } =
       readPendingUserInputDraft(draftScope);
     if (!activePendingProgress) return;

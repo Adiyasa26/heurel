@@ -2003,6 +2003,7 @@ it("answers approvals, multi-choice and custom questions, and helper requests in
     { acceptCommands: true },
   );
   const onOpenThread = vi.fn((_threadRef: ScopedThreadRef) => true);
+  const onOpenRelatedThread = vi.fn((_threadRef: ScopedThreadRef) => true);
   await using screen = await render(
     <AppAtomRegistryProvider>
       <div style={{ height: 700, display: "flex", flexDirection: "column" }}>
@@ -2012,7 +2013,7 @@ it("answers approvals, multi-choice and custom questions, and helper requests in
           routeKind="server"
           readOnly
           answersOnly
-          embedded={{ hostRef: null, onOpenThread }}
+          embedded={{ hostRef: null, onOpenThread, onOpenRelatedThread }}
         />
       </div>
     </AppAtomRegistryProvider>,
@@ -2036,11 +2037,11 @@ it("answers approvals, multi-choice and custom questions, and helper requests in
     ),
   );
 
-  // Child approval and child question cards are visible and route clicks to embedded.onOpenThread.
+  // Opening a helper must never select it as the course's tutor.
   const childApproval = screen.getByRole("region", { name: "Approval from Builder helper" });
   await expect.element(childApproval).toBeVisible();
   await userEvent.click(childApproval.getByRole("button", { name: "Builder helper" }));
-  expect(onOpenThread).toHaveBeenCalledWith({
+  expect(onOpenRelatedThread).toHaveBeenCalledWith({
     environmentId: ENVIRONMENT_ID,
     threadId: helperApprovalThread.id,
   });
@@ -2048,7 +2049,7 @@ it("answers approvals, multi-choice and custom questions, and helper requests in
   const childQuestion = screen.getByRole("region", { name: "Question from Outline helper" });
   await expect.element(childQuestion).toBeVisible();
   await userEvent.click(childQuestion.getByRole("button", { name: "Answer question" }));
-  expect(onOpenThread).toHaveBeenCalledWith({
+  expect(onOpenRelatedThread).toHaveBeenCalledWith({
     environmentId: ENVIRONMENT_ID,
     threadId: helperQuestionThread.id,
   });
@@ -2083,7 +2084,7 @@ it("answers approvals, multi-choice and custom questions, and helper requests in
   );
 
   // A host that cannot show a thread declines it, and the thread opens beside this one as before.
-  onOpenThread.mockReturnValueOnce(false);
+  onOpenRelatedThread.mockReturnValueOnce(false);
   await userEvent.click(childApproval.getByRole("button", { name: "Builder helper" }));
   await vi.waitFor(() =>
     expect(
@@ -2093,6 +2094,7 @@ it("answers approvals, multi-choice and custom questions, and helper requests in
       ),
     ).toMatchObject({ kind: "thread", threadId: helperApprovalThread.id }),
   );
+  expect(onOpenThread).not.toHaveBeenCalled();
 });
 
 it("a question whose provider is gone in answersOnly mode is not shown as submitting and can still be dismissed", async () => {
@@ -2100,23 +2102,22 @@ it("a question whose provider is gone in answersOnly mode is not shown as submit
   const at = base.items[0]!.updatedAt;
   const questionId = RuntimeRequestId.make("req-gone-question");
   const nodeId = NodeId.make("node-gone");
+  const request = {
+    id: questionId,
+    nodeId,
+    providerTurnId: null,
+    nativeRequestRef: null,
+    kind: "user_input" as const,
+    status: "pending" as const,
+    responseCapability: { type: "message" as const },
+    createdAt: at,
+    resolvedAt: null,
+  };
   using _environment = installFakeEnvironment(
     [
       {
         ...base,
-        runtimeRequests: [
-          {
-            id: questionId,
-            nodeId,
-            providerTurnId: null,
-            nativeRequestRef: null,
-            kind: "user_input" as const,
-            status: "pending" as const,
-            responseCapability: { type: "not_resumable" as const, reason: "provider exited" },
-            createdAt: at,
-            resolvedAt: null,
-          },
-        ],
+        runtimeRequests: [request],
         items: [
           ...base.items,
           {
@@ -2139,11 +2140,21 @@ it("a question whose provider is gone in answersOnly mode is not shown as submit
             responseMode: "message" as const,
             questions: [
               {
+                id: "style",
+                header: "Style",
+                question: "Pick a teaching style",
+                required: true,
+                options: [
+                  { label: "Hands-on", value: "hands-on", description: "Learn by building" },
+                ],
+              },
+              {
                 id: "goal",
                 header: "Goal",
                 question: "What project do you want to build?",
                 required: true,
-                options: [],
+                multiSelect: true,
+                options: [{ label: "Web app", value: "web", description: "Browser project" }],
               },
             ],
           },
@@ -2167,9 +2178,30 @@ it("a question whose provider is gone in answersOnly mode is not shown as submit
     </AppAtomRegistryProvider>,
   );
 
+  const style = screen.getByRole("button", { name: /Hands-on/ });
+  await userEvent.click(style);
   await expect.element(screen.getByText("What project do you want to build?")).toBeVisible();
-  await expect.element(screen.getByRole("textbox", { name: "Your answer" })).toBeDisabled();
-  await expect.element(screen.getByRole("button", { name: "Submit answer" })).toBeDisabled();
+  const answer = screen.getByRole("textbox", { name: "Custom answer" });
+  await userEvent.fill(answer, "CLI planner");
+  const submit = screen.getByRole("button", { name: "Submit answers" });
+  await expect.element(submit).toBeEnabled();
+  pushThreadEvent({
+    id: EventId.make("provider-exited"),
+    type: "runtime-request.updated",
+    threadId: base.id,
+    occurredAt: at,
+    payload: {
+      ...request,
+      responseCapability: { type: "not_resumable", reason: "provider exited" },
+    },
+  });
+  await expect.element(submit).toBeDisabled();
+  await expect.element(answer).toBeDisabled();
+  await expect.element(answer).toHaveValue("CLI planner");
+  await expect.element(screen.getByRole("button", { name: /Web app/ })).toBeDisabled();
+  await userEvent.click(screen.getByRole("button", { name: "Previous" }));
+  await expect.element(style).toBeDisabled();
+  await expect.element(screen.getByRole("button", { name: "Next question" })).toBeDisabled();
   await userEvent.click(screen.getByRole("button", { name: "Dismiss question without answering" }));
   await vi.waitFor(() =>
     expect(dispatchedCommands()).toContainEqual(

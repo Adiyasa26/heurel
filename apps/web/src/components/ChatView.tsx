@@ -3031,7 +3031,7 @@ export default function ChatView(props: ChatViewProps) {
     resetLocalDispatch,
     scrollToEnd,
     persistThreadSettingsForNextTurn,
-    onOpenThread: parentPanel?.onOpenThread,
+    onOpenThread: parentPanel?.onOpenRelatedThread,
   });
   const originLink = (() => {
     if (origin === null) return null;
@@ -4541,7 +4541,6 @@ export default function ChatView(props: ChatViewProps) {
                     {!readOnly || answersOnly ? (
                       <ChildThreadApprovals
                         threadRef={activeThreadRef}
-                        canRespond={canRespondToPendingRequests}
                         showQuestions={answersOnly}
                         onOpenThread={onOpenRelatedThreadStable}
                       />

@@ -104,8 +104,13 @@ function requestFocusTarget(
   kind: "approval" | "user_input",
 ): HTMLElement | null {
   if (kind === "user_input") {
-    return container.querySelector<HTMLElement>(
-      '[data-answers-only-user-input-bar] [role="group"] button:not([disabled]), [data-answers-only-user-input-bar] textarea:not([disabled]), [data-answers-only-user-input-bar] button[type="submit"]:not([disabled])',
+    return (
+      container.querySelector<HTMLElement>(
+        '[data-answers-only-user-input-bar] [role="group"] button:not([disabled]), [data-answers-only-user-input-bar] textarea:not([disabled]), [data-answers-only-user-input-bar] button[type="submit"]:not([disabled])',
+      ) ??
+      container.querySelector<HTMLElement>(
+        '[data-child-thread-question="true"] button:not([disabled])',
+      )
     );
   }
   return container.querySelector<HTMLElement>(
@@ -231,7 +236,7 @@ export function LearnCreationActivity({
           threadRef={activeThreadRef}
           embeddedHost={{
             hostRef: null,
-            onOpenThread: (nextRef) => {
+            onOpenRelatedThread: (nextRef) => {
               // A thread only reachable through a peer link needs the read-only linked view.
               if (
                 nextRef.environmentId !== environmentId &&

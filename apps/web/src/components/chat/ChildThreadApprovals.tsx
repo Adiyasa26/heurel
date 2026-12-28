@@ -30,18 +30,12 @@ import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
 
 function ChildApproval({
   entry,
-  allowRespond,
   onOpenThread,
 }: {
   entry: ChildThreadApproval;
-  allowRespond: boolean;
   onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
 }) {
-  const hasOperateScope = useEnvironmentScope(
-    entry.thread.environmentId,
-    AuthOrchestrationOperateScope,
-  );
-  const canRespond = allowRespond && hasOperateScope;
+  const canRespond = useEnvironmentScope(entry.thread.environmentId, AuthOrchestrationOperateScope);
   const respond = useAtomCommand(threadEnvironment.respondToApproval, { reportFailure: false });
   const gt = useGT();
   const messages = useMessages();
@@ -124,18 +118,12 @@ function ChildApproval({
 
 function ChildQuestion({
   entry,
-  allowRespond,
   onOpenThread,
 }: {
   entry: ChildThreadQuestion;
-  allowRespond: boolean;
   onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
 }) {
-  const hasOperateScope = useEnvironmentScope(
-    entry.thread.environmentId,
-    AuthOrchestrationOperateScope,
-  );
-  const canRespond = allowRespond && hasOperateScope;
+  const canRespond = useEnvironmentScope(entry.thread.environmentId, AuthOrchestrationOperateScope);
   const gt = useGT();
   const childLink = (
     <InlineButton onClick={() => onOpenThread(entry.thread.threadId, entry.thread.environmentId)}>
@@ -168,12 +156,10 @@ function ChildQuestion({
 
 export function ChildThreadApprovals({
   threadRef,
-  canRespond = true,
   showQuestions = false,
   onOpenThread,
 }: {
   threadRef: ScopedThreadRef | null;
-  canRespond?: boolean;
   showQuestions?: boolean;
   onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
 }) {
@@ -190,7 +176,6 @@ export function ChildThreadApprovals({
             entry.approval.requestId,
           ])}
           entry={entry}
-          allowRespond={canRespond}
           onOpenThread={onOpenThread}
         />
       ))}
@@ -198,7 +183,6 @@ export function ChildThreadApprovals({
         <ChildQuestion
           key={JSON.stringify([entry.thread.environmentId, entry.thread.threadId, "question"])}
           entry={entry}
-          allowRespond={canRespond}
           onOpenThread={onOpenThread}
         />
       ))}
