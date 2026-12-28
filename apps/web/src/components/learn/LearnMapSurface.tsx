@@ -624,6 +624,7 @@ export function MapSurface({
                 data-node-key={id}
                 data-slug={entry.node.slug}
                 data-course={data.courseSourceId ?? undefined}
+                tabIndex={data.tabIndex}
                 className="sr-only"
                 onFocus={() => {
                   focusedKeyRef.current = id;

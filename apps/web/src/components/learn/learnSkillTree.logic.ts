@@ -84,7 +84,8 @@ export interface LearnConnectedMapNode {
   readonly landmark?: boolean | undefined;
   readonly written: boolean;
   readonly cluster?: LearnCluster | undefined;
-  readonly result: LearnMapResultMark;
+  /** Undefined while the connected course has not been checked live yet (`source === "unchecked"`). */
+  readonly result?: LearnMapResultMark | undefined;
 }
 
 export interface LearnConnectedMapEdge {

@@ -121,7 +121,8 @@ export interface SelectedConnectedLessonDetails {
   readonly slug: string;
   readonly title: string;
   readonly written: boolean;
-  readonly resultMark: LearnMapResultMark;
+  /** Undefined while the connected course is still unchecked (`source === "unchecked"`). */
+  readonly resultMark: LearnMapResultMark | undefined;
   readonly resultsAt: string | undefined;
   readonly source: LearnConnectedCourseSource;
   readonly workspaceRoot: string | undefined;
@@ -959,13 +960,15 @@ function ConnectedLessonCard({ lesson }: { readonly lesson: SelectedConnectedLes
   const gt = useGT();
   const locale = useFormattingLocale();
   const resultLabel =
-    lesson.resultMark === "alone"
-      ? gt`Passed alone`
-      : lesson.resultMark === "helped"
-        ? gt`Passed with help`
-        : lesson.resultMark === "unknown"
-          ? gt`Results unavailable`
-          : gt`No result yet`;
+    lesson.resultMark === undefined
+      ? null
+      : lesson.resultMark === "alone"
+        ? gt`Passed alone`
+        : lesson.resultMark === "helped"
+          ? gt`Passed with help`
+          : lesson.resultMark === "unknown"
+            ? gt`Results unavailable`
+            : gt`No result yet`;
   const formattedDate = lesson.resultsAt ? formatConnectedDate(lesson.resultsAt, locale) : null;
   const deletedInLive = lesson.liveSlug === null;
   const canOpen =
@@ -982,23 +985,30 @@ function ConnectedLessonCard({ lesson }: { readonly lesson: SelectedConnectedLes
       className="flex flex-col gap-2 px-2.5 pt-1.5 pb-1.5"
     >
       <div className="flex flex-col gap-1">
-        <span className="truncate text-xs font-medium text-muted-foreground">
+        <span dir="auto" className="truncate text-xs font-medium text-muted-foreground">
           {lesson.courseTitle}
         </span>
-        <h3 className="min-w-0 text-sm leading-snug font-semibold wrap-anywhere text-foreground">
+        <h3
+          dir="auto"
+          className="min-w-0 text-sm leading-snug font-semibold wrap-anywhere text-foreground"
+        >
           {lesson.title}
         </h3>
       </div>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <Badge variant="outline" size="control" data-testid="learn-connected-lesson-result">
-          {resultLabel}
-        </Badge>
-        {!lesson.written ? (
-          <Badge variant="outline" size="control">
-            <T>Planned</T>
-          </Badge>
-        ) : null}
-      </div>
+      {resultLabel !== null || !lesson.written ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {resultLabel !== null ? (
+            <Badge variant="outline" size="control" data-testid="learn-connected-lesson-result">
+              {resultLabel}
+            </Badge>
+          ) : null}
+          {!lesson.written ? (
+            <Badge variant="outline" size="control">
+              <T>Planned</T>
+            </Badge>
+          ) : null}
+        </div>
+      ) : null}
       {lesson.resultMark === "unknown" ? (
         <p className="text-xs text-muted-foreground">
           <T>We couldn't read the results.</T>
@@ -1262,8 +1272,17 @@ function ExpandedModuleContent({
               key={`${link.sourceId}:${link.slug}`}
               onClick={() => onSelectBuildsOn?.(link)}
             >
-              <span className="min-w-0 truncate text-xs text-muted-foreground">
-                {gt`Builds on ${{ course: link.courseTitle }} · ${{ lesson: link.lessonTitle }}`}
+              <span dir="auto" className="min-w-0 truncate text-xs text-muted-foreground">
+                <T>
+                  Builds on{" "}
+                  <bdi>
+                    <Var>{link.courseTitle}</Var>
+                  </bdi>{" "}
+                  ·{" "}
+                  <bdi>
+                    <Var>{link.lessonTitle}</Var>
+                  </bdi>
+                </T>
               </span>
             </ThreadDetailsControl>
           ))}

@@ -169,10 +169,11 @@ function paintCanvasResultBadge(
   mark: LearnMapResultMark,
   alpha: number,
   palette: ReturnType<typeof mapPalette>,
+  surface: string,
 ) {
   if (mark === "none") return;
   ctx.globalAlpha = 1;
-  ctx.fillStyle = palette.paper;
+  ctx.fillStyle = surface;
   ctx.beginPath();
   ctx.arc(bx, by, 9.5, 0, Math.PI * 2);
   ctx.fill();
@@ -194,7 +195,7 @@ function paintCanvasResultBadge(
   }
   if (mark === "helped") {
     // Half-filled contrast disc matching the DOM assisted badge, clearly distinct from passed alone.
-    ctx.fillStyle = palette.paper;
+    ctx.fillStyle = surface;
     ctx.strokeStyle = palette.ink;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -209,7 +210,7 @@ function paintCanvasResultBadge(
     return;
   }
   // mark === "unknown": neutral bordered "?" badge so unavailable results never read as 0 / none.
-  ctx.fillStyle = palette.paper;
+  ctx.fillStyle = surface;
   ctx.strokeStyle = palette.muted;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
@@ -369,7 +370,13 @@ export function paintMap(
     ctx.strokeStyle = color;
     ctx.globalAlpha = alpha;
     ctx.lineWidth = weight;
-    ctx.setLineDash(dash === "cross" ? [10, 7] : dash === "rel" ? [5, 4] : []);
+    if (dash === "cross") {
+      // Scale dash & gap with stroke width so round caps never close the gap down to 12% zoom.
+      const dashScale = Math.max(1, weight / 2.75);
+      ctx.setLineDash([10 * dashScale, 7 * dashScale]);
+    } else {
+      ctx.setLineDash(dash === "rel" ? [5, 4] : []);
+    }
     ctx.stroke(path);
   }
   ctx.setLineDash([]);
@@ -394,6 +401,7 @@ export function paintMap(
     )
       continue;
     const alpha = dimmed ? 0.35 : 1;
+    const surface = data.courseSourceId ? palette.card : palette.paper;
     const tone = palette.tone(data.cluster?.color ?? learnNodeKindMeta(node).color);
     ctx.beginPath();
     const article = resolveLearnNodeKind(node) === "article";
@@ -408,11 +416,11 @@ export function paintMap(
       ctx.closePath();
     }
     ctx.globalAlpha = 1;
-    ctx.fillStyle = palette.paper;
+    ctx.fillStyle = surface;
     ctx.fill();
     ctx.lineWidth = Math.max(neighbor ? 2 : 1.5, 0.85 / z);
     if (dimmed) {
-      ctx.strokeStyle = palette.paper;
+      ctx.strokeStyle = surface;
       ctx.stroke();
     }
     ctx.fillStyle = tone;
@@ -464,7 +472,7 @@ export function paintMap(
         ctx.lineTo(bx + 3, by - 1);
         ctx.stroke();
       } else if (mark !== "none") {
-        paintCanvasResultBadge(ctx, bx, by, mark, alpha, palette);
+        paintCanvasResultBadge(ctx, bx, by, mark, alpha, palette, surface);
       }
     }
     const isWaypoint = Boolean(node.landmark || entry.role === "capstone");
@@ -479,7 +487,7 @@ export function paintMap(
       const label = (text: string, cy: number) => {
         const width = Math.min(maxWidth, ctx.measureText(text).width) + 6;
         ctx.globalAlpha = 1;
-        ctx.fillStyle = palette.paper;
+        ctx.fillStyle = surface;
         ctx.fillRect(x - width / 2, cy - fontSize * 0.6, width, fontSize * 1.2);
         ctx.globalAlpha = alpha;
         ctx.fillStyle = palette.ink;

@@ -5572,6 +5572,15 @@ describe("LearnWorkspaceView Hands-On session", () => {
         "This lesson is optional. It doesn't affect your progress here.",
       );
 
+      // Pressing Escape while focus is inside the Connected Lesson Card closes it and returns focus to the lesson on the map.
+      const openInBtn = page.getByTestId("learn-connected-open-in-course").element() as HTMLElement;
+      openInBtn.focus();
+      await userEvent.keyboard("{Escape}");
+      await expect.element(connectedCard).not.toBeInTheDocument();
+      await expect
+        .poll(() => document.activeElement?.getAttribute("data-node-key"))
+        .toBe("connected:src-js:vars");
+
       // Deleted live lesson shows "This lesson is no longer in JavaScript." with no Open button (Case 34).
       await userEvent.click(
         page.getByRole("button", { name: "JavaScript, Legacy Callbacks, passed with help" }),
@@ -5644,7 +5653,9 @@ describe("LearnWorkspaceView Hands-On session", () => {
       });
     }
 
-    // 4. Reopening TypeScript consumes the restore state: Graph mode + JavaScript open + Variables card selected.
+    // 4. Reopening TypeScript consumes the restore state even when the course has a saved route goal:
+    // Graph mode + JavaScript open + Variables card stay restored.
+    useLearnStudioStore.getState().setActiveRouteGoalSlug(null);
     rpc.client = createClient(tsTree, NODE);
     rpc.materials = { listMaterials: emptyMaterials, connectedCourses: connectedCoursesSpy };
     {
@@ -5710,7 +5721,7 @@ describe("LearnWorkspaceView Hands-On session", () => {
     expect(card.element().textContent).not.toContain("0 of");
     expect(card.element().textContent).not.toContain("chapter");
 
-    await userEvent.click(page.getByRole("button", { name: "JavaScript, connected course" }));
+    await userEvent.click(page.getByRole("button", { name: "Show JavaScript lessons" }));
     await userEvent.click(
       page.getByRole("button", { name: "JavaScript, Variables, results unavailable" }),
     );

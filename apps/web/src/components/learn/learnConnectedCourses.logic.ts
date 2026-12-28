@@ -33,7 +33,7 @@ export interface LearnConnectedMapInset {
 export const CONNECTED_CLOSED_WIDTH = 330;
 export const CONNECTED_CLOSED_HEIGHT = 212;
 export const CONNECTED_FRAME_HEADER_HEIGHT = 96;
-export const CONNECTED_FRAME_PADDING = 48;
+const CONNECTED_FRAME_PADDING = 48;
 export const CONNECTED_COURSE_GAP = 48;
 export const CONNECTED_OWN_COURSE_GAP = 100;
 
@@ -180,8 +180,8 @@ export function summarizeLearnConnectedCourse(
 export function resolveConnectedLessonResultMark(
   course: LearnConnectedCourse,
   slug: string,
-): LearnMapResultMark {
-  if (course.source === "unchecked") return "none";
+): LearnMapResultMark | undefined {
+  if (course.source === "unchecked") return undefined;
   if (course.results === undefined) return "unknown";
   return course.results[slug] ?? "none";
 }
@@ -499,11 +499,18 @@ export function layoutLearnConnectedCourses(
         };
       }
 
+      const currentClusterById = new Map(
+        (item.course.picture?.clusters ?? []).map((cluster) => [cluster.id, cluster]),
+      );
       const nodes: LearnConnectedMapNode[] = item.cached.nodes.map((entry) => {
         const worldX = innerOriginX + entry.x;
         const worldY = innerOriginY + entry.y;
         const key = learnMapNodeKey(item.course.sourceId, entry.lesson.slug);
         openNodePosByKey.set(key, { x: worldX, y: worldY, size: entry.size });
+        const cluster =
+          entry.lesson.cluster !== undefined
+            ? (currentClusterById.get(entry.lesson.cluster) ?? entry.cluster)
+            : undefined;
         return {
           slug: entry.lesson.slug,
           title: entry.lesson.title,
@@ -517,7 +524,7 @@ export function layoutLearnConnectedCourses(
           ...(entry.lesson.kind === undefined ? {} : { kind: entry.lesson.kind }),
           ...(entry.lesson.role === undefined ? {} : { role: entry.lesson.role }),
           ...(entry.lesson.landmark === undefined ? {} : { landmark: entry.lesson.landmark }),
-          ...(entry.cluster === undefined ? {} : { cluster: entry.cluster }),
+          ...(cluster === undefined ? {} : { cluster }),
         };
       });
 
@@ -834,15 +841,25 @@ export function triggerLearnConnectedReturn(
   return target;
 }
 
-export function consumeLearnConnectedRestore(
+/** Read-only peek so React StrictMode double-initializations never drop a pending restore. */
+export function peekLearnConnectedRestore(
   environmentId: EnvironmentId | null,
   workspaceRoot: string | null | undefined,
 ): LearnConnectedRestoreState | null {
   if (!environmentId || !workspaceRoot) return null;
+  return learnConnectedRestores.get(returnLocationKey(environmentId, workspaceRoot)) ?? null;
+}
+
+/** Clears a pending restore after commit; when `expected` is provided, only deletes that exact entry. */
+export function clearLearnConnectedRestore(
+  environmentId: EnvironmentId | null,
+  workspaceRoot: string | null | undefined,
+  expected?: LearnConnectedRestoreState | null,
+): void {
+  if (!environmentId || !workspaceRoot) return;
   const key = returnLocationKey(environmentId, workspaceRoot);
-  const restore = learnConnectedRestores.get(key) ?? null;
-  if (restore) learnConnectedRestores.delete(key);
-  return restore;
+  if (expected !== undefined && learnConnectedRestores.get(key) !== expected) return;
+  learnConnectedRestores.delete(key);
 }
 
 export function forgetLearnConnectedSession(): void {

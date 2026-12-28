@@ -116,7 +116,8 @@ import { type LearnCallResult, useLearnPermissions, useLearnRpcClient } from "~/
 
 import { CourseDetailsCard, type SelectedConnectedLessonDetails } from "./CourseDetailsCard";
 import {
-  consumeLearnConnectedRestore,
+  clearLearnConnectedRestore,
+  peekLearnConnectedRestore,
   readLearnConnectedReturn,
   resolveConnectedLessonResultMark,
   resolveLearnBuildsOn,
@@ -159,6 +160,7 @@ import {
   diffLearnUnlocks,
   isLearnStepUnavailable,
   learnCourseLocationKey,
+  learnMapNodeKey,
   learnStepNeedsRepair,
   type LearnConnectedLessonSelection,
 } from "./learnSkillTree.logic";
@@ -269,9 +271,15 @@ export function LearnWorkspaceView({
   const depth = useLearnStudioStore((state) => state.depth);
   const filter = useLearnStudioStore((state) => state.selectedFilter);
 
-  const [initialRestore] = useState(() =>
-    consumeLearnConnectedRestore(environmentId, workspaceRoot),
-  );
+  const [initialRestore] = useState(() => peekLearnConnectedRestore(environmentId, workspaceRoot));
+  const [initialRestoreWorkspaceRoot] = useState(workspaceRoot);
+  const restoredGraphConsumedRef = useRef(false);
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- clear the one-shot Back-to restore entry only after commit so StrictMode double-initializations never drop it
+  useEffect(() => {
+    if (initialRestore !== null) {
+      clearLearnConnectedRestore(environmentId, workspaceRoot, initialRestore);
+    }
+  }, [environmentId, workspaceRoot, initialRestore]);
   const [mapFooter, setMapFooter] = useState<HTMLDivElement | null>(null);
   const [mapControls, setMapControls] = useState<HTMLDivElement | null>(null);
   const [graphControls, setGraphControls] = useState<HTMLDivElement | null>(null);
@@ -322,12 +330,23 @@ export function LearnWorkspaceView({
     courseUid: tree?.courseUid,
     initialOpenSourceIds: initialRestore?.openSourceIds,
     onCourseRemoved: (removed) => {
+      const hadSelectedCourse = connectedSelection?.sourceId === removed.sourceId;
       setConnectedSelection((current) => (current?.sourceId === removed.sourceId ? null : current));
       setConnectedRemovedNotice(gt`${{ course: removed.title }} was removed.`);
-      const viewport = document.querySelector<HTMLElement>(
-        '[data-testid="learn-skill-tree-viewport"]',
-      );
-      viewport?.focus({ preventScroll: true });
+      if (background || lessonOpen || !workspaceLayoutElement) return;
+      const active = workspaceLayoutElement.ownerDocument.activeElement;
+      const escapedId = CSS.escape(removed.sourceId);
+      const focusInRemovedCourse =
+        active instanceof Element &&
+        workspaceLayoutElement.contains(active) &&
+        active.closest(
+          `[data-source-id="${escapedId}"], [data-course="${escapedId}"], [data-connected-course-button="${escapedId}"], [data-connected-course-hide="${escapedId}"]`,
+        ) !== null;
+      if (hadSelectedCourse || focusInRemovedCourse) {
+        workspaceLayoutElement
+          .querySelector<HTMLElement>('[data-testid="learn-skill-tree-viewport"]')
+          ?.focus({ preventScroll: true });
+      }
     },
   });
   const returnTarget = connected.enabled
@@ -617,7 +636,13 @@ export function LearnWorkspaceView({
     // A route chosen on another surface or in an earlier session comes back with the course.
     const savedGoal = learnRouteGoalOf(result.data);
     const studio = useLearnStudioStore.getState();
-    if (savedGoal !== null && studio.activeRouteGoalSlug === null) {
+    const keepRestoredGraph =
+      !restoredGraphConsumedRef.current &&
+      initialRestore?.mapMode === "graph" &&
+      isSameLearnWorkspaceRoot(root, initialRestoreWorkspaceRoot);
+    if (keepRestoredGraph) {
+      restoredGraphConsumedRef.current = true;
+    } else if (savedGoal !== null && studio.activeRouteGoalSlug === null) {
       studio.setActiveRouteGoalSlug(savedGoal);
     }
   };
@@ -1506,6 +1531,29 @@ export function LearnWorkspaceView({
     if (event.defaultPrevented || isEditableFocused(event.target)) return;
     handleReaderKey(event);
     handleRouteKey(event);
+    if (
+      !event.defaultPrevented &&
+      event.key === "Escape" &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey &&
+      mapMode === "graph" &&
+      !lessonOpen &&
+      connectedSelection !== null &&
+      !(
+        event.target instanceof Element &&
+        event.target.closest('[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"]')
+      )
+    ) {
+      const targetKey = learnMapNodeKey(connectedSelection.sourceId, connectedSelection.slug);
+      event.preventDefault();
+      setConnectedSelection(null);
+      workspaceLayoutElement
+        ?.querySelector<HTMLElement>(`button[data-node-key="${CSS.escape(targetKey)}"]`)
+        ?.focus({ preventScroll: true });
+      return;
+    }
     if (event.defaultPrevented) return;
     const action = matchLearnShortcut(event, navigator.platform, learnShortcuts);
     // While a session runs, the desktop host owns these globally and the overlay handles them;
@@ -1567,6 +1615,7 @@ export function LearnWorkspaceView({
       const nodeRequest = ++nodeSeq.current;
       loadNodeForEffect(selectedSlug, treeCourseId, nodeRequest);
     }
+    void connected.refresh();
   };
   useLearnResultsReload(() => {
     reloadCourse();

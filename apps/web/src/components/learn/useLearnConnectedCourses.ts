@@ -1,6 +1,7 @@
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { LearnConnectedCourse } from "@heurel/contracts/learn";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { useLearnLibraryRpcClient } from "~/rpc/learn";
 import { useServerConfigs } from "~/state/entities";
 
@@ -32,12 +33,19 @@ export function useLearnConnectedCourses({
   const [openState, setOpenState] = useState<{
     readonly key: string | null;
     readonly ids: ReadonlyArray<string>;
-  }>(() => ({ key: scopeKey, ids: initialOpenSourceIds ? [...initialOpenSourceIds] : [] }));
+    readonly seeded: boolean;
+  }>(() => ({
+    key: scopeKey,
+    ids: scopeKey !== null && initialOpenSourceIds ? [...initialOpenSourceIds] : [],
+    seeded: scopeKey !== null,
+  }));
 
   if (openState.key !== scopeKey) {
+    const useInitial = !openState.seeded && scopeKey !== null;
     setOpenState({
       key: scopeKey,
-      ids: initialOpenSourceIds ? [...initialOpenSourceIds] : [],
+      ids: useInitial && initialOpenSourceIds ? [...initialOpenSourceIds] : [],
+      seeded: openState.seeded || scopeKey !== null,
     });
   }
 
@@ -46,7 +54,7 @@ export function useLearnConnectedCourses({
     key: string | null;
     courses: ReadonlyArray<LearnConnectedCourse>;
   }>({ key: null, courses: [] });
-  const notifyRemoved = useEffectEvent(
+  const notifyRemoved = useStableCallback(
     (course: { readonly sourceId: string; readonly title: string }) => {
       onCourseRemoved?.(course);
     },
@@ -68,7 +76,7 @@ export function useLearnConnectedCourses({
       if (current.key !== key) return current;
       const nextIds = new Set(nextCourses.map((course) => course.sourceId));
       const kept = current.ids.filter((id) => nextIds.has(id));
-      return kept.length === current.ids.length ? current : { key, ids: kept };
+      return kept.length === current.ids.length ? current : { ...current, ids: kept };
     });
   };
 
@@ -121,6 +129,7 @@ export function useLearnConnectedCourses({
       if (open && has) return current;
       if (!open && !has) return current;
       return {
+        ...current,
         key: scopeKey,
         ids: open ? [...ids, sourceId] : ids.filter((id) => id !== sourceId),
       };

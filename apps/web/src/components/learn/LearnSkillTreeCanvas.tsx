@@ -811,13 +811,15 @@ export function LearnSkillTreeCanvas({
   };
 
   const lastRevealedConnectedKeyRef = useRef<string | null>(null);
-  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- pan an off-screen selected connected lesson (e.g. via Builds on or Search) into view while keeping zoom
-  useLayoutEffect(() => {
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- pan an off-screen selected connected lesson (e.g. via Builds on or Search) after the camera settles on this mode/course
+  useEffect(() => {
     if (activeConnectedKey === null) {
       lastRevealedConnectedKeyRef.current = null;
       return;
     }
     if (lastRevealedConnectedKeyRef.current === activeConnectedKey) return;
+    if (!cameraStateRef.current.initialized || cameraStateRef.current.courseId !== cameraKey)
+      return;
     if (viewportSize.width <= 0 || viewportSize.height <= 0) return;
     const entry = connectedEntriesByKey.get(activeConnectedKey);
     if (!entry) return;
@@ -843,10 +845,12 @@ export function LearnSkillTreeCanvas({
     moveViewport,
   ]);
 
-  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- pan just far enough (keeping zoom) and restore focus after Show/Hide lessons or connected search
-  useLayoutEffect(() => {
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- pan just far enough (keeping zoom) and restore focus after Show/Hide lessons or connected search once the camera settles on this mode/course
+  useEffect(() => {
     const pending = pendingConnectedRevealRef.current;
     if (!pending) return;
+    if (!cameraStateRef.current.initialized || cameraStateRef.current.courseId !== cameraKey)
+      return;
     if (viewportSize.width <= 0 || viewportSize.height <= 0) return;
     if (pending.kind === "course") {
       const box = connectedBoxes.find((candidate) => candidate.sourceId === pending.sourceId);
@@ -1072,6 +1076,14 @@ export function LearnSkillTreeCanvas({
     if (event.target instanceof Element && event.target.closest("[data-skill-tree-control]")) {
       return;
     }
+    const isNonNodeInteractive =
+      event.target instanceof Element &&
+      (event.target.closest("[data-connected-course-control], [data-course-steps-nav]") !== null ||
+        (event.target.closest("button, summary, a, input, textarea, select") !== null &&
+          event.target.closest("button[data-node-key]") === null));
+    if (isNonNodeInteractive && event.key !== "Escape") {
+      return;
+    }
     if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
       openContextMenuFromKeyboard(event);
       return;
@@ -1199,6 +1211,7 @@ export function LearnSkillTreeCanvas({
   };
   const selectConnectedResult = (sourceId: string, slug: string) => {
     const key = learnMapNodeKey(sourceId, slug);
+    if (!graph) changeMode("graph");
     if (!openConnectedSet.has(sourceId)) {
       onToggleConnectedCourse?.(sourceId, true);
     }
@@ -1276,6 +1289,14 @@ export function LearnSkillTreeCanvas({
     Number(activeCluster !== null) +
     Number(needle !== "") +
     Number(lens !== "fresh");
+  const useRovingCourseTab =
+    graph && (connectedCourseList.length > 0 || activeConnectedLayers.length > 0);
+  const ownTabStopSlug =
+    selectedSlug !== null && bySlug.has(selectedSlug)
+      ? selectedSlug
+      : layout.upNextSlug !== null && bySlug.has(layout.upNextSlug)
+        ? layout.upNextSlug
+        : (layout.nodes[0]?.node.slug ?? null);
   const ownTokens: SkillTokenNodeData[] = layout.nodes.map((entry) => {
     const { node } = entry;
     const id = learnMapNodeKey(null, node.slug);
@@ -1285,6 +1306,7 @@ export function LearnSkillTreeCanvas({
     const offRoute = routeActive && !entry.inRoute;
     return {
       id,
+      tabIndex: useRovingCourseTab ? (node.slug === ownTabStopSlug ? 0 : -1) : undefined,
       entry,
       selected,
       graph,
@@ -1313,8 +1335,12 @@ export function LearnSkillTreeCanvas({
     };
   });
 
-  const connectedTokens: SkillTokenNodeData[] = activeConnectedLayers.flatMap((layer) =>
-    layer.nodes.map((cnode): SkillTokenNodeData => {
+  const connectedTokens: SkillTokenNodeData[] = activeConnectedLayers.flatMap((layer) => {
+    const layerTabStopSlug =
+      activeConnectedSelection?.sourceId === layer.sourceId
+        ? activeConnectedSelection.slug
+        : (layer.nodes[0]?.slug ?? null);
+    return layer.nodes.map((cnode): SkillTokenNodeData => {
       const id = learnMapNodeKey(layer.sourceId, cnode.slug);
       const role = resolveLearnNodeRole({ role: cnode.role });
       const status =
@@ -1357,6 +1383,7 @@ export function LearnSkillTreeCanvas({
         draggable: false,
         animatePosition: false,
         resultMark: cnode.result,
+        tabIndex: useRovingCourseTab ? (cnode.slug === layerTabStopSlug ? 0 : -1) : undefined,
         entry,
         selected: id === activeConnectedKey,
         graph: true,
@@ -1384,8 +1411,8 @@ export function LearnSkillTreeCanvas({
           onOpenConnected?.({ sourceId: layer.sourceId, slug: cnode.slug });
         },
       };
-    }),
-  );
+    });
+  });
 
   const tokens = [...ownTokens, ...connectedTokens];
 
@@ -1827,15 +1854,17 @@ export function LearnSkillTreeCanvas({
                             </span>
                             {match.title}
                           </span>
-                          <span className="text-xs text-muted-foreground">
-                            {match.resultMark === "alone"
-                              ? gt`Passed alone`
-                              : match.resultMark === "helped"
-                                ? gt`Passed with help`
-                                : match.resultMark === "unknown"
-                                  ? gt`Results unavailable`
-                                  : gt`No result yet`}
-                          </span>
+                          {match.resultMark !== undefined ? (
+                            <span className="text-xs text-muted-foreground">
+                              {match.resultMark === "alone"
+                                ? gt`Passed alone`
+                                : match.resultMark === "helped"
+                                  ? gt`Passed with help`
+                                  : match.resultMark === "unknown"
+                                    ? gt`Results unavailable`
+                                    : gt`No result yet`}
+                            </span>
+                          ) : null}
                         </button>
                       </li>
                     ))}
@@ -2065,7 +2094,7 @@ export function LearnSkillTreeCanvas({
           />
         </div>
         {!searchFocused && connectedCourseList.length > 0 ? (
-          <nav aria-label={gt`Course steps`} className="sr-only">
+          <nav aria-label={gt`Course steps`} data-course-steps-nav className="sr-only">
             <details>
               <summary>{tree.title}</summary>
               <ol>
@@ -2094,20 +2123,24 @@ export function LearnSkillTreeCanvas({
                       {lessons.map((lesson) => {
                         const mark = resolveConnectedLessonResultMark(course, lesson.slug);
                         const resultCopy =
-                          mark === "alone"
-                            ? gt`passed alone`
-                            : mark === "helped"
-                              ? gt`passed with help`
-                              : mark === "unknown"
-                                ? gt`results unavailable`
-                                : gt`no result yet`;
+                          mark === undefined
+                            ? null
+                            : mark === "alone"
+                              ? gt`passed alone`
+                              : mark === "helped"
+                                ? gt`passed with help`
+                                : mark === "unknown"
+                                  ? gt`results unavailable`
+                                  : gt`no result yet`;
                         return (
                           <li key={lesson.slug}>
                             <button
                               type="button"
                               onClick={() => selectConnectedResult(course.sourceId, lesson.slug)}
                             >
-                              {gt`${{ course: course.title }}, ${{ title: lesson.title }}, ${{ status: resultCopy }}`}
+                              {resultCopy !== null
+                                ? gt`${{ course: course.title }}, ${{ title: lesson.title }}, ${{ status: resultCopy }}`
+                                : gt`${{ course: course.title }}, ${{ title: lesson.title }}`}
                             </button>
                           </li>
                         );

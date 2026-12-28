@@ -47,8 +47,10 @@ export interface SkillTokenNodeData extends Record<string, unknown> {
   readonly draggable?: boolean | undefined;
   /** Connected lessons appear immediately without spring motion; defaults to true. */
   readonly animatePosition?: boolean | undefined;
-  /** Explicit result mark for connected lessons (including `"unknown"` when results are unavailable). */
+  /** Explicit result mark for connected lessons (including `"unknown"` when results are unavailable). Undefined when unchecked. */
   readonly resultMark?: LearnMapResultMark | undefined;
+  /** Optional roving tabIndex for keyboard navigation between courses. */
+  readonly tabIndex?: number | undefined;
   readonly graph: boolean;
   readonly neighbor: boolean;
   readonly spotlight: boolean;
@@ -178,9 +180,9 @@ export function SkillTokenNode({
     upNext ||
     (routeActive && entry.inRoute);
 
-  let status: string;
+  let status: string | null = null;
   if (isConnected) {
-    switch (data.resultMark ?? "none") {
+    switch (data.resultMark) {
       case "alone":
         status = gt`passed alone`;
         break;
@@ -192,6 +194,9 @@ export function SkillTokenNode({
         break;
       case "none":
         status = gt`no result yet`;
+        break;
+      case undefined:
+        status = null;
         break;
     }
   } else {
@@ -229,16 +234,20 @@ export function SkillTokenNode({
     }
   }
 
-  if (readiness) status = gt`${{ status }}, ${{ readiness }}`;
+  if (readiness) status = status ? gt`${{ status }}, ${{ readiness }}` : readiness;
   const label = isConnected
     ? data.courseTitle
-      ? gt`${{ course: data.courseTitle }}, ${{ title: node.title }}, ${{ status }}`
-      : gt`${{ title: node.title }}, ${{ status }}`
+      ? status
+        ? gt`${{ course: data.courseTitle }}, ${{ title: node.title }}, ${{ status }}`
+        : gt`${{ course: data.courseTitle }}, ${{ title: node.title }}`
+      : status
+        ? gt`${{ title: node.title }}, ${{ status }}`
+        : node.title
     : role === "side"
-      ? gt`${{ title: node.title }}, side mission, ${{ status }}`
+      ? gt`${{ title: node.title }}, side mission, ${{ status: status ?? "" }}`
       : capstone
-        ? gt`${{ title: node.title }}, capstone, ${{ status }}`
-        : gt`${{ title: node.title }}, ${{ status }}`;
+        ? gt`${{ title: node.title }}, capstone, ${{ status: status ?? "" }}`
+        : gt`${{ title: node.title }}, ${{ status: status ?? "" }}`;
   const tooltip = (
     <span className="flex max-w-64 flex-col gap-1 text-start wrap-anywhere">
       <span className="font-medium text-foreground">{node.title}</span>
@@ -255,7 +264,8 @@ export function SkillTokenNode({
       <TokenTooltipStatus
         entry={entry}
         visual={visual}
-        resultMark={isConnected ? (data.resultMark ?? "none") : undefined}
+        isConnected={isConnected}
+        resultMark={isConnected ? data.resultMark : undefined}
         retrievability={retrievability}
         mistakes={mistakes}
         due={due}
@@ -301,7 +311,7 @@ export function SkillTokenNode({
             data-cluster={cluster?.id}
             aria-pressed={selected}
             aria-label={label}
-            tabIndex={offRoute ? -1 : undefined}
+            tabIndex={offRoute ? -1 : data.tabIndex}
             onPointerEnter={(event) => {
               if (data.graph && event.pointerType !== "touch") data.onHover(data.id);
             }}
@@ -342,12 +352,16 @@ export function SkillTokenNode({
               }
               strokeDasharray={unavailable && !data.graph ? "4 3" : undefined}
               className={cn(
-                "pointer-events-none absolute inset-0 size-full overflow-visible fill-background stroke-current group-focus-visible/glyph:stroke-ring group-focus-visible/glyph:drop-shadow-md",
+                "pointer-events-none absolute inset-0 size-full overflow-visible stroke-current group-focus-visible/glyph:stroke-ring group-focus-visible/glyph:drop-shadow-md",
+                isConnected ? "fill-card" : "fill-background",
                 (data.spotlight || dragging) && "drop-shadow-md drop-shadow-current/50",
                 (selected || startHere) && "stroke-primary drop-shadow-lg drop-shadow-primary/60",
               )}
             >
-              <g className="stroke-background" strokeDasharray="none">
+              <g
+                className={isConnected ? "stroke-card" : "stroke-background"}
+                strokeDasharray="none"
+              >
                 {shape}
               </g>
               <g fill="none" className={tokenForeground}>
@@ -382,7 +396,12 @@ export function SkillTokenNode({
               />
             )}
             {statuses.count > 0 ? (
-              <TokenStatusStack statuses={statuses} graph={data.graph} selected={selected} />
+              <TokenStatusStack
+                statuses={statuses}
+                graph={data.graph}
+                selected={selected}
+                onCard={isConnected}
+              />
             ) : null}
           </button>
         }
@@ -407,7 +426,10 @@ export function SkillTokenNode({
       {(unavailable || learnStepNeedsRepair(node)) && !offRoute ? (
         <span
           style={{ scale: badgeScale, transformOrigin: "bottom center" }}
-          className="pointer-events-none absolute bottom-full left-1/2 mb-1.5 inline-flex -translate-x-1/2 rounded-sm bg-background whitespace-nowrap"
+          className={cn(
+            "pointer-events-none absolute bottom-full left-1/2 mb-1.5 inline-flex -translate-x-1/2 rounded-sm whitespace-nowrap",
+            isConnected ? "bg-card" : "bg-background",
+          )}
         >
           <span className={cn("inline-flex", tokenForeground)}>
             <Badge size="micro" variant={unavailable ? "secondary" : "warning"}>
@@ -441,7 +463,8 @@ export function SkillTokenNode({
       >
         <span
           className={cn(
-            "line-clamp-2 bg-background",
+            "line-clamp-2",
+            isConnected ? "bg-card" : "bg-background",
             data.graph ? "rounded-sm px-1 text-base leading-4" : "text-xs",
             landmark || capstone || selected ? "font-semibold" : "font-medium",
             !data.graph && visual === "locked" && !selected
@@ -531,6 +554,7 @@ function SkillTokenActionsToolbar({
 function TokenTooltipStatus({
   entry,
   visual,
+  isConnected,
   resultMark,
   retrievability,
   mistakes,
@@ -539,6 +563,7 @@ function TokenTooltipStatus({
 }: {
   readonly entry: LearnSkillTreeLayoutNode;
   readonly visual: LearnNodeVisual;
+  readonly isConnected: boolean;
   readonly resultMark?: LearnMapResultMark | undefined;
   readonly retrievability: number | null;
   readonly mistakes: number;
@@ -547,7 +572,8 @@ function TokenTooltipStatus({
 }) {
   const gt = useGT();
   const { node, done } = entry;
-  if (resultMark !== undefined) {
+  if (isConnected) {
+    if (resultMark === undefined) return null;
     const label =
       resultMark === "alone"
         ? gt`Passed alone`
@@ -619,12 +645,17 @@ function TokenStatusStack({
   graph,
   statuses,
   selected,
+  onCard = false,
 }: {
   readonly graph: boolean;
   readonly statuses: ReturnType<typeof tokenStatuses>;
   readonly selected: boolean;
+  readonly onCard?: boolean | undefined;
 }) {
   const { primary, due, mistakes, count } = statuses;
+  const ring = onCard
+    ? "rounded-full bg-card ring-2 ring-card"
+    : "rounded-full bg-background ring-2 ring-background";
   return (
     <span
       data-testid="learn-node-status-stack"
@@ -633,7 +664,7 @@ function TokenStatusStack({
       className="pointer-events-none absolute bottom-0 left-[calc(100%-1rem)] isolate flex w-max items-center *:not-first:-ms-1"
     >
       {primary === "owned" ? (
-        <span className="rounded-full bg-background ring-2 ring-background">
+        <span className={ring}>
           <span
             className={cn(
               "flex size-4 items-center justify-center rounded-full bg-success text-white",
@@ -645,7 +676,7 @@ function TokenStatusStack({
         </span>
       ) : null}
       {primary === "assisted" ? (
-        <span className="rounded-full bg-background ring-2 ring-background">
+        <span className={ring}>
           <span
             className={cn(
               "flex h-4 w-9 items-center justify-center gap-0.5 rounded-full border border-border bg-card text-3xs leading-none font-semibold text-foreground tabular-nums",
@@ -659,7 +690,7 @@ function TokenStatusStack({
         </span>
       ) : null}
       {primary === "unknown" ? (
-        <span className="rounded-full bg-background ring-2 ring-background">
+        <span className={ring}>
           <span
             data-testid="learn-node-result-unknown"
             className={cn(

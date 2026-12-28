@@ -6,11 +6,13 @@ import {
   CONNECTED_CLOSED_WIDTH,
   CONNECTED_COURSE_GAP,
   CONNECTED_OWN_COURSE_GAP,
-  consumeLearnConnectedRestore,
+  clearLearnConnectedRestore,
   fitLearnMapWithConnected,
   forgetLearnConnectedSession,
   layoutLearnConnectedCourses,
+  peekLearnConnectedRestore,
   readLearnConnectedReturn,
+  resolveConnectedLessonResultMark,
   resolveLearnBuildsOn,
   revealLearnConnectedRect,
   saveLearnConnectedReturn,
@@ -225,6 +227,30 @@ describe("learnConnectedCourses.logic", () => {
       chaptersCount: 0,
       passedAloneCount: null,
     });
+    const unchecked = makeConnectedCourse("src-unchecked", "Unchecked", 2, {
+      source: "unchecked",
+      results: undefined,
+    });
+    expect(resolveConnectedLessonResultMark(unchecked, "l-0")).toBeUndefined();
+  });
+
+  it("refreshes renamed chapter titles without re-laying out cached connected courses", () => {
+    const cache: LearnConnectedLayoutCache = new Map();
+    const initial = makeConnectedCourse("src-js", "JavaScript", 3, { clusters: 1 });
+    const first = layoutLearnConnectedCourses(ownLayout, [initial], new Set(["src-js"]), { cache });
+    const renamed: LearnConnectedCourse = {
+      ...initial,
+      picture: {
+        ...initial.picture!,
+        clusters: [{ id: "c-0", title: "Foundations Renamed", color: "blue" }],
+      },
+    };
+    const second = layoutLearnConnectedCourses(ownLayout, [renamed], new Set(["src-js"]), {
+      cache,
+    });
+    expect(second.layers[0]?.nodes[0]?.cluster?.title).toBe("Foundations Renamed");
+    expect(second.layers[0]?.nodes[0]?.x).toBe(first.layers[0]?.nodes[0]?.x);
+    expect(second.layers[0]?.nodes[0]?.y).toBe(first.layers[0]?.nodes[0]?.y);
   });
 
   it("fits open connected frames down to 12% zoom and pans just far enough to reveal an off-screen box", () => {
@@ -294,13 +320,17 @@ describe("learnConnectedCourses.logic", () => {
     expect(triggered?.fromWorkspaceRoot).toBe("/courses/ts");
     expect(readLearnConnectedReturn(envA, "/courses/js")).toBeNull();
 
-    const restored = consumeLearnConnectedRestore(envA, "/courses/ts");
-    expect(restored).toEqual({
+    // StrictMode-safe: peeking twice returns the same restore until explicitly cleared after commit.
+    const firstPeek = peekLearnConnectedRestore(envA, "/courses/ts");
+    const secondPeek = peekLearnConnectedRestore(envA, "/courses/ts");
+    expect(firstPeek).toEqual({
       mapMode: "graph",
       selectedSlug: "types",
       selectedConnected: { sourceId: "src-js", slug: "l-0" },
       openSourceIds: ["src-js"],
     });
-    expect(consumeLearnConnectedRestore(envA, "/courses/ts")).toBeNull();
+    expect(secondPeek).toBe(firstPeek);
+    clearLearnConnectedRestore(envA, "/courses/ts", firstPeek);
+    expect(peekLearnConnectedRestore(envA, "/courses/ts")).toBeNull();
   });
 });

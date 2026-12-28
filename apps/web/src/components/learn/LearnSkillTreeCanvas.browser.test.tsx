@@ -2032,11 +2032,12 @@ describe("LearnSkillTreeCanvas multi-course foundation", () => {
 
     await using screen = await render(<InteractiveMap courses={[jsCourse]} />);
 
-    // Closed big node: one button for the card, sibling menu button outside it (not nested).
+    // Closed big node: one button for the card ("Show JavaScript lessons"), sibling menu button outside it (not nested).
     const card = document.querySelector<HTMLElement>(
       '[data-testid="learn-connected-course-card"][data-source-id="src-js"]',
     )!;
     expect(card).not.toBeNull();
+    expect(card.getAttribute("aria-label")).toBe("JavaScript, connected course");
     const bigButton = card.querySelector<HTMLButtonElement>(
       'button[data-connected-course-button="src-js"]',
     )!;
@@ -2044,11 +2045,38 @@ describe("LearnSkillTreeCanvas multi-course foundation", () => {
       '[data-testid="learn-connected-course-menu-src-js"]',
     )!;
     expect(bigButton).not.toBeNull();
+    expect(bigButton.getAttribute("aria-label")).toBe("Show JavaScript lessons");
     expect(menuButton).not.toBeNull();
     expect(bigButton.contains(menuButton)).toBe(false);
     expect(card.textContent).toContain("2 chapters");
     expect(card.textContent).toContain("1 of 4 passed alone");
     expect(card.textContent).toContain("Show lessons");
+
+    // Pressing Enter on the focused closed big node opens JavaScript instead of being hijacked by the map.
+    bigButton.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect
+      .element(page.getByTestId("learn-connected-course-frame-header"))
+      .toBeInTheDocument();
+    // Roving tabIndex: only one own lesson and one connected lesson are Tab stops.
+    const ownTabStops = Array.from(
+      document.querySelectorAll<HTMLButtonElement>("button[data-node-key]:not([data-course])"),
+    ).filter((btn) => btn.tabIndex === 0);
+    const connectedTabStops = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('button[data-node-key][data-course="src-js"]'),
+    ).filter((btn) => btn.tabIndex === 0);
+    expect(ownTabStops).toHaveLength(1);
+    expect(connectedTabStops).toHaveLength(1);
+
+    // Close again with Escape from Hide lessons so we can test closed-course search.
+    const hideBtn = document.querySelector<HTMLButtonElement>(
+      'button[data-connected-course-hide="src-js"]',
+    )!;
+    hideBtn.focus();
+    await userEvent.keyboard("{Escape}");
+    await expect
+      .element(page.getByRole("button", { name: "Show JavaScript lessons" }))
+      .toBeInTheDocument();
 
     // Fixed "Course steps" screen-reader list exists even when search is NOT focused.
     const srSteps = page.getByRole("navigation", { name: "Course steps" });
@@ -2076,7 +2104,7 @@ describe("LearnSkillTreeCanvas multi-course foundation", () => {
     expect(onSelectConnected).toHaveBeenLastCalledWith(null);
     await userEvent.keyboard("{Escape}");
     await expect
-      .element(page.getByRole("button", { name: "JavaScript, connected course" }))
+      .element(page.getByRole("button", { name: "Show JavaScript lessons" }))
       .toBeInTheDocument();
     await expect
       .poll(() => document.activeElement?.getAttribute("data-connected-course-button"))
