@@ -1,4 +1,11 @@
-import { DEFAULT_LEARN_GRAPH_SETTINGS, layoutLearnSkillTree } from "./learnSkillTree.logic";
+import {
+  DEFAULT_LEARN_GRAPH_SETTINGS,
+  layoutLearnSkillTree,
+  learnMapNodeKey,
+  type LearnConnectedLessonSelection,
+  type LearnConnectedMapLayer,
+} from "./learnSkillTree.logic";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { LearnTreeNodeSummary, LearnTreeSnapshot } from "@heurel/contracts/learn";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -148,10 +155,15 @@ const cardOf = (slug: string) =>
   )!;
 
 function Harness(props: {
+  readonly environmentId?: EnvironmentId | null;
   readonly graph?: boolean;
   readonly onOpenDetails?: () => void;
   readonly tree?: LearnTreeSnapshot;
   readonly selectedSlug?: string | null;
+  readonly connectedLayers?: ReadonlyArray<LearnConnectedMapLayer>;
+  readonly selectedConnected?: LearnConnectedLessonSelection | null;
+  readonly onSelectConnected?: (selection: LearnConnectedLessonSelection | null) => void;
+  readonly onOpenConnected?: (selection: LearnConnectedLessonSelection) => void;
   readonly filter?: LearnSkillTreeFilter;
   readonly insetRight?: number;
   readonly detailsShown?: boolean;
@@ -162,15 +174,24 @@ function Harness(props: {
   readonly onSelectNode?: (slug: string) => void;
   readonly onFilterChange?: (filter: LearnSkillTreeFilter) => void;
   readonly onOpenNode?: (slug: string) => void;
-  readonly arrival?: { readonly slug: string; readonly unlocked: ReadonlyArray<string> };
+  readonly arrival?: {
+    readonly slug: string;
+    readonly unlocked: ReadonlyArray<string>;
+    readonly forceFocus?: boolean;
+  };
 }) {
   return (
     <div style={{ width: props.width ?? 1100, height: 700, display: "flex" }}>
       <LearnSkillTreeCanvas
+        environmentId={props.environmentId}
         {...(props.graph ? { mode: "graph" as const } : {})}
         onOpenDetails={props.onOpenDetails}
         tree={props.tree ?? TREE}
         selectedSlug={props.selectedSlug === undefined ? "bevel" : props.selectedSlug}
+        connectedLayers={props.connectedLayers}
+        selectedConnected={props.selectedConnected}
+        onSelectConnected={props.onSelectConnected}
+        onOpenConnected={props.onOpenConnected}
         filter={props.filter ?? "all"}
         insetRight={props.insetRight ?? 0}
         detailsShown={props.detailsShown ?? false}
@@ -1631,4 +1652,281 @@ it("keeps large graphs accessible while drawing distant tokens on canvas", async
     .toBe(true);
   await userEvent.keyboard("{Enter}");
   expect(opened).toHaveBeenCalledWith("lesson-299");
+});
+
+describe("LearnSkillTreeCanvas multi-course foundation", () => {
+  it("keeps two courses with identical slugs separate for clicks, marks, dragging, and keyboard", async () => {
+    await using _viewport = await widenViewport();
+    const onSelectNode = vi.fn();
+    const onSelectConnected = vi.fn();
+    const onOpenConnected = vi.fn();
+    const connectedLayer: LearnConnectedMapLayer = {
+      sourceId: "src-js",
+      title: "JavaScript",
+      nodes: [
+        {
+          slug: "viewport",
+          title: "JS Viewport",
+          x: -260,
+          y: 40,
+          size: 44,
+          labelWidth: 112,
+          labelHeight: 32,
+          written: true,
+          result: "unknown",
+        },
+        {
+          slug: "bevel",
+          title: "JS Bevel",
+          x: -120,
+          y: 40,
+          size: 44,
+          labelWidth: 112,
+          labelHeight: 32,
+          written: true,
+          result: "helped",
+        },
+      ],
+      edges: [
+        {
+          id: "cross-1",
+          fromKey: learnMapNodeKey("src-js", "viewport"),
+          toKey: learnMapNodeKey(null, "viewport"),
+          points: [
+            { x: -238, y: 62 },
+            { x: 0, y: 62 },
+          ],
+          path: "M-238,62L0,62",
+          crossCourse: true,
+        },
+      ],
+    };
+
+    await using screen = await render(
+      <Harness
+        graph
+        tree={TREE}
+        selectedSlug="bevel"
+        connectedLayers={[connectedLayer]}
+        selectedConnected={null}
+        onSelectNode={onSelectNode}
+        onSelectConnected={onSelectConnected}
+        onOpenConnected={onOpenConnected}
+      />,
+    );
+
+    const ownViewport = document.querySelector<HTMLButtonElement>(
+      'button[data-node-key="viewport"]',
+    )!;
+    const connectedViewportKey = learnMapNodeKey("src-js", "viewport");
+    const connectedViewport = document.querySelector<HTMLButtonElement>(
+      `button[data-node-key="${connectedViewportKey}"]`,
+    )!;
+    expect(ownViewport).not.toBeNull();
+    expect(connectedViewport).not.toBeNull();
+    expect(connectedViewport.dataset.resultMark).toBe("unknown");
+    expect(
+      connectedViewport.querySelector('[data-testid="learn-node-result-unknown"]'),
+    ).not.toBeNull();
+
+    // Clicking the connected lesson selects only the connected lesson, never own onSelectNode.
+    await userEvent.click(connectedViewport);
+    expect(onSelectConnected).toHaveBeenLastCalledWith({ sourceId: "src-js", slug: "viewport" });
+    expect(onSelectNode).not.toHaveBeenCalled();
+
+    // Dragging a connected lesson pans the map instead of moving the connected node or own nodes.
+    const ownBefore = graphPosition("viewport");
+    const connectedNodeEl = document.querySelector<HTMLElement>(
+      `[data-map-node][data-id="${connectedViewportKey}"]`,
+    )!;
+    const connectedBefore = connectedNodeEl.style.transform;
+    const box = connectedViewport.getBoundingClientRect();
+    const pointer = (type: string, dx: number) =>
+      connectedViewport.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          clientX: box.left + box.width / 2 + dx,
+          clientY: box.top + box.height / 2,
+        }),
+      );
+    pointer("pointerdown", 0);
+    pointer("pointermove", 50);
+    pointer("pointerup", 50);
+    expect(connectedNodeEl.style.transform).toBe(connectedBefore);
+    expect(graphPosition("viewport")).toEqual(ownBefore);
+
+    // Arrow navigation inside the connected course stays on the connected course's keys.
+    await screen.rerender(
+      <Harness
+        graph
+        tree={TREE}
+        selectedSlug="bevel"
+        connectedLayers={[connectedLayer]}
+        selectedConnected={{ sourceId: "src-js", slug: "viewport" }}
+        onSelectNode={onSelectNode}
+        onSelectConnected={onSelectConnected}
+        onOpenConnected={onOpenConnected}
+      />,
+    );
+    connectedViewport.focus({ preventScroll: true });
+    await userEvent.keyboard("{ArrowRight}");
+    expect(onSelectConnected).toHaveBeenLastCalledWith({ sourceId: "src-js", slug: "bevel" });
+    expect(onSelectNode).not.toHaveBeenCalled();
+
+    // Hovering a connected lesson and then collapsing its layer must clear hover so own lessons are not dimmed now or when re-expanded.
+    await userEvent.hover(connectedViewport);
+    await expect
+      .poll(() =>
+        document.querySelector('button[data-node-key="boolean"]')?.hasAttribute("data-dimmed"),
+      )
+      .toBe(true);
+    const onOpenNode = vi.fn();
+    await screen.rerender(
+      <Harness
+        graph
+        tree={TREE}
+        selectedSlug="bevel"
+        connectedLayers={[]}
+        selectedConnected={{ sourceId: "src-js", slug: "viewport" }}
+        onSelectNode={onSelectNode}
+        onOpenNode={onOpenNode}
+        onSelectConnected={onSelectConnected}
+        onOpenConnected={onOpenConnected}
+      />,
+    );
+    expect(
+      document.querySelector('button[data-node-key="boolean"]')?.hasAttribute("data-dimmed"),
+    ).toBe(false);
+    // With the connected layer unmounted, own selection is active again and keyboard Enter/arrows operate on own lessons without leaking connected keys.
+    expect(
+      document.querySelector('button[data-node-key="bevel"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    const viewportEl = page.getByTestId("learn-skill-tree-viewport").element() as HTMLElement;
+    viewportEl.focus();
+    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+    await userEvent.click(page.getByRole("menuitem", { name: /^Open node/ }));
+    expect(onOpenNode).toHaveBeenLastCalledWith("bevel");
+    expect(onSelectNode).not.toHaveBeenCalled();
+    onOpenNode.mockClear();
+    viewportEl.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(onOpenNode).toHaveBeenLastCalledWith("bevel");
+    expect(onOpenConnected).not.toHaveBeenCalled();
+    await userEvent.keyboard("{ArrowUp}");
+    expect(onSelectNode).toHaveBeenCalled();
+    expect(onSelectNode.mock.calls.every(([slug]) => !String(slug).startsWith("connected:"))).toBe(
+      true,
+    );
+
+    // Re-expanding the connected layer with the pointer elsewhere must not phantom-dim own lessons.
+    await userEvent.unhover(viewportEl);
+    await screen.rerender(
+      <Harness
+        graph
+        tree={TREE}
+        selectedSlug="bevel"
+        connectedLayers={[connectedLayer]}
+        selectedConnected={null}
+        onSelectNode={onSelectNode}
+        onOpenNode={onOpenNode}
+        onSelectConnected={onSelectConnected}
+        onOpenConnected={onOpenConnected}
+      />,
+    );
+    expect(
+      document.querySelector('button[data-node-key="boolean"]')?.hasAttribute("data-dimmed"),
+    ).toBe(false);
+
+    // Switching to Path ignores any stale selectedConnected for Enter and arrow keys.
+    onOpenNode.mockClear();
+    await screen.rerender(
+      <Harness
+        tree={TREE}
+        selectedSlug="bevel"
+        connectedLayers={[connectedLayer]}
+        selectedConnected={{ sourceId: "src-js", slug: "viewport" }}
+        onSelectNode={onSelectNode}
+        onOpenNode={onOpenNode}
+        onSelectConnected={onSelectConnected}
+        onOpenConnected={onOpenConnected}
+      />,
+    );
+    viewportEl.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(onOpenNode).toHaveBeenLastCalledWith("bevel");
+    expect(onOpenConnected).not.toHaveBeenCalled();
+  });
+
+  it("keeps keyboard focus on its lesson when crossing from 64 to 65 lessons", async () => {
+    await using _viewport = await widenViewport();
+    const makeBigTree = (count: number): LearnTreeSnapshot => ({
+      ...TREE,
+      courseId: "threshold-64-65",
+      nodes: Array.from({ length: count }, (_, i) =>
+        node(`step-${i}`, {
+          title: `Step ${i}`,
+          prerequisites: i ? [`step-${Math.floor((i - 1) / 2)}`] : [],
+        }),
+      ),
+    });
+
+    await using screen = await render(<Harness graph tree={makeBigTree(64)} selectedSlug={null} />);
+    const target = document.querySelector<HTMLButtonElement>('button[data-node-key="step-10"]')!;
+    expect(target.closest("[data-map-node]")).not.toBeNull();
+    target.focus({ preventScroll: true });
+    expect(document.activeElement).toBe(target);
+
+    await screen.rerender(<Harness graph tree={makeBigTree(65)} selectedSlug={null} />);
+    await expect
+      .poll(() => (document.activeElement as HTMLElement | null)?.dataset.nodeKey)
+      .toBe("step-10");
+  });
+
+  it("keeps landmark names at least 12px tall at 12% zoom and separates cameras by computer and folder", async () => {
+    await using _viewport = await widenViewport();
+    using _motion = reduceMotion();
+    await using screen = await render(
+      <Harness
+        environmentId={EnvironmentId.make("env-a")}
+        graph
+        width={WIDE}
+        tree={{ ...CLUSTER_TREE, workspaceRoot: "/courses/rust-a" }}
+        selectedSlug={null}
+      />,
+    );
+
+    // Zoom all the way down to 12%.
+    for (let step = 0; step < 12; step += 1) zoomWithWheel(200);
+    await expect.poll(zoomPercent).toBe(12);
+    const landmarkLabel = cardOf("ownership-map").querySelector<HTMLElement>(
+      '[data-testid="learn-node-label"]',
+    )!;
+    expect(landmarkLabel.getBoundingClientRect().height).toBeGreaterThanOrEqual(12);
+
+    // Same courseId in another folder starts fresh (100%), not at 12%.
+    await screen.rerender(
+      <Harness
+        environmentId={EnvironmentId.make("env-a")}
+        graph
+        width={WIDE}
+        tree={{ ...CLUSTER_TREE, workspaceRoot: "/courses/rust-b" }}
+        selectedSlug={null}
+      />,
+    );
+    await expect.poll(zoomPercent).toBe(100);
+
+    // Same folder and courseId on another computer also starts fresh (100%).
+    await screen.rerender(
+      <Harness
+        environmentId={EnvironmentId.make("env-b")}
+        graph
+        width={WIDE}
+        tree={{ ...CLUSTER_TREE, workspaceRoot: "/courses/rust-a" }}
+        selectedSlug={null}
+      />,
+    );
+    await expect.poll(zoomPercent).toBe(100);
+  });
 });

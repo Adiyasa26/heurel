@@ -1,7 +1,12 @@
 import { observeResize } from "~/lib/observeResize";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { ContextMenuItem } from "@heurel/contracts/ipc";
 import type { LearnAnalogyLens, LearnTreeSnapshot } from "@heurel/contracts/learn";
-import { isLearnNodeDone, unmetLearnPrerequisites } from "@heurel/shared/learnTree";
+import {
+  isLearnNodeDone,
+  resolveLearnNodeRole,
+  unmetLearnPrerequisites,
+} from "@heurel/shared/learnTree";
 import {
   createMapCamera,
   MapSurface,
@@ -65,6 +70,10 @@ import {
   focusLearnSkillTree,
   isLearnNodeDue,
   isLearnStepUnavailable,
+  learnCourseLocationKey,
+  learnMapNodeKey,
+  type LearnConnectedLessonSelection,
+  type LearnConnectedMapLayer,
   type LearnGraphSettings,
   layoutLearnSkillTree,
   layoutLearnSkillTreeGeometry,
@@ -72,9 +81,10 @@ import {
   learnDueSlugSet,
   learnSkillTreeRouteRegion,
   type LearnSkillTreeGeometry,
+  type LearnSkillTreeLayoutNode,
   type LearnSkillTreeView,
   matchesLearnSkillTreeFilter,
-  nearestLearnSkillNode,
+  nearestLearnMapNode,
   refocusLearnSkillTree,
   resolveGraphOverlaps,
   revealLearnSkillTreeNode,
@@ -214,6 +224,7 @@ function cameraDuration(): number {
 }
 
 export interface LearnSkillTreeCanvasProps {
+  readonly environmentId?: EnvironmentId | null | undefined;
   readonly onOpenDetails?: (() => void) | undefined;
   readonly footerHost?: HTMLDivElement | null;
   readonly controlsHost?: HTMLDivElement | null;
@@ -222,6 +233,14 @@ export interface LearnSkillTreeCanvasProps {
   readonly onModeChange?: (mode: "path" | "graph") => void;
   readonly tree: LearnTreeSnapshot;
   readonly selectedSlug: string | null;
+  /** Optional connected-course layers drawn beside the own course in Graph mode. */
+  readonly connectedLayers?: ReadonlyArray<LearnConnectedMapLayer> | undefined;
+  /** Connected-course lesson selection, kept separate from own-course `selectedSlug`. */
+  readonly selectedConnected?: LearnConnectedLessonSelection | null | undefined;
+  readonly onSelectConnected?:
+    | ((selection: LearnConnectedLessonSelection | null) => void)
+    | undefined;
+  readonly onOpenConnected?: ((selection: LearnConnectedLessonSelection) => void) | undefined;
   readonly filter: LearnSkillTreeFilter;
   /** Room the floating details card covers on the right, so Fit centers in what stays visible. */
   readonly insetRight: number;
@@ -236,8 +255,12 @@ export interface LearnSkillTreeCanvasProps {
   readonly routeSlugs?: ReadonlyArray<string> | undefined;
   /** Leaves the guided path for the full graph. */
   readonly onRouteGoalChange?: ((slug: string | null) => void) | undefined;
-  /** The node the learner just came back from, panned into view once, and what its pass opened. */
-  readonly arrival?: { readonly slug: string; readonly unlocked: ReadonlyArray<string> } | null;
+  /** The node the learner just came back from (or was directed to), panned into view once. */
+  readonly arrival?: {
+    readonly slug: string;
+    readonly unlocked: ReadonlyArray<string>;
+    readonly forceFocus?: boolean | undefined;
+  } | null;
 }
 
 /**
@@ -246,8 +269,13 @@ export interface LearnSkillTreeCanvasProps {
  * the step up next.
  */
 export function LearnSkillTreeCanvas({
+  environmentId = null,
   tree,
   selectedSlug,
+  connectedLayers,
+  selectedConnected = null,
+  onSelectConnected,
+  onOpenConnected,
   filter,
   insetRight,
   detailsShown,
@@ -269,24 +297,25 @@ export function LearnSkillTreeCanvas({
   const [localMode, setLocalMode] = useState<"path" | "graph">("path");
   const mode = controlledMode ?? localMode;
   const graph = mode === "graph";
-  const cameraKey = JSON.stringify([tree.courseId, mode]);
+  const courseKey = learnCourseLocationKey(environmentId, tree.workspaceRoot, tree.courseId);
+  const cameraKey = JSON.stringify([courseKey, mode]);
   const routeGoalSlug = graph ? null : pathGoal;
   const [ownGraphView, setOwnGraphView] = useState(() => ({
-    courseId: tree.courseId,
-    view: learnGraphViews.get(tree.courseId) ?? DEFAULT_GRAPH_VIEW,
+    courseKey,
+    view: learnGraphViews.get(courseKey) ?? DEFAULT_GRAPH_VIEW,
   }));
   const previousView =
-    ownGraphView.courseId === tree.courseId
+    ownGraphView.courseKey === courseKey
       ? ownGraphView.view
-      : (learnGraphViews.get(tree.courseId) ?? DEFAULT_GRAPH_VIEW);
+      : (learnGraphViews.get(courseKey) ?? DEFAULT_GRAPH_VIEW);
   const graphView = graph ? layoutGraphView(tree, previousView) : previousView;
-  if (ownGraphView.courseId !== tree.courseId || graphView !== previousView) {
-    setOwnGraphView({ courseId: tree.courseId, view: graphView });
+  if (ownGraphView.courseKey !== courseKey || graphView !== previousView) {
+    setOwnGraphView({ courseKey, view: graphView });
   }
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- persist only committed graph layouts alongside the session camera
   useLayoutEffect(() => {
-    if (graph) learnGraphViews.set(tree.courseId, graphView);
-  }, [graph, tree.courseId, graphView]);
+    if (graph) learnGraphViews.set(courseKey, graphView);
+  }, [graph, courseKey, graphView]);
   const { graphSettings, nodeScale, labels, pinnedSlugs } = graphView;
   // A dragged slider previews its value here; the layout reruns only once it is released.
   const [geometryDraft, setGeometryDraft] = useState<{
@@ -306,7 +335,8 @@ export function LearnSkillTreeCanvas({
     lastAutoTarget: Viewport | null;
     pendingTarget: Viewport | null;
     viewBeforeRoute: { readonly viewport: Viewport; readonly hadUserCamera: boolean } | null;
-    pendingArrival: string | null;
+    pendingArrival: LearnSkillTreeCanvasProps["arrival"];
+    lastArrival: LearnSkillTreeCanvasProps["arrival"];
   }>({
     initialized: false,
     courseId: cameraKey,
@@ -315,11 +345,12 @@ export function LearnSkillTreeCanvas({
     lastAutoTarget: null,
     pendingTarget: null,
     viewBeforeRoute: null,
-    pendingArrival: arrival?.slug ?? null,
+    pendingArrival: arrival,
+    lastArrival: arrival,
   });
 
   const updateGraphView = (view: LearnGraphView) => {
-    setOwnGraphView({ courseId: tree.courseId, view });
+    setOwnGraphView({ courseKey, view });
   };
   const relayoutGraph = (view: LearnGraphView) => {
     cameraStateRef.current.hasUserCamera = false;
@@ -510,6 +541,10 @@ export function LearnSkillTreeCanvas({
       return;
     }
     const state = cameraStateRef.current;
+    if (arrival !== state.lastArrival) {
+      state.lastArrival = arrival;
+      if (arrival !== null) state.pendingArrival = arrival;
+    }
     const autoView = () =>
       toViewport(
         graph
@@ -520,21 +555,34 @@ export function LearnSkillTreeCanvas({
               viewportSize.height,
             ),
       );
+    const focusArrival = (slug: string, duration: number) => {
+      const target = refocusLearnSkillTree(layout, slug, viewportSize, inset);
+      if (target === null) return false;
+      const next = toViewport(settlePathView(target, viewportSize.height));
+      state.hasUserCamera = true;
+      state.lastAutoTarget = null;
+      if (!routeActive) learnMapCameras.set(cameraKey, next);
+      moveViewport(next, duration);
+      return true;
+    };
 
     if (!state.initialized) {
       state.initialized = true;
       state.courseId = cameraKey;
       state.routeKey = routeKey;
       const saved = routeActive ? undefined : learnMapCameras.get(cameraKey);
+      const pending = state.pendingArrival;
+      state.pendingArrival = null;
+      if (pending?.forceFocus && focusArrival(pending.slug, 0)) {
+        return;
+      }
       state.hasUserCamera = saved !== undefined;
       const base = saved ?? autoView();
       state.lastAutoTarget = saved ? null : base;
       moveViewport(base, 0);
 
-      if (state.pendingArrival !== null) {
-        const arrivalSlug = state.pendingArrival;
-        state.pendingArrival = null;
-        const entry = layout.nodes.find((candidate) => candidate.node.slug === arrivalSlug);
+      if (pending != null) {
+        const entry = layout.nodes.find((candidate) => candidate.node.slug === pending.slug);
         if (entry?.inRoute) {
           const baseAsView = toView(base);
           const revealed = revealLearnSkillTreeNode(entry, baseAsView, viewportSize, inset);
@@ -558,17 +606,21 @@ export function LearnSkillTreeCanvas({
       state.hasUserCamera = saved !== undefined;
       const reveal = state.pendingArrival;
       state.pendingArrival = null;
-      const target = reveal && refocusLearnSkillTree(layout, reveal, viewportSize, inset);
-      const next = target
-        ? toViewport(settlePathView(target, viewportSize.height))
-        : (saved ?? autoView());
-      if (target) {
-        state.hasUserCamera = true;
-        learnMapCameras.set(cameraKey, next);
+      if (reveal && focusArrival(reveal.slug, 0)) {
+        return;
       }
+      const next = saved ?? autoView();
       state.lastAutoTarget = state.hasUserCamera ? null : next;
       moveViewport(next, 0);
       return;
+    }
+
+    if (state.pendingArrival?.forceFocus) {
+      const reveal = state.pendingArrival;
+      state.pendingArrival = null;
+      if (focusArrival(reveal.slug, cameraDuration())) {
+        return;
+      }
     }
 
     if (state.routeKey !== routeKey) {
@@ -615,6 +667,7 @@ export function LearnSkillTreeCanvas({
       }
     }
   }, [
+    arrival,
     cameraStateRef,
     selectedSlug,
     graph,
@@ -630,6 +683,37 @@ export function LearnSkillTreeCanvas({
     viewportSize,
   ]);
 
+  const activeConnectedLayers = graph ? (connectedLayers ?? []) : [];
+  const connectedEntriesByKey = new Map<
+    string,
+    {
+      readonly sourceId: string;
+      readonly slug: string;
+      readonly x: number;
+      readonly y: number;
+      readonly size: number;
+    }
+  >();
+  for (const layer of activeConnectedLayers) {
+    for (const cnode of layer.nodes) {
+      connectedEntriesByKey.set(learnMapNodeKey(layer.sourceId, cnode.slug), {
+        sourceId: layer.sourceId,
+        slug: cnode.slug,
+        x: cnode.x,
+        y: cnode.y,
+        size: cnode.size,
+      });
+    }
+  }
+  const rawConnectedKey =
+    graph && selectedConnected !== null
+      ? learnMapNodeKey(selectedConnected.sourceId, selectedConnected.slug)
+      : null;
+  const activeConnectedKey =
+    rawConnectedKey !== null && connectedEntriesByKey.has(rawConnectedKey) ? rawConnectedKey : null;
+  const activeConnectedSelection =
+    activeConnectedKey !== null && selectedConnected !== null ? selectedConnected : null;
+
   const handleMove = (viewport: Viewport) => {
     cameraStateRef.current.hasUserCamera = true;
     cameraStateRef.current.lastAutoTarget = null;
@@ -638,8 +722,9 @@ export function LearnSkillTreeCanvas({
   };
 
   // Keeps a token the keyboard reached on screen without moving a view that already shows it.
-  const bringIntoView = (slug: string) => {
-    const entry = layout.nodes.find((candidate) => candidate.node.slug === slug);
+  const bringIntoView = (id: string) => {
+    const entry =
+      layout.nodes.find((candidate) => candidate.node.slug === id) ?? connectedEntriesByKey.get(id);
     const { width, height } = viewportSize;
     if (!entry || width <= 0 || height <= 0) return;
     const currentView = toView(cameraStateRef.current.pendingTarget ?? camera.get());
@@ -654,6 +739,7 @@ export function LearnSkillTreeCanvas({
 
   const travelTo = (slug: string | null) => {
     if (slug === null) return;
+    onSelectConnected?.(null);
     onSelectNode(slug);
     bringIntoView(slug);
   };
@@ -724,8 +810,18 @@ export function LearnSkillTreeCanvas({
       event.target instanceof Element
         ? event.target.closest<HTMLElement>("[data-map-node]")?.dataset.id
         : undefined;
-    const slug = hitSlug ?? clicked ?? (source === "keyboard" ? selectedSlug : null);
-    if (slug !== null && slug !== selectedSlug) onSelectNode(slug);
+    const targetId =
+      hitSlug ?? clicked ?? (source === "keyboard" ? (activeConnectedKey ?? selectedSlug) : null);
+    if (targetId !== null && connectedEntriesByKey.has(targetId)) {
+      const target = connectedEntriesByKey.get(targetId)!;
+      onSelectConnected?.({ sourceId: target.sourceId, slug: target.slug });
+      return;
+    }
+    const slug = targetId !== null && bySlug.has(targetId) ? targetId : null;
+    if (slug !== null && slug !== selectedSlug) {
+      onSelectConnected?.(null);
+      onSelectNode(slug);
+    }
 
     const leaveRoute = {
       id: "leave-route",
@@ -801,19 +897,62 @@ export function LearnSkillTreeCanvas({
     const direction = VIM_DIRECTIONS[event.key];
     if (direction !== undefined) {
       event.preventDefault();
-      const focused =
+      const focusedButton =
         event.target instanceof HTMLElement
-          ? event.target.closest<HTMLElement>("button[data-slug]")
+          ? event.target.closest<HTMLElement>("button[data-node-key]")
           : null;
-      const next = nearestLearnSkillNode(
-        activeCluster ? visible : layout.nodes,
-        focused?.dataset.slug ?? selectedSlug,
+      const focusedKey = focusedButton?.dataset.nodeKey ?? null;
+      const focusedCourse =
+        focusedButton?.dataset.course ??
+        (focusedKey === null && activeConnectedSelection !== null
+          ? activeConnectedSelection.sourceId
+          : null);
+      if (focusedCourse) {
+        const layer = activeConnectedLayers.find((entry) => entry.sourceId === focusedCourse);
+        if (!layer) return;
+        const fromKey =
+          focusedKey ??
+          (activeConnectedSelection?.sourceId === focusedCourse
+            ? learnMapNodeKey(focusedCourse, activeConnectedSelection.slug)
+            : null);
+        const nextKey = nearestLearnMapNode(
+          layer.nodes.map((entry) => ({
+            id: learnMapNodeKey(layer.sourceId, entry.slug),
+            x: entry.x,
+            y: entry.y,
+            width: entry.size,
+            height: entry.size,
+          })),
+          fromKey,
+          direction,
+        );
+        const nextNode = nextKey ? connectedEntriesByKey.get(nextKey) : undefined;
+        if (nextKey && nextNode) {
+          onSelectConnected?.({ sourceId: nextNode.sourceId, slug: nextNode.slug });
+          bringIntoView(nextKey);
+          if (focusedButton) {
+            event.currentTarget
+              .querySelector<HTMLElement>(`button[data-node-key="${CSS.escape(nextKey)}"]`)
+              ?.focus({ preventScroll: true });
+          }
+        }
+        return;
+      }
+      const next = nearestLearnMapNode(
+        (activeCluster ? visible : layout.nodes).map((entry) => ({
+          id: entry.node.slug,
+          x: entry.x,
+          y: entry.y,
+          width: entry.width,
+          height: entry.height,
+        })),
+        focusedKey ?? selectedSlug,
         direction,
       );
       travelTo(next);
-      if (focused && next)
+      if (focusedButton && next)
         event.currentTarget
-          .querySelector<HTMLElement>(`button[data-slug="${CSS.escape(next)}"]`)
+          .querySelector<HTMLElement>(`button[data-node-key="${CSS.escape(next)}"]`)
           ?.focus({ preventScroll: true });
       return;
     }
@@ -828,6 +967,11 @@ export function LearnSkillTreeCanvas({
         onRouteGoalChange(null);
         return;
       case "Enter": {
+        if (activeConnectedSelection !== null) {
+          event.preventDefault();
+          onOpenConnected?.(activeConnectedSelection);
+          return;
+        }
         const target =
           selectedSlug !== null && (graph || pathSlugs.has(selectedSlug))
             ? selectedSlug
@@ -889,14 +1033,23 @@ export function LearnSkillTreeCanvas({
       : [];
   const [hovered, setHovered] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
-  // Only a real hover or focus dims the rest; the default selection keeps every node legible.
-  const probe = graph ? (hovered ?? focused) : null;
-  const spotlight = probe ?? (graph ? selectedSlug : null);
+  const hasMapKey = (key: string) => bySlug.has(key) || connectedEntriesByKey.has(key);
+  if (hovered !== null && !hasMapKey(hovered)) setHovered(null);
+  if (focused !== null && !hasMapKey(focused)) setFocused(null);
+  const activeHovered = hovered !== null && hasMapKey(hovered) ? hovered : null;
+  const activeFocused = focused !== null && hasMapKey(focused) ? focused : null;
+  // Only a real hover or focus dims the rest; clear stale keys when a connected course unmounts.
+  const probe = graph ? (activeHovered ?? activeFocused) : null;
+  const spotlight = probe ?? (graph ? (activeConnectedKey ?? selectedSlug) : null);
+  const allEdges: ReadonlyArray<{ readonly fromKey: string; readonly toKey: string }> = [
+    ...layout.edges.map((edge) => ({ fromKey: edge.from, toKey: edge.to })),
+    ...activeConnectedLayers.flatMap((layer) => layer.edges),
+  ];
   const neighbors = new Set<string>();
   if (spotlight !== null) {
-    for (const edge of layout.edges) {
-      if (edge.from === spotlight) neighbors.add(edge.to);
-      if (edge.to === spotlight) neighbors.add(edge.from);
+    for (const edge of allEdges) {
+      if (edge.fromKey === spotlight) neighbors.add(edge.toKey);
+      if (edge.toKey === spotlight) neighbors.add(edge.fromKey);
     }
   }
   const activeCount =
@@ -904,18 +1057,20 @@ export function LearnSkillTreeCanvas({
     Number(activeCluster !== null) +
     Number(needle !== "") +
     Number(lens !== "fresh");
-  const tokens: SkillTokenNodeData[] = layout.nodes.map((entry) => {
+  const ownTokens: SkillTokenNodeData[] = layout.nodes.map((entry) => {
     const { node } = entry;
+    const id = learnMapNodeKey(null, node.slug);
     const unmet = unmetLearnPrerequisites(node, bySlug);
-    const selected = node.slug === selectedSlug;
+    const selected = activeConnectedKey === null && node.slug === selectedSlug;
     const cluster = findLearnCluster(tree, node.cluster);
     const offRoute = routeActive && !entry.inRoute;
     return {
+      id,
       entry,
       selected,
       graph,
-      neighbor: neighbors.has(node.slug),
-      spotlight: node.slug === spotlight,
+      neighbor: neighbors.has(id),
+      spotlight: id === spotlight,
       onHover: setHovered,
       onFocusNode: setFocused,
       nodeScale: graph ? nodeScale : 1,
@@ -924,9 +1079,7 @@ export function LearnSkillTreeCanvas({
       startHere: !graph && freshCourse && node.slug === layout.upNextSlug,
       due: isLearnNodeDue(node, dueSlugs),
       cluster,
-      dimmed:
-        (probe !== null && node.slug !== probe && !neighbors.has(node.slug)) ||
-        !matchesFilters(node),
+      dimmed: (probe !== null && id !== probe && !neighbors.has(id)) || !matchesFilters(node),
       offRoute,
       routeActive,
       analogy: !graph || lens === "fresh" ? undefined : node.analogies?.[lens],
@@ -934,23 +1087,131 @@ export function LearnSkillTreeCanvas({
       unmetTitles: unmet.map((prereq) => prereq.title),
       unlocked: unlockedSlugs.has(node.slug),
       onSelect: () => {
+        onSelectConnected?.(null);
         onSelectNode(node.slug);
       },
       onOpen: () => openStep(node.slug),
     };
   });
 
-  const edges = layout.edges.map((edge) => ({
-    edge,
-    graph,
-    connected: edge.from === spotlight || edge.to === spotlight,
-    dimmed:
-      (probe !== null && edge.from !== probe && edge.to !== probe) ||
-      (activeCluster !== null &&
-        (bySlug.get(edge.from)?.cluster !== activeCluster ||
-          bySlug.get(edge.to)?.cluster !== activeCluster)),
-    offRoute: routeActive && !edge.inRoute,
-  }));
+  const connectedTokens: SkillTokenNodeData[] = activeConnectedLayers.flatMap((layer) =>
+    layer.nodes.map((cnode): SkillTokenNodeData => {
+      const id = learnMapNodeKey(layer.sourceId, cnode.slug);
+      const role = resolveLearnNodeRole({ role: cnode.role });
+      const status =
+        cnode.result === "alone" ? "owned" : cnode.result === "helped" ? "assisted" : "active";
+      const entry: LearnSkillTreeLayoutNode = {
+        node: {
+          slug: cnode.slug,
+          title: cnode.title,
+          childrenSlugs: [],
+          status,
+          hasCheck: cnode.result === "alone" || cnode.result === "helped",
+          isOverlaySplit: false,
+          pendingProposalCount: 0,
+          orphanedPatchCount: 0,
+          hasPendingTwinRep: false,
+          readiness: cnode.written ? "ready" : "planned",
+          ...(cnode.kind === undefined ? {} : { kind: cnode.kind }),
+          ...(cnode.role === undefined ? {} : { role: cnode.role }),
+          ...(cnode.landmark === undefined ? {} : { landmark: cnode.landmark }),
+          ...(cnode.cluster === undefined ? {} : { cluster: cnode.cluster.id }),
+        },
+        tier: 0,
+        x: cnode.x,
+        y: cnode.y,
+        width: cnode.size,
+        height: cnode.size,
+        size: cnode.size,
+        labelWidth: cnode.labelWidth,
+        labelHeight: cnode.labelHeight,
+        role,
+        done: cnode.result === "alone" || cnode.result === "helped",
+        onSpine: false,
+        inSelectedRoute: false,
+        inRoute: true,
+      };
+      return {
+        id,
+        courseSourceId: layer.sourceId,
+        draggable: false,
+        animatePosition: false,
+        resultMark: cnode.result,
+        entry,
+        selected: id === activeConnectedKey,
+        graph: true,
+        neighbor: neighbors.has(id),
+        spotlight: id === spotlight,
+        onHover: setHovered,
+        onFocusNode: setFocused,
+        nodeScale: 1,
+        labels,
+        upNext: false,
+        startHere: false,
+        due: false,
+        cluster: cnode.cluster,
+        dimmed: probe !== null && id !== probe && !neighbors.has(id),
+        offRoute: false,
+        routeActive: false,
+        analogy: undefined,
+        quietActions: true,
+        unmetTitles: [],
+        unlocked: false,
+        onSelect: () => {
+          onSelectConnected?.({ sourceId: layer.sourceId, slug: cnode.slug });
+        },
+        onOpen: () => {
+          onOpenConnected?.({ sourceId: layer.sourceId, slug: cnode.slug });
+        },
+      };
+    }),
+  );
+
+  const tokens = [...ownTokens, ...connectedTokens];
+
+  const edges = [
+    ...layout.edges.map((edge) => ({
+      edge,
+      fromKey: edge.from,
+      toKey: edge.to,
+      graph,
+      connected: edge.from === spotlight || edge.to === spotlight,
+      dimmed:
+        (probe !== null && edge.from !== probe && edge.to !== probe) ||
+        (activeCluster !== null &&
+          (bySlug.get(edge.from)?.cluster !== activeCluster ||
+            bySlug.get(edge.to)?.cluster !== activeCluster)),
+      offRoute: routeActive && !edge.inRoute,
+    })),
+    ...activeConnectedLayers.flatMap((layer) =>
+      layer.edges.map((cedge) => ({
+        edge: {
+          id: cedge.id,
+          from: cedge.fromKey,
+          to: cedge.toKey,
+          points: cedge.points,
+          path: cedge.path,
+          relationship: cedge.relationship,
+          highlighted: cedge.fromKey === spotlight || cedge.toKey === spotlight,
+          highlightKind: "none" as const,
+          emphasis:
+            cedge.fromKey === spotlight || cedge.toKey === spotlight
+              ? ("strong" as const)
+              : ("faint" as const),
+          walked: false,
+          isSide: false,
+          inRoute: true,
+        },
+        fromKey: cedge.fromKey,
+        toKey: cedge.toKey,
+        graph: true,
+        connected: cedge.fromKey === spotlight || cedge.toKey === spotlight,
+        crossCourse: cedge.crossCourse,
+        dimmed: probe !== null && cedge.fromKey !== probe && cedge.toKey !== probe,
+        offRoute: false,
+      })),
+    ),
+  ];
 
   const relationshipLabel = (
     kind: (typeof layout.edges)[number]["relationship"],
@@ -1490,12 +1751,13 @@ export function LearnSkillTreeCanvas({
         <div className="absolute inset-0">
           <MapSurface
             animateNodes={graph}
-            animationScopeKey={`${tree.courseId}:${mode}`}
+            animationScopeKey={`${courseKey}:${mode}`}
             onReveal={bringIntoView}
             onMenu={showMapMenu}
             camera={camera}
             size={viewportSize}
             onDropNode={(id, position) => {
+              if (!bySlug.has(id)) return;
               camera.cancel();
               handleMove(camera.get());
               resolveCollisions(nodeScale, { id, position });

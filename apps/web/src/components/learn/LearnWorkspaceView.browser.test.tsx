@@ -525,6 +525,7 @@ function Workspace({
   initialNodeSlug = "bevel",
   initialView,
   followSelection = false,
+  asyncSelection = false,
   background = false,
   onNodeChange,
 }: {
@@ -535,6 +536,8 @@ function Workspace({
   readonly initialView?: LearnView;
   /** Moves the URL's node with the selection, as the Learn route does. */
   readonly followSelection?: boolean;
+  /** Commits `nodeSlug` asynchronously, matching TanStack Router's `navigate(...)`. */
+  readonly asyncSelection?: boolean;
   readonly background?: boolean;
   readonly onNodeChange?: (slug: string) => void;
 }) {
@@ -555,7 +558,13 @@ function Workspace({
           onNodeChange={(slug, next) => {
             if (view && next) setView(next);
             onNodeChange?.(slug);
-            if (followSelection) setNodeSlug(slug);
+            if (followSelection) {
+              if (asyncSelection) {
+                void Promise.resolve().then(() => setNodeSlug(slug));
+              } else {
+                setNodeSlug(slug);
+              }
+            }
           }}
         />
       </LearnLibraryContext>
@@ -5372,5 +5381,61 @@ describe("LearnWorkspaceView Hands-On session", () => {
       windowId: "hwnd:9",
       processId: 3,
     });
+  });
+
+  it("opens the map in Graph centered on an unwritten off-path lesson even when another place was remembered", async () => {
+    const base = makeRouteTree();
+    const plannedOffPath: LearnTreeSnapshot = {
+      ...base,
+      nodes: base.nodes.map((entry) =>
+        entry.slug === "tips" || entry.slug === "boolean"
+          ? { ...entry, readiness: "planned" }
+          : entry,
+      ),
+    };
+    await reset(plannedOffPath, LOCKED_NODE);
+    await using _viewport = await widenViewport();
+
+    // First visit: switch to Graph and pan/zoom away so a camera is remembered for this folder.
+    {
+      await using _screen = await render(<Workspace />);
+      await userEvent.click(page.getByRole("button", { name: "Graph" }));
+      await userEvent.click(page.getByRole("button", { name: "Zoom out" }));
+      await userEvent.click(page.getByRole("button", { name: "Zoom out" }));
+      await expect.element(page.getByTestId("learn-skill-tree-zoom")).toHaveTextContent("80%");
+    }
+
+    // Reopen asking for the unwritten off-path lesson in lesson view: must land on Graph map at `tips`, never an empty reader.
+    await using _screen = await render(
+      <Workspace initialNodeSlug="tips" initialView="lesson" followSelection asyncSelection />,
+    );
+    await expect.element(page.getByTestId("learn-lesson-reader")).not.toBeInTheDocument();
+    await expect
+      .element(page.getByTestId("learn-skill-tree-canvas"))
+      .toHaveAttribute("data-route-mode", "full");
+    await expect
+      .element(page.getByRole("button", { name: /Quick Tips, .*Planned/ }))
+      .toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => useLearnStudioStore.getState().lessonOpen).toBe(false);
+    await expect.element(page.getByTestId("learn-skill-tree-zoom")).toHaveTextContent("100%");
+
+    // Clicking planned lessons while zoomed out on the map (with async router updates) must keep the user's zoom.
+    await userEvent.click(page.getByRole("button", { name: "Zoom out" }));
+    await userEvent.click(page.getByRole("button", { name: "Zoom out" }));
+    await expect.element(page.getByTestId("learn-skill-tree-zoom")).toHaveTextContent("80%");
+    await userEvent.click(page.getByRole("button", { name: /^Viewport Basics,/ }));
+    await expect
+      .element(page.getByRole("button", { name: /^Viewport Basics,/ }))
+      .toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(page.getByRole("button", { name: /Quick Tips, .*Planned/ }));
+    await expect
+      .element(page.getByRole("button", { name: /Quick Tips, .*Planned/ }))
+      .toHaveAttribute("aria-pressed", "true");
+    await expect.element(page.getByTestId("learn-skill-tree-zoom")).toHaveTextContent("80%");
+    await userEvent.click(page.getByRole("button", { name: /Clean Boolean Cutouts, .*Planned/ }));
+    await expect
+      .element(page.getByRole("button", { name: /Clean Boolean Cutouts, .*Planned/ }))
+      .toHaveAttribute("aria-pressed", "true");
+    await expect.element(page.getByTestId("learn-skill-tree-zoom")).toHaveTextContent("80%");
   });
 });

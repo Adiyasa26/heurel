@@ -121,9 +121,9 @@ function neighborOrigins(
       origins.set(id, neighbor);
     }
   };
-  for (const { edge } of edges) {
-    consider(edge.from, edge.to);
-    consider(edge.to, edge.from);
+  for (const { fromKey, toKey } of edges) {
+    consider(fromKey, toKey);
+    consider(toKey, fromKey);
   }
   return origins;
 }
@@ -146,15 +146,24 @@ function retarget(
       ? neighborOrigins(springs, index, edges)
       : null;
   let changed = false;
-  for (const [id, { entry }] of index.byId) {
+  for (const [id, data] of index.byId) {
+    const { entry } = data;
     const { x: tx, y: ty } = entry;
+    const instant = data.animatePosition === false;
     let spring = springs.get(id);
     if (!spring) {
-      const { x, y } = origins?.get(id) ?? entry;
+      const { x, y } = instant ? entry : (origins?.get(id) ?? entry);
       spring = { x, y, vx: 0, vy: 0, tx, ty };
       springs.set(id, spring);
       if (x === tx && y === ty) continue;
     } else if (spring.tx === tx && spring.ty === ty) continue;
+    if (instant) {
+      spring.x = spring.tx = tx;
+      spring.y = spring.ty = ty;
+      spring.vx = spring.vy = 0;
+      live.delete(id);
+      continue;
+    }
     spring.tx = tx;
     spring.ty = ty;
     if (spring.x === tx && spring.y === ty && !spring.vx && !spring.vy) {
@@ -216,6 +225,7 @@ export function MapSurface({
     layer = useRef<HTMLDivElement>(null);
   const index = indexMap(nodes);
   const pendingFocus = useRef<string | null>(null);
+  const focusedKeyRef = useRef<string | null>(null);
   const [keyboardNode, setKeyboardNode] = useState<string | null>(null);
   // Keep full controls on small maps. Above this size only the active tokens need rich DOM.
   const large = nodes.length > 64;
@@ -379,6 +389,30 @@ export function MapSurface({
       zoom: z,
     });
   };
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- preserve keyboard focus across the 64->65 DOM-to-canvas transition
+  useLayoutEffect(() => {
+    const key = focusedKeyRef.current;
+    const host = layer.current;
+    if (!key || !host) return;
+    if (!index.byId.has(key)) {
+      focusedKeyRef.current = null;
+      return;
+    }
+    const doc = host.ownerDocument;
+    const active = doc.activeElement;
+    if (active instanceof HTMLElement && active.dataset.nodeKey === key) return;
+    if (active === doc.body || active === null) {
+      const button = host.querySelector<HTMLElement>(`button[data-node-key="${CSS.escape(key)}"]`);
+      if (button) {
+        if (!button.closest("[data-map-node]")) {
+          pendingFocus.current = key;
+        }
+        setKeyboardNode((prev) => (prev === key ? prev : key));
+        button.focus({ preventScroll: true });
+      }
+    }
+  }, [index]);
+
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- wheel needs a non-passive listener to prevent native page zoom
   useLayoutEffect(() => {
     const el = canvas.current?.parentElement;
@@ -466,18 +500,18 @@ export function MapSurface({
         if (
           e.button !== 0 ||
           !(e.target instanceof Element) ||
-          e.target.closest("button:not([data-slug])")
+          e.target.closest("button:not([data-node-key])")
         )
           return;
         const p = point(e);
         pointers.current.set(e.pointerId, p);
         const pair = pinch();
         if (pair) release(true);
-        const target = e.target.closest<HTMLElement>("[data-slug]")?.dataset.slug;
+        const target = e.target.closest<HTMLElement>("[data-node-key]")?.dataset.nodeKey;
         const data = target ? index.byId.get(target) : hit(p);
         let node: Drag | undefined;
-        if (data?.graph) {
-          const id = data.entry.node.slug;
+        if (data?.graph && data.draggable !== false) {
+          const id = data.id;
           const { x, y } = motion.current.live.get(id) ?? data.entry;
           node = { id, x, y };
         }
@@ -496,7 +530,7 @@ export function MapSurface({
           g = gesture.current;
         if (!g || !pointers.current.has(e.pointerId)) {
           if (compact && e.target === canvas.current && e.pointerType !== "touch")
-            nodes[0]?.onHover(hit(p)?.entry.node.slug ?? null);
+            nodes[0]?.onHover(hit(p)?.id ?? null);
           return;
         }
         pointers.current.set(e.pointerId, p);
@@ -535,7 +569,7 @@ export function MapSurface({
           const token = hit({ x: e.clientX - b.left, y: e.clientY - b.top });
           if (token) {
             e.stopPropagation();
-            onMenu(e, token.entry.node.slug);
+            onMenu(e, token.id);
           }
         }}
         className="absolute inset-0 size-full"
@@ -555,8 +589,7 @@ export function MapSurface({
         className="pointer-events-none absolute left-0 top-0 origin-top-left"
       >
         {nodes.map((data) => {
-          const { entry, selected, spotlight } = data;
-          const id = entry.node.slug;
+          const { id, entry, selected, spotlight } = data;
           const moving = id === dragging;
           if (
             keyboardNode !== id &&
@@ -569,9 +602,12 @@ export function MapSurface({
               <button
                 key={id}
                 type="button"
-                data-slug={id}
+                data-node-key={id}
+                data-slug={entry.node.slug}
+                data-course={data.courseSourceId ?? undefined}
                 className="sr-only"
                 onFocus={() => {
+                  focusedKeyRef.current = id;
                   pendingFocus.current = id;
                   setKeyboardNode(id);
                   onReveal(id);
@@ -586,6 +622,7 @@ export function MapSurface({
             <div
               key={id}
               data-id={id}
+              data-course={data.courseSourceId ?? undefined}
               data-map-node=""
               ref={(el) => {
                 if (!el) {
@@ -597,14 +634,20 @@ export function MapSurface({
                 if (pos) el.style.transform = translate(pos);
                 if (pendingFocus.current === id) {
                   pendingFocus.current = null;
-                  el.querySelector<HTMLElement>("button[data-slug]")?.focus({
+                  el.querySelector<HTMLElement>("button[data-node-key]")?.focus({
                     preventScroll: true,
                   });
                 }
               }}
+              onFocus={() => {
+                focusedKeyRef.current = id;
+                if (keyboardNode !== id) setKeyboardNode(id);
+              }}
               onBlur={(e) => {
-                if (keyboardNode === id && !e.currentTarget.contains(e.relatedTarget))
-                  setKeyboardNode(null);
+                if (!e.currentTarget.contains(e.relatedTarget)) {
+                  if (focusedKeyRef.current === id) focusedKeyRef.current = null;
+                  if (keyboardNode === id) setKeyboardNode(null);
+                }
               }}
               className="absolute left-0 top-0"
               style={{
