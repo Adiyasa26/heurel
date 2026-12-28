@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
 import { canGenerateLearnDraft, learnDraftStatus } from "@heurel/client-runtime/state/learn";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import type {
   LearnDraft,
@@ -185,7 +186,7 @@ export function LearnPlanningChatProvider({
       patch.proposal,
     );
   const planningTutor = shell?.modelSelection;
-  const generate = (tutor = planningTutor) => {
+  const generate = (tutor?: ModelSelection) => {
     if (inFlight.current) return;
     setReturned(null);
     void write(() =>
@@ -250,7 +251,7 @@ export function LearnPlanningChatProvider({
         environmentId={environmentId}
         draft={draft}
         busy={busy}
-        onRetry={canGenerate ? () => generate(draft.modelSelection) : null}
+        onRetry={canGenerate ? () => generate() : null}
         onChooseTutor={permissions.canGenerateDraft ? generate : null}
         onStop={permissions.canStopGeneration ? () => void stop() : null}
         onReturn={() => setReturned(attemptKey)}
@@ -301,7 +302,7 @@ export function LearnPlanningChatProvider({
             </>
           )}
           {isLearnDraftEditable(draft) ? (
-            <Button disabled={!canGenerate} onClick={() => generate()}>
+            <Button disabled={!canGenerate} onClick={() => generate(planningTutor)}>
               <T>Generate course</T>
             </Button>
           ) : (
@@ -338,7 +339,11 @@ export function LearnPlanningChatProvider({
                   </Button>
                   {needsReview && resolution}
                   {isLearnDraftEditable(draft) ? (
-                    <Button size="xs" disabled={!canGenerate} onClick={() => generate()}>
+                    <Button
+                      size="xs"
+                      disabled={!canGenerate}
+                      onClick={() => generate(planningTutor)}
+                    >
                       <T>Generate course</T>
                     </Button>
                   ) : history ? null : (

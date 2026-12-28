@@ -150,6 +150,26 @@ const make = Effect.gen(function* () {
   const workingIn = (threadId: ThreadId) =>
     familyOf(threadId).pipe(Effect.flatMap((family) => Effect.filter(family, isWorking)));
 
+  /** A waiting automatic resume needs a stop too, or the chat never counts as ended. */
+  const needsStop = (
+    thread: { readonly limitRecovery?: { readonly autoResume: boolean } | null | undefined },
+    member: ThreadId,
+  ) => (thread.limitRecovery?.autoResume === true ? Effect.succeed(true) : isWorking(member));
+
+  const stoppableIn = (threadId: ThreadId) =>
+    familyOf(threadId).pipe(
+      Effect.flatMap((family) =>
+        Effect.filter(
+          family,
+          Effect.fnUntraced(function* (member) {
+            const thread = yield* projections.findThread(member);
+            if (thread === null || thread.deletedAt !== null) return false;
+            return yield* needsStop(thread, member);
+          }),
+        ),
+      ),
+    );
+
   const queuedRuns = (threadId: ThreadId) =>
     projections.getThreadRecords(threadId, ["runs"], { runStatuses: ["queued"] }).pipe(
       Effect.map(({ runs }) => runs.filter((run) => run.status === "queued")),
@@ -178,12 +198,23 @@ const make = Effect.gen(function* () {
       const thread = yield* projections.findThread(member);
       if (thread === null || thread.deletedAt !== null) continue;
       if (thread.courseCreation !== "closed") {
-        yield* threads.dispatch({
-          type: "thread.metadata.update",
-          commandId: yield* commandId("close"),
-          threadId: member,
-          closeCourseCreation: true,
-        });
+        const isGone = yield* threads
+          .dispatch({
+            type: "thread.metadata.update",
+            commandId: yield* commandId("close"),
+            threadId: member,
+            closeCourseCreation: true,
+          })
+          .pipe(
+            Effect.as(false),
+            // A chat deleted meanwhile needs no closing, and must not keep the others running.
+            Effect.catch((cause) =>
+              Effect.flatMap(projections.findThread(member), (now) =>
+                now === null || now.deletedAt !== null ? Effect.succeed(true) : Effect.fail(cause),
+              ),
+            ),
+          );
+        if (isGone) continue;
       }
       yield* takeBackMessages(member);
     }
@@ -249,7 +280,7 @@ const make = Effect.gen(function* () {
       // Stop reaches the helpers and an automatic resume too. A deleted chat passes nothing on.
       const thread = yield* projections.findThread(threadId);
       const isGone = thread === null || thread.deletedAt !== null;
-      for (const target of isGone ? yield* workingIn(threadId) : [threadId]) {
+      for (const target of isGone ? yield* stoppableIn(threadId) : [threadId]) {
         yield* tryDispatch(
           {
             type: "thread.stop",
@@ -302,8 +333,7 @@ const make = Effect.gen(function* () {
       if (
         thread.courseCreation !== "closed" ||
         (member === threadId && thread.autoSettleDisabledAt != null) ||
-        thread.limitRecovery?.autoResume === true ||
-        (yield* isWorking(member))
+        (yield* needsStop(thread, member))
       )
         return true;
     }
