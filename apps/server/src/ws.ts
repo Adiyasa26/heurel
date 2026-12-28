@@ -3876,6 +3876,8 @@ const layerWsRpc = (
             learnMaterials.list(owner).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnConnectedCourses]: (input) =>
             learnConnected.list(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnUpdateConnectedCourse]: (input) =>
+            learnConnected.update(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnSetCourseArchived]: (input) =>
             learnLibrary.setCourseArchived(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnRecordCourseOpened]: (input) =>

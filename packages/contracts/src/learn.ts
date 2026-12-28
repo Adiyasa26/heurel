@@ -2117,6 +2117,12 @@ export const LearnConnectedCoursesInput = Schema.Struct({
 });
 export type LearnConnectedCoursesInput = typeof LearnConnectedCoursesInput.Type;
 
+export const LearnUpdateConnectedCourseInput = Schema.Struct({
+  courseUid: LearnCourseUid,
+  sourceId: LearnMaterialId,
+});
+export type LearnUpdateConnectedCourseInput = typeof LearnUpdateConnectedCourseInput.Type;
+
 /** `missing`: gone, or its folder holds another course now. */
 export const LearnConnectedCourseSource = Schema.Literals([
   "unchecked",

@@ -31,6 +31,7 @@ import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -2271,6 +2272,138 @@ describe("LearnMaterialService", () => {
           newer: false,
           isWriting: false,
         });
+      }),
+    ),
+  );
+
+  it.effect("updates just the connected course file and refuses stale or unverified reads", () =>
+    withHarness((harness, baseDir) =>
+      Effect.gen(function* () {
+        const materials = yield* LearnMaterialService.LearnMaterialService;
+        const connected = yield* LearnConnectedCourses.LearnConnectedCourses;
+        const learn = yield* LearnService.LearnService;
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        yield* startDraft();
+        const source = yield* generate();
+        const { workspaceRoot, projectId } = source.destination!;
+        yield* writeCourse(workspaceRoot);
+        yield* harness.endRun(source, "completed");
+        yield* learn.markRead({ workspaceRoot, nodeSlug: "intro" });
+        const draft = yield* drafts.ensureDraft({ draftId: "draft-2", topic: "Async Rust" });
+        const target = written(
+          yield* drafts.generateDraft({
+            draftId: draft.id,
+            expectedRevision: draft.revision,
+            modelSelection,
+          }),
+        );
+        yield* writeCourse(target.destination!.workspaceRoot);
+        yield* harness.endRun(target, "completed");
+        const { courseUid } = target.destination!;
+        const owner = { _tag: "Course", courseUid } as const;
+        const linked = yield* materials.add({
+          owner,
+          item: { _tag: "Course", courseUid: source.destination!.courseUid },
+        });
+        const { sourceId } = linked;
+        const update = connected.update({ courseUid, sourceId });
+        const folder = `${baseDir}/learn-files/${courseUid}`;
+        const file = `${folder}/${sourceId}.course.json`;
+        const contents = () => NodeFS.readFileSync(file, "utf8");
+        const index = NodeFS.readFileSync(`${folder}/index.json`, "utf8");
+        const initial = contents();
+        const saved = decodeConnectedCourseFile(initial)!;
+        expect(saved.lessons[0]!.id).toBeDefined();
+        const moved = `${workspaceRoot}-moved`;
+        NodeFS.renameSync(workspaceRoot, moved);
+        harness.projects.set(projectId, moved);
+        const treePath = `${moved}/course/tree.json`;
+        NodeFS.writeFileSync(
+          treePath,
+          JSON.stringify({
+            title: "Rust II",
+            nodes: [{ slug: "start", id: saved.lessons[0]!.id }, { slug: "end" }],
+          }),
+        );
+        const thread = source.lastAttempt!.threadId;
+        harness.chats.startRun(thread);
+        expect(yield* Effect.flip(update)).toMatchObject({ reason: "live-run" });
+        expect(contents()).toBe(initial);
+        harness.chats.endRun(thread, "interrupted");
+        harness.chats.startRun(target.lastAttempt!.threadId);
+        yield* update;
+        const updated = decodeConnectedCourseFile(contents())!;
+        expect(updated.lessons[0]).toMatchObject({ slug: "start", code: saved.lessons[0]!.code });
+        expect(yield* materials.read(owner, sourceId)).toContain("Rust II");
+        expect((yield* materials.list(owner)).materials).toEqual([
+          { ...linked, name: "Rust II", progress: { passed: 0, total: 2 } },
+        ]);
+        expect((yield* connected.list({ courseUid, live: true })).courses[0]?.newer).toBe(false);
+
+        const tree = yield* learn.getTree({ workspaceRoot: moved });
+        using getTree = vi.spyOn(learn, "getTree");
+        const started = yield* Deferred.make<void>();
+        const resume = yield* Deferred.make<void>();
+        getTree.mockReturnValueOnce(
+          Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Deferred.await(resume)),
+            Effect.as({ ...tree, title: "Stale" }),
+          ),
+        );
+        const slow = yield* update.pipe(Effect.flip, Effect.forkChild);
+        yield* Deferred.await(started);
+        getTree.mockReturnValueOnce(Effect.succeed({ ...tree, goal: "A new goal" }));
+        yield* update;
+        const latest = contents();
+        expect(decodeConnectedCourseFile(latest)?.text).toContain("A new goal");
+        yield* Deferred.succeed(resume, undefined);
+        expect(yield* Fiber.join(slow)).toMatchObject({ reason: "failed" });
+        expect(contents()).toBe(latest);
+        getTree.mockReturnValueOnce(
+          Effect.fail(
+            new LearnResultsUnavailableError({ operation: "read", reason: "busy", cause: null }),
+          ),
+        );
+        expect(yield* Effect.flip(update)).toMatchObject({ reason: "busy" });
+        expect(contents()).toBe(latest);
+        const fs = yield* FileSystem.FileSystem;
+        using rename = vi.spyOn(fs, "rename").mockReturnValueOnce(
+          Effect.fail(
+            PlatformError.systemError({
+              _tag: "Unknown",
+              module: "FileSystem",
+              method: "rename",
+              pathOrDescriptor: file,
+              cause: new Error("rename failed"),
+            }),
+          ),
+        );
+        expect(yield* Effect.flip(update)).toMatchObject({ _tag: "LearnStorageError" });
+        expect(rename).toHaveBeenCalledTimes(1);
+        expect(contents()).toBe(latest);
+        expect(filesIn(folder)).toEqual([`${sourceId}.course.json`, "index.json"]);
+
+        getTree.mockReturnValueOnce(Effect.succeed({ ...tree, courseIdSource: "folder" }));
+        expect(yield* Effect.flip(update)).toMatchObject({ reason: "course-unreadable" });
+        expect(contents()).toBe(latest);
+        NodeFS.renameSync(file, `${folder}/${sourceId}.txt`);
+        getTree.mockReturnValueOnce(Effect.succeed({ ...tree, courseIdSource: "folder" }));
+        expect(yield* Effect.flip(update)).toMatchObject({ reason: "course-unreadable" });
+        expect(NodeFS.existsSync(file)).toBe(false);
+        yield* update;
+        expect(decodeConnectedCourseFile(contents())?.title).toBe("Rust II");
+        NodeFS.writeFileSync(file, "{");
+        for (const changed of [{ courseId: "other" }, { courseUid: "other" }]) {
+          getTree.mockReturnValueOnce(Effect.succeed({ ...tree, ...changed }));
+          expect(yield* Effect.flip(update)).toMatchObject({ reason: "course-unreadable" });
+          expect(contents()).toBe("{");
+        }
+        yield* update;
+        expect(decodeConnectedCourseFile(contents())?.title).toBe("Rust II");
+        expect(NodeFS.readFileSync(`${folder}/index.json`, "utf8")).toBe(index);
+        getTree.mockReturnValueOnce(materials.remove({ owner, sourceId }).pipe(Effect.as(tree)));
+        expect(yield* Effect.flip(update)).toMatchObject({ _tag: "LearnMaterialNotFoundError" });
+        expect(NodeFS.existsSync(file)).toBe(false);
       }),
     ),
   );

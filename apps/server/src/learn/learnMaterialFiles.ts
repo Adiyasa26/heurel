@@ -305,6 +305,7 @@ export const makeLearnMaterialFiles = Effect.gen(function* () {
     folderOf,
     textName,
     courseName,
+    isLink,
     originalName,
     addressName,
     isOriginal,

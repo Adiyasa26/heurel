@@ -14,6 +14,8 @@ import {
   type LearnRefreshMaterialInput,
   type LearnRefreshMaterialResult,
   type LearnRemoveMaterialInput,
+  type LearnTreeSnapshot,
+  type LearnUpdateConnectedCourseInput,
 } from "@heurel/contracts/learn";
 import * as KeyedLock from "@heurel/shared/KeyedLock";
 import { parseLearnGlossary } from "@heurel/shared/learnBeats";
@@ -60,6 +62,7 @@ import {
 } from "./learnConnectedCourseFile.ts";
 import { unavailableReason } from "./LearnCourseResults.ts";
 import {
+  LearnCourseConflictError,
   LearnDraftConflictError,
   LearnDraftNotFoundError,
   type LearnError,
@@ -105,6 +108,14 @@ export class LearnMaterialService extends Context.Service<
     readonly listCourses: (
       courseUid: string,
     ) => Effect.Effect<ReadonlyArray<LearnSavedCourse>, LearnError>;
+    readonly updateCourse: (
+      input: LearnUpdateConnectedCourseInput,
+      readSource: (
+        courseUid: string,
+        expected: Pick<LearnConnectedCourseFile, "courseId" | "pinned">,
+      ) => Effect.Effect<LearnTreeSnapshot, LearnError>,
+      isWriting: (entry: LearnRegistryRepository.LearnRegistryEntry) => Effect.Effect<boolean>,
+    ) => Effect.Effect<void, LearnError>;
     /** An item's text, or undefined when it is gone or waits for the learner's consent. */
     readonly read: (
       owner: LearnMaterialOwner,
@@ -690,6 +701,28 @@ const make = Effect.gen(function* () {
   }, Effect.scoped);
 
   /** What a new course may know about an older one, as text that stays when that course changes. */
+  const courseFileFromTree = Effect.fnUntraced(function* (
+    tree: LearnTreeSnapshot,
+    operation: "add" | "update",
+    previous?: ReadonlyArray<LearnConnectedLesson>,
+  ) {
+    const glossary = yield* fileSystem
+      .readFileString(path.join(tree.courseDir, "glossary.md"))
+      .pipe(
+        Effect.catchTags({
+          PlatformError: (cause) =>
+            operation === "add" || cause.reason._tag === "NotFound"
+              ? Effect.succeed("")
+              : Effect.fail(new LearnMaterialError({ reason: "course-unreadable", cause })),
+        }),
+      );
+    const text = formatLearnCourseMaterial(tree, parseLearnGlossary(glossary));
+    const takenAt = DateTime.formatIso(yield* DateTime.now);
+    return yield* makeConnectedCourseFile({ tree, text, takenAt, previous }).pipe(
+      Effect.provideService(Digest.Digest, digest),
+    );
+  });
+
   const readCourse = Effect.fn("LearnMaterialService.readCourse")(function* (
     courseUid: string,
     sourceId: string,
@@ -702,15 +735,8 @@ const make = Effect.gen(function* () {
         Effect.mapError((cause) => new LearnMaterialError({ reason: "course-unreadable", cause })),
       );
     if (tree.courseUid !== courseUid) return yield* refuse("course-unreadable");
-    const glossary = yield* fileSystem
-      .readFileString(path.join(tree.courseDir, "glossary.md"))
-      .pipe(Effect.orElseSucceed(() => ""));
     const progress = learnCourseMaterialProgress(tree);
-    const text = formatLearnCourseMaterial(tree, parseLearnGlossary(glossary));
-    const takenAt = DateTime.formatIso(yield* DateTime.now);
-    const course = yield* makeConnectedCourseFile({ tree, text, takenAt, previous }).pipe(
-      Effect.provideService(Digest.Digest, digest),
-    );
+    const course = yield* courseFileFromTree(tree, "add", previous);
     return {
       record: {
         sourceId,
@@ -720,7 +746,7 @@ const make = Effect.gen(function* () {
         course: { courseUid, courseId: tree.courseId, edition: tree.edition ?? 1 },
         ...(progress === undefined ? {} : { progress }),
       },
-      text,
+      text: course.text,
       course,
     } satisfies PreparedItem;
   });
@@ -739,17 +765,18 @@ const make = Effect.gen(function* () {
     yield* files.writeText(filePath, contents);
   });
 
+  const courseContents = (folder: string, sourceId: string) =>
+    fileSystem.readFileString(path.join(folder, files.courseName(sourceId))).pipe(
+      Effect.map((text): string | undefined => text),
+      Effect.catchTags({
+        PlatformError: (cause) =>
+          cause.reason._tag === "NotFound" ? Effect.undefined : Effect.fail(cause),
+      }),
+      reading(folder),
+    );
+
   const readCourseFile = Effect.fnUntraced(function* (folder: string, sourceId: string) {
-    const contents = yield* fileSystem
-      .readFileString(path.join(folder, files.courseName(sourceId)))
-      .pipe(
-        Effect.map((text): string | undefined => text),
-        Effect.catchTags({
-          PlatformError: (cause) =>
-            cause.reason._tag === "NotFound" ? Effect.undefined : Effect.fail(cause),
-        }),
-        reading(folder),
-      );
+    const contents = yield* courseContents(folder, sourceId);
     if (contents === undefined) return undefined;
     const course = decodeConnectedCourseFile(contents);
     if (course === undefined) {
@@ -1125,6 +1152,82 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const updateCourse: LearnMaterialService["Service"]["updateCourse"] = Effect.fn(
+    "LearnMaterialService.updateCourse",
+  )(function* ({ courseUid, sourceId }, readSource, isWriting) {
+    const owner = { _tag: "Course", courseUid } as const;
+    const root = files.folderOf(owner);
+    const snapshot = Effect.gen(function* () {
+      const folder = yield* files.findFolder(root).pipe(reading(root));
+      if (folder === undefined) return yield* new LearnMaterialNotFoundError({ sourceId });
+      const index = yield* files.readIndex(folder);
+      const item = index?.items.find((entry) => entry.sourceId === sourceId);
+      if (item?.kind !== "course" || item.courseUid === undefined) {
+        return yield* new LearnMaterialNotFoundError({ sourceId });
+      }
+      if (item.courseUid === courseUid) return yield* refuse("same-course");
+      if (item.course?.courseUid !== undefined && item.course.courseUid !== item.courseUid) {
+        return yield* refuse("course-unreadable");
+      }
+      // Atomic writes follow links, which could point into another owner's files.
+      if (yield* files.isLink(path.join(folder, files.courseName(sourceId)))) {
+        return yield* refuse("course-unreadable");
+      }
+      return {
+        folder,
+        linked: item.courseUid,
+        courseId: item.course?.courseId,
+        number: item.number,
+        contents: yield* courseContents(folder, sourceId),
+      };
+    });
+    yield* requireCourse(courseUid);
+    const before = yield* snapshot;
+    const saved =
+      before.contents === undefined ? undefined : decodeConnectedCourseFile(before.contents);
+    if (
+      before.courseId !== undefined &&
+      saved !== undefined &&
+      before.courseId !== saved.courseId
+    ) {
+      return yield* refuse("course-unreadable");
+    }
+    // Without the file we cannot tell if the original was pinned. A registry UID can follow a
+    // replacement folder, so only a pinned source matching the indexed ID can repair it.
+    const courseId = saved?.courseId ?? before.courseId;
+    if (courseId === undefined) return yield* refuse("course-unreadable");
+    const tree = yield* readSource(before.linked, { courseId, pinned: saved?.pinned ?? true });
+    const fresh = yield* courseFileFromTree(tree, "update", saved?.lessons);
+
+    yield* courseLocks.withLock(
+      courseUid,
+      Effect.gen(function* () {
+        yield* requireEditable(owner);
+        yield* requireOwnerFolder(owner);
+        const current = yield* snapshot;
+        // A fingerprint omits the tutor's text and results. Compare the entire version we read.
+        if (
+          current.linked !== before.linked ||
+          current.courseId !== before.courseId ||
+          current.number !== before.number ||
+          current.contents !== before.contents
+        )
+          return yield* refuse("failed");
+        const entry = yield* requireCourse(current.linked);
+        if (entry.workspaceRoot !== tree.workspaceRoot || entry.courseId !== tree.courseId) {
+          return yield* refuse("course-unreadable");
+        }
+        if (yield* isWriting(entry)) {
+          return yield* new LearnCourseConflictError({
+            courseUid: entry.courseUid,
+            reason: "live-run",
+          });
+        }
+        yield* writeCourseFile(current.folder, sourceId, fresh).pipe(writing(current.folder));
+      }),
+    );
+  });
+
   const read: LearnMaterialService["Service"]["read"] = Effect.fn("LearnMaterialService.read")(
     function* (owner, sourceId) {
       const folder = files.folderOf(owner);
@@ -1302,6 +1405,7 @@ const make = Effect.gen(function* () {
     refresh,
     list,
     listCourses,
+    updateCourse,
     read,
     findOriginal,
     readWebPage,

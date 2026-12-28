@@ -2,6 +2,7 @@ import type {
   LearnConnectedCourse,
   LearnConnectedCourses as LearnConnectedCoursesList,
   LearnConnectedCoursesInput,
+  LearnUpdateConnectedCourseInput,
 } from "@heurel/contracts/learn";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -16,10 +17,11 @@ import {
   connectedCourseFingerprint,
   connectedCourseSource,
   connectedLiveResults,
+  isSameConnectedCourse,
   type LearnConnectedCourseFile,
 } from "./learnConnectedCourseFile.ts";
 import { findLearnCourseProjectId, isLearnCourseWriting } from "./learnCourseRuns.ts";
-import type { LearnError } from "./LearnErrors.ts";
+import { type LearnError, LearnMaterialError } from "./LearnErrors.ts";
 import * as LearnLibraryService from "./LearnLibraryService.ts";
 import * as LearnMaterialService from "./LearnMaterialService.ts";
 import * as LearnOverlayService from "./LearnOverlayService.ts";
@@ -34,6 +36,7 @@ export class LearnConnectedCourses extends Context.Service<
     readonly list: (
       input: LearnConnectedCoursesInput,
     ) => Effect.Effect<LearnConnectedCoursesList, LearnError>;
+    readonly update: (input: LearnUpdateConnectedCourseInput) => Effect.Effect<void, LearnError>;
   }
 >()("heurel/learn/LearnConnectedCourses") {}
 
@@ -185,7 +188,44 @@ const make = Effect.gen(function* () {
     },
   );
 
-  return LearnConnectedCourses.of({ list });
+  const readForUpdate = Effect.fn("LearnConnectedCourses.readForUpdate")(function* (
+    courseUid: string,
+    expected: Pick<LearnConnectedCourseFile, "courseId" | "pinned">,
+  ) {
+    const find = registry.list.pipe(
+      Effect.map((entries) => entries.find((entry) => entry.courseUid === courseUid)),
+    );
+    const read = Effect.fnUntraced(function* (entry: LearnRegistryRepository.LearnRegistryEntry) {
+      const tree = yield* learn.getTree({ workspaceRoot: entry.workspaceRoot }).pipe(
+        Effect.catchTags({
+          LearnCourseNotFoundError: () => Effect.undefined,
+          LearnWorkspaceInvalidError: (error) =>
+            error.reason === "not-found" ? Effect.undefined : Effect.fail(error),
+        }),
+      );
+      return tree?.courseUid === courseUid && isSameConnectedCourse(expected, tree)
+        ? tree
+        : undefined;
+    });
+    const entry = yield* find;
+    const tree = entry && (yield* read(entry));
+    if (tree !== undefined) return tree;
+    yield* library.listLibrary({});
+    const moved = yield* find;
+    if (moved !== undefined && moved.workspaceRoot !== entry?.workspaceRoot) {
+      const found = yield* read(moved);
+      if (found !== undefined) return found;
+    }
+    return yield* new LearnMaterialError({ reason: "course-unreadable" });
+  });
+
+  const update: LearnConnectedCourses["Service"]["update"] = Effect.fn(
+    "LearnConnectedCourses.update",
+  )(function* (input) {
+    yield* materials.updateCourse(input, readForUpdate, isWriting);
+  });
+
+  return LearnConnectedCourses.of({ list, update });
 });
 
 export const layer = Layer.effect(LearnConnectedCourses, make).pipe(

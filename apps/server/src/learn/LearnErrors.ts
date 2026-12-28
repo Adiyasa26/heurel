@@ -287,7 +287,7 @@ export class LearnCourseConflictError extends Schema.TaggedError<LearnCourseConf
       case "duplicate":
         return "Separate this duplicate course before deleting it.";
       case "live-run":
-        return "A tutor or authoring run is still active on this course. Stop it before deleting.";
+        return "A tutor or authoring run is still active on this course. Try again when it finishes.";
     }
   }
 }
