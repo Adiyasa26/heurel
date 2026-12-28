@@ -32,7 +32,14 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
-import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
+import {
+  Dialog,
+  DialogDescription,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../ui/dialog";
 import {
   Menu,
   MenuItem,
@@ -92,7 +99,7 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
   const locale = useFormattingLocale();
   const { list, refresh, materialClient, work, changeWork } = state;
   const [removing, setRemoving] = useState<LearnMaterial | null>(null);
-  const [picker, setPicker] = useState<{ replaces?: string } | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [address, setAddress] = useState<string>();
   const replacement = useRef<HTMLInputElement>(null);
   const section = useRef<HTMLElement>(null);
@@ -127,6 +134,7 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
       if (pending.kind === "reading" && result) changeWork({ add: randomUUID() }, result);
     } else if (result?.kind === "checked") {
       await refresh();
+      state.connectedCourses?.onMutated();
       if (pending.kind === "checking" && !pending.stop.signal.aborted) changeWork(id, result);
       return;
     } else if (result) {
@@ -134,10 +142,12 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
     } else {
       changeWork(id, { kind: "saving", progress: 1 });
       await refresh();
+      state.connectedCourses?.onMutated();
       changeWork(id, undefined);
       return;
     }
     void refresh();
+    state.connectedCourses?.onMutated();
   };
   const removed = (id: string): MaterialWork => ({
     kind: "removed",
@@ -225,8 +235,7 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
     });
   };
   const replace = (item: LearnMaterial) => {
-    if (item.kind === "course") setPicker({ replaces: item.sourceId });
-    else if (replacement.current) {
+    if (item.kind === "file" && replacement.current) {
       replacement.current.dataset.replaces = item.sourceId;
       replacement.current.click();
     }
@@ -362,7 +371,7 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
             }
             onFiles={add}
             onPage={pageReader ? addPage : undefined}
-            onCourses={() => setPicker({})}
+            onCourses={() => setPickerOpen(true)}
           />
         )
       }
@@ -380,9 +389,30 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
           }}
         />
         {items.map((item) => {
+          const connectedBridge = state.connectedCourses;
+          const connectedCourse =
+            item.kind === "course"
+              ? connectedBridge?.coursesBySourceId.get(item.sourceId)
+              : undefined;
+          const courseUpdating =
+            item.kind === "course" &&
+            (connectedBridge?.updatingSourceIds.has(item.sourceId) ?? false);
+          const courseWriting = connectedCourse?.isWriting === true;
+          const canUpdateCourse =
+            item.kind === "course" &&
+            connectedBridge?.enabled === true &&
+            connectedBridge.canUpdate &&
+            connectedCourse !== undefined &&
+            (connectedCourse.newer || item.missing) &&
+            connectedCourse.source !== "missing" &&
+            connectedCourse.source !== "unchecked" &&
+            connectedCourse.source !== "unreadable";
           const task = work.get(item.sourceId);
           const busy =
-            task?.kind === "saving" || task?.kind === "reading" || task?.kind === "checking";
+            courseUpdating ||
+            task?.kind === "saving" ||
+            task?.kind === "reading" ||
+            task?.kind === "checking";
           return (
             <div
               data-source-id={item.sourceId}
@@ -455,20 +485,35 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
                         <T>Read again</T>
                       </MenuItem>
                     )}
-                    {item.kind === "file" && pageReader ? (
-                      <MenuSub>
-                        <MenuSubTrigger>
+                    {item.kind === "file" ? (
+                      pageReader ? (
+                        <MenuSub>
+                          <MenuSubTrigger>
+                            <RefreshCwIcon />
+                            <T>Replace</T>
+                          </MenuSubTrigger>
+                          <MenuSubPopup>{replaceChoices(item)}</MenuSubPopup>
+                        </MenuSub>
+                      ) : (
+                        <MenuItem onClick={() => replace(item)}>
                           <RefreshCwIcon />
                           <T>Replace</T>
-                        </MenuSubTrigger>
-                        <MenuSubPopup>{replaceChoices(item)}</MenuSubPopup>
-                      </MenuSub>
-                    ) : (
-                      <MenuItem onClick={() => replace(item)}>
+                        </MenuItem>
+                      )
+                    ) : canUpdateCourse ? (
+                      <MenuItem
+                        disabled={courseWriting || courseUpdating}
+                        onClick={() =>
+                          connectedBridge.onUpdate({
+                            sourceId: item.sourceId,
+                            title: item.name,
+                          })
+                        }
+                      >
                         <RefreshCwIcon />
-                        <T>Replace</T>
+                        {courseUpdating ? <T>Updating…</T> : <T>Update</T>}
                       </MenuItem>
-                    )}
+                    ) : null}
                     <MenuItem variant="destructive" onClick={() => setRemoving(item)}>
                       <Trash2Icon />
                       <T>Remove</T>
@@ -482,7 +527,43 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
                   {gt`Read ${{ date: new Date(item.page.readAt).toLocaleDateString(locale, { dateStyle: "medium" }) }}`}
                 </div>
               )}
-              {item.missing ? (
+              {item.missing && item.kind === "course" ? (
+                <div className="flex flex-col items-start gap-1 ps-4.5 pb-1">
+                  <div className="flex w-full flex-wrap items-center justify-between gap-1">
+                    <span className="text-muted-foreground">
+                      <T>Map unavailable</T>
+                    </span>
+                    {canUpdateCourse ? (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        disabled={busy || courseWriting}
+                        onClick={() =>
+                          connectedBridge.onUpdate({
+                            sourceId: item.sourceId,
+                            title: item.name,
+                          })
+                        }
+                      >
+                        {courseUpdating ? <T>Updating…</T> : <T>Update</T>}
+                      </Button>
+                    ) : null}
+                  </div>
+                  {connectedCourse?.source === "missing" ? (
+                    <p className="text-muted-foreground">
+                      <T>We couldn't find the course or its saved map.</T>
+                    </p>
+                  ) : canUpdateCourse ? (
+                    <p className="text-muted-foreground">
+                      {courseWriting ? (
+                        gt`The tutor is writing in ${{ course: item.name }}. Try again when it finishes.`
+                      ) : (
+                        <T>Update to load the course map.</T>
+                      )}
+                    </p>
+                  ) : null}
+                </div>
+              ) : item.missing ? (
                 <div className="flex flex-wrap items-center justify-between gap-1 ps-4.5 pb-1 text-destructive">
                   <span>
                     <T>File is missing</T>
@@ -504,6 +585,40 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
                       <T>Replace</T>
                     </Button>
                   )}
+                </div>
+              ) : item.kind === "course" && connectedCourse?.newer ? (
+                <div className="flex flex-col items-start gap-1 ps-4.5 pb-1">
+                  <div className="flex w-full flex-wrap items-center justify-between gap-1">
+                    <span className="text-foreground">
+                      <T>A newer version is available.</T>
+                    </span>
+                    {canUpdateCourse ? (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        disabled={busy || courseWriting}
+                        onClick={() =>
+                          connectedBridge.onUpdate({
+                            sourceId: item.sourceId,
+                            title: item.name,
+                          })
+                        }
+                      >
+                        {courseUpdating ? <T>Updating…</T> : <T>Update</T>}
+                      </Button>
+                    ) : null}
+                  </div>
+                  {canUpdateCourse ? (
+                    <p className="text-muted-foreground">
+                      {courseWriting ? (
+                        gt`The tutor is writing in ${{ course: item.name }}. Try again when it finishes.`
+                      ) : (
+                        <T>
+                          Updates the map and your tutor's material. Finished lessons stay the same.
+                        </T>
+                      )}
+                    </p>
+                  ) : null}
                 </div>
               ) : item.needsConsent ? (
                 <div role="alert" className="flex flex-col items-start gap-1.5 ps-4.5 pb-1">
@@ -569,15 +684,15 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
           }}
         />
       )}
-      {picker && (
-        <PastCourses
+      {pickerOpen && (
+        <LearnPastCoursesDialog
           environmentId={materialClient.environmentId}
           courseUid={owner.courseUid}
-          materials={items.filter((item) => item.sourceId !== picker.replaces)}
-          close={() => setPicker(null)}
+          materials={items}
+          close={() => setPickerOpen(false)}
           pick={(course) => {
-            setPicker(null);
-            add([course], picker.replaces);
+            setPickerOpen(false);
+            add([course]);
           }}
         />
       )}
@@ -599,7 +714,7 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
               <AlertDialogDescription>
                 {removing.kind === "file"
                   ? gt`Finished lessons stay. They will show "File ${{ number: removing.number }} (removed)" as the source. What your tutor already read stays in its chat.`
-                  : gt`Finished lessons stay. What your tutor already read stays in its chat.`}
+                  : gt`This removes ${{ course: removing.name }} from this map and your tutor's material. The course and your progress stay.`}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -699,16 +814,22 @@ function PageCheck({
   );
 }
 
-function PastCourses({
+export function LearnPastCoursesDialog({
   environmentId,
   courseUid,
   materials,
+  title,
+  description,
+  emptyMessage,
   close,
   pick,
 }: {
   environmentId: EnvironmentId;
   courseUid: string;
   materials: readonly LearnMaterial[];
+  title?: string | undefined;
+  description?: string | undefined;
+  emptyMessage?: string | undefined;
   close: () => void;
   pick: (course: LearnLibraryCourse) => void;
 }) {
@@ -725,9 +846,8 @@ function PastCourses({
     >
       <DialogPopup>
         <DialogHeader>
-          <DialogTitle>
-            <T>Past courses</T>
-          </DialogTitle>
+          <DialogTitle>{title ?? <T>Past courses</T>}</DialogTitle>
+          {description ? <DialogDescription>{description}</DialogDescription> : null}
         </DialogHeader>
         <DialogPanel>
           <div className="flex flex-col text-sm">
@@ -739,7 +859,9 @@ function PastCourses({
                 className="flex items-center gap-2 rounded-md p-2 text-start hover:bg-control-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               >
                 <MaterialIcon />
-                <bdi className="truncate">{course.title}</bdi>
+                <bdi dir="auto" className="truncate">
+                  {course.title}
+                </bdi>
               </button>
             ))}
             {!courses.length &&
@@ -748,7 +870,7 @@ function PastCourses({
               ) : AsyncResult.isFailure(query) ? (
                 <T>Your library is unavailable. Check your connection and try again.</T>
               ) : (
-                <T>No matching material.</T>
+                (emptyMessage ?? <T>No matching material.</T>)
               ))}
           </div>
         </DialogPanel>
