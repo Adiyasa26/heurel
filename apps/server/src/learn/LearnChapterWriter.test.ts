@@ -1003,6 +1003,9 @@ describe("LearnChapterWriter", () => {
             const done = list.find((item) => item.courseUid === "uid-done");
             expect(done?.writing).toBeUndefined();
             expect(done?.authoringThreadIds).toEqual([doneThread]);
+            // Even after reconcileOnStart clears `writing`, chapterForThread remembers the chapter slugs
+            // so a replayed `run.updated(completed)` event still excludes other chapters' exercises.
+            expect(yield* writer.chapterForThread(doneThread)).toEqual(["fn-intro", "fn-types"]);
             expect(commits).toContainEqual({
               workspaceRoot: rootDone,
               chapterSlugs: ["fn-intro", "fn-types"],

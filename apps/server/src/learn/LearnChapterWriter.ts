@@ -144,6 +144,17 @@ const make = Effect.gen(function* () {
   const courseLocks = yield* KeyedLock.make<string>();
   const changes = yield* PubSub.unbounded<LearnWritingChange>();
   const background = yield* FiberSet.make<void, never>();
+  // Retains recent writer thread -> chapter slugs in memory after `entry.writing` clears so
+  // replayed or racing `run.updated(completed)` events still pass `chapterSlugs` to Git saves.
+  const recentThreadChapters = new Map<ThreadId, ReadonlyArray<string>>();
+  const rememberThreadChapter = (threadId: ThreadId, slugs: ReadonlyArray<string>) => {
+    recentThreadChapters.delete(threadId);
+    recentThreadChapters.set(threadId, [...slugs]);
+    if (recentThreadChapters.size > 500) {
+      const oldest = recentThreadChapters.keys().next().value;
+      if (oldest !== undefined) recentThreadChapters.delete(oldest);
+    }
+  };
   const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
   const uuid = random.uuidV4().pipe(Effect.orDie);
 
@@ -178,7 +189,10 @@ const make = Effect.gen(function* () {
       if (found === undefined || !predicate(found)) {
         return Effect.succeed({ next: entries, result: undefined });
       }
-      const { writing: _removed, ...rest } = found;
+      const { writing: removedWriting, ...rest } = found;
+      if (removedWriting !== undefined) {
+        rememberThreadChapter(removedWriting.threadId, removedWriting.slugs);
+      }
       const updated: LearnRegistryRepository.LearnRegistryEntry = {
         ...rest,
         ...(removeThreadId === undefined
@@ -911,6 +925,7 @@ const make = Effect.gen(function* () {
                 result: nextEntry,
               });
             });
+            rememberThreadChapter(threadId, writing.slugs);
             yield* publishUpsert(savedEntry);
 
             const threadTitle =
@@ -961,11 +976,13 @@ const make = Effect.gen(function* () {
                   yield* chats.setInUse(threadId, true);
                   return { _tag: "Started", writing } as const;
                 }
+                recentThreadChapters.delete(threadId);
                 yield* clearWritingInRegistry(
                   entry.courseUid,
                   (current) => current.writing?.threadId === threadId,
                   threadId,
                 ).pipe(
+                  Effect.tap(() => Effect.sync(() => recentThreadChapters.delete(threadId))),
                   Effect.catch((cause) =>
                     Effect.logWarning(
                       "learn chapter writer could not roll back unlaunched record",
@@ -1074,7 +1091,11 @@ const make = Effect.gen(function* () {
     "LearnChapterWriter.chapterForThread",
   )(function* (threadId) {
     const entry = (yield* registry.list).find((item) => item.writing?.threadId === threadId);
-    return entry?.writing?.slugs;
+    if (entry?.writing !== undefined) {
+      rememberThreadChapter(threadId, entry.writing.slugs);
+      return entry.writing.slugs;
+    }
+    return recentThreadChapters.get(threadId);
   });
 
   const closeForArchive: LearnChapterWriter["Service"]["closeForArchive"] = Effect.fn(
@@ -1125,6 +1146,7 @@ const make = Effect.gen(function* () {
       const writing = entry.writing;
       if (writing === undefined) return;
       const threadId = writing.threadId;
+      rememberThreadChapter(threadId, writing.slugs);
       if (writing.moved === true) {
         yield* finishMovedCourse({
           courseUid: entry.courseUid,

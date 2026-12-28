@@ -1,3 +1,5 @@
+import { normalizeLearnWorkspacePath } from "@heurel/shared/learnCompiler";
+import { parseLearnNodeMarkdown } from "@heurel/shared/learnTree";
 import { LEGACY_LEARN_DATA_DIR } from "@heurel/shared/legacyNames";
 
 export type LearnHistoryKind =
@@ -268,4 +270,47 @@ export function readLearnHistoryNodes(
     });
   }
   return nodes;
+}
+
+/**
+ * Normalized workspace-relative exercise files (`exercise` and `fileCheck.path`) named by a
+ * lesson's `material.md`. Both sides go through `normalizeLearnWorkspacePath`.
+ */
+export function readLearnLessonExercisePaths(materialMarkdown: string): ReadonlyArray<string> {
+  const parsed = parseLearnNodeMarkdown(materialMarkdown);
+  const paths: string[] = [];
+  const exercise = normalizeLearnWorkspacePath(parsed.exercise);
+  if (exercise !== undefined) paths.push(exercise);
+  const fileCheckPath = normalizeLearnWorkspacePath(parsed.fileCheck?.path);
+  if (fileCheckPath !== undefined && fileCheckPath !== exercise) paths.push(fileCheckPath);
+  return paths;
+}
+
+/**
+ * Normalized keys of exercise files named strictly by lessons outside `chapterSlugs`. Any file
+ * also named by a lesson inside `chapterSlugs` is kept so growing files are saved with the chapter.
+ */
+export function otherChapterExercisePathKeys(input: {
+  readonly lessons: ReadonlyArray<{
+    readonly slug: string;
+    readonly exercisePaths: ReadonlyArray<string>;
+  }>;
+  readonly chapterSlugs: ReadonlyArray<string>;
+  readonly caseInsensitive?: boolean | undefined;
+}): ReadonlySet<string> {
+  const keyOf = (file: string) => (input.caseInsensitive === true ? file.toLowerCase() : file);
+  const inChapter = new Set(input.chapterSlugs);
+  const thisChapterFiles = new Set<string>();
+  const otherChapterFiles = new Set<string>();
+  for (const lesson of input.lessons) {
+    const target = inChapter.has(lesson.slug) ? thisChapterFiles : otherChapterFiles;
+    for (const raw of lesson.exercisePaths) {
+      const normalized = normalizeLearnWorkspacePath(raw);
+      if (normalized !== undefined) target.add(keyOf(normalized));
+    }
+  }
+  for (const file of thisChapterFiles) {
+    otherChapterFiles.delete(file);
+  }
+  return otherChapterFiles;
 }

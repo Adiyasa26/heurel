@@ -1,5 +1,6 @@
 import * as HostProcess from "@heurel/shared/HostProcess";
 import * as KeyedLock from "@heurel/shared/KeyedLock";
+import { normalizeLearnWorkspacePath } from "@heurel/shared/learnCompiler";
 import { readLearnTreeText } from "@heurel/shared/learnTree";
 import { normalizeProjectPathForComparison } from "@heurel/shared/path";
 import { windowsPowerShellPath } from "@heurel/shared/windowsSystem";
@@ -25,9 +26,11 @@ import {
   type LearnHistoryChange,
   type LearnHistoryKind,
   type LearnHistoryTrigger,
+  otherChapterExercisePathKeys,
   parseLearnHistoryStatus,
   planLearnHistoryCommit,
   readLearnHistoryNodes,
+  readLearnLessonExercisePaths,
 } from "./learnHistoryPlan.ts";
 import { hasLikelySecret } from "./learnSecrets.ts";
 
@@ -68,6 +71,7 @@ const RESUME_INTERVAL_MS = 60_000;
 const GIT_TIMEOUT_MS = 30_000;
 /** A Git that is stopped while it writes leaves a lock behind, so only a hung one runs into this. */
 const GIT_WRITE_TIMEOUT_MS = 600_000;
+const EMPTY_PATH_SET: ReadonlySet<string> = new Set();
 
 /**
  * Git history for Learn-managed course folders only: `<baseDir>/learn/<slug>`, and older courses in
@@ -86,7 +90,11 @@ export class LearnGitHistory extends Context.Service<
     readonly commitChanges: (input: {
       readonly workspaceRoot: string;
       readonly trigger: LearnHistoryTrigger;
-      /** Slugs written by a staged chapter writer; reserved for PR 5 exercise filtering. */
+      /**
+       * Slugs written by a staged chapter writer. When set on a turn save, changed files named as
+       * exercises (`exercise` or `fileCheck.path`) only by lessons outside this chapter stay out
+       * of the commit without warning and remain on disk for the next normal save.
+       */
       readonly chapterSlugs?: ReadonlyArray<string> | undefined;
     }) => Effect.Effect<LearnHistoryResult, LearnHistoryError>;
     /** Commits in the background and logs failures; a resume is throttled per course. */
@@ -95,7 +103,10 @@ export class LearnGitHistory extends Context.Service<
       readonly trigger: LearnHistoryTrigger;
       /** Only for a course that Heurel made. True when the map needs a second commit. */
       readonly writeLessonIds?: Effect.Effect<boolean> | undefined;
-      /** Slugs written by a staged chapter writer; reserved for PR 5 exercise filtering. */
+      /**
+       * Slugs written by a staged chapter writer; passed to `commitChanges` so other chapters'
+       * named exercise files stay untouched on disk.
+       */
       readonly chapterSlugs?: ReadonlyArray<string> | undefined;
     }) => Effect.Effect<void>;
     /**
@@ -467,6 +478,97 @@ export const make = Effect.gen(function* () {
     yield* stageAndCommit(root, [".gitignore"], `learn(init): ${input.title.trim() || "course"}`);
   });
 
+  /**
+   * Exercise file paths named strictly by lessons outside `chapterSlugs`. Reads every lesson's
+   * `course/nodes/<lesson>/material.md` so only named exercise files (never whole folders) stay out
+   * of a staged chapter writer's post-turn commit.
+   */
+  const deferredChapterExerciseKeys = Effect.fnUntraced(function* (
+    root: string,
+    chapterSlugs: ReadonlyArray<string> | undefined,
+  ) {
+    if (chapterSlugs === undefined || chapterSlugs.length === 0) return EMPTY_PATH_SET;
+    const nodesDir = path.join(root, "course", "nodes");
+    const slugs = yield* fileSystem
+      .readDirectory(nodesDir)
+      .pipe(Effect.orElseSucceed(() => [] as Array<string>));
+    const lessons: Array<{ readonly slug: string; readonly exercisePaths: ReadonlyArray<string> }> =
+      [];
+    for (const slug of slugs) {
+      const material = yield* fileSystem
+        .readFileString(path.join(nodesDir, slug, "material.md"))
+        .pipe(Effect.option);
+      if (material._tag === "None") continue;
+      const exercisePaths = readLearnLessonExercisePaths(material.value);
+      if (exercisePaths.length > 0) lessons.push({ slug, exercisePaths });
+    }
+    return otherChapterExercisePathKeys({
+      lessons,
+      chapterSlugs,
+      caseInsensitive: isWindows,
+    });
+  });
+
+  /**
+   * For older-course takeover (`isTakeOver`), expands only untracked directory entries returned by
+   * `git ls-files --others --directory` that are strict prefixes of a deferred exercise file, so
+   * deferred exercises never appear in `leftOut` while unrelated directories stay collapsed.
+   */
+  const expandTakeOverLeftOut = Effect.fnUntraced(function* (
+    root: string,
+    untracked: ReadonlyArray<string>,
+    deferredExercises: ReadonlySet<string>,
+    isDeferredExercise: (file: string) => boolean,
+  ) {
+    if (deferredExercises.size === 0) return [...untracked];
+    const pathKey = (normalized: string) => (isWindows ? normalized.toLowerCase() : normalized);
+    const deferredDirPrefixes = new Set<string>();
+    for (const key of deferredExercises) {
+      const parts = key.split("/");
+      for (let i = 1; i < parts.length; i++) {
+        deferredDirPrefixes.add(parts.slice(0, i).join("/"));
+      }
+    }
+    const result: string[] = [];
+    const pendingDirs: string[] = [];
+    for (const entry of untracked) {
+      if (!entry.endsWith("/")) {
+        if (!isDeferredExercise(entry)) result.push(entry);
+        continue;
+      }
+      const normalized = normalizeLearnWorkspacePath(entry);
+      if (normalized === undefined || !deferredDirPrefixes.has(pathKey(normalized))) {
+        result.push(entry);
+        continue;
+      }
+      pendingDirs.push(normalized);
+    }
+    while (pendingDirs.length > 0) {
+      const relDir = pendingDirs.shift()!;
+      const names = yield* fileSystem
+        .readDirectory(path.join(root, ...relDir.split("/")))
+        .pipe(Effect.orElseSucceed(() => [] as Array<string>));
+      for (const name of names.toSorted()) {
+        const childRel = `${relDir}/${name}`;
+        if (isLearnPrivateFolder(childRel)) continue;
+        const info = yield* fileSystem
+          .stat(path.join(root, ...childRel.split("/")))
+          .pipe(Effect.option);
+        if (info._tag === "Some" && info.value.type === "Directory") {
+          const normalized = normalizeLearnWorkspacePath(childRel);
+          if (normalized !== undefined && deferredDirPrefixes.has(pathKey(normalized))) {
+            pendingDirs.push(childRel);
+          } else {
+            result.push(`${childRel}/`);
+          }
+        } else if (!isDeferredExercise(childRel)) {
+          result.push(childRel);
+        }
+      }
+    }
+    return result;
+  });
+
   const commit: LearnGitHistory["Service"]["commitChanges"] = Effect.fnUntraced(function* (input) {
     const course = yield* managedCourse(input.workspaceRoot);
     if (course === undefined) return { _tag: "Unmanaged" } as const;
@@ -519,9 +621,23 @@ export const make = Effect.gen(function* () {
         const planFor = (changes: ReadonlyArray<LearnHistoryChange>) =>
           planLearnHistoryCommit({ trigger: input.trigger, changes, nodes });
         // An edit to a file that the older course already had in Git is not part of taking it over.
-        const changes = isTakeOver
+        const candidateChanges = isTakeOver
           ? status.changes.filter(({ change }) => change === "added")
           : status.changes;
+        const deferredExercises =
+          input.trigger === "turn"
+            ? yield* deferredChapterExerciseKeys(root, input.chapterSlugs)
+            : EMPTY_PATH_SET;
+        const isDeferredExercise = (file: string) => {
+          if (deferredExercises.size === 0) return false;
+          const normalized = normalizeLearnWorkspacePath(file);
+          if (normalized === undefined) return false;
+          return deferredExercises.has(isWindows ? normalized.toLowerCase() : normalized);
+        };
+        const changes =
+          deferredExercises.size === 0
+            ? candidateChanges
+            : candidateChanges.filter((change) => !isDeferredExercise(change.path));
         // Git reports a repository inside the course as one folder and would save only a link to it.
         const isRepository = (file: string) => file.endsWith("/");
         const paths = planFor(changes)?.paths ?? [];
@@ -531,7 +647,14 @@ export const make = Effect.gen(function* () {
         // First, because a course with this commit but no marker would look like someone else's.
         if (isTakeOver) yield* markCourse(root);
         if (plan !== null) yield* stageAndCommit(root, plan.paths, plan.message);
-        const leftOut = isTakeOver ? yield* untrackedPaths(root) : [...skipped];
+        const leftOut = isTakeOver
+          ? yield* expandTakeOverLeftOut(
+              root,
+              yield* untrackedPaths(root),
+              deferredExercises,
+              isDeferredExercise,
+            )
+          : [...skipped];
         if (leftOut.length > 0) {
           yield* Effect.logWarning("learn left files out of the course history", {
             workspaceRoot: root,
