@@ -184,7 +184,8 @@ export function LearnPlanningChatProvider({
         }),
       patch.proposal,
     );
-  const generate = (tutor = shell?.modelSelection) => {
+  const planningTutor = shell?.modelSelection;
+  const generate = (tutor = planningTutor) => {
     if (inFlight.current) return;
     setReturned(null);
     void write(() =>
