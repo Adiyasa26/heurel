@@ -373,9 +373,14 @@ export function LearnWorkspaceView({
           `[data-source-id="${escapedId}"], [data-course="${escapedId}"], [data-connected-course-button="${escapedId}"], [data-connected-course-hide="${escapedId}"]`,
         ) !== null;
       if ((hadSelectedCourse || focusInRemovedCourse) && !isEditableFocused(active)) {
-        workspaceLayoutElement
-          .querySelector<HTMLElement>('[data-testid="learn-skill-tree-viewport"]')
-          ?.focus({ preventScroll: true });
+        (
+          workspaceLayoutElement.querySelector<HTMLElement>(
+            '[data-testid="learn-connected-courses-trigger"]',
+          ) ??
+          workspaceLayoutElement.querySelector<HTMLElement>(
+            '[data-testid="learn-skill-tree-viewport"]',
+          )
+        )?.focus({ preventScroll: true });
       }
     },
   });
