@@ -146,6 +146,16 @@ describe("learnHistoryPlan exercise path helpers", () => {
     expect([...excluded].toSorted()).toEqual(["exercises", "exercises/ex1.ts"]);
     // Exact-file lookup never matches sibling files inside a named folder.
     expect(excluded.has("exercises/helpers.ts")).toBe(false);
+
+    const folded = otherChapterExercisePathKeys({
+      lessons: [
+        { slug: "ch1-ex", exercisePaths: ["./Workbooks\\Q1-Budget.xlsx", "Exercises/App.ts"] },
+        { slug: "ch2-ex", exercisePaths: ["exercises/app.ts"] },
+      ],
+      chapterSlugs: ["ch2-ex"],
+      caseInsensitive: true,
+    });
+    expect([...folded]).toEqual(["workbooks/q1-budget.xlsx"]);
   });
 });
 
@@ -591,5 +601,115 @@ describe("LearnGitHistory clean chapter save (PR 5)", () => {
             expect(yield* history.hasPendingSave(courseRoot)).toBe(false);
           }),
       ),
+  );
+
+  it.effect(
+    "older-course takeover (isTakeOver) omits deferred exercises inside untracked directories from leftOut while keeping unrelated sibling files and collapsed subdirs",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "heurel-clean-save-takeover-",
+        });
+        const layer = LearnGitHistory.layer.pipe(
+          Layer.provideMerge(realGitLayer),
+          Layer.provideMerge(ServerConfig.layerTest(process.cwd(), baseDir)),
+          Layer.provideMerge(platformLayer),
+        );
+        yield* Effect.gen(function* () {
+          const history = yield* LearnGitHistory.LearnGitHistory;
+          const gitDriver = yield* GitVcsDriver.GitVcsDriver;
+          const makeOlderCourse = (slug: string) =>
+            Effect.gen(function* () {
+              const root = path.join(baseDir, "projects", slug);
+              yield* fileSystem.makeDirectory(root, { recursive: true });
+              const git = (args: ReadonlyArray<string>) =>
+                gitDriver
+                  .execute({
+                    operation: "LearnGitHistory.test.takeover",
+                    cwd: root,
+                    args,
+                    env: {
+                      GIT_AUTHOR_NAME: "Test",
+                      GIT_AUTHOR_EMAIL: "test@local",
+                      GIT_COMMITTER_NAME: "Test",
+                      GIT_COMMITTER_EMAIL: "test@local",
+                    },
+                  })
+                  .pipe(Effect.orDie);
+              const write = (rel: string, content: string) =>
+                Effect.gen(function* () {
+                  const full = path.join(root, ...rel.split("/"));
+                  yield* fileSystem.makeDirectory(path.dirname(full), { recursive: true });
+                  yield* fileSystem.writeFileString(full, content);
+                }).pipe(Effect.orDie);
+              yield* git(["init", "--quiet", "--initial-branch=master"]);
+              yield* write("README.md", "# Older course\n");
+              yield* git(["add", "README.md"]);
+              yield* git(["commit", "--quiet", "--message", "Initial commit"]);
+              yield* write(
+                "course/tree.json",
+                JSON.stringify({
+                  version: 1,
+                  title: "Older Excel",
+                  goal: "Learn Excel",
+                  nodes: [
+                    { slug: "q1-budget", title: "Q1 Budget", kind: "hands-on", prerequisites: [] },
+                    {
+                      slug: "ch2-intro",
+                      title: "Ch2 Intro",
+                      kind: "article",
+                      prerequisites: ["q1-budget"],
+                    },
+                  ],
+                }),
+              );
+              yield* write(
+                "course/nodes/q1-budget/material.md",
+                [
+                  "---",
+                  "title: Q1 Budget",
+                  "kind: hands-on",
+                  "fileCheck:",
+                  "  path: workbooks/q1-budget.xlsx",
+                  "  assertions:",
+                  "    - kind: xlsx-cell",
+                  "      cell: C4",
+                  "      valueEquals: 100",
+                  "---",
+                  "# Q1 Budget",
+                ].join("\n"),
+              );
+              yield* write("course/nodes/ch2-intro/material.md", "---\ntitle: Ch2\n---\n# Ch2\n");
+              yield* write("workbooks/q1-budget.xlsx", "learner-untracked-q1");
+              return { root, write };
+            });
+
+          // Case A: untracked workbooks/ holds ONLY the deferred exercise -> leftOut is undefined.
+          const pure = yield* makeOlderCourse("older-excel-pure");
+          const pureRes = expectCommitted(
+            yield* history.commitChanges({
+              workspaceRoot: pure.root,
+              trigger: "turn",
+              chapterSlugs: ["ch2-intro"],
+            }),
+          );
+          expect(pureRes.leftOut).toBeUndefined();
+
+          // Case B: untracked workbooks/ holds the deferred exercise plus a secret file and nested git repo / unrelated dir.
+          const mixed = yield* makeOlderCourse("older-excel-mixed");
+          yield* mixed.write("workbooks/secret.pem", "not-committed-secret");
+          yield* mixed.write("workbooks/tmp/scratch.txt", "temp-scratch");
+          const mixedRes = expectCommitted(
+            yield* history.commitChanges({
+              workspaceRoot: mixed.root,
+              trigger: "turn",
+              chapterSlugs: ["ch2-intro"],
+            }),
+          );
+          expect(mixedRes.leftOut).toEqual(["workbooks/secret.pem", "workbooks/tmp/"]);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(platformLayer)),
   );
 });

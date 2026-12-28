@@ -509,6 +509,66 @@ export const make = Effect.gen(function* () {
     });
   });
 
+  /**
+   * For older-course takeover (`isTakeOver`), expands only untracked directory entries returned by
+   * `git ls-files --others --directory` that are strict prefixes of a deferred exercise file, so
+   * deferred exercises never appear in `leftOut` while unrelated directories stay collapsed.
+   */
+  const expandTakeOverLeftOut = Effect.fnUntraced(function* (
+    root: string,
+    untracked: ReadonlyArray<string>,
+    deferredExercises: ReadonlySet<string>,
+    isDeferredExercise: (file: string) => boolean,
+  ) {
+    if (deferredExercises.size === 0) return [...untracked];
+    const pathKey = (normalized: string) => (isWindows ? normalized.toLowerCase() : normalized);
+    const deferredDirPrefixes = new Set<string>();
+    for (const key of deferredExercises) {
+      const parts = key.split("/");
+      for (let i = 1; i < parts.length; i++) {
+        deferredDirPrefixes.add(parts.slice(0, i).join("/"));
+      }
+    }
+    const result: string[] = [];
+    const pendingDirs: string[] = [];
+    for (const entry of untracked) {
+      if (!entry.endsWith("/")) {
+        if (!isDeferredExercise(entry)) result.push(entry);
+        continue;
+      }
+      const normalized = normalizeLearnWorkspacePath(entry);
+      if (normalized === undefined || !deferredDirPrefixes.has(pathKey(normalized))) {
+        result.push(entry);
+        continue;
+      }
+      pendingDirs.push(normalized);
+    }
+    while (pendingDirs.length > 0) {
+      const relDir = pendingDirs.shift()!;
+      const names = yield* fileSystem
+        .readDirectory(path.join(root, ...relDir.split("/")))
+        .pipe(Effect.orElseSucceed(() => [] as Array<string>));
+      for (const name of names.toSorted()) {
+        const childRel = `${relDir}/${name}`;
+        if (isLearnPrivateFolder(childRel)) continue;
+        const info = yield* fileSystem
+          .stat(path.join(root, ...childRel.split("/")))
+          .pipe(Effect.option);
+        if (info._tag === "Some" && info.value.type === "Directory") {
+          const normalized = normalizeLearnWorkspacePath(childRel);
+          if (normalized !== undefined && deferredDirPrefixes.has(pathKey(normalized))) {
+            pendingDirs.push(childRel);
+          } else {
+            result.push(`${childRel}/`);
+          }
+        } else if (!isDeferredExercise(childRel)) {
+          result.push(childRel);
+        }
+      }
+    }
+    return result;
+  });
+
   const commit: LearnGitHistory["Service"]["commitChanges"] = Effect.fnUntraced(function* (input) {
     const course = yield* managedCourse(input.workspaceRoot);
     if (course === undefined) return { _tag: "Unmanaged" } as const;
@@ -588,7 +648,12 @@ export const make = Effect.gen(function* () {
         if (isTakeOver) yield* markCourse(root);
         if (plan !== null) yield* stageAndCommit(root, plan.paths, plan.message);
         const leftOut = isTakeOver
-          ? (yield* untrackedPaths(root)).filter((file) => !isDeferredExercise(file))
+          ? yield* expandTakeOverLeftOut(
+              root,
+              yield* untrackedPaths(root),
+              deferredExercises,
+              isDeferredExercise,
+            )
           : [...skipped];
         if (leftOut.length > 0) {
           yield* Effect.logWarning("learn left files out of the course history", {
